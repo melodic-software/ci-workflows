@@ -215,6 +215,9 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      # Each target makes up to 8 content writes, and GitHub allows 80 a minute:
+      # https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#about-secondary-rate-limits
+      max-parallel: 2
       matrix: ${{ fromJson(needs.build-sync-matrix.outputs.matrix) }}
     steps:
       - name: Require App access to this target
@@ -323,7 +326,6 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/repin-actions-lock
         with:
-          command: advance
           path: .target
           token: ${{ github.token }}
 
@@ -439,5 +441,5 @@ jobs:
       - name: Fail when the lock could not be advanced
         if: steps.advance-lock.outcome == 'failure'
         run: |
-          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh advance in the target with RELOCK_SHOW_DETAILS=true and RELOCK_LOCK_BIN set to the gh-actions-lock binary. Its components synced as usual."
+          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh in the target with RELOCK_SHOW_DETAILS=true and RELOCK_LOCK_BIN set to the gh-actions-lock binary. Its components synced as usual."
           exit 1

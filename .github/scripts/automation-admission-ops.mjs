@@ -9,9 +9,12 @@ import {
 } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
+  fetchIssueComments,
   fetchReadyOpenIssueNodes,
+  isIssueHeld,
   isPrivateRepoWithoutReadToken,
   listAllOpenPullRequests,
+  readLatestFailure,
   resolveActiveRunIssueNumber,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
@@ -156,32 +159,32 @@ async function fetchExplicitAdmissionCandidate({
       ? "closed"
       : "open";
   let workStatus = "";
-  let comments = [];
+  let latestFailure;
   let gqlBlockedByNodes = [];
   try {
     const node = await fetchExplicitIssueNode(github, repo, issueNumber);
     if (node) {
       workStatus = readIssueField(node, "work status");
-      comments = node.comments?.nodes || [];
       gqlBlockedByNodes = node.blockedBy?.nodes || [];
+      latestFailure = await readLatestFailure(
+        github,
+        repo,
+        issueNumber,
+        node.comments,
+      );
     }
   } catch {
-    comments = [];
+    latestFailure = undefined;
   }
-  if (
-    comments.length === 0 &&
-    typeof github.rest?.issues?.listComments === "function"
-  ) {
-    const commentsRes = await withBoundedRetry(() =>
-      github.rest.issues.listComments({
-        ...repo,
-        issue_number: issueNumber,
-        per_page: 30,
-      }),
+  if (latestFailure === undefined) {
+    latestFailure = parseLatestFailureMarker(
+      await fetchIssueComments(
+        { rest: github.rest, paginate: github.paginate },
+        repo,
+        issueNumber,
+      ),
     );
-    comments = commentsRes?.data || [];
   }
-  const latestFailure = parseLatestFailureMarker(comments);
   const size = readIssueSize(issue, labels);
   const skipReason = isManualDispatch
     ? ""
@@ -191,6 +194,13 @@ async function fetchExplicitAdmissionCandidate({
     core?.info?.(
       `Skipping explicit work item #${issue.number}: ${skipReason}.`,
     );
+    return [];
+  }
+  if (
+    !isManualDispatch &&
+    workStatus === "agent-ready" &&
+    (await isIssueHeld({ github, repo, core, item: issue }))
+  ) {
     return [];
   }
   const rawDeps = collectIssueDependencies(
@@ -317,7 +327,17 @@ export async function fetchAdmissionState({
       const labels = (item.labels?.nodes || [])
         .map((l) => l?.name || "")
         .filter(Boolean);
-      const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
+      const isMarkedReady = [workStatus, ...labels].some(
+        (mark) => mark.trim().toLowerCase() === "agent-ready",
+      );
+      const latestFailure = isMarkedReady
+        ? await readLatestFailure(
+            github,
+            context.repo,
+            item.number,
+            item.comments,
+          )
+        : parseLatestFailureMarker(item.comments?.nodes);
       const size = readIssueSize(item, labels);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       const cooldownUntilIso = resolveCooldownIso(
@@ -327,6 +347,12 @@ export async function fetchAdmissionState({
       );
       if (skipReason && !cooldownUntilIso) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+        continue;
+      }
+      if (
+        isMarkedReady &&
+        (await isIssueHeld({ github, repo: context.repo, core, item }))
+      ) {
         continue;
       }
       const deps = collectIssueDependencies(

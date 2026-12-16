@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 fail() {
   echo "::error::check-comment-lint: $*" >&2
@@ -91,11 +92,11 @@ if [[ $1 == lint ]]; then
   grep -q '^pygments==' "$pins" || fail "the comment lint at $lint_sha pins no pygments in .github/requirements-ci.txt"
   venv="$root/venv"
   if [[ ! -x $venv/bin/python3 ]]; then
-    python3 -m venv "$venv" || fail "could not create the comment lint virtual environment"
+    python3 -I -m venv "$venv" || fail "could not create the comment lint virtual environment"
   fi
   export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${RUNNER_TEMP%/}/ci-workflows-release-cache/pip}"
   mkdir -p -- "$PIP_CACHE_DIR"
-  retry "pip install of pygments" "$venv/bin/python3" -m pip install --quiet --disable-pip-version-check \
+  retry "pip install of pygments" "$venv/bin/python3" -I -m pip install --quiet --disable-pip-version-check \
     --only-binary=:all: --require-hashes --requirement "$pins"
   PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"
   exit 0
@@ -106,7 +107,7 @@ if [[ $lint_ref =~ ^[0-9a-f]{40}$ ]]; then
 else
   git check-ref-format "refs/heads/$lint_ref" || fail "lint ref '$lint_ref' is neither a full commit SHA nor a branch name"
   export WANT="refs/heads/$lint_ref"
-  listing="$(retry "git ls-remote of the comment lint's $lint_ref" git -c credential.helper= ls-remote "$lint_url" "$WANT")"
+  listing="$(retry "git ls-remote of the comment lint's $lint_ref" git --git-dir=/dev/null -c credential.helper= ls-remote "$lint_url" "$WANT")"
   lint_sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
   [[ $lint_sha =~ ^[0-9a-f]{40}$ ]] || fail "$lint_url has no branch $lint_ref"
 fi

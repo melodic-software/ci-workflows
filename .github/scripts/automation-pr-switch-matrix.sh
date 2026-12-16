@@ -14,10 +14,17 @@ fi
 prov_off() {
   case "${1:-}" in
     claude | anthropic | claude-code) REPLY="${ANTHROPIC_OFF:-false}" ;;
-    codex | openai | codex-cli) REPLY="${OPENAI_OFF:-false}" ;;
+    codex | openai | codex-cli | openai-compatible | openai-compatible-http) REPLY="${OPENAI_OFF:-false}" ;;
     gemini | google | gemini-cli) REPLY="${GOOGLE_OFF:-false}" ;;
     *) REPLY="false" ;;
   esac
+}
+
+has_paid_key() {
+  REPLY="false"
+  if [[ "$use_metered" == "true" && "$1" == "true" ]]; then
+    REPLY="true"
+  fi
 }
 
 has_cred_for() {
@@ -26,8 +33,8 @@ has_cred_for() {
     return 0
   fi
   case "${1:-}" in
-    codex | openai | codex-cli) REPLY="${HAS_OPENAI_KEY:-false}" ;;
-    gemini | google | gemini-cli) REPLY="${HAS_GEMINI_KEY:-false}" ;;
+    codex | openai | codex-cli | openai-compatible | openai-compatible-http) has_paid_key "${HAS_OPENAI_KEY:-}" ;;
+    gemini | google | gemini-cli) has_paid_key "${HAS_GEMINI_KEY:-}" ;;
     custom-command) REPLY="${HAS_CUSTOM:-false}" ;;
     *)
       if [[ "${HAS_OAUTH:-false}" == "true" ]] || [[ "$use_metered" == "true" && "${HAS_CLAUDE_KEY:-false}" == "true" ]]; then
@@ -39,9 +46,12 @@ has_cred_for() {
   esac
 }
 
-code_prov="${CODE_PROV:-}"
-sec_prov="${SEC_PROV:-}"
-spec_prov="${SPEC_PROV:-}"
+read -r code_prov <<<"${CODE_PROV:-}"
+read -r sec_prov <<<"${SEC_PROV:-}"
+read -r spec_prov <<<"${SPEC_PROV:-}"
+code_prov="${code_prov,,}"
+sec_prov="${sec_prov,,}"
+spec_prov="${spec_prov,,}"
 
 prov_off "$code_prov"
 code_prov_off="$REPLY"
@@ -78,6 +88,6 @@ has_cred_for "$spec_prov"
 spec_has_cred="$REPLY"
 
 github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
-printf 'use-metered-api-keys=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nall-ai-disabled=%s\nswitch-flags=%s\n' \
+printf 'use-metered-api-keys=%s\ncode-has-primary-key=%s\nsec-has-primary-key=%s\nspec-has-primary-key=%s\ncode-claude-disabled=%s\nsec-claude-disabled=%s\nspec-claude-disabled=%s\nall-ai-disabled=%s\nswitch-flags=%s\n' \
   "$use_metered" "$code_has_cred" "$sec_has_cred" "$spec_has_cred" \
-  "$code_dis" "$sec_dis" "$all_ai_dis" "$switch_json" >>"$github_output"
+  "$code_dis" "$sec_dis" "$spec_dis" "$all_ai_dis" "$switch_json" >>"$github_output"

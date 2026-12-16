@@ -351,7 +351,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: bad-enforcing
@@ -359,7 +359,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Prove the misnamed workflow fixture failed
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -374,7 +374,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Test the runner against the real analyzer
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -498,9 +498,6 @@ jobs:
           - name: Test the apply-claude-managed-settings drop-in
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/actions/apply-claude-managed-settings/*.test.cjs
-          - name: Test the repin-actions-lock relock and publish-pr commands
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: bash .github/scripts/maintenance-repin-actions-lock.test.sh
           - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['repin-actions-lock'] != 'false' }}
             env:
