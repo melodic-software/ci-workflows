@@ -257,6 +257,39 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
     ${CSHARP_ASSERT}
     done:
     Cool();`,
+  AssertsInAFinallyAfterAGotoOutOfALoop: `try
+    {
+        foreach (var item in items)
+        {
+            if (item.Stop) goto done;
+        }
+    }
+    finally
+    {
+        ${CSHARP_ASSERT}
+    }
+    done:
+    Cool();`,
+  AssertsInAFinallyAfterAReturn: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  AssertsInAFinallyAfterACatchReturns: `try
+    {
+        Run();
+    }
+    catch (IOException)
+    {
+        return;
+    }
+    finally
+    {
+        ${CSHARP_ASSERT}
+    }`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -507,6 +540,26 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
     ${CSHARP_ASSERT}
     done:
     Cool();`,
+  JumpsFromATryPastTheAssertion: `try
+    {
+        if (cached) goto done;
+    }
+    finally
+    {
+        Cool();
+    }
+    ${CSHARP_ASSERT}
+    done:
+    Cool();`,
+  ReturnsFromATryBeforeTheAssertion: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        Cool();
+    }
+    ${CSHARP_ASSERT}`,
 };
 
 test("evaluateCantFailTests accepts C# assertions that always run", () => {

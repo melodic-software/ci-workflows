@@ -5,7 +5,16 @@
 
 import { maskCsharpLines } from "./cant-fail-csharp-mask.ts";
 
-type ScopeKind = "block" | "catch" | "else" | "fn" | "if" | "loop" | "switch";
+type ScopeKind =
+  | "block"
+  | "catch"
+  | "else"
+  | "finally"
+  | "fn"
+  | "if"
+  | "loop"
+  | "switch"
+  | "try";
 
 /** A block, or the body of an `if` or `else` that has no braces. */
 interface Scope {
@@ -28,6 +37,12 @@ interface Scope {
   skipped: boolean;
   /** Labels of forward `goto`s out of this scope; the scope runs again from the label. */
   readonly pendingLabels: Set<string>;
+  /** For a `try`, `catch` or `finally`: which `try` statement it belongs to. */
+  tryIndex: number | null;
+  /** The last `try` statement read in this scope, which a `catch` or `finally` continues. */
+  lastTry: number | null;
+  /** A `try` or `catch` whose `finally` asserts: every way out of it asserts. */
+  exitAsserts: boolean;
   /** The current statement, without the contents of its parentheses. */
   text: string;
   line: number;
@@ -56,6 +71,12 @@ interface Reader {
   returnLine: number | null;
   /** Labels read so far, which a `goto` jumps back to. */
   readonly labels: Set<string>;
+  /** `try` statements read so far. */
+  tries: number;
+  /** `try` statements whose `finally` asserts, from a first reading. */
+  readonly assertingFinally: ReadonlySet<number>;
+  /** `try` statements whose `finally` was read asserting in this reading. */
+  readonly finallyAsserted: Set<number>;
   /** First line of each forward `goto` that may leave the test before its first assertion. */
   readonly gotoLines: Map<string, number>;
 }
@@ -104,6 +125,9 @@ function createScope(
     asserts: false,
     skipped: false,
     pendingLabels: new Set(),
+    tryIndex: null,
+    lastTry: null,
+    exitAsserts: false,
     text: "",
     line: 0,
     parens: 0,
@@ -143,7 +167,13 @@ function markAsserts(from: Scope): void {
  * A block that hasn't asserted hands its unreached `goto` labels outward; a function never does.
  */
 function endStatement(scope: Scope, inner: Scope | null): void {
-  if (inner !== null && inner.kind !== "fn" && !inner.asserts) {
+  if (inner?.kind === "try") scope.lastTry = inner.tryIndex;
+  if (
+    inner !== null &&
+    inner.kind !== "fn" &&
+    !inner.asserts &&
+    !inner.exitAsserts
+  ) {
     for (const label of inner.pendingLabels) scope.pendingLabels.add(label);
   }
   if (inner?.kind === "else" && inner.earlierAssert && inner.asserts) {
@@ -168,6 +198,9 @@ function closeBrace(reader: Reader): void {
   const inner = reader.scope;
   if (inner.parent === null) return;
   reader.scope = inner.parent;
+  if (inner.kind === "finally" && inner.asserts && inner.tryIndex !== null) {
+    reader.finallyAsserted.add(inner.tryIndex);
+  }
   if (inner.isStatement) endStatement(inner.parent, inner);
 }
 
@@ -181,6 +214,7 @@ function classifyBrace(
   const text = scope.text.trimEnd();
   if (text === "do") return ["loop", true];
   if (text === "catch") return ["catch", true];
+  if (text === "try" || text === "finally") return [text, true];
   if (text !== scope.testedHead) {
     scope.testedHead = text;
     scope.isLocalFunction = LOCAL_FUNCTION_RE.test(text);
@@ -199,7 +233,18 @@ function openBrace(reader: Reader): void {
   const [kind, isStatement] = classifyBrace(scope, reader.previous);
   scope.body = null;
   scope.isDelegate = false;
-  reader.scope = createScope(kind, scope, reader.assertions, true, isStatement);
+  const inner = createScope(kind, scope, reader.assertions, true, isStatement);
+  if (kind === "try") {
+    inner.tryIndex = reader.tries;
+    reader.tries += 1;
+  } else if (kind === "catch" || kind === "finally") {
+    inner.tryIndex = scope.lastTry;
+  }
+  inner.exitAsserts =
+    kind !== "finally" &&
+    inner.tryIndex !== null &&
+    reader.assertingFinally.has(inner.tryIndex);
+  reader.scope = inner;
 }
 
 function isSkipped(scope: Scope): boolean {
@@ -224,10 +269,13 @@ function jumpTarget(
   return text === "break" ? scope.breaks : null;
 }
 
-/** Whether an assertion always runs on the way from `from` to a jump out of `target`. */
+/**
+ * Whether an assertion always runs on the way from `from` to a jump out of
+ * `target`: one already read, or a `finally` the jump leaves through.
+ */
 function assertsOnPath(from: Scope, target: Scope): boolean {
   for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
-    if (scope.asserts) return true;
+    if (scope.asserts || scope.exitAsserts) return true;
     if (scope === target) return false;
   }
   return false;
@@ -356,12 +404,25 @@ function earliestLine(lines: readonly number[]): number | null {
 /**
  * Reads one test method. A `return` in a lambda or local function only skips
  * the rest of that function, and `continue` or `break` the rest of its loop. An
- * `if` chain asserts when it ends in an `else` and every branch asserts.
+ * `if` chain asserts when it ends in an `else` and every branch asserts. A
+ * `finally` runs on every way out of its `try`, so when it asserts, a jump out
+ * of the `try` or a `catch` asserts too; a second reading applies that.
  */
 export function readCsharpFlow(
   lines: readonly string[],
   assertionRes: readonly RegExp[],
 ): CsharpFlow {
+  const first = readFlow(lines, assertionRes, new Set());
+  return first.finallyAsserted.size === 0
+    ? first.flow
+    : readFlow(lines, assertionRes, first.finallyAsserted).flow;
+}
+
+function readFlow(
+  lines: readonly string[],
+  assertionRes: readonly RegExp[],
+  assertingFinally: ReadonlySet<number>,
+): { readonly flow: CsharpFlow; readonly finallyAsserted: Set<number> } {
   const globalRes = assertionRes.map((re) => new RegExp(re.source, "gu"));
   const root = createScope("block", null, 0);
   const reader: Reader = {
@@ -374,6 +435,9 @@ export function readCsharpFlow(
     returnLine: null,
     labels: new Set(),
     gotoLines: new Map(),
+    tries: 0,
+    assertingFinally,
+    finallyAsserted: new Set(),
   };
   for (const [index, code] of maskCsharpLines(lines).entries()) {
     const raw = lines[index] ?? "";
@@ -383,7 +447,7 @@ export function readCsharpFlow(
     reader.line = index;
     readLine(reader, code, new Set(columns));
   }
-  return {
+  const flow = {
     assertions: reader.assertions,
     returnLine: earliestLine([
       ...(reader.returnLine === null ? [] : [reader.returnLine]),
@@ -391,4 +455,5 @@ export function readCsharpFlow(
     ]),
     alwaysAsserts: root.asserts,
   };
+  return { flow, finallyAsserted: reader.finallyAsserted };
 }
