@@ -332,6 +332,72 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
     }`,
   AssertsAfterAnUnbracedTryWithAnAssertingFinally: `if (warm) try { Run(); } finally { ${CSHARP_ASSERT} }
     ${CSHARP_ASSERT}`,
+  AssertsInAnOuterFinallyThatANestedFinallyMakesAssert: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        while (true)
+        {
+            try
+            {
+                if (done) break;
+                Run();
+            }
+            finally
+            {
+                ${CSHARP_ASSERT}
+            }
+        }
+    }`,
+  AssertsInAFinallyAfterAFilteredCatchReturns: `try
+    {
+        Run();
+    }
+    catch (IOException error) when (error.HResult == 1)
+    {
+        return;
+    }
+    finally
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  AssertsInAFinallyOfATryInsideACatch: `try
+    {
+        Run();
+    }
+    catch (IOException)
+    {
+        try
+        {
+            if (cached) return;
+        }
+        finally
+        {
+            ${CSHARP_ASSERT}
+        }
+    }
+    ${CSHARP_ASSERT}`,
+  AssertsInAFinallyOfATryInsideAFinally: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        try
+        {
+            Cool();
+        }
+        finally
+        {
+            ${CSHARP_ASSERT}
+        }
+    }`,
+  AssertsInAnUnbracedTryAndItsElse: `if (warm) try { Run(); } finally { ${CSHARP_ASSERT} }
+    else { ${CSHARP_ASSERT} }`,
+  AssertsInAnIfAndAnUnbracedTryInItsElse: `if (warm) { ${CSHARP_ASSERT} }
+    else try { Run(); } finally { ${CSHARP_ASSERT} }`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -633,6 +699,10 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
         Cool();
     }
     ${CSHARP_ASSERT}`,
+  AssertsOnlyInTheElseOfAnUnbracedTry: `if (warm) try { Run(); } finally { Cool(); }
+    else { ${CSHARP_ASSERT} }`,
+  AssertsInAnIfButNotTheUnbracedTryInItsElse: `if (warm) { ${CSHARP_ASSERT} }
+    else try { Run(); } finally { Cool(); }`,
 };
 
 test("evaluateCantFailTests accepts C# assertions that always run", () => {

@@ -423,16 +423,20 @@ function earliestLine(lines: readonly number[]): number | null {
  * the rest of that function, and `continue` or `break` the rest of its loop. An
  * `if` chain asserts when it ends in an `else` and every branch asserts. A
  * `finally` runs on every way out of its `try`, so when it asserts, a jump out
- * of the `try` or a `catch` asserts too; a second reading applies that.
+ * of the `try` or a `catch` asserts too; the method is read again until no
+ * further `finally` is found to assert.
  */
 export function readCsharpFlow(
   lines: readonly string[],
   assertionRes: readonly RegExp[],
 ): CsharpFlow {
-  const first = readFlow(lines, assertionRes, new Set());
-  return first.finallyAsserted.size === 0
-    ? first.flow
-    : readFlow(lines, assertionRes, first.finallyAsserted).flow;
+  let known: ReadonlySet<number> = new Set();
+  let reading = readFlow(lines, assertionRes, known);
+  while (reading.finallyAsserted.size > known.size) {
+    known = reading.finallyAsserted;
+    reading = readFlow(lines, assertionRes, known);
+  }
+  return reading.flow;
 }
 
 function readFlow(
