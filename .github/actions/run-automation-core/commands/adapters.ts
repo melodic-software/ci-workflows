@@ -29,7 +29,6 @@ import {
   parseCapabilityTier,
   parseCommandArray,
   parseEffortLevel,
-  parsePluginDirs,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
@@ -40,6 +39,7 @@ import {
   loadWorkspaceConfig,
   readOptionalPayload,
 } from "./shared.ts";
+import { pluginDirsForRun, runsTrustedOnly } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -167,8 +167,7 @@ async function handleInvokeAgentAdapter(
     meta.id === "custom-command" &&
     command &&
     command.length > 0 &&
-    (payload.trustedPromptsOnly === true ||
-      ctx.allowWorkspaceOverride === false)
+    runsTrustedOnly(ctx, payload)
   ) {
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
   }
@@ -202,7 +201,7 @@ async function handleInvokeAgentAdapter(
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);
-  const pluginDirs = parsePluginDirs(payload.pluginDirs);
+  const pluginDirs = pluginDirsForRun(ctx, payload, workingDir);
   const permissionMode =
     typeof payload.permissionMode === "string" && payload.permissionMode !== ""
       ? payload.permissionMode

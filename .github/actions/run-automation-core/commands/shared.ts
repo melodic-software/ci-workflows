@@ -354,12 +354,15 @@ export function assertTrustedCustomCommandBinary(
   const resolvedBinary = existsSync(binary)
     ? realpathSync(path.resolve(binary))
     : path.resolve(binary);
-  if (
-    resolvedBinary === baseWorkspace ||
-    resolvedBinary.startsWith(`${baseWorkspace}${path.sep}`)
-  ) {
+  if (liesInside(baseWorkspace, resolvedBinary)) {
     throw new Error(
       `trusted-only custom-command argv[0] must lie outside workspace: ${binary}`,
     );
   }
+}
+
+export function liesInside(directory: string, candidate: string): boolean {
+  return (
+    candidate === directory || candidate.startsWith(`${directory}${path.sep}`)
+  );
 }
