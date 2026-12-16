@@ -3,7 +3,7 @@
  * Zero filesystem, process, or network imports.
  */
 
-type ScopeKind = "block" | "else" | "fn" | "if" | "loop" | "switch";
+type ScopeKind = "block" | "catch" | "else" | "fn" | "if" | "loop" | "switch";
 
 /** A block, or the body of an `if` or `else` that has no braces. */
 interface Scope {
@@ -73,9 +73,10 @@ const HEADERS: readonly (readonly [RegExp, ScopeKind])[] = [
   [/^if ?\(\)$/u, "if"],
   [/^(?:await )?(?:for|foreach|while) ?\(\)$/u, "loop"],
   [/^switch ?\(\)$/u, "switch"],
-  [/^(?:await )?(?:using|lock|fixed|catch|when) ?\(\)$/u, "block"],
+  [/^(?:catch|when) ?\(\)$/u, "catch"],
+  [/^(?:await )?(?:using|lock|fixed) ?\(\)$/u, "block"],
 ];
-const KEYWORD_BLOCK_RE = /^(?:try|catch|finally|checked|unchecked|unsafe)?$/u;
+const KEYWORD_BLOCK_RE = /^(?:try|finally|checked|unchecked|unsafe)?$/u;
 const LOCAL_FUNCTION_RE =
   /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
 const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
@@ -168,12 +169,19 @@ function createScope(
   return scope;
 }
 
-/** An assertion also always runs in the scopes around it, up to a branch. */
+/** Bodies that run only on some paths: a branch, or a `catch` that runs on a throw. */
+const CONDITIONAL_KINDS: ReadonlySet<ScopeKind> = new Set([
+  "catch",
+  "else",
+  "if",
+]);
+
+/** An assertion also always runs in the scopes around it, up to a conditional body. */
 function markAsserts(from: Scope): void {
   for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
     if (scope.asserts || scope.skipped) return;
     scope.asserts = true;
-    if (scope.kind === "if" || scope.kind === "else") return;
+    if (CONDITIONAL_KINDS.has(scope.kind)) return;
   }
 }
 
@@ -213,6 +221,7 @@ function classifyBrace(
   if (previous === "=>" || scope.isDelegate) return ["fn", false];
   const text = scope.text.trimEnd();
   if (text === "do") return ["loop", true];
+  if (text === "catch") return ["catch", true];
   if (text !== scope.testedHead) {
     scope.testedHead = text;
     scope.isLocalFunction = LOCAL_FUNCTION_RE.test(text);
@@ -309,9 +318,7 @@ function closeParenthesis(reader: Reader): void {
 }
 
 function readCode(reader: Reader, ch: string): void {
-  if (ch !== "{" && ch !== ";" && reader.scope.body !== null) {
-    openUnbraced(reader);
-  }
+  if (ch !== "{" && reader.scope.body !== null) openUnbraced(reader);
   const { scope } = reader;
   if (ch === "{") openBrace(reader);
   else if (ch === ")") closeParenthesis(reader);

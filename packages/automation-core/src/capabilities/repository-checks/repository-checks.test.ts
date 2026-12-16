@@ -216,6 +216,16 @@ test("evaluateCantFailTests knows each kind of Shouldly call", () => {
 const CSHARP_ASSERT = "Assert.Equal(1, Read());";
 
 const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
+  AfterAnEmptyIf: `if (ready);
+    ${CSHARP_ASSERT}`,
+  InsideATryWithACatch: `try
+    {
+        ${CSHARP_ASSERT}
+    }
+    catch (IOException e)
+    {
+        Log(e);
+    }`,
   RetriesWithABackwardGoto: `retry:
     var r = Run();
     if (r.Transient) { goto retry; }
@@ -339,6 +349,26 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
+  OnlyInsideACatchAfterAnIf: `if (!Directory.Exists(dir))
+    {
+        Directory.CreateDirectory(dir);
+    }
+    try
+    {
+        Run(dir);
+    }
+    catch (IOException e)
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideABareCatch: `try { Run(); }
+    catch
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideAFilteredCatch: `try { Run(); }
+    catch (IOException e) when (e.HResult > 0) { ${CSHARP_ASSERT} }`,
+  OnlyInsideAnElseAfterAnEmptyIf: `if (ready); else { ${CSHARP_ASSERT} }`,
   ReturnsAfterAnAssertionInAnEarlierIf: `if (cached)
     {
         Assert.True(Warm());
