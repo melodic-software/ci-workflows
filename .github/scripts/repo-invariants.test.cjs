@@ -181,32 +181,63 @@ test("run-checks.yml downloads standards before every check that reads it", () =
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
-  const readerCount = Object.values(jobs).reduce(
-    (count, { steps }) => count + standardsReaders(steps).length,
+  const found = Object.fromEntries(
+    Object.entries(jobs).map(([id, { steps }]) => [
+      id,
+      standardsReaders(steps),
+    ]),
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      Object.entries(found).map(([id, { ownDownload }]) => [id, ownDownload]),
+    ),
+    {
+      "run-checks": ["max_file_lines", "osv_scanner"],
+      "run-repo-code-checks": ["static_analysis"],
+    },
+    "checks that start their own download are found",
+  );
+  const preWarmed = Object.values(found).reduce(
+    (count, { needPreWarm }) => count + needPreWarm.length,
     0,
   );
-  assert.ok(readerCount >= 7, "the checks that read standards are found");
+  assert.ok(preWarmed >= 7, "the checks that read standards are found");
 });
 
 function standardsReaders(steps) {
   const downloadAt = steps.findIndex(
     (s) => s.uses === "$/.github/actions/download-standards",
   );
+  const actionTexts = (step) =>
+    String(step.uses ?? "").startsWith("$/")
+      ? walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
+          .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
+          .map((file) => fs.readFileSync(file, "utf8"))
+      : [];
+  const downloadsItself = (step) =>
+    actionTexts(step).some((text) =>
+      /^\s*uses: \$\/\.github\/actions\/download-standards\s*$/mu.test(text),
+    );
   const readsStandards = (step) =>
-    String(step.uses ?? "").startsWith("$/") &&
-    walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
-      .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
-      .some((file) =>
-        fs.readFileSync(file, "utf8").includes("/download-standards/"),
-      );
+    downloadsItself(step) ||
+    actionTexts(step).some((text) => text.includes("/download-standards/"));
   const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
-  if (downloadAt === -1) {
-    assert.deepEqual(flat(steps).filter(readsStandards), []);
-    return [];
-  }
-  assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
-  const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
-  for (const { name, if: condition } of readers) {
+  const before =
+    downloadAt === -1 ? flat(steps) : flat(steps.slice(0, downloadAt));
+  const after = downloadAt === -1 ? [] : flat(steps.slice(downloadAt + 1));
+  assert.deepEqual(
+    before
+      .filter((s) => readsStandards(s) && !downloadsItself(s))
+      .map((s) => s.id),
+    [],
+  );
+  const ownDownload = [...before, ...after]
+    .filter(downloadsItself)
+    .map((step) => step.id);
+  const needPreWarm = after.filter(
+    (step) => readsStandards(step) && !downloadsItself(step),
+  );
+  for (const { name, if: condition } of needPreWarm) {
     const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
     assert.ok(match, `${name} names no input in its condition`);
     const [, input] = match;
@@ -216,7 +247,7 @@ function standardsReaders(steps) {
       name,
     );
   }
-  return readers;
+  return { ownDownload, needPreWarm };
 }
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
