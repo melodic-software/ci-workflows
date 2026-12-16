@@ -462,6 +462,7 @@ test("evaluateCantFailTests reads a return in a nested def as the def's own", ()
     "    def outer():",
     "        def inner():",
     "            return 1",
+    "",
     "        return inner()",
     "    assert outer()",
   ].join("\n");
