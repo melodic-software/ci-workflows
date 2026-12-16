@@ -417,6 +417,12 @@ def test_field_spans_lines():
         1)}"
     assert text
 
+def test_backslash_before_braces():
+    assert re.match(
+        rf'\\{{"{key}"', text
+    )
+    assert f"\\{x}" == "\\\\1"
+
 def test_dict_in_a_field():
     text = f"{ {1: 2}[1] + len("(") }"
     assert text

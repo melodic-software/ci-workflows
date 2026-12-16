@@ -58,7 +58,9 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
     inText.push(quote !== "");
     for (let col = 0; col < line.length; col += 1) {
       const ch = line[col] ?? "";
-      if (ch === "\\") {
+      const next = line[col + 1];
+      const beforeBrace = formatted && (next === "{" || next === "}");
+      if (ch === "\\" && !(quote !== "" && beforeBrace)) {
         joinsNextLine = col === line.length - 1;
         col += 1;
       } else if (quote !== "") {
