@@ -8,7 +8,7 @@ import {
   maskJsLiterals,
   skipJsRegexLiteral,
 } from "./cant-fail-patterns.ts";
-import { extractIndentedBlock, type PythonLayout } from "./cant-fail-python.ts";
+import { blockAssertionReader, type PythonLayout } from "./cant-fail-python.ts";
 
 function escapeRegexLiteral(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -139,6 +139,7 @@ export function collectPythonHelperPattern(
   assertionRe: RegExp,
 ): RegExp | null {
   const names: string[] = [];
+  const blockAsserts = blockAssertionReader(layout, assertionRe);
   for (let i = 0; i < layout.lines.length; i += 1) {
     const match =
       /^(\s*)(?:async\s+)?def\s+(?!test_)([A-Za-z_][A-Za-z0-9_]*)\s*\(/u.exec(
@@ -146,8 +147,7 @@ export function collectPythonHelperPattern(
       );
     if (!match) continue;
     const indent = (match[1] ?? "").length;
-    const block = extractIndentedBlock(layout, i, indent);
-    if (assertionRe.test(block.lines.join("\n"))) {
+    if (blockAsserts(i, indent)) {
       names.push(escapeRegexLiteral(match[2] ?? ""));
     }
   }

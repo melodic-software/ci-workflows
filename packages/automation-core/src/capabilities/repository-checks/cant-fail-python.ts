@@ -108,3 +108,83 @@ export function extractIndentedBlock(
     endIndex: bodyIndex + bodyLines.length - 1,
   };
 }
+
+/** Finds, for any start row, the first row at or after it whose value is at most a limit. */
+function firstAtMost(
+  values: readonly number[],
+): (from: number, limit: number) => number {
+  let size = 1;
+  while (size < values.length) size *= 2;
+  const tree = new Float64Array(2 * size).fill(Number.POSITIVE_INFINITY);
+  values.forEach((value, row) => {
+    tree[size + row] = value;
+  });
+  for (let node = size - 1; node > 0; node -= 1) {
+    tree[node] = Math.min(tree[2 * node] ?? 0, tree[2 * node + 1] ?? 0);
+  }
+  const find = (
+    node: number,
+    lo: number,
+    hi: number,
+    from: number,
+    limit: number,
+  ): number => {
+    if (hi <= from || (tree[node] ?? 0) > limit) return values.length;
+    if (hi - lo === 1) return lo;
+    const mid = (lo + hi) / 2;
+    const left = find(2 * node, lo, mid, from, limit);
+    return left < values.length
+      ? left
+      : find(2 * node + 1, mid, hi, from, limit);
+  };
+  return (from, limit) => find(1, 0, size, from, limit);
+}
+
+/**
+ * Whether the block under each `def` mentions `assertionRe`, read the way
+ * {@link extractIndentedBlock} reads it, in time that grows with the file and
+ * not with the number of nested blocks. `assertionRe` must not span lines.
+ */
+export function blockAssertionReader(
+  layout: PythonLayout,
+  assertionRe: RegExp,
+): (startIndex: number, defIndent: number) => boolean {
+  const rows = layout.lines.length;
+  const continued: boolean[] = [];
+  const indents: number[] = [];
+  const statementIndents: number[] = [];
+  const written = new Int32Array(rows + 1);
+  const pastDedent = new Int32Array(rows + 1);
+  for (let row = 0; row < rows; row += 1) {
+    const line = layout.lines[row] ?? "";
+    const trimmed = line.trim();
+    const isContinued = layout.continued[row] ?? false;
+    const indent =
+      trimmed !== "" && !trimmed.startsWith("#")
+        ? line.length - line.trimStart().length
+        : Number.POSITIVE_INFINITY;
+    const asWritten = assertionRe.test(line);
+    const afterText = isContinued
+      ? assertionRe.test(line.slice(layout.textEnd[row]))
+      : asWritten;
+    continued.push(isContinued);
+    indents.push(indent);
+    statementIndents.push(isContinued ? Number.POSITIVE_INFINITY : indent);
+    written[row + 1] = (written[row] ?? 0) + (asWritten ? 1 : 0);
+    pastDedent[row + 1] = (pastDedent[row] ?? 0) + (afterText ? 1 : 0);
+  }
+  const anyRow = firstAtMost(indents);
+  const statementRow = firstAtMost(statementIndents);
+  const anyIn = (counts: Int32Array, from: number, to: number): boolean =>
+    to > from && (counts[to] ?? 0) > (counts[from] ?? 0);
+  return (startIndex, defIndent) => {
+    if (continued[startIndex]) {
+      return anyIn(written, startIndex + 1, anyRow(startIndex + 1, defIndent));
+    }
+    let bodyIndex = startIndex + 1;
+    while (continued[bodyIndex]) bodyIndex += 1;
+    const end = statementRow(bodyIndex, defIndent);
+    const dedent = Math.min(anyRow(bodyIndex, defIndent), end);
+    return anyIn(written, bodyIndex, dedent) || anyIn(pastDedent, dedent, end);
+  };
+}

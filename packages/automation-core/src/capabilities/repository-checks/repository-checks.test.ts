@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { collectPythonHelperPattern } from "./cant-fail-extractors.ts";
-import { readPythonLayout } from "./cant-fail-python.ts";
+import { extractIndentedBlock, readPythonLayout } from "./cant-fail-python.ts";
 import {
   CODEPOINT_RULES,
   DEFAULT_PARALLEL_CHECK_IDS,
@@ -1231,6 +1231,75 @@ x
     "zero-assertion:test_helper_call_in_a_default:4",
     "zero-assertion:test_text_only:9",
   ]);
+});
+
+test("collectPythonHelperPattern reads helper bodies as test bodies are read", () => {
+  const source = `def wrapped_default(
+    x="assert",
+):
+    pass
+
+def text_past_a_dedent():
+    run("""
+x
+""", """
+assert y
+""")
+
+def list_past_a_dedent():
+    x = [
+1,
+]
+    assert x
+
+def past_a_comment():
+    x = 1
+# note
+    assert x
+
+s = """
+def in_a_string():
+    assert z
+"""
+`;
+  const layout = readPythonLayout(source.split("\n"));
+  const helpers = collectPythonHelperPattern(layout, /\bassert\b/u);
+  const asserting = [
+    "wrapped_default",
+    "text_past_a_dedent",
+    "list_past_a_dedent",
+    "past_a_comment",
+    "in_a_string",
+  ].filter((name) => helpers?.test(`${name}(`));
+  assert.deepEqual(asserting, [
+    "list_past_a_dedent",
+    "past_a_comment",
+    "in_a_string",
+  ]);
+  source.split("\n").forEach((line, row) => {
+    const match = /^(\s*)def /u.exec(line);
+    if (match === null) return;
+    const block = extractIndentedBlock(layout, row, (match[1] ?? "").length);
+    const name = /def (\w+)/u.exec(line)?.[1] ?? "";
+    assert.equal(
+      helpers?.test(`${name}(`) ?? false,
+      /\bassert\b/u.test(block.lines.join("\n")),
+      name,
+    );
+  });
+});
+
+test("evaluateCantFailTests reads nested helpers with a string that runs to the end in linear time", () => {
+  const defs = Array.from(
+    { length: 400 },
+    (_, k) => `${" ".repeat(k)}def h():`,
+  );
+  const content = `${[...defs, `${" ".repeat(400)}s = """`, "x"].join("\n")}${"\n".repeat(100_000)}"""\n`;
+  const before = process.threadCpuUsage();
+  evaluateCantFailTests([{ path: "tests/test_big.py", content }], "error");
+  const { user, system } = process.threadCpuUsage(before);
+  const cpuMs = (user + system) / 1000;
+  assert.ok(cpuMs < 1_000, `took ${cpuMs} ms of CPU time`);
 });
 
 test("collectPythonHelperPattern reads a file of reopened strings in linear time", () => {
