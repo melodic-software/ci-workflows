@@ -88,11 +88,13 @@ inputs:
     default: ''
   version:
     description: >-
-      Exact ShellCheck version to install. A move to a new minor, made by hand,
-      also changes actionlint's shellcheck-version and the ShellCheck versions
-      in docs/conventions/ecosystems/bash.yaml and yaml.yaml (tool-pin and
-      install-hint), and consumers' local ShellCheck pins, which follow this
-      minor line.
+      Exact ShellCheck version to install. The version-bump bot moves it
+      within its minor line together with actionlint's shellcheck-version and
+      the ShellCheck versions in docs/conventions/ecosystems/bash.yaml and
+      yaml.yaml (tool-pin and install-hint): the shellcheck group in
+      .github/version-bump/policy.yaml. A move to a new minor is made by hand
+      and changes the same places; consumers' local ShellCheck pins follow
+      this minor line.
     default: 0.11.0
   sha256:
     description: >-

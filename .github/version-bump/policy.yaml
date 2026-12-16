@@ -50,6 +50,32 @@ tools:
       - path: .inputs["shellcheck-sha256"].default
         digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
 
+  shellcheck-bash-convention:
+    class: third-party
+    group: shellcheck
+    line: major
+    file: docs/conventions/ecosystems/bash.yaml
+    version: '.["tool-pin"].shellcheck'
+    source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the shellcheck entry checks the archive CI installs.
+    fields:
+      - path: {regex: '^install-hint: "shellcheck ([0-9.]+) and shfmt '}
+        template: '{version}'
+
+  shellcheck-yaml-convention:
+    class: third-party
+    group: shellcheck
+    line: major
+    file: docs/conventions/ecosystems/yaml.yaml
+    version: '.["tool-pin"].shellcheck'
+    source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the shellcheck entry checks the archive CI installs.
+    fields:
+      - path: {regex: '^  shellcheck ([0-9.]+), yq \(mikefarah\)'}
+        template: '{version}'
+
   editorconfig-checker:
     class: third-party
     line: major
