@@ -36,17 +36,9 @@ from test_bump import (
 )
 
 JQ = {"type": "winget-pkgs", "package": "jqlang.jq"}
-
-
 JQ_182_DATE = dt.datetime(2026, 6, 20, 16, 0, 43, tzinfo=dt.UTC)
-
-
 JQ_182_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.2/16cd"
-
-
 JQ_181_CDN = "https://cdn.winget.microsoft.com/cache/manifests/j/jqlang/jq/1.8.1/16cd"
-
-
 INDEX_SCHEMA = (
     (
         "CREATE TABLE [metadata]([name] TEXT PRIMARY KEY NOT NULL, [value] TEXT NOT NULL)"
@@ -65,8 +57,6 @@ INDEX_SCHEMA = (
         " arp_min_version INT64, arp_max_version INT64)"
     ),
 )
-
-
 MANIFEST_CHANGES = [
     {"field": "Installers", "old": "x64, x86", "new": "arm64, x64, x86"},
     {"field": "Installer count", "old": "2", "new": "3"},
@@ -583,8 +573,6 @@ SECONDARY_LIMIT: Response = (
     {},
     '{"message":"gitmon refuses to schedule us: fail-fast:network"}',
 )
-
-
 COMMITS = "repos/microsoft/winget-pkgs/commits?path=manifests/j/jqlang/jq/1.8.2"
 
 

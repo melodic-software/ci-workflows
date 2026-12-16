@@ -1,4 +1,4 @@
-"""Unit tests for the version-bump engine: version classes, selection, pins, grouping and hooks.
+"""Unit tests for the version-bump engine: version classes, selection, checksums, pins, grouping, base branch, tool isolation and hooks.
 
 Also the fixtures the other bump-versions test files import.
 """
@@ -22,29 +22,16 @@ import sources
 from test_helpers import require_non_none as _require
 
 SCRIPT = Path(__file__).resolve().parent / "bump.py"
-
-
 _spec = importlib.util.spec_from_file_location("version_bump", SCRIPT)
-
-
+if _spec is None or _spec.loader is None:
+    raise ImportError(SCRIPT)
 bump = importlib.util.module_from_spec(_spec)
-
-
 sys.modules["version_bump"] = bump
-
-
 _spec.loader.exec_module(bump)
 
-
 POLICY = {"cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7}}
-
-
 THIRD = {"class": "third-party"}
-
-
 NOW = dt.datetime(2026, 11, 2, 12, tzinfo=dt.UTC)
-
-
 DISARMED = mock.Mock(returncode=0, stderr="")
 
 
@@ -70,8 +57,6 @@ def init_temp_git_repo(root: Path, files: dict[str, bytes] | None = None) -> str
 
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
-
-
 EACH_YAML: dict[str, Any] = {
     "file": str(WINGET / "records.yaml"),
     "each": ".packages.windows.winget",

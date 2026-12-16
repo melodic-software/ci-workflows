@@ -191,8 +191,6 @@ class StandardsCooldownTest(unittest.TestCase):
 
 
 REPO = SCRIPT.parents[3]
-
-
 OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
 
 
