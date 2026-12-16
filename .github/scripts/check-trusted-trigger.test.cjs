@@ -815,12 +815,16 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
   const step = wf.jobs["verify-trigger"].steps.find(
     (item) => item.id === "switches",
   );
-  assert.ok(step?.run);
+  assert.equal(step?.uses, "$/.github/actions/check-kill-switch");
+  const scriptPath = path.join(
+    __dirname,
+    "../actions/check-kill-switch/evaluate.sh",
+  );
 
   function evalSwitches(extraEnv) {
     const outPath = path.join(dir, `out-${Math.random()}`);
     fs.writeFileSync(outPath, "");
-    execFileSync("bash", ["-c", step.run], {
+    execFileSync("bash", [scriptPath], {
       env: {
         PATH: process.env.PATH,
         GITHUB_OUTPUT: outPath,
