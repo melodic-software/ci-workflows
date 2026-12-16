@@ -4,6 +4,7 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
@@ -261,12 +262,38 @@ function readRegularFile(filePath) {
 }
 
 /**
+ * Expand leading `~` and `$VAR` / `${VAR}` / `${VAR:-default}` references in a Ruff `extend` path
+ * using `env`, matching Ruff's `shellexpand` expansion behavior.
+ * @param {string} rawPath
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string}
+ */
+function expandExtendPath(rawPath, env) {
+  let expanded = rawPath;
+  if (expanded === "~" || /^~[/\\]/u.test(expanded)) {
+    const home = env.HOME || env.USERPROFILE || os.homedir();
+    if (home) expanded = `${home}${expanded.slice(1)}`;
+  }
+  return expanded.replace(
+    /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-?)(.*?))?\}|([A-Za-z_][A-Za-z0-9_]*))/gu,
+    (match, braced, op, fallback, bare) => {
+      const name = braced ?? bare;
+      const value = env[name];
+      if (op === ":-") return value ? value : fallback;
+      if (op === "-") return value !== undefined ? value : fallback;
+      return value !== undefined ? value : match;
+    },
+  );
+}
+
+/**
  * Return true if `configPath` (or any config it `extend`s) explicitly declares `target-version`.
  * @param {string} configPath
+ * @param {NodeJS.ProcessEnv} env
  * @param {Set<string>} [visited]
  * @returns {boolean}
  */
-function configDeclaresTargetVersion(configPath, visited = new Set()) {
+function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
   if (!configPath || visited.size >= MAX_EXTEND_DEPTH) return false;
   const resolved = path.resolve(configPath);
   if (visited.has(resolved)) return false;
@@ -280,8 +307,10 @@ function configDeclaresTargetVersion(configPath, visited = new Set()) {
   if (entries.get(`${prefix}target-version`)) return true;
   const extendRel = entries.get(`${prefix}extend`) ?? "";
   if (!extendRel) return false;
+  const expandedExtend = expandExtendPath(extendRel, env);
   return configDeclaresTargetVersion(
-    path.resolve(path.dirname(resolved), extendRel),
+    path.resolve(path.dirname(resolved), expandedExtend),
+    env,
     visited,
   );
 }
@@ -291,13 +320,14 @@ function configDeclaresTargetVersion(configPath, visited = new Set()) {
  * automatic `requires-python` discovery and the resolved config chain sets no `target-version`.
  * @param {string} rootDir
  * @param {string} configPath
+ * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
-function resolveRuffTargetVersion(rootDir, configPath) {
+function resolveRuffTargetVersion(rootDir, configPath, env) {
   if (!configPath) return "";
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   if (path.resolve(configPath) === path.resolve(repoPyproject)) return "";
-  if (configDeclaresTargetVersion(configPath)) return "";
+  if (configDeclaresTargetVersion(configPath, env)) return "";
   const pyproject = readRegularFile(repoPyproject);
   return pyproject === null ? "" : parseRequiresPythonTargetVersion(pyproject);
 }
@@ -370,7 +400,7 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
     ? ["ruff"]
     : ["uvx", `ruff@${PINNED_RUFF_VERSION}`];
   const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
-  const targetVersion = resolveRuffTargetVersion(rootDir, configPath);
+  const targetVersion = resolveRuffTargetVersion(rootDir, configPath, env);
   return { cmd, configPath, extendSelect, targetVersion };
 }
 

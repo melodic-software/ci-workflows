@@ -131,6 +131,41 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
       );
     }
 
+    const sharedBaseDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), "sa-ruff-ext-"),
+    );
+    try {
+      fs.writeFileSync(
+        path.join(sharedBaseDir, "base.toml"),
+        'target-version = "py310"\n[lint]\nselect = ["I"]\n',
+        "utf8",
+      );
+      for (const [extendSpec, customEnv] of [
+        [
+          `"$\{RUFF_BASE}/base.toml"`,
+          { ...process.env, RUFF_BASE: sharedBaseDir },
+        ],
+        [
+          '"$RUFF_BASE/base.toml"',
+          { ...process.env, RUFF_BASE: sharedBaseDir },
+        ],
+        ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
+      ]) {
+        fs.writeFileSync(
+          path.join(repoDir, "ruff.toml"),
+          `extend = ${extendSpec}\n`,
+          "utf8",
+        );
+        assert.equal(
+          resolveRuffInvocation(repoDir, "", customEnv).targetVersion,
+          "",
+          extendSpec,
+        );
+      }
+    } finally {
+      fs.rmSync(sharedBaseDir, { recursive: true, force: true });
+    }
+
     fs.rmSync(path.join(repoDir, ".github"), { recursive: true, force: true });
     fs.rmSync(path.join(repoDir, "ruff.toml"));
     fs.writeFileSync(
