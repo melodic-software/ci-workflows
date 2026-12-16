@@ -30,10 +30,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: maintenance-delete-stale-branches
-  cancel-in-progress: false
-
 jobs:
   select-stale-branches:
     name: Select Stale Branches

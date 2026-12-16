@@ -95,15 +95,14 @@ resolve_work_status_field_id() {
   gh api graphql \
     -f owner="$owner" \
     -f name="$repo_name" \
-    -f fieldName="$WORK_STATUS_FIELD_NAME" \
     -f query='query($owner: String!, $name: String!) {
       repository(owner: $owner, name: $name) {
         issueFields(first: 50) {
-          nodes { ... on IssueFieldSingleSelect { databaseId name } }
+          nodes { ... on IssueFieldSingleSelect { fullDatabaseId name } }
         }
       }
-    }' \
-    --jq '.data.repository.issueFields.nodes[] | select(.name == $fieldName) | .databaseId' 2>/dev/null || true
+    }' 2>/dev/null |
+    jq -r --arg fieldName "$WORK_STATUS_FIELD_NAME" '.data.repository.issueFields.nodes[] | select(.name == $fieldName) | .fullDatabaseId' 2>/dev/null || true
 }
 
 if [[ -z "$number" ]]; then

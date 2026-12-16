@@ -25,10 +25,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: maintenance-file-recurring-issues
-  cancel-in-progress: false
-
 jobs:
   file-recurring-issues:
     name: File Recurring Issues
