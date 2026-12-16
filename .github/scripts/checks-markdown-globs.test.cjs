@@ -66,6 +66,31 @@ test("markdown-extra-globs is an optional string and defaults empty", () => {
   assert.match(extraGlobs.description, /space-separated/iu);
 });
 
+test("checks that can load code from the repository run after all others", () => {
+  const { steps } = checks.jobs["run-checks"];
+  const checkSteps = steps
+    .slice(steps.findIndex((step) => step.parallel))
+    .filter(
+      (step) =>
+        step.parallel ||
+        (step["continue-on-error"] && step.id !== "emit-telemetry"),
+    );
+  assert.deepEqual(
+    checkSteps.map((step) => step.id ?? "parallel"),
+    [
+      "parallel",
+      "max_file_lines",
+      "policy_ratchets",
+      "markdown",
+      "static_analysis",
+    ],
+  );
+  assert.equal(
+    checkSteps[0].parallel.some((step) => step.id === "markdown"),
+    false,
+  );
+});
+
 test("the markdown step forwards globs and repeats the composite default", () => {
   assert.equal(markdownAction.inputs.globs.default, BASE_GLOB);
   assert.equal(

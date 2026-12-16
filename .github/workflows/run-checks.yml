@@ -285,15 +285,6 @@ jobs:
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
 
-          - name: Lint markdown
-            id: markdown
-            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/markdownlint
-            with:
-              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
-
           - name: Lint shell scripts
             id: shellcheck
             if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
@@ -374,6 +365,15 @@ jobs:
         with:
           config-path: ${{ inputs.config-path }}
           mode: ${{ inputs.policy-ratchets-mode }}
+
+      - name: Lint markdown
+        id: markdown
+        if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/markdownlint
+        with:
+          globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
 
       - name: Run static-analysis ratchets
         id: static_analysis
