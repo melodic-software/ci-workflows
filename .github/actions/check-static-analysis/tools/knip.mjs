@@ -25,7 +25,7 @@ import {
 
 const PINNED_KNIP_VERSION = "6.49.0";
 
-/** Files knip reads as its configuration, plus the explicit-config forms this action detects. */
+/** The files knip reads as its configuration. */
 const KNIP_CONFIG_FILES = [
   "knip.json",
   "knip.jsonc",
@@ -35,22 +35,30 @@ const KNIP_CONFIG_FILES = [
   "knip.js",
   "knip.config.ts",
   "knip.config.js",
-  "knip.config.mjs",
-  "knip.config.cjs",
 ];
+const CODE_CONFIG_PATTERN = /\.[jt]s$/u;
+/** Type-only imports and re-exports, which load nothing when the configuration runs. */
+const TYPE_ONLY_PATTERN =
+  /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
+/** Imports of Node's own modules, which the change can't edit. */
+const BUILTIN_IMPORT_PATTERN =
+  /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
+/** Anything else that loads a module. A word in a comment or string also counts. */
+const MODULE_LOAD_PATTERN = /\b(?:import|require)\b|\bfrom\s*["'`]/u;
 
 /**
- * The `knip` field of a `package.json`, serialized for comparison: `undefined` when the file
- * is absent or has no `knip` field, and `null` when it is not valid JSON.
- * @param {Buffer | string | null} content
+ * One field of a `package.json`, serialized for comparison: `undefined` when the file is
+ * absent or has no such field, and `null` when it is not valid JSON.
+ * @param {Buffer | null} content
+ * @param {"knip" | "type"} name
  * @returns {string | undefined | null}
  */
-function knipField(content) {
+function packageField(content, name) {
   if (content === null) return undefined;
   try {
     const pkg = JSON.parse(content.toString().replace(/^\uFEFF/u, ""));
     return JSON.stringify(
-      pkg && typeof pkg === "object" ? pkg.knip : undefined,
+      pkg && typeof pkg === "object" ? pkg[name] : undefined,
     );
   } catch {
     return null;
@@ -59,13 +67,14 @@ function knipField(content) {
 
 /** Marks a path that exists in the working tree but is not a regular file. */
 const NOT_A_REGULAR_FILE = Symbol("not a regular file");
+const DIRECTORY = Symbol("directory");
 
 /**
  * The bytes of `relPath` under `rootDir` as knip would read them, `null` when it is absent,
- * or {@link NOT_A_REGULAR_FILE}.
+ * {@link DIRECTORY}, or {@link NOT_A_REGULAR_FILE} for anything else.
  * @param {string} rootDir
  * @param {string} relPath
- * @returns {Buffer | null | typeof NOT_A_REGULAR_FILE}
+ * @returns {Buffer | null | typeof DIRECTORY | typeof NOT_A_REGULAR_FILE}
  */
 function workingFile(rootDir, relPath) {
   const abs = path.join(rootDir, relPath);
@@ -75,6 +84,7 @@ function workingFile(rootDir, relPath) {
   } catch {
     return null;
   }
+  if (stats.isDirectory()) return DIRECTORY;
   return stats.isFile() ? fs.readFileSync(abs) : NOT_A_REGULAR_FILE;
 }
 
@@ -93,21 +103,72 @@ function repoPrefix(rootDir) {
 }
 
 /**
+ * Whether a symbolic link leads to `rootDir` from the repository root, so that its files
+ * are not the ones the base branch has under the same path.
+ * @param {string} rootDir
+ * @param {string} prefix
+ * @returns {boolean}
+ */
+function isReachedThroughLink(rootDir, prefix) {
+  const depth = prefix.split("/").length - 1;
+  const top = path.resolve(rootDir, "../".repeat(depth));
+  return (
+    path.resolve(top, prefix) !== path.resolve(rootDir) ||
+    fs.lstatSync(top).isSymbolicLink()
+  );
+}
+
+/** @param {{ head: unknown; base: unknown }} file */
+function isChanged({ head, base }) {
+  return head instanceof Buffer && base instanceof Buffer
+    ? !head.equals(base)
+    : head !== base;
+}
+
+/**
+ * Whether a JavaScript or TypeScript knip configuration loads any module other than one of
+ * Node's own. Such a module could differ from the base branch, here or in the installed
+ * packages, without the configuration file itself changing.
+ * @param {readonly { name: string; head: unknown }[]} configs
+ * @returns {boolean}
+ */
+function loadsModules(configs) {
+  return configs.some(
+    ({ name, head }) =>
+      CODE_CONFIG_PATTERN.test(name) &&
+      head instanceof Buffer &&
+      MODULE_LOAD_PATTERN.test(
+        head
+          .toString()
+          .replace(TYPE_ONLY_PATTERN, " ")
+          .replace(BUILTIN_IMPORT_PATTERN, " "),
+      ),
+  );
+}
+
+/**
  * Why knip can't run here with the base branch's knip configuration, or `undefined` when
  * every file knip reads as its configuration, and the `knip` field of `package.json`, is
  * byte-for-byte as on the base branch. The working tree is compared, not the diff, so
- * renames, untracked files and other letter cases are all seen. Only these files are
- * compared: modules that a JavaScript or TypeScript configuration imports are not.
+ * renames, untracked files and other letter cases are all seen. A JavaScript or
+ * TypeScript configuration must also import nothing but Node's own modules and types,
+ * and the `type` field of `package.json`, which decides how it loads, must be unchanged.
  * @param {string} rootDir
  * @param {Record<string, any>} snapshot
  * @returns {string | undefined}
  */
 export function knipConfigChange(rootDir, snapshot) {
   const baseRef = snapshot.resolvedBaseRef;
-  if (!baseRef) return undefined;
+  if (!baseRef) {
+    return snapshot.baseRef
+      ? "the base branch reference could not be resolved"
+      : undefined;
+  }
   const prefix = repoPrefix(rootDir);
   if (prefix === null)
     return "the knip root could not be located in the repository";
+  if (isReachedThroughLink(rootDir, prefix))
+    return "the knip root is reached through a symbolic link";
   const read = (name) => ({
     name,
     head: workingFile(rootDir, name),
@@ -118,19 +179,22 @@ export function knipConfigChange(rootDir, snapshot) {
   if ([...configs, pkg].some(({ base }) => base === BASE_FILE_UNREADABLE)) {
     return "the base branch's knip configuration could not be read as regular files";
   }
-  const differs = configs
-    .filter(({ head, base }) =>
-      head instanceof Buffer && base instanceof Buffer
-        ? !head.equals(base)
-        : head !== base,
-    )
-    .map(({ name }) => name);
+  const differs = configs.filter(isChanged).map(({ name }) => name);
   if (differs.length > 0) return `this change edits ${differs.join(", ")}`;
-  if (pkg.head === NOT_A_REGULAR_FILE)
+  if (pkg.head === NOT_A_REGULAR_FILE || pkg.head === DIRECTORY)
     return "package.json is not a regular file";
-  const head = knipField(pkg.head);
-  return head === null || head !== knipField(pkg.base)
-    ? "this change edits the knip field of package.json"
+  const head = packageField(pkg.head, "knip");
+  if (head === null || head !== packageField(pkg.base, "knip"))
+    return "this change edits the knip field of package.json";
+  const usesCode = configs.some(
+    ({ name, head: content }) =>
+      content !== null && CODE_CONFIG_PATTERN.test(name),
+  );
+  if (!usesCode) return undefined;
+  if (packageField(pkg.head, "type") !== packageField(pkg.base, "type"))
+    return "this change edits the type field of package.json";
+  return loadsModules(configs)
+    ? "the knip configuration imports modules, so it is not run"
     : undefined;
 }
 
@@ -146,13 +210,10 @@ function hasExplicitKnipConfig(rootDir) {
     return true;
   }
   const pkgPath = path.join(rootDir, "package.json");
-  if (!fs.existsSync(pkgPath)) return false;
-  try {
-    const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
-    return Boolean(pkg && typeof pkg === "object" && "knip" in pkg);
-  } catch {
-    return false;
-  }
+  return (
+    fs.existsSync(pkgPath) &&
+    typeof packageField(fs.readFileSync(pkgPath), "knip") === "string"
+  );
 }
 
 /**
