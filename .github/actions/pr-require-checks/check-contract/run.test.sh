@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
@@ -327,7 +327,7 @@ expect_comment_body() {
   local payload="$calls/${key}.input.json"
   if [[ ! -f "$payload" ]]; then
     fail_case "expected a recorded request body for ${key}, none written" "$gh_log"
-  elif ! jq -r '.body' <"$payload" | grep -qF -- "$expected"; then
+  elif ! grep -qF -- "$expected" < <(jq -r '.body' <"$payload"); then
     fail_case "expected the ${key} body to contain '$expected', got:"
     jq -r '.body' <"$payload"
   fi

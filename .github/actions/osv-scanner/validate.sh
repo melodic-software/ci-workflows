@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 case "${FAIL_ON_VULN:-}" in
   true | false) ;;
