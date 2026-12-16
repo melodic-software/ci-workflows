@@ -469,14 +469,18 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
     `fixes ${"a".repeat(100)}/${"a".repeat(100)} `,
   ];
   for (const unit of units) {
-    const started = process.hrtime.bigint();
+    const before = process.threadCpuUsage();
     await fetchMetaWithClosingIssues(
       t,
       async () => UNREADABLE_CLOSING_ISSUES,
       unit.repeat(Math.ceil(65536 / unit.length)),
     );
-    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
-    assert.ok(elapsedMs < 2000, `${JSON.stringify(unit)} took ${elapsedMs} ms`);
+    const { user, system } = process.threadCpuUsage(before);
+    const cpuMs = (user + system) / 1000;
+    assert.ok(
+      cpuMs < 2000,
+      `${JSON.stringify(unit)} took ${cpuMs} ms of CPU time`,
+    );
   }
 });
 

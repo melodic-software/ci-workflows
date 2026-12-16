@@ -17,7 +17,7 @@ Commands:
   trace            Correlated W3C trace timeline query (Issue -> Lane -> PR -> Merge)
   worktree-audit   Strictly read-only git worktree audit
   dashboard        Render self-contained HTML dashboard (file, stdout, or --serve)
-  serve | daemon   Run event-driven multi-repo daemon + 127.0.0.1 Web UI
+  serve | daemon   Run event-driven multi-repo daemon + loopback (127.0.0.1 / ::1) Web UI
 
 Options:
   --json                 Schema-versioned JSON output (default)
@@ -28,8 +28,8 @@ Options:
   --token-cmd <cmd>      Command returning a GitHub token on stdout (no shell interpolation)
   --input <path>         Canonical snapshot, KPI rollup, or JSONL input for dashboard
   --output <path>        Output HTML file path for dashboard (default: stdout)
-  --serve                Serve live dashboard on loopback (127.0.0.1 only)
-  --bind <addr>          Loopback bind host alias for dashboard --serve (127.0.0.1)
+  --serve                Serve live dashboard on loopback (127.0.0.1 or ::1 only)
+  --bind <addr>          Loopback bind host alias for dashboard --serve (127.0.0.1 or ::1)
   --title <text>         Custom title for rendered HTML dashboard
   --theme <mode>         Dashboard theme: auto, dark, or light (default: auto)
   --snapshot <path>      Pre-recorded RepoSnapshotInput[] JSON file (offline)
@@ -43,12 +43,15 @@ Options:
   --entity-id <id>       Filter trace command by entity id
   --pr <number>          Shorthand for --entity-kind pr --entity-id <number>
   --issue <number>       Shorthand for --entity-kind issue --entity-id <number>
-  --host <addr>          Loopback bind host for serve/daemon (127.0.0.1 only)
+  --host <addr>          Loopback bind host for serve/daemon (127.0.0.1 or ::1 only)
   --port <n>             HTTP port for serve/daemon (default: 0; dashboard --serve default: 8775)
   --interval <sec>       Live refresh poll interval in seconds (default: 60)
   --interval-ms <n>      Live refresh poll interval in milliseconds (overrides default)
   --budget-reserve <n>   Skip collection while fewer GitHub API requests remain this hour (default: 2000)
   --since <iso>          Ignore workflow runs, artifacts, and merged PRs before ISO-8601 cutover timestamp
+  --events-file <path>   Tail lifecycle-event JSONL file onto /api/events and /api/runs
+  --artifacts-dir <dir>  Directory of per-run transcripts and run-result JSON artifacts
+  --hil-repo <owner/repo> Allow HIL dispatch/signal routes for repository (repeatable)
   --once                 Run one monitor cycle and exit (for serve/daemon/dashboard --serve)
   -h, --help             Show help
   -v, --version          Show version
@@ -167,6 +170,9 @@ export function parseMonitorCliArgs(argv: readonly string[]) {
       "budget-reserve": { type: "string" },
       "perf-budget-ms": { type: "string" },
       since: { type: "string" },
+      "events-file": { type: "string" },
+      "artifacts-dir": { type: "string" },
+      "hil-repo": { type: "string", multiple: true },
       once: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
       version: { type: "boolean", short: "v", default: false },

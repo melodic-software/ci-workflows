@@ -15,17 +15,45 @@ const ciWorkflow = read(".github/workflows/pr-require-checks.yml");
 const windowsFixtureTest = read(
   "fixtures/go/windows-race/windows_race_test.go",
 );
+const linuxValidateScript = read(
+  ".github/actions/validate-go-paths/validate-paths.sh",
+);
 const windowsValidateScript = read(
   ".github/actions/validate-go-paths/validate-paths.ps1",
+);
+const linuxInstallScript = read(
+  ".github/actions/install-golangci-lint/install-linux.sh",
 );
 const windowsInstallScript = read(
   ".github/actions/install-golangci-lint/install-windows.ps1",
 );
+const linuxRunGolangci = read(".github/actions/run-go-checks/run-golangci.sh");
+const windowsRunGolangci = read(
+  ".github/actions/run-go-checks/run-golangci.ps1",
+);
+const gofmtScript = read(".github/actions/run-go-checks/check-gofmt.sh");
+const modTidyScript = read(".github/actions/run-go-checks/check-mod-tidy.sh");
+const windowsRaceScript = read(
+  ".github/actions/run-go-checks/verify-windows-race.ps1",
+);
+const govulnAction = read(".github/actions/run-govulncheck/action.yml");
+const govulnInstallScript = read(".github/actions/run-govulncheck/install.sh");
+const govulnScanScript = read(".github/actions/run-govulncheck/scan.sh");
 const guard = read(".github/actions/govulncheck/sarif-guard.sh");
 const combinedGoSurface = [
   workflow,
+  linuxValidateScript,
   windowsValidateScript,
+  linuxInstallScript,
   windowsInstallScript,
+  linuxRunGolangci,
+  windowsRunGolangci,
+  gofmtScript,
+  modTidyScript,
+  windowsRaceScript,
+  govulnAction,
+  govulnInstallScript,
+  govulnScanScript,
   guard,
 ].join("\n");
 
@@ -78,18 +106,25 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
   assert.equal(golangciSums.length, 2);
   for (const sum of golangciSums) assert.match(sum, /^[0-9a-f]{64}$/u);
   assert.notEqual(golangciSums[0], golangciSums[1]);
-  assert.match(workflow, /golangci-lint-\$\{version\}-linux-amd64\.tar\.gz/u);
+  assert.match(
+    linuxInstallScript,
+    /golangci-lint-\$\{version\}-linux-amd64\.tar\.gz/u,
+  );
   assert.match(
     windowsInstallScript,
     /golangci-lint-\$version-windows-amd64\.zip/u,
   );
-  assert.match(workflow, /sha256sum --check --strict/u);
+  assert.match(linuxInstallScript, /_shared\/install-release\.sh/u);
+  assert.match(linuxInstallScript, /SHA256="\$GOLANGCI_LINT_SHA256"/u);
   assert.match(windowsInstallScript, /Get-FileHash[^\n]+SHA256/u);
   assert.equal(occurrences(combinedGoSurface, /version --short/gu), 2);
-  assert.equal(occurrences(workflow, /config verify --config/gu), 2);
-  assert.equal(occurrences(workflow, /--issues-exit-code=42/gu), 2);
-  assert.equal(occurrences(workflow, /--max-issues-per-linter=0/gu), 2);
-  assert.equal(occurrences(workflow, /--max-same-issues=0/gu), 2);
+  assert.equal(occurrences(combinedGoSurface, /config verify --config/gu), 2);
+  assert.equal(occurrences(combinedGoSurface, /--issues-exit-code=42/gu), 2);
+  assert.equal(
+    occurrences(combinedGoSurface, /--max-issues-per-linter=0/gu),
+    2,
+  );
+  assert.equal(occurrences(combinedGoSurface, /--max-same-issues=0/gu), 2);
   assert.doesNotMatch(combinedGoSurface, /\bstaticcheck\b/iu);
   assert.doesNotMatch(workflow, /@(?:main|master|v\d+)\b/u);
   assert.equal(
@@ -118,31 +153,30 @@ test("comment-lint: false skips the comment lint, which runs before the change's
   const last = linux.at(-1);
   assert.equal(
     last.if,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}",
+    `\${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}`,
     "the last check-linux step must fail the job on a comment-lint failure",
   );
   assert.match(last.run, /^ *exit 1$/mu);
 });
 
 test("approved native tests and module hygiene stay blocking", () => {
-  assert.match(workflow, /gofmt -l/u);
+  assert.match(gofmtScript, /gofmt -l/u);
   assert.match(
-    workflow,
+    modTidyScript,
     /go\.sum must be a regular reviewed file when present/u,
   );
-  assert.match(workflow, /GOWORK=off go mod tidy -diff/u);
+  assert.match(modTidyScript, /GOWORK=off go mod tidy -diff/u);
   assert.match(
-    workflow,
+    modTidyScript,
     /go mod tidy -diff execution failed with status \$status/u,
   );
-  assert.doesNotMatch(workflow, /-modfile="\$alternate_mod"/u);
+  assert.doesNotMatch(combinedGoSurface, /-modfile="\$alternate_mod"/u);
   assert.match(workflow, /go mod verify/u);
   assert.equal(
     occurrences(workflow, /go test -race -count=1 -timeout=10m \.\/\.\.\./gu),
     2,
   );
-  assert.match(workflow, /--print-file-name libsynchronization\.a/u);
+  assert.match(windowsRaceScript, /--print-file-name libsynchronization\.a/u);
   assert.match(workflow, /CC: gcc/u);
   assert.match(workflow, /CGO_ENABLED: '1'/u);
   assert.doesNotMatch(workflow, /go test -count=1/u);
@@ -169,17 +203,17 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
     workflow,
     /GOVULNCHECK_MODULE_SUM: h1:4MQBuhmXbz2uepNJrf3v\+aaZLGDqw1JluwYboegA1qg=/u,
   );
-  assert.match(workflow, /GOPROXY: https:\/\/proxy\.golang\.org/u);
-  assert.match(workflow, /GOSUMDB: sum\.golang\.org/u);
-  assert.match(workflow, /go mod download -json/u);
+  assert.match(govulnAction, /GOPROXY: https:\/\/proxy\.golang\.org/u);
+  assert.match(govulnAction, /GOSUMDB: sum\.golang\.org/u);
+  assert.match(govulnInstallScript, /go mod download -json/u);
   assert.match(
-    workflow,
+    govulnInstallScript,
     /go install "\$\{module\}\/cmd\/govulncheck@\$\{version\}"/u,
   );
-  assert.match(workflow, /go version -m "\$binary"/u);
-  assert.match(workflow, /timeout --signal=TERM --kill-after=30s 10m/u);
+  assert.match(govulnInstallScript, /go version -m "\$binary"/u);
+  assert.match(govulnScanScript, /timeout --signal=TERM --kill-after=30s 10m/u);
   assert.match(
-    workflow,
+    govulnScanScript,
     /-db=https:\/\/vuln\.go\.dev -format=sarif \.\/\.\.\./u,
   );
 });
@@ -195,10 +229,8 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
     (step) => step.id === "install-golangci",
   );
   assert.equal(installStep?.uses, "$/.github/actions/install-golangci-lint");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(installStep?.with?.version, "${{ env.GOLANGCI_LINT_VERSION }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(installStep?.with?.sha256, "${{ env.GOLANGCI_LINT_SHA256 }}");
+  assert.equal(installStep?.with?.version, `\${{ env.GOLANGCI_LINT_VERSION }}`);
+  assert.equal(installStep?.with?.sha256, `\${{ env.GOLANGCI_LINT_SHA256 }}`);
 
   const govulnSteps = parsed.jobs.govulncheck.steps;
   const classifyStep = govulnSteps.find(
@@ -207,18 +239,12 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
   assert.equal(classifyStep?.uses, "$/.github/actions/govulncheck");
   assert.equal(
     classifyStep?.with?.["exit-code"],
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.govulncheck.outputs.exit-code }}",
+    `\${{ steps.govulncheck.outputs.exit-code }}`,
   );
   assert.equal(
     classifyStep?.with?.sarif,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.govulncheck.outputs.sarif }}",
+    `\${{ steps.govulncheck.outputs.sarif }}`,
   );
-  assert.equal(
-    classifyStep?.with?.version,
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ env.GOVULNCHECK_VERSION }}",
-  );
+  assert.equal(classifyStep?.with?.version, `\${{ env.GOVULNCHECK_VERSION }}`);
   assert.match(guard, /^#!\/usr\/bin\/env bash$/mu);
 });

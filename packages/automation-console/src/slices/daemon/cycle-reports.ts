@@ -5,9 +5,9 @@
 
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type { RepoSnapshotInput } from "../../shared/types.ts";
-import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
-import { computeFleetStatus } from "../status/index.mjs";
-import { queryTraces } from "../trace/index.mjs";
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import { queryTraces } from "../trace/index.ts";
 import { computeMainRedBreakdown } from "./main-branch-red.ts";
 
 const MAX_HISTORY_ROLLUPS = 24;

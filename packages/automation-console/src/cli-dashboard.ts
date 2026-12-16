@@ -6,13 +6,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { readJsonlRecords } from "@melodic-software/automation-core";
 import type { CollectionConfig } from "./cli-args.ts";
 import {
   loadDashboardInputPayload,
   parseDashboardPort,
   parseDashboardTheme,
 } from "./cli-dashboard-input.ts";
+import {
+  bridgeDaemonEventsToSse,
+  buildLiveServerExtensions,
+} from "./cli-live-events.ts";
 import { escapeTableCell, formatSchemaJson } from "./shared/ndjson-format.ts";
 import type {
   AutomationDashboardInput,
@@ -20,22 +23,23 @@ import type {
   MonitoredRepoConfig,
   RepoSnapshotInput,
 } from "./shared/types.ts";
-import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
+import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   createMonitorDaemon,
   filterRecordsSince,
   parseSinceCutoff,
+  readJsonlRecords,
   resolveDefaultArtifactCachePath,
-} from "./slices/daemon/index.mjs";
+} from "./slices/daemon/index.ts";
 import {
   AUTOMATION_LIFECYCLE_STAGES,
   normalizeDashboardSnapshot,
   renderAutomationDashboardHtml,
-} from "./slices/dashboard/index.mjs";
-import { computeFleetStatus } from "./slices/status/index.mjs";
-import { queryTraces } from "./slices/trace/index.mjs";
-import { startDashboardServer } from "./slices/web-ui/index.mjs";
+} from "./slices/dashboard/index.ts";
+import { computeFleetStatus } from "./slices/status/index.ts";
+import { queryTraces } from "./slices/trace/index.ts";
+import { startDashboardServer } from "./slices/web-ui/index.ts";
 
 export interface RunDashboardCliOptions {
   readonly inputPath?: string;
@@ -67,6 +71,9 @@ export interface RunDashboardCliOptions {
   readonly fetchImpl?: typeof fetch;
   readonly token?: string | null;
   readonly cacheFilePath?: string | null;
+  readonly lifecycleEventsPath?: string | undefined;
+  readonly runArtifactsDir?: string | undefined;
+  readonly hilRepos?: readonly string[] | undefined;
 }
 
 export interface DashboardCliResult {
@@ -74,6 +81,18 @@ export interface DashboardCliResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly close?: () => Promise<void>;
+}
+
+async function finalizeServeResult(
+  once: boolean,
+  stdout: string,
+  close: () => Promise<void>,
+): Promise<DashboardCliResult> {
+  if (once) {
+    await close();
+    return { exitCode: 0, stdout, stderr: "" };
+  }
+  return { exitCode: 0, stdout, stderr: "", close };
 }
 
 /**
@@ -152,12 +171,17 @@ export async function runDashboardCommand(
         updateCollection: (change) => {
           daemon.updateSettings(change);
         },
+        ...buildLiveServerExtensions(opts),
       });
     } catch (error) {
       daemon.stop();
       throw error;
     }
 
+    const unbridgeEvents = bridgeDaemonEventsToSse(
+      daemon.events,
+      server.publishEvent,
+    );
     if (!opts.once) {
       void daemon.start().catch((error: unknown) => {
         const message = daemon.recordError(error);
@@ -171,6 +195,7 @@ export async function runDashboardCommand(
     const close = async (): Promise<void> => {
       if (closed) return;
       closed = true;
+      unbridgeEvents();
       await server.close();
       daemon.stop();
     };
@@ -198,11 +223,7 @@ export async function runDashboardCommand(
       ? `Repository automation live dashboard at ${escapeTableCell(server.url)} (refresh ${Math.round(pollIntervalMs / 1000)}s)\n`
       : formatSchemaJson(payload, { ndjson: opts.ndjson });
 
-    if (opts.once) {
-      await close();
-      return { exitCode: 0, stdout, stderr: "" };
-    }
-    return { exitCode: 0, stdout, stderr: "", close };
+    return finalizeServeResult(opts.once, stdout, close);
   }
 
   const renderOptions: AutomationDashboardOptions = {
@@ -329,6 +350,7 @@ export async function runDashboardCommand(
         ...renderOptions,
         apiStateUrl: "/api/state",
       },
+      ...buildLiveServerExtensions(opts),
     });
     const payload = {
       kind: "dashboard-serve",
@@ -342,16 +364,7 @@ export async function runDashboardCommand(
     const stdout = opts.pretty
       ? `Repository automation dashboard preview at ${escapeTableCell(server.url)}\n`
       : formatSchemaJson(payload, { ndjson: opts.ndjson });
-    if (opts.once) {
-      await server.close();
-      return { exitCode: 0, stdout, stderr: "" };
-    }
-    return {
-      exitCode: 0,
-      stdout,
-      stderr: "",
-      close: () => server.close(),
-    };
+    return finalizeServeResult(opts.once, stdout, () => server.close());
   }
 
   const html = renderAutomationDashboardHtml(normalized, renderOptions);

@@ -94,7 +94,7 @@ annotate_findings() {
     done
     decoded+="$remainder"
     [[ -n "$decoded" && "$decoded" != *\\* ]] || return 1
-    if printf '%s' "$decoded" | LC_ALL=C grep -q '[[:cntrl:]]'; then
+    if LC_ALL=C grep -q '[[:cntrl:]]' <<<"$decoded"; then
       return 1
     fi
 

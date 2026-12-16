@@ -3,20 +3,20 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { readJsonlRecords } from "@melodic-software/automation-core";
 import type { KpiRollup } from "./shared/kpi-types.ts";
 import type {
   AutomationDashboardInput,
   DashboardTheme,
   RepoSnapshotInput,
 } from "./shared/types.ts";
-import { analyzeBottlenecks } from "./slices/bottlenecks/index.mjs";
+import { analyzeBottlenecks } from "./slices/bottlenecks/index.ts";
 import {
   computeMainRedBreakdown,
   filterRecordsSince,
-} from "./slices/daemon/index.mjs";
-import { computeFleetStatus } from "./slices/status/index.mjs";
-import { queryTraces } from "./slices/trace/index.mjs";
+  readJsonlRecords,
+} from "./slices/daemon/index.ts";
+import { computeFleetStatus } from "./slices/status/index.ts";
+import { queryTraces } from "./slices/trace/index.ts";
 
 const DEFAULT_DASHBOARD_SERVE_PORT = 8775;
 const MAX_TCP_PORT = 65535;

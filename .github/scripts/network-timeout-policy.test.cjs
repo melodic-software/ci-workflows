@@ -21,7 +21,7 @@ test("immutable release assets have a bounded exponential retry budget", () => {
   for (const [name, content, expected] of [
     ["zizmor", read(".github/workflows/pr-audit-workflows.yml"), 0],
     ["standards sync", read(".github/workflows/sync-standards.yml"), 0],
-    ["go quality linux", read(".github/workflows/pr-run-checks-go.yml"), 1],
+    ["go quality linux", read(".github/workflows/pr-run-checks-go.yml"), 0],
     [
       "go quality windows",
       read(".github/actions/install-golangci-lint/install-windows.ps1"),
@@ -167,6 +167,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
   }
   assert.deepEqual(cachedActions.sort(), [
     "actionlint",
+    "check-yaml-format",
     "editorconfig-checker",
     "gitleaks",
     "lychee-offline",
