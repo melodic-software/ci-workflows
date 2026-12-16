@@ -86,7 +86,9 @@
               "powershell",
               "markdown",
               "yaml",
-              "rust"
+              "rust",
+              "dockerfile",
+              "toml"
             ]
           }
         },
@@ -113,7 +115,11 @@
                   "vulture",
                   "actionlint",
                   "zizmor",
-                  "gitleaks"
+                  "gitleaks",
+                  "ty",
+                  "hadolint",
+                  "yamllint",
+                  "tombi"
                 ]
               }
             },
@@ -122,6 +128,30 @@
               "additionalProperties": { "type": "boolean" }
             }
           ]
+        },
+        "staticAnalysis": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "enum": ["auto", "enforcing", "advisory"] },
+            "tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "osv-scanner": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "biome": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "ruff": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "golangci": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "knip": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "vulture": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "ast-grep": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "ty": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "hadolint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "yamllint": { "$ref": "#/$defs/staticAnalysisToolConfig" },
+                "tombi": { "$ref": "#/$defs/staticAnalysisToolConfig" }
+              }
+            }
+          }
         },
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
@@ -691,6 +721,15 @@
             }
           }
         }
+      }
+    },
+    "staticAnalysisToolConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "mode": { "enum": ["auto", "enforcing", "advisory"] },
+        "includePlugins": { "type": "boolean" }
       }
     }
   }

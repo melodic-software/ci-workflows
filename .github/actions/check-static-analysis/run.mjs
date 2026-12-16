@@ -70,6 +70,68 @@ function loadRatchetConfigDocument(rootDir, configPath) {
   return out;
 }
 
+/** @param {Record<string, any>} checks */
+function extractAutomationToolsMap(checks) {
+  /** @type {Record<string, { readonly enabled?: boolean; readonly mode?: "auto" | "enforcing" | "advisory"; readonly includePlugins?: boolean }>} */
+  const tools = {};
+  if (
+    checks.tools &&
+    typeof checks.tools === "object" &&
+    !Array.isArray(checks.tools)
+  ) {
+    for (const [tool, flag] of Object.entries(checks.tools)) {
+      if (typeof flag === "boolean") tools[tool] = { enabled: flag };
+    }
+  }
+  const saTools = checks.staticAnalysis?.tools;
+  if (!saTools || typeof saTools !== "object") return tools;
+  for (const [tool, entry] of Object.entries(saTools)) {
+    if (!entry || typeof entry !== "object") continue;
+    const mode = normalizeModeValue(entry.mode);
+    tools[tool] = {
+      ...(tools[tool] ?? {}),
+      ...(typeof entry.enabled === "boolean" ? { enabled: entry.enabled } : {}),
+      ...(mode ? { mode } : {}),
+      ...(typeof entry.includePlugins === "boolean"
+        ? { includePlugins: entry.includePlugins }
+        : {}),
+    };
+  }
+  return tools;
+}
+
+/** @param {string} rootDir @param {string | undefined} configPath */
+function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
+  const candidates = configPath
+    ? [configPath]
+    : ["automation.json", ".github/automation.json"];
+  for (const candidate of candidates) {
+    const abs = path.resolve(rootDir, candidate);
+    if (!fs.existsSync(abs)) continue;
+    const checks = JSON.parse(fs.readFileSync(abs, "utf8"))?.checks;
+    if (!checks || typeof checks !== "object") return { tools: {} };
+    return {
+      mode: normalizeModeValue(checks.staticAnalysis?.mode),
+      tools: extractAutomationToolsMap(checks),
+    };
+  }
+  return { tools: {} };
+}
+
+/** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
+function parseDetectResults(raw) {
+  if (!raw) return {};
+  if (typeof raw === "object") return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
 /** @param {string | undefined} raw @returns {"enforcing" | "advisory" | undefined} */
 function normalizeExplicitMode(raw) {
   const trimmed = String(raw || "").trim();
@@ -136,11 +198,18 @@ function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
   const ratchetCfg = shared.ratchetDoc[tool] ?? {};
+  const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
   const mode =
     normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
-    normalizeExplicitMode(shared.opts.mode) ??
+    autoToolCfg.mode ??
     ratchetCfg.mode ??
+    normalizeExplicitMode(shared.opts.mode) ??
+    shared.automationCfg.mode ??
     "auto";
+  const includePlugins =
+    tool === "biome" && typeof autoToolCfg.includePlugins === "boolean"
+      ? shared.includePlugins && autoToolCfg.includePlugins
+      : shared.includePlugins;
   try {
     return runner({
       rootDir: shared.rootDir,
@@ -149,7 +218,7 @@ function executeBatchTool(tool, shared) {
       maxFindings: ratchetCfg.maxFindings,
       snapshot: shared.snapshot,
       standardsDir: shared.standardsDir,
-      includePlugins: shared.includePlugins,
+      includePlugins,
       actionDir: ACTION_DIR,
     });
   } catch (error) {
@@ -169,8 +238,19 @@ export function runStaticAnalysisBatch(opts) {
     rootDir,
     opts.ratchetConfig || ".github/static-analysis-ratchets.json",
   );
+  const automationCfg = loadAutomationStaticAnalysisConfig(
+    rootDir,
+    opts.configPath,
+  );
+  const detectResults = parseDetectResults(opts.detectResults);
+  const enabledTools = opts.tools.filter((tool) => {
+    const detected = detectResults[tool];
+    if (detected === false || detected === "false") return false;
+    if (automationCfg.tools[tool]?.enabled === false) return false;
+    return true;
+  });
   const snapshot =
-    opts.tools.length > 0
+    enabledTools.length > 0
       ? createRepoSnapshot(rootDir, opts.baseRef || "")
       : null;
   const standardsDir = (opts.standardsDir || "").trim();
@@ -180,12 +260,13 @@ export function runStaticAnalysisBatch(opts) {
   /** @type {Record<string, any>} */
   const resultsByTool = {};
   let allOk = true;
-  for (const tool of opts.tools) {
+  for (const tool of enabledTools) {
     const result = executeBatchTool(tool, {
       opts,
       rootDir,
       env,
       ratchetDoc,
+      automationCfg,
       snapshot,
       standardsDir,
       includePlugins,
@@ -193,7 +274,12 @@ export function runStaticAnalysisBatch(opts) {
     resultsByTool[tool] = result;
     if (!result.ok) allOk = false;
   }
-  return { ok: allOk, orderedTools: [...opts.tools], resultsByTool, snapshot };
+  return {
+    ok: allOk,
+    orderedTools: [...enabledTools],
+    resultsByTool,
+    snapshot,
+  };
 }
 
 /**
@@ -284,6 +370,8 @@ function main() {
     rootDir: process.env.ROOT_DIR || process.cwd(),
     ...(defaultMode ? { mode: defaultMode } : {}),
     modesByTool,
+    configPath: process.env.CONFIG_PATH || "",
+    detectResults: process.env.DETECT_RESULTS || "",
     baseRef: process.env.BASE_REF || "",
     standardsDir: process.env.STANDARDS_DIR || "",
     includePlugins: process.env.INCLUDE_PLUGINS !== "false",

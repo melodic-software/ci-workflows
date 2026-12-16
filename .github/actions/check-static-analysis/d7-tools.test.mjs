@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { runStaticAnalysisCheck } from "./run.mjs";
+import { runStaticAnalysisBatch, runStaticAnalysisCheck } from "./run.mjs";
 import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
@@ -954,6 +954,49 @@ test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly whe
     }
   } finally {
     fs.rmSync(standardsDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips", () => {
+  const { dir } = initFixtureRepo({
+    "README.md": "# fixture\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      checks: {
+        staticAnalysis: {
+          mode: "advisory",
+          tools: {
+            ty: { enabled: false },
+            tombi: { mode: "enforcing" },
+          },
+        },
+      },
+    }),
+  });
+  try {
+    const batch = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint", "yamllint", "tombi"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(batch.ok, true);
+    assert.deepEqual(batch.orderedTools, ["yamllint", "tombi"]);
+    assert.equal(batch.resultsByTool.ty, undefined);
+    assert.equal(batch.resultsByTool.hadolint, undefined);
+    assert.equal(batch.resultsByTool.yamllint.mode, "advisory");
+    assert.equal(batch.resultsByTool.tombi.mode, "enforcing");
+
+    const allSkipped = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(allSkipped.ok, true);
+    assert.deepEqual(allSkipped.orderedTools, []);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
