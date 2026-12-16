@@ -137,23 +137,21 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
-test("agent calls that may run trusted-only take adapter-command only from caller inputs or a job output gated on trusted-prompts-only", () => {
+test("agent calls take adapter-command only from caller inputs or a job output gated on the trusted-prompts-only value they forward", () => {
   const agentCall =
     /\/_(?:execute-agent|partitioned-agent-stage)\.yml(?:@[^/]+)?$/u;
   const neededOutput = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/u;
   const gatedOutput =
     /^\$\{\{ !inputs\.trusted-prompts-only && [^|]+ \|\| '' \}\}$/u;
+  const forwardedFlag = `\${{ inputs.trusted-prompts-only }}`;
   const calls = workflows.flatMap(([name, wf]) =>
     Object.entries(wf.jobs ?? {})
-      .filter(
-        ([, job]) =>
-          agentCall.test(String(job.uses ?? "")) &&
-          !Object.is(job.with?.["trusted-prompts-only"], false),
-      )
+      .filter(([, job]) => agentCall.test(String(job.uses ?? "")))
       .map(([jobName, job]) => [name, wf, jobName, job.with ?? {}]),
   );
   assert.ok(calls.length > 0);
-  const accepted = (wf, value) => {
+  const accepted = (wf, inputs) => {
+    const value = inputs["adapter-command"];
     if (value === undefined || value === `\${{ inputs.adapter-command }}`) {
       return true;
     }
@@ -161,12 +159,12 @@ test("agent calls that may run trusted-only take adapter-command only from calle
     const output = wf.jobs?.[jobName]?.outputs?.[outputName];
     return (
       gatedOutput.test(String(output)) &&
-      wf.on?.workflow_call?.inputs?.["trusted-prompts-only"] !== undefined
+      inputs["trusted-prompts-only"] === forwardedFlag
     );
   };
   assert.deepEqual(
     calls
-      .filter(([, wf, , inputs]) => !accepted(wf, inputs["adapter-command"]))
+      .filter(([, wf, , inputs]) => !accepted(wf, inputs))
       .map(([name, , jobName]) => `${name}:${jobName}`),
     [],
   );
