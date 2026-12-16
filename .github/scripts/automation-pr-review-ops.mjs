@@ -198,6 +198,13 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   return openPrs;
 }
 
+function eventBaseChange(pr, context, prNumber) {
+  const eventPr = context.payload?.pull_request;
+  const eventBase = eventPr?.base?.ref ?? "";
+  if (!eventPr || eventBase === pr.base?.ref) return "";
+  return `The base branch of #${prNumber} changed from '${eventBase}' to '${pr.base?.ref ?? ""}' after this run's event. A rerun of this run stops again; a new run for the current base branch reviews it.`;
+}
+
 export async function fetchPrMetadataAndThreads({
   github,
   context,
@@ -208,6 +215,8 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
+  const baseChange = eventBaseChange(pr, context, env.PR_NUMBER);
+  if (baseChange) throw new Error(baseChange);
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",
@@ -308,6 +317,25 @@ export async function publishPrVerdict({
   core,
   env = process.env,
 }) {
+  if (context.payload?.pull_request) {
+    const pr = (
+      await github.rest.pulls.get({
+        ...context.repo,
+        pull_number: Number(env.PR_NUMBER),
+      })
+    ).data;
+    const baseChange = eventBaseChange(pr, context, env.PR_NUMBER);
+    if (baseChange) {
+      core.setOutput("code-review-verdict", "skip");
+      core.setOutput("security-review-verdict", "skip");
+      core.setOutput("spec-verify-status", "hold");
+      core.setOutput("verify-hold", "true");
+      core.setOutput("auto-resolved-threads", "0");
+      core.setOutput("pipeline-outcome", "fail");
+      core.setFailed(baseChange);
+      return;
+    }
+  }
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
 

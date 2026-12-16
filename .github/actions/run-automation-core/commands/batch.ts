@@ -121,7 +121,10 @@ export function buildStepContext(
       ? { jsonSchemaFile: step.jsonSchemaFile }
       : {}),
     ...(typeof step.allowWorkspaceOverride === "boolean"
-      ? { allowWorkspaceOverride: step.allowWorkspaceOverride }
+      ? {
+          allowWorkspaceOverride:
+            base.allowWorkspaceOverride && step.allowWorkspaceOverride,
+        }
       : {}),
     ...(typeof step.promoteStaleVerifiers === "boolean"
       ? { promoteStaleVerifiers: step.promoteStaleVerifiers }

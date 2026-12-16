@@ -140,7 +140,6 @@ jobs:
       advisory-clones-count: ${{ steps.plan.outputs.advisory-clones-count }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -261,7 +260,6 @@ jobs:
       max-turns: ${{ needs.select-tidy-targets.outputs.max-turns }}
       harness: ${{ needs.select-tidy-targets.outputs.harness }}
       provider: ${{ needs.select-tidy-targets.outputs.provider }}
-      adapter-command: ${{ needs.select-tidy-targets.outputs.adapter-command }}
       permission-mode: acceptEdits
       tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"

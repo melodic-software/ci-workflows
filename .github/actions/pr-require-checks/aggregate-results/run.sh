@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${TREAT_SKIPPED_AS:?TREAT_SKIPPED_AS is required}"
 

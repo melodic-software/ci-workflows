@@ -135,7 +135,6 @@ jobs:
       context-artifact: ${{ steps.stage-context.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -264,7 +263,6 @@ jobs:
       max-turns: ${{ needs.resolve-unblock.outputs.max-turns }}
       harness: ${{ needs.resolve-unblock.outputs.harness }}
       provider: ${{ needs.resolve-unblock.outputs.provider }}
-      adapter-command: ${{ needs.resolve-unblock.outputs.adapter-command }}
       permission-mode: acceptEdits
       tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"

@@ -31,11 +31,15 @@ class Release:
     meta: Any = field(default=None, compare=False)
 
 
-Lister = Callable[[dict[str, Any], dict[str, Any], dt.datetime, RunContext], list[Release]]
+Lister = Callable[
+    [dict[str, Any], dict[str, Any], dt.datetime, RunContext], list[Release]
+]
 Dater = Callable[[dict[str, Any], Release, RunContext], Release]
 Linker = Callable[[dict[str, Any], Release], str]
 RegistryCheck = Callable[[RegistryVerifier, dict[str, Any], Release], str]
-ManifestDiff = Callable[[dict[str, Any], str, Release, RunContext], list[dict[str, str]]]
+ManifestDiff = Callable[
+    [dict[str, Any], str, Release, RunContext], list[dict[str, str]]
+]
 
 
 @dataclass(frozen=True)

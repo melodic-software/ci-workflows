@@ -1,15 +1,17 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `vulture`, `ast-grep`, or `golangci`) individually or batched in a
-  single pass with fleet-safe auto-activation and shrinking-ratchet enforcement
-  via `@melodic-software/automation-core`.
+  `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or
+  `tombi`) individually or batched in a single pass with fleet-safe
+  auto-activation and shrinking-ratchet enforcement via
+  `@melodic-software/automation-core`.
 
 inputs:
   tool:
     description: >-
       Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `vulture`, `ast-grep`, or `golangci`).
+      `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`,
+      or `tombi`).
     required: false
     default: ''
   tools:
@@ -163,10 +165,9 @@ runs:
 
     - name: Set up uv for Python tool fallback
       if: ${{ steps.probe.outputs.needs-uv == 'true' }}
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      uses: $/.github/actions/setup-uv
       with:
         python-version: '3.14.10'
-        enable-cache: false
 
     - name: Install verified golangci-lint
       if: ${{ steps.probe.outputs.needs-golangci == 'true' }}

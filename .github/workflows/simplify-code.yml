@@ -134,7 +134,6 @@ jobs:
       context-artifact: ${{ steps.prepare.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -258,7 +257,6 @@ jobs:
       max-turns: ${{ needs.select-simplify-targets.outputs.max-turns }}
       harness: ${{ needs.select-simplify-targets.outputs.harness }}
       provider: ${{ needs.select-simplify-targets.outputs.provider }}
-      adapter-command: ${{ needs.select-simplify-targets.outputs.adapter-command }}
       permission-mode: acceptEdits
       tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"

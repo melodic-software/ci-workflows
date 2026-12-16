@@ -28,7 +28,7 @@ on:
         type: string
         default: ''
       provider:
-        description: Optional provider override (`claude`, `codex`, `gemini`, `opencode`, `custom-command`).
+        description: Optional provider override (`claude`, `codex`, `gemini`, `opencode`).
         type: string
         default: ''
       model:
@@ -185,21 +185,18 @@ jobs:
       partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
       code-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.provider }}
       code-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.harness }}
-      code-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['adapter-command'] }}
       code-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.model }}
       code-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.effort }}
       code-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['max-turns'] }}
       code-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.prompt }}
       sec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
       sec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.harness }}
-      sec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['adapter-command'] }}
       sec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.model }}
       sec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.effort }}
       sec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['max-turns'] }}
       sec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.prompt }}
       spec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
       spec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.harness }}
-      spec-adapter-command: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['adapter-command'] }}
       spec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.model }}
       spec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.effort }}
       spec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['max-turns'] }}
@@ -209,7 +206,7 @@ jobs:
       - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.ref || github.event.repository.default_branch }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Validate PR inputs
@@ -372,11 +369,11 @@ jobs:
 
       - name: Partition PR diff
         id: partition
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/collect-pr-review-context
         with:
-          command: partition-pr-diff
           config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/partition-payload.json
+          head-sha: ${{ steps.validate.outputs.head-sha }}
+          stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
 
       - name: Derive trace context and score merge risk
         id: risk
@@ -511,7 +508,6 @@ jobs:
       max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
-      adapter-command: ${{ needs.resolve-pr-context.outputs.code-adapter-command }}
       block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
@@ -550,7 +546,6 @@ jobs:
       max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
       harness: ${{ needs.resolve-pr-context.outputs.sec-harness }}
       provider: ${{ needs.resolve-pr-context.outputs.sec-provider }}
-      adapter-command: ${{ needs.resolve-pr-context.outputs.sec-adapter-command }}
       block-outside-reads: true
       plugin-dirs: ${{ inputs.plugin-dirs }}
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
@@ -594,7 +589,6 @@ jobs:
       checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
       provider: ${{ needs.resolve-pr-context.outputs.spec-provider }}
       harness: ${{ needs.resolve-pr-context.outputs.spec-harness }}
-      adapter-command: ${{ needs.resolve-pr-context.outputs.spec-adapter-command }}
       config-path: ${{ inputs.config-path }}
       traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
     secrets:
