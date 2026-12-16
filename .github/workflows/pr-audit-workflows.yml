@@ -75,6 +75,13 @@ jobs:
         if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
         uses: $/.github/actions/verify-actions-lock
 
+      - name: Validate workflow schemas
+        if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          files: .github/workflows/*.yml
+          builtin-schema: vendor.github-workflows
+
       - name: Check private repository runners
         if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
         uses: $/.github/actions/check-hosted-runners
