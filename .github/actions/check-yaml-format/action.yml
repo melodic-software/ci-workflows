@@ -1,4 +1,4 @@
-name: Yamlfmt
+name: Check Yaml Format
 description: Check YAML formatting with google/yamlfmt, falling back to melodic-software/standards .yamlfmt.yaml.
 
 inputs:

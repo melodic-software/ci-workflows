@@ -27,7 +27,7 @@ runs:
         WORKING_DIRECTORY: ${{ inputs.working-directory }}
       run: '& "$env:GITHUB_ACTION_PATH/validate-paths.ps1"'
 
-    - name: Validate caller paths (Unix)
+    - name: Validate caller paths (Linux)
       if: ${{ runner.os != 'Windows' }}
       shell: bash
       env:

@@ -210,12 +210,14 @@ class DotnetChannelTest(unittest.TestCase):
         self.assertEqual(dated[0].date, dt.datetime(2026, 10, 20, tzinfo=dt.UTC))
         sel = bump.select(dated, "11", POLICY, THIRD, NOW)
         self.assertEqual(sel.cooldown, 7)
-        assert sel.chosen is not None
+        if sel.chosen is None:
+            self.fail("expected chosen release")
         self.assertEqual(sel.chosen.version, "12")
 
         too_fresh = dt.datetime(2026, 10, 25, 12, tzinfo=dt.UTC)
         held = bump.select(dated, "11", POLICY, THIRD, too_fresh)
-        assert held.latest is not None
+        if held.latest is None:
+            self.fail("expected latest release")
         self.assertEqual(held.latest.version, "12")
         self.assertIsNone(held.chosen)
 
@@ -350,7 +352,8 @@ class AdoptiumTest(unittest.TestCase):
         )
         later = NOW + dt.timedelta(days=30)
         sel = bump.select(rels, "25.0.5+8", POLICY, THIRD, later)
-        assert sel.chosen is not None
+        if sel.chosen is None:
+            self.fail("expected chosen release")
         self.assertEqual(sel.chosen.version, "25.0.5.1+2")
 
     def test_pin_round_trips_through_the_mise_format(self) -> None:
@@ -374,9 +377,8 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(
             [release("1.2.0", 5), release("1.1.0", 20)], "1.0.0", POLICY, THIRD, NOW
         )
-        assert sel.chosen is not None
-        assert sel.latest is not None
-        assert sel.oldest_newer is not None
+        if sel.chosen is None or sel.latest is None or sel.oldest_newer is None:
+            self.fail("expected chosen, latest, and oldest_newer")
         self.assertEqual(sel.chosen.version, "1.2.0")
         self.assertEqual(sel.latest.version, "1.2.0")
         self.assertEqual(bump.days_between(sel.oldest_newer.date, NOW), 20)
@@ -385,8 +387,8 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(
             [release("1.2.0", 1), release("1.1.0", 4)], "1.0.0", POLICY, THIRD, NOW
         )
-        assert sel.latest is not None
-        assert sel.chosen is not None
+        if sel.latest is None or sel.chosen is None:
+            self.fail("expected latest and chosen")
         self.assertEqual(sel.latest.version, "1.2.0")
         self.assertEqual(sel.chosen.version, "1.1.0")
 
@@ -394,21 +396,24 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(
             [release("2.0.0", 5), release("1.3.0", 5)], "1.0.0", POLICY, THIRD, NOW
         )
-        assert sel.chosen is not None
+        if sel.chosen is None:
+            self.fail("expected chosen release")
         self.assertEqual(sel.chosen.version, "1.3.0")
         self.assertEqual(sel.cooldown, 7)
 
     def test_nothing_past_cooldown(self) -> None:
         sel = bump.select([release("1.0.1", 2)], "1.0.0", POLICY, THIRD, NOW)
         self.assertIsNone(sel.chosen)
-        assert sel.latest is not None
+        if sel.latest is None:
+            self.fail("expected latest release")
         self.assertEqual(sel.latest.version, "1.0.1")
 
     def test_own_release_has_no_cooldown(self) -> None:
         sel = bump.select(
             [release("2.16.0", 0)], "2.15.1", POLICY, {"class": "own"}, NOW
         )
-        assert sel.chosen is not None
+        if sel.chosen is None:
+            self.fail("expected chosen release")
         self.assertEqual(sel.chosen.version, "2.16.0")
 
     def test_never_downgrades_and_ignores_prereleases(self) -> None:
@@ -951,6 +956,77 @@ class PublishPathTest(unittest.TestCase):
             self.assertEqual(run.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
             arm.assert_called_once_with(pin2, [row], "o/r", commit)
 
+    @staticmethod
+    def _make_publish_fake_run_raw(fresh_stamp: str, real_run_raw: Any) -> Any:
+        bot_tip_json = json.dumps(
+            {
+                "sha": "e" * 40,
+                "author": {"login": "melodic-ai[bot]"},
+                "commit": {"committer": {"email": "noreply@github.com", "date": fresh_stamp}},
+            }
+        )
+
+        def fake_run_raw(args: list[str], **kwargs: Any) -> Any:
+            if args[:2] == ["gh", "api"] and "branches/version-bump/jq" in args[2]:
+                return mock.Mock(returncode=1, stdout="", stderr="gh: Not Found (HTTP 404)")
+            if args[:2] == ["gh", "api"] and (
+                "branches/version-bump/old" in args[2] or "branches/version-bump/broken" in args[2]
+            ):
+                return mock.Mock(returncode=0, stdout=bot_tip_json, stderr="")
+            if args[:3] == ["gh", "pr", "merge"]:
+                return DISARMED
+            return real_run_raw(args, **kwargs)
+
+        return fake_run_raw
+
+    @staticmethod
+    def _make_publish_fake_run(
+        out: Path,
+        commit_sha: str,
+        fresh_stamp: str,
+        real_run: Any,
+    ) -> Any:
+        static_gh_replies: dict[tuple[str, ...], str] = {
+            ("gh", "api", "repos/o/r", "--jq", ".default_branch"): "main\n",
+            ("gh", "api", "repos/o/r", "--jq", ".node_id"): "R_node\n",
+            ("gh", "api", "graphql"): "{}",
+            ("gh", "pr", "create"): "https://github.com/o/r/pull/21\n",
+            ("gh", "pr", "close"): "",
+            ("gh", "api", "repos/o/r/git/commits"): json.dumps(
+                {
+                    "sha": commit_sha,
+                    "verification": {"verified": True},
+                    "committer": {"email": "noreply@github.com", "date": fresh_stamp},
+                }
+            ),
+        }
+        bot_pr_json = json.dumps(
+            [{"number": 8, "isCrossRepository": False, "author": {"is_bot": True, "login": "app/melodic-ai"}}]
+        )
+
+        def fake_run(args: list[str], **kwargs: Any) -> str:
+            if args[0] != "gh":
+                return real_run(args, **kwargs)
+            exact = static_gh_replies.get(tuple(args)) or static_gh_replies.get(tuple(args[:3]))
+            if exact is not None:
+                return exact
+            if args[:2] == ["gh", "api"] and "/compare/main..." in args[2]:
+                return "0\n"
+            if args[:3] == ["gh", "pr", "list"]:
+                head = args[args.index("--head") + 1]
+                return bot_pr_json if head == "version-bump/old" else "[]"
+            if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
+                expected = real_run(
+                    ["git", "write-tree"],
+                    env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
+                ).strip()
+                return json.dumps({"sha": expected})
+            if "--paginate" in args:
+                return ""
+            raise AssertionError(f"unexpected gh run: {args}")
+
+        return fake_run
+
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_main_publish_end_to_end_opens_bump_closes_stale_and_isolates_failure(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1003,66 +1079,10 @@ class PublishPathTest(unittest.TestCase):
             }
             (out / "results.json").write_text(json.dumps(results_doc), encoding="utf-8")
 
-            real_run = runtime.run
-            real_run_raw = runtime.run_raw
             commit_sha = "f" * 40
             fresh_stamp = dt.datetime.now(dt.UTC).isoformat()
-            bot_tip = {
-                "sha": "e" * 40,
-                "author": {"login": "melodic-ai[bot]"},
-                "commit": {"committer": {"email": "noreply@github.com", "date": fresh_stamp}},
-            }
-
-            def fake_run_raw(args: list[str], **kwargs: Any) -> Any:
-                if args[:2] == ["gh", "api"] and "branches/version-bump/jq" in args[2]:
-                    return mock.Mock(returncode=1, stdout="", stderr="gh: Not Found (HTTP 404)")
-                if args[:2] == ["gh", "api"] and "branches/version-bump/old" in args[2]:
-                    return mock.Mock(returncode=0, stdout=json.dumps(bot_tip), stderr="")
-                if args[:2] == ["gh", "api"] and "branches/version-bump/broken" in args[2]:
-                    return mock.Mock(returncode=0, stdout=json.dumps(bot_tip), stderr="")
-                if args[:3] == ["gh", "pr", "merge"]:
-                    return DISARMED
-                return real_run_raw(args, **kwargs)
-
-            def fake_run(args: list[str], **kwargs: Any) -> str:
-                if args[0] != "gh":
-                    return real_run(args, **kwargs)
-                if args == ["gh", "api", "repos/o/r", "--jq", ".default_branch"]:
-                    return "main\n"
-                if args[:2] == ["gh", "api"] and "/compare/main..." in args[2]:
-                    return "0\n"
-                if args == ["gh", "api", "repos/o/r", "--jq", ".node_id"]:
-                    return "R_node\n"
-                if args[:3] == ["gh", "pr", "list"]:
-                    head = args[args.index("--head") + 1]
-                    if head == "version-bump/old":
-                        return json.dumps(
-                            [{"number": 8, "isCrossRepository": False, "author": {"is_bot": True, "login": "app/melodic-ai"}}]
-                        )
-                    return "[]"
-                if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
-                    expected = real_run(
-                        ["git", "write-tree"],
-                        env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
-                    ).strip()
-                    return json.dumps({"sha": expected})
-                if args[:3] == ["gh", "api", "repos/o/r/git/commits"]:
-                    return json.dumps(
-                        {
-                            "sha": commit_sha,
-                            "verification": {"verified": True},
-                            "committer": {"email": "noreply@github.com", "date": fresh_stamp},
-                        }
-                    )
-                if args[:3] == ["gh", "api", "graphql"]:
-                    return "{}"
-                if args[:3] == ["gh", "pr", "create"]:
-                    return "https://github.com/o/r/pull/21\n"
-                if args[:3] == ["gh", "pr", "close"]:
-                    return ""
-                if "--paginate" in args:
-                    return ""
-                raise AssertionError(f"unexpected gh run: {args}")
+            fake_run = self._make_publish_fake_run(out, commit_sha, fresh_stamp, runtime.run)
+            fake_run_raw = self._make_publish_fake_run_raw(fresh_stamp, runtime.run_raw)
 
             prev = Path.cwd()
             os.chdir(repo_dir)
@@ -1210,13 +1230,16 @@ class LineAndFormatTest(unittest.TestCase):
     def test_line_keeps_releases_inside_the_pin_line(self) -> None:
         rels = [release("7.0.0", 30), release("6.1.0", 30), release("6.0.9", 30)]
         major = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "major"}, NOW)
-        assert major.chosen is not None
+        if major.chosen is None:
+            self.fail("expected major chosen")
         self.assertEqual(major.chosen.version, "6.1.0")
         minor = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "minor"}, NOW)
-        assert minor.chosen is not None
+        if minor.chosen is None:
+            self.fail("expected minor chosen")
         self.assertEqual(minor.chosen.version, "6.0.9")
         free = bump.select(rels, "6.0.3", POLICY, THIRD, NOW)
-        assert free.chosen is not None
+        if free.chosen is None:
+            self.fail("expected free chosen")
         self.assertEqual(free.chosen.version, "7.0.0")
 
     def test_pinned_version_reads_the_format(self) -> None:
@@ -1263,7 +1286,8 @@ class GroupTest(unittest.TestCase):
         self.assertEqual(bump.targets_marker(rows), "a=1.1,c=2.0")
         body = f"x\n<!-- version-bump-targets: {bump.targets_marker(rows)} -->\n"
         match = bump.TARGETS_MARKER.search(body)
-        assert match is not None
+        if match is None:
+            self.fail("expected targets marker match")
         self.assertEqual(match.group(1), "a=1.1,c=2.0")
 
 
@@ -1492,13 +1516,14 @@ class LineCapTest(unittest.TestCase):
         rels = [release("7.7.0", 30), release("7.6.7", 30)]
         tool = {**THIRD, "line": "minor"}
         sel = bump.select(rels, "7.6.6", POLICY, tool, NOW)
-        assert sel.chosen is not None
-        assert sel.beyond_line is not None
+        if sel.chosen is None or sel.beyond_line is None:
+            self.fail("expected chosen and beyond_line")
         self.assertEqual(sel.chosen.version, "7.6.7")
         self.assertEqual(sel.beyond_line.version, "7.7.0")
         only = bump.select([release("7.7.0", 30)], "7.6.6", POLICY, tool, NOW)
         self.assertIsNone(only.chosen)
-        assert only.beyond_line is not None
+        if only.beyond_line is None:
+            self.fail("expected beyond_line")
         self.assertEqual(only.beyond_line.version, "7.7.0")
         self.assertIsNone(bump.select(rels, "7.6.6", POLICY, THIRD, NOW).beyond_line)
 
@@ -2177,7 +2202,8 @@ def winget_index_fetch(
                 con.execute("INSERT INTO pathparts VALUES (?, ?, ?)", row)
             parent = parts[parent, part]
         digest_hex = (hashes or {}).get(path, sha)
-        assert isinstance(digest_hex, str)
+        if not isinstance(digest_hex, str):
+            raise TypeError(f"expected hex digest string for {path}")
         con.execute(
             "INSERT INTO manifest VALUES (?, ?, 0, 0, ?, 0, ?, ?, NULL, NULL)",
             (n, ids[package], n, parent, bytes.fromhex(digest_hex)),

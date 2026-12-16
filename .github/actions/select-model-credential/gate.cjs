@@ -53,7 +53,8 @@ function markers(artifacts, name, sinceMs) {
     const repo = artifact?.workflow_run?.repository_id;
     if (
       artifact?.name !== name ||
-      artifact.expired !== false ||
+      typeof artifact.expired !== "boolean" ||
+      artifact.expired ||
       !Number.isFinite(created) ||
       created < sinceMs ||
       !Number.isSafeInteger(run) ||
