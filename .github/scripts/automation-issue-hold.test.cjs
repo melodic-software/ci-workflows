@@ -55,17 +55,17 @@ const issueBy = (
     number = 7,
     title = "Current title",
     body = "Current body",
+    shown = body,
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
-    moreEvents = false,
   },
 ) => ({
   number,
   title,
   body,
+  bodyText: shown,
   lastEditedAt,
   timelineItems: {
-    pageInfo: { hasPreviousPage: moreEvents },
     nodes: events,
   },
   labels: { nodes: [] },
@@ -92,12 +92,15 @@ const githubWith = (issue, others = []) => ({
   },
   rest: {
     issues: {
-      get: async () => ({
+      get: async ({ mediaType }) => ({
         data: {
+          ...(mediaType?.format === "full" && {
+            body_text: "Earlier  body\nshown",
+          }),
           number: 7,
           state: "open",
           title: "Earlier title",
-          body: "Earlier <!-- hidden --> body",
+          body: "Earlier <!-- hidden --> body\nshown\nnot shown",
           labels: [],
           user: { type: issue.author?.__typename, login: issue.author?.login },
           author_association: issue.authorAssociation,
@@ -180,10 +183,6 @@ for (const [name, issue] of [
     }),
   ],
   [
-    "that only bots marked ready, with events GitHub left out",
-    issueBy(OUTSIDER, { events: [markedReady(3, BOT)], moreEvents: true }),
-  ],
-  [
     "with another field set to the same value",
     issueBy(OUTSIDER, {
       events: [{ ...markedReady(3), issueField: { name: "Priority" } }],
@@ -218,10 +217,6 @@ for (const [name, issue] of [
 for (const [name, issue] of [
   ["an outsider's unchanged issue", issueBy(OUTSIDER, {})],
   [
-    "an outsider's unchanged issue that a bot marked ready",
-    issueBy(OUTSIDER, { events: [firstMarkedReady(3, BOT)] }),
-  ],
-  [
     "an outsider's issue that was marked ready again after the change",
     issueBy(OUTSIDER, {
       lastEditedAt: at(4),
@@ -253,7 +248,8 @@ test("the work context keeps an HTML comment marker that a title shows", async (
 
 test("the work context uses the text it checked, with notes for hidden text", async () => {
   const body = "Fix it.\n<!-- hidden -->\nThanks, @someone";
-  const context = await stage(issueBy(OUTSIDER, { body }));
+  const shown = "Fix it.\n\nThanks, @someone";
+  const context = await stage(issueBy(OUTSIDER, { body, shown }));
   assert.equal(context.title, "Current title");
   assert.equal(
     context.body,
@@ -288,13 +284,26 @@ test("a person's manual run takes a changed issue", async () => {
   }
   assert.equal(
     (await stage(issue, env)).body,
-    "Earlier [HTML comment removed] body",
+    "[formatting and any hidden text removed]\nEarlier  body\nshown",
   );
+});
+
+test("the work context uses GitHub's plain text when an outsider's issue hides some", async () => {
+  for (const [shown, body] of [
+    ["One", "[formatting and any hidden text removed]\nOne"],
+    ["", "[formatting and any hidden text removed]"],
+    ["One Two", "One\nTwo"],
+  ]) {
+    const issue = issueBy(OUTSIDER, { body: "One\nTwo", shown });
+    assert.equal((await stage(issue)).body, body);
+  }
+  const { ISSUE_CHANGES_QUERY } = await loadEsm("automation-issue-hold.mjs");
+  assert.match(ISSUE_CHANGES_QUERY, /\bbodyText\b/u);
 });
 
 test("the work context keeps a member's issue as written", async () => {
   const { body } = await stage(issueBy(MEMBER, {}));
-  assert.equal(body, "Earlier <!-- hidden --> body");
+  assert.equal(body, "Earlier <!-- hidden --> body\nshown\nnot shown");
 });
 
 test("the workflow exempts only an issue that a person named", () => {

@@ -39,6 +39,50 @@ export const isTrustedAuthor = (author, association) =>
   trustKindOf(readActor(author), String(association ?? "").toUpperCase()) !==
   "";
 
+/** Text by an outsider as GitHub shows it, with a note where it shows less. */
+const asShown = (corePkg, body, bodyText) =>
+  corePkg.replaceUnshownText(body || "", bodyText || "");
+
+const COMMENT_NOTE = "[HTML comment removed]";
+const countOf = (text, part) => text.split(part).length - 1;
+
+/**
+ * The title and body for an agent: as written by an owner or member, as GitHub
+ * shows them in any other issue. Our bots hide their own markers in HTML
+ * comments: those get a line in the log instead of a note.
+ */
+export function readIssueText(corePkg, issue, core, current) {
+  const { title, body, bodyText } = current ?? {
+    ...issue,
+    bodyText: issue.body_text,
+  };
+  const trustKind = trustKindOf(
+    readActor(issue.user),
+    String(issue.author_association ?? "").toUpperCase(),
+  );
+  if (trustKind === "org-member") {
+    return { title: title || "", body: body || "" };
+  }
+  let text = asShown(corePkg, body, bodyText);
+  if (trustKind === "org-bot" && !body?.includes(COMMENT_NOTE)) {
+    text = text.replaceAll(COMMENT_NOTE, "");
+    const left = countOf(body || "", "<!--") - countOf(text, "<!--");
+    if (left > 0) {
+      core.info(`Left ${left} HTML comment(s) out of our bot's issue text.`);
+    }
+  }
+  return { title: corePkg.stripBiDiControlChars(title || ""), body: text };
+}
+
+/** A comment's text for a triage or investigation agent, by the same rule. */
+export const readCommentText = (corePkg, comment) =>
+  isTrustedAuthor(
+    comment.author ?? comment.user,
+    comment.authorAssociation ?? comment.author_association,
+  )
+    ? comment.body || ""
+    : asShown(corePkg, comment.body, comment.bodyText);
+
 /** REST comments carry no editor, so an edited one is dropped. */
 function isUneditedOrSelfEdited(comment, author) {
   const edited =
@@ -48,6 +92,30 @@ function isUneditedOrSelfEdited(comment, author) {
   if (!edited && !comment.editor) return true;
   const editor = readActor(comment.editor);
   return editor.type === author.type && editor.login === author.login;
+}
+
+/**
+ * Picks the comments that triage and investigation agents see: those by owners,
+ * members, our own lanes and whoever opened the issue.
+ */
+export function selectReporterContextComments(rawComments, issueAuthor) {
+  const reporter = readActor(issueAuthor);
+  return rawComments.filter((comment) => {
+    if (!comment) return false;
+    const author = readActor(comment.author ?? comment.user);
+    const isReporter =
+      author.login !== "" &&
+      author.type === reporter.type &&
+      author.login === reporter.login;
+    return (
+      (isReporter ||
+        isTrustedAuthor(
+          comment.author ?? comment.user,
+          comment.authorAssociation ?? comment.author_association,
+        )) &&
+      isUneditedOrSelfEdited(comment, author)
+    );
+  });
 }
 
 /**

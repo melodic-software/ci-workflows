@@ -174,7 +174,8 @@ if (
   });
   writeOutputs(result.outputs, process.env.GITHUB_OUTPUT);
   if (
-    process.env.AUTOMATION_WRITE_SUMMARY !== "false" &&
+    (process.env.AUTOMATION_WRITE_SUMMARY !== "false" ||
+      result.alwaysSummarize) &&
     result.summaryMarkdown !== ""
   ) {
     writeStepSummary(result.summaryMarkdown, process.env.GITHUB_STEP_SUMMARY);

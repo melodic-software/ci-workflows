@@ -90,16 +90,17 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
           data: [
             {
               number: 70,
-              head: { ref: "automation/issue-101" },
+              head: { ref: "automation/issue-101", repo: null },
               body: "Automated PR for issue",
               user: { login: "github-actions[bot]", type: "Bot" },
               draft: false,
             },
             {
               number: 71,
-              head: { ref: "feat/human-wip" },
+              head: { ref: "feat/human-wip", repo: null },
               body: "Fixes #102",
               user: { login: "maintainer", type: "User" },
+              author_association: "MEMBER",
               draft: true,
             },
           ],

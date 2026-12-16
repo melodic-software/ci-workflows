@@ -88,7 +88,9 @@ export async function handleAwaitCodexFallback(
   const headSha = String(payload.headSha ?? "").trim();
   const needCodeReview = Boolean(payload.needCodeReview);
   const needSecurityReview = Boolean(payload.needSecurityReview);
-  const codexProviderDisabled = Boolean(payload.codexProviderDisabled);
+  const openaiProviderDisabled = Boolean(
+    payload.openaiProviderDisabled ?? payload.codexProviderDisabled,
+  );
   const commentsFile =
     typeof payload.commentsFile === "string" ? payload.commentsFile.trim() : "";
   const apiBaseUrl = String(
@@ -128,8 +130,8 @@ export async function handleAwaitCodexFallback(
       `Skipping PR comment fetch/wait (repository='${repository}', prNumber=${String(prNumber)}, hasToken=${String(token !== "")})`,
     );
     writeCommentsFile(commentsFile, []);
-    const reason = codexProviderDisabled
-      ? "codex-provider-disabled"
+    const reason = openaiProviderDisabled
+      ? "openai-provider-disabled"
       : !needCodeReview && !needSecurityReview
         ? "no-codex-fallback-needed"
         : "missing-github-context";
@@ -162,8 +164,8 @@ export async function handleAwaitCodexFallback(
     const fetched = await fetchPrComments(readParams);
     if (!fetched.ok) {
       warn(`Could not list PR comments: ${fetched.error}`);
-      if (codexProviderDisabled) {
-        waitReason = "codex-provider-disabled";
+      if (openaiProviderDisabled) {
+        waitReason = "openai-provider-disabled";
         break;
       }
       if (!needCodeReview && !needSecurityReview) {
@@ -200,8 +202,8 @@ export async function handleAwaitCodexFallback(
       );
     }
 
-    if (codexProviderDisabled) {
-      waitReason = "codex-provider-disabled";
+    if (openaiProviderDisabled) {
+      waitReason = "openai-provider-disabled";
       break;
     }
 
