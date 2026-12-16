@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 import { executeCommandAsync } from "./cli.ts";
 import { loadWorkspaceConfig } from "./commands/shared.ts";
@@ -20,6 +20,18 @@ function writeStages(
     JSON.stringify({ schemaVersion: 1, execution: { stages } }),
     "utf8",
   );
+}
+
+function clearProviderEnv(t: TestContext): void {
+  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (saved !== undefined) {
+        process.env[name] = saved;
+      }
+    });
+  }
 }
 
 function writeTurnCaps(
@@ -153,15 +165,7 @@ test("loadWorkspaceConfig reads the workspace config only when workspace overrid
 });
 
 test("commands ignore the workspace config when workspace overrides are off, and a batch step can turn them off but not on", async (t) => {
-  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
-    const saved = process.env[name];
-    delete process.env[name];
-    t.after(() => {
-      if (saved !== undefined) {
-        process.env[name] = saved;
-      }
-    });
-  }
+  clearProviderEnv(t);
   const tmp = makeTempDir("automation-turn-caps-");
   try {
     writeStages(tmp, { "code-review": { maxTurns: 40, provider: "codex" } });
@@ -203,15 +207,7 @@ test("commands ignore the workspace config when workspace overrides are off, and
 });
 
 test("resolve-adapter says why a repository custom command is ignored when workspace overrides are off", async (t) => {
-  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
-    const saved = process.env[name];
-    delete process.env[name];
-    t.after(() => {
-      if (saved !== undefined) {
-        process.env[name] = saved;
-      }
-    });
-  }
+  clearProviderEnv(t);
   const tmp = makeTempDir("automation-turn-caps-");
   try {
     writeStages(tmp, {

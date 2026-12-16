@@ -117,7 +117,7 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
       `${meta.id} adapter requires a non-empty "adapter-command" JSON array${
         allowWorkspaceOverride
           ? ""
-          : "; workspace config commands are ignored when allow-workspace-override is false, so set trusted-prompts-only to false or pass adapter-command to _execute-agent.yml"
+          : "; workspace config commands are ignored when allow-workspace-override is false, so set trusted-prompts-only to false or pass an adapter-command input where the calling workflow accepts one"
       }`,
     );
   }
