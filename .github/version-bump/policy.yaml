@@ -22,7 +22,7 @@ exceptions:
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
 tools:
-  # Consumers pin their local ShellCheck to CI's minor line; whoever moves CI to a new minor also moves their pins:
+  # Consumers pin their local ShellCheck to CI's minor line; whoever moves CI to a new minor tells them to move theirs:
   # https://github.com/koalaman/shellcheck/blob/master/CHANGELOG.md
   shellcheck:
     class: third-party
@@ -58,7 +58,7 @@ tools:
     version: '.["tool-pin"].shellcheck'
     source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the shellcheck entry checks the archive CI installs.
+      unverified: a version named in a convention's text, not a download; the shellcheck entry pins the digest of the archive CI installs.
     fields:
       - path: {regex: '^install-hint: "shellcheck ([0-9.]+) and shfmt '}
         template: '{version}'
@@ -71,7 +71,7 @@ tools:
     version: '.["tool-pin"].shellcheck'
     source: {type: github-release, repo: koalaman/shellcheck, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the shellcheck entry checks the archive CI installs.
+      unverified: a version named in a convention's text, not a download; the shellcheck entry pins the digest of the archive CI installs.
     fields:
       - path: {regex: '^  shellcheck ([0-9.]+), yq \(mikefarah\)'}
         template: '{version}'

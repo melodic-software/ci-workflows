@@ -89,7 +89,8 @@ inputs:
   version:
     description: >-
       Exact ShellCheck version to install. The version-bump bot moves it
-      within its minor line together with actionlint's shellcheck-version and
+      within its policy line (line: major, which below 1.0 keeps the minor)
+      together with actionlint's shellcheck-version and
       the ShellCheck versions in docs/conventions/ecosystems/bash.yaml and
       yaml.yaml (tool-pin and install-hint): the shellcheck group in
       .github/version-bump/policy.yaml. A move to a new minor is made by hand

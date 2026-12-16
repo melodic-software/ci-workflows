@@ -106,6 +106,8 @@ jobs:
             selector-contract:
               .github/**
               .node-version
+              docs/conventions/ecosystems/bash.yaml
+              docs/conventions/ecosystems/yaml.yaml
               package.json
               package-lock.json
               packages/automation-core/**

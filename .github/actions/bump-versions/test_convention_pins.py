@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 import unittest
@@ -17,6 +18,7 @@ CONVENTIONS = (
     "docs/conventions/ecosystems/bash.yaml",
     "docs/conventions/ecosystems/yaml.yaml",
 )
+UNRELEASED = "99.99.99"
 
 
 class ShellcheckConventionPinsTest(unittest.TestCase):
@@ -39,18 +41,21 @@ class ShellcheckConventionPinsTest(unittest.TestCase):
                         for f in tool.get("fields", [])
                     ],
                 }
-                rel = bump.Release("0.11.1", "v0.11.1", NOW)
+                rel = bump.Release(UNRELEASED, f"v{UNRELEASED}", NOW)
                 edits, _ = bump.planned_edits(local, rel, work, POLICY)
                 pins.rewrite(edits)
             for name in CONVENTIONS:
                 with self.subTest(convention=name):
                     file = work / name
                     self.assertEqual(
-                        pins.pin_for('.["tool-pin"].shellcheck', file).read(), "0.11.1"
+                        pins.pin_for('.["tool-pin"].shellcheck', file).read(),
+                        UNRELEASED,
                     )
                     hint = runtime.yq_json('.["install-hint"]', file)
-                    self.assertIn("shellcheck 0.11.1", hint)
-                    self.assertNotIn("shellcheck 0.11.0", hint)
+                    self.assertIn(f"shellcheck {UNRELEASED}", hint)
+                    self.assertEqual(
+                        re.findall(r"shellcheck (\d[\d.]*)", hint), [UNRELEASED]
+                    )
 
 
 if __name__ == "__main__":
