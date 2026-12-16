@@ -4,6 +4,11 @@ import process from "node:process";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import {
+  listPartitions,
+  loadPrVerdictArtifacts,
+  readPartitionSummary,
+} from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 
@@ -53,15 +58,30 @@ function parseStageLegs(raw) {
     });
 }
 
+/** Whether the partitions of a split review that have no verdict all stopped at a limit. */
+function splitReviewStopped(verdicts, failureClasses) {
+  const missing = Object.keys(verdicts).filter((id) => verdicts[id] === null);
+  return (
+    missing.length > 0 &&
+    missing.every((id) => QUOTA_CLASSES.has(failureClasses[id]))
+  );
+}
+
+/** The leg rows of a split review describe only one of its partitions. */
 function needsCodexFallback({
   run,
   providerDisabled,
   reviewDisabled,
   legs,
+  verdicts,
+  failureClasses,
   contextOk,
   blocked,
 }) {
   if (!contextOk || !run || blocked || reviewDisabled) return false;
+  if (!providerDisabled && Object.keys(verdicts).length > 1) {
+    return splitReviewStopped(verdicts, failureClasses);
+  }
   const ran = legs.filter((l) => l.result && l.result !== "skipped");
   const last = ran[ran.length - 1];
   return Boolean(
@@ -263,6 +283,16 @@ export function runPrPayloadAction(kind, env = process.env) {
     );
     const summaryRaw = env.PARTITION_SUMMARY_JSON || "";
     const summaryKey = env.PARTITION_SUMMARY_FILE_KEY || "partitionSummaryFile";
+    const summarySource = {
+      [summaryKey]: env.SUMMARY_FILE,
+      ...(summaryRaw ? { partitionSummary: JSON.parse(summaryRaw) } : {}),
+    };
+    const artifacts = loadPrVerdictArtifacts({
+      partitions: listPartitions(readPartitionSummary(summarySource)),
+      outputsDir: env.OUTPUTS_DIR ?? "",
+      otelDir: env.OTEL_DIR ?? "",
+      runAttempt: env.RUN_ATTEMPT ?? "",
+    });
     fs.writeFileSync(
       env.REDUCE_PAYLOAD,
       JSON.stringify({
@@ -281,10 +311,9 @@ export function runPrPayloadAction(kind, env = process.env) {
         securitySkipReason: env.SEC_SKIP_REASON || "",
         dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
         runAttempt: env.RUN_ATTEMPT,
-        [summaryKey]: env.SUMMARY_FILE,
+        ...summarySource,
         structuredOutputsDir: env.OUTPUTS_DIR,
         otelOutputsDir: env.OTEL_DIR,
-        ...(summaryRaw ? { partitionSummary: JSON.parse(summaryRaw) } : {}),
         commentsFile: env.COMMENTS_FILE,
         codeClaudeDisabled: env.CODE_DISABLED === "true",
         securityClaudeDisabled: env.SEC_DISABLED === "true",
@@ -302,6 +331,8 @@ export function runPrPayloadAction(kind, env = process.env) {
           providerDisabled: Boolean(sw.codeProviderDisabled),
           reviewDisabled: Boolean(sw.codeReviewDisabled),
           legs: codeLegs,
+          verdicts: artifacts.codeVerdictsByPartition,
+          failureClasses: artifacts.codePartitionFailureClasses,
           contextOk: ctxOk,
           blocked,
         }),
@@ -310,6 +341,8 @@ export function runPrPayloadAction(kind, env = process.env) {
           providerDisabled: Boolean(sw.securityProviderDisabled),
           reviewDisabled: Boolean(sw.securityReviewDisabled),
           legs: secLegs,
+          verdicts: artifacts.securityVerdictsByPartition,
+          failureClasses: artifacts.securityPartitionFailureClasses,
           contextOk: ctxOk,
           blocked,
         }),
