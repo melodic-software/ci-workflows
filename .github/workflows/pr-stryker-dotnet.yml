@@ -1,0 +1,129 @@
+name: PR Stryker .NET Mutation Tests
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label selected by the caller.
+        type: string
+        default: ubuntu-24.04
+      working-directory:
+        description: Working directory containing the .NET solution or project.
+        type: string
+        default: '.'
+      project:
+        description: Optional target project path passed to `dotnet stryker --project`.
+        type: string
+        default: ''
+      solution:
+        description: Optional solution path passed to `dotnet stryker --solution`.
+        type: string
+        default: ''
+      since-target:
+        description: Git ref for diff-scoped mutation testing (`--since:<ref>`).
+        type: string
+        default: origin/main
+      dotnet-version:
+        description: Optional .NET SDK version override (defaults to caller global.json).
+        type: string
+        default: ''
+      stryker-version:
+        description: Pinned `dotnet-stryker` NuGet tool version.
+        type: string
+        default: 5.2.0
+      fail-on-threshold:
+        description: >-
+          When true, fail the job if Stryker exits non-zero on mutation score
+          thresholds. Defaults to false (advisory / nightly-first pilot).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  stryker-dotnet:
+    name: Stryker .NET (Diff-Scoped)
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out with history for diff scoping
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up .NET
+        id: setup-dotnet
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: ${{ inputs.dotnet-version }}
+
+      - name: Require a .NET SDK version
+        if: steps.setup-dotnet.outputs.dotnet-version == ''
+        shell: bash
+        run: |
+          echo '::error::pr-stryker-dotnet: no .NET SDK version; set dotnet-version or commit a global.json at the repository root.'
+          exit 1
+
+      - name: Install pinned dotnet-stryker
+        shell: bash
+        env:
+          STRYKER_VERSION: ${{ inputs.stryker-version }}
+          TOOL_DIR: ${{ runner.temp }}/ci-workflows/stryker-tool
+        run: |
+          set -euo pipefail
+          mkdir -p -- "$TOOL_DIR"
+          if [[ ! -x "$TOOL_DIR/dotnet-stryker" ]]; then
+            dotnet tool install dotnet-stryker --tool-path "$TOOL_DIR" --version "$STRYKER_VERSION"
+          fi
+          echo "$TOOL_DIR" >>"$GITHUB_PATH"
+
+      - name: Run diff-scoped Stryker.NET
+        id: stryker
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          STRYKER_PROJECT: ${{ inputs.project }}
+          STRYKER_SOLUTION: ${{ inputs.solution }}
+          STRYKER_SINCE: ${{ inputs.since-target }}
+          FAIL_ON_THRESHOLD: ${{ inputs.fail-on-threshold }}
+          REPORT_DIR: ${{ runner.temp }}/stryker-output
+        run: |
+          set -euo pipefail
+          mkdir -p -- "$REPORT_DIR"
+          args=(--output "$REPORT_DIR" --reporter markdown --reporter json)
+          if [[ -n "$STRYKER_SINCE" ]]; then
+            args+=(--since:"$STRYKER_SINCE")
+          fi
+          if [[ -n "$STRYKER_SOLUTION" ]]; then
+            args+=(--solution "$STRYKER_SOLUTION")
+          elif [[ -n "$STRYKER_PROJECT" ]]; then
+            args+=(--project "$STRYKER_PROJECT")
+          fi
+          set +e
+          dotnet-stryker "${args[@]}"
+          rc=$?
+          set -e
+          md_report="$(find "$REPORT_DIR" -type f -name '*.md' | head -n 1 || true)"
+          if [[ -n "$md_report" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat "$md_report" >>"$GITHUB_STEP_SUMMARY"
+          fi
+          if [[ "$rc" -ne 0 && "$FAIL_ON_THRESHOLD" == "true" ]]; then
+            exit "$rc"
+          fi
+          if [[ "$rc" -ne 0 ]]; then
+            echo "::warning::dotnet-stryker exited $rc in advisory mode (fail-on-threshold=false)."
+          fi
+
+      - name: Upload Stryker mutation report
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stryker-dotnet-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/stryker-output
+          retention-days: 14
+          if-no-files-found: ignore
+          overwrite: false
