@@ -4,60 +4,14 @@
  */
 
 import { maskCsharpLines } from "./cant-fail-csharp-mask.ts";
-
-type ScopeKind =
-  | "block"
-  | "catch"
-  | "else"
-  | "finally"
-  | "fn"
-  | "if"
-  | "loop"
-  | "switch"
-  | "try";
-
-/** A block, or the body of an `if` or `else` that has no braces. */
-interface Scope {
-  readonly kind: ScopeKind;
-  readonly parent: Scope | null;
-  readonly braced: boolean;
-  /** Its closing brace ends a statement, unlike a lambda or an initializer. */
-  readonly isStatement: boolean;
-  /** For an `else`: every earlier branch of the chain asserts. */
-  readonly earlierAssert: boolean;
-  /** Assertions read before this scope opened. */
-  readonly assertionsBefore: number;
-  /** What `return`, `continue` and `break` leave; null when nothing tracked. */
-  fn: Scope | null;
-  loop: Scope | null;
-  breaks: Scope | null;
-  /** An assertion runs whenever this scope runs to its end. */
-  asserts: boolean;
-  /** A jump may skip the rest of this scope. */
-  skipped: boolean;
-  /** Labels of forward `goto`s out of this scope; the scope runs again from the label. */
-  readonly pendingLabels: Set<string>;
-  /** For a `try`, `catch` or `finally`: which `try` statement it belongs to. */
-  tryIndex: number | null;
-  /** The last `try` statement read in this scope, which a `catch` or `finally` continues. */
-  lastTry: number | null;
-  /** A `try` or `catch` whose `finally` asserts: every way out of it asserts. */
-  exitAsserts: boolean;
-  /** The current statement, without the contents of its parentheses. */
-  text: string;
-  line: number;
-  parens: number;
-  isDelegate: boolean;
-  /** The last statement head tested as a local function, and the result. */
-  testedHead: string;
-  isLocalFunction: boolean;
-  /** The kind of body that the statement's header announced. */
-  body: ScopeKind | null;
-  /** Set right after an `if` branch, while an `else` may follow. */
-  branchAsserts: boolean | null;
-  /** A body without braces is complete, unless an `else` follows. */
-  ended: boolean;
-}
+import {
+  assertsOnPath,
+  endStatement,
+  jumpTarget,
+  markAsserts,
+  Scope,
+  type ScopeKind,
+} from "./cant-fail-csharp-scope.ts";
 
 interface Reader {
   readonly root: Scope;
@@ -103,88 +57,6 @@ const LOCAL_FUNCTION_RE =
   /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
 const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
 const WORD_RE = /(?<!\w)(?:else|delegate|catch|finally)\b/uy;
-
-function createScope(
-  kind: ScopeKind,
-  parent: Scope | null,
-  assertionsBefore: number,
-  braced = true,
-  isStatement = true,
-): Scope {
-  const outer = kind === "fn" ? null : parent;
-  const scope: Scope = {
-    kind,
-    parent,
-    braced,
-    isStatement,
-    earlierAssert: parent?.branchAsserts ?? false,
-    assertionsBefore,
-    fn: outer?.fn ?? null,
-    loop: outer?.loop ?? null,
-    breaks: kind === "switch" ? null : (outer?.breaks ?? null),
-    asserts: false,
-    skipped: false,
-    pendingLabels: new Set(),
-    tryIndex: null,
-    lastTry: null,
-    exitAsserts: false,
-    text: "",
-    line: 0,
-    parens: 0,
-    isDelegate: false,
-    testedHead: "",
-    isLocalFunction: false,
-    body: null,
-    branchAsserts: null,
-    ended: false,
-  };
-  if (outer === null) scope.fn = scope;
-  if (kind === "loop") {
-    scope.loop = scope;
-    scope.breaks = scope;
-  }
-  return scope;
-}
-
-/** Bodies that run only on some paths: a branch, or a `catch` that runs on a throw. */
-const CONDITIONAL_KINDS: ReadonlySet<ScopeKind> = new Set([
-  "catch",
-  "else",
-  "if",
-]);
-
-/** An assertion also always runs in the scopes around it, up to a conditional body. */
-function markAsserts(from: Scope): void {
-  for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
-    if (scope.asserts || isSkipped(scope)) return;
-    scope.asserts = true;
-    if (CONDITIONAL_KINDS.has(scope.kind)) return;
-  }
-}
-
-/**
- * Ends the current statement of `scope`; `inner` is the block that ended it.
- * A block that hasn't asserted hands its unreached `goto` labels outward; a function never does.
- */
-function endStatement(scope: Scope, inner: Scope | null): void {
-  if (inner?.kind === "try") scope.lastTry = inner.tryIndex;
-  if (
-    inner !== null &&
-    inner.kind !== "fn" &&
-    !inner.asserts &&
-    !inner.exitAsserts
-  ) {
-    for (const label of inner.pendingLabels) scope.pendingLabels.add(label);
-  }
-  if (inner?.kind === "else" && inner.earlierAssert && inner.asserts) {
-    markAsserts(scope);
-  }
-  scope.branchAsserts = inner?.kind === "if" ? inner.asserts : null;
-  scope.text = "";
-  scope.body = null;
-  scope.isDelegate = false;
-  scope.ended = !scope.braced;
-}
 
 function closeUnbraced(reader: Reader): void {
   const inner = reader.scope;
@@ -233,7 +105,7 @@ function openBrace(reader: Reader): void {
   const [kind, isStatement] = classifyBrace(scope, reader.previous);
   scope.body = null;
   scope.isDelegate = false;
-  const inner = createScope(kind, scope, reader.assertions, true, isStatement);
+  const inner = new Scope(kind, scope, reader.assertions, true, isStatement);
   if (kind === "try") {
     inner.tryIndex = reader.tries;
     reader.tries += 1;
@@ -247,49 +119,10 @@ function openBrace(reader: Reader): void {
   reader.scope = inner;
 }
 
-function isSkipped(scope: Scope): boolean {
-  return scope.skipped || scope.pendingLabels.size > 0;
-}
-
 /** The label of a `goto` to a label not read yet, or undefined for any other statement. */
 function forwardGotoLabel(reader: Reader, text: string): string | undefined {
   const label = /^goto (?!case\b|default\b)(\w+)$/u.exec(text)?.[1];
   return label === undefined || reader.labels.has(label) ? undefined : label;
-}
-
-/**
- * The scope a forward `goto` skips the rest of: its loop or function, or a
- * `finally` around it, which a `goto` can't leave, so the label lies inside.
- */
-function gotoTarget(scope: Scope): Scope | null {
-  for (let s: Scope | null = scope; s !== null; s = s.parent) {
-    if (s.kind === "finally" || s === s.loop || s === s.fn) return s;
-  }
-  return null;
-}
-
-/** The scope that a jump statement leaves, or null for any other statement. */
-function jumpTarget(
-  scope: Scope,
-  text: string,
-  isForwardGoto: boolean,
-): Scope | null {
-  if (/^return\b/u.test(text)) return scope.fn;
-  if (isForwardGoto) return gotoTarget(scope);
-  if (text === "continue") return scope.loop;
-  return text === "break" ? scope.breaks : null;
-}
-
-/**
- * Whether an assertion always runs on the way from `from` to a jump out of
- * `target`: one already read, or a `finally` the jump leaves through.
- */
-function assertsOnPath(from: Scope, target: Scope): boolean {
-  for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
-    if (scope.asserts || scope.exitAsserts) return true;
-    if (scope === target) return false;
-  }
-  return false;
 }
 
 /** Reads a semicolon. A `return` that asserts has been counted by now. */
@@ -356,7 +189,7 @@ function openUnbraced(reader: Reader): void {
   const { scope } = reader;
   const { body } = scope;
   if (body === "if" || body === "else") {
-    reader.scope = createScope(body, scope, reader.assertions, false);
+    reader.scope = new Scope(body, scope, reader.assertions, false);
   }
   scope.body = null;
 }
@@ -445,7 +278,7 @@ function readFlow(
   assertingFinally: ReadonlySet<number>,
 ): { readonly flow: CsharpFlow; readonly finallyAsserted: Set<number> } {
   const globalRes = assertionRes.map((re) => new RegExp(re.source, "gu"));
-  const root = createScope("block", null, 0);
+  const root = new Scope("block", null, 0);
   const reader: Reader = {
     root,
     scope: root,
