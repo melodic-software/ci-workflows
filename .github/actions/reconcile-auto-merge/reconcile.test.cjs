@@ -181,6 +181,15 @@ test("the merge step fails when it has no base branch to check against", () => {
     reconcileStep,
     /^ {10}pipeline-outcome: \$\{\{ \(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail' \}\}$/mu,
   );
+  const reportStep = workflow.slice(
+    workflow.indexOf("- name: Report a missing base branch"),
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+  );
+  assert.match(
+    reportStep,
+    /^ {8}if: \$\{\{ steps\.gate\.outputs\.enabled == 'true' && !\(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) \}\}$/mu,
+  );
+  assert.match(reportStep, /::notice::No base branch was given/u);
 });
 
 test("arm enables auto-merge and records enabledAt in summary", async () => {
