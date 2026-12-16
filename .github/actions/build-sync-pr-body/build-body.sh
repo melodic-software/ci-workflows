@@ -8,6 +8,16 @@ set -euo pipefail
 : "${TARGET:?TARGET is required}"
 REFS="${REFS:-}"
 TARGET_COUNT="${TARGET_COUNT:-0}"
+advances_own=false
+advances_official=false
+read -ra lock_advances <<<"${LOCK_ADVANCES:-}"
+for kind in "${lock_advances[@]}"; do
+  case "$kind" in
+    ci-workflows) advances_own=true ;;
+    official) advances_official=true ;;
+    *) ;;
+  esac
+done
 
 qualified_ref_pattern='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[0-9]+$'
 bare_ref_pattern='^#[0-9]+$'
@@ -49,8 +59,11 @@ fi
     --source-root .standards-src \
     --manifest "$MANIFEST" \
     --target "$TARGET"
-  if [[ "${LOCK_ADVANCED:-}" == 'true' ]]; then
+  if [[ "$advances_own" == true ]]; then
     printf "\nAlso advances the locked \`melodic-software/ci-workflows\` commit in \`.github/workflows/actions.lock\` to its current \`main\`. No third-party tag in the lock moves.\n"
+  fi
+  if [[ "$advances_official" == true ]]; then
+    printf "\nAlso advances official actions in \`.github/workflows/actions.lock\` to the commit their tag now points to, once their release has waited as long as standards' dependabot-policy asks. No third-party tag in the lock moves.\n"
   fi
   printf '\n## Verification\n\n'
   printf 'Review and merge this PR normally. '

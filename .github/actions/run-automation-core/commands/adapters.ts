@@ -26,7 +26,6 @@ import {
   parseCapabilityTier,
   parseCommandArray,
   parseEffortLevel,
-  parsePluginDirs,
   readInvokePayload,
   resolveJudgeProvenance,
   toStringArray,
@@ -37,6 +36,7 @@ import {
   loadWorkspaceConfig,
   readOptionalPayload,
 } from "./shared.ts";
+import { pluginDirsForRun, runsTrustedOnly } from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -161,8 +161,7 @@ async function handleInvokeAgentAdapter(
       : meta.id;
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
-  const trustedInputsOnly =
-    payload.trustedPromptsOnly === true || !ctx.allowWorkspaceOverride;
+  const trustedInputsOnly = runsTrustedOnly(ctx, payload);
 
   if (meta.id === "custom-command" && command?.length && trustedInputsOnly) {
     assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
@@ -197,7 +196,7 @@ async function handleInvokeAgentAdapter(
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);
-  const pluginDirs = parsePluginDirs(payload.pluginDirs);
+  const pluginDirs = pluginDirsForRun(ctx, payload, workingDir);
   const permissionMode =
     typeof payload.permissionMode === "string" && payload.permissionMode !== ""
       ? payload.permissionMode
