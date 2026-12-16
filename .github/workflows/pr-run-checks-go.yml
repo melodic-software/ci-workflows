@@ -1,8 +1,5 @@
 name: PR Run Checks Go
 
-# Reusable blocking Go contract. Standards owns analyzer policy; this workflow
-# owns exact native installation and execution. Consume at job level with a full
-# commit SHA and pass the Standards-managed config path.
 on:
   workflow_call:
     inputs:
