@@ -132,6 +132,7 @@ function unexplainedChanges(
     Object.keys(after.dependencies).map((key) => [lockKey(key), key]),
   );
   const renamed = new Map();
+  const renamedFrom = new Set();
   for (const key of keys) {
     const old = before.dependencies[key];
     const twin = afterKeys.get(lockKey(key));
@@ -139,20 +140,21 @@ function unexplainedChanges(
       old &&
       !after.dependencies[key] &&
       twin &&
+      !renamed.has(twin) &&
       !before.dependencies[twin] &&
       parseOfficial(twin, policy) &&
       after.dependencies[twin].commit === old.commit
     ) {
       renamed.set(twin, key);
+      renamedFrom.add(key);
     }
   }
-  const renamedFrom = new Set(renamed.values());
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
     if (isDeepStrictEqual(old, next)) continue;
     if (!next && renamedFrom.has(key)) continue;
-    if (!next && stillUsed.has(lockKey(key)) && !afterKeys.has(lockKey(key))) {
+    if (!next && stillUsed.has(lockKey(key))) {
       problems.push(`${key}: removed while the lock still uses it`);
       continue;
     }

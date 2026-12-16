@@ -17,6 +17,8 @@ const {
   NEW,
   SETUP,
   renderLock,
+  MINUTE,
+  checked,
   actionFile,
   ciDeclares,
   simulatedApi,
@@ -391,6 +393,119 @@ test("lock-changes accepts an official entry the lock re-keys in another case at
     ciDeclares([CHECKOUT]),
   );
   assert.equal(result.status, 0, result.stdout);
+});
+
+function rekeyed(
+  t,
+  { from = {}, to = {}, workflowKeys = [], options = [], api = {} },
+) {
+  const workflows = { [WORKFLOW]: [CI, ...workflowKeys] };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] },
+      ...from,
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: { [CI]: { commit: NEW, uses: [CHECKOUT] }, ...to },
+  });
+  return compare(t, after, before, ["--official", POLICY, ...options], {
+    ...ciDeclares([CHECKOUT]),
+    ...api,
+  });
+}
+
+const checkoutAtTag = { commit: commits["actions/checkout"] };
+
+test("lock-changes holds a re-keyed official entry until its release has waited", (t) => {
+  const rename = {
+    from: { "Actions/checkout@v7": checkoutAtTag },
+    to: { [CHECKOUT]: checkoutAtTag },
+    options: ["--wait"],
+  };
+  const aged = rekeyed(t, rename);
+  assert.equal(aged.status, 0, aged.stdout);
+  const young = rekeyed(t, {
+    ...rename,
+    api: { runs: { "actions/checkout": checked(MINUTE) } },
+  });
+  assert.equal(young.status, 1, young.stdout);
+  assert.deepEqual(young.stdout.trim().split("\n"), [
+    `${CHECKOUT}: its commit is younger than the policy's wait`,
+  ]);
+});
+
+test("lock-changes refuses a re-keyed official entry at another commit", (t) => {
+  const result = rekeyed(t, {
+    from: { "Actions/checkout@v7": { commit: OLD } },
+    to: { [CHECKOUT]: checkoutAtTag },
+  });
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+    "Actions/checkout@v7: removed while the lock still uses it",
+    `${CHECKOUT}: added while no changed entry started using it`,
+  ]);
+});
+
+test("lock-changes refuses removing a key whose other-case twin was already in the lock", (t) => {
+  const result = rekeyed(t, {
+    from: {
+      "Actions/checkout@v7": checkoutAtTag,
+      [CHECKOUT]: checkoutAtTag,
+    },
+    to: { [CHECKOUT]: checkoutAtTag },
+  });
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    "Actions/checkout@v7: removed while the lock still uses it",
+  ]);
+});
+
+test("lock-changes takes only one removed key as renamed to one added key", (t) => {
+  const result = rekeyed(t, {
+    from: {
+      "Actions/checkout@v7": checkoutAtTag,
+      "ACTIONS/checkout@v7": checkoutAtTag,
+    },
+    to: { [CHECKOUT]: checkoutAtTag },
+  });
+  assert.equal(result.status, 1, result.stdout);
+  const problems = result.stdout.trim().split("\n");
+  assert.equal(problems.length, 1, result.stdout);
+  assert.match(
+    problems[0],
+    /^a\w+\/checkout@v7: removed while the lock still uses it$/iu,
+  );
+});
+
+test("lock-changes refuses removing a still-used entry while an unrelated key of the same name stays", (t) => {
+  const workflows = { [WORKFLOW]: [CI, "Actions/checkout@v7"] };
+  const staying = { "Actions/checkout@v7": checkoutAtTag };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: [CHECKOUT] },
+      [CHECKOUT]: checkoutAtTag,
+      ...staying,
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: { [CI]: { commit: NEW }, ...staying },
+  });
+  const result = compare(
+    t,
+    after,
+    before,
+    ["--official", POLICY],
+    ciDeclares([]),
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `${CHECKOUT}: removed while the lock still uses it`,
+  ]);
 });
 
 test("lock-changes refuses removing an entry a workflow of the lock still names", (t) => {
