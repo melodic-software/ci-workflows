@@ -141,7 +141,7 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
   }
 });
 
-test("the merge step passes the event's base branch to the fetch step", () => {
+test("the merge step passes the caller's checked base branch, else the event's", () => {
   const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
   const fetchStep = action.slice(
     action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
@@ -158,8 +158,14 @@ test("the merge step passes the event's base branch to the fetch step", () => {
   );
   assert.match(
     reconcileStep,
-    /^ {10}base-ref: \$\{\{ github\.event\.pull_request\.base\.ref \}\}$/mu,
+    /^ {10}base-ref: \$\{\{ inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref \}\}$/mu,
   );
+  const input = workflow.slice(
+    workflow.indexOf("\n      base-ref:\n"),
+    workflow.indexOf("\n      pipeline-outcome:\n"),
+  );
+  assert.match(input, /^ {8}type: string$/mu);
+  assert.match(input, /^ {8}default: ''$/mu);
 });
 
 test("arm enables auto-merge and records enabledAt in summary", async () => {

@@ -15,6 +15,10 @@ on:
         description: Exact 40-hex commit SHA under merge evaluation.
         type: string
         required: true
+      base-ref:
+        description: Base branch the caller checked the pull request against; defaults to the event's base branch.
+        type: string
+        default: ''
       pipeline-outcome:
         description: Consolidated PR pipeline outcome (`pass`, `hold`, or `fail`).
         type: string
@@ -140,7 +144,7 @@ jobs:
           merge-enabled: ${{ inputs.merge-enabled }}
           is-fork: ${{ inputs.is-fork }}
           is-draft: ${{ inputs.is-draft }}
-          base-ref: ${{ github.event.pull_request.base.ref }}
+          base-ref: ${{ inputs.base-ref || github.event.pull_request.base.ref }}
 
       - name: Publish merge trace telemetry
         id: emit-telemetry
