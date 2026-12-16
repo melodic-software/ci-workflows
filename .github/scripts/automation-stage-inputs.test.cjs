@@ -93,13 +93,22 @@ test("automation-core steps whose command honors allow-workspace-override gate i
     ),
     [],
   );
-  const batchStepOverrides = gated
-    .filter(([, inputs]) => inputs.command === "batch")
-    .flatMap(([where, inputs]) =>
-      JSON.parse(inputs["payload-json"] ?? "[]")
-        .filter((entry) => "allowWorkspaceOverride" in entry)
-        .map((entry) => [where, entry.id]),
-    );
+  const gatedBatches = gated.filter(([, inputs]) => inputs.command === "batch");
+  assert.deepEqual(
+    gatedBatches
+      .filter(
+        ([, inputs]) =>
+          "payload-file" in inputs ||
+          typeof inputs["payload-json"] !== "string",
+      )
+      .map(([where]) => where),
+    [],
+  );
+  const batchStepOverrides = gatedBatches.flatMap(([where, inputs]) =>
+    JSON.parse(inputs["payload-json"])
+      .filter((entry) => "allowWorkspaceOverride" in entry)
+      .map((entry) => [where, entry.id]),
+  );
   assert.deepEqual(batchStepOverrides, []);
 });
 
