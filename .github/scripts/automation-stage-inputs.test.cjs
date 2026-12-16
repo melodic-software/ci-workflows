@@ -111,7 +111,9 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     return entries
       .filter(
         (entry) =>
-          "allowWorkspaceOverride" in entry ||
+          Object.keys(entry).some(
+            (key) => !["id", "command", "stage"].includes(key),
+          ) ||
           entry.command === "batch" ||
           ![...gatedCommands, ...otherCommands].includes(entry.command),
       )
