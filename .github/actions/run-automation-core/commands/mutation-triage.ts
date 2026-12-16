@@ -153,7 +153,7 @@ function handleMergeVerifyClassifyMutations(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx.workspaceDir, ctx.configPath);
+  const { config } = loadWorkspaceConfig(ctx);
   const settings = resolveEffectiveMutationSettings(config);
 
   const generationPath =
