@@ -50,6 +50,7 @@ test("resolveProviderCliInstall handles claude, codex, gemini, and AGENT_CREDENT
   assert.match(claudeByo.line, /@anthropic-ai\/claude-code\tclaude\t1\.2\.3/);
   const geminiDefault = resolveProviderCliInstall(manifest, "gemini", {
     HAS_GEMINI_KEY: "true",
+    METERED_API_KEYS_ENABLED: "true",
   });
   assert.equal(geminiDefault.action, "install");
   assert.match(geminiDefault.line, /@google\/gemini-cli\tgemini\t0\.72\.0/);

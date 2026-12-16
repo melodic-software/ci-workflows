@@ -307,10 +307,23 @@ function blobAncestor(cwd, treeSha, entryPath) {
   return null;
 }
 
+function writeBlob(cwd, input) {
+  return execFileSync("git", ["hash-object", "-w", "--stdin"], {
+    cwd,
+    input,
+    encoding: "utf8",
+  }).trim();
+}
+
 function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
   for (const entry of tree) {
     if (VALID_TREE_ENTRY[entry.mode] !== entry.type) {
       throw Object.assign(new Error("Validation Failed"), { status: 422 });
+    }
+    if ((entry.sha === undefined) === (entry.content === undefined)) {
+      throw Object.assign(new Error("Use either tree.sha or content"), {
+        status: 422,
+      });
     }
     const ancestor = blobAncestor(cwd, base_tree, entry.path);
     const ancestorDeletedHere = tree.some(
@@ -327,7 +340,7 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
   const records = tree.map((entry) =>
     entry.sha === null
       ? `0 ${"0".repeat(40)}\t${entry.path}\0`
-      : `${entry.mode} ${entry.sha}\t${entry.path}\0`,
+      : `${entry.mode} ${entry.sha ?? writeBlob(cwd, entry.content)}\t${entry.path}\0`,
   );
   execFileSync("git", ["update-index", "-z", "--index-info"], {
     cwd,
@@ -389,19 +402,15 @@ async function runPublish(root, prepared, fake, options = {}) {
   };
   fake.github.rest.git.createBlob = async (args) => {
     fake.calls.push({ name: "createBlob", args });
-    const planned = fake.blobErrors?.shift();
-    if (planned) throw planned;
     if (fake.failAt === "createBlob")
       throw octokitShapedErrorCarryingTargetContent(args);
-    const sha = execFileSync("git", ["hash-object", "-w", "--stdin"], {
-      cwd: prepared.target,
-      input: Buffer.from(args.content, "base64"),
-      encoding: "utf8",
-    }).trim();
+    const sha = writeBlob(prepared.target, Buffer.from(args.content, "base64"));
     return { data: { sha } };
   };
   fake.github.rest.git.createTree = async (args) => {
     fake.calls.push({ name: "createTree", args });
+    const planned = fake.treeErrors?.shift();
+    if (planned) throw planned;
     if (fake.failAt === "createTree")
       throw octokitShapedErrorCarryingTargetContent(args);
     const sha =

@@ -338,6 +338,7 @@ jobs:
           HAS_CLAUDE_CREDENTIAL: ${{ (inputs.credential-kind == 'api-key' && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || ((inputs.credential-kind == 'subscription' || inputs.credential-kind == 'primary') && (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.CLAUDE_API_KEY != '')) || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
         with:
           command: ensure-provider-cli
           write-summary: 'false'
@@ -359,8 +360,9 @@ jobs:
           AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           ANTHROPIC_API_KEY: ${{ inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && secrets.OPENAI_API_KEY || '' }}
+          GEMINI_API_KEY: ${{ vars.METERED_API_KEYS_ENABLED == 'true' && secrets.GEMINI_API_KEY || '' }}
+          METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
           CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
           FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
           AUTOMATION_INVOKE_PROVIDER_ID: ${{ steps.prepare.outputs.provider }}

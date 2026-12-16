@@ -68,6 +68,17 @@ STANDARDS_REF=main run checkout.sh
 STANDARDS_URL="file://$temporary_directory/absent" STANDARDS_REF="$second" run checkout.sh
 [[ $rc -eq 0 ]] || fail "reuse: exit $rc ($err)"
 
+for saved in '' "${second:0:20}"; do
+  new_job "saved-${#saved}"
+  mkdir -p "$RUNNER_TEMP/ci-workflows-standards"
+  printf '%s' "$saved" >"$RUNNER_TEMP/ci-workflows-standards/ref-main"
+  ln "$RUNNER_TEMP/ci-workflows-standards/ref-main" "$RUNNER_TEMP/open-copy"
+  STANDARDS_REF=main run resolve.sh
+  [[ $rc -eq 0 && $out == "$second" ]] || fail "saved commit '$saved' was used: got '$out' (exit $rc, $err)"
+  [[ "$(<"$RUNNER_TEMP/ci-workflows-standards/ref-main")" == "$second" ]] || fail "saved commit '$saved' was not replaced"
+  [[ "$(<"$RUNNER_TEMP/open-copy")" == "$saved" ]] || fail "saved commit '$saved' was written in place"
+done
+
 new_job 4
 STANDARDS_REF='bad..ref' run resolve.sh
 [[ $rc -ne 0 && $err == *"neither a full commit SHA nor a branch name"* ]] || fail "bad ref: exit $rc ($err)"

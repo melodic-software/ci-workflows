@@ -63,10 +63,10 @@ done
 mkdir "$tmp/bin"
 cat >"$tmp/bin/python3" <<'EOF'
 #!/usr/bin/env bash
-if [[ $1 == -m && $2 == venv ]]; then
-  mkdir -p "$3/bin"
-  printf '#!/usr/bin/env bash\nprintf "pip %%s\\n" "$*" >>"$LOG"\n' >"$3/bin/python3"
-  chmod +x "$3/bin/python3"
+if [[ $1 == -I && $2 == -m && $3 == venv ]]; then
+  mkdir -p "$4/bin"
+  printf '#!/usr/bin/env bash\nprintf "pip %%s\\n" "$*" >>"$LOG"\n' >"$4/bin/python3"
+  chmod +x "$4/bin/python3"
   exit 0
 fi
 exit 99
@@ -116,7 +116,7 @@ HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 FETCH_TOKEN=fe
 [[ $rc -eq 1 ]] || fail "block with a finding: exit $rc, want 1 ($(<"$tmp/out"))"
 venv="$RUNNER_TEMP/ci-workflows-comment-lint/venv"
 pins="$RUNNER_TEMP/ci-workflows-comment-lint/pygments-$lint_sha.txt"
-grep -qF "pip -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $pins" "$LOG" ||
+grep -qF "pip -I -m pip install --quiet --disable-pip-version-check --only-binary=:all: --require-hashes --requirement $pins" "$LOG" ||
   fail "block: pygments was not installed from the hashed requirements ($(<"$LOG"))"
 [[ "$(<"$pins")" == "$pygments_pin" ]] || fail "block: the pins are '$(<"$pins")', want the lint commit's pygments entry alone"
 grep -qxF "lint $head_sha origin/main python3=$venv/bin/python3 token=unset config=unset ancestors=no" "$LOG" ||
@@ -155,6 +155,18 @@ grep -qF "base-ref 'bad..ref' is not a branch name" "$tmp/out" || fail "an inval
 HEAD_SHA=abc BASE_REF=main run
 [[ $rc -eq 1 ]] || fail "a short head SHA: exit $rc, want 1"
 grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short head SHA: not named"
+
+export HEAD_SHA="$head_sha" BASE_REF=main RUNNER_TEMP="$tmp/job-configured"
+export GITHUB_OUTPUT="$RUNNER_TEMP/prepare.out" GITHUB_STEP_SUMMARY="$tmp/summary-configured"
+mkdir -p "$RUNNER_TEMP"
+rm -rf -- "$tmp/workspace"
+git clone -q --branch main "file://$origin" "$tmp/workspace"
+git -C "$tmp/workspace" fetch -q origin "$HEAD_SHA"
+git -C "$tmp/workspace" config "url.file://$tmp/absent.insteadOf" "$COMMENT_LINT_URL"
+rc=0
+(cd "$tmp/workspace" && STUB_LEVEL=report bash "$action_directory/run.sh" prepare) >"$tmp/out" 2>&1 || rc=$?
+[[ $rc -eq 0 && "$(<"$GITHUB_OUTPUT")" == "lint-sha=$lint_sha" ]] ||
+  fail "the working folder's git configuration was used: exit $rc ($(<"$tmp/out"))"
 
 if ((failures > 0)); then
   printf '%d check(s) failed\n' "$failures"
