@@ -41,7 +41,11 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
             continue
         if parse_version(version) is not None:
             dist = meta.get("dist") if isinstance(meta.get("dist"), dict) else {}
-            out.append(Release(version, version, parse_date(times[version]), _NpmMeta(dist=dist)))
+            out.append(
+                Release(
+                    version, version, parse_date(times[version]), _NpmMeta(dist=dist)
+                )
+            )
     return out
 
 

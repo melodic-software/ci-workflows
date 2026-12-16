@@ -212,6 +212,25 @@ if [[ -s "$gh_log" ]]; then
   fail_case 'expected no gh calls on invalid pr-template-path' "$gh_log"
 fi
 
+echo 'case: a failing template read reports an error instead of falling back to the default sections'
+failing_awk="$workdir/failing-awk"
+mkdir -p "$failing_awk"
+real_awk="$(command -v awk)"
+cat >"$failing_awk/awk" <<SHIM
+#!/usr/bin/env bash
+case "\$*" in
+  *'print heading'*) exit 2 ;;
+esac
+exec "$real_awk" "\$@"
+SHIM
+chmod +x "$failing_awk/awk"
+set_pull_with_templates $'Closes #5\n\n## Context\n\nctx\n\n## Proof\n\nok\n' '[]'
+run_case 1 "$repo_local" PATH="$failing_awk:$shim_directory:$PATH" PR_TEMPLATE_PATH="$custom_template"
+expect_log '::error::check-contract: cannot read the required sections from the pull request template.'
+if grep -qF 'linkage=' "$output_file"; then
+  fail_case 'expected no linkage result after a failed template read' "$output_file"
+fi
+
 echo 'case: comment-only template falls back cleanly to the four default sections'
 comment_only="$workdir/comment-only"
 mkdir -p "$comment_only/.github"

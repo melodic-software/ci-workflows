@@ -214,9 +214,14 @@ test("long runs without a match stay fast", async () => {
       "a://.:1?".repeat(50000),
       "a://localhost:1?".repeat(25000),
     ]) {
-      const started = Date.now();
+      const before = process.threadCpuUsage();
       assert.equal(redactSensitiveTokens(input), input);
-      assert.ok(Date.now() - started < 1000, `${input.slice(0, 8)} too slow`);
+      const { user, system } = process.threadCpuUsage(before);
+      const cpuMs = (user + system) / 1000;
+      assert.ok(
+        cpuMs < 1000,
+        `${input.slice(0, 8)} took ${cpuMs} ms of CPU time`,
+      );
     }
   }
 });

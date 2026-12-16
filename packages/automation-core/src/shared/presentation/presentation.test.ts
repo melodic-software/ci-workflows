@@ -302,7 +302,11 @@ const NOTE = "[HTML comment removed]";
 for (const [name, body, expected] of [
   ["a comment", "a<!-- x\ny -->b", `a${NOTE}b`],
   ["several comments", "a<!-- x -->b<!-- y -->", `a${NOTE}b${NOTE}`],
-  ["a comment split by an invisible character", "a<!-​- x -->b", `a${NOTE}b`],
+  [
+    "a comment split by an invisible character",
+    "a<!-\u200B- x -->b",
+    `a${NOTE}b`,
+  ],
   ["an empty comment", "a <!--> b <!---> c", `a ${NOTE} b ${NOTE} c`],
   ["comments before any text", "<!-- x -->\n  <!-- y -->\nText", "Text"],
   ["only comments", "<!-- x -->\n<!-- y -->\n", ""],
@@ -353,12 +357,22 @@ test("sanitizeBoundedWorkItemComment cuts long text between whole characters", (
   }
 });
 
+/**
+ * CPU time of this thread, which a busy machine doesn't inflate as it does elapsed
+ * time. Work on other threads or time spent waiting doesn't count.
+ */
+function cpuMsOf(run: () => void): number {
+  const before = process.threadCpuUsage();
+  run();
+  const { user, system } = process.threadCpuUsage(before);
+  return (user + system) / 1000;
+}
+
 for (const unit of ["<!--", "x<!--", "<!-->", "x<!-- -->", " \n<!-->", "-->"]) {
   test(`sanitizeBoundedWorkItemComment stays fast on repeated ${unit}`, () => {
     const body = `\u{1F534}${unit.repeat(65_000 / unit.length)}`;
-    const started = performance.now();
-    sanitizeBoundedWorkItemComment(body);
-    assert.ok(performance.now() - started < 500);
+    const cpuMs = cpuMsOf(() => sanitizeBoundedWorkItemComment(body));
+    assert.ok(cpuMs < 500, `took ${cpuMs} ms of CPU time`);
   });
 }
 
@@ -697,18 +711,16 @@ for (const unit of [
   test(`replaceUnshownText stays fast on repeated ${JSON.stringify(unit)}`, () => {
     const body = `${unit.repeat(65_000 / unit.length)}x`;
     for (const shown of [`${"ab".repeat(32_000)}z`, body]) {
-      const started = performance.now();
-      replaceUnshownText(body, shown);
-      assert.ok(performance.now() - started < 1_000);
+      const cpuMs = cpuMsOf(() => replaceUnshownText(body, shown));
+      assert.ok(cpuMs < 1_000, `took ${cpuMs} ms of CPU time`);
     }
   });
 }
 
 test("replaceUnshownText stays fast on many different names", () => {
   const body = Array.from({ length: 9_000 }, (_, i) => `:${i}x:`).join("");
-  const started = performance.now();
-  replaceUnshownText(body, "a".repeat(65_000));
-  assert.ok(performance.now() - started < 1_000);
+  const cpuMs = cpuMsOf(() => replaceUnshownText(body, "a".repeat(65_000)));
+  assert.ok(cpuMs < 1_000, `took ${cpuMs} ms of CPU time`);
 });
 
 test("renderStickyCard bounds the body under the GitHub comment limit and marks the cut", () => {

@@ -33,7 +33,16 @@ description: >-
   alone, and adds a warning naming what is missing only when lane-id is
   set. Runs
   entirely on the github-script Node runtime — no jq or other runner-image
-  tool dependency.
+  tool dependency — except that the messages staging runs node from PATH.
+  Two values come from the job's environment rather than inputs:
+  `LANE_MESSAGES_FILE`, the CLI's `--output-format stream-json` stdout, one
+  message per line, whose JSON object lines are joined into the JSON array of
+  messages execution-file takes (upload-lane-transcript's staging) and read in
+  place of execution-file, while unset, empty, a missing or empty file, or a
+  failed staging reads execution-file; and `LANE_LEG_JOB_ID`, the job-id the
+  caller passes upload-lane-transcript, which becomes the record's `jobId` so
+  a reader joins the record to that leg's transcript (unset adds nothing; a
+  value that is not a job key adds nothing and writes a warning).
 
 inputs:
   outcome:
@@ -269,12 +278,23 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Stage the CLI messages
+      id: messages
+      if: env.LANE_MESSAGES_FILE != ''
+      continue-on-error: true
+      shell: bash
+      env:
+        EXECUTION_FILE: ${{ env.LANE_MESSAGES_FILE }}
+        TRANSCRIPT_FORMAT: jsonl
+        JOB_ID: lane-outcome
+      run: node "$GITHUB_ACTION_PATH/../upload-lane-transcript/seal-transcript.cjs" stage
+
     - name: Report review outcome
       id: outcome
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         LANE_OUTCOME: ${{ inputs.outcome }}
-        EXECUTION_FILE: ${{ inputs.execution-file }}
+        EXECUTION_FILE: ${{ steps.messages.outputs.file || inputs.execution-file }}
         LOG_FILE: ${{ inputs.log-file }}
         LANE_NAME: ${{ inputs.lane }}
         STEP_STARTED_AT: ${{ inputs.step-started-at }}
@@ -294,6 +314,7 @@ runs:
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
+        LEG_JOB_ID: ${{ env.LANE_LEG_JOB_ID }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}

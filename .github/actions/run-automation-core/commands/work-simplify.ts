@@ -145,9 +145,9 @@ function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
 function handleEvaluateSimplifyCadence(
   ctx: CommandExecutionContext,
 ): CommandResult {
-  const { workspaceDir, configPath, payloadFile, payload: inlinePayload } = ctx;
+  const { payloadFile, payload: inlinePayload } = ctx;
   const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),

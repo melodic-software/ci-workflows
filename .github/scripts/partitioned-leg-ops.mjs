@@ -308,6 +308,15 @@ export function selectPendingPartitionsPlan({
       continue;
     }
 
+    if (
+      candidatePartitions.length === 1 &&
+      priorResult === "success" &&
+      priorHandoff === "true"
+    ) {
+      pending.push(item);
+      continue;
+    }
+
     const entry = telemetryByPartition.get(partitionId);
     if (entry) {
       if (isHandoffRecord(entry.record)) {
@@ -316,15 +325,6 @@ export function selectPendingPartitionsPlan({
           fallbackReason = resolveFallbackReason(entry.record);
         }
       }
-      continue;
-    }
-
-    if (
-      candidatePartitions.length === 1 &&
-      priorResult === "success" &&
-      priorHandoff === "true"
-    ) {
-      pending.push(item);
     }
   }
 

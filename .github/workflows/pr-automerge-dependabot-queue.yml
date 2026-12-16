@@ -1,7 +1,7 @@
 name: PR Automerge Dependabot Queue
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] checks out default_branch only, never downloads artifacts, and verifies Dependabot identity via API
+  workflow_run:
     workflows: ["PR Require Checks"]
     types: [completed]
   schedule:
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preflight:
+  check-preflight:
     name: Check Open Dependabot PRs
     if: >-
       ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
@@ -43,19 +43,17 @@ jobs:
 
   automerge-dependabot-prs:
     name: Automerge Dependabot Prs
-    needs: preflight
-    if: ${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}
+    needs: check-preflight
+    if: ${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     environment:
       name: plugin-release
-      # Secrets only, else each run writes a deployment; incompatible with custom protection rules:
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
       deployment: false
     permissions:
       contents: read
-      pull-requests: read # List the pull requests and their commits; read the merge-queue state.
-      checks: read # Read CI Status on each head; the App holds no checks permission.
+      pull-requests: read
+      checks: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -261,6 +261,7 @@ test("classifyExecutionFailure maps all failure signals into closed FailureClass
 
   const auth = classifyExecutionFailure({
     exitCode: 1,
+    harness: "openai-compatible-http",
     stderr: "401 Unauthorized: invalid API key",
   });
   assert.equal(auth.failureClass, "auth");

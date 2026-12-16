@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 PATTERNS_FILE="${PATTERNS_FILE:?comment-hygiene: PATTERNS_FILE is required}"
 if [[ ! -f "$PATTERNS_FILE" ]]; then
@@ -46,9 +47,7 @@ while IFS= read -r match; do
   lineno="${rest%%:*}"
   content="${rest#*:}"
 
-  # No `$(…)`: it forks per hit. The stdout redirect is no subshell and still
-  # collects a replacement scanner; a non-zero return means findings.
-  # shellcheck disable=SC2310
+  # shellcheck disable=SC2310 # chp::scan_text returns non-zero when findings are detected.
   scan_rc=0
   chp_violation_sink=__chp_scan_hits
   __chp_scan_hits=()

@@ -5,6 +5,7 @@ import {
   collectPendingBatchCommits,
   readLatestSimplifyCheckpoint,
 } from "./automation-simplify-checkpoint.mjs";
+import { isTrustedBotComment } from "./automation-work-markers.mjs";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -253,7 +254,9 @@ async function upsertStickyPrComment({ github, repo, issueNumber, body }) {
   const existing = comments
     .filter(
       (c) =>
-        typeof c?.body === "string" && c.body.includes(SIMPLIFY_STICKY_MARKER),
+        isTrustedBotComment(c) &&
+        typeof c?.body === "string" &&
+        c.body.includes(SIMPLIFY_STICKY_MARKER),
     )
     .at(-1);
   if (existing?.id) {

@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const select = require("../actions/select-model-credential/select.cjs");
-const { markerName } = require("../actions/check-key-credit/gate.cjs");
+const { markerName } = require("../actions/select-model-credential/gate.cjs");
 const {
   FALLBACK_REASONS,
 } = require("../actions/report-lane-outcome/classify.cjs");

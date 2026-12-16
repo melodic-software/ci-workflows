@@ -109,6 +109,7 @@ export interface AgentInvocation {
   readonly pluginDirs?: readonly string[] | undefined;
   readonly skills?: readonly string[] | undefined;
   readonly blockOutsideReads?: boolean | undefined;
+  readonly trustedInputsOnly?: boolean | undefined;
 }
 
 export interface AgentUsage {
@@ -150,6 +151,8 @@ export interface RawExecutionOutput {
   readonly stdout: string;
   readonly stderr: string;
   readonly timedOut?: boolean | undefined;
+  /** The stream that lost output past the size cap; `stdout` when both did. */
+  readonly outputCut?: "stdout" | "stderr" | undefined;
 }
 
 export interface ProcessExecutionOptions {

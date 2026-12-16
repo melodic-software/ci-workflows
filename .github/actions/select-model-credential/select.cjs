@@ -41,7 +41,7 @@
 "use strict";
 
 const fs = require("node:fs");
-const gate = require("../check-key-credit/gate.cjs");
+const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
 const { FALLBACK_SECRET } = require("../run-claude-cli/lane.cjs");
 

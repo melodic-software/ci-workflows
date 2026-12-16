@@ -763,17 +763,3 @@ test("the per-target gate fails closed without an attest list", () => {
   assert.equal(result.status, 1);
   assert.match(result.stdout, /no unreachable-repositories list/u);
 });
-
-test("maintenance-sync-standards.yml stays mirrored to sync-standards.yml during Expand", () => {
-  const legacySource = fs.readFileSync(
-    path.join(__dirname, "..", "workflows", "maintenance-sync-standards.yml"),
-    "utf8",
-  );
-  assert.equal(
-    legacySource.replace(
-      /^name: Maintenance Sync Standards\r?\n/u,
-      "name: Sync Standards\n",
-    ),
-    workflow,
-  );
-});

@@ -13,6 +13,7 @@ import {
   type CodexCommentInput,
   type CodexStageReviewState,
   extractCodexReviewStates,
+  isAfterBaseChange,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
@@ -43,6 +44,7 @@ export interface EvaluateCodexFallbackWaitStepParams {
   readonly requestAckGraceMs?: number | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | undefined;
 }
 
 export type CodexFallbackWaitDecision =
@@ -100,10 +102,12 @@ function isStageAtShaWithStatus(
 function hasPostedRequest(
   comments: readonly CodexCommentInput[],
   requestBody: string,
+  baseChangedAt: string | undefined,
 ): boolean {
   return comments.some(
     (comment) =>
       comment?.user?.login === CODEX_REQUEST_AUTHOR_LOGIN &&
+      isAfterBaseChange(comment, baseChangedAt) &&
       typeof comment.body === "string" &&
       comment.body.replace(/\r\n/gu, "\n").trim() === requestBody,
   );
@@ -148,11 +152,17 @@ function evaluateRequestedWaitAction(params: {
   });
 }
 
+/** `requestedAfter` is set only when Codex's finished review is older than it. */
+interface WaitLaneInput {
+  readonly review: CodexStageReviewState | null | undefined;
+  readonly requestedAfter: string | undefined;
+}
+
 function decidePendingWaitAction(params: {
   readonly headSha: string;
   readonly comments: readonly CodexCommentInput[];
-  readonly state: CodexStageReviewState | null | undefined;
-  readonly codeState: CodexStageReviewState | null | undefined;
+  readonly security: WaitLaneInput;
+  readonly code: WaitLaneInput;
   readonly needCodeReview: boolean;
   readonly needSecurityReview: boolean;
   readonly elapsedMs: number;
@@ -164,10 +174,14 @@ function decidePendingWaitAction(params: {
 }): CodexFallbackWaitDecision {
   const codeMissing =
     params.needCodeReview &&
-    !isStageAtShaWithStatus(params.codeState, params.headSha, "completed");
+    !isStageAtShaWithStatus(params.code.review, params.headSha, "completed");
   const secMissing =
     params.needSecurityReview &&
-    !isStageAtShaWithStatus(params.state, params.headSha, "completed");
+    !isStageAtShaWithStatus(
+      params.security.review,
+      params.headSha,
+      "completed",
+    );
   if (!codeMissing && !secMissing) {
     return Object.freeze({
       action: "done",
@@ -179,17 +193,21 @@ function decidePendingWaitAction(params: {
   }
 
   const codeRunning = isStageAtShaWithStatus(
-    params.codeState,
+    params.code.review,
     params.headSha,
     "running",
   );
   const secRunning = isStageAtShaWithStatus(
-    params.state,
+    params.security.review,
     params.headSha,
     "running",
   );
   const secRequest = `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasSecMarker = hasPostedRequest(params.comments, secRequest);
+  const hasSecMarker = hasPostedRequest(
+    params.comments,
+    secRequest,
+    params.security.requestedAfter,
+  );
   if (secMissing && !secRunning && !hasSecMarker) {
     return Object.freeze({
       action: "request",
@@ -200,7 +218,11 @@ function decidePendingWaitAction(params: {
   }
 
   const codeRequest = `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasCodeMarker = hasPostedRequest(params.comments, codeRequest);
+  const hasCodeMarker = hasPostedRequest(
+    params.comments,
+    codeRequest,
+    params.code.requestedAfter,
+  );
   if (
     codeMissing &&
     !codeRunning &&
@@ -254,13 +276,29 @@ export function evaluateCodexFallbackWaitStep(
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
+    baseChangedAt: params.baseChangedAt,
   });
+  const hasOpenFinding = states.some(({ state }) =>
+    [state?.code_review, state?.security_review].some(
+      (review) => review?.has_unresolved_findings,
+    ),
+  );
+  const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
   const state = states[0]?.state;
+  const laneInput = (
+    lane: CodexFallbackWaitStage,
+    review: CodexStageReviewState | null | undefined,
+  ): WaitLaneInput =>
+    baseChangedAt !== undefined &&
+    isStageAtShaWithStatus(review, headSha, "completed") &&
+    states[0]?.outdated?.includes(lane)
+      ? { review: undefined, requestedAfter: baseChangedAt }
+      : { review, requestedAfter: undefined };
   return decidePendingWaitAction({
     headSha,
     comments,
-    state: state?.security_review,
-    codeState: state?.code_review,
+    security: laneInput("security-review", state?.security_review),
+    code: laneInput("code-review", state?.code_review),
     needCodeReview: params.needCodeReview,
     needSecurityReview: params.needSecurityReview,
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),

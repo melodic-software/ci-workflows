@@ -74,9 +74,10 @@ def json_value_span(text: str, path: str) -> tuple[int, int]:
     and its edit leaves every other byte as it was.
     """
     steps = re.findall(r'\.([A-Za-z_][\w-]*)|\."([^"]+)"|\[(\d+)\]', path)
-    if "".join(
-        f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps
-    ) != path:
+    if (
+        "".join(f".{k}" if k else f'."{q}"' if q else f"[{i}]" for k, q, i in steps)
+        != path
+    ):
         raise BumpError(f"{path} is not a plain key and index path a JSON pin can use")
     decoder = json.JSONDecoder()
 

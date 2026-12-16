@@ -103,7 +103,7 @@ jobs:
     name: Resolve Scan Context
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -116,7 +116,6 @@ jobs:
       context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
@@ -218,7 +217,6 @@ jobs:
       max-turns: ${{ needs.resolve-scan-context.outputs.max-turns }}
       harness: ${{ needs.resolve-scan-context.outputs.harness }}
       provider: ${{ needs.resolve-scan-context.outputs.provider }}
-      adapter-command: ${{ needs.resolve-scan-context.outputs.adapter-command }}
       allowed-tools: "Read\nGrep\nGlob"
       disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
       export-patch: false
@@ -351,7 +349,7 @@ jobs:
 
       - name: Publish stage telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:

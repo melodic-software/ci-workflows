@@ -25,8 +25,6 @@ node_modules/
 
 # .NET — build output from the dotnet fixtures
 bin/
-!packages/automation-console/bin/
-!packages/automation-console/bin/**
 obj/
 
 # Repo-local .NET SDK installed by the cloud bootstrap on a fresh VM — a

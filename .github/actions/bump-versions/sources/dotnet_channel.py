@@ -29,7 +29,9 @@ class _DotnetChannelMeta:
 
 def _meta(rel: Release) -> _DotnetChannelMeta:
     if not isinstance(rel.meta, _DotnetChannelMeta):
-        raise BumpError(f"dotnet-channel release {rel.version} is missing its channel metadata")
+        raise BumpError(
+            f"dotnet-channel release {rel.version} is missing its channel metadata"
+        )
     return rel.meta
 
 
@@ -82,7 +84,10 @@ def ga_date(doc: dict[str, Any], channel: str) -> dt.datetime:
 
 
 def list_releases(
-    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    _source: dict[str, Any],
+    _policy: dict[str, Any],
+    _now: dt.datetime,
+    _ctx: RunContext,
 ) -> list[Release]:
     return parse_releases(runtime.http_json(DOTNET_RELEASES_INDEX))
 

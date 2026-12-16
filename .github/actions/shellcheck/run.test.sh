@@ -56,7 +56,7 @@ git -C "$repository" -c core.autocrlf=false add \
   .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore
 
 reset_captures() {
-  rm -f -- "$captures"/*
+  rm -f -- "${captures:?}"/*
 }
 
 run_action() {
@@ -75,6 +75,7 @@ run_action() {
       FAKE_STATUS=0 \
       FAKE_STATUS_MATCH='' \
       FILES='' \
+      FILES_FROM='' \
       PATH="$fake_bin:$PATH" \
       PATHS='' \
       RCFILE=.shellcheckrc \
@@ -368,10 +369,88 @@ run_action 1 FAKE_STATUS_MATCH='fanout/f50.sh=1'
 printf 'PASS: findings in one batch fail the action when the other batches are clean\n'
 
 grep -F "FILES: \${{ inputs.files }}" "$action_directory/action.yml" >/dev/null
+grep -F "FILES_FROM: \${{ inputs.files-from }}" "$action_directory/action.yml" >/dev/null
 grep -F "EXTRA_GLOBS: \${{ inputs.extra-globs }}" "$action_directory/action.yml" >/dev/null
 grep -F "EXTRA_EXCLUDE_CODES: \${{ inputs.extra-exclude-codes }}" "$action_directory/action.yml" >/dev/null
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata forwards the new inputs to the tested runner\n'
+
+printf '#!/usr/bin/env bash\ntrue\n' >"$repository/nested/space script.sh"
+files_from_list="$temporary_directory/files-from.txt"
+printf 'script.sh\r\n\n  \nnested/space script.sh\nmissing/gone.sh\n.shellcheckrc\ndot bash profile\nscript.sh\n' >"$files_from_list"
+run_action 0 FILES_FROM="$files_from_list" PATHS=raw EXTRA_GLOBS=$'dot_bash*\ndot bash*'
+load_args 1
+assert_contains 'files-from checks listed .sh' script.sh "${captured_args[@]}"
+assert_contains 'files-from preserves spaces in shell paths' 'nested/space script.sh' "${captured_args[@]}"
+assert_not_contains 'files-from skips deleted paths' missing/gone.sh "${captured_args[@]}"
+assert_not_contains 'files-from skips non-shell paths' .shellcheckrc "${captured_args[@]}"
+assert_not_contains 'files-from suppresses paths walk' raw/untracked.sh "${captured_args[@]}"
+load_args 2
+[[ ! -e "$captures/3.args" ]]
+assert_contains 'files-from narrows extra lane including paths with spaces' 'dot bash profile' "${captured_args[@]}"
+assert_not_contains 'files-from drops unlisted extra lane match' dot_bashrc "${captured_args[@]}"
+
+empty_files_from="$temporary_directory/empty-files-from.txt"
+printf '   \n\n' >"$empty_files_from"
+run_action 0 FILES_FROM="$empty_files_from" PATHS=raw
+load_args 1
+assert_contains 'blank files-from falls back to paths walk' raw/untracked.sh "${captured_args[@]}"
+assert_not_contains 'blank files-from does not run git discovery over paths' script.sh "${captured_args[@]}"
+
+non_shell_from="$temporary_directory/non-shell-from.txt"
+printf 'docs/README.md\nmissing/gone.sh\n' >"$non_shell_from"
+run_action 0 FILES_FROM="$non_shell_from"
+[[ ! -e "$captures/1.args" ]]
+grep -F '::notice::shellcheck: files listed 2 path(s); none of them is an existing shell script.' \
+  <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: files-from with no surviving shell scripts prints a notice and exits 0\n'
+
+run_action 2 FILES=script.sh FILES_FROM="$files_from_list"
+[[ ! -e "$captures/1.args" ]]
+grep -F 'files and files-from cannot both be set' <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: setting both files and files-from fails closed\n'
+
+run_action 2 FILES_FROM="$temporary_directory/does-not-exist.txt"
+[[ ! -e "$captures/1.args" ]]
+grep -F 'files-from file not found or not readable' <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: missing files-from fails closed\n'
+
+run_action 2 FILES_FROM="$repository/empty"
+[[ ! -e "$captures/1.args" ]]
+grep -F 'files-from file not found or not readable' <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: directory files-from fails closed\n'
+
+large_files_from="$temporary_directory/large-files-from.txt"
+{
+  printf 'script.sh\n'
+  printf 'nested/tool.bash\n'
+  for i in $(seq -w 1 85); do
+    printf 'fanout/f%s.sh\n' "$i"
+  done
+  for i in $(seq -w 1 2200); do
+    printf 'plugins/category/skill-name/very-long-subpath-padding/nonexistent-entry-%s.md\n' "$i"
+  done
+} >"$large_files_from"
+large_bytes="$(wc -c <"$large_files_from" | tr -d ' ')"
+if ((large_bytes <= 131072)); then
+  printf 'FAIL: expected large files-from fixture > 131072 bytes, got %s\n' "$large_bytes" >&2
+  exit 1
+fi
+run_action 0 FILES_FROM="$large_files_from"
+[[ -e "$captures/3.args" && ! -e "$captures/4.args" ]]
+large_checked=()
+for invocation in 1 2 3; do
+  load_args "$invocation"
+  append_file_args large_checked
+done
+assert_contains 'oversized files-from checks script.sh' script.sh "${large_checked[@]}"
+assert_contains 'oversized files-from checks nested/tool.bash' nested/tool.bash "${large_checked[@]}"
+assert_contains 'oversized files-from checks fanout/f85.sh' fanout/f85.sh "${large_checked[@]}"
+if [[ ${#large_checked[@]} -ne 87 ]]; then
+  printf 'FAIL: expected 87 checked files from oversized files-from, got %s\n' "${#large_checked[@]}" >&2
+  exit 1
+fi
+printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
 run_action 2 PATHS=does-not-exist
 grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
