@@ -203,6 +203,44 @@ function listWorkflowFiles(repoRoot) {
     .sort();
 }
 
+/** Return `.github/workflows/*.{yml,yaml}` paths that invoke at least one external step action. */
+function listEligibleWorkflows(
+  repoRoot,
+  { allowLocalActions = true, findings = [] } = {},
+) {
+  const resolvedRoot = path.resolve(repoRoot);
+  const eligible = [];
+  for (const workflowPath of listWorkflowFiles(resolvedRoot)) {
+    let workflow;
+    try {
+      workflow = parseYamlFile(path.join(resolvedRoot, workflowPath));
+    } catch (error) {
+      findings.push({
+        file: workflowPath,
+        message: `workflow could not be parsed while checking actions.lock eligibility: ${error.message} (${YAML_SUBSET_HINT})`,
+      });
+      continue;
+    }
+    const refs = new Set();
+    const visitedComposites = new Set();
+    for (const job of Object.values(workflow?.jobs ?? {})) {
+      if (!isPlainObject(job)) continue;
+      if (typeof job.uses === "string") continue;
+      collectExternalActions(job.steps, {
+        repoRoot: resolvedRoot,
+        sourceFile: workflowPath,
+        allowLocalActions,
+        allowActionYaml: true,
+        refs,
+        visitedComposites,
+        findings: [],
+      });
+    }
+    if (refs.size > 0) eligible.push(workflowPath);
+  }
+  return eligible;
+}
+
 /**
  * Verify `.github/workflows/actions.lock` against workflow files on disk.
  *
@@ -212,6 +250,9 @@ function listWorkflowFiles(repoRoot) {
  *   `status: "skipped"` when the lockfile is absent; when present, verifies
  *   every workflow onboarded in `actions.lock` without requiring un-onboarded
  *   workflows to be locked.
+ * - Eligibility-gated mode (`requireLockfile: "when-eligible"`): skips when
+ *   no workflow declares step-level external `uses:` references, and fails
+ *   when eligible workflows exist without a lockfile.
  * - Strict mode (`requireLockfile: true`, `requireAllWorkflows: true`,
  *   `allowLocalActions: false`): requires the lockfile, requires every
  *   workflow on disk to be onboarded, and rejects `./` local action refs.
@@ -231,6 +272,36 @@ function verifyActionsLock({
     if (!requireLockfile) {
       return {
         status: "skipped",
+        lockfilePath,
+        checkedWorkflows: 0,
+        checkedDependencies: 0,
+        findings,
+        lockfile: null,
+      };
+    }
+    if (requireLockfile === "when-eligible") {
+      const eligible = listEligibleWorkflows(resolvedRoot, {
+        allowLocalActions,
+        findings,
+      });
+      if (eligible.length === 0 && findings.length === 0) {
+        return {
+          status: "skipped",
+          lockfilePath,
+          checkedWorkflows: 0,
+          checkedDependencies: 0,
+          findings,
+          lockfile: null,
+        };
+      }
+      if (eligible.length > 0) {
+        findings.push({
+          file: lockfilePath,
+          message: `${lockfilePath} is missing despite ${eligible.length} eligible workflow(s) (${eligible.join(", ")}); run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
+        });
+      }
+      return {
+        status: "failed",
         lockfilePath,
         checkedWorkflows: 0,
         checkedDependencies: 0,
@@ -555,6 +626,16 @@ function parseBooleanSetting(raw, name, defaultValue) {
   throw new Error(`${name} must be 'true' or 'false' (got '${raw}')`);
 }
 
+function parseRequireLockfileSetting(raw, name, defaultValue) {
+  if (raw === undefined || raw === "") return defaultValue;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  if (raw === "when-eligible") return "when-eligible";
+  throw new Error(
+    `${name} must be 'true', 'false', or 'when-eligible' (got '${raw}')`,
+  );
+}
+
 function firstNonEmpty(primary, fallback) {
   if (typeof primary === "string" && primary.trim() !== "") return primary;
   return fallback;
@@ -579,7 +660,7 @@ function parseCliOptions(argv, env = process.env) {
       "ALLOW_LOCAL_ACTIONS",
       true,
     ),
-    requireLockfile: parseBooleanSetting(
+    requireLockfile: parseRequireLockfileSetting(
       firstNonEmpty(env["INPUT_REQUIRE-LOCKFILE"], env.REQUIRE_LOCKFILE),
       "REQUIRE_LOCKFILE",
       false,
@@ -602,6 +683,8 @@ function parseCliOptions(argv, env = process.env) {
       options.allowLocalActions = false;
     } else if (arg === "--require-lockfile") {
       options.requireLockfile = true;
+    } else if (arg === "--require-lockfile-when-eligible") {
+      options.requireLockfile = "when-eligible";
     } else {
       throw new Error(`unknown argument: ${arg}`);
     }
@@ -654,6 +737,7 @@ module.exports = Object.freeze({
   collectExternalActions,
   flattenSteps,
   formatErrorAnnotation,
+  listEligibleWorkflows,
   listWorkflowFiles,
   main,
   normalizeActionKey,

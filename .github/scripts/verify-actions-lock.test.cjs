@@ -833,4 +833,91 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
   });
   assert.equal(required.status, 1, required.stdout + required.stderr);
   assert.match(required.stdout, /actions\.lock is missing;/u);
+
+  const whenEligibleEmpty = spawnSync(process.execPath, [entry], {
+    encoding: "utf8",
+    env: {
+      PATH: "",
+      INPUT_ROOT: root,
+      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
+    },
+  });
+  assert.equal(
+    whenEligibleEmpty.status,
+    0,
+    whenEligibleEmpty.stdout + whenEligibleEmpty.stderr,
+  );
+  assert.match(whenEligibleEmpty.stdout, /verification skipped/u);
+
+  fs.mkdirSync(path.join(root, ".github", "workflows"), { recursive: true });
+  fs.writeFileSync(
+    path.join(root, ".github", "workflows", "ci.yml"),
+    "name: CI\non: push\njobs:\n  call:\n    uses: org/repo/.github/workflows/reusable.yml@main\n",
+    "utf8",
+  );
+  const whenEligibleReusableOnly = spawnSync(process.execPath, [entry], {
+    encoding: "utf8",
+    env: {
+      PATH: "",
+      INPUT_ROOT: root,
+      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
+    },
+  });
+  assert.equal(
+    whenEligibleReusableOnly.status,
+    0,
+    whenEligibleReusableOnly.stdout + whenEligibleReusableOnly.stderr,
+  );
+
+  fs.writeFileSync(
+    path.join(root, ".github", "workflows", "deploy.yml"),
+    "name: Deploy\non: push\njobs:\n  run:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v7\n",
+    "utf8",
+  );
+  const whenEligibleMissing = spawnSync(process.execPath, [entry], {
+    encoding: "utf8",
+    env: {
+      PATH: "",
+      INPUT_ROOT: root,
+      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
+    },
+  });
+  assert.equal(
+    whenEligibleMissing.status,
+    1,
+    whenEligibleMissing.stdout + whenEligibleMissing.stderr,
+  );
+  assert.match(whenEligibleMissing.stdout, /despite 1 eligible workflow/u);
+});
+
+test("when-eligible fails closed if a workflow cannot be parsed when actions.lock is absent", () => {
+  const root = makeFixture({
+    ".github/workflows/anchored.yml": `name: Anchored
+on: [pull_request]
+env: &shared
+  FOO: bar
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env: *shared
+    steps:
+      - uses: actions/checkout@v7
+`,
+  });
+
+  const result = verifyActionsLock({
+    repoRoot: root,
+    requireLockfile: "when-eligible",
+  });
+  assert.equal(result.status, "failed");
+  assert.ok(
+    result.findings.some(
+      (f) =>
+        f.file === ".github/workflows/anchored.yml" &&
+        f.message.includes(
+          "workflow could not be parsed while checking actions.lock eligibility",
+        ),
+    ),
+    JSON.stringify(result.findings),
+  );
 });
