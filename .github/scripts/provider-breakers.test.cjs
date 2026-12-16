@@ -330,6 +330,7 @@ test("each review stage is switched off by its own provider and by the automatio
   assert.deepEqual(off({ ANTHROPIC_OFF: "true" }), stages);
   assert.deepEqual(off({ ORG_ON: "false" }), stages);
   assert.deepEqual(off({ REPO_ON: "false" }), stages);
+  assert.deepEqual(off({ REPO_ON: "" }), stages);
   for (const provider of [
     "codex",
     "Codex ",

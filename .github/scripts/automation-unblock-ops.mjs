@@ -341,9 +341,16 @@ export async function publishUnblockUpdate({
   const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
   if (Number.isInteger(prNumber) && prNumber > 0) {
     if (env.SHOULD_POST === "true") {
+      const renderSucceeded =
+        !env.RENDER_COMMENT_OUTCOME || env.RENDER_COMMENT_OUTCOME === "success";
       const renderedExists = Boolean(
-        env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT),
+        renderSucceeded && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT),
       );
+      if (!renderSucceeded && typeof core?.warning === "function") {
+        core.warning(
+          `render-unblock-comment ended with outcome=${env.RENDER_COMMENT_OUTCOME}; posting fallback unblock comment.`,
+        );
+      }
       const status =
         sanitizeFallback(env.UNBLOCK_STATUS || "skipped", 64) || "skipped";
       const safeSummary =
