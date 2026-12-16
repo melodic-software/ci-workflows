@@ -677,7 +677,6 @@ test("publishPrVerdict publishes when the event's base branch is still current",
   );
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
-  assert.equal(outputs["base-ref"], "main");
   assert.deepEqual(exported, { TELEMETRY_BASE_REF: "main" });
   assert.deepEqual(failed, []);
 });
@@ -695,15 +694,13 @@ test("publishPrVerdict checks a dispatched run against the base branch its revie
   const moved = await dispatched("feat/parent", "main");
   assert.deepEqual(moved.writes, []);
   assert.equal(moved.outputs["pipeline-outcome"], "fail");
-  assert.equal(moved.outputs["base-ref"], undefined);
   assert.match(moved.failed[0], /base branch of #7 changed/u);
   assert.deepEqual(moved.exported, {});
   const current = await dispatched("main", "main");
   assert.equal(current.outputs["pipeline-outcome"], "pass");
-  assert.equal(current.outputs["base-ref"], "main");
   assert.deepEqual(current.exported, { TELEMETRY_BASE_REF: "main" });
   const unknown = await dispatched("", "main");
-  assert.equal(unknown.outputs["base-ref"], "");
+  assert.deepEqual(unknown.exported, { TELEMETRY_BASE_REF: "" });
   assert.equal(unknown.outputs["pipeline-outcome"], "pass");
 });
 
@@ -715,7 +712,6 @@ const fetchMetaForBase = (
   extra = {},
 ) =>
   fetchMetaWithClosingIssues(t, closingIssues([]), "PR body", liveBaseRef, {
-    EVENT_HAS_PR: eventHasPr,
     payload:
       eventHasPr === "true"
         ? { pull_request: { base: { ref: eventBaseRef } } }

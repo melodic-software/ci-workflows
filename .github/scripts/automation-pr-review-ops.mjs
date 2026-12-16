@@ -343,7 +343,6 @@ export async function publishPrVerdict({
       return;
     }
   }
-  core.setOutput("base-ref", checkedBase);
   core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
