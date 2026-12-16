@@ -25,7 +25,7 @@ inputs:
     required: false
     default: ""
   allow-workspace-override:
-    description: Allow workspace prompt and schema overrides when `true`.
+    description: When `false`, use bundled prompts, schemas and automation config instead of the workspace's.
     required: false
     default: "true"
   promote-stale-verifiers:

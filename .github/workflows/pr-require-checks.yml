@@ -5,16 +5,12 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
-  # A merge queue holds every entry until each required check reports on merge_group:
-  # https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
   merge_group:
     types: [checks_requested]
 
 permissions:
   contents: read
 
-# Contract-only runs get a group per run: GitHub cancels a pending run in a shared group:
-# https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
 concurrency:
   group: >-
     ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
@@ -103,7 +99,6 @@ jobs:
               schemas/**
               **/action.yml
               **/action.yaml
-            # Gates one step of `test-contracts`, not a lane.
             workflow-call-surface:
               .github/workflows/**
               .github/scripts/check-workflow-call-surface.cjs
@@ -114,7 +109,6 @@ jobs:
               package.json
               package-lock.json
               packages/automation-core/**
-              packages/automation-console/**
               schemas/**
             go:
               .github/**
@@ -123,20 +117,14 @@ jobs:
               **/go.mod
               **/go.sum
               **/.golangci.yml
-            # zizmor audits `.github` (`paths: .github`), not fixtures/. The
-            # repo-wide `**/action.yml` trigger is kept so a composite action
-            # added outside .github/ still runs the lane; `action.yaml` is
-            # rejected repo-wide (#267).
             zizmor:
               .github/**
               **/action.yml
-            # Gates the fleet check: a zizmor pin or behavior change reaches every caller at @main.
             zizmor-fleet:
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
-            # Gates the test that runs the pinned gh-actions-lock against the GitHub API.
             repin-actions-lock:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
@@ -147,8 +135,6 @@ jobs:
     if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
     permissions:
       contents: read
-      # A called workflow cannot elevate permissions, so run-checks.yml's grant is repeated here:
-      # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
@@ -224,7 +210,7 @@ jobs:
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
         with:
-          standards-ref: e84996a0f36e90e3323cdf3d6724bcf0b5d092f1
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
 
   test-contracts:
     name: Test Contracts
@@ -274,7 +260,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' }}
         uses: $/.github/actions/biome
         with:
-          paths: .github/scripts .github/actions packages/automation-core packages/automation-console
+          paths: .github/scripts .github/actions packages/automation-core
       - name: Build .NET contract fixture
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
         uses: $/.github/actions/dotnet-build
@@ -351,7 +337,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: bad-enforcing
@@ -359,7 +345,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Prove the misnamed workflow fixture failed
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -374,7 +360,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
+          ref: 92f05d583144b14026affea049e47f4d12c0b649
       - name: Test the runner against the real analyzer
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -404,13 +390,24 @@ jobs:
           - name: Test markdownlint config resolution
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['shell'] != 'false' }}
             run: bash .github/actions/markdownlint/run.test.sh
+      - name: Download standards for zizmor config
+        id: zizmor-standards
+        if: ${{ !contains(needs.detect-changes.outputs.results || '', '"zizmor-fleet":"false"') }}
+        uses: $/.github/actions/download-standards
+      - name: Resolve zizmor config for this repository
+        id: zizmor-config
+        if: ${{ steps.zizmor-standards.outputs.path != '' }}
+        uses: $/.github/actions/resolve-zizmor-config
+        with:
+          caller-config: .github/zizmor.yaml
+          standards-checkout: ${{ steps.zizmor-standards.outputs.path }}
       - name: Audit this repository with the zizmor action
         id: zizmor
-        if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
+        if: ${{ steps.zizmor-config.outputs.config != '' }}
         uses: $/.github/actions/zizmor
         with:
           paths: .github
-          config: .github/zizmor.yaml
+          config: ${{ steps.zizmor-config.outputs.config }}
       - name: Audit every public caller of pr-audit-workflows.yml
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['zizmor-fleet'] != 'false' }}
         env:
@@ -426,7 +423,7 @@ jobs:
           package-manager-cache: false
       - name: Set up uv for static-analysis tests
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] == 'false' }}
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: $/.github/actions/setup-uv
         with:
           python-version: '3.14.10'
       - name: Install test dependencies
@@ -441,12 +438,6 @@ jobs:
           - name: Test selector and generated workflow contracts
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/scripts/*.test.cjs
-          - name: Test automation-console unit and architecture suites
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: node --test packages/automation-console/test/*.test.mjs packages/automation-console/test/*.test.ts packages/automation-console/src/*.test.mjs packages/automation-console/src/slices/*/*.test.mjs
-          - name: Type-check automation-console native TypeScript modules
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: npx --no-install tsc --noEmit -p packages/automation-console/tsconfig.json
           - name: Test automation-core unit, schema, and architecture suites
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: npm --prefix packages/automation-core test

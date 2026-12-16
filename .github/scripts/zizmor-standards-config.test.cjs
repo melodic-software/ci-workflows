@@ -16,14 +16,12 @@ const actionDirectory = path.join(
   "actions",
   "zizmor",
 );
-const document = parseWorkflow(
-  fs.readFileSync(
-    path.join(repositoryRoot, ".github", "workflows", "pr-audit-workflows.yml"),
-    "utf8",
-  ),
-);
-const resolve = document.jobs.zizmor.steps.find(
-  (entry) => entry?.id === "resolve",
+const resolveScript = path.join(
+  repositoryRoot,
+  ".github",
+  "actions",
+  "resolve-zizmor-config",
+  "resolve-effective-config.sh",
 );
 const { inputs } = parseWorkflow(
   fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
@@ -103,11 +101,12 @@ jobs:
   execFileSync("git", ["add", "-A"], { cwd: workspace });
   const output = path.join(root, `${name}-output`);
   fs.writeFileSync(output, "");
-  const resolved = spawnSync("bash", ["-c", resolve.run], {
+  const resolved = spawnSync("bash", [resolveScript], {
     cwd: workspace,
     encoding: "utf8",
     env: {
       PATH: process.env.PATH,
+      RUNNER_TEMP: runnerTemp,
       GITHUB_OUTPUT: output,
       CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: standardsCheckout,

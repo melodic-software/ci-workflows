@@ -199,3 +199,33 @@ test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_r
   assert.equal(outputs.stop_reason, "max_tokens");
   assert.equal(outputs.fallback_reason, "credit-stop");
 });
+
+test("reportLaneOutcome writes the job-id input as the record's jobId and warns on one that is not a job key", () => {
+  const run = (jobId) => {
+    const fake = createFakeCore();
+    reportLaneOutcome({
+      core: fake.core,
+      env: {
+        LANE_OUTCOME: "failure",
+        LANE_NAME: "code-review",
+        EXECUTION_FILE: "",
+        LANE_ID: "code-review",
+        CREDENTIAL: "CLAUDE_CODE_OAUTH_TOKEN",
+        LEG_JOB_ID: jobId,
+      },
+    });
+    return { record: JSON.parse(fake.outputs.record), warnings: fake.warnings };
+  };
+  const named = run("code-review-p01-primary");
+  assert.equal(named.record.jobId, "code-review-p01-primary");
+  assert.deepEqual(named.warnings, []);
+  const refused = run("code-review p01");
+  assert.equal(Object.hasOwn(refused.record, "jobId"), false);
+  assert.equal(
+    refused.record.lane,
+    "code-review",
+    "the record is still written",
+  );
+  assert.equal(refused.warnings.length, 1);
+  assert.match(refused.warnings[0], /job-id is not a job key/u);
+});

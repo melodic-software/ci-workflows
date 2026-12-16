@@ -96,6 +96,7 @@ function handleClaudeRateLimit(
   if (resetsAt !== undefined && resetsAt !== null) {
     state.resetsAt = resetsAt;
   }
+  state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
 }
 
 function handleClaudeResult(
@@ -109,8 +110,8 @@ function handleClaudeResult(
   state.usage = usage;
   state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
   state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
-  if (typeof obj.num_turns === "number") {
-    state.turnsUsed = Math.max(state.turnsUsed, Math.trunc(obj.num_turns));
+  if (typeof obj.num_turns === "number" && obj.num_turns > 0) {
+    state.turnsUsed = Math.trunc(obj.num_turns);
   }
   if (obj.structured_output !== undefined) {
     state.structuredOutput = obj.structured_output;
@@ -118,8 +119,21 @@ function handleClaudeResult(
   if (typeof obj.result === "string" && obj.result !== "") {
     state.textChunks.push(obj.result);
   }
-  if (obj.subtype === "error_max_turns") {
-    state.stopReasonHint = "max-turns";
+  state.stopReasonHint =
+    obj.subtype === "error_max_turns" ? "max-turns" : undefined;
+  const endedByApiError = Boolean(obj.is_error) && obj.subtype === "success";
+  state.limitRejected &&= endedByApiError;
+  state.apiErrorStatus =
+    obj.is_error && typeof obj.api_error_status === "number"
+      ? obj.api_error_status
+      : undefined;
+  state.problems.length = 0;
+  if (
+    state.apiErrorStatus !== undefined &&
+    typeof obj.result === "string" &&
+    obj.result !== ""
+  ) {
+    state.problems.push(obj.result);
   }
   if (Array.isArray(obj.errors)) {
     for (const errText of obj.errors) {
@@ -265,9 +279,9 @@ export function handleCodexEvent(
     );
     return;
   }
-  if (eventType === "error") {
-    const msg =
-      typeof obj.message === "string" ? obj.message : "Codex execution error";
+  if (eventType === "error" || eventType === "turn.failed") {
+    const message = obj.message ?? asRecord(obj.error)?.message;
+    const msg = typeof message === "string" ? message : "Codex execution error";
     state.problems.push(msg);
     state.events.push(
       buildCanonicalEvent({

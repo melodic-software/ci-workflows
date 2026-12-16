@@ -1,15 +1,17 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `vulture`, `ast-grep`, or `golangci`) individually or batched in a
-  single pass with fleet-safe auto-activation and shrinking-ratchet enforcement
-  via `@melodic-software/automation-core`.
+  `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or
+  `tombi`) individually or batched in a single pass with fleet-safe
+  auto-activation and shrinking-ratchet enforcement via
+  `@melodic-software/automation-core`.
 
 inputs:
   tool:
     description: >-
       Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `vulture`, `ast-grep`, or `golangci`).
+      `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`,
+      or `tombi`).
     required: false
     default: ''
   tools:
@@ -124,6 +126,18 @@ outputs:
   golangci-outcome:
     description: Per-tool outcome (`success`, `failure`, or `skipped`) for `golangci`.
     value: ${{ steps.run.outputs.golangci-outcome }}
+  ty-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ty`.
+    value: ${{ steps.run.outputs.ty-outcome }}
+  hadolint-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `hadolint`.
+    value: ${{ steps.run.outputs.hadolint-outcome }}
+  yamllint-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `yamllint`.
+    value: ${{ steps.run.outputs.yamllint-outcome }}
+  tombi-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `tombi`.
+    value: ${{ steps.run.outputs.tombi-outcome }}
 
 runs:
   using: composite
@@ -132,72 +146,38 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Resolve standards checkout for shared linter configs
-      id: standards
-      if: >-
-        ${{
-          (inputs.biome-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',biome,')) ||
-          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
-          (inputs.ast-grep-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ast-grep,')) ||
-          (inputs.golangci-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,'))
-        }}
-      uses: $/.github/actions/download-standards
-
-    - name: Probe preinstalled Python static-analysis tools
+    - name: Probe required static-analysis tools
       id: probe
-      if: >-
-        ${{
-          (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
-          (inputs.vulture-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',vulture,'))
-        }}
       shell: bash
       env:
         TOOLS_LIST: ${{ inputs.tools || inputs.tool }}
+        BIOME_ENABLED: ${{ inputs.biome-enabled }}
         RUFF_ENABLED: ${{ inputs.ruff-enabled }}
         VULTURE_ENABLED: ${{ inputs.vulture-enabled }}
-      run: |
-        set -euo pipefail
-        missing="false"
-        py_files="$(git ls-files -- '*.py' '**/*.py' 2>/dev/null || true)"
-        if [[ -n "$py_files" ]]; then
-          if [[ ",${TOOLS_LIST}," == *",ruff,"* && "$RUFF_ENABLED" != "false" ]] && ! command -v ruff >/dev/null 2>&1; then
-            missing="true"
-          fi
-          if [[ ",${TOOLS_LIST}," == *",vulture,"* && "$VULTURE_ENABLED" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
-            missing="true"
-          fi
-        fi
-        echo "needs-uv=${missing}" >>"$GITHUB_OUTPUT"
+        AST_GREP_ENABLED: ${{ inputs.ast-grep-enabled }}
+        GOLANGCI_ENABLED: ${{ inputs.golangci-enabled }}
+      run: bash "$GITHUB_ACTION_PATH/probe-tools.sh"
+
+    - name: Resolve standards checkout for shared linter configs
+      id: standards
+      if: ${{ steps.probe.outputs.needs-standards == 'true' }}
+      uses: $/.github/actions/download-standards
 
     - name: Set up uv for Python tool fallback
       if: ${{ steps.probe.outputs.needs-uv == 'true' }}
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      uses: $/.github/actions/setup-uv
       with:
         python-version: '3.14.10'
-        enable-cache: false
-
-    - name: Probe preinstalled golangci-lint
-      id: probe-golangci
-      if: >-
-        ${{
-          runner.os == 'Linux' && runner.arch == 'X64' &&
-          inputs.golangci-enabled != 'false' &&
-          contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,')
-        }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        needs_install="false"
-        go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
-        if [[ -n "$go_mods" ]] && ! command -v golangci-lint >/dev/null 2>&1; then
-          needs_install="true"
-        fi
-        echo "needs-golangci=${needs_install}" >>"$GITHUB_OUTPUT"
 
     - name: Install verified golangci-lint
-      if: ${{ steps.probe-golangci.outputs.needs-golangci == 'true' }}
+      if: ${{ steps.probe.outputs.needs-golangci == 'true' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-golangci.sh"
+
+    - name: Install verified hadolint
+      if: ${{ steps.probe.outputs.needs-hadolint == 'true' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-hadolint.sh"
 
     - name: Fetch PR base ref for ratchet comparison
       if: ${{ inputs.base-ref != '' }}

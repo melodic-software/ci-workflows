@@ -109,7 +109,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
         run: |
           set -euo pipefail
-          if [[ "$ORG_ON" == "true" && ( -z "$REPO_ON" || "$REPO_ON" == "true" ) ]]; then
+          if [[ "$ORG_ON" == "true" && "$REPO_ON" == "true" ]]; then
             echo "enabled=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -140,6 +140,7 @@ jobs:
           merge-enabled: ${{ inputs.merge-enabled }}
           is-fork: ${{ inputs.is-fork }}
           is-draft: ${{ inputs.is-draft }}
+          base-ref: ${{ github.event.pull_request.base.ref }}
 
       - name: Publish merge trace telemetry
         id: emit-telemetry

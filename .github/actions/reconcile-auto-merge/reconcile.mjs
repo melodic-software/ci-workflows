@@ -5,7 +5,7 @@ const FETCH_STATE_QUERY = `
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
       pullRequest(number: $number) {
-        id state isDraft isCrossRepository headRefOid
+        id state isDraft isCrossRepository headRefOid baseRefName
         mergeable mergeStateStatus isInMergeQueue
         mergeQueue { id }
         headRepository { nameWithOwner }
@@ -125,7 +125,10 @@ export async function fetchState({ github, context, env = process.env }) {
     env.PAYLOAD_FILE,
     JSON.stringify({
       mergeEnabled: env.MERGE_ENABLED === "true",
-      pipelineOutcome: env.PIPELINE_OUTCOME || "",
+      pipelineOutcome:
+        env.BASE_REF && pullRequest?.baseRefName !== env.BASE_REF
+          ? "fail"
+          : env.PIPELINE_OUTCOME || "",
       verifyHold: env.VERIFY_HOLD === "true",
       headSha: env.HEAD_SHA || "",
       pullRequest,

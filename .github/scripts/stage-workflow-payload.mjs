@@ -59,6 +59,14 @@ export function stageWorkflowPayload(kind, env = process.env) {
       ...(env.GOLANGCI !== undefined
         ? { golangci: env.GOLANGCI || "skipped" }
         : {}),
+      ...(env.TY !== undefined ? { ty: env.TY || "skipped" } : {}),
+      ...(env.HADOLINT !== undefined
+        ? { hadolint: env.HADOLINT || "skipped" }
+        : {}),
+      ...(env.YAMLLINT !== undefined
+        ? { yamllint: env.YAMLLINT || "skipped" }
+        : {}),
+      ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
     };
     fs.writeFileSync(
       env.OUTCOME_PAYLOAD,

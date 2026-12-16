@@ -114,19 +114,28 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
 
   const exportStep = steps.find((s) => s.id === "export-patch");
   const output = path.join(root, "github-output");
-  const run = spawnSync("bash", ["-c", exportStep.run], {
-    cwd: repo,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      STAGE: "work",
-      LEG_ID: "primary",
-      RUN_ATTEMPT: "1",
-      BASE_SHA: baseSha,
-      RUNNER_TEMP: root,
-      GITHUB_OUTPUT: output,
-    },
+  assert.equal(exportStep.uses, "$/.github/actions/run-automation-script");
+  assert.deepEqual(exportStep.with, {
+    runner: "bash",
+    script: "agent-stage-export-patch.sh",
   });
+  const run = spawnSync(
+    "bash",
+    [path.join(__dirname, "agent-stage-export-patch.sh")],
+    {
+      cwd: repo,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        STAGE: "work",
+        LEG_ID: "primary",
+        RUN_ATTEMPT: "1",
+        BASE_SHA: baseSha,
+        RUNNER_TEMP: root,
+        GITHUB_OUTPUT: output,
+      },
+    },
+  );
   assert.equal(run.status, 0, run.stderr);
   const patchPath = fs
     .readFileSync(output, "utf8")

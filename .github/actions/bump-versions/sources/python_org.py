@@ -22,7 +22,9 @@ class _PythonOrgMeta:
 
 def _meta(rel: Release) -> _PythonOrgMeta:
     if not isinstance(rel.meta, _PythonOrgMeta):
-        raise BumpError(f"python-org release {rel.version} is missing its build metadata")
+        raise BumpError(
+            f"python-org release {rel.version} is missing its build metadata"
+        )
     return rel.meta
 
 
@@ -72,7 +74,9 @@ def list_releases(
             f"uv {tag} has {len(paths)} download-metadata.json files, not one"
         )
     builds = uv_cpython_builds(
-        runtime.http_json(f"https://raw.githubusercontent.com/astral-sh/uv/{tag}/{paths[0]}")
+        runtime.http_json(
+            f"https://raw.githubusercontent.com/astral-sh/uv/{tag}/{paths[0]}"
+        )
     )
     out: list[Release] = []
     for rel in runtime.http_json(

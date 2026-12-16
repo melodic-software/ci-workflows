@@ -1,0 +1,154 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawnSync } = require("node:child_process");
+const { test } = require("node:test");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const steps = parseWorkflow(
+  fs.readFileSync(
+    path.join(__dirname, "..", "workflows", "_execute-agent.yml"),
+    "utf8",
+  ),
+).jobs["run-agent"].steps;
+const stepNamed = (name) => steps.find((s) => s.name === name);
+const expr = (text) => `\${{ ${text} }}`;
+
+const actionSteps = (name) =>
+  parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "..", "actions", name, "action.yml"),
+      "utf8",
+    ),
+  ).runs.steps;
+
+function exportedEnv(env) {
+  const dir = makeTemporaryDirectory("normalize-env-");
+  const githubEnv = path.join(dir, "github-env");
+  fs.writeFileSync(githubEnv, "");
+  const run = spawnSync(
+    "bash",
+    [path.join(__dirname, "agent-stage-normalize-outputs.sh")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: path.join(dir, "github-output"),
+        GITHUB_ENV: githubEnv,
+        ...env,
+      },
+    },
+  );
+  assert.equal(run.status, 0, run.stderr);
+  const exported = {};
+  const lines = fs.readFileSync(githubEnv, "utf8").split("\n");
+  for (let i = 0; i < lines.length; i += 1) {
+    const heredoc = /^([A-Z_]+)<<(.+)$/u.exec(lines[i]);
+    if (heredoc) {
+      const end = lines.indexOf(heredoc[2], i + 1);
+      exported[heredoc[1]] = lines.slice(i + 1, end).join("\n");
+      i = end;
+    } else if (lines[i].includes("=")) {
+      const at = lines[i].indexOf("=");
+      exported[lines[i].slice(0, at)] = lines[i].slice(at + 1);
+    }
+  }
+  return exported;
+}
+
+test("the normalize step exports the leg's messages file and job-id to the job, and turns the telemetry step's lane record off", () => {
+  assert.deepEqual(
+    exportedEnv({
+      LANE_MESSAGES_FILE: "/runner/_temp/out/transcript.jsonl",
+      LANE_LEG_JOB_ID: "code-review-p01-primary",
+    }),
+    {
+      LANE_MESSAGES_FILE: "/runner/_temp/out/transcript.jsonl",
+      LANE_LEG_JOB_ID: "code-review-p01-primary",
+      LANE_RECORD: "false",
+    },
+  );
+});
+
+test("a value with a line break stays one value in the exported environment", () => {
+  const exported = exportedEnv({
+    LANE_MESSAGES_FILE: "",
+    LANE_LEG_JOB_ID: "work\nNODE_OPTIONS=--require=/tmp/x.js",
+  });
+  assert.equal(
+    exported.LANE_LEG_JOB_ID,
+    "work\nNODE_OPTIONS=--require=/tmp/x.js",
+  );
+  assert.equal(exported.LANE_MESSAGES_FILE, "");
+  assert.equal(Object.hasOwn(exported, "NODE_OPTIONS"), false);
+});
+
+test("_execute-agent.yml hands the normalize step a Claude leg's stream-json transcript as its messages, and its job-id as <stage>-<leg-id>", () => {
+  const normalize = steps.find((s) => s.id === "normalize");
+  assert.equal(
+    normalize.env.LANE_MESSAGES_FILE,
+    expr(
+      "steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || ''",
+    ),
+  );
+  assert.equal(
+    normalize.env.LANE_LEG_JOB_ID,
+    `${expr("inputs.stage")}-${expr("inputs.leg-id")}`,
+  );
+  assert.equal(normalize.with.script, "agent-stage-normalize-outputs.sh");
+});
+
+test("_execute-agent.yml writes one lane-outcome record per leg: the outcome step reads the exported messages and job-id, and the telemetry step leaves LANE_RECORD to the job", () => {
+  const report = steps.find(
+    (s) => s.uses === "$/.github/actions/report-lane-outcome",
+  );
+  assert.equal(report.with["lane-id"], expr("inputs.stage"));
+  assert.equal(
+    report.with["execution-file"],
+    expr("steps.normalize.outputs.execution-file"),
+  );
+  assert.equal(report.if, expr("!cancelled()"));
+  const order = steps.map((s) => s.id ?? s.name);
+  assert.ok(order.indexOf("normalize") < order.indexOf("review-outcome"));
+  assert.ok(order.indexOf("normalize") < order.indexOf("emit-telemetry"));
+
+  const reportSteps = actionSteps("report-lane-outcome");
+  const stage = reportSteps.find((s) => s.id === "messages");
+  const outcome = reportSteps.find((s) => s.id === "outcome");
+  assert.equal(stage.if, "env.LANE_MESSAGES_FILE != ''");
+  assert.equal(stage.env.EXECUTION_FILE, expr("env.LANE_MESSAGES_FILE"));
+  assert.equal(outcome.env.LEG_JOB_ID, expr("env.LANE_LEG_JOB_ID"));
+
+  const payload = actionSteps("publish-stage-telemetry").find((s) =>
+    String(s.run ?? "").includes("stage-payload.mjs"),
+  );
+  assert.ok(payload, "the payload step exists");
+  assert.equal(Object.hasOwn(payload.env, "LANE_RECORD"), false);
+});
+
+test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed, after a failed leg too, only with the caller's key and a clean execution file", () => {
+  const upload = stepNamed("Upload sealed transcript");
+  assert.ok(upload, "the upload step exists");
+  assert.equal(upload.uses, "$/.github/actions/upload-lane-transcript");
+  assert.equal(upload["continue-on-error"], true);
+  assert.equal(
+    upload.if,
+    expr(
+      "always() && vars.LANE_TRANSCRIPT_PUBLIC_KEY != '' && steps.normalize.outputs.execution-file-clean == 'true' && env.LANE_MESSAGES_FILE != ''",
+    ),
+  );
+  assert.deepEqual(upload.with, {
+    "execution-file": expr("env.LANE_MESSAGES_FILE"),
+    "transcript-format": "jsonl",
+    "public-key": expr("vars.LANE_TRANSCRIPT_PUBLIC_KEY"),
+    "job-id": expr("env.LANE_LEG_JOB_ID"),
+  });
+  const order = steps.map((s) => s.id ?? s.name);
+  assert.ok(
+    order.indexOf("normalize") < order.indexOf("Upload sealed transcript"),
+  );
+});

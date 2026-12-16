@@ -9,7 +9,7 @@ const HEAD_SHA = "a".repeat(40);
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const RECEIPT = [
   "<!-- codex-review-receipt:v1 -->",
-  "### 🛡️ Codex Security Review",
+  "### \u{1F6E1}\uFE0F Codex Security Review",
   "Security review completed. No security issues were found in this pull request.",
   `**Reviewed commit:** \`${HEAD_SHA}\``,
 ].join("\n");

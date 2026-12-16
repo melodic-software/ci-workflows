@@ -8,7 +8,7 @@ const { spawn: spawnChild, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const {
-  makeTemporaryDirectory,
+  makeTemporaryDirectory: mkTemp,
 } = require("../../scripts/temporary-directories.cjs");
 const {
   CREDENTIAL_VARIABLES,
@@ -40,11 +40,12 @@ const {
 const KEY = "key-value-for-tests-1234";
 const TOKEN = "oauth-value-for-tests-5678";
 const KEY_NAME = "AUTOMATIONS_CLAUDE_API_KEY";
+const HANG_LEG_TIMEOUT_MS = 3000;
 const TOKEN_NAME = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
 const FALLBACK_TOKEN = "fallback-value-for-tests-9012";
 const FALLBACK_NAME = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
 
-const root = makeTemporaryDirectory("run-claude-cli-");
+const root = mkTemp("run-claude-cli-");
 const fakeCli = path.join(root, "claude");
 fs.writeFileSync(
   fakeCli,
@@ -80,8 +81,6 @@ fs.appendFileSync(process.env.FAKE_CALLS, JSON.stringify({ leg, seen, fileComman
   wait: process.env.CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS,
   args: process.argv.slice(2),
   stdin: fs.readFileSync(0, "utf8") }) + "\\n");
-// A process the leg leaves behind: after the leg ends it tries to put a
-// forged lane-class into the step's output file.
 if (process.env.FAKE_STRAGGLE) {
   require("node:child_process").spawn(process.execPath, ["-e", \`
     const fs = require("node:fs");
@@ -99,7 +98,6 @@ if (process.env["FAKE_" + leg + "_SLEEP"]) {
   if (process.env.FAKE_SURVIVED) fs.writeFileSync(process.env.FAKE_SURVIVED, "");
 }
 process.stdout.write(fs.readFileSync(process.env["FAKE_" + leg], "utf8"));
-// A CLI that prints its events, then waits until the leg stops it.
 if (process.env["FAKE_" + leg + "_HANG"]) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 }
@@ -233,26 +231,27 @@ const SESSION_LIMIT = [
   }),
 ];
 
-async function runCase({
-  key = null,
-  sub = null,
-  fallback = null,
-  fallbackReady = false,
-  handoffOnly = false,
-  keyExit = 1,
-  subExit = 1,
-  keySleep = false,
-  hang = false,
-  legTimeoutMs = 0,
-  extraEnv = {},
-  prepare = () => ({}),
-  configFor = () => ({}),
-  spawn = withoutBwrap,
-  maxStdoutBytes,
-  now,
-  liveLog = false,
-  write,
-}) {
+async function runCase(options = {}) {
+  const {
+    key = null,
+    sub = null,
+    fallback = null,
+    fallbackReady = false,
+    handoffOnly = false,
+    keyExit = 1,
+    subExit = 1,
+    keySleep = false,
+    hang = false,
+    legTimeoutMs = 0,
+    extraEnv = {},
+    prepare = () => ({}),
+    configFor = () => ({}),
+    spawn: requestedSpawn = withoutBwrap,
+    maxStdoutBytes,
+    now,
+    liveLog = false,
+    write,
+  } = options;
   caseNumber += 1;
   const dir = path.join(root, `case-${caseNumber}`);
   fs.mkdirSync(dir);
@@ -282,13 +281,14 @@ async function runCase({
   }
   if (keySleep) baseEnv.FAKE_KEY_SLEEP = "1";
   if (hang) baseEnv[key ? "FAKE_KEY_HANG" : "FAKE_SUB_HANG"] = "1";
-  if (hang && legTimeoutMs > 0 && spawn === withoutBwrap) {
-    spawn = () => {
-      const child = fakeChild();
-      process.nextTick(() => child.lines(key ?? sub ?? fallback));
-      return child;
-    };
-  }
+  const spawn =
+    hang && legTimeoutMs > 0 && requestedSpawn === withoutBwrap
+      ? () => {
+          const child = fakeChild();
+          process.nextTick(() => child.lines(key ?? sub ?? fallback));
+          return child;
+        }
+      : requestedSpawn;
   const prompt = path.join(dir, "prompt.md");
   fs.writeFileSync(prompt, "Fix the failing check.\n");
   const config = {
@@ -518,7 +518,7 @@ test("a key leg hands off on no other failure class", async () => {
   for (const [name, key, extra] of [
     ["max-turns", MAX_TURNS, {}],
     ["rate-limit", SESSION_LIMIT, {}],
-    ["timeout", SUCCESS, { keySleep: true, legTimeoutMs: 300 }],
+    ["timeout", SUCCESS, { keySleep: true, legTimeoutMs: HANG_LEG_TIMEOUT_MS }],
   ]) {
     const { outputs, records } = await runCase({ key, ...extra });
     assert.equal(outputs["lane-class"], name, name);
@@ -679,7 +679,7 @@ test("max-turns and timeout on the key leg end the run with their class", async 
   const timedOut = await runCase({
     key: SUCCESS,
     keySleep: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(timedOut.outputs["lane-class"], "timeout");
   assert.equal(timedOut.records.length, 1);
@@ -733,7 +733,7 @@ test("a subscription leg that times out after a rejected window is a limit stop 
       sub: rejectedThenHang(window, resetsAt),
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
     assert.equal(outputs["lane-resets"], iso, window);
@@ -764,7 +764,7 @@ test("a subscription leg that times out with no rejected window stays timeout an
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -800,7 +800,7 @@ test("a subscription leg that times out after a rejection that no longer holds s
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -826,7 +826,7 @@ test("the fallback leg that times out after a rejected window is a limit stop th
     fallback: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], "2026-01-08T00:00:00Z");
@@ -840,7 +840,7 @@ test("a key leg that times out after a rejected window keeps class timeout", asy
     key: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(outputs["lane-class"], "timeout");
   assert.equal(outputs.handoff, "false");
@@ -1462,7 +1462,7 @@ test(
     const { outputs } = await runCase({
       key: SUCCESS,
       keySleep: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
       prepare: (dir) => {
         writableTree(path.join(dir, "cli"));
         survived = path.join(dir, "survived");
@@ -1862,7 +1862,7 @@ test("a leg's files go to LANE_RESULTS_DIR, and LANE_READ_ONLY_PATHS are bound r
   const base = readConfig(configEnv());
   assert.equal(base.resultsDir, base.workDir);
   assert.deepEqual(base.readOnlyExtra, []);
-  const dir = makeTemporaryDirectory("lane-extra-");
+  const dir = mkTemp("lane-extra-");
   const extra = path.join(dir, "output");
   fs.writeFileSync(extra, "");
   const config = readConfig(

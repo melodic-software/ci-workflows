@@ -136,7 +136,6 @@ function resolveHasLinkedIssueCriteria(
 }
 
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
-  const { workspaceDir, configPath } = ctx;
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const rawText =
     payload.rawFile && existsSync(String(payload.rawFile))
@@ -171,7 +170,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     payload.partitionsArtifactName ?? `automation-pr-partitions-${prNumber}`,
   );
 
-  const { config } = loadWorkspaceConfig(workspaceDir, configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),

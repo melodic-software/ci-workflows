@@ -1,0 +1,49 @@
+name: Detect Silent Revert
+description: >-
+  Resolve a pushed commit range safely (falling back to the head commit when
+  the push base is unavailable) and invoke the caller repository's silent-revert
+  canary script.
+
+inputs:
+  event-before:
+    description: Git SHA before the push event, or empty on manual dispatch.
+    required: false
+    default: ''
+  event-after:
+    description: Git SHA after the push event, or empty to scan HEAD.
+    required: false
+    default: ''
+  script-path:
+    description: Repository-relative path to the silent-revert detector script.
+    required: false
+    default: scripts/check-silent-revert.sh
+  verify-restoration:
+    description: When `true`, also run `--verify-restoration` after scanning.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve pushed range
+      id: range
+      shell: bash
+      env:
+        EVENT_BEFORE: ${{ inputs.event-before }}
+        EVENT_AFTER: ${{ inputs.event-after }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-range.sh"
+
+    - name: Run silent-revert scan
+      shell: bash
+      env:
+        SCAN_MODE: ${{ steps.range.outputs.mode }}
+        SCAN_TARGET: ${{ steps.range.outputs.target }}
+        SCRIPT_PATH: ${{ inputs.script-path }}
+      run: bash "$GITHUB_ACTION_PATH/run-scan.sh"
+
+    - name: Verify recorded incident restoration
+      if: ${{ (success() || failure()) && inputs.verify-restoration == 'true' }}
+      shell: bash
+      env:
+        SCRIPT_PATH: ${{ inputs.script-path }}
+      run: bash "$SCRIPT_PATH" --verify-restoration

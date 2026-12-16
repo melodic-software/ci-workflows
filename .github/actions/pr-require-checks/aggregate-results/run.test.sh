@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"

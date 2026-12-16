@@ -36,7 +36,7 @@ inputs:
     default: ''
   version:
     description: Exact check-jsonschema version to run.
-    default: 0.38.2
+    default: 0.40.0
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
     default: '3.14.10'
@@ -45,10 +45,9 @@ runs:
   using: composite
   steps:
     - name: Set up uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      uses: $/.github/actions/setup-uv
       with:
         python-version: ${{ inputs.python-version }}
-        enable-cache: false
 
     - name: Validate
       shell: bash

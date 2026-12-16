@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${BASE_REF:?BASE_REF is required}"
@@ -111,13 +112,13 @@ while ((i < ${#diff_fields[@]})); do
   esac
 done
 
-git worktree add --quiet --detach "$worktree" "$HEAD_REF" ||
+GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" ||
   fail "could not check out $HEAD_REF into a scratch worktree"
 
 if ! bash "$engine" apply --source-root "$STANDARDS_ROOT" \
   --target "$REPOSITORY" --target-root "$worktree" >/dev/null; then
   problems+=("sync-manifest apply at $STANDARDS_SHA failed on the PR head")
-elif ! git -C "$worktree" -c core.fileMode=true status --porcelain -z \
+elif ! GIT_LFS_SKIP_SMUDGE=1 git -C "$worktree" -c core.fileMode=true status --porcelain -z \
   --untracked-files=all --ignored=matching >"$scratch/status"; then
   problems+=("could not read the scratch worktree status")
 else

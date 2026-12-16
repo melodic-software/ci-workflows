@@ -1,47 +1,9 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import test from "node:test";
 import { reducePrPipelineVerdicts } from "../src/capabilities/pull-request-review/index.ts";
-import { createExecutionPipeline } from "../src/shared/agent-execution/index.ts";
+import { apiError, runLeg, toolCall, toolResult } from "./run-leg.ts";
 
 const HEAD_SHA = "a".repeat(40);
-const ZERO_SHA = "0".repeat(40);
-
-function toolCall(id: string, name: string, parent: string | null = null) {
-  return {
-    type: "assistant",
-    parent_tool_use_id: parent,
-    message: { content: [{ type: "tool_use", id, name, input: {} }] },
-  };
-}
-
-function toolResult(
-  id: string,
-  content: string,
-  isError: boolean,
-  parent: string | null = null,
-) {
-  return {
-    type: "user",
-    parent_tool_use_id: parent,
-    message: {
-      content: [
-        {
-          type: "tool_result",
-          tool_use_id: id,
-          content,
-          ...(isError ? { is_error: true } : {}),
-        },
-      ],
-    },
-  };
-}
-
-function stopped(result: string) {
-  return { type: "result", subtype: "success", is_error: true, result };
-}
 
 const REFUSED = [
   toolCall("doc-1", "StructuredOutput"),
@@ -63,76 +25,9 @@ const SUBAGENT_REFUSED = [
   toolCall("doc-3", "StructuredOutput", "agent-1"),
   toolResult("doc-3", "Output does not match", true, "agent-1"),
 ];
-const RATE_LIMIT = stopped("API Error: 429 Too Many Requests");
-const CREDIT_STOP = stopped("Credit balance is too low");
-const AUTH_FAILED = stopped("Invalid API key");
-
-async function runLeg(
-  stage: string,
-  events: readonly object[],
-  exitCode: number,
-) {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "refused-document-"));
-  const outputDir = path.join(tempRoot, "out");
-  fs.mkdirSync(outputDir, { recursive: true });
-  try {
-    return await createExecutionPipeline({
-      processExecutor: async () => ({
-        exitCode,
-        stdout: events.map((event) => JSON.stringify(event)).join("\n"),
-        stderr: "",
-      }),
-    }).run({
-      runId: "gh-run-1",
-      capability: "pull-request-review",
-      stage,
-      harness: "claude-code",
-      provider: "anthropic",
-      routing: {
-        workType: "review",
-        capabilityTier: "balanced",
-        enforcement: "catalog-enforced",
-        catalogSha: ZERO_SHA,
-      },
-      judgeProvenance: {
-        catalogSha: ZERO_SHA,
-        resolvedModelId: "claude-opus-4-6",
-        rubricHash: "0".repeat(64),
-      },
-      jsonSchema: {
-        type: "object",
-        properties: { verdict: { enum: ["pass", "fail"] } },
-        required: ["verdict"],
-      },
-      invocation: {
-        promptPath: "",
-        workingDir: tempRoot,
-        stage,
-        model: "claude-opus-4-6",
-        maxTurns: 10,
-        allowedTools: ["read"],
-        sandbox: {
-          workspaceDir: tempRoot,
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "external",
-        },
-        traceparent: "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01",
-        credential: {
-          provider: "oidc-token-broker",
-          authMode: "oauth-secret",
-          envVar: "CLAUDE_CODE_OAUTH_TOKEN",
-          secretName: "CLAUDE_CODE_OAUTH_TOKEN",
-          value: "made-up-value",
-        },
-      },
-      outputDir,
-      promptText: "Review the change.",
-    });
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-}
+const RATE_LIMIT = apiError("API Error: 429 Too Many Requests", 429);
+const CREDIT_STOP = apiError("Credit balance is too low", 400);
+const AUTH_FAILED = apiError("Invalid API key", 401);
 
 function reduceSpec(failureClass: string | undefined, specMode = "enforcing") {
   return reducePrPipelineVerdicts({

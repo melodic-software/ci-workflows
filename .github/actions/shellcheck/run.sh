@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 files="${FILES:-}"
+files_from="${FILES_FROM:-}"
 paths="${PATHS:-}"
 extra_globs="${EXTRA_GLOBS:-}"
 extra_exclude_codes="${EXTRA_EXCLUDE_CODES:-}"
@@ -37,14 +39,32 @@ if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
-explicit_files=()
-while IFS= read -r line || [[ -n "$line" ]]; do
-  line="${line%$'\r'}"
-  if [[ -n "${line//[[:space:]]/}" ]]; then
-    read -r -a line_words <<<"$line"
-    explicit_files+=("${line_words[@]}")
+if [[ -n "${files//[[:space:]]/}" && -n "${files_from//[[:space:]]/}" ]]; then
+  echo '::error::shellcheck: files and files-from cannot both be set.'
+  exit 2
+fi
+if [[ -n "${files_from//[[:space:]]/}" ]]; then
+  if [[ ! -f "$files_from" || ! -r "$files_from" ]]; then
+    echo "::error::shellcheck: files-from file not found or not readable: $files_from"
+    exit 2
   fi
-done <<<"$files"
+fi
+
+explicit_files=()
+if [[ -n "${files_from//[[:space:]]/}" ]]; then
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] || explicit_files+=("$line")
+  done <"$files_from"
+else
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    if [[ -n "${line//[[:space:]]/}" ]]; then
+      read -r -a line_words <<<"$line"
+      explicit_files+=("${line_words[@]}")
+    fi
+  done <<<"$files"
+fi
 
 extra_pathspecs=()
 while IFS= read -r pathspec || [[ -n "$pathspec" ]]; do
@@ -183,7 +203,7 @@ run_shellcheck() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     set -- "${@:1:$#-1}"
@@ -203,16 +223,17 @@ run_shellcheck() {
     ((rc <= status)) || status=$rc
   done
   rm -rf -- "$capture"
-  return "$status"
+  RUN_SHELLCHECK_RC="$status"
 }
 
 status=0
+RUN_SHELLCHECK_RC=0
 if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  # shellcheck disable=SC2310
-  run_shellcheck "${args[@]}" -- "${normal_files[@]}" || status=$?
+  run_shellcheck "${args[@]}" -- "${normal_files[@]}"
+  status="$RUN_SHELLCHECK_RC"
 fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
@@ -222,10 +243,8 @@ if [[ ${#extra_files[@]} -gt 0 ]]; then
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
   fi
-  extra_status=0
-  # Same intended capture as the standard lane above.
-  # shellcheck disable=SC2310
-  run_shellcheck "${extra_args[@]}" -- "${extra_files[@]}" || extra_status=$?
+  run_shellcheck "${extra_args[@]}" -- "${extra_files[@]}"
+  extra_status="$RUN_SHELLCHECK_RC"
   ((extra_status <= status)) || status=$extra_status
 fi
 

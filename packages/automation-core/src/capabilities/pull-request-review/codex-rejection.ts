@@ -4,6 +4,7 @@ const REJECTION_CATEGORIES = Object.freeze([
   ["commit_sha mismatch", "it is for another commit"],
   ["is not completed", "it is not finished"],
   ["has_unresolved_findings is", "its findings are not known to be clear"],
+  ["older than the base change", "it may predate the latest base change"],
   ["stage state is null", "it has no result for this review"],
 ] as const);
 
