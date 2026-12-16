@@ -66,7 +66,7 @@ test("markdown-extra-globs is an optional string and defaults empty", () => {
   assert.match(extraGlobs.description, /space-separated/iu);
 });
 
-test("checks that can load code from the repository run after all others", () => {
+test("the markdown, link and static-analysis checks run after the parallel group and the policy checks", () => {
   const { steps } = checks.jobs["run-checks"];
   const checkSteps = steps
     .slice(steps.findIndex((step) => step.parallel))
@@ -82,13 +82,14 @@ test("checks that can load code from the repository run after all others", () =>
       "max_file_lines",
       "policy_ratchets",
       "markdown",
+      "lychee_offline",
       "static_analysis",
     ],
   );
-  assert.equal(
-    checkSteps[0].parallel.some((step) => step.id === "markdown"),
-    false,
-  );
+  const parallelIds = checkSteps[0].parallel.map((step) => step.id);
+  for (const id of ["markdown", "lychee_offline", "static_analysis"]) {
+    assert.equal(parallelIds.includes(id), false, id);
+  }
 });
 
 test("the markdown step forwards globs and repeats the composite default", () => {
