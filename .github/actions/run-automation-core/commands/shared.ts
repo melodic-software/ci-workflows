@@ -228,13 +228,14 @@ export function safeResolveWithin(
 }
 
 export function resolvePromptOrSchemaFile(
-  workspaceDir: string,
-  bundledRoot: string,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "bundledRoot" | "allowWorkspaceOverride"
+  >,
   relativePath: string,
-  options: { readonly allowWorkspaceOverride?: boolean | undefined } = {},
 ): string {
-  const allowWorkspaceOverride = options.allowWorkspaceOverride ?? true;
-  if (allowWorkspaceOverride) {
+  const { workspaceDir, bundledRoot } = ctx;
+  if (ctx.allowWorkspaceOverride) {
     const consumerPath = safeResolveWithin(workspaceDir, relativePath);
     if (existsSync(consumerPath)) {
       return consumerPath;
@@ -262,6 +263,12 @@ export interface WorkspaceConfigResult {
   readonly promotions: readonly VerifierPromotionSummary[];
 }
 
+const BUNDLED_CONFIG_RESULT: WorkspaceConfigResult = Object.freeze({
+  config: DEFAULT_AUTOMATION_CONFIG,
+  source: "defaults",
+  promotions: [],
+});
+
 export function loadWorkspaceConfig(
   ctx: Pick<
     CommandExecutionContext,
@@ -270,11 +277,7 @@ export function loadWorkspaceConfig(
   options: { readonly promoteStaleVerifiers?: boolean | undefined } = {},
 ): WorkspaceConfigResult {
   if (!ctx.allowWorkspaceOverride) {
-    return {
-      config: DEFAULT_AUTOMATION_CONFIG,
-      source: "defaults",
-      promotions: [],
-    };
+    return BUNDLED_CONFIG_RESULT;
   }
   const { workspaceDir } = ctx;
   const configPath = ctx.configPath || DEFAULT_CONFIG_PATH;
@@ -293,11 +296,7 @@ export function loadWorkspaceConfig(
     }
   }
   if (!resolvedPath) {
-    return {
-      config: DEFAULT_AUTOMATION_CONFIG,
-      source: "defaults",
-      promotions: [],
-    };
+    return BUNDLED_CONFIG_RESULT;
   }
   const raw = readFileSync(resolvedPath, "utf8");
   const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });

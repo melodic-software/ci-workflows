@@ -219,26 +219,13 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
 }
 
 function handleResolvePrompt(ctx: CommandExecutionContext): CommandResult {
-  const {
-    workspaceDir,
-    bundledRoot,
-    promptFile,
-    jsonSchemaFile,
-    allowWorkspaceOverride,
-  } = ctx;
+  const { promptFile, jsonSchemaFile } = ctx;
   if (!promptFile) {
     throw new Error("resolve-prompt requires prompt-file");
   }
-  const resolvedPrompt = resolvePromptOrSchemaFile(
-    workspaceDir,
-    bundledRoot,
-    promptFile,
-    { allowWorkspaceOverride },
-  );
+  const resolvedPrompt = resolvePromptOrSchemaFile(ctx, promptFile);
   const resolvedSchema = jsonSchemaFile
-    ? resolvePromptOrSchemaFile(workspaceDir, bundledRoot, jsonSchemaFile, {
-        allowWorkspaceOverride,
-      })
+    ? resolvePromptOrSchemaFile(ctx, jsonSchemaFile)
     : "";
   return {
     outputs: {

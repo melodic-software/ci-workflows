@@ -201,3 +201,36 @@ test("commands ignore the workspace config when workspace overrides are off, and
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("resolve-adapter says why a repository custom command is ignored when workspace overrides are off", async (t) => {
+  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (saved !== undefined) {
+        process.env[name] = saved;
+      }
+    });
+  }
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeStages(tmp, {
+      "code-review": {
+        provider: "custom-command",
+        command: [process.execPath],
+      },
+    });
+    const resolve = (allowWorkspaceOverride: boolean) =>
+      executeCommandAsync({
+        command: "resolve-adapter",
+        workspaceDir: tmp,
+        stage: "code-review",
+        allowWorkspaceOverride,
+        payload: { provider: "custom-command" },
+      });
+    assert.equal((await resolve(true)).outputs.provider, "custom-command");
+    await assert.rejects(resolve(false), /ignored when trusted-prompts-only/u);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

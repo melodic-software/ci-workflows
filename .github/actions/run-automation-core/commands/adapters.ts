@@ -114,7 +114,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     (!effectiveCommand || effectiveCommand.length === 0)
   ) {
     throw new Error(
-      `${meta.id} adapter requires a non-empty "adapter-command" JSON array`,
+      `${meta.id} adapter requires a non-empty "adapter-command" JSON array${
+        allowWorkspaceOverride
+          ? ""
+          : "; repository config commands are ignored when trusted-prompts-only is true, so pass adapter-command or set trusted-prompts-only to false"
+      }`,
     );
   }
   if (
