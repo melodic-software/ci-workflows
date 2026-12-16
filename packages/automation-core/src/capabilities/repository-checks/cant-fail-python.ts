@@ -3,6 +3,9 @@
  * Zero filesystem, process, or network imports.
  */
 
+/** Keeps a huge indent from being repeated on every line that follows it. */
+const MAX_INDENT = 200;
+
 export interface PythonLayout {
   readonly lines: readonly string[];
   /** Whether each line starts inside a string or an open bracket. */
@@ -43,9 +46,8 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
         col += quote.length - 1;
       } else if (ch === "(" || ch === "[" || ch === "{") depth += 1;
       else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
-      if (depth < 0) return unbalanced;
     }
-    if (quote.length === 1 && !joinsNextLine) quote = "";
+    if (quote.length === 1 && !joinsNextLine) return unbalanced;
     textEnd.push(end);
   }
   return quote === "" && depth === 0
@@ -57,8 +59,9 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
  * The indented block under the `def` at `startIndex`. The signature runs to the
  * first line that isn't continued, and only such a line can end the block by its
  * indent. After the first dedented continued line, multi-line string text is
- * left out of the block; before it, the text is kept. A `def` that is itself
- * string text is read by indent alone.
+ * left out, so an `assert` in it can't pass for a real one, and continued lines
+ * are indented, so they can't end an `if`. Earlier text is kept, because tests
+ * already pass on it. A `def` that is itself string text is read by indent alone.
  */
 export function extractIndentedBlock(
   layout: PythonLayout,
@@ -76,18 +79,24 @@ export function extractIndentedBlock(
   while (isContinued(bodyIndex)) bodyIndex += 1;
   const bodyLines: string[] = [];
   let pastDedent = false;
+  let statementIndent = 0;
   for (let row = bodyIndex; row < layout.lines.length; row += 1) {
     const line = layout.lines[row] ?? "";
     const trimmed = line.trim();
-    const textEnd = embedded ? 0 : (layout.textEnd[row] ?? 0);
+    const carried = isContinued(row);
     if (trimmed !== "" && !trimmed.startsWith("#")) {
       const indent = line.length - line.trimStart().length;
       if (indent <= defIndent) {
-        if (!isContinued(row)) break;
+        if (!carried) break;
         pastDedent = true;
       }
+      if (!carried) statementIndent = Math.min(indent, MAX_INDENT);
     }
-    bodyLines.push(pastDedent ? line.slice(textEnd) : line);
+    bodyLines.push(
+      pastDedent && carried
+        ? " ".repeat(statementIndent + 1) + line.slice(layout.textEnd[row])
+        : line,
+    );
   }
   return {
     lines: bodyLines,
