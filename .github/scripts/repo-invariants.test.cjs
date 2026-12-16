@@ -185,18 +185,33 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     (s) => s.uses === "$/.github/actions/download-standards",
   );
   assert.notEqual(downloadAt, -1);
+  const actionTexts = (step) =>
+    String(step.uses ?? "").startsWith("$/")
+      ? walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
+          .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
+          .map((file) => fs.readFileSync(file, "utf8"))
+      : [];
+  const downloadsItself = (step) =>
+    actionTexts(step).some((text) =>
+      /^\s*uses: \$\/\.github\/actions\/download-standards\s*$/mu.test(text),
+    );
   const readsStandards = (step) =>
-    String(step.uses ?? "").startsWith("$/") &&
-    walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
-      .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
-      .some((file) =>
-        fs.readFileSync(file, "utf8").includes("/download-standards/"),
-      );
+    downloadsItself(step) ||
+    actionTexts(step).some((text) => text.includes("/download-standards/"));
   const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
   assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
   const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
-  assert.ok(readers.length >= 7, "the checks that read standards are found");
-  for (const { name, if: condition } of readers) {
+  assert.deepEqual(
+    readers.filter(downloadsItself).map((step) => step.id),
+    ["max_file_lines", "static_analysis"],
+    "checks that start their own download are found",
+  );
+  const needPreWarm = readers.filter((step) => !downloadsItself(step));
+  assert.ok(
+    needPreWarm.length >= 7,
+    "the checks that read standards are found",
+  );
+  for (const { name, if: condition } of needPreWarm) {
     const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
     assert.ok(match, `${name} names no input in its condition`);
     const [, input] = match;
