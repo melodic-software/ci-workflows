@@ -99,7 +99,7 @@ if (process.env["FAKE_" + leg + "_SLEEP"]) {
   if (process.env.FAKE_SURVIVED) fs.writeFileSync(process.env.FAKE_SURVIVED, "");
 }
 process.stdout.write(fs.readFileSync(process.env["FAKE_" + leg], "utf8"));
-// A CLI that prints its events, then waits until the leg timeout kills it.
+// A CLI that prints its events, then waits until the leg stops it.
 if (process.env["FAKE_" + leg + "_HANG"]) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 }
@@ -282,7 +282,7 @@ async function runCase({
   }
   if (keySleep) baseEnv.FAKE_KEY_SLEEP = "1";
   if (hang) baseEnv[key ? "FAKE_KEY_HANG" : "FAKE_SUB_HANG"] = "1";
-  if (hang && legTimeoutMs > 0) {
+  if (hang && legTimeoutMs > 0 && spawn === withoutBwrap) {
     spawn = () => {
       const child = fakeChild();
       process.nextTick(() => child.lines(key ?? sub ?? fallback));
