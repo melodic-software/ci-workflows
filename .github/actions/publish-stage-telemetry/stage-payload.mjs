@@ -281,9 +281,7 @@ export function laneRecordLine(env) {
   });
   if (record === null) return "";
   const level =
-    record.outcome === "success" ||
-    record.outcome === "skip" ||
-    record.handoff === true
+    record.outcome === "success" || record.outcome === "skip" || record.handoff
       ? "notice"
       : "warning";
   return `::${level}::${escapeCommandData(`${laneId} leg recorded. ${recordText(record)}`)}`;
