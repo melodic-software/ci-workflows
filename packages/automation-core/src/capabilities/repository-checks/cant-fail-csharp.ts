@@ -140,7 +140,7 @@ function markAsserts(from: Scope): void {
 
 /** Ends the current statement of `scope`; `inner` is the block that ended it. */
 function endStatement(scope: Scope, inner: Scope | null): void {
-  if (inner !== null && inner.kind !== "fn") {
+  if (inner !== null && inner.kind !== "fn" && !inner.asserts) {
     for (const label of inner.pendingLabels) scope.pendingLabels.add(label);
   }
   if (inner?.kind === "else" && inner.earlierAssert && inner.asserts) {
