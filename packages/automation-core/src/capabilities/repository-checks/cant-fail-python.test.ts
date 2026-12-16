@@ -453,15 +453,47 @@ def test_wrapped(
   }
 });
 
-test("evaluateCantFailTests still opens an if on a line inside brackets", () => {
+test("evaluateCantFailTests keeps an if open past a filter inside brackets", () => {
   const source = `def test_h():
-    rows = [
-        1
-        if flag else {"b": 2},
-            self.assertTrue(flag),
-    ]
+    if flag:
+        rows = [r for r in rs
+                if r[1:]]
+        assert rows
 `;
   assert.deepEqual(scanPythonTest(source), ["conditional-assertion:test_h:1"]);
+});
+
+test("evaluateCantFailTests keeps a # in a format spec out of the code", () => {
+  const source = `def test_a(n):
+    v = f"""{n:#x}""" + str(
+    )
+    d = {}
+    assert v
+def test_hidden():
+    pass
+def test_hidden2(x):
+    if x:
+        assert x
+# """
+`;
+  assert.deepEqual(scanPythonTest(source), [
+    "zero-assertion:test_hidden:6",
+    "conditional-assertion:test_hidden2:8",
+  ]);
+});
+
+test("evaluateCantFailTests reads an f-string format spec as text", () => {
+  const source = `def test_spec():
+    assert f"{n:#x}" == "0x1"
+    assert f"{n!r:>{width}}" and f"{n:{'#'}^9}"
+    assert f"{n:%H:%M}" != f"{n:)}" != f"{n:'>9}"
+
+def test_wrapped(
+    x,
+):
+    assert x
+`;
+  assert.deepEqual(scanPythonTest(source), []);
 });
 
 test("collectPythonHelperPattern reads helper bodies as test bodies are read", () => {

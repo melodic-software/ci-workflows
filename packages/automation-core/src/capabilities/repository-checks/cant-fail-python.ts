@@ -10,16 +10,18 @@ export interface PythonLayout {
   readonly lines: readonly string[];
   /** Whether each line starts inside a string or an open bracket. */
   readonly continued: readonly boolean[];
-  /** Whether each line starts inside a string. */
-  readonly inText: readonly boolean[];
   /** Each continued line with its strings and comment blanked; "" otherwise. */
   readonly code: readonly string[];
 }
 
-/** A replacement field of an f-string, read as code until its closing brace. */
+/**
+ * A replacement field of an f-string: code until its closing brace, or until a
+ * `:` at its own depth starts the format spec, which is text again.
+ */
 interface Field {
   readonly quote: string;
   readonly depth: number;
+  spec: boolean;
 }
 
 /** Whether the quote at `col` opens an f-string or t-string. */
@@ -37,9 +39,8 @@ function isFormatted(line: string, col: number): boolean {
  * f-string that reuses its own quotes inside a field reads as one string.
  */
 export function readPythonLayout(lines: readonly string[]): PythonLayout {
-  const unbalanced = { lines, continued: [], inText: [], code: [] };
+  const unbalanced = { lines, continued: [], code: [] };
   const continued: boolean[] = [];
-  const inText: boolean[] = [];
   const code: string[] = [];
   const fields: Field[] = [];
   let depth = 0;
@@ -55,7 +56,6 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
     const text: number[] = [];
     let textFrom = quote === "" ? -1 : 0;
     continued.push(isContinued);
-    inText.push(quote !== "");
     for (let col = 0; col < line.length; col += 1) {
       const ch = line[col] ?? "";
       const next = line[col + 1];
@@ -67,10 +67,14 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
         if (formatted && ch === "{") {
           if (line[col + 1] === "{") col += 1;
           else {
-            fields.push({ quote, depth });
+            fields.push({ quote, depth, spec: false });
             quote = "";
             text.push(textFrom, col + 1);
           }
+          continue;
+        }
+        if (ch === "}" && fields.at(-1)?.spec) {
+          fields.pop();
           continue;
         }
         if (!line.startsWith(quote, col)) continue;
@@ -85,6 +89,12 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
         formatted = isFormatted(line, col);
         textFrom = col;
         col += quote.length - 1;
+      } else if (ch === ":" && fields.at(-1)?.depth === depth) {
+        const field = fields.at(-1);
+        if (field) field.spec = true;
+        quote = field?.quote ?? "";
+        formatted = true;
+        textFrom = col;
       } else if (ch === "}" && fields.at(-1)?.depth === depth) {
         quote = fields.pop()?.quote ?? "";
         formatted = true;
@@ -97,7 +107,7 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
     code.push(isContinued ? blank(line, text, codeEnd) : "");
   }
   return quote === "" && depth === 0 && fields.length === 0
-    ? { lines, continued, inText, code }
+    ? { lines, continued, code }
     : unbalanced;
 }
 
@@ -133,8 +143,6 @@ export function extractIndentedBlock(
   readonly lines: readonly string[];
   /** Lines that continue a statement, so their indent means nothing. */
   readonly carried: readonly boolean[];
-  /** Lines that start inside a string, so they hold no statement. */
-  readonly inText: readonly boolean[];
   readonly bodyIndex: number;
   readonly endIndex: number;
 } {
@@ -145,7 +153,6 @@ export function extractIndentedBlock(
   while (isContinued(bodyIndex)) bodyIndex += 1;
   const bodyLines: string[] = [];
   const carried: boolean[] = [];
-  const inText: boolean[] = [];
   let pastDedent = false;
   for (let row = bodyIndex; row < layout.lines.length; row += 1) {
     const line = layout.lines[row] ?? "";
@@ -159,13 +166,11 @@ export function extractIndentedBlock(
       }
     }
     carried.push(isCarried);
-    inText.push(isCarried && (layout.inText[row] ?? false));
     bodyLines.push(pastDedent && isCarried ? (layout.code[row] ?? "") : line);
   }
   return {
     lines: bodyLines,
     carried,
-    inText,
     bodyIndex,
     endIndex: bodyIndex + bodyLines.length - 1,
   };

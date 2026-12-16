@@ -36,8 +36,6 @@ export interface ExtractedTestBlock {
   readonly lines: readonly string[];
   /** Lines that continue a statement, so they can't end an `if`. */
   readonly carried?: readonly boolean[];
-  /** Lines that start inside a string, so they can't start an `if` either. */
-  readonly inText?: readonly boolean[];
 }
 
 function makeTestFinding(params: {
@@ -250,8 +248,8 @@ function inspectBodyFlow(params: {
     ) {
       allAssertionsConditional = false;
     }
-    if (!block.inText?.[idx]) {
-      const next = trackConditionalState({
+    if (!block.carried?.[idx]) {
+      condState = trackConditionalState({
         raw,
         masked: text,
         language: profile.language,
@@ -259,8 +257,6 @@ function inspectBodyFlow(params: {
         currentDepth: condState.depth,
         startIndent: condState.startIndent,
       });
-      const ends = next.depth < condState.depth;
-      if (!(block.carried?.[idx] && ends)) condState = next;
     }
     if (isAssertionLine(text, profile, helperRe)) {
       assertionSeenCount += 1;

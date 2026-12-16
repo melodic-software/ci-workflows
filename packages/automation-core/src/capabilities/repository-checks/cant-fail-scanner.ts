@@ -151,7 +151,6 @@ function scanPythonFile(
           name: match[2] ?? "test",
           lines: block.lines,
           carried: block.carried,
-          inText: block.inText,
         },
         profile,
         helperRe,
