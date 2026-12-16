@@ -40,6 +40,12 @@ function readPolicy(policyFile) {
   };
 }
 
+/** A lock key as GitHub resolves it: OWNER/REPO in any case, the ref exactly as written. */
+function lockKey(key) {
+  const at = key.lastIndexOf("@");
+  return `${key.slice(0, at).toLowerCase()}${key.slice(at)}`;
+}
+
 function fixesCommit(key) {
   return /@[0-9a-f]{40}$/iu.test(key);
 }
@@ -369,7 +375,7 @@ function declaredUses({ repository, ref }, commit, root, workflows) {
         uses.ref === ref;
       const action = !/\.ya?ml$/u.test(uses.path);
       if (same && action && !queue.includes(uses.path)) queue.push(uses.path);
-      if (!same) declared.add(`${uses.repository}@${uses.ref}`.toLowerCase());
+      if (!same) declared.add(lockKey(`${uses.repository}@${uses.ref}`));
     }
   }
   return declared;
@@ -378,7 +384,7 @@ function declaredUses({ repository, ref }, commit, root, workflows) {
 /** Why the `uses` of `next` are not what its files declare, or null when unchanged or equal. */
 function usesProblem(entry, old, next, { root, workflows } = {}) {
   const [was, is] = [old?.uses, next.uses].map(
-    (uses) => new Set((uses ?? []).map((key) => key.toLowerCase())),
+    (uses) => new Set((uses ?? []).map(lockKey)),
   );
   if (isDeepStrictEqual(was, is)) return null;
   const declared = declaredUses(entry, commitOf(next.commit), root, workflows);
@@ -549,6 +555,7 @@ module.exports = {
   fixesCommit,
   holdOf,
   identityProblem,
+  lockKey,
   parseOfficial,
   readPolicy,
   tagTarget,

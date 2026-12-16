@@ -8,6 +8,7 @@ const {
   fixesCommit,
   holdOf,
   identityProblem,
+  lockKey,
   parseOfficial,
   readPolicy,
   tagTarget,
@@ -96,7 +97,9 @@ function unexplainedChanges(
     const explained =
       parseOfficial(key, policy) || (own && key.toLowerCase().startsWith(own));
     if (!old || !next || !explained || old.commit === next.commit) continue;
-    const [was, is] = [old, next].map((entry) => new Set(entry.uses ?? []));
+    const [was, is] = [old, next].map(
+      (entry) => new Set((entry.uses ?? []).map(lockKey)),
+    );
     for (const use of is) if (!was.has(use)) gained.add(use);
     for (const use of was) if (!is.has(use)) lost.add(use);
   }
@@ -109,23 +112,32 @@ function unexplainedChanges(
         continue;
       }
       const [reached, uses] = old ? [lost, old.uses] : [gained, next.uses];
-      if (!reached.has(key)) continue;
-      for (const use of uses ?? []) {
+      if (!reached.has(lockKey(key))) continue;
+      for (const use of (uses ?? []).map(lockKey)) {
         if (reached.has(use)) continue;
         reached.add(use);
         grew = true;
       }
     }
   }
+  const stillUsed = new Set(
+    Object.values(after.dependencies).flatMap((entry) =>
+      (entry.uses ?? []).map(lockKey),
+    ),
+  );
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
     if (isDeepStrictEqual(old, next)) continue;
+    if (!next && stillUsed.has(lockKey(key))) {
+      problems.push(`${key}: removed while an entry that stays still uses it`);
+      continue;
+    }
     const official = parseOfficial(key, policy);
     if (official) {
       const problem = officialProblem(official, old, next, {
-        gained: gained.has(key),
-        lost: lost.has(key),
+        gained: gained.has(lockKey(key)),
+        lost: lost.has(lockKey(key)),
         wait,
         sources: sourcesOf(key),
       });

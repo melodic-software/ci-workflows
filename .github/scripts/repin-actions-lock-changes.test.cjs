@@ -25,6 +25,8 @@ const {
   PINNED,
   CHECKOUT,
   CLAUDE,
+  CODEQL,
+  THIRD,
   FOO,
   POLICY,
 } = require("./repin-actions-lock-fixtures.cjs");
@@ -267,6 +269,98 @@ test("lock-changes refuses an official chain no changed entry uses, or one its a
   );
   assert.equal(undeclared.status, 1, undeclared.stdout);
   assert.deepEqual(undeclared.stdout.trim().split("\n"), [
+    `${CLAUDE}: its uses are not what its action file declares at that commit`,
+  ]);
+});
+
+test("lock-changes refuses official entries that come in using only each other", (t) => {
+  const result = compare(
+    t,
+    officialChain(OLD, { ciUses: [], checkoutUses: [CLAUDE] }),
+    ciAlone(OLD),
+    ["--official", POLICY],
+    chainDeclares([CHECKOUT], [CLAUDE]),
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n").sort(), [
+    `${CHECKOUT}: added while no changed entry started using it`,
+    `${CLAUDE}: added while no changed entry started using it`,
+  ]);
+});
+
+test("lock-changes refuses a third-party action that an added official composite brings", (t) => {
+  const third = commits["some/action"];
+  const after = renderLock({
+    workflows: chainWorkflows,
+    dependencies: {
+      [CI]: { commit: NEW, uses: [CLAUDE] },
+      [CLAUDE]: {
+        commit: commits["anthropics/claude-code-action"],
+        uses: [THIRD],
+      },
+      [THIRD]: { commit: third },
+    },
+  });
+  const result = compare(t, after, ciAlone(OLD), ["--official", POLICY], {
+    actionFiles: {
+      [CI.split("@")[0]]: actionFile([CLAUDE]),
+      "anthropics/claude-code-action": actionFile([THIRD]),
+    },
+  });
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `${THIRD}: absent -> sha1-${third}`,
+  ]);
+});
+
+test("lock-changes refuses removing an official entry that an entry which stays still uses", (t) => {
+  const workflows = { [WORKFLOW]: [CI, CODEQL] };
+  const codeql = {
+    commit: commits["github/codeql-action"],
+    uses: [CHECKOUT],
+  };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: [CLAUDE] },
+      [CLAUDE]: {
+        commit: commits["anthropics/claude-code-action"],
+        uses: [CHECKOUT],
+      },
+      [CHECKOUT]: { commit: commits["actions/checkout"] },
+      [CODEQL]: codeql,
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: { [CI]: { commit: NEW }, [CODEQL]: codeql },
+  });
+  const result = compare(
+    t,
+    after,
+    before,
+    ["--official", POLICY],
+    ciDeclares([]),
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `${CHECKOUT}: removed while an entry that stays still uses it`,
+  ]);
+});
+
+test("lock-changes reads an action's owner and name in any case but its ref exactly", (t) => {
+  const run = (declared) =>
+    compare(t, officialChain(NEW), ciAlone(OLD), ["--official", POLICY], {
+      actionFiles: {
+        [CI.split("@")[0]]: actionFile([CLAUDE]),
+        "anthropics/claude-code-action": actionFile([declared]),
+      },
+    });
+  const owner = run("Actions/Checkout@v7");
+  assert.equal(owner.status, 0, owner.stdout);
+  const ref = run("actions/checkout@V7");
+  assert.equal(ref.status, 1, ref.stdout);
+  assert.deepEqual(ref.stdout.trim().split("\n"), [
     `${CLAUDE}: its uses are not what its action file declares at that commit`,
   ]);
 });
