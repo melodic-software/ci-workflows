@@ -16,7 +16,7 @@ on:
         type: string
         required: true
       base-ref:
-        description: Base branch the caller checked the pull request against; defaults to the event's base branch.
+        description: Base branch the caller's verdict covered; defaults to the event's base branch. The merge fails closed when both are empty.
         type: string
         default: ''
       pipeline-outcome:
@@ -139,7 +139,7 @@ jobs:
           token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ inputs.head-sha }}
-          pipeline-outcome: ${{ inputs.pipeline-outcome }}
+          pipeline-outcome: ${{ (inputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail' }}
           verify-hold: ${{ inputs.verify-hold }}
           merge-enabled: ${{ inputs.merge-enabled }}
           is-fork: ${{ inputs.is-fork }}
