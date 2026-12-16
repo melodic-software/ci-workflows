@@ -292,15 +292,6 @@ jobs:
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
 
-          - name: Lint markdown
-            id: markdown
-            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/markdownlint
-            with:
-              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
-
           - name: Lint shell scripts
             id: shellcheck
             if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
@@ -343,15 +334,6 @@ jobs:
             with:
               exclude: ${{ inputs.comment-hygiene-exclude }}
 
-          - name: Check links and anchors offline
-            id: lychee_offline
-            if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/lychee-offline
-            with:
-              exclude: ${{ inputs.lychee-offline-exclude }}
-
           - name: Validate against JSON schema
             id: check_jsonschema
             if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
@@ -381,6 +363,24 @@ jobs:
         with:
           config-path: ${{ inputs.config-path }}
           mode: ${{ inputs.policy-ratchets-mode }}
+
+      - name: Lint markdown
+        id: markdown
+        if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/markdownlint
+        with:
+          globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+
+      - name: Check links and anchors offline
+        id: lychee_offline
+        if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/lychee-offline
+        with:
+          exclude: ${{ inputs.lychee-offline-exclude }}
 
       - name: Run static-analysis ratchets
         id: static_analysis
