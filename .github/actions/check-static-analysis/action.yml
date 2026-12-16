@@ -87,6 +87,38 @@ inputs:
     description: Optional enforcement mode override for `golangci`.
     required: false
     default: ''
+  ty-enabled:
+    description: Enable `ty` when included in `tools`.
+    required: false
+    default: 'true'
+  ty-mode:
+    description: Optional enforcement mode override for `ty`.
+    required: false
+    default: ''
+  hadolint-enabled:
+    description: Enable `hadolint` when included in `tools`.
+    required: false
+    default: 'true'
+  hadolint-mode:
+    description: Optional enforcement mode override for `hadolint`.
+    required: false
+    default: ''
+  yamllint-enabled:
+    description: Enable `yamllint` when included in `tools`.
+    required: false
+    default: 'true'
+  yamllint-mode:
+    description: Optional enforcement mode override for `yamllint`.
+    required: false
+    default: ''
+  tombi-enabled:
+    description: Enable `tombi` when included in `tools`.
+    required: false
+    default: 'true'
+  tombi-mode:
+    description: Optional enforcement mode override for `tombi`.
+    required: false
+    default: ''
   ratchet-config:
     description: Optional repository-relative path to static-analysis ratchet ceilings JSON.
     required: false
@@ -124,6 +156,18 @@ outputs:
   golangci-outcome:
     description: Per-tool outcome (`success`, `failure`, or `skipped`) for `golangci`.
     value: ${{ steps.run.outputs.golangci-outcome }}
+  ty-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `ty`.
+    value: ${{ steps.run.outputs.ty-outcome }}
+  hadolint-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `hadolint`.
+    value: ${{ steps.run.outputs.hadolint-outcome }}
+  yamllint-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `yamllint`.
+    value: ${{ steps.run.outputs.yamllint-outcome }}
+  tombi-outcome:
+    description: Per-tool outcome (`success`, `failure`, or `skipped`) for `tombi`.
+    value: ${{ steps.run.outputs.tombi-outcome }}
 
 runs:
   using: composite
@@ -139,7 +183,10 @@ runs:
           (inputs.biome-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',biome,')) ||
           (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
           (inputs.ast-grep-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ast-grep,')) ||
-          (inputs.golangci-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,'))
+          (inputs.golangci-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',golangci,')) ||
+          (inputs.ty-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ty,')) ||
+          (inputs.hadolint-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',hadolint,')) ||
+          (inputs.yamllint-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',yamllint,'))
         }}
       uses: $/.github/actions/download-standards
 
@@ -148,13 +195,19 @@ runs:
       if: >-
         ${{
           (inputs.ruff-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ruff,')) ||
-          (inputs.vulture-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',vulture,'))
+          (inputs.vulture-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',vulture,')) ||
+          (inputs.ty-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',ty,')) ||
+          (inputs.yamllint-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',yamllint,')) ||
+          (inputs.tombi-enabled != 'false' && contains(format(',{0},', inputs.tools || inputs.tool), ',tombi,'))
         }}
       shell: bash
       env:
         TOOLS_LIST: ${{ inputs.tools || inputs.tool }}
         RUFF_ENABLED: ${{ inputs.ruff-enabled }}
         VULTURE_ENABLED: ${{ inputs.vulture-enabled }}
+        TY_ENABLED: ${{ inputs.ty-enabled }}
+        YAMLLINT_ENABLED: ${{ inputs.yamllint-enabled }}
+        TOMBI_ENABLED: ${{ inputs.tombi-enabled }}
       run: |
         set -euo pipefail
         missing="false"
@@ -166,6 +219,17 @@ runs:
           if [[ ",${TOOLS_LIST}," == *",vulture,"* && "$VULTURE_ENABLED" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
             missing="true"
           fi
+          if [[ ",${TOOLS_LIST}," == *",ty,"* && "$TY_ENABLED" != "false" ]] && ! command -v ty >/dev/null 2>&1; then
+            missing="true"
+          fi
+        fi
+        yaml_files="$(git ls-files -- '*.yml' '*.yaml' '**/*.yml' '**/*.yaml' 2>/dev/null || true)"
+        if [[ -n "$yaml_files" && ",${TOOLS_LIST}," == *",yamllint,"* && "$YAMLLINT_ENABLED" != "false" ]] && ! command -v yamllint >/dev/null 2>&1; then
+          missing="true"
+        fi
+        toml_files="$(git ls-files -- '*.toml' '**/*.toml' 2>/dev/null || true)"
+        if [[ -n "$toml_files" && ",${TOOLS_LIST}," == *",tombi,"* && "$TOMBI_ENABLED" != "false" ]] && ! command -v tombi >/dev/null 2>&1; then
+          missing="true"
         fi
         echo "needs-uv=${missing}" >>"$GITHUB_OUTPUT"
 
@@ -199,6 +263,29 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/install-golangci.sh"
 
+    - name: Probe preinstalled hadolint
+      id: probe-hadolint
+      if: >-
+        ${{
+          runner.os == 'Linux' && runner.arch == 'X64' &&
+          inputs.hadolint-enabled != 'false' &&
+          contains(format(',{0},', inputs.tools || inputs.tool), ',hadolint,')
+        }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        needs_install="false"
+        docker_files="$(git ls-files -- '*Dockerfile*' '*.dockerfile' '**/*.dockerfile' 2>/dev/null || true)"
+        if [[ -n "$docker_files" ]] && ! command -v hadolint >/dev/null 2>&1; then
+          needs_install="true"
+        fi
+        echo "needs-hadolint=${needs_install}" >>"$GITHUB_OUTPUT"
+
+    - name: Install verified hadolint
+      if: ${{ steps.probe-hadolint.outputs.needs-hadolint == 'true' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/install-hadolint.sh"
+
     - name: Fetch PR base ref for ratchet comparison
       if: ${{ inputs.base-ref != '' }}
       shell: bash
@@ -229,6 +316,14 @@ runs:
         STATIC_ANALYSIS_MODE_AST_GREP: ${{ inputs.ast-grep-mode }}
         STATIC_ANALYSIS_ENABLED_GOLANGCI: ${{ inputs.golangci-enabled }}
         STATIC_ANALYSIS_MODE_GOLANGCI: ${{ inputs.golangci-mode }}
+        STATIC_ANALYSIS_ENABLED_TY: ${{ inputs.ty-enabled }}
+        STATIC_ANALYSIS_MODE_TY: ${{ inputs.ty-mode }}
+        STATIC_ANALYSIS_ENABLED_HADOLINT: ${{ inputs.hadolint-enabled }}
+        STATIC_ANALYSIS_MODE_HADOLINT: ${{ inputs.hadolint-mode }}
+        STATIC_ANALYSIS_ENABLED_YAMLLINT: ${{ inputs.yamllint-enabled }}
+        STATIC_ANALYSIS_MODE_YAMLLINT: ${{ inputs.yamllint-mode }}
+        STATIC_ANALYSIS_ENABLED_TOMBI: ${{ inputs.tombi-enabled }}
+        STATIC_ANALYSIS_MODE_TOMBI: ${{ inputs.tombi-mode }}
         INCLUDE_PLUGINS: ${{ (inputs.biome-include-plugins != 'false' && inputs.include-plugins != 'false') && 'true' || 'false' }}
         RATCHET_CONFIG: ${{ inputs.ratchet-config }}
         BASE_REF: ${{ inputs.base-ref }}

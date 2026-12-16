@@ -19,10 +19,14 @@ import {
   resolveGitBaseRef,
 } from "./tools/git-snapshots.mjs";
 import { checkGolangci } from "./tools/golangci.mjs";
+import { checkHadolint } from "./tools/hadolint.mjs";
 import { checkKnip } from "./tools/knip.mjs";
 import { checkOsvScanner } from "./tools/osv.mjs";
 import { checkRuff } from "./tools/ruff.mjs";
+import { checkTombi } from "./tools/tombi.mjs";
+import { checkTy } from "./tools/ty.mjs";
 import { checkVulture } from "./tools/vulture.mjs";
+import { checkYamllint } from "./tools/yamllint.mjs";
 
 export { resolveGitBaseRef };
 
@@ -35,6 +39,10 @@ const TOOL_RUNNERS = new Map([
   ["vulture", checkVulture],
   ["ast-grep", checkAstGrep],
   ["golangci", checkGolangci],
+  ["ty", checkTy],
+  ["hadolint", checkHadolint],
+  ["yamllint", checkYamllint],
+  ["tombi", checkTombi],
 ]);
 
 function normalizeModeValue(mode) {

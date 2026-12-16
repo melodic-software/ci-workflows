@@ -13,6 +13,10 @@ export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "vulture",
   "ast-grep",
   "golangci",
+  "ty",
+  "hadolint",
+  "yamllint",
+  "tombi",
 ] as const);
 
 export type StaticAnalysisTool = (typeof STATIC_ANALYSIS_TOOLS)[number];
@@ -391,6 +395,124 @@ export function parseGolangciJsonFindings(
   for (const issue of issues) {
     const finding = toGolangciFinding(issue, rootDir);
     if (finding) findings.push(finding);
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `ty check --output-format concise` lines (`path:line:col: error[code] msg`).
+ */
+export function parseTyConciseFindings(
+  text: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const match =
+      /^(.+?):(\d+):(\d+):\s+(?:error|warning)\[([^\]]+)\]\s+(.+)$/u.exec(
+        rawLine.trim(),
+      );
+    if (!match) continue;
+    const line = Number.parseInt(match[2] ?? "0", 10);
+    findings.push(
+      Object.freeze({
+        tool: "ty" as const,
+        file: normalizeFindingPath(match[1] ?? "", rootDir),
+        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+        code: (match[4] ?? "ty").trim(),
+        message: (match[5] ?? "ty diagnostic").trim(),
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `hadolint -f json` array output into normalized findings.
+ */
+export function parseHadolintJsonFindings(
+  jsonText: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const parsed = safeJsonParse(jsonText);
+  if (!Array.isArray(parsed)) return Object.freeze([]);
+  const findings: StaticAnalysisFinding[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== "object") continue;
+    const row = item as {
+      file?: string;
+      line?: number;
+      code?: string;
+      message?: string;
+    };
+    const line =
+      typeof row.line === "number" && row.line > 0 ? row.line : undefined;
+    findings.push(
+      Object.freeze({
+        tool: "hadolint" as const,
+        file: normalizeFindingPath(String(row.file || "Dockerfile"), rootDir),
+        ...(line === undefined ? {} : { line }),
+        code: String(row.code || "hadolint"),
+        message: String(row.message || row.code || "hadolint diagnostic"),
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `yamllint -f parsable` lines (`path:line:col: [level] msg (rule)`).
+ */
+export function parseYamllintParsableFindings(
+  text: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const match =
+      /^(.+?):(\d+):(\d+):\s+\[(?:error|warning)\]\s+(.+?)\s+\(([^)]+)\)$/u.exec(
+        rawLine.trim(),
+      );
+    if (!match) continue;
+    const line = Number.parseInt(match[2] ?? "0", 10);
+    findings.push(
+      Object.freeze({
+        tool: "yamllint" as const,
+        file: normalizeFindingPath(match[1] ?? "", rootDir),
+        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+        code: (match[5] ?? "yamllint").trim(),
+        message: (match[4] ?? "yamllint diagnostic").trim(),
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+/**
+ * Parse `tombi lint --diagnostics-format github` workflow command lines.
+ */
+export function parseTombiGithubFindings(
+  text: string,
+  rootDir = "",
+): readonly StaticAnalysisFinding[] {
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const match =
+      /^::(?:error|warning)\s+file=([^,]+),line=(\d+)(?:,[^:]*)?::(.+)$/u.exec(
+        rawLine.trim(),
+      );
+    if (!match) continue;
+    const line = Number.parseInt(match[2] ?? "0", 10);
+    const titleMatch = /title=tombi\s+\(([^)]+)\)/u.exec(rawLine);
+    findings.push(
+      Object.freeze({
+        tool: "tombi" as const,
+        file: normalizeFindingPath(match[1] ?? "", rootDir),
+        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+        code: (titleMatch?.[1] ?? "tombi").trim(),
+        message: (match[3] ?? "tombi diagnostic").trim(),
+      }),
+    );
   }
   return Object.freeze(findings);
 }
