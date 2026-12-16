@@ -128,8 +128,6 @@ jobs:
             ${{ inputs.extra-args }}
             ${{ inputs.globs }}
 
-      # Each section is capped so the summary stays under the 1 MiB per-step limit:
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#step-isolation-and-limits
       - name: Write the report
         if: steps.gate.outputs.run == 'true' && !cancelled()
         uses: $/.github/actions/report-online-links
