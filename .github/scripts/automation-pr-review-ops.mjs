@@ -198,11 +198,17 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   return openPrs;
 }
 
-function eventBaseChange(pr, env) {
-  if (env.EVENT_HAS_PR !== "true" || env.EVENT_BASE_REF === pr.base?.ref) {
-    return "";
-  }
-  return `The base branch of #${env.PR_NUMBER} changed from '${env.EVENT_BASE_REF}' to '${pr.base?.ref ?? ""}' after this run's event. A rerun of this run stops again; a new run for the current base branch reviews it.`;
+function checkedBaseRef(env) {
+  return env.EVENT_HAS_PR === "true"
+    ? env.EVENT_BASE_REF
+    : env.REVIEWED_BASE_REF || "";
+}
+
+function baseChange(pr, env) {
+  const checked = checkedBaseRef(env);
+  if (env.EVENT_HAS_PR !== "true" && !checked) return "";
+  if (checked === pr.base?.ref) return "";
+  return `The base branch of #${env.PR_NUMBER} changed from '${checked}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
 }
 
 export async function fetchPrMetadataAndThreads({
@@ -215,8 +221,9 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
-  const baseChange = eventBaseChange(pr, env);
-  if (baseChange) throw new Error(baseChange);
+  const changed = baseChange(pr, { ...env, REVIEWED_BASE_REF: "" });
+  if (changed) throw new Error(changed);
+  core.setOutput("base-ref", pr.base?.ref || "");
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",
@@ -317,25 +324,27 @@ export async function publishPrVerdict({
   core,
   env = process.env,
 }) {
-  if (env.EVENT_HAS_PR === "true") {
+  const checkedBase = checkedBaseRef(env);
+  if (env.EVENT_HAS_PR === "true" || checkedBase) {
     const pr = (
       await github.rest.pulls.get({
         ...context.repo,
         pull_number: Number(env.PR_NUMBER),
       })
     ).data;
-    const baseChange = eventBaseChange(pr, env);
-    if (baseChange) {
+    const changed = baseChange(pr, env);
+    if (changed) {
       core.setOutput("code-review-verdict", "skip");
       core.setOutput("security-review-verdict", "skip");
       core.setOutput("spec-verify-status", "hold");
       core.setOutput("verify-hold", "true");
       core.setOutput("auto-resolved-threads", "0");
       core.setOutput("pipeline-outcome", "fail");
-      core.setFailed(baseChange);
+      core.setFailed(changed);
       return;
     }
   }
+  core.setOutput("base-ref", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
 

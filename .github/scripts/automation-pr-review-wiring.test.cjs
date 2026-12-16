@@ -164,6 +164,7 @@ async function fetchMetaWithClosingIssues(
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
   const warnings = [];
   const infos = [];
+  const outputs = {};
   const env = {
     PR_NUMBER: "7",
     HEAD_SHA: "a".repeat(40),
@@ -195,7 +196,9 @@ async function fetchMetaWithClosingIssues(
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
-      setOutput: () => {},
+      setOutput: (key, value) => {
+        outputs[key] = value;
+      },
       info: (msg) => infos.push(msg),
       warning: (msg) => warnings.push(msg),
     },
@@ -203,6 +206,7 @@ async function fetchMetaWithClosingIssues(
   });
   return {
     meta: JSON.parse(fs.readFileSync(env.META_FILE, "utf8")),
+    outputs,
     warnings,
     infos,
     metaFile: env.META_FILE,
@@ -547,7 +551,33 @@ test("the metadata and verdict steps read the base branch that the settings chec
   }
 });
 
-async function publishForBase(t, eventBase, liveBase) {
+test("the review run records the base branch it checked and passes it to the merge job", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    jobs["resolve-pr-context"].outputs["base-ref"],
+    `\${{ steps.fetch.outputs.base-ref }}`,
+  );
+  const { steps } = jobs["publish-pipeline-verdict"];
+  assert.equal(
+    steps.find((s) => s.id === "publish").env.REVIEWED_BASE_REF,
+    `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
+  );
+  assert.equal(
+    steps.find((s) => s.id === "emit-telemetry").env.TELEMETRY_BASE_REF,
+    `\${{ steps.publish.outputs.base-ref }}`,
+  );
+  assert.equal(
+    jobs["merge-pull-request"].with["base-ref"],
+    `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
+  );
+});
+
+async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "publish-base-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
@@ -595,6 +625,7 @@ async function publishForBase(t, eventBase, liveBase) {
       }),
       COMMENTS_FILE: path.join(tmpDir, "none.json"),
       COMMENT_OUT: commentOut,
+      ...extraEnv,
     },
   });
   return { writes, outputs, failed };
@@ -623,7 +654,26 @@ test("publishPrVerdict publishes when the event's base branch is still current",
   const { writes, outputs, failed } = await publishForBase(t, "main", "main");
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
+  assert.equal(outputs["base-ref"], "main");
   assert.deepEqual(failed, []);
+});
+
+test("publishPrVerdict checks a dispatched run against the base branch its review read", async (t) => {
+  const dispatched = (reviewedBase, liveBase) =>
+    publishForBase(t, "", liveBase, {
+      EVENT_HAS_PR: "false",
+      REVIEWED_BASE_REF: reviewedBase,
+    });
+  const moved = await dispatched("feat/parent", "main");
+  assert.deepEqual(moved.writes, []);
+  assert.equal(moved.outputs["pipeline-outcome"], "fail");
+  assert.equal(moved.outputs["base-ref"], undefined);
+  assert.match(moved.failed[0], /base branch of #7 changed/u);
+  const current = await dispatched("main", "main");
+  assert.equal(current.outputs["pipeline-outcome"], "pass");
+  assert.equal(current.outputs["base-ref"], "main");
+  const unknown = await dispatched("", "main");
+  assert.equal(unknown.outputs["base-ref"], "");
 });
 
 const fetchMetaForBase = (
@@ -669,7 +719,13 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
     ["true", "feat/parent", "feat/parent"],
     ["false", "", "feat/parent"],
   ]) {
-    const { meta } = await fetchMetaForBase(t, eventHasPr, eventBase, liveBase);
+    const { meta, outputs } = await fetchMetaForBase(
+      t,
+      eventHasPr,
+      eventBase,
+      liveBase,
+    );
     assert.equal(meta.baseRef, liveBase);
+    assert.equal(outputs["base-ref"], liveBase);
   }
 });

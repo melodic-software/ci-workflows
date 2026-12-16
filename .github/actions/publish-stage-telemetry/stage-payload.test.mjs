@@ -81,6 +81,22 @@ test("buildTelemetryPayload builds review-pull-request telemetry payload with ve
   assert.deepEqual(emptyHoldPayload.kpiEvents, [
     { kind: "pr-ci-hold", holdCount: 0, recheckCount: 0 },
   ]);
+  assert.equal(emptyHoldPayload.baseRef, undefined);
+});
+
+test("buildTelemetryPayload records the base branch the review checked", () => {
+  const payload = buildTelemetryPayload({
+    PIPELINE_NAME: "review-pull-request",
+    TASK_RESULT: "success",
+    ENTITY_KIND: "pr",
+    ENTITY_ID: "42",
+    TELEMETRY_BASE_REF: " feat/parent ",
+  });
+  assert.equal(payload.baseRef, "feat/parent");
+  assert.equal(
+    buildTelemetryPayload({ TELEMETRY_BASE_REF: " " }).baseRef,
+    undefined,
+  );
 });
 
 test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {

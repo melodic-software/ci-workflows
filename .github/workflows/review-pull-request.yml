@@ -150,6 +150,7 @@ jobs:
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
+      base-ref: ${{ steps.fetch.outputs.base-ref }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
@@ -759,6 +760,7 @@ jobs:
           CTX_RESULT: ${{ needs.resolve-pr-context.result }}
           EVENT_HAS_PR: ${{ github.event.pull_request != null }}
           EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
+          REVIEWED_BASE_REF: ${{ needs.resolve-pr-context.outputs.base-ref }}
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
           COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
           PARTITION_COUNT: ${{ needs.resolve-pr-context.outputs.partition-count }}
@@ -789,6 +791,8 @@ jobs:
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
+        env:
+          TELEMETRY_BASE_REF: ${{ steps.publish.outputs.base-ref }}
         with:
           core-engine: automation
           pipeline-name: review-pull-request
@@ -817,6 +821,7 @@ jobs:
       runner: ${{ inputs.control-runner }}
       pr-number: ${{ inputs.pr-number }}
       head-sha: ${{ needs.resolve-pr-context.outputs.head-sha }}
+      base-ref: ${{ needs.resolve-pr-context.outputs.base-ref }}
       pipeline-outcome: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
       verify-hold: ${{ needs.publish-pipeline-verdict.outputs.verify-hold }}
       merge-enabled: ${{ needs.resolve-pr-context.outputs.merge-enabled }}

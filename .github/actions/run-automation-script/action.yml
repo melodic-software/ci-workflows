@@ -171,6 +171,9 @@ outputs:
   is-same-repo:
     description: "`true` when PR head and base belong to the same repository."
     value: ${{ steps.js.outputs.is-same-repo }}
+  base-ref:
+    description: Base branch of the pull request that the review read and checked.
+    value: ${{ steps.js.outputs.base-ref }}
   is-dependabot:
     description: "`true` when PR author is dependabot[bot]."
     value: ${{ steps.js.outputs.is-dependabot }}
