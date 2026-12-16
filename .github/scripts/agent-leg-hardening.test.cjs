@@ -141,7 +141,13 @@ test("_execute-agent.yml clears the context folder right before it stages the co
   const steps = executeAgentSteps();
   const clearAt = steps.findIndex((s) => s.name === "Clear context folder");
   assert.notEqual(clearAt, -1, "the clearing step exists");
-  assert.equal(steps[clearAt + 1].name, "Stage context artifact");
+  const checkoutAt = steps.findIndex((s) =>
+    s.uses?.startsWith("actions/checkout@"),
+  );
+  assert.ok(checkoutAt !== -1 && checkoutAt < clearAt);
+  const download = steps[clearAt + 1];
+  assert.match(download.uses, /^actions\/download-artifact@/u);
+  assert.equal(download.with.path, ".automation-context");
   const { run: script, ...step } = steps[clearAt];
   assert.deepEqual(step, { name: "Clear context folder", shell: "bash" });
 
