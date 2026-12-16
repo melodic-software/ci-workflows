@@ -24,6 +24,8 @@ interface Scope {
   asserts: boolean;
   /** A jump may skip the rest of this scope. */
   skipped: boolean;
+  /** Labels of forward `goto`s out of this scope; the scope runs again from the label. */
+  readonly pendingLabels: Set<string>;
   /** The current statement, without the contents of its parentheses. */
   text: string;
   line: number;
@@ -52,6 +54,8 @@ interface Reader {
   returnLine: number | null;
   /** Labels read so far, which a `goto` jumps back to. */
   readonly labels: Set<string>;
+  /** First line of each forward `goto` that may leave the test before its first assertion. */
+  readonly gotoLines: Map<string, number>;
 }
 
 export interface CsharpFlow {
@@ -151,6 +155,7 @@ function createScope(
     breaks: kind === "switch" ? null : (outer?.breaks ?? null),
     asserts: false,
     skipped: false,
+    pendingLabels: new Set(),
     text: "",
     line: 0,
     parens: 0,
@@ -179,7 +184,7 @@ const CONDITIONAL_KINDS: ReadonlySet<ScopeKind> = new Set([
 /** An assertion also always runs in the scopes around it, up to a conditional body. */
 function markAsserts(from: Scope): void {
   for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
-    if (scope.asserts || scope.skipped) return;
+    if (scope.asserts || isSkipped(scope)) return;
     scope.asserts = true;
     if (CONDITIONAL_KINDS.has(scope.kind)) return;
   }
@@ -243,14 +248,24 @@ function openBrace(reader: Reader): void {
   reader.scope = createScope(kind, scope, reader.assertions, true, isStatement);
 }
 
-/** The scope that a jump statement leaves, or null for any other statement. */
-function jumpTarget(reader: Reader, scope: Scope): Scope | null {
-  const text = scope.text.trimEnd();
-  if (/^return\b/u.test(text)) return scope.fn;
+function isSkipped(scope: Scope): boolean {
+  return scope.skipped || scope.pendingLabels.size > 0;
+}
+
+/** The label of a `goto` to a label not read yet, or undefined for any other statement. */
+function forwardGotoLabel(reader: Reader, text: string): string | undefined {
   const label = /^goto (?!case\b|default\b)(\w+)$/u.exec(text)?.[1];
-  if (label !== undefined) {
-    return reader.labels.has(label) ? null : (scope.loop ?? scope.fn);
-  }
+  return label === undefined || reader.labels.has(label) ? undefined : label;
+}
+
+/** The scope that a jump statement leaves, or null for any other statement. */
+function jumpTarget(
+  scope: Scope,
+  text: string,
+  isForwardGoto: boolean,
+): Scope | null {
+  if (/^return\b/u.test(text)) return scope.fn;
+  if (isForwardGoto) return scope.loop ?? scope.fn;
   if (text === "continue") return scope.loop;
   return text === "break" ? scope.breaks : null;
 }
@@ -267,14 +282,35 @@ function assertsOnPath(from: Scope, target: Scope): boolean {
 /** Reads a semicolon. A `return` that asserts has been counted by now. */
 function finishStatement(reader: Reader): void {
   const { scope } = reader;
-  const target = jumpTarget(reader, scope);
+  const text = scope.text.trimEnd();
+  const label = forwardGotoLabel(reader, text);
+  const target = jumpTarget(scope, text, label !== undefined);
   if (target !== null && !assertsOnPath(scope, target)) {
-    target.skipped = true;
-    if (target === reader.root && reader.assertions === 0) {
-      reader.returnLine ??= scope.line;
+    const leavesTest = target === reader.root && reader.assertions === 0;
+    if (label === undefined) {
+      target.skipped = true;
+      if (leavesTest) reader.returnLine ??= scope.line;
+    } else {
+      target.pendingLabels.add(label);
+      if (leavesTest && !reader.gotoLines.has(label)) {
+        reader.gotoLines.set(label, scope.line);
+      }
     }
   }
   endStatement(scope, null);
+}
+
+/** Reads a label: forward `goto`s to it rejoin the flow here. */
+function readLabel(reader: Reader, label: string): void {
+  reader.labels.add(label);
+  reader.gotoLines.delete(label);
+  for (
+    let scope: Scope | null = reader.scope;
+    scope !== null;
+    scope = scope.parent
+  ) {
+    scope.pendingLabels.delete(label);
+  }
 }
 
 function addText(reader: Reader, ch: string): void {
@@ -328,7 +364,7 @@ function readCode(reader: Reader, ch: string): void {
   } else if (scope.parens === 0 && ch === ";") finishStatement(reader);
   else if (scope.parens === 0 && ch === ":" && LABEL_RE.test(scope.text)) {
     const label = /^(\w+) ?$/u.exec(scope.text)?.[1];
-    if (label !== undefined) reader.labels.add(label);
+    if (label !== undefined) readLabel(reader, label);
     scope.text = "";
   } else addText(reader, ch);
 }
@@ -359,6 +395,10 @@ function readLine(
   }
 }
 
+function earliestLine(lines: readonly number[]): number | null {
+  return lines.length === 0 ? null : Math.min(...lines);
+}
+
 /**
  * Reads one test method. A `return` in a lambda or local function only skips
  * the rest of that function, and `continue` or `break` the rest of its loop. An
@@ -379,6 +419,7 @@ export function readCsharpFlow(
     previous: "",
     returnLine: null,
     labels: new Set(),
+    gotoLines: new Map(),
   };
   for (const [index, code] of maskCsharpLines(lines).entries()) {
     const raw = lines[index] ?? "";
@@ -390,7 +431,10 @@ export function readCsharpFlow(
   }
   return {
     assertions: reader.assertions,
-    returnLine: reader.returnLine,
+    returnLine: earliestLine([
+      ...(reader.returnLine === null ? [] : [reader.returnLine]),
+      ...reader.gotoLines.values(),
+    ]),
     alwaysAsserts: root.asserts,
   };
 }

@@ -216,6 +216,10 @@ test("evaluateCantFailTests knows each kind of Shouldly call", () => {
 const CSHARP_ASSERT = "Assert.Equal(1, Read());";
 
 const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
+  JumpsForwardToTheAssertion: `if (cached) { goto verify; }
+    Warm();
+    verify:
+    ${CSHARP_ASSERT}`,
   AfterAnEmptyIf: `if (ready);
     ${CSHARP_ASSERT}`,
   InsideATryWithACatch: `try
