@@ -187,8 +187,9 @@ test("the merge step fails when it has no base branch to check against", () => {
   );
   assert.match(
     reportStep,
-    /^ {8}if: \$\{\{ steps\.gate\.outputs\.enabled == 'true' && !\(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) \}\}$/mu,
+    /^ {8}if: \$\{\{ steps\.gate\.outputs\.enabled == 'true' && steps\.mint\.outputs\.skip-status != 'skipped-kill-switch' && !\(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) \}\}$/mu,
   );
+  assert.match(reportStep, /^ {8}shell: bash$/mu);
   assert.match(reportStep, /::notice::No base branch was given/u);
 });
 
