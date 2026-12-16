@@ -9,6 +9,54 @@ const HOLD_LABEL = "do-not-merge";
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
 
+function hasHoldLabel(labels) {
+  if (!Array.isArray(labels)) return false;
+  return labels.some(
+    (label) => String(label?.name ?? "").toLowerCase() === HOLD_LABEL,
+  );
+}
+
+function isSameRepository(pr, repository, repositoryId) {
+  const sameRepoName = pr?.head?.repo?.full_name === repository;
+  const sameRepoId =
+    !repositoryId || String(pr?.head?.repo?.id ?? "") === String(repositoryId);
+  return sameRepoName && sameRepoId;
+}
+
+export function validateDispatchedPullRequest(
+  pr,
+  { repository, repositoryId, prNumber, inputHeadSha = "" },
+) {
+  if (!pr || typeof pr !== "object") {
+    return { proceed: false, reason: "missing-pull-request" };
+  }
+  if (pr.state !== "open") {
+    return { proceed: false, reason: "pull-request-not-open" };
+  }
+  if (pr.draft) {
+    return { proceed: false, reason: "draft-pr" };
+  }
+  if (hasHoldLabel(pr.labels)) {
+    return { proceed: false, reason: "hold-label-present" };
+  }
+  if (!isSameRepository(pr, repository, repositoryId)) {
+    return { proceed: false, reason: "cross-repository-pr" };
+  }
+  const headSha = String(pr.head?.sha ?? "");
+  if (!SHA_RE.test(headSha)) {
+    return { proceed: false, reason: "invalid-head-sha" };
+  }
+  if (inputHeadSha && headSha !== String(inputHeadSha)) {
+    return { proceed: false, reason: "head-sha-mismatch" };
+  }
+  return {
+    proceed: true,
+    reason: "dispatch",
+    prNumber: String(prNumber),
+    headSha,
+  };
+}
+
 export function evaluateReviewTrigger(options) {
   const {
     eventName,
@@ -31,12 +79,16 @@ export function evaluateReviewTrigger(options) {
     if (!POSITIVE_INT_RE.test(String(inputPrNumber))) {
       return { proceed: false, reason: "invalid-pr-number" };
     }
+    if (inputHeadSha && !SHA_RE.test(String(inputHeadSha))) {
+      return { proceed: false, reason: "invalid-head-sha" };
+    }
     return {
       proceed: true,
       reason: "dispatch",
       prNumber: String(inputPrNumber),
-      headSha: SHA_RE.test(String(inputHeadSha)) ? String(inputHeadSha) : "",
+      headSha: String(inputHeadSha),
       needsHeadLookup: !SHA_RE.test(String(inputHeadSha)),
+      needsPullRequestCheck: true,
     };
   }
 
@@ -48,10 +100,7 @@ export function evaluateReviewTrigger(options) {
   if (!pr) {
     return { proceed: false, reason: "missing-pull-request" };
   }
-  const sameRepoName = pr.head?.repo?.full_name === repository;
-  const sameRepoId =
-    !repositoryId || String(pr.head?.repo?.id ?? "") === String(repositoryId);
-  if (!sameRepoName || !sameRepoId) {
+  if (!isSameRepository(pr, repository, repositoryId)) {
     return { proceed: false, reason: "cross-repository-pr" };
   }
   if (pr.draft) {
@@ -63,10 +112,7 @@ export function evaluateReviewTrigger(options) {
   if (payload.action === "unlabeled" && payload.label?.name !== HOLD_LABEL) {
     return { proceed: false, reason: "unrelated-unlabel" };
   }
-  const labels = Array.isArray(pr.labels)
-    ? pr.labels.map((label) => label?.name).filter(Boolean)
-    : [];
-  if (labels.includes(HOLD_LABEL)) {
+  if (hasHoldLabel(pr.labels)) {
     return { proceed: false, reason: "hold-label-present" };
   }
 
@@ -103,10 +149,11 @@ export function evaluateReviewTrigger(options) {
     prNumber: String(pr.number),
     headSha,
     needsHeadLookup: false,
+    needsPullRequestCheck: false,
   };
 }
 
-async function fetchPrHeadSha({ apiUrl, repository, prNumber, token }) {
+async function fetchPullRequest({ apiUrl, repository, prNumber, token }) {
   const response = await fetch(
     `${apiUrl}/repos/${repository}/pulls/${prNumber}`,
     {
@@ -119,17 +166,10 @@ async function fetchPrHeadSha({ apiUrl, repository, prNumber, token }) {
   );
   if (!response.ok) {
     throw new Error(
-      `Failed to resolve head SHA for PR #${prNumber}: HTTP ${response.status}`,
+      `Failed to resolve PR #${prNumber}: HTTP ${response.status}`,
     );
   }
-  const data = await response.json();
-  const sha = String(data?.head?.sha ?? "");
-  if (!SHA_RE.test(sha)) {
-    throw new Error(
-      `Failed to resolve valid 40-hex head SHA for PR #${prNumber}.`,
-    );
-  }
-  return sha;
+  return response.json();
 }
 
 function writeOutputs(values, outputFile) {
@@ -138,6 +178,18 @@ function writeOutputs(values, outputFile) {
     ([key, value]) => `${key}=${String(value ?? "")}`,
   );
   appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
+}
+
+function writeStopOutputs(reason, outputFile) {
+  writeOutputs(
+    {
+      proceed: "false",
+      reason,
+      "pr-number": "",
+      "head-sha": "",
+    },
+    outputFile,
+  );
 }
 
 async function main(env = process.env) {
@@ -156,34 +208,36 @@ async function main(env = process.env) {
   });
 
   if (!decision.proceed) {
-    writeOutputs(
-      {
-        proceed: "false",
-        reason: decision.reason,
-        "pr-number": "",
-        "head-sha": "",
-      },
-      env.GITHUB_OUTPUT,
-    );
+    writeStopOutputs(decision.reason, env.GITHUB_OUTPUT);
     return;
   }
 
-  let headSha = decision.headSha;
-  if (decision.needsHeadLookup) {
-    headSha = await fetchPrHeadSha({
+  let finalDecision = decision;
+  if (decision.needsPullRequestCheck) {
+    const pr = await fetchPullRequest({
       apiUrl: env.GITHUB_API_URL || "https://api.github.com",
       repository: env.GITHUB_REPOSITORY,
       prNumber: decision.prNumber,
       token: env.GH_TOKEN,
     });
+    finalDecision = validateDispatchedPullRequest(pr, {
+      repository: env.GITHUB_REPOSITORY || "",
+      repositoryId: env.GITHUB_REPOSITORY_ID || "",
+      prNumber: decision.prNumber,
+      inputHeadSha: decision.headSha,
+    });
+    if (!finalDecision.proceed) {
+      writeStopOutputs(finalDecision.reason, env.GITHUB_OUTPUT);
+      return;
+    }
   }
 
   writeOutputs(
     {
       proceed: "true",
-      reason: decision.reason,
-      "pr-number": decision.prNumber,
-      "head-sha": headSha,
+      reason: finalDecision.reason,
+      "pr-number": finalDecision.prNumber,
+      "head-sha": finalDecision.headSha,
     },
     env.GITHUB_OUTPUT,
   );
