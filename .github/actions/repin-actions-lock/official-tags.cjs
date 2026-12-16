@@ -243,18 +243,24 @@ function onReleaseBranch(repository, commit) {
     .some((branch) => protectedBranch(repository, branch) && reaches(branch));
 }
 
+/** Whether `branch` of `repository` is protected now; a branch that is gone is not. */
 function protectedBranch(repository, branch) {
-  return (
-    apiJson(
-      `repos/${repository}/branches/${encodeURIComponent(branch)}`,
-      `a branch of ${repository}`,
-    ).protected === true
+  const response = apiGet(
+    `repos/${repository}/branches/${encodeURIComponent(branch)}`,
   );
+  if (response.status === 404) return false;
+  if (response.status !== 200) {
+    throw new Error(
+      `could not read a branch of ${repository}: ${response.error}`,
+    );
+  }
+  return JSON.parse(response.body).protected === true;
 }
 
 /**
  * Whether a workflow run came from a push to the publisher's own default or protected releases/*
- * branch. A fork's pull request runs under the fork's repository and any branch name it chose.
+ * branch. A fork's pull request runs under the fork's repository and any branch name it chose, and
+ * a tag push runs under the tag's name.
  */
 function releasePush(repository, run) {
   const { id, default_branch: main } = apiJson(
@@ -265,6 +271,7 @@ function releasePush(repository, run) {
   return (
     run.event === "push" &&
     run.head_repository?.id === id &&
+    !readTags(repository).has(branch) &&
     (branch === main ||
       (/^releases\/[^/]+$/u.test(branch) &&
         protectedBranch(repository, branch)))

@@ -225,7 +225,7 @@ function simulateGitHubApi() {
     const value = runs[`${repository} ${commit}`] ?? runs[repository] ?? [];
     if (value === "down") process.exit(28);
     const page = Number(/[?&]page=(\d+)/u.exec(url)[1]);
-    const shown = page === 1 ? value : [];
+    const shown = value.slice((page - 1) * 100, page * 100);
     return reply(null, {
       total_count: value.length,
       workflow_runs: shown.map((run) =>
@@ -666,7 +666,13 @@ function publish(repository, tags) {
 }
 
 const PINNED = "d".repeat(40);
-publish("actions/checkout", { v7: false, "v7.0.1": false, [PINNED]: false });
+publish("actions/checkout", {
+  v7: false,
+  "v7.0.1": false,
+  [PINNED]: false,
+  trunk: false,
+  "releases/v8": false,
+});
 publish("anthropics/claude-code-action", { v1: true, "v1.0.298": true });
 publish("github/codeql-action", { v4: true, "v4.39.7": true });
 publish("some/action", { v1: false, "v1.2.3": false });
@@ -1508,6 +1514,93 @@ test("only a push run of the publisher's own default or protected releases/* bra
       name,
     );
   }
+});
+
+function pushRun(age, rest) {
+  return {
+    created_at: new Date(Date.now() - age).toISOString(),
+    event: "push",
+    head_branch: "main",
+    head_repository: { id: 7 },
+    ...rest,
+  };
+}
+
+test("a tag push named like the default or a protected releases branch does not date the commit", (t) => {
+  for (const [name, status, options] of [
+    [
+      "a tag named like the default branch",
+      1,
+      {
+        repositories: { "actions/checkout": { default_branch: "trunk" } },
+        runs: {
+          "actions/checkout": [pushRun(30 * DAY, { head_branch: "trunk" })],
+        },
+      },
+    ],
+    [
+      "a tag named like a protected releases branch",
+      0,
+      {
+        branches: { "actions/checkout": { "releases/v8": true } },
+        runs: {
+          "actions/checkout": [
+            pushRun(30 * DAY, { head_branch: "releases/v8" }),
+            pushRun(MINUTE),
+          ],
+        },
+      },
+    ],
+  ]) {
+    const result = advanceOfficial(t, {}, options);
+    assert.equal(result.status, status, `${name}: ${result.stderr}`);
+    assert.match(
+      result.stderr,
+      status ? /^::error::An official action/mu : /^::notice::/mu,
+      name,
+    );
+    assert.equal(result.after, renderLock(officialLock({ [CI]: NEW })), name);
+  }
+});
+
+test("a push run on a releases branch that is gone does not date the commit, and reads on", (t) => {
+  const result = advanceOfficial(
+    t,
+    {},
+    {
+      runs: {
+        "actions/checkout": [
+          pushRun(30 * DAY, { head_branch: "releases/v9" }),
+          pushRun(MINUTE),
+        ],
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^::notice::/mu);
+  assert.equal(result.after, renderLock(officialLock({ [CI]: NEW })));
+});
+
+test("a push run on a later page of runs dates the commit", (t) => {
+  const forks = Array.from({ length: 100 }, () =>
+    pushRun(MINUTE, { event: "pull_request", head_repository: { id: 99 } }),
+  );
+  const result = advanceOfficial(
+    t,
+    {},
+    { runs: { "actions/checkout": [...forks, pushRun(30 * DAY)] } },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock(
+      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }),
+    ),
+  );
+  assert.ok(
+    result.api.some((url) => /actions\/runs\?.*&page=2$/u.test(url)),
+    result.api.join("\n"),
+  );
 });
 
 test("official-tags.cjs checks the policy alone, and refuses an unknown command", () => {
