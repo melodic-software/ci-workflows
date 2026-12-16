@@ -286,28 +286,6 @@ test("agent leg removes a symlinked .automation-context, or one holding a symlin
   );
 });
 
-test("factory agent leg clears a checked-out .factory-context before staging the artifact", () => {
-  const steps = readWorkflow("_agent-leg.yml").jobs["run-agent-leg"].steps;
-  const names = steps.map((s) => s.name);
-  const clearAt = names.indexOf("Clear checked-out factory context");
-  assert.ok(clearAt > names.indexOf("Check out target repository"));
-  assert.ok(clearAt < names.indexOf("Stage lane context artifact"));
-  const clear = steps[clearAt];
-  assert.equal(clear.if, undefined);
-
-  const work = makeTemporaryDirectory("factory-context-clear-");
-  writeFile(
-    path.join(work, ".factory-context", "owner-threat-model.md"),
-    ATTACKER,
-  );
-  const run = spawnSync("bash", ["-c", clear.run], {
-    cwd: work,
-    encoding: "utf8",
-  });
-  assert.equal(run.status, 0, run.stderr);
-  assert.equal(fs.existsSync(path.join(work, ".factory-context")), false);
-});
-
 test("a head-planted partition owner threat model never beats the trusted copy", async () => {
   const { partitionsDir } = await stageArtifacts(
     makeTemporaryDirectory("agent-context-base-"),

@@ -10,8 +10,6 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const FALLBACK = "No owner threat model is defined on the base branch.\n";
-const TRUSTED = "# Owner threat model\nPin holds are friction.\n";
 const API_SHA = "a".repeat(40);
 const HEAD_SHA = "c".repeat(40);
 const OTHER_SHA = "d".repeat(40);
@@ -128,81 +126,4 @@ test("review context job resolves the trusted base after the metadata fetch with
   ]) {
     assert.equal(staging.env[key], `\${{ ${expr} }}`, key);
   }
-});
-
-function factoryStagingStep() {
-  const jobs = readWorkflow("factory-pr-pipeline.yml").jobs;
-  for (const job of Object.values(jobs)) {
-    const found = (job.steps || []).find(
-      (s) => s.name === "Stage trusted base owner threat model into shards",
-    );
-    if (found) return found;
-  }
-  assert.fail("missing factory owner threat model staging step");
-}
-
-test("factory pipeline stages the owner threat model only for default-branch PRs", async () => {
-  const staging = factoryStagingStep();
-  assert.equal(
-    staging.with.script,
-    "stage-workflow-payload:factory-owner-threat-model",
-  );
-  for (const [key, expr] of [
-    ["BASE_REF", "inputs.base-ref || github.event.pull_request.base.ref"],
-    ["DEFAULT_BRANCH", "github.event.repository.default_branch"],
-  ]) {
-    assert.equal(staging.env[key], `\${{ ${expr} }}`, key);
-  }
-
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  for (const [baseRef, defaultBranch, linked, expected] of [
-    ["main", "main", false, TRUSTED],
-    ["feature/unprotected", "main", false, FALLBACK],
-    ["", "main", false, FALLBACK],
-    ["main", "", false, FALLBACK],
-    ["main", "main", true, FALLBACK],
-  ]) {
-    const work = makeTemporaryDirectory("factory-threat-model-");
-    const real = path.join(work, "real.md");
-    fs.writeFileSync(real, TRUSTED);
-    const model = path.join(work, "docs", "review", "owner-threat-model.md");
-    fs.mkdirSync(path.dirname(model), { recursive: true });
-    if (linked) fs.symlinkSync(real, model);
-    else fs.writeFileSync(model, TRUSTED);
-    const shards = path.join(work, "shards");
-    fs.mkdirSync(path.join(shards, "01"), { recursive: true });
-    stageWorkflowPayload("factory-owner-threat-model", {
-      GITHUB_WORKSPACE: work,
-      SHARDS_DIR: shards,
-      BASE_REF: baseRef,
-      DEFAULT_BRANCH: defaultBranch,
-    });
-    assert.equal(
-      fs.readFileSync(path.join(shards, "01", "owner-threat-model.md"), "utf8"),
-      expected,
-      `${baseRef} vs ${defaultBranch} linked=${linked}`,
-    );
-  }
-
-  const lines =
-    fs
-      .readFileSync(
-        path.join(REPO_ROOT, ".github", "workflows", "factory-pr-pipeline.yml"),
-        "utf8",
-      )
-      .split("\n").length - 1;
-  assert.ok(lines <= 1063, `factory-pr-pipeline.yml is ${lines} lines`);
-});
-
-test("factory owner threat model staging is a no-op when a tier-1 diff wrote no shards dir", async () => {
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  const work = makeTemporaryDirectory("factory-threat-model-no-shards-");
-  const shards = path.join(work, "shards");
-  stageWorkflowPayload("factory-owner-threat-model", {
-    GITHUB_WORKSPACE: work,
-    SHARDS_DIR: shards,
-    BASE_REF: "main",
-    DEFAULT_BRANCH: "main",
-  });
-  assert.equal(fs.existsSync(shards), false);
 });

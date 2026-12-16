@@ -260,28 +260,6 @@ export function runPrPayloadAction(kind, env = process.env) {
     return `trusted=${String(trusted)}\nbase-sha=${trusted ? sha : ""}\n`;
   }
 
-  if (kind === "factory-owner-threat-model") {
-    if (!env.SHARDS_DIR || !fs.existsSync(env.SHARDS_DIR)) return "";
-    const workspace = env.GITHUB_WORKSPACE || process.cwd();
-    const source = path.join(workspace, OWNER_THREAT_MODEL_PATH);
-    const stat = fs.lstatSync(source, { throwIfNoEntry: false });
-    const content =
-      env.BASE_REF && env.BASE_REF === env.DEFAULT_BRANCH && stat?.isFile()
-        ? fs.readFileSync(source)
-        : OWNER_THREAT_MODEL_FALLBACK;
-    for (const entry of fs.readdirSync(env.SHARDS_DIR, {
-      withFileTypes: true,
-    })) {
-      if (entry.isDirectory()) {
-        fs.writeFileSync(
-          path.join(env.SHARDS_DIR, entry.name, "owner-threat-model.md"),
-          content,
-        );
-      }
-    }
-    return "";
-  }
-
   if (kind === "owner-threat-model") {
     const content =
       readDefaultBranchOwnerThreatModel(env) ?? OWNER_THREAT_MODEL_FALLBACK;
