@@ -137,6 +137,41 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
+test("agent calls that may run trusted-only take adapter-command only from caller inputs or a job output gated on trusted-prompts-only", () => {
+  const agentCall =
+    /\/_(?:execute-agent|partitioned-agent-stage)\.yml(?:@[^/]+)?$/u;
+  const neededOutput = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/u;
+  const gatedOutput =
+    /^\$\{\{ !inputs\.trusted-prompts-only && [^|]+ \|\| '' \}\}$/u;
+  const calls = workflows.flatMap(([name, wf]) =>
+    Object.entries(wf.jobs ?? {})
+      .filter(
+        ([, job]) =>
+          agentCall.test(String(job.uses ?? "")) &&
+          !Object.is(job.with?.["trusted-prompts-only"], false),
+      )
+      .map(([jobName, job]) => [name, wf, jobName, job.with ?? {}]),
+  );
+  assert.ok(calls.length > 0);
+  const accepted = (wf, value) => {
+    if (value === undefined || value === `\${{ inputs.adapter-command }}`) {
+      return true;
+    }
+    const [, jobName, outputName] = neededOutput.exec(String(value)) ?? [];
+    const output = wf.jobs?.[jobName]?.outputs?.[outputName];
+    return (
+      gatedOutput.test(String(output)) &&
+      wf.on?.workflow_call?.inputs?.["trusted-prompts-only"] !== undefined
+    );
+  };
+  assert.deepEqual(
+    calls
+      .filter(([, wf, , inputs]) => !accepted(wf, inputs["adapter-command"]))
+      .map(([name, , jobName]) => `${name}:${jobName}`),
+    [],
+  );
+});
+
 test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward bespoke stage inputs and evals role", () => {
   const executeWf = parseWorkflow(
     fs.readFileSync(
