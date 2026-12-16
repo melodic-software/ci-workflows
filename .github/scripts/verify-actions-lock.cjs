@@ -240,7 +240,7 @@ function verifyActionsLock({
     }
     findings.push({
       file: lockfilePath,
-      message: `${lockfilePath} is missing; run 'gh actions-lock' to generate it.`,
+      message: `${lockfilePath} is missing; run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
     });
     return {
       status: "failed",
@@ -346,7 +346,7 @@ function verifyActionsLock({
     if (!diskSet.has(workflowPath)) {
       findings.push({
         file: lockfilePath,
-        message: `actions.lock lists '${workflowPath}', which does not exist on disk; run 'gh actions-lock' to refresh.`,
+        message: `actions.lock lists '${workflowPath}', which does not exist on disk; run 'gh actions-lock --no-narrow --no-interactive' to refresh.`,
       });
       continue;
     }
@@ -416,13 +416,13 @@ function verifyActionsLock({
       if (missing.length > 0) {
         findings.push({
           file: workflowPath,
-          message: `${lockfilePath} is missing action ref(s) used by ${workflowPath}: ${missing.join(", ")}; run 'gh actions-lock' to update.`,
+          message: `${lockfilePath} is missing action ref(s) used by ${workflowPath}: ${missing.join(", ")}; run 'gh actions-lock --no-narrow --no-interactive' to update.`,
         });
       }
       if (extra.length > 0) {
         findings.push({
           file: lockfilePath,
-          message: `${lockfilePath} lists stale action ref(s) no longer used by ${workflowPath}: ${extra.join(", ")}; run 'gh actions-lock' to update.`,
+          message: `${lockfilePath} lists stale action ref(s) no longer used by ${workflowPath}: ${extra.join(", ")}; run 'gh actions-lock --no-narrow --no-interactive' to update.`,
         });
       }
     }
@@ -439,7 +439,7 @@ function verifyActionsLock({
     if (!isPlainObject(record)) {
       findings.push({
         file: lockfilePath,
-        message: `actions.lock references '${depKey}' without a dependencies entry; run 'gh actions-lock' to update.`,
+        message: `actions.lock references '${depKey}' without a dependencies entry; run 'gh actions-lock --no-narrow --no-interactive' to update.`,
       });
       continue;
     }
@@ -484,7 +484,7 @@ function verifyActionsLock({
       if (SHA_REF.test(normalized.ref) && commit !== `sha1-${normalized.ref}`) {
         findings.push({
           file: lockfilePath,
-          message: `actions.lock commit for '${depKey}' (${commit}) does not match its pinned SHA (sha1-${normalized.ref}); run 'gh actions-lock' to update.`,
+          message: `actions.lock commit for '${depKey}' (${commit}) does not match its pinned SHA (sha1-${normalized.ref}); run 'gh actions-lock --no-narrow --no-interactive' to update.`,
         });
       }
     }
@@ -519,7 +519,7 @@ function verifyActionsLock({
   if (orphans.length > 0) {
     findings.push({
       file: lockfilePath,
-      message: `actions.lock contains orphaned dependencies not referenced by any onboarded workflow: ${orphans.join(", ")}; run 'gh actions-lock' to prune.`,
+      message: `actions.lock contains orphaned dependencies not referenced by any onboarded workflow: ${orphans.join(", ")}; run 'gh actions-lock --no-narrow --no-interactive' to prune.`,
     });
   }
 

@@ -302,7 +302,11 @@ const NOTE = "[HTML comment removed]";
 for (const [name, body, expected] of [
   ["a comment", "a<!-- x\ny -->b", `a${NOTE}b`],
   ["several comments", "a<!-- x -->b<!-- y -->", `a${NOTE}b${NOTE}`],
-  ["a comment split by an invisible character", "a<!-​- x -->b", `a${NOTE}b`],
+  [
+    "a comment split by an invisible character",
+    "a<!-\u200B- x -->b",
+    `a${NOTE}b`,
+  ],
   ["an empty comment", "a <!--> b <!---> c", `a ${NOTE} b ${NOTE} c`],
   ["comments before any text", "<!-- x -->\n  <!-- y -->\nText", "Text"],
   ["only comments", "<!-- x -->\n<!-- y -->\n", ""],
