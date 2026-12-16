@@ -198,6 +198,13 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   return openPrs;
 }
 
+function eventBaseChange(pr, env) {
+  if (env.EVENT_HAS_PR !== "true" || env.EVENT_BASE_REF === pr.base?.ref) {
+    return "";
+  }
+  return `The base branch of #${env.PR_NUMBER} changed from '${env.EVENT_BASE_REF}' to '${pr.base?.ref ?? ""}' after this run's event. A rerun of this run stops again; a new run for the current base branch reviews it.`;
+}
+
 export async function fetchPrMetadataAndThreads({
   github,
   context,
@@ -208,11 +215,8 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
-  if (env.EVENT_HAS_PR === "true" && env.EVENT_BASE_REF !== pr.base?.ref) {
-    throw new Error(
-      `The base branch of #${pullNumber} changed from '${env.EVENT_BASE_REF}' to '${pr.base?.ref ?? ""}' after this run's event; a run for the current base branch reviews it.`,
-    );
-  }
+  const baseChange = eventBaseChange(pr, env);
+  if (baseChange) throw new Error(baseChange);
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",
@@ -313,6 +317,20 @@ export async function publishPrVerdict({
   core,
   env = process.env,
 }) {
+  if (env.EVENT_HAS_PR === "true") {
+    const pr = (
+      await github.rest.pulls.get({
+        ...context.repo,
+        pull_number: Number(env.PR_NUMBER),
+      })
+    ).data;
+    const baseChange = eventBaseChange(pr, env);
+    if (baseChange) {
+      core.setOutput("pipeline-outcome", "fail");
+      core.setFailed(baseChange);
+      return;
+    }
+  }
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
 

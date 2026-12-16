@@ -757,6 +757,8 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ needs.resolve-pr-context.outputs.head-sha }}
           CTX_RESULT: ${{ needs.resolve-pr-context.result }}
+          EVENT_HAS_PR: ${{ github.event.pull_request != null }}
+          EVENT_BASE_REF: ${{ github.event.pull_request.base.ref }}
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
           COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
           PARTITION_COUNT: ${{ needs.resolve-pr-context.outputs.partition-count }}
