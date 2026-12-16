@@ -29,6 +29,9 @@ interface Scope {
   line: number;
   parens: number;
   isDelegate: boolean;
+  /** The last statement head tested as a local function, and the result. */
+  testedHead: string;
+  isLocalFunction: boolean;
   /** The kind of body that the statement's header announced. */
   body: ScopeKind | null;
   /** Set right after an `if` branch, while an `else` may follow. */
@@ -47,6 +50,8 @@ interface Reader {
   /** The last two characters that aren't white space. */
   previous: string;
   returnLine: number | null;
+  /** Labels read so far, which a `goto` jumps back to. */
+  readonly labels: Set<string>;
 }
 
 export interface CsharpFlow {
@@ -70,7 +75,7 @@ const HEADERS: readonly (readonly [RegExp, ScopeKind])[] = [
   [/^switch ?\(\)$/u, "switch"],
   [/^(?:await )?(?:using|lock|fixed|catch|when) ?\(\)$/u, "block"],
 ];
-const KEYWORD_BLOCK_RE = /^(?:try|catch|finally|checked|unsafe)?$/u;
+const KEYWORD_BLOCK_RE = /^(?:try|catch|finally|checked|unchecked|unsafe)?$/u;
 const LOCAL_FUNCTION_RE =
   /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
 const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
@@ -149,6 +154,8 @@ function createScope(
     line: 0,
     parens: 0,
     isDelegate: false,
+    testedHead: "",
+    isLocalFunction: false,
     body: null,
     branchAsserts: null,
     ended: false,
@@ -206,7 +213,11 @@ function classifyBrace(
   if (previous === "=>" || scope.isDelegate) return ["fn", false];
   const text = scope.text.trimEnd();
   if (text === "do") return ["loop", true];
-  if (LOCAL_FUNCTION_RE.test(text)) return ["fn", true];
+  if (text !== scope.testedHead) {
+    scope.testedHead = text;
+    scope.isLocalFunction = LOCAL_FUNCTION_RE.test(text);
+  }
+  if (scope.isLocalFunction) return ["fn", true];
   return ["block", KEYWORD_BLOCK_RE.test(text)];
 }
 
@@ -224,21 +235,35 @@ function openBrace(reader: Reader): void {
 }
 
 /** The scope that a jump statement leaves, or null for any other statement. */
-function jumpTarget(scope: Scope): Scope | null {
+function jumpTarget(reader: Reader, scope: Scope): Scope | null {
   const text = scope.text.trimEnd();
   if (/^return\b/u.test(text)) return scope.fn;
-  if (/^goto (?!case\b|default\b)/u.test(text)) return scope.loop ?? scope.fn;
+  const label = /^goto (?!case\b|default\b)(\w+)$/u.exec(text)?.[1];
+  if (label !== undefined) {
+    return reader.labels.has(label) ? null : (scope.loop ?? scope.fn);
+  }
   if (text === "continue") return scope.loop;
   return text === "break" ? scope.breaks : null;
+}
+
+/** Whether an assertion always runs on the way from `from` to a jump out of `target`. */
+function assertsOnPath(from: Scope, target: Scope): boolean {
+  for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
+    if (scope.asserts) return true;
+    if (scope === target) return false;
+  }
+  return false;
 }
 
 /** Reads a semicolon. A `return` that asserts has been counted by now. */
 function finishStatement(reader: Reader): void {
   const { scope } = reader;
-  const target = jumpTarget(scope);
-  if (target !== null && reader.assertions === target.assertionsBefore) {
+  const target = jumpTarget(reader, scope);
+  if (target !== null && !assertsOnPath(scope, target)) {
     target.skipped = true;
-    if (target === reader.root) reader.returnLine ??= scope.line;
+    if (target === reader.root && reader.assertions === 0) {
+      reader.returnLine ??= scope.line;
+    }
   }
   endStatement(scope, null);
 }
@@ -295,6 +320,8 @@ function readCode(reader: Reader, ch: string): void {
     scope.parens += 1;
   } else if (scope.parens === 0 && ch === ";") finishStatement(reader);
   else if (scope.parens === 0 && ch === ":" && LABEL_RE.test(scope.text)) {
+    const label = /^(\w+) ?$/u.exec(scope.text)?.[1];
+    if (label !== undefined) reader.labels.add(label);
     scope.text = "";
   } else addText(reader, ch);
 }
@@ -344,6 +371,7 @@ export function readCsharpFlow(
     inBody: false,
     previous: "",
     returnLine: null,
+    labels: new Set(),
   };
   for (const [index, code] of maskCsharpLines(lines).entries()) {
     const raw = lines[index] ?? "";
