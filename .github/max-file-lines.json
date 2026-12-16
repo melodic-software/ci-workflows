@@ -19,7 +19,7 @@
       "reason": "Legacy outcome-step test suite pending split"
     },
     ".github/actions/run-claude-cli/lane.test.cjs": {
-      "maxLines": 4073,
+      "maxLines": 4059,
       "reason": "Legacy Claude CLI test suite pending split"
     },
     ".github/scripts/check-managed-files-sync.test.cjs": {

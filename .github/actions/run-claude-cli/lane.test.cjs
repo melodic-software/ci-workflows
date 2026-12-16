@@ -3,9 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { fakeChild } = require("./fake-child.cjs");
 const { spawn: spawnChild, spawnSync } = require("node:child_process");
-const { EventEmitter } = require("node:events");
-const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
 const {
@@ -113,38 +112,6 @@ function withoutBwrap(command, args, options) {
   if (command !== "bwrap") return spawnChild(command, args, options);
   const rest = args.slice(args.indexOf("--") + 1);
   return spawnChild(rest[0], rest.slice(1), options);
-}
-
-function fakeChild({ stdout = null } = {}) {
-  const child = new EventEmitter();
-  child.stdin = new PassThrough();
-  child.stdin.resume();
-  child.stdout = new PassThrough();
-  child.signals = [];
-  let closed = false;
-  const close = (code, signal) => {
-    if (closed) return;
-    closed = true;
-    child.stdout.end();
-    child.stdout.on("end", () => child.emit("close", code, signal));
-    child.stdout.resume();
-  };
-  child.write = (text) => child.stdout.write(text);
-  child.lines = (messages) =>
-    child.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
-  child.exit = (code) => close(code, null);
-  child.kill = (signal) => {
-    child.signals.push(signal);
-    close(null, signal);
-    return true;
-  };
-  if (stdout !== null) {
-    process.nextTick(() => {
-      child.write(stdout);
-      child.exit(0);
-    });
-  }
-  return child;
 }
 
 const bwrapWorks =
@@ -279,7 +246,7 @@ async function runCase(options = {}) {
     extraEnv = {},
     prepare = () => ({}),
     configFor = () => ({}),
-    spawn = withoutBwrap,
+    spawn: requestedSpawn = withoutBwrap,
     maxStdoutBytes,
     now,
     liveLog = false,
@@ -314,6 +281,14 @@ async function runCase(options = {}) {
   }
   if (keySleep) baseEnv.FAKE_KEY_SLEEP = "1";
   if (hang) baseEnv[key ? "FAKE_KEY_HANG" : "FAKE_SUB_HANG"] = "1";
+  const spawn =
+    hang && legTimeoutMs > 0 && requestedSpawn === withoutBwrap
+      ? () => {
+          const child = fakeChild();
+          process.nextTick(() => child.lines(key ?? sub ?? fallback));
+          return child;
+        }
+      : requestedSpawn;
   const prompt = path.join(dir, "prompt.md");
   fs.writeFileSync(prompt, "Fix the failing check.\n");
   const config = {
@@ -758,7 +733,7 @@ test("a subscription leg that times out after a rejected window is a limit stop 
       sub: rejectedThenHang(window, resetsAt),
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
     assert.equal(outputs["lane-resets"], iso, window);
@@ -766,6 +741,18 @@ test("a subscription leg that times out after a rejected window is a limit stop 
     assert.equal(outputs["handoff-reason"], "limit-stop", window);
     assert.equal(records[0].next, "fallback", window);
   }
+});
+
+test("a subscription leg stopped by its timeout before its CLI prints a rejected window stays timeout", async () => {
+  const { outputs, records } = await runCase({
+    sub: rejectedThenHang("five_hour", 1767225600),
+    fallbackReady: true,
+    extraEnv: { FAKE_SUB_SLEEP: "1" },
+    legTimeoutMs: 300,
+  });
+  assert.equal(outputs["lane-class"], "timeout");
+  assert.equal(outputs.handoff, "false");
+  assert.equal(records[0].next, null);
 });
 
 test("a subscription leg that times out with no rejected window stays timeout and does not hand off", async () => {
@@ -777,7 +764,7 @@ test("a subscription leg that times out with no rejected window stays timeout an
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -813,7 +800,7 @@ test("a subscription leg that times out after a rejection that no longer holds s
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -839,7 +826,7 @@ test("the fallback leg that times out after a rejected window is a limit stop th
     fallback: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+    legTimeoutMs: 1,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], "2026-01-08T00:00:00Z");
@@ -853,7 +840,7 @@ test("a key leg that times out after a rejected window keeps class timeout", asy
     key: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+    legTimeoutMs: 1,
   });
   assert.equal(outputs["lane-class"], "timeout");
   assert.equal(outputs.handoff, "false");
