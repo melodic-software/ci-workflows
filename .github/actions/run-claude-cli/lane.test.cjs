@@ -733,7 +733,7 @@ test("a subscription leg that times out after a rejected window is a limit stop 
       sub: rejectedThenHang(window, resetsAt),
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
     assert.equal(outputs["lane-resets"], iso, window);
@@ -764,7 +764,7 @@ test("a subscription leg that times out with no rejected window stays timeout an
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -800,7 +800,7 @@ test("a subscription leg that times out after a rejection that no longer holds s
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+      legTimeoutMs: 1,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -826,7 +826,7 @@ test("the fallback leg that times out after a rejected window is a limit stop th
     fallback: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+    legTimeoutMs: 1,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], "2026-01-08T00:00:00Z");
@@ -840,7 +840,7 @@ test("a key leg that times out after a rejected window keeps class timeout", asy
     key: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
+    legTimeoutMs: 1,
   });
   assert.equal(outputs["lane-class"], "timeout");
   assert.equal(outputs.handoff, "false");
