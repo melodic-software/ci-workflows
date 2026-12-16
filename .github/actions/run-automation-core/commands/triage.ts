@@ -152,6 +152,9 @@ function handleRenderTriageComment(
     ...(Array.isArray(payload.reasons)
       ? { reasons: toStringArray(payload.reasons) }
       : {}),
+    ...(typeof payload.details === "string"
+      ? { details: payload.details }
+      : {}),
   });
   if (
     typeof payload.outputFile === "string" &&

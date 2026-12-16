@@ -117,6 +117,9 @@ permissions:
   id-token: write
   issues: write
 
+env:
+  ALLOWED_LABELS: 'bug,feature,enhancement,documentation,chore,needs-human,needs-exploration,needs-research,duplicate'
+
 concurrency:
   group: work-triage-${{ inputs.issue-number || inputs.work-item-id }}
   cancel-in-progress: false
@@ -346,7 +349,6 @@ jobs:
           TRUSTED_ACTOR_REASON: ${{ needs.resolve-config.outputs.trusted-actor-reason }}
           INVESTIGATION_ENABLED: ${{ needs.resolve-config.outputs.investigation-enabled }}
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
-          ALLOWED_LABELS: 'bug,feature,enhancement,documentation,chore,needs-human,needs-exploration,needs-research,duplicate'
           ARTIFACT_NAME: ${{ needs.triage-work-item.outputs.structured-output-artifact }}
           TRIAGE_RESULT: ${{ needs.triage-work-item.result }}
           OUTPUT_DIR: ${{ runner.temp }}/triage-out

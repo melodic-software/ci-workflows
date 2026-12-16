@@ -16,6 +16,7 @@ export interface TriageCommentInput {
   readonly bodySha256: string;
   readonly summary: string;
   readonly reasons?: readonly string[];
+  readonly details?: string;
   readonly judgeProvenance?: JudgeProvenance;
   readonly links?: readonly StickyCardLink[];
 }
@@ -37,7 +38,7 @@ export function renderTriageComment(input: TriageCommentInput): string {
       work_item: input.workItemId,
       outcome: input.outcome,
       next_action: input.nextAction,
-      body_sha: input.bodySha256.slice(0, 12),
+      body_sha: input.bodySha256,
     },
     summary: input.summary,
     ...(input.judgeProvenance === undefined
@@ -46,5 +47,6 @@ export function renderTriageComment(input: TriageCommentInput): string {
     ...(input.links === undefined ? {} : { links: input.links }),
     detailsSummary: "Triage checklist & routing notes",
     ...(input.reasons === undefined ? {} : { bulletItems: input.reasons }),
+    ...(input.details === undefined ? {} : { detailsBody: input.details }),
   });
 }

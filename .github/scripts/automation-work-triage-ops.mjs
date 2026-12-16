@@ -115,7 +115,7 @@ export async function stageWorkTriageContext({
     title,
     body,
     workStatus,
-    trustedBots: ["github-actions", "melodic-automation-lanes"],
+    trustedBots: ["github-actions[bot]", "melodic-automation-lanes[bot]"],
     comments: comments.map((c) => ({
       id: c.id,
       authorLogin: c.user?.login || "",
@@ -310,26 +310,43 @@ export async function applyWorkTriage({
     out.conwipAdmitted = String(conwipAdmitted);
     out.summary = sanitizedSummary;
     out.shouldComment = "true";
+    const escalationReason =
+      typeof data.escalation_reason === "string"
+        ? data.escalation_reason.trim()
+        : "";
+    const investigationRecommendation =
+      out.investigationCommand !== "" &&
+      out.investigationChainAllowed !== "true"
+        ? out.investigationCommand
+        : "";
     writeJson(env.COMMENT_PAYLOAD, {
-      issueType: out.issueType,
-      labelsApplied: labelsToApply,
-      needsHuman,
-      conwipEligible: conwipAdmitted,
+      workItemId: String(issueNumber),
+      outcome: needsHuman ? "needs-clarification" : "ready",
+      nextAction: needsHuman
+        ? "hold-human"
+        : out.investigationCommand === "needs-research"
+          ? "research"
+          : out.investigationCommand === "" && conwipAdmitted
+            ? "implement"
+            : "explore",
       summary: sanitizedSummary,
       bodySha256: env.BODY_SHA256 || "",
-      escalationReason:
-        typeof data.escalation_reason === "string"
-          ? data.escalation_reason
-          : "",
-      duplicateOf: Number.isInteger(data.duplicate_of)
-        ? data.duplicate_of
-        : null,
-      investigationRecommendation:
-        out.investigationCommand !== "" &&
-        out.investigationChainAllowed !== "true"
-          ? out.investigationCommand
-          : "",
-      detailComment: typeof data.comment === "string" ? data.comment : "",
+      reasons: [
+        `Type: ${out.issueType}`,
+        ...(typeof data.priority === "string"
+          ? [`Priority: ${data.priority}`]
+          : []),
+        ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
+        `Labels applied: ${labelsToApply.join(", ") || "none"}`,
+        ...(escalationReason ? [`Escalation: ${escalationReason}`] : []),
+        ...(Number.isInteger(data.duplicate_of)
+          ? [`Duplicate of #${data.duplicate_of}`]
+          : []),
+        ...(investigationRecommendation
+          ? [`Recommended next: ${investigationRecommendation}`]
+          : []),
+      ],
+      details: typeof data.comment === "string" ? data.comment : "",
       outputFile: env.COMMENT_OUT,
     });
   }
