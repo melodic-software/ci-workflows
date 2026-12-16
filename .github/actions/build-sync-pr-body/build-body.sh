@@ -52,6 +52,9 @@ fi
   if [[ "${LOCK_ADVANCED:-}" == 'true' ]]; then
     printf "\nAlso advances the locked \`melodic-software/ci-workflows\` commit in \`.github/workflows/actions.lock\` to its current \`main\`. No third-party tag in the lock moves.\n"
   fi
+  if [[ "${OFFICIAL_ADVANCED:-}" == 'true' ]]; then
+    printf "\nAlso advances official actions in \`.github/workflows/actions.lock\` to the commit their tag now points to, once their release has waited as long as standards' dependabot-policy asks. No third-party tag in the lock moves.\n"
+  fi
   printf '\n## Verification\n\n'
   printf 'Review and merge this PR normally. '
   printf 'Do not hand-edit these managed files downstream; change their standards source instead.\n\n'

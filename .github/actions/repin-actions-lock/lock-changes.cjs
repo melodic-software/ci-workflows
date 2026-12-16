@@ -1,8 +1,18 @@
 "use strict";
 
 const { spawnSync } = require("node:child_process");
-const { isDeepStrictEqual } = require("node:util");
+const { isDeepStrictEqual, parseArgs } = require("node:util");
 
+const {
+  ancestryProblem,
+  fixesCommit,
+  holdOf,
+  identityProblem,
+  parseOfficial,
+  readPolicy,
+  tagTarget,
+  usesProblem,
+} = require("./official-tags.cjs");
 const { readLock } = require("./read-lock.cjs");
 
 function keyFixesCommit(key, entry) {
@@ -29,32 +39,94 @@ function advances(history, from, to) {
   return isAncestor(old, next) && isAncestor(next, "FETCH_HEAD");
 }
 
+function officialProblem(official, old, next, { gained, lost, wait, sources }) {
+  if (!next)
+    return lost ? null : "removed while no changed entry stopped using it";
+  if (!old && !gained) return "added while no changed entry started using it";
+  if (old && old.commit === next.commit) return "changed without moving";
+  if (old && !keepsIdentity(old, next))
+    return "more than its commit and uses changed";
+  const target = tagTarget(official);
+  if (!target || next.commit !== `sha1-${target}`) {
+    return `${old?.commit ?? "absent"} -> ${next.commit} is not the commit its tag points to`;
+  }
+  const moved =
+    identityProblem(official, next) ??
+    (old && ancestryProblem(official, old.commit, next.commit)) ??
+    usesProblem(official, old, next, sources);
+  if (moved) return moved;
+  const hold = wait && holdOf(official);
+  return hold ? (hold.wait ?? hold.stuck) : null;
+}
+
 /**
- * Every change from lock `before` to lock `after` that advancing `repository` does not explain.
- * With `history`, a clone that last fetched the repository's main, its commit may only move forward
- * there: a commit that exists only in a fork resolves under the repository's name too.
+ * Every change from lock `before` to lock `after` that advancing `repository`, or an official tag
+ * under `policy`, does not explain. With `history`, a clone that last fetched the repository's main,
+ * its commit may only move forward there, and a tag's entry may only hold the commit the tag names in
+ * its own repository: a commit that exists only in a fork resolves under the repository's name too.
+ * With `wait`, that commit's release must also be as old as the policy asks. An official entry may
+ * come or go only when a changed entry of `repository` or of an official tag starts or stops using it.
  */
-function unexplainedChanges(before, after, repository, history) {
+function unexplainedChanges(
+  before,
+  after,
+  { repository, history, policy, wait, root },
+) {
   const problems = [];
   if (!isDeepStrictEqual(before.rest, after.rest)) {
     problems.push("lines outside dependencies changed");
   }
-  const own = `${repository.toLowerCase()}@`;
+  const own = repository && `${repository.toLowerCase()}@`;
   const keys = new Set([
     ...Object.keys(before.dependencies),
     ...Object.keys(after.dependencies),
   ]);
+  const sourcesOf = (key) => ({
+    root,
+    workflows: Object.entries(after.rest.workflows ?? {})
+      .filter(([, keys]) => (keys ?? []).includes(key))
+      .map(([file]) => file),
+  });
+  const gained = new Set();
+  const lost = new Set();
+  for (const key of keys) {
+    const old = before.dependencies[key];
+    const next = after.dependencies[key];
+    const explained =
+      parseOfficial(key, policy) || (own && key.toLowerCase().startsWith(own));
+    if (!old || !next || !explained || old.commit === next.commit) continue;
+    const [was, is] = [old, next].map((entry) => new Set(entry.uses ?? []));
+    for (const use of is) if (!was.has(use)) gained.add(use);
+    for (const use of was) if (!is.has(use)) lost.add(use);
+  }
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
     if (isDeepStrictEqual(old, next)) continue;
-    if (key.toLowerCase().startsWith(own)) {
+    const official = parseOfficial(key, policy);
+    if (official) {
+      const problem = officialProblem(official, old, next, {
+        gained: gained.has(key),
+        lost: lost.has(key),
+        wait,
+        sources: sourcesOf(key),
+      });
+      if (problem) problems.push(`${key}: ${problem}`);
+      continue;
+    }
+    const pinned = old && next && fixesCommit(key);
+    if (own && key.toLowerCase().startsWith(own) && !pinned) {
       if (!keepsIdentity(old, next)) {
         problems.push(`${key}: more than its commit and uses changed`);
       } else if (history && !advances(history, old.commit, next.commit)) {
         problems.push(
           `${key}: ${old.commit} -> ${next.commit} is not an advance on main`,
         );
+      } else {
+        const at = key.lastIndexOf("@");
+        const entry = { repository: key.slice(0, at), ref: key.slice(at + 1) };
+        const problem = usesProblem(entry, old, next, sourcesOf(key));
+        if (problem) problems.push(`${key}: ${problem}`);
       }
       continue;
     }
@@ -66,15 +138,28 @@ function unexplainedChanges(before, after, repository, history) {
   return problems;
 }
 
-function main([beforeFile, afterFile, repository, history]) {
+function main(args) {
   let problems;
   try {
-    problems = unexplainedChanges(
-      readLock(beforeFile),
-      readLock(afterFile),
+    const {
+      positionals: [beforeFile, afterFile, repository, history],
+      values: { official, wait, root },
+    } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        official: { type: "string" },
+        wait: { type: "boolean" },
+        root: { type: "string" },
+      },
+    });
+    problems = unexplainedChanges(readLock(beforeFile), readLock(afterFile), {
       repository,
       history,
-    );
+      policy: official && readPolicy(official),
+      wait,
+      root,
+    });
   } catch (error) {
     problems = [`the locks could not be compared: ${error.message}`];
   }

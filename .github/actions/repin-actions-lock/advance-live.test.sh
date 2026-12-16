@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2310
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 tmp="$(mktemp -d)"
@@ -8,6 +10,8 @@ target="$tmp/target"
 lock="$target/.github/workflows/actions.lock"
 old_checkout=9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
 old_ci_workflows=362bca100c357543d1176d7d495dc30bba4eb842
+old_cache=5a3ec84eff668545956fd18022155c47e93e2684
+old_fetch_metadata=dbb049abf0d677abbd7f7eee0375145b417fdd34
 
 fail() {
   printf 'FAIL: %s\n' "$*" >&2
@@ -24,6 +28,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
+      - uses: dependabot/fetch-metadata@v2
+      - uses: pre-commit/action@v3.0.1
       - uses: $/.github/actions/check
 YAML
 cat >"$target/.github/workflows/not-locked.yml" <<'YAML'
@@ -50,36 +56,92 @@ version: 'v0.0.3'
 workflows:
     '.github/workflows/locked.yml':
         - 'actions/checkout@v7'
+        - 'dependabot/fetch-metadata@v2'
         - 'melodic-software/ci-workflows@main'
+        - 'pre-commit/action@v3.0.1'
 dependencies:
+    'actions/cache@v4':
+        ref: 'v4'
+        commit: 'sha1-$old_cache'
+        owner_id: 44036562
+        repo_id: 215566462
     'actions/checkout@v7':
         ref: 'v7'
         commit: 'sha1-$old_checkout'
         owner_id: 44036562
         repo_id: 197814629
+    'dependabot/fetch-metadata@v2':
+        ref: 'v2'
+        commit: 'sha1-$old_fetch_metadata'
+        owner_id: 27347476
+        repo_id: 371068214
     'melodic-software/ci-workflows@main':
         ref: 'main'
         commit: 'sha1-$old_ci_workflows'
         owner_id: 58273638
         repo_id: 1277198087
+    'pre-commit/action@v3.0.1':
+        ref: 'v3.0.1'
+        commit: 'sha1-2c7b3805fd2a0fd8c1884dcaebf91fc102a13ecd'
+        owner_id: 6943086
+        repo_id: 204199630
+        uses:
+            - 'actions/cache@v4'
 YAML
 cp -- "$lock" "$tmp/before"
+cat >"$tmp/policy.json" <<'JSON'
+{
+  "cooldownDays": { "patch": 3, "minor": 3 },
+  "fastTrack": { "github-actions": [] },
+  "autoMerge": { "publishers": { "actions/*": { "tier": "auto" } } }
+}
+JSON
 
-live_checkout="$(git ls-remote https://github.com/actions/checkout refs/tags/v7 | cut -f1)"
-[[ "$live_checkout" =~ ^[0-9a-f]{40}$ && "$live_checkout" != "$old_checkout" ]] ||
-  fail "actions/checkout@v7 must have moved past $old_checkout, got '$live_checkout'"
+moved_tag() {
+  local commit
+  commit="$(git ls-remote "https://github.com/$1" "refs/tags/$2" | cut -f1)"
+  [[ "$commit" =~ ^[0-9a-f]{40}$ && "$commit" != "$3" ]] ||
+    fail "$1@$2 must have moved past $3, got '$commit'"
+  printf '%s' "$commit"
+}
+live_checkout="$(moved_tag actions/checkout v7 "$old_checkout")"
+live_cache="$(moved_tag actions/cache v4 "$old_cache")"
+moved_tag dependabot/fetch-metadata v2 "$old_fetch_metadata" >/dev/null
+[[ "$(gh api "repos/actions/cache/commits/$live_cache/check-suites" --jq .total_count)" == 0 ]] ||
+  fail "actions/cache@v4 must name a commit no check suite dates, got a check suite on $live_cache"
 
 cd "$target"
-env \
-  RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
-  RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
-  RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
-  RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
-  bash "$script_dir/relock.sh"
+advance() {
+  : >"$tmp/output"
+  env \
+    RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
+    RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
+    RELOCK_OFFICIAL_POLICY="$tmp/policy.json" \
+    RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
+    RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
+    bash "$script_dir/relock.sh"
+}
+expect_output() {
+  diff <(printf '%s\n' "$@") "$tmp/output" || fail "unexpected outputs"
+}
 
-grep -q '^changed=true$' "$tmp/output" || fail "expected changed=true"
+! advance 2>"$tmp/errors" || fail "an official action no check suite dates must fail the step"
+grep -q "^::error::An official action stays as committed" "$tmp/errors" ||
+  fail "the official action no check suite dates was not reported"
+expect_output changed=true ci-workflows-advanced=true official-advanced=true
 ! grep -q "$old_ci_workflows" "$lock" || fail "melodic-software/ci-workflows@main did not advance"
 new_ci_workflows="$(sed -n "/^    'melodic-software\/ci-workflows@main':/,/commit:/s/.*sha1-\(.*\)'/\1/p" "$lock")"
-diff <(sed "s/$old_ci_workflows/$new_ci_workflows/" "$tmp/before") "$lock" ||
-  fail "advance changed more than the ci-workflows commit"
-echo "ci-workflows advanced to $new_ci_workflows; actions/checkout@v7 stayed at $old_checkout"
+diff <(sed -e "s/$old_ci_workflows/$new_ci_workflows/" -e "s/$old_checkout/$live_checkout/" "$tmp/before") "$lock" ||
+  fail "advance changed more than the ci-workflows and actions/checkout commits"
+echo "ci-workflows advanced to $new_ci_workflows and actions/checkout@v7 to $live_checkout; actions/cache@v4 stayed at $old_cache, as no check suite dates $live_cache, and dependabot/fetch-metadata@v2 at $old_fetch_metadata"
+
+other_branch="$(moved_tag actions/checkout v6.1.0 "$live_checkout")"
+sed -e "s/$live_checkout/$other_branch/" -e "s/$new_ci_workflows/$old_ci_workflows/" "$lock" >"$tmp/off-tag"
+cp -- "$tmp/off-tag" "$lock"
+! advance 2>"$tmp/errors" || fail "a locked commit off its tag must fail the step"
+grep -q "^::error::An official action's locked commit is not what its tag names" "$tmp/errors" ||
+  fail "the locked commit off its tag was not reported"
+expect_output changed=true ci-workflows-advanced=true
+diff <(sed "s/$old_ci_workflows/$new_ci_workflows/" "$tmp/off-tag") "$lock" ||
+  fail "only ci-workflows may move while actions/checkout's locked commit is off its tag"
+echo "actions/checkout@v7 stayed at $other_branch, outside the tag's history, while ci-workflows advanced"

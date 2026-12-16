@@ -324,6 +324,7 @@ jobs:
         timeout-minutes: 5
         uses: $/.github/actions/repin-actions-lock
         with:
+          official-policy: ${{ github.workspace }}/.standards-src/components/dependabot-policy/policy.json
           path: .target
           token: ${{ github.token }}
 
@@ -331,7 +332,8 @@ jobs:
         if: steps.merge-queue.outputs.queued != 'true'
         uses: $/.github/actions/build-sync-pr-body
         with:
-          lock-advanced: ${{ steps.advance-lock.outputs.changed }}
+          lock-advanced: ${{ steps.advance-lock.outputs.ci-workflows-advanced }}
+          official-advanced: ${{ steps.advance-lock.outputs.official-advanced }}
           manifest: ${{ inputs.manifest }}
           pr-body: ${{ github.workspace }}/.standards-sync-pr-body.md
           refs: ${{ inputs.refs }}
@@ -439,5 +441,5 @@ jobs:
       - name: Fail when the lock could not be advanced
         if: steps.advance-lock.outcome == 'failure'
         run: |
-          echo "::error::This target's melodic-software/ci-workflows lock was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh in the target with RELOCK_SHOW_DETAILS=true and RELOCK_LOCK_BIN set to the gh-actions-lock binary. Its components synced as usual."
+          echo "::error::At least one entry of this target's lock, melodic-software/ci-workflows or an official action, was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh in the target with RELOCK_SHOW_DETAILS=true, RELOCK_LOCK_BIN set to the gh-actions-lock binary and RELOCK_OFFICIAL_POLICY set to the policy.json of components/dependabot-policy in standards. Its components synced as usual."
           exit 1

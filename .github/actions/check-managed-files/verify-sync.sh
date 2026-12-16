@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
+lock_changes_token="${LOCK_CHANGES_TOKEN:-}"
+unset LOCK_CHANGES_TOKEN
 
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${BASE_REF:?BASE_REF is required}"
@@ -65,17 +68,30 @@ trap cleanup EXIT
 
 problems=()
 
-check_lock_only_advances_ci_workflows() {
+check_lock_only_advances() {
   local base changes change history="$scratch/ci-workflows.git"
   if ! base="$(git merge-base "$BASE_REF" "$HEAD_REF")" ||
     ! git show "$base:$1" >"$scratch/lock.base" ||
     ! git show "$HEAD_REF:$1" >"$scratch/lock.head"; then
     fail "could not read $1 at the merge base and the head"
   fi
+  local meta mode type object file sources="$scratch/lock-sources"
+  git ls-tree -r -z "$HEAD_REF" -- .github >"$scratch/lock-tree" ||
+    fail "could not list .github at the head"
+  while IFS=$'\t' read -r -d '' meta file; do
+    read -r mode type object <<<"$meta"
+    [[ "$mode" =~ ^1006[0-9]{2}$ && "$type" == blob && "$file" =~ \.ya?ml$ ]] || continue
+    if ! mkdir -p "$sources/$(dirname -- "$file")" ||
+      ! git cat-file blob "$object" >"$sources/$file"; then
+      fail "could not read $file at the head"
+    fi
+  done <"$scratch/lock-tree"
   git init --quiet --bare "$history"
   standards_retry "git fetch of ci-workflows main" git -C "$history" fetch --quiet --no-tags \
     --filter=tree:0 https://github.com/melodic-software/ci-workflows.git main
-  if ! changes="$(node "$actions/repin-actions-lock/lock-changes.cjs" \
+  if ! changes="$(GH_TOKEN="$lock_changes_token" node "$actions/repin-actions-lock/lock-changes.cjs" \
+    --official "$STANDARDS_ROOT/components/dependabot-policy/policy.json" --wait \
+    --root "$sources" \
     "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows "$history")"; then
     while IFS= read -r change; do
       problems+=("$1: $change")
@@ -94,7 +110,7 @@ while ((i < ${#diff_fields[@]})); do
   case "$status" in
     M)
       if [[ "$path" == .github/workflows/actions.lock ]]; then
-        check_lock_only_advances_ci_workflows "$path"
+        check_lock_only_advances "$path"
       elif [[ -z "${managed_set[$path]+x}" ]]; then
         problems+=("$path: not a managed destination for $REPOSITORY")
       fi
