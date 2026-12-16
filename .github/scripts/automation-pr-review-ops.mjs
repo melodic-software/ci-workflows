@@ -200,15 +200,13 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
 
 function checkedBaseRef(env) {
   return env.EVENT_HAS_PR === "true"
-    ? env.EVENT_BASE_REF
+    ? env.EVENT_BASE_REF || ""
     : env.REVIEWED_BASE_REF || "";
 }
 
-function baseChange(pr, env) {
-  const checked = checkedBaseRef(env);
-  if (env.EVENT_HAS_PR !== "true" && !checked) return "";
-  if (checked === pr.base?.ref) return "";
-  return `The base branch of #${env.PR_NUMBER} changed from '${checked}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
+function baseChange(pr, checkedBase, prNumber) {
+  if (checkedBase === pr.base?.ref) return "";
+  return `The base branch of #${prNumber} changed from '${checkedBase}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
 }
 
 export async function fetchPrMetadataAndThreads({
@@ -221,8 +219,10 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
-  const changed = baseChange(pr, { ...env, REVIEWED_BASE_REF: "" });
-  if (changed) throw new Error(changed);
+  if (env.EVENT_HAS_PR === "true") {
+    const changed = baseChange(pr, env.EVENT_BASE_REF || "", env.PR_NUMBER);
+    if (changed) throw new Error(changed);
+  }
   core.setOutput("base-ref", pr.base?.ref || "");
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
@@ -332,7 +332,7 @@ export async function publishPrVerdict({
         pull_number: Number(env.PR_NUMBER),
       })
     ).data;
-    const changed = baseChange(pr, env);
+    const changed = baseChange(pr, checkedBase, env.PR_NUMBER);
     if (changed) {
       core.setOutput("code-review-verdict", "skip");
       core.setOutput("security-review-verdict", "skip");
