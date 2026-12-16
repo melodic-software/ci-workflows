@@ -177,6 +177,33 @@ test("run-checks.yml consolidates checks into a single job of composite steps", 
   );
 });
 
+test("run-checks.yml downloads standards before the parallel checks that read it", () => {
+  const { steps } = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
+  ).jobs["run-checks"];
+  const downloadAt = steps.findIndex(
+    (s) => s.uses === "$/.github/actions/download-standards",
+  );
+  const parallelAt = steps.findIndex((s) => s.parallel);
+  assert.ok(downloadAt !== -1 && downloadAt < parallelAt);
+  const readers = steps[parallelAt].parallel.filter((step) =>
+    walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
+      .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
+      .some((file) =>
+        fs.readFileSync(file, "utf8").includes("/download-standards/"),
+      ),
+  );
+  assert.ok(readers.length >= 7, "the checks that read standards are found");
+  for (const { name, if: condition } of readers) {
+    const [, input] = /\binputs\.([a-z-]+) &&/u.exec(condition);
+    assert.match(
+      steps[downloadAt].if,
+      new RegExp(`\\binputs\\.${input}(?= )`, "u"),
+      name,
+    );
+  }
+});
+
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
   for (const wfPath of listWorkflowFiles()) {
     const rel = path.relative(REPO_ROOT, wfPath);
