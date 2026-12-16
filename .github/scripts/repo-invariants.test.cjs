@@ -2,7 +2,9 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -193,6 +195,12 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     ["max_file_lines", "static_analysis"],
     "checks that start their own download are found",
   );
+  const gate = steps.find((s) => s.id === "standards");
+  assert.equal(
+    steps[downloadAt].if,
+    "${{ steps.standards.outputs.needed == 'true' }}",
+  );
+  assert.ok(steps.indexOf(gate) < downloadAt);
   const needPreWarm = readers.filter((step) => !downloadsItself(step));
   assert.ok(
     needPreWarm.length >= 7,
@@ -203,7 +211,7 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     assert.ok(match, `${name} names no input in its condition`);
     const [, input] = match;
     assert.match(
-      steps[downloadAt].if,
+      gate.env.CHECKS,
       new RegExp(`\\binputs\\.${input}(?![\\w-])`, "u"),
       name,
     );
@@ -214,38 +222,39 @@ test("run-checks.yml pre-warms standards exactly when a check that reads it is o
   const { steps } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   ).jobs["run-checks"];
-  const condition = String(
-    steps.find((s) => s.uses === "$/.github/actions/download-standards").if,
-  ).replace(/^\$\{\{|\}\}$/gu, "");
-  const inputs = [...condition.matchAll(/\binputs\.([a-z-]+)/gu)].map(
-    ([, name]) => name,
-  );
-  assert.ok(inputs.length >= 7, condition);
-  assert.doesNotMatch(
-    condition,
-    /&&|\|\|/u,
-    "the condition uses no logical operators",
-  );
-  const format = (template, ...args) =>
-    template.replace(/\{(\d+)\}/gu, (_, index) => String(args[Number(index)]));
-  const contains = (list, item) => list.includes(item);
-  const evaluate = (on) => {
-    const expression = condition
-      .replace(/\binputs\.([a-z-]+)/gu, (_, name) => String(on.has(name)))
-      .replaceAll("'", '"');
-    assert.match(expression, /^[\s"a-zA-Z0-9{}[\],()]+$/u, expression);
-    return Function(
-      "format",
-      "fromJSON",
-      "contains",
-      `return Boolean(${expression});`,
-    )(format, JSON.parse, contains);
+  const gate = steps.find((s) => s.id === "standards");
+  assert.equal(gate.shell, "bash");
+  const inputs = [
+    ...gate.env.CHECKS.matchAll(/\$\{\{ inputs\.([a-z-]+) \}\}/gu),
+  ].map(([, name]) => name);
+  assert.ok(inputs.length >= 7, gate.env.CHECKS);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "standards-gate-"));
+  const needed = (on) => {
+    const output = path.join(dir, "output");
+    fs.writeFileSync(output, "");
+    const result = spawnSync("bash", ["-c", gate.run], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        CHECKS: gate.env.CHECKS.replace(
+          /\$\{\{ inputs\.([a-z-]+) \}\}/gu,
+          (_, name) => String(on.has(name)),
+        ),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(output, "utf8");
   };
-  assert.equal(evaluate(new Set()), false);
-  for (const name of inputs) {
-    assert.equal(evaluate(new Set([name])), true, name);
+  try {
+    assert.equal(needed(new Set()), "needed=false\n");
+    for (const name of inputs) {
+      assert.equal(needed(new Set([name])), "needed=true\n", name);
+    }
+    assert.equal(needed(new Set(inputs)), "needed=true\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-  assert.equal(evaluate(new Set(inputs)), true);
 });
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {

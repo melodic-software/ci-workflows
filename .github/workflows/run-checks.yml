@@ -252,8 +252,15 @@ jobs:
         with:
           mode: restore
 
+      - name: Decide whether checks read standards
+        id: standards
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.typos }} ${{ inputs.gitleaks }} ${{ inputs.editorconfig }} ${{ inputs.markdown }} ${{ inputs.shellcheck }} ${{ inputs.actionlint }} ${{ inputs.lychee-offline }} ${{ inputs.max-file-lines }} ${{ inputs.biome }} ${{ inputs.ruff }} ${{ inputs.golangci }} ${{ inputs.ast-grep }}
+        run: if [[ " $CHECKS " == *" true "* ]]; then echo needed=true; else echo needed=false; fi >> "$GITHUB_OUTPUT"
+
       - name: Pre-warm standards checkout for linters
-        if: ${{ contains(fromJSON(format('[{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11}]', inputs.typos, inputs.gitleaks, inputs.editorconfig, inputs.markdown, inputs.shellcheck, inputs.actionlint, inputs.lychee-offline, inputs.max-file-lines, inputs.biome, inputs.ruff, inputs.golangci, inputs.ast-grep)), true) }}
+        if: ${{ steps.standards.outputs.needed == 'true' }}
         uses: $/.github/actions/download-standards
 
       - parallel:
