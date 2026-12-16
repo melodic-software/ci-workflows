@@ -159,7 +159,11 @@ function loadsModules(configs) {
  */
 export function knipConfigChange(rootDir, snapshot) {
   const baseRef = snapshot.resolvedBaseRef;
-  if (!baseRef) return undefined;
+  if (!baseRef) {
+    return snapshot.baseRef
+      ? "the base branch reference could not be resolved"
+      : undefined;
+  }
   const prefix = repoPrefix(rootDir);
   if (prefix === null)
     return "the knip root could not be located in the repository";

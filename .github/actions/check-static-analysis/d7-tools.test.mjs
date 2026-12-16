@@ -826,6 +826,17 @@ test("knipConfigChange ignores the package type for a JSON configuration", () =>
       "utf8",
     );
     assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), undefined);
+    assert.equal(
+      knipConfigChange(dir, {
+        baseRef: "refs/heads/no-such-branch",
+        resolvedBaseRef: "",
+      }),
+      "the base branch reference could not be resolved",
+    );
+    assert.equal(
+      knipConfigChange(dir, { baseRef: "", resolvedBaseRef: "" }),
+      undefined,
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
