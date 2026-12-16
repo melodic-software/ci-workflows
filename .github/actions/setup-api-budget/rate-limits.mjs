@@ -142,7 +142,7 @@ export function apiLimits({
 
 export function poolOf(url) {
   const path = String(url).replace(/^[a-z]+:\/\/[^/]+/i, "");
-  if (/\/graphql(\?|$)/.test(path)) {
+  if (path.endsWith("/graphql") || path.includes("/graphql?")) {
     return "graphql";
   }
   if (/^(\/api\/v3)?\/search\/code([/?]|$)/.test(path)) {
@@ -197,7 +197,7 @@ export const REST_PATH_WORDS = new Set(
     " ",
   ),
 );
-const routeTag = (name) => `{${name}}`;
+const routeTag = (name) => `\x7b${name}\x7d`;
 const TAG_NUMBER = routeTag("n");
 const TAG_SHA = routeTag("sha");
 const TAG_REPO = routeTag("repo");
