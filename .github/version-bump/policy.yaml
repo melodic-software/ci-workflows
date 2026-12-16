@@ -96,6 +96,8 @@ tools:
     file: docs/conventions/ecosystems/cross-cutting.yaml
     version: '.["tool-pin"]."editorconfig-checker"'
     source: {type: github-release, repo: editorconfig-checker/editorconfig-checker, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the editorconfig-checker entry verifies what CI installs.
 
   gitleaks:
     class: third-party
@@ -117,6 +119,8 @@ tools:
     file: docs/conventions/ecosystems/cross-cutting.yaml
     version: '.["tool-pin"].gitleaks'
     source: {type: github-release, repo: gitleaks/gitleaks, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the gitleaks entry verifies what CI installs.
 
   lychee-offline:
     class: third-party
@@ -149,6 +153,8 @@ tools:
     file: docs/conventions/ecosystems/cross-cutting.yaml
     version: '.["tool-pin"].lychee'
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the lychee-offline entry verifies what CI installs.
 
   zizmor:
     class: third-party
@@ -185,6 +191,8 @@ tools:
     file: docs/conventions/ecosystems/bash.yaml
     version: '.["tool-pin"].shfmt'
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the shfmt entry verifies what CI installs.
     fields:
       - path: {regex: '^install-hint: "shellcheck [0-9.]+ and shfmt ([0-9.]+) \('}
         template: '{version}'
@@ -209,6 +217,8 @@ tools:
     file: docs/conventions/ecosystems/cross-cutting.yaml
     version: '.["tool-pin"].typos'
     source: {type: github-release, repo: crate-ci/typos, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the typos entry verifies what CI installs.
 
   golangci-lint-linux:
     class: third-party
@@ -243,6 +253,8 @@ tools:
     file: docs/conventions/ecosystems/go.yaml
     version: '.["tool-pin"]."golangci-lint"'
     source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the golangci-lint-linux entry verifies what CI installs.
     fields:
       - path: {regex: 'golangci-lint ([0-9.]+) and govulncheck '}
         template: '{version}'
@@ -283,6 +295,8 @@ tools:
     file: docs/conventions/ecosystems/python.yaml
     version: '.["tool-pin"].yq'
     source: {type: github-release, repo: mikefarah/yq, tagPrefix: v}
+    verify:
+      unverified: a version named in a convention's text, not a download; the yq entry verifies what CI installs.
     fields:
       - path: {regex: '; yq ([0-9.]+) \(mikefarah\) for the own-policy test'}
         template: '{version}'
@@ -446,6 +460,9 @@ tools:
     file: docs/conventions/ecosystems/python.yaml
     version: '.["tool-pin"].python'
     source: {type: python-org}
+    fields:
+      - path: {regex: "runs the runner image's python3, not the pinned ([0-9.]+)\\. "}
+        template: '{version}'
 
   uv:
     class: third-party

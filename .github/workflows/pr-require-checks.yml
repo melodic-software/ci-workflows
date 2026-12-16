@@ -107,8 +107,7 @@ jobs:
               .github/**
               .node-version
               docs/conventions/ecosystems/**
-              package.json
-              package-lock.json
+              package*.json
               packages/automation-core/**
               schemas/**
             go:

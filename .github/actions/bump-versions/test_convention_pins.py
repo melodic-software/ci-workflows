@@ -23,6 +23,7 @@ NOT_CI_PINS = {
     "dotnet-sdk": "the root global.json, which no CI action pins",
 }
 UNRELEASED = "99.99.99"
+VERSION = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?!\.?\d)")
 TOOL_PIN_KEY = re.compile(r'^\.\["tool-pin"\]\.(?:(\w+)|"([^"]+)")$')
 
 
@@ -63,22 +64,49 @@ class ConventionPinsTest(unittest.TestCase):
                         f"{rel} pins {key} with no policy entry to move it",
                     )
 
+    def test_every_version_a_convention_names_is_one_of_its_tool_pins(self) -> None:
+        for file in sorted(CONVENTIONS.glob("*.yaml")):
+            rel = file.relative_to(REPO).as_posix()
+            pinned = set(runtime.yq_json('[.["tool-pin"] // {} | .[]]', file))
+            named = set(VERSION.findall(file.read_text(encoding="utf-8")))
+            with self.subTest(convention=rel):
+                self.assertEqual(
+                    named - pinned, set(), f"{rel} names unpinned versions"
+                )
+
+    def test_each_convention_entry_shares_a_group_with_a_ci_entry(self) -> None:
+        conventions = convention_tools(self.policy)
+        ci_groups = {
+            tool.get("group", name)
+            for name, tool in self.policy["tools"].items()
+            if name not in conventions
+        }
+        for name, tool in conventions.items():
+            with self.subTest(tool=name):
+                self.assertIn(tool.get("group"), ci_groups)
+
     def test_a_bump_rewrites_every_mention_of_the_version_in_the_convention(
         self,
     ) -> None:
         for name, tool in convention_tools(self.policy).items():
             with self.subTest(tool=name), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
+                fields = tool.get("fields", [])
+                for rel in {
+                    tool["file"],
+                    *(f.get("file", tool["file"]) for f in fields),
+                }:
+                    (work / rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / rel, work / rel)
                 file = work / tool["file"]
-                file.parent.mkdir(parents=True)
-                shutil.copyfile(REPO / tool["file"], file)
                 key = tool["version"]
                 old = pins.pin_for(key, file).read()
                 local = {
                     **tool,
                     "file": str(file),
                     "fields": [
-                        {**f, "file": str(file)} for f in tool.get("fields", [])
+                        {**f, "file": str(work / f.get("file", tool["file"]))}
+                        for f in fields
                     ],
                 }
                 rel = bump.Release(UNRELEASED, f"v{UNRELEASED}", NOW)
@@ -87,10 +115,11 @@ class ConventionPinsTest(unittest.TestCase):
                 pins.rewrite(edits)
                 self.assertEqual(pins.pin_for(key, file).read(), UNRELEASED)
                 text = file.read_text(encoding="utf-8")
-                self.assertNotRegex(text, rf"(?<![\w.]){re.escape(old)}(?![\w.])")
-                self.assertEqual(
-                    text.count(UNRELEASED), 1 + len(tool.get("fields", []))
-                )
+                self.assertNotRegex(text, rf"(?<![\d.]){re.escape(old)}(?!\.?\d)")
+                in_file = [
+                    f for f in fields if f.get("file", tool["file"]) == tool["file"]
+                ]
+                self.assertEqual(text.count(UNRELEASED), 1 + len(in_file))
 
 
 if __name__ == "__main__":
