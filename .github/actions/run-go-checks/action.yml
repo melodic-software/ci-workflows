@@ -1,0 +1,59 @@
+name: Run Go Checks
+description: >-
+  Run verified Go quality checks (golangci-lint on Linux or Windows, gofmt,
+  go mod tidy -diff, or Windows mingw-w64 race detector toolchain verification).
+
+inputs:
+  mode:
+    description: Check to execute (`golangci-lint`, `gofmt`, `mod-tidy`, or `windows-race-toolchain`).
+    required: true
+  working-directory:
+    description: Repository-relative Go module directory.
+    required: false
+    default: "."
+  config:
+    description: Path relative to working-directory to the golangci-lint v2 config (required for `golangci-lint`).
+    required: false
+    default: ""
+  golangci-lint-bin:
+    description: Absolute path to the verified golangci-lint binary (required for `golangci-lint`).
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Verify config and run golangci-lint (Linux)
+      if: ${{ inputs.mode == 'golangci-lint' && runner.os != 'Windows' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+        GOLANGCI_LINT: ${{ inputs.golangci-lint-bin }}
+      run: bash "$GITHUB_ACTION_PATH/run-golangci.sh"
+
+    - name: Verify config and run golangci-lint (Windows)
+      if: ${{ inputs.mode == 'golangci-lint' && runner.os == 'Windows' }}
+      shell: pwsh
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CONFIG: ${{ inputs.config }}
+        GOLANGCI_LINT: ${{ inputs.golangci-lint-bin }}
+      run: '& "$env:GITHUB_ACTION_PATH/run-golangci.ps1"'
+
+    - name: Check Go formatting
+      if: ${{ inputs.mode == 'gofmt' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bash "$GITHUB_ACTION_PATH/check-gofmt.sh"
+
+    - name: Check module tidiness
+      if: ${{ inputs.mode == 'mod-tidy' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: bash "$GITHUB_ACTION_PATH/check-mod-tidy.sh"
+
+    - name: Verify Windows race detector toolchain
+      if: ${{ inputs.mode == 'windows-race-toolchain' }}
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/verify-windows-race.ps1"'
