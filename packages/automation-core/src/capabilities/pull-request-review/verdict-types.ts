@@ -83,6 +83,8 @@ export interface CodexFallbackInput {
   readonly comments?: readonly CodexCommentInput[] | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  /** Time of the latest base change; empty when there was none, null when it is unknown. */
+  readonly baseChangedAt?: string | null | undefined;
   readonly codeClaudeDisabled?: boolean | undefined;
   readonly securityClaudeDisabled?: boolean | undefined;
   readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;

@@ -17,7 +17,7 @@ import type {
   RepoMainRedBreakdown,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
-import { computeFleetStatus } from "../status/index.mjs";
+import { computeFleetStatus } from "../status/index.ts";
 import {
   analyzeRunnerQueueWait,
   collapseDuplicateReasons,

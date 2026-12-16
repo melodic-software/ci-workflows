@@ -1,5 +1,5 @@
 /**
- * Canonical 7-stage automation lifecycle taxonomy derived from `@melodic-software/automation-core`.
+ * Canonical 7-stage automation lifecycle taxonomy derived from shared capability contracts.
  * Zero I/O, zero dual lane taxonomies, zero legacy retired lane names.
  */
 
@@ -7,7 +7,7 @@ import {
   CAPABILITY_METADATA,
   type CapabilityId,
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
-} from "@melodic-software/automation-core";
+} from "../../shared/contracts/index.ts";
 import { computePercentile } from "../../shared/kpi-rollup.ts";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
@@ -85,7 +85,7 @@ const RAW_LIFECYCLE_STAGES: readonly AutomationLifecycleStageDef[] = [
 for (const stageDef of RAW_LIFECYCLE_STAGES) {
   if (!(stageDef.workflowLane in CAPABILITY_METADATA)) {
     throw new Error(
-      `Lifecycle stage "${stageDef.id}" references unknown automation-core capability "${stageDef.workflowLane}"`,
+      `Lifecycle stage "${stageDef.id}" references unknown capability "${stageDef.workflowLane}"`,
     );
   }
 }
