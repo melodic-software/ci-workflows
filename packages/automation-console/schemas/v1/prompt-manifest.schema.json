@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/prompt-manifest.schema.json",
+  "title": "Automation Capability Prompt Manifest v1",
+  "description": "Metadata contract for co-located capability prompt files (<capability>/<stage>.md).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "capability",
+    "stage",
+    "allowedEffects",
+    "outputSchema",
+    "maxBytes"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "format": "uri"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "capability": {
+      "type": "string",
+      "enum": [
+        "repository-checks",
+        "work-triage",
+        "exploration",
+        "research",
+        "work-implementation",
+        "pull-request-review",
+        "diff-partitioning",
+        "pull-request-unblocking",
+        "pull-request-merging",
+        "work-admission",
+        "code-simplification",
+        "code-tidying",
+        "architecture-scanning",
+        "mutation-testing",
+        "telemetry-analysis"
+      ]
+    },
+    "stage": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "workType": {
+      "type": "string",
+      "enum": [
+        "coding",
+        "security",
+        "review",
+        "triage",
+        "exploration",
+        "research",
+        "architecture",
+        "mutation-testing",
+        "simplification",
+        "tidying",
+        "telemetry",
+        "knowledge-work"
+      ]
+    },
+    "allowedEffects": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "read-only",
+          "comment",
+          "label",
+          "issue-write",
+          "branch-push",
+          "pull-request-write",
+          "merge-queue"
+        ]
+      }
+    },
+    "outputSchema": {
+      "type": "string",
+      "pattern": "^(?:packages/automation-core/src/capabilities/[a-z0-9-]+|schemas/v1)/[a-z0-9][a-z0-9._/-]*\\.json$"
+    },
+    "maxBytes": {
+      "type": "integer",
+      "minimum": 256,
+      "maximum": 3072
+    },
+    "requireRunProvenEvidence": {
+      "type": "boolean"
+    },
+    "allowedTools": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "skills": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "plugins": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

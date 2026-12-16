@@ -443,7 +443,7 @@ jobs:
             run: node --test .github/scripts/*.test.cjs
           - name: Test automation-console unit and architecture suites
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: node --test packages/automation-console/test/*.test.mjs packages/automation-console/test/*.test.ts packages/automation-console/src/*.test.mjs packages/automation-console/src/slices/*/*.test.mjs
+            run: npm --prefix packages/automation-console test
           - name: Type-check automation-console native TypeScript modules
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: npx --no-install tsc --noEmit -p packages/automation-console/tsconfig.json
