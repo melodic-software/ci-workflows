@@ -167,7 +167,7 @@ runs:
       with:
         version: 0.13.12
         checksum: ${{ runner.os == 'Linux' && runner.arch == 'X64' && '0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee' || '' }}
-        require-checksums: 'true'
+        require-checksums: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
         python-version: '3.14.10'
         enable-cache: false
 

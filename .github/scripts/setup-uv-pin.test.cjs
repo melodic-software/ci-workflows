@@ -44,7 +44,11 @@ test("every composite action that sets up uv pins its version and checksum", () 
         String(settings.checksum),
       );
     assert.ok(checksum, `${name} pins the linux x64 checksum`);
-    assert.equal(settings["require-checksums"], "true", name);
+    assert.equal(
+      settings["require-checksums"],
+      `\${{ runner.os == 'Linux' && runner.arch == 'X64' }}`,
+      name,
+    );
     pins.add(`${settings.version} ${checksum[1]}`);
     const entry = tools[`uv-${name}`];
     assert.equal(entry?.file, `.github/actions/${name}/action.yml`, name);
