@@ -24,6 +24,10 @@ export interface ParsedStreamResult {
   readonly resetsAt: string | null;
   readonly stopReasonHint?: StopReason | undefined;
   readonly harnessProblems: readonly string[];
+  /** HTTP status of the API error that ended the run, from its result event. */
+  readonly apiErrorStatus?: number | undefined;
+  /** The run ended while the provider was refusing requests over a limit. */
+  readonly limitRejected?: boolean | undefined;
 }
 
 export interface MutableParseState {
@@ -34,6 +38,8 @@ export interface MutableParseState {
   readonly problems: string[];
   readonly documentCallIds: Set<unknown>;
   documentRefused: boolean;
+  limitRejected: boolean;
+  apiErrorStatus: number | undefined;
   structuredOutput: unknown;
   usage: AgentUsage;
   turnsUsed: number;

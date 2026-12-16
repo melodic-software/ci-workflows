@@ -119,7 +119,7 @@ jobs:
     name: Select Simplify Targets
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -277,10 +277,10 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  publish-simplification:
-    name: Publish Simplification
+  push-simplification:
+    name: Push Simplification
     needs: [select-simplify-targets, simplify-code]
-    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' }}
+    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' && needs.simplify-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -288,11 +288,9 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
-      pr-number: ${{ steps.publish.outputs.pr-number }}
-      branch: ${{ steps.push.outputs.pushed == 'true' && steps.push.outputs.branch || '' }}
-      files-simplified-count: ${{ steps.evaluate.outputs.files-simplified-count || '0' }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-simplify-targets.outputs.traceparent }}
+      pushed: ${{ steps.push.outputs.pushed || 'false' }}
+      branch: ${{ steps.push.outputs.branch }}
+      skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -314,7 +312,6 @@ jobs:
           path: ${{ runner.temp }}/simplify-out
 
       - name: Download exported simplification patch
-        if: ${{ needs.simplify-code.outputs.patch-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.simplify-code.outputs.patch-artifact }}
@@ -343,10 +340,11 @@ jobs:
           command: simplify-code
           config-path: ${{ inputs.config-path }}
           payload-file: ${{ runner.temp }}/simplify-eval-input.json
+          write-summary: 'false'
 
-      - name: Mint OIDC simplification write token
+      - name: Mint OIDC branch push token
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.evaluate.outputs.simplify-should-publish == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ inputs.broker-url }}
@@ -358,7 +356,7 @@ jobs:
 
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ steps.evaluate.outputs.simplify-should-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' && steps.mint.outputs.token != '' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.mint.outputs.token != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.select-simplify-targets.outputs.target-branch }}
@@ -371,13 +369,93 @@ jobs:
           patch-file: ${{ runner.temp }}/simplify-patch/${{ needs.simplify-code.outputs.patch-artifact }}
           enforce-restricted-paths: 'true'
 
+      - name: Revoke branch push lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  publish-simplification:
+    name: Publish Simplification
+    needs: [select-simplify-targets, simplify-code, push-simplification]
+    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      status: ${{ steps.evaluate.outputs.outcome || 'failed' }}
+      pr-number: ${{ steps.publish.outputs.pr-number }}
+      branch: ${{ needs.push-simplification.outputs.pushed == 'true' && needs.push-simplification.outputs.branch || '' }}
+      files-simplified-count: ${{ steps.evaluate.outputs.files-simplified-count || '0' }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.select-simplify-targets.outputs.traceparent }}
+    steps:
+      - name: Check out target revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select-simplify-targets.outputs.head-sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Download simplification structured output
+        if: ${{ needs.simplify-code.outputs.structured-output-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.simplify-code.outputs.structured-output-artifact }}
+          path: ${{ runner.temp }}/simplify-out
+
+      - name: Stage simplify evaluation payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          OUT_DIR: ${{ runner.temp }}/simplify-out
+          OUT_ARTIFACT: ${{ needs.simplify-code.outputs.structured-output-artifact }}
+          PATCH_ARTIFACT: ${{ needs.simplify-code.outputs.patch-artifact }}
+          HEAD_SHA: ${{ needs.select-simplify-targets.outputs.head-sha }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          BASE_BRANCH: ${{ needs.select-simplify-targets.outputs.base-branch }}
+          PR_BODY_FILE: ${{ runner.temp }}/simplify-pr-body.md
+          STICKY_COMMENT_FILE: ${{ runner.temp }}/simplify-sticky.md
+          EVAL_PAYLOAD: ${{ runner.temp }}/simplify-eval-input.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:simplify-eval-payload
+
+      - name: Evaluate simplification output and render briefing
+        id: evaluate
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: simplify-code
+          config-path: ${{ inputs.config-path }}
+          payload-file: ${{ runner.temp }}/simplify-eval-input.json
+
+      - name: Mint OIDC pull-request token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' && needs.push-simplification.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: simplify-code
+          activity: open-pr
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
+
       - name: Publish simplification PR or sticky comment
         id: publish
-        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ (needs.push-simplification.result == 'success' || needs.push-simplification.result == 'skipped') && needs.push-simplification.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
-          PUSHED: ${{ steps.push.outputs.pushed || 'false' }}
+          PUSHED: ${{ needs.push-simplification.outputs.pushed || 'false' }}
           HAS_WRITE_TOKEN: ${{ steps.mint.outputs.token != '' }}
           TARGET_BRANCH: ${{ needs.select-simplify-targets.outputs.target-branch }}
           BASE_BRANCH: ${{ needs.select-simplify-targets.outputs.base-branch }}
@@ -403,7 +481,7 @@ jobs:
 
       - name: Publish simplification trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
@@ -420,7 +498,7 @@ jobs:
           file-stem: simplify-${{ github.run_id }}-${{ github.run_attempt }}
           retention-days: '7'
 
-      - name: Revoke simplification write lane token
+      - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
         timeout-minutes: 1

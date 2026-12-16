@@ -1,29 +1,5 @@
 name: PR Automerge Dependabot
 
-# Canonical caller (the caller owns the trigger, concurrency and the
-# permission grant; a called workflow can only downgrade the caller's grant):
-#
-#     on:
-#       pull_request:
-#     concurrency:
-#       group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
-#       cancel-in-progress: true
-#     permissions: {}
-#     jobs:
-#       pr-automerge-dependabot:
-#         permissions:
-#           contents: write        # enablePullRequestAutoMerge
-#           pull-requests: write   # enable/disable auto-merge on the PR
-#         uses: melodic-software/ci-workflows/.github/workflows/pr-automerge-dependabot.yml@main
-#
-# TRUST: every PR-derived value (dependency names, versions, the metadata
-# JSON) is untrusted. Values reach the script through `env:` only, never a
-# `${{ }}` expansion inside script text. No checkout of the pull request:
-# nothing from it is executed. The standards repository is named by the
-# base commit's source-control.yaml, read through the contents API, and the
-# policy comes from a checkout of standards, so the pull request cannot change
-# either. The gate is the automerge-dependabot composite, reached
-# through `$/`, so it runs at the commit of this workflow the caller calls.
 on:
   workflow_call:
     inputs:
@@ -62,8 +38,8 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
-      contents: write # enablePullRequestAutoMerge requires it.
-      pull-requests: write # Arm or disarm auto-merge; list the PR's commits.
+      contents: write
+      pull-requests: write
     steps:
       - name: Fetch Dependabot metadata
         id: metadata

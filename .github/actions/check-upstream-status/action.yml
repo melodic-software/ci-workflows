@@ -1,0 +1,21 @@
+name: Check Upstream Status
+description: >-
+  Skip a token-spending lane while GitHub Actions or npm package installation
+  lists partial_outage or major_outage on its status page. Fails open on
+  degraded_performance, unreadable status pages, or missing components.
+
+outputs:
+  degraded:
+    description: "`true` when a gated component lists partial_outage or major_outage, otherwise `false`."
+    value: ${{ steps.check.outputs.degraded }}
+  reason:
+    description: "`ok`, `unknown`, or the components in an outage and their statuses."
+    value: ${{ steps.check.outputs.reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check upstream status
+      id: check
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/check-upstream-status.mjs"

@@ -15,6 +15,7 @@ import {
   evaluateCodexFallbackWaitStep,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { readBaseChangedAt } from "./codex-base-change.ts";
 import {
   fetchPrComments,
   type NormalizedComment,
@@ -23,6 +24,7 @@ import {
 import { readPayload } from "./payload.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
+const LATER_THAN_ANY_BASE_CHANGE = "9999-12-31T23:59:59Z";
 
 function writeCommentsFile(
   commentsFile: string,
@@ -138,6 +140,7 @@ export async function handleAwaitCodexFallback(
 
   const owner = repoMatch[1] ?? "";
   const repo = repoMatch[2] ?? "";
+  const readParams = { fetchImpl, apiBaseUrl, owner, repo, prNumber, token };
   const startedAtMs = now();
   const effectiveMaxWaitMs =
     maxWaitMs !== undefined && maxWaitMs >= 0 ? maxWaitMs : DEFAULT_MAX_WAIT_MS;
@@ -148,6 +151,8 @@ export async function handleAwaitCodexFallback(
 
   let comments: NormalizedComment[] = [];
   const localRequestBodies: string[] = [];
+  const canAskAgain = Boolean(payload.isSameRepo);
+  let baseChangedAt: string | null | undefined;
   let requestPostedAtMs: number | null = null;
   let polls = 0;
   let requestsPosted = 0;
@@ -156,14 +161,7 @@ export async function handleAwaitCodexFallback(
 
   while (!done) {
     polls += 1;
-    const fetched = await fetchPrComments({
-      fetchImpl,
-      apiBaseUrl,
-      owner,
-      repo,
-      prNumber,
-      token,
-    });
+    const fetched = await fetchPrComments(readParams);
     if (!fetched.ok) {
       warn(`Could not list PR comments: ${fetched.error}`);
       if (openaiProviderDisabled) {
@@ -196,6 +194,13 @@ export async function handleAwaitCodexFallback(
     }
 
     comments = fetched.comments;
+    if (baseChangedAt === undefined) {
+      baseChangedAt = await readBaseChangedAt(
+        readParams,
+        ctx.payloadFile,
+        warn,
+      );
+    }
 
     if (openaiProviderDisabled) {
       waitReason = "openai-provider-disabled";
@@ -208,7 +213,7 @@ export async function handleAwaitCodexFallback(
         id: -1,
         body,
         created_at: "",
-        updated_at: "",
+        updated_at: LATER_THAN_ANY_BASE_CHANGE,
         user: { id: 0, login: CODEX_REQUEST_AUTHOR_LOGIN, type: "Bot" },
       }));
       const decision = evaluateCodexFallbackWaitStep({
@@ -224,6 +229,7 @@ export async function handleAwaitCodexFallback(
         ...(requestAckGraceMs !== undefined ? { requestAckGraceMs } : {}),
         expectedBotUserId,
         expectedBotLogin,
+        baseChangedAt: canAskAgain ? (baseChangedAt ?? undefined) : undefined,
       });
 
       if (decision.action === "done") {
@@ -261,6 +267,9 @@ export async function handleAwaitCodexFallback(
     }
   }
 
+  if (polls > 1) {
+    await readBaseChangedAt(readParams, ctx.payloadFile, warn);
+  }
   writeCommentsFile(commentsFile, comments);
   return formatWaitResult(waitReason, polls, requestsPosted, comments.length);
 }

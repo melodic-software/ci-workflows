@@ -1,6 +1,6 @@
 /**
  * Raw GitHub pull request check/rollup normalization before delegating to
- * `@melodic-software/automation-core`'s `parseGitHubPrSnapshot`.
+ * `parseGitHubPrSnapshot` in `./contracts/pr-readiness.ts`.
  * Zero Node builtins, zero I/O.
  */
 

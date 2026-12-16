@@ -46,12 +46,13 @@ runs:
       run: |
         set -euo pipefail
         POLICY="$(bash "$GITHUB_ACTION_PATH/policy.sh")" || exit 2
-
-        dir="$(mktemp -d "${RUNNER_TEMP%/}/check-dependabot-policy.XXXXXXXX")"
-        cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" \
-          "$GITHUB_ACTION_PATH/check-dependabot-policy.mjs" \
-          "$GITHUB_ACTION_PATH/policy.schema.json" \
-          "$GITHUB_ACTION_PATH/dependabot-policy.schema.json" "$dir/"
-        npm ci --prefix "$dir" --ignore-scripts --no-audit --no-fund
-        node "$dir/check-dependabot-policy.mjs" --root "$ROOT" --policy "$POLICY" \
+        STANDARDS_DIR="$(dirname "$(dirname "$(dirname "$POLICY")")")"
+        ANALYZER="$STANDARDS_DIR/components/dependabot-policy/dependabot-policy.mjs"
+        if [[ ! -f $ANALYZER ]]; then
+          echo "::error::standards checkout missing components/dependabot-policy/dependabot-policy.mjs" >&2
+          exit 2
+        fi
+        npm ci --prefix "$STANDARDS_DIR/components/runner-policy" --ignore-scripts --no-audit --no-fund
+        npm ci --prefix "$STANDARDS_DIR/components/dependabot-policy" --ignore-scripts --no-audit --no-fund
+        node "$ANALYZER" --root "$ROOT" --policy "$POLICY" \
           --config "$CONFIG" --dependabot "$DEPENDABOT"

@@ -4,6 +4,7 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
@@ -18,19 +19,325 @@ import {
 
 const PINNED_RUFF_VERSION = "0.16.10";
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
+const MIN_RUFF_PYTHON_MINOR = 7;
+const MAX_RUFF_PYTHON_MINOR = 15;
+const MAX_EXTEND_DEPTH = 10;
 
 /**
- * Resolve `ruff` trusted command, preferring synced `.github/standards/ruff/ruff-complexity.toml`
- * when present, or composing `--config <consumer-config> --extend-select C901,PLR0913` when downloaded.
+ * Find the closing index of `delim` (`"""` or `'''`) in `line` starting at `from`, or -1.
+ * @param {string} line
+ * @param {string} delim
+ * @param {number} from
+ */
+function findClosingTripleQuote(line, delim, from) {
+  const escapes = delim === '"""';
+  for (let i = from; i <= line.length - 3; i += 1) {
+    if (escapes && line[i] === "\\") {
+      i += 1;
+      continue;
+    }
+    if (line.startsWith(delim, i)) return i;
+  }
+  return -1;
+}
+
+/**
+ * Advance multiline TOML string state across `line`, returning the still-open triple-quote delimiter or `""`.
+ * @param {string} line
+ * @param {string} openQuote
+ * @returns {string}
+ */
+function advanceMultilineState(line, openQuote) {
+  if (openQuote) {
+    const end = findClosingTripleQuote(line, openQuote, 0);
+    if (end < 0) return openQuote;
+    return advanceMultilineState(line.slice(end + 3), "");
+  }
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === "#") return "";
+    if (ch !== '"' && ch !== "'") continue;
+    const triple = ch.repeat(3);
+    if (line.startsWith(triple, i)) {
+      const end = findClosingTripleQuote(line, triple, i + 3);
+      if (end < 0) return triple;
+      i = end + 2;
+      continue;
+    }
+    const escapes = ch === '"';
+    for (i += 1; i < line.length; i += 1) {
+      if (escapes && line[i] === "\\") {
+        i += 1;
+        continue;
+      }
+      if (line[i] === ch) break;
+    }
+  }
+  return "";
+}
+
+/**
+ * Unescape a TOML basic string (`"..."`) payload.
+ * @param {string} raw
+ */
+function unescapeTomlBasicString(raw) {
+  return raw.replace(/\\(["\\])/gu, "$1");
+}
+
+/**
+ * Parse a TOML bare/quoted/dotted key expression into a normalized dotted path, or `null` if invalid.
+ * @param {string} rawKey
+ * @returns {string | null}
+ */
+function parseTomlKeyPath(rawKey) {
+  const segments = [];
+  let i = 0;
+  while (i < rawKey.length) {
+    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
+    if (i >= rawKey.length) return null;
+    const ch = rawKey[i];
+    if (ch === '"' || ch === "'") {
+      let end = i + 1;
+      while (end < rawKey.length && rawKey[end] !== ch) {
+        if (ch === '"' && rawKey[end] === "\\") end += 1;
+        end += 1;
+      }
+      if (end >= rawKey.length) return null;
+      const body = rawKey.slice(i + 1, end);
+      segments.push(ch === '"' ? unescapeTomlBasicString(body) : body);
+      i = end + 1;
+    } else {
+      const bare = /^[A-Za-z0-9_-]+/u.exec(rawKey.slice(i));
+      if (!bare) return null;
+      segments.push(bare[0]);
+      i += bare[0].length;
+    }
+    while (i < rawKey.length && /\s/u.test(rawKey[i])) i += 1;
+    if (i >= rawKey.length) break;
+    if (rawKey[i] !== ".") return null;
+    i += 1;
+  }
+  return segments.length > 0 ? segments.join(".") : null;
+}
+
+/**
+ * Parse a single-line TOML string literal (`"..."`, `'...'`, `"""..."""`, or `'''...'''`), or `null`.
+ * @param {string} rawValue
+ * @returns {string | null}
+ */
+function parseTomlStringValue(rawValue) {
+  const tripleBasic = /^"""((?:[^"\\]|\\.|"(?!""))*)"""\s*(?:#.*)?$/u.exec(
+    rawValue,
+  );
+  if (tripleBasic) return unescapeTomlBasicString(tripleBasic[1]);
+  const tripleLiteral = /^'''((?:[^']|'(?!''))*)'''\s*(?:#.*)?$/u.exec(
+    rawValue,
+  );
+  if (tripleLiteral) return tripleLiteral[1];
+  const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/u.exec(rawValue);
+  if (basic) return unescapeTomlBasicString(basic[1]);
+  const literal = /^'([^']*)'\s*(?:#.*)?$/u.exec(rawValue);
+  if (literal) return literal[1];
+  return null;
+}
+
+/**
+ * Split a TOML key-value line on its first unquoted `=`, returning `[lhs, rhs]` or `null`.
+ * @param {string} line
+ * @returns {[string, string] | null}
+ */
+function splitTomlAssignment(line) {
+  let quote = "";
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      if (quote === '"' && ch === "\\") {
+        i += 1;
+        continue;
+      }
+      if (ch === quote) quote = "";
+      continue;
+    }
+    if (ch === "#") return null;
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "=") {
+      return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+    }
+  }
+  return null;
+}
+
+/**
+ * Parse a TOML table header (`[...]` or `[[...]]`) into its normalized dotted section name, or `null`.
+ * @param {string} line
+ * @returns {string | null}
+ */
+function parseTomlTableHeader(line) {
+  const match = /^(\[\[?)([\s\S]+?)(\]\]?)\s*(?:#.*)?$/u.exec(line);
+  if (!match || match[1].length !== match[3].length) return null;
+  return parseTomlKeyPath(match[2].trim());
+}
+
+/**
+ * Collect single-line string key-value pairs from TOML `content`, keyed by full normalized dotted path
+ * (e.g. `"project.requires-python"`, `"target-version"`, `"tool.ruff.target-version"`).
+ * @param {string} content
+ * @returns {Map<string, string>}
+ */
+function parseTomlStringEntries(content) {
+  const entries = new Map();
+  let section = "";
+  let openQuote = "";
+  for (const rawLine of content.split(/\r?\n/u)) {
+    if (openQuote) {
+      openQuote = advanceMultilineState(rawLine, openQuote);
+      continue;
+    }
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const header = parseTomlTableHeader(trimmed);
+    if (header !== null) {
+      section = header;
+      continue;
+    }
+    const assignment = splitTomlAssignment(trimmed);
+    if (assignment) {
+      const keyPath = parseTomlKeyPath(assignment[0]);
+      const value = parseTomlStringValue(assignment[1]);
+      if (keyPath !== null && value !== null) {
+        const fullKey = section ? `${section}.${keyPath}` : keyPath;
+        if (!entries.has(fullKey)) entries.set(fullKey, value);
+      }
+    }
+    openQuote = advanceMultilineState(trimmed, "");
+  }
+  return entries;
+}
+
+/**
+ * Derive Ruff's `--target-version` token (e.g. `"py314"`) from `[project].requires-python` in `pyproject.toml`,
+ * returning `""` when absent, non-Python-3, or outside Ruff's supported range.
+ * @param {string} pyprojectContent
+ * @returns {string}
+ */
+export function parseRequiresPythonTargetVersion(pyprojectContent) {
+  const spec =
+    parseTomlStringEntries(pyprojectContent).get("project.requires-python") ??
+    "";
+  if (!spec) return "";
+
+  let lowerMinor = null;
+  for (const clause of spec.split(",")) {
+    const match =
+      /^(>=|>|==|~=)\s*(\d+)(?:\.(\d+))?(?:\.(?:\d+|\*))?(?:[A-Za-z0-9._+-]*)?$/u.exec(
+        clause.trim(),
+      );
+    if (!match) continue;
+    const major = Number(match[2]);
+    if (major !== 3) return "";
+    const minor = match[3] === undefined ? 0 : Number(match[3]);
+    lowerMinor = lowerMinor === null ? minor : Math.max(lowerMinor, minor);
+  }
+  if (
+    lowerMinor === null ||
+    lowerMinor < MIN_RUFF_PYTHON_MINOR ||
+    lowerMinor > MAX_RUFF_PYTHON_MINOR
+  ) {
+    return "";
+  }
+  return `py3${lowerMinor}`;
+}
+
+/**
+ * Read a regular file as UTF-8, returning `null` if missing or not a file.
+ * @param {string} filePath
+ * @returns {string | null}
+ */
+function readRegularFile(filePath) {
+  if (!fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) return null;
+  return fs.readFileSync(filePath, "utf8");
+}
+
+/**
+ * Expand leading `~` and `$VAR` / `${VAR}` / `${VAR:-default}` references in a Ruff `extend` path
+ * using `env`, matching Ruff's `shellexpand` expansion behavior.
+ * @param {string} rawPath
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string}
+ */
+function expandExtendPath(rawPath, env) {
+  let expanded = rawPath;
+  if (expanded === "~" || /^~[/\\]/u.test(expanded)) {
+    const home = env.HOME || env.USERPROFILE || os.homedir();
+    if (home) expanded = `${home}${expanded.slice(1)}`;
+  }
+  return expanded.replace(
+    /\$(?:\{([A-Za-z_][A-Za-z0-9_]*)(?:(:-?)(.*?))?\}|([A-Za-z_][A-Za-z0-9_]*))/gu,
+    (match, braced, op, fallback, bare) => {
+      const name = braced ?? bare;
+      const value = env[name];
+      if (op === ":-") return value ? value : fallback;
+      if (op === "-") return value !== undefined ? value : fallback;
+      return value !== undefined ? value : match;
+    },
+  );
+}
+
+/**
+ * Return true if `configPath` (or any config it `extend`s) explicitly declares `target-version`.
+ * @param {string} configPath
+ * @param {NodeJS.ProcessEnv} env
+ * @param {Set<string>} [visited]
+ * @returns {boolean}
+ */
+function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
+  if (!configPath || visited.size >= MAX_EXTEND_DEPTH) return false;
+  const resolved = path.resolve(configPath);
+  if (visited.has(resolved)) return false;
+  const content = readRegularFile(resolved);
+  if (content === null) return false;
+  visited.add(resolved);
+
+  const prefix =
+    path.basename(resolved) === "pyproject.toml" ? "tool.ruff." : "";
+  const entries = parseTomlStringEntries(content);
+  if (entries.get(`${prefix}target-version`)) return true;
+  const extendRel = entries.get(`${prefix}extend`) ?? "";
+  if (!extendRel) return false;
+  const expandedExtend = expandExtendPath(extendRel, env);
+  return configDeclaresTargetVersion(
+    path.resolve(path.dirname(resolved), expandedExtend),
+    env,
+    visited,
+  );
+}
+
+/**
+ * Resolve `--target-version` from `<rootDir>/pyproject.toml` when `--config` suppresses Ruff's
+ * automatic `requires-python` discovery and the resolved config chain sets no `target-version`.
+ * @param {string} rootDir
+ * @param {string} configPath
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {string}
+ */
+function resolveRuffTargetVersion(rootDir, configPath, env) {
+  if (!configPath) return "";
+  const repoPyproject = path.join(rootDir, "pyproject.toml");
+  if (path.resolve(configPath) === path.resolve(repoPyproject)) return "";
+  if (configDeclaresTargetVersion(configPath, env)) return "";
+  const pyproject = readRegularFile(repoPyproject);
+  return pyproject === null ? "" : parseRequiresPythonTargetVersion(pyproject);
+}
+
+/**
+ * Select the Ruff config path and `--extend-select` codes for `rootDir`.
  * @param {string} rootDir
  * @param {string} standardsDir
- * @param {NodeJS.ProcessEnv} env
  */
-export function resolveRuffInvocation(rootDir, standardsDir, env) {
-  const cmd = hasCommand("ruff", env)
-    ? ["ruff"]
-    : ["uvx", `ruff@${PINNED_RUFF_VERSION}`];
-
+function selectRuffConfig(rootDir, standardsDir) {
   const syncedComplexity = path.join(
     rootDir,
     ".github",
@@ -39,7 +346,7 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
     "ruff-complexity.toml",
   );
   if (fs.existsSync(syncedComplexity)) {
-    return { cmd, configPath: syncedComplexity, extendSelect: [] };
+    return { configPath: syncedComplexity, extendSelect: [] };
   }
 
   const repoRuff = path.join(rootDir, "ruff.toml");
@@ -56,21 +363,18 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
 
   if (fs.existsSync(repoRuff)) {
     return {
-      cmd,
       configPath: repoRuff,
       extendSelect: standardsDir ? [...COMPLEXITY_RULE_CODES] : [],
     };
   }
   if (hasPyprojectRuff) {
     return {
-      cmd,
       configPath: repoPyproject,
       extendSelect: standardsDir ? [...COMPLEXITY_RULE_CODES] : [],
     };
   }
   if (standardsRuff && fs.existsSync(standardsRuff)) {
     return {
-      cmd,
       configPath: standardsRuff,
       extendSelect:
         standardsComplexity && fs.existsSync(standardsComplexity)
@@ -79,22 +383,39 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
     };
   }
   if (standardsComplexity && fs.existsSync(standardsComplexity)) {
-    return { cmd, configPath: standardsComplexity, extendSelect: [] };
+    return { configPath: standardsComplexity, extendSelect: [] };
   }
-  return { cmd, configPath: "", extendSelect: [] };
+  return { configPath: "", extendSelect: [] };
+}
+
+/**
+ * Resolve `ruff` trusted command, preferring synced `.github/standards/ruff/ruff-complexity.toml`
+ * when present, or composing `--config <consumer-config> --extend-select C901,PLR0913` when downloaded.
+ * @param {string} rootDir
+ * @param {string} standardsDir
+ * @param {NodeJS.ProcessEnv} env
+ */
+export function resolveRuffInvocation(rootDir, standardsDir, env) {
+  const cmd = hasCommand("ruff", env)
+    ? ["ruff"]
+    : ["uvx", `ruff@${PINNED_RUFF_VERSION}`];
+  const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
+  const targetVersion = resolveRuffTargetVersion(rootDir, configPath, env);
+  return { cmd, configPath, extendSelect, targetVersion };
 }
 
 /**
  * Execute `ruff check --output-format=json` over `targets` in `cwd`, failing closed on execution/parse errors.
  * @param {string} cwd
  * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[] }} inv
+ * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion?: string }} inv
  * @param {NodeJS.ProcessEnv} env
  */
 function runRuff(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
   const args = [...inv.cmd.slice(1), "check", "--output-format=json"];
   if (inv.configPath) args.push("--config", inv.configPath);
+  if (inv.targetVersion) args.push("--target-version", inv.targetVersion);
   if (inv.extendSelect.length > 0) {
     args.push("--extend-select", inv.extendSelect.join(","));
   }
@@ -116,7 +437,7 @@ function runRuff(cwd, targets, inv, env) {
  */
 export function checkRuff(ctx) {
   const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[] } | null} */
+  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion: string } | null} */
   let inv = null;
   return runFileScopedRatchet({
     tool: "ruff",
