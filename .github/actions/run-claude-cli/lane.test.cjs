@@ -81,8 +81,6 @@ fs.appendFileSync(process.env.FAKE_CALLS, JSON.stringify({ leg, seen, fileComman
   wait: process.env.CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS,
   args: process.argv.slice(2),
   stdin: fs.readFileSync(0, "utf8") }) + "\\n");
-// A process the leg leaves behind: after the leg ends it tries to put a
-// forged lane-class into the step's output file.
 if (process.env.FAKE_STRAGGLE) {
   require("node:child_process").spawn(process.execPath, ["-e", \`
     const fs = require("node:fs");
@@ -100,7 +98,6 @@ if (process.env["FAKE_" + leg + "_SLEEP"]) {
   if (process.env.FAKE_SURVIVED) fs.writeFileSync(process.env.FAKE_SURVIVED, "");
 }
 process.stdout.write(fs.readFileSync(process.env["FAKE_" + leg], "utf8"));
-// A CLI that prints its events, then waits until the leg timeout kills it.
 if (process.env["FAKE_" + leg + "_HANG"]) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
 }
