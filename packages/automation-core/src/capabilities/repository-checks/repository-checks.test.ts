@@ -17,6 +17,10 @@ import {
   evaluateStaticAnalysisRatchet,
   parseAstGrepJsonFindings,
   parseGolangciJsonFindings,
+  parseHadolintJsonFindings,
+  parseTombiGithubFindings,
+  parseTyConciseFindings,
+  parseYamllintParsableFindings,
   scanBytesForBidiUnicode,
   scanRepositoryEntriesForBidiUnicode,
 } from "./index.ts";
@@ -894,4 +898,65 @@ test("static-analysis parsers handle ast-grep and golangci and checks-summary co
   });
   assert.equal(summary.outcome, "failure");
   assert.deepEqual(summary.failedChecks, ["ast-grep"]);
+});
+
+test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs", () => {
+  const tyFindings = parseTyConciseFindings(
+    "/repo/src/app.py:12:5: error[invalid-return-type] expected str, found int\nFound 1 diagnostic\n",
+    "/repo",
+  );
+  assert.equal(tyFindings.length, 1);
+  assert.deepEqual(tyFindings[0], {
+    tool: "ty",
+    file: "src/app.py",
+    line: 12,
+    code: "invalid-return-type",
+    message: "expected str, found int",
+  });
+
+  const hadolintFindings = parseHadolintJsonFindings(
+    JSON.stringify([
+      {
+        file: "/repo/Dockerfile",
+        line: 4,
+        code: "DL3006",
+        message: "Always tag the version of an image explicitly",
+      },
+    ]),
+    "/repo",
+  );
+  assert.equal(hadolintFindings.length, 1);
+  assert.deepEqual(hadolintFindings[0], {
+    tool: "hadolint",
+    file: "Dockerfile",
+    line: 4,
+    code: "DL3006",
+    message: "Always tag the version of an image explicitly",
+  });
+
+  const yamlFindings = parseYamllintParsableFindings(
+    '/repo/.github/config.yaml:8:1: [error] duplication of key "a" (key-duplicates)\n',
+    "/repo",
+  );
+  assert.equal(yamlFindings.length, 1);
+  assert.deepEqual(yamlFindings[0], {
+    tool: "yamllint",
+    file: ".github/config.yaml",
+    line: 8,
+    code: "key-duplicates",
+    message: 'duplication of key "a"',
+  });
+
+  const tombiFindings = parseTombiGithubFindings(
+    "::error file=/repo/pyproject.toml,line=3,endLine=3,title=tombi (syntax/expected-bracket-end)::/repo/pyproject.toml:3:5: expected ']'\n",
+    "/repo",
+  );
+  assert.equal(tombiFindings.length, 1);
+  assert.deepEqual(tombiFindings[0], {
+    tool: "tombi",
+    file: "pyproject.toml",
+    line: 3,
+    code: "syntax/expected-bracket-end",
+    message: "/repo/pyproject.toml:3:5: expected ']'",
+  });
 });
