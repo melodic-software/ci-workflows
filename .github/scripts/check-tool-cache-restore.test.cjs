@@ -29,7 +29,7 @@ function runs(stepName, context) {
       JSON.stringify(`refs/heads/${context.defaultBranch}`),
     )
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
-    .replace(/inputs\.cache-hit/gu, JSON.stringify("false"))
+    .replace(/inputs\.cache-hit/gu, JSON.stringify(context.cacheHit ?? "false"))
     .replace(
       "startsWith(github.event_name, 'pull_request')",
       String(context.event.startsWith("pull_request")),
@@ -73,6 +73,19 @@ test("the shared tool cache is saved only on the default branch or a schedule", 
   assert.equal(save("pull_request", "refs/pull/7/merge"), false);
   assert.equal(save("pull_request_target", "refs/heads/main"), false);
   assert.equal(save("push", "refs/heads/feature"), false);
+});
+
+test("an exact cache hit is not saved again", () => {
+  assert.equal(
+    runs(SAVE, {
+      mode: "save",
+      event: "push",
+      ref: "refs/heads/main",
+      defaultBranch: "main",
+      cacheHit: "true",
+    }),
+    false,
+  );
 });
 
 test("save mode never restores", () => {
