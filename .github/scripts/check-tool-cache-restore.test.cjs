@@ -73,6 +73,13 @@ test("the shared tool cache is saved only on the default branch or a schedule", 
   assert.equal(save("pull_request", "refs/pull/7/merge"), false);
   assert.equal(save("pull_request_target", "refs/heads/main"), false);
   assert.equal(save("push", "refs/heads/feature"), false);
+  assert.equal(save("workflow_dispatch", "refs/heads/main"), true);
+  assert.equal(save("pull_request_review", "refs/heads/main"), false);
+  assert.equal(
+    save("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
+    false,
+  );
+  assert.equal(save("workflow_dispatch", "refs/heads/feature"), false);
 });
 
 test("an exact cache hit is not saved again", () => {
@@ -92,6 +99,18 @@ test("save mode never restores", () => {
   assert.equal(
     runs(RESTORE, {
       mode: "save",
+      event: "push",
+      ref: "refs/heads/main",
+      defaultBranch: "main",
+    }),
+    false,
+  );
+});
+
+test("restore mode never saves", () => {
+  assert.equal(
+    runs(SAVE, {
+      mode: "restore",
       event: "push",
       ref: "refs/heads/main",
       defaultBranch: "main",
