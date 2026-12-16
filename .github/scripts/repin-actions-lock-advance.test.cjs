@@ -16,6 +16,11 @@ const lockChanges = path.join(
   "repin-actions-lock",
   "lock-changes.cjs",
 );
+const officialTags = path.join(
+  actionsDir,
+  "repin-actions-lock",
+  "official-tags.cjs",
+);
 
 const LOCK = ".github/workflows/actions.lock";
 const WORKFLOW = ".github/workflows/bump.yml";
@@ -138,7 +143,7 @@ function simulateGitHubApi() {
   if (!process.argv.includes("--path-as-is")) {
     fs.appendFileSync(process.env.API_LOG, "curl may normalize the path\n");
   }
-  const { releases, repositories, suites, compares, actionFiles, branches } =
+  const { releases, repositories, runs, compares, actionFiles, branches } =
     JSON.parse(process.env.GITHUB_API);
   const reply = (value, found) => {
     if (value === "down") process.exit(28);
@@ -152,7 +157,7 @@ function simulateGitHubApi() {
   const release = /^(.+?\/.+?)\/releases\/tags\/(.+)$/u.exec(
     url.slice(api.length),
   );
-  const checks = /^(.+?\/.+?)\/commits\/([0-9a-f]{40})\/check-suites\?/u.exec(
+  const checks = /^(.+?\/.+?)\/actions\/runs\?head_sha=([0-9a-f]{40})&/u.exec(
     url.slice(api.length),
   );
   if (release) {
@@ -217,16 +222,21 @@ function simulateGitHubApi() {
   }
   if (checks) {
     const [, repository, commit] = checks;
-    const value = suites[`${repository} ${commit}`] ?? suites[repository] ?? [];
+    const value = runs[`${repository} ${commit}`] ?? runs[repository] ?? [];
     if (value === "down") process.exit(28);
     const page = Number(/[?&]page=(\d+)/u.exec(url)[1]);
     const shown = page === 1 ? value : [];
     return reply(null, {
       total_count: value.length,
-      check_suites: shown.map((suite) =>
-        typeof suite === "string"
-          ? { created_at: suite, head_branch: "main" }
-          : suite,
+      workflow_runs: shown.map((run) =>
+        typeof run === "string"
+          ? {
+              created_at: run,
+              event: "push",
+              head_branch: "main",
+              head_repository: { id: repositories[repository]?.id ?? 7 },
+            }
+          : run,
       ),
     });
   }
@@ -265,7 +275,7 @@ const ciDeclares = (uses) => ({
 function simulatedApi(
   dir,
   apiLog,
-  { releases, repositories, suites, compares, actionFiles, branches } = {},
+  { releases, repositories, runs, compares, actionFiles, branches } = {},
 ) {
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
@@ -284,10 +294,10 @@ function simulatedApi(
       compares: compares ?? {},
       actionFiles: actionFiles ?? {},
       branches: branches ?? {},
-      suites: {
+      runs: {
         "actions/checkout": checked(30 * DAY),
         "github/codeql-action": checked(30 * DAY),
-        ...suites,
+        ...runs,
       },
     }),
   };
@@ -327,10 +337,11 @@ function advance(
     rewritten = {},
     releases = {},
     repositories = {},
-    suites = {},
+    runs = {},
     compares = {},
     actionFiles = {},
     branches = {},
+    failOfficialCommand,
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
@@ -383,6 +394,11 @@ function advance(
   const output = path.join(dir, "output");
   fs.writeFileSync(log, "");
   fs.writeFileSync(output, "");
+  const preload = path.join(dir, "fail-official-command.cjs");
+  fs.writeFileSync(
+    preload,
+    `if (process.argv[1]?.endsWith("official-tags.cjs") && process.argv[2] === ${JSON.stringify(failOfficialCommand ?? null)}) process.exit(1);\n`,
+  );
   const result = spawnSync("bash", [relockScript], {
     cwd: target,
     encoding: "utf8",
@@ -391,7 +407,7 @@ function advance(
       ...simulatedApi(dir, apiLog, {
         releases,
         repositories,
-        suites,
+        runs,
         compares,
         actionFiles: {
           [`${CI_REPOSITORY}/.github/actions/bump-versions`]: actionFile(
@@ -409,6 +425,7 @@ function advance(
       RELOCK_LOCK_BIN: binary,
       RELOCK_SHOW_DETAILS: String(showDetails),
       RELOCK_OFFICIAL_POLICY: policy ?? "",
+      ...(failOfficialCommand ? { NODE_OPTIONS: `--require ${preload}` } : {}),
       ...GITHUB_ENV,
       SIMULATION: JSON.stringify({
         renderLock: renderLock.toString(),
@@ -740,6 +757,18 @@ test("an official action whose tag moved advances to the tag's commit, lightweig
     result.output,
     "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
   );
+});
+
+test("an advanced lock whose kinds cannot be read fails the step and reports only that it changed", (t) => {
+  const result = advanceOfficial(
+    t,
+    { [CLAUDE]: OLD },
+    { failOfficialCommand: "kinds" },
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /could not tell which kinds of entry advanced/u);
+  assert.equal(result.output, "changed=true\n");
+  assert.notEqual(result.after, result.before);
 });
 
 test("an official action whose tag did not move never runs the tool", (t) => {
@@ -1142,7 +1171,7 @@ test("a mutable release counts only once GitHub first checked its commit as long
   const old = {
     "actions/checkout v7.0.1": published(180 * DAY, { immutable: false }),
   };
-  for (const [suites, status, stays, message] of [
+  for (const [runs, status, stays, message] of [
     [{ "actions/checkout": checked(MINUTE) }, 0, true, /^::notice::/mu],
     [
       { "actions/checkout": [] },
@@ -1168,7 +1197,7 @@ test("a mutable release counts only once GitHub first checked its commit as long
       null,
     ],
   ]) {
-    const result = advanceOfficial(t, {}, { releases: old, suites });
+    const result = advanceOfficial(t, {}, { releases: old, runs });
     assert.equal(result.status, status, result.stderr);
     if (message) assert.match(result.stderr, message);
     assert.equal(
@@ -1180,7 +1209,7 @@ test("a mutable release counts only once GitHub first checked its commit as long
   }
 });
 
-test("an immutable release counts without a check suite", (t) => {
+test("an immutable release counts without a push run", (t) => {
   const result = advanceOfficial(
     t,
     {},
@@ -1188,7 +1217,7 @@ test("an immutable release counts without a check suite", (t) => {
       releases: {
         "actions/checkout v7.0.1": published(4 * DAY, { immutable: true }),
       },
-      suites: { "actions/checkout": [] },
+      runs: { "actions/checkout": [] },
     },
   );
   assert.equal(result.status, 0, result.stderr);
@@ -1199,7 +1228,7 @@ test("an immutable release counts without a check suite", (t) => {
     ),
   );
   assert.ok(
-    !result.api.some((url) => url.includes("check-suites")),
+    !result.api.some((url) => url.includes("check-runs")),
     result.api.join("\n"),
   );
 });
@@ -1388,7 +1417,7 @@ test("an official tag that moved back to an older commit stays and fails the ste
   );
 });
 
-test("a check suite dates a mutable release only for a commit on the default or a protected releases branch", (t) => {
+test("a push run dates a mutable release only for a commit on the default or a protected releases branch", (t) => {
   const target = commits["actions/checkout"];
   const fork = { [`actions/checkout ${target}...main`]: "diverged" };
   const onRelease = {
@@ -1417,31 +1446,81 @@ test("a check suite dates a mutable release only for a commit on the default or 
   }
 });
 
-test("a check suite from a branch other than the default or releases/* does not date the commit", (t) => {
-  const suites = (branch) => ({
-    "actions/checkout": [
-      {
-        created_at: new Date(Date.now() - 30 * DAY).toISOString(),
-        head_branch: branch,
-      },
-      {
-        created_at: new Date(Date.now() - MINUTE).toISOString(),
-        head_branch: "main",
-      },
-    ],
+test("only a push run of the publisher's own default or protected releases/* branch dates the commit", (t) => {
+  const run = (age, rest) => ({
+    created_at: new Date(Date.now() - age).toISOString(),
+    event: "push",
+    head_branch: "main",
+    head_repository: { id: 7 },
+    ...rest,
   });
-  const fork = advanceOfficial(t, {}, { suites: suites("fork-branch") });
-  assert.equal(fork.status, 0, fork.stderr);
-  assert.match(fork.stderr, /^::notice::/mu);
-  assert.equal(fork.after, renderLock(officialLock({ [CI]: NEW })));
-  const released = advanceOfficial(t, {}, { suites: suites("releases/v7") });
-  assert.equal(released.status, 0, released.stderr);
-  assert.equal(
-    released.after,
-    renderLock(
-      officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }),
-    ),
-  );
+  const protection = { "actions/checkout": { "releases/v7": false } };
+  for (const [name, old, branches, moves] of [
+    [
+      "a fork pull request on its own main",
+      { event: "pull_request", head_repository: { id: 99 } },
+      {},
+      false,
+    ],
+    ["a fork pull_request_target", { event: "pull_request_target" }, {}, false],
+    [
+      "a push from another repository",
+      { head_repository: { id: 99 } },
+      {},
+      false,
+    ],
+    ["a run with no head repository", { head_repository: null }, {}, false],
+    ["a tag push", { head_branch: "v7" }, {}, false],
+    ["a push to a feature branch", { head_branch: "feature" }, {}, false],
+    [
+      "a push to an unprotected releases branch",
+      { head_branch: "releases/v7" },
+      protection,
+      false,
+    ],
+    [
+      "a push to a protected releases branch",
+      { head_branch: "releases/v7" },
+      { "actions/checkout": { "releases/v7": true } },
+      true,
+    ],
+    ["a push to the default branch", {}, {}, true],
+  ]) {
+    const result = advanceOfficial(
+      t,
+      {},
+      {
+        branches,
+        runs: { "actions/checkout": [run(30 * DAY, old), run(MINUTE)] },
+      },
+    );
+    assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+    if (!moves) assert.match(result.stderr, /^::notice::/mu, name);
+    assert.equal(
+      result.after,
+      renderLock(
+        officialLock(
+          moves
+            ? { [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }
+            : { [CI]: NEW },
+        ),
+      ),
+      name,
+    );
+  }
+});
+
+test("official-tags.cjs checks the policy alone, and refuses an unknown command", () => {
+  const dir = makeTemporaryDirectory("official-tags-commands-");
+  const bad = path.join(dir, "bad.json");
+  fs.writeFileSync(bad, "{}");
+  const run = (...args) =>
+    spawnSync(process.execPath, [officialTags, ...args], { encoding: "utf8" });
+  assert.equal(run("check", POLICY).status, 0);
+  assert.notEqual(run("check", bad).status, 0);
+  const unknown = run("frobnicate", POLICY);
+  assert.equal(unknown.status, 2);
+  assert.match(unknown.stderr, /unknown command frobnicate/u);
 });
 
 test("ci-workflows uses are read from the target copy without its links", (t) => {

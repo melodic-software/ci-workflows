@@ -107,8 +107,8 @@ moved_tag() {
 live_checkout="$(moved_tag actions/checkout v7 "$old_checkout")"
 live_cache="$(moved_tag actions/cache v4 "$old_cache")"
 moved_tag dependabot/fetch-metadata v2 "$old_fetch_metadata" >/dev/null
-[[ "$(gh api "repos/actions/cache/commits/$live_cache/check-suites" --jq .total_count)" == 0 ]] ||
-  fail "actions/cache@v4 must name a commit no check suite dates, got a check suite on $live_cache"
+[[ "$(gh api "repos/actions/cache/actions/runs?head_sha=$live_cache" --jq '[.workflow_runs[] | select(.event == "push")] | length')" == 0 ]] ||
+  fail "actions/cache@v4 must name a commit no push run dates, got a push run on $live_cache"
 
 cd "$target"
 advance() {
@@ -125,15 +125,15 @@ expect_output() {
   diff <(printf '%s\n' "$@") "$tmp/output" || fail "unexpected outputs"
 }
 
-! advance 2>"$tmp/errors" || fail "an official action no check suite dates must fail the step"
+! advance 2>"$tmp/errors" || fail "an official action no push run dates must fail the step"
 grep -q "^::error::An official action stays as committed" "$tmp/errors" ||
-  fail "the official action no check suite dates was not reported"
+  fail "the official action no push run dates was not reported"
 expect_output changed=true ci-workflows-advanced=true official-advanced=true
 ! grep -q "$old_ci_workflows" "$lock" || fail "melodic-software/ci-workflows@main did not advance"
 new_ci_workflows="$(sed -n "/^    'melodic-software\/ci-workflows@main':/,/commit:/s/.*sha1-\(.*\)'/\1/p" "$lock")"
 diff <(sed -e "s/$old_ci_workflows/$new_ci_workflows/" -e "s/$old_checkout/$live_checkout/" "$tmp/before") "$lock" ||
   fail "advance changed more than the ci-workflows and actions/checkout commits"
-echo "ci-workflows advanced to $new_ci_workflows and actions/checkout@v7 to $live_checkout; actions/cache@v4 stayed at $old_cache, as no check suite dates $live_cache, and dependabot/fetch-metadata@v2 at $old_fetch_metadata"
+echo "ci-workflows advanced to $new_ci_workflows and actions/checkout@v7 to $live_checkout; actions/cache@v4 stayed at $old_cache, as no push run dates $live_cache, and dependabot/fetch-metadata@v2 at $old_fetch_metadata"
 
 other_branch="$(moved_tag actions/checkout v6.1.0 "$live_checkout")"
 sed -e "s/$live_checkout/$other_branch/" -e "s/$new_ci_workflows/$old_ci_workflows/" "$lock" >"$tmp/off-tag"

@@ -94,20 +94,24 @@ prepare_tool() {
 
 report_advance() {
   local name
+  {
+    echo changed
+    if [[ -z "$policy" ]]; then
+      echo ci-workflows-advanced
+    elif official_tags kinds "$policy" "$scratch/committed" "$scratch/complete" "$repository" \
+      >"$scratch/kinds"; then
+      sed 's/$/-advanced/' -- "$scratch/kinds"
+    else
+      printf 'relock.sh: could not tell which kinds of entry advanced\n' >&2
+      : >"$scratch/unreported"
+    fi
+  } >"$scratch/report" || die 1 "could not record what advanced"
   while IFS= read -r name; do
     grep -qxF -- "$name" "$scratch/reported" || {
       emit_output "$name" true
       printf '%s\n' "$name" >>"$scratch/reported"
     }
-  done < <(
-    echo changed
-    if [[ -z "$policy" ]]; then
-      echo ci-workflows-advanced
-    else
-      official_tags kinds "$policy" "$scratch/committed" "$scratch/complete" "$repository" |
-        sed 's/$/-advanced/'
-    fi
-  )
+  done <"$scratch/report"
 }
 
 # Only a run without --relock keeps the locked commit of every other branch and partial version:
@@ -182,7 +186,7 @@ classify_official() {
   ! grep -q '^wait' "$scratch/classes" ||
     echo "::notice::An official action's release, or the commit it names, is younger than the policy's wait. Its entry moves on a later run." >&2
   if grep -q '^stuck' "$scratch/classes"; then
-    echo "::error::An official action stays as committed: no published release names the commit its tag names, no check suite dates that commit, or its repository is not the one the lock records. A person has to check it." >&2
+    echo "::error::An official action stays as committed: no published release names the commit its tag names, no push to its default or a protected releases/* branch dates that commit, or its repository is not the one the lock records. A person has to check it." >&2
     failed=1
   fi
 }
@@ -253,6 +257,7 @@ run_advance() {
   [[ -z "$policy" ]] || advance_official
 
   ! cmp -s -- "$scratch/committed" "$lockfile" || emit_output changed false
+  [[ ! -e "$scratch/unreported" ]] || failed=1
   return "$failed"
 }
 

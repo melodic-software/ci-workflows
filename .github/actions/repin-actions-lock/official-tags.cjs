@@ -10,7 +10,7 @@ const FOLLOWED_OWNERS = ["actions", "anthropics", "github"];
 const ATTEMPTS = 3;
 const LOOKUP_TIMEOUT_MS = 20_000;
 const DAY_MS = 86_400_000;
-const SUITE_PAGES = 10;
+const PAGES = 10;
 
 /**
  * Whose tags the lock follows, and how long a release waits first. An owner needs both a place in
@@ -223,8 +223,7 @@ function ancestryProblem({ repository }, old, next) {
 }
 
 /**
- * Whether `commit` is on the publisher's default branch or a releases/* branch. A check suite can
- * also come from a fork's pull request, so only such a commit's suites date the publisher's hold.
+ * Whether `commit` is on the publisher's default branch or a protected releases/* branch now.
  */
 function onReleaseBranch(repository, commit) {
   const reaches = (branch) =>
@@ -239,7 +238,7 @@ function onReleaseBranch(repository, commit) {
     `the release branches of ${repository}`,
   );
   return refs
-    .slice(0, SUITE_PAGES)
+    .slice(0, PAGES)
     .map(({ ref }) => ref.slice("refs/heads/".length))
     .some((branch) => protectedBranch(repository, branch) && reaches(branch));
 }
@@ -253,13 +252,23 @@ function protectedBranch(repository, branch) {
   );
 }
 
-/** Whether a check suite ran for a push to the default branch or a releases/* branch. */
-function releaseSuite(repository, branch) {
-  const { default_branch: main } = apiJson(
+/**
+ * Whether a workflow run came from a push to the publisher's own default or protected releases/*
+ * branch. A fork's pull request runs under the fork's repository and any branch name it chose.
+ */
+function releasePush(repository, run) {
+  const { id, default_branch: main } = apiJson(
     `repos/${repository}`,
     `the repository ${repository}`,
   );
-  return branch === main || /^releases\/[^/]+$/u.test(branch ?? "");
+  const branch = run.head_branch ?? "";
+  return (
+    run.event === "push" &&
+    run.head_repository?.id === id &&
+    (branch === main ||
+      (/^releases\/[^/]+$/u.test(branch) &&
+        protectedBranch(repository, branch)))
+  );
 }
 
 const USES = /(?:^|[\s{,-])uses:\s*["']?([^"'\s#,}]+)/gmu;
@@ -367,23 +376,20 @@ function usesProblem(entry, old, next, { root, workflows } = {}) {
     : "its uses are not what its action file declares at that commit";
 }
 
-/**
- * When GitHub first ran checks on `commit` for the default or a releases/* branch, which the
- * publisher cannot set, or null with none. A fork's pull request runs under its own branch name.
- */
-function firstChecked(repository, commit) {
+/** When GitHub, not the publisher, first ran a workflow for a push of `commit`, or null with none. */
+function firstPushed(repository, commit) {
   let first = null;
-  for (let page = 1; page <= SUITE_PAGES; page += 1) {
-    const { total_count: total, check_suites: suites } = apiJson(
-      `repos/${repository}/commits/${commit}/check-suites?per_page=100&page=${page}`,
-      `the check suites of ${repository}`,
+  for (let page = 1; page <= PAGES; page += 1) {
+    const { total_count: total, workflow_runs: runs } = apiJson(
+      `repos/${repository}/actions/runs?head_sha=${commit}&per_page=100&page=${page}`,
+      `the workflow runs of ${repository}`,
     );
-    for (const { created_at: created, head_branch: branch } of suites) {
-      if (!releaseSuite(repository, branch)) continue;
-      const time = Date.parse(created);
+    for (const run of runs) {
+      if (!releasePush(repository, run)) continue;
+      const time = Date.parse(run.created_at);
       if (first === null || time < first) first = time;
     }
-    if (suites.length === 0 || page * 100 >= total) break;
+    if (runs.length === 0 || page * 100 >= total) break;
   }
   return first;
 }
@@ -392,7 +398,7 @@ function firstChecked(repository, commit) {
  * Whether the commit an official tag names must stay out of the lock for now: `wait` clears by
  * itself, `stuck` needs a person. The release of a tag that moves dates its first commit, so it
  * counts only when immutable. A release that is not immutable can be moved to any commit, so its
- * date counts only once the commit's first check suite is as old as the wait.
+ * date counts only once the commit's first push run is as old as the wait.
  */
 function holdOf({ repository, ref, waitMs }) {
   const target = tagTarget({ repository, ref });
@@ -412,9 +418,11 @@ function holdOf({ repository, ref, waitMs }) {
   const mutable = releases.some((release) => release.immutable !== true);
   const dated = mutable && waitMs > 0;
   if (dated && !onReleaseBranch(repository, target)) {
-    return { stuck: "its commit is on no default or releases/* branch" };
+    return {
+      stuck: "its commit is on no default or protected releases/* branch",
+    };
   }
-  const checked = dated ? firstChecked(repository, target) : null;
+  const checked = dated ? firstPushed(repository, target) : null;
   const counted = releases.filter(
     (release) =>
       release.immutable === true ||
@@ -423,7 +431,7 @@ function holdOf({ repository, ref, waitMs }) {
   );
   if (counted.length === 0) {
     return checked === null
-      ? { stuck: "no check suite dates its commit" }
+      ? { stuck: "no push run dates its commit" }
       : { wait: "its commit is younger than the policy's wait" };
   }
   const youngest = Math.max(
@@ -505,14 +513,22 @@ function advancedKinds(policy, beforeFile, afterFile, repository) {
 if (require.main === module) {
   const [command, policyFile, ...rest] = process.argv.slice(2);
   const policy = readPolicy(policyFile);
-  if (command === "classify") process.exitCode = classify(rest[0], policy);
-  if (command === "kinds") advancedKinds(policy, ...rest);
-  if (command === "pending") pending(rest[0], policy, rest.slice(1));
-  if (command === "pattern") {
+  if (command === "check") {
+    process.exitCode = 0;
+  } else if (command === "classify") {
+    process.exitCode = classify(rest[0], policy);
+  } else if (command === "kinds") {
+    advancedKinds(policy, ...rest);
+  } else if (command === "pending") {
+    pending(rest[0], policy, rest.slice(1));
+  } else if (command === "pattern") {
     const [lockFile, ...keys] = rest;
     console.log(
       usesPattern(withHolders(keys, readLock(lockFile).dependencies)),
     );
+  } else {
+    console.error(`official-tags.cjs: unknown command ${command}`);
+    process.exitCode = 2;
   }
 }
 
