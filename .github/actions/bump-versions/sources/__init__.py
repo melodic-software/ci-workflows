@@ -60,4 +60,12 @@ def author_dated() -> frozenset[str]:
 
 reload()
 
-__all__ = ["SOURCES", "Release", "SourceType", "author_dated", "load_sources", "reload", "source_type"]
+__all__ = [
+    "SOURCES",
+    "Release",
+    "SourceType",
+    "author_dated",
+    "load_sources",
+    "reload",
+    "source_type",
+]

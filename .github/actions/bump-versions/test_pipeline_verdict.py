@@ -131,7 +131,9 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
                 else:
                     self.assertEqual(armed, [])
                     self.assertFalse(pin["autoMerge"])
-                    self.assertEqual(pin["detail"], f"waits for {waiting} on {sha[:12]}")
+                    self.assertEqual(
+                        pin["detail"], f"waits for {waiting} on {sha[:12]}"
+                    )
 
 
 if __name__ == "__main__":
