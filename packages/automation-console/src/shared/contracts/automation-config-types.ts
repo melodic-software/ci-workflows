@@ -18,12 +18,7 @@ export const DEFAULT_CONFIG_PATH = "automation.json";
 export type PipelineExecutionMode = "parallel" | "sync";
 export type RatchetMode = "off" | "warn" | "error";
 export type StageMode =
-  | "off"
-  | "advisory"
-  | "enforcing"
-  | "deterministic"
-  | "tiered"
-  | "llm";
+  "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
 
 export interface Rejection {
   readonly path: string;
