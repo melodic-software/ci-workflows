@@ -11,17 +11,26 @@ function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function writeTurnCaps(
+function writeStages(
   dir: string,
-  caps: Readonly<Record<string, number>>,
+  stages: Readonly<Record<string, object>>,
 ): void {
-  const stages = Object.fromEntries(
-    Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }]),
-  );
   writeFileSync(
     path.join(dir, "automation.json"),
     JSON.stringify({ schemaVersion: 1, execution: { stages } }),
     "utf8",
+  );
+}
+
+function writeTurnCaps(
+  dir: string,
+  caps: Readonly<Record<string, number>>,
+): void {
+  writeStages(
+    dir,
+    Object.fromEntries(
+      Object.entries(caps).map(([stage, maxTurns]) => [stage, { maxTurns }]),
+    ),
   );
 }
 
@@ -123,3 +132,62 @@ for (const [name, prepare] of [
     }
   });
 }
+
+test("loadWorkspaceConfig reads the workspace config only when workspace overrides are allowed", () => {
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeTurnCaps(tmp, { "code-review": 40 });
+    const capWith = (allowWorkspaceOverride: boolean) => {
+      const { config, source } = loadWorkspaceConfig({
+        workspaceDir: tmp,
+        configPath: "automation.json",
+        allowWorkspaceOverride,
+      });
+      return [source, config.execution.stages["code-review"]?.maxTurns];
+    };
+    assert.deepEqual(capWith(true), ["automation.json", 40]);
+    assert.deepEqual(capWith(false), ["defaults", 20]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("commands ignore the workspace config when workspace overrides are off, including inside a batch step that asks for them", async () => {
+  const tmp = makeTempDir("automation-turn-caps-");
+  try {
+    writeStages(tmp, { "code-review": { maxTurns: 40, provider: "codex" } });
+    const run = async (command: string, allowWorkspaceOverride: boolean) =>
+      (
+        await executeCommandAsync({
+          command,
+          workspaceDir: tmp,
+          stage: "code-review",
+          allowWorkspaceOverride,
+        })
+      ).outputs;
+    const batchCap = async (allowWorkspaceOverride: boolean) =>
+      (
+        await executeCommandAsync({
+          command: "batch",
+          workspaceDir: tmp,
+          allowWorkspaceOverride,
+          payload: [
+            {
+              id: "cfg",
+              command: "resolve-config",
+              stage: "code-review",
+              allowWorkspaceOverride: true,
+            },
+          ],
+        })
+      ).outputs["max-turns"];
+    assert.equal((await run("resolve-config", true))["max-turns"], "40");
+    assert.equal((await run("resolve-config", false))["max-turns"], "20");
+    assert.equal((await run("resolve-adapter", true)).provider, "openai");
+    assert.notEqual((await run("resolve-adapter", false)).provider, "openai");
+    assert.equal(await batchCap(true), "40");
+    assert.equal(await batchCap(false), "20");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -279,7 +279,7 @@ export function loadWorkspaceConfig(
   const { workspaceDir } = ctx;
   const configPath = ctx.configPath || DEFAULT_CONFIG_PATH;
   const candidates =
-    configPath && configPath !== DEFAULT_CONFIG_PATH
+    configPath !== DEFAULT_CONFIG_PATH
       ? [configPath]
       : [...CONFIG_PROBE_CANDIDATES];
   let resolvedPath = "";
