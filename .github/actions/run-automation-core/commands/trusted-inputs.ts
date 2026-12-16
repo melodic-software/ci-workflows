@@ -2,7 +2,7 @@
  * Input checks for `invoke-agent-adapter` runs that take prompts only from trusted bundled defaults.
  */
 
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { parsePluginDirs } from "./adapter-payload.ts";
@@ -27,8 +27,8 @@ export function runsTrustedOnly(
 
 /**
  * Returns the run's plugin folders. A trusted-only run gets each folder as the agent's CLI would
- * resolve it, from `workingDir` and through links, and refuses one that is missing or that names
- * or resolves to a place inside the checkout or above it.
+ * resolve it, from `workingDir` and through links, and refuses one that is not an existing folder
+ * or that names or resolves to a place inside or above the checkout or the working directory.
  */
 export function pluginDirsForRun(
   ctx: TrustContext,
@@ -39,20 +39,27 @@ export function pluginDirsForRun(
   if (!runsTrustedOnly(ctx, payload)) {
     return requested;
   }
-  const checkout = [
-    path.resolve(ctx.workspaceDir),
-    realpathSync.native(ctx.workspaceDir),
-  ];
+  const agentRoots = [ctx.workspaceDir, workingDir].flatMap((dir) => [
+    path.resolve(dir),
+    realpathSync.native(dir),
+  ]);
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
     let resolved: string;
     try {
       resolved = realpathSync.native(named);
-    } catch {
-      throw new Error(`trusted-only plugin-dirs entry must exist: ${dir}`);
+    } catch (error) {
+      throw new Error(
+        `trusted-only plugin-dirs entry must exist (${(error as NodeJS.ErrnoException).code}): ${dir}`,
+      );
+    }
+    if (!statSync(resolved).isDirectory()) {
+      throw new Error(
+        `trusted-only plugin-dirs entry must be a folder: ${dir}`,
+      );
     }
     if (
-      checkout.some((root) =>
+      agentRoots.some((root) =>
         [named, resolved].some(
           (candidate) =>
             liesInside(root, candidate) || liesInside(candidate, root),
@@ -60,7 +67,7 @@ export function pluginDirsForRun(
       )
     ) {
       throw new Error(
-        `trusted-only plugin-dirs entry must not overlap the checkout: ${dir}`,
+        `trusted-only plugin-dirs entry must not overlap the checkout or working directory: ${dir}`,
       );
     }
     return resolved;
