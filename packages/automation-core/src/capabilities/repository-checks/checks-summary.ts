@@ -29,6 +29,10 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "knip",
   "vulture",
   "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+  "tombi",
 ]);
 
 export interface EvaluateChecksOutcomeParams {

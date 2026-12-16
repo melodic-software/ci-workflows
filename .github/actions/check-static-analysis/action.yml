@@ -1,15 +1,17 @@
 name: Check Static Analysis
 description: >-
   Run org-wide static-analysis tools (`osv-scanner`, `biome`, 22-family `ruff`,
-  `knip`, `vulture`, `ast-grep`, or `golangci`) individually or batched in a
-  single pass with fleet-safe auto-activation and shrinking-ratchet enforcement
-  via `@melodic-software/automation-core`.
+  `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, or
+  `tombi`) individually or batched in a single pass with fleet-safe
+  auto-activation and shrinking-ratchet enforcement via
+  `@melodic-software/automation-core`.
 
 inputs:
   tool:
     description: >-
       Single static-analysis tool to run (`osv-scanner`, `biome`, `ruff`,
-      `knip`, `vulture`, `ast-grep`, or `golangci`).
+      `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`,
+      or `tombi`).
     required: false
     default: ''
   tools:

@@ -591,3 +591,46 @@ test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to emp
     /checks\.ratchets\.bidiUnicodeExclude/u,
   );
 });
+
+test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknown tools", () => {
+  const configured = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      languages: ["python", "dockerfile", "yaml", "toml"],
+      tools: ["ty", "hadolint", "yamllint", "tombi"],
+      staticAnalysis: {
+        mode: "advisory",
+        tools: {
+          ty: { enabled: true, mode: "enforcing" },
+          hadolint: { enabled: false },
+          yamllint: { mode: "auto" },
+          tombi: { enabled: true, mode: "advisory" },
+          biome: { includePlugins: false },
+        },
+      },
+    },
+  });
+  assert.equal(configured.checks.staticAnalysis?.mode, "advisory");
+  assert.equal(configured.checks.staticAnalysis?.tools?.ty?.mode, "enforcing");
+  assert.equal(
+    configured.checks.staticAnalysis?.tools?.hadolint?.enabled,
+    false,
+  );
+  assert.equal(
+    configured.checks.staticAnalysis?.tools?.biome?.includePlugins,
+    false,
+  );
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          staticAnalysis: {
+            tools: { "not-a-tool": { enabled: false } },
+          },
+        },
+      }),
+    /checks\.staticAnalysis\.tools\.not-a-tool/u,
+  );
+});

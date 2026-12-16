@@ -92,9 +92,25 @@ export interface ArchitectureScanningConfig {
   readonly sealPublicKey?: string | undefined;
 }
 
+export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
+
+export interface StaticAnalysisToolConfig {
+  readonly enabled?: boolean | undefined;
+  readonly mode?: StaticAnalysisMode | undefined;
+  readonly includePlugins?: boolean | undefined;
+}
+
+export interface StaticAnalysisChecksConfig {
+  readonly mode?: StaticAnalysisMode | undefined;
+  readonly tools?:
+    | Readonly<Record<string, StaticAnalysisToolConfig>>
+    | undefined;
+}
+
 export interface ChecksConfig {
   readonly languages: readonly string[];
   readonly tools: readonly string[];
+  readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly mutation?: MutationTestingConfig | undefined;
   readonly mutationTesting?: MutationTestingConfig | undefined;
