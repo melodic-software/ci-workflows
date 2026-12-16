@@ -97,6 +97,7 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
     .map((thread) => {
       const first = thread.comments?.nodes?.[0];
       const authorLogin = first?.author?.login || "";
+      const botLogin = baseBotLogin(authorLogin);
       const authorIsBot = first?.author?.__typename === "Bot";
       return {
         id: thread.id,
@@ -105,7 +106,9 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
         authorLogin,
         authorIsBot,
         autoResolvable:
-          authorIsBot && configuredBots.has(baseBotLogin(authorLogin)),
+          authorIsBot &&
+          configuredBots.has(botLogin) &&
+          !MARKER_BOTS.has(botLogin),
         body: first?.body || "",
       };
     });

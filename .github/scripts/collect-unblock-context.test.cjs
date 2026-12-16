@@ -228,6 +228,19 @@ test("filterUnresolvedThreads marks autoResolvable only for configured bots and 
   );
 });
 
+test("filterUnresolvedThreads never lets the lane close our own bots' threads", () => {
+  const configuredBots = new Set(["github-actions"]);
+  const comment = {
+    author: { __typename: "Bot", login: "github-actions" },
+    body: "workflow notice",
+  };
+  const [thread] = filterUnresolvedThreads(
+    [{ id: "T_1", isResolved: false, comments: { nodes: [comment] } }],
+    { configuredBots, feedbackBots: configuredBots },
+  );
+  assert.equal(thread.autoResolvable, false);
+});
+
 test("selectLatestChangesRequestedReviews keeps only active trusted changes-requested reviews and caps at 5", () => {
   const feedbackBots = new Set(["github-actions"]);
   const findings = selectLatestChangesRequestedReviews(
