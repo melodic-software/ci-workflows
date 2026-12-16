@@ -209,6 +209,7 @@ async function handleEmitTelemetry(
         ? "cancellation"
         : taskResult;
   const fallbackReason = stringField(payload.fallbackReason).trim();
+  const baseRef = stringField(payload.baseRef).trim();
   const handoffReason = stringField(payload.handoffReason).trim();
   const lifecycleStatus: LifecycleEventStatus =
     stageOutcome === "success" || stageOutcome === "skip"
@@ -275,6 +276,7 @@ async function handleEmitTelemetry(
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
       ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+      ...(baseRef ? { baseRef } : {}),
       runId,
       runAttempt,
     },

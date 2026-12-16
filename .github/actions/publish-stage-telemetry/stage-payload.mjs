@@ -205,6 +205,10 @@ export function buildTelemetryPayload(env) {
   if (env.ENTITY_ID) {
     payload.entityId = env.ENTITY_ID;
   }
+  const baseRef = (env.TELEMETRY_BASE_REF || "").trim();
+  if (baseRef) {
+    payload.baseRef = baseRef;
+  }
   assignTelemetryContextFields(payload, env);
   if (env.CREDENTIAL) {
     payload.credentialSecretName = env.CREDENTIAL;

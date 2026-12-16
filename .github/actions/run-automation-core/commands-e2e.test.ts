@@ -457,6 +457,7 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
         repository: "melodic-software/ci-workflows",
         entityKind: "pr",
         entityId: "42",
+        baseRef: "main",
         taskResult: "success",
         model: "claude-opus-5-5",
         inputTokens: 120,
@@ -483,6 +484,10 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
     assert.equal(
       (firstEvent.dispatchMetadata as Record<string, unknown>).legId,
       "p01-primary",
+    );
+    assert.equal(
+      (firstEvent.dispatchMetadata as Record<string, unknown>).baseRef,
+      "main",
     );
     assert.equal(
       validateLifecycle(firstEvent),

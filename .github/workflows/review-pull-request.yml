@@ -150,6 +150,7 @@ jobs:
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
+      base-ref: ${{ steps.fetch.outputs.base-ref }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
@@ -272,9 +273,6 @@ jobs:
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
-          EVENT_HAS_PR: ${{ github.event.pull_request != null }}
-          EVENT_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
-          EVENT_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
@@ -759,6 +757,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr-number }}
           HEAD_SHA: ${{ needs.resolve-pr-context.outputs.head-sha }}
           CTX_RESULT: ${{ needs.resolve-pr-context.result }}
+          REVIEWED_BASE_REF: ${{ needs.resolve-pr-context.outputs.base-ref }}
           REDUCED_JSON: ${{ steps.reduce.outputs.result-json }}
           COVERAGE_MODE: ${{ needs.resolve-pr-context.outputs.coverage-mode }}
           PARTITION_COUNT: ${{ needs.resolve-pr-context.outputs.partition-count }}
@@ -826,6 +825,7 @@ jobs:
       runner: ${{ inputs.control-runner }}
       pr-number: ${{ inputs.pr-number }}
       head-sha: ${{ needs.resolve-pr-context.outputs.head-sha }}
+      base-ref: ${{ needs.resolve-pr-context.outputs.base-ref }}
       pipeline-outcome: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
       verify-hold: ${{ needs.publish-pipeline-verdict.outputs.verify-hold }}
       merge-enabled: ${{ needs.resolve-pr-context.outputs.merge-enabled }}

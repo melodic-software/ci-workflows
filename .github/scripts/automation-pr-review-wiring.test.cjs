@@ -83,6 +83,7 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
       setOutput: (k, v) => {
         outputs[k] = v;
       },
+      exportVariable: () => {},
       setFailed: () => {},
     },
     env: {
@@ -165,6 +166,7 @@ async function fetchMetaWithClosingIssues(
   const warnings = [];
   const infos = [];
   const { payload, ...eventVars } = eventEnv;
+  const outputs = {};
   const env = {
     PR_NUMBER: "7",
     HEAD_SHA: "a".repeat(40),
@@ -196,7 +198,9 @@ async function fetchMetaWithClosingIssues(
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload },
     core: {
-      setOutput: () => {},
+      setOutput: (key, value) => {
+        outputs[key] = value;
+      },
       info: (msg) => infos.push(msg),
       warning: (msg) => warnings.push(msg),
     },
@@ -204,6 +208,7 @@ async function fetchMetaWithClosingIssues(
   });
   return {
     meta: JSON.parse(fs.readFileSync(env.META_FILE, "utf8")),
+    outputs,
     warnings,
     infos,
     metaFile: env.META_FILE,
@@ -500,7 +505,11 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
     await prOps.publishPrVerdict({
       github: {},
       context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput: () => {}, setFailed: (msg) => failed.push(msg) },
+      core: {
+        setOutput: () => {},
+        exportVariable: () => {},
+        setFailed: (msg) => failed.push(msg),
+      },
       env: {
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
@@ -543,7 +552,43 @@ test("the metadata and verdict steps compare the event's base branch, which the 
   }
 });
 
-async function publishForBase(t, eventBase, liveBase) {
+test("the review run records the base branch it checked and passes it to the merge job", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  assert.equal(
+    jobs["resolve-pr-context"].outputs["base-ref"],
+    `\${{ steps.fetch.outputs.base-ref }}`,
+  );
+  const { steps } = jobs["publish-pipeline-verdict"];
+  assert.equal(
+    steps.find((s) => s.id === "publish").env.REVIEWED_BASE_REF,
+    `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
+  );
+  const publishIndex = steps.findIndex((s) => s.id === "publish");
+  const telemetryIndex = steps.findIndex((s) => s.id === "emit-telemetry");
+  assert.ok(publishIndex >= 0 && telemetryIndex > publishIndex);
+  assert.equal(steps[telemetryIndex].env?.TELEMETRY_BASE_REF, undefined);
+  const fetchEnv = jobs["resolve-pr-context"].steps.find(
+    (s) => s.id === "fetch",
+  ).env;
+  for (const key of [
+    "EVENT_HAS_PR",
+    "EVENT_HEAD_REPO_FULL_NAME",
+    "EVENT_HEAD_REPO_ID",
+  ]) {
+    assert.equal(fetchEnv[key], undefined, key);
+  }
+  assert.equal(
+    jobs["merge-pull-request"].with["base-ref"],
+    `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
+  );
+});
+
+async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "publish-base-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
@@ -551,6 +596,7 @@ async function publishForBase(t, eventBase, liveBase) {
   fs.writeFileSync(commentOut, "verdict");
   const writes = [];
   const outputs = {};
+  const exported = {};
   const failed = [];
   await prOps.publishPrVerdict({
     github: {
@@ -580,6 +626,9 @@ async function publishForBase(t, eventBase, liveBase) {
       setOutput: (key, value) => {
         outputs[key] = value;
       },
+      exportVariable: (key, value) => {
+        exported[key] = value;
+      },
       setFailed: (msg) => failed.push(msg),
       info: () => {},
       warning: () => {},
@@ -595,9 +644,10 @@ async function publishForBase(t, eventBase, liveBase) {
       }),
       COMMENTS_FILE: path.join(tmpDir, "none.json"),
       COMMENT_OUT: commentOut,
+      ...extraEnv,
     },
   });
-  return { writes, outputs, failed };
+  return { writes, outputs, exported, failed };
 }
 
 test("publishPrVerdict fails without writing when the event names another base branch", async (t) => {
@@ -620,9 +670,14 @@ test("publishPrVerdict fails without writing when the event names another base b
 });
 
 test("publishPrVerdict publishes when the event's base branch is still current", async (t) => {
-  const { writes, outputs, failed } = await publishForBase(t, "main", "main");
+  const { writes, outputs, exported, failed } = await publishForBase(
+    t,
+    "main",
+    "main",
+  );
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
+  assert.deepEqual(exported, { TELEMETRY_BASE_REF: "main" });
   assert.deepEqual(failed, []);
 });
 
@@ -633,6 +688,22 @@ test("publishPrVerdict publishes when the run has no pull request event", async 
   assert.deepEqual(failed, []);
 });
 
+test("publishPrVerdict checks a dispatched run against the base branch its review read", async (t) => {
+  const dispatched = (reviewedBase, liveBase) =>
+    publishForBase(t, null, liveBase, { REVIEWED_BASE_REF: reviewedBase });
+  const moved = await dispatched("feat/parent", "main");
+  assert.deepEqual(moved.writes, []);
+  assert.equal(moved.outputs["pipeline-outcome"], "fail");
+  assert.match(moved.failed[0], /base branch of #7 changed/u);
+  assert.deepEqual(moved.exported, {});
+  const current = await dispatched("main", "main");
+  assert.equal(current.outputs["pipeline-outcome"], "pass");
+  assert.deepEqual(current.exported, { TELEMETRY_BASE_REF: "main" });
+  const unknown = await dispatched("", "main");
+  assert.deepEqual(unknown.exported, { TELEMETRY_BASE_REF: "" });
+  assert.equal(unknown.outputs["pipeline-outcome"], "pass");
+});
+
 const fetchMetaForBase = (
   t,
   eventHasPr,
@@ -641,7 +712,6 @@ const fetchMetaForBase = (
   extra = {},
 ) =>
   fetchMetaWithClosingIssues(t, closingIssues([]), "PR body", liveBaseRef, {
-    EVENT_HAS_PR: eventHasPr,
     payload:
       eventHasPr === "true"
         ? { pull_request: { base: { ref: eventBaseRef } } }
@@ -679,7 +749,13 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
     ["true", "feat/parent", "feat/parent"],
     ["false", "", "feat/parent"],
   ]) {
-    const { meta } = await fetchMetaForBase(t, eventHasPr, eventBase, liveBase);
+    const { meta, outputs } = await fetchMetaForBase(
+      t,
+      eventHasPr,
+      eventBase,
+      liveBase,
+    );
     assert.equal(meta.baseRef, liveBase);
+    assert.equal(outputs["base-ref"], liveBase);
   }
 });

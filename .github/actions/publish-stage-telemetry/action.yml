@@ -5,7 +5,8 @@ description: >-
   When `credential` names a Claude secret it also writes the leg's lane-outcome
   record (docs/lane-outcome.md) as an annotation, unless the job's environment
   sets `LANE_RECORD` to `false`, which a job whose report-lane-outcome step
-  already writes the record does.
+  already writes the record does. A `TELEMETRY_BASE_REF` value in the job's
+  environment is recorded as the lifecycle record's `dispatchMetadata.baseRef`.
 
 inputs:
   pipeline-name:
