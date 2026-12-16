@@ -54,6 +54,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       banEnvScripts: "error",
       maxIfOperators: 0,
       maxWorkflowInputs: 0,
+      maxWorkflowInputsByFile: {},
       maxActionInputs: 0,
       zeroWorkflowComments: "off",
       maxWorkflowLines: 0,

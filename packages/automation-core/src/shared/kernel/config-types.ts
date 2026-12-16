@@ -56,6 +56,7 @@ export interface ChecksRatchetsConfig {
   readonly banEnvScripts?: RatchetMode;
   readonly maxIfOperators?: number;
   readonly maxWorkflowInputs?: number;
+  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
   readonly maxActionInputs?: number;
   readonly zeroWorkflowComments?: RatchetMode;
   readonly maxWorkflowLines?: number;

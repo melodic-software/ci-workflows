@@ -67,6 +67,36 @@ function parseContextBudgetsKb(
   return merged;
 }
 
+function parseMaxWorkflowInputsByFile(
+  raw: unknown,
+  rejections: Rejection[],
+): Readonly<Record<string, number>> {
+  if (raw === undefined) {
+    return {};
+  }
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "checks.ratchets.maxWorkflowInputsByFile",
+      message: "Expected object mapping workflow paths to integer input limits",
+      code: "invalid-object",
+    });
+    return {};
+  }
+  const limits: Record<string, number> = {};
+  for (const [file, value] of Object.entries(raw)) {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${file}`,
+        message: "Expected positive integer input limit",
+        code: "invalid-integer",
+      });
+      continue;
+    }
+    limits[file] = value;
+  }
+  return limits;
+}
+
 /**
  * Parse `checks.ratchets` into canonical `ResolvedAutomationConfig["checks"]["ratchets"]`.
  */
@@ -186,6 +216,10 @@ export function parseRatchetConfig(
     ) ??
     defaults.maxWorkflowInputs ??
     0;
+  const maxWorkflowInputsByFile = parseMaxWorkflowInputsByFile(
+    raw.maxWorkflowInputsByFile,
+    rejections,
+  );
   const maxActionInputs =
     readOptionalPositiveInt(
       raw,
@@ -228,6 +262,7 @@ export function parseRatchetConfig(
     banEnvScripts,
     maxIfOperators,
     maxWorkflowInputs,
+    maxWorkflowInputsByFile,
     maxActionInputs,
     zeroWorkflowComments,
     maxWorkflowLines,

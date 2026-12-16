@@ -74,6 +74,7 @@ export interface PolicyRatchetConfigInput {
   readonly banEnvScripts?: "off" | "warn" | "error";
   readonly maxIfOperators?: number;
   readonly maxWorkflowInputs?: number;
+  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
   readonly maxActionInputs?: number;
   readonly zeroWorkflowComments?: "off" | "warn" | "error";
   readonly maxWorkflowLines?: number;
@@ -91,6 +92,7 @@ export interface ResolvedPolicyRatchetSettings {
   readonly banEnvScripts: "off" | "warn" | "error";
   readonly maxIfOperators: number;
   readonly maxWorkflowInputs: number;
+  readonly maxWorkflowInputsByFile: Readonly<Record<string, number>>;
   readonly maxActionInputs: number;
   readonly zeroWorkflowComments: "off" | "warn" | "error";
   readonly maxWorkflowLines: number;
@@ -144,6 +146,9 @@ export function resolvePolicyRatchetSettings(
       overrides?.maxIfOperators ?? DEFAULT_RATCHETS.maxIfOperators,
     maxWorkflowInputs:
       overrides?.maxWorkflowInputs ?? DEFAULT_RATCHETS.maxWorkflowInputs,
+    maxWorkflowInputsByFile:
+      overrides?.maxWorkflowInputsByFile ??
+      DEFAULT_RATCHETS.maxWorkflowInputsByFile,
     maxActionInputs:
       overrides?.maxActionInputs ?? DEFAULT_RATCHETS.maxActionInputs,
     zeroWorkflowComments:
@@ -207,12 +212,14 @@ function collectMonotonicEvaluationPairs(
         files,
         ratchets.maxWorkflowInputs,
         ratchets.maxActionInputs,
+        ratchets.maxWorkflowInputsByFile,
       ),
       baseFiles
         ? evaluateWorkflowAndActionInputs(
             baseFiles,
             ratchets.maxWorkflowInputs,
             ratchets.maxActionInputs,
+            ratchets.maxWorkflowInputsByFile,
           )
         : null,
     ],
