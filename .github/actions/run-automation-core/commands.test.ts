@@ -334,3 +334,106 @@ test("loadPrVerdictArtifacts extracts winning leg judgeProvenance from lifecycle
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("loadPrVerdictArtifacts matches judgeProvenance to the winning artifact attempt when a retry omits readable output", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "pr-verdict-attempt-"));
+  try {
+    const outDir = path.join(tmp, "out");
+    const otelDir = path.join(tmp, "otel");
+    mkdirSync(outDir, { recursive: true });
+    for (const dirName of [
+      "automation-otel-code-review-p01-primary-1",
+      "automation-otel-code-review-p01-primary-2",
+      "automation-otel-spec-verify-spec-verify-primary-1",
+      "automation-otel-spec-verify-spec-verify-primary-2",
+    ]) {
+      mkdirSync(path.join(otelDir, dirName), { recursive: true });
+    }
+
+    writeFileSync(
+      path.join(
+        outDir,
+        "automation-structured-output-code-review-p01-primary-1.json",
+      ),
+      JSON.stringify({ verdict: "pass", findings: [] }),
+    );
+    writeFileSync(
+      path.join(
+        outDir,
+        "automation-structured-output-code-review-p01-primary-2.json",
+      ),
+      "{broken-retry-output",
+    );
+    writeFileSync(
+      path.join(
+        outDir,
+        "automation-structured-output-spec-verify-spec-verify-primary-1.json",
+      ),
+      JSON.stringify({ verdict: "pass", criteria_checked: [] }),
+    );
+
+    const writeOtel = (
+      dirName: string,
+      catalogChar: string,
+      model: string,
+      rubricChar: string,
+    ) => {
+      writeFileSync(
+        path.join(otelDir, dirName, "lifecycle-event.v1.jsonl"),
+        JSON.stringify({
+          dispatchMetadata: {
+            judgeProvenance: {
+              catalogSha: catalogChar.repeat(40),
+              resolvedModelId: model,
+              rubricHash: rubricChar.repeat(64),
+            },
+          },
+        }),
+      );
+    };
+
+    writeOtel(
+      "automation-otel-code-review-p01-primary-1",
+      "1",
+      "attempt-1-code-model",
+      "2",
+    );
+    writeOtel(
+      "automation-otel-code-review-p01-primary-2",
+      "9",
+      "attempt-2-failed-retry",
+      "8",
+    );
+    writeOtel(
+      "automation-otel-spec-verify-spec-verify-primary-1",
+      "3",
+      "attempt-1-spec-model",
+      "4",
+    );
+    writeOtel(
+      "automation-otel-spec-verify-spec-verify-primary-2",
+      "7",
+      "attempt-2-spec-retry",
+      "6",
+    );
+
+    const loaded = loadPrVerdictArtifacts({
+      partitions: [{ id: "01", partitionId: "partition-01" }],
+      outputsDir: outDir,
+      otelDir,
+      runAttempt: "2",
+    });
+    assert.deepEqual(loaded.judgeProvenanceByStage?.["code-review"], {
+      catalogSha: "1".repeat(40),
+      resolvedModelId: "attempt-1-code-model",
+      rubricHash: "2".repeat(64),
+    });
+    assert.deepEqual(loaded.judgeProvenanceByStage?.["spec-verify"], {
+      catalogSha: "3".repeat(40),
+      resolvedModelId: "attempt-1-spec-model",
+      rubricHash: "4".repeat(64),
+    });
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

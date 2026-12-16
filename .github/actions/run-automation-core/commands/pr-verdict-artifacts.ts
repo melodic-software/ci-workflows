@@ -69,40 +69,68 @@ function readLegRecordFromDir(
   };
 }
 
+interface CollectedOtelRecords {
+  readonly latestByLeg: Record<string, LegRecord>;
+  readonly byLegAttempt: ReadonlyMap<string, LegRecord>;
+}
+
 function collectOtelRecords(
   otelEntries: readonly string[],
   otelDir: string,
   maxAttempt: number,
   pattern: RegExp,
-): Record<string, LegRecord> {
-  const latest: Record<string, LegRecord> = {};
+): CollectedOtelRecords {
+  const latestByLeg: Record<string, LegRecord> = {};
+  const byLegAttempt = new Map<string, LegRecord>();
   for (const entry of otelEntries) {
     const match = pattern.exec(entry);
     if (!match) continue;
     const leg = match[1] ?? "";
     const attempt = Number.parseInt(match[2] ?? "0", 10);
-    if (attempt > maxAttempt || attempt < (latest[leg]?.attempt ?? 0)) {
-      continue;
+    if (attempt > maxAttempt) continue;
+    const record = readLegRecordFromDir(path.join(otelDir, entry), attempt);
+    byLegAttempt.set(`${leg}#${String(attempt)}`, record);
+    if (attempt >= (latestByLeg[leg]?.attempt ?? 0)) {
+      latestByLeg[leg] = record;
     }
-    latest[leg] = readLegRecordFromDir(path.join(otelDir, entry), attempt);
   }
-  return latest;
+  return { latestByLeg, byLegAttempt };
 }
 
-function pickLegJudgeProvenance(
-  records: Record<string, LegRecord>,
-  winningLeg: string,
-  fallbackOrder: readonly string[],
-): StickyJudgeProvenance | undefined {
-  if (winningLeg && records[winningLeg]?.judgeProvenance !== undefined) {
-    return records[winningLeg].judgeProvenance;
+function readWinningStructuredOutput<T>(
+  outputFiles: readonly string[],
+  outputsDir: string,
+  maxAttempt: number,
+  pattern: RegExp,
+  priorities: Readonly<Record<string, number>>,
+): { readonly leg: string; readonly attempt: number; readonly data: T } | null {
+  const matches: {
+    file: string;
+    leg: string;
+    attempt: number;
+    prio: number;
+  }[] = [];
+  for (const file of outputFiles) {
+    const match = pattern.exec(file);
+    if (!match) continue;
+    const attempt = Number.parseInt(match[2] ?? "0", 10);
+    if (attempt > maxAttempt) continue;
+    const leg = match[1] ?? "";
+    matches.push({ file, leg, attempt, prio: priorities[leg] ?? 0 });
   }
-  for (const leg of fallbackOrder) {
-    if (records[leg]?.judgeProvenance !== undefined) {
-      return records[leg].judgeProvenance;
-    }
+  matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
+  for (const match of matches) {
+    try {
+      return {
+        leg: match.leg,
+        attempt: match.attempt,
+        data: JSON.parse(
+          readFileSync(path.join(outputsDir, match.file), "utf8"),
+        ) as T,
+      };
+    } catch {}
   }
-  return undefined;
+  return null;
 }
 
 function findBlockingClass(classes: readonly string[]): string | undefined {
@@ -202,188 +230,93 @@ export function loadPrVerdictArtifacts(params: {
     otelDir && existsSync(otelDir) ? readdirSync(otelDir) : [];
   const maxAttempt = Number.parseInt(runAttempt, 10) || Number.MAX_SAFE_INTEGER;
 
-  const pickWinningPartitionLeg = (stage: string, id: string) => {
-    const escapedStage = stage.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const pattern = new RegExp(
-      `^automation-structured-output-${escapedStage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)\\.json$`,
-      "u",
-    );
-    const matches: {
-      file: string;
-      leg: string;
-      attempt: number;
-      prio: number;
-    }[] = [];
-    for (const file of outputFiles) {
-      const match = pattern.exec(file);
-      if (!match) continue;
-      const attempt = Number.parseInt(match[2] ?? "0", 10);
-      if (attempt > maxAttempt) continue;
-      const leg = match[1] ?? "api-key";
-      matches.push({ file, leg, attempt, prio: LEG_PRIORITY[leg] ?? 0 });
-    }
-    matches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
-    for (const match of matches) {
-      try {
-        return {
-          leg: match.leg,
-          data: JSON.parse(
-            readFileSync(path.join(outputsDir, match.file), "utf8"),
-          ) as PartitionReviewData,
-        };
-      } catch {}
-    }
-    return null;
-  };
-
-  const collectPartitionOtel = (
-    stage: string,
-    id: string,
-    legGroup: string,
-  ): Record<string, LegRecord> => {
-    const escapedStage = stage.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    const escapedId = String(id).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-    return collectOtelRecords(
-      otelEntries,
-      otelDir,
-      maxAttempt,
-      new RegExp(
-        `^automation-otel-${escapedStage}-p${escapedId}-(${legGroup})-(\\d+)$`,
-        "u",
-      ),
-    );
-  };
-
-  const pickPartitionFailureClass = (
-    stage: string,
-    id: string,
-  ): string | null => {
-    const latest = collectPartitionOtel(stage, id, "fallback|primary");
-    if (partitions.length < 2) {
-      const classes = Object.values(latest).map((leg) => leg.failureClass);
-      return findBlockingClass(classes) ?? null;
-    }
-    return resolvePartitionFailureClass(
-      latest.primary,
-      latest.fallback,
-      maxAttempt,
-    );
-  };
-
-  const codeVerdictsByPartition: Record<string, PartitionVerdictEntry | null> =
-    {};
-  const securityVerdictsByPartition: Record<
-    string,
-    PartitionVerdictEntry | null
-  > = {};
-  const codePartitionFailureClasses: Record<string, string | null> = {};
-  const securityPartitionFailureClasses: Record<string, string | null> = {};
+  const escapeRegex = (value: string): string =>
+    value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const judgeProvenanceByStage: Partial<
     Record<JudgedStageKey, StickyJudgeProvenance>
   > = {};
 
-  for (const part of partitions) {
-    codeVerdictsByPartition[part.partitionId] = pickWinningPartitionLeg(
-      "code-review",
-      part.id,
-    );
-    securityVerdictsByPartition[part.partitionId] = pickWinningPartitionLeg(
-      "security-review",
-      part.id,
-    );
-    const codeFc = pickPartitionFailureClass("code-review", part.id);
-    if (codeFc !== null) codePartitionFailureClasses[part.partitionId] = codeFc;
-    const secFc = pickPartitionFailureClass("security-review", part.id);
-    if (secFc !== null) {
-      securityPartitionFailureClasses[part.partitionId] = secFc;
-    }
-  }
-  const stageConfigs: readonly [
-    "code-review" | "security-review",
-    Record<string, PartitionVerdictEntry | null>,
-  ][] = [
-    ["code-review", codeVerdictsByPartition],
-    ["security-review", securityVerdictsByPartition],
-  ];
-  for (const [stageKey, verdictsByPart] of stageConfigs) {
+  const loadPartitionStage = (stage: "code-review" | "security-review") => {
+    const escapedStage = escapeRegex(stage);
+    const verdicts: Record<string, PartitionVerdictEntry | null> = {};
+    const failureClasses: Record<string, string | null> = {};
     for (const part of partitions) {
-      const entry = verdictsByPart[part.partitionId];
-      if (!entry) continue;
-      const jp = pickLegJudgeProvenance(
-        collectPartitionOtel(
-          stageKey,
-          part.id,
-          "fallback|primary|subscription|api-key",
+      const escapedId = escapeRegex(part.id);
+      const picked = readWinningStructuredOutput<PartitionReviewData>(
+        outputFiles,
+        outputsDir,
+        maxAttempt,
+        new RegExp(
+          `^automation-structured-output-${escapedStage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)\\.json$`,
+          "u",
         ),
-        entry.leg ?? "",
-        ["fallback", "primary", "subscription", "api-key"],
+        LEG_PRIORITY,
       );
-      if (jp !== undefined) {
-        judgeProvenanceByStage[stageKey] = jp;
-        break;
+      verdicts[part.partitionId] = picked
+        ? { leg: picked.leg, data: picked.data }
+        : null;
+      const otel = collectOtelRecords(
+        otelEntries,
+        otelDir,
+        maxAttempt,
+        new RegExp(
+          `^automation-otel-${escapedStage}-p${escapedId}-(fallback|primary|subscription|api-key)-(\\d+)$`,
+          "u",
+        ),
+      );
+      const { primary, fallback } = otel.latestByLeg;
+      const fc =
+        partitions.length < 2
+          ? (findBlockingClass(
+              [primary, fallback].flatMap((leg) =>
+                leg ? [leg.failureClass] : [],
+              ),
+            ) ?? null)
+          : resolvePartitionFailureClass(primary, fallback, maxAttempt);
+      if (fc !== null) failureClasses[part.partitionId] = fc;
+      if (
+        picked?.leg &&
+        picked.attempt > 0 &&
+        judgeProvenanceByStage[stage] === undefined
+      ) {
+        const jp = otel.byLegAttempt.get(
+          `${picked.leg}#${String(picked.attempt)}`,
+        )?.judgeProvenance;
+        if (jp !== undefined) judgeProvenanceByStage[stage] = jp;
       }
     }
-  }
+    return { verdicts, failureClasses };
+  };
 
-  let specArtifactData: SpecArtifactData | null = null;
-  let winningSpecLeg = "";
-  const specMatches: {
-    file: string;
-    leg: string;
-    attempt: number;
-    prio: number;
-  }[] = [];
-  for (const file of outputFiles) {
-    const match =
-      /^automation-structured-output-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)\.json$/u.exec(
-        file,
-      );
-    if (!match) continue;
-    const attempt = Number.parseInt(match[2] ?? "0", 10);
-    if (attempt > maxAttempt) continue;
-    const specLeg = match[1] ?? "spec-verify";
-    specMatches.push({
-      file,
-      leg: specLeg,
-      attempt,
-      prio: SPEC_LEG_PRIORITY[specLeg] ?? 0,
-    });
-  }
-  specMatches.sort((a, b) => b.attempt - a.attempt || b.prio - a.prio);
-  for (const match of specMatches) {
-    try {
-      specArtifactData = JSON.parse(
-        readFileSync(path.join(outputsDir, match.file), "utf8"),
-      ) as SpecArtifactData;
-      winningSpecLeg = match.leg;
-      break;
-    } catch {
-      specArtifactData = null;
-      winningSpecLeg = "";
-    }
-  }
-  if (specArtifactData !== null) {
+  const code = loadPartitionStage("code-review");
+  const security = loadPartitionStage("security-review");
+
+  const specPicked = readWinningStructuredOutput<SpecArtifactData>(
+    outputFiles,
+    outputsDir,
+    maxAttempt,
+    /^automation-structured-output-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)\.json$/u,
+    SPEC_LEG_PRIORITY,
+  );
+  const specArtifactData = specPicked?.data ?? null;
+  if (specPicked?.leg && specPicked.attempt > 0) {
     const specOtel = collectOtelRecords(
       otelEntries,
       otelDir,
       maxAttempt,
       /^automation-otel-spec-verify-(spec-verify-fallback|spec-verify-primary|spec-verify-subscription|spec-verify)-(\d+)$/u,
     );
-    const specJp = pickLegJudgeProvenance(specOtel, winningSpecLeg, [
-      "spec-verify-fallback",
-      "spec-verify-primary",
-      "spec-verify-subscription",
-      "spec-verify",
-    ]);
+    const specJp = specOtel.byLegAttempt.get(
+      `${specPicked.leg}#${String(specPicked.attempt)}`,
+    )?.judgeProvenance;
     if (specJp !== undefined) judgeProvenanceByStage["spec-verify"] = specJp;
   }
 
   return {
-    codeVerdictsByPartition,
-    securityVerdictsByPartition,
-    codePartitionFailureClasses,
-    securityPartitionFailureClasses,
+    codeVerdictsByPartition: code.verdicts,
+    securityVerdictsByPartition: security.verdicts,
+    codePartitionFailureClasses: code.failureClasses,
+    securityPartitionFailureClasses: security.failureClasses,
     specArtifactData,
     ...(Object.keys(judgeProvenanceByStage).length > 0
       ? { judgeProvenanceByStage }
