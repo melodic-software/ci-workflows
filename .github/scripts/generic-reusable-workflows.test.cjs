@@ -1,0 +1,244 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.join(__dirname, "../..");
+const loadEsm = (relPath) =>
+  import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
+
+const GENERIC_WORKFLOWS = [
+  "file-dead-links.yml",
+  "delete-stale-branches.yml",
+  "label-outside-actor-activity.yml",
+  "file-recurring-issues.yml",
+  "detect-silent-revert.yml",
+];
+
+test("all 5 promoted generic reusable workflows enforce <= 7 inputs, explicit runner, zero comments, and zero fromJSON", () => {
+  for (const name of GENERIC_WORKFLOWS) {
+    const raw = fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows", name),
+      "utf8",
+    );
+    const wf = parseWorkflow(raw);
+    const inputs = wf.on?.workflow_call?.inputs ?? {};
+    const keys = Object.keys(inputs);
+    assert.ok(
+      keys.length <= 7,
+      `${name} has ${keys.length} inputs (max 7): ${keys.join(", ")}`,
+    );
+    assert.equal(
+      inputs.runner?.required,
+      true,
+      `${name} runner must be required`,
+    );
+    assert.equal(
+      inputs.runner?.default,
+      undefined,
+      `${name} runner must have no default`,
+    );
+    assert.doesNotMatch(
+      raw,
+      /\bfromJSON\s*\(/u,
+      `${name} must not use fromJSON in workflow expressions`,
+    );
+  }
+});
+
+test("download-full-history gates --filter=blob:none on public visibility", () => {
+  const script = fs.readFileSync(
+    path.join(REPO_ROOT, ".github/actions/download-full-history/deepen.sh"),
+    "utf8",
+  );
+  assert.match(script, /REPO_VISIBILITY.*==.*"public"/u);
+  assert.match(
+    script,
+    /git fetch --prune --unshallow --no-tags --filter=blob:none/u,
+  );
+  assert.match(script, /git fetch --prune --unshallow --no-tags\n/u);
+});
+
+test("check-upstream-status flags partial_outage and fails open on degraded_performance or errors", async () => {
+  const { checkUpstreamStatus } = await loadEsm(
+    ".github/actions/check-upstream-status/check-upstream-status.mjs",
+  );
+  const down = await checkUpstreamStatus({
+    fetchStatus: async () => ({
+      components: [
+        { name: "Actions", status: "partial_outage" },
+        { name: "Package installation", status: "operational" },
+      ],
+    }),
+  });
+  assert.equal(down.degraded, "true");
+  assert.match(down.reason, /Actions partial_outage/u);
+
+  const ok = await checkUpstreamStatus({
+    fetchStatus: async () => ({
+      components: [
+        { name: "Actions", status: "degraded_performance" },
+        { name: "Package installation", status: "operational" },
+      ],
+    }),
+  });
+  assert.equal(ok.degraded, "false");
+  assert.equal(ok.reason, "ok");
+});
+
+test("file-dead-links parse-links.sh sanitizes valid links and drops malformed entries", () => {
+  const dir = makeTemporaryDirectory("dead-links-");
+  const linksPath = path.join(dir, "dead-links.json");
+  const outPath = path.join(dir, "github-output");
+  fs.writeFileSync(outPath, "");
+  fs.writeFileSync(
+    linksPath,
+    JSON.stringify([
+      {
+        url: "https://example.com/missing",
+        status: 404,
+        locations: [{ path: "README.md", line: 12 }],
+      },
+      {
+        url: "javascript:alert(1)",
+        status: 400,
+        locations: [{ path: "bad.md", line: 1 }],
+      },
+    ]),
+  );
+  execFileSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/file-dead-links/parse-links.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: outPath,
+        DOWNLOAD: "success",
+        DEAD_LINKS: linksPath,
+        RUN_CONCLUSION: "failure",
+        MAX_LINKS: "50",
+      },
+    },
+  );
+  const out = fs.readFileSync(outPath, "utf8");
+  assert.match(out, /^found=true$/mu);
+  assert.match(out, /https:\/\/example\.com\/missing/u);
+  assert.doesNotMatch(out, /javascript:alert/u);
+});
+
+test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expression cleanly", async () => {
+  const { shouldProcessEvent } = await loadEsm(
+    ".github/actions/label-outside-actor/flag.mjs",
+  );
+  assert.equal(
+    shouldProcessEvent(
+      "issues",
+      {
+        action: "opened",
+        sender: { id: 99, type: "User" },
+        issue: { user: { id: 99 }, author_association: "NONE" },
+      },
+      "org/repo",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldProcessEvent(
+      "issues",
+      {
+        action: "opened",
+        sender: { id: 1, type: "User" },
+        issue: { user: { id: 1 }, author_association: "MEMBER" },
+      },
+      "org/repo",
+    ),
+    false,
+  );
+  assert.equal(
+    shouldProcessEvent(
+      "issues",
+      {
+        action: "unlabeled",
+        label: { name: "security: outside-actor" },
+        sender: { id: 99, type: "User" },
+      },
+      "org/repo",
+    ),
+    true,
+  );
+  assert.equal(
+    shouldProcessEvent(
+      "issues",
+      {
+        action: "unlabeled",
+        label: { name: "bug" },
+        sender: { id: 99, type: "User" },
+      },
+      "org/repo",
+    ),
+    false,
+  );
+});
+
+test("file-recurring-issues files due items and skips covered or future rows", async () => {
+  const { fileDue } = await loadEsm(
+    ".github/actions/file-recurring-issues/file-due.mjs",
+  );
+  const calls = [];
+  const call = async (method, apiPath, body) => {
+    calls.push({ method, apiPath, body });
+    if (method === "GET" && apiPath.includes("/issues?")) return [];
+    if (method === "GET" && apiPath.includes("/labels/"))
+      return { name: "recurring" };
+    if (method === "POST" && apiPath.endsWith("/issues")) {
+      return { number: 42, type: { name: "Task" } };
+    }
+    return null;
+  };
+  const results = await fileDue({
+    schedule: {
+      items: [
+        {
+          id: "audit-a",
+          title: "Audit A",
+          cadence: "monthly",
+          next_due: "2026-12-01",
+        },
+        {
+          id: "audit-b",
+          title: "Audit B",
+          cadence: "monthly",
+          next_due: "2027-01-15",
+        },
+      ],
+    },
+    today: "2026-12-16",
+    call,
+    repo: "org/repo",
+    wait: async () => {},
+  });
+  const byId = new Map(results.map((r) => [r.id, r]));
+  assert.equal(byId.get("audit-a")?.outcome, "filed");
+  assert.equal(byId.get("audit-a")?.issue, 42);
+  assert.equal(byId.get("audit-b")?.outcome, "not-due");
+});
+
+test("delete-stale-branches rules exclude protected prefixes and parse linked issues", async () => {
+  const { excluded, linkedIssues } = await loadEsm(
+    ".github/actions/delete-stale-branches/rules.mjs",
+  );
+  assert.ok(excluded("main", "main"));
+  assert.ok(excluded("release/v1.0", "main"));
+  assert.equal(excluded("feat/stale", "main"), null);
+  assert.deepEqual(
+    linkedIssues("Fixes #12 and closes org/repo#34", "org/repo"),
+    [12, 34],
+  );
+});

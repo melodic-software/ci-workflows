@@ -1,0 +1,32 @@
+name: File Recurring Issues
+description: File due issues from a repository recurring-schedule JSON manifest.
+
+inputs:
+  schedule-path:
+    description: Path to the recurring schedule JSON file relative to the working directory.
+    required: false
+    default: .github/recurring-schedule.json
+  call-budget:
+    description: Maximum GitHub REST calls permitted per run.
+    required: false
+    default: '50'
+  repository:
+    description: Target repository in owner/name form.
+    required: false
+    default: ${{ github.repository }}
+  token:
+    description: GitHub token with issues:write permission.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: File due recurring issues
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ inputs.repository }}
+        CALL_BUDGET: ${{ inputs.call-budget }}
+        SCHEDULE_PATH: ${{ inputs.schedule-path }}
+      run: node "$GITHUB_ACTION_PATH/file-due.mjs" "$SCHEDULE_PATH"

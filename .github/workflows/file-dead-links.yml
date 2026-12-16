@@ -1,0 +1,88 @@
+name: File Dead Links
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for dead-links download and issue rollup jobs. Required with no default.
+        type: string
+        required: true
+      workflow-run-id:
+        description: Upstream link-check workflow_run ID containing the dead-links artifact.
+        type: string
+        required: true
+      workflow-run-url:
+        description: HTML URL of the upstream link-check workflow run.
+        type: string
+        required: true
+      workflow-run-conclusion:
+        description: Conclusion of the upstream link-check workflow run (`success` or `failure`).
+        type: string
+        required: true
+      artifact-name:
+        description: Artifact name produced by the upstream online link check.
+        type: string
+        required: false
+        default: link-check-online-dead-links
+      demotion-doc-url:
+        description: Optional documentation URL cited in the rollup issue body.
+        type: string
+        required: false
+        default: ''
+
+permissions: {}
+
+jobs:
+  download-dead-links:
+    name: Download Dead Links
+    if: ${{ inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      found: ${{ steps.links.outputs.found }}
+      links: ${{ steps.links.outputs.links }}
+      more: ${{ steps.links.outputs.more }}
+    steps:
+      - name: Download the dead links
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/dead-links
+          run-id: ${{ inputs.workflow-run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Check the dead links
+        id: links
+        uses: $/.github/actions/file-dead-links
+        with:
+          mode: parse
+          download-outcome: ${{ steps.download.outcome }}
+          dead-links-file: ${{ runner.temp }}/dead-links/dead-links.json
+          run-conclusion: ${{ inputs.workflow-run-conclusion }}
+
+  update-rollup-issue:
+    name: Update The Dead-Link Rollup Issue
+    needs: [download-dead-links]
+    if: ${{ needs.download-dead-links.outputs.found == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    permissions:
+      issues: write
+    concurrency:
+      group: maintenance-file-dead-links
+      cancel-in-progress: false
+    steps:
+      - name: Rewrite the rollup issue
+        uses: $/.github/actions/file-dead-links
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ inputs.workflow-run-url }}
+        with:
+          mode: update
+          links-json: ${{ needs.download-dead-links.outputs.links }}
+          more-count: ${{ needs.download-dead-links.outputs.more }}
+          demotion-doc-url: ${{ inputs.demotion-doc-url }}
