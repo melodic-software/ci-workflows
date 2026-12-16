@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preflight:
+  check-preflight:
     name: Check Open Dependabot PRs
     if: >-
       ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
@@ -43,8 +43,8 @@ jobs:
 
   automerge-dependabot-prs:
     name: Automerge Dependabot Prs
-    needs: preflight
-    if: ${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}
+    needs: check-preflight
+    if: ${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     environment:
