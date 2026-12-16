@@ -45,7 +45,7 @@
       "maxIfOperators": 4,
       "maxWorkflowInputs": 7,
       "maxActionInputs": 7,
-      "zeroWorkflowComments": "warn",
+      "zeroWorkflowComments": "error",
       "maxWorkflowLines": 500,
       "contextBudgetsKb": {
         "AGENTS.md": 3,
