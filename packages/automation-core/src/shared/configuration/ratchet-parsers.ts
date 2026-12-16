@@ -11,7 +11,7 @@ import {
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
-const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
 
 function parseRatchetMode(
   raw: Readonly<Record<string, unknown>>,
