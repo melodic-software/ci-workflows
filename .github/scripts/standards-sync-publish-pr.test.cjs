@@ -28,26 +28,12 @@ test("Open or update reviewed sync PR creates the branch and PR from the prepare
     assertQuiet(run.logs);
     const tree = run.calls.find((call) => call.name === "createTree").args;
     assert.equal(tree.base_tree, prepared.outputs["base-tree"]);
-    assert.deepEqual(
-      tree.tree.map(({ path: entry, mode, type, sha }) => [
-        entry,
-        mode,
-        type,
-        sha === null,
-      ]),
-      [
-        [FIXTURE_PATH, "100644", "blob", false],
-        ["managed.md", "100644", "blob", false],
-        ["retired.md", "100644", "blob", true],
-      ],
-    );
-    const blobs = run.calls.filter((call) => call.name === "createBlob");
-    assert.deepEqual(
-      blobs.map((call) =>
-        Buffer.from(call.args.content, "base64").toString("utf8"),
-      ),
-      [`${FIXTURE_CONTENT}\n`, "synced\n"],
-    );
+    const file = { mode: "100644", type: "blob" };
+    assert.deepEqual(tree.tree, [
+      { path: FIXTURE_PATH, ...file, content: `${FIXTURE_CONTENT}\n` },
+      { path: "managed.md", ...file, content: "synced\n" },
+      { path: "retired.md", ...file, sha: null },
+    ]);
     const commit = run.calls.find((call) => call.name === "createCommit").args;
     assert.deepEqual(commit.parents, [prepared.baseSha]);
     assert.equal(commit.message, "chore: sync standards components (fixture)");
@@ -164,10 +150,22 @@ test("Open or update reviewed sync PR resets the branch to the default branch an
   }
 });
 
+const BINARY_FILES = {
+  "a.bin": Buffer.from(`\xff${FIXTURE_CONTENT}`, "latin1"),
+  "b.bin": Buffer.from(`\0${FIXTURE_CONTENT}`),
+};
+const binaryTarget = {
+  changeTarget: (target) => {
+    for (const [name, bytes] of Object.entries(BINARY_FILES)) {
+      fs.writeFileSync(path.join(target, name), bytes);
+    }
+  },
+};
+
 const failingCalls = [
   ["getRef", "read sync branch", {}],
   ["getCommit", "read sync branch commit", { stale: true }],
-  ["createBlob", "create blob", {}],
+  ["createBlob", "create blob", { fixture: binaryTarget }],
   ["createTree", "create tree", {}],
   ["createCommit", "create commit", {}],
   ["createRef", "create sync branch", {}],
@@ -182,12 +180,12 @@ const failingCalls = [
 for (const [
   call,
   operation,
-  { stale = false, prExists = false },
+  { stale = false, prExists = false, fixture },
 ] of failingCalls) {
   test(`a failed ${call} call fails the step naming only "${operation}" and its status`, async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
     try {
-      const prepared = prepareSync(root);
+      const prepared = prepareSync(root, fixture);
       const run = await runPublish(
         root,
         prepared,
@@ -437,7 +435,7 @@ const limitError = (status, headers = {}) =>
     },
   );
 const rateLimitLine = (seconds, retry) =>
-  `create blob hit a rate limit (HTTP 403); waiting ${seconds} s before retry ${retry} of 2.`;
+  `create tree hit a rate limit (HTTP 403); waiting ${seconds} s before retry ${retry} of 2.`;
 
 test("content writes after the first are paced one second apart", () =>
   withPrepared(async (root, prepared) => {
@@ -453,23 +451,94 @@ test("content writes after the first are paced one second apart", () =>
       "createCommit",
     ]);
     assert.deepEqual(run.sleeps, [1000, 1000, 1000]);
-  }));
+  }, binaryTarget));
+
+const manyTextFiles = {
+  changeTarget: (target) => {
+    for (let index = 0; index < 40; index += 1) {
+      fs.writeFileSync(
+        path.join(target, `file-${index}.txt`),
+        `naïve ${index}\n`,
+      );
+    }
+  },
+};
+
+test("a sync of 40 text files makes one tree, commit, ref, pull request and label write each", () =>
+  withPrepared(async (root, prepared) => {
+    const created = await runPublish(root, prepared, fakeGithub({}));
+    assert.deepEqual(callNames(created.calls), [
+      "getRef",
+      "createTree",
+      "createCommit",
+      "createRef",
+      "repos.get",
+      "pulls.create",
+      "addLabels",
+    ]);
+    assert.equal(
+      created.calls.find((call) => call.name === "createCommit").args.tree,
+      prepared.outputs.tree,
+    );
+
+    const updated = await runPublish(
+      root,
+      prepared,
+      fakeGithub({
+        branchHead: "d".repeat(40),
+        headCommit: {
+          tree: { sha: "f".repeat(40) },
+          parents: [{ sha: prepared.baseSha }],
+        },
+        prExists: true,
+      }),
+    );
+    assert.deepEqual(callNames(updated.calls), [
+      "getRef",
+      "getCommit",
+      "createTree",
+      "createCommit",
+      "getRef",
+      "updateRef",
+      "repos.get",
+      "pulls.create",
+      "pulls.list",
+      "pulls.update",
+      "addLabels",
+    ]);
+  }, manyTextFiles));
+
+test("a file that is not UTF-8 or holds a NUL byte still goes through createBlob", () =>
+  withPrepared(async (root, prepared) => {
+    const run = await runPublish(root, prepared, fakeGithub({}));
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.deepEqual(
+      run.calls
+        .filter((call) => call.name === "createBlob")
+        .map((call) => Buffer.from(call.args.content, "base64")),
+      Object.values(BINARY_FILES),
+    );
+    assert.equal(
+      run.calls.find((call) => call.name === "createCommit").args.tree,
+      prepared.outputs.tree,
+    );
+  }, binaryTarget));
 
 test("a rate-limited write waits the retry-after seconds", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [limitError(403, { "retry-after": "7" })];
+    fake.treeErrors = [limitError(403, { "retry-after": "7" })];
     const run = await runPublish(root, prepared, fake);
     assertQuiet(run.logs);
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
-    assert.deepEqual(run.sleeps, [7000, 1000, 1000, 1000]);
+    assert.deepEqual(run.sleeps, [7000, 1000]);
     assert.ok(run.logs.includes(rateLimitLine(7, 1)), run.logs);
   }));
 
 test("a rate-limited write with no quota left waits until the reset time", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [
+    fake.treeErrors = [
       limitError(429, {
         "x-ratelimit-remaining": "0",
         "x-ratelimit-reset": String(nowMs / 1000 + 30),
@@ -480,7 +549,7 @@ test("a rate-limited write with no quota left waits until the reset time", () =>
     assert.equal(run.sleeps[0], 30000);
     assert.ok(
       run.logs.includes(
-        "create blob hit a rate limit (HTTP 429); waiting 30 s before retry 1 of 2.",
+        "create tree hit a rate limit (HTTP 429); waiting 30 s before retry 1 of 2.",
       ),
     );
   }));
@@ -488,7 +557,7 @@ test("a rate-limited write with no quota left waits until the reset time", () =>
 test("a rate-limited write with no wait header backs off from one minute", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [limitError(403), limitError(403)];
+    fake.treeErrors = [limitError(403), limitError(403)];
     const run = await runPublish(root, prepared, fake);
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
     assert.deepEqual(run.sleeps.slice(0, 2), [60000, 120000]);
@@ -499,24 +568,24 @@ test("a rate-limited write with no wait header backs off from one minute", () =>
 test("a write still rate limited after two retries fails the step", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [limitError(403), limitError(403), limitError(403)];
+    fake.treeErrors = [limitError(403), limitError(403), limitError(403)];
     const run = await runPublish(root, prepared, fake);
     assertQuiet(run.logs);
     assert.equal(
-      callNames(run.calls).filter((name) => name === "createBlob").length,
+      callNames(run.calls).filter((name) => name === "createTree").length,
       3,
     );
-    assert.ok(!callNames(run.calls).includes("createTree"));
+    assert.ok(!callNames(run.calls).includes("createCommit"));
     assert.match(
       run.logs,
-      /failed: Publishing the sync PR stopped: create blob failed \(HTTP 403\)\.$/u,
+      /failed: Publishing the sync PR stopped: create tree failed \(HTTP 403\)\.$/u,
     );
   }));
 
 test("a 403 that is not a rate limit is not retried", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [
+    fake.treeErrors = [
       Object.assign(new Error("Resource not accessible by integration"), {
         status: 403,
         response: { status: 403, headers: {} },
@@ -524,13 +593,13 @@ test("a 403 that is not a rate limit is not retried", () =>
     ];
     const run = await runPublish(root, prepared, fake);
     assert.equal(
-      callNames(run.calls).filter((name) => name === "createBlob").length,
+      callNames(run.calls).filter((name) => name === "createTree").length,
       1,
     );
     assert.deepEqual(run.sleeps, []);
     assert.match(
       run.logs,
-      /failed: Publishing the sync PR stopped: create blob failed \(HTTP 403\)\.$/u,
+      /failed: Publishing the sync PR stopped: create tree failed \(HTTP 403\)\.$/u,
     );
   }));
 
@@ -681,7 +750,7 @@ test("every API call on the new-branch path waits out a rate limit and then succ
     ]);
     assert.equal(run.outputs["pull-request-operation"], "created");
     assert.equal(run.sleeps.filter((ms) => ms === 2000).length, 8);
-  }));
+  }, binaryTarget));
 
 test("every API call on the update path waits out a rate limit and then succeeds", () =>
   withPrepared(async (root, prepared) => {
@@ -723,10 +792,31 @@ test("every API call on the update path waits out a rate limit and then succeeds
 test("a rate-limit wait of up to 300 s is taken", () =>
   withPrepared(async (root, prepared) => {
     const fake = fakeGithub({});
-    fake.blobErrors = [limitError(403, { "retry-after": "300" })];
+    fake.treeErrors = [limitError(403, { "retry-after": "300" })];
     const run = await runPublish(root, prepared, fake);
     assert.doesNotMatch(run.logs, /failed:/u, run.logs);
     assert.equal(run.sleeps[0], 300000);
+  }));
+
+test("rate-limit waits across the whole step stop at 300 s", () =>
+  withPrepared(async (root, prepared) => {
+    const fake = fakeGithub({});
+    for (const method of ["createCommit", "createRef"]) {
+      const succeed = fake.github.rest.git[method];
+      let limited = false;
+      fake.github.rest.git[method] = async (args) => {
+        if (limited) return succeed(args);
+        limited = true;
+        throw limitError(403, { "retry-after": "200" });
+      };
+    }
+    const run = await runPublish(root, prepared, fake);
+    assertQuiet(run.logs);
+    assert.deepEqual(run.sleeps, [1000, 200000]);
+    assert.match(
+      run.logs,
+      /failed: Publishing the sync PR stopped: create sync branch hit a rate limit \(HTTP 403\) that needs a 200 s wait, bringing this step's waits to 400 s, over the 300 s limit\.$/u,
+    );
   }));
 
 for (const [source, headers] of [
@@ -742,7 +832,7 @@ for (const [source, headers] of [
   test(`a rate-limit wait from ${source} over 300 s fails the step instead of waiting`, () =>
     withPrepared(async (root, prepared) => {
       const fake = fakeGithub({});
-      fake.blobErrors = [limitError(429, headers)];
+      fake.treeErrors = [limitError(429, headers)];
       const run = await runPublish(root, prepared, fake, { now: () => nowMs });
       assertQuiet(run.logs);
       assert.deepEqual(run.sleeps, []);
@@ -750,7 +840,7 @@ for (const [source, headers] of [
       assert.match(
         run.logs,
         new RegExp(
-          `failed: Publishing the sync PR stopped: create blob hit a rate limit \\(HTTP 429\\) that needs a ${seconds} s wait, over the 300 s limit\\.$`,
+          `failed: Publishing the sync PR stopped: create tree hit a rate limit \\(HTTP 429\\) that needs a ${seconds} s wait, bringing this step's waits to ${seconds} s, over the 300 s limit\\.$`,
           "u",
         ),
       );
@@ -852,7 +942,7 @@ test("a rate limit on the sync branch read that needs more than 300 s keeps its 
     assert.deepEqual(run.sleeps, []);
     assert.match(
       run.logs,
-      /failed: Publishing the sync PR stopped: read sync branch hit a rate limit \(HTTP 429\) that needs a 900 s wait, over the 300 s limit\.$/u,
+      /failed: Publishing the sync PR stopped: read sync branch hit a rate limit \(HTTP 429\) that needs a 900 s wait, bringing this step's waits to 900 s, over the 300 s limit\.$/u,
     );
   }));
 
