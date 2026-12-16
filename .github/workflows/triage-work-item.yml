@@ -167,17 +167,6 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
-      - name: Mint OIDC triage write token
-        id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
-        uses: $/.github/actions/request-lane-token
-        with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
-          lane: triage-work-item
-          activity: triage-work-item
-          allow-kill-switch-skip: 'true'
-
       - name: Resolve triage configuration
         id: config
         uses: $/.github/actions/run-automation-core
