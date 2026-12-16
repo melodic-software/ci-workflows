@@ -260,7 +260,8 @@ function protectedBranch(repository, branch) {
 /**
  * Whether a workflow run came from a push to the publisher's own default or protected releases/*
  * branch. A fork's pull request runs under the fork's repository and any branch name it chose, and
- * a tag push runs under the tag's name.
+ * a tag push runs under the tag's name. So a branch that shares a tag's name never dates a commit,
+ * and its releases stay stuck until the tag is gone.
  */
 function releasePush(repository, run) {
   const { id, default_branch: main } = apiJson(
