@@ -140,6 +140,7 @@ jobs:
           merge-enabled: ${{ inputs.merge-enabled }}
           is-fork: ${{ inputs.is-fork }}
           is-draft: ${{ inputs.is-draft }}
+          base-ref: ${{ github.event.pull_request.base.ref }}
 
       - name: Publish merge trace telemetry
         id: emit-telemetry

@@ -99,6 +99,69 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
   });
 });
 
+test("fetchState keeps a verdict only for the base branch it was given", async () => {
+  for (const [baseRef, liveBase, expected] of [
+    ["feat/parent", "main", "fail"],
+    ["main", "feat/parent", "fail"],
+    ["main", undefined, "fail"],
+    ["main", "main", "pass"],
+    ["", "feat/parent", "pass"],
+  ]) {
+    const dir = makeTemporaryDirectory("reconcile-base-");
+    const payloadFile = path.join(dir, "payload.json");
+    const calls = [];
+    await reconcile.fetchState({
+      github: {
+        async graphql(query) {
+          calls.push(query);
+          return {
+            repository: {
+              pullRequest: { id: "PR_1", state: "OPEN", baseRefName: liveBase },
+            },
+          };
+        },
+      },
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: {
+        PR_NUMBER: "42",
+        MERGE_ENABLED: "true",
+        PIPELINE_OUTCOME: "pass",
+        HEAD_SHA: "abc123",
+        BASE_REF: baseRef,
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+    assert.match(calls[0], /\bbaseRefName\b/u);
+    const written = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(
+      written.pipelineOutcome,
+      expected,
+      `${baseRef} -> ${liveBase}`,
+    );
+  }
+});
+
+test("the merge step passes the event's base branch to the fetch step", () => {
+  const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
+  const fetchStep = action.slice(
+    action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
+    action.indexOf("- name: Evaluate auto-merge eligibility"),
+  );
+  assert.match(fetchStep, /^ {8}BASE_REF: \$\{\{ inputs\.base-ref \}\}$/mu);
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+    "utf8",
+  );
+  const reconcileStep = workflow.slice(
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+    workflow.indexOf("- name: Publish merge trace telemetry"),
+  );
+  assert.match(
+    reconcileStep,
+    /^ {10}base-ref: \$\{\{ github\.event\.pull_request\.base\.ref \}\}$/mu,
+  );
+});
+
 test("arm enables auto-merge and records enabledAt in summary", async () => {
   const { core, outputs, summaries } = createFakeCore();
   const seen = [];

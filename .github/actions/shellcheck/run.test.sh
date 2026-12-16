@@ -56,7 +56,7 @@ git -C "$repository" -c core.autocrlf=false add \
   .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore
 
 reset_captures() {
-  rm -f -- "$captures"/*
+  rm -f -- "${captures:?}"/*
 }
 
 run_action() {

@@ -60,14 +60,14 @@ if [[ -f global.json ]]; then
   fi
   dotnet_root="$HOME/.dotnet"
   if [[ -n "$sdk" ]]; then
-    if [[ -x "$dotnet_root/dotnet" ]] && "$dotnet_root/dotnet" --list-sdks 2>/dev/null | grep -qF "$sdk "; then
+    if [[ -x "$dotnet_root/dotnet" ]] && grep -qF "$sdk " < <("$dotnet_root/dotnet" --list-sdks 2>/dev/null); then
       log ".NET SDK $sdk already installed"
     else
       log "installing .NET SDK $sdk"
       installer="$(mktemp)"
       curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --retry-delay 3 \
         https://dot.net/v1/dotnet-install.sh -o "$installer"
-      head -c2 "$installer" | grep -q '^#!'
+      grep -q '^#!' < <(head -c2 "$installer")
       bash "$installer" --version "$sdk" --install-dir "$dotnet_root"
       rm -f "$installer"
     fi
