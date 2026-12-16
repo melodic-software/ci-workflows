@@ -104,16 +104,19 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
       .map(([where]) => where),
     [],
   );
-  const unsafeBatchEntries = gatedBatches.flatMap(([where, inputs]) =>
-    JSON.parse(inputs["payload-json"])
+  const unsafeBatchEntries = gatedBatches.flatMap(([where, inputs]) => {
+    const payload = JSON.parse(inputs["payload-json"]);
+    const entries = Array.isArray(payload) ? payload : payload.steps;
+    assert.ok(Array.isArray(entries), `${where} batch payload has no steps`);
+    return entries
       .filter(
         (entry) =>
           "allowWorkspaceOverride" in entry ||
           entry.command === "batch" ||
           ![...gatedCommands, ...otherCommands].includes(entry.command),
       )
-      .map((entry) => [where, entry.id]),
-  );
+      .map((entry) => [where, entry.id]);
+  });
   assert.deepEqual(unsafeBatchEntries, []);
 });
 
