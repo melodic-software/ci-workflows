@@ -37,3 +37,53 @@ test("the schema declares every field of a record that continues a parent trace,
     [],
   );
 });
+
+function recordWithJobId(jobId) {
+  return laneReport(
+    { turns: 3 },
+    {
+      laneId: "code-review",
+      outcome: "failure",
+      failureClass: "rate-limit",
+      credential: "REVIEWS_CLAUDE_CODE_OAUTH_TOKEN",
+      context: runContext({
+        runId: "7",
+        runAttempt: "1",
+        job: "run-agent",
+        jobId,
+      }),
+    },
+  ).record;
+}
+
+test("a record carries the leg's job-id as jobId, and an out-of-shape job-id is refused", () => {
+  const record = recordWithJobId("code-review-p01-primary");
+  assert.equal(
+    record.jobId,
+    "code-review-p01-primary",
+    "the record names its leg",
+  );
+  assert.deepEqual(schemaErrors(schema, record), []);
+  for (const bad of [
+    "code review",
+    "1-primary",
+    "leg/../x",
+    `j${"b".repeat(100)}`,
+  ]) {
+    assert.equal(
+      Object.hasOwn(recordWithJobId(bad), "jobId"),
+      false,
+      `${bad} is left out`,
+    );
+    assert.notDeepEqual(
+      schemaErrors(schema.properties.jobId, bad),
+      [],
+      `the schema refuses ${bad}`,
+    );
+  }
+  assert.equal(
+    Object.hasOwn(recordWithJobId(""), "jobId"),
+    false,
+    "no job-id adds no jobId",
+  );
+});

@@ -114,6 +114,11 @@
       "description": "W3C trace-context shape; the parent id of a valid parent-traceparent input, absent without one.",
       "pattern": "^[0-9a-f]{16}$"
     },
+    "jobId": {
+      "type": "string",
+      "description": "The leg's job key, the job-id its sealed transcript artifact is named and bound by; absent when the caller passes none.",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,99}$"
+    },
     "githubCalls": {
       "type": "object",
       "description": "The job's GitHub API calls before the report, per token, from the api-budget readings.",

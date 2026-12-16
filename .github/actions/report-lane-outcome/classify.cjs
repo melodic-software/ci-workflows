@@ -361,6 +361,7 @@ function runContext({
   runId = "",
   runAttempt = "",
   job = "",
+  jobId = "",
   laneId = "",
   credential = "",
   budgetDir = "",
@@ -393,6 +394,7 @@ function runContext({
     traceId,
     spanId,
     parentSpanId: parsedParent ? parsedParent.parentSpanId : null,
+    jobId: JOB_PATTERN.test(jobId) ? jobId : null,
     githubCalls: calls.length > 0 ? Object.fromEntries(calls) : null,
   };
 }
@@ -480,6 +482,7 @@ function factRecord(
     ["traceId", context.traceId ?? null],
     ["spanId", context.spanId ?? null],
     ["parentSpanId", context.parentSpanId ?? null],
+    ["jobId", context.jobId ?? null],
     ["githubCalls", context.githubCalls ?? null],
     ["usage", facts.usage],
     ["windows", facts.windows],

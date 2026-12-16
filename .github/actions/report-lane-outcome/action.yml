@@ -188,6 +188,14 @@ inputs:
       credit-stop or leg-timeout decisions. Empty reclassifies as before.
     required: false
     default: ""
+  job-id:
+    description: >-
+      The leg's job key, the value the caller passes upload-lane-transcript
+      as its job-id, so a reader joins the record to that leg's transcript.
+      The record's `jobId`. Empty adds nothing; a value that is not a job
+      key adds nothing and writes a warning.
+    required: false
+    default: ""
   parent-traceparent:
     description: >-
       Optional W3C traceparent propagated from an upstream workflow or issue
@@ -315,6 +323,7 @@ runs:
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
+        LEG_JOB_ID: ${{ inputs.job-id }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}

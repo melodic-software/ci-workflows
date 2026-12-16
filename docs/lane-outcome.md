@@ -138,6 +138,7 @@ their closed values and where `report-lane-outcome` takes them from.
 | `traceId` | no | 32 lower-case hex digits, the W3C trace-context `trace-id` shape | see [Run context](#run-context); needs `runId` and `runAttempt`, unless `parent-traceparent` is valid |
 | `spanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | see [Run context](#run-context); needs `traceId` and `github.job` |
 | `parentSpanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | the parent id of a valid `parent-traceparent` input; absent without one |
+| `jobId` | no | string, a job key: a letter or `_`, then up to 99 letters, digits, `_` or `-` | `job-id` input, the job-id the leg's sealed transcript is uploaded under (`_execute-agent.yml` passes `<stage>-<leg-id>`), so a reader joins each leg's record to its transcript; absent when empty or out of shape |
 | `githubCalls.githubToken`, `githubCalls.lanesApp` | no | object per token: `requests`, `graphql`, `notModified`, integers at least 0 | the job's api-budget readings for `github-token` and `lanes-app`; see [Run context](#run-context) |
 | `costUsd` | no | number, at least 0; US dollars at list price, never what was billed | the execution file's result message `total_cost_usd`, the CLI's own estimate, on every outcome |
 | `models` | no | array of strings, at most 8 | the execution file's `modelUsage` keys |
@@ -290,7 +291,7 @@ as a check run the caller posts itself.
   `resets-window=`, `error-type=`, `error-code=`, `request-id=`); a reader
   reads the record.
 
-The run-context fields, `durationMs`, `parentSpanId` and the closed `class`
+The run-context fields, `durationMs`, `parentSpanId`, `jobId` and the closed `class`
 enum are additive under these rules, so the record stays `v: 1`. A `traceId`
 taken from `parent-traceparent` is the one change of meaning kept within `v: 1`:
 a new `v` would make every reader drop these records, and a reader joins a

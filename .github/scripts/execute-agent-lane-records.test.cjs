@@ -71,3 +71,15 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
     order.indexOf("normalize") < order.indexOf("Upload sealed transcript"),
   );
 });
+
+test("_execute-agent.yml names each leg's lane-outcome record with the job-id its sealed transcript is uploaded under", () => {
+  const report = steps.find(
+    (s) => s.uses === "$/.github/actions/report-lane-outcome",
+  );
+  const upload = stepNamed("Upload sealed transcript");
+  assert.equal(report.with["job-id"], upload.with["job-id"]);
+  assert.equal(
+    report.with["job-id"],
+    `${expr("inputs.stage")}-${expr("inputs.leg-id")}`,
+  );
+});

@@ -516,6 +516,7 @@ jobs:
           handoff: ${{ steps.normalize.outputs.handoff }}
           known-failure-class: ${{ steps.normalize.outputs.failure-class }}
           parent-traceparent: ${{ steps.prepare.outputs.traceparent }}
+          job-id: ${{ inputs.stage }}-${{ inputs.leg-id }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry
