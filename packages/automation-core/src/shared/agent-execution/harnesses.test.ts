@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   type AgentInvocation,
+  type AllowedEffect,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
 import {
@@ -277,7 +278,6 @@ test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits 
     assert.equal(args[0], "exec");
     assert.ok(args.includes("--json"));
     assert.ok(args.includes("--ephemeral"));
-    assert.ok(args.includes("--ignore-user-config"));
     assert.ok(args.includes("--output-schema"));
     assert.equal(args.at(-1), "-");
   } finally {
@@ -302,6 +302,54 @@ test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits 
     assert.ok(geminiPrepared.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH);
   } finally {
     geminiPrepared.cleanup();
+  }
+});
+
+test("codex-cli passes its sandbox and loads the config it writes in its own CODEX_HOME", () => {
+  const codex = HARNESS_DRIVERS["codex-cli"];
+  const prepare = (allowedEffects: readonly AllowedEffect[]) =>
+    codex.prepareInvocation({
+      invocation: makeInvocation({ model: "gpt-5.4" }),
+      promptText: "Review.",
+      allowedEffects,
+      mcpServers: [
+        {
+          name: "docs",
+          transport: "stdio",
+          command: "npx",
+          args: ["docs-mcp"],
+          envSecretRefs: ["DOCS_TOKEN", 'X\n[projects."/"]'],
+          allowedStages: ["code-review"],
+        },
+      ],
+      mcpSecrets: { DOCS_TOKEN: "docs-secret", 'X\n[projects."/"]': "v" },
+      baseEnv: { PATH: "/usr/bin", CODEX_HOME: "/host/.codex" },
+    });
+
+  for (const [allowedEffects, sandbox] of [
+    [["read-only"], "read-only"],
+    [["branch-push"], "workspace-write"],
+  ] as const) {
+    const prepared = prepare(allowedEffects);
+    try {
+      const args = prepared.args ?? [];
+      assert.equal(args.includes("--ignore-user-config"), false);
+      assert.equal(args[args.indexOf("--sandbox") + 1], sandbox);
+      assert.notEqual(prepared.env.CODEX_HOME, "/host/.codex");
+      const configPath = path.join(
+        prepared.env.CODEX_HOME ?? "",
+        "config.toml",
+      );
+      assert.ok(prepared.settingsFiles.includes(configPath));
+      const config = fs.readFileSync(configPath, "utf8");
+      assert.match(config, /^approval_policy = "never"$/mu);
+      assert.match(config, new RegExp(`^sandbox_mode = "${sandbox}"$`, "mu"));
+      assert.match(config, /^\[mcp_servers\."docs"\]$/mu);
+      assert.match(config, /^"DOCS_TOKEN" = "docs-secret"$/mu);
+      assert.doesNotMatch(config, /^\[projects/mu);
+    } finally {
+      prepared.cleanup();
+    }
   }
 });
 
