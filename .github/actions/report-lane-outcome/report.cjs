@@ -103,11 +103,17 @@ function reportLaneOutcome({ core, env = process.env, now = Date.now }) {
     runId: env.RUN_ID ?? "",
     runAttempt: env.RUN_ATTEMPT ?? "",
     job: env.JOB_ID ?? "",
+    jobId: env.LEG_JOB_ID ?? "",
     laneId,
     credential,
     budgetDir: env.API_BUDGET_DIR ?? "",
     parentTraceparent: env.PARENT_TRACEPARENT ?? "",
   });
+  if ((env.LEG_JOB_ID ?? "") !== "" && runCtx.jobId === null) {
+    core.warning(
+      "job-id is not a job key, so the lane record carries no jobId.",
+    );
+  }
 
   const report = (
     stepOutcome,

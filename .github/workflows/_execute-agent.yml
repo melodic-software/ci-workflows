@@ -278,9 +278,7 @@ jobs:
       - name: Record checkout base SHA
         id: base-sha
         shell: bash
-        run: |
-          set -euo pipefail
-          echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+        run: echo "sha=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
       - name: Ensure requested check tools
         if: ${{ inputs.tools-to-install != '' && inputs.tools-to-install != '[]' }}
@@ -420,6 +418,8 @@ jobs:
           ADAPTER_LOG_FILE: ${{ steps.adapter.outputs.log-file }}
           ADAPTER_STRUCTURED: ${{ steps.adapter.outputs.structured-output-file }}
           JSON_SCHEMA_FILE: ${{ steps.prepare.outputs.resolved-schema-file || inputs.json-schema-file }}
+          LANE_MESSAGES_FILE: ${{ steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || '' }}
+          LANE_LEG_JOB_ID: ${{ inputs.stage }}-${{ inputs.leg-id }}
         with:
           runner: bash
           script: agent-stage-normalize-outputs.sh
@@ -463,25 +463,15 @@ jobs:
       - name: Export workspace patch
         id: export-patch
         if: ${{ inputs.export-patch && steps.normalize.outputs.outcome == 'success' && steps.normalize.outputs.execution-file-clean == 'true' }}
-        shell: bash
+        uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
           LEG_ID: ${{ inputs.leg-id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           BASE_SHA: ${{ steps.base-sha.outputs.sha }}
-        run: |
-          set -euo pipefail
-          rm -rf .automation-context
-          tmp_index="$RUNNER_TEMP/automation-index-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}"
-          cp .git/index "$tmp_index"
-          GIT_INDEX_FILE="$tmp_index" git add -A
-          patch_name="automation-patch-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.patch"
-          patch_path="$RUNNER_TEMP/$patch_name"
-          GIT_INDEX_FILE="$tmp_index" git diff --cached --binary "${BASE_SHA:-HEAD}" >"$patch_path"
-          rm -f "$tmp_index"
-          if [[ -s "$patch_path" ]]; then
-            printf 'artifact-name=%s\nartifact-path=%s\n' "$patch_name" "$patch_path" >>"$GITHUB_OUTPUT"
-          fi
+        with:
+          runner: bash
+          script: agent-stage-export-patch.sh
 
       - name: Upload workspace patch artifact
         if: ${{ steps.export-patch.outputs.artifact-path != '' }}
@@ -492,6 +482,16 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           overwrite: false
+
+      - name: Upload sealed transcript
+        if: ${{ always() && vars.LANE_TRANSCRIPT_PUBLIC_KEY != '' && steps.normalize.outputs.execution-file-clean == 'true' && env.LANE_MESSAGES_FILE != '' }}
+        continue-on-error: true
+        uses: $/.github/actions/upload-lane-transcript
+        with:
+          execution-file: ${{ env.LANE_MESSAGES_FILE }}
+          transcript-format: jsonl
+          public-key: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
+          job-id: ${{ env.LANE_LEG_JOB_ID }}
 
       - name: Report stage outcome
         id: review-outcome

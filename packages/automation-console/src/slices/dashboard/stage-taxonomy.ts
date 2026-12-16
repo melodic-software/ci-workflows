@@ -22,13 +22,7 @@ export {
 } from "./ai-workflow-taxonomy.ts";
 
 export type AutomationLifecycleStageId =
-  | "intake"
-  | "dossier"
-  | "work"
-  | "pr-pipeline"
-  | "unblock"
-  | "merge"
-  | "sweep";
+  "intake" | "dossier" | "work" | "pr-pipeline" | "unblock" | "merge" | "sweep";
 
 export interface AutomationLifecycleStageDef {
   readonly id: AutomationLifecycleStageId;
