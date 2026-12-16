@@ -265,6 +265,33 @@ test("a result from before the base change doesn't count because the other revie
   );
 });
 
+test("a request that Codex hasn't answered yet isn't sent again", async (t) => {
+  const older = codexSummary(5);
+  older.body = older.body.replaceAll(HEAD_SHA, "b".repeat(40));
+  for (const summary of [[], [older]]) {
+    const run = await runReview(t, {
+      comments: [...ourRequests(29), ...summary],
+      events: [[changed(30)]],
+    });
+    assert.deepEqual(run.posted, []);
+    assert.deepEqual([run.code, run.security], ["skip", "skip"]);
+  }
+});
+
+test("only the review that finished before the base change is requested again", async (t) => {
+  const running = { status: "running" };
+  for (const [code, security, request] of [
+    [{}, running, CODE_REQUEST],
+    [running, {}, SECURITY_REQUEST],
+  ] as const) {
+    const run = await runReview(t, {
+      comments: [...ourRequests(10), codexSummary(20, code, security)],
+      events: [[changed(30)]],
+    });
+    assert.deepEqual(run.posted, [request]);
+  }
+});
+
 test("a review that is still running isn't requested again", async (t) => {
   for (const minute of [20, 35]) {
     const running = { minute, status: "running" };
