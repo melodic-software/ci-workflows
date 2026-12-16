@@ -209,7 +209,7 @@ export function safeResolveWithin(
   }
   const base = realpathSync(path.resolve(rootDir));
   const target = path.resolve(base, relativePath);
-  if (target !== base && !target.startsWith(`${base}${path.sep}`)) {
+  if (!liesInside(base, target)) {
     throw new Error(`path escapes root directory: ${relativePath}`);
   }
   let probe = target;
@@ -220,7 +220,7 @@ export function safeResolveWithin(
   }
   if (existsSync(probe)) {
     const realProbe = realpathSync(probe);
-    if (realProbe !== base && !realProbe.startsWith(`${base}${path.sep}`)) {
+    if (!liesInside(base, realProbe)) {
       throw new Error(`symlink path escapes root directory: ${relativePath}`);
     }
   }
@@ -365,12 +365,18 @@ export function assertTrustedCustomCommandBinary(
   const resolvedBinary = existsSync(binary)
     ? realpathSync(path.resolve(binary))
     : path.resolve(binary);
-  if (
-    resolvedBinary === baseWorkspace ||
-    resolvedBinary.startsWith(`${baseWorkspace}${path.sep}`)
-  ) {
+  if (liesInside(baseWorkspace, resolvedBinary)) {
     throw new Error(
       `trusted-only custom-command argv[0] must lie outside workspace: ${binary}`,
     );
   }
+}
+
+export function liesInside(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return (
+    !path.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`)
+  );
 }
