@@ -184,7 +184,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   let shouldEscalate = false;
 
   if (!payload.unblockEnabled) {
-    status = "skipped-disabled";
+    status = "skipped";
     reason = "pull-request-unblocking is disabled";
   } else if (payload.isCrossRepository || payload.isFork) {
     status = "skipped-fork";

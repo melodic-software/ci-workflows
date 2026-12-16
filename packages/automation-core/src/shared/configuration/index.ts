@@ -45,6 +45,7 @@ export {
 } from "./pipeline-parsers.ts";
 export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
+  activeBreaker,
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
