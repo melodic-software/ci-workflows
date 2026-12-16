@@ -6,6 +6,7 @@ import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
 import { executeCommandAsync } from "./cli.ts";
 
 interface SchemaValidator {
@@ -686,12 +687,25 @@ test("PR risk, D3 spec-verify short-circuit, D6 overlap, verdict comments, reduc
     });
     assert.equal(mergeRes.outputs["should-enable"], "true");
 
+    const policyFile = path.join(tmp, "policy.json");
+    writeFileSync(policyFile, '{"autoMerge":{"reviewOnly":[]}}');
     const depRes = await executeCommandAsync({
       command: "classify-dependabot-tier",
       workspaceDir: process.cwd(),
       payload: {
-        pr: { authorLogin: "dependabot[bot]" },
-        dependencyName: "vitest",
+        repository: "acme/demo",
+        pr: { authorLogin: "dependabot[bot]", headSha: "a".repeat(40) },
+        policyFile,
+        commits: [
+          {
+            sha: "a".repeat(40),
+            authorId: DEPENDABOT_USER_ID,
+            committerId: WEB_FLOW_USER_ID,
+            verified: true,
+            verificationReason: "valid",
+            message: "- dependency-name: vitest",
+          },
+        ],
         dependencyType: "direct:development",
         updateType: "version-update:semver-patch",
         files: [{ filename: "package-lock.json" }],

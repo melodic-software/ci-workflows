@@ -43,21 +43,35 @@ export const isTrustedAuthor = (author, association) =>
 const asShown = (corePkg, body, bodyText) =>
   corePkg.replaceUnshownText(body || "", bodyText || "");
 
+const COMMENT_NOTE = "[HTML comment removed]";
+const countOf = (text, part) => text.split(part).length - 1;
+
 /**
- * The title and body for an agent: as GitHub shows them in an outsider's
- * issue, as written in any other.
+ * The title and body for an agent: as written by an owner or member, as GitHub
+ * shows them in any other issue. Our bots hide their own markers in HTML
+ * comments: those get a line in the log instead of a note.
  */
-export function readIssueText(corePkg, issue, current) {
+export function readIssueText(corePkg, issue, core, current) {
   const { title, body, bodyText } = current ?? {
     ...issue,
     bodyText: issue.body_text,
   };
-  return isTrustedAuthor(issue.user, issue.author_association)
-    ? { title: title || "", body: body || "" }
-    : {
-        title: corePkg.stripBiDiControlChars(title || ""),
-        body: asShown(corePkg, body, bodyText),
-      };
+  const trustKind = trustKindOf(
+    readActor(issue.user),
+    String(issue.author_association ?? "").toUpperCase(),
+  );
+  if (trustKind === "org-member") {
+    return { title: title || "", body: body || "" };
+  }
+  let text = asShown(corePkg, body, bodyText);
+  if (trustKind === "org-bot" && !body?.includes(COMMENT_NOTE)) {
+    text = text.replaceAll(COMMENT_NOTE, "");
+    const left = countOf(body || "", "<!--") - countOf(text, "<!--");
+    if (left > 0) {
+      core.info(`Left ${left} HTML comment(s) out of our bot's issue text.`);
+    }
+  }
+  return { title: corePkg.stripBiDiControlChars(title || ""), body: text };
 }
 
 /** A comment's text for a triage or investigation agent, by the same rule. */

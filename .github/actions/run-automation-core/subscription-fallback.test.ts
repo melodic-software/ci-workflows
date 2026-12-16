@@ -18,6 +18,7 @@ const CREDENTIALS = [
   "CUSTOM_AGENT_TOKEN",
   "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
   "GEMINI_API_KEY",
+  "METERED_API_KEYS_ENABLED",
   "OPENAI_API_KEY",
 ];
 const stopped = (status: number, text: string) => ({
@@ -91,6 +92,7 @@ async function invoke(setup: Setup) {
 for (const [name, env] of [
   ["no API key", {}],
   ["a blank API key", { ANTHROPIC_API_KEY: " " }],
+  ["its API key switched off", { ANTHROPIC_API_KEY: API_KEY }],
 ] as const) {
   test(`an api-key run with ${name} uses the subscription token`, async () => {
     const { outputs, runs, notices, log } = await signIn({
@@ -121,7 +123,11 @@ for (const [name, result, failureClass, handoffReason] of [
   test(`an api-key run with an API key ${name} uses only that key`, async () => {
     const { outputs, runs, notices } = await signIn({
       credentialKind: "api-key",
-      env: { ANTHROPIC_API_KEY: API_KEY, CLAUDE_CODE_OAUTH_TOKEN: TOKEN },
+      env: {
+        ANTHROPIC_API_KEY: API_KEY,
+        CLAUDE_CODE_OAUTH_TOKEN: TOKEN,
+        METERED_API_KEYS_ENABLED: "true",
+      },
       payload: { fallbackReady: true },
       result,
     });

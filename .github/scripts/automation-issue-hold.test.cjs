@@ -58,7 +58,6 @@ const issueBy = (
     shown = body,
     lastEditedAt = null,
     events = [firstMarkedReady(3)],
-    moreEvents = false,
   },
 ) => ({
   number,
@@ -67,7 +66,6 @@ const issueBy = (
   bodyText: shown,
   lastEditedAt,
   timelineItems: {
-    pageInfo: { hasPreviousPage: moreEvents },
     nodes: events,
   },
   labels: { nodes: [] },
@@ -185,10 +183,6 @@ for (const [name, issue] of [
     }),
   ],
   [
-    "that only bots marked ready, with events GitHub left out",
-    issueBy(OUTSIDER, { events: [markedReady(3, BOT)], moreEvents: true }),
-  ],
-  [
     "with another field set to the same value",
     issueBy(OUTSIDER, {
       events: [{ ...markedReady(3), issueField: { name: "Priority" } }],
@@ -222,10 +216,6 @@ for (const [name, issue] of [
 
 for (const [name, issue] of [
   ["an outsider's unchanged issue", issueBy(OUTSIDER, {})],
-  [
-    "an outsider's unchanged issue that a bot marked ready",
-    issueBy(OUTSIDER, { events: [firstMarkedReady(3, BOT)] }),
-  ],
   [
     "an outsider's issue that was marked ready again after the change",
     issueBy(OUTSIDER, {

@@ -12,6 +12,24 @@ import {
 } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
 
+const PAID_PROVIDER_KEYS: ReadonlySet<string> = new Set([
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+]);
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** Pay-per-use keys count only while the switch is exactly `true`. */
+const withActiveKeys = (env: Env): Env =>
+  env.METERED_API_KEYS_ENABLED === "true"
+    ? env
+    : Object.fromEntries(
+        Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)),
+      );
+
 export interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
   readonly envVar: string;
@@ -134,10 +152,11 @@ export async function loadAdapterCredential(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
-  const usesSubscription = lacksOnlyItsApiKey(params);
+  const env = withActiveKeys(params.env);
+  const usesSubscription = lacksOnlyItsApiKey({ ...params, env });
   if (usesSubscription) {
     process.stderr.write(
-      "::notice::CLAUDE_API_KEY was not passed, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
+      "::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
     );
   }
   const selection = resolveAdapterCredentialSelection({
@@ -145,7 +164,7 @@ export async function loadAdapterCredential(params: {
     credentialKind: usesSubscription ? "subscription" : params.credentialKind,
     explicitEnvVar: params.explicitEnvVar,
     explicitSecretName: params.explicitSecretName,
-    env: params.env,
+    env,
   });
   let credential: AgentCredential | undefined;
   try {

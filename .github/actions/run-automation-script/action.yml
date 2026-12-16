@@ -96,6 +96,9 @@ outputs:
   sec-claude-disabled:
     description: "`true` when security-review provider/lane switches disable execution."
     value: ${{ steps.bash.outputs.sec-claude-disabled }}
+  spec-claude-disabled:
+    description: "`true` when spec-verify provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.spec-claude-disabled }}
   all-ai-disabled:
     description: "`true` when all AI review stages are disabled."
     value: ${{ steps.bash.outputs.all-ai-disabled }}
