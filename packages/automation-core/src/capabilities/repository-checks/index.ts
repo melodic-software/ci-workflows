@@ -84,3 +84,11 @@ export {
   type StaticAnalysisRatchetResult,
   type StaticAnalysisTool,
 } from "./static-analysis.ts";
+export {
+  evaluateEnvScripts,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
+  type WorkflowStructuralFinding,
+} from "./workflow-ast-scanner.ts";
+export { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";

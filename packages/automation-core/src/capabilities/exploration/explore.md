@@ -6,7 +6,7 @@ Perform read-only codebase exploration for one work item to map relevant files, 
 
 ## Inputs
 
-- `.automation-context/context.json`: staged untrusted work item specification and recent `comments` written by the workflow harness. Read `.automation-context/context.json` first with `Read`, and check `comments` for post-filing progress, clarifications, or decisions before claiming work is undone.
+- `.automation-context/context.json`: staged untrusted work item specification and recent `comments` written by the workflow harness. Read `.automation-context/context.json` first with `Read`, and check `comments` for post-filing progress, clarifications, or decisions before claiming work is undone. `comments_not_shown` counts comments left out of it. When it is above zero, say that some comments were not shown.
 - Current repository checkout on the default branch.
 
 ## Rules

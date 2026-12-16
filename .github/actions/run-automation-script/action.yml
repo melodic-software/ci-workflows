@@ -96,6 +96,9 @@ outputs:
   sec-claude-disabled:
     description: "`true` when security-review provider/lane switches disable execution."
     value: ${{ steps.bash.outputs.sec-claude-disabled }}
+  spec-claude-disabled:
+    description: "`true` when spec-verify provider/lane switches disable execution."
+    value: ${{ steps.bash.outputs.spec-claude-disabled }}
   all-ai-disabled:
     description: "`true` when all AI review stages are disabled."
     value: ${{ steps.bash.outputs.all-ai-disabled }}
@@ -201,6 +204,12 @@ outputs:
   resolved-thread-count:
     description: Count of allowlisted review threads resolved by unblock.
     value: ${{ steps.js.outputs.resolved-thread-count }}
+  failed-thread-count:
+    description: Count of allowlisted review threads unblock tried to close and could not.
+    value: ${{ steps.js.outputs.failed-thread-count }}
+  resolved-threads-json:
+    description: JSON array of the review threads GitHub reported resolved, each with its reply.
+    value: ${{ steps.js.outputs.resolved-threads-json }}
   unblock-status:
     description: Effective unblock publish status.
     value: ${{ steps.js.outputs.unblock-status }}
@@ -319,21 +328,7 @@ runs:
       shell: bash
       env:
         AUTOMATION_SCRIPT: ${{ inputs.script }}
-      run: |
-        set -euo pipefail
-        case "$AUTOMATION_SCRIPT" in
-          agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
-            exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
-            ;;
-          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:simplify-eval-payload|stage-workflow-payload:tidy-eval-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload|stage-workflow-payload:arch-context-payload|stage-workflow-payload:arch-filter-payload|stage-workflow-payload:mutation-resolve-payload|stage-workflow-payload:mutation-partition-payload|stage-workflow-payload:mutation-exec-payload|stage-workflow-payload:mutation-triage-payload|stage-workflow-payload:mutation-merge-payload)
-            bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
-            exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
-            ;;
-          *)
-            echo "Unsupported automation shell script: $AUTOMATION_SCRIPT" >&2
-            exit 1
-            ;;
-        esac
+      run: bash "$GITHUB_ACTION_PATH/dispatch-bash.sh"
 
     - name: Run allowlisted automation github-script operation
       id: js

@@ -179,6 +179,7 @@ async function handleInvokeAgentAdapter(
       : "";
   const credResult = await loadAdapterCredential({
     providerId: meta.id,
+    harnessId: driver.id,
     defaultAuthMode: meta.defaultAuthMode,
     credentialKind: payload.credentialKind,
     explicitEnvVar: payload.credentialEnvVar,

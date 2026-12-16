@@ -130,7 +130,11 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (
   await next();
 
   const stdout = ctx.transportResponse?.stdout ?? "";
-  const parsed = parseAgentStream(stdout, ctx.prepared.harness);
+  const parsed = parseAgentStream(
+    stdout,
+    ctx.prepared.harness,
+    ctx.transportResponse?.outputCut === "stdout",
+  );
   ctx.parsedStream = parsed;
 
   if (ctx.jsonSchema === undefined) {
@@ -156,6 +160,9 @@ export const withStructuredOutputValidator: ExecutionMiddleware = async (
   const verdict = await validator(ctx.jsonSchema, parsed.structuredOutput);
   if (verdict.valid) {
     ctx.validatedStructuredOutput = parsed.structuredOutput;
+    return;
+  }
+  if (!executionSucceeded) {
     return;
   }
   const detail =

@@ -121,7 +121,7 @@ jobs:
     name: Select Work Slot
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -158,6 +158,10 @@ jobs:
       - name: Resolve work implementation config and PR template
         id: config
         uses: $/.github/actions/run-automation-core
+        env:
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ inputs.config-path }}
@@ -256,6 +260,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
+          IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && (inputs.issue-number || inputs.work-item-id) != '' }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
           PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.inline-refine-enabled == 'true' || steps.config.outputs.pre-push-simplify == 'true' }}
           EXISTING_FIX_PIVOT: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
@@ -481,7 +486,7 @@ jobs:
 
       - name: Publish work trace telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:

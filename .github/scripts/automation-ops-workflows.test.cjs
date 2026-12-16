@@ -58,6 +58,26 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   const outMetered = fs.readFileSync(meteredOut, "utf8");
   assert.match(outMetered, /use-metered-api-keys=true/);
   assert.match(outMetered, /code-has-primary-key=true/);
+
+  const repoUnsetOut = path.join(tmpDir, "out-repo-unset.txt");
+  execFileSync(
+    "bash",
+    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: repoUnsetOut,
+        ORG_ON: "true",
+        REPO_ON: "",
+        CODE_PROV: "claude",
+        SEC_PROV: "claude",
+        SPEC_PROV: "claude",
+      },
+    },
+  );
+  const outRepoUnset = fs.readFileSync(repoUnsetOut, "utf8");
+  assert.match(outRepoUnset, /all-ai-disabled=true/);
+  assert.match(outRepoUnset, /"automationOff":true/);
 });
 
 test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
@@ -90,16 +110,17 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
           data: [
             {
               number: 70,
-              head: { ref: "automation/issue-101" },
+              head: { ref: "automation/issue-101", repo: null },
               body: "Automated PR for issue",
               user: { login: "github-actions[bot]", type: "Bot" },
               draft: false,
             },
             {
               number: 71,
-              head: { ref: "feat/human-wip" },
+              head: { ref: "feat/human-wip", repo: null },
               body: "Fixes #102",
               user: { login: "maintainer", type: "User" },
+              author_association: "MEMBER",
               draft: true,
             },
           ],
@@ -122,6 +143,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
           nodes: [
             {
               number: 101,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
                 nodes: [
@@ -132,6 +155,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
             },
             {
               number: 102,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [] },
               issueFieldValues: {
                 nodes: [
@@ -142,6 +167,8 @@ test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-rea
             },
             {
               number: 103,
+              author: { __typename: "User", login: "member" },
+              authorAssociation: "MEMBER",
               labels: { nodes: [{ name: "priority: high" }] },
               issueFieldValues: {
                 nodes: [

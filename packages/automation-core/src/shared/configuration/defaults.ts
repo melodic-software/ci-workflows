@@ -35,9 +35,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     statusField: "Status",
   },
   compute: {
-    agentRunner: "ubuntu-latest",
-    controlRunner: "ubuntu-latest",
-    tokenBrokerRunner: "ubuntu-latest",
+    agentRunner: "ubuntu-24.04",
+    controlRunner: "ubuntu-slim",
+    tokenBrokerRunner: "ubuntu-slim",
     harnessRunners: {},
   },
   checks: {
@@ -45,12 +45,18 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     tools: ["biome", "ast-grep", "osv-scanner"],
     ratchets: {
       maxInlineRunLines: 25,
-      maxInlineScriptLines: 25,
+      maxInlineScriptLines: 15,
       maxParams: 5,
       bidiUnicode: "error",
       bidiUnicodeExclude: [],
       noDeepParentTraversal: "error",
       cantFailTests: "error",
+      banEnvScripts: "error",
+      maxIfOperators: 0,
+      maxWorkflowInputs: 0,
+      maxActionInputs: 0,
+      zeroWorkflowComments: "off",
+      maxWorkflowLines: 0,
       contextBudgetsKb: {
         promptMarkdown: 64,
         readmeMarkdown: 5,

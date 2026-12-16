@@ -28,6 +28,8 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
             nodes: [
               {
                 number: 10,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "",
                 labels: { nodes: [{ name: "size:large" }] },
                 issueFieldValues: {
@@ -39,6 +41,8 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
               },
               {
                 number: 11,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "",
                 labels: { nodes: [] },
                 issueFieldValues: {
@@ -57,6 +61,8 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
               },
               {
                 number: 12,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "",
                 labels: { nodes: [] },
                 issueFieldValues: {
@@ -75,6 +81,8 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
               },
               {
                 number: 13,
+                author: { __typename: "User", login: "member" },
+                authorAssociation: "MEMBER",
                 body: "Depends on #10",
                 labels: { nodes: [] },
                 issueFieldValues: {
@@ -122,6 +130,8 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
               issue_number === 20
                 ? {
                     number: 20,
+                    user: { type: "User", login: "member" },
+                    author_association: "MEMBER",
                     state: "open",
                     body: "Depends on #1",
                     labels: [],

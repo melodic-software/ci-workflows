@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import { existsSync, watch } from "node:fs";
-import { readJsonlRecords } from "@melodic-software/automation-core";
 import type { KpiRollup } from "../../shared/kpi-types.ts";
 import type {
   CollectorErrorEntry,
@@ -20,6 +19,7 @@ import {
 import { startCollection } from "./collection-time.ts";
 import { buildCycleReports, buildInitialReports } from "./cycle-reports.ts";
 import { createGitHubEtagClient } from "./github-etag-client.ts";
+import { readJsonlRecords } from "./jsonl-io.ts";
 import type {
   MonitorDaemonOptions,
   MonitorDaemonState,

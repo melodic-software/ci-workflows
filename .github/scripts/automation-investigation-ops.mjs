@@ -7,6 +7,12 @@ import {
   compensateInvestigationTracker,
   INVESTIGATION_FAILURE_MARKER,
 } from "./automation-investigation-failure.mjs";
+import {
+  readCommentText,
+  readIssueText,
+  selectReporterContextComments,
+} from "./automation-work-comments.mjs";
+import { fetchIssueComments } from "./automation-work-ops.mjs";
 
 export {
   buildInvestigationFailureComment,
@@ -16,7 +22,7 @@ export {
 
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
-const TRUNCATION_SUFFIX = "\n...[truncated]";
+const TRUNCATION_SUFFIX = "\n[text after this point removed]";
 const INVESTIGATION_SUMMARY_MARKERS = [
   "<!-- automation-investigation-summary -->",
 ];
@@ -39,31 +45,41 @@ export async function stageInvestigationContext({
 }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const issue = (
-    await github.rest.issues.get({ ...context.repo, issue_number: issueNumber })
+    await github.rest.issues.get({
+      ...context.repo,
+      issue_number: issueNumber,
+      mediaType: { format: "full" },
+    })
   ).data;
-  const rawComments = await github.paginate(github.rest.issues.listComments, {
-    ...context.repo,
-    issue_number: issueNumber,
-    per_page: 100,
-  });
-  const comments = rawComments.slice(-MAX_COMMENTS).map((c) => ({
-    id: typeof c.id === "number" ? c.id : null,
-    author: c.user?.login || "",
-    author_type: c.user?.type || "User",
-    created_at: c.created_at || "",
-    body: truncateCommentBody(c.body),
-  }));
+  const corePkg = await import("#automation-core");
+  const rawComments = await fetchIssueComments(
+    github,
+    context.repo,
+    issueNumber,
+  );
+  const comments = selectReporterContextComments(rawComments, issue.user)
+    .slice(-MAX_COMMENTS)
+    .map((c) => {
+      const author = c.author ?? c.user;
+      return {
+        id: c.databaseId ?? c.id ?? null,
+        author: author.login,
+        author_type: author.__typename ?? author.type,
+        created_at: c.createdAt ?? c.created_at ?? "",
+        body: truncateCommentBody(readCommentText(corePkg, c)),
+      };
+    });
   const payload = {
     kind: "investigation",
     issue_number: issueNumber,
     command_label: env.COMMAND_LABEL,
     investigation_branch: env.INVESTIGATION_BRANCH,
-    title: issue.title || "",
-    body: issue.body || "",
+    ...readIssueText(corePkg, issue, core),
     labels: (issue.labels || [])
       .map((l) => (typeof l === "string" ? l : l.name || ""))
       .filter(Boolean),
     comments,
+    comments_not_shown: rawComments.length - comments.length,
   };
   fs.mkdirSync(env.CONTEXT_DIR, { recursive: true });
   fs.writeFileSync(

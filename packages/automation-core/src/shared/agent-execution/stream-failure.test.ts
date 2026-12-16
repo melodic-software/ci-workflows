@@ -4,13 +4,19 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import {
+  apiErrorFacts,
   classifyExecutionFailure,
+  classifyExecutionFile,
+  classifyExecutionMessages,
+  creditStopResetsAt,
   extractResetsAt,
   extractResultCostUsd,
   extractResultDurationMs,
+  failedShellCalls,
   formatLimitsNotice,
   handoffReasonForFailureClass,
   holdsCredential,
+  isCreditStop,
   normalizeEpochTimestamp,
   normalizeIsoTimestamp,
   parseAgentStream,
@@ -255,6 +261,7 @@ test("classifyExecutionFailure maps all failure signals into closed FailureClass
 
   const auth = classifyExecutionFailure({
     exitCode: 1,
+    harness: "openai-compatible-http",
     stderr: "401 Unauthorized: invalid API key",
   });
   assert.equal(auth.failureClass, "auth");
@@ -280,4 +287,78 @@ test("scrubCredentials masks longest-first without substring residue", () => {
   const cleaned = scrubCredentials(text, secrets);
   assert.equal(holdsCredential(cleaned, secrets), false);
   assert.equal(cleaned, "Leak 1: [REDACTED]; Leak 2: [REDACTED]");
+});
+
+test("execution-classifier handles credit stops, API error facts, failed shell calls, and file classification", () => {
+  const creditMessages = [
+    { type: "assistant", error: "billing_error", message: { content: [] } },
+    {
+      type: "result",
+      is_error: true,
+      api_error_status: 402,
+      usage: { output_tokens: 0 },
+      errors: [
+        '{"error":{"type":"billing_error"},"error_code":"enforced_spend_limit_reached"} Credit balance is too low (req_AbCdEf123456). You will regain access on 2026-12-20 at 14:30 UTC.',
+      ],
+    },
+  ];
+  assert.equal(isCreditStop(creditMessages, { exitCode: 1 }), true);
+  assert.equal(isCreditStop(creditMessages, { exitCode: 0 }), false);
+  assert.equal(creditStopResetsAt(creditMessages), "2026-12-20T14:30:00Z");
+  assert.deepEqual(apiErrorFacts(creditMessages), {
+    errorType: "billing_error",
+    errorCode: "enforced_spend_limit_reached",
+    requestId: "req_AbCdEf123456",
+  });
+
+  const classified = classifyExecutionMessages(creditMessages, {
+    detectCreditStop: true,
+    exitCode: 1,
+  });
+  assert.equal(classified.failureClass, "credit-stop");
+  assert.equal(JSON.parse(classified.reviewDetail).class, "credit-stop");
+
+  const missing = classifyExecutionFile("/nonexistent-execution-file.json", {
+    installFailed: true,
+  });
+  assert.equal(missing.failureClass, "install-failed");
+
+  const shellMessages = [
+    {
+      type: "assistant",
+      message: {
+        content: [
+          { type: "tool_use", id: "t1", name: "Bash" },
+          { type: "tool_use", id: "t2", name: "Bash" },
+          { type: "tool_use", id: "t3", name: "Bash" },
+        ],
+      },
+    },
+    {
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "t1",
+            is_error: true,
+            content: "exit 1",
+          },
+          {
+            type: "tool_result",
+            tool_use_id: "t2",
+            is_error: true,
+            content: "exit 1",
+          },
+          {
+            type: "tool_result",
+            tool_use_id: "t3",
+            is_error: true,
+            content: "exit 1",
+          },
+        ],
+      },
+    },
+  ];
+  assert.equal(failedShellCalls(shellMessages), 3);
 });

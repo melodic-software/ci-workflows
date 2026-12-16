@@ -1,20 +1,28 @@
 import fs from "node:fs";
 import process from "node:process";
+import { readIssueHold } from "./automation-issue-hold.mjs";
+import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
   getCandidateSkipReason,
   parseLatestFailureMarker,
   readIssueField,
   readIssuePriority,
   readIssueSize,
+  UNREAD_COMMENTS,
 } from "./automation-work-markers.mjs";
 
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+
+export const WORK_ISSUE_COMMENTS_QUERY =
+  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
+
+const MAX_ISSUE_COMMENT_PAGES = 10;
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
@@ -113,6 +121,12 @@ export async function isPrivateRepoWithoutReadToken({
   }
 }
 
+/** An outsider's fork can hold neither an issue nor a slot. `repo` is null for a deleted fork. */
+const isOutsidersFork = ({ head, user, author_association }, repo) =>
+  head?.repo?.full_name?.toLowerCase() !==
+    `${repo.owner}/${repo.repo}`.toLowerCase() &&
+  !isTrustedAuthor(user, author_association);
+
 export async function listAllOpenPullRequests(github, repo) {
   const openPullRequests = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
@@ -126,6 +140,7 @@ export async function listAllOpenPullRequests(github, repo) {
     );
     const batch = prs?.data || [];
     for (const pr of batch) {
+      if (isOutsidersFork(pr, repo)) continue;
       openPullRequests.push({
         number: pr.number,
         body: pr.body || "",
@@ -138,6 +153,69 @@ export async function listAllOpenPullRequests(github, repo) {
     if (batch.length < OPEN_PR_PAGE_SIZE) break;
   }
   return openPullRequests;
+}
+
+export async function fetchIssueComments(github, repo, issueNumber) {
+  if (typeof github?.graphql === "function") {
+    const pages = [];
+    let cursor = null;
+    for (let page = 0; page < MAX_ISSUE_COMMENT_PAGES; page += 1) {
+      const data = await withBoundedRetry(() =>
+        github.graphql(WORK_ISSUE_COMMENTS_QUERY, {
+          owner: repo.owner,
+          repo: repo.repo,
+          number: issueNumber,
+          cursor,
+        }),
+      );
+      const conn = data?.repository?.issue?.comments;
+      pages.push(conn?.nodes || []);
+      if (!conn?.pageInfo?.hasPreviousPage || !conn?.pageInfo?.startCursor) {
+        break;
+      }
+      cursor = conn.pageInfo.startCursor;
+    }
+    const ordered = [];
+    for (let idx = pages.length - 1; idx >= 0; idx -= 1) {
+      ordered.push(...pages[idx]);
+    }
+    return ordered;
+  }
+  if (typeof github?.rest?.issues?.listComments !== "function") {
+    return [];
+  }
+  if (typeof github.paginate === "function") {
+    return (
+      (await withBoundedRetry(() =>
+        github.paginate(github.rest.issues.listComments, {
+          ...repo,
+          issue_number: issueNumber,
+          per_page: 100,
+        }),
+      )) || []
+    );
+  }
+  const res = await withBoundedRetry(() =>
+    github.rest.issues.listComments({
+      ...repo,
+      issue_number: issueNumber,
+      per_page: 100,
+    }),
+  );
+  return Array.isArray(res) ? res : res?.data || [];
+}
+
+/**
+ * The state of an issue's failure records. `comments` holds the newest ones;
+ * the rest are read too when there are more.
+ */
+export async function readLatestFailure(github, repo, number, comments) {
+  const total = comments?.totalCount ?? 0;
+  if (total <= (comments?.nodes ?? []).length) {
+    return parseLatestFailureMarker(comments?.nodes);
+  }
+  const all = await fetchIssueComments(github, repo, number).catch(() => []);
+  return all.length < total ? UNREAD_COMMENTS : parseLatestFailureMarker(all);
 }
 
 export async function fetchExplicitIssueNode(github, repo, issueNumber) {
@@ -171,6 +249,27 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
     cursor = conn.pageInfo.endCursor;
   }
   return issues;
+}
+
+/** Logs and returns whether an issue waits for a person. */
+export async function isIssueHeld({ github, repo, core, item }) {
+  const { reason } = await withBoundedRetry(() =>
+    readIssueHold({
+      github,
+      repo,
+      number: item.number,
+      author: item.author ?? item.user,
+      association: item.authorAssociation ?? item.author_association,
+    }),
+  ).catch((error) => ({
+    reason: `its changes could not be read (${error.message})`,
+  }));
+  if (reason) {
+    core?.warning?.(
+      `Work item #${item.number} is held for a person: ${reason}.`,
+    );
+  }
+  return reason !== "";
 }
 
 async function resolveExplicitCandidate({
@@ -215,6 +314,7 @@ async function resolveExplicitCandidate({
   let labels = [];
   let size = "";
   let latestFailure = null;
+  let item = gqlIssue;
   if (gqlIssue) {
     issueNumber = gqlIssue.number ?? explicitNumber;
     workStatus = readIssueField(gqlIssue, "work status");
@@ -222,13 +322,19 @@ async function resolveExplicitCandidate({
       .map((l) => l?.name || "")
       .filter(Boolean);
     size = readIssueSize(gqlIssue, labels);
-    latestFailure = parseLatestFailureMarker(gqlIssue.comments?.nodes);
+    latestFailure = await readLatestFailure(
+      github,
+      repo,
+      explicitNumber,
+      gqlIssue.comments,
+    );
   } else {
     const issue = (
       await withBoundedRetry(() =>
         github.rest.issues.get({ ...repo, issue_number: explicitNumber }),
       )
     ).data;
+    item = issue;
     issueNumber = issue.number ?? explicitNumber;
     state =
       String(issue.state || "open")
@@ -241,19 +347,28 @@ async function resolveExplicitCandidate({
       .filter(Boolean);
     size = readIssueSize(issue, labels);
     if (typeof github.rest?.issues?.listComments === "function") {
-      const commentsRes = await withBoundedRetry(() =>
-        github.rest.issues.listComments({
-          ...repo,
-          issue_number: explicitNumber,
-          per_page: 30,
-        }),
+      latestFailure = parseLatestFailureMarker(
+        await fetchIssueComments(
+          { rest: github.rest, paginate: github.paginate },
+          repo,
+          explicitNumber,
+        ),
       );
-      latestFailure = parseLatestFailureMarker(commentsRes?.data || []);
     }
   }
   const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
   if (skipReason) {
     core?.info?.(`Skipping explicit work item #${issueNumber}: ${skipReason}.`);
+    return [];
+  }
+  if (
+    await isIssueHeld({
+      github,
+      repo,
+      core,
+      item: { ...item, number: issueNumber },
+    })
+  ) {
     return [];
   }
   return [
@@ -348,10 +463,18 @@ export async function fetchCandidateQueue({
         .map((l) => l?.name || "")
         .filter(Boolean);
       const size = readIssueSize(item, labels);
-      const latestFailure = parseLatestFailureMarker(item.comments?.nodes);
+      const latestFailure = await readLatestFailure(
+        github,
+        context.repo,
+        item.number,
+        item.comments,
+      );
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       if (skipReason) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
+        continue;
+      }
+      if (await isIssueHeld({ github, repo: context.repo, core, item })) {
         continue;
       }
       candidates.push({

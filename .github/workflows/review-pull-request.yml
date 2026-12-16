@@ -159,6 +159,7 @@ jobs:
       spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
       code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
       sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
+      spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
       all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
@@ -568,7 +569,7 @@ jobs:
   verify-spec:
     name: Verify Spec
     needs: resolve-pr-context
-    if: ${{ needs.resolve-pr-context.outputs.run-spec-verify == 'true' }}
+    if: ${{ needs.resolve-pr-context.outputs.run-spec-verify == 'true' && needs.resolve-pr-context.outputs.spec-claude-disabled != 'true' }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
@@ -615,6 +616,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      id-token: write
       issues: write
       pull-requests: write
     outputs:
@@ -637,6 +639,18 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+
+      - name: Mint OIDC review verdict token
+        id: mint
+        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ inputs.broker-url }}
+          broker-audience: ${{ inputs.broker-audience }}
+          lane: review-pull-request
+          activity: review-pull-request
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
 
       - name: Download PR context artifact
         if: ${{ needs.resolve-pr-context.outputs.context-artifact != '' }}
@@ -705,7 +719,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token || github.token }}
         with:
           command: await-codex-fallback
           payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
@@ -749,7 +763,7 @@ jobs:
 
       - name: Publish PR verdict comment and auto-resolve bot threads
         id: publish
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -770,6 +784,7 @@ jobs:
           SUMMARY_PAYLOAD: ${{ runner.temp }}/pr-review-summary-payload.json
           VERDICT_ENV_OUTPUT: 'true'
         with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
           script: pr-review:publish-verdict
 
       - name: Write review step summary
@@ -800,6 +815,14 @@ jobs:
           file-stem: review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+
+      - name: Revoke review verdict lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   merge-pull-request:
     name: Merge Pull Request

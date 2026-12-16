@@ -1,5 +1,5 @@
 /**
- * Pure deterministic PR stack watcher reducer built on `@melodic-software/automation-core`'s `watch-pr` primitives.
+ * Pure deterministic PR stack watcher reducer built on `shared/contracts` PR readiness primitives.
  * Enforces tier-major blocker precedence, owner-gate isolation, and `hadPreviousPassingCi` regression tracking.
  * Zero I/O.
  */
@@ -9,7 +9,7 @@ import {
   type PrSnapshotIR,
   type PrVerdict,
   parseGitHubPrSnapshot,
-} from "@melodic-software/automation-core";
+} from "../../shared/contracts/index.ts";
 import { prepareRawPrSnapshotPayload } from "../../shared/pr-normalization.ts";
 import type { WatchPrState, WatchPrTransition } from "../../shared/types.ts";
 

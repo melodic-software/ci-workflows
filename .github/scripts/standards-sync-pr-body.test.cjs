@@ -11,7 +11,7 @@ const workflowPath = path.join(
   __dirname,
   "..",
   "workflows",
-  "maintenance-sync-standards.yml",
+  "sync-standards.yml",
 );
 const workflowText = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflowText.split(/\r?\n/u);

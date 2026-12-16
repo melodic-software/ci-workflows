@@ -9,6 +9,7 @@ import {
   worktrees,
 } from "./diagnostics.ts";
 import { renderReportSections } from "./html-renderer.ts";
+import { renderLiveConsoleSection } from "./live-panel.ts";
 import {
   activity,
   costBy,
@@ -90,7 +91,13 @@ function preferences(q: Query) {
  <form method="get">${hidden(q, keys)}${keys.map((k) => select(q, k, settings[k])).join("")}
  <button>Apply appearance</button><small>Bookmark this view to keep these settings.</small></form></details>`;
 }
-function header(vm: Model, q: Query, repos: string[], live: boolean) {
+function header(
+  vm: Model,
+  q: Query,
+  repos: string[],
+  live: boolean,
+  csrfToken?: string,
+) {
   const sec = vm.refreshIntervalSec;
   const refresh =
     sec && q.view === "overview"
@@ -111,7 +118,7 @@ function header(vm: Model, q: Query, repos: string[], live: boolean) {
  }</header>
  <div class="updates" data-live-refresh="${live ? sec : 0}">
  <span>${vm.snapshot.collector?.cycleCount === 0 ? "Starting" : "Collected"} <time datetime="${esc(timestamp)}">${esc(time)}</time></span>
- ${refresh}${live ? "" : `<a href="${url(q)}">Refresh now</a>${collectionControls(vm, q)}`}</div>`;
+ ${refresh}${live ? "" : `<a href="${url(q)}">Refresh now</a>${collectionControls(vm, q, csrfToken)}`}</div>`;
 }
 function content(vm: Model, q: Query, repos: string[], live: boolean) {
   if (q.repo && !repos.includes(q.repo))
@@ -148,7 +155,16 @@ function content(vm: Model, q: Query, repos: string[], live: boolean) {
   return heading + renderListing(q, list);
 }
 
-export function renderMonitor(vm: Model, params: URLSearchParams) {
+export interface RenderMonitorExtras {
+  readonly liveConsole?: boolean | undefined;
+  readonly csrfToken?: string | undefined;
+}
+
+export function renderMonitor(
+  vm: Model,
+  params: URLSearchParams,
+  extras: RenderMonitorExtras = {},
+) {
   const q = parseQuery(params, vm.theme);
   const repos = vm.snapshot.status.repositories.map((r) => r.repository).sort();
   const live =
@@ -163,6 +179,10 @@ export function renderMonitor(vm: Model, params: URLSearchParams) {
   const refresh = live
     ? `<meta http-equiv="refresh" content="${vm.refreshIntervalSec}">`
     : "";
+  const clientScript =
+    extras.liveConsole && !live ? '<script src="/app.js" defer></script>' : "";
+  const liveSection =
+    extras.liveConsole && !live ? renderLiveConsoleSection(repos) : "";
   const errors =
     vm.snapshot.collector?.errors.filter(
       (e) => !q.repo || e.repository === "*" || e.repository === q.repo,
@@ -178,10 +198,10 @@ export function renderMonitor(vm: Model, params: URLSearchParams) {
 <html lang="en" data-theme="${esc(q.theme)}" data-type="${q.type}" data-accent="${q.accent}" data-spacing="${q.spacing}" data-signals="${q.signals}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${refresh}
 <title>${titles[q.view]} · ${esc(vm.title)}</title>
-<style>${REPORT_CSS}\n${MONITOR_CSS}</style></head>
+<style>${REPORT_CSS}\n${MONITOR_CSS}</style>${clientScript}</head>
 <body><a class="skip" href="#main">Skip to content</a>
-${header(vm, q, repos, live)}${collectionBanner(vm, q, live)}
-<div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos, live)}
+${header(vm, q, repos, live, extras.csrfToken)}${collectionBanner(vm, q, live, extras.csrfToken)}
+<div class="layout">${menu(vm, q)}<main id="main" tabindex="-1">${warning}${content(vm, q, repos, live)}${liveSection}
 <footer>Read-only · <a href="${target(q, "sources", { repo: "" })}">Data sources</a> · <a href="/api/state">JSON for all repositories</a> · <a href="/healthz">Health</a></footer>
 </main></div></body></html>`;
 }

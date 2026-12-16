@@ -4,8 +4,8 @@ description: >-
   Linux runner, on exactly one credential: set one of `api-key`,
   `subscription-token` and `fallback-token` (the action fails closed
   otherwise). A
-  key leg that ends in a credit stop (classify.cjs isCreditStop, lane-class
-  `credit-stop`) or a key the API refused with status 401 or 402
+  key leg that ends in a credit stop (automation-core execution-classifier
+  isCreditStop, lane-class `credit-stop`) or a key the API refused with status 401 or 402
   (lane-class `auth`) sets handoff `true`; a 403 stops the run;
   a caller that falls back to the subscription runs it as a second job on a
   fixed GitHub-hosted runner, gated on that exact value (see the README's

@@ -12,13 +12,16 @@ import {
 import {
   type CodexCommentInput,
   type CodexStageReviewState,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
+  isAfterBaseChange,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
   "<!-- automation-codex-code-request:";
 export const CODEX_SECURITY_REQUEST_MARKER_PREFIX =
   "<!-- automation-codex-security-request:";
+/** Account that the review workflow posts its Codex requests from. */
+export const CODEX_REQUEST_AUTHOR_LOGIN = "github-actions[bot]";
 export const DEFAULT_POLL_INTERVAL_MS = 15_000;
 export const DEFAULT_MAX_WAIT_MS = 240_000;
 export const DEFAULT_INITIAL_OPEN_GRACE_MS = 20_000;
@@ -41,6 +44,7 @@ export interface EvaluateCodexFallbackWaitStepParams {
   readonly requestAckGraceMs?: number | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | undefined;
 }
 
 export type CodexFallbackWaitDecision =
@@ -95,13 +99,17 @@ function isStageAtShaWithStatus(
   );
 }
 
-function hasCommentMarker(
+function hasPostedRequest(
   comments: readonly CodexCommentInput[],
-  marker: string,
+  requestBody: string,
+  baseChangedAt: string | undefined,
 ): boolean {
   return comments.some(
     (comment) =>
-      typeof comment?.body === "string" && comment.body.includes(marker),
+      comment?.user?.login === CODEX_REQUEST_AUTHOR_LOGIN &&
+      isAfterBaseChange(comment, baseChangedAt) &&
+      typeof comment.body === "string" &&
+      comment.body.replace(/\r\n/gu, "\n").trim() === requestBody,
   );
 }
 
@@ -144,11 +152,17 @@ function evaluateRequestedWaitAction(params: {
   });
 }
 
+/** `requestedAfter` is set only when Codex's finished review is older than it. */
+interface WaitLaneInput {
+  readonly review: CodexStageReviewState | null | undefined;
+  readonly requestedAfter: string | undefined;
+}
+
 function decidePendingWaitAction(params: {
   readonly headSha: string;
   readonly comments: readonly CodexCommentInput[];
-  readonly state: CodexStageReviewState | null | undefined;
-  readonly codeState: CodexStageReviewState | null | undefined;
+  readonly security: WaitLaneInput;
+  readonly code: WaitLaneInput;
   readonly needCodeReview: boolean;
   readonly needSecurityReview: boolean;
   readonly elapsedMs: number;
@@ -160,10 +174,14 @@ function decidePendingWaitAction(params: {
 }): CodexFallbackWaitDecision {
   const codeMissing =
     params.needCodeReview &&
-    !isStageAtShaWithStatus(params.codeState, params.headSha, "completed");
+    !isStageAtShaWithStatus(params.code.review, params.headSha, "completed");
   const secMissing =
     params.needSecurityReview &&
-    !isStageAtShaWithStatus(params.state, params.headSha, "completed");
+    !isStageAtShaWithStatus(
+      params.security.review,
+      params.headSha,
+      "completed",
+    );
   if (!codeMissing && !secMissing) {
     return Object.freeze({
       action: "done",
@@ -175,28 +193,36 @@ function decidePendingWaitAction(params: {
   }
 
   const codeRunning = isStageAtShaWithStatus(
-    params.codeState,
+    params.code.review,
     params.headSha,
     "running",
   );
   const secRunning = isStageAtShaWithStatus(
-    params.state,
+    params.security.review,
     params.headSha,
     "running",
   );
-  const secMarker = `${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasSecMarker = hasCommentMarker(params.comments, secMarker);
+  const secRequest = `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
+  const hasSecMarker = hasPostedRequest(
+    params.comments,
+    secRequest,
+    params.security.requestedAfter,
+  );
   if (secMissing && !secRunning && !hasSecMarker) {
     return Object.freeze({
       action: "request",
       stages: Object.freeze(["security-review"] as const),
-      commentBody: `@codex security review\n${secMarker}`,
+      commentBody: secRequest,
       reason: "request-codex-security-review",
     });
   }
 
-  const codeMarker = `${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasCodeMarker = hasCommentMarker(params.comments, codeMarker);
+  const codeRequest = `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
+  const hasCodeMarker = hasPostedRequest(
+    params.comments,
+    codeRequest,
+    params.code.requestedAfter,
+  );
   if (
     codeMissing &&
     !codeRunning &&
@@ -206,7 +232,7 @@ function decidePendingWaitAction(params: {
     return Object.freeze({
       action: "request",
       stages: Object.freeze(["code-review"] as const),
-      commentBody: `@codex review\n${codeMarker}`,
+      commentBody: codeRequest,
       reason: "request-codex-code-review",
     });
   }
@@ -246,17 +272,33 @@ export function evaluateCodexFallbackWaitStep(
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
   const comments = Array.isArray(params.comments) ? params.comments : [];
-  const extracted = extractLatestCodexReviewState({
+  const states = extractCodexReviewStates({
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
+    baseChangedAt: params.baseChangedAt,
   });
-  const state = extracted.ok ? extracted.state : null;
+  const hasOpenFinding = states.some(({ state }) =>
+    [state?.code_review, state?.security_review].some(
+      (review) => review?.has_unresolved_findings,
+    ),
+  );
+  const baseChangedAt = hasOpenFinding ? undefined : params.baseChangedAt;
+  const state = states[0]?.state;
+  const laneInput = (
+    lane: CodexFallbackWaitStage,
+    review: CodexStageReviewState | null | undefined,
+  ): WaitLaneInput =>
+    baseChangedAt !== undefined &&
+    isStageAtShaWithStatus(review, headSha, "completed") &&
+    states[0]?.outdated?.includes(lane)
+      ? { review: undefined, requestedAfter: baseChangedAt }
+      : { review, requestedAfter: undefined };
   return decidePendingWaitAction({
     headSha,
     comments,
-    state: state?.security_review,
-    codeState: state?.code_review,
+    security: laneInput("security-review", state?.security_review),
+    code: laneInput("code-review", state?.code_review),
     needCodeReview: params.needCodeReview,
     needSecurityReview: params.needSecurityReview,
     elapsedMs: nonNegativeNumber(params.elapsedMs, 0),

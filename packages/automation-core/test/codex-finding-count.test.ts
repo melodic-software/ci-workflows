@@ -8,10 +8,10 @@ import {
 const HEAD_SHA = "a".repeat(40);
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const RECEIPT = [
-  "### Codex Security Review",
-  "No security issues were found in this pull request.",
-  `**Reviewed commit:** \`${HEAD_SHA}\``,
   "<!-- codex-review-receipt:v1 -->",
+  "### \u{1F6E1}\uFE0F Codex Security Review",
+  "Security review completed. No security issues were found in this pull request.",
+  `**Reviewed commit:** \`${HEAD_SHA}\``,
 ].join("\n");
 
 function reduceLane(
@@ -55,7 +55,7 @@ function reduceLane(
         {
           id: 1,
           user: BOT,
-          body: `<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
+          body: `<!-- codex-pull-request-review-summary -->\n<!-- codex-review-state:v1 ${JSON.stringify(state)} -->`,
         },
         { id: 2, user: BOT, body: RECEIPT },
       ],

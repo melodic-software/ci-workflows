@@ -16,6 +16,7 @@ import {
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
+import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 import {
   MAX_HARNESS_PROBLEMS,
   readHarnessProblems,
@@ -49,6 +50,7 @@ test("resolveProviderCliInstall handles claude, codex, gemini, and AGENT_CREDENT
   assert.match(claudeByo.line, /@anthropic-ai\/claude-code\tclaude\t1\.2\.3/);
   const geminiDefault = resolveProviderCliInstall(manifest, "gemini", {
     HAS_GEMINI_KEY: "true",
+    METERED_API_KEYS_ENABLED: "true",
   });
   assert.equal(geminiDefault.action, "install");
   assert.match(geminiDefault.line, /@google\/gemini-cli\tgemini\t0\.72\.0/);
@@ -127,11 +129,7 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
   const tmp = mkdtempSync(path.join(os.tmpdir(), "pr-verdict-arts-"));
   try {
     const outDir = path.join(tmp, "out");
-    const otelDir = path.join(tmp, "otel");
     mkdirSync(outDir, { recursive: true });
-    mkdirSync(path.join(otelDir, "automation-otel-code-review-p01-primary-2"), {
-      recursive: true,
-    });
     writeFileSync(
       path.join(
         outDir,
@@ -153,19 +151,11 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
       ),
       JSON.stringify({ verdict: "pass", criteria_checked: [] }),
     );
-    writeFileSync(
-      path.join(
-        otelDir,
-        "automation-otel-code-review-p01-primary-2",
-        "telemetry.jsonl",
-      ),
-      `${JSON.stringify({ failureClass: "rate_limit" })}\n`,
-    );
 
     const loaded = loadPrVerdictArtifacts({
       partitions: [{ id: "01", partitionId: "p01" }],
       outputsDir: outDir,
-      otelDir,
+      otelDir: "",
       runAttempt: "2",
     });
     assert.equal(loaded.codeVerdictsByPartition.p01?.leg, "fallback");
@@ -173,7 +163,6 @@ test("loadPrVerdictArtifacts prioritizes attempt and partition legs cleanly", ()
       verdict: "pass",
       winner: "fallback",
     });
-    assert.equal(loaded.codePartitionFailureClasses.p01, "rate_limit");
     assert.deepEqual(loaded.specArtifactData, {
       verdict: "pass",
       criteria_checked: [],
@@ -199,4 +188,38 @@ test("zeroTurnErrorLines logs harness problems only for a failed run with no tur
   assert.deepEqual(zeroTurnErrorLines({ ...base, turnsUsed: 2 }), []);
   assert.deepEqual(zeroTurnErrorLines({ ...base, isSuccess: true }), []);
   assert.deepEqual(zeroTurnErrorLines({ ...base, handoff: true }), []);
+});
+
+test("handleAwaitCodexFallback emits openai-provider-disabled when provider disabled flags are set", async () => {
+  const baseCtx = {
+    command: "await-codex-fallback" as const,
+    workspaceDir: "/repo",
+    bundledRoot: "/repo",
+    configPath: "automation.json",
+    stage: "",
+    promptFile: "",
+    jsonSchemaFile: "",
+    allowWorkspaceOverride: false,
+    promoteStaleVerifiers: false,
+    payloadFile: "",
+    warn: () => {},
+  };
+
+  const legacyPayload = await handleAwaitCodexFallback({
+    ...baseCtx,
+    payload: { codexProviderDisabled: true },
+  });
+  assert.equal(
+    legacyPayload.outputs["wait-reason"],
+    "openai-provider-disabled",
+  );
+
+  const canonicalPayload = await handleAwaitCodexFallback({
+    ...baseCtx,
+    payload: { openaiProviderDisabled: true },
+  });
+  assert.equal(
+    canonicalPayload.outputs["wait-reason"],
+    "openai-provider-disabled",
+  );
 });

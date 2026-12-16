@@ -6,8 +6,9 @@
 
 import {
   type CodexCommentInput,
+  type CodexStateExtractionResult,
   DEFAULT_CODEX_BOT_LOGIN,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
   hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
@@ -28,7 +29,7 @@ export type {
 export type { CodexFallbackInput, StageLegOutcomeInput };
 export {
   DEFAULT_CODEX_BOT_LOGIN,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
   hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
@@ -36,7 +37,10 @@ export {
 
 export const CODEX_FALLBACK_PROVENANCE = "codex-fallback";
 
-const CODEX_ELIGIBLE_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
+export const CODEX_ELIGIBLE_FAILURE_CLASSES: ReadonlySet<string> = new Set([
+  "rate-limit",
+  "credit-stop",
+]);
 const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexFallbackEligibilityResult {
@@ -51,6 +55,7 @@ export interface EvaluateCodexFallbackParams {
   readonly comments: readonly CodexCommentInput[];
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  readonly baseChangedAt?: string | null | undefined;
   readonly claudeDisabledByFlag?: boolean | undefined;
   readonly legOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly missingPartitionIds: readonly string[];
@@ -239,19 +244,20 @@ export function codexReviewFoundNothing(
   lane: "code-review" | "security-review",
   codexFallback: CodexFallbackInput | undefined,
 ): boolean {
-  const { state } = extractLatestCodexReviewState({
+  return extractCodexReviewStates({
     comments: codexFallback?.comments ?? [],
     expectedBotUserId: codexFallback?.expectedBotUserId,
     expectedBotLogin: codexFallback?.expectedBotLogin,
+  }).every(({ state }) => {
+    const review =
+      lane === "code-review" ? state?.code_review : state?.security_review;
+    if (!review) return false;
+    return (
+      isStrictFalse(review.has_any_findings) ||
+      (review.has_any_findings === null &&
+        review.has_unresolved_findings === null)
+    );
   });
-  const review =
-    lane === "code-review" ? state?.code_review : state?.security_review;
-  if (!review) return false;
-  return (
-    isStrictFalse(review.has_any_findings) ||
-    (review.has_any_findings === null &&
-      review.has_unresolved_findings === null)
-  );
 }
 
 function rejectFallback(
@@ -272,8 +278,66 @@ function rejectFallback(
   });
 }
 
+function rejectReviewState(
+  params: EvaluateCodexFallbackParams,
+  headSha: string,
+  trigger: string,
+  extracted: CodexStateExtractionResult,
+): CodexFallbackStageDecision | undefined {
+  const reject = (cause: string, hasUnresolvedFindings = false) =>
+    rejectFallback(
+      true,
+      trigger,
+      extracted.commentId,
+      `${params.lane} codex-fallback rejected: ${cause}`,
+      hasUnresolvedFindings,
+    );
+  if (!extracted.ok || extracted.state === null) {
+    return reject(extracted.reason);
+  }
+
+  const stageState =
+    params.lane === "code-review"
+      ? extracted.state.code_review
+      : extracted.state.security_review;
+  if (stageState === null) return reject("stage state is null");
+  if (stageState.commit_sha !== headSha) {
+    return reject(
+      `commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`,
+    );
+  }
+  const unresolved = stageState.has_unresolved_findings;
+  if (stageState.status !== "completed") {
+    return reject(
+      `status '${String(stageState.status)}' is not completed`,
+      isStrictTrue(unresolved),
+    );
+  }
+  if (!isStrictFalse(unresolved)) {
+    const cleanSecurityReceipt =
+      params.lane === "security-review" &&
+      unresolved === null &&
+      hasTrustedCleanCodexSecurityReceipt({
+        comments: params.comments,
+        headSha,
+        expectedBotUserId: params.expectedBotUserId,
+        expectedBotLogin: params.expectedBotLogin,
+        baseChangedAt: params.baseChangedAt,
+      });
+    if (!cleanSecurityReceipt) {
+      return reject(
+        `has_unresolved_findings is ${String(unresolved)}`,
+        isStrictTrue(unresolved),
+      );
+    }
+  }
+  return extracted.outdated?.includes(params.lane)
+    ? reject("older than the base change")
+    : undefined;
+}
+
 /**
- * Evaluate whether a trusted Codex App review comment satisfies a missing review stage
+ * Evaluate whether trusted Codex App review comments satisfy a missing review stage
  * at exact `headSha` with `status === "completed"` and `has_unresolved_findings === false`.
  */
 export function evaluateCodexFallbackForStage(
@@ -302,69 +366,20 @@ export function evaluateCodexFallbackForStage(
     return rejectFallback(false, "", null, eligibility.reason);
   }
 
-  const extracted = extractLatestCodexReviewState({
+  const states = extractCodexReviewStates({
     comments: params.comments,
     expectedBotUserId: params.expectedBotUserId,
     expectedBotLogin: params.expectedBotLogin,
+    baseChangedAt: params.baseChangedAt,
   });
-  if (!extracted.ok || extracted.state === null) {
-    return rejectFallback(
-      true,
-      eligibility.trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: ${extracted.reason}`,
-    );
-  }
-
-  const stageState =
-    params.lane === "code-review"
-      ? extracted.state.code_review
-      : extracted.state.security_review;
-  if (stageState === null) {
-    return rejectFallback(
-      true,
-      eligibility.trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: stage state is null`,
-    );
-  }
-  if (stageState.commit_sha !== headSha) {
-    return rejectFallback(
-      true,
-      eligibility.trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`,
-    );
-  }
-  if (stageState.status !== "completed") {
-    return rejectFallback(
-      true,
-      eligibility.trigger,
-      extracted.commentId,
-      `${params.lane} codex-fallback rejected: status '${String(stageState.status)}' is not completed`,
-      isStrictTrue(stageState.has_unresolved_findings),
-    );
-  }
-  if (!isStrictFalse(stageState.has_unresolved_findings)) {
-    const cleanSecurityReceipt =
-      params.lane === "security-review" &&
-      stageState.has_unresolved_findings === null &&
-      hasTrustedCleanCodexSecurityReceipt({
-        comments: params.comments,
-        headSha,
-        expectedBotUserId: params.expectedBotUserId,
-        expectedBotLogin: params.expectedBotLogin,
-      });
-    if (!cleanSecurityReceipt) {
-      return rejectFallback(
-        true,
-        eligibility.trigger,
-        extracted.commentId,
-        `${params.lane} codex-fallback rejected: has_unresolved_findings is ${String(stageState.has_unresolved_findings)}`,
-        isStrictTrue(stageState.has_unresolved_findings),
-      );
-    }
-  }
+  const rejections = states.flatMap(
+    (extracted) =>
+      rejectReviewState(params, headSha, eligibility.trigger, extracted) ?? [],
+  );
+  const rejection =
+    rejections.find((decision) => decision.hasUnresolvedFindings) ??
+    rejections[0];
+  if (rejection) return rejection;
 
   return Object.freeze({
     satisfied: true,
@@ -372,7 +387,7 @@ export function evaluateCodexFallbackForStage(
     hasUnresolvedFindings: false,
     provenance: CODEX_FALLBACK_PROVENANCE,
     trigger: eligibility.trigger,
-    commentId: extracted.commentId,
+    commentId: states[0]?.commentId ?? null,
     reason: `${params.lane} passed via ${CODEX_FALLBACK_PROVENANCE} (${eligibility.trigger})`,
   });
 }

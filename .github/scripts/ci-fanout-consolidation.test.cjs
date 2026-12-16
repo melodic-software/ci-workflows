@@ -198,7 +198,16 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml uses job-level concurrency and calls canonical review workflow at @main", () => {
+test("on-pull-request-review.yml uses job-level concurrency and delegates trigger gating to resolve-pr-review-trigger", async () => {
+  const { pathToFileURL } = require("node:url");
+  const { evaluateReviewTrigger } = await import(
+    pathToFileURL(
+      path.join(
+        repositoryRoot,
+        ".github/actions/resolve-pr-review-trigger/resolve.mjs",
+      ),
+    ).href
+  );
   const reviewWorkflow = parseWorkflow(
     fs.readFileSync(
       path.join(
@@ -229,66 +238,111 @@ test("on-pull-request-review.yml uses job-level concurrency and calls canonical 
     reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
     false,
   );
-  assert.ok(reviewWorkflow.jobs?.["resolve-dispatch-head"]);
+  const resolveJob = reviewWorkflow.jobs?.["resolve-dispatch-head"];
+  assert.ok(resolveJob);
+  assert.equal(
+    resolveJob.steps?.[0]?.uses,
+    "$/" + ".github/actions/resolve-pr-review-trigger",
+  );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ inputs['head-sha'] || needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-dispatch-head.outputs.head-sha }}`,
   );
-  assert.match(
-    String(reviewJob.if),
-    /\(github\.event\.action != 'edited' \|\| github\.event\.changes\.base\)/u,
+  assert.equal(
+    reviewJob.if,
+    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
   );
-  const evalIf = String(reviewJob.if).replaceAll(
-    "github.event.pull_request.labels.*.name",
-    "github.event.pull_request.labelNames",
-  );
-  const prEditedCtx = (changes) => ({
-    github: {
-      event_name: "pull_request",
+
+  const prEdited = (changes) =>
+    evaluateReviewTrigger({
+      eventName: "pull_request",
       ref: "refs/heads/feat",
       repository: "melodic-software/ci-workflows",
-      repository_id: 1,
-      run_id: 99,
-      event: {
+      repositoryId: "1",
+      payload: {
         action: "edited",
         changes,
-        sender: { id: 101 },
+        sender: { login: "kyle-sexton" },
         pull_request: {
+          number: 42,
           draft: false,
-          labelNames: [],
-          user: { login: "kyle-sexton", id: 101 },
+          labels: [],
+          user: { login: "kyle-sexton" },
           head: {
             ref: "feat",
+            sha: "a".repeat(40),
             repo: { full_name: "melodic-software/ci-workflows", id: 1 },
           },
         },
       },
-    },
-    vars: {
-      AUTOMATION_LANES_ENABLED: "true",
-      AUTOMATION_LANES_REPO_ENABLED: "true",
-    },
-    needs: { "verify-trigger": { result: "skipped" } },
-  });
-  assert.equal(Boolean(evaluate(evalIf, prEditedCtx({}))), false);
+    });
+  assert.equal(prEdited({}).proceed, false);
+  assert.equal(prEdited({ base: { ref: { from: "main" } } }).proceed, true);
+
   assert.equal(
-    Boolean(evaluate(evalIf, prEditedCtx({ base: { ref: { from: "main" } } }))),
+    evaluateReviewTrigger({
+      eventName: "pull_request",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        sender: { login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { login: "dependabot[bot]" },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
+    false,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "pull_request_target",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        sender: { login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { login: "dependabot[bot]" },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
     true,
   );
-  const dispatchCtx = (resolveResult) => ({
-    github: { event_name: "workflow_dispatch", ref: "refs/heads/main" },
-    vars: {
-      AUTOMATION_LANES_ENABLED: "true",
-      AUTOMATION_LANES_REPO_ENABLED: "true",
-    },
-    needs: {
-      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
-      "resolve-dispatch-head": { result: resolveResult },
-    },
-  });
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("success"))), true);
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("skipped"))), true);
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("failure"))), false);
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/main",
+      verifyProceed: "true",
+      inputPrNumber: "99",
+    }).needsHeadLookup,
+    true,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/main",
+      verifyProceed: "false",
+      inputPrNumber: "99",
+    }).proceed,
+    false,
+  );
 });
 
 test("every job except ci-status carries the contract-only gate", () => {
