@@ -100,7 +100,7 @@ on:
         type: string
         default: '45'
       trusted-prompts-only:
-        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        description: When `true`, load prompts, schemas and agent adapter settings only from trusted bundled defaults, not from the checked-out repository.
         type: boolean
         default: true
       export-patch:

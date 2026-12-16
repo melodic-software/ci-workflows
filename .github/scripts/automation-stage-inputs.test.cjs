@@ -50,14 +50,14 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
   );
 });
 
-test("automation-core steps whose command honors allow-workspace-override gate it on trusted-prompts-only", () => {
+test("in workflows declaring trusted-prompts-only, automation-core steps that resolve prompts or run the agent gate workspace overrides on it", () => {
   const gatedCommands = [
     "batch",
     "invoke-agent-adapter",
     "resolve-adapter",
     "resolve-prompt",
   ];
-  const ungatedCommands = [
+  const otherCommands = [
     "derive-trace-context",
     "ensure-check-tools",
     "ensure-provider-cli",
@@ -77,7 +77,7 @@ test("automation-core steps whose command honors allow-workspace-override gate i
   assert.deepEqual(
     steps.filter(
       ([, inputs]) =>
-        ![...gatedCommands, ...ungatedCommands].includes(inputs.command),
+        ![...gatedCommands, ...otherCommands].includes(inputs.command),
     ),
     [],
   );
@@ -104,12 +104,17 @@ test("automation-core steps whose command honors allow-workspace-override gate i
       .map(([where]) => where),
     [],
   );
-  const batchStepOverrides = gatedBatches.flatMap(([where, inputs]) =>
+  const unsafeBatchEntries = gatedBatches.flatMap(([where, inputs]) =>
     JSON.parse(inputs["payload-json"])
-      .filter((entry) => "allowWorkspaceOverride" in entry)
+      .filter(
+        (entry) =>
+          "allowWorkspaceOverride" in entry ||
+          entry.command === "batch" ||
+          ![...gatedCommands, ...otherCommands].includes(entry.command),
+      )
       .map((entry) => [where, entry.id]),
   );
-  assert.deepEqual(batchStepOverrides, []);
+  assert.deepEqual(unsafeBatchEntries, []);
 });
 
 test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward bespoke stage inputs and evals role", () => {
