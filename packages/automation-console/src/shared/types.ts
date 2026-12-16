@@ -2,7 +2,7 @@ import type {
   PrSnapshotIR,
   PrVerdict,
   StackFrontierVerdict,
-} from "@melodic-software/automation-core";
+} from "./contracts/index.ts";
 import type {
   KpiCredentialSpend,
   KpiLaneSpend,

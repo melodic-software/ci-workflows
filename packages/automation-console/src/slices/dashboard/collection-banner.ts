@@ -19,15 +19,23 @@ function utc(iso: string): string {
   return iso.replace("T", " ").replace(/(\.\d+)?Z$/u, " UTC");
 }
 
-function settingsForm(q: Query, body: string): string {
-  return `<form method="post" action="/settings"><input type="hidden" name="return" value="${url(q)}">${body}</form>`;
+function settingsForm(q: Query, body: string, csrfToken?: string): string {
+  const csrfField = csrfToken
+    ? `<input type="hidden" name="_csrf" value="${esc(csrfToken)}">`
+    : "";
+  return `<form method="post" action="/settings"><input type="hidden" name="return" value="${url(q)}">${csrfField}${body}</form>`;
 }
 
 /**
  * Render the always-visible banner shown while collection is switched off or waiting
  * for the GitHub API budget; returns an empty string while collection is active.
  */
-export function collectionBanner(vm: Model, q: Query, live: boolean): string {
+export function collectionBanner(
+  vm: Model,
+  q: Query,
+  live: boolean,
+  csrfToken?: string,
+): string {
   const c = vm.collection;
   if (!c || c.state === "active") return "";
   const collected = vm.snapshot.collector?.completedAt;
@@ -43,6 +51,7 @@ export function collectionBanner(vm: Model, q: Query, live: boolean): string {
       ? settingsForm(
           q,
           `<button name="enabled" value="on">Turn collection on</button>`,
+          csrfToken,
         )
       : "";
   return `<section class="collection-banner" role="status" data-collection="${c.state}"><strong>${title}</strong><p>${esc(c.message)}${age}</p>${action}</section>`;
@@ -52,7 +61,11 @@ export function collectionBanner(vm: Model, q: Query, live: boolean): string {
  * Render the on/off switch, poll interval choice, and a return to configured defaults
  * when the current values were set in the app.
  */
-export function collectionControls(vm: Model, q: Query): string {
+export function collectionControls(
+  vm: Model,
+  q: Query,
+  csrfToken?: string,
+): string {
   const c = vm.collection;
   if (!c) return "";
   const current = Math.round(c.pollIntervalMs / 1000);
@@ -73,10 +86,12 @@ export function collectionControls(vm: Model, q: Query): string {
       ? settingsForm(
           q,
           `<button name="reset" value="1" title="Discard the values set here and use the configured defaults">Use configured defaults</button>`,
+          csrfToken,
         )
       : "";
-  return `<div class="collection" data-collection="${c.state}">${settingsForm(q, toggle)}${settingsForm(
+  return `<div class="collection" data-collection="${c.state}">${settingsForm(q, toggle, csrfToken)}${settingsForm(
     q,
     `<label>Collect every<select name="interval">${options}</select></label><button>Save interval</button>`,
+    csrfToken,
   )}${reset}</div>`;
 }
