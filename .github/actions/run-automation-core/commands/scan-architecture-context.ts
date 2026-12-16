@@ -100,7 +100,7 @@ function handlePrepareArchitectureContext(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx.workspaceDir, ctx.configPath);
+  const { config } = loadWorkspaceConfig(ctx);
   const stageCfg = config.stages["architecture-scanning"];
   const telemetryEnabled = stageCfg?.telemetrySummaryEnabled ?? true;
   const rawTelemetry = telemetryEnabled

@@ -66,6 +66,32 @@ test("markdown-extra-globs is an optional string and defaults empty", () => {
   assert.match(extraGlobs.description, /space-separated/iu);
 });
 
+test("the markdown, link and static-analysis checks run after the parallel group and the policy checks", () => {
+  const { steps } = checks.jobs["run-checks"];
+  const checkSteps = steps
+    .slice(steps.findIndex((step) => step.parallel))
+    .filter(
+      (step) =>
+        step.parallel ||
+        (step["continue-on-error"] && step.id !== "emit-telemetry"),
+    );
+  assert.deepEqual(
+    checkSteps.map((step) => step.id ?? "parallel"),
+    [
+      "parallel",
+      "max_file_lines",
+      "policy_ratchets",
+      "markdown",
+      "lychee_offline",
+      "static_analysis",
+    ],
+  );
+  const parallelIds = checkSteps[0].parallel.map((step) => step.id);
+  for (const id of ["markdown", "lychee_offline", "static_analysis"]) {
+    assert.equal(parallelIds.includes(id), false, id);
+  }
+});
+
 test("the markdown step forwards globs and repeats the composite default", () => {
   assert.equal(markdownAction.inputs.globs.default, BASE_GLOB);
   assert.equal(

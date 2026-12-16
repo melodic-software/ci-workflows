@@ -109,7 +109,6 @@ jobs:
               package.json
               package-lock.json
               packages/automation-core/**
-              packages/automation-console/**
               schemas/**
             go:
               .github/**
@@ -261,7 +260,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['typescript'] != 'false' }}
         uses: $/.github/actions/biome
         with:
-          paths: .github/scripts .github/actions packages/automation-core packages/automation-console
+          paths: .github/scripts .github/actions packages/automation-core
       - name: Build .NET contract fixture
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['dotnet'] != 'false' }}
         uses: $/.github/actions/dotnet-build
@@ -424,7 +423,7 @@ jobs:
           package-manager-cache: false
       - name: Set up uv for static-analysis tests
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' && fromJSON(needs.detect-changes.outputs.results || '{}')['python'] == 'false' }}
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        uses: $/.github/actions/setup-uv
         with:
           python-version: '3.14.10'
       - name: Install test dependencies
@@ -439,12 +438,6 @@ jobs:
           - name: Test selector and generated workflow contracts
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: node --test .github/scripts/*.test.cjs
-          - name: Test automation-console unit and architecture suites
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: npm --prefix packages/automation-console test
-          - name: Type-check automation-console native TypeScript modules
-            if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
-            run: npx --no-install tsc --noEmit -p packages/automation-console/tsconfig.json
           - name: Test automation-core unit, schema, and architecture suites
             if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['selector-contract'] != 'false' }}
             run: npm --prefix packages/automation-core test

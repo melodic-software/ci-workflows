@@ -10,59 +10,132 @@ export interface PythonLayout {
   readonly lines: readonly string[];
   /** Whether each line starts inside a string or an open bracket. */
   readonly continued: readonly boolean[];
-  /** Column where a string carried into each line ends; 0 when there is none. */
-  readonly textEnd: readonly number[];
+  /** Each continued line with its strings and comment blanked; "" otherwise. */
+  readonly code: readonly string[];
+  /** Each line's comment, from its `#`; "" when it has none. */
+  readonly comment: readonly string[];
+}
+
+/**
+ * A replacement field of an f-string: code until its closing brace, or until a
+ * `:` at its own depth starts the format spec, which is text again.
+ */
+interface Field {
+  readonly quote: string;
+  readonly depth: number;
+  spec: boolean;
+}
+
+/** Whether the quote at `col` opens an f-string or t-string. */
+function isFormatted(line: string, col: number): boolean {
+  const prefix = /(?:^|\W)([A-Za-z]{1,2})$/u.exec(
+    line.slice(Math.max(0, col - 3), col),
+  );
+  return /^(?:f|t|rf|fr|rt|tr)$/iu.test(prefix?.[1] ?? "");
 }
 
 /**
  * Reads the strings and brackets of a file once. When they don't balance, no
  * line counts as continued, so one open quote can't hide the rest of the file.
+ * The replacement fields of f-strings are read as code, so a Python 3.12
+ * f-string that reuses its own quotes inside a field reads as one string.
  */
 export function readPythonLayout(lines: readonly string[]): PythonLayout {
-  const unbalanced = { lines, continued: [], textEnd: [] };
+  const unbalanced = { lines, continued: [], code: [], comment: [] };
   const continued: boolean[] = [];
-  const textEnd: number[] = [];
+  const code: string[] = [];
+  const comment: string[] = [];
+  const fields: Field[] = [];
   let depth = 0;
   let quote = "";
+  let formatted = false;
   for (const line of lines) {
-    if (quote === "" && depth > 0 && DEFINITION_RE.test(line)) {
+    const isContinued = quote !== "" || depth > 0 || fields.length > 0;
+    if (isContinued && quote === "" && DEFINITION_RE.test(line)) {
       return unbalanced;
     }
-    let inCarriedText = quote !== "";
-    let end = inCarriedText ? line.length : 0;
     let joinsNextLine = false;
-    continued.push(inCarriedText || depth > 0);
+    let codeEnd = line.length;
+    const text: number[] = [];
+    let textFrom = quote === "" ? -1 : 0;
+    continued.push(isContinued);
     for (let col = 0; col < line.length; col += 1) {
       const ch = line[col] ?? "";
-      if (ch === "\\") {
+      const next = line[col + 1];
+      const beforeBrace = formatted && (next === "{" || next === "}");
+      if (ch === "\\" && !(quote !== "" && beforeBrace)) {
         joinsNextLine = col === line.length - 1;
         col += 1;
       } else if (quote !== "") {
+        if (formatted && ch === "{") {
+          if (line[col + 1] === "{" && !fields.at(-1)?.spec) col += 1;
+          else {
+            fields.push({ quote, depth, spec: false });
+            quote = "";
+            text.push(textFrom, col + 1);
+          }
+          continue;
+        }
+        if (ch === "}" && fields.at(-1)?.spec) {
+          fields.pop();
+          continue;
+        }
         if (!line.startsWith(quote, col)) continue;
         col += quote.length - 1;
         quote = "";
-        if (inCarriedText) end = col + 1;
-        inCarriedText = false;
-      } else if (ch === "#") break;
-      else if (ch === "'" || ch === '"') {
+        text.push(textFrom, col + 1);
+      } else if (ch === "#") {
+        codeEnd = col;
+        break;
+      } else if (ch === "'" || ch === '"') {
         quote = line.startsWith(ch.repeat(3), col) ? ch.repeat(3) : ch;
+        formatted = isFormatted(line, col);
+        textFrom = col;
         col += quote.length - 1;
+      } else if (ch === ":" && fields.at(-1)?.depth === depth) {
+        const field = fields.at(-1);
+        if (field) field.spec = true;
+        quote = field?.quote ?? "";
+        formatted = true;
+        textFrom = col;
+      } else if (ch === "}" && fields.at(-1)?.depth === depth) {
+        quote = fields.pop()?.quote ?? "";
+        formatted = true;
+        textFrom = col;
       } else if (ch === "(" || ch === "[" || ch === "{") depth += 1;
       else if (ch === ")" || ch === "]" || ch === "}") depth -= 1;
     }
+    if (quote !== "") text.push(textFrom, line.length);
     if (quote.length === 1 && !joinsNextLine) return unbalanced;
-    textEnd.push(end);
+    code.push(isContinued ? blank(line, text, codeEnd) : "");
+    comment.push(line.slice(codeEnd));
   }
-  return quote === "" && depth === 0
-    ? { lines, continued, textEnd }
+  return quote === "" && depth === 0 && fields.length === 0
+    ? { lines, continued, code, comment }
     : unbalanced;
+}
+
+/**
+ * `line` up to `end`, with each `[from, to)` column range in `text` as spaces.
+ */
+function blank(line: string, text: readonly number[], end: number): string {
+  if (text.length === 0) return line.slice(0, end);
+  let out = "";
+  let at = 0;
+  for (let k = 0; k < text.length && at < end; k += 2) {
+    const from = Math.min(text[k] ?? 0, end);
+    const to = Math.min(text[k + 1] ?? 0, end);
+    out += line.slice(at, from) + " ".repeat(Math.max(0, to - from));
+    at = Math.max(at, to);
+  }
+  return out + line.slice(at, end);
 }
 
 /**
  * The indented block under the `def` at `startIndex`. The signature runs to the
  * first line that isn't continued, and only such a line can end the block by its
- * indent. After the first dedented continued line, multi-line string text is
- * left out, so an `assert` in it can't pass for a real one. Earlier text is
+ * indent. After the first dedented continued line, only code outside strings
+ * and comments is kept, so an `assert` in text can't pass for a real one. Earlier text is
  * kept, because tests already pass on it. A `def` that is itself string text is
  * read by indent alone.
  */
@@ -74,6 +147,8 @@ export function extractIndentedBlock(
   readonly lines: readonly string[];
   /** Lines that continue a statement, so their indent means nothing. */
   readonly carried: readonly boolean[];
+  /** Comments of the lines `lines` holds only as code, past a dedent. */
+  readonly comments: readonly string[];
   readonly bodyIndex: number;
   readonly endIndex: number;
 } {
@@ -84,6 +159,7 @@ export function extractIndentedBlock(
   while (isContinued(bodyIndex)) bodyIndex += 1;
   const bodyLines: string[] = [];
   const carried: boolean[] = [];
+  const comments: string[] = [];
   let pastDedent = false;
   for (let row = bodyIndex; row < layout.lines.length; row += 1) {
     const line = layout.lines[row] ?? "";
@@ -97,13 +173,14 @@ export function extractIndentedBlock(
       }
     }
     carried.push(isCarried);
-    bodyLines.push(
-      pastDedent && isCarried ? line.slice(layout.textEnd[row]) : line,
-    );
+    const asCode = pastDedent && isCarried;
+    bodyLines.push(asCode ? (layout.code[row] ?? "") : line);
+    if (asCode) comments.push(layout.comment[row] ?? "");
   }
   return {
     lines: bodyLines,
     carried,
+    comments,
     bodyIndex,
     endIndex: bodyIndex + bodyLines.length - 1,
   };
@@ -143,7 +220,10 @@ function firstAtMost(
 /**
  * Whether the block under each `def` mentions `assertionRe`, read the way
  * {@link extractIndentedBlock} reads it, in time that grows with the file and
- * not with the number of nested blocks. `assertionRe` must not span lines.
+ * not with the number of nested blocks. Testing line by line matches testing
+ * the joined block only when `assertionRe` has no `g` or `y` flag (it is tested
+ * twice per line), no `^` or `$` without the `m` flag, and no match that spans
+ * lines.
  */
 export function blockAssertionReader(
   layout: PythonLayout,
@@ -165,7 +245,7 @@ export function blockAssertionReader(
         : Number.POSITIVE_INFINITY;
     const asWritten = assertionRe.test(line);
     const afterText = isContinued
-      ? assertionRe.test(line.slice(layout.textEnd[row]))
+      ? assertionRe.test(layout.code[row] ?? "")
       : asWritten;
     continued.push(isContinued);
     indents.push(indent);
