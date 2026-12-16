@@ -33,7 +33,16 @@ description: >-
   alone, and adds a warning naming what is missing only when lane-id is
   set. Runs
   entirely on the github-script Node runtime — no jq or other runner-image
-  tool dependency — except that messages-file's staging runs node from PATH.
+  tool dependency — except that the messages staging runs node from PATH.
+  Two values come from the job's environment rather than inputs:
+  `LANE_MESSAGES_FILE`, the CLI's `--output-format stream-json` stdout, one
+  message per line, whose JSON object lines are joined into the JSON array of
+  messages execution-file takes (upload-lane-transcript's staging) and read in
+  place of execution-file, while unset, empty, a missing or empty file, or a
+  failed staging reads execution-file; and `LANE_LEG_JOB_ID`, the job-id the
+  caller passes upload-lane-transcript, which becomes the record's `jobId` so
+  a reader joins the record to that leg's transcript (unset adds nothing; a
+  value that is not a job key adds nothing and writes a warning).
 
 inputs:
   outcome:
@@ -46,16 +55,6 @@ inputs:
       The Claude action step's execution_file output. Unset or missing
       classifies as `no-execution` (or `timeout`/`install-failed`);
       unparsable degrades to `other`.
-    required: false
-    default: ""
-  messages-file:
-    description: >-
-      The CLI's `--output-format stream-json` stdout, one message per line.
-      A non-empty file has its JSON object lines joined into the JSON array
-      of messages execution-file takes (upload-lane-transcript's staging,
-      which needs node on PATH), read in place of execution-file. Empty (the
-      default), a missing or empty file, or a failed staging reads
-      execution-file.
     required: false
     default: ""
   log-file:
@@ -188,14 +187,6 @@ inputs:
       credit-stop or leg-timeout decisions. Empty reclassifies as before.
     required: false
     default: ""
-  job-id:
-    description: >-
-      The leg's job key, the value the caller passes upload-lane-transcript
-      as its job-id, so a reader joins the record to that leg's transcript.
-      The record's `jobId`. Empty adds nothing; a value that is not a job
-      key adds nothing and writes a warning.
-    required: false
-    default: ""
   parent-traceparent:
     description: >-
       Optional W3C traceparent propagated from an upstream workflow or issue
@@ -289,11 +280,11 @@ runs:
   steps:
     - name: Stage the CLI messages
       id: messages
-      if: inputs.messages-file != ''
+      if: env.LANE_MESSAGES_FILE != ''
       continue-on-error: true
       shell: bash
       env:
-        EXECUTION_FILE: ${{ inputs.messages-file }}
+        EXECUTION_FILE: ${{ env.LANE_MESSAGES_FILE }}
         TRANSCRIPT_FORMAT: jsonl
         JOB_ID: lane-outcome
       run: node "$GITHUB_ACTION_PATH/../upload-lane-transcript/seal-transcript.cjs" stage
@@ -323,7 +314,7 @@ runs:
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
-        LEG_JOB_ID: ${{ inputs.job-id }}
+        LEG_JOB_ID: ${{ env.LANE_LEG_JOB_ID }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}

@@ -110,22 +110,22 @@ function recordFor({ messagesFile, executionFile, dir }) {
   return { record: JSON.parse(outputs.record), outputs };
 }
 
-test("the action stages messages-file before the outcome step and reads the staged messages in place of execution-file", () => {
+test("the action stages the job's LANE_MESSAGES_FILE before the outcome step and reads the staged messages in place of execution-file", () => {
   assert.ok(stage, "the staging step exists");
   assert.ok(
     steps.indexOf(stage) < steps.indexOf(outcome),
     "staging runs before the outcome step",
   );
-  assert.equal(stage.if, "inputs.messages-file != ''");
+  assert.equal(stage.if, "env.LANE_MESSAGES_FILE != ''");
   assert.equal(stage["continue-on-error"], true);
-  assert.equal(stage.env.EXECUTION_FILE, expr("inputs.messages-file"));
+  assert.equal(stage.env.EXECUTION_FILE, expr("env.LANE_MESSAGES_FILE"));
   assert.equal(
     outcome.env.EXECUTION_FILE,
     expr("steps.messages.outputs.file || inputs.execution-file"),
   );
 });
 
-test("a stream-json messages-file gives the record the result message's turns, duration, cost and models", () => {
+test("a stream-json messages file gives the record the result message's turns, duration, cost and models", () => {
   const { record, outputs } = recordFor(workspace());
   assert.equal(record.turns, 4);
   assert.equal(record.durationMs, 1200);
@@ -135,7 +135,7 @@ test("a stream-json messages-file gives the record the result message's turns, d
   assert.equal(outputs.cost_usd, "0.25");
 });
 
-test("with no messages-file, or one that is missing, the record reads execution-file, which holds no messages", () => {
+test("with no messages file, or one that is missing, the record reads execution-file, which holds no messages", () => {
   const { dir, executionFile } = workspace();
   for (const messagesFile of ["", path.join(dir, "never-written.jsonl")]) {
     const { record, outputs } = recordFor({ dir, messagesFile, executionFile });

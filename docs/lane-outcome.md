@@ -18,8 +18,9 @@ emitters, and a job uses one per attempt:
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml),
 and [`publish-stage-telemetry`](../.github/actions/publish-stage-telemetry/action.yml),
 which writes the record from its own inputs with the same writer (see
-[Emitter rule](#emitter-rule)). `_execute-agent.yml` runs both and sets
-`publish-stage-telemetry`'s `lane-record` to `false`, so its legs keep one record.
+[Emitter rule](#emitter-rule)). `_execute-agent.yml` runs both, and its normalize
+step sets the job's `LANE_RECORD` to `false`, which turns
+`publish-stage-telemetry`'s record off, so its legs keep one record.
 
 ## Public safety
 
@@ -138,7 +139,7 @@ their closed values and where `report-lane-outcome` takes them from.
 | `traceId` | no | 32 lower-case hex digits, the W3C trace-context `trace-id` shape | see [Run context](#run-context); needs `runId` and `runAttempt`, unless `parent-traceparent` is valid |
 | `spanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | see [Run context](#run-context); needs `traceId` and `github.job` |
 | `parentSpanId` | no | 16 lower-case hex digits, the W3C trace-context `parent-id` shape | the parent id of a valid `parent-traceparent` input; absent without one |
-| `jobId` | no | string, a job key: a letter or `_`, then up to 99 letters, digits, `_` or `-` | `job-id` input, the job-id the leg's sealed transcript is uploaded under (`_execute-agent.yml` passes `<stage>-<leg-id>`), so a reader joins each leg's record to its transcript; absent when empty or out of shape |
+| `jobId` | no | string, a job key: a letter or `_`, then up to 99 letters, digits, `_` or `-` | the job's `LANE_LEG_JOB_ID`, the job-id the leg's sealed transcript is uploaded under (`_execute-agent.yml` sets `<stage>-<leg-id>`), so a reader joins each leg's record to its transcript; absent when empty or out of shape |
 | `githubCalls.githubToken`, `githubCalls.lanesApp` | no | object per token: `requests`, `graphql`, `notModified`, integers at least 0 | the job's api-budget readings for `github-token` and `lanes-app`; see [Run context](#run-context) |
 | `costUsd` | no | number, at least 0; US dollars at list price, never what was billed | the execution file's result message `total_cost_usd`, the CLI's own estimate, on every outcome |
 | `models` | no | array of strings, at most 8 | the execution file's `modelUsage` keys |
@@ -258,8 +259,8 @@ writes the sentence alone. When `lane-id` is set, it also writes a
 warning naming what is missing; with `lane-id` empty it writes no warning,
 whether or not `credential` is set.
 
-`publish-stage-telemetry` writes the record when its `lane-record` input is
-`true` (the default) and `credential` names a Claude secret; otherwise it
+`publish-stage-telemetry` writes the record when the job's `LANE_RECORD` is
+not `false` and `credential` names a Claude secret; otherwise it
 writes nothing, and no warning. It takes `lane` from `capability`, else
 `lane`, else `stage`; the record `outcome` from `task-result` by the
 [Outcome](#outcome) table; `class` from `failure-class`, or `other` for a
@@ -269,10 +270,10 @@ from its token inputs; and the [run context](#run-context) from the job and
 `parent-traceparent`. It writes no `resets`, `error` or `windows`.
 
 `report-lane-outcome` reads the CLI's messages from `execution-file`, a JSON
-array, or from `messages-file`, the CLI's stream-json stdout, when that holds
-any. `_execute-agent.yml` passes a Claude leg's `transcript.jsonl` as
-`messages-file`, because its `execution-file` is the adapter's run result,
-which holds no messages.
+array, or from the job's `LANE_MESSAGES_FILE`, the CLI's stream-json stdout,
+when that holds any. `_execute-agent.yml` sets a Claude leg's `transcript.jsonl`
+as `LANE_MESSAGES_FILE`, because its `execution-file` is the adapter's run
+result, which holds no messages.
 
 `report-lane-outcome` also sets its `record` output to the same JSON object it wrote
 after the marker, without the marker, and leaves it empty when it wrote no
