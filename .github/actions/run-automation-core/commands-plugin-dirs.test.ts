@@ -451,6 +451,6 @@ test("a trusted-only custom-command run checks its command, not an unused binary
       () => "ran",
       (error: unknown) => String(error),
     );
-    assert.doesNotMatch(outcome, /binary override/u);
+    assert.equal(outcome, "ran");
   });
 });
