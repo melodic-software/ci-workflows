@@ -65,7 +65,8 @@ function officialProblem(official, old, next, { gained, lost, wait, sources }) {
  * its commit may only move forward there, and a tag's entry may only hold the commit the tag names in
  * its own repository: a commit that exists only in a fork resolves under the repository's name too.
  * With `wait`, that commit's release must also be as old as the policy asks. An official entry may
- * come or go only when a changed entry of `repository` or of an official tag starts or stops using it.
+ * come or go only when a changed entry of `repository` or of an official tag starts or stops using it,
+ * directly or through official entries that come or go with it.
  */
 function unexplainedChanges(
   before,
@@ -98,6 +99,23 @@ function unexplainedChanges(
     const [was, is] = [old, next].map((entry) => new Set(entry.uses ?? []));
     for (const use of is) if (!was.has(use)) gained.add(use);
     for (const use of was) if (!is.has(use)) lost.add(use);
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const key of keys) {
+      const old = before.dependencies[key];
+      const next = after.dependencies[key];
+      if (!parseOfficial(key, policy) || Boolean(old) === Boolean(next)) {
+        continue;
+      }
+      const [reached, uses] = old ? [lost, old.uses] : [gained, next.uses];
+      if (!reached.has(key)) continue;
+      for (const use of uses ?? []) {
+        if (reached.has(use)) continue;
+        reached.add(use);
+        grew = true;
+      }
+    }
   }
   for (const key of keys) {
     const old = before.dependencies[key];

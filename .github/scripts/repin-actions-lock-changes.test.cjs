@@ -176,6 +176,101 @@ test("lock-changes lets an official entry come or go only with a changed user", 
   }
 });
 
+const chainWorkflows = { [WORKFLOW]: [CI] };
+
+function officialChain(
+  ciCommit,
+  { ciUses = [CLAUDE], claudeUses = [CHECKOUT], checkoutUses } = {},
+) {
+  return renderLock({
+    workflows: chainWorkflows,
+    dependencies: {
+      [CI]: { commit: ciCommit, uses: ciUses },
+      [CLAUDE]: {
+        commit: commits["anthropics/claude-code-action"],
+        uses: claudeUses,
+      },
+      [CHECKOUT]: { commit: commits["actions/checkout"], uses: checkoutUses },
+    },
+  });
+}
+
+function ciAlone(ciCommit) {
+  return renderLock({
+    workflows: chainWorkflows,
+    dependencies: { [CI]: { commit: ciCommit } },
+  });
+}
+
+function chainDeclares(claudeDeclares, checkoutDeclares = []) {
+  return {
+    actionFiles: {
+      [CI.split("@")[0]]: actionFile([CLAUDE]),
+      "anthropics/claude-code-action": actionFile(claudeDeclares),
+      "actions/checkout": actionFile(checkoutDeclares),
+    },
+  };
+}
+
+test("lock-changes lets a moved entry bring an official composite and the official action it uses", (t) => {
+  const result = compare(
+    t,
+    officialChain(NEW),
+    ciAlone(OLD),
+    ["--official", POLICY],
+    chainDeclares([CHECKOUT]),
+  );
+  assert.equal(result.status, 0, result.stdout);
+});
+
+test("lock-changes lets a moved entry drop an official composite and the official action it used", (t) => {
+  const result = compare(
+    t,
+    ciAlone(NEW),
+    officialChain(OLD),
+    ["--official", POLICY],
+    ciDeclares([]),
+  );
+  assert.equal(result.status, 0, result.stdout);
+});
+
+test("lock-changes ends on official entries that come in using each other", (t) => {
+  const result = compare(
+    t,
+    officialChain(NEW, { checkoutUses: [CLAUDE] }),
+    ciAlone(OLD),
+    ["--official", POLICY],
+    chainDeclares([CHECKOUT], [CLAUDE]),
+  );
+  assert.equal(result.status, 0, result.stdout);
+});
+
+test("lock-changes refuses an official chain no changed entry uses, or one its action file does not declare", (t) => {
+  const unrooted = compare(
+    t,
+    officialChain(OLD, { ciUses: [] }),
+    ciAlone(OLD),
+    ["--official", POLICY],
+    chainDeclares([CHECKOUT]),
+  );
+  assert.equal(unrooted.status, 1, unrooted.stdout);
+  assert.deepEqual(unrooted.stdout.trim().split("\n").sort(), [
+    `${CHECKOUT}: added while no changed entry started using it`,
+    `${CLAUDE}: added while no changed entry started using it`,
+  ]);
+  const undeclared = compare(
+    t,
+    officialChain(NEW),
+    ciAlone(OLD),
+    ["--official", POLICY],
+    chainDeclares([]),
+  );
+  assert.equal(undeclared.status, 1, undeclared.stdout);
+  assert.deepEqual(undeclared.stdout.trim().split("\n"), [
+    `${CLAUDE}: its uses are not what its action file declares at that commit`,
+  ]);
+});
+
 test("lock-changes refuses ci-workflows uses its action files do not declare at the new commit", (t) => {
   const pinned = `other/action@${"c".repeat(40)}`;
   const before = renderLock(COMMITTED);
