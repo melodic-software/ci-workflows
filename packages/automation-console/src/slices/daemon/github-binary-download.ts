@@ -8,7 +8,7 @@ import {
   isRetryableHttpStatus,
   parseRateLimitResetMs,
   parseRetryAfterMs,
-} from "@melodic-software/automation-core";
+} from "../../shared/contracts/index.ts";
 import { cancelResponseBody, withManagedTimeout } from "./lru-cache.ts";
 
 export function isRetryableGitHubResponse(

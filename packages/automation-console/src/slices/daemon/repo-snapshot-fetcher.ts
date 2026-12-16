@@ -2,7 +2,7 @@
  * Conditional-ETag REST + GraphQL PR snapshot fetcher for `slices/daemon`.
  */
 
-import { parseGitHubPrSnapshot } from "@melodic-software/automation-core";
+import { parseGitHubPrSnapshot } from "../../shared/contracts/index.ts";
 import { prepareRawPrSnapshotPayload } from "../../shared/pr-normalization.ts";
 import type {
   CoverageGap,

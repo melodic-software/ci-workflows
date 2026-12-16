@@ -9,7 +9,7 @@ const util = require("node:util");
 
 const repoRoot = path.join(__dirname, "..", "..");
 const workflow = fs.readFileSync(
-  path.join(repoRoot, ".github", "workflows", "maintenance-sync-standards.yml"),
+  path.join(repoRoot, ".github", "workflows", "sync-standards.yml"),
   "utf8",
 );
 const syncJob = workflow.match(/\n {2}sync:\n([\s\S]*)$/u)?.[1] ?? "";
