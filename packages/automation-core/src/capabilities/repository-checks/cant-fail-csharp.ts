@@ -259,8 +259,7 @@ function continuesChain(reader: Reader, isElse: boolean): boolean {
   }
   const { scope } = reader;
   scope.ended = false;
-  if (isElse && scope.branchAsserts !== null) return true;
-  return false;
+  return isElse && scope.branchAsserts !== null;
 }
 
 /** Opens the body of an `if` or `else` when it has no braces. */
