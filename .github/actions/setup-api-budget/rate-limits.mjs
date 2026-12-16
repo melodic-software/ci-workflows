@@ -197,7 +197,12 @@ export const REST_PATH_WORDS = new Set(
     " ",
   ),
 );
-export const PLACEHOLDERS = new Set(["{n}", "{sha}", "{repo}", "{x}"]);
+const routeTag = (name) => `{${name}}`;
+const TAG_NUMBER = routeTag("n");
+const TAG_SHA = routeTag("sha");
+const TAG_REPO = routeTag("repo");
+const TAG_OTHER = routeTag("x");
+export const PLACEHOLDERS = new Set([TAG_NUMBER, TAG_SHA, TAG_REPO, TAG_OTHER]);
 const WORKFLOW_FILE = /^[a-z0-9][a-z0-9_-]*\.ya?ml$/;
 export const routeOk = (route) =>
   typeof route === "string" &&
@@ -246,9 +251,9 @@ export function routeOf(url) {
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const placeholder = /^[0-9]+$/.test(seg)
-      ? "{n}"
+      ? TAG_NUMBER
       : /^[0-9a-f]{7,}$/i.test(seg)
-        ? "{sha}"
+        ? TAG_SHA
         : null;
     if (
       name &&
@@ -259,10 +264,10 @@ export function routeOf(url) {
       file = out.push(seg) - 1;
       name = false;
     } else if (tail || name) {
-      out.push(placeholder ?? "{x}");
+      out.push(placeholder ?? TAG_OTHER);
       name = false;
     } else if (i === 1 && segments[0] === "repos" && segments.length >= 3) {
-      out.push("{repo}");
+      out.push(TAG_REPO);
       i++;
     } else if (placeholder) {
       out.push(placeholder);
@@ -276,11 +281,11 @@ export function routeOf(url) {
       tail = ROUTE_TAIL.test(seg);
       name = ROUTE_NAME.test(seg);
     } else {
-      out.push("{x}");
+      out.push(TAG_OTHER);
     }
   }
   if (file >= 0 && out.join("/").length > 80) {
-    out[file] = "{x}";
+    out[file] = TAG_OTHER;
   }
   const route = out.join("/");
   return route.length > 80 ? "other" : route;
