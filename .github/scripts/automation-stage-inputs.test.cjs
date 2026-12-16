@@ -7,22 +7,49 @@ const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-test("every reusable workflow defaults trusted-prompts-only to true", () => {
+test("workflows default trusted-prompts-only to true and pass it on unchanged", () => {
   const workflowsDir = path.join(__dirname, "../workflows");
+  const workflows = fs
+    .readdirSync(workflowsDir)
+    .filter((name) => /\.ya?ml$/u.test(name))
+    .map((name) => [
+      name,
+      parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8")),
+    ]);
   const defaults = Object.fromEntries(
-    fs
-      .readdirSync(workflowsDir)
-      .filter((name) => name.endsWith(".yml"))
-      .flatMap((name) => {
-        const input = parseWorkflow(
-          fs.readFileSync(path.join(workflowsDir, name), "utf8"),
-        ).on?.workflow_call?.inputs?.["trusted-prompts-only"];
-        return input === undefined ? [] : [[name, input.default]];
-      }),
+    workflows.flatMap(([name, wf]) => {
+      const input = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
+      return input === undefined ? [] : [[name, input.default]];
+    }),
   );
   assert.ok("_execute-agent.yml" in defaults);
   assert.deepEqual(
-    Object.entries(defaults).filter(([, value]) => value !== true),
+    defaults,
+    Object.fromEntries(Object.keys(defaults).map((name) => [name, true])),
+  );
+
+  const passed = (key) =>
+    workflows.flatMap(([name, wf]) =>
+      Object.entries(wf.jobs ?? {}).flatMap(([jobName, job]) =>
+        [job, ...(job.steps ?? [])]
+          .filter((item) => item.with && key in item.with)
+          .map((item) => [`${name}:${jobName}`, item.with[key]]),
+      ),
+    );
+  const forwarded = `\${{ inputs.trusted-prompts-only }}`;
+  const trustedPasses = passed("trusted-prompts-only");
+  assert.ok(trustedPasses.length > 0);
+  assert.deepEqual(
+    trustedPasses.filter(([, value]) => ![true, forwarded].includes(value)),
+    [],
+  );
+  const overridePasses = passed("allow-workspace-override");
+  assert.ok(overridePasses.length > 0);
+  assert.deepEqual(
+    overridePasses.filter(
+      ([, value]) =>
+        value !== `\${{ inputs.trusted-prompts-only && 'false' || 'true' }}`,
+    ),
     [],
   );
 });
