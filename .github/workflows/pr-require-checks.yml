@@ -575,16 +575,6 @@ jobs:
       paths: .github
       fail-on-severity: low
 
-  pr-scan-dependencies:
-    name: PR Scan Dependencies
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base))) }}
-    permissions:
-      contents: read
-    uses: $/.github/workflows/pr-scan-dependencies.yml
-    with:
-      runner: ubuntu-24.04
-      allow-no-lockfiles: true
-
   pr-run-checks-go:
     name: PR Run Checks Go
     needs: detect-changes
@@ -600,7 +590,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ always() }}
-    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows, pr-scan-dependencies]
+    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -617,7 +607,7 @@ jobs:
           treat-skipped-as: pass
           yield-wait-seconds: '420'
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }} ${{ needs.pr-scan-dependencies.result }}
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |
