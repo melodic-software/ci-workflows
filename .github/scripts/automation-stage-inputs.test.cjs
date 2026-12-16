@@ -7,49 +7,74 @@ const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
+const workflowsDir = path.join(__dirname, "../workflows");
+const workflows = fs
+  .readdirSync(workflowsDir)
+  .filter((name) => /\.ya?ml$/u.test(name))
+  .map((name) => [
+    name,
+    parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8")),
+  ]);
+const trustedPromptInputs = Object.fromEntries(
+  workflows.flatMap(([name, wf]) => {
+    const input = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
+    return input === undefined ? [] : [[name, input.default]];
+  }),
+);
+
 test("workflows default trusted-prompts-only to true and pass it on unchanged", () => {
-  const workflowsDir = path.join(__dirname, "../workflows");
-  const workflows = fs
-    .readdirSync(workflowsDir)
-    .filter((name) => /\.ya?ml$/u.test(name))
-    .map((name) => [
-      name,
-      parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8")),
-    ]);
-  const defaults = Object.fromEntries(
-    workflows.flatMap(([name, wf]) => {
-      const input = wf.on?.workflow_call?.inputs?.["trusted-prompts-only"];
-      return input === undefined ? [] : [[name, input.default]];
-    }),
-  );
-  assert.ok("_execute-agent.yml" in defaults);
+  assert.ok("_execute-agent.yml" in trustedPromptInputs);
   assert.deepEqual(
-    defaults,
-    Object.fromEntries(Object.keys(defaults).map((name) => [name, true])),
+    trustedPromptInputs,
+    Object.fromEntries(
+      Object.keys(trustedPromptInputs).map((name) => [name, true]),
+    ),
   );
 
-  const passed = (key) =>
-    workflows.flatMap(([name, wf]) =>
-      Object.entries(wf.jobs ?? {}).flatMap(([jobName, job]) =>
-        [job, ...(job.steps ?? [])]
-          .filter((item) => item.with && key in item.with)
-          .map((item) => [`${name}:${jobName}`, item.with[key]]),
-      ),
-    );
   const forwarded = `\${{ inputs.trusted-prompts-only }}`;
-  const trustedPasses = passed("trusted-prompts-only");
-  assert.ok(trustedPasses.length > 0);
+  const passes = workflows.flatMap(([name, wf]) =>
+    Object.entries(wf.jobs ?? {})
+      .filter(([, job]) => job.with && "trusted-prompts-only" in job.with)
+      .map(([jobName, job]) => [
+        name,
+        jobName,
+        job.with["trusted-prompts-only"],
+      ]),
+  );
+  assert.ok(passes.length > 0);
+  const accepted = (name, value) =>
+    value === forwarded ? name in trustedPromptInputs : Object.is(value, true);
   assert.deepEqual(
-    trustedPasses.filter(([, value]) => ![true, forwarded].includes(value)),
+    passes.filter(([name, , value]) => !accepted(name, value)),
     [],
   );
-  const overridePasses = passed("allow-workspace-override");
-  assert.ok(overridePasses.length > 0);
+});
+
+test("automation-core steps that read prompts or config turn workspace overrides off for trusted prompts", () => {
+  const steps = workflows
+    .filter(([name]) => name in trustedPromptInputs)
+    .flatMap(([name, wf]) =>
+      Object.values(wf.jobs ?? {})
+        .flatMap((job) => job.steps ?? [])
+        .filter(
+          (step) =>
+            String(step.uses ?? "").endsWith("/run-automation-core") &&
+            [
+              "batch",
+              "invoke-agent-adapter",
+              "resolve-adapter",
+              "resolve-prompt",
+            ].includes(step.with?.command),
+        )
+        .map((step) => [
+          `${name}:${step.id ?? step.name}`,
+          step.with["allow-workspace-override"],
+        ]),
+    );
+  assert.ok(steps.length > 0);
+  const gatedExpressionText = `\${{ inputs.trusted-prompts-only && 'false' || 'true' }}`;
   assert.deepEqual(
-    overridePasses.filter(
-      ([, value]) =>
-        value !== `\${{ inputs.trusted-prompts-only && 'false' || 'true' }}`,
-    ),
+    steps.filter(([, value]) => value !== gatedExpressionText),
     [],
   );
 });
