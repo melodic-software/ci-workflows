@@ -26,6 +26,10 @@ test("the bash convention's shfmt tool-pin equals the shfmt action's pinned vers
 test("the bash convention's install hint installs exactly the pinned shfmt on every platform it names", () => {
   const hint = bash["install-hint"];
   assert.ok(
+    hint.includes(`shfmt ${pinned} (`),
+    `the hint names shfmt ${pinned}: ${hint}`,
+  );
+  assert.ok(
     hint.includes(`winget install mvdan.shfmt --version ${pinned}`),
     `winget installs shfmt ${pinned}: ${hint}`,
   );

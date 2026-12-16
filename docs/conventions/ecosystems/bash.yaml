@@ -27,7 +27,7 @@ check-cmd: >-
 fix-cmd: "shfmt -w <files>"
 code-fix-cmd: null
 opt-in: "shellcheck and shfmt always apply to shell files"
-install-hint: "shellcheck 0.11.0 and shfmt 3.14.1 (the versions CI pins): winget install ShellCheck.ShellCheck; winget install mvdan.shfmt --version 3.14.1 | brew install shellcheck; go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.1.The tests also call jq, yq (mikefarah), git, lychee and gitleaks."
+install-hint: "shellcheck 0.11.0 and shfmt 3.14.1 (the versions CI pins): winget install ShellCheck.ShellCheck; winget install mvdan.shfmt --version 3.14.1 | brew install shellcheck; go install mvdan.cc/sh/v3/cmd/shfmt@v3.14.1. The tests also call jq, yq (mikefarah), git, lychee and gitleaks."
 tool-pin:
   shellcheck: "0.11.0"
   shfmt: "3.14.1"
