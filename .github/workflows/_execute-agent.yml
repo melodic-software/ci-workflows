@@ -521,7 +521,7 @@ jobs:
           task-name: ${{ inputs.capability || inputs.stage }}
           stage: ${{ inputs.stage }}
           capability: ${{ inputs.capability || inputs.stage }}
-          partition-id: ${{ inputs.leg-id }}
+          leg-id: ${{ inputs.leg-id }}
           provider: ${{ steps.prepare.outputs.provider || inputs.provider }}
           harness: ${{ steps.prepare.outputs.harness || inputs.harness }}
           task-result: ${{ steps.normalize.outputs.outcome == 'success' && 'success' || 'failure' }}

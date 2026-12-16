@@ -252,7 +252,7 @@ function foldLines(body) {
 
 class Reader {
   constructor(source) {
-    this.lines = source.replace(/^﻿/u, "").split(/\r?\n/u);
+    this.lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
     this.consumed = new Array(this.lines.length).fill(false);
     this.index = 0;
     for (const [index, line] of this.lines.entries()) {

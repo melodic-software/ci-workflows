@@ -33,6 +33,7 @@ const LIMIT = {
   type: "result",
   subtype: "success",
   is_error: true,
+  api_error_status: 429,
   result: "API Error: 429 Too Many Requests",
 };
 

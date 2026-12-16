@@ -57,6 +57,12 @@ export interface ChecksRatchetsConfig {
   readonly bidiUnicodeExclude: readonly string[];
   readonly noDeepParentTraversal: RatchetMode;
   readonly cantFailTests: RatchetMode;
+  readonly banEnvScripts?: RatchetMode;
+  readonly maxIfOperators?: number;
+  readonly maxWorkflowInputs?: number;
+  readonly maxActionInputs?: number;
+  readonly zeroWorkflowComments?: RatchetMode;
+  readonly maxWorkflowLines?: number;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 

@@ -160,6 +160,58 @@ export function parseRatchetConfig(
     defaults.cantFailTests,
     rejections,
   );
+  const banEnvScripts = parseRatchetMode(
+    raw,
+    "banEnvScripts",
+    defaults.banEnvScripts ?? "error",
+    rejections,
+  );
+  const maxIfOperators =
+    readOptionalPositiveInt(
+      raw,
+      "maxIfOperators",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxIfOperators ??
+    0;
+  const maxWorkflowInputs =
+    readOptionalPositiveInt(
+      raw,
+      "maxWorkflowInputs",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxWorkflowInputs ??
+    0;
+  const maxActionInputs =
+    readOptionalPositiveInt(
+      raw,
+      "maxActionInputs",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxActionInputs ??
+    0;
+  const zeroWorkflowComments = parseRatchetMode(
+    raw,
+    "zeroWorkflowComments",
+    defaults.zeroWorkflowComments ?? "off",
+    rejections,
+  );
+  const maxWorkflowLines =
+    readOptionalPositiveInt(
+      raw,
+      "maxWorkflowLines",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxWorkflowLines ??
+    0;
   const contextBudgetsKb = parseContextBudgetsKb(
     raw.contextBudgetsKb,
     rejections,
@@ -173,6 +225,12 @@ export function parseRatchetConfig(
     bidiUnicodeExclude,
     noDeepParentTraversal,
     cantFailTests,
+    banEnvScripts,
+    maxIfOperators,
+    maxWorkflowInputs,
+    maxActionInputs,
+    zeroWorkflowComments,
+    maxWorkflowLines,
     contextBudgetsKb,
   };
 }
