@@ -12,6 +12,9 @@ const LOOKUP_TIMEOUT_MS = 20_000;
 const DAY_MS = 86_400_000;
 const PAGES = 10;
 
+/** A missing field, or a truthy one such as the string "true", is not the JSON boolean true. */
+const isJsonTrue = (value) => typeof value === "boolean" && value;
+
 /**
  * Whose tags the lock follows, and how long a release waits first. An owner needs both a place in
  * FOLLOWED_OWNERS and `tier: auto` in standards' dependabot-policy, because that tier alone only says
@@ -254,7 +257,7 @@ function protectedBranch(repository, branch) {
       `could not read a branch of ${repository}: ${response.error}`,
     );
   }
-  return JSON.parse(response.body).protected === true;
+  return isJsonTrue(JSON.parse(response.body).protected);
 }
 
 /**
@@ -418,12 +421,12 @@ function holdOf({ repository, ref, waitMs }) {
         release &&
         !release.draft &&
         !release.prerelease &&
-        (release.tag_name !== ref || release.immutable === true),
+        (release.tag_name !== ref || isJsonTrue(release.immutable)),
     );
   if (releases.length === 0) {
     return { stuck: "no published release names its commit" };
   }
-  const mutable = releases.some((release) => release.immutable !== true);
+  const mutable = releases.some((release) => !isJsonTrue(release.immutable));
   const dated = mutable && waitMs > 0;
   if (dated && !onReleaseBranch(repository, target)) {
     return {
@@ -433,7 +436,7 @@ function holdOf({ repository, ref, waitMs }) {
   const checked = dated ? firstPushed(repository, target) : null;
   const counted = releases.filter(
     (release) =>
-      release.immutable === true ||
+      isJsonTrue(release.immutable) ||
       waitMs === 0 ||
       (checked !== null && Date.now() - checked >= waitMs),
   );

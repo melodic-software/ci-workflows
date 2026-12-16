@@ -4,14 +4,13 @@ description: >-
   request body Markdown file for a target repository.
 
 inputs:
-  lock-advanced:
-    description: "'true' when this sync also advances the target's locked ci-workflows commit."
+  lock-advances:
+    description: >-
+      Space-separated kinds of actions.lock entry this sync also advances:
+      `ci-workflows` for the target's locked ci-workflows commit, `official`
+      for official actions' tag entries; empty for none.
     required: false
-    default: 'false'
-  official-advanced:
-    description: "'true' when this sync also advances official actions' tag entries in the target's actions.lock."
-    required: false
-    default: 'false'
+    default: ''
   manifest:
     description: Repository-relative sync manifest path inside .standards-src.
     required: true
@@ -41,8 +40,7 @@ runs:
     - name: Build reviewed sync PR body
       shell: bash
       env:
-        LOCK_ADVANCED: ${{ inputs.lock-advanced }}
-        OFFICIAL_ADVANCED: ${{ inputs.official-advanced }}
+        LOCK_ADVANCES: ${{ inputs.lock-advances }}
         MANIFEST: ${{ inputs.manifest }}
         PR_BODY: ${{ inputs.pr-body }}
         REFS: ${{ inputs.refs }}

@@ -332,8 +332,9 @@ jobs:
         if: steps.merge-queue.outputs.queued != 'true'
         uses: $/.github/actions/build-sync-pr-body
         with:
-          lock-advanced: ${{ steps.advance-lock.outputs.ci-workflows-advanced }}
-          official-advanced: ${{ steps.advance-lock.outputs.official-advanced }}
+          lock-advances: >-
+            ${{ steps.advance-lock.outputs.ci-workflows-advanced == 'true' && 'ci-workflows' || '' }}
+            ${{ steps.advance-lock.outputs.official-advanced == 'true' && 'official' || '' }}
           manifest: ${{ inputs.manifest }}
           pr-body: ${{ github.workspace }}/.standards-sync-pr-body.md
           refs: ${{ inputs.refs }}
