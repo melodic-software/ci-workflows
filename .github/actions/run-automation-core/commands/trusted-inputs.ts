@@ -41,11 +41,19 @@ export function pluginDirsForRun(
   }
   const agentRoots = [ctx.workspaceDir, workingDir].flatMap((dir) => [
     path.resolve(dir),
-    resolveOrRefuse(dir, "root", dir),
+    resolveOrRefuse(
+      dir,
+      "trusted-only run's checkout or working directory",
+      dir,
+    ),
   ]);
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
-    const resolved = resolveOrRefuse(named, "entry", dir);
+    const resolved = resolveOrRefuse(
+      named,
+      "trusted-only plugin-dirs entry",
+      dir,
+    );
     if (!statSync(resolved).isDirectory()) {
       throw new Error(
         `trusted-only plugin-dirs entry must be a folder: ${dir}`,
@@ -67,7 +75,11 @@ export function pluginDirsForRun(
   });
 }
 
-function resolveOrRefuse(target: string, role: string, name: string): string {
+function resolveOrRefuse(
+  target: string,
+  subject: string,
+  name: string,
+): string {
   try {
     return realpathSync.native(target);
   } catch (error) {
@@ -77,8 +89,8 @@ function resolveOrRefuse(target: string, role: string, name: string): string {
         : "unknown";
     throw new Error(
       code === "ENOENT"
-        ? `trusted-only plugin-dirs ${role} must exist: ${name}`
-        : `trusted-only plugin-dirs ${role} could not be resolved (${code}): ${name}`,
+        ? `${subject} must exist: ${name}`
+        : `${subject} could not be resolved (${code}): ${name}`,
     );
   }
 }

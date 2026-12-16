@@ -181,6 +181,18 @@ test("a run that allows workspace overrides keeps its plugin folders as given", 
   });
 });
 
+test("a trusted-only run with plugin folders refuses a working directory that does not exist", async () => {
+  await withLayout(async (layout) => {
+    await assert.rejects(
+      invokeWithPluginDirs(layout, [layout.trustedPlugin], TRUSTED_ONLY, {
+        workspaceDir: layout.checkout,
+        workingDir: path.join(path.dirname(layout.outputDir), "missing-work"),
+      }),
+      /checkout or working directory must exist: /u,
+    );
+  });
+});
+
 test("a trusted-only run refuses a plugin folder inside a separate working directory", async () => {
   await withLayout(async (layout) => {
     const workingDir = path.join(path.dirname(layout.outputDir), "work");
