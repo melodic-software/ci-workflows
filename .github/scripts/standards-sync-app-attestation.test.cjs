@@ -11,7 +11,7 @@ const workflowPath = path.join(
   __dirname,
   "..",
   "workflows",
-  "maintenance-sync-standards.yml",
+  "sync-standards.yml",
 );
 const workflow = fs.readFileSync(workflowPath, "utf8");
 const attestActionDir = path.join(
@@ -762,4 +762,18 @@ test("the per-target gate fails closed without an attest list", () => {
   const result = runTargetGate("melodic-software/dotfiles", "");
   assert.equal(result.status, 1);
   assert.match(result.stdout, /no unreachable-repositories list/u);
+});
+
+test("maintenance-sync-standards.yml stays mirrored to sync-standards.yml during Expand", () => {
+  const legacySource = fs.readFileSync(
+    path.join(__dirname, "..", "workflows", "maintenance-sync-standards.yml"),
+    "utf8",
+  );
+  assert.equal(
+    legacySource.replace(
+      /^name: Maintenance Sync Standards\r?\n/u,
+      "name: Sync Standards\n",
+    ),
+    workflow,
+  );
 });

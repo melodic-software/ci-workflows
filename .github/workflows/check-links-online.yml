@@ -1,0 +1,177 @@
+name: Check Links Online
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label selected by the caller.
+        type: string
+        required: true
+      timeout-minutes:
+        description: Job timeout in minutes.
+        type: number
+        default: 40
+      opt-in-property:
+        description: >-
+          Org custom property (true_false) that turns scheduled runs on for
+          the caller repository. Unset or false skips a scheduled run.
+        type: string
+        default: link-check-online
+      config:
+        description: >-
+          Path to the caller's lychee.toml. On the default path,
+          melodic-software/standards' lychee.toml is read first and the
+          caller's file, when present, is merged over it (arrays add,
+          scalars replace). Any other path is read alone.
+        type: string
+        default: lychee.toml
+      extra-args:
+        description: >-
+          Extra lychee arguments appended before the globs, such as
+          `--exclude-path` regexes for intentionally broken fixtures.
+          lychee-action evaluates `args` in a shell, so single-quote each
+          regex and glob.
+        type: string
+        default: ''
+      globs:
+        description: Input globs, shell-quoted. Default scans all Markdown.
+        type: string
+        default: "'**/*.md'"
+      lychee-version:
+        description: Exact lychee release tag lychee-action installs.
+        type: string
+        default: v0.24.2
+    outputs:
+      dead-links-artifact:
+        description: >-
+          Name of the artifact holding this run's broken links as JSON, kept
+          for three days; empty when the run checked no links or lychee wrote
+          no readable report.
+        value: ${{ jobs.check-links.outputs.dead-links-artifact }}
+      dead-links-count:
+        description: >-
+          Number of distinct broken URLs in that artifact; empty when the
+          artifact name is.
+        value: ${{ jobs.check-links.outputs.dead-links-count }}
+
+permissions: {}
+
+jobs:
+  check-links:
+    name: Check Links
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    outputs:
+      dead-links-artifact: ${{ steps.upload.outcome == 'success' && steps.dead.outputs.artifact || '' }}
+      dead-links-count: ${{ steps.upload.outcome == 'success' && steps.dead.outputs.count || '' }}
+    steps:
+      - name: Read the opt-in property
+        id: gate
+        uses: $/.github/actions/check-opt-in-property
+        with:
+          opt-in-property: ${{ inputs.opt-in-property }}
+
+      - name: Check out
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find the lychee config
+        id: config
+        if: steps.gate.outputs.run == 'true'
+        env:
+          CONFIG: ${{ inputs.config }}
+        run: |
+          set -euo pipefail
+          CONFIG="${CONFIG:?the config input is empty}"
+          standards=false
+          file=$CONFIG
+          if [[ $CONFIG == lychee.toml ]]; then
+            standards=true
+            if [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
+              file=
+              echo "The repository has no lychee.toml; using standards' canonical one alone."
+            fi
+          fi
+          { echo "standards=$standards"; echo "file=$file"; } >>"$GITHUB_OUTPUT"
+
+      - name: Check out the standards lychee config
+        id: standards
+        if: steps.gate.outputs.run == 'true' && steps.config.outputs.standards == 'true'
+        uses: $/.github/actions/download-standards
+
+      - name: Check links (online)
+        id: lychee
+        if: steps.gate.outputs.run == 'true'
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          lycheeVersion: ${{ inputs.lychee-version }}
+          token: ${{ github.token }}
+          fail: false
+          failIfEmpty: false
+          jobSummary: false
+          format: json
+          output: ${{ runner.temp }}/lychee/report.json
+          args: >-
+            --no-progress
+            --verbose
+            ${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}
+            ${{ steps.config.outputs.file != '' && format('--config ''{0}''', steps.config.outputs.file) || '' }}
+            --host-concurrency 4
+            --host-request-interval 250ms
+            --max-retries 4
+            --retry-wait-time 5
+            --timeout 40
+            ${{ inputs.extra-args }}
+            ${{ inputs.globs }}
+
+      # Each section is capped so the summary stays under the 1 MiB per-step limit:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands#step-isolation-and-limits
+      - name: Write the report
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        uses: $/.github/actions/report-online-links
+        with:
+          report: ${{ runner.temp }}/lychee/report.json
+          lychee-exit: ${{ steps.lychee.outputs.exit_code }}
+          max-rows: '200'
+
+      - name: Extract the dead links
+        id: dead
+        if: steps.gate.outputs.run == 'true' && !cancelled()
+        env:
+          REPORT: ${{ runner.temp }}/lychee/report.json
+          DEAD_LINKS: ${{ runner.temp }}/dead-links/dead-links.json
+          ARTIFACT: link-check-online-dead-links
+        run: |
+          set -euo pipefail
+          if [ ! -s "$REPORT" ] || ! jq -e 'type == "object"' "$REPORT" >/dev/null 2>&1; then
+            echo "No readable lychee report: no dead-links artifact."
+            exit 0
+          fi
+          mkdir -p "$(dirname "$DEAD_LINKS")"
+          jq -c '
+            [(.error_map // {}) | to_entries[] | .key as $path | .value[]
+              | {url, status: (.status.code // null),
+                 detail: (.status.details // .status.text // "" | gsub("[\r\n]+"; " ")),
+                 location: {path: $path, line: (.span.line // null), column: (.span.column // null)}}]
+            | group_by(.url)
+            | map({url: .[0].url, status: .[0].status, detail: .[0].detail,
+                   locations: (map(.location) | unique_by([.path, .line, .column]))})
+          ' "$REPORT" >"$DEAD_LINKS"
+          {
+            echo "artifact=$ARTIFACT"
+            echo "count=$(jq 'length' "$DEAD_LINKS")"
+          } >>"$GITHUB_OUTPUT"
+
+      - name: Upload the dead links
+        id: upload
+        if: steps.dead.outputs.artifact != '' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.dead.outputs.artifact }}
+          path: ${{ runner.temp }}/dead-links/dead-links.json
+          if-no-files-found: error
+          retention-days: 3

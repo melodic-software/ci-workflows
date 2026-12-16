@@ -351,7 +351,7 @@ jobs:
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: bad-enforcing
@@ -359,7 +359,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          standards-ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Prove the misnamed workflow fixture failed
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
@@ -374,7 +374,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 91c03d74966e0496a0c048c94e1b7e0688d2ffb8
+          ref: 9bf0d5005df0f45fa6db9e7554fd8c97d832012a
       - name: Test the runner against the real analyzer
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         env:
