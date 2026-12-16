@@ -133,13 +133,10 @@ test("the workflow delegates caller zizmor config resolution to the resolve-zizm
   assert.equal(step.uses, "$/.github/actions/resolve-zizmor-config");
   assert.equal(
     step.with["base-sha"],
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ github.event.pull_request.base.sha }}",
+    `\${{ github.event.pull_request.base.sha }}`,
   );
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(step.with.repository, "${{ github.repository }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(step.with.token, "${{ github.token }}");
+  assert.equal(step.with.repository, `\${{ github.repository }}`);
+  assert.equal(step.with.token, `\${{ github.token }}`);
   const actionDoc = parseWorkflow(
     fs.readFileSync(path.join(actionDir, "action.yml"), "utf8"),
   );

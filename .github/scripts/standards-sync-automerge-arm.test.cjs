@@ -9,7 +9,7 @@ const workflowPath = path.join(
   __dirname,
   "..",
   "workflows",
-  "maintenance-sync-standards.yml",
+  "sync-standards.yml",
 );
 const workflow = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflow.split(/\r?\n/u);

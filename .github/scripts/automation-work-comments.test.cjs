@@ -74,7 +74,7 @@ async function stage(nodes, github = {}) {
 
 test("the work context keeps an owner's comment", async () => {
   const context = await stage([
-    comment({ body: "<!-- internal -->‮Use option C." }),
+    comment({ body: "<!-- internal -->\u202EUse option C." }),
   ]);
   assert.deepEqual(context.comments, [
     {

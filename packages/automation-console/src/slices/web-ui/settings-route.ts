@@ -5,6 +5,12 @@
  */
 
 import type http from "node:http";
+import {
+  isSameOriginRequest,
+  readBoundedBody,
+  readConsoleTokenHeader,
+  verifyCsrfToken,
+} from "./loopback-security.ts";
 
 export interface CollectionSettingsChange {
   readonly enabled?: boolean;
@@ -52,20 +58,12 @@ export function isSameOriginPost(
   headers: http.IncomingHttpHeaders,
   port: number,
 ): boolean {
-  const origin = headers.origin?.toLowerCase();
-  if (
-    origin !== undefined &&
-    origin !== `http://127.0.0.1:${port}` &&
-    origin !== `http://localhost:${port}`
-  ) {
-    return false;
-  }
-  const site = headers["sec-fetch-site"];
-  return site === undefined || site === "same-origin";
+  return isSameOriginRequest(headers, port);
 }
 
 export interface SettingsPostOptions {
   readonly port: number;
+  readonly csrfToken: string;
   readonly apply: (change: CollectionSettingsChange) => void;
   readonly sendJson: (statusCode: number, error: string) => void;
   readonly redirect: (location: string) => void;
@@ -76,9 +74,19 @@ export function handleSettingsPost(
   req: http.IncomingMessage,
   options: SettingsPostOptions,
 ): void {
-  if (!isSameOriginPost(req.headers, options.port)) {
+  if (!isSameOriginRequest(req.headers, options.port)) {
     req.resume();
     options.sendJson(403, "Forbidden (cross-origin settings change)");
+    return;
+  }
+  const headerToken = readConsoleTokenHeader(req.headers);
+  if (
+    headerToken.present &&
+    (!headerToken.validShape ||
+      !verifyCsrfToken(options.csrfToken, headerToken.value))
+  ) {
+    req.resume();
+    options.sendJson(403, "Forbidden (invalid CSRF token)");
     return;
   }
   const type = (req.headers["content-type"] ?? "").split(";")[0]?.trim();
@@ -87,20 +95,21 @@ export function handleSettingsPost(
     options.sendJson(415, `Unsupported Media Type (use ${FORM_TYPE})`);
     return;
   }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  req.on("data", (chunk: Buffer) => {
-    size += chunk.length;
-    if (size <= MAX_BODY_BYTES) chunks.push(chunk);
-  });
-  req.on("end", () => {
-    if (size > MAX_BODY_BYTES) {
-      options.sendJson(413, "Payload Too Large");
+  void readBoundedBody(req, MAX_BODY_BYTES).then((result) => {
+    if (!result.ok) {
+      options.sendJson(result.status, result.error);
       return;
     }
-    const body = Buffer.concat(chunks).toString("utf8");
+    const form = new URLSearchParams(result.body);
+    if (
+      !headerToken.present &&
+      !verifyCsrfToken(options.csrfToken, form.get("_csrf"))
+    ) {
+      options.sendJson(403, "Forbidden (missing or invalid CSRF token)");
+      return;
+    }
     try {
-      options.apply(parseSettingsForm(body));
+      options.apply(parseSettingsForm(result.body));
     } catch (error) {
       options.sendJson(
         error instanceof RangeError ? 400 : 500,
@@ -108,6 +117,6 @@ export function handleSettingsPost(
       );
       return;
     }
-    options.redirect(safeReturnPath(new URLSearchParams(body).get("return")));
+    options.redirect(safeReturnPath(form.get("return")));
   });
 }

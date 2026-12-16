@@ -1,0 +1,100 @@
+"""Shared helpers for version-bump unit tests."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, TypeVar
+from unittest import mock
+
+_T = TypeVar("_T")
+
+
+def require_non_none(value: _T | None) -> _T:
+    if value is None:
+        raise AssertionError("expected non-None value")
+    return value
+
+
+def make_publish_fake_run_raw(
+    fresh_stamp: str, real_run_raw: Any, disarmed: Any
+) -> Any:
+    bot_tip_json = json.dumps(
+        {
+            "sha": "e" * 40,
+            "author": {"login": "melodic-ai[bot]"},
+            "commit": {
+                "committer": {"email": "noreply@github.com", "date": fresh_stamp}
+            },
+        }
+    )
+
+    def fake_run_raw(args: list[str], **kwargs: Any) -> Any:
+        if args[:2] == ["gh", "api"] and "branches/version-bump/jq" in args[2]:
+            return mock.Mock(returncode=1, stdout="", stderr="gh: Not Found (HTTP 404)")
+        if args[:2] == ["gh", "api"] and (
+            "branches/version-bump/old" in args[2]
+            or "branches/version-bump/broken" in args[2]
+        ):
+            return mock.Mock(returncode=0, stdout=bot_tip_json, stderr="")
+        if args[:3] == ["gh", "pr", "merge"]:
+            return disarmed
+        return real_run_raw(args, **kwargs)
+
+    return fake_run_raw
+
+
+def make_publish_fake_run(
+    out: Path,
+    commit_sha: str,
+    fresh_stamp: str,
+    real_run: Any,
+) -> Any:
+    static_gh_replies: dict[tuple[str, ...], str] = {
+        ("gh", "api", "repos/o/r", "--jq", ".default_branch"): "main\n",
+        ("gh", "api", "repos/o/r", "--jq", ".node_id"): "R_node\n",
+        ("gh", "api", "graphql"): "{}",
+        ("gh", "pr", "create"): "https://github.com/o/r/pull/21\n",
+        ("gh", "pr", "close"): "",
+        ("gh", "api", "repos/o/r/git/commits"): json.dumps(
+            {
+                "sha": commit_sha,
+                "verification": {"verified": True},
+                "committer": {"email": "noreply@github.com", "date": fresh_stamp},
+            }
+        ),
+    }
+    bot_pr_json = json.dumps(
+        [
+            {
+                "number": 8,
+                "isCrossRepository": False,
+                "author": {"is_bot": True, "login": "app/melodic-ai"},
+            }
+        ]
+    )
+
+    def fake_run(args: list[str], **kwargs: Any) -> str:
+        if args[0] != "gh":
+            return real_run(args, **kwargs)
+        exact = static_gh_replies.get(tuple(args)) or static_gh_replies.get(
+            tuple(args[:3])
+        )
+        if exact is not None:
+            return exact
+        if args[:2] == ["gh", "api"] and "/compare/main..." in args[2]:
+            return "0\n"
+        if args[:3] == ["gh", "pr", "list"]:
+            head = args[args.index("--head") + 1]
+            return bot_pr_json if head == "version-bump/old" else "[]"
+        if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
+            expected = real_run(
+                ["git", "write-tree"],
+                env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
+            ).strip()
+            return json.dumps({"sha": expected})
+        if "--paginate" in args:
+            return ""
+        raise AssertionError(f"unexpected gh run: {args}")
+
+    return fake_run

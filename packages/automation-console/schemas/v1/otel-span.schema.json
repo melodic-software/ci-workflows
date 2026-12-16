@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/otel-span.schema.json",
+  "title": "Automation OTLP Span Payload v1 (otel.jsonl)",
+  "description": "Redacted OTLP/JSON ExportTraceServiceRequest payload emitting automation.*, cicd.*, and gen_ai.* attributes without legacy factory.* attributes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resourceSpans"],
+  "properties": {
+    "$schema": { "type": "string", "format": "uri" },
+    "resourceSpans": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["resource", "scopeSpans"],
+        "properties": {
+          "resource": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["attributes"],
+            "properties": {
+              "attributes": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/otlpAttribute" }
+              }
+            }
+          },
+          "scopeSpans": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["scope", "spans"],
+              "properties": {
+                "scope": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["name"],
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "version": { "type": "string" },
+                    "attributes": {
+                      "type": "array",
+                      "items": { "$ref": "#/$defs/otlpAttribute" }
+                    }
+                  }
+                },
+                "spans": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "$ref": "#/$defs/otlpSpan" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "otlpAttribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value"],
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "^factory\\." }
+        },
+        "value": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "maxProperties": 1,
+          "properties": {
+            "stringValue": { "type": "string" },
+            "intValue": { "type": "string", "pattern": "^-?\\d+$" },
+            "doubleValue": { "type": "number" },
+            "boolValue": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "otlpSpan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "traceId",
+        "spanId",
+        "name",
+        "kind",
+        "startTimeUnixNano",
+        "endTimeUnixNano",
+        "attributes",
+        "status"
+      ],
+      "properties": {
+        "traceId": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+        "spanId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "parentSpanId": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "pattern": "^factory\\." }
+        },
+        "kind": { "type": "integer", "minimum": 0, "maximum": 5 },
+        "startTimeUnixNano": { "type": "string", "pattern": "^\\d+$" },
+        "endTimeUnixNano": { "type": "string", "pattern": "^\\d+$" },
+        "attributes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/otlpAttribute" }
+        },
+        "status": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code"],
+          "properties": {
+            "code": { "enum": [0, 1, 2] },
+            "message": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

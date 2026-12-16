@@ -27,9 +27,9 @@ import type {
   TraceQueryReport,
   WorktreeAuditReport,
 } from "../../shared/types.ts";
-import { analyzeBottlenecks } from "../bottlenecks/index.mjs";
-import { computeFleetStatus } from "../status/index.mjs";
-import { queryTraces } from "../trace/index.mjs";
+import { analyzeBottlenecks } from "../bottlenecks/index.ts";
+import { computeFleetStatus } from "../status/index.ts";
+import { queryTraces } from "../trace/index.ts";
 import { buildDodScorecard } from "./dod-scorecard.ts";
 import {
   formatCompactCount,

@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/lifecycle-event.schema.json",
+  "title": "Automation Lifecycle Event v1 (lifecycle-event.v1.jsonl)",
+  "description": "Append-only event stream consumed by automation-console SSE /api/events for live stage progression and human-in-the-loop approvals.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventId",
+    "eventType",
+    "timestamp",
+    "traceparent",
+    "repository",
+    "stage",
+    "status",
+    "workItemRef",
+    "runRef",
+    "deepLinks",
+    "dispatchMetadata"
+  ],
+  "properties": {
+    "$schema": { "type": "string", "format": "uri" },
+    "schemaVersion": { "const": 1 },
+    "eventId": { "type": "string", "minLength": 1 },
+    "eventType": {
+      "enum": [
+        "stage.queued",
+        "stage.started",
+        "stage.progressed",
+        "stage.completed",
+        "stage.failed",
+        "human.action_required",
+        "signal.applied",
+        "signal.removed"
+      ]
+    },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "traceparent": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{2}-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$"
+    },
+    "repository": { "type": "string", "minLength": 1 },
+    "stage": { "type": "string", "minLength": 1 },
+    "status": {
+      "enum": [
+        "queued",
+        "preparing",
+        "running",
+        "validating",
+        "completed",
+        "failed",
+        "handed-off",
+        "cancelled",
+        "waiting-human"
+      ]
+    },
+    "workItemRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "id", "url"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "minLength": 1 },
+        "title": { "type": "string" }
+      }
+    },
+    "changeRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "id", "url", "headSha"],
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "minLength": 1 },
+        "headSha": { "type": "string", "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "runRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "runner", "attempt"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "minLength": 1 },
+        "runner": { "type": "string", "minLength": 1 },
+        "attempt": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "humanActionRequired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tier", "kind", "summary", "deepLinks"],
+      "properties": {
+        "tier": { "enum": [2, 3] },
+        "kind": { "type": "string", "minLength": 1 },
+        "summary": { "type": "string", "minLength": 1 },
+        "options": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "deepLinks": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/deepLink" }
+        }
+      }
+    },
+    "deepLinks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/deepLink" }
+    },
+    "dispatchMetadata": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  },
+  "$defs": {
+    "deepLink": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "url"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

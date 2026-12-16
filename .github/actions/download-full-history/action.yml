@@ -1,0 +1,22 @@
+name: Download Full History
+description: >-
+  Deepen a shallow checkout to full commit history and fetch the base branch on
+  pull_request events. Uses --filter=blob:none on public repositories only,
+  falling back to a complete unshallow fetch on private repositories.
+
+inputs:
+  token:
+    description: GitHub token with contents:read used as a masked transient http.extraheader.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Deepen history
+      shell: bash
+      env:
+        FETCH_BASE: ${{ github.event_name == 'pull_request' && github.base_ref || '' }}
+        FETCH_TOKEN: ${{ inputs.token }}
+        REPO_VISIBILITY: ${{ github.event.repository.visibility || 'private' }}
+      run: bash "$GITHUB_ACTION_PATH/deepen.sh"

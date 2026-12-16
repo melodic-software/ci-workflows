@@ -12,7 +12,7 @@ import type {
   RepoFleetStatus,
   RepoSnapshotInput,
 } from "../../shared/types.ts";
-import { reduceWatchPrState } from "../watch-pr/index.mjs";
+import { reduceWatchPrState } from "../watch-pr/index.ts";
 
 const DEFAULT_MAX_CONCURRENT = 4;
 const PR_STALE_AGE_MS = 86_400_000;

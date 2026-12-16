@@ -2,7 +2,9 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -133,19 +135,6 @@ test("guard actions are the sole implementation of their guards", () => {
       );
     }
   }
-
-  const hookPath = path.join(
-    REPO_ROOT,
-    ".lefthook",
-    "pre-commit",
-    "ci-workflows-exec-bit.sh",
-  );
-  const hookBody = fs.readFileSync(hookPath, "utf8");
-  assert.match(
-    hookBody,
-    /\.github\/actions\/check-exec-bit\/check-exec-bit\.sh/u,
-    "lefthook exec-bit hook must delegate to the canonical check-exec-bit action",
-  );
 });
 
 test("fixtures/ holds only contract test fixtures, never standards policy mirrors", () => {
@@ -177,8 +166,105 @@ test("run-checks.yml consolidates checks into a single job of composite steps", 
   );
 });
 
+test("run-checks.yml downloads standards before every check that reads it", () => {
+  const { steps } = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
+  ).jobs["run-checks"];
+  const downloadAt = steps.findIndex(
+    (s) => s.uses === "$/.github/actions/download-standards",
+  );
+  assert.notEqual(downloadAt, -1);
+  const actionTexts = (step) =>
+    String(step.uses ?? "").startsWith("$/")
+      ? walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
+          .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
+          .map((file) => fs.readFileSync(file, "utf8"))
+      : [];
+  const downloadsItself = (step) =>
+    actionTexts(step).some((text) =>
+      /^\s*uses: \$\/\.github\/actions\/download-standards\s*$/mu.test(text),
+    );
+  const readsStandards = (step) =>
+    downloadsItself(step) ||
+    actionTexts(step).some((text) => text.includes("/download-standards/"));
+  const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
+  assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
+  const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
+  assert.deepEqual(
+    readers.filter(downloadsItself).map((step) => step.id),
+    ["max_file_lines", "static_analysis"],
+    "checks that start their own download are found",
+  );
+  const gate = steps.find((s) => s.id === "standards");
+  assert.ok(gate, "the standards gate step exists");
+  assert.match(
+    steps[downloadAt].if,
+    /^\$\{\{ steps\.standards\.outputs\.needed == 'true' \}\}$/u,
+  );
+  assert.ok(steps.indexOf(gate) < downloadAt);
+  const needPreWarm = readers.filter((step) => !downloadsItself(step));
+  assert.ok(
+    needPreWarm.length >= 7,
+    "the checks that read standards are found",
+  );
+  for (const { name, if: condition } of needPreWarm) {
+    const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
+    assert.ok(match, `${name} names no input in its condition`);
+    const [, input] = match;
+    assert.match(
+      gate.env.CHECKS,
+      new RegExp(`\\binputs\\.${input}(?![\\w-])`, "u"),
+      name,
+    );
+  }
+});
+
+test("run-checks.yml pre-warms standards exactly when a check that reads it is on", () => {
+  const { steps } = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
+  ).jobs["run-checks"];
+  const gate = steps.find((s) => s.id === "standards");
+  assert.ok(gate, "the standards gate step exists");
+  assert.equal(gate.shell, "bash");
+  const inputs = [
+    ...gate.env.CHECKS.matchAll(/\$\{\{ inputs\.([a-z-]+) \}\}/gu),
+  ].map(([, name]) => name);
+  assert.ok(inputs.length >= 7, gate.env.CHECKS);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "standards-gate-"));
+  const needed = (on) => {
+    const output = path.join(dir, "output");
+    fs.writeFileSync(output, "");
+    const result = spawnSync("bash", ["-c", gate.run], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        CHECKS: gate.env.CHECKS.replace(
+          /\$\{\{ inputs\.([a-z-]+) \}\}/gu,
+          (_, name) => String(on.has(name)),
+        ),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return fs.readFileSync(output, "utf8");
+  };
+  try {
+    assert.equal(needed(new Set()), "needed=false\n");
+    for (const name of inputs) {
+      assert.equal(needed(new Set([name])), "needed=true\n", name);
+    }
+    assert.equal(needed(new Set(inputs)), "needed=true\n");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
-  for (const wfPath of listWorkflowFiles()) {
+  const workflowFiles = listWorkflowFiles();
+  const actionFiles = listActionFiles();
+  assert.ok(workflowFiles.length > 0, "expected at least one workflow file");
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const wfPath of workflowFiles) {
     const rel = path.relative(REPO_ROOT, wfPath);
     const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
@@ -220,7 +306,9 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
 });
 
 test("every composite action run: step declares an explicit shell", () => {
-  for (const actionPath of listActionFiles()) {
+  const actionFiles = listActionFiles();
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const actionPath of actionFiles) {
     const rel = path.relative(REPO_ROOT, actionPath);
     const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
     const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);

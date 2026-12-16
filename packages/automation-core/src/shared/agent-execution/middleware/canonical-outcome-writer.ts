@@ -23,6 +23,7 @@ import {
   writeIsolatedOutputFile,
 } from "../security.ts";
 import { emptyAgentUsage } from "../stream-metadata.ts";
+import { asRecord } from "../stream-state.ts";
 import type { ExecutionContext, ExecutionMiddleware } from "./types.ts";
 
 const REVIEW_STAGES: ReadonlySet<string> = new Set([
@@ -31,6 +32,16 @@ const REVIEW_STAGES: ReadonlySet<string> = new Set([
   "spec-verify",
 ]);
 
+/** The `spec-verify` reducer reads the job result itself. */
+function holdsReviewPass(ctx: ExecutionContext): boolean {
+  return (
+    ctx.stage !== "spec-verify" &&
+    REVIEW_STAGES.has(ctx.stage) &&
+    asRecord(ctx.validatedStructuredOutput)?.verdict === "pass"
+  );
+}
+
+/** The harness refused the document, or it fails the stage schema. */
 function stoppedAtLimitAfterRefusedDocument(
   ctx: ExecutionContext,
   classified: ClassifiedExecutionFailure,
@@ -38,7 +49,8 @@ function stoppedAtLimitAfterRefusedDocument(
   return (
     (classified.failureClass === "rate-limit" ||
       classified.failureClass === "credit-stop") &&
-    Boolean(ctx.parsedStream?.documentRefused) &&
+    (Boolean(ctx.parsedStream?.documentRefused) ||
+      ctx.parsedStream?.structuredOutput !== undefined) &&
     ctx.validatedStructuredOutput === undefined &&
     REVIEW_STAGES.has(ctx.stage)
   );
@@ -49,12 +61,15 @@ function resolveFailureClassification(ctx: ExecutionContext): {
   readonly classified?: ClassifiedExecutionFailure | undefined;
   readonly stopReason: StopReason;
 } {
-  if (ctx.schemaValidationError !== undefined) {
+  const resp = ctx.transportResponse;
+  const reachedTurnCap =
+    ctx.parsedStream?.stopReasonHint === "max-turns" && !resp?.timedOut;
+  if (ctx.schemaValidationError !== undefined && !reachedTurnCap) {
     return {
       status: "error",
       stopReason: "schema-invalid",
       classified: classifyExecutionFailure({
-        exitCode: ctx.transportResponse?.exitCode ?? 1,
+        exitCode: resp?.exitCode ?? 1,
         explicitFailureClass: "schema-invalid",
         explicitStopReason: "schema-invalid",
       }),
@@ -71,14 +86,27 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       }),
     };
   }
-  const resp = ctx.transportResponse;
+  if (reachedTurnCap) {
+    return {
+      status: "error",
+      stopReason: "max-turns",
+      classified: classifyExecutionFailure({
+        exitCode: resp?.exitCode ?? 0,
+        explicitFailureClass: "max-turns",
+        explicitStopReason: "max-turns",
+      }),
+    };
+  }
   if (resp !== undefined && (resp.exitCode !== 0 || resp.timedOut)) {
     const classified = classifyExecutionFailure({
+      harness: ctx.prepared.harness,
       exitCode: resp.exitCode,
-      stdout: resp.stdout,
       stderr: resp.stderr,
       timedOut: resp.timedOut,
-      explicitStopReason: ctx.parsedStream?.stopReasonHint,
+      outputCut: resp.outputCut,
+      harnessProblems: ctx.parsedStream?.harnessProblems,
+      apiErrorStatus: ctx.parsedStream?.apiErrorStatus,
+      limitRejected: ctx.parsedStream?.limitRejected,
     });
     const status =
       classified.stopReason === "cancelled" ? "cancelled" : "error";
@@ -93,17 +121,6 @@ function resolveFailureClassification(ctx: ExecutionContext): {
       };
     }
     return { status, stopReason: classified.stopReason, classified };
-  }
-  if (ctx.parsedStream?.stopReasonHint === "max-turns") {
-    return {
-      status: "error",
-      stopReason: "max-turns",
-      classified: classifyExecutionFailure({
-        exitCode: 0,
-        explicitFailureClass: "max-turns",
-        explicitStopReason: "max-turns",
-      }),
-    };
   }
   return { status: "pass", stopReason: "completed" };
 }
@@ -157,9 +174,13 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     0o600,
   );
 
+  const verdict = resolveFailureClassification(ctx);
+  ctx.classifiedFailure = verdict.classified;
+  const passDropped = verdict.status !== "pass" && holdsReviewPass(ctx);
+
   let structuredOutputPath: string | undefined;
   const scrubbedOutput =
-    ctx.validatedStructuredOutput !== undefined
+    ctx.validatedStructuredOutput !== undefined && !passDropped
       ? scrubValueCredentials(ctx.validatedStructuredOutput, ctx.secretsToScrub)
       : undefined;
   if (scrubbedOutput !== undefined) {
@@ -171,12 +192,15 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
     );
   }
 
-  const verdict = resolveFailureClassification(ctx);
-  ctx.classifiedFailure = verdict.classified;
-
   const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
   const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
   const rawProblems = [
+    ...(ctx.transportResponse?.outputCut
+      ? ["the harness output passed the size cap and was cut"]
+      : []),
+    ...(passDropped
+      ? ["the leg did not succeed, so its passing review is not used"]
+      : []),
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,

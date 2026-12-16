@@ -80,6 +80,10 @@ export function handleGeminiEvent(
     state.usage = mergeAgentUsage(state.usage, extractUsageFromRecord(stats));
     state.durationMs =
       extractResultDurationMs(stats ?? obj) ?? state.durationMs;
+    const error = asRecord(obj.error)?.message;
+    if (typeof error === "string") {
+      state.problems.push(error);
+    }
     if (typeof obj.response === "string" && obj.response !== "") {
       state.textChunks.push(obj.response);
     }

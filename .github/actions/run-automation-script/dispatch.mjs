@@ -38,6 +38,7 @@ import {
 } from "../../scripts/automation-tidy-ops.mjs";
 import {
   publishUnblockUpdate,
+  replyToResolvedThreads,
   resolveAllowlistedThreads,
   stageUnblockPublish,
 } from "../../scripts/automation-unblock-ops.mjs";
@@ -80,6 +81,7 @@ export const OPERATIONS = Object.freeze({
   "tidy:prepare-context": prepareTidyContext,
   "tidy:publish-result": publishTidyResult,
   "unblock:publish-update": publishUnblockUpdate,
+  "unblock:reply-threads": replyToResolvedThreads,
   "unblock:resolve-threads": resolveAllowlistedThreads,
   "unblock:stage-publish": stageUnblockPublish,
   "work-triage:apply": applyWorkTriage,

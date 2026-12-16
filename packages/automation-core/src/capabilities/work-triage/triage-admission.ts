@@ -7,12 +7,7 @@ import {
 } from "#shared/work-tracking/index.ts";
 
 export type TriageWorkType =
-  | "bug"
-  | "feature"
-  | "refactor"
-  | "docs"
-  | "chore"
-  | "security";
+  "bug" | "feature" | "refactor" | "docs" | "chore" | "security";
 
 export interface WorkTriageAdmissionDecision {
   readonly admitted: boolean;

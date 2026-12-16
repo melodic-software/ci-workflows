@@ -3,8 +3,6 @@
     "target": "ES2024",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "allowJs": true,
-    "checkJs": true,
     "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true,
@@ -17,5 +15,11 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["bin/**/*.mjs", "src/**/*.ts", "src/**/*.d.ts", "src/**/*.mjs", "test/**/*.ts"]
+  "include": [
+    "bin/**/*.mjs",
+    "scripts/**/*.ts",
+    "src/**/*.ts",
+    "src/**/*.d.ts",
+    "test/**/*.ts"
+  ]
 }

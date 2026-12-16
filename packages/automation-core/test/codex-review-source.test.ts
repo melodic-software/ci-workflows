@@ -35,7 +35,7 @@ const summary = (value: object, rest = "") =>
   `${SUMMARY}\n${marker(value)}\n${rest}`;
 const note = (value: object) => `A finding that quotes ${marker(value)}`;
 const receipt = (sha = HEAD) =>
-  `${RECEIPT}\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha.slice(0, 10)}\``;
+  `${RECEIPT}\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha.slice(0, 10)}\``;
 
 /** Comments in the order in which Codex last changed them. */
 const posted = (bodies: readonly string[], user: object = CODEX) =>

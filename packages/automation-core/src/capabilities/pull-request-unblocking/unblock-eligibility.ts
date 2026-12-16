@@ -2,10 +2,7 @@ import type { PrSnapshotIR } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
 export type UnblockTargetMode =
-  | "fix-checks"
-  | "resolve-threads"
-  | "rebase"
-  | "none";
+  "fix-checks" | "resolve-threads" | "rebase" | "none";
 
 export interface UnblockEligibilityInput {
   readonly snapshot: PrSnapshotIR;

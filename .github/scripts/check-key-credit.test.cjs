@@ -14,17 +14,8 @@ const {
   markerName,
   parseReset,
   probeName,
-} = require("../actions/check-key-credit/gate.cjs");
+} = require("../actions/select-model-credential/gate.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
-
-const readAction = () =>
-  parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "..", "actions", "check-key-credit", "action.yml"),
-      "utf8",
-    ),
-  );
 
 const KEY = "claude-review-key";
 const SECRET = "REVIEWS_CLAUDE_API_KEY";
@@ -440,34 +431,6 @@ test("a fork's probing marker, or a probe window of 0 or out of range, never ski
   }
 });
 
-test("the action passes the probe window to the gate and the probing marker out", () => {
-  const action = readAction();
-  assert.equal(
-    action.runs.steps[0].env.PROBE_MINUTES,
-    `\${{ inputs.probe-minutes }}`,
-  );
-  assert.equal(action.inputs["probe-minutes"].default, "");
-  assert.equal(
-    action.outputs["probing-marker"].value,
-    `\${{ steps.gate.outputs.probing-marker }}`,
-  );
-});
-
-test("the action passes the caller's workflow ref and the window to the gate, and the marker out", () => {
-  const action = readAction();
-  const run = action.runs.steps[0];
-  assert.equal(run.env.WORKFLOW_REF, `\${{ github.workflow_ref }}`);
-  assert.equal(run.env.WINDOW_HOURS, `\${{ inputs.window-hours }}`);
-  assert.equal(run.env.KEY_SECRET, `\${{ inputs.secret-name }}`);
-  assert.equal(action.inputs["secret-name"].default, "");
-  assert.equal(action.inputs["window-hours"].default, "");
-  assert.equal(
-    action.outputs.marker.value,
-    `\${{ steps.gate.outputs.marker }}`,
-  );
-  assert.match(run.run, /\|\| true$/u);
-});
-
 test("an empty window or probe window is the 1-hour and 15-minute default; 0 stays off", async () => {
   assert.equal(DEFAULT_WINDOW_HOURS, 1);
   for (const [window, skip] of [
@@ -724,12 +687,4 @@ test("a failed read inside the backed-off window tries the key, never a longer s
       `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
     );
   }
-});
-
-test("the action passes reset-at to the gate and says a hand-set key waits out the step", () => {
-  const action = readAction();
-  assert.equal(action.runs.steps[0].env.RESET_AT, `\${{ inputs.reset-at }}`);
-  assert.equal(action.inputs["reset-at"].default, "");
-  assert.match(action.description, /gh secret set/u);
-  assert.match(action.description, /at most 24\s+hours/u);
 });
