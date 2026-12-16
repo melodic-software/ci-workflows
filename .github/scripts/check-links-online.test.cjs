@@ -79,8 +79,7 @@ test("the workflow is reusable only, read-only, and declares no secrets", () => 
 
 test("lychee uses the GITHUB_TOKEN and hands a verbose JSON report to the report step", () => {
   assert.match(lychee.uses, /^lycheeverse\/lychee-action@[0-9a-f]{40}$/u);
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(lychee.with.token, "${{ github.token }}");
+  assert.equal(lychee.with.token, `\${{ github.token }}`);
   // lychee-action writes a job summary only for markdown and fails on lychee's exit code:
   // https://github.com/lycheeverse/lychee-action/blob/master/action.yml
   assert.equal(lychee.with.format, "json");
@@ -90,14 +89,12 @@ test("lychee uses the GITHUB_TOKEN and hands a verbose JSON report to the report
   assert.match(lychee.with.args, /(^|\s)--verbose(\s|$)/u);
   assert.doesNotMatch(lychee.with.args, /--offline|--format|--output/u);
   assert.equal(gate.uses, "$/.github/actions/check-opt-in-property");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(gate.with["opt-in-property"], "${{ inputs.opt-in-property }}");
+  assert.equal(gate.with["opt-in-property"], `\${{ inputs.opt-in-property }}`);
   assert.equal(report.uses, "$/.github/actions/report-online-links");
   assert.equal(report.with.report, lychee.with.output);
   assert.equal(
     report.with["lychee-exit"],
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.lychee.outputs.exit_code }}",
+    `\${{ steps.lychee.outputs.exit_code }}`,
   );
   assert.equal(checkout.with["persist-credentials"], false);
 });
@@ -146,12 +143,10 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
   assert.notEqual(empty.status, 0);
   assert.equal(empty.output, "");
   const standardsArg = lychee.with.args.indexOf(
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}",
+    `\${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}`,
   );
   const callerArg = lychee.with.args.indexOf(
-    // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-    "${{ steps.config.outputs.file != '' && format('--config ''{0}''', steps.config.outputs.file) || '' }}",
+    `\${{ steps.config.outputs.file != '' && format('--config ''{0}''', steps.config.outputs.file) || '' }}`,
   );
   assert.notEqual(standardsArg, -1);
   assert.ok(callerArg > standardsArg);
@@ -425,8 +420,7 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
     "lychee-version",
   ]);
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(upload.with.name, "${{ steps.dead.outputs.artifact }}");
+  assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
   assert.equal(upload.with["retention-days"], 3);
   assert.equal(dead.env.REPORT, lychee.with.output);
   assert.equal(

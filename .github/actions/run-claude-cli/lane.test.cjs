@@ -266,26 +266,27 @@ const SESSION_LIMIT = [
   }),
 ];
 
-async function runCase({
-  key = null,
-  sub = null,
-  fallback = null,
-  fallbackReady = false,
-  handoffOnly = false,
-  keyExit = 1,
-  subExit = 1,
-  keySleep = false,
-  hang = false,
-  legTimeoutMs = 0,
-  extraEnv = {},
-  prepare = () => ({}),
-  configFor = () => ({}),
-  spawn = withoutBwrap,
-  maxStdoutBytes,
-  now,
-  liveLog = false,
-  write,
-}) {
+async function runCase(options = {}) {
+  const {
+    key = null,
+    sub = null,
+    fallback = null,
+    fallbackReady = false,
+    handoffOnly = false,
+    keyExit = 1,
+    subExit = 1,
+    keySleep = false,
+    hang = false,
+    legTimeoutMs = 0,
+    extraEnv = {},
+    prepare = () => ({}),
+    configFor = () => ({}),
+    spawn = withoutBwrap,
+    maxStdoutBytes,
+    now,
+    liveLog = false,
+    write,
+  } = options;
   caseNumber += 1;
   const dir = path.join(root, `case-${caseNumber}`);
   fs.mkdirSync(dir);

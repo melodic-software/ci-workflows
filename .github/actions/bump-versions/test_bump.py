@@ -21,14 +21,6 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
-SCRIPT = Path(__file__).resolve().parent / "bump.py"
-_spec = importlib.util.spec_from_file_location("version_bump", SCRIPT)
-if _spec is None or _spec.loader is None:
-    raise ImportError(SCRIPT)
-bump = importlib.util.module_from_spec(_spec)
-sys.modules["version_bump"] = bump
-_spec.loader.exec_module(bump)
-
 import pins
 import runtime
 import sources
@@ -45,6 +37,14 @@ from sources import (
     python_org,
     winget_pkgs,
 )
+
+SCRIPT = Path(__file__).resolve().parent / "bump.py"
+_spec = importlib.util.spec_from_file_location("version_bump", SCRIPT)
+if _spec is None or _spec.loader is None:
+    raise ImportError(SCRIPT)
+bump = importlib.util.module_from_spec(_spec)
+sys.modules["version_bump"] = bump
+_spec.loader.exec_module(bump)
 
 POLICY = {"cooldownDays": {"own": 0, "patch": 3, "minor": 3, "major": 7}}
 THIRD = {"class": "third-party"}
@@ -210,12 +210,13 @@ class DotnetChannelTest(unittest.TestCase):
         self.assertEqual(dated[0].date, dt.datetime(2026, 10, 20, tzinfo=dt.UTC))
         sel = bump.select(dated, "11", POLICY, THIRD, NOW)
         self.assertEqual(sel.cooldown, 7)
-        self.assertIsNotNone(sel.chosen)
-        self.assertEqual(sel.chosen.version, "12")  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        self.assertEqual(sel.chosen.version, "12")
 
         too_fresh = dt.datetime(2026, 10, 25, 12, tzinfo=dt.UTC)
         held = bump.select(dated, "11", POLICY, THIRD, too_fresh)
-        self.assertEqual(held.latest.version, "12")  # type: ignore[union-attr]
+        assert held.latest is not None
+        self.assertEqual(held.latest.version, "12")
         self.assertIsNone(held.chosen)
 
     def test_ga_date_rejects_channel_without_stable_releases(self) -> None:
@@ -349,7 +350,8 @@ class AdoptiumTest(unittest.TestCase):
         )
         later = NOW + dt.timedelta(days=30)
         sel = bump.select(rels, "25.0.5+8", POLICY, THIRD, later)
-        self.assertEqual(sel.chosen.version, "25.0.5.1+2")  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        self.assertEqual(sel.chosen.version, "25.0.5.1+2")
 
     def test_pin_round_trips_through_the_mise_format(self) -> None:
         tool = {"format": "temurin-{version}.0.LTS"}
@@ -372,34 +374,42 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(
             [release("1.2.0", 5), release("1.1.0", 20)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.chosen.version, "1.2.0")  # type: ignore[union-attr]
-        self.assertEqual(sel.latest.version, "1.2.0")  # type: ignore[union-attr]
-        self.assertEqual(bump.days_between(sel.oldest_newer.date, NOW), 20)  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        assert sel.latest is not None
+        assert sel.oldest_newer is not None
+        self.assertEqual(sel.chosen.version, "1.2.0")
+        self.assertEqual(sel.latest.version, "1.2.0")
+        self.assertEqual(bump.days_between(sel.oldest_newer.date, NOW), 20)
 
     def test_young_latest_falls_back_to_older_release(self) -> None:
         sel = bump.select(
             [release("1.2.0", 1), release("1.1.0", 4)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.latest.version, "1.2.0")  # type: ignore[union-attr]
-        self.assertEqual(sel.chosen.version, "1.1.0")  # type: ignore[union-attr]
+        assert sel.latest is not None
+        assert sel.chosen is not None
+        self.assertEqual(sel.latest.version, "1.2.0")
+        self.assertEqual(sel.chosen.version, "1.1.0")
 
     def test_major_waits_seven_days_while_minor_waits_three(self) -> None:
         sel = bump.select(
             [release("2.0.0", 5), release("1.3.0", 5)], "1.0.0", POLICY, THIRD, NOW
         )
-        self.assertEqual(sel.chosen.version, "1.3.0")  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        self.assertEqual(sel.chosen.version, "1.3.0")
         self.assertEqual(sel.cooldown, 7)
 
     def test_nothing_past_cooldown(self) -> None:
         sel = bump.select([release("1.0.1", 2)], "1.0.0", POLICY, THIRD, NOW)
         self.assertIsNone(sel.chosen)
-        self.assertEqual(sel.latest.version, "1.0.1")  # type: ignore[union-attr]
+        assert sel.latest is not None
+        self.assertEqual(sel.latest.version, "1.0.1")
 
     def test_own_release_has_no_cooldown(self) -> None:
         sel = bump.select(
             [release("2.16.0", 0)], "2.15.1", POLICY, {"class": "own"}, NOW
         )
-        self.assertEqual(sel.chosen.version, "2.16.0")  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        self.assertEqual(sel.chosen.version, "2.16.0")
 
     def test_never_downgrades_and_ignores_prereleases(self) -> None:
         rels = [release("0.9.0", 30), release("1.0.0", 30), release("1.1.0-rc1", 30)]
@@ -655,6 +665,8 @@ class PublishGuardTest(unittest.TestCase):
         with mock.patch.object(runtime, "run") as run:
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
+            self.assertIn("--auto", run.call_args.args[0])
+        self.assertTrue(row["autoMerge"])
 
     def test_a_minor_move_below_one_is_armed(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
@@ -1198,11 +1210,14 @@ class LineAndFormatTest(unittest.TestCase):
     def test_line_keeps_releases_inside_the_pin_line(self) -> None:
         rels = [release("7.0.0", 30), release("6.1.0", 30), release("6.0.9", 30)]
         major = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "major"}, NOW)
-        self.assertEqual(major.chosen.version, "6.1.0")  # type: ignore[union-attr]
+        assert major.chosen is not None
+        self.assertEqual(major.chosen.version, "6.1.0")
         minor = bump.select(rels, "6.0.3", POLICY, {**THIRD, "line": "minor"}, NOW)
-        self.assertEqual(minor.chosen.version, "6.0.9")  # type: ignore[union-attr]
+        assert minor.chosen is not None
+        self.assertEqual(minor.chosen.version, "6.0.9")
         free = bump.select(rels, "6.0.3", POLICY, THIRD, NOW)
-        self.assertEqual(free.chosen.version, "7.0.0")  # type: ignore[union-attr]
+        assert free.chosen is not None
+        self.assertEqual(free.chosen.version, "7.0.0")
 
     def test_pinned_version_reads_the_format(self) -> None:
         tool = {"format": "pyright[nodejs]=={version}"}
@@ -1248,8 +1263,8 @@ class GroupTest(unittest.TestCase):
         self.assertEqual(bump.targets_marker(rows), "a=1.1,c=2.0")
         body = f"x\n<!-- version-bump-targets: {bump.targets_marker(rows)} -->\n"
         match = bump.TARGETS_MARKER.search(body)
-        self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), "a=1.1,c=2.0")  # type: ignore[union-attr]
+        assert match is not None
+        self.assertEqual(match.group(1), "a=1.1,c=2.0")
 
 
 class RegistryParseTest(unittest.TestCase):
@@ -1477,11 +1492,14 @@ class LineCapTest(unittest.TestCase):
         rels = [release("7.7.0", 30), release("7.6.7", 30)]
         tool = {**THIRD, "line": "minor"}
         sel = bump.select(rels, "7.6.6", POLICY, tool, NOW)
-        self.assertEqual(sel.chosen.version, "7.6.7")  # type: ignore[union-attr]
-        self.assertEqual(sel.beyond_line.version, "7.7.0")  # type: ignore[union-attr]
+        assert sel.chosen is not None
+        assert sel.beyond_line is not None
+        self.assertEqual(sel.chosen.version, "7.6.7")
+        self.assertEqual(sel.beyond_line.version, "7.7.0")
         only = bump.select([release("7.7.0", 30)], "7.6.6", POLICY, tool, NOW)
         self.assertIsNone(only.chosen)
-        self.assertEqual(only.beyond_line.version, "7.7.0")  # type: ignore[union-attr]
+        assert only.beyond_line is not None
+        self.assertEqual(only.beyond_line.version, "7.7.0")
         self.assertIsNone(bump.select(rels, "7.6.6", POLICY, THIRD, NOW).beyond_line)
 
 

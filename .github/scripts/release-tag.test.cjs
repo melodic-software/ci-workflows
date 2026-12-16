@@ -61,10 +61,8 @@ test("the workflow delegates version computation to the standalone script", () =
     compute.run.trim(),
     "bash .github/scripts/compute-release-tag-version.sh",
   );
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(compute.env.BUMP, "${{ inputs.bump }}");
-  // biome-ignore lint/suspicious/noTemplateCurlyInString: literal GitHub Actions expression
-  assert.equal(compute.env.GH_TOKEN, "${{ github.token }}");
+  assert.equal(compute.env.BUMP, `\${{ inputs.bump }}`);
+  assert.equal(compute.env.GH_TOKEN, `\${{ github.token }}`);
 });
 
 test("an unsupported bump value fails closed", () => {

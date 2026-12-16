@@ -140,11 +140,8 @@ if [[ "$contract_only" == true ]]; then
   run_carry_forward
 fi
 
-# Unquoted expansion word-splits on all of IFS (space, tab, newline), so a YAML
-# block scalar spanning lines is parsed in full. `read` would stop at the first
-# newline and silently skip every later lane.
-# shellcheck disable=SC2206
-results=($RESULTS)
+results=()
+read -r -d '' -a results <<<"$RESULTS" || true
 if [[ ${#results[@]} -eq 0 ]]; then
   echo '::error::results is required.'
   exit 1
