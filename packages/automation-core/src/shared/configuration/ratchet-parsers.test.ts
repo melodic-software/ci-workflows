@@ -24,7 +24,7 @@ test("checks.ratchets.maxWorkflowInputsByFile parses per-file limits and default
   });
 });
 
-test("checks.ratchets.maxWorkflowInputsByFile rejects a non-integer limit", () => {
+test("checks.ratchets.maxWorkflowInputsByFile rejects a limit that is not a positive integer", () => {
   assert.throws(
     () =>
       loadConfigStrict({
