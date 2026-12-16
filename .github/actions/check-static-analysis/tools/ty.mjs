@@ -52,6 +52,7 @@ function runTy(cwd, targets, standardsDir, env) {
   const args = [
     ...cmd.slice(1),
     "check",
+    "--force-exclude",
     "--output-format",
     "concise",
     "--no-progress",
