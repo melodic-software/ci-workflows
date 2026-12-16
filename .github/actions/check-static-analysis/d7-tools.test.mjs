@@ -10,8 +10,11 @@ import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
+import { resolveHadolintConfig } from "./tools/hadolint.mjs";
 import { checkKnip, knipConfigChange } from "./tools/knip.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
+import { buildTyEnv } from "./tools/ty.mjs";
+import { resolveYamllintConfig } from "./tools/yamllint.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
   os.tmpdir(),
@@ -900,6 +903,57 @@ test("createRepoSnapshot refuses a root directory that git reads as its own bare
       /the root directory is a bare git repository/u,
     );
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly when no matching files exist", () => {
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
+  const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
+  try {
+    fs.mkdirSync(path.join(standardsDir, "components", "ty"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(standardsDir, "components", "ty", "ty.toml"),
+      "[rules]\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(standardsDir, ".hadolint.yaml"),
+      "ignored: []\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(standardsDir, ".yamllint.yaml"),
+      "extends: default\n",
+      "utf8",
+    );
+
+    const tyEnv = buildTyEnv(standardsDir, {});
+    assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
+    assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
+    assert.equal(
+      resolveHadolintConfig(dir, standardsDir),
+      path.join(standardsDir, ".hadolint.yaml"),
+    );
+    assert.equal(
+      resolveYamllintConfig(dir, standardsDir),
+      path.join(standardsDir, ".yamllint.yaml"),
+    );
+
+    for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
+      const res = runStaticAnalysisCheck({
+        tool,
+        rootDir: dir,
+        standardsDir,
+        mode: "auto",
+      });
+      assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
+      assert.equal(res.skipped, true, `${tool} should mark skipped`);
+    }
+  } finally {
+    fs.rmSync(standardsDir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

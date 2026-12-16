@@ -19,6 +19,10 @@ export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 export const PY_PATTERN = /\.py$/u;
 export const GO_PATTERN = /\.go$/u;
 export const GO_MODULE_PATTERN = /(?:^|\/)go\.(?:mod|sum)$/u;
+export const DOCKERFILE_PATTERN =
+  /(?:^|\/)(?:Dockerfile(?:\.[^/]+)?|[^/]+\.[Dd]ockerfile)$/u;
+export const YAML_PATTERN = /\.ya?ml$/u;
+export const TOML_PATTERN = /\.toml$/u;
 
 /**
  * List tracked repository files via `git ls-files -z`, falling back to a recursive walk.
