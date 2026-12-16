@@ -326,6 +326,11 @@ export async function publishPrVerdict({
     ).data;
     const baseChange = eventBaseChange(pr, env);
     if (baseChange) {
+      core.setOutput("code-review-verdict", "skip");
+      core.setOutput("security-review-verdict", "skip");
+      core.setOutput("spec-verify-status", "hold");
+      core.setOutput("verify-hold", "true");
+      core.setOutput("auto-resolved-threads", "0");
       core.setOutput("pipeline-outcome", "fail");
       core.setFailed(baseChange);
       return;

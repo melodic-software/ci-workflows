@@ -607,7 +607,14 @@ test("publishPrVerdict fails without writing when the event names another base b
     "main",
   );
   assert.deepEqual(writes, []);
-  assert.equal(outputs["pipeline-outcome"], "fail");
+  assert.deepEqual(outputs, {
+    "code-review-verdict": "skip",
+    "security-review-verdict": "skip",
+    "spec-verify-status": "hold",
+    "verify-hold": "true",
+    "auto-resolved-threads": "0",
+    "pipeline-outcome": "fail",
+  });
   assert.equal(failed.length, 1);
   assert.match(failed[0], /base branch of #7 changed/u);
 });
