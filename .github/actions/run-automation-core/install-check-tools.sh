@@ -70,8 +70,10 @@ tool_satisfies_floor() {
       return
       ;;
     shfmt)
+      local want=""
+      want="$(read_action_default "$actions_root/shfmt/action.yml" version)"
       have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
-      version_ge "$have" "3.14.1"
+      [[ -n "$want" && "${have#v}" == "${want#v}" ]]
       return
       ;;
     ruff)
