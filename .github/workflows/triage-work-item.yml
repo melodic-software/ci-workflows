@@ -332,6 +332,7 @@ jobs:
 
       - name: Apply triage labels and prepare payloads
         id: apply
+        if: ${{ steps.mint.outputs.skip-status == '' }}
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
@@ -367,7 +368,7 @@ jobs:
           write-summary: 'false'
 
       - name: Post or update sticky triage comment
-        if: ${{ steps.apply.outputs.should-comment == 'true' }}
+        if: ${{ steps.mint.outputs.skip-status == '' && steps.apply.outputs.should-comment == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
