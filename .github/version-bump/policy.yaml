@@ -78,6 +78,7 @@ tools:
 
   editorconfig-checker:
     class: third-party
+    group: editorconfig-checker
     line: major
     file: .github/actions/editorconfig-checker/action.yml
     version: .inputs.version.default
@@ -88,8 +89,17 @@ tools:
       - path: .inputs.sha256.default
         digest: {asset: editorconfig-checker-linux-amd64.tar.gz}
 
+  editorconfig-checker-convention:
+    class: third-party
+    group: editorconfig-checker
+    line: major
+    file: docs/conventions/ecosystems/cross-cutting.yaml
+    version: '.["tool-pin"]."editorconfig-checker"'
+    source: {type: github-release, repo: editorconfig-checker/editorconfig-checker, tagPrefix: v}
+
   gitleaks:
     class: third-party
+    group: gitleaks
     line: major
     file: .github/actions/gitleaks/action.yml
     version: .inputs.version.default
@@ -99,6 +109,14 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {asset: 'gitleaks_{version}_linux_x64.tar.gz'}
+
+  gitleaks-convention:
+    class: third-party
+    group: gitleaks
+    line: major
+    file: docs/conventions/ecosystems/cross-cutting.yaml
+    version: '.["tool-pin"].gitleaks'
+    source: {type: github-release, repo: gitleaks/gitleaks, tagPrefix: v}
 
   lychee-offline:
     class: third-party
@@ -124,6 +142,14 @@ tools:
     verify:
       note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
 
+  lychee-convention:
+    class: third-party
+    group: lychee
+    line: major
+    file: docs/conventions/ecosystems/cross-cutting.yaml
+    version: '.["tool-pin"].lychee'
+    source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
+
   zizmor:
     class: third-party
     line: major
@@ -141,6 +167,7 @@ tools:
 
   shfmt:
     class: third-party
+    group: shfmt
     line: major
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
@@ -151,8 +178,20 @@ tools:
       - path: .inputs.sha256.default
         digest: {assetFile: 'shfmt_v{version}_linux_amd64'}
 
+  shfmt-bash-convention:
+    class: third-party
+    group: shfmt
+    line: major
+    file: docs/conventions/ecosystems/bash.yaml
+    version: '.["tool-pin"].shfmt'
+    source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
+    fields:
+      - path: {regex: '^install-hint: "shellcheck [0-9.]+ and shfmt ([0-9.]+) \('}
+        template: '{version}'
+
   typos:
     class: third-party
+    group: typos
     line: major
     file: .github/actions/typos/action.yml
     version: .inputs.version.default
@@ -162,6 +201,14 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'typos-v{version}-x86_64-unknown-linux-musl.tar.gz'}
+
+  typos-convention:
+    class: third-party
+    group: typos
+    line: major
+    file: docs/conventions/ecosystems/cross-cutting.yaml
+    version: '.["tool-pin"].typos'
+    source: {type: github-release, repo: crate-ci/typos, tagPrefix: v}
 
   golangci-lint-linux:
     class: third-party
@@ -189,6 +236,17 @@ tools:
       - path: .jobs["check-windows"].env.GOLANGCI_LINT_SHA256
         digest: {asset: 'golangci-lint-{version}-windows-amd64.zip'}
 
+  golangci-lint-convention:
+    class: third-party
+    group: golangci-lint
+    line: major
+    file: docs/conventions/ecosystems/go.yaml
+    version: '.["tool-pin"]."golangci-lint"'
+    source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
+    fields:
+      - path: {regex: 'golangci-lint ([0-9.]+) and govulncheck '}
+        template: '{version}'
+
   gh-actions-lock:
     class: third-party
     cooldownDays: 1
@@ -207,6 +265,7 @@ tools:
 
   yq:
     class: third-party
+    group: yq
     line: major
     file: .github/actions/bump-versions/install-tools.sh
     version: {regex: '^yq_version=v([0-9.]+)$'}
@@ -217,40 +276,122 @@ tools:
       - path: {regex: '^yq_sha256=([0-9a-f]{64})$'}
         digest: {assetFile: yq_linux_amd64}
 
+  yq-python-convention:
+    class: third-party
+    group: yq
+    line: major
+    file: docs/conventions/ecosystems/python.yaml
+    version: '.["tool-pin"].yq'
+    source: {type: github-release, repo: mikefarah/yq, tagPrefix: v}
+    fields:
+      - path: {regex: '; yq ([0-9.]+) \(mikefarah\) for the own-policy test'}
+        template: '{version}'
+
   biome:
     class: third-party
+    group: biome
     line: major
     file: .github/actions/biome/action.yml
     version: .inputs["fallback-version"].default
     source: {type: npm, package: '@biomejs/biome'}
 
+  biome-convention:
+    class: third-party
+    group: biome
+    line: major
+    file: docs/conventions/ecosystems/typescript.yaml
+    version: '.["tool-pin"].biome'
+    source: {type: npm, package: '@biomejs/biome'}
+    fields:
+      - path: {regex: 'npm i -g @biomejs/biome@([0-9.]+), the version CI runs'}
+        template: '{version}'
+
   pyright:
     class: third-party
+    group: pyright
     line: major
     file: .github/actions/pyright/action.yml
     version: .inputs.version.default
     source: {type: pypi, package: pyright}
 
+  pyright-convention:
+    class: third-party
+    group: pyright
+    line: major
+    file: docs/conventions/ecosystems/python.yaml
+    version: '.["tool-pin"].pyright'
+    source: {type: pypi, package: pyright}
+    fields:
+      - path: {regex: 'uv tool install pyright==([0-9.]+) \('}
+        template: '{version}'
+
   check-jsonschema:
     class: third-party
+    group: check-jsonschema
     line: major
     file: .github/actions/check-jsonschema/action.yml
     version: .inputs.version.default
     source: {type: pypi, package: check-jsonschema}
 
+  check-jsonschema-yaml-convention:
+    class: third-party
+    group: check-jsonschema
+    line: major
+    file: docs/conventions/ecosystems/yaml.yaml
+    version: '.["tool-pin"]."check-jsonschema"'
+    source: {type: pypi, package: check-jsonschema}
+    fields:
+      - path: {regex: '^  check-jsonschema: uv tool install check-jsonschema==([0-9.]+)$'}
+        template: '{version}'
+
   ruff:
     class: third-party
+    group: ruff
     line: major
     file: .github/actions/ruff/action.yml
     version: .inputs.version.default
     source: {type: pypi, package: ruff}
 
+  ruff-convention:
+    class: third-party
+    group: ruff
+    line: major
+    file: docs/conventions/ecosystems/python.yaml
+    version: '.["tool-pin"].ruff'
+    source: {type: pypi, package: ruff}
+    fields:
+      - path: {regex: 'uv tool install ruff==([0-9.]+) and '}
+        template: '{version}'
+
   psscriptanalyzer:
     class: third-party
+    group: psscriptanalyzer
     line: major
     file: .github/actions/psscriptanalyzer/action.yml
     version: .inputs["analyzer-version"].default
     source: {type: psgallery, package: PSScriptAnalyzer}
+
+  psscriptanalyzer-powershell-convention:
+    class: third-party
+    group: psscriptanalyzer
+    line: major
+    file: docs/conventions/ecosystems/powershell.yaml
+    version: '.["tool-pin"].PSScriptAnalyzer'
+    source: {type: psgallery, package: PSScriptAnalyzer}
+    fields:
+      - path: {regex: 'Install-PSResource PSScriptAnalyzer -Version ([0-9.]+) \('}
+        template: '{version}'
+
+  psscriptanalyzer-yaml-convention:
+    class: third-party
+    group: psscriptanalyzer
+    line: major
+    file: docs/conventions/ecosystems/yaml.yaml
+    version: '.["tool-pin"].PSScriptAnalyzer'
+    source: {type: psgallery, package: PSScriptAnalyzer}
+    fields:
+      - path: {regex: '^  shellcheck [0-9.]+, yq \(mikefarah\), pwsh 7\.4 or later with PSScriptAnalyzer ([0-9.]+) for '}
+        template: '{version}'
 
   python-bump-versions:
     class: third-party
@@ -290,6 +431,14 @@ tools:
     line: minor
     file: .github/actions/ruff/action.yml
     version: .inputs["python-version"].default
+    source: {type: python-org}
+
+  python-convention:
+    class: third-party
+    group: python
+    line: minor
+    file: docs/conventions/ecosystems/python.yaml
+    version: '.["tool-pin"].python'
     source: {type: python-org}
 
   uv:

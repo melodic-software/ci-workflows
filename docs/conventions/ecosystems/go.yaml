@@ -13,10 +13,10 @@ check-cmd: >-
 fix-cmd: "gofmt -w ."
 code-fix-cmd: null
 opt-in: ".golangci.yml in the module directory"
-install-hint: "Go 1.26.5 or later (go.mod), golangci-lint 2.14.0 and govulncheck 1.7.0 (the versions CI pins): https://go.dev/dl/, https://golangci-lint.run/docs/welcome/install/, go install golang.org/x/vuln/cmd/govulncheck@v1.7.0. The race test needs cgo and a C compiler."
+install-hint: "Go 1.26.5 or later (go.mod), golangci-lint 2.16.0 and govulncheck 1.7.0 (the versions CI pins): https://go.dev/dl/, https://golangci-lint.run/docs/welcome/install/, go install golang.org/x/vuln/cmd/govulncheck@v1.7.0. The race test needs cgo and a C compiler."
 tool-pin:
   go: "1.26.5"
-  golangci-lint: "2.14.0"
+  golangci-lint: "2.16.0"
   govulncheck: "1.7.0"
 gates:
   - name: go-mod-tidy-drift
