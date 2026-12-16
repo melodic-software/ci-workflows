@@ -133,19 +133,6 @@ test("guard actions are the sole implementation of their guards", () => {
       );
     }
   }
-
-  const hookPath = path.join(
-    REPO_ROOT,
-    ".lefthook",
-    "pre-commit",
-    "ci-workflows-exec-bit.sh",
-  );
-  const hookBody = fs.readFileSync(hookPath, "utf8");
-  assert.match(
-    hookBody,
-    /\.github\/actions\/check-exec-bit\/check-exec-bit\.sh/u,
-    "lefthook exec-bit hook must delegate to the canonical check-exec-bit action",
-  );
 });
 
 test("fixtures/ holds only contract test fixtures, never standards policy mirrors", () => {

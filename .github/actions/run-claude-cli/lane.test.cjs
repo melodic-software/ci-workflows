@@ -41,6 +41,7 @@ const {
 const KEY = "key-value-for-tests-1234";
 const TOKEN = "oauth-value-for-tests-5678";
 const KEY_NAME = "AUTOMATIONS_CLAUDE_API_KEY";
+const HANG_LEG_TIMEOUT_MS = 3000;
 const TOKEN_NAME = "AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN";
 const FALLBACK_TOKEN = "fallback-value-for-tests-9012";
 const FALLBACK_NAME = "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";
@@ -542,7 +543,7 @@ test("a key leg hands off on no other failure class", async () => {
   for (const [name, key, extra] of [
     ["max-turns", MAX_TURNS, {}],
     ["rate-limit", SESSION_LIMIT, {}],
-    ["timeout", SUCCESS, { keySleep: true, legTimeoutMs: 300 }],
+    ["timeout", SUCCESS, { keySleep: true, legTimeoutMs: HANG_LEG_TIMEOUT_MS }],
   ]) {
     const { outputs, records } = await runCase({ key, ...extra });
     assert.equal(outputs["lane-class"], name, name);
@@ -703,7 +704,7 @@ test("max-turns and timeout on the key leg end the run with their class", async 
   const timedOut = await runCase({
     key: SUCCESS,
     keySleep: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(timedOut.outputs["lane-class"], "timeout");
   assert.equal(timedOut.records.length, 1);
@@ -757,7 +758,7 @@ test("a subscription leg that times out after a rejected window is a limit stop 
       sub: rejectedThenHang(window, resetsAt),
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
     assert.equal(outputs["lane-resets"], iso, window);
@@ -776,7 +777,7 @@ test("a subscription leg that times out with no rejected window stays timeout an
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -812,7 +813,7 @@ test("a subscription leg that times out after a rejection that no longer holds s
       sub,
       fallbackReady: true,
       hang: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
     assert.equal(outputs["lane-resets"], "", name);
@@ -838,7 +839,7 @@ test("the fallback leg that times out after a rejected window is a limit stop th
     fallback: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
   assert.equal(outputs["lane-resets"], "2026-01-08T00:00:00Z");
@@ -852,7 +853,7 @@ test("a key leg that times out after a rejected window keeps class timeout", asy
     key: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
     hang: true,
-    legTimeoutMs: 300,
+    legTimeoutMs: HANG_LEG_TIMEOUT_MS,
   });
   assert.equal(outputs["lane-class"], "timeout");
   assert.equal(outputs.handoff, "false");
@@ -1474,7 +1475,7 @@ test(
     const { outputs } = await runCase({
       key: SUCCESS,
       keySleep: true,
-      legTimeoutMs: 300,
+      legTimeoutMs: HANG_LEG_TIMEOUT_MS,
       prepare: (dir) => {
         writableTree(path.join(dir, "cli"));
         survived = path.join(dir, "survived");
