@@ -37,17 +37,14 @@ const KNIP_CONFIG_FILES = [
   "knip.config.js",
 ];
 const CODE_CONFIG_PATTERN = /\.[jt]s$/u;
-const LOCAL_IMPORT_PATTERN =
-  /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'`](\.{1,2}(?:\/[^"'`]*)?)["'`]/gu;
-const MODULE_SUFFIXES = [
-  "ts",
-  "js",
-  "mts",
-  "mjs",
-  "cts",
-  "cjs",
-  "json",
-].flatMap((ext) => [`.${ext}`, `/index.${ext}`]);
+/** Type-only imports and re-exports, which load nothing when the configuration runs. */
+const TYPE_ONLY_PATTERN =
+  /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
+/** Imports of Node's own modules, which the change can't edit. */
+const BUILTIN_IMPORT_PATTERN =
+  /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
+/** Anything else that loads a module. A word in a comment or string also counts. */
+const MODULE_LOAD_PATTERN = /\b(?:import|require)\b|\bfrom\s*["'`]/u;
 
 /**
  * One field of a `package.json`, serialized for comparison: `undefined` when the file is
@@ -129,43 +126,33 @@ function isChanged({ head, base }) {
 }
 
 /**
- * The first local module that a JavaScript or TypeScript knip configuration imports,
- * directly or through another one, and that the working tree has in another form than the
- * base branch. Bare imports are left out, because dependencies are installed from the
- * base branch's manifest.
- * @param {(name: string) => { name: string; head: unknown; base: unknown }} read
- * @param {readonly { name: string; head: unknown; base: unknown }[]} configs
- * @returns {string | undefined}
+ * Whether a JavaScript or TypeScript knip configuration loads any module other than one of
+ * Node's own. Such a module could differ from the base branch, here or in the installed
+ * packages, without the configuration file itself changing.
+ * @param {readonly { name: string; head: unknown }[]} configs
+ * @returns {boolean}
  */
-function changedConfigImport(read, configs) {
-  const queue = configs.filter(({ name }) => CODE_CONFIG_PATTERN.test(name));
-  const seen = new Set(KNIP_CONFIG_FILES);
-  for (const { name, head } of queue) {
-    if (!(head instanceof Buffer)) continue;
-    for (const [, specifier] of head
-      .toString()
-      .matchAll(LOCAL_IMPORT_PATTERN)) {
-      const target = path.posix.join(path.posix.dirname(name), specifier);
-      const stem = target.replace(/\.[cm]?[jt]s$/u, "");
-      for (const file of [target, ...MODULE_SUFFIXES.map((s) => stem + s)]) {
-        if (seen.has(file)) continue;
-        seen.add(file);
-        const module = read(file);
-        if (module.head !== DIRECTORY && isChanged(module)) return file;
-        queue.push(module);
-      }
-    }
-  }
-  return undefined;
+function loadsModules(configs) {
+  return configs.some(
+    ({ name, head }) =>
+      CODE_CONFIG_PATTERN.test(name) &&
+      head instanceof Buffer &&
+      MODULE_LOAD_PATTERN.test(
+        head
+          .toString()
+          .replace(TYPE_ONLY_PATTERN, " ")
+          .replace(BUILTIN_IMPORT_PATTERN, " "),
+      ),
+  );
 }
 
 /**
  * Why knip can't run here with the base branch's knip configuration, or `undefined` when
  * every file knip reads as its configuration, and the `knip` field of `package.json`, is
  * byte-for-byte as on the base branch. The working tree is compared, not the diff, so
- * renames, untracked files and other letter cases are all seen. For a JavaScript or
- * TypeScript configuration, the local modules it imports and the `type` field of
- * `package.json`, which decides how it loads, are compared too.
+ * renames, untracked files and other letter cases are all seen. A JavaScript or
+ * TypeScript configuration must also import nothing but Node's own modules and types,
+ * and the `type` field of `package.json`, which decides how it loads, must be unchanged.
  * @param {string} rootDir
  * @param {Record<string, any>} snapshot
  * @returns {string | undefined}
@@ -202,10 +189,9 @@ export function knipConfigChange(rootDir, snapshot) {
   if (!usesCode) return undefined;
   if (packageField(pkg.head, "type") !== packageField(pkg.base, "type"))
     return "this change edits the type field of package.json";
-  const imported = changedConfigImport(read, configs);
-  return imported === undefined
-    ? undefined
-    : `this change edits ${imported}, which the knip configuration imports`;
+  return loadsModules(configs)
+    ? "the knip configuration imports modules, so it is not run"
+    : undefined;
 }
 
 /**

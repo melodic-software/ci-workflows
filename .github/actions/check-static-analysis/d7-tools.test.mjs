@@ -761,48 +761,71 @@ test("knipConfigChange compares the working tree's knip configuration with the b
   }
 });
 
-test("knipConfigChange compares the local modules and the package type a code configuration loads with", () => {
+test("knipConfigChange refuses a code configuration that imports anything but Node builtins and types", () => {
   const { dir, gitEnv } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
-    "knip.ts":
-      'import { entry } from "./config/entry.js";\nexport default { entry };\n',
-    "config/entry.ts":
-      'export { entry } from "./shared";\nexport const x = 1;\n',
-    "config/shared/index.ts": 'export const entry = ["src/index.ts"];\n',
-    "config/unrelated.ts": "export {};\n",
+    "knip.ts": "export default {};\n",
   });
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
-  const changeAfter = (rel, content) => {
-    fs.writeFileSync(path.join(dir, rel), content, "utf8");
-    const reason = knipConfigChange(dir, { resolvedBaseRef: "HEAD" });
-    git("stash", "-u", "-q");
-    git("stash", "drop", "-q");
-    return reason;
+  const reasonFor = (config) => {
+    fs.writeFileSync(path.join(dir, "knip.ts"), config, "utf8");
+    git("add", "knip.ts");
+    git("commit", "-q", "--allow-empty", "-m", "config");
+    return knipConfigChange(dir, { resolvedBaseRef: "HEAD" });
   };
+  const refused = "the knip configuration imports modules, so it is not run";
   try {
-    assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), undefined);
-    assert.equal(
-      changeAfter("config/unrelated.ts", "export const y = 1;\n"),
-      undefined,
+    for (const config of [
+      "export default {};\n",
+      'import type { KnipConfig } from "knip";\nexport default {} satisfies KnipConfig;\n',
+      'import path from "node:path";\nimport { readFileSync } from "node:fs";\nexport default { entry: [path.join("src", "a.ts")] };\n',
+      'export type { KnipConfig } from "knip";\nexport default {};\n',
+    ]) {
+      assert.equal(reasonFor(config), undefined, config);
+    }
+    for (const config of [
+      'import { entry } from "./config/entry.js";\nexport default { entry };\n',
+      'import config from "../shared/knip.js";\nexport default config;\n',
+      'import base from "some-package";\nexport default base;\n',
+      'import "./side-effect.js";\nexport default {};\n',
+      'export { default } from "./other.js";\n',
+      'export * from "./other.js";\n',
+      'const c = require("./config.cjs");\nmodule.exports = c;\n',
+      'const name = "./config.js";\nexport default (await import(name)).default;\n',
+      'import fs from "fs";\nexport default {};\n',
+      'import { type A, b } from "./types.js";\nexport default { b };\n',
+    ]) {
+      assert.equal(reasonFor(config), refused, config);
+    }
+    fs.writeFileSync(path.join(dir, "knip.ts"), "export default {};\n", "utf8");
+    git("add", "knip.ts");
+    git("commit", "-q", "--allow-empty", "-m", "config");
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "knip-fixture" }),
+      "utf8",
     );
     assert.equal(
-      changeAfter("config/entry.ts", "export const entry = [];\n"),
-      "this change edits config/entry.ts, which the knip configuration imports",
-    );
-    assert.equal(
-      changeAfter("config/shared/index.ts", "export const entry = [];\n"),
-      "this change edits config/shared/index.ts, which the knip configuration imports",
-      "an import of an import",
-    );
-    assert.equal(
-      changeAfter("config/entry.js", "export const entry = [];\n"),
-      "this change edits config/entry.js, which the knip configuration imports",
-      "a new file that takes the import over",
-    );
-    assert.equal(
-      changeAfter("package.json", JSON.stringify({ name: "knip-fixture" })),
+      knipConfigChange(dir, { resolvedBaseRef: "HEAD" }),
       "this change edits the type field of package.json",
     );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("knipConfigChange ignores the package type for a JSON configuration", () => {
+  const { dir } = initFixtureRepo({
+    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+    "knip.json": "{}",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "knip-fixture" }),
+      "utf8",
+    );
+    assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), undefined);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
