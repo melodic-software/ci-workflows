@@ -1,4 +1,4 @@
-name: Set up uv
+name: Setup Uv
 description: Install the pinned uv release, checksum-verified, without setup-uv's cache.
 
 inputs:
