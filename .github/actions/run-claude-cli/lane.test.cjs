@@ -750,15 +750,26 @@ function rejectedThenHang(rateLimitType, resetsAt) {
   ];
 }
 
+function printedThenWaitingCli(messages) {
+  const spawned = [];
+  const spawn = () => {
+    const child = fakeChild();
+    spawned.push(child);
+    process.nextTick(() => child.lines(messages));
+    return child;
+  };
+  return { spawn, spawned };
+}
+
 test("a subscription leg that times out after a rejected window is a limit stop and hands off", async () => {
   for (const [window, resetsAt, iso] of [
     ["seven_day", 1767830400, "2026-01-08T00:00:00Z"],
     ["five_hour", 1767225600, "2026-01-01T00:00:00Z"],
   ]) {
     const { outputs, records } = await runCase({
-      sub: rejectedThenHang(window, resetsAt),
+      sub: SUCCESS,
       fallbackReady: true,
-      hang: true,
+      spawn: printedThenWaitingCli(rejectedThenHang(window, resetsAt)).spawn,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
@@ -769,15 +780,28 @@ test("a subscription leg that times out after a rejected window is a limit stop 
   }
 });
 
+test("a subscription leg that times out before its CLI prints a rejected window stays timeout", async () => {
+  const { outputs, records } = await runCase({
+    sub: rejectedThenHang("five_hour", 1767225600),
+    fallbackReady: true,
+    extraEnv: { FAKE_SUB_SLEEP: "1" },
+    hang: true,
+    legTimeoutMs: 300,
+  });
+  assert.equal(outputs["lane-class"], "timeout");
+  assert.equal(outputs.handoff, "false");
+  assert.equal(records[0].next, null);
+});
+
 test("a subscription leg that times out with no rejected window stays timeout and does not hand off", async () => {
   for (const [name, sub] of [
     ["no event", [{ type: "system", subtype: "init" }]],
     ["warning only", WARNED_THROTTLE.filter((m) => m.type !== "result")],
   ]) {
     const { outputs, records } = await runCase({
-      sub,
+      sub: SUCCESS,
       fallbackReady: true,
-      hang: true,
+      spawn: printedThenWaitingCli(sub).spawn,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
@@ -811,9 +835,9 @@ test("a subscription leg that times out after a rejection that no longer holds s
     ],
   ]) {
     const { outputs, records } = await runCase({
-      sub,
+      sub: SUCCESS,
       fallbackReady: true,
-      hang: true,
+      spawn: printedThenWaitingCli(sub).spawn,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
@@ -837,9 +861,10 @@ test("a subscription leg that fails unnamed after a rejected window is a limit s
 
 test("the fallback leg that times out after a rejected window is a limit stop that hands off nothing", async () => {
   const { outputs, records } = await runCase({
-    fallback: rejectedThenHang("seven_day", 1767830400),
+    fallback: SUCCESS,
     fallbackReady: true,
-    hang: true,
+    spawn: printedThenWaitingCli(rejectedThenHang("seven_day", 1767830400))
+      .spawn,
     legTimeoutMs: 300,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
@@ -851,9 +876,10 @@ test("the fallback leg that times out after a rejected window is a limit stop th
 
 test("a key leg that times out after a rejected window keeps class timeout", async () => {
   const { outputs } = await runCase({
-    key: rejectedThenHang("seven_day", 1767830400),
+    key: SUCCESS,
     fallbackReady: true,
-    hang: true,
+    spawn: printedThenWaitingCli(rejectedThenHang("seven_day", 1767830400))
+      .spawn,
     legTimeoutMs: 300,
   });
   assert.equal(outputs["lane-class"], "timeout");
