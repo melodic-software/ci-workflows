@@ -32,7 +32,7 @@ test("only the setup-uv composite uses astral-sh/setup-uv", () => {
   assert.deepEqual(direct, [COMPOSITE]);
 });
 
-test("the setup-uv composite requires checksums and skips the cache on the pinned platform", () => {
+test("the setup-uv composite pins the uv version and checksum", () => {
   const action = parseWorkflow(
     fs.readFileSync(path.join(ROOT, COMPOSITE), "utf8"),
   );
@@ -42,6 +42,11 @@ test("the setup-uv composite requires checksums and skips the cache on the pinne
   );
   assert.equal(steps.length, 1);
   const [{ with: settings }] = steps;
+  assert.match(String(settings.version), /^\d+\.\d+\.\d+$/u);
+  assert.match(
+    String(settings.checksum),
+    /^\$\{\{ runner\.os == 'Linux' && runner\.arch == 'X64' && '[0-9a-f]{64}' \|\| '' \}\}$/u,
+  );
   assert.equal(
     settings["require-checksums"],
     `\${{ runner.os == 'Linux' && runner.arch == 'X64' }}`,
