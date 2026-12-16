@@ -674,6 +674,7 @@ test("publishPrVerdict checks a dispatched run against the base branch its revie
   assert.equal(current.outputs["base-ref"], "main");
   const unknown = await dispatched("", "main");
   assert.equal(unknown.outputs["base-ref"], "");
+  assert.equal(unknown.outputs["pipeline-outcome"], "pass");
 });
 
 const fetchMetaForBase = (
