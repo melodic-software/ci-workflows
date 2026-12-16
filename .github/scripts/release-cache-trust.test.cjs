@@ -28,20 +28,26 @@ function cacheSteps() {
   return found;
 }
 
-function runs({ step, kind }, event, ref) {
+function runs(
+  { step, kind },
+  event,
+  ref,
+  defaultBranch = "main",
+  output = "false",
+) {
   const expression = String(step.if ?? "true")
     .replace(/^\$\{\{|\}\}$/gu, "")
     .replace(
       "format('refs/heads/{0}', github.event.repository.default_branch)",
-      JSON.stringify("refs/heads/main"),
+      JSON.stringify(`refs/heads/${defaultBranch}`),
     )
     .replace(
       "startsWith(github.event_name, 'pull_request')",
       String(event.startsWith("pull_request")),
     )
     .replace(/inputs\.mode/gu, JSON.stringify(kind))
-    .replace(/inputs\.cache-hit/gu, JSON.stringify("false"))
-    .replace(/steps\.[\w-]+\.outputs\.[\w-]+/gu, JSON.stringify("false"))
+    .replace(/inputs\.cache-hit/gu, JSON.stringify(output))
+    .replace(/steps\.[\w-]+\.outputs\.[\w-]+/gu, JSON.stringify(output))
     .replace(/github\.event_name/gu, JSON.stringify(event))
     .replace(/github\.ref\b/gu, JSON.stringify(ref))
     .replaceAll("==", "===")
@@ -54,44 +60,75 @@ function runs({ step, kind }, event, ref) {
 const steps = cacheSteps();
 
 test("the release caches are found", () => {
-  assert.ok(steps.length >= 19, String(steps.length));
+  const found = steps.map(({ dir, kind }) => `${dir}:${kind}`).sort();
+  const expected = [
+    "actionlint:restore",
+    "actionlint:restore",
+    "actionlint:save",
+    "actionlint:save",
+    ...[
+      "check-yaml-format",
+      "editorconfig-checker",
+      "gitleaks",
+      "lychee-offline",
+      "setup-check-tool-cache",
+      "shellcheck",
+      "shfmt",
+      "typos",
+      "zizmor",
+    ].flatMap((dir) => [`${dir}:restore`, `${dir}:save`]),
+  ].sort();
+  assert.deepEqual(found, expected);
 });
 
-test("every release cache restores and saves only on the default branch or a schedule", () => {
+test("every release cache runs on the default branch or a schedule after a miss", () => {
   for (const entry of steps) {
     const label = `${entry.dir}: ${entry.step.name}`;
-    assert.equal(runs(entry, "push", "refs/heads/main"), true, label);
-    assert.equal(runs(entry, "schedule", "refs/heads/main"), true, label);
-    assert.equal(
-      runs(entry, "workflow_dispatch", "refs/heads/main"),
-      true,
-      label,
-    );
-    assert.equal(
-      runs(entry, "pull_request", "refs/pull/7/merge"),
-      false,
-      label,
-    );
-    assert.equal(
-      runs(entry, "pull_request_target", "refs/heads/main"),
-      false,
-      label,
-    );
-    assert.equal(
-      runs(entry, "pull_request_review", "refs/heads/main"),
-      false,
-      label,
-    );
-    assert.equal(
-      runs(entry, "merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
-      false,
-      label,
-    );
-    assert.equal(runs(entry, "push", "refs/heads/feature"), false, label);
-    assert.equal(
-      runs(entry, "workflow_dispatch", "refs/heads/feature"),
-      false,
-      label,
-    );
+    for (const output of ["", "false"]) {
+      assert.equal(
+        runs(entry, "push", "refs/heads/main", "main", output),
+        true,
+        label,
+      );
+      assert.equal(
+        runs(entry, "schedule", "refs/heads/main", "main", output),
+        true,
+        label,
+      );
+      assert.equal(
+        runs(entry, "schedule", "refs/heads/main", "", output),
+        true,
+        label,
+      );
+      assert.equal(
+        runs(entry, "workflow_dispatch", "refs/heads/main", "main", output),
+        true,
+        label,
+      );
+    }
+  }
+});
+
+test("no release cache runs for a pull request or another ref", () => {
+  const cases = [
+    ["pull_request", "refs/pull/7/merge"],
+    ["pull_request_target", "refs/heads/main"],
+    ["pull_request_review", "refs/heads/main"],
+    ["merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"],
+    ["push", "refs/heads/feature"],
+    ["push", "refs/tags/v1"],
+    ["workflow_dispatch", "refs/heads/feature"],
+  ];
+  for (const entry of steps) {
+    const label = `${entry.dir}: ${entry.step.name}`;
+    for (const [event, ref] of cases) {
+      for (const output of ["", "false", "true"]) {
+        assert.equal(
+          runs(entry, event, ref, "main", output),
+          false,
+          `${label} ${event} ${ref}`,
+        );
+      }
+    }
   }
 });

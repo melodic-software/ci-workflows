@@ -165,6 +165,17 @@ test("every shared-installer consumer caches its verified release asset", () => 
         save.if === baseSaveIf || save.if === localSaveIf,
         `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
       );
+      const restoreGate =
+        "!startsWith(github.event_name, 'pull_request') && " +
+        "(github.event_name == 'schedule' || " +
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
+      assert.equal(
+        restore.if,
+        save.if === localSaveIf
+          ? `${restoreGate} && steps.${localId}.outputs.hit != 'true'`
+          : restoreGate,
+        `${dir}: restore only on the default branch, and only without a local binary`,
+      );
     });
   }
   assert.deepEqual(cachedActions.sort(), [
