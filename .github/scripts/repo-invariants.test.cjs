@@ -177,22 +177,24 @@ test("run-checks.yml consolidates checks into a single job of composite steps", 
   );
 });
 
-test("run-checks.yml downloads standards before the parallel checks that read it", () => {
+test("run-checks.yml downloads standards before every check that reads it", () => {
   const { steps } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   ).jobs["run-checks"];
   const downloadAt = steps.findIndex(
     (s) => s.uses === "$/.github/actions/download-standards",
   );
-  const parallelAt = steps.findIndex((s) => s.parallel);
-  assert.ok(downloadAt !== -1 && downloadAt < parallelAt);
-  const readers = steps[parallelAt].parallel.filter((step) =>
+  assert.notEqual(downloadAt, -1);
+  const readsStandards = (step) =>
+    String(step.uses ?? "").startsWith("$/") &&
     walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
       .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
       .some((file) =>
         fs.readFileSync(file, "utf8").includes("/download-standards/"),
-      ),
-  );
+      );
+  const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
+  assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
+  const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
   assert.ok(readers.length >= 7, "the checks that read standards are found");
   for (const { name, if: condition } of readers) {
     const [, input] = /\binputs\.([a-z-]+) &&/u.exec(condition);
