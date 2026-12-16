@@ -159,8 +159,9 @@ export interface ReducedPipelineVerdicts {
   readonly holdReasons: readonly string[];
   readonly degradedReasons: readonly string[];
   readonly advisoryReasons: readonly string[];
-  readonly codeFindingsCount: number;
-  readonly securityFindingsCount: number;
+  /** Null when a Codex review stood in for the lane and reported a finding. */
+  readonly codeFindingsCount: number | null;
+  readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];
   readonly partitionsEvaluated: number;
 }

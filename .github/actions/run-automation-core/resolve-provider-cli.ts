@@ -10,6 +10,7 @@ interface ProviderCliEntry {
   readonly versionEnv?: string | undefined;
   readonly versionFlag?: string | undefined;
   readonly credentialEnv?: string | undefined;
+  readonly credentialIsMetered?: boolean | undefined;
   readonly missingCredentialMessage?: string | undefined;
 }
 
@@ -45,7 +46,10 @@ export function resolveProviderCliInstall(
     return { action: "noop", line: "noop\n" };
   }
   const hasCred =
-    (entry.credentialEnv && env[entry.credentialEnv] === "true") ||
+    (entry.credentialEnv &&
+      env[entry.credentialEnv] === "true" &&
+      (!entry.credentialIsMetered ||
+        env.METERED_API_KEYS_ENABLED === "true")) ||
     env.HAS_AGENT_CREDENTIAL === "true";
   if (!hasCred) {
     return {

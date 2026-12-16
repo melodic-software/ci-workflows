@@ -13,7 +13,7 @@ export {
   type EvaluateCodexFallbackParams,
   evaluateCodexFallbackEligibility,
   evaluateCodexFallbackForStage,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
   hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
@@ -21,6 +21,7 @@ export {
 } from "./codex-fallback.ts";
 export {
   CODEX_CODE_REQUEST_MARKER_PREFIX,
+  CODEX_REQUEST_AUTHOR_LOGIN,
   CODEX_SECURITY_REQUEST_MARKER_PREFIX,
   type CodexFallbackWaitDecision,
   type CodexFallbackWaitStage,

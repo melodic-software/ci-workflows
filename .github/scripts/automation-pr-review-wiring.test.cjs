@@ -122,6 +122,36 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
   }
 });
 
+test("review-pull-request.yml gives each review stage its own turn cap", () => {
+  const { jobs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/review-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  const { outputs, steps } = jobs["resolve-pr-context"];
+  const configs = JSON.parse(
+    steps.find(({ id }) => id === "stage-configs").with["payload-json"],
+  );
+  for (const [jobId, prefix, stage] of [
+    ["review-code", "code", "code-review"],
+    ["review-security", "sec", "security-review"],
+    ["verify-spec", "spec", "spec-verify"],
+  ]) {
+    assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
+    assert.equal(
+      jobs[jobId].with["max-turns"],
+      `\${{ needs.resolve-pr-context.outputs.${prefix}-max-turns }}`,
+    );
+    assert.ok(
+      outputs[`${prefix}-max-turns`].includes(
+        `.results.${prefix}.outputs['max-turns']`,
+      ),
+      prefix,
+    );
+  }
+});
+
 async function fetchMetaWithClosingIssues(
   t,
   graphql,
@@ -439,14 +469,18 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
     `fixes ${"a".repeat(100)}/${"a".repeat(100)} `,
   ];
   for (const unit of units) {
-    const started = process.hrtime.bigint();
+    const before = process.threadCpuUsage();
     await fetchMetaWithClosingIssues(
       t,
       async () => UNREADABLE_CLOSING_ISSUES,
       unit.repeat(Math.ceil(65536 / unit.length)),
     );
-    const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
-    assert.ok(elapsedMs < 2000, `${JSON.stringify(unit)} took ${elapsedMs} ms`);
+    const { user, system } = process.threadCpuUsage(before);
+    const cpuMs = (user + system) / 1000;
+    assert.ok(
+      cpuMs < 2000,
+      `${JSON.stringify(unit)} took ${cpuMs} ms of CPU time`,
+    );
   }
 });
 

@@ -12,13 +12,15 @@ import {
 import {
   type CodexCommentInput,
   type CodexStageReviewState,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
   "<!-- automation-codex-code-request:";
 export const CODEX_SECURITY_REQUEST_MARKER_PREFIX =
   "<!-- automation-codex-security-request:";
+/** Account that the review workflow posts its Codex requests from. */
+export const CODEX_REQUEST_AUTHOR_LOGIN = "github-actions[bot]";
 export const DEFAULT_POLL_INTERVAL_MS = 15_000;
 export const DEFAULT_MAX_WAIT_MS = 240_000;
 export const DEFAULT_INITIAL_OPEN_GRACE_MS = 20_000;
@@ -95,13 +97,15 @@ function isStageAtShaWithStatus(
   );
 }
 
-function hasCommentMarker(
+function hasPostedRequest(
   comments: readonly CodexCommentInput[],
-  marker: string,
+  requestBody: string,
 ): boolean {
   return comments.some(
     (comment) =>
-      typeof comment?.body === "string" && comment.body.includes(marker),
+      comment?.user?.login === CODEX_REQUEST_AUTHOR_LOGIN &&
+      typeof comment.body === "string" &&
+      comment.body.replace(/\r\n/gu, "\n").trim() === requestBody,
   );
 }
 
@@ -184,19 +188,19 @@ function decidePendingWaitAction(params: {
     params.headSha,
     "running",
   );
-  const secMarker = `${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasSecMarker = hasCommentMarker(params.comments, secMarker);
+  const secRequest = `@codex security review\n${CODEX_SECURITY_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
+  const hasSecMarker = hasPostedRequest(params.comments, secRequest);
   if (secMissing && !secRunning && !hasSecMarker) {
     return Object.freeze({
       action: "request",
       stages: Object.freeze(["security-review"] as const),
-      commentBody: `@codex security review\n${secMarker}`,
+      commentBody: secRequest,
       reason: "request-codex-security-review",
     });
   }
 
-  const codeMarker = `${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
-  const hasCodeMarker = hasCommentMarker(params.comments, codeMarker);
+  const codeRequest = `@codex review\n${CODEX_CODE_REQUEST_MARKER_PREFIX}${params.headSha} -->`;
+  const hasCodeMarker = hasPostedRequest(params.comments, codeRequest);
   if (
     codeMissing &&
     !codeRunning &&
@@ -206,7 +210,7 @@ function decidePendingWaitAction(params: {
     return Object.freeze({
       action: "request",
       stages: Object.freeze(["code-review"] as const),
-      commentBody: `@codex review\n${codeMarker}`,
+      commentBody: codeRequest,
       reason: "request-codex-code-review",
     });
   }
@@ -246,12 +250,12 @@ export function evaluateCodexFallbackWaitStep(
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
   const comments = Array.isArray(params.comments) ? params.comments : [];
-  const extracted = extractLatestCodexReviewState({
+  const states = extractCodexReviewStates({
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
   });
-  const state = extracted.ok ? extracted.state : null;
+  const state = states[0]?.state;
   return decidePendingWaitAction({
     headSha,
     comments,

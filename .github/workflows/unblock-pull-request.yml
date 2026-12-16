@@ -103,6 +103,11 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: pull-request-unblocking-${{ inputs.pr-number }}
+  cancel-in-progress: false
+  queue: max
+
 jobs:
   resolve-unblock:
     name: Resolve Unblock
@@ -152,6 +157,10 @@ jobs:
       - name: Resolve unblock stage configuration
         id: config
         uses: $/.github/actions/run-automation-core
+        env:
+          ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ inputs.config-path }}

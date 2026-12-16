@@ -159,8 +159,10 @@ The schema allows unknown properties at every level
 ## Failure classes
 
 `class` is one closed enum. The schema lists it, and `FAILURE_CLASSES` in
-[`classify.cjs`](../.github/actions/report-lane-outcome/classify.cjs) is the
-emitter's copy; a test holds the two equal.
+[`classify.cjs`](../.github/actions/report-lane-outcome/classify.cjs)
+(alongside `execution-classifier.mts` in
+[`automation-core`](../packages/automation-core/src/shared/agent-execution/execution-classifier.mts))
+is the emitter's copy; a test holds the two equal.
 
 | Class | Meaning |
 |---|---|

@@ -10,7 +10,8 @@
     "#automation-core/code-hosting": "./packages/automation-core/src/shared/code-hosting/index.ts",
     "#automation-core/config": "./packages/automation-core/src/shared/configuration/index.ts",
     "#automation-core/types": "./packages/automation-core/src/shared/kernel/index.ts",
-    "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts"
+    "#automation-core/agent-execution": "./packages/automation-core/src/shared/agent-execution/index.ts",
+    "#automation-core/execution-classifier": "./packages/automation-core/src/shared/agent-execution/execution-classifier.mts"
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",

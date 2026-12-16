@@ -273,7 +273,7 @@ test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJ
       runRef: {
         id: "run-3",
         url: "https://github.com/org/repo/actions/runs/3",
-        runner: "ubuntu-latest",
+        runner: "ubuntu-24.04",
         attempt: 1,
       },
       deepLinks: [

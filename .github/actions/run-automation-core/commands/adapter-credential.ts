@@ -1,3 +1,5 @@
+import process from "node:process";
+
 import type { AgentCredential, AuthMode } from "#automation-core";
 import {
   getProviderMetadata,
@@ -9,6 +11,24 @@ import {
   mapCredentialKindToAuthMode,
 } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
+
+const PAID_PROVIDER_KEYS: ReadonlySet<string> = new Set([
+  "ANTHROPIC_API_KEY",
+  "OPENAI_API_KEY",
+  "CODEX_API_KEY",
+  "GEMINI_API_KEY",
+  "GOOGLE_API_KEY",
+]);
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+/** Pay-per-use keys count only while the switch is exactly `true`. */
+const withActiveKeys = (env: Env): Env =>
+  env.METERED_API_KEYS_ENABLED === "true"
+    ? env
+    : Object.fromEntries(
+        Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)),
+      );
 
 export interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
@@ -90,8 +110,34 @@ export function resolveAdapterCredentialSelection(params: {
   };
 }
 
+function isBlank(value: unknown): boolean {
+  return String(value ?? "").trim() === "";
+}
+
+/** Claude Code alone can sign in with the subscription token. */
+function lacksOnlyItsApiKey(params: {
+  readonly providerId: string;
+  readonly harnessId: string;
+  readonly credentialKind?: unknown;
+  readonly explicitEnvVar?: unknown;
+  readonly explicitSecretName?: unknown;
+  readonly env: Readonly<Record<string, string | undefined>>;
+}): boolean {
+  return (
+    params.providerId === "anthropic" &&
+    params.harnessId === "claude-code" &&
+    mapCredentialKindToAuthMode(params.credentialKind) === "metered-api-key" &&
+    isBlank(params.explicitEnvVar) &&
+    isBlank(params.explicitSecretName) &&
+    isBlank(params.env.ANTHROPIC_API_KEY) &&
+    isBlank(params.env.AGENT_CREDENTIAL) &&
+    !isBlank(params.env.CLAUDE_CODE_OAUTH_TOKEN)
+  );
+}
+
 export async function loadAdapterCredential(params: {
   readonly providerId: string;
+  readonly harnessId: string;
   readonly defaultAuthMode: AuthMode;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;
@@ -106,12 +152,19 @@ export async function loadAdapterCredential(params: {
     }
   | { readonly ok: false; readonly failureResult: CommandResult }
 > {
+  const env = withActiveKeys(params.env);
+  const usesSubscription = lacksOnlyItsApiKey({ ...params, env });
+  if (usesSubscription) {
+    process.stderr.write(
+      "::notice::CLAUDE_API_KEY was not passed or METERED_API_KEYS_ENABLED is not true, so this run uses the subscription token CLAUDE_CODE_OAUTH_TOKEN\n",
+    );
+  }
   const selection = resolveAdapterCredentialSelection({
     provider: params.providerId,
-    credentialKind: params.credentialKind,
+    credentialKind: usesSubscription ? "subscription" : params.credentialKind,
     explicitEnvVar: params.explicitEnvVar,
     explicitSecretName: params.explicitSecretName,
-    env: params.env,
+    env,
   });
   let credential: AgentCredential | undefined;
   try {
