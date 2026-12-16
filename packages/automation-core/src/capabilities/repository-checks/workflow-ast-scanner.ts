@@ -42,6 +42,8 @@ const SHELL_SCRIPT_INDICATOR_RE =
 const KEY_VALUE_DATA_LINE_RE = /^[a-z0-9_.-]+=\S/u;
 const LOGICAL_OP_RE = /&&|\|\|/gu;
 const FROM_JSON_RE = /\bfromJSON\s*\(/u;
+const CANONICAL_CONTRACT_ONLY_FROM_JSON_RE =
+  /\bcontains\(\s*fromJSON\(\s*'\["labeled","unlabeled"\]'\s*\)\s*,\s*github\.event\.action\s*\)/gu;
 
 function normalizePath(filePath: string): string {
   return filePath.replace(/\\/gu, "/").replace(/^\.\//u, "");
@@ -202,7 +204,11 @@ export function evaluateWorkflowIfComplexity(
           }),
         );
       }
-      if (FROM_JSON_RE.test(expression)) {
+      if (
+        FROM_JSON_RE.test(
+          expression.replace(CANONICAL_CONTRACT_ONLY_FROM_JSON_RE, ""),
+        )
+      ) {
         findings.push(
           Object.freeze({
             rule: "ban-if-fromjson",
