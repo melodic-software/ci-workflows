@@ -16,10 +16,7 @@ import {
   getProviderMetadata,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  normalizeStageKey,
-} from "#automation-core/config";
+import { normalizeStageKey } from "#automation-core/config";
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
   DEFAULT_MAX_TURNS,
@@ -77,15 +74,13 @@ function resolveTransportOverride(
 }
 
 function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
-  const { workspaceDir, configPath, stage, allowWorkspaceOverride } = ctx;
+  const { workspaceDir, stage, allowWorkspaceOverride } = ctx;
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const config = allowWorkspaceOverride
-    ? loadWorkspaceConfig(workspaceDir, configPath, {
-        promoteStaleVerifiers: Boolean(
-          ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-        ),
-      }).config
-    : DEFAULT_AUTOMATION_CONFIG;
+  const { config } = loadWorkspaceConfig(ctx, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
   const rawStageKey =
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage

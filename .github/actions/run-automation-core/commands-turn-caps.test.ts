@@ -111,7 +111,11 @@ for (const [name, prepare] of [
     const tmp = makeTempDir("automation-turn-caps-");
     try {
       prepare(tmp);
-      const { stages } = loadWorkspaceConfig(tmp, undefined).config.execution;
+      const { stages } = loadWorkspaceConfig({
+        workspaceDir: tmp,
+        configPath: "",
+        allowWorkspaceOverride: true,
+      }).config.execution;
       assert.equal(stages["code-review"]?.maxTurns, 20);
       assert.equal(stages["security-review"]?.maxTurns, 25);
     } finally {

@@ -21,6 +21,7 @@ import {
   type ResolvedAutomationConfig,
   resolveCatalogModel,
 } from "#automation-core/config";
+import type { CommandExecutionContext } from "./batch.ts";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -262,10 +263,21 @@ export interface WorkspaceConfigResult {
 }
 
 export function loadWorkspaceConfig(
-  workspaceDir: string,
-  configPath: string = DEFAULT_CONFIG_PATH,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "configPath" | "allowWorkspaceOverride"
+  >,
   options: { readonly promoteStaleVerifiers?: boolean | undefined } = {},
 ): WorkspaceConfigResult {
+  if (!ctx.allowWorkspaceOverride) {
+    return {
+      config: DEFAULT_AUTOMATION_CONFIG,
+      source: "defaults",
+      promotions: [],
+    };
+  }
+  const { workspaceDir } = ctx;
+  const configPath = ctx.configPath || DEFAULT_CONFIG_PATH;
   const candidates =
     configPath && configPath !== DEFAULT_CONFIG_PATH
       ? [configPath]
