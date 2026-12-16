@@ -400,25 +400,22 @@ jobs:
           command: detect-open-pr-overlap
           payload-file: ${{ runner.temp }}/pr-overlap-payload.json
 
-      - name: Check standards repository opt-in for Dependabot policy
-        id: standards-opt-in
-        if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
-        uses: $/.github/actions/run-automation-script
-        with:
-          runner: bash
-          script: stage-workflow-payload:standards-opt-in
-
-      - name: Resolve Dependabot policy tier
-        if: ${{ steps.fetch.outputs.is-dependabot == 'true' && steps.standards-opt-in.outputs.opted-in == 'true' }}
-        continue-on-error: true
+      - name: Collect organization review standards
         id: standards
-        uses: $/.github/actions/download-standards
+        if: ${{ steps.fetch.outputs.is-dependabot == 'true' || steps.cred.outputs.all-ai-disabled != 'true' }}
+        uses: $/.github/actions/collect-review-standards
+        with:
+          repository: ${{ github.repository }}
+          stage-review: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+          target-dirs: |
+            ${{ runner.temp }}/pr-context
+            ${{ runner.temp }}/pr-partitions
 
       - name: Stage Dependabot payload
         if: ${{ steps.fetch.outputs.is-dependabot == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          STANDARDS_OPT_IN: ${{ steps.standards-opt-in.outputs.opted-in }}
+          STANDARDS_OPT_IN: ${{ steps.standards.outputs.opted-in }}
           STANDARDS_DIR: ${{ steps.standards.outputs.path }}
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           RAW_FILE: ${{ runner.temp }}/pr-raw.tsv

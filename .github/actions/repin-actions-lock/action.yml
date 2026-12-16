@@ -1,7 +1,11 @@
 name: Repin Actions Lock
 description: >-
   Advance one repository's entries in .github/workflows/actions.lock to its
-  current heads, in place, and change nothing unless the result verifies.
+  current heads, and official publishers' tag entries to the commit each tag
+  names, in place. A move lands only when the result verifies. An official
+  entry waits until its release, or the commit a mutable release names, is as
+  old as the policy asks; one whose locked commit is off its tag, or whose
+  repository is not the one locked, stays until a person checks it.
 
 inputs:
   path:
@@ -12,6 +16,13 @@ inputs:
     description: OWNER/REPO whose locked entries move.
     required: false
     default: melodic-software/ci-workflows
+  official-policy:
+    description: >-
+      Absolute path of standards' components/dependabot-policy/policy.json,
+      which sets the wait. The tag entries of actions, anthropics and github
+      move too while it rates them `tier: auto`; empty moves none.
+    required: false
+    default: ''
   version:
     description: Exact gh-actions-lock version to install.
     required: false
@@ -28,8 +39,14 @@ inputs:
 
 outputs:
   changed:
-    description: "'true' when .github/workflows/actions.lock changed."
+    description: "'true' when .github/workflows/actions.lock changed, even if another entry failed."
     value: ${{ steps.run.outputs.changed }}
+  ci-workflows-advanced:
+    description: "'true' when the locked commit of `repository` moved."
+    value: ${{ steps.run.outputs.ci-workflows-advanced }}
+  official-advanced:
+    description: "'true' when an official action's tag entry moved."
+    value: ${{ steps.run.outputs.official-advanced }}
 
 runs:
   using: composite
@@ -41,6 +58,7 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         RELOCK_REPOSITORY: ${{ inputs.repository }}
+        RELOCK_OFFICIAL_POLICY: ${{ inputs.official-policy }}
         RELOCK_VERSION: ${{ inputs.version }}
         RELOCK_SHA256: ${{ inputs.sha256 }}
       run: bash "$GITHUB_ACTION_PATH/relock.sh"
