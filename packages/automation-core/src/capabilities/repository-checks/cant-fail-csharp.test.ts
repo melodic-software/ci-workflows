@@ -290,6 +290,48 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
     {
         ${CSHARP_ASSERT}
     }`,
+  AssertsInAFinallyAfterABreak: `while (true)
+    {
+        try
+        {
+            if (done) break;
+            Run();
+        }
+        finally
+        {
+            ${CSHARP_ASSERT}
+        }
+    }`,
+  AssertsInAFinallyAfterAContinue: `foreach (var item in items)
+    {
+        try
+        {
+            if (item.Skip) continue;
+            Run(item);
+        }
+        finally
+        {
+            ${CSHARP_ASSERT}
+        }
+    }
+    ${CSHARP_ASSERT}`,
+  AssertsInAnOuterFinallyAfterANestedReturn: `try
+    {
+        try
+        {
+            if (cached) return;
+        }
+        finally
+        {
+            Cool();
+        }
+    }
+    finally
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  AssertsAfterAnUnbracedTryWithAnAssertingFinally: `if (warm) try { Run(); } finally { ${CSHARP_ASSERT} }
+    ${CSHARP_ASSERT}`,
 };
 
 const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
@@ -558,6 +600,25 @@ const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
     finally
     {
         Cool();
+    }
+    ${CSHARP_ASSERT}`,
+  ReturnsBeforeAnUnbracedTryWithAnAssertingFinally: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        Cool();
+    }
+    if (warm) try { Run(); } finally { ${CSHARP_ASSERT} }`,
+  AssertsOnlyInTheFinallyOfAnUnbracedTry: `if (warm) try { Run(); } finally { ${CSHARP_ASSERT} }`,
+  ReturnsPastAConditionalAssertionInAFinally: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        if (warm) { ${CSHARP_ASSERT} }
     }
     ${CSHARP_ASSERT}`,
 };

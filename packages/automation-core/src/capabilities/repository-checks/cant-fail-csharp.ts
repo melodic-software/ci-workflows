@@ -102,7 +102,7 @@ const KEYWORD_BLOCK_RE = /^(?:try|finally|checked|unchecked|unsafe)?$/u;
 const LOCAL_FUNCTION_RE =
   /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
 const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
-const WORD_RE = /(?<!\w)(?:else|delegate)\b/uy;
+const WORD_RE = /(?<!\w)(?:else|delegate|catch|finally)\b/uy;
 
 function createScope(
   kind: ScopeKind,
@@ -323,10 +323,16 @@ function addText(reader: Reader, ch: string): void {
   scope.text += ch;
 }
 
-/** Closes finished bodies without braces; true when an `else` continues one. */
-function continuesChain(reader: Reader, isElse: boolean): boolean {
+/**
+ * Closes finished bodies without braces; true when an `else` continues one. A
+ * `catch` or `finally` keeps open the body that holds its `try`.
+ */
+function continuesChain(reader: Reader, word: string | undefined): boolean {
+  const isElse = word === "else";
+  const continuesTry = word === "catch" || word === "finally";
   while (reader.scope.ended) {
     if (isElse && reader.scope.branchAsserts !== null) break;
+    if (continuesTry && reader.scope.lastTry !== null) break;
     closeUnbraced(reader);
   }
   const { scope } = reader;
@@ -383,7 +389,7 @@ function readLine(
       WORD_RE.lastIndex = col;
       const word = WORD_RE.exec(code)?.[0];
       if (ch === "}") closeBrace(reader);
-      else if (continuesChain(reader, word === "else")) {
+      else if (continuesChain(reader, word)) {
         reader.scope.body = "else";
         col += 3;
       } else readCode(reader, ch);
