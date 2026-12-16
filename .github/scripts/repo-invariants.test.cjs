@@ -196,9 +196,10 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     "checks that start their own download are found",
   );
   const gate = steps.find((s) => s.id === "standards");
-  assert.equal(
+  assert.ok(gate, "the standards gate step exists");
+  assert.match(
     steps[downloadAt].if,
-    "${{ steps.standards.outputs.needed == 'true' }}",
+    /^\$\{\{ steps\.standards\.outputs\.needed == 'true' \}\}$/u,
   );
   assert.ok(steps.indexOf(gate) < downloadAt);
   const needPreWarm = readers.filter((step) => !downloadsItself(step));
@@ -223,6 +224,7 @@ test("run-checks.yml pre-warms standards exactly when a check that reads it is o
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   ).jobs["run-checks"];
   const gate = steps.find((s) => s.id === "standards");
+  assert.ok(gate, "the standards gate step exists");
   assert.equal(gate.shell, "bash");
   const inputs = [
     ...gate.env.CHECKS.matchAll(/\$\{\{ inputs\.([a-z-]+) \}\}/gu),
