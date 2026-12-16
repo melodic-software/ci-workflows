@@ -1,5 +1,5 @@
 name: Setup Uv
-description: Install the pinned uv release, checksum-verified, without setup-uv's cache.
+description: Install the pinned uv release (checksum required on Linux X64) without setup-uv's cache.
 
 inputs:
   python-version:
