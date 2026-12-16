@@ -531,18 +531,3 @@ test("a scheduled run whose property read errors fails instead of skipping", asy
     /403/u,
   );
 });
-
-test("maintenance-check-links-online.yml stays mirrored to check-links-online.yml during Expand", () => {
-  const legacyWorkflow = parseWorkflow(
-    fs.readFileSync(
-      path.join(
-        __dirname,
-        "..",
-        "workflows",
-        "maintenance-check-links-online.yml",
-      ),
-      "utf8",
-    ),
-  );
-  assert.deepEqual({ ...legacyWorkflow, name: workflow.name }, workflow);
-});

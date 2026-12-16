@@ -96,17 +96,6 @@ tools:
     verify:
       note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
 
-  lychee-online-legacy:
-    class: third-party
-    group: lychee
-    line: major
-    file: .github/workflows/maintenance-check-links-online.yml
-    version: .on.workflow_call.inputs["lychee-version"].default
-    format: 'v{version}'
-    source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
-    verify:
-      note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
-
   zizmor:
     class: third-party
     line: major
