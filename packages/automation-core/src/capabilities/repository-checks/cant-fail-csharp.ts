@@ -73,7 +73,7 @@ interface Reader {
   readonly labels: Set<string>;
   /** `try` statements read so far. */
   tries: number;
-  /** `try` statements whose `finally` asserts, from a first reading. */
+  /** `try` statements whose `finally` asserted in the readings before this one. */
   readonly assertingFinally: ReadonlySet<number>;
   /** `try` statements whose `finally` was read asserting in this reading. */
   readonly finallyAsserted: Set<number>;

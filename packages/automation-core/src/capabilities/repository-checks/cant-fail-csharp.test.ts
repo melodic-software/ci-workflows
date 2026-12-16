@@ -351,6 +351,36 @@ const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
             }
         }
     }`,
+  AssertsInAnOuterFinallyThatTwoNestedFinallyBlocksMakeAssert: `try
+    {
+        if (cached) return;
+    }
+    finally
+    {
+        while (true)
+        {
+            try
+            {
+                if (done) break;
+                Run();
+            }
+            finally
+            {
+                while (true)
+                {
+                    try
+                    {
+                        if (stop) break;
+                        Run();
+                    }
+                    finally
+                    {
+                        ${CSHARP_ASSERT}
+                    }
+                }
+            }
+        }
+    }`,
   AssertsInAFinallyAfterAFilteredCatchReturns: `try
     {
         Run();
