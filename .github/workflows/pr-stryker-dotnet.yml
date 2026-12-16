@@ -27,10 +27,6 @@ on:
         description: Optional .NET SDK version override (defaults to caller global.json).
         type: string
         default: ''
-      stryker-version:
-        description: Pinned `dotnet-stryker` NuGet tool version.
-        type: string
-        default: 5.2.0
       fail-on-threshold:
         description: >-
           When true, fail the job if Stryker exits non-zero on mutation score
@@ -71,7 +67,7 @@ jobs:
       - name: Install pinned dotnet-stryker
         shell: bash
         env:
-          STRYKER_VERSION: ${{ inputs.stryker-version }}
+          STRYKER_VERSION: '5.2.0'
           TOOL_DIR: ${{ runner.temp }}/ci-workflows/stryker-tool
         run: |
           set -euo pipefail
