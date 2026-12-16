@@ -91,15 +91,9 @@ jobs:
           set -euo pipefail
           mkdir -p -- "$REPORT_DIR"
           args=(--output "$REPORT_DIR" --reporter markdown --reporter json)
-          if [[ -n "$STRYKER_SINCE" ]]; then
-            args+=(--since:"$STRYKER_SINCE")
-          fi
-          if [[ -n "$STRYKER_SOLUTION" ]]; then
-            args+=(--solution "$STRYKER_SOLUTION")
-          fi
-          if [[ -n "$STRYKER_PROJECT" ]]; then
-            args+=(--project "$STRYKER_PROJECT")
-          fi
+          if [[ -n "$STRYKER_SINCE" ]]; then args+=(--since:"$STRYKER_SINCE"); fi
+          if [[ -n "$STRYKER_SOLUTION" ]]; then args+=(--solution "$STRYKER_SOLUTION"); fi
+          if [[ -n "$STRYKER_PROJECT" ]]; then args+=(--project "$STRYKER_PROJECT"); fi
           set +e
           dotnet-stryker "${args[@]}"
           rc=$?
