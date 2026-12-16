@@ -31,12 +31,13 @@ import {
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
   assertTrustedCustomCommandBinary,
-  loadWorkspaceConfig,
-  readOptionalPayload,
-} from "./shared.ts";
-import { pluginDirsForRun, runsTrustedOnly } from "./trusted-inputs.ts";
+  assertTrustedRunBinaries,
+  pluginDirsForRun,
+  runsTrustedOnly,
+} from "./trusted-inputs.ts";
 import * as legLog from "./zero-turn-log.ts";
 
 function resolveTransportOverride(
@@ -126,7 +127,11 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     meta.id === "custom-command" &&
     effectiveCommand
   ) {
-    assertTrustedCustomCommandBinary(effectiveCommand, workspaceDir);
+    assertTrustedCustomCommandBinary(
+      effectiveCommand,
+      workspaceDir,
+      workspaceDir,
+    );
   }
 
   const resolved = {
@@ -162,10 +167,9 @@ async function handleInvokeAgentAdapter(
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
   const trustedInputsOnly = runsTrustedOnly(ctx, payload);
-
-  if (meta.id === "custom-command" && command?.length && trustedInputsOnly) {
-    assertTrustedCustomCommandBinary(command, ctx.workspaceDir);
-  }
+  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
+  const customCommand = meta.id === "custom-command" ? command : undefined;
+  assertTrustedRunBinaries(ctx, payload, customCommand, workingDir);
 
   const model =
     typeof payload.model === "string" && payload.model.trim() !== ""
@@ -192,7 +196,6 @@ async function handleInvokeAgentAdapter(
       : ctx.stage || "execution",
   );
   const maxTurns = Number(payload.maxTurns ?? DEFAULT_MAX_TURNS);
-  const workingDir = String(payload.workingDir ?? ctx.workspaceDir);
   const tools = toStringArray(payload.tools);
   const allowedTools = toStringArray(payload.allowedTools);
   const disallowedTools = toStringArray(payload.disallowedTools);

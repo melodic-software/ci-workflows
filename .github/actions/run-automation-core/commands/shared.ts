@@ -338,40 +338,6 @@ export {
   writePrettyJsonFile,
 } from "./payload.ts";
 
-export function assertTrustedCustomCommandBinary(
-  command: readonly string[],
-  workspaceDir: string,
-): void {
-  const binary = command[0];
-  if (
-    typeof binary !== "string" ||
-    binary.trim() === "" ||
-    binary.includes("\0") ||
-    !path.isAbsolute(binary)
-  ) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must be an absolute path outside workspace (got "${String(binary)}")`,
-    );
-  }
-  const normalizedSegments = binary.replaceAll("\\", "/").split("/");
-  if (normalizedSegments.includes("..")) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must not contain '..' segments: ${binary}`,
-    );
-  }
-  const baseWorkspace = existsSync(workspaceDir)
-    ? realpathSync(path.resolve(workspaceDir))
-    : path.resolve(workspaceDir);
-  const resolvedBinary = existsSync(binary)
-    ? realpathSync(path.resolve(binary))
-    : path.resolve(binary);
-  if (liesInside(baseWorkspace, resolvedBinary)) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must lie outside workspace: ${binary}`,
-    );
-  }
-}
-
 export function liesInside(directory: string, candidate: string): boolean {
   const relative = path.relative(directory, candidate);
   return (
