@@ -4,8 +4,8 @@ description: >-
   sync-manifest (ci-workflows#208). A standards-sync PR is instead verified to
   hold exactly what sync-manifest apply produces at standards main HEAD, as
   resolved when the check runs, plus at most an advance of its locked
-  ci-workflows commit. melodic-software callers reference this
-  action at @main, outside callers at a full SHA; see README.md. Advisory-first: wire into ci-status only after a clean soak.
+  ci-workflows commit and of official actions' locked tags. melodic-software
+  callers reference this action at @main, outside callers at a full SHA; see README.md. Advisory-first: wire into ci-status only after a clean soak.
 
 inputs:
   standards-ref:
@@ -31,8 +31,9 @@ inputs:
   github-token:
     description: >-
       Token that lists the PR's commits in sync and Dependabot modes, the PR's
-      files in hand-edit mode, and reads each queued pull request in a
-      merge_group run. The job needs
+      files in hand-edit mode, reads each queued pull request in a
+      merge_group run, and reads the repository of each official action a sync
+      PR moves in its lock. The job needs
       `pull-requests: read`. When it is the job token, each of those calls
       leaves a `github-token` reading in $RUNNER_TEMP/api-budget for the
       job's own report-api-budget step at its end.
@@ -230,6 +231,7 @@ runs:
         BASE_REF: ${{ inputs.base-ref }}
         HEAD_REF: ${{ inputs.head-ref }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
 
     - name: Reject hand-edits in the merge group's pull requests
@@ -264,4 +266,5 @@ runs:
         BASE_REF: ${{ github.event.merge_group.base_sha }}
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
+        LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"

@@ -3,212 +3,27 @@
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const actionsDir = path.join(__dirname, "..", "actions");
-const relockScript = path.join(actionsDir, "repin-actions-lock", "relock.sh");
-const lockChanges = path.join(
+const {
   actionsDir,
-  "repin-actions-lock",
-  "lock-changes.cjs",
-);
-
-const LOCK = ".github/workflows/actions.lock";
-const WORKFLOW = ".github/workflows/bump.yml";
-const CI = "melodic-software/ci-workflows@main";
-const OLD = "1".repeat(40);
-const NEW = "2".repeat(40);
-const SETUP = `actions/setup-python@${"a".repeat(40)}`;
-
-function renderLock({ workflows, dependencies }) {
-  const lines = ["version: 'v0.0.3'", "workflows:"];
-  for (const [file, keys] of Object.entries(workflows)) {
-    lines.push(`    '${file}':`, ...keys.map((key) => `        - '${key}'`));
-  }
-  lines.push("dependencies:");
-  for (const key of Object.keys(dependencies).sort()) {
-    const { commit, uses = [] } = dependencies[key];
-    lines.push(
-      `    '${key}':`,
-      `        ref: '${key.split("@")[1]}'`,
-      `        commit: 'sha1-${commit}'`,
-      "        repo_id: 7",
-    );
-    if (uses.length > 0) {
-      lines.push(
-        "        uses:",
-        ...uses.map((use) => `            - '${use}'`),
-      );
-    }
-  }
-  return `${lines.join("\n")}\n`;
-}
-
-function simulateGhActionsLock() {
-  const fs = require("node:fs");
-  const { renderLock, upstream, failVerifyCall, driftOn, log } = JSON.parse(
-    process.env.SIMULATION,
-  );
-  const render = new Function(`return (${renderLock})`)();
-  const { parseWorkflow } = require(process.env.SIMULATION_PARSER);
-  const args = process.argv.slice(2);
-  fs.appendFileSync(log, `${args.join(" ")}\n`);
-  const calls = fs.readFileSync(log, "utf8").trim().split("\n");
-  const lockPath = ".github/workflows/actions.lock";
-  const lock = parseWorkflow(fs.readFileSync(lockPath, "utf8"));
-  const dependencies = {};
-  for (const [key, entry] of Object.entries(lock.dependencies)) {
-    dependencies[key] = { commit: entry.commit.slice(5), uses: entry.uses };
-  }
-  const paths = args.filter((arg) => !arg.startsWith("--"));
-  const scanned = paths.length
-    ? paths
-    : fs
-        .readdirSync(".github/workflows")
-        .filter((name) => name.endsWith(".yml"))
-        .map((name) => `.github/workflows/${name}`);
-  console.log(scanned.join("\n"));
-  const used = (file) =>
-    [
-      ...fs
-        .readFileSync(file, "utf8")
-        .matchAll(/^\s*(?:- )?uses:\s+([^/\s]+\/[^/@\s]+)[^@\s]*@(\S+)/gmu),
-    ].map(([, repo, ref]) => `${repo}@${ref}`);
-  if (args.includes("--verify")) {
-    const call = calls.filter((line) => line.startsWith("--verify")).length;
-    const missing = scanned.flatMap(used).filter((key) => !dependencies[key]);
-    process.exit(call === failVerifyCall || missing.length > 0 ? 1 : 0);
-  }
-  const workflows = { ...lock.workflows };
-  for (const file of scanned) workflows[file] = [...new Set(used(file))].sort();
-  const kept = {};
-  const keep = (key) => {
-    if (kept[key]) return;
-    const live = args.includes("--relock") || key === driftOn;
-    kept[key] = live ? upstream[key] : (dependencies[key] ?? upstream[key]);
-    for (const use of kept[key].uses ?? []) keep(use);
-  };
-  for (const key of Object.values(workflows).flat()) keep(key);
-  fs.writeFileSync(
-    `${lockPath}.tmp`,
-    render({ workflows, dependencies: kept }),
-  );
-  fs.renameSync(`${lockPath}.tmp`, lockPath);
-}
-
-const COMMITTED = {
-  workflows: { [WORKFLOW]: ["actions/checkout@v7", CI] },
-  dependencies: {
-    "actions/checkout@v7": { commit: OLD },
-    [CI]: { commit: OLD, uses: [SETUP] },
-    [SETUP]: { commit: "a".repeat(40) },
-  },
-};
-
-const UPSTREAM = {
-  "actions/checkout@v7": { commit: NEW },
-  [CI]: { commit: NEW, uses: [SETUP] },
-  [SETUP]: { commit: "a".repeat(40) },
-};
-
-function advance(
-  t,
-  {
-    committed = COMMITTED,
-    upstream = UPSTREAM,
-    failVerifyCall,
-    driftOn,
-    locked = true,
-    quoted = true,
-    appended = "",
-    files = {},
-    linkOutside,
-    showDetails = false,
-  } = {},
-) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const target = path.join(dir, "target");
-  fs.mkdirSync(path.join(target, ".github", "workflows"), { recursive: true });
-  const write = (file, text) =>
-    fs.writeFileSync(path.join(target, file), text, "utf8");
-  write(
-    WORKFLOW,
-    [
-      "jobs:",
-      "  bump:",
-      "    steps:",
-      "      - uses: actions/checkout@v7",
-      "      - name: Bump",
-      "        uses: melodic-software/ci-workflows/.github/actions/bump-versions@main",
-      "",
-    ].join("\n"),
-  );
-  write(
-    ".github/workflows/not-locked.yml",
-    "jobs:\n  a:\n    steps:\n      - uses: actions/setup-node@v7\n",
-  );
-  for (const [file, text] of Object.entries(files)) write(file, text);
-  const rendered = renderLock(committed);
-  const before = (quoted ? rendered : rendered.replaceAll("'", "")) + appended;
-  const outside = path.join(dir, "outside");
-  fs.writeFileSync(outside, linkOutside === LOCK ? before : "untouched");
-  if (linkOutside) fs.symlinkSync(outside, path.join(target, linkOutside));
-  if (locked && linkOutside !== LOCK) write(LOCK, before);
-
-  const inode = locked && fs.statSync(path.join(target, LOCK)).ino;
-
-  const binary = path.join(dir, "gh-actions-lock");
-  fs.writeFileSync(
-    binary,
-    `#!${process.execPath}\n(${simulateGhActionsLock.toString()})();\n`,
-    { mode: 0o755 },
-  );
-  const log = path.join(dir, "calls.log");
-  const output = path.join(dir, "output");
-  fs.writeFileSync(log, "");
-  fs.writeFileSync(output, "");
-  const result = spawnSync("bash", [relockScript], {
-    cwd: target,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      GITHUB_OUTPUT: output,
-      RUNNER_TEMP: dir,
-      RELOCK_LOCK_BIN: binary,
-      RELOCK_SHOW_DETAILS: String(showDetails),
-      SIMULATION: JSON.stringify({
-        renderLock: renderLock.toString(),
-        upstream,
-        failVerifyCall,
-        driftOn,
-        log,
-      }),
-      SIMULATION_PARSER: path.join(__dirname, "workflow-yaml.cjs"),
-    },
-  });
-  const lockFile = path.join(target, LOCK);
-  return {
-    ...result,
-    dir,
-    replaced: locked && fs.statSync(lockFile).ino !== inode,
-    outside: fs.readFileSync(outside, "utf8"),
-    before,
-    after: fs.existsSync(lockFile) ? fs.readFileSync(lockFile, "utf8") : null,
-    calls: fs.readFileSync(log, "utf8"),
-    output: fs.readFileSync(output, "utf8"),
-    workflow: fs.readFileSync(path.join(target, WORKFLOW), "utf8"),
-  };
-}
-
-function assertBlocked(result, message) {
-  assert.notEqual(result.status, 0, result.stdout + result.stderr);
-  assert.match(result.stderr, message);
-  assert.equal(result.after, result.before);
-  assert.doesNotMatch(result.output, /changed=true/u);
-}
+  LOCK,
+  WORKFLOW,
+  CI,
+  OLD,
+  NEW,
+  SETUP,
+  renderLock,
+  COMMITTED,
+  UPSTREAM,
+  advance,
+  assertBlocked,
+  CHECKOUT,
+  officialLock,
+  MOVED,
+  advanceOfficial,
+} = require("./repin-actions-lock-fixtures.cjs");
 
 test("a moved ci-workflows main advances while a moved third-party tag keeps its commit", (t) => {
   const result = advance(t);
@@ -230,7 +45,7 @@ test("a moved ci-workflows main advances while a moved third-party tag keeps its
       },
     }),
   );
-  assert.equal(result.output, "changed=true\n");
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
   assert.match(result.workflow, /^ {8}uses: melodic-software/mu);
 });
 
@@ -242,14 +57,14 @@ test("a target file name that splits into a sed option runs nothing", (t) => {
   });
   assert.ok(!fs.existsSync(path.join(result.dir, "injected")));
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.output, "changed=true\n");
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
 });
 
 test("a symlink the target plants where the tool writes is not followed", (t) => {
   const result = advance(t, { linkOutside: `${LOCK}.tmp` });
   assert.equal(result.outside, "untouched");
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.output, "changed=true\n");
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
 });
 
 test("a lock that is a symlink blocks the change", (t) => {
@@ -381,114 +196,64 @@ test("ci-workflows moving from one full-SHA pin to another passes", (t) => {
   assert.ok(!result.after.includes(SETUP), result.after);
 });
 
-function compare(t, after, before = renderLock(COMMITTED)) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-changes-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const files = ["before", "after"].map((name) => path.join(dir, name));
-  fs.writeFileSync(files[0], before);
-  fs.writeFileSync(files[1], after);
-  return spawnSync(
-    process.execPath,
-    [lockChanges, ...files, "melodic-software/ci-workflows"],
-    { encoding: "utf8" },
-  );
-}
-
-test("lock-changes names every edit outside the repository's commit and uses", (t) => {
-  const committed = renderLock(COMMITTED);
-  for (const [after, problem] of [
-    [
-      committed.replace(`    '${WORKFLOW}':`, "    '.github/workflows/b.yml':"),
-      "lines outside dependencies changed",
-    ],
-    [
-      committed.replace(
-        `        commit: 'sha1-${"a".repeat(40)}'`,
-        `        commit: 'sha1-${NEW}'`,
-      ),
-      `${SETUP}: sha1-${"a".repeat(40)} -> sha1-${NEW}`,
-    ],
-    [
-      committed.replace(
-        /('melodic-software[^\n]+\n[^\n]+\n[^\n]+\n\s+repo_id: )7/u,
-        "$18",
-      ),
-      `${CI}: more than its commit and uses changed`,
-    ],
-    [
-      renderLock({
-        ...COMMITTED,
-        dependencies: {
-          ...COMMITTED.dependencies,
-          [`some/action@${"c".repeat(40)}`]: { commit: NEW },
-        },
-      }),
-      `some/action@${"c".repeat(40)}: absent -> sha1-${NEW}`,
-    ],
-  ]) {
-    assert.notEqual(after, committed, problem);
-    const result = compare(t, after);
-    assert.equal(result.status, 1, result.stderr);
-    assert.ok(result.stdout.split("\n").includes(problem), result.stdout);
-  }
-});
-
-test("lock-changes refuses a line that another YAML reader could read differently", (t) => {
-  const committed = renderLock(COMMITTED);
-  const hidden = renderLock({
-    ...COMMITTED,
-    dependencies: {
-      ...COMMITTED.dependencies,
-      "actions/checkout@v7": { commit: NEW },
+test("ci-workflows uses are read from the target copy without its links", (t) => {
+  const pinned = `other/action@${"c".repeat(40)}`;
+  const result = advanceOfficial(
+    t,
+    { [CHECKOUT]: null },
+    {
+      files: {
+        [WORKFLOW]: `steps:\n  - uses: ${CI}\n  - uses: ./.github/actions/linked\n`,
+      },
+      linkedDirs: {
+        ".github/actions/linked":
+          "runs:\n  steps:\n    - uses: melodic-software/ci-workflows/.github/actions/x@main\n",
+      },
+      upstream: {
+        ...MOVED,
+        [CI]: { commit: NEW, uses: [pinned] },
+        [pinned]: { commit: "c".repeat(40) },
+      },
     },
-  }).replaceAll("\n", "\r");
-  const [a, b] = ["c", "d"].map((digit) => digit.repeat(40));
-  for (const [line, after] of [
-    [1, `# note\r${hidden}---\r\n${committed}`],
-    [
-      7,
-      `${committed.replace(
-        "dependencies:\n",
-        `$&    { a/b@${a}: {commit: sha1-${a}, ref: a"}, c/d@${b}: {commit: sha1-${b}, ref: "c}\n`,
-      )}    # "}, 'actions/checkout@v7': {ref: 'v7', commit: 'sha1-${NEW}', repo_id: 7}}\n`,
-    ],
-    [10, committed.replace("repo_id: 7", "repo_id: 07")],
-    [10, committed.replace("repo_id: 7", "repo_id: 7 # note")],
-    [1, `\uFEFF${committed}`],
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock(
+      officialLock(
+        { [CI]: NEW, [CHECKOUT]: null, [pinned]: "c".repeat(40) },
+        { [CI]: [pinned] },
+      ),
+    ),
+  );
+  assert.ok(
+    !result.api.some((url) => url.includes(".github/actions/x")),
+    result.api.join("\n"),
+  );
+});
+
+test("the uses pattern ends a key at a flow-style comma or brace, and nowhere else", () => {
+  const { usesPattern } = require(
+    path.join(actionsDir, "repin-actions-lock", "official-tags.cjs"),
+  );
+  const pattern = usesPattern([CHECKOUT]);
+  const matches = (line) =>
+    spawnSync("grep", ["-qiE", "--", pattern], { input: line }).status === 0;
+  for (const line of [
+    `steps: [{uses: ${CHECKOUT}}]`,
+    `  - {uses: ${CHECKOUT}, with: {fetch-depth: 0}}`,
+    `  - uses: '${CHECKOUT}'`,
+    `  - uses: ${CHECKOUT} # pinned`,
+    `  - uses: ${CHECKOUT}`,
   ]) {
-    const result = compare(t, after);
-    assert.equal(result.status, 1, after);
-    assert.equal(
-      result.stdout,
-      `the locks could not be compared: after line ${line} is not one gh-actions-lock writes\n`,
-    );
+    assert.ok(matches(line), line);
   }
-});
-
-test("lock-changes reads every line shape gh-actions-lock writes", (t) => {
-  const committed =
-    `# This file is machine-generated by \`gh actions-lock\`.\n${renderLock(COMMITTED)}`
-      .replace(
-        "dependencies:\n",
-        "    '.github/workflows/no-actions.yml': []\ndependencies:\n",
-      )
-      .replaceAll(
-        "        ref: ",
-        "        hostname: 'github.com'\n        ref: ",
-      )
-      .replaceAll(
-        "repo_id: 7",
-        "owner_id: 44036562\n        repo_id: 1277198087",
-      );
-  const result = compare(t, committed, committed);
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-});
-
-test("lock-changes fails closed on a lock it cannot read", (t) => {
-  for (const unreadable of ["workflows: [", "version: 'v0.0.3'\n"]) {
-    const result = compare(t, unreadable);
-    assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stdout, /the locks could not be compared/u);
+  for (const line of [
+    `  - uses: ${CHECKOUT}.0.1`,
+    `  - {uses: ${CHECKOUT}x}`,
+    `  - uses: other/${CHECKOUT}`,
+  ]) {
+    assert.ok(!matches(line), line);
   }
 });
 
@@ -529,6 +294,10 @@ test("the sync advances the lock between applying components and computing the p
   assert.match(block, /uses: \$\/\.github\/actions\/repin-actions-lock/u);
   assert.match(block, /path: \.target/u);
   assert.match(block, /token: \$\{\{ github\.token \}\}/u);
+  assert.match(
+    block,
+    /official-policy: \$\{\{ github\.workspace \}\}\/\.standards-src\/components\/dependabot-policy\/policy\.json/u,
+  );
 });
 
 test("a failed advance keeps the sync going and then fails the target's job", () => {
