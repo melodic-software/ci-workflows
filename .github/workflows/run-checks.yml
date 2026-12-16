@@ -252,8 +252,15 @@ jobs:
         with:
           mode: restore
 
+      - name: Decide whether checks read standards
+        id: standards
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.typos }} ${{ inputs.gitleaks }} ${{ inputs.editorconfig }} ${{ inputs.markdown }} ${{ inputs.shellcheck }} ${{ inputs.actionlint }} ${{ inputs.lychee-offline }} ${{ inputs.max-file-lines }} ${{ inputs.biome }} ${{ inputs.ruff }} ${{ inputs.golangci }} ${{ inputs.ast-grep }}
+        run: if [[ " $CHECKS " == *" true "* ]]; then echo needed=true; else echo needed=false; fi >> "$GITHUB_OUTPUT"
+
       - name: Pre-warm standards checkout for linters
-        if: ${{ inputs.typos || inputs.markdown || inputs.lychee-offline || inputs.max-file-lines || inputs.biome || inputs.ruff || inputs.golangci || inputs.ast-grep }}
+        if: ${{ steps.standards.outputs.needed == 'true' }}
         uses: $/.github/actions/download-standards
 
       - parallel:
@@ -284,15 +291,6 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
-
-          - name: Lint markdown
-            id: markdown
-            if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/markdownlint
-            with:
-              globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
 
           - name: Lint shell scripts
             id: shellcheck
@@ -336,15 +334,6 @@ jobs:
             with:
               exclude: ${{ inputs.comment-hygiene-exclude }}
 
-          - name: Check links and anchors offline
-            id: lychee_offline
-            if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/lychee-offline
-            with:
-              exclude: ${{ inputs.lychee-offline-exclude }}
-
           - name: Validate against JSON schema
             id: check_jsonschema
             if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
@@ -374,6 +363,24 @@ jobs:
         with:
           config-path: ${{ inputs.config-path }}
           mode: ${{ inputs.policy-ratchets-mode }}
+
+      - name: Lint markdown
+        id: markdown
+        if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/markdownlint
+        with:
+          globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+
+      - name: Check links and anchors offline
+        id: lychee_offline
+        if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/lychee-offline
+        with:
+          exclude: ${{ inputs.lychee-offline-exclude }}
 
       - name: Run static-analysis ratchets
         id: static_analysis
@@ -462,8 +469,6 @@ jobs:
         if: >-
           always() && !cancelled()
           && steps.tool_cache.outputs.cache-key != ''
-          && steps.tool_cache.outputs.cache-hit != 'true'
-          && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
         uses: $/.github/actions/setup-check-tool-cache
         with:
           mode: save

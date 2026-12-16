@@ -265,3 +265,15 @@ tools:
     file: .github/actions/ruff/action.yml
     version: .inputs["python-version"].default
     source: {type: python-org}
+
+  uv:
+    class: third-party
+    line: minor
+    file: .github/actions/setup-uv/action.yml
+    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
+    source: {type: github-release, repo: astral-sh/uv}
+    verify:
+      checksums: {asset: sha256.sum, algo: sha256}
+    fields:
+      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
+        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}

@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import {
   type AgentInvocation,
+  type AllowedEffect,
   SecurityGuardError,
 } from "#shared/kernel/index.ts";
 import {
@@ -130,6 +131,44 @@ test("all 5 harness drivers create 0700 isolated $HOME and strip ambient credent
   }
 });
 
+test("opencode driver turns off the checkout's config, instructions and skills only in trusted-input runs", () => {
+  const projectSwitches = [
+    "OPENCODE_DISABLE_PROJECT_CONFIG",
+    "OPENCODE_DISABLE_CLAUDE_CODE",
+    "OPENCODE_DISABLE_EXTERNAL_SKILLS",
+  ];
+  const driver = getHarnessDriver("opencode");
+  const envFor = (trustedInputsOnly: boolean | undefined) => {
+    const prepared = driver.prepareInvocation({
+      invocation: makeInvocation({
+        ...(trustedInputsOnly === undefined ? {} : { trustedInputsOnly }),
+        credential: {
+          provider: "env",
+          authMode: "metered-api-key",
+          envVar: "OPENAI_API_KEY",
+          secretName: "OPENAI_API_KEY",
+          value: "opencode-secret",
+        },
+      }),
+      promptText: "Review.",
+      baseEnv: { PATH: "/usr/bin:/bin" },
+    });
+    prepared.cleanup();
+    return Object.fromEntries(
+      projectSwitches.flatMap((key) =>
+        prepared.env[key] === undefined ? [] : [[key, prepared.env[key]]],
+      ),
+    );
+  };
+
+  assert.deepEqual(
+    envFor(true),
+    Object.fromEntries(projectSwitches.map((key) => [key, "1"])),
+  );
+  assert.deepEqual(envFor(false), {});
+  assert.deepEqual(envFor(undefined), {});
+});
+
 test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-config, maxTurns notice, and blocks bypassPermissions", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   assert.throws(
@@ -239,7 +278,6 @@ test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits 
     assert.equal(args[0], "exec");
     assert.ok(args.includes("--json"));
     assert.ok(args.includes("--ephemeral"));
-    assert.ok(args.includes("--ignore-user-config"));
     assert.ok(args.includes("--output-schema"));
     assert.equal(args.at(-1), "-");
   } finally {
@@ -264,6 +302,54 @@ test("codex-cli uses verified flags and rejects Claude models; gemini-cli omits 
     assert.ok(geminiPrepared.env.GEMINI_CLI_TRUSTED_FOLDERS_PATH);
   } finally {
     geminiPrepared.cleanup();
+  }
+});
+
+test("codex-cli passes its sandbox and loads the config it writes in its own CODEX_HOME", () => {
+  const codex = HARNESS_DRIVERS["codex-cli"];
+  const prepare = (allowedEffects: readonly AllowedEffect[]) =>
+    codex.prepareInvocation({
+      invocation: makeInvocation({ model: "gpt-5.4" }),
+      promptText: "Review.",
+      allowedEffects,
+      mcpServers: [
+        {
+          name: "docs",
+          transport: "stdio",
+          command: "npx",
+          args: ["docs-mcp"],
+          envSecretRefs: ["DOCS_TOKEN", 'X\n[projects."/"]'],
+          allowedStages: ["code-review"],
+        },
+      ],
+      mcpSecrets: { DOCS_TOKEN: "docs-secret", 'X\n[projects."/"]': "v" },
+      baseEnv: { PATH: "/usr/bin", CODEX_HOME: "/host/.codex" },
+    });
+
+  for (const [allowedEffects, sandbox] of [
+    [["read-only"], "read-only"],
+    [["branch-push"], "workspace-write"],
+  ] as const) {
+    const prepared = prepare(allowedEffects);
+    try {
+      const args = prepared.args ?? [];
+      assert.equal(args.includes("--ignore-user-config"), false);
+      assert.equal(args[args.indexOf("--sandbox") + 1], sandbox);
+      assert.notEqual(prepared.env.CODEX_HOME, "/host/.codex");
+      const configPath = path.join(
+        prepared.env.CODEX_HOME ?? "",
+        "config.toml",
+      );
+      assert.ok(prepared.settingsFiles.includes(configPath));
+      const config = fs.readFileSync(configPath, "utf8");
+      assert.match(config, /^approval_policy = "never"$/mu);
+      assert.match(config, new RegExp(`^sandbox_mode = "${sandbox}"$`, "mu"));
+      assert.match(config, /^\[mcp_servers\."docs"\]$/mu);
+      assert.match(config, /^"DOCS_TOKEN" = "docs-secret"$/mu);
+      assert.doesNotMatch(config, /^\[projects/mu);
+    } finally {
+      prepared.cleanup();
+    }
   }
 });
 
