@@ -8,9 +8,7 @@ import {
 import type { MutantOutcomeRecord } from "./mutation-chain.ts";
 
 export type SurvivorDisposition =
-  | "actionable-gap"
-  | "equivalent-or-benign"
-  | "no-coverage";
+  "actionable-gap" | "equivalent-or-benign" | "no-coverage";
 
 export interface AgentMutantTriageEntry {
   readonly mutantId: string;

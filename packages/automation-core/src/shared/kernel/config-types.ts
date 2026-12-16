@@ -17,13 +17,9 @@ import type {
 export type PipelineExecutionMode = "parallel" | "sync";
 export type RatchetMode = "off" | "warn" | "error";
 export type SimplifyTrigger =
-  | "pre-review"
-  | "post-merge-count"
-  | "post-merge-interval";
+  "pre-review" | "post-merge-count" | "post-merge-interval";
 export type SimplifyCadenceKind =
-  | "commit-count"
-  | "merge-count"
-  | "interval-hours";
+  "commit-count" | "merge-count" | "interval-hours";
 export type TelemetrySink = "step-summary" | "jsonl-artifact" | "otlp-http";
 
 export interface McpServerConfig {
