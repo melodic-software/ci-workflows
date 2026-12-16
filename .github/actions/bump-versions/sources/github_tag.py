@@ -25,8 +25,12 @@ def list_releases(
 
 
 def date_release(source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
-    commit = runtime.gh_json(f"repos/{source['repo']}/commits/{rel.tag}", ctx=ctx)["commit"]
-    return Release(rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta)
+    commit = runtime.gh_json(f"repos/{source['repo']}/commits/{rel.tag}", ctx=ctx)[
+        "commit"
+    ]
+    return Release(
+        rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta
+    )
 
 
 def release_url(source: dict[str, Any], rel: Release) -> str:

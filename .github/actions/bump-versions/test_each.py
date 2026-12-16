@@ -12,7 +12,8 @@ from typing import Any, ClassVar
 import advisories
 import pins
 import runtime
-from test_bump import EACH_YAML, NOW, POLICY, WINGET, bump, release
+from test_bump import NOW, POLICY, bump, release
+from test_winget import EACH_YAML, WINGET
 
 
 @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")

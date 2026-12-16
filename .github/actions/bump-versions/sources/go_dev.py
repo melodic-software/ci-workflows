@@ -25,14 +25,19 @@ def parse_releases(doc: list[dict[str, Any]]) -> list[Release]:
 
 
 def list_releases(
-    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    _source: dict[str, Any],
+    _policy: dict[str, Any],
+    _now: dt.datetime,
+    _ctx: RunContext,
 ) -> list[Release]:
     return parse_releases(runtime.http_json(GO_RELEASES))
 
 
 def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
     commit = runtime.gh_json(f"repos/golang/go/commits/{rel.tag}", ctx=ctx)["commit"]
-    return Release(rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta)
+    return Release(
+        rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta
+    )
 
 
 def release_url(_source: dict[str, Any], rel: Release) -> str:
