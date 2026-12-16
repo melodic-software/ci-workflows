@@ -97,7 +97,7 @@ tools:
     version: '.["tool-pin"]."editorconfig-checker"'
     source: {type: github-release, repo: editorconfig-checker/editorconfig-checker, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the editorconfig-checker entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the editorconfig-checker entry pins the digest of what CI downloads.
 
   gitleaks:
     class: third-party
@@ -120,7 +120,7 @@ tools:
     version: '.["tool-pin"].gitleaks'
     source: {type: github-release, repo: gitleaks/gitleaks, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the gitleaks entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the gitleaks entry pins the digest of what CI downloads.
 
   lychee-offline:
     class: third-party
@@ -154,7 +154,7 @@ tools:
     version: '.["tool-pin"].lychee'
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
     verify:
-      unverified: a version named in a convention's text, not a download; the lychee-offline entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the lychee-offline entry pins the digest of what CI downloads.
 
   zizmor:
     class: third-party
@@ -192,7 +192,7 @@ tools:
     version: '.["tool-pin"].shfmt'
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the shfmt entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the shfmt entry pins the digest of what CI downloads.
     fields:
       - path: {regex: '^install-hint: "shellcheck [0-9.]+ and shfmt ([0-9.]+) \('}
         template: '{version}'
@@ -218,7 +218,7 @@ tools:
     version: '.["tool-pin"].typos'
     source: {type: github-release, repo: crate-ci/typos, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the typos entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the typos entry pins the digest of what CI downloads.
 
   golangci-lint-linux:
     class: third-party
@@ -254,7 +254,7 @@ tools:
     version: '.["tool-pin"]."golangci-lint"'
     source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the golangci-lint-linux entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the golangci-lint-linux entry pins the digest of what CI downloads.
     fields:
       - path: {regex: 'golangci-lint ([0-9.]+) and govulncheck '}
         template: '{version}'
@@ -296,7 +296,7 @@ tools:
     version: '.["tool-pin"].yq'
     source: {type: github-release, repo: mikefarah/yq, tagPrefix: v}
     verify:
-      unverified: a version named in a convention's text, not a download; the yq entry verifies what CI installs.
+      unverified: a version named in a convention's text, not a download; the yq entry pins the digest of what CI downloads.
     fields:
       - path: {regex: '; yq ([0-9.]+) \(mikefarah\) for the own-policy test'}
         template: '{version}'

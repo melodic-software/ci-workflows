@@ -42,6 +42,7 @@ def tool_pin_key(tool: dict[str, Any]) -> str:
     return match.group(1) or match.group(2)
 
 
+@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
 class ConventionPinsTest(unittest.TestCase):
     policy: dict[str, Any]
 
@@ -92,12 +93,12 @@ class ConventionPinsTest(unittest.TestCase):
             with self.subTest(tool=name), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 fields = tool.get("fields", [])
-                for rel in {
+                for copied in {
                     tool["file"],
                     *(f.get("file", tool["file"]) for f in fields),
                 }:
-                    (work / rel).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(REPO / rel, work / rel)
+                    (work / copied).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / copied, work / copied)
                 file = work / tool["file"]
                 key = tool["version"]
                 old = pins.pin_for(key, file).read()
