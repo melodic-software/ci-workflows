@@ -1,5 +1,5 @@
 /**
- * Zone 2 Codex CLI driver (`codex exec --json --output-schema ... --ephemeral --ignore-user-config`)
+ * Zone 2 Codex CLI driver (`codex exec --json --output-schema ... --ephemeral --sandbox ...`)
  * with isolated `$CODEX_HOME/config.toml` (`0600`) and Anthropic model ID rejection.
  */
 
@@ -25,11 +25,7 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
   id: "codex-cli" as const,
   supportsNativeOutputSchema: true,
   defaultEnvVar: "OPENAI_API_KEY",
-  ownedConfigKeys: Object.freeze([
-    "approval_policy",
-    "ephemeral",
-    "ignoreUserConfig",
-  ]),
+  ownedConfigKeys: Object.freeze(["approval_policy", "ephemeral"]),
 
   prepareInvocation(input: PrepareHarnessInput): PreparedHarnessInvocation {
     const { invocation } = input;
@@ -73,10 +69,11 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
     const isWriteAllowed = allowedEffects.some(
       (effect) => effect !== "read-only",
     );
+    const sandboxMode = isWriteAllowed ? "workspace-write" : "read-only";
     const tomlLines = [
       `model = ${JSON.stringify(invocation.model)}`,
       `approval_policy = "never"`,
-      `sandbox_mode = ${JSON.stringify(isWriteAllowed ? "workspace-write" : "read-only")}`,
+      `sandbox_mode = ${JSON.stringify(sandboxMode)}`,
       ...(invocation.effort !== undefined
         ? [`model_reasoning_effort = ${JSON.stringify(invocation.effort)}`]
         : []),
@@ -97,7 +94,8 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
       "exec",
       "--json",
       "--ephemeral",
-      "--ignore-user-config",
+      "--sandbox",
+      sandboxMode,
       "--model",
       invocation.model,
     ];

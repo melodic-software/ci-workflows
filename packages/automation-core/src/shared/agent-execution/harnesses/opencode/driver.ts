@@ -92,6 +92,13 @@ export const opencodeDriver: HarnessDriver = Object.freeze({
       baseEnv: input.baseEnv,
       layout,
       invocation,
+      driverVars: invocation.trustedInputsOnly
+        ? {
+            OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+            OPENCODE_DISABLE_CLAUDE_CODE: "1",
+            OPENCODE_DISABLE_EXTERNAL_SKILLS: "1",
+          }
+        : undefined,
     });
 
     return Object.freeze({

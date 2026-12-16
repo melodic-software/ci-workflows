@@ -21,6 +21,7 @@ import {
   type ResolvedAutomationConfig,
   resolveCatalogModel,
 } from "#automation-core/config";
+import type { CommandExecutionContext } from "./batch.ts";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -227,13 +228,14 @@ export function safeResolveWithin(
 }
 
 export function resolvePromptOrSchemaFile(
-  workspaceDir: string,
-  bundledRoot: string,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "bundledRoot" | "allowWorkspaceOverride"
+  >,
   relativePath: string,
-  options: { readonly allowWorkspaceOverride?: boolean | undefined } = {},
 ): string {
-  const allowWorkspaceOverride = options.allowWorkspaceOverride ?? true;
-  if (allowWorkspaceOverride) {
+  const { workspaceDir, bundledRoot } = ctx;
+  if (ctx.allowWorkspaceOverride) {
     const consumerPath = safeResolveWithin(workspaceDir, relativePath);
     if (existsSync(consumerPath)) {
       return consumerPath;
@@ -261,13 +263,26 @@ export interface WorkspaceConfigResult {
   readonly promotions: readonly VerifierPromotionSummary[];
 }
 
+const BUNDLED_CONFIG_RESULT: WorkspaceConfigResult = Object.freeze({
+  config: DEFAULT_AUTOMATION_CONFIG,
+  source: "defaults",
+  promotions: [],
+});
+
 export function loadWorkspaceConfig(
-  workspaceDir: string,
-  configPath: string = DEFAULT_CONFIG_PATH,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "configPath" | "allowWorkspaceOverride"
+  >,
   options: { readonly promoteStaleVerifiers?: boolean | undefined } = {},
 ): WorkspaceConfigResult {
+  if (!ctx.allowWorkspaceOverride) {
+    return BUNDLED_CONFIG_RESULT;
+  }
+  const { workspaceDir } = ctx;
+  const configPath = ctx.configPath || DEFAULT_CONFIG_PATH;
   const candidates =
-    configPath && configPath !== DEFAULT_CONFIG_PATH
+    configPath !== DEFAULT_CONFIG_PATH
       ? [configPath]
       : [...CONFIG_PROBE_CANDIDATES];
   let resolvedPath = "";
@@ -281,11 +296,7 @@ export function loadWorkspaceConfig(
     }
   }
   if (!resolvedPath) {
-    return {
-      config: DEFAULT_AUTOMATION_CONFIG,
-      source: "defaults",
-      promotions: [],
-    };
+    return BUNDLED_CONFIG_RESULT;
   }
   const raw = readFileSync(resolvedPath, "utf8");
   const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });

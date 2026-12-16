@@ -65,7 +65,7 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
 
 function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx.workspaceDir, ctx.configPath, {
+  const { config } = loadWorkspaceConfig(ctx, {
     promoteStaleVerifiers: Boolean(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),
