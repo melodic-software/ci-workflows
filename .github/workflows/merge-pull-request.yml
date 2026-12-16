@@ -132,7 +132,8 @@ jobs:
           allow-kill-switch-skip: 'true'
 
       - name: Report a missing base branch
-        if: ${{ steps.gate.outputs.enabled == 'true' && !(inputs.base-ref || github.event.pull_request.base.ref) }}
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && !(inputs.base-ref || github.event.pull_request.base.ref) }}
+        shell: bash
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
         run: |
