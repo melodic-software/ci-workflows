@@ -245,8 +245,11 @@ export function runStaticAnalysisBatch(opts) {
   const detectResults = parseDetectResults(opts.detectResults);
   const enabledTools = opts.tools.filter((tool) => {
     const detected = detectResults[tool];
-    if (detected === false || detected === "false") return false;
-    if (automationCfg.tools[tool]?.enabled === false) return false;
+    if (String(detected) === "false") return false;
+    const configured = automationCfg.tools[tool];
+    if (configured && "enabled" in configured && !configured.enabled) {
+      return false;
+    }
     return true;
   });
   const snapshot =

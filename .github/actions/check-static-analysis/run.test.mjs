@@ -764,3 +764,46 @@ test("biome resolves a new test file's imports from the dependencies of the pack
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and detectResults skips", () => {
+  const { dir } = createGitFixture({
+    "README.md": "# fixture\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      checks: {
+        staticAnalysis: {
+          mode: "advisory",
+          tools: {
+            ty: { enabled: false },
+            tombi: { mode: "enforcing" },
+          },
+        },
+      },
+    }),
+  });
+  try {
+    const batch = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint", "yamllint", "tombi"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(batch.ok, true);
+    assert.deepEqual(batch.orderedTools, ["yamllint", "tombi"]);
+    assert.equal(batch.resultsByTool.ty, undefined);
+    assert.equal(batch.resultsByTool.hadolint, undefined);
+    assert.equal(batch.resultsByTool.yamllint.mode, "advisory");
+    assert.equal(batch.resultsByTool.tombi.mode, "enforcing");
+
+    const allSkipped = runStaticAnalysisBatch({
+      tools: ["ty", "hadolint"],
+      rootDir: dir,
+      configPath: "automation.json",
+      detectResults: JSON.stringify({ hadolint: "false" }),
+    });
+    assert.equal(allSkipped.ok, true);
+    assert.deepEqual(allSkipped.orderedTools, []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
