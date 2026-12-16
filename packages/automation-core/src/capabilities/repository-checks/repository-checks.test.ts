@@ -213,128 +213,300 @@ test("evaluateCantFailTests knows each kind of Shouldly call", () => {
   );
 });
 
-test("evaluateCantFailTests follows C# lambdas and if statements to their end", () => {
-  assert.deepEqual(
-    scanCsharpTests({
-      ReturnsInsideALambda: `        reader.OnGet = () =>
-        {
-            calls++;
-            return stops();
-        };
-        Assert.Equal(1, Read());`,
-      ReturnsInsideALambdaOnOneBrace: `        Run(async token => {
-            return await Read(token);
-        });
-        Assert.Equal(1, calls);`,
-      ReturnsInsideADelegate: `        Handle(delegate (int n)
-        {
-            return n;
-        });
-        Assert.Equal(1, calls);`,
-      AssertsAfterABraceOnItsOwnLine: `        if (Directory.Exists(path))
-        {
-            Directory.Delete(path);
-        }
-        Assert.Equal(1, Read());`,
-      AssertsAfterIfWithoutBraces: `        if (cached) Warm();
-        if (cached)
-            Warm(() => { calls++; });
-        else
-            Cool();
-        Assert.Equal(1, Read());`,
-      AssertsAfterAWrappedCondition: `        if (cached
-            && Ready("{"))
-        {
-            Warm('{');
-        }
-        Assert.Equal(1, Read());`,
-      AssertsAfterAPreprocessorElse: `#if DEBUG
-        Warm();
-#else
-        Assert.Equal(1, Read());
-#endif`,
-      AssertsAfterElseInAComment: `        /* Warm it,
-           or else it fails. */
-        Assert.Equal(1, Read());`,
-      AssertsAfterARawString: `        if (cached) Warm("""
-            it's {
-            """);
-        Assert.Equal(1, Read());`,
-      ReturnsInsideAOneLineLambda: `        Run(n => { if (n > 1) return; calls++; });
-        Assert.Equal(1, calls);`,
-    }),
-    [],
-  );
-});
+const CSHARP_ASSERT = "Assert.Equal(1, Read());";
 
-test("evaluateCantFailTests still reports C# assertions that may not run", () => {
-  const tests = {
-    OnlyInsideAnIf: `        if (cached)
+const CSHARP_ALWAYS_ASSERTS: Readonly<Record<string, string>> = {
+  ReturnsInsideALambda: `reader.OnGet = () =>
+    {
+        calls++;
+        return stops();
+    };
+    ${CSHARP_ASSERT}`,
+  ReturnsInsideALambdaOnOneBrace: `Run(async token => {
+        if (token.Done) return;
+        calls++;
+    });
+    ${CSHARP_ASSERT}`,
+  ReturnsInsideADelegate: `Handle(delegate (int n)
+    {
+        return n;
+    });
+    ${CSHARP_ASSERT}`,
+  ReturnsInsideALocalFunction: `void Handle(int n)
+    {
+        if (n > 1) return;
+        calls++;
+    }
+    static async Task<List<int>> LoadAsync<T>(T item) where T : class
+    {
+        return [];
+    }
+    Run(Handle, LoadAsync);
+    ${CSHARP_ASSERT}`,
+  ReturnsAnAssertion: `return Assert.ThrowsAsync<IOException>(Read);`,
+  ReturnsAfterAsserting: `if (cached)
+    {
+        Assert.Skip("cached");
+        return;
+    }
+    ${CSHARP_ASSERT}`,
+  ContinuesInAnEarlierLoop: `foreach (var item in items)
+    {
+        if (item.Skip) continue;
+        if (item.Last) break;
+        Warm(item);
+    }
+    ${CSHARP_ASSERT}`,
+  BraceOnItsOwnLine: `if (Directory.Exists(path))
+    {
+        Directory.Delete(path);
+    }
+    ${CSHARP_ASSERT}`,
+  NoBraces: `if (cached) Warm();
+    if (cached)
+        Warm(() => { calls++; });
+    else if (warm)
+        Cool();
+    else
+        Heat(new Options { Level = 1 });
+    ${CSHARP_ASSERT}`,
+  NestedWithoutBraces: `if (cached)
+        if (warm) Cool();
+        else Heat();
+    ${CSHARP_ASSERT}`,
+  WrappedCondition: `if (cached
+        && Ready("{") && item is { Count: > 0 })
+    {
+        Warm('{');
+    }
+    ${CSHARP_ASSERT}`,
+  EveryBranchAsserts: `if (cached) {
+        ${CSHARP_ASSERT}
+    }
+    else if (warm) ${CSHARP_ASSERT}
+    else
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  PreprocessorElse: `#if DEBUG
+    Warm();
+#else
+    ${CSHARP_ASSERT}
+#endif`,
+  ElseInAComment: `/* Warm it first,
+       else it fails. { */
+    ${CSHARP_ASSERT}`,
+  SourceInARawString: `var source = """
+        Warm();
+        if (x) return;
+        it's {
+        """;
+    ${CSHARP_ASSERT}`,
+  BreaksInASwitchInALoop: `foreach (var item in items)
+    {
+        switch (item)
         {
-            Assert.Equal(1, Read());
-        }`,
-    OnlyInsideAnIfWithoutBraces: `        if (cached)
-            Assert.Equal(1, Read());`,
-    OnlyInsideAnElseOnTheSameLine: `        if (cached) Warm(); else
-            Assert.Equal(1, Read());`,
-    OnlyInsideAPatternMatch: `        if (item is { Ready: true })
-        {
-            Assert.Equal(1, Read());
-        }`,
-    OnlyAfterABraceInAString: `        if (cached)
-        {
-            Warm("}");
-            Assert.Equal(1, Read());
-        }`,
-    OnlyAfterSemicolonsInComments: `        if (cached) /* one; */ // two;
-        {
-            Assert.Equal(1, Read());
-        }`,
-    OnlyInsideAnElse: `        if (cached)
+            case 1: Warm(); break;
+        }
+        ${CSHARP_ASSERT}
+    }`,
+  AfterABodyThatEndsWithAnIf: `if (cached)
+    {
+        if (warm) Cool();
+    }
+    ${CSHARP_ASSERT}`,
+  InsideATryInASwitch: `switch (mode)
+    {
+        case Mode.Fast: goto default;
+        default:
+            try { ${CSHARP_ASSERT} }
+            finally { Cool(); }
+            break;
+    }`,
+};
+
+const CSHARP_MAY_NOT_ASSERT: Readonly<Record<string, string>> = {
+  OnlyInsideAnIf: `if (cached)
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideAnIfWithoutBraces: `if (cached)
+        ${CSHARP_ASSERT}`,
+  OnlyInsideAnElse: `if (cached)
+    {
+        Warm();
+    }
+    else
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideAnElseOnTheSameLine: `if (cached) Warm(); else
+        ${CSHARP_ASSERT}`,
+  OnlyInTheLastBranch: `if (cached) Warm();
+    else if (warm) Cool();
+    else ${CSHARP_ASSERT}`,
+  OnlyInTheFirstTwoBranches: `if (cached) ${CSHARP_ASSERT}
+    else if (warm) ${CSHARP_ASSERT}`,
+  OnlyInsideANestedIf: `if (cached)
+    {
+        if (warm)
         {
             Warm();
         }
-        else
-        {
-            Assert.Equal(1, Read());
-        }`,
-    OnlyInsideANestedIf: `        if (cached)
-        {
-            if (warm)
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideASecondIfOnTheLine: `if (cached) Warm(); if (ready)
+        ${CSHARP_ASSERT}`,
+  OnlyInsideAPatternMatch: `if (item is { Ready: true })
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  OnlyInsideAnIfAfterOtherBlocks: `#region Setup
+    using (Open())
+    {
+        Warm();
+    }
+    try { Warm(); }
+    catch (IOException e) when (e.HResult > 0) { Cool(); }
+    finally { Cool(); }
+    if (cached)
+    {
+        ${CSHARP_ASSERT}
+    }
+    #endregion`,
+  OnlyInsideAnIfAfterARegion: `#region Setup
+    if (cached)
+    {
+        ${CSHARP_ASSERT}
+    }
+    #endregion`,
+  OnlyInsideAnIfAfterAUsingBlock: `using (Open())
+    {
+        Warm();
+    }
+    if (cached) ${CSHARP_ASSERT}`,
+  OnlyInsideAnIfInACase: `switch (mode)
+    {
+        case Mode.Fast:
+            if (cached)
             {
-                Warm();
+                ${CSHARP_ASSERT}
             }
-            Assert.Equal(1, Read());
-        }`,
-    ReturnsOnOneLine: `        if (!Ready()) return;
-        Assert.Equal(1, Read());`,
-    ReturnsAfterAWrappedCondition: `        if (!Ready()
-            || cached) return;
-        Assert.Equal(1, Read());`,
-    ReturnsInsideAnElseIf: `        if (cached) Warm();
-        else if (!Ready()) return;
-        Assert.Equal(1, Read());`,
-    ReturnsInsideAnIf: `        if (!Ready())
-        {
-            return;
-        }
-        Assert.Equal(1, Read());`,
-    ReturnsInsideALoop: `        foreach (int n in items)
-        {
-            return;
-        }
-        Assert.Equal(1, Read());`,
-    ReturnsAfterALambda: `        Run(() =>
-        {
-            calls++;
-        });
+            break;
+    }`,
+  AfterABraceInAString: `if (cached)
+    {
+        Warm("}", '}');
+        ${CSHARP_ASSERT}
+    }`,
+  AfterABraceInAVerbatimString: `if (cached)
+    {
+        var json = @"{ ""a"": 1
+        }";
+        ${CSHARP_ASSERT}
+    }`,
+  AfterSemicolonsInComments: `if (cached) /* one;
+        two; */ // three;
+    {
+        ${CSHARP_ASSERT}
+    }`,
+  ReturnsOnOneLine: `if (!Ready()) return;
+    ${CSHARP_ASSERT}`,
+  ReturnsInBracesOnOneLine: `if (!Ready())
+    { return; }
+    ${CSHARP_ASSERT}`,
+  ReturnsAfterAnotherStatement: `if (!Ready())
+    {
+        Log("skip"); return;
+    }
+    ${CSHARP_ASSERT}`,
+  ReturnsAfterAWrappedCondition: `if (!Ready()
+        || cached) return;
+    ${CSHARP_ASSERT}`,
+  ReturnsAfterALambdaInTheCondition: `if (items.Any(n =>
+        n > 1))
+    {
         return;
-        Assert.Equal(1, Read());`,
-  };
+    }
+    ${CSHARP_ASSERT}`,
+  ReturnsAfterADelegateOnTheLine: `if (!Ready()) { Run(delegate { calls++; });
+        return;
+    }
+    ${CSHARP_ASSERT}`,
+  ReturnsInsideAnElseIf: `if (cached) Warm();
+    else if (!Ready()) return;
+    ${CSHARP_ASSERT}`,
+  ReturnsInsideALoop: `foreach (int n in items)
+    {
+        return;
+    }
+    ${CSHARP_ASSERT}`,
+  ReturnsAfterALambda: `Run(() =>
+    {
+        calls++;
+    });
+    return;
+    ${CSHARP_ASSERT}`,
+  ReturnsInTheAssertingLambda: `await RunAsync(async () =>
+    {
+        if (!Ready()) return;
+        ${CSHARP_ASSERT}
+    });`,
+  ContinuesInTheAssertingLoop: `foreach (var item in items)
+    {
+        if (item.Skip) continue;
+        ${CSHARP_ASSERT}
+    }`,
+  ContinuesInTheAssertingForLoop: `for (int i = 0; i < 3; i++)
+    {
+        if (i == 1) continue;
+        ${CSHARP_ASSERT}
+    }`,
+  BreaksInTheAssertingLoop: `do
+    {
+        if (Done()) { break; }
+        ${CSHARP_ASSERT}
+    } while (true);`,
+  JumpsOverTheAssertion: `if (cached) goto end;
+    ${CSHARP_ASSERT}
+    end:
+    Cool();`,
+};
+
+test("evaluateCantFailTests accepts C# assertions that always run", () => {
+  assert.deepEqual(scanCsharpTests(CSHARP_ALWAYS_ASSERTS), []);
+});
+
+test("evaluateCantFailTests reports C# assertions that may not run", () => {
   assert.deepEqual(
-    scanCsharpTests(tests),
-    Object.keys(tests).map((name) => `conditional-assertion:${name}`),
+    scanCsharpTests(CSHARP_MAY_NOT_ASSERT),
+    Object.keys(CSHARP_MAY_NOT_ASSERT).map(
+      (name) => `conditional-assertion:${name}`,
+    ),
   );
+});
+
+test("evaluateCantFailTests points at the C# line that returns early", () => {
+  const [finding] = evaluateCantFailTests(
+    [
+      {
+        path: "tests/FlowTests.cs",
+        content: `public class FlowTests
+{
+    [Fact]
+    public void Skips()
+    {
+        if (!Ready()) return;
+        ${CSHARP_ASSERT}
+    }
+}
+`,
+      },
+    ],
+    "error",
+  );
+  assert.equal(finding?.line, 6);
+  assert.match(finding?.message ?? "", /can return early/u);
 });
 
 test("Go failure guards check the result even when the failure call is skipped", () => {

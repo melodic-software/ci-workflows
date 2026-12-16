@@ -7,10 +7,7 @@ import type {
   CantFailLanguage,
   CantFailTestFinding,
 } from "./cant-fail-configs.ts";
-import {
-  maskCsharpLiterals,
-  trackCsharpConditional,
-} from "./cant-fail-csharp.ts";
+import { readCsharpFlow } from "./cant-fail-csharp.ts";
 import {
   advanceFnScope,
   type FnScopeState,
@@ -217,14 +214,8 @@ function inspectBodyFlow(params: {
     const lineNo = block.line + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
     const insideCallback = fnScope.fnDepths.length > 0;
-    let masked = text;
-    if (profile.language === "go") masked = maskJsLiterals(raw);
-    else if (profile.language === "csharp") masked = maskCsharpLiterals(raw);
-    if (
-      profile.language === "js-ts" ||
-      profile.language === "go" ||
-      profile.language === "csharp"
-    ) {
+    const masked = profile.language === "go" ? maskJsLiterals(raw) : text;
+    if (profile.language === "js-ts" || profile.language === "go") {
       fnScope = advanceFnScope(masked, idx === 0, fnScope, profile.language);
     }
     if (exemptPattern.test(raw)) continue;
@@ -237,6 +228,15 @@ function inspectBodyFlow(params: {
       profile,
       findings,
     });
+    if (profile.language === "csharp") continue;
+    if (
+      !insideCallback &&
+      assertionSeenCount === 0 &&
+      earlyReturnLine === null &&
+      profile.earlyReturnRe.test(text)
+    ) {
+      earlyReturnLine = lineNo;
+    }
     if (
       profile.language === "go" &&
       !condState.insideConditional &&
@@ -244,31 +244,31 @@ function inspectBodyFlow(params: {
     ) {
       allAssertionsConditional = false;
     }
-    condState =
-      profile.language === "csharp"
-        ? trackCsharpConditional(masked, profile.conditionalStartRe, condState)
-        : trackConditionalState({
-            raw,
-            masked: text,
-            language: profile.language,
-            startRe: profile.conditionalStartRe,
-            currentDepth: condState.depth,
-            startIndent: condState.startIndent,
-          });
-    if (
-      !insideCallback &&
-      assertionSeenCount === 0 &&
-      earlyReturnLine === null &&
-      (profile.earlyReturnRe.test(text) || condState.returns)
-    ) {
-      earlyReturnLine = lineNo;
-    }
+    condState = trackConditionalState({
+      raw,
+      masked: text,
+      language: profile.language,
+      startRe: profile.conditionalStartRe,
+      currentDepth: condState.depth,
+      startIndent: condState.startIndent,
+    });
     if (isAssertionLine(text, profile, helperRe)) {
       assertionSeenCount += 1;
       const gated =
         condState.insideConditional ||
         isInlineConditionalAssertion(text, profile, helperRe);
       if (!gated) allAssertionsConditional = false;
+    }
+  }
+  if (profile.language === "csharp") {
+    const flow = readCsharpFlow(block.lines, [
+      profile.assertionSignalRe,
+      profile.mockOnlyRe,
+    ]);
+    assertionSeenCount = flow.assertions;
+    allAssertionsConditional = !flow.alwaysAsserts;
+    if (flow.returnLine !== null) {
+      earlyReturnLine = block.line + flow.returnLine;
     }
   }
 

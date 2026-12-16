@@ -134,11 +134,6 @@ export interface ConditionalState {
   readonly insideConditional: boolean;
   readonly depth: number;
   readonly startIndent: number;
-  /** C#: an `if` or `else` whose body hasn't started, and its open parentheses. */
-  readonly pendingBody?: boolean;
-  readonly parens?: number;
-  /** C#: the body that started on this line is a `return`. */
-  readonly returns?: boolean;
 }
 
 function trackIndentedConditional(params: {

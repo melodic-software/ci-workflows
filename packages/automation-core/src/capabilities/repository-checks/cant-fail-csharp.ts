@@ -1,77 +1,362 @@
 /**
- * C# conditional tracking for `cant-fail-scanner.ts`.
+ * C# control flow for `cant-fail-scanner.ts`: which assertions always run.
  * Zero filesystem, process, or network imports.
  */
 
-import type { ConditionalState } from "./cant-fail-profiles.ts";
+type ScopeKind = "block" | "else" | "fn" | "if" | "loop" | "switch";
 
-const ELSE_RE = /^[\s}]*else\b/u;
-const RETURN_RE = /\breturn\b/uy;
+/** A block, or the body of an `if` or `else` that has no braces. */
+interface Scope {
+  readonly kind: ScopeKind;
+  readonly parent: Scope | null;
+  readonly braced: boolean;
+  /** Its closing brace ends a statement, unlike a lambda or an initializer. */
+  readonly isStatement: boolean;
+  /** For an `else`: every earlier branch of the chain asserts. */
+  readonly earlierAssert: boolean;
+  /** Assertions read before this scope opened. */
+  readonly assertionsBefore: number;
+  /** What `return`, `continue` and `break` leave; null when nothing tracked. */
+  fn: Scope | null;
+  loop: Scope | null;
+  breaks: Scope | null;
+  /** An assertion runs whenever this scope runs to its end. */
+  asserts: boolean;
+  /** A jump may skip the rest of this scope. */
+  skipped: boolean;
+  /** The current statement, without the contents of its parentheses. */
+  text: string;
+  line: number;
+  parens: number;
+  isDelegate: boolean;
+  /** The kind of body that the statement's header announced. */
+  body: ScopeKind | null;
+  /** Set right after an `if` branch, while an `else` may follow. */
+  branchAsserts: boolean | null;
+  /** A body without braces is complete, unless an `else` follows. */
+  ended: boolean;
+}
 
-/** Comments, then raw, ordinary and character literals. */
-const LITERALS_RE =
-  /\/\/.*|\/\*.*?(?:\*\/|$)|"{3,}(?:.*?"{3,})?|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?/gu;
+interface Reader {
+  readonly root: Scope;
+  scope: Scope;
+  line: number;
+  assertions: number;
+  /** The test's own opening brace has been read. */
+  inBody: boolean;
+  /** The last two characters that aren't white space. */
+  previous: string;
+  returnLine: number | null;
+}
 
-/** Drop comments and literals, so their braces and semicolons don't count. */
-export function maskCsharpLiterals(line: string): string {
-  return line.replace(LITERALS_RE, " ");
+export interface CsharpFlow {
+  readonly assertions: number;
+  /** Line of a jump that can leave the test before its first assertion. */
+  readonly returnLine: number | null;
+  readonly alwaysAsserts: boolean;
+}
+
+/** Longest statement header worth reading; keeps each check on it cheap. */
+const MAX_TEXT = 400;
+
+const LITERAL_START_RE = /\/\/|\/\*|(?:@\$?|\$@)"|"{3,}|["']/gu;
+const VERBATIM_REST_RE = /(?:[^"]+|"")*("?)/uy;
+const STRING_REST_RE = /(?:[^"\\]+|\\.)*"?/uy;
+const CHARACTER_REST_RE = /(?:[^'\\]+|\\.)*'?/uy;
+
+const HEADERS: readonly (readonly [RegExp, ScopeKind])[] = [
+  [/^if ?\(\)$/u, "if"],
+  [/^(?:await )?(?:for|foreach|while) ?\(\)$/u, "loop"],
+  [/^switch ?\(\)$/u, "switch"],
+  [/^(?:await )?(?:using|lock|fixed|catch|when) ?\(\)$/u, "block"],
+];
+const KEYWORD_BLOCK_RE = /^(?:try|catch|finally|checked|unsafe)?$/u;
+const LOCAL_FUNCTION_RE =
+  /^(?!(?:new|return|throw|await|yield|else|case|catch|using|lock|fixed)\b)[^=;]*\S \w+(?:<[^()]*>)? ?\(\)(?: where [^=]*)?$/u;
+const LABEL_RE = /^(?:case\b.*|\w+) ?$/u;
+const WORD_RE = /(?<!\w)(?:else|delegate)\b/uy;
+
+/**
+ * Blanks literals, comments and preprocessor lines, keeping every column. A
+ * comment or string that spans lines is carried to the line where it ends.
+ */
+function maskCsharpLines(lines: readonly string[]): readonly string[] {
+  let open = "";
+  return lines.map((line) => {
+    if (open === "" && /^\s*#/u.test(line)) return "";
+    let out = "";
+    let col = 0;
+    while (col < line.length) {
+      let end = line.length;
+      if (open === '"') {
+        VERBATIM_REST_RE.lastIndex = col;
+        if (VERBATIM_REST_RE.exec(line)?.[1]) {
+          end = VERBATIM_REST_RE.lastIndex;
+          open = "";
+        }
+      } else if (open !== "") {
+        const close = line.indexOf(open, col);
+        if (close !== -1) {
+          end = close + open.length;
+          open = "";
+        }
+      } else {
+        LITERAL_START_RE.lastIndex = col;
+        const start = LITERAL_START_RE.exec(line);
+        if (start === null) return out + line.slice(col);
+        out += line.slice(col, start.index);
+        col = start.index;
+        const token = start[0];
+        if (token === '"' || token === "'") {
+          const restRe = token === '"' ? STRING_REST_RE : CHARACTER_REST_RE;
+          restRe.lastIndex = col + 1;
+          restRe.exec(line);
+          end = restRe.lastIndex;
+        } else if (token !== "//") {
+          end = col + token.length;
+          if (token === "/*") open = "*/";
+          else open = token.startsWith('"') ? token : '"';
+        }
+      }
+      out += " ".repeat(end - col);
+      col = end;
+    }
+    return out;
+  });
+}
+
+function createScope(
+  kind: ScopeKind,
+  parent: Scope | null,
+  assertionsBefore: number,
+  braced = true,
+  isStatement = true,
+): Scope {
+  const outer = kind === "fn" ? null : parent;
+  const scope: Scope = {
+    kind,
+    parent,
+    braced,
+    isStatement,
+    earlierAssert: parent?.branchAsserts ?? false,
+    assertionsBefore,
+    fn: outer?.fn ?? null,
+    loop: outer?.loop ?? null,
+    breaks: kind === "switch" ? null : (outer?.breaks ?? null),
+    asserts: false,
+    skipped: false,
+    text: "",
+    line: 0,
+    parens: 0,
+    isDelegate: false,
+    body: null,
+    branchAsserts: null,
+    ended: false,
+  };
+  if (outer === null) scope.fn = scope;
+  if (kind === "loop") {
+    scope.loop = scope;
+    scope.breaks = scope;
+  }
+  return scope;
+}
+
+/** An assertion also always runs in the scopes around it, up to a branch. */
+function markAsserts(from: Scope): void {
+  for (let scope: Scope | null = from; scope !== null; scope = scope.parent) {
+    if (scope.asserts || scope.skipped) return;
+    scope.asserts = true;
+    if (scope.kind === "if" || scope.kind === "else") return;
+  }
+}
+
+/** Ends the current statement of `scope`; `inner` is the block that ended it. */
+function endStatement(scope: Scope, inner: Scope | null): void {
+  if (inner?.kind === "else" && inner.earlierAssert && inner.asserts) {
+    markAsserts(scope);
+  }
+  scope.branchAsserts = inner?.kind === "if" ? inner.asserts : null;
+  scope.text = "";
+  scope.body = null;
+  scope.isDelegate = false;
+  scope.ended = !scope.braced;
+}
+
+function closeUnbraced(reader: Reader): void {
+  const inner = reader.scope;
+  if (inner.parent === null) return;
+  reader.scope = inner.parent;
+  endStatement(inner.parent, inner);
+}
+
+function closeBrace(reader: Reader): void {
+  while (!reader.scope.braced) closeUnbraced(reader);
+  const inner = reader.scope;
+  if (inner.parent === null) return;
+  reader.scope = inner.parent;
+  if (inner.isStatement) endStatement(inner.parent, inner);
+}
+
+/** The block a brace opens, as `[kind, isStatement]`. */
+function classifyBrace(
+  scope: Scope,
+  previous: string,
+): readonly [ScopeKind, boolean] {
+  if (scope.body !== null) return [scope.body, true];
+  if (previous === "=>" || scope.isDelegate) return ["fn", false];
+  const text = scope.text.trimEnd();
+  if (text === "do") return ["loop", true];
+  if (LOCAL_FUNCTION_RE.test(text)) return ["fn", true];
+  return ["block", KEYWORD_BLOCK_RE.test(text)];
+}
+
+function openBrace(reader: Reader): void {
+  const { scope } = reader;
+  if (!reader.inBody && scope.parens === 0 && reader.previous !== "=>") {
+    reader.inBody = true;
+    scope.text = "";
+    return;
+  }
+  const [kind, isStatement] = classifyBrace(scope, reader.previous);
+  scope.body = null;
+  scope.isDelegate = false;
+  reader.scope = createScope(kind, scope, reader.assertions, true, isStatement);
+}
+
+/** The scope that a jump statement leaves, or null for any other statement. */
+function jumpTarget(scope: Scope): Scope | null {
+  const text = scope.text.trimEnd();
+  if (/^return\b/u.test(text)) return scope.fn;
+  if (/^goto (?!case\b|default\b)/u.test(text)) return scope.loop ?? scope.fn;
+  if (text === "continue") return scope.loop;
+  return text === "break" ? scope.breaks : null;
+}
+
+/** Reads a semicolon. A `return` that asserts has been counted by now. */
+function finishStatement(reader: Reader): void {
+  const { scope } = reader;
+  const target = jumpTarget(scope);
+  if (target !== null && reader.assertions === target.assertionsBefore) {
+    target.skipped = true;
+    if (target === reader.root) reader.returnLine ??= scope.line;
+  }
+  endStatement(scope, null);
+}
+
+function addText(reader: Reader, ch: string): void {
+  const { scope } = reader;
+  if (scope.parens > 0 || scope.text.length >= MAX_TEXT) return;
+  if (ch === " " && (scope.text === "" || scope.text.endsWith(" "))) return;
+  if (scope.text === "") scope.line = reader.line;
+  scope.text += ch;
+}
+
+/** Closes finished bodies without braces; true when an `else` continues one. */
+function continuesChain(reader: Reader, isElse: boolean): boolean {
+  while (reader.scope.ended) {
+    if (isElse && reader.scope.branchAsserts !== null) break;
+    closeUnbraced(reader);
+  }
+  const { scope } = reader;
+  scope.ended = false;
+  if (isElse && scope.branchAsserts !== null) return true;
+  return false;
+}
+
+/** Opens the body of an `if` or `else` when it has no braces. */
+function openUnbraced(reader: Reader): void {
+  const { scope } = reader;
+  const { body } = scope;
+  if (body === "if" || body === "else") {
+    reader.scope = createScope(body, scope, reader.assertions, false);
+  }
+  scope.body = null;
+}
+
+function closeParenthesis(reader: Reader): void {
+  const { scope } = reader;
+  scope.parens = Math.max(0, scope.parens - 1);
+  if (scope.parens > 0) return;
+  addText(reader, ")");
+  const header = HEADERS.find(([re]) => re.test(scope.text));
+  if (header === undefined) return;
+  scope.body = header[1];
+  scope.text = "";
+}
+
+function readCode(reader: Reader, ch: string): void {
+  if (ch !== "{" && ch !== ";" && reader.scope.body !== null) {
+    openUnbraced(reader);
+  }
+  const { scope } = reader;
+  if (ch === "{") openBrace(reader);
+  else if (ch === ")") closeParenthesis(reader);
+  else if (ch === "(") {
+    addText(reader, ch);
+    scope.parens += 1;
+  } else if (scope.parens === 0 && ch === ";") finishStatement(reader);
+  else if (scope.parens === 0 && ch === ":" && LABEL_RE.test(scope.text)) {
+    scope.text = "";
+  } else addText(reader, ch);
+}
+
+function readLine(
+  reader: Reader,
+  code: string,
+  assertionColumns: ReadonlySet<number>,
+): void {
+  for (let col = 0; col < code.length; col += 1) {
+    const ch = code[col] ?? "";
+    if (/\s/u.test(ch)) addText(reader, " ");
+    else {
+      WORD_RE.lastIndex = col;
+      const word = WORD_RE.exec(code)?.[0];
+      if (ch === "}") closeBrace(reader);
+      else if (continuesChain(reader, word === "else")) {
+        reader.scope.body = "else";
+        col += 3;
+      } else readCode(reader, ch);
+      if (word === "delegate") reader.scope.isDelegate = true;
+      reader.previous = `${reader.previous}${ch}`.slice(-2);
+    }
+    if (assertionColumns.has(col)) {
+      reader.assertions += 1;
+      markAsserts(reader.scope);
+    }
+  }
 }
 
 /**
- * Follows an `if` or `else` to the end of its statement: the matching brace, on
- * whichever line it opens, or the semicolon when there are no braces. The line
- * that ends the statement still counts as inside it. `masked` must have its
- * string literals and comments masked.
+ * Reads one test method. A `return` in a lambda or local function only skips
+ * the rest of that function, and `continue` or `break` the rest of its loop. An
+ * `if` chain asserts when it ends in an `else` and every branch asserts.
  */
-export function trackCsharpConditional(
-  masked: string,
-  startRe: RegExp,
-  state: ConditionalState,
-): ConditionalState {
-  let { depth, pendingBody = false, parens = 0 } = state;
-  let returns = false;
-  const wasInside = depth > 0 || pendingBody;
-  let started = false;
-  let col = 0;
-  if (!wasInside) {
-    const start = startRe.exec(masked) ?? ELSE_RE.exec(masked);
-    if (start === null) {
-      return { insideConditional: false, depth: 0, startIndent: -1 };
-    }
-    started = true;
-    pendingBody = true;
-    col = start.index;
-  }
-  for (; col < masked.length; col += 1) {
-    const ch = masked[col];
-    if (pendingBody) {
-      if (ch === "(") parens += 1;
-      else if (ch === ")") parens -= 1;
-      else if (parens > 0) continue;
-      else if (ch === ";") pendingBody = false;
-      else if (ch === "{") {
-        pendingBody = false;
-        depth = 1;
-      } else {
-        RETURN_RE.lastIndex = col;
-        returns ||= RETURN_RE.test(masked);
-      }
-    } else if (depth > 0) {
-      if (ch === "{") depth += 1;
-      else if (ch === "}") depth -= 1;
-    } else {
-      const rest = ELSE_RE.exec(masked.slice(col));
-      if (rest === null) break;
-      pendingBody = true;
-      col += rest.index;
-    }
+export function readCsharpFlow(
+  lines: readonly string[],
+  assertionRes: readonly RegExp[],
+): CsharpFlow {
+  const globalRes = assertionRes.map((re) => new RegExp(re.source, "gu"));
+  const root = createScope("block", null, 0);
+  const reader: Reader = {
+    root,
+    scope: root,
+    line: 0,
+    assertions: 0,
+    inBody: false,
+    previous: "",
+    returnLine: null,
+  };
+  for (const [index, code] of maskCsharpLines(lines).entries()) {
+    const raw = lines[index] ?? "";
+    const columns = globalRes.flatMap((re) =>
+      [...raw.matchAll(re)].map((match) => match.index),
+    );
+    reader.line = index;
+    readLine(reader, code, new Set(columns));
   }
   return {
-    insideConditional: wasInside || started,
-    depth,
-    startIndent: -1,
-    pendingBody,
-    parens,
-    returns,
+    assertions: reader.assertions,
+    returnLine: reader.returnLine,
+    alwaysAsserts: root.asserts,
   };
 }
