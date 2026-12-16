@@ -121,22 +121,45 @@ function unexplainedChanges(
     }
   }
   const stillUsed = new Set(
-    Object.values(after.dependencies).flatMap((entry) =>
-      (entry.uses ?? []).map(lockKey),
-    ),
+    [
+      ...Object.values(after.dependencies).flatMap((entry) => entry.uses ?? []),
+      ...Object.values(after.rest.workflows ?? {}).flatMap(
+        (keys) => keys ?? [],
+      ),
+    ].map(lockKey),
   );
+  const afterKeys = new Map(
+    Object.keys(after.dependencies).map((key) => [lockKey(key), key]),
+  );
+  const renamed = new Map();
+  for (const key of keys) {
+    const old = before.dependencies[key];
+    const twin = afterKeys.get(lockKey(key));
+    if (
+      old &&
+      !after.dependencies[key] &&
+      twin &&
+      !before.dependencies[twin] &&
+      parseOfficial(twin, policy) &&
+      after.dependencies[twin].commit === old.commit
+    ) {
+      renamed.set(twin, key);
+    }
+  }
+  const renamedFrom = new Set(renamed.values());
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
     if (isDeepStrictEqual(old, next)) continue;
-    if (!next && stillUsed.has(lockKey(key))) {
-      problems.push(`${key}: removed while an entry that stays still uses it`);
+    if (!next && renamedFrom.has(key)) continue;
+    if (!next && stillUsed.has(lockKey(key)) && !afterKeys.has(lockKey(key))) {
+      problems.push(`${key}: removed while the lock still uses it`);
       continue;
     }
     const official = parseOfficial(key, policy);
     if (official) {
       const problem = officialProblem(official, old, next, {
-        gained: gained.has(lockKey(key)),
+        gained: gained.has(lockKey(key)) || renamed.has(key),
         lost: lost.has(lockKey(key)),
         wait,
         sources: sourcesOf(key),

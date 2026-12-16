@@ -10,6 +10,7 @@ const test = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const {
   lockChanges,
+  officialTags,
   WORKFLOW,
   CI,
   OLD,
@@ -344,7 +345,7 @@ test("lock-changes refuses removing an official entry that an entry which stays 
   );
   assert.equal(result.status, 1, result.stdout);
   assert.deepEqual(result.stdout.trim().split("\n"), [
-    `${CHECKOUT}: removed while an entry that stays still uses it`,
+    `${CHECKOUT}: removed while the lock still uses it`,
   ]);
 });
 
@@ -363,6 +364,95 @@ test("lock-changes reads an action's owner and name in any case but its ref exac
   assert.deepEqual(ref.stdout.trim().split("\n"), [
     `${CLAUDE}: its uses are not what its action file declares at that commit`,
   ]);
+});
+
+test("lock-changes accepts an official entry the lock re-keys in another case at the same commit", (t) => {
+  const workflows = { [WORKFLOW]: [CI] };
+  const checkout = { commit: commits["actions/checkout"] };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: ["Actions/checkout@v7"] },
+      "Actions/checkout@v7": checkout,
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: NEW, uses: [CHECKOUT] },
+      [CHECKOUT]: checkout,
+    },
+  });
+  const result = compare(
+    t,
+    after,
+    before,
+    ["--official", POLICY],
+    ciDeclares([CHECKOUT]),
+  );
+  assert.equal(result.status, 0, result.stdout);
+});
+
+test("lock-changes refuses removing an entry a workflow of the lock still names", (t) => {
+  const workflows = { [WORKFLOW]: [CI, CHECKOUT] };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: [CHECKOUT] },
+      [CHECKOUT]: { commit: commits["actions/checkout"] },
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: { [CI]: { commit: NEW } },
+  });
+  const result = compare(
+    t,
+    after,
+    before,
+    ["--official", POLICY],
+    ciDeclares([]),
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `${CHECKOUT}: removed while the lock still uses it`,
+  ]);
+});
+
+test("lock-changes refuses removing an entry that a staying entry names in another case", (t) => {
+  const workflows = { [WORKFLOW]: [CI, CODEQL] };
+  const codeql = {
+    commit: commits["github/codeql-action"],
+    uses: ["Actions/Checkout@v7"],
+  };
+  const before = renderLock({
+    workflows,
+    dependencies: {
+      [CI]: { commit: OLD, uses: [CHECKOUT] },
+      [CHECKOUT]: { commit: commits["actions/checkout"] },
+      [CODEQL]: codeql,
+    },
+  });
+  const after = renderLock({
+    workflows,
+    dependencies: { [CI]: { commit: NEW }, [CODEQL]: codeql },
+  });
+  const result = compare(
+    t,
+    after,
+    before,
+    ["--official", POLICY],
+    ciDeclares([]),
+  );
+  assert.equal(result.status, 1, result.stdout);
+  assert.deepEqual(result.stdout.trim().split("\n"), [
+    `${CHECKOUT}: removed while the lock still uses it`,
+  ]);
+});
+
+test("a lock key ends its repository at the first @, since a repository name holds none", () => {
+  const { lockKey } = require(officialTags);
+  assert.equal(lockKey("Actions/Checkout@Rel@1"), "actions/checkout@Rel@1");
 });
 
 test("lock-changes refuses ci-workflows uses its action files do not declare at the new commit", (t) => {

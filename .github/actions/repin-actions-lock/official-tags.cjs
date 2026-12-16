@@ -42,7 +42,7 @@ function readPolicy(policyFile) {
 
 /** A lock key as GitHub resolves it: OWNER/REPO in any case, the ref exactly as written. */
 function lockKey(key) {
-  const at = key.lastIndexOf("@");
+  const at = key.indexOf("@");
   return `${key.slice(0, at).toLowerCase()}${key.slice(at)}`;
 }
 
