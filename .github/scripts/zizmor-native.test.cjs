@@ -41,16 +41,18 @@ const resolveConfigScript = read(
 const steps = workflow.jobs.zizmor.steps;
 const step = (id) => steps.find((entry) => entry?.id === id);
 
-test("the reusable takes only runner, paths and fail-on-severity, and grants contents: read", () => {
+test("the reusable takes only runner, paths, fail-on-severity and require-lockfile, and grants contents: read", () => {
   const inputs = workflow.on.workflow_call.inputs;
   assert.deepEqual(Object.keys(inputs), [
     "runner",
     "paths",
     "fail-on-severity",
+    "require-lockfile",
   ]);
   assert.equal(inputs.runner.default, "ubuntu-24.04");
   assert.equal(inputs.paths.default, ".github/workflows .github/actions");
   assert.equal(inputs["fail-on-severity"].default, "low");
+  assert.equal(inputs["require-lockfile"].default, "false");
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });
   assert.equal(workflow.jobs.zizmor["runs-on"], `\${{ inputs.runner }}`);
