@@ -167,6 +167,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
   }
   assert.deepEqual(cachedActions.sort(), [
     "actionlint",
+    "check-yaml-format",
     "editorconfig-checker",
     "gitleaks",
     "lychee-offline",
