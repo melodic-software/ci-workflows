@@ -1,5 +1,5 @@
 /**
- * Input checks for `invoke-agent-adapter` runs that take prompts only from trusted bundled defaults.
+ * Input checks for `invoke-agent-adapter` runs limited to trusted inputs: `trustedPromptsOnly`, or workspace overrides disallowed.
  */
 
 import { realpathSync, statSync } from "node:fs";
