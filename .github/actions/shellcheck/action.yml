@@ -88,8 +88,11 @@ inputs:
     default: ''
   version:
     description: >-
-      Exact ShellCheck version to install. Consumers pin their local ShellCheck
-      to this minor line, so moving to a new minor means moving their pins too.
+      Exact ShellCheck version to install. Change together with actionlint's
+      shellcheck-version and the shellcheck pins in
+      docs/conventions/ecosystems/bash.yaml and yaml.yaml. Consumers pin their
+      local ShellCheck to this minor line, so moving to a new minor means moving
+      their pins too.
     default: 0.11.0
   sha256:
     description: >-
