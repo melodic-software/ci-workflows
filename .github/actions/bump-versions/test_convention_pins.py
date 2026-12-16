@@ -63,7 +63,9 @@ class ConventionPinsTest(unittest.TestCase):
                         f"{rel} pins {key} with no policy entry to move it",
                     )
 
-    def test_a_bump_rewrites_the_tool_pin_and_every_install_hint_mention(self) -> None:
+    def test_a_bump_rewrites_every_mention_of_the_version_in_the_convention(
+        self,
+    ) -> None:
         for name, tool in convention_tools(self.policy).items():
             with self.subTest(tool=name), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
@@ -84,9 +86,11 @@ class ConventionPinsTest(unittest.TestCase):
                     edits, _ = bump.planned_edits(local, rel, work, POLICY)
                 pins.rewrite(edits)
                 self.assertEqual(pins.pin_for(key, file).read(), UNRELEASED)
-                hint = runtime.yq_json('.["install-hint"] // ""', file)
-                self.assertNotIn(old, hint)
-                self.assertEqual(UNRELEASED in hint, bool(tool.get("fields")))
+                text = file.read_text(encoding="utf-8")
+                self.assertNotRegex(text, rf"(?<![\w.]){re.escape(old)}(?![\w.])")
+                self.assertEqual(
+                    text.count(UNRELEASED), 1 + len(tool.get("fields", []))
+                )
 
 
 if __name__ == "__main__":

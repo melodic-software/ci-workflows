@@ -381,6 +381,10 @@ tools:
     fields:
       - path: {regex: 'Install-PSResource PSScriptAnalyzer -Version ([0-9.]+) \('}
         template: '{version}'
+      - path: {regex: '^check-cmd: ".* -AnalyzerVersion ([0-9.]+)"$'}
+        template: '{version}'
+      - path: {regex: 'Invoke-Pssa\.ps1 exits 0 with a warning when PSScriptAnalyzer ([0-9.]+) is not installed'}
+        template: '{version}'
 
   psscriptanalyzer-yaml-convention:
     class: third-party
@@ -391,6 +395,8 @@ tools:
     source: {type: psgallery, package: PSScriptAnalyzer}
     fields:
       - path: {regex: '^  shellcheck [0-9.]+, yq \(mikefarah\), pwsh 7\.4 or later with PSScriptAnalyzer ([0-9.]+) for '}
+        template: '{version}'
+      - path: {regex: 'Invoke-CompositeRunPssa\.ps1 fails, not skips, when PSScriptAnalyzer ([0-9.]+) is missing'}
         template: '{version}'
 
   python-bump-versions:
