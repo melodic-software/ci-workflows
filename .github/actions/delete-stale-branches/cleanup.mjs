@@ -356,17 +356,15 @@ export function readList(list, { repo, cap, defaultBranch }) {
   return list.planned;
 }
 
-export async function remove(
-  env,
-  {
+export async function remove(env, options) {
+  const {
     call,
     clock,
     loadConfig = () => branchCleanupConfig(env),
     append,
     list,
     log = console.log,
-  },
-) {
+  } = options;
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
   const cap = resolveBranchCleanup(loadConfig())["max-deletes-per-run"];

@@ -28,7 +28,7 @@ export async function fetchStatus(url) {
 
 export const componentStatus = (page, name) =>
   Array.isArray(page?.components)
-    ? page.components.find((c) => c?.name === name && c.group !== true)?.status
+    ? page.components.find((c) => c?.name === name && !c.group)?.status
     : undefined;
 
 export const verdictOf = (status) => {

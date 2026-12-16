@@ -86,7 +86,7 @@ export async function fileDue({
       });
     } else if (row.next_due > today) {
       results.push({ ...entry(row, false), outcome: "not-due" });
-    } else if (row.precondition?.requires_operator_confirmation === true) {
+    } else if (row.precondition?.requires_operator_confirmation) {
       results.push({ ...entry(row, true), outcome: "held", reason: HELD });
     } else {
       due.push(row);
