@@ -200,15 +200,111 @@ test("a missing, empty or linked transcript seals nothing; a bad job id fails", 
   }
 });
 
-test("the step conditions skip the scan on an empty key and seal only after a clean scan", () => {
-  const [scan, seal] = ACTION.runs.steps;
+test("the step conditions skip the scan on an empty key and seal only after a clean scan of the staged file", () => {
+  const [stage, scan, seal] = ACTION.runs.steps;
+  assert.deepEqual([stage.id, scan.id, seal.id], ["stage", "scan", "seal"]);
+  assert.match(stage.run, /seal-transcript\.cjs" stage$/u);
+  assert.equal(stage.if, "inputs.public-key != ''");
   assert.match(scan.run, /\/\.\.\/scan-upload\/scan\.cjs"$/u);
-  assert.equal(scan.env.SCAN_PATHS, `\${{ inputs.execution-file }}`);
+  assert.equal(scan.env.SCAN_PATHS, `\${{ steps.stage.outputs.file }}`);
   assert.equal(scan.if, "inputs.public-key != ''");
   assert.equal(
     seal.if,
     "inputs.public-key == '' || steps.scan.outputs.clean == 'true'",
   );
+  assert.equal(seal.env.EXECUTION_FILE, scan.env.SCAN_PATHS);
+  assert.equal(ACTION.inputs["transcript-format"].default, "json");
+});
+
+function stage(dir, { file, format, jobId = JOB }) {
+  const output = path.join(dir, "stage-output");
+  fs.writeFileSync(output, "");
+  const result = spawnSync(
+    process.execPath,
+    [
+      path.join(
+        __dirname,
+        "../actions/upload-lane-transcript/seal-transcript.cjs",
+      ),
+      "stage",
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        RUNNER_TEMP: dir,
+        EXECUTION_FILE: file,
+        TRANSCRIPT_FORMAT: format,
+        JOB_ID: jobId,
+      },
+      encoding: "utf8",
+    },
+  );
+  return {
+    ...result,
+    file: fs
+      .readFileSync(output, "utf8")
+      .trim()
+      .replace(/^file=/u, ""),
+  };
+}
+
+test("a json transcript is scanned and sealed as given", () => {
+  const { dir, file } = workspace();
+  const staged = stage(dir, { file, format: "json" });
+  assert.equal(staged.status, 0, staged.stdout + staged.stderr);
+  assert.equal(staged.file, file);
+});
+
+test("a stream-json transcript is staged as the JSON array of its messages, which seals and opens to that array", () => {
+  const dir = makeTemporaryDirectory("lane-transcript-jsonl-");
+  const file = path.join(dir, "transcript.jsonl");
+  const init = { type: "system", subtype: "init", model: "claude-opus-5-5" };
+  const reply = {
+    type: "assistant",
+    message: { content: [{ type: "text", text: MARKER }] },
+  };
+  const result = { type: "result", subtype: "success", num_turns: 2 };
+  fs.writeFileSync(
+    file,
+    `${JSON.stringify(init)}\r\nnot json\n${JSON.stringify(reply)}\n[1]\n\n${JSON.stringify(result)}\n`,
+  );
+  const staged = stage(dir, { file, format: "jsonl" });
+  assert.equal(staged.status, 0, staged.stdout + staged.stderr);
+  assert.notEqual(staged.file, file);
+  assert.equal(fs.statSync(staged.file).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(staged.file, "utf8")), [
+    init,
+    reply,
+    result,
+  ]);
+  const recipient = generate();
+  const sealed = run(dir, { key: recipient.line, file: staged.file });
+  assert.equal(sealed.status, 0, sealed.stdout + sealed.stderr);
+  assert.deepEqual(
+    JSON.parse(open(recipient, fs.readFileSync(sealedPath(sealed)))),
+    [init, reply, result],
+  );
+  assert.doesNotMatch(staged.stdout + staged.stderr, new RegExp(MARKER, "u"));
+});
+
+test("a missing stream-json transcript stages nothing; a bad format or job id fails", () => {
+  const { dir, file } = workspace();
+  const missing = stage(dir, {
+    file: path.join(dir, "absent.jsonl"),
+    format: "jsonl",
+  });
+  assert.equal(missing.status, 0);
+  assert.equal(missing.file, "");
+  for (const options of [
+    { file, format: "yaml" },
+    { file, format: "jsonl", jobId: "has space" },
+  ]) {
+    const failed = stage(dir, options);
+    assert.equal(failed.status, 1, JSON.stringify(options));
+    assert.match(failed.stdout, /^::error::upload-lane-transcript: /mu);
+    assert.equal(failed.file, "");
+  }
 });
 
 test("the upload keeps only the sealed files, for 7 days, named by job and attempt", () => {

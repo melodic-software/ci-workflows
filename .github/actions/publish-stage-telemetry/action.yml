@@ -162,6 +162,13 @@ inputs:
     description: Artifact retention window in whole days.
     required: false
     default: '1'
+  lane-record:
+    description: >-
+      `'true'` writes the leg's lane-outcome record (docs/lane-outcome.md) as an
+      annotation when `credential` names a Claude secret. `'false'` for a job
+      whose report-lane-outcome step already writes it.
+    required: false
+    default: 'true'
 
 outputs:
   traceparent:
@@ -231,6 +238,8 @@ runs:
         OTEL_FILE: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
         LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) }}
         ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/automation-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
+        LANE_RECORD: ${{ inputs.lane-record }}
+        API_BUDGET_DIR: ${{ runner.temp }}/api-budget
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
 
     - name: Emit automation trace telemetry

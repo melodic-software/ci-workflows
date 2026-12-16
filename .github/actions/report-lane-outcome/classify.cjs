@@ -517,6 +517,7 @@ module.exports = {
   laneReport,
   limitStopFrom,
   MAX_MODELS,
+  MODEL_PATTERN,
   rateLimitWindows,
   readExecutionUsage,
   readLegLog,

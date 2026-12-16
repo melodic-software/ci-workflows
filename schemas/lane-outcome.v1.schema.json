@@ -101,12 +101,17 @@
     "runAttempt": { "type": "integer", "minimum": 1, "maximum": 9999 },
     "traceId": {
       "type": "string",
-      "description": "W3C trace-context shape; the first 32 hex digits of SHA-256 over `lane-outcome:<runId>:<runAttempt>`.",
+      "description": "W3C trace-context shape; the trace id of a valid parent-traceparent input, else the first 32 hex digits of SHA-256 over `lane-outcome:<runId>:<runAttempt>`.",
       "pattern": "^[0-9a-f]{32}$"
     },
     "spanId": {
       "type": "string",
       "description": "W3C trace-context shape; the first 16 hex digits of SHA-256 over `<traceId>:<job>:<lane>:<credential.secret>`.",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "parentSpanId": {
+      "type": "string",
+      "description": "W3C trace-context shape; the parent id of a valid parent-traceparent input, absent without one.",
       "pattern": "^[0-9a-f]{16}$"
     },
     "githubCalls": {

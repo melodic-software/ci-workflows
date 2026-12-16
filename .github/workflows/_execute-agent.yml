@@ -489,6 +489,16 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Upload sealed transcript
+        if: ${{ always() && vars.LANE_TRANSCRIPT_PUBLIC_KEY != '' && steps.normalize.outputs.execution-file-clean == 'true' && steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' }}
+        continue-on-error: true
+        uses: $/.github/actions/upload-lane-transcript
+        with:
+          execution-file: ${{ fromJSON(steps.adapter.outputs.result-json).transcriptPath }}
+          transcript-format: jsonl
+          public-key: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
+          job-id: ${{ inputs.stage }}-${{ inputs.leg-id }}
+
       - name: Report stage outcome
         id: review-outcome
         if: ${{ !cancelled() }}
@@ -543,6 +553,7 @@ jobs:
           file-stem: ${{ inputs.stage }}-${{ inputs.leg-id }}-${{ github.run_attempt }}
           include-rollup: 'true'
           retention-days: '7'
+          lane-record: 'false'
 
       - name: Fail job when execution failed without handoff
         if: ${{ !cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true' }}
