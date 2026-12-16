@@ -12,6 +12,8 @@ export interface PythonLayout {
   readonly continued: readonly boolean[];
   /** Each continued line with its strings and comment blanked; "" otherwise. */
   readonly code: readonly string[];
+  /** Each line's comment, from its `#`; "" when it has none. */
+  readonly comment: readonly string[];
 }
 
 /**
@@ -39,9 +41,10 @@ function isFormatted(line: string, col: number): boolean {
  * f-string that reuses its own quotes inside a field reads as one string.
  */
 export function readPythonLayout(lines: readonly string[]): PythonLayout {
-  const unbalanced = { lines, continued: [], code: [] };
+  const unbalanced = { lines, continued: [], code: [], comment: [] };
   const continued: boolean[] = [];
   const code: string[] = [];
+  const comment: string[] = [];
   const fields: Field[] = [];
   let depth = 0;
   let quote = "";
@@ -105,9 +108,10 @@ export function readPythonLayout(lines: readonly string[]): PythonLayout {
     if (quote !== "") text.push(textFrom, line.length);
     if (quote.length === 1 && !joinsNextLine) return unbalanced;
     code.push(isContinued ? blank(line, text, codeEnd) : "");
+    comment.push(line.slice(codeEnd));
   }
   return quote === "" && depth === 0 && fields.length === 0
-    ? { lines, continued, code }
+    ? { lines, continued, code, comment }
     : unbalanced;
 }
 
@@ -143,6 +147,8 @@ export function extractIndentedBlock(
   readonly lines: readonly string[];
   /** Lines that continue a statement, so their indent means nothing. */
   readonly carried: readonly boolean[];
+  /** Comments of the lines `lines` holds only as code, past a dedent. */
+  readonly comments: readonly string[];
   readonly bodyIndex: number;
   readonly endIndex: number;
 } {
@@ -153,6 +159,7 @@ export function extractIndentedBlock(
   while (isContinued(bodyIndex)) bodyIndex += 1;
   const bodyLines: string[] = [];
   const carried: boolean[] = [];
+  const comments: string[] = [];
   let pastDedent = false;
   for (let row = bodyIndex; row < layout.lines.length; row += 1) {
     const line = layout.lines[row] ?? "";
@@ -166,11 +173,14 @@ export function extractIndentedBlock(
       }
     }
     carried.push(isCarried);
-    bodyLines.push(pastDedent && isCarried ? (layout.code[row] ?? "") : line);
+    const asCode = pastDedent && isCarried;
+    bodyLines.push(asCode ? (layout.code[row] ?? "") : line);
+    if (asCode) comments.push(layout.comment[row] ?? "");
   }
   return {
     lines: bodyLines,
     carried,
+    comments,
     bodyIndex,
     endIndex: bodyIndex + bodyLines.length - 1,
   };

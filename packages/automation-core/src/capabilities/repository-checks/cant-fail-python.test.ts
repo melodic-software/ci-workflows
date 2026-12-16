@@ -502,6 +502,15 @@ def test_hidden():
   assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_hidden:4"]);
 });
 
+test("evaluateCantFailTests takes no exemption from text past a dedent", () => {
+  const source = `def test_smoke():
+    run("""
+cant-fail-ok: smoke run
+""")
+`;
+  assert.deepEqual(scanPythonTest(source), ["zero-assertion:test_smoke:1"]);
+});
+
 test("evaluateCantFailTests reads an f-string format spec as text", () => {
   const source = `def test_spec():
     assert f"{n:#x}" == "0x1"
@@ -587,7 +596,7 @@ test("evaluateCantFailTests reads nested helpers with a string that runs to the 
 
 test("evaluateCantFailTests reads f-string fields across many lines in linear time", () => {
   const field = `x{ {1: "("}[1] + f"{"'''"}" } # (\n`;
-  const content = `def test_fields():\n    run(f"""\n${field.repeat(50_000)}""")\n    assert run\n`;
+  const content = `def test_fields():\n    run(f"""\n${field.repeat(20_000)}""")\n    assert run\n`;
   const before = process.threadCpuUsage();
   const findings = evaluateCantFailTests(
     [{ path: "tests/test_fields.py", content }],

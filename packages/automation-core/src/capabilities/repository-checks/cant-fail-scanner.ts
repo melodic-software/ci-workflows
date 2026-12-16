@@ -136,8 +136,8 @@ function scanPythonFile(
     if (!match) continue;
     const indent = (match[1] ?? "").length;
     const block = extractIndentedBlock(layout, i, indent);
-    const rawLines = lines.slice(i + 1, block.endIndex + 1);
-    if (EXEMPTION_RE.test(rawLines.join("\n"))) {
+    const parameterLines = lines.slice(i + 1, block.bodyIndex);
+    if (EXEMPTION_RE.test([...parameterLines, ...block.comments].join("\n"))) {
       i = block.endIndex;
       continue;
     }
