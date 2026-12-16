@@ -33,6 +33,9 @@ export const DEFAULT_RATCHETS = Object.freeze({
   banEnvScripts: "error" as const,
   maxIfOperators: 0,
   maxWorkflowInputs: 0,
+  maxWorkflowInputsByFile: Object.freeze(
+    {} as Readonly<Record<string, number>>,
+  ),
   maxActionInputs: 0,
   zeroWorkflowComments: "off" as const,
   maxWorkflowLines: 0,

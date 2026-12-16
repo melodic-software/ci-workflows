@@ -141,7 +141,7 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
   }
 });
 
-test("the merge step passes the event's base branch to the fetch step", () => {
+test("the merge step passes the caller's checked base branch, else the event's", () => {
   const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
   const fetchStep = action.slice(
     action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
@@ -158,8 +158,39 @@ test("the merge step passes the event's base branch to the fetch step", () => {
   );
   assert.match(
     reconcileStep,
-    /^ {10}base-ref: \$\{\{ github\.event\.pull_request\.base\.ref \}\}$/mu,
+    /^ {10}base-ref: \$\{\{ inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref \}\}$/mu,
   );
+  const input = workflow.slice(
+    workflow.indexOf("\n      base-ref:\n"),
+    workflow.indexOf("\n      pipeline-outcome:\n"),
+  );
+  assert.match(input, /^ {8}type: string$/mu);
+  assert.match(input, /^ {8}default: ''$/mu);
+});
+
+test("the merge step fails when it has no base branch to check against", () => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+    "utf8",
+  );
+  const reconcileStep = workflow.slice(
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+    workflow.indexOf("- name: Publish merge trace telemetry"),
+  );
+  assert.match(
+    reconcileStep,
+    /^ {10}pipeline-outcome: \$\{\{ \(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail' \}\}$/mu,
+  );
+  const reportStep = workflow.slice(
+    workflow.indexOf("- name: Report a missing base branch"),
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+  );
+  assert.match(
+    reportStep,
+    /^ {8}if: \$\{\{ steps\.gate\.outputs\.enabled == 'true' && steps\.mint\.outputs\.skip-status != 'skipped-kill-switch' && !\(inputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) \}\}$/mu,
+  );
+  assert.match(reportStep, /^ {8}shell: bash$/mu);
+  assert.match(reportStep, /::notice::No base branch was given/u);
 });
 
 test("arm enables auto-merge and records enabledAt in summary", async () => {

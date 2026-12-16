@@ -99,18 +99,23 @@ export function evaluateWorkflowAndActionInputs(
   files: readonly FileContentInput[],
   maxWorkflowInputs = 0,
   maxActionInputs = 0,
+  maxWorkflowInputsByFile: Readonly<Record<string, number>> = {},
 ): readonly WorkflowStructuralFinding[] {
-  if (maxWorkflowInputs <= 0 && maxActionInputs <= 0) return [];
+  if (
+    maxWorkflowInputs <= 0 &&
+    maxActionInputs <= 0 &&
+    Object.keys(maxWorkflowInputsByFile).length === 0
+  ) {
+    return [];
+  }
   const findings: WorkflowStructuralFinding[] = [];
   for (const file of files) {
     const normalized = normalizePath(file.path);
     const lines = file.content.split(/\r?\n/u);
-    if (maxWorkflowInputs > 0 && WORKFLOW_FILE_RE.test(normalized)) {
-      const finding = scanWorkflowCallInputs(
-        normalized,
-        lines,
-        maxWorkflowInputs,
-      );
+    const workflowLimit =
+      maxWorkflowInputsByFile[normalized] ?? maxWorkflowInputs;
+    if (workflowLimit > 0 && WORKFLOW_FILE_RE.test(normalized)) {
+      const finding = scanWorkflowCallInputs(normalized, lines, workflowLimit);
       if (finding) findings.push(finding);
     }
     if (maxActionInputs > 0 && ACTION_FILE_RE.test(normalized)) {
