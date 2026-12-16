@@ -116,9 +116,9 @@ on:
         type: string
         default: ''
       trusted-prompts-only:
-        description: When `true`, load prompt/schema strictly from trusted bundled defaults.
+        description: When `true`, load prompts, schemas and the stage's adapter entry in `automation.json` only from trusted bundled defaults, not from the checked-out repository.
         type: boolean
-        default: false
+        default: true
       export-patch:
         description: When `true`, export non-empty working-tree diffs as a git patch artifact.
         type: boolean
