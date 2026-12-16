@@ -423,22 +423,28 @@ test("a trusted-only run refuses a plugin folder that holds a link it was given 
   });
 });
 
-test("a trusted-only custom-command run checks its command, not an unused binary override", async () => {
+test("a trusted-only custom-command run starts its checked command, not an unused binary override", async () => {
   await withLayout(async (layout) => {
     const workingDir = path.join(path.dirname(layout.checkout), "work");
     mkdirSync(workingDir);
     writeFileSync(path.join(workingDir, "claude"), "", "utf8");
+    const started: string[] = [];
+    const previous = process.env.AUTOMATION_CUSTOM_CREDENTIAL;
+    process.env.AUTOMATION_CUSTOM_CREDENTIAL = "custom-credential";
     const outcome = await executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: layout.checkout,
       stage: "measure-skill-edit",
       allowWorkspaceOverride: false,
-      runProcess: async () => ({
-        exitCode: 0,
-        stdout: RESULT_LINE,
-        stderr: "",
-        timedOut: false,
-      }),
+      runProcess: async (cmd) => {
+        started.push(cmd);
+        return {
+          exitCode: 0,
+          stdout: RESULT_LINE,
+          stderr: "",
+          timedOut: false,
+        };
+      },
       payload: {
         providerId: "custom-command",
         command: [process.execPath],
@@ -447,10 +453,19 @@ test("a trusted-only custom-command run checks its command, not an unused binary
         outputDir: layout.outputDir,
         workingDir,
       },
-    }).then(
-      () => "ran",
-      (error: unknown) => String(error),
-    );
+    })
+      .then(
+        () => "ran",
+        (error: unknown) => String(error),
+      )
+      .finally(() => {
+        if (previous === undefined) {
+          delete process.env.AUTOMATION_CUSTOM_CREDENTIAL;
+        } else {
+          process.env.AUTOMATION_CUSTOM_CREDENTIAL = previous;
+        }
+      });
     assert.equal(outcome, "ran");
+    assert.deepEqual(started, [process.execPath]);
   });
 });
