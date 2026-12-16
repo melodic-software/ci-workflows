@@ -197,7 +197,9 @@ test("run-checks.yml downloads standards before every check that reads it", () =
   const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
   assert.ok(readers.length >= 7, "the checks that read standards are found");
   for (const { name, if: condition } of readers) {
-    const [, input] = /\binputs\.([a-z-]+) &&/u.exec(condition);
+    const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
+    assert.ok(match, `${name} names no input in its condition`);
+    const [, input] = match;
     assert.match(
       steps[downloadAt].if,
       new RegExp(`\\binputs\\.${input}(?= )`, "u"),
