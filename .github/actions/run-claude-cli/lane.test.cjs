@@ -3,9 +3,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const { fakeChild } = require("./fake-child.cjs");
 const { spawn: spawnChild, spawnSync } = require("node:child_process");
-const { EventEmitter } = require("node:events");
-const { PassThrough } = require("node:stream");
 const test = require("node:test");
 
 const {
@@ -115,38 +114,6 @@ function withoutBwrap(command, args, options) {
   if (command !== "bwrap") return spawnChild(command, args, options);
   const rest = args.slice(args.indexOf("--") + 1);
   return spawnChild(rest[0], rest.slice(1), options);
-}
-
-function fakeChild({ stdout = null } = {}) {
-  const child = new EventEmitter();
-  child.stdin = new PassThrough();
-  child.stdin.resume();
-  child.stdout = new PassThrough();
-  child.signals = [];
-  let closed = false;
-  const close = (code, signal) => {
-    if (closed) return;
-    closed = true;
-    child.stdout.end();
-    child.stdout.on("end", () => child.emit("close", code, signal));
-    child.stdout.resume();
-  };
-  child.write = (text) => child.stdout.write(text);
-  child.lines = (messages) =>
-    child.write(messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
-  child.exit = (code) => close(code, null);
-  child.kill = (signal) => {
-    child.signals.push(signal);
-    close(null, signal);
-    return true;
-  };
-  if (stdout !== null) {
-    process.nextTick(() => {
-      child.write(stdout);
-      child.exit(0);
-    });
-  }
-  return child;
 }
 
 const bwrapWorks =
@@ -315,6 +282,13 @@ async function runCase({
   }
   if (keySleep) baseEnv.FAKE_KEY_SLEEP = "1";
   if (hang) baseEnv[key ? "FAKE_KEY_HANG" : "FAKE_SUB_HANG"] = "1";
+  if (hang && legTimeoutMs > 0) {
+    spawn = () => {
+      const child = fakeChild();
+      process.nextTick(() => child.lines(key ?? sub ?? fallback));
+      return child;
+    };
+  }
   const prompt = path.join(dir, "prompt.md");
   fs.writeFileSync(prompt, "Fix the failing check.\n");
   const config = {
@@ -750,26 +724,15 @@ function rejectedThenHang(rateLimitType, resetsAt) {
   ];
 }
 
-function printedThenWaitingCli(messages) {
-  const spawned = [];
-  const spawn = () => {
-    const child = fakeChild();
-    spawned.push(child);
-    process.nextTick(() => child.lines(messages));
-    return child;
-  };
-  return { spawn, spawned };
-}
-
 test("a subscription leg that times out after a rejected window is a limit stop and hands off", async () => {
   for (const [window, resetsAt, iso] of [
     ["seven_day", 1767830400, "2026-01-08T00:00:00Z"],
     ["five_hour", 1767225600, "2026-01-01T00:00:00Z"],
   ]) {
     const { outputs, records } = await runCase({
-      sub: SUCCESS,
+      sub: rejectedThenHang(window, resetsAt),
       fallbackReady: true,
-      spawn: printedThenWaitingCli(rejectedThenHang(window, resetsAt)).spawn,
+      hang: true,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "rate-limit", window);
@@ -780,12 +743,11 @@ test("a subscription leg that times out after a rejected window is a limit stop 
   }
 });
 
-test("a subscription leg that times out before its CLI prints a rejected window stays timeout", async () => {
+test("a subscription leg stopped by its timeout before its CLI prints a rejected window stays timeout", async () => {
   const { outputs, records } = await runCase({
     sub: rejectedThenHang("five_hour", 1767225600),
     fallbackReady: true,
     extraEnv: { FAKE_SUB_SLEEP: "1" },
-    hang: true,
     legTimeoutMs: 300,
   });
   assert.equal(outputs["lane-class"], "timeout");
@@ -799,9 +761,9 @@ test("a subscription leg that times out with no rejected window stays timeout an
     ["warning only", WARNED_THROTTLE.filter((m) => m.type !== "result")],
   ]) {
     const { outputs, records } = await runCase({
-      sub: SUCCESS,
+      sub,
       fallbackReady: true,
-      spawn: printedThenWaitingCli(sub).spawn,
+      hang: true,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
@@ -835,9 +797,9 @@ test("a subscription leg that times out after a rejection that no longer holds s
     ],
   ]) {
     const { outputs, records } = await runCase({
-      sub: SUCCESS,
+      sub,
       fallbackReady: true,
-      spawn: printedThenWaitingCli(sub).spawn,
+      hang: true,
       legTimeoutMs: 300,
     });
     assert.equal(outputs["lane-class"], "timeout", name);
@@ -861,10 +823,9 @@ test("a subscription leg that fails unnamed after a rejected window is a limit s
 
 test("the fallback leg that times out after a rejected window is a limit stop that hands off nothing", async () => {
   const { outputs, records } = await runCase({
-    fallback: SUCCESS,
+    fallback: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
-    spawn: printedThenWaitingCli(rejectedThenHang("seven_day", 1767830400))
-      .spawn,
+    hang: true,
     legTimeoutMs: 300,
   });
   assert.equal(outputs["lane-class"], "rate-limit");
@@ -876,10 +837,9 @@ test("the fallback leg that times out after a rejected window is a limit stop th
 
 test("a key leg that times out after a rejected window keeps class timeout", async () => {
   const { outputs } = await runCase({
-    key: SUCCESS,
+    key: rejectedThenHang("seven_day", 1767830400),
     fallbackReady: true,
-    spawn: printedThenWaitingCli(rejectedThenHang("seven_day", 1767830400))
-      .spawn,
+    hang: true,
     legTimeoutMs: 300,
   });
   assert.equal(outputs["lane-class"], "timeout");
