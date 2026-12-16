@@ -10,7 +10,7 @@ check-cmd: >-
 fix-cmd: "ruff format fixtures/python/good --config fixtures/python/good/ruff.toml"
 code-fix-cmd: "ruff check --fix fixtures/python/good --config fixtures/python/good/ruff.toml"
 opt-in: "fixtures/python/good/ruff.toml present (CI lints only that fixture)"
-install-hint: "uv tool install ruff==0.16.5 and uv tool install pyright==1.1.411 (the versions CI pins); yq 4.53.6 (mikefarah) for the tests that read policy files, as .github/actions/bump-versions/install-tools.sh installs it"
+install-hint: "uv tool install ruff==0.16.5 and uv tool install pyright==1.1.411 (the versions CI pins); yq 4.53.6 (mikefarah) for the tests that parse YAML through it (the yq skips in notes), as .github/actions/bump-versions/install-tools.sh installs it"
 tool-pin:
   ruff: "0.16.5"
   pyright: "1.1.411"
