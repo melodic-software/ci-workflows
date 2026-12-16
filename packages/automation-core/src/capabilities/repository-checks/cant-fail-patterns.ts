@@ -297,12 +297,14 @@ function inspectBodyFlow(params: {
   return Object.freeze(findings);
 }
 
+/** Python's indent column: a form feed in the indent resets it to zero. */
 function indentOf(line: string): number {
-  return line.length - line.trimStart().length;
+  const lead = line.slice(0, line.length - line.trimStart().length);
+  return lead.length - lead.lastIndexOf("\f") - 1;
 }
 
 /**
- * The indent of the innermost `def` a Python test body is inside after `line`,
+ * The indent of the outermost `def` a Python test body is inside after `line`,
  * or null outside one: a `return` there leaves that def, not the test.
  */
 function nextNestedDefIndent(

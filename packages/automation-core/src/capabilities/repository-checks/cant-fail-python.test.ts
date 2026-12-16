@@ -427,23 +427,32 @@ test("collectPythonHelperPattern reads a file of reopened strings in linear time
 });
 
 test("evaluateCantFailTests reads a return in a nested def as the def's own", () => {
-  const source = `def test_reads():
-    def pr(state):
-        return {"state": state}
-
-    async def fetch():
-        return 1
-
-    assert pr("x")
-
-def test_returns():
-    def pr(state):
-        return state
-    if not ready():
-        return
-    assert pr("x")
-`;
+  const source = [
+    "def test_reads():",
+    "    def pr(state):",
+    '        return {"state": state}',
+    "",
+    "    async def fetch():",
+    "# a comment at column 0 leaves the def open",
+    "        return 1",
+    "",
+    '    assert pr("x")',
+    "",
+    "def test_returns():",
+    "    def pr(state):",
+    "        return state",
+    "    if not ready():",
+    "        return",
+    '    assert pr("x")',
+    "",
+    "def test_feeds():",
+    "    def pr(state):",
+    "        return state",
+    "        \f    return",
+    '    assert pr("x")',
+  ].join("\n");
   assert.deepEqual(scanPythonTest(source), [
-    "conditional-assertion:test_returns:14",
+    "conditional-assertion:test_returns:15",
+    "conditional-assertion:test_feeds:21",
   ]);
 });
