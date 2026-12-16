@@ -58,7 +58,7 @@ export {
   evaluateCodexFallbackWaitStep,
   evaluatePrReadiness,
   evaluateStackFrontier,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
   hasTrustedCleanCodexSecurityReceipt,
   isQuotaOnlyLegFailure,
   isTrustedCodexCommentAuthor,

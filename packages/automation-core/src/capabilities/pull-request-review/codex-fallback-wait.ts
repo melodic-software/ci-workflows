@@ -12,7 +12,7 @@ import {
 import {
   type CodexCommentInput,
   type CodexStageReviewState,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
 } from "./codex-comment-parser.ts";
 
 export const CODEX_CODE_REQUEST_MARKER_PREFIX =
@@ -246,12 +246,12 @@ export function evaluateCodexFallbackWaitStep(
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
   const comments = Array.isArray(params.comments) ? params.comments : [];
-  const extracted = extractLatestCodexReviewState({
+  const states = extractCodexReviewStates({
     comments,
     expectedBotUserId: params.expectedBotUserId ?? CODEX_BOT_USER_ID,
     expectedBotLogin: params.expectedBotLogin ?? CODEX_BOT_USER_LOGIN,
   });
-  const state = extracted.ok ? extracted.state : null;
+  const state = states[0]?.state;
   return decidePendingWaitAction({
     headSha,
     comments,

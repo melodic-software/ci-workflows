@@ -13,7 +13,7 @@ export {
   type EvaluateCodexFallbackParams,
   evaluateCodexFallbackEligibility,
   evaluateCodexFallbackForStage,
-  extractLatestCodexReviewState,
+  extractCodexReviewStates,
   hasTrustedCleanCodexSecurityReceipt,
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
