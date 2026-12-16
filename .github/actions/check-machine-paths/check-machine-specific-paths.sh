@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # POSIX ERE only: BSD grep lacks -P. https://man.freebsd.org/cgi/man.cgi?query=grep
 set -euo pipefail
-shopt -s inherit_errexit
 
 # shellcheck source=machine-path-patterns.sh
 source "${BASH_SOURCE[0]%/*}/machine-path-patterns.sh"
@@ -87,7 +86,10 @@ run_check() {
     exit 1
   fi
   if [[ -n "$matches" ]]; then
-    filtered="$(filter_machine_path_hits "$pattern" <<<"$matches")"
+    filtered="$(
+      set -e
+      filter_machine_path_hits "$pattern" <<<"$matches"
+    )"
     if [[ -n "$filtered" ]]; then
       echo "Machine-specific path detected (${label}):" >&2
       printf '%s\n' "$filtered" | head -20 >&2 || true
