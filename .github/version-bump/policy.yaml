@@ -264,50 +264,10 @@ tools:
     version: .inputs["python-version"].default
     source: {type: python-org}
 
-  uv-check-jsonschema:
+  uv:
     class: third-party
-    group: uv
     line: minor
-    file: .github/actions/check-jsonschema/action.yml
-    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
-    source: {type: github-release, repo: astral-sh/uv}
-    verify:
-      checksums: {asset: sha256.sum, algo: sha256}
-    fields:
-      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
-        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
-
-  uv-check-static-analysis:
-    class: third-party
-    group: uv
-    line: minor
-    file: .github/actions/check-static-analysis/action.yml
-    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
-    source: {type: github-release, repo: astral-sh/uv}
-    verify:
-      checksums: {asset: sha256.sum, algo: sha256}
-    fields:
-      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
-        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
-
-  uv-pyright:
-    class: third-party
-    group: uv
-    line: minor
-    file: .github/actions/pyright/action.yml
-    version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
-    source: {type: github-release, repo: astral-sh/uv}
-    verify:
-      checksums: {asset: sha256.sum, algo: sha256}
-    fields:
-      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
-        digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
-
-  uv-ruff:
-    class: third-party
-    group: uv
-    line: minor
-    file: .github/actions/ruff/action.yml
+    file: .github/actions/setup-uv/action.yml
     version: {regex: '^ {8}version: ([0-9]+\.[0-9]+\.[0-9]+)$'}
     source: {type: github-release, repo: astral-sh/uv}
     verify:

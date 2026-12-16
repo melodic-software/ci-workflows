@@ -7,52 +7,66 @@ const { test } = require("node:test");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const ACTIONS_DIR = path.join(__dirname, "..", "actions");
-const { tools } = parseWorkflow(
-  fs.readFileSync(
-    path.join(__dirname, "..", "version-bump", "policy.yaml"),
-    "utf8",
-  ),
-);
+const ROOT = path.join(__dirname, "..", "..");
+const COMPOSITE = ".github/actions/setup-uv/action.yml";
 
-const users = fs
-  .readdirSync(ACTIONS_DIR)
-  .map((name) => path.join(ACTIONS_DIR, name, "action.yml"))
-  .filter(
-    (file) =>
-      fs.existsSync(file) &&
-      fs.readFileSync(file, "utf8").includes("uses: astral-sh/setup-uv@"),
+function yamlFiles(dir) {
+  return fs
+    .readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+    .flatMap((entry) => {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return yamlFiles(rel);
+      return /\.ya?ml$/u.test(entry.name) ? [rel] : [];
+    });
+}
+
+test("only the setup-uv composite uses astral-sh/setup-uv", () => {
+  const direct = [
+    ...yamlFiles(".github/actions"),
+    ...yamlFiles(".github/workflows"),
+  ].filter((file) =>
+    /^\s*(?:-\s+)?uses:\s*['"]?astral-sh\/setup-uv@/mu.test(
+      fs.readFileSync(path.join(ROOT, file), "utf8"),
+    ),
   );
+  assert.deepEqual(direct, [COMPOSITE]);
+});
 
-test("every composite action that sets up uv pins its version and checksum", () => {
+test("the setup-uv composite pins the uv version and checksum", () => {
+  const action = parseWorkflow(
+    fs.readFileSync(path.join(ROOT, COMPOSITE), "utf8"),
+  );
+  assert.deepEqual(Object.keys(action.inputs), ["python-version"]);
+  const steps = action.runs.steps.filter((step) =>
+    String(step.uses ?? "").startsWith("astral-sh/setup-uv@"),
+  );
+  assert.equal(steps.length, 1);
+  const [{ with: settings }] = steps;
+  assert.match(String(settings.version), /^\d+\.\d+\.\d+$/u);
+  assert.match(
+    String(settings.checksum),
+    /^\$\{\{ runner\.os == 'Linux' && runner\.arch == 'X64' && '[0-9a-f]{64}' \|\| '' \}\}$/u,
+  );
+  assert.equal(
+    settings["require-checksums"],
+    `\${{ runner.os == 'Linux' && runner.arch == 'X64' }}`,
+  );
+  assert.equal(String(settings["enable-cache"]), "false");
+  assert.equal(settings["python-version"], `\${{ inputs.python-version }}`);
+});
+
+test("the uv pin has one version-bump policy entry", () => {
+  const { tools } = parseWorkflow(
+    fs.readFileSync(
+      path.join(ROOT, ".github/version-bump/policy.yaml"),
+      "utf8",
+    ),
+  );
+  const uv = Object.entries(tools).filter(
+    ([, entry]) => entry.source?.repo === "astral-sh/uv",
+  );
   assert.deepEqual(
-    users.map((file) => path.basename(path.dirname(file))).sort(),
-    ["check-jsonschema", "check-static-analysis", "pyright", "ruff"],
+    uv.map(([name, entry]) => [name, entry.file]),
+    [["uv", COMPOSITE]],
   );
-  const pins = new Set();
-  for (const file of users) {
-    const name = path.basename(path.dirname(file));
-    const action = parseWorkflow(fs.readFileSync(file, "utf8"));
-    const steps = action.runs.steps.filter((step) =>
-      String(step.uses ?? "").startsWith("astral-sh/setup-uv@"),
-    );
-    assert.equal(steps.length, 1, name);
-    const [{ with: settings }] = steps;
-    assert.match(String(settings.version), /^\d+\.\d+\.\d+$/u, name);
-    const checksum =
-      /^\$\{\{ runner\.os == 'Linux' && runner\.arch == 'X64' && '([0-9a-f]{64})' \|\| '' \}\}$/u.exec(
-        String(settings.checksum),
-      );
-    assert.ok(checksum, `${name} pins the linux x64 checksum`);
-    assert.equal(
-      settings["require-checksums"],
-      `\${{ runner.os == 'Linux' && runner.arch == 'X64' }}`,
-      name,
-    );
-    pins.add(`${settings.version} ${checksum[1]}`);
-    const entry = tools[`uv-${name}`];
-    assert.equal(entry?.file, `.github/actions/${name}/action.yml`, name);
-    assert.equal(entry.group, "uv", name);
-  }
-  assert.equal(pins.size, 1, "every action pins the same uv release");
 });
