@@ -212,7 +212,7 @@ jobs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
       provider: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
       harness: ${{ inputs.harness || steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
+      adapter-command: ${{ !inputs.trusted-prompts-only && steps.config.outputs.adapter-command || '' }}
       model: ${{ inputs.model || steps.config.outputs.model }}
       effort: ${{ inputs.effort || steps.config.outputs.effort }}
       max-turns: ${{ inputs.max-turns || steps.config.outputs.max-turns }}

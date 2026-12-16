@@ -152,7 +152,16 @@ test("loadWorkspaceConfig reads the workspace config only when workspace overrid
   }
 });
 
-test("commands ignore the workspace config when workspace overrides are off, including inside a batch step that asks for them", async () => {
+test("commands ignore the workspace config when workspace overrides are off, including inside a batch step that asks for them", async (t) => {
+  for (const name of ["AUTOMATION_PROVIDER", "AUTOMATION_ADAPTER_COMMAND"]) {
+    const saved = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (saved !== undefined) {
+        process.env[name] = saved;
+      }
+    });
+  }
   const tmp = makeTempDir("automation-turn-caps-");
   try {
     writeStages(tmp, { "code-review": { maxTurns: 40, provider: "codex" } });
@@ -184,7 +193,7 @@ test("commands ignore the workspace config when workspace overrides are off, inc
     assert.equal((await run("resolve-config", true))["max-turns"], "40");
     assert.equal((await run("resolve-config", false))["max-turns"], "20");
     assert.equal((await run("resolve-adapter", true)).provider, "openai");
-    assert.notEqual((await run("resolve-adapter", false)).provider, "openai");
+    assert.equal((await run("resolve-adapter", false)).provider, "anthropic");
     assert.equal(await batchCap(true), "40");
     assert.equal(await batchCap(false), "20");
   } finally {

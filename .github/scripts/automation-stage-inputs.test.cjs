@@ -50,19 +50,20 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
   );
 });
 
-test("in workflows declaring trusted-prompts-only, automation-core steps that resolve prompts or run the agent gate workspace overrides on it", () => {
+test("in workflows declaring trusted-prompts-only, automation-core steps that read workspace prompts or config gate them on it", () => {
   const gatedCommands = [
     "batch",
     "invoke-agent-adapter",
     "resolve-adapter",
+    "resolve-config",
     "resolve-prompt",
   ];
+  const callerConfigSteps = ["run-agent-stage.yml:config"];
   const otherCommands = [
     "derive-trace-context",
     "ensure-check-tools",
     "ensure-provider-cli",
     "report-harness-problems",
-    "resolve-config",
   ];
   const steps = workflows
     .filter(([name]) => name in trustedPromptInputs)
@@ -81,8 +82,22 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     ),
     [],
   );
-  const gated = steps.filter(([, inputs]) =>
-    gatedCommands.includes(inputs.command),
+  const gated = steps.filter(
+    ([where, inputs]) =>
+      gatedCommands.includes(inputs.command) &&
+      !callerConfigSteps.includes(where),
+  );
+  assert.deepEqual(
+    steps
+      .filter(([where]) => callerConfigSteps.includes(where))
+      .map(([, inputs]) => inputs.command),
+    ["resolve-config"],
+  );
+  assert.equal(
+    workflows.find(([name]) => name === "run-agent-stage.yml")[1].jobs[
+      "resolve-stage"
+    ].outputs["adapter-command"],
+    `\${{ !inputs.trusted-prompts-only && steps.config.outputs.adapter-command || '' }}`,
   );
   assert.ok(gated.length > 0);
   const gatedExpressionText = `\${{ inputs.trusted-prompts-only && 'false' || 'true' }}`;
