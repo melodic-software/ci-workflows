@@ -87,7 +87,9 @@ inputs:
       info/style findings. Not expressible via the rcfile, hence an input.
     default: ''
   version:
-    description: Exact ShellCheck version to install.
+    description: >-
+      Exact ShellCheck version to install. Consumers pin their local ShellCheck
+      to this minor line, so moving to a new minor means moving their pins too.
     default: 0.11.0
   sha256:
     description: >-
