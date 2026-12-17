@@ -10,9 +10,9 @@ description: >-
 inputs:
   config-path:
     description: >-
-      Repository-relative path to `automation.json` or `.github/automation.json`;
-      empty probes the default precedence order. At the base branch, a path
-      that is absent there also falls back to that probe order.
+      Repository-relative path to the config file. Empty, or a path absent
+      from the working tree or the base branch, probes `automation.json` then
+      `.github/automation.json` there; a path outside the repository fails.
     required: false
     default: ''
   mode:
@@ -25,9 +25,9 @@ inputs:
   base-ref:
     description: >-
       Base branch: a branch name or `refs/heads/<branch>`, not
-      `origin/<branch>` (defaults to the pull request or merge group base). It supplies the regression baseline and the
-      authoritative ratchet settings; empty skips both and uses the working
-      tree's settings alone.
+      `origin/<branch>` (defaults to the pull request or merge group base).
+      It supplies the regression baseline and the authoritative ratchet
+      settings; empty skips both and uses the working tree's settings alone.
     required: false
     default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   mutation-report-path:

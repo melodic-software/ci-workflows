@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { strictestResult } from "./ratchet-config.mjs";
+import { mergeEvaluations, strictestResult } from "./ratchet-config.mjs";
 
 const finding = (rule, file, line, message, extra = {}) => ({
   rule,
@@ -141,4 +141,36 @@ test("strictestResult keeps distinct findings that share a rule, file, and line"
       "RLO (U+202E) detected at line 2, column 9",
     ],
   );
+});
+
+test("mergeEvaluations takes only ok and the findings from the merge; everything else is the base evaluation's", () => {
+  const baseMutation = { status: "absent", survived: 0, findings: [] };
+  const block = finding(
+    "max-params",
+    "src/a.mjs",
+    1,
+    'function "a" declares 4 parameters (max 2)',
+  );
+  const base = {
+    ok: true,
+    mode: "auto",
+    mutationReport: baseMutation,
+    blockingFindings: [],
+    advisoryFindings: [],
+  };
+  const head = {
+    ok: false,
+    mode: "enforcing",
+    mutationReport: { status: "reported", survived: 7, findings: [] },
+    blockingFindings: [block],
+    advisoryFindings: [],
+  };
+
+  const merged = mergeEvaluations(base, head);
+
+  assert.equal(merged.mode, "auto");
+  assert.equal(merged.mutationReport, baseMutation);
+  assert.equal(merged.ok, false);
+  assert.deepEqual(merged.blockingFindings, [block]);
+  assert.deepEqual(merged.advisoryFindings, []);
 });

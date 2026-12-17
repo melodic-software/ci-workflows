@@ -15,8 +15,8 @@ import {
 import {
   loadRatchetConfig,
   loadWorkingTreeConfig,
+  mergeEvaluations,
   qualifyBaseRef,
-  strictestResult,
 } from "./ratchet-config.mjs";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -247,18 +247,18 @@ export function runPolicyRatchets(options = {}) {
     configWarning: settings.warning,
   };
   if (!headSettings) return Object.freeze({ ...baseResult, ...configFields });
-  const merged = strictestResult(baseResult, evaluate(headSettings));
+  const merged = mergeEvaluations(baseResult, evaluate(headSettings));
   const summary = summarizePolicyRatchets({
     configPath: settings.source,
     filesCount: files.length,
-    mode: baseResult.mode,
+    mode: merged.mode,
     buckets: merged,
-    mutationReport: baseResult.mutationReport,
+    mutationReport: merged.mutationReport,
   });
   return Object.freeze({
-    ...baseResult,
     ...merged,
-    ...summary,
+    report: summary.report,
+    summaryMarkdown: summary.summaryMarkdown,
     ...configFields,
   });
 }

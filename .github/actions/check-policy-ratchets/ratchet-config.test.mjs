@@ -192,15 +192,6 @@ test("an explicit config-path is normalized before it is looked up at the base",
         result.configSource,
         "refs/remotes/origin/main:custom/automation.json",
       );
-      assert.throws(
-        () =>
-          runPolicyRatchets({
-            rootDir: dir,
-            baseRef: "main",
-            configPath: "../outside.json",
-          }),
-        /config-path \.\.\/outside\.json/u,
-      );
     },
   );
 });

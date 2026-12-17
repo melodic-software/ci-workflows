@@ -17,40 +17,53 @@ const REGULAR_FILE_MODES = new Set(["100644", "100755"]);
 
 /**
  * Normalize an explicit config path to the repository-relative form git lists;
- * a path outside the repository throws.
+ * a path that is not a repository-relative file path throws.
  * @param {string | undefined} explicitPath
  * @returns {string}
  */
-function normalizeConfigPath(explicitPath) {
-  const trimmed = String(explicitPath ?? "").trim();
-  if (!trimmed) return "";
-  const normalized = path.posix.normalize(trimmed.replaceAll("\\", "/"));
+export function normalizeConfigPath(explicitPath) {
+  const raw = String(explicitPath ?? "").trim();
+  if (!raw) return "";
+  const normalized = path.posix.normalize(raw.replaceAll("\\", "/"));
   if (
+    normalized === "." ||
     normalized === ".." ||
     normalized.startsWith("../") ||
+    normalized.endsWith("/") ||
     path.posix.isAbsolute(normalized)
   ) {
     throw new Error(
-      `policy-ratchets: config-path ${trimmed} must be a repository-relative path.`,
+      `policy-ratchets: config-path ${raw} must be a repository-relative path to a file.`,
     );
   }
   return normalized;
 }
 
 /**
- * Resolve config path honoring explicit input else probing `automation.json`
- * and `.github/automation.json` in the working tree.
+ * List the explicit config path (when given) followed by the default probe
+ * order, without duplicates.
+ * @param {string} normalized
+ * @returns {readonly string[]}
+ */
+function configCandidates(normalized) {
+  return normalized
+    ? [normalized, ...CONFIG_PROBE_ORDER.filter((c) => c !== normalized)]
+    : CONFIG_PROBE_ORDER;
+}
+
+/**
+ * Resolve the working-tree config path: the explicit path when present, else
+ * `automation.json`, then `.github/automation.json`.
  * @param {string} rootDir
  * @param {string | undefined} explicitPath
  * @returns {string}
  */
 export function resolvePolicyConfigPath(rootDir, explicitPath) {
-  const trimmed = normalizeConfigPath(explicitPath);
-  if (trimmed) return trimmed;
-  for (const candidate of CONFIG_PROBE_ORDER) {
-    if (existsSync(path.join(rootDir, candidate))) return candidate;
-  }
-  return DEFAULT_CONFIG_PATH;
+  const normalized = normalizeConfigPath(explicitPath);
+  const found = configCandidates(normalized).find((candidate) =>
+    existsSync(path.join(rootDir, candidate)),
+  );
+  return found ?? (normalized || DEFAULT_CONFIG_PATH);
 }
 
 /**
@@ -197,6 +210,24 @@ export function strictestResult(baseResult, headResult) {
 }
 
 /**
+ * Combine the base and head evaluations: `ok` and the findings come from
+ * `strictestResult`; every other field is the base evaluation's.
+ * @template {{ readonly ok: boolean; readonly blockingFindings: readonly any[]; readonly advisoryFindings: readonly any[] }} R
+ * @param {R} baseResult
+ * @param {R} headResult
+ * @returns {R}
+ */
+export function mergeEvaluations(baseResult, headResult) {
+  const merged = strictestResult(baseResult, headResult);
+  return Object.freeze({
+    ...baseResult,
+    ok: merged.ok,
+    blockingFindings: merged.blockingFindings,
+    advisoryFindings: merged.advisoryFindings,
+  });
+}
+
+/**
  * @param {string} rootDir
  * @param {string | undefined} explicitPath
  */
@@ -245,11 +276,8 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
       `policy-ratchets: base ref ${baseRef} does not resolve; ratchet settings must come from the base revision.`,
     );
   }
-  const trimmed = normalizeConfigPath(explicitPath);
-  const candidates = trimmed
-    ? [trimmed, ...CONFIG_PROBE_ORDER.filter((c) => c !== trimmed)]
-    : CONFIG_PROBE_ORDER;
-  for (const configPath of candidates) {
+  const normalized = normalizeConfigPath(explicitPath);
+  for (const configPath of configCandidates(normalized)) {
     const oid = findConfigBlob(rootDir, baseRef, configPath);
     if (oid === null) continue;
     const source = `${baseRef}:${configPath}`;
