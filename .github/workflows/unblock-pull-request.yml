@@ -56,7 +56,7 @@ on:
         type: string
         default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides (including optional `failed-run-id`, `failed-head-sha`, `trigger-event`, `merge-group-base-sha`, `stale-base-sync`, `conflict-action`). Explicit legacy inputs take precedence over keys in `options-json`.
         type: string
         default: ''
     secrets:
@@ -127,9 +127,12 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      eligible: ${{ steps.evaluate.outputs.unblock-eligible }}
-      eval-status: ${{ steps.evaluate.outputs.unblock-status }}
-      should-escalate: ${{ steps.evaluate.outputs.unblock-should-escalate }}
+      eligible: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && steps.stale-base-sync.outcome != 'failure' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.stale-base-sync.outputs.stale-base-verdict != 'escalate-conflict' }}
+      eval-status: ${{ steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || (steps.stale-base-sync.outcome == 'failure' && 'push-failed' || (steps.stale-base-sync.outputs.stale-base-verdict == 'exit-synced' && 'unblocked' || (steps.stale-base-sync.outputs.stale-base-verdict == 'escalate-conflict' && 'needs-human' || (steps.stale-base-sync.outputs.stale-base-verdict == 'exit-no-work' && 'skipped' || steps.evaluate.outputs.unblock-status)))) }}
+      should-escalate: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' && (steps.stale-base-sync.outputs.stale-base-verdict == 'escalate-conflict' || steps.evaluate.outputs.unblock-should-escalate == 'true') }}
+      stale-base-verdict: ${{ steps.stale-base-sync.outputs.stale-base-verdict }}
+      stale-base-commit-sha: ${{ steps.stale-base-sync.outputs.stale-base-commit-sha }}
+      stale-base-message: ${{ steps.stale-base-sync.outputs.stale-base-message }}
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
@@ -156,13 +159,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-
       - name: Resolve workflow options
         id: opts
         uses: $/.github/actions/resolve-workflow-options
@@ -171,7 +172,6 @@ jobs:
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
           top-level-only-keys: '["pr-number"]'
-
       - name: Resolve unblock stage configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -184,7 +184,6 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           stage: pull-request-unblocking
           write-summary: 'false'
-
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -195,7 +194,6 @@ jobs:
           entity-id: ${{ inputs.pr-number }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
-
       - name: Mint OIDC unblock read token
         id: mint
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
@@ -207,30 +205,38 @@ jobs:
           activity: unblock
           pr-number: ${{ inputs.pr-number }}
           allow-kill-switch-skip: 'true'
-
       - name: Collect PR failures and unresolved threads
         id: collect
         uses: $/.github/actions/collect-unblock-context
         with:
           pr-number: ${{ inputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-          options-json: ${{ format('{{"max-rounds":"3","unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots)) }}
+          options-json: ${{ format('{{"max-rounds":"3","unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action)) }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
-
       - name: Evaluate unblock eligibility
         id: evaluate
         uses: $/.github/actions/run-automation-core
         with:
           command: evaluate-unblock
           payload-file: ${{ runner.temp }}/unblock-eval-payload.json
-
+      - name: Sync stale PR branch with base
+        id: stale-base-sync
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.evaluate.outputs.stale-base-should-merge == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          STALE_BASE_PLAN_JSON: ${{ steps.evaluate.outputs.stale-base-plan-json }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: unblock:sync-stale-base
       - name: Stage unblock remediation context
         id: stage-context
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' }}
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.stale-base-sync.outputs.stale-base-verdict != 'escalate-conflict' }}
         uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
           UNBLOCK_PROMPT: ${{ steps.evaluate.outputs.unblock-prompt }}
+          STALE_BASE_OUTCOME: ${{ steps.stale-base-sync.outputs.stale-base-outcome }}
+          STALE_BASE_MESSAGE: ${{ steps.stale-base-sync.outputs.stale-base-message }}
           PR_NUMBER: ${{ inputs.pr-number }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           ARTIFACT_PREFIX: automation-unblock-context
@@ -238,7 +244,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:unblock-stage-context
-
       - name: Upload unblock context artifact
         if: ${{ steps.stage-context.outputs.artifact-name != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -248,7 +253,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
           overwrite: false
-
       - name: Revoke unblock read lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -318,25 +322,21 @@ jobs:
         with:
           ref: ${{ needs.resolve-unblock.outputs.head-sha }}
           persist-credentials: false
-
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-
       - name: Download structured unblock output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/unblock-out
-
       - name: Download exported unblock patch
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.patch-artifact }}
           path: ${{ runner.temp }}/unblock-patch
-
       - name: Mint OIDC branch push token
         id: mint
         if: ${{ needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
@@ -347,7 +347,6 @@ jobs:
           lane: unblock-pull-request
           activity: unblock
           pr-number: ${{ inputs.pr-number }}
-
       - name: Apply exported patch and create verified commit
         id: push
         uses: $/.github/actions/publish-verified-commit
@@ -360,7 +359,6 @@ jobs:
           patch-file: ${{ runner.temp }}/unblock-patch/${{ needs.unblock-pr.outputs.patch-artifact }}
           structured-output-file: ${{ runner.temp }}/unblock-out/${{ needs.unblock-pr.outputs.structured-output-artifact }}
           enforce-restricted-paths: 'true'
-
       - name: Revoke branch push lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
@@ -472,7 +470,7 @@ jobs:
     steps:
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.eval-status != 'skipped') && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
+        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}

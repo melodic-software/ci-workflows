@@ -243,6 +243,18 @@ outputs:
   needs-human-label:
     description: "`true` when unblock should apply the needs-human label."
     value: ${{ steps.js.outputs.needs-human-label }}
+  stale-base-outcome:
+    description: Outcome of stale-base branch merge (`merged`, `already-current`, `conflict`, or `skipped`).
+    value: ${{ steps.js.outputs.stale-base-outcome }}
+  stale-base-verdict:
+    description: Workflow next-action verdict from stale-base merge (`exit-synced`, `proceed-to-agent`, `exit-no-work`, or `escalate-conflict`).
+    value: ${{ steps.js.outputs.stale-base-verdict }}
+  stale-base-commit-sha:
+    description: Merge commit SHA created by `POST /repos/{owner}/{repo}/merges`, or empty.
+    value: ${{ steps.js.outputs.stale-base-commit-sha }}
+  stale-base-message:
+    description: Sanitized conflict message when stale-base merge returned HTTP 409, or empty.
+    value: ${{ steps.js.outputs.stale-base-message }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}

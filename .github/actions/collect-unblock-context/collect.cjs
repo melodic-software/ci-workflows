@@ -22,6 +22,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       state isDraft isCrossRepository headRefOid headRefName baseRefName
+      mergeable mergeStateStatus
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
@@ -140,22 +141,41 @@ async function listCheckRuns({ github, repo, core, headSha }) {
   return [...checkRuns.values()];
 }
 
-/**
- * Failed checks of the head commit, with logs for the first few that need one.
- * Jobs that only report a review or other checks come last: the review's
- * verdict comment is in the worker's `context.json` under `comments`.
- */
-async function collectFailingChecks({ github, repo, core, headSha }) {
-  const isReviewCheck = (check) =>
-    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
-  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
-    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
-    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+async function listWorkflowRunJobs({ github, repo, core, runId }) {
+  const jobs = new Map();
+  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
+    const { data } = await github.rest.actions.listJobsForWorkflowRun({
+      ...repo,
+      run_id: runId,
+      per_page: CHECKS_PER_PAGE,
+      page,
+    });
+    const pageJobs = data.jobs || [];
+    for (const job of pageJobs) jobs.set(job.id ?? job, job);
+    if (pageJobs.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) {
+      core.info(`Read the first ${jobs.size} jobs of workflow run ${runId}.`);
+    }
+  }
+  return [...jobs.values()];
+}
+
+function summarizeFailedJobSteps(job) {
+  const failedSteps = (job?.steps || [])
+    .filter((step) => FAILING_CONCLUSIONS.has(String(step?.conclusion || "")))
+    .map((step) => String(step?.name || "").trim())
+    .filter(Boolean);
+  return failedSteps.length > 0
+    ? `Failed steps: ${failedSteps.join(", ")}`
+    : "";
+}
+
+async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
   let enrichedCount = 0;
   const failingChecks = [];
 
   for (const check of rawFailed) {
-    const excerpt = String(
+    let excerpt = String(
       check.output?.summary || check.output?.title || "",
     ).trim();
     let annotations = [];
@@ -173,7 +193,7 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
 
       if (numericId || (isActionsCheck && jobId)) {
         enrichedCount += 1;
-        if (numericId) {
+        if (numericId && github.rest.checks?.listAnnotations) {
           try {
             const annRes = await github.rest.checks.listAnnotations({
               ...repo,
@@ -216,16 +236,120 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
       }
     }
 
+    if (!excerpt && !rawLog && check._fallbackExcerpt) {
+      excerpt = check._fallbackExcerpt;
+    }
+
     failingChecks.push({
       name: check.name || "check",
       conclusion: check.conclusion || "failure",
       excerpt,
+      ...(source ? { source } : {}),
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(rawLog ? { rawLog } : {}),
     });
   }
 
   return failingChecks;
+}
+
+/**
+ * Failed checks of the head commit, with logs for the first few that need one.
+ * Jobs that only report a review or other checks come last: the review's
+ * verdict comment is in the worker's `context.json` under `comments`.
+ */
+async function collectFailingChecks({ github, repo, core, headSha, source }) {
+  const isReviewCheck = (check) =>
+    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
+    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
+    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+  return await enrichFailingChecks({ rawFailed, github, repo, core, source });
+}
+
+/**
+ * Fallback reader for `merge_group` failures when PR-head checks have no
+ * failures: reads failing check runs on `failedHeadSha` first, and falls back
+ * to failed workflow run jobs on `failedRunId`, tagging results with
+ * `source: "merge_group"`.
+ */
+async function collectMergeGroupFailingChecks({
+  github,
+  repo,
+  core,
+  headSha,
+  failedHeadSha,
+  failedRunId,
+}) {
+  const cleanFailedSha = String(failedHeadSha || "").trim();
+  const cleanHeadSha = String(headSha || "").trim();
+  if (
+    /^[0-9a-f]{7,40}$/iu.test(cleanFailedSha) &&
+    cleanFailedSha.toLowerCase() !== cleanHeadSha.toLowerCase()
+  ) {
+    try {
+      const checks = await collectFailingChecks({
+        github,
+        repo,
+        core,
+        headSha: cleanFailedSha,
+        source: "merge_group",
+      });
+      if (checks.length > 0) {
+        return checks;
+      }
+    } catch (err) {
+      core.info(
+        `merge_group check lookup skipped for ${cleanFailedSha}: ${err.message || err}`,
+      );
+    }
+  }
+
+  const cleanRunId = String(failedRunId || "").trim();
+  const parsedRunId = /^\d+$/u.test(cleanRunId)
+    ? Number(cleanRunId)
+    : Number.NaN;
+  if (
+    Number.isSafeInteger(parsedRunId) &&
+    parsedRunId > 0 &&
+    github.rest.actions?.listJobsForWorkflowRun
+  ) {
+    try {
+      const isReviewCheck = (check) =>
+        REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+      const jobs = await listWorkflowRunJobs({
+        github,
+        repo,
+        core,
+        runId: parsedRunId,
+      });
+      const rawFailed = jobs
+        .filter((job) => FAILING_CONCLUSIONS.has(String(job.conclusion || "")))
+        .map((job) => ({
+          id: job.id,
+          name: job.name || "job",
+          conclusion: job.conclusion || "failure",
+          app: { slug: "github-actions" },
+          details_url: job.html_url || "",
+          output: { title: "", summary: "" },
+          _fallbackExcerpt: summarizeFailedJobSteps(job),
+        }))
+        .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+      return await enrichFailingChecks({
+        rawFailed,
+        github,
+        repo,
+        core,
+        source: "merge_group",
+      });
+    } catch (err) {
+      core.info(
+        `merge_group job lookup skipped for run ${parsedRunId}: ${err.message || err}`,
+      );
+    }
+  }
+
+  return [];
 }
 
 function selectLatestChangesRequestedReviews(allReviews, feedbackBots) {
@@ -293,6 +417,11 @@ function resolveCollectEnv(env) {
     ["max-rounds", "MAX_ROUNDS"],
     ["pipeline-outcome", "INPUT_PIPELINE_OUTCOME"],
     ["trigger-event", "TRIGGER_EVENT"],
+    ["failed-run-id", "FAILED_RUN_ID"],
+    ["failed-head-sha", "FAILED_HEAD_SHA"],
+    ["merge-group-base-sha", "MERGE_GROUP_BASE_SHA"],
+    ["stale-base-sync", "STALE_BASE_SYNC"],
+    ["conflict-action", "CONFLICT_ACTION"],
   ];
   for (const [optKey, envKey] of map) {
     if (
@@ -360,6 +489,14 @@ async function collectUnblockContext({ github, context, core, env }) {
     feedbackBots,
   });
 
+  const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
+  const failedRunId = String(effectiveEnv.FAILED_RUN_ID || "").trim();
+  const mergeGroupBaseSha = String(
+    effectiveEnv.MERGE_GROUP_BASE_SHA || "",
+  ).trim();
+  const staleBaseSync = String(effectiveEnv.STALE_BASE_SYNC || "").trim();
+  const conflictAction = String(effectiveEnv.CONFLICT_ACTION || "").trim();
+
   let failingChecks = [];
   let reviewFindings = [];
   if (headSha) {
@@ -369,6 +506,16 @@ async function collectUnblockContext({ github, context, core, env }) {
       core,
       headSha,
     });
+    if (failingChecks.length === 0 && (failedHeadSha || failedRunId)) {
+      failingChecks = await collectMergeGroupFailingChecks({
+        github,
+        repo: context.repo,
+        core,
+        headSha,
+        failedHeadSha,
+        failedRunId,
+      });
+    }
     const allReviews = await github.paginate(github.rest.pulls.listReviews, {
       ...context.repo,
       pull_number: prNumber,
@@ -396,7 +543,14 @@ async function collectUnblockContext({ github, context, core, env }) {
       headSha,
       headRef,
       baseRef,
+      mergeable: pr?.mergeable || "UNKNOWN",
+      mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
+      failedRunId,
+      failedHeadSha,
+      mergeGroupBaseSha,
+      staleBaseSync,
+      conflictAction,
       prState: pr?.state || "",
       isDraft: Boolean(pr?.isDraft),
       isCrossRepository: Boolean(pr?.isCrossRepository),
@@ -423,6 +577,7 @@ module.exports = Object.freeze({
   PR_UNBLOCK_CONTEXT_QUERY,
   baseBotLogin,
   collectFailingChecks,
+  collectMergeGroupFailingChecks,
   collectUnblockContext,
   countPushedRounds,
   decodeLogPayload,
@@ -431,5 +586,6 @@ module.exports = Object.freeze({
   isTrustedFeedback,
   isTrustedMarker,
   parseConfiguredBots,
+  resolveCollectEnv,
   selectLatestChangesRequestedReviews,
 });

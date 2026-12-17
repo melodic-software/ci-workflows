@@ -25,11 +25,11 @@ outputs:
     description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
     value: ${{ steps.publish.outputs.unblock-status }}
   pushed:
-    description: '`true` when a verified remediation commit was pushed.'
-    value: ${{ steps.opts.outputs.pushed || 'false' }}
+    description: '`true` when a verified remediation or base-sync commit was pushed.'
+    value: ${{ steps.opts.outputs.pushed == 'true' || steps.opts.outputs.stale-base-verdict == 'exit-synced' }}
   head-sha:
     description: PR head commit SHA after unblock.
-    value: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.old-head-sha }}
+    value: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.stale-base-commit-sha || steps.opts.outputs.old-head-sha }}
   resolved-thread-count:
     description: Number of allowlist-validated review threads resolved.
     value: ${{ steps.opts.outputs.resolved-thread-count || '0' }}
@@ -97,6 +97,9 @@ runs:
         CLOSING_FAILED: ${{ steps.opts.outputs.closing-failed }}
         NEW_HEAD_SHA: ${{ steps.opts.outputs.new-head-sha }}
         OLD_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
+        STALE_BASE_VERDICT: ${{ steps.opts.outputs.stale-base-verdict }}
+        STALE_BASE_COMMIT_SHA: ${{ steps.opts.outputs.stale-base-commit-sha }}
+        STALE_BASE_MESSAGE: ${{ steps.opts.outputs.stale-base-message }}
         RESOLVED_THREAD_COUNT: ${{ steps.opts.outputs.resolved-thread-count || '0' }}
         COMMENT_PAYLOAD: ${{ runner.temp }}/unblock-comment-payload.json
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md

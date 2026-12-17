@@ -3,6 +3,28 @@ export {
   normalizeFailingChecks,
 } from "./check-normalizer.ts";
 export {
+  type BranchMergeHttpResponse,
+  type BranchMergePort,
+  type BranchMergeRequest,
+  type ConflictAction,
+  classifyBranchMergeResponse,
+  createOctokitBranchMergePort,
+  type ExecuteStaleBaseMergeInput,
+  type ExecuteStaleBaseMergeOutput,
+  evaluateStaleBaseSyncPlan,
+  executeStaleBaseMerge,
+  type OctokitReposMergeClient,
+  resolveConflictAction,
+  resolveStaleBaseSyncMode,
+  resolveStaleBaseVerdict,
+  type StaleBaseActionVerdict,
+  StaleBaseMergeError,
+  type StaleBaseMergeResult,
+  type StaleBaseSyncMode,
+  type StaleBaseSyncPlan,
+  type StaleBaseSyncPlanInput,
+} from "./stale-base-merger.ts";
+export {
   type AnnotatedReviewThread,
   type AutoResolvableThreadsResult,
   evaluateAutoResolvableThreads,
@@ -10,6 +32,8 @@ export {
   validateResolvedThreads,
 } from "./thread-resolution.ts";
 export {
+  type AttemptKeyInput,
+  computeAttemptKey,
   evaluateUnblockEligibility,
   type UnblockEligibilityDecision,
   type UnblockEligibilityInput,

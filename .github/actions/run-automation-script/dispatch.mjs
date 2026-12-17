@@ -43,6 +43,7 @@ import {
   replyToResolvedThreads,
   resolveAllowlistedThreads,
   stageUnblockPublish,
+  syncStaleBaseBranch,
 } from "../../scripts/automation-unblock-ops.mjs";
 import {
   fetchOrgPrTemplate,
@@ -88,6 +89,7 @@ export const OPERATIONS = Object.freeze({
   "unblock:reply-threads": replyToResolvedThreads,
   "unblock:resolve-threads": resolveAllowlistedThreads,
   "unblock:stage-publish": stageUnblockPublish,
+  "unblock:sync-stale-base": syncStaleBaseBranch,
   "work-triage:apply": applyWorkTriage,
   "work-triage:post-comment": postWorkTriageComment,
   "work-triage:stage-context": stageWorkTriageContext,

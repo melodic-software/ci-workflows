@@ -93,8 +93,10 @@ export function buildUnblockPrompt(
       check.elidedLog.trim().length > 0
         ? sanitizeMultilineText(check.elidedLog)
         : "(no failure log output provided)";
+    const sourceSuffix =
+      check.source === "merge_group" ? " (source: merge_group)" : "";
     sections.push(
-      `## Failing check: ${sanitizeInlineText(check.name)}\n\`\`\`\n${logBlock}\n\`\`\``,
+      `## Failing check: ${sanitizeInlineText(check.name)}${sourceSuffix}\n\`\`\`\n${logBlock}\n\`\`\``,
     );
   }
 

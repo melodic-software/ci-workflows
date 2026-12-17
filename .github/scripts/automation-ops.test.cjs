@@ -826,3 +826,246 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
   const detRendered = fs.readFileSync(detCommentOut, "utf8");
   assert.doesNotMatch(detRendered, /^Judge:/mu);
 });
+
+test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-current, and conflict outcomes cleanly", async () => {
+  const { stageUnblockPublish, syncStaleBaseBranch } = await loadEsm(
+    "automation-unblock-ops.mjs",
+  );
+  const { parseWorkflow } = require("./workflow-yaml.cjs");
+  const mergedSha = "f".repeat(40);
+  const oldSha = "1".repeat(40);
+  const baseSha = "2".repeat(40);
+  const plan = {
+    shouldMerge: true,
+    targetBranch: "feat/queue-pr",
+    sourceRef: baseSha,
+    commitMessage: "chore(unblock): merge main into feat/queue-pr for PR #88",
+    conflictAction: "escalate",
+    hasAgentWork: true,
+  };
+
+  const runSync = async (mergeFn, overridePlan = plan) => {
+    const outputs = {};
+    await syncStaleBaseBranch({
+      github: { rest: { repos: { merge: mergeFn } } },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        info() {},
+        setOutput(k, v) {
+          outputs[k] = String(v);
+        },
+      },
+      env: {
+        STALE_BASE_PLAN_JSON:
+          overridePlan === null ? "" : JSON.stringify(overridePlan),
+      },
+    });
+    return outputs;
+  };
+
+  assert.deepEqual(await runSync(async () => ({}), null), {
+    "stale-base-outcome": "skipped",
+    "stale-base-verdict": "proceed-to-agent",
+    "stale-base-commit-sha": "",
+    "stale-base-message": "",
+  });
+
+  const mergedOutputs = await runSync(async () => ({
+    status: 201,
+    data: { sha: mergedSha },
+  }));
+  assert.deepEqual(mergedOutputs, {
+    "stale-base-outcome": "merged",
+    "stale-base-verdict": "exit-synced",
+    "stale-base-commit-sha": mergedSha,
+    "stale-base-message": "",
+  });
+
+  const currentOutputs = await runSync(async () => ({ status: 204 }));
+  assert.equal(currentOutputs["stale-base-outcome"], "already-current");
+  assert.equal(currentOutputs["stale-base-verdict"], "proceed-to-agent");
+
+  const conflictOutputs = await runSync(async () => {
+    throw Object.assign(new Error("HttpError"), {
+      status: 409,
+      response: { data: { message: "Merge conflict @ping\n<script>" } },
+    });
+  });
+  assert.equal(conflictOutputs["stale-base-outcome"], "conflict");
+  assert.equal(conflictOutputs["stale-base-verdict"], "escalate-conflict");
+  assert.match(conflictOutputs["stale-base-message"], /@\u200Bping/u);
+  assert.match(conflictOutputs["stale-base-message"], /&lt;script>/u);
+
+  const tmpDir = makeTemporaryDirectory("unblock-stale-publish-");
+  try {
+    const stageFor = async (envOverrides) => {
+      const outputs = {};
+      const commentPayload = path.join(tmpDir, "comment.json");
+      const summaryPayload = path.join(tmpDir, "summary.json");
+      await stageUnblockPublish({
+        github: {
+          paginate: async () => [],
+          rest: { issues: { listComments: async () => ({ data: [] }) } },
+        },
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: {
+          info() {},
+          setOutput(k, v) {
+            outputs[k] = String(v);
+          },
+        },
+        env: {
+          PR_NUMBER: "88",
+          ELIGIBLE: "false",
+          EVAL_STATUS: "skipped",
+          ROUND: "1",
+          MAX_ROUNDS: "3",
+          OLD_HEAD_SHA: oldSha,
+          COMMENT_PAYLOAD: commentPayload,
+          COMMENT_OUT: path.join(tmpDir, "comment.md"),
+          SUMMARY_PAYLOAD: summaryPayload,
+          ...envOverrides,
+        },
+      });
+      return {
+        outputs,
+        comment: JSON.parse(fs.readFileSync(commentPayload, "utf8")),
+        summary: JSON.parse(fs.readFileSync(summaryPayload, "utf8")),
+      };
+    };
+
+    const synced = await stageFor({
+      EVAL_STATUS: "unblocked",
+      STALE_BASE_VERDICT: "exit-synced",
+      STALE_BASE_COMMIT_SHA: mergedSha,
+    });
+    assert.equal(synced.outputs["unblock-status"], "unblocked");
+    assert.equal(synced.outputs["should-post"], "false");
+    assert.equal(synced.outputs["needs-human-label"], "false");
+    assert.equal(synced.summary.metrics.pushed, true);
+    assert.equal(synced.summary.metrics.headSha, mergedSha.slice(0, 12));
+
+    const noWork = await stageFor({
+      STALE_BASE_VERDICT: "exit-no-work",
+    });
+    assert.equal(noWork.outputs["unblock-status"], "skipped");
+    assert.equal(noWork.outputs["should-post"], "false");
+
+    const escalated = await stageFor({
+      EVAL_STATUS: "needs-human",
+      SHOULD_ESCALATE: "true",
+      STALE_BASE_VERDICT: "escalate-conflict",
+      STALE_BASE_MESSAGE: "Merge conflict in README.md",
+    });
+    assert.equal(escalated.outputs["unblock-status"], "needs-human");
+    assert.equal(escalated.outputs["should-post"], "true");
+    assert.equal(escalated.outputs["needs-human-label"], "true");
+    assert.equal(
+      escalated.comment.escalationReason,
+      "Merge conflict in README.md",
+    );
+
+    const staleMergeFailed = await stageFor({
+      ELIGIBLE: "false",
+      EVAL_STATUS: "push-failed",
+      REASON: "Failing check run detected on PR",
+      MARKER:
+        "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=abc attempt=1 -->",
+    });
+    assert.equal(staleMergeFailed.outputs["unblock-status"], "push-failed");
+    assert.equal(staleMergeFailed.outputs["should-post"], "false");
+    assert.equal(staleMergeFailed.outputs["round-marker"], "");
+    assert.equal(staleMergeFailed.outputs["needs-human-label"], "false");
+    assert.equal(staleMergeFailed.summary.status, "fail");
+    assert.match(staleMergeFailed.summary.summary, /stale-base merge failed/iu);
+
+    const conflictCtxDir = path.join(tmpDir, "conflict-ctx");
+    const evalPayloadPath = path.join(tmpDir, "eval-conflict.json");
+    fs.writeFileSync(evalPayloadPath, JSON.stringify({ prNumber: 88 }), "utf8");
+    const { stageWorkflowPayload } = await loadEsm(
+      "stage-workflow-payload.mjs",
+    );
+    stageWorkflowPayload("unblock-stage-context", {
+      EVAL_PAYLOAD_FILE: evalPayloadPath,
+      UNBLOCK_PROMPT: "Unblock PR #88",
+      STALE_BASE_OUTCOME: "conflict",
+      STALE_BASE_MESSAGE: "Merge conflict in src/app.ts",
+      CONTEXT_DIR: conflictCtxDir,
+      PR_NUMBER: "88",
+      RUN_ATTEMPT: "1",
+      GITHUB_OUTPUT: path.join(tmpDir, "stage-out"),
+    });
+    const stagedPrompt = fs.readFileSync(
+      path.join(conflictCtxDir, "unblock-context.md"),
+      "utf8",
+    );
+    assert.match(stagedPrompt, /## Stale-base merge conflict/u);
+    assert.match(stagedPrompt, /Merge conflict in src\/app\.ts/u);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const wfDoc = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
+      "utf8",
+    ),
+  );
+  const resolveJob = wfDoc.jobs["resolve-unblock"];
+  const resolveSteps = resolveJob.steps;
+  const collectOpts = resolveSteps.find(({ id }) => id === "collect").with[
+    "options-json"
+  ];
+  for (const key of [
+    "failed-run-id",
+    "failed-head-sha",
+    "trigger-event",
+    "merge-group-base-sha",
+    "stale-base-sync",
+    "conflict-action",
+  ]) {
+    assert.ok(collectOpts.includes(`"${key}":`), `collect forwards ${key}`);
+  }
+  const syncStep = resolveSteps.find(({ id }) => id === "stale-base-sync");
+  assert.equal(syncStep.with.script, "unblock:sync-stale-base");
+  assert.equal(
+    syncStep.with["github-token"],
+    `${"$"}{{ steps.mint.outputs.token || github.token }}`,
+  );
+  assert.equal(
+    resolveSteps.find(({ id }) => id === "mint").with.activity,
+    "unblock",
+  );
+  assert.match(
+    resolveJob.outputs.eligible,
+    /steps\.stale-base-sync\.outcome != 'failure'/u,
+  );
+  assert.match(
+    resolveJob.outputs.eligible,
+    /steps\.mint\.outputs\.skip-status != 'skipped-kill-switch'/u,
+  );
+  assert.match(
+    resolveJob.outputs["eval-status"],
+    /steps\.stale-base-sync\.outcome == 'failure' && 'push-failed'/u,
+  );
+  const stageStep = resolveSteps.find(({ id }) => id === "stage-context");
+  assert.match(
+    stageStep.if,
+    /steps\.mint\.outputs\.skip-status != 'skipped-kill-switch'/u,
+  );
+  assert.equal(
+    stageStep.env.STALE_BASE_OUTCOME,
+    `${"$"}{{ steps.stale-base-sync.outputs.stale-base-outcome }}`,
+  );
+  assert.equal(
+    stageStep.env.STALE_BASE_MESSAGE,
+    `${"$"}{{ steps.stale-base-sync.outputs.stale-base-message }}`,
+  );
+  const publishMint = wfDoc.jobs["publish-unblock"].steps.find(
+    ({ id }) => id === "mint",
+  );
+  assert.match(
+    publishMint.if,
+    /needs\.resolve-unblock\.outputs\.should-escalate == 'true'/u,
+  );
+});

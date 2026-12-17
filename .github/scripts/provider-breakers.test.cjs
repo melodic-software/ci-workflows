@@ -209,7 +209,11 @@ const GATES = {
     jobs: { "triage-work-item": ENABLED, "apply-triage": ENABLED },
   },
   "unblock-pull-request.yml": {
-    steps: [STAGE_ON, "steps.evaluate.outputs.unblock-eligible == 'true'"],
+    steps: [
+      STAGE_ON,
+      "steps.evaluate.outputs.unblock-eligible == 'true'",
+      "steps.evaluate.outputs.unblock-eligible == 'true'",
+    ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
   },
 };

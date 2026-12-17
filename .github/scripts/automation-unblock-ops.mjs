@@ -242,6 +242,53 @@ export async function replyToResolvedThreads({
   }
 }
 
+export async function syncStaleBaseBranch({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const rawPlan = String(env.STALE_BASE_PLAN_JSON || "").trim();
+  if (!rawPlan) {
+    core.setOutput("stale-base-outcome", "skipped");
+    core.setOutput("stale-base-verdict", "proceed-to-agent");
+    core.setOutput("stale-base-commit-sha", "");
+    core.setOutput("stale-base-message", "");
+    return;
+  }
+  const plan = JSON.parse(rawPlan);
+  if (plan?.shouldMerge !== true) {
+    core.setOutput("stale-base-outcome", "skipped");
+    core.setOutput("stale-base-verdict", "proceed-to-agent");
+    core.setOutput("stale-base-commit-sha", "");
+    core.setOutput("stale-base-message", "");
+    return;
+  }
+  const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import(
+    "#automation-core"
+  );
+  const port = createOctokitBranchMergePort(github.rest.repos);
+  const { result, verdict } = await executeStaleBaseMerge({
+    plan,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    port,
+  });
+  core.setOutput("stale-base-outcome", result.outcome);
+  core.setOutput("stale-base-verdict", verdict.action);
+  core.setOutput(
+    "stale-base-commit-sha",
+    result.outcome === "merged" ? result.commitSha : "",
+  );
+  core.setOutput(
+    "stale-base-message",
+    result.outcome === "conflict" ? sanitizeFallback(result.message, 300) : "",
+  );
+  core.info(
+    `Stale-base merge (${plan.sourceRef} -> ${plan.targetBranch}): outcome=${result.outcome}, verdict=${verdict.action}`,
+  );
+}
+
 /** The new round marker, or the one `body` records when that round is higher. */
 function latestRoundMarker(
   body,
@@ -278,12 +325,35 @@ export async function stageUnblockPublish({
     env.PUSHED !== "true" &&
     !pushFailed &&
     !isMaxTurns;
+  const staleBaseVerdict = String(env.STALE_BASE_VERDICT || "").trim();
+  const staleBaseCommitSha = String(env.STALE_BASE_COMMIT_SHA || "").trim();
+  const staleBaseMessage = String(env.STALE_BASE_MESSAGE || "").trim();
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
   let escalationReason = "";
 
-  if (env.ARTIFACT_NAME) {
+  if (staleBaseVerdict === "exit-synced") {
+    status = "unblocked";
+    const shortSha = staleBaseCommitSha.slice(0, 7);
+    summary = shortSha
+      ? `Merged base branch into PR branch (${shortSha}); awaiting fresh CI from synchronize.`
+      : "Merged base branch into PR branch; awaiting fresh CI from synchronize.";
+  } else if (staleBaseVerdict === "exit-no-work") {
+    status = "skipped";
+    summary =
+      "PR branch is already up to date with base and no failing checks or unresolved threads remain.";
+  } else if (staleBaseVerdict === "escalate-conflict") {
+    status = "needs-human";
+    escalationReason = sanitizeFallback(
+      staleBaseMessage || "Merge conflict when syncing PR branch with base",
+      300,
+    );
+    summary =
+      "Automatic stale-base merge hit a merge conflict; human conflict resolution is required.";
+  } else if (env.ELIGIBLE !== "true" && status === "push-failed") {
+    summary = "Automatic stale-base merge failed before agent execution.";
+  } else if (env.ARTIFACT_NAME) {
     const filePath = path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME);
     if (fs.existsSync(filePath)) {
       const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -336,8 +406,15 @@ export async function stageUnblockPublish({
     }
   }
 
-  const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
-  const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
+  const isStaleBaseSilentExit =
+    staleBaseVerdict === "exit-synced" || staleBaseVerdict === "exit-no-work";
+  const isRoundPost =
+    !isStaleBaseSilentExit && env.ELIGIBLE === "true" && Boolean(env.MARKER);
+  const isEscalatePost =
+    !isStaleBaseSilentExit &&
+    !isRoundPost &&
+    (env.SHOULD_ESCALATE === "true" ||
+      staleBaseVerdict === "escalate-conflict");
   const shouldPost =
     Number.isInteger(prNumber) &&
     prNumber > 0 &&
@@ -419,7 +496,11 @@ export async function stageUnblockPublish({
           : "skip";
   const round = Number(env.ROUND || "0");
   const maxRounds = Number(env.MAX_ROUNDS || "3");
-  const headSha = (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12);
+  const effectiveHeadSha =
+    env.NEW_HEAD_SHA || staleBaseCommitSha || env.OLD_HEAD_SHA || "";
+  const headSha = effectiveHeadSha.slice(0, 12);
+  const effectivePushed =
+    env.PUSHED === "true" || staleBaseVerdict === "exit-synced";
   fs.writeFileSync(
     env.COMMENT_PAYLOAD,
     JSON.stringify({
@@ -457,10 +538,9 @@ export async function stageUnblockPublish({
       metrics: {
         unblockStatus: status,
         round: `${env.ROUND || "0"}/${env.MAX_ROUNDS || "3"}`,
-        pushed: env.PUSHED === "true",
+        pushed: effectivePushed,
         resolvedThreads: resolvedThreadCount,
-        headSha:
-          (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12) || "none",
+        headSha: headSha || "none",
       },
     }),
     "utf8",
