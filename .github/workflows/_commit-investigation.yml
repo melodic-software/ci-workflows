@@ -119,20 +119,12 @@ jobs:
       - name: Prune closed investigation branch
         id: prune
         if: ${{ inputs.run-prune == 'true' }}
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-automation-script
         env:
           INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: |
-            let pruned = 'false';
-            try {
-              await github.rest.git.deleteRef({ ...context.repo, ref: `heads/${process.env.INVESTIGATION_BRANCH}` });
-              pruned = 'true';
-            } catch (error) {
-              if (error.status !== 422 && error.status !== 404) throw error;
-            }
-            core.setOutput('pruned', pruned);
+          script: investigation:prune-branch
 
       - name: Download exploration output
         if: ${{ inputs.explore-artifact != '' }}

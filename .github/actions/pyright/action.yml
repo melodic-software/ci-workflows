@@ -51,8 +51,6 @@ runs:
           echo "::error::pyright: config path not found: $CONFIG"
           exit 2
         fi
-        # Pyright has no native GitHub-annotation output, so findings are plain
-        # text. read hits EOF without the -d '' delimiter, hence the `|| true`.
         warn=()
         if [[ "$WARNINGS_AS_ERRORS" == "true" ]]; then warn=(--warnings); fi
         paths=()

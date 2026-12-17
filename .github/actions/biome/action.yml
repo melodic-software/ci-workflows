@@ -61,8 +61,6 @@ runs:
           echo "::error::biome: config file not found: $CONFIG"
           exit 2
         fi
-        # -d '' takes the whole value so a multi-line input still splits; read hits
-        # EOF without finding that delimiter, hence the `|| true`.
         paths=()
         read -r -d '' -a paths <<<"$PATHS" || true
         npx --yes "@biomejs/biome@$VERSION" ci --config-path="$CONFIG" --error-on-warnings --reporter=github "${paths[@]}"

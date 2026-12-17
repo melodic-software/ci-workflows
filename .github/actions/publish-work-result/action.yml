@@ -99,12 +99,5 @@ runs:
         PUSH_WORK_RESULT: ${{ inputs.push-work-result }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const { publishWork } = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "publish.mjs")).href
-          );
-          const issueToken = (process.env.ISSUE_TOKEN || "").trim();
-          const issueGithub = issueToken ? getOctokit(issueToken) : github;
-          await publishWork({ github, issueGithub, context, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "publish.mjs")).href)).publishWorkFromAction({ github, getOctokit, context, core, env: process.env });

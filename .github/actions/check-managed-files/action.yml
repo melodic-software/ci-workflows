@@ -78,22 +78,9 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const { dependabotMode } = require(`${process.env.ACTION_PATH}/sync-commits.cjs`);
-          const mode = await dependabotMode({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            headSha: process.env.HEAD_SHA,
-          });
-          core.setOutput("mode", mode);
-          core.info(`managed-files-guard mode: ${mode}`);
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runDependabotModeStep({ github, context, core, env: process.env });
 
-    # actions/github-script rather than `gh api`: a self-hosted runner image is not guaranteed
-    # to ship the gh CLI. https://docs.github.com/en/actions/concepts/runners/self-hosted-runners
     - name: Verify sync PR commits
       if: steps.mode.outputs.mode == 'sync'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -103,17 +90,8 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const verify = require(`${process.env.ACTION_PATH}/sync-commits.cjs`);
-          await verify({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            headSha: process.env.HEAD_SHA,
-          });
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runVerifySyncCommitsStep({ github, context, core, env: process.env });
 
     - name: List the pull request's changed files
       id: files
@@ -124,20 +102,8 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const fs = require("node:fs");
-          const path = require("node:path");
-          const { writePullPaths } = require(`${process.env.ACTION_PATH}/pull-files.cjs`);
-          const file = await writePullPaths({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            dir: fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "managed-files-guard-")),
-          });
-          core.setOutput("paths-file", file);
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runWritePullPathsStep({ github, context, core, env: process.env });
 
     - name: Check out the repository under check
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && steps.files.outputs.paths-file == ''
@@ -162,12 +128,8 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          const path = require("node:path");
-          const { runMergeGroupStep } = require(
-            path.join(process.env.ACTION_PATH, "check.cjs"),
-          );
-          await runMergeGroupStep({ github, context, core, env: process.env });
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runMergeGroupStep({ github, context, core, env: process.env });
 
     - name: Check out standards manifest source
       if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'

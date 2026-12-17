@@ -31,8 +31,6 @@ runs:
         dotnet-version: ${{ inputs.dotnet-version }}
 
     - name: Require a .NET SDK version
-      # With no version and no global.json, setup-dotnet uses the runner's latest SDK:
-      # https://github.com/actions/setup-dotnet#readme
       if: steps.setup-dotnet.outputs.dotnet-version == ''
       shell: bash
       run: |

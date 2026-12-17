@@ -59,8 +59,6 @@ runs:
         restore-keys: |
           ${{ steps.key.outputs.restore-prefix }}
 
-    # Save from the default branch only: every ref restores its entries, a PR ref's serve that ref alone
-    # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
     - name: Save shared check tool cache
       if: >-
         inputs.mode == 'save'
