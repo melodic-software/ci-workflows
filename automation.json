@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "compute": {
     "agentRunner": "ubuntu-24.04",
-    "controlRunner": "ubuntu-24.04",
+    "controlRunner": "ubuntu-slim",
     "tokenBrokerRunner": "ubuntu-slim"
   },
   "checks": {
@@ -43,7 +43,7 @@
       "cantFailTests": "error",
       "banEnvScripts": "error",
       "maxIfOperators": 4,
-      "maxWorkflowInputs": 44,
+      "maxWorkflowInputs": 45,
       "maxWorkflowInputsByFile": {
         ".github/workflows/merge-pull-request.yml": 13
       },

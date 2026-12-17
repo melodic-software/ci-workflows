@@ -4,8 +4,8 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -166,7 +166,7 @@ test("run-checks.yml consolidates checks into a single job of composite steps", 
   );
 });
 
-test("run-checks.yml downloads standards before every check that reads it", () => {
+test("run-checks.yml downloads standards before every check that reads it", async () => {
   const { steps } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   ).jobs["run-checks"];
@@ -195,65 +195,62 @@ test("run-checks.yml downloads standards before every check that reads it", () =
     ["max_file_lines", "static_analysis"],
     "checks that start their own download are found",
   );
-  const gate = steps.find((s) => s.id === "standards");
-  assert.ok(gate, "the standards gate step exists");
+  const gate = steps.find((s) => s.id === "opts");
+  assert.ok(gate, "the resolve-run-checks-options step exists");
+  assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
   assert.match(
     steps[downloadAt].if,
-    /^\$\{\{ steps\.standards\.outputs\.needed == 'true' \}\}$/u,
+    /^\$\{\{ steps\.opts\.outputs\.needs-standards == 'true' \}\}$/u,
   );
   assert.ok(steps.indexOf(gate) < downloadAt);
+  const { STANDARDS_READING_CHECKS } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
+    ).href
+  );
   const needPreWarm = readers.filter((step) => !downloadsItself(step));
   assert.ok(
     needPreWarm.length >= 7,
     "the checks that read standards are found",
   );
   for (const { name, if: condition } of needPreWarm) {
-    const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
-    assert.ok(match, `${name} names no input in its condition`);
-    const [, input] = match;
-    assert.match(
-      gate.env.CHECKS,
-      new RegExp(`\\binputs\\.${input}(?![\\w-])`, "u"),
-      name,
+    const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(
+      condition ?? "",
+    );
+    assert.ok(match, `${name} names no resolved option in its condition`);
+    const [, optionName] = match;
+    assert.ok(
+      STANDARDS_READING_CHECKS.includes(optionName),
+      `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
     );
   }
 });
 
-test("run-checks.yml pre-warms standards exactly when a check that reads it is on", () => {
-  const { steps } = parseWorkflow(
-    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
-  ).jobs["run-checks"];
-  const gate = steps.find((s) => s.id === "standards");
-  assert.ok(gate, "the standards gate step exists");
-  assert.equal(gate.shell, "bash");
-  const inputs = [
-    ...gate.env.CHECKS.matchAll(/\$\{\{ inputs\.([a-z-]+) \}\}/gu),
-  ].map(([, name]) => name);
-  assert.ok(inputs.length >= 7, gate.env.CHECKS);
+test("run-checks.yml pre-warms standards exactly when a check that reads it is on", async () => {
+  const { resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
+    ).href
+  );
+  assert.ok(STANDARDS_READING_CHECKS.length >= 7);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "standards-gate-"));
+  const allOff = Object.fromEntries(
+    STANDARDS_READING_CHECKS.map((name) => [name, false]),
+  );
   const needed = (on) => {
-    const output = path.join(dir, "output");
-    fs.writeFileSync(output, "");
-    const result = spawnSync("bash", ["-c", gate.run], {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: output,
-        CHECKS: gate.env.CHECKS.replace(
-          /\$\{\{ inputs\.([a-z-]+) \}\}/gu,
-          (_, name) => String(on.has(name)),
-        ),
-      },
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 0, result.stderr);
-    return fs.readFileSync(output, "utf8");
+    const opts = { ...allOff };
+    for (const name of on) opts[name] = true;
+    return resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify(opts),
+    })["needs-standards"];
   };
   try {
-    assert.equal(needed(new Set()), "needed=false\n");
-    for (const name of inputs) {
-      assert.equal(needed(new Set([name])), "needed=true\n", name);
+    assert.equal(needed(new Set()), "false");
+    for (const name of STANDARDS_READING_CHECKS) {
+      assert.equal(needed(new Set([name])), "true", name);
     }
-    assert.equal(needed(new Set(inputs)), "needed=true\n");
+    assert.equal(needed(new Set(STANDARDS_READING_CHECKS)), "true");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -377,12 +374,21 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
     "run-checks.yml must stay within maxWorkflowLines (500)",
   );
   const doc = parseWorkflow(raw);
+  assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
+  assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
   const steps = doc.jobs["run-checks"].steps;
+  const opts = steps.find((step) => step.id === "opts");
+  assert.ok(opts, "opts step must exist");
+  assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
   const sa = steps.find((step) => step.id === "static_analysis");
   assert.ok(sa, "static_analysis step must exist");
   assert.equal(
     sa.with.tools,
     "osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
+  );
+  assert.equal(
+    sa.with["options-json"],
+    `\${{ steps.opts.outputs.static-analysis-options-json }}`,
   );
   assert.equal(sa.env.CONFIG_PATH, `\${{ inputs.config-path }}`);
   assert.equal(
