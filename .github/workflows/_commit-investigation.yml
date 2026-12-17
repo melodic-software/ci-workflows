@@ -86,14 +86,11 @@ jobs:
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
     steps:
       - name: Reject deprecated prototype trigger
+        if: ${{ inputs.command-label == 'needs-prototype' }}
         shell: bash
-        env:
-          COMMAND_LABEL: ${{ inputs.command-label }}
         run: |
-          if [[ "$COMMAND_LABEL" == "needs-prototype" ]]; then
-            echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
-            exit 1
-          fi
+          echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
+          exit 1
 
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

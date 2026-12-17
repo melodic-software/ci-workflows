@@ -262,31 +262,31 @@ jobs:
       - parallel:
           - name: Lint comments added by the change
             id: comment_lint
-            if: ${{ inputs.comment-lint && fromJSON(steps.detect.outputs.results || '{}')['comment-lint'] != 'false' }}
+            if: ${{ inputs.comment-lint && !contains(steps.detect.outputs.skipped, ',comment-lint,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-comment-lint
           - name: Spell-check
             id: typos
-            if: ${{ inputs.typos && fromJSON(steps.detect.outputs.results || '{}')['typos'] != 'false' }}
+            if: ${{ inputs.typos && !contains(steps.detect.outputs.skipped, ',typos,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/typos
           - name: Scan for secrets
             id: gitleaks
-            if: ${{ inputs.gitleaks && fromJSON(steps.detect.outputs.results || '{}')['gitleaks'] != 'false' }}
+            if: ${{ inputs.gitleaks && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/gitleaks
           - name: Check editorconfig conformance
             id: editorconfig
-            if: ${{ inputs.editorconfig && fromJSON(steps.detect.outputs.results || '{}')['editorconfig'] != 'false' }}
+            if: ${{ inputs.editorconfig && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
           - name: Lint shell scripts
             id: shellcheck
-            if: ${{ inputs.shellcheck && fromJSON(steps.detect.outputs.results || '{}')['shellcheck'] != 'false' }}
+            if: ${{ inputs.shellcheck && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/shellcheck
@@ -304,31 +304,31 @@ jobs:
             uses: $/.github/actions/check-yaml-format
           - name: Verify shebang files are executable
             id: exec_bit
-            if: ${{ inputs.exec-bit && fromJSON(steps.detect.outputs.results || '{}')['exec-bit'] != 'false' }}
+            if: ${{ inputs.exec-bit && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
             continue-on-error: true
             uses: $/.github/actions/check-exec-bit
           - name: Check for machine-specific paths
             id: machine_specific_paths
-            if: ${{ inputs.machine-specific-paths && fromJSON(steps.detect.outputs.results || '{}')['machine-specific-paths'] != 'false' }}
+            if: ${{ inputs.machine-specific-paths && !contains(steps.detect.outputs.skipped, ',machine-specific-paths,') }}
             continue-on-error: true
             uses: $/.github/actions/check-machine-paths
             with:
               exclude: ${{ inputs.machine-specific-paths-exclude }}
           - name: Check index-level EOL drift
             id: eol_renormalize
-            if: ${{ inputs.eol-renormalize && fromJSON(steps.detect.outputs.results || '{}')['eol-renormalize'] != 'false' }}
+            if: ${{ inputs.eol-renormalize && !contains(steps.detect.outputs.skipped, ',eol-renormalize,') }}
             continue-on-error: true
             uses: $/.github/actions/check-line-endings
           - name: Scan comment hygiene
             id: comment_hygiene
-            if: ${{ inputs.comment-hygiene && fromJSON(steps.detect.outputs.results || '{}')['comment-hygiene'] != 'false' }}
+            if: ${{ inputs.comment-hygiene && !contains(steps.detect.outputs.skipped, ',comment-hygiene,') }}
             continue-on-error: true
             uses: $/.github/actions/check-comment-markers
             with:
               exclude: ${{ inputs.comment-hygiene-exclude }}
           - name: Validate against JSON schema
             id: check_jsonschema
-            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && fromJSON(steps.detect.outputs.results || '{}')['check-jsonschema'] != 'false' }}
+            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-jsonschema
@@ -337,7 +337,7 @@ jobs:
               builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
       - name: Check max file lines policy
         id: max_file_lines
-        if: ${{ inputs.max-file-lines && fromJSON(steps.detect.outputs.results || '{}')['max-file-lines'] != 'false' }}
+        if: ${{ inputs.max-file-lines && !contains(steps.detect.outputs.skipped, ',max-file-lines,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-max-file-lines
@@ -346,7 +346,7 @@ jobs:
           strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
       - name: Check policy ratchets
         id: policy_ratchets
-        if: ${{ inputs.policy-ratchets && fromJSON(steps.detect.outputs.results || '{}')['policy-ratchets'] != 'false' }}
+        if: ${{ inputs.policy-ratchets && !contains(steps.detect.outputs.skipped, ',policy-ratchets,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-policy-ratchets
@@ -355,7 +355,7 @@ jobs:
           mode: ${{ inputs.policy-ratchets-mode }}
       - name: Lint markdown
         id: markdown
-        if: ${{ inputs.markdown && fromJSON(steps.detect.outputs.results || '{}')['markdown'] != 'false' }}
+        if: ${{ inputs.markdown && !contains(steps.detect.outputs.skipped, ',markdown,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/markdownlint
@@ -363,7 +363,7 @@ jobs:
           globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
       - name: Check links and anchors offline
         id: lychee_offline
-        if: ${{ inputs.lychee-offline && fromJSON(steps.detect.outputs.results || '{}')['lychee-offline'] != 'false' }}
+        if: ${{ inputs.lychee-offline && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/lychee-offline

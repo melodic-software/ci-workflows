@@ -97,13 +97,4 @@ runs:
         STANDARDS_REF: ${{ inputs.standards-ref }}
         EXCLUDE: ${{ inputs.exclude }}
         FORMAT: ${{ inputs.format }}
-      run: |
-        set -euo pipefail
-        source "$GITHUB_ACTION_PATH/../download-standards/lib.sh"
-        CONFIG="$(standards_config "$CONFIG" .editorconfig-checker.json .editorconfig-checker.json)"
-        args=(-config "$CONFIG")
-        if [[ -n "${EXCLUDE// }" ]]; then args+=(-exclude "$EXCLUDE"); fi
-        if [[ -n "${FORMAT// }" ]]; then args+=(-format "$FORMAT"); fi
-        paths=()
-        read -r -d '' -a paths <<<"$PATHS" || true
-        editorconfig-checker "${args[@]}" "${paths[@]}"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
