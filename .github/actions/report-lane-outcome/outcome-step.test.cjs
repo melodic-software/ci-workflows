@@ -28,10 +28,24 @@ const actionSource = fs.readFileSync(
 );
 
 function stepScript() {
-  const marker = "        script: |\n";
-  const start = actionSource.indexOf(marker);
+  const markers = [
+    "        script: |-\n",
+    "        script: |\n",
+    "        script: >-\n",
+    "        script: >\n",
+  ];
+  let start = -1;
+  let markerLen = 0;
+  for (const marker of markers) {
+    const idx = actionSource.indexOf(marker);
+    if (idx !== -1) {
+      start = idx;
+      markerLen = marker.length;
+      break;
+    }
+  }
   assert.notEqual(start, -1, "the outcome step must carry a literal script");
-  const body = actionSource.slice(start + marker.length);
+  const body = actionSource.slice(start + markerLen);
   return body
     .split("\n")
     .map((line) => {
