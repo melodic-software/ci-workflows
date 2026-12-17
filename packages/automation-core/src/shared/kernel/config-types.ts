@@ -112,10 +112,68 @@ export interface StaticAnalysisChecksConfig {
     | undefined;
 }
 
+export type StringOrStringArray = string | readonly string[];
+
+export interface RunChecksConfig {
+  readonly timeoutMinutes?: number | undefined;
+  readonly typos?: boolean | undefined;
+  readonly gitleaks?: boolean | undefined;
+  readonly editorconfig?: boolean | undefined;
+  readonly markdown?: boolean | undefined;
+  readonly markdownGlobs?: StringOrStringArray | undefined;
+  readonly markdownExtraGlobs?: StringOrStringArray | undefined;
+  readonly shellcheck?: boolean | undefined;
+  readonly shellGlobs?: StringOrStringArray | undefined;
+  readonly shellExtraExcludeCodes?: string | undefined;
+  readonly actionlint?: boolean | undefined;
+  readonly yamlfmt?: boolean | undefined;
+  readonly execBit?: boolean | undefined;
+  readonly machineSpecificPaths?: boolean | undefined;
+  readonly machineSpecificPathsExclude?: string | undefined;
+  readonly eolRenormalize?: boolean | undefined;
+  readonly commentHygiene?: boolean | undefined;
+  readonly commentHygieneExclude?: string | undefined;
+  readonly commentLint?: boolean | undefined;
+  readonly lycheeOffline?: boolean | undefined;
+  readonly lycheeOfflineExclude?: string | undefined;
+  readonly checkJsonschema?: boolean | undefined;
+  readonly checkJsonschemaFiles?: string | undefined;
+  readonly checkJsonschemaBuiltinSchema?: string | undefined;
+  readonly maxFileLines?: boolean | undefined;
+  readonly maxFileLinesMode?: StaticAnalysisMode | undefined;
+  readonly maxFileLinesStrictRatchet?: boolean | undefined;
+  readonly policyRatchets?: boolean | undefined;
+  readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
+  readonly osvScanner?: boolean | undefined;
+  readonly osvScannerMode?: StaticAnalysisMode | undefined;
+  readonly biome?: boolean | undefined;
+  readonly biomeMode?: StaticAnalysisMode | undefined;
+  readonly biomeIncludePlugins?: boolean | undefined;
+  readonly ruff?: boolean | undefined;
+  readonly ruffMode?: StaticAnalysisMode | undefined;
+  readonly golangci?: boolean | undefined;
+  readonly golangciMode?: StaticAnalysisMode | undefined;
+  readonly knip?: boolean | undefined;
+  readonly knipMode?: StaticAnalysisMode | undefined;
+  readonly vulture?: boolean | undefined;
+  readonly vultureMode?: StaticAnalysisMode | undefined;
+  readonly astGrep?: boolean | undefined;
+  readonly astGrepMode?: StaticAnalysisMode | undefined;
+  readonly ty?: boolean | undefined;
+  readonly tyMode?: StaticAnalysisMode | undefined;
+  readonly hadolint?: boolean | undefined;
+  readonly hadolintMode?: StaticAnalysisMode | undefined;
+  readonly yamllint?: boolean | undefined;
+  readonly yamllintMode?: StaticAnalysisMode | undefined;
+  readonly tombi?: boolean | undefined;
+  readonly tombiMode?: StaticAnalysisMode | undefined;
+}
+
 export interface ChecksConfig {
   readonly languages: readonly string[];
   readonly tools: readonly string[];
   readonly staticAnalysis?: StaticAnalysisChecksConfig | undefined;
+  readonly runChecks?: RunChecksConfig | undefined;
   readonly affectedTestCommand?: string | undefined;
   readonly mutation?: MutationTestingConfig | undefined;
   readonly mutationTesting?: MutationTestingConfig | undefined;

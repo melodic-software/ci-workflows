@@ -837,6 +837,28 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     assert.match(probeText, /^needs-uv=false$/mu);
     assert.match(probeText, /^needs-golangci=false$/mu);
     assert.match(probeText, /^needs-hadolint=false$/mu);
+
+    const overrideOut = path.join(dir, "probe-override");
+    fs.writeFileSync(overrideOut, "", "utf8");
+    execFileSync("bash", [probeScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+        GITHUB_OUTPUT: overrideOut,
+        TOOLS_LIST: "ty,hadolint,yamllint,tombi",
+        CONFIG_PATH: "automation.json",
+        OPTIONS_JSON: JSON.stringify({
+          "ty-enabled": "true",
+          "hadolint-enabled": "false",
+          "yamllint-enabled": "false",
+          "tombi-enabled": "false",
+        }),
+      },
+    });
+    const overrideText = fs.readFileSync(overrideOut, "utf8");
+    assert.match(overrideText, /^needs-standards=true$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

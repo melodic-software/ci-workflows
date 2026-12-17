@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -32,10 +33,6 @@ const DOTFILES_EXTRA = [
 ].join(" ");
 
 assert.ok(markdownStep !== undefined, "run-checks.yml has no markdown step");
-
-function forwardedGlobs(extra) {
-  return extra === "" ? BASE_GLOB : `${BASE_GLOB} ${extra}`;
-}
 
 function wordSplit(value) {
   const readLine = /^read -r -d '' -a globs <<<"\$GLOBS" \|\| true$/mu.exec(
@@ -92,22 +89,47 @@ test("the markdown, link and static-analysis checks run after the parallel group
   }
 });
 
-test("the markdown step forwards globs and repeats the composite default", () => {
+async function loadResolveOptions() {
+  const mod = await import(
+    pathToFileURL(
+      path.join(
+        repoRoot,
+        ".github",
+        "actions",
+        "resolve-run-checks-options",
+        "resolve.ts",
+      ),
+    ).href
+  );
+  return mod.resolveRunChecksOptions;
+}
+
+test("the markdown step forwards resolved globs and repeats the composite default", () => {
   assert.equal(markdownAction.inputs.globs.default, BASE_GLOB);
   assert.equal(
     markdownStep.with.globs,
-    `\${{ case(inputs.markdown-extra-globs == '', '${BASE_GLOB}', format('${BASE_GLOB} {0}', inputs.markdown-extra-globs)) }}`,
+    `\${{ steps.opts.outputs.markdown-globs }}`,
   );
 });
 
-test("an empty extra value resolves to the composite default only", () => {
-  const forwarded = forwardedGlobs("");
+test("an empty extra value resolves to the composite default only", async () => {
+  const resolveRunChecksOptions = await loadResolveOptions();
+  const forwarded = resolveRunChecksOptions({
+    rootDir: repoRoot,
+    legacyInputsJson: JSON.stringify({ "markdown-extra-globs": "" }),
+  })["markdown-globs"];
   assert.equal(forwarded, BASE_GLOB);
   assert.deepEqual(wordSplit(forwarded), [BASE_GLOB]);
 });
 
-test("dotfiles template paths are appended after the composite default", () => {
-  const forwarded = forwardedGlobs(DOTFILES_EXTRA);
+test("dotfiles template paths are appended after the composite default", async () => {
+  const resolveRunChecksOptions = await loadResolveOptions();
+  const forwarded = resolveRunChecksOptions({
+    rootDir: repoRoot,
+    legacyInputsJson: JSON.stringify({
+      "markdown-extra-globs": DOTFILES_EXTRA,
+    }),
+  })["markdown-globs"];
   assert.equal(forwarded, `${BASE_GLOB} ${DOTFILES_EXTRA}`);
   assert.deepEqual(wordSplit(forwarded), [
     BASE_GLOB,

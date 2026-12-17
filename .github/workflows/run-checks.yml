@@ -175,6 +175,10 @@ on:
         description: Enforcement mode for `ast-grep`.
         type: string
         default: auto
+      options-json:
+        description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`; overridden by explicit non-default legacy inputs).
+        type: string
+        default: '{}'
       traceparent:
         description: Optional incoming W3C `traceparent`.
         type: string
@@ -207,12 +211,6 @@ jobs:
       outcome: ${{ steps.outcome.outputs.outcome }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}
     steps:
-      - name: Validate input combination
-        id: configuration
-        if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files == '' }}
-        continue-on-error: true
-        shell: bash
-        run: echo "check-jsonschema is enabled but check-jsonschema-files is empty." >&2 && exit 1
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -222,6 +220,19 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
+      - name: Resolve check options
+        id: opts
+        uses: $/.github/actions/resolve-run-checks-options
+        with:
+          config-path: ${{ inputs.config-path }}
+          options-json: ${{ inputs.options-json }}
+          legacy-inputs-json: ${{ toJSON(inputs) }}
+      - name: Validate input combination
+        id: configuration
+        if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files == '' }}
+        continue-on-error: true
+        shell: bash
+        run: echo "check-jsonschema is enabled but check-jsonschema-files is empty." >&2 && exit 1
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -242,133 +253,122 @@ jobs:
         uses: $/.github/actions/setup-check-tool-cache
         with:
           mode: restore
-      - name: Decide whether checks read standards
-        id: standards
-        shell: bash
-        env:
-          CHECKS: ${{ inputs.typos }} ${{ inputs.gitleaks }} ${{ inputs.editorconfig }} ${{ inputs.markdown }} ${{ inputs.shellcheck }} ${{ inputs.actionlint }} ${{ inputs.lychee-offline }} ${{ inputs.max-file-lines }} ${{ inputs.biome }} ${{ inputs.ruff }} ${{ inputs.golangci }} ${{ inputs.ast-grep }}
-        run: if [[ " $CHECKS " == *" true "* ]]; then echo needed=true; else echo needed=false; fi >> "$GITHUB_OUTPUT"
       - name: Pre-warm standards checkout for linters
-        if: ${{ steps.standards.outputs.needed == 'true' }}
+        if: ${{ steps.opts.outputs.needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
-      - name: Resolve yamlfmt opt-in from automation config
-        id: yamlfmt_opt_in
-        uses: $/.github/actions/run-automation-script
-        env:
-          CONFIG_PATH: ${{ inputs.config-path }}
-        with:
-          runner: bash
-          script: stage-workflow-payload:yamlfmt-opt-in
       - parallel:
           - name: Lint comments added by the change
             id: comment_lint
-            if: ${{ inputs.comment-lint && !contains(steps.detect.outputs.skipped, ',comment-lint,') }}
+            if: ${{ steps.opts.outputs.comment-lint == 'true' && !contains(steps.detect.outputs.skipped, ',comment-lint,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-comment-lint
           - name: Spell-check
             id: typos
-            if: ${{ inputs.typos && !contains(steps.detect.outputs.skipped, ',typos,') }}
+            if: ${{ steps.opts.outputs.typos == 'true' && !contains(steps.detect.outputs.skipped, ',typos,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/typos
           - name: Scan for secrets
             id: gitleaks
-            if: ${{ inputs.gitleaks && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
+            if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/gitleaks
           - name: Check editorconfig conformance
             id: editorconfig
-            if: ${{ inputs.editorconfig && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
+            if: ${{ steps.opts.outputs.editorconfig == 'true' && !contains(steps.detect.outputs.skipped, ',editorconfig,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
           - name: Lint shell scripts
             id: shellcheck
-            if: ${{ inputs.shellcheck && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
+            if: ${{ steps.opts.outputs.shellcheck == 'true' && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/shellcheck
+            with:
+              extra-globs: ${{ steps.opts.outputs.shell-globs }}
+              extra-exclude-codes: ${{ steps.opts.outputs.shell-extra-exclude-codes }}
           - name: Lint workflows
             id: actionlint
-            if: ${{ inputs.actionlint && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
+            if: ${{ steps.opts.outputs.actionlint == 'true' && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/actionlint
           - name: Check YAML formatting
             id: yamlfmt
-            if: ${{ inputs.actionlint && steps.yamlfmt_opt_in.outputs.enabled == 'true' && !contains(steps.detect.outputs.skipped, ',yamlfmt,') && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
+            if: ${{ steps.opts.outputs.actionlint == 'true' && steps.opts.outputs.yamlfmt == 'true' && !contains(steps.detect.outputs.skipped, ',yamlfmt,') && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-yaml-format
           - name: Verify shebang files are executable
             id: exec_bit
-            if: ${{ inputs.exec-bit && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
+            if: ${{ steps.opts.outputs.exec-bit == 'true' && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
             continue-on-error: true
             uses: $/.github/actions/check-exec-bit
           - name: Check for machine-specific paths
             id: machine_specific_paths
-            if: ${{ inputs.machine-specific-paths && !contains(steps.detect.outputs.skipped, ',machine-specific-paths,') }}
+            if: ${{ steps.opts.outputs.machine-specific-paths == 'true' && !contains(steps.detect.outputs.skipped, ',machine-specific-paths,') }}
             continue-on-error: true
             uses: $/.github/actions/check-machine-paths
             with:
-              exclude: ${{ inputs.machine-specific-paths-exclude }}
+              exclude: ${{ steps.opts.outputs.machine-specific-paths-exclude }}
           - name: Check index-level EOL drift
             id: eol_renormalize
-            if: ${{ inputs.eol-renormalize && !contains(steps.detect.outputs.skipped, ',eol-renormalize,') }}
+            if: ${{ steps.opts.outputs.eol-renormalize == 'true' && !contains(steps.detect.outputs.skipped, ',eol-renormalize,') }}
             continue-on-error: true
             uses: $/.github/actions/check-line-endings
           - name: Scan comment hygiene
             id: comment_hygiene
-            if: ${{ inputs.comment-hygiene && !contains(steps.detect.outputs.skipped, ',comment-hygiene,') }}
+            if: ${{ steps.opts.outputs.comment-hygiene == 'true' && !contains(steps.detect.outputs.skipped, ',comment-hygiene,') }}
             continue-on-error: true
             uses: $/.github/actions/check-comment-markers
             with:
-              exclude: ${{ inputs.comment-hygiene-exclude }}
+              exclude: ${{ steps.opts.outputs.comment-hygiene-exclude }}
           - name: Validate against JSON schema
             id: check_jsonschema
-            if: ${{ inputs.check-jsonschema && inputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
+            if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files != '' && !contains(steps.detect.outputs.skipped, ',check-jsonschema,') }}
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-jsonschema
             with:
-              files: ${{ inputs.check-jsonschema-files }}
-              builtin-schema: ${{ inputs.check-jsonschema-builtin-schema }}
+              files: ${{ steps.opts.outputs.check-jsonschema-files }}
+              builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
       - name: Check max file lines policy
         id: max_file_lines
-        if: ${{ inputs.max-file-lines && !contains(steps.detect.outputs.skipped, ',max-file-lines,') }}
+        if: ${{ steps.opts.outputs.max-file-lines == 'true' && !contains(steps.detect.outputs.skipped, ',max-file-lines,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-max-file-lines
         with:
-          mode: ${{ inputs.max-file-lines-mode }}
-          strict-ratchet: ${{ inputs.max-file-lines-strict-ratchet && 'true' || 'false' }}
+          mode: ${{ steps.opts.outputs.max-file-lines-mode }}
+          strict-ratchet: ${{ steps.opts.outputs.max-file-lines-strict-ratchet }}
       - name: Check policy ratchets
         id: policy_ratchets
-        if: ${{ inputs.policy-ratchets && !contains(steps.detect.outputs.skipped, ',policy-ratchets,') }}
+        if: ${{ steps.opts.outputs.policy-ratchets == 'true' && !contains(steps.detect.outputs.skipped, ',policy-ratchets,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-policy-ratchets
         with:
           config-path: ${{ inputs.config-path }}
-          mode: ${{ inputs.policy-ratchets-mode }}
+          mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
       - name: Lint markdown
         id: markdown
-        if: ${{ inputs.markdown && !contains(steps.detect.outputs.skipped, ',markdown,') }}
+        if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/markdownlint
         with:
-          globs: ${{ case(inputs.markdown-extra-globs == '', '**/*.md', format('**/*.md {0}', inputs.markdown-extra-globs)) }}
+          globs: ${{ steps.opts.outputs.markdown-globs }}
       - name: Check links and anchors offline
         id: lychee_offline
-        if: ${{ inputs.lychee-offline && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
+        if: ${{ steps.opts.outputs.lychee-offline == 'true' && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/lychee-offline
         with:
-          exclude: ${{ inputs.lychee-offline-exclude }}
+          exclude: ${{ steps.opts.outputs.lychee-offline-exclude }}
       - name: Run static-analysis ratchets
         id: static_analysis
         if: ${{ !cancelled() }}
@@ -380,21 +380,7 @@ jobs:
           DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
         with:
           tools: osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi
-          osv-scanner-enabled: ${{ inputs.osv-scanner && 'true' || 'false' }}
-          osv-scanner-mode: ${{ inputs.osv-scanner-mode }}
-          biome-enabled: ${{ inputs.biome && 'true' || 'false' }}
-          biome-mode: ${{ inputs.biome-mode }}
-          include-plugins: ${{ inputs.biome-include-plugins && 'true' || 'false' }}
-          ruff-enabled: ${{ inputs.ruff && 'true' || 'false' }}
-          ruff-mode: ${{ inputs.ruff-mode }}
-          golangci-enabled: ${{ inputs.golangci && 'true' || 'false' }}
-          golangci-mode: ${{ inputs.golangci-mode }}
-          knip-enabled: ${{ inputs.knip && 'true' || 'false' }}
-          knip-mode: ${{ inputs.knip-mode }}
-          vulture-enabled: ${{ inputs.vulture && 'true' || 'false' }}
-          vulture-mode: ${{ inputs.vulture-mode }}
-          ast-grep-enabled: ${{ inputs.ast-grep && 'true' || 'false' }}
-          ast-grep-mode: ${{ inputs.ast-grep-mode }}
+          options-json: ${{ steps.opts.outputs.static-analysis-options-json }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}

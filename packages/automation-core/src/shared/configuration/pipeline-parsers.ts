@@ -1,6 +1,7 @@
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRatchetConfig } from "./ratchet-parsers.ts";
+import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
 import type {
   PipelineExecutionMode,
@@ -162,6 +163,7 @@ export function parseChecksConfig(
     raw.staticAnalysis,
     rejections,
   );
+  const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const affectedTestCommand = readOptionalString(
     raw,
     "affectedTestCommand",
@@ -190,6 +192,7 @@ export function parseChecksConfig(
     languages,
     tools,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
+    ...(runChecks === undefined ? {} : { runChecks }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(mutation === undefined ? {} : { mutation }),
     ...(mutationTesting === undefined ? {} : { mutationTesting }),

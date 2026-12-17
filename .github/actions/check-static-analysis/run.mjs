@@ -11,7 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
-import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+import {
+  mergeActionOptions,
+  parseOptionsObject,
+} from "../../scripts/merge-action-options.mts";
 
 import { checkAstGrep } from "./tools/ast-grep.mjs";
 import { checkBiome } from "./tools/biome.mjs";
@@ -195,20 +198,42 @@ function buildExecutionErrorResult(tool, mode, error) {
   };
 }
 
+function parseExplicitOptionsKeys(env) {
+  const raw = (env?.OPTIONS_JSON ?? "").trim();
+  if (raw === "" || raw === "{}") return new Set();
+  const parsed = parseOptionsObject(raw, "options-json");
+  const keys = new Set();
+  for (const [key, value] of Object.entries(parsed)) {
+    if (value !== undefined && value !== null) keys.add(key);
+  }
+  return keys;
+}
+
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
   const ratchetCfg = shared.ratchetDoc[tool] ?? {};
   const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
+  const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
+    ? normalizeModeValue(
+        shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
+      )
+    : undefined;
   const mode =
     normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
+    explicitOptionMode ??
     autoToolCfg.mode ??
     ratchetCfg.mode ??
     normalizeExplicitMode(shared.opts.mode) ??
     shared.automationCfg.mode ??
     "auto";
+  const explicitIncludePlugins =
+    shared.explicitKeys.has("biome-include-plugins") ||
+    shared.explicitKeys.has("include-plugins");
   const includePlugins =
-    tool === "biome" && typeof autoToolCfg.includePlugins === "boolean"
+    tool === "biome" &&
+    !explicitIncludePlugins &&
+    typeof autoToolCfg.includePlugins === "boolean"
       ? shared.includePlugins && autoToolCfg.includePlugins
       : shared.includePlugins;
   try {
@@ -243,11 +268,16 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
     opts.configPath,
   );
   const detectResults = parseDetectResults(opts.detectResults);
+  const explicitKeys = parseExplicitOptionsKeys(env);
   return requestedTools.filter((tool) => {
-    if (env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] === "false") {
+    const envEnabled = env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`];
+    if (envEnabled === "false") {
       return false;
     }
     if (String(detectResults[tool]) === "false") return false;
+    if (explicitKeys.has(`${tool}-enabled`) && envEnabled === "true") {
+      return true;
+    }
     const configured = automationCfg.tools[tool];
     if (configured && "enabled" in configured && !configured.enabled) {
       return false;
@@ -284,6 +314,7 @@ export function runStaticAnalysisBatch(opts) {
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins =
     typeof opts.includePlugins !== "boolean" || opts.includePlugins;
+  const explicitKeys = parseExplicitOptionsKeys(env);
 
   /** @type {Record<string, any>} */
   const resultsByTool = {};
@@ -298,6 +329,7 @@ export function runStaticAnalysisBatch(opts) {
       snapshot,
       standardsDir,
       includePlugins,
+      explicitKeys,
     });
     resultsByTool[tool] = result;
     if (!result.ok) allOk = false;
@@ -441,6 +473,42 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
   {
     key: "golangci-mode",
     envVar: "STATIC_ANALYSIS_MODE_GOLANGCI",
+    defaultValue: "",
+  },
+  {
+    key: "ty-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_TY",
+    defaultValue: "true",
+  },
+  { key: "ty-mode", envVar: "STATIC_ANALYSIS_MODE_TY", defaultValue: "" },
+  {
+    key: "hadolint-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_HADOLINT",
+    defaultValue: "true",
+  },
+  {
+    key: "hadolint-mode",
+    envVar: "STATIC_ANALYSIS_MODE_HADOLINT",
+    defaultValue: "",
+  },
+  {
+    key: "yamllint-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_YAMLLINT",
+    defaultValue: "true",
+  },
+  {
+    key: "yamllint-mode",
+    envVar: "STATIC_ANALYSIS_MODE_YAMLLINT",
+    defaultValue: "",
+  },
+  {
+    key: "tombi-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_TOMBI",
+    defaultValue: "true",
+  },
+  {
+    key: "tombi-mode",
+    envVar: "STATIC_ANALYSIS_MODE_TOMBI",
     defaultValue: "",
   },
   {
