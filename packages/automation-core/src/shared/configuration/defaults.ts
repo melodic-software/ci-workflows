@@ -58,6 +58,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       maxActionInputs: 0,
       zeroWorkflowComments: "off",
       maxWorkflowLines: 0,
+      requireJobTimeout: "off",
+      requireShaPins: "off",
+      banLegacyGithubJs: "off",
       contextBudgetsKb: {
         promptMarkdown: 64,
         readmeMarkdown: 5,

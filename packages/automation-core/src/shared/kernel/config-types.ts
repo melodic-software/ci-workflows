@@ -46,6 +46,7 @@ export interface StatefulVerificationConfig {
 }
 
 export interface ChecksRatchetsConfig {
+  readonly mode?: StaticAnalysisMode | undefined;
   readonly maxInlineRunLines: number;
   readonly maxInlineScriptLines: number;
   readonly maxParams: number;
@@ -60,6 +61,9 @@ export interface ChecksRatchetsConfig {
   readonly maxActionInputs?: number;
   readonly zeroWorkflowComments?: RatchetMode;
   readonly maxWorkflowLines?: number;
+  readonly requireJobTimeout?: RatchetMode;
+  readonly requireShaPins?: RatchetMode;
+  readonly banLegacyGithubJs?: RatchetMode;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 

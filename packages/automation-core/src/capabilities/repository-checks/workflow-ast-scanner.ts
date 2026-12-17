@@ -1,50 +1,23 @@
-/**
- * Pure-TS structural guardrails for GitHub Actions workflows and composite actions.
- * Enforces:
- * - `banEnvScripts`: blocks shell scripts smuggled inside multiline `env:` blocks
- * - `maxIfOperators`: caps logical operators and bans `fromJSON(...)` in `if:` expressions
- * - `maxWorkflowInputs` / `maxActionInputs`: caps `workflow_call.inputs` & `action.yml` `inputs:`
- * - `zeroWorkflowComments`: blocks YAML comments & inline ignores (carving out SHA `# vX.Y.Z` pins)
- * - `maxWorkflowLines`: caps workflow line length monotonically
- * Zero filesystem, process, or network imports.
- */
-
 import type { RatchetMode } from "#shared/kernel/index.ts";
 
 import type { FileContentInput } from "./param-scanner.ts";
+import {
+  evaluateWorkflowComments,
+  evaluateWorkflowLineCount,
+} from "./workflow-comment-scanner.ts";
+import type { WorkflowStructuralFinding } from "./workflow-finding.ts";
 
-export interface WorkflowStructuralFinding {
-  readonly rule:
-    | "ban-env-scripts"
-    | "max-if-operators"
-    | "ban-if-fromjson"
-    | "max-workflow-inputs"
-    | "max-action-inputs"
-    | "zero-workflow-comments"
-    | "max-workflow-lines";
-  readonly severity: "error" | "warning";
-  readonly file: string;
-  readonly line: number;
-  readonly actual: number;
-  readonly limit: number;
-  readonly name?: string;
-  readonly message: string;
-}
+export {
+  evaluateWorkflowComments,
+  evaluateWorkflowLineCount,
+  type WorkflowStructuralFinding,
+};
 
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
-const SYNC_MANAGED_CALLER_WORKFLOWS = new Set([
-  ".github/workflows/pr-check-managed-files.yml",
-  ".github/workflows/pr-check-managed-files-hosted.yml",
-  ".github/workflows/pr-automerge-dependabot.yml",
-  ".github/workflows/pr-automerge-dependabot-hosted.yml",
-]);
-const SYNC_MANAGED_MARKER =
-  "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.";
-const SHA_PIN_COMMENT_RE =
-  /@[0-9a-f]{40}\s+#\s*v?[0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9._-]+)?\s*$/u;
 const ENV_KEY_BLOCK_RE = /^(\s+)([A-Z0-9_]+)\s*:\s*([|>][-+]?)\s*(?:#.*)?$/u;
-const IF_LINE_RE = /^(\s+(?:-\s+)?)if\s*:\s*(.*)$/u;
+const IF_LINE_RE = /^(\s*(?:-\s+)?)if\s*:\s*(.*)$/u;
+const KEY_VALUE_LINE_RE = /^(\s*(?:-\s+)?)([A-Za-z0-9_.-]+)\s*:\s*(.*)$/u;
 const SHELL_SCRIPT_INDICATOR_RE =
   /(?:^#!\/|^\s*set\s+-[a-zA-Z]*[euo]|^\s*(?:function\s+[a-zA-Z_]|[a-zA-Z_][a-zA-Z0-9_]*\s*\(\)\s*\{)|^\s*(?:if|for|while|case)\s+.+;\s*(?:then|do|in)\b|\b(?:eval|bash\s+-c|source\s+<\())/mu;
 const KEY_VALUE_DATA_LINE_RE = /^[a-z0-9_.-]+=\S/u;
@@ -52,14 +25,22 @@ const LOGICAL_OP_RE = /&&|\|\|/gu;
 const FROM_JSON_RE = /\bfromJSON\s*\(/u;
 const CANONICAL_CONTRACT_ONLY_FROM_JSON_RE =
   /\bcontains\(\s*fromJSON\(\s*'\["labeled","unlabeled"\]'\s*\)\s*,\s*github\.event\.action\s*\)/gu;
+const EXPRESSION_BLOCK_RE = /\$\{\{([\s\S]*?)\}\}/gu;
+const SKIPPED_EXPRESSION_KEYS = new Set([
+  "run",
+  "script",
+  "description",
+  "matrix",
+  "include",
+  "exclude",
+]);
 
 function normalizePath(filePath: string): string {
   return filePath.replace(/\\/gu, "/").replace(/^\.\//u, "");
 }
-const isWorkflowFile = (p: string): boolean => WORKFLOW_FILE_RE.test(p);
-const isActionFile = (p: string): boolean => ACTION_FILE_RE.test(p);
+
 const isWorkflowOrAction = (p: string): boolean =>
-  isWorkflowFile(p) || isActionFile(p);
+  WORKFLOW_FILE_RE.test(p) || ACTION_FILE_RE.test(p);
 const indentOf = (line: string): number =>
   line.length - line.trimStart().length;
 
@@ -165,6 +146,89 @@ export function evaluateEnvScripts(
   return findings;
 }
 
+function recordExpressionFindings(params: {
+  readonly normalized: string;
+  readonly lineNumber: number;
+  readonly keyLabel: string;
+  readonly expression: string;
+  readonly maxIfOperators: number;
+  readonly findings: WorkflowStructuralFinding[];
+}): void {
+  const {
+    normalized,
+    lineNumber,
+    keyLabel,
+    expression,
+    maxIfOperators,
+    findings,
+  } = params;
+  const opCount = expression.match(LOGICAL_OP_RE)?.length ?? 0;
+  if (opCount > maxIfOperators) {
+    findings.push(
+      Object.freeze({
+        rule: "max-if-operators",
+        severity: "error",
+        file: normalized,
+        line: lineNumber,
+        actual: opCount,
+        limit: maxIfOperators,
+        name: keyLabel,
+        message: `${keyLabel}: expression has ${String(opCount)} logical operators (max ${String(maxIfOperators)}); move complex routing into a typed gate job.`,
+      }),
+    );
+  }
+  const withoutCanonical = expression.replace(
+    CANONICAL_CONTRACT_ONLY_FROM_JSON_RE,
+    "",
+  );
+  if (FROM_JSON_RE.test(withoutCanonical)) {
+    findings.push(
+      Object.freeze({
+        rule: "ban-if-fromjson",
+        severity: "error",
+        file: normalized,
+        line: lineNumber,
+        actual: 1,
+        limit: 0,
+        name: keyLabel,
+        message: `${keyLabel}: expression uses fromJSON(...); move list matching or structured parsing into a typed gate job or flat outputs.`,
+      }),
+    );
+  }
+}
+
+function scanNonIfExpressionValue(params: {
+  readonly normalized: string;
+  readonly lineNumber: number;
+  readonly keyLabel: string;
+  readonly rawValue: string;
+  readonly maxIfOperators: number;
+  readonly findings: WorkflowStructuralFinding[];
+}): void {
+  const {
+    normalized,
+    lineNumber,
+    keyLabel,
+    rawValue,
+    maxIfOperators,
+    findings,
+  } = params;
+  EXPRESSION_BLOCK_RE.lastIndex = 0;
+  let exprMatch: RegExpExecArray | null = EXPRESSION_BLOCK_RE.exec(rawValue);
+  while (exprMatch !== null) {
+    const inner = exprMatch[1] ?? "";
+    recordExpressionFindings({
+      normalized,
+      lineNumber,
+      keyLabel,
+      expression: inner,
+      maxIfOperators,
+      findings,
+    });
+    exprMatch = EXPRESSION_BLOCK_RE.exec(rawValue);
+  }
+}
+
 export function evaluateWorkflowIfComplexity(
   files: readonly FileContentInput[],
   maxIfOperators = 0,
@@ -176,170 +240,96 @@ export function evaluateWorkflowIfComplexity(
     const normalized = normalizePath(file.path);
     if (!isWorkflowOrAction(normalized)) continue;
     const lines = file.content.split(/\r?\n/u);
-
-    for (let i = 0; i < lines.length; i += 1) {
-      const line = lines[i] ?? "";
-      const match = IF_LINE_RE.exec(line);
-      if (!match) continue;
-      const keyIndent = match[1]?.length ?? 0;
-      const tail = (match[2] ?? "").trim();
-      let expression = tail;
-      let nextIndex = i + 1;
-
-      if (/^[|>][-+]?(?:\s+#.*)?$/u.test(tail)) {
-        const collected = collectBlockScalar(lines, i + 1, keyIndent);
-        expression = collected.blockLines.join(" ");
-        nextIndex = collected.nextIndex;
-      } else {
-        const collected = collectBlockScalar(lines, i + 1, keyIndent);
-        if (collected.blockLines.length > 0) {
-          expression = `${tail} ${collected.blockLines.join(" ")}`.trim();
-          nextIndex = collected.nextIndex;
-        }
-      }
-
-      const opCount = expression.match(LOGICAL_OP_RE)?.length ?? 0;
-      if (opCount > maxIfOperators) {
-        findings.push(
-          Object.freeze({
-            rule: "max-if-operators",
-            severity: "error",
-            file: normalized,
-            line: i + 1,
-            actual: opCount,
-            limit: maxIfOperators,
-            message: `if: expression has ${String(opCount)} logical operators (max ${String(maxIfOperators)}); move complex routing into a typed gate job.`,
-          }),
-        );
-      }
-      if (
-        FROM_JSON_RE.test(
-          expression.replace(CANONICAL_CONTRACT_ONLY_FROM_JSON_RE, ""),
-        )
-      ) {
-        findings.push(
-          Object.freeze({
-            rule: "ban-if-fromjson",
-            severity: "error",
-            file: normalized,
-            line: i + 1,
-            actual: 1,
-            limit: 0,
-            message:
-              "if: expression uses fromJSON(...); move list matching into a typed gate job.",
-          }),
-        );
-      }
-      i = nextIndex - 1;
-    }
-  }
-  return findings;
-}
-
-function hasDisallowedInlineComment(line: string): boolean {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle) {
-      inDouble = !inDouble;
-    } else if (
-      ch === "#" &&
-      !inSingle &&
-      !inDouble &&
-      i > 0 &&
-      /\s/u.test(line[i - 1] ?? "")
-    ) {
-      return !SHA_PIN_COMMENT_RE.test(line);
-    }
-  }
-  return false;
-}
-
-export function evaluateWorkflowComments(
-  files: readonly FileContentInput[],
-  mode: RatchetMode = "off",
-): readonly WorkflowStructuralFinding[] {
-  if (mode === "off") return [];
-  const severity: "error" | "warning" = mode === "warn" ? "warning" : "error";
-  const findings: WorkflowStructuralFinding[] = [];
-
-  for (const file of files) {
-    const normalized = normalizePath(file.path);
-    if (!isWorkflowOrAction(normalized)) continue;
-    const lines = file.content.split(/\r?\n/u);
-    if (
-      SYNC_MANAGED_CALLER_WORKFLOWS.has(normalized) &&
-      lines.slice(0, 5).some((line) => line.trim() === SYNC_MANAGED_MARKER)
-    ) {
-      continue;
-    }
-    let blockIndent = -1;
+    let matrixIndent = -1;
 
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i] ?? "";
       const trimmed = line.trim();
-      if (trimmed.length === 0) continue;
+      if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
       const indent = indentOf(line);
 
-      if (blockIndent >= 0) {
-        if (indent > blockIndent) continue;
-        blockIndent = -1;
+      if (matrixIndent >= 0 && indent <= matrixIndent) {
+        matrixIndent = -1;
       }
-      if (
-        /^[|>][-+]?\s*(?:#.*)?$/u.test(
-          trimmed.slice(trimmed.indexOf(":") + 1).trim(),
-        )
-      ) {
-        if (trimmed.includes(":") && !trimmed.startsWith("#")) {
-          blockIndent = indent;
+
+      const ifMatch = IF_LINE_RE.exec(line);
+      if (ifMatch) {
+        const keyIndent = ifMatch[1]?.length ?? 0;
+        const tail = (ifMatch[2] ?? "").trim();
+        let expression = tail;
+        let nextIndex = i + 1;
+
+        if (/^[|>][-+]?(?:\s+#.*)?$/u.test(tail)) {
+          const collected = collectBlockScalar(lines, i + 1, keyIndent);
+          expression = collected.blockLines.join(" ");
+          nextIndex = collected.nextIndex;
+        } else {
+          const collected = collectBlockScalar(lines, i + 1, keyIndent);
+          if (collected.blockLines.length > 0) {
+            expression = `${tail} ${collected.blockLines.join(" ")}`.trim();
+            nextIndex = collected.nextIndex;
+          }
+        }
+        recordExpressionFindings({
+          normalized,
+          lineNumber: i + 1,
+          keyLabel: "if",
+          expression,
+          maxIfOperators,
+          findings,
+        });
+        i = nextIndex - 1;
+        continue;
+      }
+
+      const kvMatch = KEY_VALUE_LINE_RE.exec(line);
+      if (!kvMatch) continue;
+      const keyIndent = kvMatch[1]?.length ?? 0;
+      const keyName = kvMatch[2] ?? "";
+      const tail = (kvMatch[3] ?? "").trim();
+
+      if (keyName === "matrix") {
+        matrixIndent = indent;
+        continue;
+      }
+      if (matrixIndent >= 0) continue;
+
+      const isBlockScalar = /^[|>][-+]?(?:\s+#.*)?$/u.test(tail);
+      if (SKIPPED_EXPRESSION_KEYS.has(keyName)) {
+        if (isBlockScalar) {
+          const skipped = collectBlockScalar(lines, i + 1, keyIndent);
+          i = skipped.nextIndex - 1;
+        }
+        continue;
+      }
+
+      let rawValue = tail;
+      let nextIndex = i + 1;
+      if (isBlockScalar) {
+        const collected = collectBlockScalar(lines, i + 1, keyIndent);
+        rawValue = collected.blockLines.join(" ");
+        nextIndex = collected.nextIndex;
+      } else if (tail.includes("${{")) {
+        const collected = collectBlockScalar(lines, i + 1, keyIndent);
+        if (collected.blockLines.length > 0) {
+          rawValue = `${tail} ${collected.blockLines.join(" ")}`.trim();
+          nextIndex = collected.nextIndex;
         }
       }
-      if (trimmed.startsWith("#") || hasDisallowedInlineComment(line)) {
-        findings.push(
-          Object.freeze({
-            rule: "zero-workflow-comments",
-            severity,
-            file: normalized,
-            line: i + 1,
-            actual: 1,
-            limit: 0,
-            message:
-              "Workflow/action YAML must contain zero comments or inline suppressions (excluding third-party 40-hex SHA version tags).",
-          }),
-        );
+
+      if (rawValue.includes("${{")) {
+        scanNonIfExpressionValue({
+          normalized,
+          lineNumber: i + 1,
+          keyLabel: keyName,
+          rawValue,
+          maxIfOperators,
+          findings,
+        });
       }
-    }
-  }
-  return findings;
-}
-
-export function evaluateWorkflowLineCount(
-  files: readonly FileContentInput[],
-  maxWorkflowLines = 0,
-): readonly WorkflowStructuralFinding[] {
-  if (maxWorkflowLines <= 0) return [];
-  const findings: WorkflowStructuralFinding[] = [];
-
-  for (const file of files) {
-    const normalized = normalizePath(file.path);
-    if (!isWorkflowFile(normalized)) continue;
-    const lineCount = file.content.split(/\r?\n/u).length;
-    if (lineCount > maxWorkflowLines) {
-      findings.push(
-        Object.freeze({
-          rule: "max-workflow-lines",
-          severity: "error",
-          file: normalized,
-          line: 1,
-          actual: lineCount,
-          limit: maxWorkflowLines,
-          name: normalized,
-          message: `Workflow has ${String(lineCount)} lines (max ${String(maxWorkflowLines)}); decompose into modular workflows or composite actions.`,
-        }),
-      );
+      if (isBlockScalar || nextIndex > i + 1) {
+        i = nextIndex - 1;
+      }
     }
   }
   return findings;
