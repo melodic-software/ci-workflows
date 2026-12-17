@@ -171,6 +171,40 @@ test("an explicit config-path is read at the base revision", () => {
   );
 });
 
+test("an explicit config-path is normalized before it is looked up at the base", () => {
+  withRepo(
+    {
+      "custom/automation.json": ratchetConfig({ maxParams: 2 }),
+      "src/a.mjs": "export function a(x, y) { return x + y; }\n",
+    },
+    {
+      "custom/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x, y, z) { return x + y + z; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "./custom/automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main:custom/automation.json",
+      );
+      assert.throws(
+        () =>
+          runPolicyRatchets({
+            rootDir: dir,
+            baseRef: "main",
+            configPath: "../outside.json",
+          }),
+        /config-path \.\.\/outside\.json/u,
+      );
+    },
+  );
+});
+
 test("an explicit config-path missing at the base falls back to the base probe order", () => {
   withRepo(
     {

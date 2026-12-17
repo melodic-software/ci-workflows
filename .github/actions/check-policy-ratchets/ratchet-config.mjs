@@ -16,6 +16,28 @@ const CONFIG_PROBE_ORDER = Object.freeze([
 const REGULAR_FILE_MODES = new Set(["100644", "100755"]);
 
 /**
+ * Normalize an explicit config path to the repository-relative form git lists;
+ * a path outside the repository throws.
+ * @param {string | undefined} explicitPath
+ * @returns {string}
+ */
+function normalizeConfigPath(explicitPath) {
+  const trimmed = String(explicitPath ?? "").trim();
+  if (!trimmed) return "";
+  const normalized = path.posix.normalize(trimmed.replaceAll("\\", "/"));
+  if (
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    path.posix.isAbsolute(normalized)
+  ) {
+    throw new Error(
+      `policy-ratchets: config-path ${trimmed} must be a repository-relative path.`,
+    );
+  }
+  return normalized;
+}
+
+/**
  * Resolve config path honoring explicit input else probing `automation.json`
  * and `.github/automation.json` in the working tree.
  * @param {string} rootDir
@@ -23,7 +45,7 @@ const REGULAR_FILE_MODES = new Set(["100644", "100755"]);
  * @returns {string}
  */
 export function resolvePolicyConfigPath(rootDir, explicitPath) {
-  const trimmed = String(explicitPath ?? "").trim();
+  const trimmed = normalizeConfigPath(explicitPath);
   if (trimmed) return trimmed;
   for (const candidate of CONFIG_PROBE_ORDER) {
     if (existsSync(path.join(rootDir, candidate))) return candidate;
@@ -223,7 +245,7 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
       `policy-ratchets: base ref ${baseRef} does not resolve; ratchet settings must come from the base revision.`,
     );
   }
-  const trimmed = String(explicitPath ?? "").trim();
+  const trimmed = normalizeConfigPath(explicitPath);
   const candidates = trimmed
     ? [trimmed, ...CONFIG_PROBE_ORDER.filter((c) => c !== trimmed)]
     : CONFIG_PROBE_ORDER;
