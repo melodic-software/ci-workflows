@@ -4,23 +4,11 @@ description: >-
   scanning to SARIF, and validate and classify findings fail-closed.
 
 inputs:
-  osv-version:
-    description: Exact OSV-Scanner release version to download and verify.
-    required: true
-  osv-asset:
-    description: Exact OSV-Scanner Linux X64 release asset filename.
-    required: true
-  osv-sha256:
-    description: Lowercase SHA-256 digest of the OSV-Scanner binary asset.
-    required: true
-  osv-provenance-sha256:
-    description: Lowercase SHA-256 digest of the OSV-Scanner SLSA provenance file.
-    required: true
-  slsa-verifier-version:
-    description: Exact slsa-verifier release version used to verify OSV-Scanner provenance.
-    required: true
-  slsa-verifier-sha256:
-    description: Lowercase SHA-256 digest of the slsa-verifier Linux X64 binary.
+  options-json:
+    description: >-
+      JSON object of supply-chain pin fields: `osv-version`, `osv-asset`,
+      `osv-sha256`, `osv-provenance-sha256`, `slsa-verifier-version`, and
+      `slsa-verifier-sha256`.
     required: true
   scan-args:
     description: Newline-delimited OSV-Scanner source arguments.
@@ -39,12 +27,7 @@ runs:
       id: osv
       shell: bash
       env:
-        OSV_VERSION: ${{ inputs.osv-version }}
-        OSV_ASSET: ${{ inputs.osv-asset }}
-        OSV_SHA256: ${{ inputs.osv-sha256 }}
-        OSV_PROVENANCE_SHA256: ${{ inputs.osv-provenance-sha256 }}
-        SLSA_VERIFIER_VERSION: ${{ inputs.slsa-verifier-version }}
-        SLSA_VERIFIER_SHA256: ${{ inputs.slsa-verifier-sha256 }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"
 
     - name: Run OSV-Scanner

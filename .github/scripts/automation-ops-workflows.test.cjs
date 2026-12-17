@@ -346,8 +346,9 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
 
 test("reusable workflows never invoke .github/scripts directly from caller workspace and resolve via GITHUB_ACTION_PATH", () => {
   const wfDir = path.join(__dirname, "../workflows");
+  const repoSelfTestHelpers = new Set(["_pr-test-contracts.yml"]);
   for (const entry of fs.readdirSync(wfDir)) {
-    if (!entry.endsWith(".yml")) continue;
+    if (!entry.endsWith(".yml") || repoSelfTestHelpers.has(entry)) continue;
     const content = fs.readFileSync(path.join(wfDir, entry), "utf8");
     const doc = parseWorkflow(content);
     if (!doc.on?.workflow_call) continue;

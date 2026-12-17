@@ -73,6 +73,14 @@ test("actionlint installs the canonical checksum-pinned ShellCheck release", () 
   );
   assert.match(
     ciWorkflow,
+    /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u,
+  );
+  const testContractsWorkflow = fs.readFileSync(
+    path.join(workflowsRoot, "_pr-test-contracts.yml"),
+    "utf8",
+  );
+  assert.match(
+    testContractsWorkflow,
     /node \.github\/scripts\/verify-actionlint-shellcheck\.ts/u,
   );
   const verifier = fs.readFileSync(

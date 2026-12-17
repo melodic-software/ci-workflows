@@ -54,11 +54,13 @@ test("the merge-queue check watches the same branch the PR step pushes", () => {
   const queueBranch = /branch: (\S+)/u.exec(
     workflowLines.slice(queueStepIndex, queueStepIndex + 10).join("\n"),
   )?.[1];
-  const prBranch = /branch: (\S+)/u.exec(
+  const prOptions = /options-json: '([^']+)'/u.exec(
     workflowLines
       .slice(stepIndex("Open or update reviewed sync PR"))
       .join("\n"),
   )?.[1];
+  assert.ok(prOptions, "publish-sync-pr step must pass options-json");
+  const prBranch = JSON.parse(prOptions).branch;
   assert.equal(queueBranch, "chore/standards-sync");
   assert.equal(prBranch, queueBranch);
 });
