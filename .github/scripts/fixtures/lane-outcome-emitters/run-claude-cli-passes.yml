@@ -8,7 +8,7 @@ jobs:
         id: claude
         uses: $/.github/actions/run-claude-cli
         with:
-          prompt-file: prompt.md
+          options-json: '{"prompt-file":"prompt.md"}'
       - name: Report outcome
         uses: $/.github/actions/report-lane-outcome
         with:

@@ -13,44 +13,16 @@ inputs:
     description: Logical pipeline name (for example `run-agent-stage` or `review-pull-request`).
     required: false
     default: ''
-  task-name:
-    description: Task name within the pipeline (for example capability name or `publish-pipeline-verdict`).
-    required: false
-    default: ''
   stage:
     description: Automation stage identifier (for example `run-agent-stage` or `pull-request-review`).
-    required: false
-    default: ''
-  lane:
-    description: Legacy capability alias associated with the telemetry event.
-    required: false
-    default: ''
-  capability:
-    description: Automation capability identifier (preferred over `lane` for new callers).
     required: false
     default: ''
   leg-id:
     description: Optional leg or matrix shard identifier included in W3C spanId derivation.
     required: false
     default: ''
-  core-engine:
-    description: Telemetry core action engine (`automation`).
-    required: false
-    default: automation
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
-    required: false
-    default: ''
-  failure-class:
-    description: Optional closed failure class token.
-    required: false
-    default: ''
-  handoff:
-    description: Optional boolean (`true` or `false`) indicating whether the leg requested credential handoff.
-    required: false
-    default: ''
-  handoff-reason:
-    description: Optional closed handoff reason token (`credit-stop`, `limit-stop`, `auth`, `no-key`, or `api-keys-disabled`).
     required: false
     default: ''
   entity-kind:
@@ -61,50 +33,15 @@ inputs:
     description: Optional automation entity identifier.
     required: false
     default: ''
-  provider:
-    description: Optional provider identifier (`anthropic`, `openai`, `google`, etc.).
-    required: false
-    default: ''
-  provider-system:
-    description: Optional OTel GenAI system identifier (`anthropic`, `openai`, `gcp.vertex_ai`, etc.).
-    required: false
-    default: ''
-  harness:
-    description: Optional agent harness identifier (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
-    required: false
-    default: ''
-  credential:
-    description: Optional credential secret name (never its value).
-    required: false
-    default: ''
-  artifact-name:
-    description: Name of the uploaded GitHub Actions telemetry artifact.
-    required: false
-    default: ''
-  file-stem:
-    description: Unique filename stem under `$RUNNER_TEMP` for staging telemetry files.
-    required: false
-    default: ''
-  write-summary:
-    description: When `'true'`, write the KPI rollup Markdown table to `$GITHUB_STEP_SUMMARY`.
-    required: false
-    default: 'false'
-  retention-days:
-    description: Artifact retention window in whole days.
-    required: false
-    default: '1'
   options-json:
     description: >-
-      Optional JSON object carrying kebab-case telemetry options. Explicit
-      legacy inputs override values in this object.
+      Optional JSON object carrying kebab-case telemetry options (task-name,
+      lane, capability, core-engine, failure-class, handoff, handoff-reason,
+      provider, provider-system, harness, credential, artifact-name, file-stem,
+      include-rollup, write-summary, retention-days, parent-traceparent, etc.).
+      Explicit top-level inputs override values in this object.
     required: false
     default: '{}'
-  payload-file:
-    description: >-
-      Optional path to a JSON file carrying kebab-case telemetry options.
-      Explicit legacy inputs and options-json override values in this file.
-    required: false
-    default: ''
 
 outputs:
   traceparent:
@@ -118,7 +55,7 @@ outputs:
     value: ${{ steps.emit-automation.outputs.span-id }}
   artifact-name:
     description: Uploaded telemetry artifact name.
-    value: ${{ steps.stage.outputs.artifact-name || inputs.artifact-name }}
+    value: ${{ steps.stage.outputs.artifact-name }}
 
 runs:
   using: composite
@@ -132,17 +69,17 @@ runs:
       shell: bash
       env:
         PIPELINE_NAME: ${{ inputs.pipeline-name }}
-        TASK_NAME: ${{ inputs.task-name }}
+        TASK_NAME: ''
         STAGE: ${{ inputs.stage }}
-        LANE: ${{ inputs.lane }}
-        CAPABILITY: ${{ inputs.capability }}
+        LANE: ''
+        CAPABILITY: ''
         LEG_ID: ${{ inputs.leg-id }}
         PARTITION_ID: ''
-        CORE_ENGINE: ${{ inputs.core-engine }}
+        CORE_ENGINE: automation
         TASK_RESULT: ${{ inputs.task-result }}
-        FAILURE_CLASS: ${{ inputs.failure-class }}
-        HANDOFF: ${{ inputs.handoff }}
-        HANDOFF_REASON: ${{ inputs.handoff-reason }}
+        FAILURE_CLASS: ''
+        HANDOFF: ''
+        HANDOFF_REASON: ''
         FALLBACK_REASON: ''
         STOP_REASON: ''
         ENTITY_KIND: ${{ inputs.entity-kind }}
@@ -150,16 +87,16 @@ runs:
         ENTITY_URL: ''
         RUN_URL: ''
         WORK_TYPE: ''
-        PROVIDER: ${{ inputs.provider }}
-        PROVIDER_SYSTEM: ${{ inputs.provider-system }}
-        HARNESS: ${{ inputs.harness }}
+        PROVIDER: ''
+        PROVIDER_SYSTEM: ''
+        HARNESS: ''
         GITHUB_SERVER_URL: ${{ github.server_url }}
         RUNNER_OS: ${{ runner.os }}
         PARENT_TRACEPARENT: ''
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
-        CREDENTIAL: ${{ inputs.credential }}
+        CREDENTIAL: ''
         MODELS: ''
         TURNS: ''
         MAX_TURNS: ''
@@ -172,16 +109,16 @@ runs:
         COST_USD: ''
         VERIFY_HOLD: ''
         HARNESS_PROBLEMS: ''
-        ARTIFACT_NAME: ${{ inputs.artifact-name }}
-        FILE_STEM: ${{ inputs.file-stem }}
+        ARTIFACT_NAME: ''
+        FILE_STEM: ''
         INCLUDE_ROLLUP: 'false'
-        WRITE_SUMMARY: ${{ inputs.write-summary }}
-        RETENTION_DAYS: ${{ inputs.retention-days }}
+        WRITE_SUMMARY: 'false'
+        RETENTION_DAYS: '1'
         OPTIONS_JSON: ${{ inputs.options-json }}
-        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
-        PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
-        OTEL_FILE: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
-        LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) }}
+        OPTIONS_PAYLOAD_FILE: ''
+        PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-.json
+        OTEL_FILE: ${{ runner.temp }}/automation-telemetry-/telemetry.jsonl
+        LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-/lifecycle-event.v1.jsonl', runner.temp) }}
         ROLLUP_FILE: ''
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"

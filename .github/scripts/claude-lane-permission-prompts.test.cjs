@@ -112,15 +112,17 @@ test("run-claude-cli always passes --permission-prompts none across workflows an
     {
       label: "run-claude-cli/action.yml defaults",
       withMap: {
-        lane: "code",
-        role: "reviews",
         "api-key": "test-api-key",
-        "prompt-file": prompt,
-        "json-schema-file": schema,
-        model: "sonnet",
-        effort: "high",
-        "max-turns": "75",
-        "permission-mode": "dontAsk",
+        "options-json": JSON.stringify({
+          lane: "code",
+          role: "reviews",
+          "prompt-file": prompt,
+          "json-schema-file": schema,
+          model: "sonnet",
+          effort: "high",
+          "max-turns": "75",
+          "permission-mode": "dontAsk",
+        }),
       },
     },
   ];

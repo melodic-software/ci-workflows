@@ -59,7 +59,7 @@
       "maxWorkflowInputsByFile": {
         ".github/workflows/review-pull-request.yml": 10
       },
-      "maxActionInputs": 23,
+      "maxActionInputs": 7,
       "zeroWorkflowComments": "error",
       "maxWorkflowLines": 500,
       "contextBudgetsKb": {

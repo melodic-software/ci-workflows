@@ -1726,14 +1726,12 @@ test("the action's cli-version default resolves the newest release from npm view
   const action = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
   );
+  const install = action.runs.steps.find((s) => s.id === "install");
   let viewed = 0;
-  const version = resolveCliVersion(
-    action.inputs["cli-version"].default,
-    () => {
-      viewed += 1;
-      return "2.1.999\n";
-    },
-  );
+  const version = resolveCliVersion(install.env.LANE_CLI_VERSION_INPUT, () => {
+    viewed += 1;
+    return "2.1.999\n";
+  });
   assert.equal(version, "2.1.999");
   assert.equal(viewed, 1);
 });
@@ -2050,12 +2048,12 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
   assert.equal(run.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
 });
 
-test("the sandbox input defaults to true and reaches both the isolation and run steps", async () => {
+test("the sandbox default is true and options-json reaches both the isolation and run steps", async () => {
   const cli = readAction("run-claude-cli");
-  assert.equal(cli.inputs.sandbox.default, "true");
   for (const id of ["isolation", "run"]) {
     const step = cli.runs.steps.find((s) => s.id === id);
-    assert.equal(step.env.LANE_SANDBOX, `\${{ inputs.sandbox }}`, id);
+    assert.equal(step.env.LANE_SANDBOX, "true", id);
+    assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`, id);
   }
 });
 
