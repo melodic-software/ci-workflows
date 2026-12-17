@@ -211,21 +211,33 @@ export function strictestResult(baseResult, headResult) {
 
 /**
  * Combine the base and head evaluations: `ok` and the findings come from
- * `strictestResult`; every other field is the base evaluation's.
- * @template {{ readonly ok: boolean; readonly blockingFindings: readonly any[]; readonly advisoryFindings: readonly any[] }} R
+ * `strictestResult`; every other field is the base evaluation's, except the
+ * base-only `report` and `summaryMarkdown`, which the caller re-renders.
+ * @template {{ rule: string; file: string; line?: number; column?: number; message: string }} F
+ * @template {{ readonly ok: boolean; readonly blockingFindings: readonly F[]; readonly advisoryFindings: readonly F[]; readonly report?: unknown; readonly summaryMarkdown?: string }} R
  * @param {R} baseResult
  * @param {R} headResult
- * @returns {R}
+ * @returns {Omit<R, "report" | "summaryMarkdown">}
  */
 export function mergeEvaluations(baseResult, headResult) {
   const merged = strictestResult(baseResult, headResult);
+  const { report: _report, summaryMarkdown: _summary, ...rest } = baseResult;
   return Object.freeze({
-    ...baseResult,
+    ...rest,
     ok: merged.ok,
     blockingFindings: merged.blockingFindings,
     advisoryFindings: merged.advisoryFindings,
   });
 }
+
+/**
+ * The shipped defaults, enforced as a floor when a probed file replaces an
+ * absent explicit `config-path`.
+ */
+export const SHIPPED_DEFAULTS = Object.freeze({
+  config: DEFAULT_AUTOMATION_CONFIG,
+  source: "shipped defaults",
+});
 
 /**
  * @param {string} rootDir
@@ -234,6 +246,8 @@ export function mergeEvaluations(baseResult, headResult) {
 export function loadWorkingTreeConfig(rootDir, explicitPath) {
   const configPath = resolvePolicyConfigPath(rootDir, explicitPath);
   const fullPath = path.join(rootDir, configPath);
+  const normalized = normalizeConfigPath(explicitPath);
+  const substituted = normalized !== "" && configPath !== normalized;
   if (!existsSync(fullPath)) {
     return {
       config: DEFAULT_AUTOMATION_CONFIG,
@@ -246,11 +260,13 @@ export function loadWorkingTreeConfig(rootDir, explicitPath) {
       sourcePath: configPath,
     }),
     source: `working tree:${configPath}`,
+    substituted,
   };
 }
 
 /**
  * Load ratchet settings from `baseRef` when given, else from the working tree.
+ * `substituted` is true when a probed file replaced an absent explicit path.
  * A base with no config file, or with invalid JSON or ratchet settings, yields
  * the shipped defaults (the head settings are enforced as well); invalid input
  * also returns a `warning`. An unresolvable ref, an unreadable blob, or a
@@ -286,8 +302,13 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
       ["cat-file", "blob", oid],
       `read ${source}`,
     );
+    const substituted = normalized !== "" && configPath !== normalized;
     try {
-      return { config: loadBaseRatchets(jsonText, source), source };
+      return {
+        config: loadBaseRatchets(jsonText, source),
+        source,
+        substituted,
+      };
     } catch (error) {
       if (
         !(error instanceof SyntaxError) &&
@@ -298,6 +319,7 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
       return {
         config: DEFAULT_AUTOMATION_CONFIG,
         source: `${source} (invalid; shipped defaults)`,
+        substituted,
         warning: `policy-ratchets: ${source} is invalid (${error.message}); using the shipped defaults plus the head settings.`,
       };
     }

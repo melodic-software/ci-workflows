@@ -17,6 +17,7 @@ import {
   loadWorkingTreeConfig,
   mergeEvaluations,
   qualifyBaseRef,
+  SHIPPED_DEFAULTS,
 } from "./ratchet-config.mjs";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -246,8 +247,19 @@ export function runPolicyRatchets(options = {}) {
     configSource: settings.source,
     configWarning: settings.warning,
   };
-  if (!headSettings) return Object.freeze({ ...baseResult, ...configFields });
-  const merged = mergeEvaluations(baseResult, evaluate(headSettings));
+  const extraSettings = [
+    ...(headSettings ? [headSettings] : []),
+    ...(settings.substituted || headSettings?.substituted
+      ? [SHIPPED_DEFAULTS]
+      : []),
+  ];
+  if (extraSettings.length === 0) {
+    return Object.freeze({ ...baseResult, ...configFields });
+  }
+  const merged = extraSettings.reduce(
+    (acc, extra) => mergeEvaluations(acc, evaluate(extra)),
+    baseResult,
+  );
   const summary = summarizePolicyRatchets({
     configPath: settings.source,
     filesCount: files.length,

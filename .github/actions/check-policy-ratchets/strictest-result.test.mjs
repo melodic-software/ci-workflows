@@ -155,6 +155,8 @@ test("mergeEvaluations takes only ok and the findings from the merge; everything
     ok: true,
     mode: "auto",
     mutationReport: baseMutation,
+    report: { status: "pass" },
+    summaryMarkdown: "0 blocking finding(s)",
     blockingFindings: [],
     advisoryFindings: [],
   };
@@ -173,4 +175,6 @@ test("mergeEvaluations takes only ok and the findings from the merge; everything
   assert.equal(merged.ok, false);
   assert.deepEqual(merged.blockingFindings, [block]);
   assert.deepEqual(merged.advisoryFindings, []);
+  assert.equal(merged.report, undefined);
+  assert.equal(merged.summaryMarkdown, undefined);
 });

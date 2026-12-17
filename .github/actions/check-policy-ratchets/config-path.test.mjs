@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { resolvePolicyConfigPath } from "./ratchet-config.mjs";
+import {
+  normalizeConfigPath,
+  resolvePolicyConfigPath,
+} from "./ratchet-config.mjs";
 import { runPolicyRatchets } from "./run.mjs";
 import { ratchetConfig, withRepo } from "./test-repo.mjs";
 
@@ -41,20 +44,80 @@ test("a backslash config-path is normalized to the repository-relative form", ()
   });
 });
 
-test("a config-path outside the repository fails a run with no base ref", () => {
+for (const baseRef of ["", "main"]) {
+  test(`a config-path outside the repository fails a run with base ref ${JSON.stringify(baseRef)}`, () => {
+    withRepo(
+      { "automation.json": ratchetConfig({ maxParams: 9 }) },
+      { "automation.json": ratchetConfig({ maxParams: 9 }) },
+      (dir) => {
+        assert.throws(
+          () =>
+            runPolicyRatchets({
+              rootDir: dir,
+              baseRef,
+              configPath: "../outside.json",
+            }),
+          /config-path \.\.\/outside\.json must be a repository-relative path to a file/u,
+        );
+      },
+    );
+  });
+}
+
+for (const [input, expected] of [
+  ["./a.json", "a.json"],
+  ["a//b.json", "a/b.json"],
+  ["custom/./x.json", "custom/x.json"],
+  [".\\custom\\automation.json", "custom/automation.json"],
+  ["  automation.json  ", "automation.json"],
+  ["", ""],
+]) {
+  test(`normalizeConfigPath(${JSON.stringify(input)}) is ${JSON.stringify(expected)}`, () => {
+    assert.equal(normalizeConfigPath(input), expected);
+  });
+}
+
+const SIX_PARAMS =
+  "export function a(p, q, r, s, t, u) { return p + q + r + s + t + u; }\n";
+
+test("a probed file that replaces an absent explicit config-path keeps the shipped defaults as a floor (no base ref)", () => {
   withRepo(
     {},
-    { "automation.json": ratchetConfig({ maxParams: 9 }) },
+    {
+      ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": SIX_PARAMS,
+    },
     (dir) => {
-      assert.throws(
-        () =>
-          runPolicyRatchets({
-            rootDir: dir,
-            baseRef: "",
-            configPath: "../outside.json",
-          }),
-        /config-path \.\.\/outside\.json must be a repository-relative path to a file/u,
-      );
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "",
+        mode: "enforcing",
+        configPath: "automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
+    },
+  );
+});
+
+test("a probed file that replaces an absent explicit config-path keeps the shipped defaults as a floor (with base ref)", () => {
+  withRepo(
+    {
+      ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x) { return x; }\n",
+    },
+    {
+      ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": SIX_PARAMS,
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
     },
   );
 });
