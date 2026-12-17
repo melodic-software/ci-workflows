@@ -700,7 +700,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
         PATH: process.env.PATH,
         HOME: dir,
         ZIZMOR: "/bin/true",
-        VERSION: "1.33.1",
+        VERSION: "9.9.9",
         PATHS: ".github/workflows .github/actions",
         FAIL_ON_SEVERITY: "low",
         PERSONA: "regular",
