@@ -23,18 +23,6 @@ inputs:
       Path or URL of a caller-supplied JSON Schema. Mutually exclusive with
       builtin-schema; set exactly one.
     default: ''
-  no-cache:
-    description: Disable schema/$ref caching (true/false).
-    default: 'false'
-  output-format:
-    description: 'Output format: TEXT or JSON. Empty uses the tool default (TEXT).'
-    default: ''
-  default-filetype:
-    description: >-
-      Parser for files whose extension is not json/yaml/toml (e.g. yaml for
-      WinGet `.winget` documents). Empty (the default) leaves the tool's own
-      behavior, which parses such a file as JSON and fails on a YAML document.
-    default: ''
   version:
     description: Exact check-jsonschema version to run.
     default: 0.40.0
@@ -45,7 +33,6 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case action options (files,
       builtin-schema, schemafile, no-cache, output-format, default-filetype).
-      Explicit legacy inputs override values in this object.
     default: '{}'
 
 runs:
@@ -67,9 +54,9 @@ runs:
         FILES: ${{ inputs.files }}
         BUILTIN: ${{ inputs.builtin-schema }}
         SCHEMAFILE: ${{ inputs.schemafile }}
-        NO_CACHE: ${{ inputs.no-cache }}
-        OUTPUT_FORMAT: ${{ inputs.output-format }}
-        DEFAULT_FILETYPE: ${{ inputs.default-filetype }}
+        NO_CACHE: 'false'
+        OUTPUT_FORMAT: ''
+        DEFAULT_FILETYPE: ''
         VERSION: ${{ inputs.version }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache

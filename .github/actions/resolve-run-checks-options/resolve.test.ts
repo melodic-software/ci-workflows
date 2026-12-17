@@ -64,7 +64,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
   });
 });
 
-test("precedence enforces explicit non-default legacy > options-json > automation.json > default", () => {
+test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
   withTempRepo(
     {
       "automation.json": JSON.stringify({
@@ -84,6 +84,7 @@ test("precedence enforces explicit non-default legacy > options-json > automatio
             commentLint: false,
             markdownExtraGlobs: ["docs/extra.md.tmpl"],
             shellGlobs: ["dot_bashrc", "dot_profile"],
+            shellExtraExcludeCodes: "SC2034",
             checkJsonschema: true,
             checkJsonschemaFiles: "automation.json",
             maxFileLinesMode: "enforcing",
@@ -92,13 +93,30 @@ test("precedence enforces explicit non-default legacy > options-json > automatio
           },
         },
       }),
+      "custom/automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            typos: false,
+          },
+        },
+      }),
     },
     (dir) => {
       const fromAuto = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(fromAuto["config-path"], "automation.json");
+      assert.equal(fromAuto.traceparent, "");
       assert.equal(fromAuto.yamlfmt, "true");
       assert.equal(fromAuto["comment-lint"], "false");
       assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
+      assert.deepEqual(
+        JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"),
+        {
+          "extra-globs": "dot_bashrc\ndot_profile",
+          "extra-exclude-codes": "SC2034",
+        },
+      );
       assert.equal(fromAuto["check-jsonschema"], "true");
       assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
       assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
@@ -119,13 +137,8 @@ test("precedence enforces explicit non-default legacy > options-json > automatio
           "markdown-globs": "**/*.md custom.mdx",
           "policy-ratchets-mode": "enforcing",
           "biome-include-plugins": true,
-        }),
-        legacyInputsJson: JSON.stringify({
-          "comment-lint": true,
-          "policy-ratchets-mode": "auto",
-          "max-file-lines-mode": "auto",
-          "biome-include-plugins": true,
-          "markdown-extra-globs": "",
+          traceparent:
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
         }),
       });
       assert.equal(fromOptions["comment-lint"], "true");
@@ -135,28 +148,19 @@ test("precedence enforces explicit non-default legacy > options-json > automatio
       assert.equal(fromOptions["policy-ratchets-mode"], "enforcing");
       assert.equal(fromOptions["max-file-lines-mode"], "enforcing");
       assert.equal(fromOptions["biome-include-plugins"], "true");
+      assert.equal(
+        fromOptions.traceparent,
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
+      );
 
-      const fromLegacy = resolveRunChecksOptions({
+      const fromCustomConfig = resolveRunChecksOptions({
         rootDir: dir,
         optionsJson: JSON.stringify({
-          typos: true,
-          "markdown-globs": "**/*.md from-options.mdx",
-          "policy-ratchets-mode": "advisory",
-          "biome-include-plugins": true,
-        }),
-        legacyInputsJson: JSON.stringify({
-          typos: false,
-          "markdown-extra-globs": "legacy.md.tmpl",
-          "policy-ratchets-mode": "enforcing",
-          "biome-include-plugins": false,
-          "check-jsonschema": true,
+          "config-path": "custom/automation.json",
         }),
       });
-      assert.equal(fromLegacy.typos, "false");
-      assert.equal(fromLegacy["markdown-globs"], "**/*.md legacy.md.tmpl");
-      assert.equal(fromLegacy["policy-ratchets-mode"], "enforcing");
-      assert.equal(fromLegacy["biome-include-plugins"], "false");
-      assert.equal(fromLegacy["check-jsonschema"], "true");
+      assert.equal(fromCustomConfig["config-path"], "custom/automation.json");
+      assert.equal(fromCustomConfig.typos, "false");
     },
   );
 });
@@ -258,7 +262,6 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
           GITHUB_OUTPUT: outputFile,
           CONFIG_PATH: "automation.json",
           OPTIONS_JSON: JSON.stringify({ hadolint: false }),
-          LEGACY_INPUTS_JSON: "{}",
         },
         encoding: "utf8",
       });

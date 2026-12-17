@@ -10,26 +10,6 @@ inputs:
       Whitespace-separated paths to audit. zizmor collects the workflow, action and
       Dependabot files under them. A .github/actions entry that does not exist is skipped.
     default: .github/workflows .github/actions
-  fail-on-severity:
-    description: >-
-      Blocking threshold: never, low, medium or high. The run fails on zizmor's own exit code
-      for any finding at or above it; low also blocks on informational findings. A zizmor
-      ignore without a reason fails the run at any threshold, never included. Every finding
-      prints as an error line whatever the threshold.
-    default: low
-  config:
-    description: >-
-      Path to the zizmor config, passed with --config. Empty lets zizmor discover its own.
-    default: ''
-  persona:
-    description: >-
-      Audit persona passed to --persona: regular, pedantic or auditor.
-    default: regular
-  degraded-fails:
-    description: >-
-      When true, a run whose online audits could not reach the GitHub API fails even when
-      its offline rerun is clean, for a caller that must not pass without them.
-    default: 'false'
   token:
     description: GitHub token for the online audits; only the verified zizmor process sees it.
     default: ${{ github.token }}
@@ -44,9 +24,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (paths,
-      fail-on-severity, config, persona, degraded-fails). Explicit legacy
-      inputs override values in this object. Secrets such as token must be
-      passed as dedicated inputs.
+      fail-on-severity, config, persona, degraded-fails). Secrets such as token
+      must be passed as dedicated inputs.
     default: '{}'
 
 outputs:
@@ -103,10 +82,10 @@ runs:
         ZIZMOR: ${{ runner.temp }}/ci-workflows/bin/zizmor
         VERSION: ${{ inputs.version }}
         PATHS: ${{ inputs.paths }}
-        FAIL_ON_SEVERITY: ${{ inputs.fail-on-severity }}
-        CONFIG: ${{ inputs.config }}
-        PERSONA: ${{ inputs.persona }}
-        DEGRADED_FAILS: ${{ inputs.degraded-fails }}
+        FAIL_ON_SEVERITY: low
+        CONFIG: ''
+        PERSONA: regular
+        DEGRADED_FAILS: 'false'
         ZIZMOR_TOKEN: ${{ inputs.token }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

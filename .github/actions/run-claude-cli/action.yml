@@ -79,19 +79,6 @@ inputs:
     description: Path to the prompt file. Never inline head text.
     required: false
     default: ""
-  require-slash-command:
-    description: >-
-      A slash command the leg's CLI must list in its init message's
-      slash_commands. When the init lists it, the leg runs prompt-file; when
-      it does not, the step stops that CLI at its init message and runs the
-      leg on fallback-prompt-file instead, and the slash-command output says
-      which. Set together with fallback-prompt-file. Empty checks nothing.
-    required: false
-    default: ""
-  fallback-prompt-file:
-    description: The prompt the leg runs when require-slash-command is not listed.
-    required: false
-    default: ""
   preamble:
     description: >-
       Text prepended to the prompt, separated by a blank line and followed by
@@ -160,14 +147,6 @@ inputs:
     description: Permission rules passed to `--disallowedTools`, one per line. Empty passes none (except `mcp__*` while `disallow-mcp` is `true`).
     required: false
     default: ""
-  disallow-mcp:
-    description: >-
-      `true` (the default) appends `mcp__*` to `--disallowedTools` (without
-      duplicating an entry already in `disallowed-tools`), so MCP tools stay
-      blocked alongside `--strict-mcp-config`. Set `false` only for a lane
-      that intentionally loads MCP tools. Any other value fails the step.
-    required: false
-    default: "true"
   tools:
     description: >-
       Built-in tools the model may use, one per line, passed to `--tools`.
@@ -188,45 +167,6 @@ inputs:
       step.
     required: false
     default: "true"
-  block-outside-reads:
-    description: >-
-      `true` adds `permissions.blockReadsOutsideWorkingDirectories` to the
-      `--settings` it passes: Claude Code then refuses Read, Grep, Glob and
-      LSP calls on paths outside the leg's working directories in every
-      permission mode, and with the sandbox on denies sandboxed commands
-      the home directory and the user-file roots (/home, /root, /mnt and
-      the like) apart from the working directories; other paths, such as
-      /etc or /tmp, stay readable to Bash
-      (https://code.claude.com/docs/en/settings-reference). It needs Claude
-      Code 2.1.257 or later: an older cli-version fails the step. `false`
-      (the default) leaves the settings unchanged. Any other value fails
-      the step.
-    required: false
-    default: "false"
-  live-log:
-    description: >-
-      `true` (the default) prints the agent's text and each tool call to the
-      step log as the CLI emits them, one line each, prefixed with the turn
-      number; a tool call prints as `tool <name> <arg>=<value>`, each value
-      cut to 200 characters with newlines collapsed. Tool results, thinking,
-      system and user messages and the final result text never print, and a
-      line holding the leg's credential or an Anthropic key shape prints as
-      a placeholder. `false` prints none of it; set it for a lane whose agent
-      reads private content. Any other value fails the step.
-    required: false
-    default: "true"
-  otel-receiver:
-    description: >-
-      `true` runs an OTLP/HTTP receiver inside this step, bound to 127.0.0.1,
-      for the leg's traces and logs, and sets otel-file. `false` (the default)
-      or empty starts no receiver and leaves the leg's environment alone. Any
-      other value fails the step. With `true` the leg's inherited OTEL_*
-      settings are replaced, so telemetry goes only to the receiver and prompt
-      and tool content stay redacted; OTLP settings in the managed settings
-      still win over these. A receiver that fails adds a warning and never
-      changes the leg's outcome.
-    required: false
-    default: "false"
   plugin-dirs:
     description: >-
       Plugin directories, one per line, each passed to `--plugin-dir` and
@@ -234,18 +174,6 @@ inputs:
       their own files. Each entry is relative to GITHUB_WORKSPACE (or absolute
       inside it), has no `..` part, and must resolve to an existing directory
       inside the workspace. Empty passes none.
-    required: false
-    default: ""
-  add-dirs:
-    description: >-
-      Extra working directories, one per line, passed to `--add-dir`, checked
-      the same way as plugin-dirs. Empty passes none.
-    required: false
-    default: ""
-  read-only-paths:
-    description: >-
-      Extra absolute paths, one per line, bound read-only for the whole leg so
-      the agent cannot change them. Empty passes none.
     required: false
     default: ""
   json-schema-file:
@@ -265,32 +193,12 @@ inputs:
       manifest.json, so the version must be 2.1.89 or later.
     required: false
     default: latest
-  watchdog-max-wait-ms:
-    description: CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS, the most each request waits out 429 and 529 errors.
-    required: false
-    default: "1800000"
   leg-timeout-minutes:
     description: >-
       Wall-clock cap for the leg, in whole minutes (30 by default); a leg that
       reaches it ends with class `timeout`. Empty means none.
     required: false
     default: "30"
-  loopback-base-url:
-    description: >-
-      Empty (the default) keeps the managed settings pinned to
-      `https://api.anthropic.com`. Exactly `http://127.0.0.1:<port>` or
-      `http://[::1]:<port>` (no path, query or userinfo) instead requires the
-      managed settings to pin `env.ANTHROPIC_BASE_URL` to that value, so the
-      leg's requests go through a key proxy the caller runs on the runner's
-      loopback and the leg can hold a dummy key. Allowed only on an `api-key`
-      leg: with `subscription-token` or `fallback-token` the step fails
-      before the leg, since an OAuth token may not be routed through a proxy
-      the caller runs. The action cannot see what the proxy injects: it must
-      hold only a Console key, forward only requests carrying the per-run
-      dummy key, and run as another user (README, loopback key proxy). Pass
-      apply-claude-managed-settings the same value.
-    required: false
-    default: ""
   options-json:
     description: >-
       Optional JSON object carrying non-secret kebab-case lane options.
@@ -431,7 +339,7 @@ runs:
       shell: bash
       env:
         LANE_MANAGED_SETTINGS: /etc/claude-code/managed-settings.json
-        LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
+        LANE_LOOPBACK_BASE_URL: ""
         LANE_SANDBOX: ${{ inputs.sandbox }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
@@ -461,8 +369,8 @@ runs:
         LANE_NAME: ${{ inputs.lane }}
         LANE_ROLE: ${{ inputs.role }}
         LANE_PROMPT_FILE: ${{ inputs.prompt-file }}
-        LANE_REQUIRE_SLASH_COMMAND: ${{ inputs.require-slash-command }}
-        LANE_FALLBACK_PROMPT_FILE: ${{ inputs.fallback-prompt-file }}
+        LANE_REQUIRE_SLASH_COMMAND: ""
+        LANE_FALLBACK_PROMPT_FILE: ""
         LANE_PREAMBLE: ${{ inputs.preamble }}
         LANE_API_KEY: ${{ inputs.api-key }}
         LANE_SUBSCRIPTION_TOKEN: ${{ inputs.subscription-token }}
@@ -474,19 +382,19 @@ runs:
         LANE_PERMISSION_MODE: ${{ inputs.permission-mode }}
         LANE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
         LANE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
-        LANE_DISALLOW_MCP: ${{ inputs.disallow-mcp }}
+        LANE_DISALLOW_MCP: "true"
         LANE_TOOLS: ${{ inputs.tools }}
         LANE_SANDBOX: ${{ inputs.sandbox }}
-        LANE_BLOCK_OUTSIDE_READS: ${{ inputs.block-outside-reads }}
-        LANE_LIVE_LOG: ${{ inputs.live-log }}
-        LANE_OTEL_RECEIVER: ${{ inputs.otel-receiver }}
+        LANE_BLOCK_OUTSIDE_READS: "false"
+        LANE_LIVE_LOG: "true"
+        LANE_OTEL_RECEIVER: "false"
         LANE_PLUGIN_DIRS: ${{ inputs.plugin-dirs }}
-        LANE_ADD_DIRS: ${{ inputs.add-dirs }}
-        LANE_READ_ONLY_PATHS: ${{ inputs.read-only-paths }}
+        LANE_ADD_DIRS: ""
+        LANE_READ_ONLY_PATHS: ""
         LANE_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
-        LANE_WATCHDOG_MAX_WAIT_MS: ${{ inputs.watchdog-max-wait-ms }}
+        LANE_WATCHDOG_MAX_WAIT_MS: "1800000"
         LANE_LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
-        LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
+        LANE_LOOPBACK_BASE_URL: ""
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
         LANE_CLI_VERSION: ${{ steps.install.outputs.cli-version }}

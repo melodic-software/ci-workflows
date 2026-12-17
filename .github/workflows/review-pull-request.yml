@@ -23,42 +23,10 @@ on:
         description: Review stage selector (`all`, `code-review`, `security-review`, `spec-verify`).
         type: string
         default: all
-      engines:
-        description: Comma-separated review engines to execute, or empty for config defaults.
-        type: string
-        default: ''
-      provider:
-        description: Optional provider override (`claude`, `codex`, `gemini`, `opencode`).
-        type: string
-        default: ''
-      model:
-        description: Optional model identifier override.
-        type: string
-        default: ''
-      capability-tier:
-        description: Optional capability tier (`frontier`, `balanced`, `fast`).
-        type: string
-        default: ''
-      effort:
-        description: Optional reasoning effort level.
-        type: string
-        default: ''
-      harness:
-        description: Optional harness override.
-        type: string
-        default: ''
       role:
         description: Funding role recorded on credential units (`reviews`).
         type: string
         default: reviews
-      preamble:
-        description: Optional instruction preamble forwarded to review agents.
-        type: string
-        default: ''
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. Each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        default: ''
       config-path:
         description: Repository-relative path to `automation.json`.
         type: string
@@ -69,10 +37,6 @@ on:
         default: ''
       broker-audience:
         description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional W3C `traceparent` propagated from caller.
         type: string
         default: ''
       options-json:
@@ -172,23 +136,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: code-review
       role: ${{ needs.resolve-pr-context.outputs.role }}
-      partition-matrix: ${{ needs.resolve-pr-context.outputs.partition-matrix }}
-      partition-count: ${{ needs.resolve-pr-context.outputs.partition-count }}
-      has-primary-credential: ${{ needs.resolve-pr-context.outputs.code-has-primary-key == 'true' }}
-      use-metered-api-keys: ${{ needs.resolve-pr-context.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: ${{ needs.resolve-pr-context.outputs.code-prompt }}
-      json-schema-file: packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json
-      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
-      model: ${{ needs.resolve-pr-context.outputs.code-model }}
-      effort: ${{ needs.resolve-pr-context.outputs.code-effort }}
-      max-turns: ${{ needs.resolve-pr-context.outputs.code-max-turns }}
-      harness: ${{ needs.resolve-pr-context.outputs.code-harness }}
-      provider: ${{ needs.resolve-pr-context.outputs.code-provider }}
-      block-outside-reads: true
-      plugin-dirs: ${{ needs.resolve-pr-context.outputs.plugin-dirs }}
-      checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
-      config-path: ${{ needs.resolve-pr-context.outputs.config-path }}
-      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"has-primary-credential":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json","model":{3},"effort":{4},"max-turns":{5},"harness":{6},"provider":{7},"block-outside-reads":true,"checkout-ref":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.code-has-primary-key), toJSON(needs.resolve-pr-context.outputs.code-prompt), toJSON(needs.resolve-pr-context.outputs.code-model), toJSON(needs.resolve-pr-context.outputs.code-effort), toJSON(needs.resolve-pr-context.outputs.code-max-turns), toJSON(needs.resolve-pr-context.outputs.code-harness), toJSON(needs.resolve-pr-context.outputs.code-provider), toJSON(needs.resolve-pr-context.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -210,23 +158,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: security-review
       role: ${{ needs.resolve-pr-context.outputs.role }}
-      partition-matrix: ${{ needs.resolve-pr-context.outputs.partition-matrix }}
-      partition-count: ${{ needs.resolve-pr-context.outputs.partition-count }}
-      has-primary-credential: ${{ needs.resolve-pr-context.outputs.sec-has-primary-key == 'true' }}
-      use-metered-api-keys: ${{ needs.resolve-pr-context.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: ${{ needs.resolve-pr-context.outputs.sec-prompt }}
-      json-schema-file: packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json
-      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
-      model: ${{ needs.resolve-pr-context.outputs.sec-model }}
-      effort: ${{ needs.resolve-pr-context.outputs.sec-effort }}
-      max-turns: ${{ needs.resolve-pr-context.outputs.sec-max-turns }}
-      harness: ${{ needs.resolve-pr-context.outputs.sec-harness }}
-      provider: ${{ needs.resolve-pr-context.outputs.sec-provider }}
-      block-outside-reads: true
-      plugin-dirs: ${{ needs.resolve-pr-context.outputs.plugin-dirs }}
-      checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
-      config-path: ${{ needs.resolve-pr-context.outputs.config-path }}
-      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"has-primary-credential":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json","model":{3},"effort":{4},"max-turns":{5},"harness":{6},"provider":{7},"block-outside-reads":true,"checkout-ref":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.sec-has-primary-key), toJSON(needs.resolve-pr-context.outputs.sec-prompt), toJSON(needs.resolve-pr-context.outputs.sec-model), toJSON(needs.resolve-pr-context.outputs.sec-effort), toJSON(needs.resolve-pr-context.outputs.sec-max-turns), toJSON(needs.resolve-pr-context.outputs.sec-harness), toJSON(needs.resolve-pr-context.outputs.sec-provider), toJSON(needs.resolve-pr-context.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -248,25 +180,7 @@ jobs:
       stage: spec-verify
       role: ${{ needs.resolve-pr-context.outputs.role }}
       leg-id: spec-verify-primary
-      credential-kind: ${{ needs.resolve-pr-context.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription' }}
-      prompt-file: ${{ needs.resolve-pr-context.outputs.spec-prompt }}
-      json-schema-file: packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json
-      context-artifact: ${{ needs.resolve-pr-context.outputs.context-artifact }}
-      trusted-prompts-only: true
-      model: ${{ needs.resolve-pr-context.outputs.spec-model }}
-      effort: ${{ needs.resolve-pr-context.outputs.spec-effort }}
-      max-turns: ${{ needs.resolve-pr-context.outputs.spec-max-turns }}
-      permission-mode: dontAsk
-      tools: "Read\nGrep\nGlob\nBash"
-      allowed-tools: "Read\nGrep\nGlob\nBash"
-      disallowed-tools: "Edit\nWrite\nWebFetch\nWebSearch"
-      block-outside-reads: true
-      plugin-dirs: ${{ needs.resolve-pr-context.outputs.plugin-dirs }}
-      checkout-ref: ${{ needs.resolve-pr-context.outputs.head-sha }}
-      provider: ${{ needs.resolve-pr-context.outputs.spec-provider }}
-      harness: ${{ needs.resolve-pr-context.outputs.spec-harness }}
-      config-path: ${{ needs.resolve-pr-context.outputs.config-path }}
-      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"credential-kind":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json","trusted-prompts-only":true,"model":{3},"effort":{4},"max-turns":{5},"permission-mode":"dontAsk","tools":"Read\nGrep\nGlob\nBash","allowed-tools":"Read\nGrep\nGlob\nBash","disallowed-tools":"Edit\nWrite\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{6},"provider":{7},"harness":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription'), toJSON(needs.resolve-pr-context.outputs.spec-prompt), toJSON(needs.resolve-pr-context.outputs.spec-model), toJSON(needs.resolve-pr-context.outputs.spec-effort), toJSON(needs.resolve-pr-context.outputs.spec-max-turns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(needs.resolve-pr-context.outputs.spec-provider), toJSON(needs.resolve-pr-context.outputs.spec-harness)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -339,13 +253,5 @@ jobs:
       runner: ${{ inputs.control-runner }}
       pr-number: ${{ inputs.pr-number }}
       head-sha: ${{ needs.resolve-pr-context.outputs.head-sha }}
-      base-ref: ${{ needs.resolve-pr-context.outputs.base-ref }}
       pipeline-outcome: ${{ needs.publish-pipeline-verdict.outputs.pipeline-outcome }}
-      verify-hold: ${{ needs.publish-pipeline-verdict.outputs.verify-hold }}
-      merge-enabled: ${{ needs.resolve-pr-context.outputs.merge-enabled }}
-      is-fork: ${{ needs.resolve-pr-context.outputs.is-same-repo != 'true' && 'true' || 'false' }}
-      is-draft: ${{ github.event.pull_request.draft && 'true' || 'false' }}
-      config-path: ${{ needs.resolve-pr-context.outputs.config-path }}
-      broker-url: ${{ needs.resolve-pr-context.outputs.broker-url }}
-      broker-audience: ${{ needs.resolve-pr-context.outputs.broker-audience }}
-      traceparent: ${{ needs.publish-pipeline-verdict.outputs.traceparent }}
+      options-json: ${{ format('{{"base-ref":{0},"verify-hold":{1},"merge-enabled":{2},"is-fork":{3},"is-draft":{4},"config-path":{5},"broker-url":{6},"broker-audience":{7},"traceparent":{8}}}', toJSON(needs.resolve-pr-context.outputs.base-ref), toJSON(needs.publish-pipeline-verdict.outputs.verify-hold), toJSON(needs.resolve-pr-context.outputs.merge-enabled), toJSON(needs.resolve-pr-context.outputs.is-same-repo != 'true' && 'true' || 'false'), toJSON(github.event.pull_request.draft && 'true' || 'false'), toJSON(needs.resolve-pr-context.outputs.config-path), toJSON(needs.resolve-pr-context.outputs.broker-url), toJSON(needs.resolve-pr-context.outputs.broker-audience), toJSON(needs.publish-pipeline-verdict.outputs.traceparent)) }}

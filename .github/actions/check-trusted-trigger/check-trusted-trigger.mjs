@@ -235,6 +235,16 @@ const TRIGGER_OPTION_SPECS = [
     envVar: "VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE",
     defaultValue: "",
   },
+  {
+    key: "config-path",
+    envVar: "AUTOMATION_CONFIG_PATH",
+    defaultValue: "automation.json",
+  },
+  {
+    key: "traceparent",
+    envVar: "VERIFY_TRIGGER_TRACEPARENT",
+    defaultValue: "",
+  },
 ];
 
 function camelToKebab(name) {
@@ -261,8 +271,29 @@ function extractAutomationTriggerDefaults(doc) {
   return out;
 }
 
+function resolveConfigPathFromEnv(env) {
+  const explicit = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
+  if (explicit !== "") return explicit;
+  const rawOptions = (env.OPTIONS_JSON ?? "").trim();
+  if (rawOptions !== "" && rawOptions !== "{}") {
+    try {
+      const parsed = JSON.parse(rawOptions);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        typeof parsed["config-path"] === "string"
+      ) {
+        return parsed["config-path"].trim();
+      }
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
 export function loadAutomationTriggerDefaults(env) {
-  const configPath = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
+  const configPath = resolveConfigPathFromEnv(env);
   if (configPath === "") return {};
   const workspace = (env.GITHUB_WORKSPACE ?? "").trim();
   if (workspace === "") return {};
@@ -285,7 +316,7 @@ export function loadAutomationTriggerDefaults(env) {
 }
 
 async function loadRemoteAutomationTriggerDefaults(env, event, github) {
-  const configPath = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
+  const configPath = resolveConfigPathFromEnv(env);
   if (
     configPath === "" ||
     configPath.includes("..") ||
@@ -358,8 +389,8 @@ export async function main({
         apiUrl: env.GITHUB_API_URL || undefined,
       });
     if (
-      (rawEnv.AUTOMATION_CONFIG_PATH ?? "").trim() !== "" &&
-      Object.keys(loadAutomationTriggerDefaults(rawEnv)).length === 0
+      resolveConfigPathFromEnv(env) !== "" &&
+      Object.keys(loadAutomationTriggerDefaults(env)).length === 0
     ) {
       const remoteDefaults = await loadRemoteAutomationTriggerDefaults(
         env,
@@ -451,6 +482,7 @@ export async function main({
           ).trim(),
         }
       : {}),
+    traceparent: (env.VERIFY_TRIGGER_TRACEPARENT ?? "").trim(),
   };
   try {
     writeOutputs(outputs, env.GITHUB_OUTPUT);

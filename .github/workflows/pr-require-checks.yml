@@ -139,16 +139,6 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       runner: ubuntu-24.04
-      config-path: automation.json
-      actionlint: false
-      shellcheck: true
-      biome: false
-      golangci: false
-      comment-lint: true
-      check-jsonschema: true
-      check-jsonschema-files: .github/dependabot.yml
-      check-jsonschema-builtin-schema: vendor.dependabot
-      machine-specific-paths-exclude: ':(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh'
       filters: |
         markdown:
           .github/**
@@ -261,11 +251,9 @@ jobs:
         id: report
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
-          exempt-authors: 'dependabot[bot]'
-          treat-skipped-as: pass
-          yield-wait-seconds: '420'
           step-name: Aggregate lane results
           results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
+          options-json: '{"exempt-authors":"dependabot[bot]","treat-skipped-as":"pass","yield-wait-seconds":"420"}'
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

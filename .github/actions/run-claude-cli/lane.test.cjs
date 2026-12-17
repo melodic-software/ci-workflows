@@ -2045,16 +2045,9 @@ test("block-outside-reads off leaves the settings byte-identical; on adds the re
     "an older CLI is fine while the block is off",
   );
   const cli = readAction("run-claude-cli");
-  assert.equal(cli.inputs["block-outside-reads"].default, "false");
-  assert.match(
-    cli.inputs["block-outside-reads"].description,
-    /https:\/\/code\.claude\.com\/docs\/en\/settings-reference/u,
-  );
   const run = cli.runs.steps.find((s) => s.id === "run");
-  assert.equal(
-    run.env.LANE_BLOCK_OUTSIDE_READS,
-    `\${{ inputs.block-outside-reads }}`,
-  );
+  assert.equal(run.env.LANE_BLOCK_OUTSIDE_READS, "false");
+  assert.equal(run.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
 });
 
 test("the sandbox input defaults to true and reaches both the isolation and run steps", async () => {
@@ -2128,11 +2121,11 @@ test("disallow-mcp appends mcp__* by default, deduplicates, opts out with false,
   }
 });
 
-test("the disallow-mcp input defaults to true and reaches run-claude-cli", async () => {
+test("the disallow-mcp option defaults to true and reaches run-claude-cli", async () => {
   const action = readAction("run-claude-cli");
-  assert.equal(action.inputs["disallow-mcp"].default, "true");
   const step = action.runs.steps.find((s) => s.id === "run");
-  assert.equal(step.env.LANE_DISALLOW_MCP, `\${{ inputs.disallow-mcp }}`);
+  assert.equal(step.env.LANE_DISALLOW_MCP, "true");
+  assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
 });
 
 test("plugin-dirs pass as --plugin-dir and --add-dir, add-dirs as --add-dir, resolved in the workspace", async () => {
@@ -3014,14 +3007,10 @@ test("both actions take loopback-base-url, empty by default, and pass it to the 
     `\${{ inputs.loopback-base-url }}`,
   );
   const cli = readAction("run-claude-cli");
-  assert.equal(cli.inputs["loopback-base-url"].default, "");
   for (const id of ["isolation", "run"]) {
     const step = cli.runs.steps.find((s) => s.id === id);
-    assert.equal(
-      step.env.LANE_LOOPBACK_BASE_URL,
-      `\${{ inputs.loopback-base-url }}`,
-      id,
-    );
+    assert.equal(step.env.LANE_LOOPBACK_BASE_URL, "", id);
+    assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`, id);
   }
 });
 
@@ -3913,11 +3902,11 @@ test("readConfig turns the live view on by default, off with false, and refuses 
   }
 });
 
-test("the live-log input defaults to true and reaches the run step of run-claude-cli", async () => {
+test("the live-log option defaults to true and reaches the run step of run-claude-cli", async () => {
   const cli = readAction("run-claude-cli");
-  assert.equal(cli.inputs["live-log"].default, "true");
   const step = cli.runs.steps.find((s) => s.id === "run");
-  assert.equal(step.env.LANE_LIVE_LOG, `\${{ inputs.live-log }}`);
+  assert.equal(step.env.LANE_LIVE_LOG, "true");
+  assert.equal(step.env.OPTIONS_JSON, `\${{ inputs.options-json }}`);
 });
 
 test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff", () => {

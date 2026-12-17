@@ -33,10 +33,6 @@ inputs:
     description: Optional leg or matrix shard identifier included in W3C spanId derivation.
     required: false
     default: ''
-  partition-id:
-    description: Optional matrix partition identifier included in W3C spanId derivation and lifecycle-event.v1.jsonl records.
-    required: false
-    default: ''
   core-engine:
     description: Telemetry core action engine (`automation`).
     required: false
@@ -57,32 +53,12 @@ inputs:
     description: Optional closed handoff reason token (`credit-stop`, `limit-stop`, `auth`, `no-key`, or `api-keys-disabled`).
     required: false
     default: ''
-  fallback-reason:
-    description: Optional closed fallback reason token (`credit-stop`, `auth`, `no-key`, `limit-stop`, or `api-keys-disabled`).
-    required: false
-    default: ''
-  stop-reason:
-    description: Optional closed stop reason token (for example `end_turn`, `max_tokens`, or `error_max_turns`).
-    required: false
-    default: ''
   entity-kind:
     description: Optional automation entity kind (`pr`, `issue`, `repo`, `simplify`).
     required: false
     default: ''
   entity-id:
     description: Optional automation entity identifier.
-    required: false
-    default: ''
-  entity-url:
-    description: Optional URL for the target issue, pull request, or workflow run entity.
-    required: false
-    default: ''
-  run-url:
-    description: Optional workflow run URL for canonical lifecycle-event links.
-    required: false
-    default: ''
-  work-type:
-    description: Optional automation work type override (`coding`, `review`, `triage`, etc.).
     required: false
     default: ''
   provider:
@@ -97,60 +73,8 @@ inputs:
     description: Optional agent harness identifier (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
     required: false
     default: ''
-  parent-traceparent:
-    description: Optional upstream W3C `traceparent` for trace correlation.
-    required: false
-    default: ''
   credential:
     description: Optional credential secret name (never its value).
-    required: false
-    default: ''
-  models:
-    description: Optional comma-separated model identifiers.
-    required: false
-    default: ''
-  turns:
-    description: Optional integer turn count.
-    required: false
-    default: ''
-  max-turns:
-    description: Optional integer turn cap.
-    required: false
-    default: ''
-  effort:
-    description: Optional effort level the leg requested.
-    required: false
-    default: ''
-  duration-ms:
-    description: Optional non-negative integer run duration in milliseconds.
-    required: false
-    default: ''
-  input-tokens:
-    description: Optional non-negative integer input token count.
-    required: false
-    default: ''
-  output-tokens:
-    description: Optional non-negative integer output token count.
-    required: false
-    default: ''
-  cache-read-tokens:
-    description: Optional non-negative integer cache-read input token count.
-    required: false
-    default: ''
-  cache-creation-tokens:
-    description: Optional non-negative integer cache-creation input token count.
-    required: false
-    default: ''
-  cost-usd:
-    description: Optional non-negative USD cost.
-    required: false
-    default: ''
-  verify-hold:
-    description: Optional PR review `verifyHold` boolean (`true` or `false`) for `pr-ci-hold` KPI rollup.
-    required: false
-    default: ''
-  harness-problems:
-    description: Optional non-negative count of task or environment problems the agent reported (`harness_problems`).
     required: false
     default: ''
   artifact-name:
@@ -161,10 +85,6 @@ inputs:
     description: Unique filename stem under `$RUNNER_TEMP` for staging telemetry files.
     required: false
     default: ''
-  include-rollup:
-    description: When `'true'`, also write and upload a KPI rollup JSONL file.
-    required: false
-    default: 'false'
   write-summary:
     description: When `'true'`, write the KPI rollup Markdown table to `$GITHUB_STEP_SUMMARY`.
     required: false
@@ -217,44 +137,44 @@ runs:
         LANE: ${{ inputs.lane }}
         CAPABILITY: ${{ inputs.capability }}
         LEG_ID: ${{ inputs.leg-id }}
-        PARTITION_ID: ${{ inputs.partition-id }}
+        PARTITION_ID: ''
         CORE_ENGINE: ${{ inputs.core-engine }}
         TASK_RESULT: ${{ inputs.task-result }}
         FAILURE_CLASS: ${{ inputs.failure-class }}
         HANDOFF: ${{ inputs.handoff }}
         HANDOFF_REASON: ${{ inputs.handoff-reason }}
-        FALLBACK_REASON: ${{ inputs.fallback-reason }}
-        STOP_REASON: ${{ inputs.stop-reason }}
+        FALLBACK_REASON: ''
+        STOP_REASON: ''
         ENTITY_KIND: ${{ inputs.entity-kind }}
         ENTITY_ID: ${{ inputs.entity-id }}
-        ENTITY_URL: ${{ inputs.entity-url }}
-        RUN_URL: ${{ inputs.run-url }}
-        WORK_TYPE: ${{ inputs.work-type }}
+        ENTITY_URL: ''
+        RUN_URL: ''
+        WORK_TYPE: ''
         PROVIDER: ${{ inputs.provider }}
         PROVIDER_SYSTEM: ${{ inputs.provider-system }}
         HARNESS: ${{ inputs.harness }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
         RUNNER_OS: ${{ runner.os }}
-        PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
+        PARENT_TRACEPARENT: ''
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
         CREDENTIAL: ${{ inputs.credential }}
-        MODELS: ${{ inputs.models }}
-        TURNS: ${{ inputs.turns }}
-        MAX_TURNS: ${{ inputs.max-turns }}
-        EFFORT: ${{ inputs.effort }}
-        DURATION_MS: ${{ inputs.duration-ms }}
-        INPUT_TOKENS: ${{ inputs.input-tokens }}
-        OUTPUT_TOKENS: ${{ inputs.output-tokens }}
-        CACHE_READ_TOKENS: ${{ inputs.cache-read-tokens }}
-        CACHE_CREATION_TOKENS: ${{ inputs.cache-creation-tokens }}
-        COST_USD: ${{ inputs.cost-usd }}
-        VERIFY_HOLD: ${{ inputs.verify-hold }}
-        HARNESS_PROBLEMS: ${{ inputs.harness-problems }}
+        MODELS: ''
+        TURNS: ''
+        MAX_TURNS: ''
+        EFFORT: ''
+        DURATION_MS: ''
+        INPUT_TOKENS: ''
+        OUTPUT_TOKENS: ''
+        CACHE_READ_TOKENS: ''
+        CACHE_CREATION_TOKENS: ''
+        COST_USD: ''
+        VERIFY_HOLD: ''
+        HARNESS_PROBLEMS: ''
         ARTIFACT_NAME: ${{ inputs.artifact-name }}
         FILE_STEM: ${{ inputs.file-stem }}
-        INCLUDE_ROLLUP: ${{ inputs.include-rollup }}
+        INCLUDE_ROLLUP: 'false'
         WRITE_SUMMARY: ${{ inputs.write-summary }}
         RETENTION_DAYS: ${{ inputs.retention-days }}
         OPTIONS_JSON: ${{ inputs.options-json }}
@@ -262,7 +182,7 @@ runs:
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
         OTEL_FILE: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
         LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) }}
-        ROLLUP_FILE: ${{ inputs.include-rollup == 'true' && format('{0}/automation-telemetry-{1}/rollup.jsonl', runner.temp, inputs.file-stem) || '' }}
+        ROLLUP_FILE: ''
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
       run: node "$GITHUB_ACTION_PATH/stage-payload.mjs"
 

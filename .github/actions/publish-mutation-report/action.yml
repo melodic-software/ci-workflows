@@ -133,19 +133,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        core-engine: automation
-        pipeline-name: run-mutation-tests
-        task-name: publish-mutation-report
-        stage: mutation-testing
-        capability: mutation-testing
-        work-type: mutation-testing
-        task-result: ${{ inputs.partition-result }}
-        entity-kind: repo
-        entity-id: ${{ github.repository }}
-        provider: ${{ steps.opts.outputs.provider }}
-        harness: ${{ steps.opts.outputs.harness }}
-        models: ${{ steps.opts.outputs.model }}
-        parent-traceparent: ${{ steps.opts.outputs.traceparent }}
-        artifact-name: automation-telemetry-mutation-testing-${{ github.run_id }}-${{ github.run_attempt }}
-        file-stem: mutation-testing
-        retention-days: '30'
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-mutation-tests","task-name":"publish-mutation-report","stage":"mutation-testing","capability":"mutation-testing","work-type":"mutation-testing","task-result":{0},"entity-kind":"repo","entity-id":{1},"provider":{2},"harness":{3},"models":{4},"parent-traceparent":{5},"artifact-name":{6},"file-stem":"mutation-testing","retention-days":"30"}}', toJSON(inputs.partition-result), toJSON(github.repository), toJSON(steps.opts.outputs.provider), toJSON(steps.opts.outputs.harness), toJSON(steps.opts.outputs.model), toJSON(steps.opts.outputs.traceparent), toJSON(format('automation-telemetry-mutation-testing-{0}-{1}', github.run_id, github.run_attempt))) }}

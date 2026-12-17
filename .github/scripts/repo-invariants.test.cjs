@@ -383,14 +383,10 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
   const sa = steps.find((step) => step.id === "static_analysis");
   assert.ok(sa, "static_analysis step must exist");
   assert.equal(
-    sa.with.tools,
-    "osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
-  );
-  assert.equal(
     sa.with["options-json"],
     `\${{ steps.opts.outputs.static-analysis-options-json }}`,
   );
-  assert.equal(sa.env.CONFIG_PATH, `\${{ inputs.config-path }}`);
+  assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
   assert.equal(
     sa.env.DETECT_RESULTS,
     `\${{ steps.detect.outputs.results || '{}' }}`,

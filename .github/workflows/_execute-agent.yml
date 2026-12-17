@@ -15,10 +15,6 @@ on:
         description: Canonical stage identifier (for example `code-review`, `work-implementation`).
         type: string
         required: true
-      capability:
-        description: Capability identifier recorded on OTel telemetry (defaults to `stage`).
-        type: string
-        default: ''
       role:
         description: Funding role whose secret is passed (`reviews`, `automations`, `evals`, or `issue-lane`).
         type: string
@@ -27,134 +23,14 @@ on:
         description: Unique execution unit identifier within the stage (for example `p01-primary`, `fallback`).
         type: string
         required: true
-      credential-kind:
-        description: Credential selection (`primary`, `api-key`, `subscription`, or `fallback`).
-        type: string
-        default: primary
       fallback-reason:
         description: Optional closed handoff reason from a prior execution unit.
         type: string
         default: ''
-      prompt-file:
-        description: Repository-relative path to the capability prompt file.
-        type: string
-        required: true
-      json-schema-file:
-        description: Optional repository-relative path to the structured output JSON Schema.
-        type: string
-        default: ''
-      model:
-        description: Model alias or identifier passed to the agent CLI.
-        type: string
-        default: ''
-      effort:
-        description: Optional reasoning effort level (`low`, `medium`, `high`, `xhigh`, `max`).
-        type: string
-        default: ''
-      max-turns:
-        description: Positive integer turn cap for the execution unit.
-        type: string
-        required: true
-      permission-mode:
-        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
-        type: string
-        default: dontAsk
-      tools:
-        description: Newline-separated base tool names forwarded via `--tools` when non-empty.
-        type: string
-        default: ''
-      allowed-tools:
-        description: Newline-separated allowed tool rules. Bash, PowerShell and WebFetch also need `tools` to name them, since claude-code runs with `--restricted`.
-        type: string
-        default: ''
-      disallowed-tools:
-        description: Newline-separated disallowed tool rules.
-        type: string
-        default: ''
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. With `trusted-prompts-only` (the default), each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        default: ''
-      sandbox:
-        description: Enable bubblewrap/socat subprocess sandbox (`true` or `false`).
-        type: string
-        default: 'true'
-      fallback-ready:
-        description: Pass `next-credential`, `handoff-only`, or empty to control quota handoff.
-        type: string
-        default: ''
-      otel-receiver:
-        description: Enable local OTLP/HTTP telemetry capture (`true` or `false`).
-        type: string
-        default: 'true'
-      traceparent:
-        description: Optional upstream W3C `traceparent`.
-        type: string
-        default: ''
-      cli-version:
-        description: Claude Code CLI version (`latest` or exact semver).
-        type: string
-        default: latest
-      timeout-minutes:
-        description: Wall-clock cap for agent execution in whole minutes (1..75).
-        type: string
-        default: '45'
-      checkout-ref:
-        description: Optional git ref or commit SHA to check out.
-        type: string
-        default: ''
-      context-artifact:
-        description: Optional artifact name staged into `.automation-context/` before agent execution.
-        type: string
-        default: ''
-      context-subdir:
-        description: Optional partition subdirectory inside `context-artifact` to flatten into `.automation-context/`.
-        type: string
-        default: ''
-      trusted-prompts-only:
-        description: When `true`, load prompts, schemas and the stage's adapter entry in `automation.json` only from trusted bundled defaults, not from the checked-out repository.
-        type: boolean
-        default: true
-      export-patch:
-        description: When `true`, export non-empty working-tree diffs as a git patch artifact.
-        type: boolean
-        default: false
-      provider:
-        description: Agent provider override (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
-        type: string
-        default: ''
-      harness:
-        description: Optional harness identifier override (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
-        type: string
-        default: ''
-      adapter-command:
-        description: Optional JSON argv array for `custom-command` provider.
-        type: string
-        default: ''
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      codex-cli-version:
-        description: Pinned `@openai/codex` version.
-        type: string
-        default: 0.174.0
-      gemini-cli-version:
-        description: Pinned `@google/gemini-cli` version.
-        type: string
-        default: 0.72.0
-      tools-to-install:
-        description: Optional JSON array or comma-separated allowlist of check tools to install.
-        type: string
-        default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: JSON object of kebab-case agent execution options (`prompt-file`, `max-turns`, `model`, `checkout-ref`, etc.).
         type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -320,12 +196,9 @@ jobs:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
           stage: ${{ inputs.stage }}
-          prompt-file: ${{ inputs.prompt-file }}
-          json-schema-file: ${{ steps.opts.outputs.json-schema-file }}
-          allow-workspace-override: ${{ steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true' }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
-          payload-json: '[{"id":"resolve-prompt","command":"resolve-prompt"},{"id":"trace","command":"derive-trace-context"},{"id":"resolve-adapter","command":"resolve-adapter"}]'
+          options-json: ${{ format('{{"prompt-file":{0},"json-schema-file":{1},"allow-workspace-override":{2},"payload-json":"[{{\"id\":\"resolve-prompt\",\"command\":\"resolve-prompt\"}},{{\"id\":\"trace\",\"command\":\"derive-trace-context\"}},{{\"id\":\"resolve-adapter\",\"command\":\"resolve-adapter\"}}]"}}', toJSON(steps.opts.outputs.prompt-file), toJSON(steps.opts.outputs.json-schema-file), toJSON(steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true')) }}
 
       - name: Ensure provider CLI and credential
         uses: $/.github/actions/run-automation-core
@@ -368,13 +241,13 @@ jobs:
           AUTOMATION_INVOKE_HARNESS: ${{ steps.opts.outputs.harness }}
           AUTOMATION_INVOKE_ADAPTER_COMMAND: ${{ steps.prepare.outputs.adapter-command }}
           AUTOMATION_INVOKE_CREDENTIAL_KIND: ${{ steps.opts.outputs.credential-kind }}
-          AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || inputs.prompt-file }}
+          AUTOMATION_INVOKE_PROMPT_PATH: ${{ steps.prepare.outputs.resolved-prompt-file || steps.opts.outputs.prompt-file }}
           AUTOMATION_INVOKE_SCHEMA_PATH: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           AUTOMATION_INVOKE_STAGE: ${{ inputs.stage }}
           AUTOMATION_INVOKE_ROLE: ${{ inputs.role }}
           AUTOMATION_INVOKE_MODEL: ${{ steps.opts.outputs.model }}
           AUTOMATION_INVOKE_EFFORT: ${{ steps.opts.outputs.effort }}
-          AUTOMATION_INVOKE_MAX_TURNS: ${{ inputs.max-turns }}
+          AUTOMATION_INVOKE_MAX_TURNS: ${{ steps.opts.outputs.max-turns }}
           AUTOMATION_INVOKE_TIMEOUT_MINUTES: ${{ steps.opts.outputs.timeout-minutes }}
           AUTOMATION_INVOKE_PERMISSION_MODE: ${{ steps.opts.outputs.permission-mode }}
           AUTOMATION_INVOKE_TOOLS: ${{ steps.opts.outputs.tools }}
@@ -391,8 +264,8 @@ jobs:
         with:
           command: invoke-agent-adapter
           stage: ${{ inputs.stage }}
-          allow-workspace-override: ${{ steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true' }}
           write-summary: 'false'
+          options-json: ${{ format('{{"allow-workspace-override":{0}}}', toJSON(steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true')) }}
 
       - name: Normalize agent stage outputs
         id: normalize
@@ -462,15 +335,10 @@ jobs:
         with:
           outcome: ${{ steps.normalize.outputs.outcome }}
           execution-file: ${{ steps.normalize.outputs.execution-file }}
-          log-file: ${{ steps.normalize.outputs.log-file }}
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          fallback-reason: ${{ steps.opts.outputs.fallback-reason }}
-          max-turns: ${{ inputs.max-turns }}
-          handoff: ${{ steps.normalize.outputs.handoff }}
-          known-failure-class: ${{ steps.normalize.outputs.failure-class }}
-          parent-traceparent: ${{ steps.prepare.outputs.traceparent }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent)) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry
@@ -481,7 +349,7 @@ jobs:
           pipeline-name: run-agent-stage
           stage: ${{ inputs.stage }}
           leg-id: ${{ inputs.leg-id }}
-          payload-json: ${{ format('{{"task-name":{0},"capability":{0},"provider":{1},"harness":{2},"task-result":{3},"failure-class":{4},"handoff":{5},"handoff-reason":{6},"fallback-reason":{7},"stop-reason":{8},"parent-traceparent":{9},"credential":{10},"models":{11},"turns":{12},"max-turns":{13},"effort":{14},"duration-ms":{15},"input-tokens":{16},"output-tokens":{17},"cache-read-tokens":{18},"cache-creation-tokens":{19},"cost-usd":{20},"harness-problems":{21},"artifact-name":{22},"file-stem":{23},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.opts.outputs.capability || inputs.stage), toJSON(steps.prepare.outputs.provider || steps.opts.outputs.provider), toJSON(steps.prepare.outputs.harness || steps.opts.outputs.harness), toJSON(steps.normalize.outputs.outcome == 'success' && 'success' || 'failure'), toJSON(steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.handoff-reason), toJSON(steps.review-outcome.outputs.fallback-reason || steps.opts.outputs.fallback-reason), toJSON(steps.review-outcome.outputs.stop-reason), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.normalize.outputs.credential), toJSON(steps.normalize.outputs.models-used), toJSON(steps.normalize.outputs.turns-used), toJSON(inputs.max-turns), toJSON(steps.opts.outputs.effort), toJSON(steps.review-outcome.outputs.duration-ms), toJSON(steps.review-outcome.outputs.input-tokens), toJSON(steps.review-outcome.outputs.output-tokens), toJSON(steps.review-outcome.outputs.cache-read-tokens), toJSON(steps.review-outcome.outputs.cache-creation-tokens), toJSON(steps.review-outcome.outputs.cost-usd), toJSON(steps.publish-output.outputs.harness-problems), toJSON(format('automation-otel-{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(format('{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt))) }}
+          payload-json: ${{ format('{{"task-name":{0},"capability":{0},"provider":{1},"harness":{2},"task-result":{3},"failure-class":{4},"handoff":{5},"handoff-reason":{6},"fallback-reason":{7},"stop-reason":{8},"parent-traceparent":{9},"credential":{10},"models":{11},"turns":{12},"max-turns":{13},"effort":{14},"duration-ms":{15},"input-tokens":{16},"output-tokens":{17},"cache-read-tokens":{18},"cache-creation-tokens":{19},"cost-usd":{20},"harness-problems":{21},"artifact-name":{22},"file-stem":{23},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.opts.outputs.capability || inputs.stage), toJSON(steps.prepare.outputs.provider || steps.opts.outputs.provider), toJSON(steps.prepare.outputs.harness || steps.opts.outputs.harness), toJSON(steps.normalize.outputs.outcome == 'success' && 'success' || 'failure'), toJSON(steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.handoff-reason), toJSON(steps.review-outcome.outputs.fallback-reason || steps.opts.outputs.fallback-reason), toJSON(steps.review-outcome.outputs.stop-reason), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.normalize.outputs.credential), toJSON(steps.normalize.outputs.models-used), toJSON(steps.normalize.outputs.turns-used), toJSON(steps.opts.outputs.max-turns), toJSON(steps.opts.outputs.effort), toJSON(steps.review-outcome.outputs.duration-ms), toJSON(steps.review-outcome.outputs.input-tokens), toJSON(steps.review-outcome.outputs.output-tokens), toJSON(steps.review-outcome.outputs.cache-read-tokens), toJSON(steps.review-outcome.outputs.cache-creation-tokens), toJSON(steps.review-outcome.outputs.cost-usd), toJSON(steps.publish-output.outputs.harness-problems), toJSON(format('automation-otel-{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(format('{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt))) }}
 
       - name: Fail job when execution failed without handoff
         if: ${{ !cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true' }}

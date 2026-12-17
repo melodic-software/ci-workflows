@@ -42,18 +42,26 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   }
 
   const unblockDoc = readWorkflow("unblock-pull-request.yml").doc;
+  assert.match(
+    String(unblockDoc.jobs["unblock-pr"]?.with?.["options-json"] ?? ""),
+    /"ctx":\{0\}[\s\S]*?toJSON\(needs\.resolve-unblock\.outputs\)/u,
+  );
   assert.equal(
-    unblockDoc.jobs["unblock-pr"]?.with?.["config-path"],
-    `\${{ needs.resolve-unblock.outputs.config-path }}`,
+    unblockDoc.jobs["resolve-unblock"]?.outputs?.["config-path"],
+    `\${{ steps.opts.outputs.config-path }}`,
   );
   const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
-  assert.equal(
-    stageDoc.jobs["run-primary"]?.with?.["config-path"],
-    `\${{ needs.resolve-options.outputs.config-path }}`,
+  assert.match(
+    String(stageDoc.jobs["run-primary"]?.with?.["options-json"] ?? ""),
+    /"ctx":\{0\}[\s\S]*?needs\.resolve-options\.outputs\.resolved-json/u,
+  );
+  assert.match(
+    String(stageDoc.jobs["run-fallback"]?.with?.["options-json"] ?? ""),
+    /"ctx":\{0\}[\s\S]*?needs\.resolve-options\.outputs\.resolved-json/u,
   );
   assert.equal(
-    stageDoc.jobs["run-fallback"]?.with?.["config-path"],
-    `\${{ needs.resolve-options.outputs.config-path }}`,
+    stageDoc.jobs["resolve-options"]?.outputs?.["resolved-json"],
+    `\${{ steps.opts.outputs.resolved-json }}`,
   );
 
   const readScript = (n) =>

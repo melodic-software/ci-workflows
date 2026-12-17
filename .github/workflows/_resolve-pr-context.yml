@@ -283,9 +283,8 @@ jobs:
         with:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
-          promote-stale-verifiers: 'true'
           write-summary: 'false'
-          payload-json: '[{"id":"code","command":"resolve-config","stage":"code-review"},{"id":"sec","command":"resolve-config","stage":"security-review"},{"id":"spec","command":"resolve-config","stage":"spec-verify"},{"id":"merge","command":"resolve-config","stage":"pull-request-merging"}]'
+          options-json: '{"promote-stale-verifiers":"true","payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"}]"}'
 
       - name: Check configured switches and credentials
         id: cred
@@ -429,10 +428,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: review-pull-request
-          entity-kind: pr
-          entity-id: ${{ inputs.pr-number }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0}}}', toJSON(inputs.pr-number)) }}
 
       - name: Detect open PR file overlap
         id: overlap

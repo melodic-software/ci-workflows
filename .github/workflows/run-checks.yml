@@ -11,178 +11,10 @@ on:
         description: Newline-separated `detect-changes` filter groups.
         type: string
         required: true
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      timeout-minutes:
-        description: Job wall-clock budget in minutes.
-        type: number
-        default: 15
-      typos:
-        description: Run `typos` spell check.
-        type: boolean
-        default: true
-      gitleaks:
-        description: Run `gitleaks` secret scan.
-        type: boolean
-        default: true
-      editorconfig:
-        description: Run `editorconfig-checker`.
-        type: boolean
-        default: true
-      markdown:
-        description: Run `markdownlint`.
-        type: boolean
-        default: true
-      markdown-extra-globs:
-        description: Extra space-separated markdownlint globs appended after `**/*.md`.
-        type: string
-        default: ''
-      shellcheck:
-        description: Run `shellcheck`.
-        type: boolean
-        default: true
-      actionlint:
-        description: Run `actionlint`.
-        type: boolean
-        default: true
-      exec-bit:
-        description: Run `check-exec-bit`.
-        type: boolean
-        default: true
-      machine-specific-paths:
-        description: Run `check-machine-paths`.
-        type: boolean
-        default: true
-      eol-renormalize:
-        description: Run read-only `check-line-endings`.
-        type: boolean
-        default: true
-      comment-hygiene:
-        description: Run `check-comment-markers`.
-        type: boolean
-        default: true
-      comment-lint:
-        description: Run `check-comment-lint`.
-        type: boolean
-        default: true
-      lychee-offline:
-        description: Run `lychee-offline`.
-        type: boolean
-        default: true
-      check-jsonschema:
-        description: Run `check-jsonschema` (requires `check-jsonschema-files`).
-        type: boolean
-        default: false
-      check-jsonschema-files:
-        description: Files or globs for `check-jsonschema`.
-        type: string
-        default: ''
-      check-jsonschema-builtin-schema:
-        description: Builtin schema name for `check-jsonschema`.
-        type: string
-        default: ''
-      machine-specific-paths-exclude:
-        description: Git pathspec exclusion for `check-machine-paths`.
-        type: string
-        default: ''
-      comment-hygiene-exclude:
-        description: Git pathspec exclusion for `check-comment-markers`.
-        type: string
-        default: ''
-      lychee-offline-exclude:
-        description: Space-separated path-exclude regexes for `lychee-offline`.
-        type: string
-        default: ''
-      max-file-lines:
-        description: Run `check-max-file-lines`.
-        type: boolean
-        default: true
-      max-file-lines-mode:
-        description: Enforcement mode for `check-max-file-lines` (`auto`, `enforcing`, or `advisory`).
-        type: string
-        default: auto
-      max-file-lines-strict-ratchet:
-        description: Fail when a ratcheted file shrinks without lowering its recorded ceiling.
-        type: boolean
-        default: false
-      policy-ratchets:
-        description: Run `check-policy-ratchets`.
-        type: boolean
-        default: true
-      policy-ratchets-mode:
-        description: Enforcement mode for `check-policy-ratchets` (`auto`, `enforcing`, or `advisory`).
-        type: string
-        default: auto
-      osv-scanner:
-        description: Run `osv-scanner` static analysis.
-        type: boolean
-        default: true
-      osv-scanner-mode:
-        description: Enforcement mode for `osv-scanner`.
-        type: string
-        default: auto
-      biome:
-        description: Run `biome` static analysis.
-        type: boolean
-        default: true
-      biome-mode:
-        description: Enforcement mode for `biome`.
-        type: string
-        default: auto
-      biome-include-plugins:
-        description: Include `plugins/` when running `biome`.
-        type: boolean
-        default: true
-      ruff:
-        description: Run `ruff` Python static analysis.
-        type: boolean
-        default: true
-      ruff-mode:
-        description: Enforcement mode for `ruff`.
-        type: string
-        default: auto
-      golangci:
-        description: Run `golangci-lint` Go static analysis.
-        type: boolean
-        default: true
-      golangci-mode:
-        description: Enforcement mode for `golangci`.
-        type: string
-        default: auto
-      knip:
-        description: Run `knip` JS/TS dead-code analysis.
-        type: boolean
-        default: true
-      knip-mode:
-        description: Enforcement mode for `knip`.
-        type: string
-        default: auto
-      vulture:
-        description: Run `vulture` Python dead-code analysis.
-        type: boolean
-        default: true
-      vulture-mode:
-        description: Enforcement mode for `vulture`.
-        type: string
-        default: auto
-      ast-grep:
-        description: Run `ast-grep` structural complexity rules.
-        type: boolean
-        default: true
-      ast-grep-mode:
-        description: Enforcement mode for `ast-grep`.
-        type: string
-        default: auto
       options-json:
-        description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`; overridden by explicit non-default legacy inputs).
+        description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`).
         type: string
         default: '{}'
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -202,7 +34,7 @@ jobs:
   run-checks:
     name: Run Checks
     runs-on: ${{ inputs.runner }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
@@ -224,9 +56,7 @@ jobs:
         id: opts
         uses: $/.github/actions/resolve-run-checks-options
         with:
-          config-path: ${{ inputs.config-path }}
           options-json: ${{ inputs.options-json }}
-          legacy-inputs-json: ${{ toJSON(inputs) }}
       - name: Validate input combination
         id: configuration
         if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files == '' }}
@@ -239,10 +69,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: checks
-          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
-          entity-id: ${{ github.event.pull_request.number || github.run_id }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}
       - name: Detect relevant checks
         id: detect
         uses: $/.github/actions/detect-changes
@@ -288,8 +117,7 @@ jobs:
             timeout-minutes: 8
             uses: $/.github/actions/shellcheck
             with:
-              extra-globs: ${{ steps.opts.outputs.shell-globs }}
-              extra-exclude-codes: ${{ steps.opts.outputs.shell-extra-exclude-codes }}
+              options-json: ${{ steps.opts.outputs.shellcheck-options-json }}
           - name: Lint workflows
             id: actionlint
             if: ${{ steps.opts.outputs.actionlint == 'true' && !contains(steps.detect.outputs.skipped, ',actionlint,') }}
@@ -351,7 +179,7 @@ jobs:
         timeout-minutes: 8
         uses: $/.github/actions/check-policy-ratchets
         with:
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
       - name: Lint markdown
         id: markdown
@@ -376,17 +204,16 @@ jobs:
         timeout-minutes: 10
         uses: $/.github/actions/check-static-analysis
         env:
-          CONFIG_PATH: ${{ inputs.config-path }}
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
         with:
-          tools: osv-scanner,biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi
           options-json: ${{ steps.opts.outputs.static-analysis-options-json }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
         uses: $/.github/actions/run-automation-script
         env:
-          CONFIG_PATH: ${{ inputs.config-path }}
+          CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
           CONFIGURATION: ${{ steps.configuration.outcome }}
           COMMENT_LINT: ${{ steps.comment_lint.outcome }}
@@ -444,17 +271,7 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          core-engine: automation
-          pipeline-name: run-checks
-          task-name: run-checks
-          stage: checks
-          capability: run-checks
           task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
           entity-id: ${{ github.event.pull_request.number || github.run_id }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          artifact-name: automation-otel-checks-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: checks-${{ github.run_id }}-${{ github.run_attempt }}
-          include-rollup: 'true'
-          write-summary: 'true'
-          retention-days: '7'
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-{0}-{1}', github.run_id, github.run_attempt))) }}
