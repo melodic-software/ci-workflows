@@ -250,11 +250,9 @@ jobs:
         env:
           TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
         run: |
-          set -euo pipefail
-          if [[ ! "$TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]] || ((TIMEOUT_MINUTES > 75)); then
-            echo "timeout-minutes must be an integer between 1 and 75 to preserve job headroom." >&2
-            exit 1
-          fi
+          [[ "$TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]] && ((TIMEOUT_MINUTES <= 75)) && exit 0
+          echo "timeout-minutes must be an integer between 1 and 75 to preserve job headroom." >&2
+          exit 1
 
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
@@ -307,9 +305,7 @@ jobs:
           SUBDIR: ${{ inputs.context-subdir }}
         run: |
           set -euo pipefail
-          if [[ -d ".automation-context/$SUBDIR" ]]; then
-            cp -f ".automation-context/$SUBDIR"/* .automation-context/
-          fi
+          [[ ! -d ".automation-context/$SUBDIR" ]] || cp -f ".automation-context/$SUBDIR"/* .automation-context/
 
       - name: Resolve stage prompt, trace context, and provider
         id: prepare
@@ -349,10 +345,9 @@ jobs:
         if: ${{ runner.environment == 'self-hosted' && runner.os == 'Linux' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' }}
         shell: bash
         run: |
-          if ! bwrap --unshare-pid --dev-bind / / true; then
-            echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, set the ci-runner target's seccompProfile: userns; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
-            exit 1
-          fi
+          bwrap --unshare-pid --dev-bind / / true && exit 0
+          echo "::error::bubblewrap cannot create a PID namespace on this runner, and Claude Code's subprocess environment scrub runs Bash in one (https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes). Install bubblewrap in the runner image and allow unprivileged user namespaces: in a Docker worker, set the ci-runner target's seccompProfile: userns; on an Ubuntu 24.04 host, set kernel.apparmor_restrict_unprivileged_userns=0 in runner isolation (see .github/actions/install-subprocess-isolation)."
+          exit 1
 
       - name: Invoke headless agent adapter
         id: adapter
@@ -436,9 +431,7 @@ jobs:
         run: |
           set -euo pipefail
           name="automation-structured-output-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.json"
-          dest="$RUNNER_TEMP/$name"
-          cp -- "$SRC_FILE" "$dest"
-          printf 'artifact-name=%s\nartifact-path=%s\n' "$name" "$dest" >>"$GITHUB_OUTPUT"
+          cp -- "$SRC_FILE" "$RUNNER_TEMP/$name" && printf 'artifact-name=%s\nartifact-path=%s\n' "$name" "$RUNNER_TEMP/$name" >>"$GITHUB_OUTPUT"
 
       - name: Upload structured output artifact
         if: ${{ steps.structured.outputs.artifact-path != '' }}

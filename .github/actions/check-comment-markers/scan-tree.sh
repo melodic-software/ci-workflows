@@ -2,7 +2,9 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-PATTERNS_FILE="${PATTERNS_FILE:?comment-hygiene: PATTERNS_FILE is required}"
+if [[ -z "${PATTERNS_FILE:-}" || -z "${PATTERNS_FILE// /}" ]]; then
+  PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/comment-hygiene-patterns.sh"
+fi
 if [[ ! -f "$PATTERNS_FILE" ]]; then
   echo "comment-hygiene: patterns file not found: $PATTERNS_FILE" >&2
   exit 2

@@ -1,0 +1,40 @@
+name: Collect Dead Links
+description: >-
+  Parse lychee's JSON report into a deduplicated, URL-sorted dead-links JSON
+  file and emit the artifact name and broken URL count.
+
+inputs:
+  report:
+    description: Path to lychee's JSON report file.
+    required: true
+  dead-links:
+    description: Destination path for the deduplicated dead-links JSON file.
+    required: true
+  artifact:
+    description: Artifact name emitted when a readable report is processed.
+    required: false
+    default: link-check-online-dead-links
+
+outputs:
+  artifact:
+    description: Artifact name to upload, or empty when the report is missing or unreadable.
+    value: ${{ steps.collect.outputs.artifact }}
+  count:
+    description: Number of distinct broken URLs written, or empty when no artifact is emitted.
+    value: ${{ steps.collect.outputs.count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Extract dead links from lychee report
+      id: collect
+      shell: bash
+      env:
+        REPORT: ${{ inputs.report }}
+        DEAD_LINKS: ${{ inputs.dead-links }}
+        ARTIFACT: ${{ inputs.artifact }}
+      run: node "$GITHUB_ACTION_PATH/collect.ts"

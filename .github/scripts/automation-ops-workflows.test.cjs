@@ -422,6 +422,11 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   );
   assert.equal(cfgStep?.env?.AUTOMATION_PROVIDER, `\${{ inputs.provider }}`);
   assert.equal(cfgStep?.env?.AUTOMATION_HARNESS, `\${{ inputs.harness }}`);
-  assert.match(String(switchStep?.run), /codex\|codex-cli\|openai/u);
-  assert.match(String(switchStep?.run), /gemini\|gemini-cli\|google/u);
+  assert.equal(switchStep?.uses, "$/.github/actions/check-agent-switches");
+  const switchSource = fs.readFileSync(
+    path.join(__dirname, "../actions/check-agent-switches/evaluate.ts"),
+    "utf8",
+  );
+  assert.match(switchSource, /case "codex":/u);
+  assert.match(switchSource, /case "gemini":/u);
 });

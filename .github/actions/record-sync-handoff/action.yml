@@ -1,0 +1,63 @@
+name: Record Sync Handoff
+description: >-
+  Classify the non-blocking standards sync PR merge-queue state, emit PR handoff
+  outputs, and append a summary line to `$GITHUB_STEP_SUMMARY`.
+
+inputs:
+  armed:
+    description: "`true` when auto-merge was armed on the sync PR."
+    required: false
+    default: ''
+  automerge:
+    description: "`true` when the manifest target opts into auto-merge."
+    required: true
+  merged:
+    description: "`true` when direct ruleset-bypass merge completed."
+    required: false
+    default: ''
+  operation:
+    description: Sync PR publication operation (`created`, `updated`, or `none`).
+    required: true
+  pr-number:
+    description: Pull request number opened or updated for this target.
+    required: true
+  pr-url:
+    description: Pull request URL opened or updated for this target.
+    required: true
+  target:
+    description: Full `owner/repo` target repository name.
+    required: true
+
+outputs:
+  pr-number:
+    description: Pull request number opened or updated for this target.
+    value: ${{ steps.record.outputs.pr-number }}
+  pr-url:
+    description: Pull request URL opened or updated for this target.
+    value: ${{ steps.record.outputs.pr-url }}
+  operation:
+    description: Sync PR publication operation (`created`, `updated`, or `none`).
+    value: ${{ steps.record.outputs.operation }}
+  merge-queue-state:
+    description: Classified merge-queue state (`manual-review`, `direct-merged`, `async-auto-merge`, or `auto-merge-unarmed`).
+    value: ${{ steps.record.outputs.merge-queue-state }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Record non-blocking sync handoff
+      id: record
+      shell: bash
+      env:
+        ARMED: ${{ inputs.armed }}
+        AUTOMERGE: ${{ inputs.automerge }}
+        MERGED: ${{ inputs.merged }}
+        OPERATION: ${{ inputs.operation }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        PR_URL: ${{ inputs.pr-url }}
+        TARGET: ${{ inputs.target }}
+      run: node "$GITHUB_ACTION_PATH/record.ts"

@@ -212,17 +212,10 @@ jobs:
 
       - name: Validate PR inputs
         id: validate
-        shell: bash
-        env:
-          PR_NUMBER: ${{ inputs.pr-number }}
-          HEAD_SHA: ${{ inputs.head-sha || github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          if [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]; then echo "pr-number must be a positive integer." >&2; exit 1; fi
-          if [[ ! "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "head-sha must be a 40-hex commit SHA." >&2; exit 1; fi
-          checked_out_sha="$(git rev-parse HEAD)"
-          if [[ "$checked_out_sha" == "$HEAD_SHA" ]]; then echo "Base checkout unexpectedly matches PR head-sha." >&2; exit 1; fi
-          printf 'base-sha=%s\nhead-sha=%s\n' "$checked_out_sha" "$HEAD_SHA" >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/validate-pr-review-inputs
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ inputs.head-sha || github.event.pull_request.head.sha }}
 
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
@@ -328,11 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           : >"$PATCH_FILE"
-          if [[ -s "$PATHS_FILE" ]]; then
-            xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff \
-              --no-color --no-ext-diff --no-textconv --no-renames --unified=3 \
-              "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
-          fi
+          [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
 
       - name: Stage diff partition payload
         uses: $/.github/actions/run-automation-script

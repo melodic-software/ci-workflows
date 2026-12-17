@@ -106,19 +106,11 @@ jobs:
 
       - name: Check automation kill switches
         id: gate
-        shell: bash
-        env:
-          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
-          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
-          PR_NUMBER: ${{ inputs.pr-number }}
-        run: |
-          set -euo pipefail
-          if [[ "$ORG_ON" == "true" && "$REPO_ON" == "true" ]]; then
-            echo "enabled=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf 'enabled=false\nskip-status=skipped-automation-off\nskip-reason=automation-lanes-disabled\n' >>"$GITHUB_OUTPUT"
-          printf '#### Auto-Merge: PR #%s\n\n- Status: %s (%s)\n' "$PR_NUMBER" "\`skipped-automation-off\`" "\`automation-lanes-disabled\`" >>"$GITHUB_STEP_SUMMARY"
+        uses: $/.github/actions/check-merge-kill-switch
+        with:
+          org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
+          pr-number: ${{ inputs.pr-number }}
 
       - name: Mint OIDC merge token
         id: mint

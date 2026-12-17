@@ -31,10 +31,4 @@ runs:
         PATTERNS_FILE: ${{ inputs.patterns-file }}
         EXTENSIONS: ${{ inputs.extensions }}
         EXCLUDE: ${{ inputs.exclude }}
-      run: |
-        set -euo pipefail
-        patterns_file="$PATTERNS_FILE"
-        if [[ -z "${patterns_file// }" ]]; then
-          patterns_file="$GITHUB_ACTION_PATH/comment-hygiene-patterns.sh"
-        fi
-        PATTERNS_FILE="$patterns_file" bash "$GITHUB_ACTION_PATH/scan-tree.sh"
+      run: bash "$GITHUB_ACTION_PATH/scan-tree.sh"
