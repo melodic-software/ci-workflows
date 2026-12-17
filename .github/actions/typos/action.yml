@@ -64,6 +64,12 @@ inputs:
       SHA-256 of the x86_64-unknown-linux-musl .tar.gz release asset for
       `version`. Change together with `version`.
     default: e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (paths, config,
+      standards-ref, exclude, hidden, format, report-path, annotations).
+      Explicit legacy inputs override values in this object.
+    default: '{}'
 
 runs:
   using: composite
@@ -105,6 +111,11 @@ runs:
         path: ${{ runner.temp }}/ci-workflows-release-cache/typos
         key: ${{ steps.typos-cache.outputs.cache-primary-key }}
 
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Spell-check
       shell: bash
       env:
@@ -116,4 +127,5 @@ runs:
         FORMAT: ${{ inputs.format }}
         REPORT_PATH: ${{ inputs.report-path }}
         ANNOTATIONS: ${{ inputs.annotations }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

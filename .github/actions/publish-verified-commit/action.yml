@@ -6,10 +6,12 @@ description: >-
 inputs:
   branch:
     description: Target branch name (without `refs/heads/`).
-    required: true
+    required: false
+    default: ''
   commit-headline:
     description: Commit message headline (first line).
-    required: true
+    required: false
+    default: ''
   commit-body:
     description: Optional commit message body.
     required: false
@@ -57,6 +59,13 @@ inputs:
     description: Enforce restricted CI/config path denylist (`true` or `false`).
     required: false
     default: 'true'
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret kebab-case commit options.
+      Explicit legacy inputs override values in this object. Secrets such as
+      token must be passed as dedicated inputs.
+    required: false
+    default: '{}'
 
 outputs:
   pushed:
@@ -100,4 +109,5 @@ runs:
         STAGE_DIR: ${{ inputs.stage-dir }}
         STAGE_SUBDIR: ${{ inputs.stage-subdir }}
         ENFORCE_RESTRICTED_PATHS: ${{ inputs.enforce-restricted-paths }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"

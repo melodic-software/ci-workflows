@@ -16,17 +16,20 @@ inputs:
     default: ""
   pr-number:
     description: Pull request number.
-    required: true
+    required: false
+    default: ""
   head-sha:
     description: Expected 40-hex commit SHA of the pull request head.
-    required: true
+    required: false
+    default: ""
   base-ref:
     description: Base branch ref of the pull request.
     required: false
     default: ""
   pipeline-outcome:
     description: Consolidated pipeline outcome (pass, hold, escalate, or fail).
-    required: true
+    required: false
+    default: ""
   verify-hold:
     description: "`true` when post-review verification gates hold the pull request."
     required: false
@@ -43,6 +46,13 @@ inputs:
     description: "`true` when the pull request is marked as draft."
     required: false
     default: "false"
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret kebab-case auto-merge options.
+      Explicit legacy inputs override values in this object. Secrets such as
+      token must be passed as dedicated inputs.
+    required: false
+    default: "{}"
 
 outputs:
   status:
@@ -60,6 +70,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Check auto-merge preconditions
       id: preflight
       shell: bash
@@ -68,6 +83,7 @@ runs:
         IS_FORK: ${{ inputs.is-fork }}
         PR_NUMBER: ${{ inputs.pr-number }}
         BASE_REF: ${{ inputs.base-ref }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/preflight.sh"
 
     - name: Fetch PR auto-merge state via GraphQL
@@ -82,6 +98,7 @@ runs:
         MERGE_ENABLED: ${{ inputs.merge-enabled }}
         IS_DRAFT: ${{ inputs.is-draft }}
         BASE_REF: ${{ inputs.base-ref }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
       with:
         github-token: ${{ inputs.token }}
@@ -105,6 +122,7 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
         script: >-
@@ -119,6 +137,7 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
         script: >-
@@ -133,6 +152,7 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
         script: >-
@@ -148,6 +168,7 @@ runs:
         AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
         script: >-
@@ -163,6 +184,7 @@ runs:
         AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
         script: >-

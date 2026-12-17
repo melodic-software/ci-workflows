@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map 'osslsigncode=INSTALL_OSSLSIGNCODE=false')"
+  eval "$_merged_opts"
+fi
+
 : "${RUNNER_TEMP:?}"
 : "${GITHUB_PATH:?}"
 if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ARCH:-}" != X64 ]]; then

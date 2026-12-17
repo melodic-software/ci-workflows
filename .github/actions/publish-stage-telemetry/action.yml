@@ -11,13 +11,16 @@ description: >-
 inputs:
   pipeline-name:
     description: Logical pipeline name (for example `run-agent-stage` or `review-pull-request`).
-    required: true
+    required: false
+    default: ''
   task-name:
     description: Task name within the pipeline (for example capability name or `publish-pipeline-verdict`).
-    required: true
+    required: false
+    default: ''
   stage:
     description: Automation stage identifier (for example `run-agent-stage` or `pull-request-review`).
-    required: true
+    required: false
+    default: ''
   lane:
     description: Legacy capability alias associated with the telemetry event.
     required: false
@@ -40,7 +43,8 @@ inputs:
     default: automation
   task-result:
     description: Task outcome (`success`, `failure`, `skipped`, `cancelled`, or non-success token mapped to `failure`).
-    required: true
+    required: false
+    default: ''
   failure-class:
     description: Optional closed failure class token.
     required: false
@@ -151,10 +155,12 @@ inputs:
     default: ''
   artifact-name:
     description: Name of the uploaded GitHub Actions telemetry artifact.
-    required: true
+    required: false
+    default: ''
   file-stem:
     description: Unique filename stem under `$RUNNER_TEMP` for staging telemetry files.
-    required: true
+    required: false
+    default: ''
   include-rollup:
     description: When `'true'`, also write and upload a KPI rollup JSONL file.
     required: false
@@ -167,6 +173,18 @@ inputs:
     description: Artifact retention window in whole days.
     required: false
     default: '1'
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case telemetry options. Explicit
+      legacy inputs override values in this object.
+    required: false
+    default: '{}'
+  payload-file:
+    description: >-
+      Optional path to a JSON file carrying kebab-case telemetry options.
+      Explicit legacy inputs and options-json override values in this file.
+    required: false
+    default: ''
 
 outputs:
   traceparent:
@@ -180,7 +198,7 @@ outputs:
     value: ${{ steps.emit-automation.outputs.span-id }}
   artifact-name:
     description: Uploaded telemetry artifact name.
-    value: ${{ inputs.artifact-name }}
+    value: ${{ steps.stage.outputs.artifact-name || inputs.artifact-name }}
 
 runs:
   using: composite
@@ -190,6 +208,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Stage telemetry payload
+      id: stage
       shell: bash
       env:
         PIPELINE_NAME: ${{ inputs.pipeline-name }}
@@ -199,6 +218,7 @@ runs:
         CAPABILITY: ${{ inputs.capability }}
         LEG_ID: ${{ inputs.leg-id }}
         PARTITION_ID: ${{ inputs.partition-id }}
+        CORE_ENGINE: ${{ inputs.core-engine }}
         TASK_RESULT: ${{ inputs.task-result }}
         FAILURE_CLASS: ${{ inputs.failure-class }}
         HANDOFF: ${{ inputs.handoff }}
@@ -232,6 +252,13 @@ runs:
         COST_USD: ${{ inputs.cost-usd }}
         VERIFY_HOLD: ${{ inputs.verify-hold }}
         HARNESS_PROBLEMS: ${{ inputs.harness-problems }}
+        ARTIFACT_NAME: ${{ inputs.artifact-name }}
+        FILE_STEM: ${{ inputs.file-stem }}
+        INCLUDE_ROLLUP: ${{ inputs.include-rollup }}
+        WRITE_SUMMARY: ${{ inputs.write-summary }}
+        RETENTION_DAYS: ${{ inputs.retention-days }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
         PAYLOAD_FILE: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
         OTEL_FILE: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/telemetry.jsonl
         LIFECYCLE_FILE: ${{ format('{0}/automation-telemetry-{1}/lifecycle-event.v1.jsonl', runner.temp, inputs.file-stem) }}
@@ -245,15 +272,15 @@ runs:
       uses: $/.github/actions/run-automation-core
       with:
         command: emit-telemetry
-        payload-file: ${{ runner.temp }}/telemetry-payload-${{ inputs.file-stem }}.json
-        write-summary: ${{ inputs.write-summary }}
+        payload-file: ${{ steps.stage.outputs.payload-file }}
+        write-summary: ${{ steps.stage.outputs.write-summary }}
 
     - name: Upload telemetry artifact
       continue-on-error: true
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ inputs.artifact-name }}
-        path: ${{ runner.temp }}/automation-telemetry-${{ inputs.file-stem }}/
-        retention-days: ${{ inputs.retention-days }}
+        name: ${{ steps.stage.outputs.artifact-name }}
+        path: ${{ steps.stage.outputs.otel-dir }}
+        retention-days: ${{ steps.stage.outputs.retention-days }}
         if-no-files-found: ignore
         overwrite: false
