@@ -9,6 +9,7 @@ import {
   evaluatePolicyRatchets,
   isBinaryPath,
   isKnownTextPath,
+  summarizePolicyRatchets,
 } from "#automation-core/checks";
 
 import {
@@ -241,10 +242,25 @@ export function runPolicyRatchets(options = {}) {
       configPath: source,
     });
   const baseResult = evaluate(settings);
-  const result = headSettings
-    ? strictestResult(baseResult, evaluate(headSettings))
-    : baseResult;
-  return Object.freeze({ ...result, configSource: settings.source });
+  const configFields = {
+    configSource: settings.source,
+    configWarning: settings.warning,
+  };
+  if (!headSettings) return Object.freeze({ ...baseResult, ...configFields });
+  const merged = strictestResult(baseResult, evaluate(headSettings));
+  const summary = summarizePolicyRatchets({
+    configPath: settings.source,
+    filesCount: files.length,
+    mode: baseResult.mode,
+    buckets: merged,
+    mutationReport: baseResult.mutationReport,
+  });
+  return Object.freeze({
+    ...baseResult,
+    ...merged,
+    ...summary,
+    ...configFields,
+  });
 }
 
 if (
@@ -295,8 +311,15 @@ if (
       `[advisory] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`,
     );
   }
+  if (result.configWarning) {
+    process.stdout.write(
+      `::warning::${result.configWarning.replaceAll(/[\r\n]/gu, " ")}\n`,
+    );
+  }
   process.stdout.write(
-    `policy-ratchets: ratchet settings from ${result.configSource}\n`,
+    process.env.BASE_REF
+      ? `policy-ratchets: ratchet settings from ${result.configSource}, blocking on findings under these or the head settings\n`
+      : `policy-ratchets: ratchet settings from ${result.configSource}\n`,
   );
   process.stdout.write(
     `policy-ratchets (${result.mode}): ${String(result.blockingFindings.length)} blocking, ${String(result.advisoryFindings.length)} advisory.\n`,

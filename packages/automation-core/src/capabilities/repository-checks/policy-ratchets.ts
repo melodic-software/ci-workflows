@@ -242,7 +242,10 @@ function buildPolicyRatchetsReport(params: {
   readonly configPath: string;
   readonly filesCount: number;
   readonly mode: "auto" | "enforcing" | "advisory";
-  readonly buckets: RatchetBucket;
+  readonly buckets: {
+    readonly blockingFindings: readonly RatchetViolationFinding[];
+    readonly advisoryFindings: readonly RatchetViolationFinding[];
+  };
   readonly mutationReport: DiffMutationReport;
 }): StageReport {
   const { buckets, configPath, filesCount, mode, mutationReport } = params;
@@ -273,6 +276,17 @@ function buildPolicyRatchetsReport(params: {
           ),
         }
       : {}),
+  });
+}
+
+/** Build the stage report and step summary for already-classified findings. */
+export function summarizePolicyRatchets(
+  params: Parameters<typeof buildPolicyRatchetsReport>[0],
+): { readonly report: StageReport; readonly summaryMarkdown: string } {
+  const report = buildPolicyRatchetsReport(params);
+  return Object.freeze({
+    report,
+    summaryMarkdown: renderStageStepSummary(report),
   });
 }
 

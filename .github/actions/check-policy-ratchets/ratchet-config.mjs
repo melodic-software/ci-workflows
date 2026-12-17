@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  ConfigValidationError,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
   loadConfig,
@@ -12,6 +13,7 @@ const CONFIG_PROBE_ORDER = Object.freeze([
   "automation.json",
   ".github/automation.json",
 ]);
+const REGULAR_FILE_MODES = new Set(["100644", "100755"]);
 
 /**
  * Resolve config path honoring explicit input else probing `automation.json`
@@ -30,18 +32,14 @@ export function resolvePolicyConfigPath(rootDir, explicitPath) {
 }
 
 /**
- * Qualify a branch name as `refs/remotes/origin/<branch>` so a tag or local
- * branch named `origin/<branch>` cannot shadow it; empty stays empty.
- * @param {string | undefined} baseRef
+ * Map a normalized base branch name to the remote-tracking ref the fetch step
+ * writes (`refs/remotes/origin/<branch>`), so a tag or local branch cannot
+ * shadow it; empty stays empty.
+ * @param {string | undefined} branch
  * @returns {string}
  */
-export function qualifyBaseRef(baseRef) {
-  if (!baseRef) return "";
-  if (baseRef.startsWith("refs/")) return baseRef;
-  const branch = baseRef.startsWith("origin/")
-    ? baseRef.slice("origin/".length)
-    : baseRef;
-  return `refs/remotes/origin/${branch}`;
+export function qualifyBaseRef(branch) {
+  return branch ? `refs/remotes/origin/${branch}` : "";
 }
 
 /**
@@ -63,15 +61,52 @@ function gitOutput(rootDir, args) {
 }
 
 /**
+ * Run git and throw, naming `action`, on any non-zero exit.
+ * @param {string} rootDir
+ * @param {readonly string[]} args
+ * @param {string} action
+ * @returns {string}
+ */
+function gitOrThrow(rootDir, args, action) {
+  const res = spawnSync("git", args, {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (res.status !== 0) {
+    throw new Error(
+      `policy-ratchets: cannot ${action} (${String(res.stderr ?? res.error ?? "").trim()}).`,
+    );
+  }
+  return res.stdout;
+}
+
+/**
+ * Return the blob id of `filePath` at `baseRef`, or `null` when absent. A
+ * listing failure or a non-regular-file entry throws.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {string} filePath
+ * @returns {string | null}
  */
-function isBlobAtRef(rootDir, baseRef, filePath) {
-  return (
-    gitOutput(rootDir, ["cat-file", "-t", `${baseRef}:${filePath}`])?.trim() ===
-    "blob"
+function findConfigBlob(rootDir, baseRef, filePath) {
+  const listing = gitOrThrow(
+    rootDir,
+    ["ls-tree", "-z", baseRef, "--", filePath],
+    `list ${baseRef}:${filePath}`,
   );
+  for (const record of listing.split("\0")) {
+    const tab = record.indexOf("\t");
+    if (tab < 0 || record.slice(tab + 1) !== filePath) continue;
+    const [mode, , oid] = record.slice(0, tab).split(" ");
+    if (!REGULAR_FILE_MODES.has(mode ?? "")) {
+      throw new Error(
+        `policy-ratchets: ${baseRef}:${filePath} has mode ${String(mode)}; the base config must be a regular file.`,
+      );
+    }
+    return oid ?? null;
+  }
+  return null;
 }
 
 /**
@@ -93,49 +128,49 @@ function loadBaseRatchets(jsonText, source) {
 }
 
 /**
+ * Identify a finding across the base and head evaluations: the limit in the
+ * message differs between them, so it is left out of the key.
+ * @param {{ rule: string; file: string; line?: number; column?: number; message: string }} f
+ */
+function findingKey(f) {
+  const message = f.message.replace(/\(max \d+\)|> \d+ bytes \(\d+ KB\)/gu, "");
+  return [f.rule, f.file, f.line ?? "", f.column ?? "", message].join("\0");
+}
+
+/**
  * Merge findings from the base and head settings, blocking on either, so a
  * head can tighten its limits but never loosen them.
- * @template {{
- *   readonly ok: boolean;
- *   readonly blockingFindings: readonly { rule: string; file: string; line?: number }[];
- *   readonly advisoryFindings: readonly { rule: string; file: string; line?: number }[];
- *   readonly summaryMarkdown: string;
- *   readonly report: unknown;
- * }} R
- * @param {R} baseResult
- * @param {R} headResult
- * @returns {R}
+ * @template {{ rule: string; file: string; line?: number; column?: number; message: string }} F
+ * @param {{ readonly blockingFindings: readonly F[]; readonly advisoryFindings: readonly F[] }} baseResult
+ * @param {{ readonly blockingFindings: readonly F[]; readonly advisoryFindings: readonly F[] }} headResult
  */
 export function strictestResult(baseResult, headResult) {
-  const key = (f) => `${f.rule}\0${f.file}\0${String(f.line ?? "")}`;
-  const blockingKeys = new Set(baseResult.blockingFindings.map(key));
-  const extraBlocking = headResult.blockingFindings.filter(
-    (f) => !blockingKeys.has(key(f)),
-  );
-  for (const f of extraBlocking) blockingKeys.add(key(f));
-  const advisoryKeys = new Set(baseResult.advisoryFindings.map(key));
-  const extraAdvisory = headResult.advisoryFindings.filter(
-    (f) => !advisoryKeys.has(key(f)) && !blockingKeys.has(key(f)),
-  );
-  if (extraBlocking.length === 0 && extraAdvisory.length === 0) {
-    return baseResult;
+  const blockingKeys = new Set();
+  const blockingFindings = [];
+  for (const f of [
+    ...baseResult.blockingFindings,
+    ...headResult.blockingFindings,
+  ]) {
+    const key = findingKey(f);
+    if (blockingKeys.has(key)) continue;
+    blockingKeys.add(key);
+    blockingFindings.push(f);
   }
-  const advisoryFindings = baseResult.advisoryFindings.filter(
-    (f) => !blockingKeys.has(key(f)),
-  );
+  const advisoryKeys = new Set();
+  const advisoryFindings = [];
+  for (const f of [
+    ...baseResult.advisoryFindings,
+    ...headResult.advisoryFindings,
+  ]) {
+    const key = findingKey(f);
+    if (blockingKeys.has(key) || advisoryKeys.has(key)) continue;
+    advisoryKeys.add(key);
+    advisoryFindings.push(f);
+  }
   return Object.freeze({
-    ...baseResult,
-    ok: baseResult.ok && extraBlocking.length === 0,
-    blockingFindings: Object.freeze([
-      ...baseResult.blockingFindings,
-      ...extraBlocking,
-    ]),
-    advisoryFindings: Object.freeze([...advisoryFindings, ...extraAdvisory]),
-    report:
-      baseResult.ok && extraBlocking.length > 0
-        ? headResult.report
-        : baseResult.report,
-    summaryMarkdown: `${baseResult.summaryMarkdown}\n${headResult.summaryMarkdown}`,
+    ok: blockingFindings.length === 0,
+    blockingFindings: Object.freeze(blockingFindings),
+    advisoryFindings: Object.freeze(advisoryFindings),
   });
 }
 
@@ -163,14 +198,16 @@ export function loadWorkingTreeConfig(rootDir, explicitPath) {
 
 /**
  * Load ratchet settings from `baseRef` when given, else from the working tree.
- * A base with no config file yields the shipped defaults, which is what that
- * revision is itself evaluated with; an unresolvable base ref or an invalid
- * base config throws.
+ * A base with no config file, or with invalid JSON or ratchet settings, yields
+ * the shipped defaults (the head settings are enforced as well); invalid input
+ * also returns a `warning`. An unresolvable ref, an unreadable blob, or a
+ * non-regular-file config throws.
  * @param {{
  *   readonly rootDir: string;
  *   readonly explicitPath?: string;
  *   readonly baseRef: string;
  * }} params
+ * @returns {{ config: unknown; source: string; warning?: string }}
  */
 export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
   if (!baseRef) return loadWorkingTreeConfig(rootDir, explicitPath);
@@ -187,20 +224,36 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
     );
   }
   const trimmed = String(explicitPath ?? "").trim();
-  const candidates = trimmed ? [trimmed] : CONFIG_PROBE_ORDER;
-  const configPath = candidates.find((candidate) =>
-    isBlobAtRef(rootDir, baseRef, candidate),
-  );
-  if (configPath === undefined) {
-    return {
-      config: DEFAULT_AUTOMATION_CONFIG,
-      source: `${baseRef} (no config file; shipped defaults)`,
-    };
+  const candidates = trimmed
+    ? [trimmed, ...CONFIG_PROBE_ORDER.filter((c) => c !== trimmed)]
+    : CONFIG_PROBE_ORDER;
+  for (const configPath of candidates) {
+    const oid = findConfigBlob(rootDir, baseRef, configPath);
+    if (oid === null) continue;
+    const source = `${baseRef}:${configPath}`;
+    const jsonText = gitOrThrow(
+      rootDir,
+      ["cat-file", "blob", oid],
+      `read ${source}`,
+    );
+    try {
+      return { config: loadBaseRatchets(jsonText, source), source };
+    } catch (error) {
+      if (
+        !(error instanceof SyntaxError) &&
+        !(error instanceof ConfigValidationError)
+      ) {
+        throw error;
+      }
+      return {
+        config: DEFAULT_AUTOMATION_CONFIG,
+        source: `${source} (invalid; shipped defaults)`,
+        warning: `policy-ratchets: ${source} is invalid (${error.message}); using the shipped defaults plus the head settings.`,
+      };
+    }
   }
-  const source = `${baseRef}:${configPath}`;
-  const jsonText = gitOutput(rootDir, ["show", source]);
-  if (jsonText === null) {
-    throw new Error(`policy-ratchets: cannot read ${source}.`);
-  }
-  return { config: loadBaseRatchets(jsonText, source), source };
+  return {
+    config: DEFAULT_AUTOMATION_CONFIG,
+    source: `${baseRef} (no config file; shipped defaults)`,
+  };
 }
