@@ -238,7 +238,7 @@ test("every step that gets a provider API key also gets the switch", () => {
         ["METERED_API_KEYS_ENABLED"],
       ],
       [
-        "review-pull-request.yml",
+        "_resolve-pr-context.yml",
         "Check configured switches and credentials",
         ["METERED_ON"],
       ],

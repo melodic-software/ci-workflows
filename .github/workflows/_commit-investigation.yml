@@ -47,6 +47,10 @@ on:
         description: Optional W3C `traceparent` propagated from caller.
         type: string
         default: ''
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        default: ''
     outputs:
       emitted-events:
         description: Comma-separated past-tense event labels emitted (`explored`, `researched`).
@@ -83,15 +87,8 @@ jobs:
       emitted-events: ${{ steps.emit.outputs.emitted-events }}
       verify-existing-fix-pivot: ${{ steps.stage.outputs.pivot }}
       pruned: ${{ steps.prune.outputs.pruned }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
+      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.opts.outputs.traceparent }}
     steps:
-      - name: Reject deprecated prototype trigger
-        if: ${{ inputs.command-label == 'needs-prototype' }}
-        shell: bash
-        run: |
-          echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
-          exit 1
-
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -103,19 +100,34 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"command-label":"needs-exploration","run-prune":"false","existing-fix-pivot":"false"}'
+
+      - name: Reject deprecated prototype trigger
+        if: ${{ steps.opts.outputs.command-label == 'needs-prototype' }}
+        shell: bash
+        run: |
+          echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
+          exit 1
+
       - name: Mint OIDC investigation token
         id: mint
-        if: ${{ (inputs.run-prune == 'true' || inputs.explore-artifact != '' || inputs.research-artifact != '') && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ (steps.opts.outputs.run-prune == 'true' || steps.opts.outputs.explore-artifact != '' || steps.opts.outputs.research-artifact != '') && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: investigation
-          activity: ${{ inputs.command-label == 'needs-research' && 'research' || 'explore' }}
+          activity: ${{ steps.opts.outputs.command-label == 'needs-research' && 'research' || 'explore' }}
 
       - name: Prune closed investigation branch
         id: prune
-        if: ${{ inputs.run-prune == 'true' }}
+        if: ${{ steps.opts.outputs.run-prune == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
@@ -124,27 +136,27 @@ jobs:
           script: investigation:prune-branch
 
       - name: Download exploration output
-        if: ${{ inputs.explore-artifact != '' }}
+        if: ${{ steps.opts.outputs.explore-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.explore-artifact }}
+          name: ${{ steps.opts.outputs.explore-artifact }}
           path: ${{ runner.temp }}/investigation-artifacts
 
       - name: Download research output
-        if: ${{ inputs.research-artifact != '' }}
+        if: ${{ steps.opts.outputs.research-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ inputs.research-artifact }}
+          name: ${{ steps.opts.outputs.research-artifact }}
           path: ${{ runner.temp }}/investigation-artifacts
 
       - name: Stage investigation files
         id: stage
-        if: ${{ inputs.run-prune != 'true' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          EXPLORE_ART: ${{ inputs.explore-artifact }}
-          RESEARCH_ART: ${{ inputs.research-artifact }}
-          PRECHECK_PIVOT: ${{ inputs.existing-fix-pivot }}
+          EXPLORE_ART: ${{ steps.opts.outputs.explore-artifact }}
+          RESEARCH_ART: ${{ steps.opts.outputs.research-artifact }}
+          PRECHECK_PIVOT: ${{ steps.opts.outputs.existing-fix-pivot }}
           ARTIFACT_DIR: ${{ runner.temp }}/investigation-artifacts
           STAGE_DIR: ${{ runner.temp }}/investigation-staged
         with:
@@ -152,7 +164,7 @@ jobs:
 
       - name: Create verified investigation commit
         id: push
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ inputs.investigation-branch }}
@@ -166,13 +178,13 @@ jobs:
 
       - name: Stage sticky investigation comment payload
         id: stage-comment
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-script
         env:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.event.repository.name }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
+          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
           EVENTS: ${{ steps.stage.outputs.events }}
           PIVOT: ${{ steps.stage.outputs.pivot }}
@@ -185,7 +197,7 @@ jobs:
 
       - name: Render sticky investigation comment
         id: render-comment
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-core
         with:
@@ -195,7 +207,7 @@ jobs:
 
       - name: Post sticky investigation comment
         id: comment
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
         continue-on-error: true
         uses: $/.github/actions/run-automation-script
         env:
@@ -206,13 +218,13 @@ jobs:
 
       - name: Emit investigation past-tense labels
         id: emit
-        if: ${{ inputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
+        if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ inputs.issue-number }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
+          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
-          PRUNED: ${{ inputs.run-prune }}
+          PRUNED: ${{ steps.opts.outputs.run-prune }}
           EVENTS: ${{ steps.stage.outputs.events }}
           PIVOT: ${{ steps.stage.outputs.pivot }}
           ISSUE_LABELS: ''
@@ -264,7 +276,7 @@ jobs:
           task-result: ${{ steps.push.outcome == 'failure' && 'failure' || 'success' }}
           entity-kind: issue
           entity-id: ${{ inputs.issue-number }}
-          parent-traceparent: ${{ inputs.traceparent }}
+          parent-traceparent: ${{ steps.opts.outputs.traceparent }}
           artifact-name: automation-otel-investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'

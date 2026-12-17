@@ -325,10 +325,10 @@ test("the workflow exempts only an issue that a person named", () => {
   );
   assert.equal(
     fetch.EXPLICIT_ISSUE,
-    `\${{ inputs.issue-number || inputs.work-item-id }}`,
+    `\${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}`,
   );
   assert.equal(
     context.IS_MANUAL_DISPATCH,
-    `\${{ github.event_name == 'workflow_dispatch' && (inputs.issue-number || inputs.work-item-id) != '' }}`,
+    `\${{ github.event_name == 'workflow_dispatch' && (steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id) != '' }}`,
   );
 });

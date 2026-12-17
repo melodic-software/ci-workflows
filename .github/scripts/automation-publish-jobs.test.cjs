@@ -16,6 +16,7 @@ const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
 const SPLITS = [
   {
     file: "unblock-pull-request.yml",
+    publishFile: "_publish-unblock-result.yml",
     agent: "unblock-pr",
     push: "push-unblock",
     publish: "publish-unblock",
@@ -40,7 +41,7 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true'",
+      "format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', needs.select-tidy-targets.outputs.broker-url != '', needs.select-tidy-targets.outputs.broker-audience != '') == 'true:true:true:true'",
     pushOutputs: { branch: "branch" },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
@@ -52,9 +53,9 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true'",
+      "format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', needs.select-simplify-targets.outputs.broker-url != '', needs.select-simplify-targets.outputs.broker-audience != '') == 'true:true:true:true'",
     pushOutputs: { branch: "branch" },
-    expectedHead: `\${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
+    expectedHead: `\${{ needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
     publishScripts: ["simplify:publish-result"],
   },
 ];
@@ -69,9 +70,12 @@ for (const split of SPLITS) {
   test(`${split.file} pushes in one job and writes comments and pull requests in the next`, () => {
     const { jobs } = loadWorkflow(split.file);
     const push = jobs[split.push];
-    const publish = jobs[split.publish];
+    const publishCaller = jobs[split.publish];
+    const publish = split.publishFile
+      ? loadWorkflow(split.publishFile).jobs[split.publish]
+      : publishCaller;
     assert.ok(push, split.push);
-    assert.ok(publish.needs.includes(split.push));
+    assert.ok(publishCaller.needs.includes(split.push));
 
     const activity = (job) =>
       job.steps.filter(usesAction("request-lane-token")).map((s) => s.with);
@@ -166,16 +170,29 @@ for (const split of SPLITS) {
 
 test("unblock hands each push result to the comment under its own name", () => {
   const { jobs } = loadWorkflow("unblock-pull-request.yml");
-  const { env } = jobs["publish-unblock"].steps.find(
-    ({ id }) => id === "stage-publish",
-  );
-  for (const [name, output] of [
+  const publishCall = jobs["publish-unblock"].with["options-json"];
+  for (const [optKey, output] of [
+    ["mint-outcome", "mint-outcome"],
+    ["pushed", "pushed"],
+    ["push-rejected-reason", "rejected-reason"],
+    ["new-head-sha", "head-sha"],
+  ]) {
+    assert.ok(
+      publishCall.includes(`"${optKey}":`) &&
+        publishCall.includes(`needs.push-unblock.outputs.${output}`),
+      `${optKey} -> ${output}`,
+    );
+  }
+  const { env } = loadWorkflow("_publish-unblock-result.yml").jobs[
+    "publish-unblock"
+  ].steps.find(({ id }) => id === "stage-publish");
+  for (const [name, optKey] of [
     ["MINT_OUTCOME", "mint-outcome"],
     ["PUSHED", "pushed"],
-    ["PUSH_REJECTED_REASON", "rejected-reason"],
-    ["NEW_HEAD_SHA", "head-sha"],
+    ["PUSH_REJECTED_REASON", "push-rejected-reason"],
+    ["NEW_HEAD_SHA", "new-head-sha"],
   ]) {
-    assert.equal(env[name], `\${{ needs.push-unblock.outputs.${output} }}`);
+    assert.equal(env[name], `\${{ steps.opts.outputs.${optKey} }}`);
   }
   const { outputs } = jobs["push-unblock"];
   assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);

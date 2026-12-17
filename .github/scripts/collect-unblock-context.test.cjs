@@ -651,3 +651,59 @@ test("collectFailingChecks keeps notice annotations from apps other than GitHub 
   });
   assert.deepEqual(check.annotations, [notice]);
 });
+
+test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", async () => {
+  const dir = makeTemporaryDirectory("unblock-opts-");
+  try {
+    const payloadFile = path.join(dir, "eval.json");
+    const github = {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            isDraft: false,
+            isCrossRepository: false,
+            headRefOid: SHA_A,
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            headRepository: { nameWithOwner: "acme/demo" },
+            baseRepository: { nameWithOwner: "acme/demo" },
+            labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+            commits: { nodes: [] },
+            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          },
+        },
+      }),
+      paginate: async () => [],
+      rest: {
+        issues: { listComments: async () => ({ data: [] }) },
+        checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
+        pulls: { listReviews: async () => ({ data: [] }) },
+      },
+    };
+    await collectUnblockContext({
+      github,
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { info: () => {}, setOutput: () => {} },
+      env: {
+        PR_NUMBER: "42",
+        EVAL_PAYLOAD_FILE: payloadFile,
+        OPTIONS_JSON: JSON.stringify({
+          "unblock-enabled": "true",
+          "max-rounds": "5",
+          "pipeline-outcome": "changes-requested",
+          "trigger-event": "workflow_dispatch",
+          "reviewers-trusted-bots": '["coderabbitai"]',
+        }),
+      },
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(payload.unblockEnabled, true);
+    assert.equal(payload.maxRounds, 5);
+    assert.equal(payload.pipelineOutcome, "changes-requested");
+    assert.equal(payload.triggerEvent, "workflow_dispatch");
+    assert.deepEqual(payload.configuredReviewerBots, ["coderabbitai"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,423 @@
+name: Resolve Workflow Options
+description: >-
+  Unpack `options-json` workflow call overrides with deterministic precedence
+  (explicit non-default legacy input > `options-json` key > workflow default)
+  and expose each resolved kebab-case option as a step output.
+
+inputs:
+  inputs-json:
+    description: JSON serialization of the caller workflow's `inputs` object (`toJSON(inputs)`).
+    required: false
+    default: "{}"
+  options-json:
+    description: Optional JSON object string of kebab-case option overrides (falls back to `inputs-json["options-json"]`).
+    required: false
+    default: ""
+  defaults-json:
+    description: Optional JSON object of non-empty legacy input defaults so omitted inputs yield to `options-json`.
+    required: false
+    default: "{}"
+  strict-keys:
+    description: Optional JSON array of allowed kebab-case option keys.
+    required: false
+    default: ""
+
+outputs:
+  resolved-json:
+    description: Compact JSON object of all resolved option key-value strings.
+    value: ${{ steps.resolve.outputs.resolved-json }}
+  adapter-command:
+    description: Resolved `adapter-command` option.
+    value: ${{ steps.resolve.outputs.adapter-command }}
+  advisory-clones-count:
+    description: Resolved `advisory-clones-count` option.
+    value: ${{ steps.resolve.outputs.advisory-clones-count }}
+  agent-outcome:
+    description: Resolved `agent-outcome` option.
+    value: ${{ steps.resolve.outputs.agent-outcome }}
+  allowed-tools:
+    description: Resolved `allowed-tools` option.
+    value: ${{ steps.resolve.outputs.allowed-tools }}
+  artifact-name:
+    description: Resolved `artifact-name` option.
+    value: ${{ steps.resolve.outputs.artifact-name }}
+  base-branch:
+    description: Resolved `base-branch` option.
+    value: ${{ steps.resolve.outputs.base-branch }}
+  base-ref:
+    description: Resolved `base-ref` option.
+    value: ${{ steps.resolve.outputs.base-ref }}
+  base-sha:
+    description: Resolved `base-sha` option.
+    value: ${{ steps.resolve.outputs.base-sha }}
+  block-outside-reads:
+    description: Resolved `block-outside-reads` option.
+    value: ${{ steps.resolve.outputs.block-outside-reads }}
+  branch:
+    description: Resolved `branch` option.
+    value: ${{ steps.resolve.outputs.branch }}
+  broker-audience:
+    description: Resolved `broker-audience` option.
+    value: ${{ steps.resolve.outputs.broker-audience }}
+  broker-url:
+    description: Resolved `broker-url` option.
+    value: ${{ steps.resolve.outputs.broker-url }}
+  capability:
+    description: Resolved `capability` option.
+    value: ${{ steps.resolve.outputs.capability }}
+  capability-tier:
+    description: Resolved `capability-tier` option.
+    value: ${{ steps.resolve.outputs.capability-tier }}
+  checkout-ref:
+    description: Resolved `checkout-ref` option.
+    value: ${{ steps.resolve.outputs.checkout-ref }}
+  cli-version:
+    description: Resolved `cli-version` option.
+    value: ${{ steps.resolve.outputs.cli-version }}
+  closing-failed:
+    description: Resolved `closing-failed` option.
+    value: ${{ steps.resolve.outputs.closing-failed }}
+  code-claude-disabled:
+    description: Resolved `code-claude-disabled` option.
+    value: ${{ steps.resolve.outputs.code-claude-disabled }}
+  code-legs:
+    description: Resolved `code-legs` option.
+    value: ${{ steps.resolve.outputs.code-legs }}
+  codex-cli-version:
+    description: Resolved `codex-cli-version` option.
+    value: ${{ steps.resolve.outputs.codex-cli-version }}
+  command-label:
+    description: Resolved `command-label` option.
+    value: ${{ steps.resolve.outputs.command-label }}
+  config-path:
+    description: Resolved `config-path` option.
+    value: ${{ steps.resolve.outputs.config-path }}
+  context-artifact:
+    description: Resolved `context-artifact` option.
+    value: ${{ steps.resolve.outputs.context-artifact }}
+  context-subdir:
+    description: Resolved `context-subdir` option.
+    value: ${{ steps.resolve.outputs.context-subdir }}
+  coverage-mode:
+    description: Resolved `coverage-mode` option.
+    value: ${{ steps.resolve.outputs.coverage-mode }}
+  credential-kind:
+    description: Resolved `credential-kind` option.
+    value: ${{ steps.resolve.outputs.credential-kind }}
+  ctx-result:
+    description: Resolved `ctx-result` option.
+    value: ${{ steps.resolve.outputs.ctx-result }}
+  default-branch:
+    description: Resolved `default-branch` option.
+    value: ${{ steps.resolve.outputs.default-branch }}
+  dependabot-reasons:
+    description: Resolved `dependabot-reasons` option.
+    value: ${{ steps.resolve.outputs.dependabot-reasons }}
+  dependabot-tier:
+    description: Resolved `dependabot-tier` option.
+    value: ${{ steps.resolve.outputs.dependabot-tier }}
+  disallowed-tools:
+    description: Resolved `disallowed-tools` option.
+    value: ${{ steps.resolve.outputs.disallowed-tools }}
+  effort:
+    description: Resolved `effort` option.
+    value: ${{ steps.resolve.outputs.effort }}
+  eligible:
+    description: Resolved `eligible` option.
+    value: ${{ steps.resolve.outputs.eligible }}
+  engines:
+    description: Resolved `engines` option.
+    value: ${{ steps.resolve.outputs.engines }}
+  environment:
+    description: Resolved `environment` option.
+    value: ${{ steps.resolve.outputs.environment }}
+  eval-status:
+    description: Resolved `eval-status` option.
+    value: ${{ steps.resolve.outputs.eval-status }}
+  existing-fix-pivot:
+    description: Resolved `existing-fix-pivot` option.
+    value: ${{ steps.resolve.outputs.existing-fix-pivot }}
+  explore-artifact:
+    description: Resolved `explore-artifact` option.
+    value: ${{ steps.resolve.outputs.explore-artifact }}
+  export-patch:
+    description: Resolved `export-patch` option.
+    value: ${{ steps.resolve.outputs.export-patch }}
+  failure-class:
+    description: Resolved `failure-class` option.
+    value: ${{ steps.resolve.outputs.failure-class }}
+  fallback-ready:
+    description: Resolved `fallback-ready` option.
+    value: ${{ steps.resolve.outputs.fallback-ready }}
+  fallback-reason:
+    description: Resolved `fallback-reason` option.
+    value: ${{ steps.resolve.outputs.fallback-reason }}
+  gemini-cli-version:
+    description: Resolved `gemini-cli-version` option.
+    value: ${{ steps.resolve.outputs.gemini-cli-version }}
+  harness:
+    description: Resolved `harness` option.
+    value: ${{ steps.resolve.outputs.harness }}
+  has-primary-credential:
+    description: Resolved `has-primary-credential` option.
+    value: ${{ steps.resolve.outputs.has-primary-credential }}
+  head-sha:
+    description: Resolved `head-sha` option.
+    value: ${{ steps.resolve.outputs.head-sha }}
+  high-risk-files:
+    description: Resolved `high-risk-files` option.
+    value: ${{ steps.resolve.outputs.high-risk-files }}
+  investigation-branch:
+    description: Resolved `investigation-branch` option.
+    value: ${{ steps.resolve.outputs.investigation-branch }}
+  is-draft:
+    description: Resolved `is-draft` option.
+    value: ${{ steps.resolve.outputs.is-draft }}
+  is-fork:
+    description: Resolved `is-fork` option.
+    value: ${{ steps.resolve.outputs.is-fork }}
+  is-same-repo:
+    description: Resolved `is-same-repo` option.
+    value: ${{ steps.resolve.outputs.is-same-repo }}
+  issue-number:
+    description: Resolved `issue-number` option.
+    value: ${{ steps.resolve.outputs.issue-number }}
+  json-schema-file:
+    description: Resolved `json-schema-file` option.
+    value: ${{ steps.resolve.outputs.json-schema-file }}
+  leg-id:
+    description: Resolved `leg-id` option.
+    value: ${{ steps.resolve.outputs.leg-id }}
+  marker:
+    description: Resolved `marker` option.
+    value: ${{ steps.resolve.outputs.marker }}
+  max-concurrent:
+    description: Resolved `max-concurrent` option.
+    value: ${{ steps.resolve.outputs.max-concurrent }}
+  max-rounds:
+    description: Resolved `max-rounds` option.
+    value: ${{ steps.resolve.outputs.max-rounds }}
+  max-turns:
+    description: Resolved `max-turns` option.
+    value: ${{ steps.resolve.outputs.max-turns }}
+  merge-enabled:
+    description: Resolved `merge-enabled` option.
+    value: ${{ steps.resolve.outputs.merge-enabled }}
+  merge-risk-escalated:
+    description: Resolved `merge-risk-escalated` option.
+    value: ${{ steps.resolve.outputs.merge-risk-escalated }}
+  merge-risk-score:
+    description: Resolved `merge-risk-score` option.
+    value: ${{ steps.resolve.outputs.merge-risk-score }}
+  merge-risk-tier:
+    description: Resolved `merge-risk-tier` option.
+    value: ${{ steps.resolve.outputs.merge-risk-tier }}
+  mint-outcome:
+    description: Resolved `mint-outcome` option.
+    value: ${{ steps.resolve.outputs.mint-outcome }}
+  model:
+    description: Resolved `model` option.
+    value: ${{ steps.resolve.outputs.model }}
+  new-head-sha:
+    description: Resolved `new-head-sha` option.
+    value: ${{ steps.resolve.outputs.new-head-sha }}
+  old-head-sha:
+    description: Resolved `old-head-sha` option.
+    value: ${{ steps.resolve.outputs.old-head-sha }}
+  otel-receiver:
+    description: Resolved `otel-receiver` option.
+    value: ${{ steps.resolve.outputs.otel-receiver }}
+  overlap-findings-json:
+    description: Resolved `overlap-findings-json` option.
+    value: ${{ steps.resolve.outputs.overlap-findings-json }}
+  partition:
+    description: Resolved `partition` option.
+    value: ${{ steps.resolve.outputs.partition }}
+  partition-count:
+    description: Resolved `partition-count` option.
+    value: ${{ steps.resolve.outputs.partition-count }}
+  partition-matrix:
+    description: Resolved `partition-matrix` option.
+    value: ${{ steps.resolve.outputs.partition-matrix }}
+  partition-result:
+    description: Resolved `partition-result` option.
+    value: ${{ steps.resolve.outputs.partition-result }}
+  partition-summary-json:
+    description: Resolved `partition-summary-json` option.
+    value: ${{ steps.resolve.outputs.partition-summary-json }}
+  partitions-artifact:
+    description: Resolved `partitions-artifact` option.
+    value: ${{ steps.resolve.outputs.partitions-artifact }}
+  patch-name:
+    description: Resolved `patch-name` option.
+    value: ${{ steps.resolve.outputs.patch-name }}
+  permission-mode:
+    description: Resolved `permission-mode` option.
+    value: ${{ steps.resolve.outputs.permission-mode }}
+  pipeline-outcome:
+    description: Resolved `pipeline-outcome` option.
+    value: ${{ steps.resolve.outputs.pipeline-outcome }}
+  plugin-dirs:
+    description: Resolved `plugin-dirs` option.
+    value: ${{ steps.resolve.outputs.plugin-dirs }}
+  pr-number:
+    description: Resolved `pr-number` option.
+    value: ${{ steps.resolve.outputs.pr-number }}
+  preamble:
+    description: Resolved `preamble` option.
+    value: ${{ steps.resolve.outputs.preamble }}
+  prompt-file:
+    description: Resolved `prompt-file` option.
+    value: ${{ steps.resolve.outputs.prompt-file }}
+  provider:
+    description: Resolved `provider` option.
+    value: ${{ steps.resolve.outputs.provider }}
+  push-rejected-reason:
+    description: Resolved `push-rejected-reason` option.
+    value: ${{ steps.resolve.outputs.push-rejected-reason }}
+  push-work-result:
+    description: Resolved `push-work-result` option.
+    value: ${{ steps.resolve.outputs.push-work-result }}
+  pushed:
+    description: Resolved `pushed` option.
+    value: ${{ steps.resolve.outputs.pushed }}
+  reason:
+    description: Resolved `reason` option.
+    value: ${{ steps.resolve.outputs.reason }}
+  required-sections:
+    description: Resolved `required-sections` option.
+    value: ${{ steps.resolve.outputs.required-sections }}
+  research-artifact:
+    description: Resolved `research-artifact` option.
+    value: ${{ steps.resolve.outputs.research-artifact }}
+  resolve-failure-class:
+    description: Resolved `resolve-failure-class` option.
+    value: ${{ steps.resolve.outputs.resolve-failure-class }}
+  resolve-outcome:
+    description: Resolved `resolve-outcome` option.
+    value: ${{ steps.resolve.outputs.resolve-outcome }}
+  resolved-thread-count:
+    description: Resolved `resolved-thread-count` option.
+    value: ${{ steps.resolve.outputs.resolved-thread-count }}
+  resolved-threads-json:
+    description: Resolved `resolved-threads-json` option.
+    value: ${{ steps.resolve.outputs.resolved-threads-json }}
+  role:
+    description: Resolved `role` option.
+    value: ${{ steps.resolve.outputs.role }}
+  round:
+    description: Resolved `round` option.
+    value: ${{ steps.resolve.outputs.round }}
+  run-code-review:
+    description: Resolved `run-code-review` option.
+    value: ${{ steps.resolve.outputs.run-code-review }}
+  run-prune:
+    description: Resolved `run-prune` option.
+    value: ${{ steps.resolve.outputs.run-prune }}
+  run-security-review:
+    description: Resolved `run-security-review` option.
+    value: ${{ steps.resolve.outputs.run-security-review }}
+  run-spec-verify:
+    description: Resolved `run-spec-verify` option.
+    value: ${{ steps.resolve.outputs.run-spec-verify }}
+  sandbox:
+    description: Resolved `sandbox` option.
+    value: ${{ steps.resolve.outputs.sandbox }}
+  scope:
+    description: Resolved `scope` option.
+    value: ${{ steps.resolve.outputs.scope }}
+  sec-claude-disabled:
+    description: Resolved `sec-claude-disabled` option.
+    value: ${{ steps.resolve.outputs.sec-claude-disabled }}
+  sec-legs:
+    description: Resolved `sec-legs` option.
+    value: ${{ steps.resolve.outputs.sec-legs }}
+  security-review-skip-reason:
+    description: Resolved `security-review-skip-reason` option.
+    value: ${{ steps.resolve.outputs.security-review-skip-reason }}
+  selected-issue:
+    description: Resolved `selected-issue` option.
+    value: ${{ steps.resolve.outputs.selected-issue }}
+  should-escalate:
+    description: Resolved `should-escalate` option.
+    value: ${{ steps.resolve.outputs.should-escalate }}
+  slot-id:
+    description: Resolved `slot-id` option.
+    value: ${{ steps.resolve.outputs.slot-id }}
+  spec-legs:
+    description: Resolved `spec-legs` option.
+    value: ${{ steps.resolve.outputs.spec-legs }}
+  spec-verify-enabled:
+    description: Resolved `spec-verify-enabled` option.
+    value: ${{ steps.resolve.outputs.spec-verify-enabled }}
+  spec-verify-mode:
+    description: Resolved `spec-verify-mode` option.
+    value: ${{ steps.resolve.outputs.spec-verify-mode }}
+  spec-verify-skip:
+    description: Resolved `spec-verify-skip` option.
+    value: ${{ steps.resolve.outputs.spec-verify-skip }}
+  stage:
+    description: Resolved `stage` option.
+    value: ${{ steps.resolve.outputs.stage }}
+  switch-flags:
+    description: Resolved `switch-flags` option.
+    value: ${{ steps.resolve.outputs.switch-flags }}
+  targets:
+    description: Resolved `targets` option.
+    value: ${{ steps.resolve.outputs.targets }}
+  timeout-minutes:
+    description: Resolved `timeout-minutes` option.
+    value: ${{ steps.resolve.outputs.timeout-minutes }}
+  tools:
+    description: Resolved `tools` option.
+    value: ${{ steps.resolve.outputs.tools }}
+  tools-to-install:
+    description: Resolved `tools-to-install` option.
+    value: ${{ steps.resolve.outputs.tools-to-install }}
+  traceparent:
+    description: Resolved `traceparent` option.
+    value: ${{ steps.resolve.outputs.traceparent }}
+  triage-auto-resolve-ids:
+    description: Resolved `triage-auto-resolve-ids` option.
+    value: ${{ steps.resolve.outputs.triage-auto-resolve-ids }}
+  triage-invariant-protected-count:
+    description: Resolved `triage-invariant-protected-count` option.
+    value: ${{ steps.resolve.outputs.triage-invariant-protected-count }}
+  triage-output-artifact:
+    description: Resolved `triage-output-artifact` option.
+    value: ${{ steps.resolve.outputs.triage-output-artifact }}
+  trusted-prompts-only:
+    description: Resolved `trusted-prompts-only` option.
+    value: ${{ steps.resolve.outputs.trusted-prompts-only }}
+  use-metered-api-keys:
+    description: Resolved `use-metered-api-keys` option.
+    value: ${{ steps.resolve.outputs.use-metered-api-keys }}
+  verify-hold:
+    description: Resolved `verify-hold` option.
+    value: ${{ steps.resolve.outputs.verify-hold }}
+  verify-spec-result:
+    description: Resolved `verify-spec-result` option.
+    value: ${{ steps.resolve.outputs.verify-spec-result }}
+  work-item-id:
+    description: Resolved `work-item-id` option.
+    value: ${{ steps.resolve.outputs.work-item-id }}
+  workload:
+    description: Resolved `workload` option.
+    value: ${{ steps.resolve.outputs.workload }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Resolve workflow options
+      id: resolve
+      shell: bash
+      env:
+        RWO_INPUTS_JSON: ${{ inputs.inputs-json }}
+        RWO_OPTIONS_JSON: ${{ inputs.options-json }}
+        RWO_DEFAULTS_JSON: ${{ inputs.defaults-json }}
+        RWO_STRICT_KEYS: ${{ inputs.strict-keys }}
+      run: node "$GITHUB_ACTION_PATH/resolve.ts"

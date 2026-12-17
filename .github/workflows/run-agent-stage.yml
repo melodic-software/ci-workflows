@@ -155,6 +155,11 @@ on:
         type: string
         required: false
         default: ""
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        required: false
+        default: ""
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or synthesized agent credential.
@@ -210,13 +215,29 @@ jobs:
       contents: read
     outputs:
       enabled: ${{ steps.config.outputs.stage-enabled }}
-      provider: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
-      harness: ${{ inputs.harness || steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ !inputs.trusted-prompts-only && steps.config.outputs.adapter-command || '' }}
-      model: ${{ inputs.model || steps.config.outputs.model }}
-      effort: ${{ inputs.effort || steps.config.outputs.effort }}
-      max-turns: ${{ inputs.max-turns || steps.config.outputs.max-turns }}
-      prompt-file: ${{ inputs.prompt-file || steps.config.outputs.prompt }}
+      provider: ${{ steps.opts.outputs.provider || steps.config.outputs.provider || 'claude' }}
+      harness: ${{ steps.opts.outputs.harness || steps.config.outputs.harness || 'claude-code' }}
+      adapter-command: ${{ steps.opts.outputs.trusted-prompts-only != 'true' && steps.config.outputs.adapter-command || '' }}
+      model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
+      effort: ${{ steps.opts.outputs.effort || steps.config.outputs.effort }}
+      max-turns: ${{ steps.opts.outputs.max-turns || steps.config.outputs.max-turns }}
+      prompt-file: ${{ steps.opts.outputs.prompt-file || steps.config.outputs.prompt }}
+      json-schema-file: ${{ steps.opts.outputs.json-schema-file }}
+      role: ${{ steps.opts.outputs.role }}
+      partition: ${{ steps.opts.outputs.partition }}
+      partition-count: ${{ steps.opts.outputs.partition-count }}
+      permission-mode: ${{ steps.opts.outputs.permission-mode }}
+      tools: ${{ steps.opts.outputs.tools }}
+      allowed-tools: ${{ steps.opts.outputs.allowed-tools }}
+      disallowed-tools: ${{ steps.opts.outputs.disallowed-tools }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      sandbox: ${{ steps.opts.outputs.sandbox }}
+      timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
+      trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
+      export-patch: ${{ steps.opts.outputs.export-patch }}
+      cli-version: ${{ steps.opts.outputs.cli-version }}
+      config-path: ${{ steps.opts.outputs.config-path }}
       use-metered-api-keys: ${{ steps.switches.outputs.use-metered-api-keys }}
       has-primary-credential: ${{ steps.switches.outputs.has-primary-credential }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
@@ -226,18 +247,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"permission-mode":"dontAsk","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","sandbox":"true","timeout-minutes":"45","cli-version":"latest","trusted-prompts-only":true,"block-outside-reads":false,"export-patch":false,"partition-count":"1","role":"automations","config-path":"automation.json"}'
+
       - name: Resolve stage configuration
         id: config
         uses: $/.github/actions/run-automation-core
         env:
-          AUTOMATION_PROVIDER: ${{ inputs.provider }}
-          AUTOMATION_HARNESS: ${{ inputs.harness }}
+          AUTOMATION_PROVIDER: ${{ steps.opts.outputs.provider }}
+          AUTOMATION_HARNESS: ${{ steps.opts.outputs.harness }}
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
           GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: ${{ inputs.stage }}
           write-summary: 'false'
 
@@ -247,7 +276,7 @@ jobs:
         with:
           command: derive-trace-context
           stage: ${{ inputs.stage }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
       - name: Evaluate credential and lane switches
@@ -263,7 +292,7 @@ jobs:
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
           HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
-          PROVIDER: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
+          PROVIDER: ${{ steps.opts.outputs.provider || steps.config.outputs.provider || 'claude' }}
 
   run-stage:
     name: Run Stage
@@ -276,32 +305,32 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: ${{ inputs.stage }}
-      role: ${{ inputs.role }}
-      partition-matrix: ${{ inputs.partition }}
-      partition-count: ${{ inputs.partition-count }}
+      role: ${{ needs.resolve-stage.outputs.role }}
+      partition-matrix: ${{ needs.resolve-stage.outputs.partition }}
+      partition-count: ${{ needs.resolve-stage.outputs.partition-count }}
       has-primary-credential: ${{ needs.resolve-stage.outputs.has-primary-credential == 'true' }}
       use-metered-api-keys: ${{ needs.resolve-stage.outputs.use-metered-api-keys == 'true' }}
       prompt-file: ${{ needs.resolve-stage.outputs.prompt-file }}
-      json-schema-file: ${{ inputs.json-schema-file }}
+      json-schema-file: ${{ needs.resolve-stage.outputs.json-schema-file }}
       model: ${{ needs.resolve-stage.outputs.model }}
       effort: ${{ needs.resolve-stage.outputs.effort }}
       max-turns: ${{ needs.resolve-stage.outputs.max-turns }}
       harness: ${{ needs.resolve-stage.outputs.harness }}
       provider: ${{ needs.resolve-stage.outputs.provider }}
       adapter-command: ${{ needs.resolve-stage.outputs.adapter-command }}
-      permission-mode: ${{ inputs.permission-mode }}
-      tools: ${{ inputs.tools }}
-      allowed-tools: ${{ inputs.allowed-tools }}
-      disallowed-tools: ${{ inputs.disallowed-tools }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      sandbox: ${{ inputs.sandbox }}
-      timeout-minutes: ${{ inputs.timeout-minutes }}
-      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
-      export-patch: ${{ inputs.export-patch }}
+      permission-mode: ${{ needs.resolve-stage.outputs.permission-mode }}
+      tools: ${{ needs.resolve-stage.outputs.tools }}
+      allowed-tools: ${{ needs.resolve-stage.outputs.allowed-tools }}
+      disallowed-tools: ${{ needs.resolve-stage.outputs.disallowed-tools }}
+      block-outside-reads: ${{ needs.resolve-stage.outputs.block-outside-reads == 'true' }}
+      plugin-dirs: ${{ needs.resolve-stage.outputs.plugin-dirs }}
+      sandbox: ${{ needs.resolve-stage.outputs.sandbox }}
+      timeout-minutes: ${{ needs.resolve-stage.outputs.timeout-minutes }}
+      trusted-prompts-only: ${{ needs.resolve-stage.outputs.trusted-prompts-only == 'true' }}
+      export-patch: ${{ needs.resolve-stage.outputs.export-patch == 'true' }}
       checkout-ref: ${{ github.sha }}
-      cli-version: ${{ inputs.cli-version }}
-      config-path: ${{ inputs.config-path }}
+      cli-version: ${{ needs.resolve-stage.outputs.cli-version }}
+      config-path: ${{ needs.resolve-stage.outputs.config-path }}
       traceparent: ${{ needs.resolve-stage.outputs.traceparent }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

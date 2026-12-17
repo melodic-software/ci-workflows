@@ -37,7 +37,7 @@ test("_execute-agent.yml probes bubblewrap on self-hosted Linux before a claude-
   assert.match(probe.if, /runner\.os == 'Linux'/u);
   assert.match(
     probe.if,
-    /\(steps\.prepare\.outputs\.harness \|\| inputs\.harness \|\| 'claude-code'\) == 'claude-code'/u,
+    /\(steps\.prepare\.outputs\.harness \|\| steps\.opts\.outputs\.harness \|\| 'claude-code'\) == 'claude-code'/u,
   );
   assert.match(probe.run, /bwrap --unshare-pid --dev-bind \/ \/ true/u);
   assert.match(probe.run, /exit 1/u);
@@ -52,7 +52,7 @@ test("review-pull-request.yml no longer declares the ignored block-outside-reads
 });
 
 const TOOLS_REQUESTED =
-  "inputs.tools-to-install != '' && inputs.tools-to-install != '[]'";
+  "steps.opts.outputs.tools-to-install != '' && steps.opts.outputs.tools-to-install != '[]'";
 
 function executeAgentSteps() {
   return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
@@ -93,7 +93,7 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   assert.equal(ensure.if, `\${{ ${TOOLS_REQUESTED} }}`);
   assert.equal(
     ensure.env?.AUTOMATION_CHECK_TOOLS,
-    "$" + "{{ inputs.tools-to-install }}",
+    "$" + "{{ steps.opts.outputs.tools-to-install }}",
   );
 
   const root = makeTemporaryDirectory("execute-agent-patch-");

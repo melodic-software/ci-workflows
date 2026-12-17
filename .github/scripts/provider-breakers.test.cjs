@@ -349,6 +349,7 @@ test("each review stage is switched off by its own provider and by the automatio
 
 test("each review job needs its stage to be planned and switched on", () => {
   const jobs = jobsOf("review-pull-request.yml");
+  const resolveJobs = jobsOf("_resolve-pr-context.yml");
   const planned = "needs.resolve-pr-context.outputs";
   for (const [job, plan, stage] of [
     ["review-code", "run-code-review", "code"],
@@ -361,7 +362,7 @@ test("each review job needs its stage to be planned and switched on", () => {
       `\${{ ${planned}.${plan} == 'true' && ${planned}.${flag} != 'true' }}`,
     );
     assert.equal(
-      jobs["resolve-pr-context"].outputs[flag],
+      resolveJobs["resolve-pr-context"].outputs[flag],
       `\${{ steps.cred.outputs.${flag} || 'false' }}`,
     );
   }

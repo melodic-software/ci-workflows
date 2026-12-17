@@ -266,7 +266,7 @@ test("agent-stage-normalize-outputs.sh emits failure-class and stage telemetry k
 
 test("review-pull-request.yml extracts selected path diffs with xargs -0 git diff instead of unsupported --pathspec-from-file", () => {
   const workflowText = fs.readFileSync(
-    path.join(__dirname, "../workflows/review-pull-request.yml"),
+    path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
     "utf8",
   );
   const workflowDoc = parseWorkflow(workflowText);
@@ -402,11 +402,11 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   assert.ok(adapterStep?.env, "expected adapter step env");
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_SANDBOX,
-    `\${{ inputs.sandbox }}`,
+    `\${{ steps.opts.outputs.sandbox }}`,
   );
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
-    `\${{ inputs.block-outside-reads }}`,
+    `\${{ steps.opts.outputs.block-outside-reads }}`,
   );
 
   const stageWf = parseWorkflow(
@@ -421,8 +421,14 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   const switchStep = stageWf.jobs["resolve-stage"].steps.find(
     (s) => s.id === "switches",
   );
-  assert.equal(cfgStep?.env?.AUTOMATION_PROVIDER, `\${{ inputs.provider }}`);
-  assert.equal(cfgStep?.env?.AUTOMATION_HARNESS, `\${{ inputs.harness }}`);
+  assert.equal(
+    cfgStep?.env?.AUTOMATION_PROVIDER,
+    `\${{ steps.opts.outputs.provider }}`,
+  );
+  assert.equal(
+    cfgStep?.env?.AUTOMATION_HARNESS,
+    `\${{ steps.opts.outputs.harness }}`,
+  );
   assert.equal(switchStep?.uses, "$/.github/actions/check-agent-switches");
   const switchSource = fs.readFileSync(
     path.join(__dirname, "../actions/check-agent-switches/evaluate.ts"),
