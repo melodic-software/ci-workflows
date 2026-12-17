@@ -757,7 +757,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "timeoutMinutes": { "type": "integer", "minimum": 1, "maximum": 120 },
         "typos": { "type": "boolean" },
         "gitleaks": { "type": "boolean" },
         "editorconfig": { "type": "boolean" },

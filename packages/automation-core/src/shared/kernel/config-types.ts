@@ -115,7 +115,6 @@ export interface StaticAnalysisChecksConfig {
 export type StringOrStringArray = string | readonly string[];
 
 export interface RunChecksConfig {
-  readonly timeoutMinutes?: number | undefined;
   readonly typos?: boolean | undefined;
   readonly gitleaks?: boolean | undefined;
   readonly editorconfig?: boolean | undefined;

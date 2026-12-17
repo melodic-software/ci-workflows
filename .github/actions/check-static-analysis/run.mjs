@@ -574,6 +574,7 @@ function main() {
   const batch = runStaticAnalysisBatch({
     tools: activeTools,
     rootDir: env.ROOT_DIR || process.cwd(),
+    env,
     ...(defaultMode ? { mode: defaultMode } : {}),
     modesByTool,
     configPath: env.CONFIG_PATH || "",

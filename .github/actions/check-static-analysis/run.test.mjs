@@ -859,6 +859,23 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     });
     const overrideText = fs.readFileSync(overrideOut, "utf8");
     assert.match(overrideText, /^needs-standards=true$/mu);
+
+    const cliOut = path.join(dir, "cli-out");
+    fs.writeFileSync(cliOut, "", "utf8");
+    const runScript = path.join(import.meta.dirname, "run.mjs");
+    execFileSync(process.execPath, [runScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        STATIC_ANALYSIS_TOOL: "ty",
+        ROOT_DIR: dir,
+        CONFIG_PATH: "automation.json",
+        GITHUB_OUTPUT: cliOut,
+        OPTIONS_JSON: JSON.stringify({ "ty-enabled": "true" }),
+      },
+    });
+    const cliText = fs.readFileSync(cliOut, "utf8");
+    assert.match(cliText, /^ty-outcome=success$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
