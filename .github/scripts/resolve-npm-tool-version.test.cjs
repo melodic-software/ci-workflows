@@ -147,5 +147,10 @@ test("biome action wires resolve step before npx", () => {
     action,
     /VERSION: \$\{\{ steps\.resolve\.outputs\.version \}\}/u,
   );
-  assert.match(action, /npx --yes "@biomejs\/biome@\$VERSION"/u);
+  assert.match(action, /node "\$GITHUB_ACTION_PATH\/run\.ts"/u);
+  const runner = fs.readFileSync(
+    path.join(__dirname, "..", "actions", "biome", "run.ts"),
+    "utf8",
+  );
+  assert.match(runner, /@biomejs\/biome@\$\{options\.version\}/u);
 });
