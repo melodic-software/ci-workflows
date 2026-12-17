@@ -110,16 +110,7 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        core-engine: automation
-        pipeline-name: implement-work-item
-        task-name: work-implementation
-        stage: work-implementation
-        capability: work-implementation
         task-result: ${{ contains(',,skipped,', format(',{0},', steps.publish.outputs.work-status)) && 'skipped' || (contains(',ready,already-fixed,', format(',{0},', steps.publish.outputs.work-status)) && 'success' || 'failure') }}
         entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'issue' }}
         entity-id: ${{ steps.publish.outputs.pr-number || inputs.selected-issue || github.run_id }}
-        parent-traceparent: ${{ inputs.traceparent }}
-        artifact-name: automation-otel-work-${{ github.run_id }}-${{ github.run_attempt }}
-        file-stem: work-${{ github.run_id }}-${{ github.run_attempt }}
-        include-rollup: 'true'
-        retention-days: '7'
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"implement-work-item","task-name":"work-implementation","stage":"work-implementation","capability":"work-implementation","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.traceparent), toJSON(format('automation-otel-work-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('work-{0}-{1}', github.run_id, github.run_attempt))) }}

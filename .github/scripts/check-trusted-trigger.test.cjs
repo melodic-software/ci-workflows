@@ -950,3 +950,43 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
     },
   );
 });
+
+test("loadAutomationTriggerDefaults defaults to automation.json when config-path is omitted and honors explicit empty opt-out", async () => {
+  const { loadAutomationTriggerDefaults, resolveTrustedTriggerEnv } =
+    await import(moduleUrl("check-trusted-trigger.mjs"));
+  const workspace = makeTemporaryDirectory("trigger-default-config-");
+  try {
+    fs.writeFileSync(
+      path.join(workspace, "automation.json"),
+      JSON.stringify({
+        triggers: {
+          switchName: "AUTOMATION_REVIEWS_ENABLED",
+          switchExpectedValue: "true",
+        },
+      }),
+    );
+
+    const defaults = loadAutomationTriggerDefaults({
+      GITHUB_WORKSPACE: workspace,
+    });
+    assert.equal(defaults["switch-name"], "AUTOMATION_REVIEWS_ENABLED");
+    assert.equal(defaults["switch-expected-value"], "true");
+
+    const resolved = resolveTrustedTriggerEnv({
+      GITHUB_WORKSPACE: workspace,
+    });
+    assert.equal(
+      resolved.VERIFY_TRIGGER_SWITCH_NAME,
+      "AUTOMATION_REVIEWS_ENABLED",
+    );
+    assert.equal(resolved.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE, "true");
+
+    const optedOut = loadAutomationTriggerDefaults({
+      GITHUB_WORKSPACE: workspace,
+      OPTIONS_JSON: JSON.stringify({ "config-path": "" }),
+    });
+    assert.deepEqual(optedOut, {});
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});

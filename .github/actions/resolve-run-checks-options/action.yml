@@ -1,7 +1,7 @@
 name: Resolve Run Checks Options
 description: >-
-  Resolve effective run-checks options by merging explicit non-default legacy
-  inputs, options-json, automation.json, and defaults into flat step outputs.
+  Resolve effective run-checks options by merging options-json,
+  automation.json, and defaults into flat step outputs.
 
 inputs:
   config-path:
@@ -12,12 +12,17 @@ inputs:
     description: Optional JSON object carrying kebab-case `run-checks` options.
     required: false
     default: '{}'
-  legacy-inputs-json:
-    description: Optional JSON object of legacy `workflow_call` inputs (`toJSON(inputs)`).
-    required: false
-    default: '{}'
 
 outputs:
+  config-path:
+    description: Effective repository-relative path to `automation.json`.
+    value: ${{ steps.resolve.outputs.config-path }}
+  traceparent:
+    description: Effective incoming W3C `traceparent` if provided via `options-json`.
+    value: ${{ steps.resolve.outputs.traceparent }}
+  shellcheck-options-json:
+    description: Compact JSON options object forwarded to `shellcheck`.
+    value: ${{ steps.resolve.outputs.shellcheck-options-json }}
   needs-standards:
     description: '`true` when at least one enabled check reads standards configuration.'
     value: ${{ steps.resolve.outputs.needs-standards }}
@@ -190,5 +195,4 @@ runs:
       env:
         CONFIG_PATH: ${{ inputs.config-path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
-        LEGACY_INPUTS_JSON: ${{ inputs.legacy-inputs-json }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

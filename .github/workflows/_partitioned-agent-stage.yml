@@ -19,118 +19,10 @@ on:
         description: Funding role whose secret is passed (`reviews`, `automations`, `evals`, or `issue-lane`).
         type: string
         required: true
-      partition-matrix:
-        description: JSON partition matrix (`{"partition":[...]}`) or empty for a single partition.
-        type: string
-        default: ''
-      partition-count:
-        description: Total partition count in `partition-matrix`.
-        type: string
-        default: '1'
-      has-primary-credential:
-        description: Whether the primary credential is configured.
-        type: boolean
-        default: true
-      use-metered-api-keys:
-        description: Whether metered API key billing is enabled for this run.
-        type: boolean
-        default: false
-      prompt-file:
-        description: Repository-relative path to the stage prompt file.
-        type: string
-        required: true
-      json-schema-file:
-        description: Optional repository-relative path to the structured output JSON Schema.
-        type: string
-        default: ''
-      model:
-        description: Model alias or identifier passed to the agent CLI.
-        type: string
-        default: ''
-      effort:
-        description: Optional effort level (`low`, `medium`, `high`, `xhigh`, `max`).
-        type: string
-        default: ''
-      max-turns:
-        description: Default positive integer turn cap when partition entries omit `max_turns`.
-        type: string
-        default: '25'
-      harness:
-        description: Optional harness identifier override.
-        type: string
-        default: ''
-      provider:
-        description: Resolved agent provider override.
-        type: string
-        default: ''
-      adapter-command:
-        description: Optional JSON argv array for `custom-command` provider.
-        type: string
-        default: ''
-      permission-mode:
-        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
-        type: string
-        default: dontAsk
-      tools:
-        description: Newline-separated base tool names forwarded via `--tools` when non-empty.
-        type: string
-        default: ''
-      allowed-tools:
-        description: Newline-separated allowed tool rules. Bash, PowerShell and WebFetch also need `tools` to name them, since claude-code runs with `--restricted`.
-        type: string
-        default: "Read\nGrep\nGlob"
-      disallowed-tools:
-        description: Newline-separated disallowed tool rules.
-        type: string
-        default: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. With `trusted-prompts-only` (the default), each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        default: ''
-      sandbox:
-        description: Enable bubblewrap/socat subprocess sandbox (`true` or `false`).
-        type: string
-        default: 'true'
-      timeout-minutes:
-        description: Wall-clock cap for agent execution in whole minutes (1..75).
-        type: string
-        default: '45'
-      trusted-prompts-only:
-        description: When `true`, load prompts, schemas and the stage's adapter entry in `automation.json` only from trusted bundled defaults, not from the checked-out repository.
-        type: boolean
-        default: true
-      export-patch:
-        description: When `true`, export non-empty workspace diffs as a patch artifact.
-        type: boolean
-        default: false
-      context-artifact:
-        description: Optional context artifact name when running unpartitioned.
-        type: string
-        default: ''
-      checkout-ref:
-        description: Commit SHA or ref to check out.
-        type: string
-        required: true
-      cli-version:
-        description: Claude Code CLI version.
-        type: string
-        default: latest
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      traceparent:
-        description: Optional W3C `traceparent`.
-        type: string
-        default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: JSON object of kebab-case partitioned stage options (`prompt-file`, `checkout-ref`, `partition-matrix`, `model`, etc.).
         type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -191,31 +83,15 @@ jobs:
     permissions:
       contents: read
     outputs:
+      resolved-json: ${{ steps.opts.outputs.resolved-json }}
+      primary-credential-kind: ${{ steps.opts.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription' }}
       partition-matrix: ${{ steps.opts.outputs.partition-matrix }}
       partition-count: ${{ steps.opts.outputs.partition-count }}
       has-primary-credential: ${{ steps.opts.outputs.has-primary-credential }}
       use-metered-api-keys: ${{ steps.opts.outputs.use-metered-api-keys }}
-      json-schema-file: ${{ steps.opts.outputs.json-schema-file }}
-      model: ${{ steps.opts.outputs.model }}
-      effort: ${{ steps.opts.outputs.effort }}
       max-turns: ${{ steps.opts.outputs.max-turns }}
-      harness: ${{ steps.opts.outputs.harness }}
       provider: ${{ steps.opts.outputs.provider }}
-      adapter-command: ${{ steps.opts.outputs.adapter-command }}
-      permission-mode: ${{ steps.opts.outputs.permission-mode }}
-      tools: ${{ steps.opts.outputs.tools }}
-      allowed-tools: ${{ steps.opts.outputs.allowed-tools }}
-      disallowed-tools: ${{ steps.opts.outputs.disallowed-tools }}
-      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
-      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
-      sandbox: ${{ steps.opts.outputs.sandbox }}
-      timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
-      trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
-      export-patch: ${{ steps.opts.outputs.export-patch }}
       context-artifact: ${{ steps.opts.outputs.context-artifact }}
-      cli-version: ${{ steps.opts.outputs.cli-version }}
-      config-path: ${{ steps.opts.outputs.config-path }}
-      traceparent: ${{ steps.opts.outputs.traceparent }}
     steps:
       - name: Resolve workflow options
         id: opts
@@ -241,32 +117,7 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
-      credential-kind: ${{ needs.resolve-options.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription' }}
-      fallback-ready: next-credential
-      prompt-file: ${{ inputs.prompt-file }}
-      json-schema-file: ${{ needs.resolve-options.outputs.json-schema-file }}
-      context-artifact: ${{ matrix.partition.artifact || needs.resolve-options.outputs.context-artifact }}
-      context-subdir: ${{ needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: ${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}
-      model: ${{ needs.resolve-options.outputs.model }}
-      effort: ${{ needs.resolve-options.outputs.effort }}
-      max-turns: ${{ matrix.partition.max_turns || needs.resolve-options.outputs.max-turns }}
-      permission-mode: ${{ needs.resolve-options.outputs.permission-mode }}
-      tools: ${{ needs.resolve-options.outputs.tools }}
-      allowed-tools: ${{ needs.resolve-options.outputs.allowed-tools }}
-      disallowed-tools: ${{ needs.resolve-options.outputs.disallowed-tools }}
-      block-outside-reads: ${{ needs.resolve-options.outputs.block-outside-reads == 'true' }}
-      plugin-dirs: ${{ needs.resolve-options.outputs.plugin-dirs }}
-      sandbox: ${{ needs.resolve-options.outputs.sandbox }}
-      timeout-minutes: ${{ needs.resolve-options.outputs.timeout-minutes }}
-      export-patch: ${{ needs.resolve-options.outputs.export-patch == 'true' }}
-      checkout-ref: ${{ inputs.checkout-ref }}
-      cli-version: ${{ needs.resolve-options.outputs.cli-version }}
-      provider: ${{ needs.resolve-options.outputs.provider }}
-      harness: ${{ needs.resolve-options.outputs.harness }}
-      adapter-command: ${{ needs.resolve-options.outputs.adapter-command }}
-      config-path: ${{ needs.resolve-options.outputs.config-path }}
-      traceparent: ${{ needs.resolve-options.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', needs.resolve-options.outputs.resolved-json, toJSON(needs.resolve-options.outputs.primary-credential-kind), toJSON(matrix.partition.artifact || needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || needs.resolve-options.outputs.max-turns)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -341,30 +192,8 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
-      credential-kind: fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || (needs.run-primary.outputs.handoff == 'true' && (needs.run-primary.outputs.handoff-reason || 'limit-stop') || '') }}
-      prompt-file: ${{ inputs.prompt-file }}
-      json-schema-file: ${{ needs.resolve-options.outputs.json-schema-file }}
-      context-artifact: ${{ matrix.partition.artifact || needs.resolve-options.outputs.context-artifact }}
-      context-subdir: ${{ needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: ${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}
-      model: ${{ needs.resolve-options.outputs.model }}
-      effort: ${{ needs.resolve-options.outputs.effort }}
-      max-turns: ${{ matrix.partition.max_turns || needs.resolve-options.outputs.max-turns }}
-      permission-mode: ${{ needs.resolve-options.outputs.permission-mode }}
-      tools: ${{ needs.resolve-options.outputs.tools }}
-      allowed-tools: ${{ needs.resolve-options.outputs.allowed-tools }}
-      disallowed-tools: ${{ needs.resolve-options.outputs.disallowed-tools }}
-      block-outside-reads: ${{ needs.resolve-options.outputs.block-outside-reads == 'true' }}
-      plugin-dirs: ${{ needs.resolve-options.outputs.plugin-dirs }}
-      sandbox: ${{ needs.resolve-options.outputs.sandbox }}
-      timeout-minutes: ${{ needs.resolve-options.outputs.timeout-minutes }}
-      export-patch: ${{ needs.resolve-options.outputs.export-patch == 'true' }}
-      checkout-ref: ${{ inputs.checkout-ref }}
-      cli-version: ${{ needs.resolve-options.outputs.cli-version }}
-      provider: claude
-      config-path: ${{ needs.resolve-options.outputs.config-path }}
-      traceparent: ${{ needs.resolve-options.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', needs.resolve-options.outputs.resolved-json, toJSON(matrix.partition.artifact || needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || needs.resolve-options.outputs.max-turns)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

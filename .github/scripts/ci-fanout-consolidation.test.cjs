@@ -243,7 +243,10 @@ test("on-pull-request-review.yml uses job-level concurrency and delegates trigge
     reviewJob.uses,
     "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
   );
-  assert.equal(reviewJob.with?.["config-path"], "automation.json");
+  assert.match(
+    String(reviewJob.with?.["options-json"] ?? ""),
+    /"config-path":"automation\.json"/u,
+  );
   assert.equal(
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
     "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
@@ -460,7 +463,10 @@ test("the ci-status job runs the report-ci-status composite from this commit", (
     ciStatusJob,
     /pr-require-checks\/(?:check-contract|aggregate-results)/u,
   );
-  assert.match(ciStatusJob, /^ {10}treat-skipped-as: pass$/mu);
+  assert.match(
+    ciStatusJob,
+    /^ {10}options-json: '.*"treat-skipped-as":"pass".*'$/mu,
+  );
   const reportStep =
     /^ {6}- name: (?<name>.+)\n {8}id: (?<id>[a-z-]+)\n {8}uses: \$\/\.github\/actions\/pr-require-checks\/report-ci-status$/mu.exec(
       ciStatusJob,
@@ -490,8 +496,8 @@ test("the ci-status job runs the report-ci-status composite from this commit", (
     "ci-status has no timeout-minutes",
   );
   const holdSeconds = Number(
-    /^ {10}yield-wait-seconds: '(?<seconds>[1-9]\d*)'$/mu.exec(ciStatusJob)
-      ?.groups?.seconds,
+    /"yield-wait-seconds":"(?<seconds>[1-9]\d*)"/u.exec(ciStatusJob)?.groups
+      ?.seconds,
   );
   assert.ok(
     Number.isInteger(holdSeconds),
@@ -545,14 +551,6 @@ test("the report-ci-status composite runs the contract, then the draft policy, t
   );
   assert.ok(buildOptionsStep !== undefined);
   assert.match(buildOptionsStep, /^ {6}if: \$\{\{ !cancelled\(\) \}\}$/mu);
-  assert.match(
-    ciStatusComposite,
-    /^ {2}rerun-contract-only-siblings:\n(?: {4}.*\n)*? {4}default: 'true'$/mu,
-  );
-  assert.match(
-    ciStatusComposite,
-    /^ {2}treat-skipped-as:\n(?: {4}.*\n)*? {4}default: fail$/mu,
-  );
   assert.match(
     ciStatusComposite,
     /^ {2}draft:\n(?: {4}.*\n)*? {4}default: allow$/mu,
@@ -629,17 +627,13 @@ function runBuildAggregateOptions({
 }
 
 test("the report-ci-status composite passes alias-jobs to the aggregation", () => {
-  assert.match(
-    ciStatusComposite,
-    /^ {2}alias-jobs:\n(?: {4}.*\n)*? {4}default: ''$/mu,
-  );
   const resolveStep = compositeSteps.find((step) =>
     step.includes("resolve-options.sh"),
   );
   assert.ok(resolveStep !== undefined);
   assert.match(
     resolveStep,
-    /^ {8}ALIAS_JOBS: \$\{\{ inputs\.alias-jobs \}\}$/mu,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
   );
   const built = runBuildAggregateOptions({
     contractOnly: false,
@@ -707,7 +701,7 @@ test("the report-ci-status composite limits sibling re-runs to after a failed co
   assert.ok(resolveStep !== undefined);
   assert.match(
     resolveStep,
-    /^ {8}RERUN_CONTRACT_ONLY_SIBLINGS: \$\{\{ inputs\.rerun-contract-only-siblings \}\}$/mu,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
   );
   const readStep = compositeSteps.find((step) =>
     /^ {6}id: contract-read$/mu.test(step),
@@ -754,9 +748,11 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04$/mu);
-  assert.match(checksJob, /^ {6}config-path: automation\.json$/mu);
-  assert.match(checksJob, /^ {6}comment-lint: true$/mu);
-  assert.match(checksJob, /^ {6}biome: false$/mu);
+  const automationConfig = JSON.parse(
+    fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
+  );
+  assert.equal(automationConfig.checks?.runChecks?.commentLint, true);
+  assert.equal(automationConfig.checks?.runChecks?.biome, false);
 
   for (const job of [
     "hygiene",

@@ -104,10 +104,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: telemetry-analysis
-          entity-kind: repo
-          entity-id: ${{ github.run_id }}
           traceparent: ${{ inputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.run_id)) }}
 
       - name: Mint OIDC telemetry read token
         id: mint
@@ -160,18 +159,8 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          core-engine: automation
-          pipeline-name: analyze-telemetry
-          task-name: telemetry-analysis
-          stage: telemetry-analysis
-          capability: telemetry-analysis
           task-result: ${{ steps.analyze.outcome == 'failure' && 'failure' || (steps.analyze.outcome == 'success' && 'success' || 'skipped') }}
-          entity-kind: repo
-          entity-id: ${{ github.run_id }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          artifact-name: automation-otel-telemetry-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: telemetry-${{ github.run_id }}-${{ github.run_attempt }}
-          retention-days: '30'
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"analyze-telemetry","task-name":"telemetry-analysis","stage":"telemetry-analysis","capability":"telemetry-analysis","entity-kind":"repo","entity-id":{0},"parent-traceparent":{1},"artifact-name":{2},"file-stem":{3},"retention-days":"30"}}', toJSON(github.run_id), toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-telemetry-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('telemetry-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke telemetry lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

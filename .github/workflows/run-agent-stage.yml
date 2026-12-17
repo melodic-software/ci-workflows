@@ -15,151 +15,16 @@ on:
         description: Stage name in `automation.json` (for example `work-triage`, `work-implementation`).
         type: string
         required: true
-      provider:
-        description: Optional provider override (`claude`, `codex`, `gemini`, `opencode`, `openai-compatible-http`, `custom-command`).
-        type: string
-        required: false
-        default: ""
-      model:
-        description: Optional model identifier override.
-        type: string
-        required: false
-        default: ""
-      capability-tier:
-        description: Optional capability tier (`frontier`, `balanced`, `fast`).
-        type: string
-        required: false
-        default: ""
-      harness:
-        description: Optional harness override (`claude-code`, `codex-cli`, `gemini-cli`, etc.).
-        type: string
-        required: false
-        default: ""
-      effort:
-        description: Optional reasoning effort (`low`, `medium`, `high`, `xhigh`, `max`).
-        type: string
-        required: false
-        default: ""
-      workload:
-        description: Optional workload label recorded on execution telemetry.
-        type: string
-        required: false
-        default: ""
-      preamble:
-        description: Optional unattended instruction preamble.
-        type: string
-        required: false
-        default: ""
-      prompt-file:
-        description: Optional repository-relative prompt path override.
-        type: string
-        required: false
-        default: ""
-      json-schema-file:
-        description: Optional repository-relative JSON schema path override.
-        type: string
-        required: false
-        default: ""
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. With `trusted-prompts-only` (the default), each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        required: false
-        default: ""
-      permission-mode:
-        description: Permission mode (`default`, `acceptEdits`, `plan`, `auto`, or `dontAsk`).
-        type: string
-        required: false
-        default: dontAsk
-      tools:
-        description: Newline-separated base tool names forwarded via `--tools` when non-empty.
-        type: string
-        required: false
-        default: ""
-      allowed-tools:
-        description: Newline-separated allowed tool rules. Bash, PowerShell and WebFetch also need `tools` to name them, since claude-code runs with `--restricted`.
-        type: string
-        required: false
-        default: "Read\nGrep\nGlob"
-      disallowed-tools:
-        description: Newline-separated disallowed tool rules.
-        type: string
-        required: false
-        default: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
-      sandbox:
-        description: Enable bubblewrap/socat subprocess sandbox (`true` or `false`).
-        type: string
-        required: false
-        default: "true"
-      timeout-minutes:
-        description: Wall-clock cap for agent execution in whole minutes (1..75).
-        type: string
-        required: false
-        default: "45"
-      cli-version:
-        description: Claude Code CLI version (`latest` or exact semver).
-        type: string
-        required: false
-        default: latest
-      trusted-prompts-only:
-        description: When `true`, load prompts, schemas and the adapter command only from trusted sources, not from the checked-out repository. Stage enablement, provider, harness, model, effort, turn cap and prompt path still come from the repository's automation config; the prompt path resolves only inside the bundled prompts.
-        type: boolean
-        required: false
-        default: true
-      block-outside-reads:
-        description: Restrict file reads inside the checked-out repository.
-        type: boolean
-        required: false
-        default: false
-      export-patch:
-        description: Export non-empty working-tree diffs as a patch artifact when true.
-        type: boolean
-        required: false
-        default: false
-      max-turns:
-        description: Optional maximum turn limit override.
-        type: string
-        required: false
-        default: ""
-      partition:
-        description: Optional JSON partition matrix (`{"partition":[...]}`).
-        type: string
-        required: false
-        default: ""
-      partition-count:
-        description: Total partition count represented in `partition`.
-        type: string
-        required: false
-        default: "1"
       role:
         description: Funding role (`automations`, `evals`, `issue-lane`, or `reviews`).
         type: string
         required: false
         default: automations
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        required: false
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL.
-        type: string
-        required: false
-        default: ""
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        required: false
-        default: ""
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        required: false
-        default: ""
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides (`provider`, `model`, `prompt-file`, `config-path`, etc.).
         type: string
         required: false
-        default: ""
+        default: "{}"
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or synthesized agent credential.
@@ -306,32 +171,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: ${{ inputs.stage }}
       role: ${{ needs.resolve-stage.outputs.role }}
-      partition-matrix: ${{ needs.resolve-stage.outputs.partition }}
-      partition-count: ${{ needs.resolve-stage.outputs.partition-count }}
-      has-primary-credential: ${{ needs.resolve-stage.outputs.has-primary-credential == 'true' }}
-      use-metered-api-keys: ${{ needs.resolve-stage.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: ${{ needs.resolve-stage.outputs.prompt-file }}
-      json-schema-file: ${{ needs.resolve-stage.outputs.json-schema-file }}
-      model: ${{ needs.resolve-stage.outputs.model }}
-      effort: ${{ needs.resolve-stage.outputs.effort }}
-      max-turns: ${{ needs.resolve-stage.outputs.max-turns }}
-      harness: ${{ needs.resolve-stage.outputs.harness }}
-      provider: ${{ needs.resolve-stage.outputs.provider }}
-      adapter-command: ${{ needs.resolve-stage.outputs.adapter-command }}
-      permission-mode: ${{ needs.resolve-stage.outputs.permission-mode }}
-      tools: ${{ needs.resolve-stage.outputs.tools }}
-      allowed-tools: ${{ needs.resolve-stage.outputs.allowed-tools }}
-      disallowed-tools: ${{ needs.resolve-stage.outputs.disallowed-tools }}
-      block-outside-reads: ${{ needs.resolve-stage.outputs.block-outside-reads == 'true' }}
-      plugin-dirs: ${{ needs.resolve-stage.outputs.plugin-dirs }}
-      sandbox: ${{ needs.resolve-stage.outputs.sandbox }}
-      timeout-minutes: ${{ needs.resolve-stage.outputs.timeout-minutes }}
-      trusted-prompts-only: ${{ needs.resolve-stage.outputs.trusted-prompts-only == 'true' }}
-      export-patch: ${{ needs.resolve-stage.outputs.export-patch == 'true' }}
-      checkout-ref: ${{ github.sha }}
-      cli-version: ${{ needs.resolve-stage.outputs.cli-version }}
-      config-path: ${{ needs.resolve-stage.outputs.config-path }}
-      traceparent: ${{ needs.resolve-stage.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"checkout-ref":{2}}}', toJSON(needs.resolve-stage.outputs), toJSON(needs.resolve-stage.outputs.partition), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
