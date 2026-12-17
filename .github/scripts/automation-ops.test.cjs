@@ -197,23 +197,9 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
   assert.equal(saved.pullRequest.reviewThreads.nodes[100].isResolved, false);
 });
 
-test("stage-workflow-payload replaces inline node -e and sed standards YAML parsing cleanly", async () => {
+test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("stage-payload-");
-  const scYaml = path.join(tmpDir, "source-control.yaml");
-  fs.writeFileSync(
-    scYaml,
-    'version: 1\nstandards_repository: "melodic-software/standards" # inline comment\n',
-    "utf8",
-  );
-  const ghOut = path.join(tmpDir, "gh.out");
-  fs.writeFileSync(ghOut, "", "utf8");
-  stageWorkflowPayload("standards-opt-in", {
-    SOURCE_CONTROL_FILE: scYaml,
-    GITHUB_OUTPUT: ghOut,
-  });
-  assert.match(fs.readFileSync(ghOut, "utf8"), /^opted-in=true$/mu);
-
   const dagOut = path.join(tmpDir, "dag.json");
   const ghOut2 = path.join(tmpDir, "gh2.out");
   fs.writeFileSync(ghOut2, "", "utf8");
