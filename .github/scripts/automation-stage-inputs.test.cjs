@@ -262,7 +262,7 @@ test("_execute-agent passes the Claude API key only to an api-key run, and count
   );
   assert.match(
     readers[0][1],
-    /credential-kind == 'api-key' && \(secrets\.CLAUDE_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != ''\)/u,
+    /contains\(',api-key,subscription,primary,', format\(',\{0\},', inputs\.credential-kind\)\) && \(secrets\.CLAUDE_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != ''\)/u,
   );
   assert.equal(
     readers[1][1],

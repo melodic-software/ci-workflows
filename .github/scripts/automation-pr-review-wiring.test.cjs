@@ -144,10 +144,9 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
       jobs[jobId].with["max-turns"],
       `\${{ needs.resolve-pr-context.outputs.${prefix}-max-turns }}`,
     );
-    assert.ok(
-      outputs[`${prefix}-max-turns`].includes(
-        `.results.${prefix}.outputs['max-turns']`,
-      ),
+    assert.equal(
+      outputs[`${prefix}-max-turns`],
+      `\${{ steps.stage-configs.outputs.${prefix}-max-turns }}`,
       prefix,
     );
   }

@@ -21,7 +21,7 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != ''",
+      "format('{0}:{1}:{2}:{3}', needs.resolve-unblock.outputs.eligible == 'true', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.structured-output-artifact != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true:true:true'",
     pushOutputs: {
       "rejected-reason": "rejected-reason",
       "head-sha": "head-sha",
@@ -40,7 +40,7 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "needs.select-tidy-targets.outputs.should-run == 'true' && needs.tidy-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+      "format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true'",
     pushOutputs: { branch: "branch" },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
@@ -52,7 +52,7 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "needs.select-simplify-targets.outputs.should-run == 'true' && needs.simplify-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != ''",
+      "format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true'",
     pushOutputs: { branch: "branch" },
     expectedHead: `\${{ inputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
     publishScripts: ["simplify:publish-result"],

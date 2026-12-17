@@ -158,7 +158,7 @@ jobs:
           task-name: reconcile-merge
           stage: merge
           capability: pull-request-merging
-          task-result: ${{ (steps.gate.outcome == 'failure' || steps.mint.outcome == 'failure' || steps.reconcile.outcome == 'failure') && 'failure' || ((!steps.reconcile.outputs.status || steps.reconcile.outputs.status == 'skipped') && 'skipped' || 'success') }}
+          task-result: ${{ contains(format(',{0},{1},{2},', steps.gate.outcome, steps.mint.outcome, steps.reconcile.outcome), ',failure,') && 'failure' || (contains(',,skipped,', format(',{0},', steps.reconcile.outputs.status)) && 'skipped' || 'success') }}
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
           parent-traceparent: ${{ steps.trace.outputs.traceparent }}

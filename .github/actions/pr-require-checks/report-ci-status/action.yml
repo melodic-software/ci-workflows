@@ -121,8 +121,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         CONTRACT_ONLY: >-
           ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base)) }}
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
 
     - name: Aggregate lane results
@@ -141,9 +140,7 @@ runs:
         step-name: ${{ inputs.step-name }}
         alias-jobs: ${{ inputs.alias-jobs }}
         yield-wait-seconds: >-
-          ${{ (job.status == 'failure' || steps.contract.outcome == 'failure' ||
-          steps.draft.outcome == 'failure') &&
+          ${{ contains(format(',{0},{1},{2},', job.status, steps.contract.outcome, steps.draft.outcome), ',failure,') &&
           (github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base))) &&
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) &&
           '0' || inputs.yield-wait-seconds }}

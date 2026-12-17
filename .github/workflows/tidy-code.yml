@@ -281,7 +281,7 @@ jobs:
   push-tidying:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' && needs.tidy-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none

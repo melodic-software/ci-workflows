@@ -153,7 +153,7 @@ jobs:
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
-      merge-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
+      merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
       use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
       code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
       sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
@@ -168,8 +168,8 @@ jobs:
       overlap-detected: ${{ steps.overlap.outputs.overlap-detected || 'false' }}
       overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
-      spec-verify-enabled: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
-      spec-verify-mode: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-mode'] }}
+      spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
+      spec-verify-mode: ${{ steps.stage-configs.outputs.spec-stage-mode }}
       spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
       security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
       security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
@@ -184,24 +184,24 @@ jobs:
       partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
       coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
       partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
-      code-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.provider }}
-      code-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.harness }}
-      code-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.model }}
-      code-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.effort }}
-      code-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['max-turns'] }}
-      code-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.prompt }}
-      sec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
-      sec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.harness }}
-      sec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.model }}
-      sec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.effort }}
-      sec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['max-turns'] }}
-      sec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.prompt }}
-      spec-provider: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
-      spec-harness: ${{ inputs.harness || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.harness }}
-      spec-model: ${{ inputs.model || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.model }}
-      spec-effort: ${{ inputs.effort || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.effort }}
-      spec-max-turns: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['max-turns'] }}
-      spec-prompt: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.prompt }}
+      code-provider: ${{ inputs.provider || steps.stage-configs.outputs.code-provider }}
+      code-harness: ${{ inputs.harness || steps.stage-configs.outputs.code-harness }}
+      code-model: ${{ inputs.model || steps.stage-configs.outputs.code-model }}
+      code-effort: ${{ inputs.effort || steps.stage-configs.outputs.code-effort }}
+      code-max-turns: ${{ steps.stage-configs.outputs.code-max-turns }}
+      code-prompt: ${{ steps.stage-configs.outputs.code-prompt }}
+      sec-provider: ${{ inputs.provider || steps.stage-configs.outputs.sec-provider }}
+      sec-harness: ${{ inputs.harness || steps.stage-configs.outputs.sec-harness }}
+      sec-model: ${{ inputs.model || steps.stage-configs.outputs.sec-model }}
+      sec-effort: ${{ inputs.effort || steps.stage-configs.outputs.sec-effort }}
+      sec-max-turns: ${{ steps.stage-configs.outputs.sec-max-turns }}
+      sec-prompt: ${{ steps.stage-configs.outputs.sec-prompt }}
+      spec-provider: ${{ inputs.provider || steps.stage-configs.outputs.spec-provider }}
+      spec-harness: ${{ inputs.harness || steps.stage-configs.outputs.spec-harness }}
+      spec-model: ${{ inputs.model || steps.stage-configs.outputs.spec-model }}
+      spec-effort: ${{ inputs.effort || steps.stage-configs.outputs.spec-effort }}
+      spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
+      spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
       - name: Check out trusted base branch
@@ -251,9 +251,9 @@ jobs:
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
           HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
-          CODE_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs.provider }}
-          SEC_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs.provider }}
-          SPEC_PROV: ${{ inputs.provider || fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs.provider }}
+          CODE_PROV: ${{ inputs.provider || steps.stage-configs.outputs.code-provider }}
+          SEC_PROV: ${{ inputs.provider || steps.stage-configs.outputs.sec-provider }}
+          SPEC_PROV: ${{ inputs.provider || steps.stage-configs.outputs.spec-provider }}
         with:
           runner: bash
           script: automation-pr-switch-matrix.sh
@@ -426,10 +426,10 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
-          CODE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.code.outputs['stage-enabled'] }}
-          SEC_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.sec.outputs['stage-enabled'] }}
-          SPEC_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.spec.outputs['stage-enabled'] }}
-          MERGE_EN: ${{ fromJSON(steps.stage-configs.outputs.result-json || '{"results":{}}').results.merge.outputs['stage-enabled'] }}
+          CODE_EN: ${{ steps.stage-configs.outputs.code-stage-enabled }}
+          SEC_EN: ${{ steps.stage-configs.outputs.sec-stage-enabled }}
+          SPEC_EN: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
+          MERGE_EN: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
           SEC_SKIP: ${{ steps.risk.outputs.security-review-skip }}
           SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}

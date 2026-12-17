@@ -32,8 +32,7 @@ inputs:
       whether the lanes ran.
     default: >-
       ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-      (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-      (github.event.action == 'edited' && !github.event.changes.base)) }}
+      contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
   same-repo:
     description: >-
       `false` for a fork pull request, whose token is read-only on

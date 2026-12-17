@@ -480,7 +480,7 @@ test("threads are closed in a job of their own that has no code and runs no agen
   ]);
   assert.equal(
     job.if,
-    `\${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.outcome == 'success' && needs.unblock-pr.outputs.structured-output-artifact != '' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
+    `\${{ always() && !cancelled() && format('{0}:{1}:{2}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.outcome == 'success', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true:true' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
   );
   assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
 
