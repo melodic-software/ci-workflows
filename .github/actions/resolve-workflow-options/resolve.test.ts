@@ -159,7 +159,7 @@ test("rejects concurrency-key inputs supplied inside options-json when listed in
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
-const ALL_16_AGENT_WORKFLOWS = [
+const ALL_15_AGENT_WORKFLOWS = [
   "admit-work-items.yml",
   "explore.yml",
   "implement-work-item.yml",
@@ -173,7 +173,6 @@ const ALL_16_AGENT_WORKFLOWS = [
   "tidy-code.yml",
   "triage-work-item.yml",
   "unblock-pull-request.yml",
-  "_commit-investigation.yml",
   "_execute-agent.yml",
   "_partitioned-agent-stage.yml",
 ];
@@ -190,11 +189,15 @@ const DECOMPOSED_MONOLITHS = [
 
 const NEW_CHILD_WORKFLOWS = [
   "_resolve-pr-context.yml",
-  "_publish-pr-verdict.yml",
-  "_publish-unblock-result.yml",
-  "_publish-work-item.yml",
   "_build-mutation-partitions.yml",
-  "_publish-mutation-report.yml",
+];
+
+const OIDC_PUBLISH_ACTIONS = [
+  "publish-pr-verdict",
+  "publish-work-item",
+  "publish-unblock-result",
+  "commit-investigation",
+  "publish-mutation-report",
 ];
 
 function countTopLevelInputs(yamlText: string): string[] {
@@ -224,8 +227,8 @@ function countTopLevelInputs(yamlText: string): string[] {
   return names;
 }
 
-test("all 16 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
-  for (const name of ALL_16_AGENT_WORKFLOWS) {
+test("all 15 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
+  for (const name of ALL_15_AGENT_WORKFLOWS) {
     const file = path.join(REPO_ROOT, ".github/workflows", name);
     const text = fs.readFileSync(file, "utf8");
     const inputs = countTopLevelInputs(text);
@@ -250,7 +253,7 @@ test("all 16 agent workflows declare options-json and unpack via resolve-workflo
   }
 });
 
-test("all 7 decomposed monoliths and 6 child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
+test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
   for (const name of [...DECOMPOSED_MONOLITHS, ...NEW_CHILD_WORKFLOWS]) {
     const file = path.join(REPO_ROOT, ".github/workflows", name);
     const text = fs.readFileSync(file, "utf8");
@@ -271,8 +274,12 @@ test("all 7 decomposed monoliths and 6 child workflows stay <= 500 lines and chi
   }
 });
 
-test("collect-unblock-context and publish-work-result declare <= 7 inputs and accept options-json", () => {
-  for (const actionName of ["collect-unblock-context", "publish-work-result"]) {
+test("internal publish/context composite actions declare <= 7 inputs and accept options-json", () => {
+  for (const actionName of [
+    "collect-unblock-context",
+    "publish-work-result",
+    ...OIDC_PUBLISH_ACTIONS,
+  ]) {
     const file = path.join(
       REPO_ROOT,
       ".github/actions",
@@ -289,6 +296,13 @@ test("collect-unblock-context and publish-work-result declare <= 7 inputs and ac
       inputs.includes("options-json"),
       `${actionName} must declare options-json`,
     );
+    if (OIDC_PUBLISH_ACTIONS.includes(actionName)) {
+      assert.match(
+        text,
+        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u,
+        `${actionName} must unpack options-json via resolve-workflow-options`,
+      );
+    }
   }
 });
 

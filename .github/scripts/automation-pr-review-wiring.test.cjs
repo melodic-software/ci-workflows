@@ -11,7 +11,7 @@ async function loadEsm(name) {
   return import(pathToFileURL(path.join(__dirname, name)).href);
 }
 
-test("review-pull-request.yml and _commit-investigation.yml wire required payload env vars for overlap, verdict, and event summary steps", async (t) => {
+test("review-pull-request.yml and commit-investigation action wire required payload env vars for overlap, verdict, and event summary steps", async (t) => {
   const reviewWf = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/review-pull-request.yml"),
@@ -23,8 +23,10 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
     "$/" + ".github/workflows/_resolve-pr-context.yml",
   );
   assert.equal(
-    reviewWf.jobs["publish-pipeline-verdict"].uses,
-    "$/" + ".github/workflows/_publish-pr-verdict.yml",
+    reviewWf.jobs["publish-pipeline-verdict"].steps.find(
+      (s) => s.id === "publish",
+    ).uses,
+    "$/" + ".github/actions/publish-pr-verdict",
   );
   const resolveWf = parseWorkflow(
     fs.readFileSync(
@@ -32,9 +34,9 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
       "utf8",
     ),
   );
-  const verdictWf = parseWorkflow(
+  const verdictAction = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../workflows/_publish-pr-verdict.yml"),
+      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
       "utf8",
     ),
   );
@@ -53,9 +55,7 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
     `\${{ runner.temp }}/pr-overlap-payload.json`,
   );
 
-  const publishStep = verdictWf.jobs["publish-pipeline-verdict"].steps.find(
-    (s) => s.id === "publish",
-  );
+  const publishStep = verdictAction.runs.steps.find((s) => s.id === "publish");
   assert.ok(publishStep?.env, "expected publish step env");
   assert.equal(
     publishStep.env.CTX_RESULT,
@@ -71,15 +71,13 @@ test("review-pull-request.yml and _commit-investigation.yml wire required payloa
     `\${{ runner.temp }}/pr-review-summary-payload.json`,
   );
 
-  const invWf = parseWorkflow(
+  const invAction = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../workflows/_commit-investigation.yml"),
+      path.join(__dirname, "../actions/commit-investigation/action.yml"),
       "utf8",
     ),
   );
-  const emitStep = Object.values(invWf.jobs)
-    .flatMap((j) => j.steps || [])
-    .find((s) => s.id === "emit");
+  const emitStep = invAction.runs.steps.find((s) => s.id === "emit");
   assert.ok(emitStep?.env, "expected investigation emit step env");
   assert.equal(
     emitStep.env.SUMMARY_PAYLOAD,
@@ -549,23 +547,22 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
 });
 
 test("the metadata and verdict steps compare the event's base branch, which the settings checkouts read", () => {
-  const resolveJobs = parseWorkflow(
+  const resolveSteps = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
       "utf8",
     ),
-  ).jobs;
-  const verdictJobs = parseWorkflow(
+  ).jobs["resolve-pr-context"].steps;
+  const verdictSteps = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../workflows/_publish-pr-verdict.yml"),
+      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
       "utf8",
     ),
-  ).jobs;
-  for (const [jobs, jobId, stepId, field] of [
-    [resolveJobs, "resolve-pr-context", "fetch", "sha"],
-    [verdictJobs, "publish-pipeline-verdict", "publish", "ref"],
+  ).runs.steps;
+  for (const [label, steps, stepId, field] of [
+    ["resolve-pr-context", resolveSteps, "fetch", "sha"],
+    ["publish-pr-verdict", verdictSteps, "publish", "ref"],
   ]) {
-    const { steps } = jobs[jobId];
     const checkout = steps.find(
       (s) => s.name === "Check out trusted base branch",
     );
@@ -573,9 +570,9 @@ test("the metadata and verdict steps compare the event's base branch, which the 
     assert.equal(
       checkout.with.ref,
       `\${{ github.event.pull_request.base.${field} || github.event.repository.default_branch }}`,
-      jobId,
+      label,
     );
-    assert.equal(step.env.EVENT_BASE_REF, undefined, jobId);
+    assert.equal(step.env.EVENT_BASE_REF, undefined, label);
   }
 });
 
@@ -592,17 +589,16 @@ test("the review run records the base branch it checked and passes it to the mer
       "utf8",
     ),
   ).jobs;
-  const verdictJobs = parseWorkflow(
+  const steps = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../workflows/_publish-pr-verdict.yml"),
+      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
       "utf8",
     ),
-  ).jobs;
+  ).runs.steps;
   assert.equal(
     resolveJobs["resolve-pr-context"].outputs["base-ref"],
     `\${{ steps.fetch.outputs.base-ref }}`,
   );
-  const { steps } = verdictJobs["publish-pipeline-verdict"];
   assert.equal(
     steps.find((s) => s.id === "publish").env.REVIEWED_BASE_REF,
     `\${{ steps.opts.outputs.base-ref }}`,

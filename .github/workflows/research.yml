@@ -308,19 +308,46 @@ jobs:
     name: Publish Investigation
     needs: [resolve-config, research-issue]
     if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 15
+    cache-mode: none
+    concurrency:
+      group: investigation-item-${{ needs.resolve-config.outputs.issue-number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
       issues: write
-    uses: $/.github/workflows/_commit-investigation.yml
-    with:
-      runner: ${{ inputs.control-runner }}
-      issue-number: ${{ needs.resolve-config.outputs.issue-number }}
-      command-label: ${{ needs.resolve-config.outputs.command-label }}
-      investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
-      run-prune: ${{ needs.resolve-config.outputs.run-prune }}
-      existing-fix-pivot: ${{ needs.resolve-config.outputs.existing-fix-pivot }}
-      research-artifact: ${{ needs.research-issue.outputs.structured-output-artifact }}
-      broker-url: ${{ needs.resolve-config.outputs.broker-url }}
-      broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
-      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+    outputs:
+      emitted-events: ${{ steps.publish.outputs.emitted-events }}
+      verify-existing-fix-pivot: ${{ steps.publish.outputs.verify-existing-fix-pivot }}
+      pruned: ${{ steps.publish.outputs.pruned }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
+    steps:
+      - name: Mint OIDC investigation token
+        id: mint
+        if: ${{ (needs.resolve-config.outputs.run-prune == 'true' || needs.research-issue.outputs.structured-output-artifact != '') && needs.resolve-config.outputs.broker-url != '' && needs.resolve-config.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.resolve-config.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
+          lane: investigation
+          activity: ${{ needs.resolve-config.outputs.command-label == 'needs-research' && 'research' || 'explore' }}
+
+      - name: Publish investigation
+        id: publish
+        uses: $/.github/actions/commit-investigation
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          issue-number: ${{ needs.resolve-config.outputs.issue-number }}
+          investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
+          traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+          options-json: ${{ format('{{"command-label":{0},"run-prune":{1},"existing-fix-pivot":{2},"research-artifact":{3}}}', toJSON(needs.resolve-config.outputs.command-label), toJSON(needs.resolve-config.outputs.run-prune), toJSON(needs.resolve-config.outputs.existing-fix-pivot), toJSON(needs.research-issue.outputs.structured-output-artifact)) }}
+
+      - name: Revoke investigation lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

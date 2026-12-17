@@ -280,19 +280,52 @@ jobs:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec]
     if: ${{ always() && !cancelled() }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
       id-token: write
       issues: write
       pull-requests: write
-    uses: $/.github/workflows/_publish-pr-verdict.yml
-    with:
-      runner: ${{ inputs.control-runner }}
-      pr-number: ${{ inputs.pr-number }}
-      broker-url: ${{ needs.resolve-pr-context.outputs.broker-url }}
-      broker-audience: ${{ needs.resolve-pr-context.outputs.broker-audience }}
-      traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
-      options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON(format('spec-verify,{0},{1},{2},', needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class))) }}
+    outputs:
+      code-review-verdict: ${{ steps.publish.outputs.code-review-verdict }}
+      security-review-verdict: ${{ steps.publish.outputs.security-review-verdict }}
+      spec-verify-status: ${{ steps.publish.outputs.spec-verify-status }}
+      verify-hold: ${{ steps.publish.outputs.verify-hold }}
+      auto-resolved-threads: ${{ steps.publish.outputs.auto-resolved-threads }}
+      pipeline-outcome: ${{ steps.publish.outputs.pipeline-outcome }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
+    steps:
+      - name: Mint OIDC review verdict token
+        id: mint
+        if: ${{ needs.resolve-pr-context.outputs.broker-url != '' && needs.resolve-pr-context.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.resolve-pr-context.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-pr-context.outputs.broker-audience }}
+          lane: review-pull-request
+          activity: review-pull-request
+          pr-number: ${{ inputs.pr-number }}
+          allow-kill-switch-skip: 'true'
+
+      - name: Publish PR verdict
+        id: publish
+        uses: $/.github/actions/publish-pr-verdict
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          pr-number: ${{ inputs.pr-number }}
+          mint-skip-status: ${{ steps.mint.outputs.skip-status }}
+          traceparent: ${{ needs.resolve-pr-context.outputs.traceparent }}
+          options-json: ${{ format('{{"ctx":{0},"ctx-result":{1},"verify-spec-result":{2},"code-legs":{3},"sec-legs":{4},"spec-legs":{5}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.result), toJSON(needs.verify-spec.result), toJSON(needs.review-code.outputs.partition-outcomes || ''), toJSON(needs.review-security.outputs.partition-outcomes || ''), toJSON(format('spec-verify,{0},{1},{2},', needs.verify-spec.result || 'skipped', needs.verify-spec.outputs.failure-class, needs.verify-spec.outputs.failure-class))) }}
+
+      - name: Revoke review verdict lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
 
   merge-pull-request:
     name: Merge Pull Request

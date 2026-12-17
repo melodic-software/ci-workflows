@@ -400,3 +400,54 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
     assert.ok(stage.env[key], `stage-outcome env must forward ${key}`);
   }
 });
+
+test("internal helper workflows (_*.yml) never request OIDC id-token: write or invoke request-lane-token", () => {
+  const helperWorkflows = listWorkflowFiles().filter((wfPath) =>
+    path.basename(wfPath).startsWith("_"),
+  );
+  assert.ok(helperWorkflows.length > 0, "expected internal helper workflows");
+
+  const collectCompositeUses = (steps, seen = new Set()) => {
+    const found = [];
+    for (const step of (steps ?? []).flatMap((s) => s?.parallel ?? [s])) {
+      const ref = String(step?.uses ?? "");
+      if (!ref) continue;
+      found.push(ref);
+      if (ref.startsWith("$/" + ".github/actions/")) {
+        const actionName = ref.slice(("$/" + ".github/actions/").length);
+        if (seen.has(actionName)) continue;
+        seen.add(actionName);
+        const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
+        if (fs.existsSync(actionPath)) {
+          const actionDoc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+          found.push(...collectCompositeUses(actionDoc.runs?.steps, seen));
+        }
+      }
+    }
+    return found;
+  };
+
+  for (const wfPath of helperWorkflows) {
+    const rel = path.relative(REPO_ROOT, wfPath);
+    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    assert.notEqual(
+      doc.permissions?.["id-token"],
+      "write",
+      `${rel} must not declare top-level id-token: write (innermost reusable workflow overrides OIDC job_workflow_ref; extract a composite action under .github/actions/ instead)`,
+    );
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      assert.notEqual(
+        job?.permissions?.["id-token"],
+        "write",
+        `${rel}#${jobId} must not declare id-token: write (extract a composite action under .github/actions/ so OIDC job_workflow_ref stays bound to the allowlisted caller workflow)`,
+      );
+      for (const ref of collectCompositeUses(job?.steps)) {
+        assert.equal(
+          ref.includes("/actions/request-lane-token"),
+          false,
+          `${rel}#${jobId} must not invoke request-lane-token (${ref}); mint OIDC tokens in a top-level allowlisted workflow job or composite action`,
+        );
+      }
+    }
+  }
+});
