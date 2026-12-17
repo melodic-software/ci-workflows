@@ -14,6 +14,7 @@ import {
   buildCreateCommitOnBranchVariables,
   isExpectedHeadMismatchError,
 } from "#automation-core/code-hosting";
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   executeCreateCommitOnBranch,
   executeVerifiedRestCommit,
@@ -267,28 +268,65 @@ function writeGithubOutputs(outputs) {
   fs.appendFileSync(outPath, `${lines.join("\n")}\n`, "utf8");
 }
 
+const PUBLISH_COMMIT_OPTION_SPECS = [
+  { key: "branch", envVar: "BRANCH", defaultValue: "" },
+  { key: "commit-headline", envVar: "COMMIT_HEADLINE", defaultValue: "" },
+  { key: "commit-body", envVar: "COMMIT_BODY", defaultValue: "" },
+  {
+    key: "expected-head-oid",
+    envVar: "EXPECTED_HEAD_OID",
+    defaultValue: "",
+  },
+  { key: "base-sha", envVar: "BASE_SHA", defaultValue: "" },
+  { key: "create-branch", envVar: "CREATE_BRANCH", defaultValue: "false" },
+  { key: "reset-to-base", envVar: "RESET_TO_BASE", defaultValue: "false" },
+  { key: "max-attempts", envVar: "MAX_ATTEMPTS", defaultValue: "1" },
+  { key: "patch-file", envVar: "PATCH_FILE", defaultValue: "" },
+  {
+    key: "structured-output-file",
+    envVar: "STRUCTURED_OUTPUT_FILE",
+    defaultValue: "",
+  },
+  { key: "stage-dir", envVar: "STAGE_DIR", defaultValue: "" },
+  { key: "stage-subdir", envVar: "STAGE_SUBDIR", defaultValue: "" },
+  {
+    key: "enforce-restricted-paths",
+    envVar: "ENFORCE_RESTRICTED_PATHS",
+    defaultValue: "true",
+  },
+];
+
+export function resolvePublishCommitEnv(rawEnv = process.env) {
+  return mergeActionOptions({
+    env: rawEnv,
+    specs: PUBLISH_COMMIT_OPTION_SPECS,
+    forbiddenKeys: ["token"],
+  });
+}
+
 async function main() {
+  const env = resolvePublishCommitEnv(process.env);
   const result = await createVerifiedCommit({
     cwd: process.cwd(),
-    token: (process.env.GH_TOKEN || "").trim(),
-    repository: (process.env.GITHUB_REPOSITORY || "").trim(),
-    apiUrl: (process.env.GITHUB_API_URL || "https://api.github.com").trim(),
+    token: (env.GH_TOKEN || "").trim(),
+    repository: (env.GITHUB_REPOSITORY || "").trim(),
+    apiUrl: (env.GITHUB_API_URL || "https://api.github.com").trim(),
     graphqlUrl: (
-      process.env.GITHUB_GRAPHQL_URL || "https://api.github.com/graphql"
+      env.GITHUB_GRAPHQL_URL || "https://api.github.com/graphql"
     ).trim(),
-    branch: (process.env.BRANCH || "").trim(),
-    headline: (process.env.COMMIT_HEADLINE || "").trim(),
-    body: (process.env.COMMIT_BODY || "").trim(),
-    expectedHeadOid: (process.env.EXPECTED_HEAD_OID || "").trim(),
-    baseSha: (process.env.BASE_SHA || "").trim(),
-    createBranch: process.env.CREATE_BRANCH === "true",
-    resetToBase: process.env.RESET_TO_BASE === "true",
-    maxAttempts: Number.parseInt(process.env.MAX_ATTEMPTS || "1", 10) || 1,
-    patchFile: (process.env.PATCH_FILE || "").trim(),
-    structuredOutputFile: (process.env.STRUCTURED_OUTPUT_FILE || "").trim(),
-    stageDir: (process.env.STAGE_DIR || "").trim(),
-    stageSubdir: (process.env.STAGE_SUBDIR || "").trim(),
-    enforceRestrictedPaths: process.env.ENFORCE_RESTRICTED_PATHS !== "false",
+    branch: (env.BRANCH || "").trim(),
+    headline: (env.COMMIT_HEADLINE || "").trim(),
+    body: (env.COMMIT_BODY || "").trim(),
+    expectedHeadOid: (env.EXPECTED_HEAD_OID || "").trim(),
+    baseSha: (env.BASE_SHA || "").trim(),
+    createBranch: env.CREATE_BRANCH === "true",
+    resetToBase: env.RESET_TO_BASE === "true",
+    maxAttempts: Number.parseInt(env.MAX_ATTEMPTS || "1", 10) || 1,
+    patchFile: (env.PATCH_FILE || "").trim(),
+    structuredOutputFile: (env.STRUCTURED_OUTPUT_FILE || "").trim(),
+    stageDir: (env.STAGE_DIR || "").trim(),
+    stageSubdir: (env.STAGE_SUBDIR || "").trim(),
+    enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
   });
   writeGithubOutputs({
     pushed: String(result.pushed),

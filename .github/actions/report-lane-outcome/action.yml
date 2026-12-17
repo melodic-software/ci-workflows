@@ -49,7 +49,8 @@ inputs:
     description: >-
       The Claude action step's `outcome` (e.g. steps.claude-review.outcome).
       Anything other than "success" is treated as an infrastructure failure.
-    required: true
+    required: false
+    default: ""
   execution-file:
     description: >-
       The Claude action step's execution_file output. Unset or missing
@@ -69,7 +70,8 @@ inputs:
     description: >-
       Human-readable lane name used in the annotation text, e.g.
       "Claude review" or "Claude security review".
-    required: true
+    required: false
+    default: ""
   step-started-at:
     description: >-
       Unix epoch seconds taken just before the Claude action step started.
@@ -193,6 +195,12 @@ inputs:
       context so the lane-outcome record preserves the root traceId.
     required: false
     default: ""
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case lane-outcome reporting options.
+      Explicit legacy inputs override values in this object.
+    required: false
+    default: "{}"
 
 outputs:
   review-failed:
@@ -316,6 +324,7 @@ runs:
         JOB_ID: ${{ github.job }}
         LEG_JOB_ID: ${{ env.LANE_LEG_JOB_ID }}
         PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}
       with:

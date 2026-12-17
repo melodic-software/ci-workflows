@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map 'pr-number=PR_NUMBER=' \
+    --map 'base-ref=BASE_REF=' \
+    --map 'is-fork=IS_FORK=false')"
+  eval "$_merged_opts"
+fi
+
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 : "${GITHUB_STEP_SUMMARY:?GITHUB_STEP_SUMMARY is required}"
 PR_NUMBER="${PR_NUMBER:-}"

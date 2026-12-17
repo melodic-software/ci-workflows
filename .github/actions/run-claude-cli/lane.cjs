@@ -4,7 +4,11 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { readConfig, resolveCliVersion } = require("./lane-config.cjs");
+const {
+  readConfig,
+  resolveCliVersion,
+  resolveLaneOptionsEnv,
+} = require("./lane-config.cjs");
 const {
   NPM_REGISTRY,
   SIGNING_KEY_FINGERPRINT,
@@ -137,9 +141,13 @@ if (require.main === module) {
   (async () => {
     const command = process.argv[2];
     if (command === "verify-isolation") {
-      verifyIsolation({ managedSettings: process.env.LANE_MANAGED_SETTINGS });
+      const mergedEnv = resolveLaneOptionsEnv(process.env);
+      verifyIsolation({
+        managedSettings: mergedEnv.LANE_MANAGED_SETTINGS,
+        env: mergedEnv,
+      });
     } else if (command === "install") {
-      install(process.env);
+      install(resolveLaneOptionsEnv(process.env));
     } else if (command === "run") {
       await run(process.env);
     } else {

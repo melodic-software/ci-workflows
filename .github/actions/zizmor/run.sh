@@ -3,6 +3,18 @@
 # Exit 0 passes, 1 is a finding or a check failure, 2 is a tool or input failure.
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map 'paths=PATHS=.github/workflows .github/actions' \
+    --map 'fail-on-severity=FAIL_ON_SEVERITY=low' \
+    --map 'config=CONFIG=' \
+    --map 'persona=PERSONA=regular' \
+    --map 'degraded-fails=DEGRADED_FAILS=false')"
+  eval "$_merged_opts"
+fi
+
 readonly reason_check=true
 
 readonly online_audits='impostor-commit, known-vulnerable-actions and ref-confusion'

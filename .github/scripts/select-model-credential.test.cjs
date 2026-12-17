@@ -394,7 +394,7 @@ test("the action passes every input to the script and holds the job token back u
   }
   assert.equal(
     run.env.GITHUB_TOKEN,
-    `\${{ inputs.key-job != '' && inputs.github-token || '' }}`,
+    `\${{ (inputs.key-job != '' || (inputs.options-json != '' && inputs.options-json != '{}')) && inputs.github-token || '' }}`,
   );
   assert.equal(action.inputs["window-hours"].default, "");
   assert.equal(action.inputs["probe-minutes"].default, "");

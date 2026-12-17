@@ -10,7 +10,8 @@ inputs:
       repo). A glob matching nothing is dropped, so patterns may be listed
       defensively (e.g. both *.yml and *.yaml); the step fails if the whole
       list expands to no files.
-    required: true
+    required: false
+    default: ''
   builtin-schema:
     description: >-
       Name of a built-in vendored schema (e.g. vendor.dependabot,
@@ -40,10 +41,21 @@ inputs:
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
     default: '3.14.10'
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (files,
+      builtin-schema, schemafile, no-cache, output-format, default-filetype).
+      Explicit legacy inputs override values in this object.
+    default: '{}'
 
 runs:
   using: composite
   steps:
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Set up uv
       uses: $/.github/actions/setup-uv
       with:
@@ -59,5 +71,6 @@ runs:
         OUTPUT_FORMAT: ${{ inputs.output-format }}
         DEFAULT_FILETYPE: ${{ inputs.default-filetype }}
         VERSION: ${{ inputs.version }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -56,6 +56,15 @@ inputs:
     description: Optional automation entity identifier such as issue or PR number.
     required: false
     default: ""
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case automation-core options
+      (config-path, stage, prompt-file, json-schema-file,
+      allow-workspace-override, promote-stale-verifiers, payload-file,
+      payload-json, write-summary, traceparent, entity-kind, entity-id).
+      Explicit legacy inputs override values in this object.
+    required: false
+    default: "{}"
 
 outputs:
   result-json:
@@ -710,4 +719,5 @@ runs:
         AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
         AUTOMATION_ENTITY_KIND: ${{ inputs.entity-kind }}
         AUTOMATION_ENTITY_ID: ${{ inputs.entity-id }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run-cli.sh"

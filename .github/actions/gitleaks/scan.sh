@@ -3,6 +3,20 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --map 'path=PATH_TO_SCAN=.' \
+    --map 'scan-mode=SCAN_MODE=dir' \
+    --map 'log-opts=LOG_OPTS=' \
+    --map 'config=CONFIG=.gitleaks.toml' \
+    --map 'standards-ref=STANDARDS_REF=main' \
+    --map 'report-format=REPORT_FORMAT=' \
+    --map 'report-path=REPORT_PATH=' \
+    --map 'redact=REDACT=true')"
+  eval "$_merged_opts"
+fi
+
 BASE_SHA="${BASE_SHA:-}"
 CONFIG="${CONFIG:-}"
 EVENT_NAME="${EVENT_NAME:-}"

@@ -113,6 +113,19 @@ inputs:
     description: "`true` validates a PR and its author; `false` validates event actors only."
     required: false
     default: "true"
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case trigger options. Explicit legacy
+      inputs override values in this object. Secrets such as github-token must
+      be passed as dedicated inputs.
+    required: false
+    default: "{}"
+  payload-file:
+    description: >-
+      Optional path to a JSON file carrying kebab-case trigger options. Explicit
+      legacy inputs and options-json override values in this file.
+    required: false
+    default: ""
 
 outputs:
   proceed:
@@ -136,6 +149,12 @@ outputs:
   pr-base-sha:
     description: The PR's own base SHA; empty unless proceed is `true` and require-pr is `true`.
     value: ${{ steps.check.outputs.pr-base-sha }}
+  switch-name:
+    description: Resolved optional switch variable name when supplied via options-json, payload-file, or automation.json.
+    value: ${{ steps.check.outputs.switch-name }}
+  switch-expected-value:
+    description: Resolved optional expected value for switch-name when supplied via options-json, payload-file, or automation.json.
+    value: ${{ steps.check.outputs.switch-expected-value }}
 
 runs:
   using: composite
@@ -149,7 +168,9 @@ runs:
       shell: bash
       env:
         EVENT_NAME: ${{ inputs.event-name }}
+        OPT_DEFAULT_EVENT_NAME: ${{ github.event_name }}
         EVENT_PATH: ${{ inputs.event-path }}
+        OPT_DEFAULT_EVENT_PATH: ${{ github.event_path }}
         STANDARDS_DIR: ${{ inputs.standards-path }}
         PR_NUMBER: ${{ inputs.pr-number }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
@@ -169,10 +190,14 @@ runs:
         TRUSTED_WORKFLOW_RUN_EVENTS: ${{ inputs.trusted-workflow-run-events }}
         ALLOW_SCHEDULE: ${{ inputs.allow-schedule }}
         TRIGGER_REF: ${{ inputs.ref || github.ref }}
+        OPT_DEFAULT_TRIGGER_REF: ${{ github.ref }}
         TRIGGER_SHA: ${{ inputs.sha || github.sha }}
+        OPT_DEFAULT_TRIGGER_SHA: ${{ github.sha }}
         ISSUE_AUTHOR: ${{ inputs.issue-author }}
         FAULT_REASON: ${{ inputs.fault-reason }}
         REQUIRE_PR: ${{ inputs.require-pr }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
         REPOSITORY: ${{ github.repository }}
         API_BUDGET_HOLD: "1"
       run: node "$GITHUB_ACTION_PATH/check-trusted-trigger.mjs"

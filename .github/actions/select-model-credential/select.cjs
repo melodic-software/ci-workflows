@@ -41,6 +41,9 @@
 "use strict";
 
 const fs = require("node:fs");
+const {
+  mergeActionOptions,
+} = require("../../scripts/merge-action-options.mts");
 const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
 const { FALLBACK_SECRET } = require("../run-claude-cli/lane.cjs");
@@ -183,11 +186,45 @@ function writeOutputs(env, outputs) {
   );
 }
 
+const SELECT_OPTION_SPECS = [
+  { key: "leg", envVar: "INPUT_LEG", defaultValue: "" },
+  { key: "role", envVar: "INPUT_ROLE", defaultValue: "" },
+  {
+    key: "credential-set",
+    envVar: "INPUT_CREDENTIAL_SET",
+    defaultValue: "false",
+  },
+  {
+    key: "fallback-set",
+    envVar: "INPUT_FALLBACK_SET",
+    defaultValue: "false",
+  },
+  { key: "key-off", envVar: "INPUT_KEY_OFF", defaultValue: "" },
+  { key: "selected", envVar: "INPUT_SELECTED", defaultValue: "" },
+  { key: "reason", envVar: "INPUT_REASON", defaultValue: "" },
+  { key: "state", envVar: "INPUT_STATE", defaultValue: "" },
+  { key: "handoff", envVar: "INPUT_HANDOFF", defaultValue: "" },
+  { key: "handoff-reason", envVar: "INPUT_HANDOFF_REASON", defaultValue: "" },
+  { key: "key-job", envVar: "INPUT_KEY_JOB", defaultValue: "" },
+  { key: "window-hours", envVar: "INPUT_WINDOW_HOURS", defaultValue: "" },
+  { key: "reset-at", envVar: "INPUT_RESET_AT", defaultValue: "" },
+  { key: "probe-minutes", envVar: "INPUT_PROBE_MINUTES", defaultValue: "" },
+];
+
 async function main(
-  env = process.env,
+  rawEnv = process.env,
   fetchImpl = globalThis.fetch,
   now = () => new Date(),
 ) {
+  const env = mergeActionOptions({
+    env: rawEnv,
+    specs: SELECT_OPTION_SPECS,
+    optionsJsonEnvVar:
+      rawEnv.INPUT_OPTIONS_JSON !== undefined
+        ? "INPUT_OPTIONS_JSON"
+        : "OPTIONS_JSON",
+    forbiddenKeys: ["github-token"],
+  });
   const lines = [];
   const mode = String(env.INPUT_LEG ?? "").trim();
   const state = String(env.INPUT_STATE ?? "").trim();
