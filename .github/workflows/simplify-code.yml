@@ -142,7 +142,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
-      pr-number: ${{ steps.opts.outputs.pr-number }}
+      pr-number: ${{ inputs.pr-number }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
@@ -170,6 +170,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+          top-level-only-keys: '["pr-number","base-branch"]'
 
       - name: Resolve code simplification configuration
         id: config
@@ -189,8 +190,8 @@ jobs:
         with:
           command: derive-trace-context
           stage: code-simplification
-          entity-kind: ${{ steps.opts.outputs.pr-number != '' && 'pr' || 'repo' }}
-          entity-id: ${{ steps.opts.outputs.pr-number || github.run_id }}
+          entity-kind: ${{ inputs.pr-number != '' && 'pr' || 'repo' }}
+          entity-id: ${{ inputs.pr-number || github.run_id }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
@@ -203,7 +204,7 @@ jobs:
           broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: simplify-code
           activity: simplify-code
-          pr-number: ${{ steps.opts.outputs.pr-number }}
+          pr-number: ${{ inputs.pr-number }}
           allow-kill-switch-skip: 'true'
 
       - name: Collect simplification targets and window context
@@ -211,10 +212,10 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
-          PR_NUMBER: ${{ steps.opts.outputs.pr-number }}
+          PR_NUMBER: ${{ inputs.pr-number }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
-          BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
           TARGETS: ${{ steps.opts.outputs.targets }}
           SCOPE: ${{ steps.opts.outputs.scope }}
           EVENT_NAME: ${{ github.event_name }}

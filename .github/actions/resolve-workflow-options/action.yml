@@ -21,6 +21,10 @@ inputs:
     description: Optional JSON array of allowed kebab-case option keys.
     required: false
     default: ""
+  top-level-only-keys:
+    description: Optional JSON array of kebab-case keys that must be passed as top-level inputs (e.g., concurrency keys) and are rejected inside `options-json`.
+    required: false
+    default: ""
 
 outputs:
   resolved-json:
@@ -420,4 +424,5 @@ runs:
         RWO_OPTIONS_JSON: ${{ inputs.options-json }}
         RWO_DEFAULTS_JSON: ${{ inputs.defaults-json }}
         RWO_STRICT_KEYS: ${{ inputs.strict-keys }}
+        RWO_TOP_LEVEL_ONLY_KEYS: ${{ inputs.top-level-only-keys }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

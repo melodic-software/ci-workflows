@@ -135,6 +135,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"config-path":"automation.json"}'
+          top-level-only-keys: '["issue-number","work-item-id"]'
 
       - name: Resolve work admission configuration
         id: config
@@ -150,8 +151,8 @@ jobs:
         with:
           command: derive-trace-context
           stage: work-admission
-          entity-kind: ${{ (steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id) != '' && 'work-item' || 'repo' }}
-          entity-id: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id }}
+          entity-kind: ${{ (inputs.issue-number || inputs.work-item-id) != '' && 'work-item' || 'repo' }}
+          entity-id: ${{ inputs.issue-number || inputs.work-item-id || github.run_id }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
@@ -170,7 +171,7 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
-          EXPLICIT_ISSUE: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          EXPLICIT_ISSUE: ${{ inputs.issue-number || inputs.work-item-id }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           TARGETS: ${{ steps.opts.outputs.targets }}
           SCOPE: ${{ steps.opts.outputs.scope }}
@@ -205,7 +206,7 @@ jobs:
           capability: work-admission
           task-result: ${{ steps.evaluate.outcome == 'failure' && 'failure' || (steps.evaluate.outcome == 'success' && 'success' || 'skipped') }}
           entity-kind: ${{ steps.evaluate.outputs.admitted-issue != '' && 'issue' || 'repo' }}
-          entity-id: ${{ steps.evaluate.outputs.admitted-issue || steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id }}
+          entity-id: ${{ steps.evaluate.outputs.admitted-issue || inputs.issue-number || inputs.work-item-id || github.run_id }}
           parent-traceparent: ${{ steps.trace.outputs.traceparent }}
           artifact-name: automation-otel-admission-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: admission-${{ github.run_id }}-${{ github.run_attempt }}

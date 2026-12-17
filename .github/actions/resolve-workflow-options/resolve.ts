@@ -50,7 +50,10 @@ function stringifyOptionValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function parseStrictKeys(raw: string | undefined): Set<string> | null {
+function parseKeyList(
+  raw: string | undefined,
+  label: string,
+): Set<string> | null {
   const trimmed = (raw ?? "").trim();
   if (trimmed === "") {
     return null;
@@ -60,10 +63,10 @@ function parseStrictKeys(raw: string | undefined): Set<string> | null {
     parsed = JSON.parse(trimmed);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`strict-keys is not valid JSON: ${detail}`);
+    throw new Error(`${label} is not valid JSON: ${detail}`);
   }
   if (!Array.isArray(parsed) || !parsed.every((k) => typeof k === "string")) {
-    throw new Error("strict-keys must be a JSON array of strings");
+    throw new Error(`${label} must be a JSON array of strings`);
   }
   return new Set(parsed);
 }
@@ -96,6 +99,7 @@ export interface ResolveWorkflowOptionsInput {
   readonly optionsJson?: string | undefined;
   readonly defaultsJson?: string | undefined;
   readonly strictKeysJson?: string | undefined;
+  readonly topLevelOnlyKeysJson?: string | undefined;
 }
 
 export function resolveWorkflowOptions(
@@ -111,7 +115,26 @@ export function resolveWorkflowOptions(
   const parsedOptions = parseJsonObject(rawOptionsField, "options-json");
   const effectiveOptions = flattenOptionsObject(parsedOptions);
   const defaults = parseJsonObject(input.defaultsJson, "defaults-json");
-  const allowedKeys = parseStrictKeys(input.strictKeysJson);
+  const allowedKeys = parseKeyList(input.strictKeysJson, "strict-keys");
+  const topLevelOnlyKeys = parseKeyList(
+    input.topLevelOnlyKeysJson,
+    "top-level-only-keys",
+  );
+
+  if (topLevelOnlyKeys !== null) {
+    const forbiddenOverrides = Object.keys(effectiveOptions).filter(
+      (key) =>
+        topLevelOnlyKeys.has(key) &&
+        effectiveOptions[key] !== undefined &&
+        effectiveOptions[key] !== null &&
+        stringifyOptionValue(effectiveOptions[key]) !== "",
+    );
+    if (forbiddenOverrides.length > 0) {
+      throw new Error(
+        `options-json key(s) must be passed as top-level workflow inputs (used in concurrency.group): ${forbiddenOverrides.sort().join(", ")}`,
+      );
+    }
+  }
 
   if (allowedKeys !== null) {
     const unknownKeys = Object.keys(effectiveOptions).filter(
@@ -193,6 +216,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
     optionsJson: env.RWO_OPTIONS_JSON,
     defaultsJson: env.RWO_DEFAULTS_JSON,
     strictKeysJson: env.RWO_STRICT_KEYS,
+    topLevelOnlyKeysJson: env.RWO_TOP_LEVEL_ONLY_KEYS,
   });
   if (env.GITHUB_OUTPUT) {
     fs.appendFileSync(env.GITHUB_OUTPUT, formatGithubOutputs(resolved), "utf8");

@@ -175,6 +175,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+          top-level-only-keys: '["base-branch"]'
 
       - name: Resolve code tidying configuration
         id: config
@@ -215,7 +216,7 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
-          BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
+          BASE_BRANCH: ${{ inputs.base-branch }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
           BASE_SHA: ${{ steps.opts.outputs.base-sha }}
           HEAD_SHA: ${{ steps.opts.outputs.head-sha }}

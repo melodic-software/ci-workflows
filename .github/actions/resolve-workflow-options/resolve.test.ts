@@ -138,6 +138,25 @@ test("multiline option values serialize with safe heredoc delimiters in GITHUB_O
   }
 });
 
+test("rejects concurrency-key inputs supplied inside options-json when listed in top-level-only-keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        inputsJson: JSON.stringify({ "issue-number": "", "work-item-id": "" }),
+        optionsJson: JSON.stringify({ "issue-number": "42", model: "opus" }),
+        topLevelOnlyKeysJson: JSON.stringify(["issue-number", "work-item-id"]),
+      }),
+    /must be passed as top-level workflow inputs.*issue-number/u,
+  );
+  const ok = resolveWorkflowOptions({
+    inputsJson: JSON.stringify({ "issue-number": "42", "work-item-id": "" }),
+    optionsJson: JSON.stringify({ model: "opus" }),
+    topLevelOnlyKeysJson: JSON.stringify(["issue-number", "work-item-id"]),
+  });
+  assert.equal(ok["issue-number"], "42");
+  assert.equal(ok.model, "opus");
+});
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const ALL_16_AGENT_WORKFLOWS = [

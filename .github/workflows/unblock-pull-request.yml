@@ -170,6 +170,7 @@ jobs:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+          top-level-only-keys: '["pr-number"]'
 
       - name: Resolve unblock stage configuration
         id: config
