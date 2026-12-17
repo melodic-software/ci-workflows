@@ -3,7 +3,8 @@ description: >-
   Evaluate policy ratchets (`bidiUnicode`, `contextBudgetsKb`, `maxInlineRunLines`,
   `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, `cantFailTests`,
   and diff-scoped surviving-mutant reporting) via `@melodic-software/automation-core`
-  using monotonic comparison against the PR base ref.
+  using monotonic comparison against the PR base ref, with ratchet settings
+  read from the base revision when `base-ref` is set.
 
 inputs:
   config-path:
@@ -38,6 +39,12 @@ outputs:
   outcome:
     description: Final ratchet outcome (`success` or `failure`).
     value: ${{ steps.run.outputs.outcome }}
+  config-source:
+    description: >-
+      Revision and path the ratchet settings were read from: `<base-ref>:<path>`
+      when `base-ref` is set (shipped defaults when the base has no config
+      file), else the working tree.
+    value: ${{ steps.run.outputs.config-source }}
 
 runs:
   using: composite

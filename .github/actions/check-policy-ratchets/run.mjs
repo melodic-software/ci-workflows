@@ -10,19 +10,14 @@ import {
   isBinaryPath,
   isKnownTextPath,
 } from "#automation-core/checks";
-import {
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_CONFIG_PATH,
-  loadConfig,
-} from "#automation-core/config";
+
+import { loadRatchetConfig, qualifyBaseRef } from "./ratchet-config.mjs";
+
+export { resolvePolicyConfigPath } from "./ratchet-config.mjs";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
-const CONFIG_PROBE_ORDER = Object.freeze([
-  "automation.json",
-  ".github/automation.json",
-]);
 
 /**
  * List tracked git files in `rootDir` (null-delimited).
@@ -76,22 +71,6 @@ function collectGitBinaryPaths(rootDir, candidates) {
     }
   }
   return binarySet;
-}
-
-/**
- * Resolve config path honoring explicit input else probing `automation.json`
- * and `.github/automation.json`.
- * @param {string} rootDir
- * @param {string | undefined} explicitPath
- * @returns {string}
- */
-export function resolvePolicyConfigPath(rootDir, explicitPath) {
-  const trimmed = String(explicitPath ?? "").trim();
-  if (trimmed) return trimmed;
-  for (const candidate of CONFIG_PROBE_ORDER) {
-    if (existsSync(path.join(rootDir, candidate))) return candidate;
-  }
-  return DEFAULT_CONFIG_PATH;
 }
 
 /**
@@ -227,24 +206,16 @@ function loadMutationReport(rootDir, reportPath) {
  */
 export function runPolicyRatchets(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
-  const configPath = resolvePolicyConfigPath(rootDir, options.configPath);
-  const fullConfigPath = path.join(rootDir, configPath);
-  const config = existsSync(fullConfigPath)
-    ? loadConfig({
-        jsonText: readFileSync(fullConfigPath, "utf8"),
-        sourcePath: configPath,
-      })
-    : DEFAULT_AUTOMATION_CONFIG;
+  const resolvedBaseRef = qualifyBaseRef(options.baseRef);
+  const { config, source: configSource } = loadRatchetConfig({
+    rootDir,
+    explicitPath: options.configPath,
+    baseRef: resolvedBaseRef,
+  });
 
   const trackedFiles = listTrackedFiles(rootDir);
   const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
   const files = collectPolicyScanFiles(rootDir, trackedFiles);
-  const resolvedBaseRef = options.baseRef
-    ? options.baseRef.startsWith("origin/") ||
-      options.baseRef.startsWith("refs/")
-      ? options.baseRef
-      : `origin/${options.baseRef}`
-    : "";
   const baseSnapshot = resolvedBaseRef
     ? collectBaseSnapshot(rootDir, resolvedBaseRef, files)
     : undefined;
@@ -257,7 +228,7 @@ export function runPolicyRatchets(options = {}) {
       ? options.mode
       : "auto";
 
-  return evaluatePolicyRatchets({
+  const result = evaluatePolicyRatchets({
     files,
     gitBinaryPaths,
     ...(baseSnapshot === undefined
@@ -269,8 +240,9 @@ export function runPolicyRatchets(options = {}) {
     ...(mutationReport === undefined ? {} : { mutationReport }),
     ratchets: config.checks?.ratchets ?? {},
     mode,
-    configPath,
+    configPath: configSource,
   });
+  return Object.freeze({ ...result, configSource });
 }
 
 if (
@@ -291,7 +263,7 @@ if (
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `outcome=${result.ok ? "success" : "failure"}\n`,
+      `outcome=${result.ok ? "success" : "failure"}\nconfig-source=${result.configSource.replaceAll(/[\r\n]/gu, " ")}\n`,
       "utf8",
     );
   }
@@ -313,6 +285,9 @@ if (
       `[advisory] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`,
     );
   }
+  process.stdout.write(
+    `policy-ratchets: ratchet settings from ${result.configSource}\n`,
+  );
   process.stdout.write(
     `policy-ratchets (${result.mode}): ${String(result.blockingFindings.length)} blocking, ${String(result.advisoryFindings.length)} advisory.\n`,
   );

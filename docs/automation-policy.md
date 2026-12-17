@@ -25,6 +25,8 @@ Policy ratchets in `packages/automation-core/src/capabilities/repository-checks/
 - **BiDi & UTF-8 Safety (`bidiUnicode`)**: Enforces all 10 hidden/BiDi codepoint rules and fatal UTF-8 validation while skipping verified binary paths and configured `bidiUnicodeExclude` globs.
 - **Mutation Reporting (Advisory Only)**: Diff-scoped surviving mutant counts (`evaluateDiffMutationReport`) are surfaced as advisory diagnostics and NEVER enforced via numeric percentage kill-rate thresholds.
 
+When a base ref is set, `check-policy-ratchets` reads `checks.ratchets` from the base revision (probing the same paths there), so a pull request cannot raise its own limits; a base without a config file uses the shipped defaults, and an unresolvable base ref or invalid base config fails the check. Without a base ref (push or schedule runs) the working-tree config applies. The `config-source` output names the revision used.
+
 ## 3. Configuration Contract (`automation.json`)
 
 Repository behavior is configured through a validated JSON document (`schemas/v1/automation.schema.json`). Config discovery resolves in deterministic order:
