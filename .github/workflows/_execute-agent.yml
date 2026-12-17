@@ -333,7 +333,7 @@ jobs:
           CODEX_CLI_VERSION: ${{ inputs.codex-cli-version }}
           GEMINI_CLI_VERSION: ${{ inputs.gemini-cli-version }}
           HAS_AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL != '' }}
-          HAS_CLAUDE_CREDENTIAL: ${{ (inputs.credential-kind == 'api-key' && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || ((inputs.credential-kind == 'subscription' || inputs.credential-kind == 'primary') && (secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.CLAUDE_API_KEY != '')) || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
+          HAS_CLAUDE_CREDENTIAL: ${{ (contains(',api-key,subscription,primary,', format(',{0},', inputs.credential-kind)) && (secrets.CLAUDE_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '')) || (inputs.credential-kind == 'fallback' && secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != '') }}
           HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
           METERED_API_KEYS_ENABLED: ${{ vars.METERED_API_KEYS_ENABLED }}
@@ -413,7 +413,7 @@ jobs:
           ADAPTER_LOG_FILE: ${{ steps.adapter.outputs.log-file }}
           ADAPTER_STRUCTURED: ${{ steps.adapter.outputs.structured-output-file }}
           JSON_SCHEMA_FILE: ${{ steps.prepare.outputs.resolved-schema-file || inputs.json-schema-file }}
-          LANE_MESSAGES_FILE: ${{ steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || '' }}
+          LANE_MESSAGES_FILE: ${{ (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || '' }}
           LANE_LEG_JOB_ID: ${{ inputs.stage }}-${{ inputs.leg-id }}
         with:
           runner: bash

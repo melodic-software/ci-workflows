@@ -164,6 +164,7 @@ export function finalizeBatchResult(
     for (const [k, v] of Object.entries(item.outputs)) {
       if (k !== "result-json") {
         mergedOutputs[k] = v;
+        mergedOutputs[`${item.id}-${k}`] = v;
       }
     }
     if (item.summaryMarkdown) {

@@ -307,11 +307,7 @@ outputs:
       256 MiB, reports `other`. Report this class; do not reclassify execution-file, which
       cannot see the credit-stop or leg-timeout rules. Set after the step
       files are restored, so the leg cannot set it.
-    value: >-
-      ${{ steps.run.outputs.lane-class
-      || (steps.isolation.outcome == 'success' && steps.install.outcome == 'failure' && 'install-failed')
-      || (steps.run.outcome != 'success' && 'other')
-      || '' }}
+    value: ${{ steps.run.outputs.lane-class || steps.classify.outputs.lane-class || '' }}
   handoff:
     description: >-
       `true` when a key leg ended in `credit-stop`, or in `auth` with the
@@ -473,3 +469,15 @@ runs:
         LANE_CLI_PATH: ${{ steps.install.outputs.cli-path }}
         LANE_WORK_DIR: ${{ steps.workdir.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/lane.cjs" run
+
+    - name: Classify pre-run failure
+      id: classify
+      if: ${{ always() && steps.run.outputs.lane-class == '' && steps.run.outcome != 'success' }}
+      shell: bash
+      env:
+        ISOLATION_OUTCOME: ${{ steps.isolation.outcome }}
+        INSTALL_OUTCOME: ${{ steps.install.outcome }}
+      run: |
+        cls=other
+        if [[ "$ISOLATION_OUTCOME:$INSTALL_OUTCOME" == success:failure ]]; then cls=install-failed; fi
+        echo "lane-class=$cls" >>"$GITHUB_OUTPUT"

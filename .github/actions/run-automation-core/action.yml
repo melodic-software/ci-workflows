@@ -487,6 +487,9 @@ outputs:
   execution-file-clean:
     description: "`true` when execution transcript was scrubbed cleanly."
     value: ${{ steps.run.outputs.execution-file-clean }}
+  transcript-file:
+    description: Path to the adapter's raw transcript file emitted by `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.transcript-file }}
   otel-file:
     description: Path to captured local OTLP JSONL telemetry, or empty.
     value: ${{ steps.run.outputs.otel-file }}
@@ -601,6 +604,75 @@ outputs:
   chain-final-digest:
     description: Final SHA-256 chain digest anchoring survivor classification.
     value: ${{ steps.run.outputs.chain-final-digest }}
+  merge-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `merge`.
+    value: ${{ steps.run.outputs.merge-stage-enabled }}
+  code-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `code`.
+    value: ${{ steps.run.outputs.code-stage-enabled }}
+  code-provider:
+    description: Batch-prefixed `provider` output for step id `code`.
+    value: ${{ steps.run.outputs.code-provider }}
+  code-harness:
+    description: Batch-prefixed `harness` output for step id `code`.
+    value: ${{ steps.run.outputs.code-harness }}
+  code-model:
+    description: Batch-prefixed `model` output for step id `code`.
+    value: ${{ steps.run.outputs.code-model }}
+  code-effort:
+    description: Batch-prefixed `effort` output for step id `code`.
+    value: ${{ steps.run.outputs.code-effort }}
+  code-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `code`.
+    value: ${{ steps.run.outputs.code-max-turns }}
+  code-prompt:
+    description: Batch-prefixed `prompt` output for step id `code`.
+    value: ${{ steps.run.outputs.code-prompt }}
+  sec-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-stage-enabled }}
+  sec-provider:
+    description: Batch-prefixed `provider` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-provider }}
+  sec-harness:
+    description: Batch-prefixed `harness` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-harness }}
+  sec-model:
+    description: Batch-prefixed `model` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-model }}
+  sec-effort:
+    description: Batch-prefixed `effort` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-effort }}
+  sec-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-max-turns }}
+  sec-prompt:
+    description: Batch-prefixed `prompt` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-prompt }}
+  spec-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-stage-enabled }}
+  spec-stage-mode:
+    description: Batch-prefixed `stage-mode` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-stage-mode }}
+  spec-provider:
+    description: Batch-prefixed `provider` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-provider }}
+  spec-harness:
+    description: Batch-prefixed `harness` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-harness }}
+  spec-model:
+    description: Batch-prefixed `model` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-model }}
+  spec-effort:
+    description: Batch-prefixed `effort` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-effort }}
+  spec-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-max-turns }}
+  spec-prompt:
+    description: Batch-prefixed `prompt` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-prompt }}
 
 runs:
   using: composite

@@ -105,7 +105,7 @@ test("_execute-agent.yml hands the normalize step a Claude leg's stream-json tra
   assert.equal(
     normalize.env.LANE_MESSAGES_FILE,
     expr(
-      "steps.adapter.outputs.result-json != '' && (steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && fromJSON(steps.adapter.outputs.result-json).transcriptPath || ''",
+      "(steps.prepare.outputs.harness || inputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || ''",
     ),
   );
   assert.equal(

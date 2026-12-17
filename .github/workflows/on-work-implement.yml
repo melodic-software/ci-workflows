@@ -21,17 +21,11 @@ jobs:
   verify-trigger:
     name: Verify Trigger
     if: >-
-      vars.AUTOMATION_LANES_ENABLED == 'true' &&
-      vars.AUTOMATION_LANES_REPO_ENABLED == 'true' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' &&
-      github.event.workflow_run.repository.full_name == github.repository &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.conclusion == 'success') ||
-      (github.event_name == 'issues' &&
-      ((github.event.action == 'field_added' && github.event.issue_field.name == 'Work status' && github.event.issue_field_value.option.name == 'agent-ready') ||
-      (github.event.action == 'labeled' && github.event.label.name == 'agent-ready'))))
+      format('{0}:{1}', vars.AUTOMATION_LANES_ENABLED == 'true', vars.AUTOMATION_LANES_REPO_ENABLED == 'true') == 'true:true' &&
+      (format('{0}:{1}', github.event_name == 'workflow_dispatch', github.ref == 'refs/heads/main') == 'true:true' ||
+      format('{0}:{1}:{2}:{3}:{4}', github.event_name == 'workflow_run', github.event.workflow_run.repository.full_name == github.repository, github.event.workflow_run.head_repository.full_name == github.repository, github.event.workflow_run.head_branch == 'main', github.event.workflow_run.conclusion == 'success') == 'true:true:true:true:true' ||
+      format('{0}:{1}:{2}:{3}', github.event_name == 'issues', github.event.action == 'field_added', github.event.issue_field.name == 'Work status', github.event.issue_field_value.option.name == 'agent-ready') == 'true:true:true:true' ||
+      format('{0}:{1}:{2}', github.event_name == 'issues', github.event.action == 'labeled', github.event.label.name == 'agent-ready') == 'true:true:true')
     cache-mode: none
     permissions:
       actions: read

@@ -42,8 +42,7 @@ function normalizeExpression(text) {
 
 const CONTRACT_ONLY_PREDICATE =
   "github.event.pull_request.head.repo.full_name == github.repository && " +
-  '(contains(fromJSON(\'["labeled","unlabeled"]\'), github.event.action) || ' +
-  "(github.event.action == 'edited' && !github.event.changes.base))";
+  "contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))";
 const CONTRACT_ONLY_GATE = `!(${CONTRACT_ONLY_PREDICATE})`;
 
 test("pr-require-checks.yml branches the concurrency group on the contract-only predicate", () => {
@@ -78,11 +77,26 @@ test("the contract-only predicate excludes forks and base changes", () => {
       "github.event.pull_request.head.repo.full_name == github.repository &&",
     ),
   );
-  assert.ok(
-    CONTRACT_ONLY_PREDICATE.includes(
-      "github.event.action == 'edited' && !github.event.changes.base",
-    ),
+  const evalFor = (action, { fullName = "o/r", changes } = {}) =>
+    evaluate(CONTRACT_ONLY_PREDICATE, {
+      github: {
+        repository: "o/r",
+        event: {
+          action,
+          ...(changes ? { changes } : {}),
+          pull_request: { head: { repo: { full_name: fullName } } },
+        },
+      },
+    });
+  assert.equal(evalFor("labeled"), true);
+  assert.equal(evalFor("unlabeled"), true);
+  assert.equal(evalFor("edited"), true);
+  assert.equal(
+    evalFor("edited", { changes: { base: { ref: { from: "main" } } } }),
+    false,
   );
+  assert.equal(evalFor("labeled", { fullName: "fork/r" }), false);
+  assert.equal(evalFor("synchronize"), false);
   assert.doesNotMatch(
     ciWorkflow,
     /contains\(fromJSON\('\["edited","labeled","unlabeled"\]'\)/u,
@@ -155,7 +169,9 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   );
   const contexts = {
     ...mergeGroupContext,
-    needs: { "detect-changes": { outputs: { results: relevant } } },
+    needs: {
+      "detect-changes": { outputs: { results: relevant, skipped: "" } },
+    },
   };
   const gated = [];
   for (const name of [...needs, "ci-status"]) {

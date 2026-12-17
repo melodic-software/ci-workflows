@@ -493,7 +493,7 @@ jobs:
           task-name: work-implementation
           stage: work-implementation
           capability: work-implementation
-          task-result: ${{ (steps.publish.outputs.work-status == '' || steps.publish.outputs.work-status == 'skipped') && 'skipped' || ((steps.publish.outputs.work-status == 'ready' || steps.publish.outputs.work-status == 'already-fixed') && 'success' || 'failure') }}
+          task-result: ${{ contains(',,skipped,', format(',{0},', steps.publish.outputs.work-status)) && 'skipped' || (contains(',ready,already-fixed,', format(',{0},', steps.publish.outputs.work-status)) && 'success' || 'failure') }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'issue' }}
           entity-id: ${{ steps.publish.outputs.pr-number || needs.select-work-slot.outputs.selected-issue || github.run_id }}
           parent-traceparent: ${{ needs.select-work-slot.outputs.traceparent }}

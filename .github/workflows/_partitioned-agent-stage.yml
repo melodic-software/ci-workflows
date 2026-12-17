@@ -231,7 +231,7 @@ jobs:
   select-fallback-partitions:
     name: Select Fallback Partitions
     needs: run-primary
-    if: ${{ always() && !cancelled() && (inputs.provider == '' || inputs.provider == 'claude' || inputs.provider == 'anthropic') && (!inputs.has-primary-credential || inputs.partition-count != '1' || needs.run-primary.outputs.handoff == 'true') }}
+    if: ${{ always() && !cancelled() && contains(',,claude,anthropic,', format(',{0},', inputs.provider)) && format('{0}:{1}:{2}', inputs.has-primary-credential == true, inputs.partition-count == '1', needs.run-primary.outputs.handoff == 'true') != 'true:true:false' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 5
     cache-mode: none

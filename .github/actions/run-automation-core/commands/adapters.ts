@@ -379,6 +379,7 @@ async function handleInvokeAgentAdapter(
     credential: credResult.secretName,
     executionFile,
     executionFileClean,
+    transcriptFile: report.outcome.transcriptPath ?? "",
     otelFile: report.outcome.otelFile ?? "",
     logFile: report.outcome.logFile ?? "",
     structuredOutputFile: report.outcome.structuredOutputPath ?? "",

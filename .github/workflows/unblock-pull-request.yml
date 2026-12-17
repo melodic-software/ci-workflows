@@ -284,7 +284,7 @@ jobs:
   push-unblock:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.structured-output-artifact != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.resolve-unblock.outputs.eligible == 'true', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.structured-output-artifact != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true:true:true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -356,7 +356,7 @@ jobs:
   close-threads:
     name: Close Threads
     needs: [resolve-unblock, unblock-pr, push-unblock]
-    if: ${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.outcome == 'success' && needs.unblock-pr.outputs.structured-output-artifact != '' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}
+    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.outcome == 'success', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true:true' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -573,7 +573,7 @@ jobs:
           task-name: unblock-fix
           stage: unblock
           capability: pull-request-unblocking
-          task-result: ${{ (steps.publish.outputs.unblock-status == '' || steps.publish.outputs.unblock-status == 'skipped' || steps.publish.outputs.unblock-status == 'already-attempted-head') && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
+          task-result: ${{ contains(',,skipped,already-attempted-head,', format(',{0},', steps.publish.outputs.unblock-status)) && 'skipped' || (steps.publish.outputs.unblock-status == 'unblocked' && 'success' || 'failure') }}
           entity-kind: pr
           entity-id: ${{ inputs.pr-number || github.run_id }}
           parent-traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}

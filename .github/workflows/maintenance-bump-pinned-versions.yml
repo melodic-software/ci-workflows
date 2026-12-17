@@ -51,7 +51,7 @@ jobs:
           dry-run: ${{ inputs.dry-run }}
       - name: Mint the release App token
         id: app-token
-        if: ${{ !inputs.dry-run && fromJSON(steps.prepare.outputs.prepared-count) > 0 }}
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.prepared-count != '' && steps.prepare.outputs.prepared-count != '0' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.PLUGIN_RELEASE_APP_CLIENT_ID }}
@@ -62,7 +62,7 @@ jobs:
           permission-pull-requests: write
           permission-workflows: write
       - name: Commit, open the pull requests and arm auto-merge
-        if: ${{ !inputs.dry-run && fromJSON(steps.prepare.outputs.prepared-count) > 0 }}
+        if: ${{ !inputs.dry-run && steps.prepare.outputs.prepared-count != '' && steps.prepare.outputs.prepared-count != '0' }}
         uses: $/.github/actions/bump-versions
         with:
           command: publish

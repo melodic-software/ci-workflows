@@ -278,7 +278,7 @@ jobs:
   push-simplification:
     name: Push Simplification
     needs: [select-simplify-targets, simplify-code]
-    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' && needs.simplify-code.outputs.patch-artifact != '' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none

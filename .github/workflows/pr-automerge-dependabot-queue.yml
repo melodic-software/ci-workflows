@@ -18,8 +18,8 @@ jobs:
   check-preflight:
     name: Check Open Dependabot PRs
     if: >-
-      ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
-      || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
+      ${{ format('{0}:{1}:{2}:{3}', github.event_name == 'workflow_run', github.event.workflow_run.conclusion == 'success', github.event.workflow_run.head_repository.full_name == github.repository, startsWith(github.event.workflow_run.head_branch, 'dependabot/')) == 'true:true:true:true'
+      || (contains(',schedule,workflow_dispatch,', format(',{0},', github.event_name)) && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
