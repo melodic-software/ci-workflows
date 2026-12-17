@@ -85,6 +85,7 @@ function collectJobsInWorkflow(content: string): readonly {
   }[] = [];
 
   let jobsIndent = -1;
+  let jobIndent = -1;
   let blockIndent = -1;
 
   for (let i = 0; i < lines.length; i += 1) {
@@ -100,18 +101,24 @@ function collectJobsInWorkflow(content: string): readonly {
 
     if (indent === 0) {
       jobsIndent = /^jobs\s*:\s*(?:#.*)?$/u.test(trimmed) ? 0 : -1;
+      jobIndent = -1;
       continue;
     }
 
     if (jobsIndent < 0) continue;
 
-    if (indent === 2) {
+    if (jobIndent < 0 && indent > jobsIndent) {
+      jobIndent = indent;
+    }
+
+    if (indent === jobIndent) {
       const jobMatch = /^([A-Za-z0-9_-]+)\s*:\s*(?:#.*)?$/u.exec(trimmed);
       if (!jobMatch) continue;
       const jobName = jobMatch[1] ?? "job";
       const endIndex = findBlockEnd(lines, i + 1, indent);
       let hasUses = false;
       let hasTimeout = false;
+      let propIndent = -1;
       let nestedBlockIndent = -1;
 
       for (let j = i + 1; j < endIndex; j += 1) {
@@ -123,6 +130,9 @@ function collectJobsInWorkflow(content: string): readonly {
           if (subIndent > nestedBlockIndent) continue;
           nestedBlockIndent = -1;
         }
+        if (propIndent < 0 && subIndent > indent) {
+          propIndent = subIndent;
+        }
         if (
           subTrimmed.includes(":") &&
           /^[|>][-+]?\s*(?:#.*)?$/u.test(
@@ -131,7 +141,7 @@ function collectJobsInWorkflow(content: string): readonly {
         ) {
           nestedBlockIndent = subIndent;
         }
-        if (subIndent === 4) {
+        if (subIndent === propIndent) {
           if (/^uses\s*:/u.test(subTrimmed)) hasUses = true;
           if (/^timeout-minutes\s*:/u.test(subTrimmed)) hasTimeout = true;
         }

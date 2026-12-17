@@ -308,6 +308,27 @@ test("evaluateJobTimeouts flags regular jobs without timeout-minutes while exemp
     findings.map((f) => ({ rule: f.rule, name: f.name, line: f.line })),
     [{ rule: "require-job-timeout", name: "missing", line: 5 }],
   );
+
+  const fourSpaceYaml = [
+    "name: Four Space",
+    "jobs:",
+    "    four-missing:",
+    "        runs-on: ubuntu-slim",
+    "        steps:",
+    "            - run: echo hi",
+    "    six-present:",
+    "          runs-on: ubuntu-slim",
+    "          timeout-minutes: 5",
+    "          steps:",
+    "              - run: echo ok",
+  ].join("\n");
+  assert.deepEqual(
+    evaluateJobTimeouts(
+      [{ path: ".github/workflows/four-space.yml", content: fourSpaceYaml }],
+      "error",
+    ).map((f) => ({ name: f.name, line: f.line })),
+    [{ name: "four-missing", line: 3 }],
+  );
 });
 
 test("evaluateActionShaPins flags mutable third-party tags while allowing 40-hex SHAs, local refs, and first-party ci-workflows@main", () => {
