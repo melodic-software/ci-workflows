@@ -35,7 +35,7 @@ Repository behavior is configured through a validated JSON document (`schemas/v1
 2. `automation.json`
 3. `.github/automation.json`
 
-When an explicit `config-path` is absent, the first probed file that exists is used and enforced on top of the shipped defaults, in the working tree and at the base branch alike.
+When an explicit `config-path` names a file that does not exist, the first probed file that exists is used and enforced on top of the shipped defaults, in the working tree and at the base branch alike. With no `config-path`, the probed file alone applies.
 
 **Model Routing & Verifier Floors:**
 
