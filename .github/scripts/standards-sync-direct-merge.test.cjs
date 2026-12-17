@@ -15,15 +15,15 @@ const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
 const stepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Merge blocked trust-root sync PR via ruleset bypass"),
 );
-const { mergeSyncPrOnBypass } = require(
-  path.join(
-    __dirname,
-    "..",
-    "actions",
-    "merge-sync-pr-on-bypass",
-    "direct-merge.cjs",
-  ),
+const scriptPath = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "merge-sync-pr-on-bypass",
+  "direct-merge.cjs",
 );
+const scriptSource = fs.readFileSync(scriptPath, "utf8");
+const { mergeSyncPrOnBypass } = require(scriptPath);
 
 const HEAD = "1111111111111111111111111111111111111111";
 const MOVED_HEAD = "2222222222222222222222222222222222222222";
@@ -32,19 +32,13 @@ async function runDirectMerge({
   owner = "melodic-software",
   repo = "azure-iac",
   prNumber = 325,
-  states = [
-    {
-      state: "OPEN",
-      mergeStateStatus: "BLOCKED",
-      headRefOid: HEAD,
-      rollup: "SUCCESS",
-    },
-  ],
+  states = [{ state: "OPEN", mergeStateStatus: "BLOCKED", headRefOid: HEAD }],
   waitSeconds = 5,
   pollSeconds = 0,
-  mergeError,
+  mergeResults = [],
 } = {}) {
   let reads = 0;
+  let attempts = 0;
   const mergeCalls = [];
   const infos = [];
   const outputs = {};
@@ -59,13 +53,10 @@ async function runDirectMerge({
             state: snap.state ?? "OPEN",
             mergeStateStatus: snap.mergeStateStatus ?? "UNKNOWN",
             headRefOid: snap.headRefOid ?? HEAD,
-            commits: snap.rollup
-              ? {
-                  nodes: [
-                    { commit: { statusCheckRollup: { state: snap.rollup } } },
-                  ],
-                }
-              : undefined,
+            autoMergeRequest:
+              snap.autoMergeRequest === undefined
+                ? { enabledAt: "2026-12-17T00:00:00Z" }
+                : snap.autoMergeRequest,
           },
         },
       };
@@ -74,7 +65,9 @@ async function runDirectMerge({
       pulls: {
         merge: async (params) => {
           mergeCalls.push(params);
-          if (mergeError) throw mergeError;
+          const result = mergeResults[attempts];
+          attempts += 1;
+          if (result instanceof Error) throw result;
           return { data: { merged: true } };
         },
       },
@@ -115,7 +108,11 @@ test("sync-standards.yml runs direct merge only for azure-iac after arming succe
   assert.match(block, /uses: \$\/\.github\/actions\/merge-sync-pr-on-bypass/u);
 });
 
-test("merges an already-green BLOCKED PR immediately with pinned head SHA", async () => {
+test("readPull queries only pull-request fields and never statusCheckRollup (which requires checks:read)", () => {
+  assert.doesNotMatch(scriptSource, /statusCheckRollup/u);
+});
+
+test("merges an already-ready BLOCKED PR immediately with pinned head SHA", async () => {
   const { mergeCalls, outputs } = await runDirectMerge();
   assert.equal(outputs.merged, "true");
   assert.deepEqual(mergeCalls, [
@@ -129,50 +126,59 @@ test("merges an already-green BLOCKED PR immediately with pinned head SHA", asyn
   ]);
 });
 
-test("waits across PENDING polls and merges once checks reach SUCCESS", async () => {
+test("retries across HTTP 405 not-ready responses until required checks pass and merge succeeds", async () => {
+  const notReady = Object.assign(
+    new Error("Required status check is pending"),
+    {
+      status: 405,
+    },
+  );
   const { mergeCalls, outputs } = await runDirectMerge({
     states: [
-      { mergeStateStatus: "BLOCKED", rollup: "PENDING" },
-      { mergeStateStatus: "BLOCKED", rollup: "PENDING" },
-      { mergeStateStatus: "BLOCKED", rollup: "SUCCESS" },
+      { mergeStateStatus: "BLOCKED" },
+      { mergeStateStatus: "BLOCKED" },
+      { mergeStateStatus: "BLOCKED" },
     ],
+    mergeResults: [notReady, notReady, null],
   });
   assert.equal(outputs.merged, "true");
-  assert.equal(mergeCalls.length, 1);
-  assert.equal(mergeCalls[0].sha, HEAD);
-});
-
-test("stops immediately on FAILURE rollup without attempting merge", async () => {
-  const { mergeCalls, outputs } = await runDirectMerge({
-    states: [
-      { mergeStateStatus: "BLOCKED", rollup: "PENDING" },
-      { mergeStateStatus: "BLOCKED", rollup: "FAILURE" },
-    ],
-  });
-  assert.equal(outputs.merged, "false");
-  assert.equal(mergeCalls.length, 0);
+  assert.equal(mergeCalls.length, 3);
+  assert.equal(mergeCalls[2].sha, HEAD);
 });
 
 test("never merges if headRefOid changes while waiting", async () => {
+  const notReady = Object.assign(new Error("Pending"), { status: 405 });
   const { mergeCalls, outputs } = await runDirectMerge({
     states: [
-      { mergeStateStatus: "BLOCKED", headRefOid: HEAD, rollup: "PENDING" },
-      {
-        mergeStateStatus: "BLOCKED",
-        headRefOid: MOVED_HEAD,
-        rollup: "SUCCESS",
-      },
+      { mergeStateStatus: "BLOCKED", headRefOid: HEAD },
+      { mergeStateStatus: "BLOCKED", headRefOid: MOVED_HEAD },
     ],
+    mergeResults: [notReady],
   });
   assert.equal(outputs.merged, "false");
-  assert.equal(mergeCalls.length, 0);
+  assert.equal(mergeCalls.length, 1);
 });
 
-test("a refused direct merge logs quietly without leaking target error details", async () => {
+test("stops immediately if auto-merge is disabled while waiting", async () => {
+  const notReady = Object.assign(new Error("Pending"), { status: 405 });
   const { mergeCalls, outputs, infos } = await runDirectMerge({
-    mergeError: Object.assign(new Error("secret target path details"), {
-      status: 405,
-    }),
+    states: [
+      { mergeStateStatus: "BLOCKED" },
+      { mergeStateStatus: "BLOCKED", autoMergeRequest: null },
+    ],
+    mergeResults: [notReady],
+  });
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 1);
+  assert.ok(infos.some((m) => m.includes("Auto-merge is no longer enabled")));
+});
+
+test("stops immediately on non-405 error and logs quietly without leaking target error details", async () => {
+  const forbidden = Object.assign(new Error("secret target path details"), {
+    status: 403,
+  });
+  const { mergeCalls, outputs, infos } = await runDirectMerge({
+    mergeResults: [forbidden],
   });
   assert.equal(outputs.merged, "false");
   assert.equal(mergeCalls.length, 1);

@@ -9,10 +9,6 @@ const DEFAULT_WAIT_SECONDS = 360;
 const DEFAULT_POLL_SECONDS = 20;
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function statusRollupState(pull) {
-  return pull?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? null;
-}
-
 async function tryDirectSquashMerge({
   github,
   core,
@@ -32,12 +28,13 @@ async function tryDirectSquashMerge({
     core.info(
       `Directly merged ${owner}/${repo}#${pullNumber} at ${expectedHeadOid} via ruleset bypass.`,
     );
-    return true;
+    return "merged";
   } catch (error) {
+    if (error?.status === 405) return "not-ready";
     core.info(
       `Direct squash merge skipped for ${owner}/${repo}#${pullNumber}: ${describeApiFailure("direct squash merge", error)}.`,
     );
-    return false;
+    return "stopped";
   }
 }
 
@@ -66,13 +63,7 @@ async function mergeSyncPrOnBypass({
             state
             mergeStateStatus
             headRefOid
-            commits(last: 1) {
-              nodes {
-                commit {
-                  statusCheckRollup { state }
-                }
-              }
-            }
+            autoMergeRequest { enabledAt }
           }
         }
       }`,
@@ -110,20 +101,18 @@ async function mergeSyncPrOnBypass({
     }
     if (current.state && current.state !== "OPEN") return;
     if (current.headRefOid !== expectedHeadOid) return;
-
-    const rollup = statusRollupState(current);
-    if (rollup === "FAILURE" || rollup === "ERROR") {
+    if (!current.autoMergeRequest) {
       core.info(
-        `Checks on ${owner}/${repo}#${pullNumber} concluded ${rollup}; leaving auto-merge armed without direct merge.`,
+        `Auto-merge is no longer enabled on ${owner}/${repo}#${pullNumber}; skipping direct merge.`,
       );
       return;
     }
+
     if (
-      rollup === "SUCCESS" &&
-      (current.mergeStateStatus === "BLOCKED" ||
-        current.mergeStateStatus === "CLEAN")
+      current.mergeStateStatus === "BLOCKED" ||
+      current.mergeStateStatus === "CLEAN"
     ) {
-      const merged = await tryDirectSquashMerge({
+      const outcome = await tryDirectSquashMerge({
         github,
         core,
         owner,
@@ -131,14 +120,17 @@ async function mergeSyncPrOnBypass({
         pullNumber,
         expectedHeadOid,
       });
-      if (merged) core.setOutput("merged", "true");
-      return;
+      if (outcome === "merged") {
+        core.setOutput("merged", "true");
+        return;
+      }
+      if (outcome === "stopped") return;
     }
 
     const remainingMs = deadline - Date.now();
     if (remainingMs <= 0) {
       core.info(
-        `Timed out waiting for checks on ${owner}/${repo}#${pullNumber}; auto-merge stays armed.`,
+        `Timed out waiting for required checks on ${owner}/${repo}#${pullNumber}; auto-merge stays armed.`,
       );
       return;
     }
