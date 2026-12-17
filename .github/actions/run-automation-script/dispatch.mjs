@@ -39,6 +39,7 @@ import {
   publishTidyResult,
 } from "../../scripts/automation-tidy-ops.mjs";
 import {
+  finalizeUnblockResolution,
   publishUnblockUpdate,
   replyToResolvedThreads,
   resolveAllowlistedThreads,
@@ -85,6 +86,7 @@ export const OPERATIONS = Object.freeze({
   "telemetry:collect-runs": collectTelemetryRuns,
   "tidy:prepare-context": prepareTidyContext,
   "tidy:publish-result": publishTidyResult,
+  "unblock:finalize-resolution": finalizeUnblockResolution,
   "unblock:publish-update": publishUnblockUpdate,
   "unblock:reply-threads": replyToResolvedThreads,
   "unblock:resolve-threads": resolveAllowlistedThreads,

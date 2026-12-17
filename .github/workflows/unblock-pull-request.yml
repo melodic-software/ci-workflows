@@ -127,9 +127,9 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      eligible: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && steps.stale-base-sync.outcome != 'failure' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.stale-base-sync.outputs.stale-base-verdict != 'escalate-conflict' }}
-      eval-status: ${{ steps.mint.outputs.skip-status == 'skipped-kill-switch' && 'skipped' || (steps.stale-base-sync.outcome == 'failure' && 'push-failed' || (steps.stale-base-sync.outputs.stale-base-verdict == 'exit-synced' && 'unblocked' || (steps.stale-base-sync.outputs.stale-base-verdict == 'escalate-conflict' && 'needs-human' || (steps.stale-base-sync.outputs.stale-base-verdict == 'exit-no-work' && 'skipped' || steps.evaluate.outputs.unblock-status)))) }}
-      should-escalate: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' && (steps.stale-base-sync.outputs.stale-base-verdict == 'escalate-conflict' || steps.evaluate.outputs.unblock-should-escalate == 'true') }}
+      eligible: ${{ steps.finalize.outputs.eligible }}
+      eval-status: ${{ steps.finalize.outputs.eval-status }}
+      should-escalate: ${{ steps.finalize.outputs.should-escalate }}
       stale-base-verdict: ${{ steps.stale-base-sync.outputs.stale-base-verdict }}
       stale-base-commit-sha: ${{ steps.stale-base-sync.outputs.stale-base-commit-sha }}
       stale-base-message: ${{ steps.stale-base-sync.outputs.stale-base-message }}
@@ -228,9 +228,17 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:sync-stale-base
+      - name: Finalize unblock resolution
+        id: finalize
+        if: ${{ !cancelled() && (success() || steps.stale-base-sync.outcome == 'failure') }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          RESOLUTION_JSON: ${{ format('{{"unblockEligible":{0},"unblockStatus":{1},"unblockShouldEscalate":{2},"mintSkipStatus":{3},"staleBaseOutcome":{4},"staleBaseVerdict":{5}}}', toJSON(steps.evaluate.outputs.unblock-eligible), toJSON(steps.evaluate.outputs.unblock-status), toJSON(steps.evaluate.outputs.unblock-should-escalate), toJSON(steps.mint.outputs.skip-status), toJSON(steps.stale-base-sync.outcome), toJSON(steps.stale-base-sync.outputs.stale-base-verdict)) }}
+        with:
+          script: unblock:finalize-resolution
       - name: Stage unblock remediation context
         id: stage-context
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.stale-base-sync.outputs.stale-base-verdict != 'escalate-conflict' }}
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.finalize.outputs.eligible == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
@@ -387,20 +395,17 @@ jobs:
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-
       - name: Download structured unblock output
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.unblock-pr.outputs.structured-output-artifact }}
           path: ${{ runner.temp }}/unblock-out
-
       - name: Download unblock context artifact
         if: ${{ needs.resolve-unblock.outputs.context-artifact != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.resolve-unblock.outputs.context-artifact }}
           path: ${{ runner.temp }}/unblock-context
-
       - name: Validate allowlisted review threads
         id: validate-threads
         uses: $/.github/actions/run-automation-core
@@ -411,12 +416,10 @@ jobs:
         with:
           command: validate-resolved-threads
           write-summary: 'false'
-
       - name: Download standards
         id: standards
         if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' }}
         uses: $/.github/actions/download-standards
-
       - name: Mint OIDC token for closing threads
         id: mint
         if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
@@ -427,7 +430,6 @@ jobs:
           lane: unblock-pull-request
           activity: unblock
           pr-number: ${{ inputs.pr-number }}
-
       - name: Resolve allowlisted review threads
         id: resolve-threads
         if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' }}
@@ -442,7 +444,6 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:resolve-threads
-
       - name: Revoke lane token for closing threads
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

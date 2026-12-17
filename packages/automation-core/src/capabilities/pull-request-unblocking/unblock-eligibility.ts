@@ -129,7 +129,7 @@ export function evaluateUnblockEligibility(
     };
   }
   if (
-    input.syncStaleBase === true &&
+    input.syncStaleBase &&
     (input.mergeStateStatus ?? "").trim().toUpperCase() === "BEHIND"
   ) {
     return {

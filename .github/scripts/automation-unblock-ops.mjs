@@ -257,7 +257,7 @@ export async function syncStaleBaseBranch({
     return;
   }
   const plan = JSON.parse(rawPlan);
-  if (plan?.shouldMerge !== true) {
+  if (typeof plan?.shouldMerge !== "boolean" || !plan.shouldMerge) {
     core.setOutput("stale-base-outcome", "skipped");
     core.setOutput("stale-base-verdict", "proceed-to-agent");
     core.setOutput("stale-base-commit-sha", "");
@@ -287,6 +287,87 @@ export async function syncStaleBaseBranch({
   core.info(
     `Stale-base merge (${plan.sourceRef} -> ${plan.targetBranch}): outcome=${result.outcome}, verdict=${verdict.action}`,
   );
+}
+
+const STALE_BASE_VERDICT_EVAL_STATUS = Object.freeze({
+  "exit-synced": "unblocked",
+  "escalate-conflict": "needs-human",
+  "exit-no-work": "skipped",
+});
+
+function normalizeResolutionField(value) {
+  return String(value ?? "").trim();
+}
+
+function parseResolutionPayload(rawJson) {
+  if (!rawJson) {
+    return {};
+  }
+  const parsed = JSON.parse(rawJson);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new TypeError("RESOLUTION_JSON must be a JSON object");
+  }
+  return parsed;
+}
+
+/** Pure resolver for `resolve-unblock` routing outputs after stale-base sync. */
+export function computeUnblockResolution({
+  unblockEligible = "",
+  unblockStatus = "",
+  unblockShouldEscalate = "",
+  mintSkipStatus = "",
+  staleBaseOutcome = "",
+  staleBaseVerdict = "",
+} = {}) {
+  const mintSkipped =
+    normalizeResolutionField(mintSkipStatus) === "skipped-kill-switch";
+  const staleBaseFailed =
+    normalizeResolutionField(staleBaseOutcome) === "failure";
+  const verdict = normalizeResolutionField(staleBaseVerdict);
+  const isTerminalVerdict = Object.hasOwn(
+    STALE_BASE_VERDICT_EVAL_STATUS,
+    verdict,
+  );
+
+  const eligible =
+    normalizeResolutionField(unblockEligible) === "true" &&
+    !mintSkipped &&
+    !staleBaseFailed &&
+    !isTerminalVerdict;
+
+  let evalStatus = normalizeResolutionField(unblockStatus);
+  if (mintSkipped) {
+    evalStatus = "skipped";
+  } else if (staleBaseFailed) {
+    evalStatus = "push-failed";
+  } else if (isTerminalVerdict) {
+    evalStatus = STALE_BASE_VERDICT_EVAL_STATUS[verdict];
+  }
+
+  const shouldEscalate =
+    !mintSkipped &&
+    (verdict === "escalate-conflict" ||
+      normalizeResolutionField(unblockShouldEscalate) === "true");
+
+  return { eligible, evalStatus, shouldEscalate };
+}
+
+export async function finalizeUnblockResolution({ core, env = process.env }) {
+  const payload = parseResolutionPayload(
+    String(env.RESOLUTION_JSON || "").trim(),
+  );
+  const resolution = computeUnblockResolution({
+    unblockEligible: payload.unblockEligible ?? env.UNBLOCK_ELIGIBLE ?? "",
+    unblockStatus: payload.unblockStatus ?? env.UNBLOCK_STATUS ?? "",
+    unblockShouldEscalate:
+      payload.unblockShouldEscalate ?? env.UNBLOCK_SHOULD_ESCALATE ?? "",
+    mintSkipStatus: payload.mintSkipStatus ?? env.MINT_SKIP_STATUS ?? "",
+    staleBaseOutcome: payload.staleBaseOutcome ?? env.STALE_BASE_OUTCOME ?? "",
+    staleBaseVerdict: payload.staleBaseVerdict ?? env.STALE_BASE_VERDICT ?? "",
+  });
+  core.setOutput("eligible", String(resolution.eligible));
+  core.setOutput("eval-status", resolution.evalStatus);
+  core.setOutput("should-escalate", String(resolution.shouldEscalate));
 }
 
 /** The new round marker, or the one `body` records when that round is higher. */

@@ -157,7 +157,7 @@ export function evaluateStaleBaseSyncPlan(
       reason: "stale-base-sync is disabled (none)",
     };
   }
-  if (input.isCrossRepository === true) {
+  if (input.isCrossRepository) {
     return {
       shouldMerge: false,
       reason: "cannot merge base into a cross-repository fork branch",
