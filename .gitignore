@@ -18,6 +18,7 @@ node_modules/
 
 # Python tooling
 .ruff_cache/
+__pycache__/
 
 # Link checking — lychee's cache, written at the repository root by a local
 # `lychee` run.
