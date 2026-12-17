@@ -961,7 +961,7 @@ test("loadAutomationTriggerDefaults defaults to automation.json when config-path
       JSON.stringify({
         triggers: {
           switchName: "AUTOMATION_REVIEWS_ENABLED",
-          switchExpected: "true",
+          switchExpectedValue: "true",
         },
       }),
     );
@@ -970,13 +970,16 @@ test("loadAutomationTriggerDefaults defaults to automation.json when config-path
       GITHUB_WORKSPACE: workspace,
     });
     assert.equal(defaults["switch-name"], "AUTOMATION_REVIEWS_ENABLED");
-    assert.equal(defaults["switch-expected"], "true");
+    assert.equal(defaults["switch-expected-value"], "true");
 
     const resolved = resolveTrustedTriggerEnv({
       GITHUB_WORKSPACE: workspace,
     });
-    assert.equal(resolved.SWITCH_NAME, "AUTOMATION_REVIEWS_ENABLED");
-    assert.equal(resolved.SWITCH_EXPECTED, "true");
+    assert.equal(
+      resolved.VERIFY_TRIGGER_SWITCH_NAME,
+      "AUTOMATION_REVIEWS_ENABLED",
+    );
+    assert.equal(resolved.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE, "true");
 
     const optedOut = loadAutomationTriggerDefaults({
       GITHUB_WORKSPACE: workspace,
