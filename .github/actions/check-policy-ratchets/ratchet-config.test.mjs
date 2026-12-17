@@ -92,7 +92,10 @@ test("a PR that raises maxWorkflowInputs is still measured against the base limi
         result.blockingFindings.map((f) => [f.rule, f.file]),
         [["max-workflow-inputs", ".github/workflows/reusable.yml"]],
       );
-      assert.equal(result.configSource, "origin/main:automation.json");
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main:automation.json",
+      );
     },
   );
 });
@@ -132,7 +135,10 @@ test("the config path is probed at the base revision, so a new higher-precedence
       const result = runPolicyRatchets({ rootDir: dir, baseRef: "main" });
       assert.equal(result.ok, false);
       assert.equal(result.blockingFindings[0]?.rule, "max-params");
-      assert.equal(result.configSource, "origin/main:.github/automation.json");
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main:.github/automation.json",
+      );
     },
   );
 });
@@ -151,8 +157,106 @@ test("a base with no config file measures the PR against the shipped defaults, n
       assert.equal(result.blockingFindings[0]?.rule, "max-params");
       assert.equal(
         result.configSource,
-        "origin/main (no config file; shipped defaults)",
+        "refs/remotes/origin/main (no config file; shipped defaults)",
       );
+    },
+  );
+});
+
+test("a PR that tightens a limit is held to its own stricter limit as well", () => {
+  withRepo(
+    {
+      "automation.json": ratchetConfig({ maxParams: 5 }),
+      "src/a.mjs": "export function a(x) { return x; }\n",
+    },
+    {
+      "automation.json": ratchetConfig({ maxParams: 3 }),
+      "src/a.mjs": "export function a(p, q, r, s) { return p + q + r + s; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({ rootDir: dir, baseRef: "main" });
+      assert.equal(result.ok, false);
+      assert.deepEqual(
+        result.blockingFindings.map((f) => [f.rule, f.file]),
+        [["max-params", "src/a.mjs"]],
+      );
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main:automation.json",
+      );
+    },
+  );
+});
+
+test("an explicit config-path is read at the base revision", () => {
+  withRepo(
+    {
+      "custom/automation.json": ratchetConfig({ maxParams: 2 }),
+      "src/a.mjs": "export function a(x, y) { return x + y; }\n",
+    },
+    {
+      "custom/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x, y, z) { return x + y + z; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "custom/automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main:custom/automation.json",
+      );
+    },
+  );
+});
+
+test("an explicit config-path missing at the base uses the shipped defaults, not the probed files", () => {
+  withRepo(
+    {
+      "automation.json": ratchetConfig({ maxParams: 2 }),
+      "src/a.mjs": "export function a(x, y) { return x + y; }\n",
+    },
+    {
+      "custom/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x, y, z) { return x + y + z; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "custom/automation.json",
+      });
+      assert.equal(result.ok, true);
+      assert.equal(
+        result.configSource,
+        "refs/remotes/origin/main (no config file; shipped defaults)",
+      );
+    },
+  );
+});
+
+test("only the base ratchet settings are validated, so an unrelated base section cannot block the PR", () => {
+  withRepo(
+    {
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        retiredSection: true,
+        checks: { ratchets: { maxParams: 2 } },
+      }),
+      "src/a.mjs": "export function a(x, y) { return x + y; }\n",
+    },
+    {
+      "automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x, y, z) { return x + y + z; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({ rootDir: dir, baseRef: "main" });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
     },
   );
 });
@@ -162,7 +266,12 @@ test("an invalid base config fails closed", () => {
     { "automation.json": "{ not json" },
     { "automation.json": ratchetConfig({ maxParams: 9 }) },
     (dir) => {
-      assert.throws(() => runPolicyRatchets({ rootDir: dir, baseRef: "main" }));
+      assert.throws(
+        () => runPolicyRatchets({ rootDir: dir, baseRef: "main" }),
+        {
+          name: "SyntaxError",
+        },
+      );
     },
   );
 });
@@ -174,7 +283,7 @@ test("a base ref that does not resolve fails closed instead of falling back to t
     (dir) => {
       assert.throws(
         () => runPolicyRatchets({ rootDir: dir, baseRef: "missing-branch" }),
-        /origin\/missing-branch/u,
+        /refs\/remotes\/origin\/missing-branch/u,
       );
     },
   );

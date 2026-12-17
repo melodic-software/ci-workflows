@@ -11,9 +11,12 @@ import {
   isKnownTextPath,
 } from "#automation-core/checks";
 
-import { loadRatchetConfig, qualifyBaseRef } from "./ratchet-config.mjs";
-
-export { resolvePolicyConfigPath } from "./ratchet-config.mjs";
+import {
+  loadRatchetConfig,
+  loadWorkingTreeConfig,
+  qualifyBaseRef,
+  strictestResult,
+} from "./ratchet-config.mjs";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
@@ -122,21 +125,12 @@ function readBaseFile(rootDir, baseRef, filePath) {
 }
 
 /**
- * Collect base-ref snapshots for changed tracked files when `baseRef` resolves in git.
+ * Collect base-ref snapshots for changed tracked files.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
  */
 function collectBaseSnapshot(rootDir, baseRef, headFiles) {
-  if (!baseRef) return undefined;
-  try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", baseRef], {
-      cwd: rootDir,
-      stdio: "ignore",
-    });
-  } catch {
-    return undefined;
-  }
   const diffOut = execFileSync("git", ["diff", "--name-only", "-z", baseRef], {
     cwd: rootDir,
     encoding: "buffer",
@@ -207,11 +201,14 @@ function loadMutationReport(rootDir, reportPath) {
 export function runPolicyRatchets(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const resolvedBaseRef = qualifyBaseRef(options.baseRef);
-  const { config, source: configSource } = loadRatchetConfig({
+  const settings = loadRatchetConfig({
     rootDir,
     explicitPath: options.configPath,
     baseRef: resolvedBaseRef,
   });
+  const headSettings = resolvedBaseRef
+    ? loadWorkingTreeConfig(rootDir, options.configPath)
+    : null;
 
   const trackedFiles = listTrackedFiles(rootDir);
   const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
@@ -228,21 +225,26 @@ export function runPolicyRatchets(options = {}) {
       ? options.mode
       : "auto";
 
-  const result = evaluatePolicyRatchets({
-    files,
-    gitBinaryPaths,
-    ...(baseSnapshot === undefined
-      ? {}
-      : {
-          baseFiles: baseSnapshot.baseFiles,
-          changedFiles: baseSnapshot.changedFiles,
-        }),
-    ...(mutationReport === undefined ? {} : { mutationReport }),
-    ratchets: config.checks?.ratchets ?? {},
-    mode,
-    configPath: configSource,
-  });
-  return Object.freeze({ ...result, configSource });
+  const evaluate = ({ config, source }) =>
+    evaluatePolicyRatchets({
+      files,
+      gitBinaryPaths,
+      ...(baseSnapshot === undefined
+        ? {}
+        : {
+            baseFiles: baseSnapshot.baseFiles,
+            changedFiles: baseSnapshot.changedFiles,
+          }),
+      ...(mutationReport === undefined ? {} : { mutationReport }),
+      ratchets: config.checks?.ratchets ?? {},
+      mode,
+      configPath: source,
+    });
+  const baseResult = evaluate(settings);
+  const result = headSettings
+    ? strictestResult(baseResult, evaluate(headSettings))
+    : baseResult;
+  return Object.freeze({ ...result, configSource: settings.source });
 }
 
 if (
@@ -252,13 +254,21 @@ if (
   const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
   const mode =
     rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
-  const result = runPolicyRatchets({
-    rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
-    configPath: process.env.AUTOMATION_CONFIG_PATH || "",
-    mode,
-    baseRef: process.env.BASE_REF || "",
-    mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
-  });
+  let result;
+  try {
+    result = runPolicyRatchets({
+      rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
+      configPath: process.env.AUTOMATION_CONFIG_PATH || "",
+      mode,
+      baseRef: process.env.BASE_REF || "",
+      mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
+    });
+  } catch (error) {
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, "outcome=failure\n", "utf8");
+    }
+    throw error;
+  }
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(

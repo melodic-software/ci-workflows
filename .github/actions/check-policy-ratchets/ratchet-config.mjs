@@ -30,15 +30,18 @@ export function resolvePolicyConfigPath(rootDir, explicitPath) {
 }
 
 /**
- * Qualify a bare branch name as `origin/<branch>`; empty stays empty.
+ * Qualify a branch name as `refs/remotes/origin/<branch>` so a tag or local
+ * branch named `origin/<branch>` cannot shadow it; empty stays empty.
  * @param {string | undefined} baseRef
  * @returns {string}
  */
 export function qualifyBaseRef(baseRef) {
   if (!baseRef) return "";
-  return baseRef.startsWith("origin/") || baseRef.startsWith("refs/")
-    ? baseRef
-    : `origin/${baseRef}`;
+  if (baseRef.startsWith("refs/")) return baseRef;
+  const branch = baseRef.startsWith("origin/")
+    ? baseRef.slice("origin/".length)
+    : baseRef;
+  return `refs/remotes/origin/${branch}`;
 }
 
 /**
@@ -72,10 +75,55 @@ function isBlobAtRef(rootDir, baseRef, filePath) {
 }
 
 /**
+ * Validate only `checks.ratchets` from the base document so unrelated base
+ * sections cannot fail the check.
+ * @param {string} jsonText
+ * @param {string} source
+ */
+function loadBaseRatchets(jsonText, source) {
+  const parsed = JSON.parse(jsonText);
+  const ratchets = parsed?.checks?.ratchets;
+  return loadConfig({
+    raw: {
+      schemaVersion: parsed?.schemaVersion,
+      ...(ratchets === undefined ? {} : { checks: { ratchets } }),
+    },
+    sourcePath: source,
+  });
+}
+
+/**
+ * Block on the union of findings from the base and head settings, so a head
+ * can tighten its limits but never loosen them.
+ * @template {{
+ *   readonly ok: boolean;
+ *   readonly blockingFindings: readonly { rule: string; file: string; line?: number }[];
+ *   readonly summaryMarkdown: string;
+ *   readonly report: unknown;
+ * }} R
+ * @param {R} baseResult
+ * @param {R} headResult
+ * @returns {R}
+ */
+export function strictestResult(baseResult, headResult) {
+  const key = (f) => `${f.rule}\0${f.file}\0${String(f.line ?? "")}`;
+  const seen = new Set(baseResult.blockingFindings.map(key));
+  const extra = headResult.blockingFindings.filter((f) => !seen.has(key(f)));
+  if (extra.length === 0) return baseResult;
+  return Object.freeze({
+    ...baseResult,
+    ok: false,
+    blockingFindings: Object.freeze([...baseResult.blockingFindings, ...extra]),
+    report: baseResult.ok ? headResult.report : baseResult.report,
+    summaryMarkdown: `${baseResult.summaryMarkdown}\n${headResult.summaryMarkdown}`,
+  });
+}
+
+/**
  * @param {string} rootDir
  * @param {string | undefined} explicitPath
  */
-function loadWorkingTreeConfig(rootDir, explicitPath) {
+export function loadWorkingTreeConfig(rootDir, explicitPath) {
   const configPath = resolvePolicyConfigPath(rootDir, explicitPath);
   const fullPath = path.join(rootDir, configPath);
   if (!existsSync(fullPath)) {
@@ -134,8 +182,5 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
   if (jsonText === null) {
     throw new Error(`policy-ratchets: cannot read ${source}.`);
   }
-  return {
-    config: loadConfig({ jsonText, sourcePath: source }),
-    source,
-  };
+  return { config: loadBaseRatchets(jsonText, source), source };
 }
