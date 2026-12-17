@@ -457,14 +457,41 @@ jobs:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock, close-threads]
     if: ${{ always() && !cancelled() }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
       id-token: write
-    uses: $/.github/workflows/_publish-unblock-result.yml
-    with:
-      runner: ${{ inputs.control-runner }}
-      pr-number: ${{ inputs.pr-number }}
-      broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
-      broker-audience: ${{ needs.resolve-unblock.outputs.broker-audience }}
-      traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-      options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.close-threads.outputs.resolved-thread-count || '0'), toJSON(needs.close-threads.outputs.resolved-threads-json)) }}
+    outputs:
+      unblock-status: ${{ steps.publish.outputs.unblock-status }}
+      pushed: ${{ steps.publish.outputs.pushed }}
+      head-sha: ${{ steps.publish.outputs.head-sha }}
+      resolved-thread-count: ${{ steps.publish.outputs.resolved-thread-count }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
+    steps:
+      - name: Mint OIDC pull-request token
+        id: mint
+        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.eval-status != 'skipped') && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-unblock.outputs.broker-audience }}
+          lane: unblock-pull-request
+          activity: open-pr
+          pr-number: ${{ inputs.pr-number }}
+      - name: Publish unblock result
+        id: publish
+        uses: $/.github/actions/publish-unblock-result
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          pr-number: ${{ inputs.pr-number }}
+          traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.close-threads.outputs.resolved-thread-count || '0'), toJSON(needs.close-threads.outputs.resolved-threads-json)) }}
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

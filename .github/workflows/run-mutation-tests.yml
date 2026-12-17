@@ -429,15 +429,46 @@ jobs:
     name: Verify Chain & Publish Survivor Report
     needs: [resolve-mutation-plan, generate-mutants, build-mutation-partitions, run-mutation-partition, resolve-survivor-triage, triage-survivors]
     if: ${{ always() && !cancelled() && needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.build-mutation-partitions.outputs.partition-count != '' && needs.build-mutation-partitions.outputs.partition-count != '0' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
       id-token: write
       issues: write
-    uses: $/.github/workflows/_publish-mutation-report.yml
-    with:
-      runner: ${{ inputs.control-runner }}
-      partitions-artifact: ${{ needs.build-mutation-partitions.outputs.partitions-artifact }}
-      triage-output-artifact: ${{ needs.triage-survivors.outputs.structured-output-artifact }}
-      partition-result: ${{ needs.run-mutation-partition.result }}
-      config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
-      options-json: ${{ format('{{"head-sha":{0},"model":{1},"provider":{2},"harness":{3},"broker-url":{4},"broker-audience":{5},"traceparent":{6}}}', toJSON(needs.resolve-mutation-plan.outputs.head-sha), toJSON(needs.resolve-mutation-plan.outputs.model), toJSON(needs.triage-survivors.outputs.provider || needs.generate-mutants.outputs.provider || needs.resolve-mutation-plan.outputs.provider), toJSON(needs.resolve-mutation-plan.outputs.harness), toJSON(needs.resolve-mutation-plan.outputs.broker-url), toJSON(needs.resolve-mutation-plan.outputs.broker-audience), toJSON(needs.triage-survivors.outputs.traceparent || needs.generate-mutants.outputs.traceparent || needs.resolve-mutation-plan.outputs.traceparent)) }}
+    outputs:
+      chain-valid: ${{ steps.publish.outputs.chain-valid }}
+      chain-final-digest: ${{ steps.publish.outputs.chain-final-digest }}
+      total-evaluated: ${{ steps.publish.outputs.total-evaluated }}
+      actionable-gaps-count: ${{ steps.publish.outputs.actionable-gaps-count }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
+    steps:
+      - name: Mint OIDC token for report comment publishing
+        id: mint
+        if: ${{ needs.resolve-mutation-plan.outputs.broker-url != '' && needs.resolve-mutation-plan.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.resolve-mutation-plan.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-mutation-plan.outputs.broker-audience }}
+          lane: automations
+          activity: run-mutation-tests
+          allow-kill-switch-skip: 'true'
+
+      - name: Verify chain and publish survivor report
+        id: publish
+        uses: $/.github/actions/publish-mutation-report
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          partitions-artifact: ${{ needs.build-mutation-partitions.outputs.partitions-artifact }}
+          triage-output-artifact: ${{ needs.triage-survivors.outputs.structured-output-artifact }}
+          partition-result: ${{ needs.run-mutation-partition.result }}
+          config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
+          options-json: ${{ format('{{"head-sha":{0},"model":{1},"provider":{2},"harness":{3},"traceparent":{4}}}', toJSON(needs.resolve-mutation-plan.outputs.head-sha), toJSON(needs.resolve-mutation-plan.outputs.model), toJSON(needs.triage-survivors.outputs.provider || needs.generate-mutants.outputs.provider || needs.resolve-mutation-plan.outputs.provider), toJSON(needs.resolve-mutation-plan.outputs.harness), toJSON(needs.triage-survivors.outputs.traceparent || needs.generate-mutants.outputs.traceparent || needs.resolve-mutation-plan.outputs.traceparent)) }}
+
+      - name: Revoke report comment lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

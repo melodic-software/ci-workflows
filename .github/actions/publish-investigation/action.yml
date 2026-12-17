@@ -1,0 +1,224 @@
+name: Publish Investigation
+description: >-
+  Commit exploration or research outputs to the issue investigation branch (or
+  prune closed branches), post the sticky comment, emit past-tense labels, and
+  publish telemetry.
+
+inputs:
+  github-token:
+    description: GitHub token used for branch commits, pruning, and compensation.
+    required: false
+    default: ${{ github.token }}
+  issue-number:
+    description: Positive integer issue number owning the investigation branch.
+    required: true
+  investigation-branch:
+    description: Target investigation branch name (`investigation/item-<id>`).
+    required: true
+  traceparent:
+    description: Optional W3C `traceparent` propagated from caller.
+    required: false
+    default: ''
+  options-json:
+    description: JSON object carrying `command-label`, `run-prune`, `existing-fix-pivot`, `explore-artifact`, and `research-artifact`.
+    required: false
+    default: '{}'
+
+outputs:
+  emitted-events:
+    description: Comma-separated past-tense event labels emitted (`explored`, `researched`).
+    value: ${{ steps.emit.outputs.emitted-events }}
+  verify-existing-fix-pivot:
+    description: "`true` when investigation confirmed an existing fix on default branch."
+    value: ${{ steps.stage.outputs.pivot }}
+  pruned:
+    description: "`true` when investigation branch was pruned by close hook."
+    value: ${{ steps.prune.outputs.pruned }}
+  traceparent:
+    description: Propagated W3C `traceparent`.
+    value: ${{ steps.emit-telemetry.outputs.traceparent || inputs.traceparent }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check out repository
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Set up Node
+      if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: 'true'
+
+    - name: Resolve investigation options
+      id: opts
+      uses: $/.github/actions/resolve-workflow-options
+      with:
+        options-json: ${{ inputs.options-json }}
+        defaults-json: '{"command-label":"needs-exploration","run-prune":"false","existing-fix-pivot":"false"}'
+
+    - name: Reject deprecated prototype trigger
+      if: ${{ steps.opts.outputs.command-label == 'needs-prototype' }}
+      shell: bash
+      run: |
+        echo "needs-prototype was retired; pass needs-exploration, needs-research, or prune." >&2
+        exit 1
+
+    - name: Prune closed investigation branch
+      id: prune
+      if: ${{ steps.opts.outputs.run-prune == 'true' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: investigation:prune-branch
+
+    - name: Download exploration output
+      if: ${{ steps.opts.outputs.explore-artifact != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ steps.opts.outputs.explore-artifact }}
+        path: ${{ runner.temp }}/investigation-artifacts
+
+    - name: Download research output
+      if: ${{ steps.opts.outputs.research-artifact != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ steps.opts.outputs.research-artifact }}
+        path: ${{ runner.temp }}/investigation-artifacts
+
+    - name: Stage investigation files
+      id: stage
+      if: ${{ steps.opts.outputs.run-prune != 'true' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        EXPLORE_ART: ${{ steps.opts.outputs.explore-artifact }}
+        RESEARCH_ART: ${{ steps.opts.outputs.research-artifact }}
+        PRECHECK_PIVOT: ${{ steps.opts.outputs.existing-fix-pivot }}
+        ARTIFACT_DIR: ${{ runner.temp }}/investigation-artifacts
+        STAGE_DIR: ${{ runner.temp }}/investigation-staged
+      with:
+        script: investigation:stage-files
+
+    - name: Create verified investigation commit
+      id: push
+      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+      uses: $/.github/actions/publish-verified-commit
+      with:
+        branch: ${{ inputs.investigation-branch }}
+        commit-headline: 'docs(investigation): update issue #${{ inputs.issue-number }} investigation'
+        token: ${{ inputs.github-token }}
+        create-branch: 'true'
+        max-attempts: '3'
+        stage-dir: ${{ runner.temp }}/investigation-staged
+        stage-subdir: investigation
+        enforce-restricted-paths: 'true'
+
+    - name: Stage sticky investigation comment payload
+      id: stage-comment
+      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-script
+      env:
+        OWNER: ${{ github.repository_owner }}
+        REPO: ${{ github.event.repository.name }}
+        COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
+        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
+        EVENTS: ${{ steps.stage.outputs.events }}
+        PIVOT: ${{ steps.stage.outputs.pivot }}
+        STAGE_DIR: ${{ runner.temp }}/investigation-staged
+        COMMENT_PAYLOAD: ${{ runner.temp }}/investigation-comment-payload.json
+        COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
+      with:
+        runner: bash
+        script: stage-workflow-payload:investigation-push-payload
+
+    - name: Render sticky investigation comment
+      id: render-comment
+      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: render-investigation-comment
+        payload-file: ${{ runner.temp }}/investigation-comment-payload.json
+        write-summary: 'false'
+
+    - name: Post sticky investigation comment
+      id: comment
+      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-script
+      env:
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        COMMENT_OUT: ${{ runner.temp }}/investigation-comment.md
+      with:
+        script: investigation:post-comment
+
+    - name: Emit investigation past-tense labels
+      id: emit
+      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
+        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
+        PRUNED: ${{ steps.opts.outputs.run-prune }}
+        EVENTS: ${{ steps.stage.outputs.events }}
+        PIVOT: ${{ steps.stage.outputs.pivot }}
+        ISSUE_LABELS: ''
+        SUMMARY_PAYLOAD: ${{ runner.temp }}/investigation-summary-payload.json
+      with:
+        script: investigation:emit-events
+
+    - name: Write investigation step summary
+      if: ${{ always() && !cancelled() && steps.emit.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: render-summary
+        payload-file: ${{ runner.temp }}/investigation-summary-payload.json
+
+    - name: Compensate investigation branch on tracker failure
+      if: ${{ failure() && !cancelled() && steps.push.outcome == 'success' && steps.emit.outcome == 'failure' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        ISSUE_NUMBER: ${{ inputs.issue-number }}
+        INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
+        BRANCH_PUSHED: ${{ steps.push.outputs.pushed == 'true' }}
+        EVENTS: ${{ steps.stage.outputs.events }}
+        PIVOT: ${{ steps.stage.outputs.pivot }}
+        TRACKER_ERROR: 'issue label write failed in publish-investigation'
+        COMP_OUT: ${{ runner.temp }}/investigation-comp-input.json
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: investigation:compensate
+
+    - name: Write investigation compensation summary
+      if: ${{ always() && !cancelled() && steps.emit.outcome == 'failure' && steps.push.outcome == 'success' }}
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: plan-investigation-compensation
+        payload-file: ${{ runner.temp }}/investigation-comp-input.json
+
+    - name: Publish investigation telemetry
+      id: emit-telemetry
+      if: ${{ always() && !cancelled() }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-stage-telemetry
+      with:
+        core-engine: automation
+        pipeline-name: investigation
+        task-name: publish-investigation
+        stage: investigation
+        capability: investigation
+        task-result: ${{ steps.push.outcome == 'failure' && 'failure' || 'success' }}
+        entity-kind: issue
+        entity-id: ${{ inputs.issue-number }}
+        parent-traceparent: ${{ inputs.traceparent }}
+        artifact-name: automation-otel-investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+        file-stem: investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+        include-rollup: 'true'
+        retention-days: '7'
