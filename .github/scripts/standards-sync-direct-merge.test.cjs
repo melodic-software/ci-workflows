@@ -59,6 +59,10 @@ async function runDirectMerge({
             state: snap.state ?? "OPEN",
             mergeStateStatus: snap.mergeStateStatus ?? "UNKNOWN",
             headRefOid: snap.headRefOid ?? HEAD,
+            autoMergeRequest:
+              snap.autoMergeRequest === undefined
+                ? { enabledAt: "2026-12-17T00:00:00Z" }
+                : snap.autoMergeRequest,
             commits: snap.rollup
               ? {
                   nodes: [
@@ -166,6 +170,22 @@ test("never merges if headRefOid changes while waiting", async () => {
   });
   assert.equal(outputs.merged, "false");
   assert.equal(mergeCalls.length, 0);
+});
+
+test("stops immediately if auto-merge is disabled while waiting", async () => {
+  const { mergeCalls, outputs, infos } = await runDirectMerge({
+    states: [
+      { mergeStateStatus: "BLOCKED", rollup: "PENDING" },
+      {
+        mergeStateStatus: "BLOCKED",
+        rollup: "SUCCESS",
+        autoMergeRequest: null,
+      },
+    ],
+  });
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 0);
+  assert.ok(infos.some((m) => m.includes("Auto-merge is no longer enabled")));
 });
 
 test("a refused direct merge logs quietly without leaking target error details", async () => {

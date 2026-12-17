@@ -66,6 +66,7 @@ async function mergeSyncPrOnBypass({
             state
             mergeStateStatus
             headRefOid
+            autoMergeRequest { enabledAt }
             commits(last: 1) {
               nodes {
                 commit {
@@ -110,6 +111,12 @@ async function mergeSyncPrOnBypass({
     }
     if (current.state && current.state !== "OPEN") return;
     if (current.headRefOid !== expectedHeadOid) return;
+    if (!current.autoMergeRequest) {
+      core.info(
+        `Auto-merge is no longer enabled on ${owner}/${repo}#${pullNumber}; skipping direct merge.`,
+      );
+      return;
+    }
 
     const rollup = statusRollupState(current);
     if (rollup === "FAILURE" || rollup === "ERROR") {
