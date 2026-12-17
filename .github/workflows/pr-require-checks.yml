@@ -287,25 +287,8 @@ jobs:
       - name: Prove embedded scripts are checked by ShellCheck
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
         run: |
-          set -euo pipefail
-          expected_version="$(awk '
-            $0 == "  shellcheck-version:" { in_input=1; next }
-            in_input && /^  [^ ]/ { exit }
-            in_input && /^    default: / { sub(/^    default: /, ""); print; exit }
-          ' .github/actions/actionlint/action.yml)"
-          actual_version="$(shellcheck --version | awk '$1 == "version:" { print $2 }')"
-          if [[ -z "$expected_version" || "$actual_version" != "$expected_version" ]]; then
-            echo "::error::Expected ShellCheck $expected_version, got $actual_version."
-            exit 1
-          fi
-          output="$RUNNER_TEMP/actionlint-shellcheck.txt"
-          if actionlint .github/actions/actionlint/fixtures/shellcheck.yml >"$output" 2>&1; then
-            echo '::error::The intentional ShellCheck fixture unexpectedly passed actionlint.'
-            exit 1
-          fi
-          cat "$output"
-          grep -F '[shellcheck]' "$output"
-          grep -F 'SC2086' "$output"
+          bash .github/actions/setup-pinned-node/ensure-node.sh
+          node .github/scripts/verify-actionlint-shellcheck.ts
       - name: Lint composite action shell
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['actionlint'] != 'false' }}
         run: bash .github/scripts/composite-run-shellcheck.sh
@@ -351,10 +334,9 @@ jobs:
         env:
           OUTCOME: ${{ steps.bad-enforcing.outcome }}
         run: |
-          if [[ "$OUTCOME" != failure ]]; then
-            echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
-            exit 1
-          fi
+          [[ "$OUTCOME" == failure ]] && exit 0
+          echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
+          exit 1
       - name: Locate the naming conventions source
         if: ${{ fromJSON(needs.detect-changes.outputs.results || '{}')['workflow-naming'] != 'false' }}
         id: standards

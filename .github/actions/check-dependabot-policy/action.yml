@@ -43,16 +43,4 @@ runs:
         STANDARDS_REF: ${{ inputs.standards-ref }}
         CONFIG: ${{ inputs.config }}
         DEPENDABOT: ${{ inputs.dependabot }}
-      run: |
-        set -euo pipefail
-        POLICY="$(bash "$GITHUB_ACTION_PATH/policy.sh")" || exit 2
-        STANDARDS_DIR="$(dirname "$(dirname "$(dirname "$POLICY")")")"
-        ANALYZER="$STANDARDS_DIR/components/dependabot-policy/dependabot-policy.mjs"
-        if [[ ! -f $ANALYZER ]]; then
-          echo "::error::standards checkout missing components/dependabot-policy/dependabot-policy.mjs" >&2
-          exit 2
-        fi
-        npm ci --prefix "$STANDARDS_DIR/components/runner-policy" --ignore-scripts --no-audit --no-fund
-        npm ci --prefix "$STANDARDS_DIR/components/dependabot-policy" --ignore-scripts --no-audit --no-fund
-        node "$ANALYZER" --root "$ROOT" --policy "$POLICY" \
-          --config "$CONFIG" --dependabot "$DEPENDABOT"
+      run: node "$GITHUB_ACTION_PATH/run.ts"

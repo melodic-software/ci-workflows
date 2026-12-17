@@ -252,7 +252,7 @@ jobs:
 
       - name: Evaluate credential and lane switches
         id: switches
-        shell: bash
+        uses: $/.github/actions/check-agent-switches
         env:
           ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
           REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
@@ -264,27 +264,6 @@ jobs:
           HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
           HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
           PROVIDER: ${{ inputs.provider || steps.config.outputs.provider || 'claude' }}
-        run: |
-          set -euo pipefail
-          lanes_ok="false"
-          [[ "$ORG_ON" == "true" && "$REPO_ON" == "true" ]] && lanes_ok="true"
-          metered="false"
-          [[ "$METERED_ON" == "true" ]] && metered="true"
-          has_cred="false"
-          paid_openai="false"; paid_gemini="false"
-          [[ "$metered" == "true" && "$HAS_OPENAI_KEY" == "true" ]] && paid_openai="true"
-          [[ "$metered" == "true" && "$HAS_GEMINI_KEY" == "true" ]] && paid_gemini="true"
-          if [[ "$lanes_ok" == "true" ]]; then
-            case "$PROVIDER" in
-              codex|codex-cli|openai) [[ "$HAS_BYO" == "true" || "$paid_openai" == "true" ]] && has_cred="true" ;;
-              gemini|gemini-cli|google) [[ "$HAS_BYO" == "true" || "$paid_gemini" == "true" ]] && has_cred="true" ;;
-              opencode|openai-compatible|openai-compatible-http) [[ "$HAS_BYO" == "true" || "$paid_openai" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
-              ollama|vllm) [[ "$HAS_BYO" == "true" || "$HAS_OPENAI_KEY" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
-              custom-command) [[ "$HAS_BYO" == "true" || "$HAS_CUSTOM" == "true" ]] && has_cred="true" ;;
-              *) [[ "$HAS_BYO" == "true" || "$HAS_OAUTH" == "true" || ( "$metered" == "true" && "$HAS_CLAUDE_KEY" == "true" ) ]] && has_cred="true" ;;
-            esac
-          fi
-          printf 'use-metered-api-keys=%s\nhas-primary-credential=%s\n' "$metered" "$has_cred" >>"$GITHUB_OUTPUT"
 
   run-stage:
     name: Run Stage

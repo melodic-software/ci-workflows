@@ -1,0 +1,26 @@
+name: Check Sync Target Access
+description: >-
+  Verify that the standards sync App attestation reported a valid unreachable
+  list and that the current matrix target repository is reachable.
+
+inputs:
+  target:
+    description: Full `owner/repo` target repository name from the sync matrix.
+    required: true
+  unreachable:
+    description: JSON array of unreachable repository names emitted by the attest job.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Require App access to this target
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        UNREACHABLE: ${{ inputs.unreachable }}
+      run: node "$GITHUB_ACTION_PATH/check.ts"

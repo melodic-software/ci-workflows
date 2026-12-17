@@ -38,20 +38,4 @@ runs:
       env:
         STANDARDS_REF: ${{ inputs.ref }}
         CHECKOUT: ${{ inputs.checkout }}
-      run: |
-        set -euo pipefail
-        case "$CHECKOUT" in
-          true)
-            path="$(bash "$GITHUB_ACTION_PATH/checkout.sh")"
-            sha="${path##*/}"
-            ;;
-          false)
-            path=''
-            sha="$(bash "$GITHUB_ACTION_PATH/resolve.sh")"
-            ;;
-          *)
-            echo "::error::download-standards: checkout must be true or false, not '$CHECKOUT'"
-            exit 1
-            ;;
-        esac
-        { echo "sha=$sha"; echo "path=$path"; } >>"$GITHUB_OUTPUT"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

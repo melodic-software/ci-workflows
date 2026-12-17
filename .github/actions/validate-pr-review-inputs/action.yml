@@ -1,0 +1,36 @@
+name: Validate PR Review Inputs
+description: >-
+  Validate pull-request review inputs (`pr-number` and 40-hex `head-sha`),
+  verify the checked-out base commit does not match `head-sha`, and emit
+  `base-sha` and `head-sha` outputs.
+
+inputs:
+  pr-number:
+    description: Positive integer pull request number.
+    required: true
+  head-sha:
+    description: Exact 40-hex commit SHA under review.
+    required: true
+
+outputs:
+  base-sha:
+    description: Checked-out base commit SHA from `git rev-parse HEAD`.
+    value: ${{ steps.validate.outputs.base-sha }}
+  head-sha:
+    description: Validated 40-hex pull request head commit SHA.
+    value: ${{ steps.validate.outputs.head-sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Validate PR review inputs
+      id: validate
+      shell: bash
+      env:
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+      run: node "$GITHUB_ACTION_PATH/validate.ts"

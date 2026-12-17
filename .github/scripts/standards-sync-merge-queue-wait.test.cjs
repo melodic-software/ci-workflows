@@ -32,24 +32,16 @@ const { checkSyncMergeQueue } = require(
   path.join(queueActionDir, "check-queue.cjs"),
 );
 
+const handoffScriptPath = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "record-sync-handoff",
+  "record.ts",
+);
+
 function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
-}
-
-function extractRunScript(name) {
-  const start = stepIndex(name);
-  assert.notEqual(start, -1, `step "${name}" must exist`);
-  const runIndex = workflowLines.findIndex(
-    (line, index) => index > start && /^ {8}run: \|$/u.test(line),
-  );
-  assert.notEqual(runIndex, -1, `run block for "${name}" must exist`);
-  const body = [];
-  for (let index = runIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("          ")) break;
-    body.push(line.startsWith("          ") ? line.slice(10) : "");
-  }
-  return body.join("\n");
 }
 
 test("the merge-queue check runs before the target checkout", () => {
@@ -281,7 +273,12 @@ test("a queued fork PR that reuses the branch name does not defer the sync", asy
 });
 
 test("the non-blocking sync handoff step emits PR outputs and step summary", () => {
-  const handoffScript = extractRunScript("Record non-blocking sync handoff");
+  const start = stepIndex("Record non-blocking sync handoff");
+  assert.notEqual(start, -1);
+  assert.match(
+    workflowLines.slice(start, start + 6).join("\n"),
+    /uses: \$\/\.github\/actions\/record-sync-handoff/u,
+  );
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sync-handoff-"));
   const outputPath = path.join(dir, "output");
   const summaryPath = path.join(dir, "summary");
@@ -294,7 +291,7 @@ test("the non-blocking sync handoff step emits PR outputs and step summary", () 
     ]) {
       fs.writeFileSync(outputPath, "");
       fs.writeFileSync(summaryPath, "");
-      execFileSync("bash", ["-c", handoffScript], {
+      execFileSync(process.execPath, [handoffScriptPath], {
         env: {
           ...process.env,
           ARMED: armed,

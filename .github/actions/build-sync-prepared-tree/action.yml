@@ -1,0 +1,34 @@
+name: Build Sync Prepared Tree
+description: >-
+  Stage the prepared target sync checkout in a throwaway Git index outside the
+  target repository without leaking target paths into public logs, and emit
+  `base-sha`, `base-tree`, and `tree`.
+
+inputs:
+  working-directory:
+    description: Path to the checked-out target repository directory.
+    required: true
+
+outputs:
+  base-sha:
+    description: Target repository HEAD commit SHA.
+    value: ${{ steps.build.outputs.base-sha }}
+  base-tree:
+    description: Target repository HEAD tree SHA.
+    value: ${{ steps.build.outputs.base-tree }}
+  tree:
+    description: Git tree SHA representing the staged prepared sync tree.
+    value: ${{ steps.build.outputs.tree }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Compute the prepared sync tree
+      id: build
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: node "$GITHUB_ACTION_PATH/build.ts"
