@@ -52,19 +52,5 @@ runs:
         REQUIRED: ${{ inputs.analyzer-version }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        if (-not (Test-Path -LiteralPath $env:SETTINGS -PathType Leaf)) {
-            Write-Output "::error::powershell: settings file not found: $($env:SETTINGS)"
-            exit 2
-        }
-        $paths = @($env:PATHS -split '\s+' | Where-Object { $_ })
-        $exclude = @($env:EXCLUDE -split '\s+' | Where-Object { $_ })
-        $failOnNoFiles = $env:FAIL_ON_NO_FILES -eq 'true'
-        $analysis = @{
-            Path            = $paths
-            Settings        = $env:SETTINGS
-            ExcludePath     = $exclude
-            FailOnNoFiles   = $failOnNoFiles
-            AnalyzerVersion = $env:REQUIRED
-        }
-        & "$env:ACTION_PATH/Invoke-Pssa.ps1" @analysis
+        & "$env:ACTION_PATH/Run-Pssa.ps1"
         exit $LASTEXITCODE

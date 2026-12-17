@@ -49,15 +49,7 @@ outputs:
     description: >-
       Reconciled auto-merge outcome (armed, already-armed, enqueued,
       already-queued, merged, dequeued, disarmed, or skipped).
-    value: >-
-      ${{ steps.arm.outputs.auto-merge-status
-      || steps.enqueue.outputs.auto-merge-status
-      || steps.merge.outputs.auto-merge-status
-      || steps.dequeue.outputs.auto-merge-status
-      || steps.disarm.outputs.auto-merge-status
-      || steps.eval.outputs.auto-merge-status
-      || steps.preflight.outputs.auto-merge-status
-      || 'skipped' }}
+    value: ${{ steps.outcome.outputs.status || 'skipped' }}
   reason:
     description: Human-readable reason for the reconciled auto-merge outcome.
     value: >-
@@ -76,31 +68,7 @@ runs:
         IS_FORK: ${{ inputs.is-fork }}
         PR_NUMBER: ${{ inputs.pr-number }}
         BASE_REF: ${{ inputs.base-ref }}
-      run: |
-        set -euo pipefail
-        skip_reason=""
-        if [[ -z "${GH_TOKEN:-}" ]]; then
-          skip_reason="no-auto-merge-token"
-        elif [[ "${IS_FORK:-false}" == "true" ]]; then
-          skip_reason="fork-pr"
-        fi
-        if [[ -n "$skip_reason" ]]; then
-          {
-            echo "proceed=false"
-            echo "auto-merge-status=skipped"
-            echo "auto-merge-reason=$skip_reason"
-          } >>"$GITHUB_OUTPUT"
-          {
-            echo "#### Auto-Merge: PR #${PR_NUMBER}"
-            echo ""
-            echo "- Status: \`skipped\` (\`${skip_reason}\`)"
-            if [[ -n "${BASE_REF:-}" ]]; then
-              echo "- Base ref: \`${BASE_REF}\`"
-            fi
-          } >>"$GITHUB_STEP_SUMMARY"
-          exit 0
-        fi
-        echo "proceed=true" >>"$GITHUB_OUTPUT"
+      run: bash "$GITHUB_ACTION_PATH/preflight.sh"
 
     - name: Fetch PR auto-merge state via GraphQL
       if: ${{ steps.preflight.outputs.proceed == 'true' }}
@@ -199,3 +167,16 @@ runs:
         github-token: ${{ inputs.token }}
         script: >-
           await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).disarm({ github, core, env: process.env });
+
+    - name: Resolve reconciled auto-merge outcome
+      id: outcome
+      shell: bash
+      env:
+        ARM_STATUS: ${{ steps.arm.outputs.auto-merge-status }}
+        ENQUEUE_STATUS: ${{ steps.enqueue.outputs.auto-merge-status }}
+        MERGE_STATUS: ${{ steps.merge.outputs.auto-merge-status }}
+        DEQUEUE_STATUS: ${{ steps.dequeue.outputs.auto-merge-status }}
+        DISARM_STATUS: ${{ steps.disarm.outputs.auto-merge-status }}
+        EVAL_STATUS: ${{ steps.eval.outputs.auto-merge-status }}
+        PREFLIGHT_STATUS: ${{ steps.preflight.outputs.auto-merge-status }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-status.sh"

@@ -45,14 +45,4 @@ runs:
         WARNINGS_AS_ERRORS: ${{ inputs.warnings-as-errors }}
         VERSION: ${{ inputs.version }}
         PYRIGHT_PYTHON_FORCE_VERSION: ${{ inputs.version }}
-      run: |
-        set -euo pipefail
-        if [[ ! -e "$CONFIG" ]]; then
-          echo "::error::pyright: config path not found: $CONFIG"
-          exit 2
-        fi
-        warn=()
-        if [[ "$WARNINGS_AS_ERRORS" == "true" ]]; then warn=(--warnings); fi
-        paths=()
-        read -r -d '' -a paths <<<"$PATHS" || true
-        uvx "pyright@${VERSION}" "${warn[@]}" -p "$CONFIG" "${paths[@]}"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
