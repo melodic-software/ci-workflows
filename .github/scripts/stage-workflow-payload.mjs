@@ -41,7 +41,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       if (Array.isArray(tools)) {
         enabled = tools.includes("yamlfmt");
       } else if (tools && typeof tools === "object") {
-        enabled = tools.yamlfmt === true;
+        enabled = typeof tools.yamlfmt === "boolean" && tools.yamlfmt;
       }
       break;
     }
