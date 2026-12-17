@@ -1,4 +1,4 @@
-name: Install GitHub CLI Extension
+name: Install Gh Extension
 description: >-
   Download, SHA-256 verify via _shared/install-release.sh, and register a
   pinned precompiled GitHub CLI extension binary under the local gh extensions

@@ -1,4 +1,4 @@
-name: Publish GitHub Artifact
+name: Publish Github Artifact
 description: >-
   Publish an additive Markdown or HTML Pull Request Artifact (via
   github/gh-pr-artifact) or Issue Artifact (via gh issue artifact). Honors
