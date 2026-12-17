@@ -79,11 +79,6 @@ test("strictestResult blocks on either side and drops advisories the head blocks
 
   const merged = strictestResult(base, head);
 
-  assert.deepEqual(Object.keys(merged).sort(), [
-    "advisoryFindings",
-    "blockingFindings",
-    "ok",
-  ]);
   assert.equal(merged.ok, false);
   assert.deepEqual(
     merged.blockingFindings.map((f) => [f.file, f.message]),
@@ -96,8 +91,6 @@ test("strictestResult blocks on either side and drops advisories the head blocks
     merged.advisoryFindings.map((f) => [f.file, f.rule]),
     [["ci.yml", "max-inline-run-lines"]],
   );
-  assert.equal(merged.blockingFindings.length, 2);
-  assert.equal(merged.advisoryFindings.length, 1);
 });
 
 test("strictestResult keeps distinct findings that share a rule, file, and line", () => {

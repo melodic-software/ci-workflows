@@ -11,7 +11,8 @@ inputs:
   config-path:
     description: >-
       Repository-relative path to `automation.json` or `.github/automation.json`;
-      empty probes the default precedence order.
+      empty probes the default precedence order. At the base branch, a path
+      that is absent there also falls back to that probe order.
     required: false
     default: ''
   mode:
@@ -23,8 +24,8 @@ inputs:
     default: auto
   base-ref:
     description: >-
-      Base branch (name or `refs/heads/<branch>`; defaults to the pull request
-      or merge group base). It supplies the regression baseline and the
+      Base branch: a branch name or `refs/heads/<branch>`, not
+      `origin/<branch>` (defaults to the pull request or merge group base). It supplies the regression baseline and the
       authoritative ratchet settings; empty skips both and uses the working
       tree's settings alone.
     required: false
@@ -46,10 +47,12 @@ outputs:
     value: ${{ steps.run.outputs.outcome }}
   config-source:
     description: >-
-      Where the base ratchet settings came from:
-      `refs/remotes/origin/<branch>:<path>`, with a `(no config file; shipped
-      defaults)` or `(invalid; shipped defaults)` note when it fell back, or
-      `working tree:<path>` when no base branch is set.
+      Where the ratchet settings came from. With a base branch:
+      `refs/remotes/origin/<branch>:<path>`,
+      `refs/remotes/origin/<branch>:<path> (invalid; shipped defaults)`, or
+      `refs/remotes/origin/<branch> (no config file; shipped defaults)`.
+      Without one: `working tree:<path>` or
+      `working tree (no config file; shipped defaults)`.
     value: ${{ steps.run.outputs.config-source }}
 
 runs:
