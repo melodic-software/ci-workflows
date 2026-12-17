@@ -65,17 +65,20 @@ description: >-
 inputs:
   lane:
     description: The lane, lower-case kebab (for example `intake` or `fix-ci`); recorded in the log.
-    required: true
+    required: false
+    default: ""
   role:
     description: >-
       The funding role whose secret the caller passes, lower-case kebab (for
       example `automations`); recorded in the log. It names the secret,
       `<ROLE>_CLAUDE_API_KEY` or `<ROLE>_CLAUDE_CODE_OAUTH_TOKEN` with the
       role upper-snake (`issue-lane` gives `ISSUE_LANE_CLAUDE_API_KEY`).
-    required: true
+    required: false
+    default: ""
   prompt-file:
     description: Path to the prompt file. Never inline head text.
-    required: true
+    required: false
+    default: ""
   require-slash-command:
     description: >-
       A slash command the leg's CLI must list in its init message's
@@ -141,12 +144,14 @@ inputs:
     default: ""
   max-turns:
     description: Positive whole number passed to `--max-turns`.
-    required: true
+    required: false
+    default: ""
   permission-mode:
     description: >-
       `--permission-mode`: default, acceptEdits, plan, auto or dontAsk.
       bypassPermissions is refused. Prompts are always answered `none`.
-    required: true
+    required: false
+    default: ""
   allowed-tools:
     description: Permission rules passed to `--allowedTools`, one per line. Empty passes none.
     required: false
@@ -286,6 +291,19 @@ inputs:
       apply-claude-managed-settings the same value.
     required: false
     default: ""
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret kebab-case lane options.
+      Explicit legacy inputs override values in this object. Secrets (api-key,
+      subscription-token, fallback-token) must be passed as dedicated inputs.
+    required: false
+    default: "{}"
+  payload-file:
+    description: >-
+      Optional path to a JSON file carrying non-secret kebab-case lane options.
+      Explicit legacy inputs and options-json override values in this file.
+    required: false
+    default: ""
 
 outputs:
   lane-class:
@@ -307,11 +325,7 @@ outputs:
       256 MiB, reports `other`. Report this class; do not reclassify execution-file, which
       cannot see the credit-stop or leg-timeout rules. Set after the step
       files are restored, so the leg cannot set it.
-    value: >-
-      ${{ steps.run.outputs.lane-class
-      || (steps.isolation.outcome == 'success' && steps.install.outcome == 'failure' && 'install-failed')
-      || (steps.run.outcome != 'success' && 'other')
-      || '' }}
+    value: ${{ steps.run.outputs.lane-class || steps.classify.outputs.lane-class || '' }}
   handoff:
     description: >-
       `true` when a key leg ended in `credit-stop`, or in `auth` with the
@@ -419,6 +433,8 @@ runs:
         LANE_MANAGED_SETTINGS: /etc/claude-code/managed-settings.json
         LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
         LANE_SANDBOX: ${{ inputs.sandbox }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
       run: node "$GITHUB_ACTION_PATH/lane.cjs" verify-isolation
 
     - name: Prepare the work directory
@@ -434,6 +450,8 @@ runs:
       env:
         LANE_CLI_VERSION_INPUT: ${{ inputs.cli-version }}
         LANE_WORK_DIR: ${{ steps.workdir.outputs.path }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
       run: node "$GITHUB_ACTION_PATH/lane.cjs" install
 
     - name: Run the lane
@@ -469,7 +487,21 @@ runs:
         LANE_WATCHDOG_MAX_WAIT_MS: ${{ inputs.watchdog-max-wait-ms }}
         LANE_LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
         LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
         LANE_CLI_VERSION: ${{ steps.install.outputs.cli-version }}
         LANE_CLI_PATH: ${{ steps.install.outputs.cli-path }}
         LANE_WORK_DIR: ${{ steps.workdir.outputs.path }}
       run: node "$GITHUB_ACTION_PATH/lane.cjs" run
+
+    - name: Classify pre-run failure
+      id: classify
+      if: ${{ always() && steps.run.outputs.lane-class == '' && steps.run.outcome != 'success' }}
+      shell: bash
+      env:
+        ISOLATION_OUTCOME: ${{ steps.isolation.outcome }}
+        INSTALL_OUTCOME: ${{ steps.install.outcome }}
+      run: |
+        cls=other
+        if [[ "$ISOLATION_OUTCOME:$INSTALL_OUTCOME" == success:failure ]]; then cls=install-failed; fi
+        echo "lane-class=$cls" >>"$GITHUB_OUTPUT"

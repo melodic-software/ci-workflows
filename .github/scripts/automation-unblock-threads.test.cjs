@@ -480,7 +480,7 @@ test("threads are closed in a job of their own that has no code and runs no agen
   ]);
   assert.equal(
     job.if,
-    `\${{ always() && !cancelled() && needs.resolve-unblock.outputs.eligible == 'true' && needs.unblock-pr.outputs.outcome == 'success' && needs.unblock-pr.outputs.structured-output-artifact != '' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
+    `\${{ always() && !cancelled() && format('{0}:{1}:{2}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.outcome == 'success', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true:true' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
   );
   assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
 
@@ -510,7 +510,7 @@ test("threads are closed in a job of their own that has no code and runs no agen
   const hasThreads = `${threads} != '' && ${threads} != '[]'`;
   assert.equal(
     step("mint").if,
-    `\${{ ${hasThreads} && inputs.broker-url != '' && inputs.broker-audience != '' }}`,
+    `\${{ ${hasThreads} && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}`,
   );
   assert.equal(step("standards").uses, "$/.github/actions/download-standards");
   assert.equal(step("standards").with, undefined);
@@ -550,10 +550,10 @@ test("the push job only pushes, and the comment hears from the closing job", () 
   assert.ok(!push.includes("threads"));
   assert.ok(!push.includes("context-artifact"));
 
-  const publish = jobs["publish-unblock"];
-  assert.ok(publish.needs.includes("close-threads"));
-  const text = JSON.stringify(publish);
-  assert.ok(!/push-unblock\.outputs\.resolved/u.test(text));
+  const publishCaller = jobs["publish-unblock"];
+  assert.ok(publishCaller.needs.includes("close-threads"));
+  const callerText = JSON.stringify(publishCaller);
+  assert.ok(!/push-unblock\.outputs\.resolved/u.test(callerText));
   const names = [
     "failed-thread-count",
     "resolved-thread-count",
@@ -568,20 +568,33 @@ test("the push job only pushes, and the comment hears from the closing job", () 
       ]),
     ),
   );
-  const read = [...text.matchAll(/needs\.close-threads\.outputs\.([a-z-]+)/gu)];
+  const read = [
+    ...callerText.matchAll(/needs\.close-threads\.outputs\.([a-z-]+)/gu),
+  ];
   assert.deepEqual([...new Set(read.map(([, name]) => name))].sort(), names);
+  assert.ok(
+    publishCaller.with["options-json"].includes(
+      "needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')",
+    ),
+  );
+  const publish = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../workflows/_publish-unblock-result.yml"),
+      "utf8",
+    ),
+  ).jobs["publish-unblock"];
   const envOf = (script) =>
     publish.steps.find((step) => step.with?.script === script).env;
   assert.equal(
     envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
-    `\${{ needs.close-threads.outputs.resolved-threads-json }}`,
+    `\${{ steps.opts.outputs.resolved-threads-json }}`,
   );
   assert.equal(
     envOf("unblock:stage-publish").RESOLVED_THREAD_COUNT,
-    `\${{ needs.close-threads.outputs.resolved-thread-count || '0' }}`,
+    `\${{ steps.opts.outputs.resolved-thread-count || '0' }}`,
   );
   assert.equal(
     publish.steps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
-    `\${{ needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '' }}`,
+    `\${{ steps.opts.outputs.closing-failed }}`,
   );
 });

@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --map 'paths=PATHS=.' \
+    --map 'config=CONFIG=_typos.toml' \
+    --map 'standards-ref=STANDARDS_REF=main' \
+    --map 'exclude=EXCLUDE=' \
+    --map 'hidden=HIDDEN=false' \
+    --map 'format=FORMAT=' \
+    --map 'report-path=REPORT_PATH=' \
+    --map 'annotations=ANNOTATIONS=true')"
+  eval "$_merged_opts"
+fi
 PATHS="${PATHS:-.}"
 CONFIG="${CONFIG:?}"
 EXCLUDE="${EXCLUDE:-}"

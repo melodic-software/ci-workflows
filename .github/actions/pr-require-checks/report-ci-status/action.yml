@@ -79,6 +79,15 @@ inputs:
       (the linkage comment and label), `statuses: write` (the `ci-lanes`
       status) and `actions: write` (the run listing and sibling re-runs).
     default: ${{ github.token }}
+  options-json:
+    description: >-
+      Optional JSON object consolidating non-secret policy inputs
+      (`treat-skipped-as`, `draft`, `exempt-authors`, `enforce-hold-label`,
+      `rerun-contract-only-siblings`, `yield-wait-seconds`, `step-name`,
+      `alias-jobs`). Keys present in `options-json` override legacy inputs
+      during the expand-phase migration; legacy inputs continue to work when
+      `options-json` is omitted.
+    default: '{}'
 
 outputs:
   contract:
@@ -95,6 +104,21 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve report options
+      id: resolve
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
+        DRAFT: ${{ inputs.draft }}
+        EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
+        ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
+        RERUN_CONTRACT_ONLY_SIBLINGS: ${{ inputs.rerun-contract-only-siblings }}
+        YIELD_WAIT_SECONDS: ${{ inputs.yield-wait-seconds }}
+        STEP_NAME: ${{ inputs.step-name }}
+        ALIAS_JOBS: ${{ inputs.alias-jobs }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
+
     - name: Record the contract read time
       id: contract-read
       continue-on-error: true
@@ -107,23 +131,37 @@ runs:
       uses: $/.github/actions/pr-require-checks/check-contract
       with:
         token: ${{ inputs.token }}
-        exempt-authors: ${{ inputs.exempt-authors }}
-        enforce-hold-label: ${{ inputs.enforce-hold-label }}
+        exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
+        enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
 
     - name: Apply the draft policy
       id: draft
       continue-on-error: true
       shell: bash
       env:
-        DRAFT_POLICY: ${{ inputs.draft }}
+        DRAFT_POLICY: ${{ steps.resolve.outputs.draft }}
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         PR_URL: ${{ github.event.pull_request.url }}
         GH_TOKEN: ${{ inputs.token }}
         CONTRACT_ONLY: >-
           ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base)) }}
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
+
+    - name: Build aggregate options
+      id: aggregate-options
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        AGGREGATE_BASE_JSON: ${{ steps.resolve.outputs.aggregate-base-json }}
+        CONTRACT_ONLY: >-
+          ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
+        JOB_STATUS: ${{ job.status }}
+        CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
+        DRAFT_OUTCOME: ${{ steps.draft.outcome }}
+        CONTRACT_READ_AT: ${{ steps.contract-read.outputs.at }}
+      run: bash "$GITHUB_ACTION_PATH/build-aggregate-options.sh"
 
     - name: Aggregate lane results
       if: ${{ !cancelled() }}
@@ -131,19 +169,5 @@ runs:
       with:
         token: ${{ inputs.token }}
         results: ${{ inputs.results }}
-        treat-skipped-as: ${{ inputs.treat-skipped-as }}
-        yield-to-full-run: 'true'
-        carry-forward-wait-seconds: '0'
-        rerun-contract-only-siblings: ${{ inputs.rerun-contract-only-siblings }}
-        rerun-created-after: >-
-          ${{ steps.contract.outcome != 'success' &&
-          steps.contract-read.outputs.at || '' }}
-        step-name: ${{ inputs.step-name }}
-        alias-jobs: ${{ inputs.alias-jobs }}
-        yield-wait-seconds: >-
-          ${{ (job.status == 'failure' || steps.contract.outcome == 'failure' ||
-          steps.draft.outcome == 'failure') &&
-          (github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base))) &&
-          '0' || inputs.yield-wait-seconds }}
+        treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}
+        options-json: ${{ steps.aggregate-options.outputs.options-json }}

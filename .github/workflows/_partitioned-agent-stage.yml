@@ -127,6 +127,10 @@ on:
         description: Optional W3C `traceparent`.
         type: string
         default: ''
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        default: ''
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -179,13 +183,56 @@ permissions:
   contents: read
 
 jobs:
+  resolve-options:
+    name: Resolve Options
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      partition-matrix: ${{ steps.opts.outputs.partition-matrix }}
+      partition-count: ${{ steps.opts.outputs.partition-count }}
+      has-primary-credential: ${{ steps.opts.outputs.has-primary-credential }}
+      use-metered-api-keys: ${{ steps.opts.outputs.use-metered-api-keys }}
+      json-schema-file: ${{ steps.opts.outputs.json-schema-file }}
+      model: ${{ steps.opts.outputs.model }}
+      effort: ${{ steps.opts.outputs.effort }}
+      max-turns: ${{ steps.opts.outputs.max-turns }}
+      harness: ${{ steps.opts.outputs.harness }}
+      provider: ${{ steps.opts.outputs.provider }}
+      adapter-command: ${{ steps.opts.outputs.adapter-command }}
+      permission-mode: ${{ steps.opts.outputs.permission-mode }}
+      tools: ${{ steps.opts.outputs.tools }}
+      allowed-tools: ${{ steps.opts.outputs.allowed-tools }}
+      disallowed-tools: ${{ steps.opts.outputs.disallowed-tools }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      sandbox: ${{ steps.opts.outputs.sandbox }}
+      timeout-minutes: ${{ steps.opts.outputs.timeout-minutes }}
+      trusted-prompts-only: ${{ steps.opts.outputs.trusted-prompts-only }}
+      export-patch: ${{ steps.opts.outputs.export-patch }}
+      context-artifact: ${{ steps.opts.outputs.context-artifact }}
+      cli-version: ${{ steps.opts.outputs.cli-version }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      traceparent: ${{ steps.opts.outputs.traceparent }}
+    steps:
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"partition-count":"1","has-primary-credential":true,"use-metered-api-keys":false,"max-turns":"25","permission-mode":"dontAsk","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","block-outside-reads":false,"sandbox":"true","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"cli-version":"latest","config-path":"automation.json"}'
+
   run-primary:
     name: Run Primary
-    if: ${{ inputs.has-primary-credential }}
+    needs: resolve-options
+    if: ${{ needs.resolve-options.outputs.has-primary-credential == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJSON(inputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(inputs.context-artifact), toJSON(inputs.max-turns))) }}
+      matrix: ${{ fromJSON(needs.resolve-options.outputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.max-turns))) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
@@ -194,32 +241,32 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
-      credential-kind: ${{ inputs.use-metered-api-keys && 'api-key' || 'subscription' }}
+      credential-kind: ${{ needs.resolve-options.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription' }}
       fallback-ready: next-credential
       prompt-file: ${{ inputs.prompt-file }}
-      json-schema-file: ${{ inputs.json-schema-file }}
-      context-artifact: ${{ matrix.partition.artifact || inputs.context-artifact }}
-      context-subdir: ${{ inputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
-      model: ${{ inputs.model }}
-      effort: ${{ inputs.effort }}
-      max-turns: ${{ matrix.partition.max_turns || inputs.max-turns }}
-      permission-mode: ${{ inputs.permission-mode }}
-      tools: ${{ inputs.tools }}
-      allowed-tools: ${{ inputs.allowed-tools }}
-      disallowed-tools: ${{ inputs.disallowed-tools }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      sandbox: ${{ inputs.sandbox }}
-      timeout-minutes: ${{ inputs.timeout-minutes }}
-      export-patch: ${{ inputs.export-patch }}
+      json-schema-file: ${{ needs.resolve-options.outputs.json-schema-file }}
+      context-artifact: ${{ matrix.partition.artifact || needs.resolve-options.outputs.context-artifact }}
+      context-subdir: ${{ needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || '' }}
+      trusted-prompts-only: ${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}
+      model: ${{ needs.resolve-options.outputs.model }}
+      effort: ${{ needs.resolve-options.outputs.effort }}
+      max-turns: ${{ matrix.partition.max_turns || needs.resolve-options.outputs.max-turns }}
+      permission-mode: ${{ needs.resolve-options.outputs.permission-mode }}
+      tools: ${{ needs.resolve-options.outputs.tools }}
+      allowed-tools: ${{ needs.resolve-options.outputs.allowed-tools }}
+      disallowed-tools: ${{ needs.resolve-options.outputs.disallowed-tools }}
+      block-outside-reads: ${{ needs.resolve-options.outputs.block-outside-reads == 'true' }}
+      plugin-dirs: ${{ needs.resolve-options.outputs.plugin-dirs }}
+      sandbox: ${{ needs.resolve-options.outputs.sandbox }}
+      timeout-minutes: ${{ needs.resolve-options.outputs.timeout-minutes }}
+      export-patch: ${{ needs.resolve-options.outputs.export-patch == 'true' }}
       checkout-ref: ${{ inputs.checkout-ref }}
-      cli-version: ${{ inputs.cli-version }}
-      provider: ${{ inputs.provider }}
-      harness: ${{ inputs.harness }}
-      adapter-command: ${{ inputs.adapter-command }}
-      config-path: ${{ inputs.config-path }}
-      traceparent: ${{ inputs.traceparent }}
+      cli-version: ${{ needs.resolve-options.outputs.cli-version }}
+      provider: ${{ needs.resolve-options.outputs.provider }}
+      harness: ${{ needs.resolve-options.outputs.harness }}
+      adapter-command: ${{ needs.resolve-options.outputs.adapter-command }}
+      config-path: ${{ needs.resolve-options.outputs.config-path }}
+      traceparent: ${{ needs.resolve-options.outputs.traceparent }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -230,8 +277,8 @@ jobs:
 
   select-fallback-partitions:
     name: Select Fallback Partitions
-    needs: run-primary
-    if: ${{ always() && !cancelled() && (inputs.provider == '' || inputs.provider == 'claude' || inputs.provider == 'anthropic') && (!inputs.has-primary-credential || inputs.partition-count != '1' || needs.run-primary.outputs.handoff == 'true') }}
+    needs: [resolve-options, run-primary]
+    if: ${{ always() && !cancelled() && contains(',,claude,anthropic,', format(',{0},', needs.resolve-options.outputs.provider)) && format('{0}:{1}:{2}', needs.resolve-options.outputs.has-primary-credential == 'true', needs.resolve-options.outputs.partition-count == '1', needs.run-primary.outputs.handoff == 'true') != 'true:true:false' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -269,9 +316,9 @@ jobs:
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
-          USE_API_KEY: ${{ inputs.use-metered-api-keys }}
-          HAS_PRIMARY_KEY: ${{ inputs.has-primary-credential }}
-          PARTITION_MATRIX: ${{ inputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(inputs.context-artifact), toJSON(inputs.max-turns)) }}
+          USE_API_KEY: ${{ needs.resolve-options.outputs.use-metered-api-keys }}
+          HAS_PRIMARY_KEY: ${{ needs.resolve-options.outputs.has-primary-credential }}
+          PARTITION_MATRIX: ${{ needs.resolve-options.outputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.max-turns)) }}
           OUT_DIR: ${{ runner.temp }}/primary-outputs
           OTEL_DIR: ${{ runner.temp }}/primary-otel
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -280,7 +327,7 @@ jobs:
 
   run-fallback:
     name: Run Fallback
-    needs: [run-primary, select-fallback-partitions]
+    needs: [resolve-options, run-primary, select-fallback-partitions]
     if: ${{ always() && !cancelled() && needs.select-fallback-partitions.outputs.run == 'true' }}
     strategy:
       fail-fast: false
@@ -297,27 +344,27 @@ jobs:
       credential-kind: fallback
       fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || (needs.run-primary.outputs.handoff == 'true' && (needs.run-primary.outputs.handoff-reason || 'limit-stop') || '') }}
       prompt-file: ${{ inputs.prompt-file }}
-      json-schema-file: ${{ inputs.json-schema-file }}
-      context-artifact: ${{ matrix.partition.artifact || inputs.context-artifact }}
-      context-subdir: ${{ inputs.partition-count != '1' && matrix.partition.id || '' }}
-      trusted-prompts-only: ${{ inputs.trusted-prompts-only }}
-      model: ${{ inputs.model }}
-      effort: ${{ inputs.effort }}
-      max-turns: ${{ matrix.partition.max_turns || inputs.max-turns }}
-      permission-mode: ${{ inputs.permission-mode }}
-      tools: ${{ inputs.tools }}
-      allowed-tools: ${{ inputs.allowed-tools }}
-      disallowed-tools: ${{ inputs.disallowed-tools }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      sandbox: ${{ inputs.sandbox }}
-      timeout-minutes: ${{ inputs.timeout-minutes }}
-      export-patch: ${{ inputs.export-patch }}
+      json-schema-file: ${{ needs.resolve-options.outputs.json-schema-file }}
+      context-artifact: ${{ matrix.partition.artifact || needs.resolve-options.outputs.context-artifact }}
+      context-subdir: ${{ needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || '' }}
+      trusted-prompts-only: ${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}
+      model: ${{ needs.resolve-options.outputs.model }}
+      effort: ${{ needs.resolve-options.outputs.effort }}
+      max-turns: ${{ matrix.partition.max_turns || needs.resolve-options.outputs.max-turns }}
+      permission-mode: ${{ needs.resolve-options.outputs.permission-mode }}
+      tools: ${{ needs.resolve-options.outputs.tools }}
+      allowed-tools: ${{ needs.resolve-options.outputs.allowed-tools }}
+      disallowed-tools: ${{ needs.resolve-options.outputs.disallowed-tools }}
+      block-outside-reads: ${{ needs.resolve-options.outputs.block-outside-reads == 'true' }}
+      plugin-dirs: ${{ needs.resolve-options.outputs.plugin-dirs }}
+      sandbox: ${{ needs.resolve-options.outputs.sandbox }}
+      timeout-minutes: ${{ needs.resolve-options.outputs.timeout-minutes }}
+      export-patch: ${{ needs.resolve-options.outputs.export-patch == 'true' }}
       checkout-ref: ${{ inputs.checkout-ref }}
-      cli-version: ${{ inputs.cli-version }}
+      cli-version: ${{ needs.resolve-options.outputs.cli-version }}
       provider: claude
-      config-path: ${{ inputs.config-path }}
-      traceparent: ${{ inputs.traceparent }}
+      config-path: ${{ needs.resolve-options.outputs.config-path }}
+      traceparent: ${{ needs.resolve-options.outputs.traceparent }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

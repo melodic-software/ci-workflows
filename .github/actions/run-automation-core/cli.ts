@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 
 import { writeStepSummary } from "#automation-core";
 import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   ADAPTER_ASYNC_COMMANDS,
   ADAPTER_SYNC_COMMANDS,
@@ -148,36 +149,78 @@ export async function executeCommandAsync(
   return executeCommand(ctx);
 }
 
+const AUTOMATION_CORE_OPTION_SPECS = [
+  {
+    key: "config-path",
+    envVar: "AUTOMATION_CONFIG_PATH",
+    defaultValue: DEFAULT_CONFIG_PATH,
+  },
+  { key: "stage", envVar: "AUTOMATION_STAGE", defaultValue: "" },
+  { key: "prompt-file", envVar: "AUTOMATION_PROMPT_FILE", defaultValue: "" },
+  {
+    key: "json-schema-file",
+    envVar: "AUTOMATION_JSON_SCHEMA_FILE",
+    defaultValue: "",
+  },
+  {
+    key: "allow-workspace-override",
+    envVar: "AUTOMATION_ALLOW_WORKSPACE_OVERRIDE",
+    defaultValue: "true",
+  },
+  {
+    key: "promote-stale-verifiers",
+    envVar: "AUTOMATION_PROMOTE_STALE_VERIFIERS",
+    defaultValue: "false",
+  },
+  { key: "payload-file", envVar: "AUTOMATION_PAYLOAD_FILE", defaultValue: "" },
+  { key: "payload-json", envVar: "AUTOMATION_PAYLOAD_JSON", defaultValue: "" },
+  {
+    key: "write-summary",
+    envVar: "AUTOMATION_WRITE_SUMMARY",
+    defaultValue: "true",
+  },
+  { key: "traceparent", envVar: "AUTOMATION_TRACEPARENT", defaultValue: "" },
+  { key: "entity-kind", envVar: "AUTOMATION_ENTITY_KIND", defaultValue: "" },
+  { key: "entity-id", envVar: "AUTOMATION_ENTITY_ID", defaultValue: "" },
+] as const;
+
+export function resolveAutomationCoreEnv(
+  rawEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string | undefined> {
+  return mergeActionOptions({
+    env: rawEnv,
+    specs: AUTOMATION_CORE_OPTION_SPECS,
+  });
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  const rawPayloadJson = process.env.AUTOMATION_PAYLOAD_JSON ?? "";
+  const env = resolveAutomationCoreEnv(process.env);
+  const rawPayloadJson = env.AUTOMATION_PAYLOAD_JSON ?? "";
   const inlinePayload =
     rawPayloadJson.trim() !== ""
       ? (JSON.parse(rawPayloadJson) as unknown)
       : undefined;
   const result = await executeCommandAsync({
-    command: process.env.AUTOMATION_COMMAND ?? "",
-    workspaceDir: process.env.GITHUB_WORKSPACE || process.cwd(),
-    configPath: process.env.AUTOMATION_CONFIG_PATH || DEFAULT_CONFIG_PATH,
-    stage: process.env.AUTOMATION_STAGE || "",
-    promptFile: process.env.AUTOMATION_PROMPT_FILE || "",
-    jsonSchemaFile: process.env.AUTOMATION_JSON_SCHEMA_FILE || "",
-    allowWorkspaceOverride:
-      process.env.AUTOMATION_ALLOW_WORKSPACE_OVERRIDE !== "false",
-    promoteStaleVerifiers:
-      process.env.AUTOMATION_PROMOTE_STALE_VERIFIERS === "true",
-    payloadFile: process.env.AUTOMATION_PAYLOAD_FILE || "",
-    traceparent: process.env.AUTOMATION_TRACEPARENT || "",
+    command: env.AUTOMATION_COMMAND ?? "",
+    workspaceDir: env.GITHUB_WORKSPACE || process.cwd(),
+    configPath: env.AUTOMATION_CONFIG_PATH || DEFAULT_CONFIG_PATH,
+    stage: env.AUTOMATION_STAGE || "",
+    promptFile: env.AUTOMATION_PROMPT_FILE || "",
+    jsonSchemaFile: env.AUTOMATION_JSON_SCHEMA_FILE || "",
+    allowWorkspaceOverride: env.AUTOMATION_ALLOW_WORKSPACE_OVERRIDE !== "false",
+    promoteStaleVerifiers: env.AUTOMATION_PROMOTE_STALE_VERIFIERS === "true",
+    payloadFile: env.AUTOMATION_PAYLOAD_FILE || "",
+    traceparent: env.AUTOMATION_TRACEPARENT || "",
     ...(inlinePayload !== undefined ? { payload: inlinePayload } : {}),
   });
-  writeOutputs(result.outputs, process.env.GITHUB_OUTPUT);
+  writeOutputs(result.outputs, env.GITHUB_OUTPUT);
   if (
-    (process.env.AUTOMATION_WRITE_SUMMARY !== "false" ||
-      result.alwaysSummarize) &&
+    (env.AUTOMATION_WRITE_SUMMARY !== "false" || result.alwaysSummarize) &&
     result.summaryMarkdown !== ""
   ) {
-    writeStepSummary(result.summaryMarkdown, process.env.GITHUB_STEP_SUMMARY);
+    writeStepSummary(result.summaryMarkdown, env.GITHUB_STEP_SUMMARY);
   }
 }

@@ -147,6 +147,37 @@ test("install.sh verifies checksums, provenance, and binary version before emitt
   });
   assert.equal(wrongVersion.status, 2);
   assert.match(wrongVersion.log, /Expected OSV-Scanner 2\.5\.1/u);
+
+  const binaryBody = "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
+  const provenanceBody = '{"predicateType":"slsa"}\n';
+  const verifierBody = "#!/usr/bin/env bash\nexit 0\n";
+  const fromOptions = runInstall({
+    binaryBody,
+    provenanceBody,
+    verifierBody,
+    env: {
+      OSV_VERSION: "",
+      OSV_ASSET: "",
+      OSV_SHA256: "",
+      OSV_PROVENANCE_SHA256: "",
+      SLSA_VERIFIER_VERSION: "",
+      SLSA_VERIFIER_SHA256: "",
+      OPTIONS_JSON: JSON.stringify({
+        "osv-version": "2.5.1",
+        "osv-asset": "osv-scanner_linux_amd64",
+        "osv-sha256": sha256(binaryBody),
+        "osv-provenance-sha256": sha256(provenanceBody),
+        "slsa-verifier-version": "2.7.1",
+        "slsa-verifier-sha256": sha256(verifierBody),
+      }),
+    },
+  });
+  assert.equal(fromOptions.status, 0, fromOptions.log);
+  assert.match(fromOptions.output, /^binary=.+\/osv-scanner_linux_amd64$/mu);
+
+  const badOptions = runInstall({ env: { OPTIONS_JSON: "{bad" } });
+  assert.equal(badOptions.status, 2);
+  assert.match(badOptions.log, /options-json must be a JSON object/u);
 });
 
 test("scan.sh enforces workflow-owned output flags and forwards allow-no-lockfiles", () => {

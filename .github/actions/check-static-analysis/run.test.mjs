@@ -837,6 +837,45 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     assert.match(probeText, /^needs-uv=false$/mu);
     assert.match(probeText, /^needs-golangci=false$/mu);
     assert.match(probeText, /^needs-hadolint=false$/mu);
+
+    const overrideOut = path.join(dir, "probe-override");
+    fs.writeFileSync(overrideOut, "", "utf8");
+    execFileSync("bash", [probeScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+        GITHUB_OUTPUT: overrideOut,
+        TOOLS_LIST: "ty,hadolint,yamllint,tombi",
+        CONFIG_PATH: "automation.json",
+        OPTIONS_JSON: JSON.stringify({
+          "ty-enabled": "true",
+          "hadolint-enabled": "false",
+          "yamllint-enabled": "false",
+          "tombi-enabled": "false",
+        }),
+      },
+    });
+    const overrideText = fs.readFileSync(overrideOut, "utf8");
+    assert.match(overrideText, /^needs-standards=true$/mu);
+
+    const cliOut = path.join(dir, "cli-out");
+    fs.writeFileSync(cliOut, "", "utf8");
+    const runScript = path.join(import.meta.dirname, "run.mjs");
+    execFileSync(process.execPath, [runScript], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        STATIC_ANALYSIS_TOOL: "ty",
+        ROOT_DIR: dir,
+        CONFIG_PATH: "automation.json",
+        GITHUB_OUTPUT: cliOut,
+        OPTIONS_JSON: JSON.stringify({ "ty-enabled": "true" }),
+      },
+    });
+    const cliText = fs.readFileSync(cliOut, "utf8");
+    assert.match(cliText, /^ty-outcome=success$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

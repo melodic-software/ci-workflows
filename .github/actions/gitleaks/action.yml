@@ -66,6 +66,12 @@ inputs:
       SHA-256 of the linux_x64 .tar.gz release asset for `version`. Change
       together with `version`.
     default: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (path, scan-mode,
+      log-opts, config, standards-ref, report-format, report-path, redact).
+      Explicit legacy inputs override values in this object.
+    default: '{}'
 
 runs:
   using: composite
@@ -98,8 +104,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/gitleaks
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # A schedule run has no webhook payload, but its ref is always the default branch:
-    # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
     - name: Save gitleaks release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -109,6 +113,11 @@ runs:
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/gitleaks
         key: ${{ steps.gitleaks-cache.outputs.cache-primary-key }}
+
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
     - name: Scan for secrets
       shell: bash
@@ -123,4 +132,5 @@ runs:
         REPORT_FORMAT: ${{ inputs.report-format }}
         REPORT_PATH: ${{ inputs.report-path }}
         REDACT: ${{ inputs.redact }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/scan.sh"

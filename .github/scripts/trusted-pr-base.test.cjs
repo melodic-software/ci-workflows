@@ -90,7 +90,7 @@ test("trusted PR base needs PR metadata", async () => {
 });
 
 test("review context job stages the owner threat model right after partitioning, without a second checkout", () => {
-  const steps = readWorkflow("review-pull-request.yml").jobs[
+  const steps = readWorkflow("_resolve-pr-context.yml").jobs[
     "resolve-pr-context"
   ].steps;
   const at = (name) => steps.findIndex((s) => s.name === name);
@@ -104,7 +104,7 @@ test("review context job stages the owner threat model right after partitioning,
   assert.equal(partition.id, "partition");
   assert.equal(partition.uses, "$/.github/actions/collect-pr-review-context");
   for (const [key, expr] of [
-    ["config-path", "inputs.config-path"],
+    ["config-path", "steps.opts.outputs.config-path"],
     ["head-sha", "steps.validate.outputs.head-sha"],
     [
       "stage-owner-threat-model",

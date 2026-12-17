@@ -103,6 +103,14 @@ inputs:
       repositories. Never exposed to the checker step.
     required: false
     default: ${{ github.token }}
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case static-analysis options (tool,
+      tools, mode, per-tool enabled/mode flags, biome-include-plugins,
+      ratchet-config, base-ref). Explicit legacy inputs override values in this
+      object. Secrets such as token must be passed as dedicated inputs.
+    required: false
+    default: '{}'
 
 outputs:
   osv-scanner-outcome:
@@ -151,11 +159,18 @@ runs:
       shell: bash
       env:
         TOOLS_LIST: ${{ inputs.tools || inputs.tool }}
+        STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
+        STATIC_ANALYSIS_TOOLS: ${{ inputs.tools }}
+        OSV_SCANNER_ENABLED: ${{ inputs.osv-scanner-enabled }}
         BIOME_ENABLED: ${{ inputs.biome-enabled }}
         RUFF_ENABLED: ${{ inputs.ruff-enabled }}
+        KNIP_ENABLED: ${{ inputs.knip-enabled }}
         VULTURE_ENABLED: ${{ inputs.vulture-enabled }}
         AST_GREP_ENABLED: ${{ inputs.ast-grep-enabled }}
         GOLANGCI_ENABLED: ${{ inputs.golangci-enabled }}
+        BASE_REF: ${{ inputs.base-ref }}
+        OPT_DEFAULT_BASE_REF: ${{ github.base_ref }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/probe-tools.sh"
 
     - name: Resolve standards checkout for shared linter configs
@@ -180,10 +195,10 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/install-hadolint.sh"
 
     - name: Fetch PR base ref for ratchet comparison
-      if: ${{ inputs.base-ref != '' }}
+      if: ${{ steps.probe.outputs.base-ref != '' }}
       shell: bash
       env:
-        BASE_REF: ${{ inputs.base-ref }}
+        BASE_REF: ${{ steps.probe.outputs.base-ref }}
         GIT_TOKEN: ${{ inputs.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
@@ -212,13 +227,9 @@ runs:
         INCLUDE_PLUGINS: ${{ (inputs.biome-include-plugins != 'false' && inputs.include-plugins != 'false') && 'true' || 'false' }}
         RATCHET_CONFIG: ${{ inputs.ratchet-config }}
         BASE_REF: ${{ inputs.base-ref }}
+        OPT_DEFAULT_BASE_REF: ${{ github.base_ref }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         STATIC_ANALYSIS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
-      run: |
-        set -euo pipefail
-        if [[ -n "$STATIC_ANALYSIS_TOOLS" ]]; then
-          node "$GITHUB_ACTION_PATH/run.mjs" "--tools=${STATIC_ANALYSIS_TOOLS}"
-        else
-          node "$GITHUB_ACTION_PATH/run.mjs"
-        fi
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

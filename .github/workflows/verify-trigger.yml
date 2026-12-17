@@ -69,6 +69,11 @@ on:
         type: string
         required: false
         default: automation.json
+      options-json:
+        description: Optional JSON object carrying kebab-case trigger and switch options.
+        type: string
+        required: false
+        default: "{}"
       traceparent:
         description: Optional W3C `traceparent` propagated from the caller.
         type: string
@@ -125,6 +130,10 @@ jobs:
       - name: Check trusted trigger
         id: gate
         uses: $/.github/actions/check-trusted-trigger
+        env:
+          AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
+          VERIFY_TRIGGER_SWITCH_NAME: ${{ inputs.switch-name }}
+          VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE: ${{ inputs.switch-expected-value }}
         with:
           standards-path: ${{ steps.standards.outputs.path }}
           require-pr: "false"
@@ -141,6 +150,7 @@ jobs:
           allow-schedule: ${{ inputs.allow-schedule && 'true' || 'false' }}
           ref: ${{ github.ref }}
           sha: ${{ github.sha }}
+          options-json: ${{ inputs.options-json }}
 
       - name: Evaluate automation switches
         id: switches
@@ -150,9 +160,9 @@ jobs:
           gate-reason: ${{ steps.gate.outputs.reason }}
           org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
           repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
-          switch-name: ${{ inputs.switch-name }}
-          switch-value: ${{ vars[inputs.switch-name] }}
-          switch-expected-value: ${{ inputs.switch-expected-value }}
+          switch-name: ${{ steps.gate.outputs.switch-name || inputs.switch-name }}
+          switch-value: ${{ vars[steps.gate.outputs.switch-name || inputs.switch-name] }}
+          switch-expected-value: ${{ steps.gate.outputs.switch-expected-value || inputs.switch-expected-value }}
 
       - name: Report API budget
         if: ${{ always() }}

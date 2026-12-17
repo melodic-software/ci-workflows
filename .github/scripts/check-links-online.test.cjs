@@ -25,6 +25,20 @@ const reportActionDir = path.join(
   "report-online-links",
 );
 const reportScript = path.join(reportActionDir, "write-report.sh");
+const resolveConfigScript = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "resolve-lychee-config",
+  "resolve.ts",
+);
+const collectDeadLinksScript = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "collect-dead-links",
+  "collect.ts",
+);
 
 const source = fs.readFileSync(
   path.join(__dirname, "..", "workflows", "check-links-online.yml"),
@@ -113,7 +127,8 @@ function runConfig(configInput, { withFile }) {
   const outputPath = path.join(directory, "output");
   if (withFile) fs.writeFileSync(path.join(directory, configInput), "");
   fs.writeFileSync(outputPath, "");
-  const result = spawnSync("bash", ["-c", config.run], {
+  assert.equal(config.uses, "$/.github/actions/resolve-lychee-config");
+  const result = spawnSync(process.execPath, [resolveConfigScript], {
     cwd: directory,
     env: { ...process.env, CONFIG: configInput, GITHUB_OUTPUT: outputPath },
     encoding: "utf8",
@@ -386,13 +401,14 @@ function runDead(reportBody) {
   const outputPath = path.join(directory, "output.txt");
   fs.writeFileSync(reportPath, reportBody);
   fs.writeFileSync(outputPath, "");
-  const result = spawnSync("bash", ["-c", dead.run], {
+  assert.equal(dead.uses, "$/.github/actions/collect-dead-links");
+  const result = spawnSync(process.execPath, [collectDeadLinksScript], {
     encoding: "utf8",
     env: {
       ...process.env,
       REPORT: reportPath,
       DEAD_LINKS: deadPath,
-      ARTIFACT: dead.env.ARTIFACT,
+      ARTIFACT: dead.with.artifact,
       GITHUB_OUTPUT: outputPath,
     },
   });
@@ -422,9 +438,9 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
   assert.equal(upload.with["retention-days"], 3);
-  assert.equal(dead.env.REPORT, lychee.with.output);
+  assert.equal(dead.with.report, lychee.with.output);
   assert.equal(
-    path.basename(dead.env.DEAD_LINKS),
+    path.basename(dead.with["dead-links"]),
     path.basename(upload.with.path),
   );
 });

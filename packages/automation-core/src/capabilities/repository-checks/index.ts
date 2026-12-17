@@ -97,3 +97,8 @@ export {
   type WorkflowStructuralFinding,
 } from "./workflow-ast-scanner.ts";
 export { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
+export {
+  evaluateActionShaPins,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+} from "./workflow-policy-scanners.ts";

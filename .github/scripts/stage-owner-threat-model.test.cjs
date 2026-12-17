@@ -332,7 +332,7 @@ test("a head-planted partition owner threat model never beats the trusted copy",
 });
 
 test("review context job checks out the base commit the PR targets", () => {
-  const checkout = readWorkflow("review-pull-request.yml").jobs[
+  const checkout = readWorkflow("_resolve-pr-context.yml").jobs[
     "resolve-pr-context"
   ].steps.find((s) => s.name === "Check out trusted base branch");
   assert.equal(

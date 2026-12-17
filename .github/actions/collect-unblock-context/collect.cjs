@@ -279,10 +279,42 @@ function inferPipelineOutcome({
   return reviewFindings.length > 0 ? "hold" : "pass";
 }
 
+function resolveCollectEnv(env) {
+  const merged = { ...env };
+  const raw = String(env.OPTIONS_JSON || "").trim();
+  if (!raw) return merged;
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("OPTIONS_JSON must be a JSON object");
+  }
+  const map = [
+    ["unblock-enabled", "UNBLOCK_ENABLED"],
+    ["reviewers-trusted-bots", "REVIEWERS_TRUSTED_BOTS"],
+    ["max-rounds", "MAX_ROUNDS"],
+    ["pipeline-outcome", "INPUT_PIPELINE_OUTCOME"],
+    ["trigger-event", "TRIGGER_EVENT"],
+  ];
+  for (const [optKey, envKey] of map) {
+    if (
+      (merged[envKey] === undefined || merged[envKey] === "") &&
+      Object.hasOwn(parsed, optKey) &&
+      parsed[optKey] !== undefined &&
+      parsed[optKey] !== null
+    ) {
+      merged[envKey] =
+        typeof parsed[optKey] === "string"
+          ? parsed[optKey]
+          : JSON.stringify(parsed[optKey]);
+    }
+  }
+  return merged;
+}
+
 async function collectUnblockContext({ github, context, core, env }) {
-  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
-  const maxRounds = Number.parseInt(env.MAX_ROUNDS || "3", 10);
-  const payloadFile = env.EVAL_PAYLOAD_FILE;
+  const effectiveEnv = resolveCollectEnv(env);
+  const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
+  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
+  const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
 
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
     fs.writeFileSync(
@@ -309,7 +341,9 @@ async function collectUnblockContext({ github, context, core, env }) {
   core.setOutput("head-ref", headRef);
   core.setOutput("base-ref", baseRef);
 
-  const configuredBots = parseConfiguredBots(env.REVIEWERS_TRUSTED_BOTS);
+  const configuredBots = parseConfiguredBots(
+    effectiveEnv.REVIEWERS_TRUSTED_BOTS,
+  );
   const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
 
   const allComments = await github.paginate(github.rest.issues.listComments, {
@@ -347,7 +381,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   }
 
   const pipelineOutcome = inferPipelineOutcome({
-    inputPipelineOutcome: env.INPUT_PIPELINE_OUTCOME,
+    inputPipelineOutcome: effectiveEnv.INPUT_PIPELINE_OUTCOME,
     failingChecks,
     reviewFindings,
   });
@@ -355,14 +389,14 @@ async function collectUnblockContext({ github, context, core, env }) {
   fs.writeFileSync(
     payloadFile,
     JSON.stringify({
-      unblockEnabled: env.UNBLOCK_ENABLED === "true",
+      unblockEnabled: effectiveEnv.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
       pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       headSha,
       headRef,
       baseRef,
-      triggerEvent: env.TRIGGER_EVENT || "",
+      triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       prState: pr?.state || "",
       isDraft: Boolean(pr?.isDraft),
       isCrossRepository: Boolean(pr?.isCrossRepository),

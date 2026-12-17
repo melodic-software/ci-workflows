@@ -2,8 +2,15 @@
 set -euo pipefail
 
 action_dir="$(dirname "${BASH_SOURCE[0]}")"
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _merged_opts="$(node "$action_dir/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map "base-ref=BASE_REF=${OPT_DEFAULT_BASE_REF:-}")"
+  eval "$_merged_opts"
+fi
 effective="$(
-  STATIC_ANALYSIS_TOOLS="${TOOLS_LIST:-}" \
+  STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-}" \
+    STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-${TOOLS_LIST:-}}" \
     STATIC_ANALYSIS_ENABLED_OSV_SCANNER="${OSV_SCANNER_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_BIOME="${BIOME_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_RUFF="${RUFF_ENABLED:-true}" \
@@ -15,6 +22,7 @@ effective="$(
     STATIC_ANALYSIS_ENABLED_HADOLINT="${HADOLINT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_YAMLLINT="${YAMLLINT_ENABLED:-true}" \
     STATIC_ANALYSIS_ENABLED_TOMBI="${TOMBI_ENABLED:-true}" \
+    OPTIONS_JSON="${OPTIONS_JSON:-}" \
     node "$action_dir/run.mjs" --resolve-active
 )"
 tools=",${effective},"
@@ -72,4 +80,5 @@ fi
   echo "needs-uv=${needs_uv}"
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
+  echo "base-ref=${BASE_REF:-}"
 } >>"${GITHUB_OUTPUT:?}"

@@ -79,8 +79,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # A schedule run has no webhook payload, but its ref is always the default branch:
-    # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
     - name: Save editorconfig-checker release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -99,15 +97,4 @@ runs:
         STANDARDS_REF: ${{ inputs.standards-ref }}
         EXCLUDE: ${{ inputs.exclude }}
         FORMAT: ${{ inputs.format }}
-      run: |
-        set -euo pipefail
-        source "$GITHUB_ACTION_PATH/../download-standards/lib.sh"
-        CONFIG="$(standards_config "$CONFIG" .editorconfig-checker.json .editorconfig-checker.json)"
-        args=(-config "$CONFIG")
-        if [[ -n "${EXCLUDE// }" ]]; then args+=(-exclude "$EXCLUDE"); fi
-        if [[ -n "${FORMAT// }" ]]; then args+=(-format "$FORMAT"); fi
-        # -d '' takes the whole value so a multi-line input still splits; read hits
-        # EOF without finding that delimiter, hence the `|| true`.
-        paths=()
-        read -r -d '' -a paths <<<"$PATHS" || true
-        editorconfig-checker "${args[@]}" "${paths[@]}"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

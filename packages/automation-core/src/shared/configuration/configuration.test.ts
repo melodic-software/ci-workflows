@@ -634,3 +634,64 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
     /checks\.staticAnalysis\.tools\.not-a-tool/u,
   );
 });
+
+test("checks.runChecks parses check toggles, globs, modes, and rejects invalid keys or modes", () => {
+  const configured = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      runChecks: {
+        markdownGlobs: ["**/*.md", "dot_claude/CLAUDE.md.tmpl"],
+        shellGlobs: ["dot_bashrc"],
+        commentLint: false,
+        checkJsonschema: true,
+        checkJsonschemaFiles: "automation.json",
+        policyRatchets: true,
+        policyRatchetsMode: "enforcing",
+        maxFileLines: true,
+        maxFileLinesStrictRatchet: true,
+        yamlfmt: true,
+        ty: false,
+        hadolint: true,
+        hadolintMode: "advisory",
+        yamllint: true,
+        tombi: false,
+      },
+    },
+  });
+  assert.deepEqual(configured.checks.runChecks?.markdownGlobs, [
+    "**/*.md",
+    "dot_claude/CLAUDE.md.tmpl",
+  ]);
+  assert.deepEqual(configured.checks.runChecks?.shellGlobs, ["dot_bashrc"]);
+  assert.equal(configured.checks.runChecks?.commentLint, false);
+  assert.equal(configured.checks.runChecks?.yamlfmt, true);
+  assert.equal(configured.checks.runChecks?.ty, false);
+  assert.equal(configured.checks.runChecks?.hadolintMode, "advisory");
+  assert.equal(configured.checks.runChecks?.tombi, false);
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            tyMode: "invalid-mode",
+          },
+        },
+      }),
+    /checks\.runChecks\.tyMode/u,
+  );
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            unknownKnob: true,
+          },
+        },
+      }),
+    /checks\.runChecks\.unknownKnob/u,
+  );
+});

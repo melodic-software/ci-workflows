@@ -98,12 +98,19 @@ test("batch helpers validate steps, build child context, and merge non-result ou
     {
       id: "b",
       command: "resolve-prompt",
-      outputs: { "result-json": "{}", "resolved-prompt-file": "/p.md" },
+      outputs: {
+        "result-json": "{}",
+        model: "claude-sonnet",
+        "resolved-prompt-file": "/p.md",
+      },
       summaryMarkdown: "",
     },
   ]);
-  assert.equal(finalized.outputs.model, "claude-opus");
+  assert.equal(finalized.outputs.model, "claude-sonnet");
+  assert.equal(finalized.outputs["a-model"], "claude-opus");
+  assert.equal(finalized.outputs["b-model"], "claude-sonnet");
   assert.equal(finalized.outputs["resolved-prompt-file"], "/p.md");
+  assert.equal(finalized.outputs["b-resolved-prompt-file"], "/p.md");
   assert.match(finalized.summaryMarkdown, /^### A\n$/);
 });
 

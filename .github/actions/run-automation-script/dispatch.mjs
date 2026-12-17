@@ -5,8 +5,10 @@ import {
 } from "../../scripts/automation-architecture-ops.mjs";
 import { compensateInvestigationTracker } from "../../scripts/automation-investigation-failure.mjs";
 import {
+  checkOpenDependabotPrs,
   emitInvestigationEvents,
   postInvestigationComment,
+  pruneInvestigationBranch,
   stageInvestigationContext,
   stageInvestigationFiles,
 } from "../../scripts/automation-investigation-ops.mjs";
@@ -58,10 +60,12 @@ export const OPERATIONS = Object.freeze({
   "admission:fetch-state": fetchAdmissionState,
   "architecture:fetch-open-issues": fetchOpenArchitectureIssues,
   "architecture:publish-proposals": publishArchitectureProposals,
+  "dependabot:check-open-prs": checkOpenDependabotPrs,
   "investigation:compensate": compensateInvestigationTracker,
   "investigation:emit-events": emitInvestigationEvents,
   "investigation:post-comment": postInvestigationComment,
   "investigation:precheck-fetch": fetchPrecheckContext,
+  "investigation:prune-branch": pruneInvestigationBranch,
   "investigation:stage-context": stageInvestigationContext,
   "investigation:stage-files": stageInvestigationFiles,
   "mutation:publish-report": publishMutationReport,

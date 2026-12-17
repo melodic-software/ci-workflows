@@ -84,6 +84,11 @@ for repository in $repositories; do
       config="$merged"
     fi
   fi
+  if [[ -f "$checkout/.github/zizmor-local.yaml" ]]; then
+    merged_local="$work/${repository//\//_}-merged-local-zizmor.yml"
+    node "$here/../resolve-zizmor-config/merge-config.mjs" --base "$config" --overlay "$checkout/.github/zizmor-local.yaml" --output "$merged_local"
+    config="$merged_local"
+  fi
   echo "zizmor config: ${config#"$work"/}"
   status=0
   (cd "$checkout" && ZIZMOR="$ZIZMOR" VERSION="$VERSION" PATHS="$paths" FAIL_ON_SEVERITY="$threshold" \

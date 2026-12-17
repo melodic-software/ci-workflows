@@ -13,17 +13,8 @@ inputs:
   token:
     description: Target-scoped GitHub App token with contents, pull-requests and workflows write.
     required: true
-  path:
-    description: Target checkout whose object store holds the prepared tree's blobs.
-    required: true
-  owner:
-    description: Target repository owner login.
-    required: true
-  repo:
-    description: Target repository name.
-    required: true
-  branch:
-    description: Sync branch name on the target repository.
+  repository:
+    description: Target repository in `owner/repo` form.
     required: true
   base-sha:
     description: Commit SHA of the target repository default branch head the sync commit builds on.
@@ -37,16 +28,14 @@ inputs:
   commit-message:
     description: Message of the sync commit.
     required: true
-  title:
-    description: Pull request title.
+  options-json:
+    description: >-
+      JSON object of pull request publishing options: `branch` (required),
+      `title` (required), optional `labels` (comma- or newline-separated),
+      optional `path` (defaults to `.target` under the workspace), and
+      optional `body-path` (defaults to `.standards-sync-pr-body.md` under the
+      workspace).
     required: true
-  body-path:
-    description: Path to the pull request body Markdown file.
-    required: true
-  labels:
-    description: Comma- or newline-separated labels to add to the pull request.
-    required: false
-    default: ''
 
 outputs:
   pull-request-number:
@@ -75,15 +64,12 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         BASE_SHA: ${{ inputs.base-sha }}
         BASE_TREE: ${{ inputs.base-tree }}
-        BODY_PATH: ${{ inputs.body-path }}
-        BRANCH: ${{ inputs.branch }}
         COMMIT_MESSAGE: ${{ inputs.commit-message }}
-        LABELS: ${{ inputs.labels }}
-        OWNER: ${{ inputs.owner }}
+        DEFAULT_BODY_PATH: ${{ github.workspace }}/.standards-sync-pr-body.md
+        DEFAULT_TARGET_PATH: ${{ github.workspace }}/.target
+        OPTIONS_JSON: ${{ inputs.options-json }}
         PREPARED_TREE: ${{ inputs.prepared-tree }}
-        REPO: ${{ inputs.repo }}
-        TARGET_PATH: ${{ inputs.path }}
-        TITLE: ${{ inputs.title }}
+        REPOSITORY: ${{ inputs.repository }}
       with:
         github-token: ${{ inputs.token }}
         retries: 3

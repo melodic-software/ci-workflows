@@ -44,16 +44,16 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   const unblockDoc = readWorkflow("unblock-pull-request.yml").doc;
   assert.equal(
     unblockDoc.jobs["unblock-pr"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
+    `\${{ needs.resolve-unblock.outputs.config-path }}`,
   );
   const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
   assert.equal(
     stageDoc.jobs["run-primary"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
+    `\${{ needs.resolve-options.outputs.config-path }}`,
   );
   assert.equal(
     stageDoc.jobs["run-fallback"]?.with?.["config-path"],
-    `\${{ inputs.config-path }}`,
+    `\${{ needs.resolve-options.outputs.config-path }}`,
   );
 
   const readScript = (n) =>

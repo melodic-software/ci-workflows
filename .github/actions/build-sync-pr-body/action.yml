@@ -14,9 +14,6 @@ inputs:
   manifest:
     description: Repository-relative sync manifest path inside .standards-src.
     required: true
-  pr-body:
-    description: Output path where the rendered pull request body Markdown is written.
-    required: true
   refs:
     description: Optional comma- or newline-separated issue references to emit as Refs lines.
     required: false
@@ -42,7 +39,7 @@ runs:
       env:
         LOCK_ADVANCES: ${{ inputs.lock-advances }}
         MANIFEST: ${{ inputs.manifest }}
-        PR_BODY: ${{ inputs.pr-body }}
+        PR_BODY: ${{ github.workspace }}/.standards-sync-pr-body.md
         REFS: ${{ inputs.refs }}
         STANDARDS_REF: ${{ inputs.standards-ref }}
         STANDARDS_SHA: ${{ inputs.standards-sha }}

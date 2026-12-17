@@ -13,6 +13,7 @@ case "$AUTOMATION_SCRIPT" in
     exec bash "$here/../../scripts/$AUTOMATION_SCRIPT"
     ;;
   stage-workflow-payload:checks-outcome-payload | \
+    stage-workflow-payload:yamlfmt-opt-in | \
     stage-workflow-payload:work-push-payload | \
     stage-workflow-payload:investigation-push-payload | \
     stage-workflow-payload:simplify-gate-payload | \
@@ -23,7 +24,6 @@ case "$AUTOMATION_SCRIPT" in
     stage-workflow-payload:diff-select-paths | \
     stage-workflow-payload:pr-partition-payload | \
     stage-workflow-payload:pr-overlap-payload | \
-    stage-workflow-payload:standards-opt-in | \
     stage-workflow-payload:owner-threat-model | \
     stage-workflow-payload:dependabot-tier-payload | \
     stage-workflow-payload:pr-plan-stages | \

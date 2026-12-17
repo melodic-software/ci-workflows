@@ -5,6 +5,64 @@ const path = require("node:path");
 
 const apiBudget = require("../report-api-budget/api-budget.cjs");
 const { resolveMergeGroup } = require("./merge-group.cjs");
+const { writePullPaths } = require("./pull-files.cjs");
+const verifySyncCommits = require("./sync-commits.cjs");
+
+async function runDependabotModeStep({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  apiBudget.watch(github, env.BUDGET_TOKEN);
+  const mode = await verifySyncCommits.dependabotMode({
+    github,
+    core,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pullNumber: context.payload.pull_request.number,
+    headSha: env.HEAD_SHA,
+  });
+  core.setOutput("mode", mode);
+  core.info(`managed-files-guard mode: ${mode}`);
+  return mode;
+}
+
+async function runVerifySyncCommitsStep({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  apiBudget.watch(github, env.BUDGET_TOKEN);
+  await verifySyncCommits({
+    github,
+    core,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pullNumber: context.payload.pull_request.number,
+    headSha: env.HEAD_SHA,
+  });
+}
+
+async function runWritePullPathsStep({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  apiBudget.watch(github, env.BUDGET_TOKEN);
+  const file = await writePullPaths({
+    github,
+    core,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    pullNumber: context.payload.pull_request.number,
+    dir: fs.mkdtempSync(path.join(env.RUNNER_TEMP, "managed-files-guard-")),
+  });
+  core.setOutput("paths-file", file);
+  return file;
+}
 
 async function runMergeGroupStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
@@ -32,5 +90,8 @@ async function runMergeGroupStep({ github, context, core, env = process.env }) {
 }
 
 module.exports = {
+  runDependabotModeStep,
   runMergeGroupStep,
+  runVerifySyncCommitsStep,
+  runWritePullPathsStep,
 };

@@ -1,0 +1,336 @@
+name: PR Test Contracts
+
+on:
+  workflow_call:
+    inputs:
+      skipped:
+        description: Comma-wrapped skipped lane identifiers from detect-changes.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test-contracts:
+    name: Test Contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          lfs: true
+          persist-credentials: false
+      - name: Analyze PowerShell
+        if: ${{ !contains(inputs.skipped, ',powershell,') }}
+        uses: $/.github/actions/psscriptanalyzer
+      - name: Analyze composite action PowerShell
+        if: ${{ !contains(inputs.skipped, ',powershell,') }}
+        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.ps1
+      - name: Prove a broken composite pwsh block fails
+        if: ${{ !contains(inputs.skipped, ',powershell,') }}
+        run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
+      - name: Resolve heading citations
+        if: ${{ !contains(inputs.skipped, ',reference-integrity,') }}
+        uses: $/.github/actions/check-markdown-references
+        with:
+          globs: fixtures/reference-integrity/*.md
+      - name: Lint and format-check Python
+        if: ${{ !contains(inputs.skipped, ',python,') }}
+        uses: $/.github/actions/ruff
+        with:
+          paths: fixtures/python/good
+          config: fixtures/python/good/ruff.toml
+      - name: Type-check Python
+        if: ${{ !contains(inputs.skipped, ',python,') }}
+        uses: $/.github/actions/pyright
+        with:
+          config: fixtures/python/good/pyrightconfig.json
+      - name: Lint and format-check JS/TS fixture
+        if: ${{ !contains(inputs.skipped, ',typescript,') }}
+        uses: $/.github/actions/biome
+        with:
+          paths: fixtures/typescript/good
+          config: fixtures/typescript/good/biome.json
+      - name: Lint and format-check repo scripts, actions, prompts, and packages
+        if: ${{ !contains(inputs.skipped, ',typescript,') }}
+        uses: $/.github/actions/biome
+        with:
+          paths: .github/scripts .github/actions packages/automation-core
+      - name: Build .NET contract fixture
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        uses: $/.github/actions/dotnet-build
+        with:
+          project: fixtures/dotnet/good/good.csproj
+      - name: Verify .NET whitespace
+        if: ${{ !contains(inputs.skipped, ',dotnet,') }}
+        uses: $/.github/actions/dotnet-format
+        with:
+          project: fixtures/dotnet/good/good.csproj
+      - name: Lint workflows
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        uses: $/.github/actions/actionlint
+      - name: Verify the actionlint pin's build attestation
+        if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-actionlint-attestation.sh
+      - name: Prove a tampered source digest fails attestation
+        if: ${{ !contains(inputs.skipped, ',actionlint,') && !contains(inputs.skipped, ',actionlint-pin,') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/verify-actionlint-attestation.test.sh
+      - name: Prove embedded scripts are checked by ShellCheck
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: |
+          bash .github/actions/setup-pinned-node/ensure-node.sh
+          node .github/scripts/verify-actionlint-shellcheck.ts
+      - name: Lint composite action shell
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: bash .github/scripts/composite-run-shellcheck.sh
+      - name: Prove a broken composite shell block fails
+        if: ${{ !contains(inputs.skipped, ',actionlint,') }}
+        run: bash .github/scripts/composite-run-shellcheck.test.sh
+      - name: Reject action.yaml metadata (action.yml is enforced exclusively)
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-action-filename
+      - name: Validate workflows
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          schemafile: https://raw.githubusercontent.com/SchemaStore/schemastore/8324c4fe6ccf1698c05d053e8b9d4c4a08c23a1f/src/schemas/json/github-workflow.json
+          files: .github/workflows/*.yml
+      - name: Validate composite actions
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          builtin-schema: vendor.github-actions
+          files: .github/actions/*/action.yml .github/actions/*/*/action.yml
+      - name: Validate automation config
+        if: ${{ !contains(inputs.skipped, ',jsonschema,') }}
+        uses: $/.github/actions/check-jsonschema
+        with:
+          schemafile: schemas/v1/automation.schema.json
+          files: automation.json
+      - name: Check workflow and action naming
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
+      - name: Run a misnamed workflow fixture in enforcing mode
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        id: bad-enforcing
+        continue-on-error: true
+        uses: $/.github/actions/check-workflow-naming
+        with:
+          root: fixtures/workflow-naming/bad
+          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
+      - name: Prove the misnamed workflow fixture failed
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        env:
+          OUTCOME: ${{ steps.bad-enforcing.outcome }}
+        run: |
+          [[ "$OUTCOME" == failure ]] && exit 0
+          echo "::error::The misnamed workflow fixture passed enforcing mode (outcome: $OUTCOME)."
+          exit 1
+      - name: Locate the naming conventions source
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        id: standards
+        uses: $/.github/actions/download-standards
+        with:
+          ref: 92f05d583144b14026affea049e47f4d12c0b649
+      - name: Test the runner against the real analyzer
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+        run: bash .github/actions/check-workflow-naming/run.test.sh
+      - name: Check shell formatting
+        uses: $/.github/actions/shfmt
+      - parallel:
+          - name: Test shfmt discovery and fan-out
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/shfmt/run.test.sh
+          - name: Test ShellCheck discovery and scoped exclusions
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/shellcheck/run.test.sh
+          - name: Test exec-bit shebang mode scan
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/check-exec-bit/check-exec-bit.test.sh
+          - name: Test index line-ending drift scan
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/check-line-endings/check-eol.test.sh
+          - name: Test lychee-offline config resolution
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/lychee-offline/run.test.sh
+          - name: Test typos config resolution
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/typos/run.test.sh
+          - name: Test markdownlint config resolution
+            if: ${{ !contains(inputs.skipped, ',shell,') }}
+            run: bash .github/actions/markdownlint/run.test.sh
+      - name: Download standards for zizmor config
+        id: zizmor-standards
+        if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
+        uses: $/.github/actions/download-standards
+      - name: Resolve zizmor config for this repository
+        id: zizmor-config
+        if: ${{ steps.zizmor-standards.outputs.path != '' }}
+        uses: $/.github/actions/resolve-zizmor-config
+        with:
+          caller-config: .github/zizmor.yaml
+          standards-checkout: ${{ steps.zizmor-standards.outputs.path }}
+      - name: Audit this repository with the zizmor action
+        id: zizmor
+        if: ${{ steps.zizmor-config.outputs.config != '' }}
+        uses: $/.github/actions/zizmor
+        with:
+          paths: .github
+          config: ${{ steps.zizmor-config.outputs.config }}
+      - name: Audit every public caller of pr-audit-workflows.yml
+        if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
+        env:
+          ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+          GH_TOKEN: ${{ github.token }}
+          SKIP_REPOSITORY: ${{ github.repository }}
+        run: bash .github/actions/zizmor/fleet-check.sh
+      - name: Set up Node
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Set up uv for static-analysis tests
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(inputs.skipped, ',python,') }}
+        uses: $/.github/actions/setup-uv
+        with:
+          python-version: '3.14.10'
+      - name: Install test dependencies
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --prefix .github/actions/check-dependabot-policy --ignore-scripts --no-audit --no-fund
+      - name: Install the version-bump engine's pinned yq
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        run: bash .github/actions/bump-versions/install-tools.sh
+      - parallel:
+          - name: Test selector and generated workflow contracts
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/scripts/*.test.cjs
+          - name: Test automation-core unit, schema, and architecture suites
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm --prefix packages/automation-core test
+          - name: Type-check automation-core native TypeScript modules
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm --prefix packages/automation-core run typecheck
+          - name: Validate automation capability prompts and manifests
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npm --prefix packages/automation-core run validate:prompts
+          - name: Test run-automation-core action commands
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/run-automation-core/*.test.ts
+          - name: Type-check run-automation-core native TypeScript modules
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json
+          - name: Test check-static-analysis action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-static-analysis/*.test.mjs
+          - name: Test check-policy-ratchets action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-policy-ratchets/*.test.mjs
+          - name: Test reconcile-auto-merge action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/reconcile-auto-merge/*.test.cjs
+          - name: Test publish-stage-telemetry action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/publish-stage-telemetry/*.test.mjs
+          - name: Test publish-verified-commit action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/publish-verified-commit/*.test.mjs
+          - name: Test request-lane-token action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/request-lane-token/mint.test.sh
+          - name: Test delete-lane-token action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/delete-lane-token/revoke.test.sh
+          - name: Test change-detection matcher
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/detect-changes/match.test.sh
+          - name: Test changed-file listing
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/detect-changes/*.test.cjs
+          - name: Test Claude lane outcome classifier
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/report-lane-outcome/*.test.cjs
+          - name: Test the run-claude-cli launcher
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/run-claude-cli/*.test.cjs
+          - name: Test the apply-claude-managed-settings drop-in
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/apply-claude-managed-settings/*.test.cjs
+          - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') && !contains(inputs.skipped, ',repin-actions-lock,') }}
+            env:
+              GH_TOKEN: ${{ github.token }}
+            run: bash .github/actions/repin-actions-lock/advance-live.test.sh
+          - name: Test the check-managed-files action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-managed-files/*.test.cjs
+          - name: Test the setup-pinned-node installer
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/setup-pinned-node/install-node.test.sh
+          - name: Test OSV scan policy guard
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/scripts/osv-scan-guard.test.sh
+          - name: Test Gitleaks scan policy guard
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/gitleaks/scan.test.sh
+          - name: Verify the comment-hygiene prefilter is a superset of the policy library
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/check-comment-markers/superset-test.sh
+          - name: Test machine-specific path span filtering
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/check-machine-paths/check-machine-specific-paths.test.sh
+          - name: Test comment-hygiene scan-tree collection contracts
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/check-comment-markers/scan-tree.test.sh
+          - name: Test the check-comment-lint runner
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/check-comment-lint/run.test.sh
+          - name: Test the workflow-naming runner
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/check-workflow-naming/run.test.sh
+          - name: Test the download-standards resolver and config fallback
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/download-standards/checkout.test.sh
+          - name: Test the version-bump engine
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
+          - name: Test the Dependabot policy check
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-dependabot-policy/*.test.mjs
+          - name: Test the pull-request contract runner
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/pr-require-checks/check-contract/run.test.sh
+          - name: Test the ci-status aggregation and carry-forward runner
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/pr-require-checks/aggregate-results/run.test.sh
+          - name: Test the ci-status draft policy
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/pr-require-checks/report-ci-status/run.test.sh
+          - name: Test Pulumi deployment guard
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/verify-pulumi-deploy-policy/guard.test.sh
+          - name: Test govulncheck SARIF classification
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/scripts/govulncheck-sarif-guard.test.sh
+          - name: Test the zizmor action against the pinned binary
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/zizmor/run.test.sh
+      - name: Check reusable workflow_call surfaces against the runner-policy contract
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && !contains(inputs.skipped, ',workflow-call-surface,') }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"

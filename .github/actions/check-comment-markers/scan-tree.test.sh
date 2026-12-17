@@ -100,6 +100,10 @@ run_case 'bundled policy flags TODO' 1 "$dirty" "$action_dir/comment-hygiene-pat
 expect_stdout 'bundled policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
 expect_stderr 'bundled policy counts the hit' 'comment-hygiene: 1 violation(s)'
 
+run_case 'empty PATTERNS_FILE defaults to bundled policy' 1 "$dirty" '   '
+expect_stdout 'defaulted policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
+expect_stderr 'defaulted policy counts the hit' 'comment-hygiene: 1 violation(s)'
+
 clean="$temporary_directory/clean"
 init_repo "$clean"
 printf '# nothing deferred\necho ok\n' >"$clean/app.sh"

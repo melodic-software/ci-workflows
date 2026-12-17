@@ -205,6 +205,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
         "broker-url",
         "broker-audience",
         "traceparent",
+        "options-json",
       ],
       secrets: [],
       permissions: { contents: "read", "id-token": "write", issues: "write" },
@@ -244,6 +245,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
         "broker-url",
         "broker-audience",
         "traceparent",
+        "options-json",
       ],
       secrets: [
         "AGENT_CREDENTIAL",
@@ -274,6 +276,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
         "broker-url",
         "broker-audience",
         "traceparent",
+        "options-json",
       ],
       secrets: [
         "AGENT_CREDENTIAL",

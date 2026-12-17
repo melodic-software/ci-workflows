@@ -51,22 +51,13 @@ runs:
         PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         PR_BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
-      run: |
-        set -euo pipefail
-        mode=hand-edit
-        if [[ "$PR_AUTHOR" == 'melodic-standards-sync[bot]' &&
-          "$PR_HEAD_REF" == 'chore/standards-sync' &&
-          -n "$PR_HEAD_REPO" && "$PR_HEAD_REPO" == "$PR_BASE_REPO" ]]; then
-          mode=sync
-        fi
-        if [[ "$PR_AUTHOR" == 'dependabot[bot]' && "$PR_AUTHOR_ID" == '49699333' ]]; then
-          mode=dependabot
-        fi
-        if [[ "${GITHUB_EVENT_NAME:-}" == 'merge_group' ]]; then
-          mode=merge-group
-        fi
-        echo "mode=$mode" >>"$GITHUB_OUTPUT"
-        echo "managed-files-guard mode: $mode"
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_BASE_REF: ${{ inputs.base-ref }}
+        INPUT_HEAD_REF: ${{ inputs.head-ref }}
+        EVENT_REPOSITORY: ${{ github.repository }}
+        PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: bash "$GITHUB_ACTION_PATH/select-mode.sh"
 
     - name: Verify Dependabot PR commits
       id: dependabot
@@ -78,22 +69,9 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const { dependabotMode } = require(`${process.env.ACTION_PATH}/sync-commits.cjs`);
-          const mode = await dependabotMode({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            headSha: process.env.HEAD_SHA,
-          });
-          core.setOutput("mode", mode);
-          core.info(`managed-files-guard mode: ${mode}`);
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runDependabotModeStep({ github, context, core, env: process.env });
 
-    # actions/github-script rather than `gh api`: a self-hosted runner image is not guaranteed
-    # to ship the gh CLI. https://docs.github.com/en/actions/concepts/runners/self-hosted-runners
     - name: Verify sync PR commits
       if: steps.mode.outputs.mode == 'sync'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -103,41 +81,20 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const verify = require(`${process.env.ACTION_PATH}/sync-commits.cjs`);
-          await verify({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            headSha: process.env.HEAD_SHA,
-          });
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runVerifySyncCommitsStep({ github, context, core, env: process.env });
 
     - name: List the pull request's changed files
       id: files
-      if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit' && github.event_name == 'pull_request' && inputs.repository == github.repository && inputs.base-ref == github.event.pull_request.base.sha && inputs.head-ref == github.event.pull_request.head.sha
+      if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit' && steps.mode.outputs.can-list-files == 'true'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          require(`${process.env.ACTION_PATH}/../report-api-budget/api-budget.cjs`).watch(github, process.env.BUDGET_TOKEN);
-          const fs = require("node:fs");
-          const path = require("node:path");
-          const { writePullPaths } = require(`${process.env.ACTION_PATH}/pull-files.cjs`);
-          const file = await writePullPaths({
-            github,
-            core,
-            owner: context.repo.owner,
-            repo: context.repo.repo,
-            pullNumber: context.payload.pull_request.number,
-            dir: fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, "managed-files-guard-")),
-          });
-          core.setOutput("paths-file", file);
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runWritePullPathsStep({ github, context, core, env: process.env });
 
     - name: Check out the repository under check
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && steps.files.outputs.paths-file == ''
@@ -162,12 +119,8 @@ runs:
         BUDGET_TOKEN: ${{ inputs.github-token == github.token && 'github-token' || '' }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          const path = require("node:path");
-          const { runMergeGroupStep } = require(
-            path.join(process.env.ACTION_PATH, "check.cjs"),
-          );
-          await runMergeGroupStep({ github, context, core, env: process.env });
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "check.cjs")).runMergeGroupStep({ github, context, core, env: process.env });
 
     - name: Check out standards manifest source
       if: (steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'
@@ -184,14 +137,7 @@ runs:
       shell: bash
       env:
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
-      run: |
-        set -euo pipefail
-        if [[ -f "$STANDARDS_ROOT/distribution/sync-manifest.mjs" ]]; then
-          echo "node=true" >>"$GITHUB_OUTPUT"
-        else
-          echo "node=false" >>"$GITHUB_OUTPUT"
-          echo "Pinned standards ref predates the Node engine: no dependencies to install."
-        fi
+      run: bash "$GITHUB_ACTION_PATH/detect-engine.sh"
 
     - name: Set up Node
       if: steps.engine.outputs.node == 'true'
@@ -207,10 +153,7 @@ runs:
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
       run: |
         set -euo pipefail
-        npm ci --prefix "$STANDARDS_ROOT/distribution" \
-          --omit=dev --ignore-scripts --no-audit --no-fund \
-          --fetch-retries=8 --fetch-retry-mintimeout=1000 \
-          --fetch-retry-maxtimeout=60000
+        npm ci --prefix "$STANDARDS_ROOT/distribution" --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
 
     - name: Reject hand-edits of managed files
       if: (steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit'
@@ -243,20 +186,7 @@ runs:
         HEAD_REF: ${{ github.event.merge_group.head_sha }}
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
         PATHS_DIR: ${{ steps.group.outputs.paths-dir }}
-      run: |
-        set -euo pipefail
-        shopt -s nullglob
-        files=("$PATHS_DIR"/pr-*)
-        if ((${#files[@]} == 0)); then
-          echo "::error::no pull request file lists under $PATHS_DIR"
-          exit 1
-        fi
-        status=0
-        for file in "${files[@]}"; do
-          CHANGED_PATHS_FILE="$file" SUBJECT="Pull request #${file##*/pr-}" \
-            bash "$GITHUB_ACTION_PATH/run.sh" || status=1
-        done
-        exit "$status"
+      run: bash "$GITHUB_ACTION_PATH/run-merge-group.sh"
 
     - name: Verify the queued sync PR content against standards
       if: steps.group.outputs.mode == 'sync'

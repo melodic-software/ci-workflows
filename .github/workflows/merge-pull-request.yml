@@ -55,6 +55,10 @@ on:
         description: Optional W3C `traceparent` propagated from the caller.
         type: string
         default: ''
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        default: ''
     outputs:
       auto-merge-status:
         description: Native auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, `skipped`, `skipped-automation-off`, or `skipped-kill-switch`).
@@ -93,6 +97,15 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"verify-hold":"false","merge-enabled":"true","is-fork":"false","is-draft":"false","config-path":"automation.json"}'
+          top-level-only-keys: '["pr-number"]'
+
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -101,38 +114,30 @@ jobs:
           stage: merge
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
       - name: Check automation kill switches
         id: gate
-        shell: bash
-        env:
-          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
-          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
-          PR_NUMBER: ${{ inputs.pr-number }}
-        run: |
-          set -euo pipefail
-          if [[ "$ORG_ON" == "true" && "$REPO_ON" == "true" ]]; then
-            echo "enabled=true" >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          printf 'enabled=false\nskip-status=skipped-automation-off\nskip-reason=automation-lanes-disabled\n' >>"$GITHUB_OUTPUT"
-          printf '#### Auto-Merge: PR #%s\n\n- Status: %s (%s)\n' "$PR_NUMBER" "\`skipped-automation-off\`" "\`automation-lanes-disabled\`" >>"$GITHUB_STEP_SUMMARY"
+        uses: $/.github/actions/check-merge-kill-switch
+        with:
+          org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
+          pr-number: ${{ inputs.pr-number }}
 
       - name: Mint OIDC merge token
         id: mint
-        if: ${{ steps.gate.outputs.enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: merge-pull-request
           activity: merge
           allow-kill-switch-skip: 'true'
 
       - name: Report a missing base branch
-        if: ${{ steps.gate.outputs.enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && !(inputs.base-ref || github.event.pull_request.base.ref) }}
+        if: ${{ steps.gate.outputs.enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' && !(steps.opts.outputs.base-ref || github.event.pull_request.base.ref) }}
         shell: bash
         env:
           PR_NUMBER: ${{ inputs.pr-number }}
@@ -148,12 +153,12 @@ jobs:
           token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ inputs.head-sha }}
-          pipeline-outcome: ${{ (inputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail' }}
-          verify-hold: ${{ inputs.verify-hold }}
-          merge-enabled: ${{ inputs.merge-enabled }}
-          is-fork: ${{ inputs.is-fork }}
-          is-draft: ${{ inputs.is-draft }}
-          base-ref: ${{ inputs.base-ref || github.event.pull_request.base.ref }}
+          pipeline-outcome: ${{ (steps.opts.outputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail' }}
+          verify-hold: ${{ steps.opts.outputs.verify-hold }}
+          merge-enabled: ${{ steps.opts.outputs.merge-enabled }}
+          is-fork: ${{ steps.opts.outputs.is-fork }}
+          is-draft: ${{ steps.opts.outputs.is-draft }}
+          base-ref: ${{ steps.opts.outputs.base-ref || github.event.pull_request.base.ref }}
 
       - name: Publish merge trace telemetry
         id: emit-telemetry
@@ -166,11 +171,11 @@ jobs:
           task-name: reconcile-merge
           stage: merge
           capability: pull-request-merging
-          task-result: ${{ (steps.gate.outcome == 'failure' || steps.mint.outcome == 'failure' || steps.reconcile.outcome == 'failure') && 'failure' || ((!steps.reconcile.outputs.status || steps.reconcile.outputs.status == 'skipped') && 'skipped' || 'success') }}
+          task-result: ${{ contains(format(',{0},{1},{2},', steps.gate.outcome, steps.mint.outcome, steps.reconcile.outcome), ',failure,') && 'failure' || (contains(',,skipped,', format(',{0},', steps.reconcile.outputs.status)) && 'skipped' || 'success') }}
           entity-kind: pr
           entity-id: ${{ inputs.pr-number }}
           parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          verify-hold: ${{ inputs.verify-hold }}
+          verify-hold: ${{ steps.opts.outputs.verify-hold }}
           artifact-name: automation-otel-merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           file-stem: merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
           include-rollup: 'true'

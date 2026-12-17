@@ -16,17 +16,20 @@ inputs:
     default: ""
   pr-number:
     description: Pull request number.
-    required: true
+    required: false
+    default: ""
   head-sha:
     description: Expected 40-hex commit SHA of the pull request head.
-    required: true
+    required: false
+    default: ""
   base-ref:
     description: Base branch ref of the pull request.
     required: false
     default: ""
   pipeline-outcome:
     description: Consolidated pipeline outcome (pass, hold, escalate, or fail).
-    required: true
+    required: false
+    default: ""
   verify-hold:
     description: "`true` when post-review verification gates hold the pull request."
     required: false
@@ -43,21 +46,20 @@ inputs:
     description: "`true` when the pull request is marked as draft."
     required: false
     default: "false"
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret kebab-case auto-merge options.
+      Explicit legacy inputs override values in this object. Secrets such as
+      token must be passed as dedicated inputs.
+    required: false
+    default: "{}"
 
 outputs:
   status:
     description: >-
       Reconciled auto-merge outcome (armed, already-armed, enqueued,
       already-queued, merged, dequeued, disarmed, or skipped).
-    value: >-
-      ${{ steps.arm.outputs.auto-merge-status
-      || steps.enqueue.outputs.auto-merge-status
-      || steps.merge.outputs.auto-merge-status
-      || steps.dequeue.outputs.auto-merge-status
-      || steps.disarm.outputs.auto-merge-status
-      || steps.eval.outputs.auto-merge-status
-      || steps.preflight.outputs.auto-merge-status
-      || 'skipped' }}
+    value: ${{ steps.outcome.outputs.status || 'skipped' }}
   reason:
     description: Human-readable reason for the reconciled auto-merge outcome.
     value: >-
@@ -68,6 +70,11 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Check auto-merge preconditions
       id: preflight
       shell: bash
@@ -76,31 +83,8 @@ runs:
         IS_FORK: ${{ inputs.is-fork }}
         PR_NUMBER: ${{ inputs.pr-number }}
         BASE_REF: ${{ inputs.base-ref }}
-      run: |
-        set -euo pipefail
-        skip_reason=""
-        if [[ -z "${GH_TOKEN:-}" ]]; then
-          skip_reason="no-auto-merge-token"
-        elif [[ "${IS_FORK:-false}" == "true" ]]; then
-          skip_reason="fork-pr"
-        fi
-        if [[ -n "$skip_reason" ]]; then
-          {
-            echo "proceed=false"
-            echo "auto-merge-status=skipped"
-            echo "auto-merge-reason=$skip_reason"
-          } >>"$GITHUB_OUTPUT"
-          {
-            echo "#### Auto-Merge: PR #${PR_NUMBER}"
-            echo ""
-            echo "- Status: \`skipped\` (\`${skip_reason}\`)"
-            if [[ -n "${BASE_REF:-}" ]]; then
-              echo "- Base ref: \`${BASE_REF}\`"
-            fi
-          } >>"$GITHUB_STEP_SUMMARY"
-          exit 0
-        fi
-        echo "proceed=true" >>"$GITHUB_OUTPUT"
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: bash "$GITHUB_ACTION_PATH/preflight.sh"
 
     - name: Fetch PR auto-merge state via GraphQL
       if: ${{ steps.preflight.outputs.proceed == 'true' }}
@@ -114,16 +98,12 @@ runs:
         MERGE_ENABLED: ${{ inputs.merge-enabled }}
         IS_DRAFT: ${{ inputs.is-draft }}
         BASE_REF: ${{ inputs.base-ref }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.fetchState({ github, context, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).fetchState({ github, context, env: process.env });
 
     - name: Evaluate auto-merge eligibility
       id: eval
@@ -142,15 +122,11 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.arm({ github, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).arm({ github, core, env: process.env });
 
     - name: Enqueue clean PR into merge queue
       id: enqueue
@@ -161,15 +137,11 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.enqueue({ github, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).enqueue({ github, core, env: process.env });
 
     - name: Squash-merge clean PR
       id: merge
@@ -180,15 +152,11 @@ runs:
         MUTATION_INPUT: ${{ steps.eval.outputs.mutation-input-json }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.merge({ github, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).merge({ github, core, env: process.env });
 
     - name: Dequeue PR from merge queue
       id: dequeue
@@ -200,15 +168,11 @@ runs:
         AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.dequeue({ github, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).dequeue({ github, core, env: process.env });
 
     - name: Disarm native squash auto-merge
       id: disarm
@@ -220,12 +184,21 @@ runs:
         AUTO_MERGE_REASON: ${{ steps.eval.outputs.auto-merge-reason }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const reconcile = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "reconcile.mjs")).href
-          );
-          await reconcile.disarm({ github, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).disarm({ github, core, env: process.env });
+
+    - name: Resolve reconciled auto-merge outcome
+      id: outcome
+      shell: bash
+      env:
+        ARM_STATUS: ${{ steps.arm.outputs.auto-merge-status }}
+        ENQUEUE_STATUS: ${{ steps.enqueue.outputs.auto-merge-status }}
+        MERGE_STATUS: ${{ steps.merge.outputs.auto-merge-status }}
+        DEQUEUE_STATUS: ${{ steps.dequeue.outputs.auto-merge-status }}
+        DISARM_STATUS: ${{ steps.disarm.outputs.auto-merge-status }}
+        EVAL_STATUS: ${{ steps.eval.outputs.auto-merge-status }}
+        PREFLIGHT_STATUS: ${{ steps.preflight.outputs.auto-merge-status }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-status.sh"

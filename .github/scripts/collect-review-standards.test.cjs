@@ -64,27 +64,53 @@ test("review-pull-request.yml wires collect-review-standards fail-closed before 
   const workflow = readYaml(
     path.join(WORKFLOWS_DIR, "review-pull-request.yml"),
   );
+  assert.equal(
+    workflow.jobs["resolve-pr-context"].uses,
+    "$/" + ".github/workflows/_resolve-pr-context.yml",
+  );
+  const resolveWorkflow = readYaml(
+    path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"),
+  );
+  const publishContextAction = readYaml(
+    path.join(ACTIONS_DIR, "publish-pr-context", "action.yml"),
+  );
   const action = readYaml(
     path.join(ACTIONS_DIR, "collect-review-standards", "action.yml"),
   );
 
-  const steps = workflow.jobs["resolve-pr-context"].steps;
+  const publishStep = resolveWorkflow.jobs["resolve-pr-context"].steps.find(
+    (step) => step.uses === "$/.github/actions/publish-pr-context",
+  );
+  assert.ok(
+    publishStep,
+    "_resolve-pr-context must invoke $/.github/actions/publish-pr-context",
+  );
+  assert.equal(
+    publishStep.with?.["is-dependabot"],
+    `\${{ steps.fetch.outputs.is-dependabot }}`,
+  );
+  assert.equal(
+    publishStep.with?.["all-ai-disabled"],
+    `\${{ steps.cred.outputs.all-ai-disabled }}`,
+  );
+
+  const steps = publishContextAction.runs.steps;
   const standardsIdx = steps.findIndex(
     (step) => step.uses === "$/.github/actions/collect-review-standards",
   );
   assert.ok(
     standardsIdx >= 0,
-    "resolve-pr-context must invoke $/.github/actions/collect-review-standards",
+    "publish-pr-context must invoke $/.github/actions/collect-review-standards",
   );
   const standardsStep = steps[standardsIdx];
   assert.equal(standardsStep.id, "standards");
   assert.match(
     String(standardsStep.if ?? ""),
-    /steps\.fetch\.outputs\.is-dependabot == 'true'\s*\|\|\s*steps\.cred\.outputs\.all-ai-disabled != 'true'/u,
+    /inputs\.is-dependabot == 'true'\s*\|\|\s*inputs\.all-ai-disabled != 'true'/u,
   );
   assert.match(
     String(standardsStep.with?.["stage-review"] ?? ""),
-    /steps\.cred\.outputs\.all-ai-disabled != 'true'/u,
+    /inputs\.all-ai-disabled != 'true'/u,
   );
   const targetDirs = String(standardsStep.with?.["target-dirs"] ?? "")
     .split(/\r?\n/u)

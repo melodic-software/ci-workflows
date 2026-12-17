@@ -53,17 +53,7 @@ runs:
       shell: bash
       env:
         STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
-      run: |
-        set -euo pipefail
-        component="$STANDARDS_ROOT/components/github-actions-conventions"
-        if [[ ! -f "$component/naming-lint.mjs" ]]; then
-          echo "::error::naming-lint.mjs is missing from melodic-software/standards at the pinned ref; pin a ref that ships components/github-actions-conventions."
-          exit 1
-        fi
-        npm ci --prefix "$component" \
-          --omit=dev --ignore-scripts --no-audit --no-fund \
-          --fetch-retries=8 --fetch-retry-mintimeout=1000 \
-          --fetch-retry-maxtimeout=60000
+      run: node "$GITHUB_ACTION_PATH/install-deps.ts"
 
     - name: Check workflow and action naming
       shell: bash

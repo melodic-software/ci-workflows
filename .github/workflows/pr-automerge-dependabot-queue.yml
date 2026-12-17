@@ -18,8 +18,8 @@ jobs:
   check-preflight:
     name: Check Open Dependabot PRs
     if: >-
-      ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
-      || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
+      ${{ format('{0}:{1}:{2}:{3}', github.event_name == 'workflow_run', github.event.workflow_run.conclusion == 'success', github.event.workflow_run.head_repository.full_name == github.repository, startsWith(github.event.workflow_run.head_branch, 'dependabot/')) == 'true:true:true:true'
+      || (contains(',schedule,workflow_dispatch,', format(',{0},', github.event_name)) && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -29,17 +29,9 @@ jobs:
     steps:
       - name: Check for open Dependabot pull requests
         id: check
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-automation-script
         with:
-          script: |
-            const DEPENDABOT_ID = 49699333;
-            const pulls = await github.paginate(github.rest.pulls.list, {
-              ...context.repo,
-              state: 'open',
-              per_page: 100,
-            });
-            const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
-            core.setOutput('has-open-dependabot-prs', String(hasOpen));
+          script: dependabot:check-open-prs
 
   automerge-dependabot-prs:
     name: Automerge Dependabot Prs
@@ -90,15 +82,8 @@ jobs:
           PACKAGE_AUTO_MERGE: "true"
           REVIEW_ONLY_LOCKFILE: .github/actions/check-dependabot-policy/package-lock.json
         with:
-          script: |
-            const path = require("node:path");
-            const actions = path.join(process.env.GITHUB_WORKSPACE, ".github", "actions");
-            const budget = require(path.join(actions, "report-api-budget", "api-budget.cjs"));
-            const app = getOctokit(process.env.APP_TOKEN);
-            budget.watch(github, "github-token");
-            budget.watch(app, "release-app-token");
-            const { runQueue } = require(path.join(actions, "automerge-dependabot", "queue.cjs"));
-            await runQueue({ github, app, context, core, env: process.env });
+          script: >-
+            await require(require("node:path").join(process.env.GITHUB_WORKSPACE, ".github", "actions", "automerge-dependabot", "queue.cjs")).runQueueWithBudget({ github, getOctokit, context, core, env: process.env });
 
       - name: Log the API budget
         if: ${{ always() }}

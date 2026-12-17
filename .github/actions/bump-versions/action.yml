@@ -52,6 +52,14 @@ inputs:
     description: Exact Python patch version for the engine (command prepare).
     required: false
     default: '3.14.10'
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (policy,
+      standards-ref, out, only, dry-run, app-slug, osslsigncode). Explicit
+      legacy inputs override values in this object. Secrets such as token must
+      be passed as dedicated inputs.
+    required: false
+    default: '{}'
 
 outputs:
   prepared-count:
@@ -61,6 +69,10 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
     - name: Set up Python
       if: ${{ inputs.command == 'prepare' }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -71,6 +83,7 @@ runs:
       shell: bash
       env:
         INSTALL_OSSLSIGNCODE: ${{ inputs.osslsigncode }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/install-tools.sh"
     - name: Run the version-bump engine
       id: run
@@ -84,5 +97,6 @@ runs:
         BUMP_ONLY: ${{ inputs.only }}
         BUMP_DRY_RUN: ${{ inputs.dry-run }}
         BUMP_APP_SLUG: ${{ inputs.app-slug }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

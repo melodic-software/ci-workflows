@@ -104,6 +104,13 @@ inputs:
     description: "The job token, with actions: read, for the credit-history read."
     required: false
     default: ${{ github.token }}
+  options-json:
+    description: >-
+      Optional JSON object carrying non-secret kebab-case credential-selection
+      options. Explicit legacy inputs override values in this object. Secrets
+      such as github-token must be passed as dedicated inputs.
+    required: false
+    default: "{}"
 
 outputs:
   present:
@@ -166,6 +173,7 @@ runs:
         INPUT_WINDOW_HOURS: ${{ inputs.window-hours }}
         INPUT_RESET_AT: ${{ inputs.reset-at }}
         INPUT_PROBE_MINUTES: ${{ inputs.probe-minutes }}
+        INPUT_OPTIONS_JSON: ${{ inputs.options-json }}
         WORKFLOW_REF: ${{ github.workflow_ref }}
-        GITHUB_TOKEN: ${{ inputs.key-job != '' && inputs.github-token || '' }}
+        GITHUB_TOKEN: ${{ (inputs.key-job != '' || (inputs.options-json != '' && inputs.options-json != '{}')) && inputs.github-token || '' }}
       run: node "$GITHUB_ACTION_PATH/select.cjs"

@@ -39,6 +39,9 @@ export const DEFAULT_RATCHETS = Object.freeze({
   maxActionInputs: 0,
   zeroWorkflowComments: "off" as const,
   maxWorkflowLines: 0,
+  requireJobTimeout: "off" as const,
+  requireShaPins: "off" as const,
+  banLegacyGithubJs: "off" as const,
   contextBudgetsKb: Object.freeze({
     "AGENTS.md": 8,
     prompts: 3,

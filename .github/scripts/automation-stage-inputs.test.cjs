@@ -31,7 +31,11 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
     ),
   );
 
-  const forwarded = `\${{ inputs.trusted-prompts-only }}`;
+  const forwarded = new Set([
+    `\${{ inputs.trusted-prompts-only }}`,
+    `\${{ needs.resolve-stage.outputs.trusted-prompts-only == 'true' }}`,
+    `\${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}`,
+  ]);
   const passes = workflows.flatMap(([name, wf]) =>
     Object.entries(wf.jobs ?? {})
       .filter(([, job]) => job.with && "trusted-prompts-only" in job.with)
@@ -43,7 +47,7 @@ test("workflows default trusted-prompts-only to true, and each call site passes 
   );
   assert.ok(passes.length > 0);
   const accepted = (name, value) =>
-    value === forwarded ? name in trustedPromptInputs : Object.is(value, true);
+    forwarded.has(value) ? name in trustedPromptInputs : Object.is(value, true);
   assert.deepEqual(
     passes.filter(([name, , value]) => !accepted(name, value)),
     [],
@@ -97,10 +101,10 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     workflows.find(([name]) => name === "run-agent-stage.yml")[1].jobs[
       "resolve-stage"
     ].outputs["adapter-command"],
-    `\${{ !inputs.trusted-prompts-only && steps.config.outputs.adapter-command || '' }}`,
+    `\${{ steps.opts.outputs.trusted-prompts-only != 'true' && steps.config.outputs.adapter-command || '' }}`,
   );
   assert.ok(gated.length > 0);
-  const gatedExpressionText = `\${{ inputs.trusted-prompts-only && 'false' || 'true' }}`;
+  const gatedExpressionText = `\${{ steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true' }}`;
   assert.deepEqual(
     gated.filter(
       ([, inputs]) =>
@@ -142,8 +146,14 @@ test("agent calls take adapter-command only from caller inputs or a job output g
     /\/_(?:execute-agent|partitioned-agent-stage)\.yml(?:@[^/]+)?$/u;
   const neededOutput = /^\$\{\{ needs\.([\w-]+)\.outputs\.([\w-]+) \}\}$/u;
   const gatedOutput =
-    /^\$\{\{ !inputs\.trusted-prompts-only && [^|]+ \|\| '' \}\}$/u;
-  const forwardedFlag = `\${{ inputs.trusted-prompts-only }}`;
+    /^\$\{\{ (?:!inputs\.trusted-prompts-only|steps\.opts\.outputs\.trusted-prompts-only != 'true') && [^|]+ \|\| '' \}\}$/u;
+  const resolvedOptionOutput =
+    /^\$\{\{ steps\.opts\.outputs\.adapter-command \}\}$/u;
+  const forwardedFlags = new Set([
+    `\${{ inputs.trusted-prompts-only }}`,
+    `\${{ needs.resolve-stage.outputs.trusted-prompts-only == 'true' }}`,
+    `\${{ needs.resolve-options.outputs.trusted-prompts-only == 'true' }}`,
+  ]);
   const calls = workflows.flatMap(([name, wf]) =>
     Object.entries(wf.jobs ?? {})
       .filter(([, job]) => agentCall.test(String(job.uses ?? "")))
@@ -158,8 +168,9 @@ test("agent calls take adapter-command only from caller inputs or a job output g
     const [, jobName, outputName] = neededOutput.exec(String(value)) ?? [];
     const output = wf.jobs?.[jobName]?.outputs?.[outputName];
     return (
-      gatedOutput.test(String(output)) &&
-      inputs["trusted-prompts-only"] === forwardedFlag
+      (gatedOutput.test(String(output)) ||
+        resolvedOptionOutput.test(String(output))) &&
+      forwardedFlags.has(inputs["trusted-prompts-only"])
     );
   };
   assert.deepEqual(
@@ -183,7 +194,7 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
   assert.ok(adapterStep?.env, "expected adapter step env");
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_PLUGIN_DIRS,
-    `\${{ inputs.plugin-dirs }}`,
+    `\${{ steps.opts.outputs.plugin-dirs }}`,
   );
   assert.match(executeWf.on.workflow_call.inputs.role.description, /`evals`/u);
 
@@ -208,10 +219,11 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
       stageWf.on.workflow_call.inputs[inputName],
       `run-agent-stage.yml missing ${inputName}`,
     );
-    assert.equal(
-      stageWf.jobs["run-stage"].with[inputName],
-      `\${{ inputs.${inputName} }}`,
-    );
+    const expectedExpr =
+      inputName === "trusted-prompts-only"
+        ? `\${{ needs.resolve-stage.outputs.${inputName} == 'true' }}`
+        : `\${{ needs.resolve-stage.outputs.${inputName} }}`;
+    assert.equal(stageWf.jobs["run-stage"].with[inputName], expectedExpr);
   }
 
   const partWf = parseWorkflow(
@@ -227,14 +239,15 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
       "timeout-minutes",
       "trusted-prompts-only",
     ]) {
-      assert.equal(
-        partWf.jobs[jobName].with[inputName],
-        `\${{ inputs.${inputName} }}`,
-      );
+      const expectedExpr =
+        inputName === "trusted-prompts-only"
+          ? `\${{ needs.resolve-options.outputs.${inputName} == 'true' }}`
+          : `\${{ needs.resolve-options.outputs.${inputName} }}`;
+      assert.equal(partWf.jobs[jobName].with[inputName], expectedExpr);
     }
     assert.equal(
       partWf.jobs[jobName].with["max-turns"],
-      `\${{ matrix.partition.max_turns || inputs.max-turns }}`,
+      `\${{ matrix.partition.max_turns || needs.resolve-options.outputs.max-turns }}`,
     );
   }
 });
@@ -262,10 +275,10 @@ test("_execute-agent passes the Claude API key only to an api-key run, and count
   );
   assert.match(
     readers[0][1],
-    /credential-kind == 'api-key' && \(secrets\.CLAUDE_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != ''\)/u,
+    /contains\(',api-key,subscription,primary,', format\(',\{0\},', steps\.opts\.outputs\.credential-kind\)\) && \(secrets\.CLAUDE_API_KEY != '' \|\| secrets\.CLAUDE_CODE_OAUTH_TOKEN != ''\)/u,
   );
   assert.equal(
     readers[1][1],
-    `\${{ inputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}`,
+    `\${{ steps.opts.outputs.credential-kind == 'api-key' && secrets.CLAUDE_API_KEY || '' }}`,
   );
 });

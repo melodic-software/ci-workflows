@@ -1,6 +1,27 @@
 import fs from "node:fs";
 import process from "node:process";
 
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+
+const RECONCILE_OPTION_SPECS = [
+  { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
+  { key: "head-sha", envVar: "HEAD_SHA", defaultValue: "" },
+  { key: "base-ref", envVar: "BASE_REF", defaultValue: "" },
+  { key: "pipeline-outcome", envVar: "PIPELINE_OUTCOME", defaultValue: "" },
+  { key: "verify-hold", envVar: "VERIFY_HOLD", defaultValue: "false" },
+  { key: "merge-enabled", envVar: "MERGE_ENABLED", defaultValue: "true" },
+  { key: "is-fork", envVar: "IS_FORK", defaultValue: "false" },
+  { key: "is-draft", envVar: "IS_DRAFT", defaultValue: "false" },
+];
+
+export function resolveReconcileEnv(rawEnv = process.env) {
+  return mergeActionOptions({
+    env: rawEnv,
+    specs: RECONCILE_OPTION_SPECS,
+    forbiddenKeys: ["token"],
+  });
+}
+
 const FETCH_STATE_QUERY = `
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
@@ -94,7 +115,12 @@ async function writeFailureSummary(core, heading, message) {
     .write();
 }
 
-export async function fetchState({ github, context, env = process.env }) {
+export async function fetchState({
+  github,
+  context,
+  env: rawEnv = process.env,
+}) {
+  const env = resolveReconcileEnv(rawEnv);
   const variables = {
     owner: context.repo.owner,
     repo: context.repo.repo,
@@ -137,7 +163,8 @@ export async function fetchState({ github, context, env = process.env }) {
   );
 }
 
-export async function arm({ github, core, env = process.env }) {
+export async function arm({ github, core, env: rawEnv = process.env }) {
+  const env = resolveReconcileEnv(rawEnv);
   let status = "armed";
   let detail = "";
   try {
@@ -177,7 +204,8 @@ export async function arm({ github, core, env = process.env }) {
     .write();
 }
 
-export async function enqueue({ github, core, env = process.env }) {
+export async function enqueue({ github, core, env: rawEnv = process.env }) {
+  const env = resolveReconcileEnv(rawEnv);
   let detail = "";
   try {
     const res = await github.graphql(
@@ -208,7 +236,8 @@ export async function enqueue({ github, core, env = process.env }) {
     .write();
 }
 
-export async function merge({ github, core, env = process.env }) {
+export async function merge({ github, core, env: rawEnv = process.env }) {
+  const env = resolveReconcileEnv(rawEnv);
   try {
     await github.graphql(MERGE_MUTATION, JSON.parse(env.MUTATION_INPUT));
   } catch (error) {
@@ -234,7 +263,8 @@ export async function merge({ github, core, env = process.env }) {
     .write();
 }
 
-export async function dequeue({ github, core, env = process.env }) {
+export async function dequeue({ github, core, env: rawEnv = process.env }) {
+  const env = resolveReconcileEnv(rawEnv);
   try {
     await github.graphql(DEQUEUE_MUTATION, JSON.parse(env.MUTATION_INPUT));
   } catch (error) {
@@ -260,7 +290,8 @@ export async function dequeue({ github, core, env = process.env }) {
     .write();
 }
 
-export async function disarm({ github, core, env = process.env }) {
+export async function disarm({ github, core, env: rawEnv = process.env }) {
+  const env = resolveReconcileEnv(rawEnv);
   try {
     await github.graphql(
       DISABLE_AUTO_MERGE_MUTATION,
