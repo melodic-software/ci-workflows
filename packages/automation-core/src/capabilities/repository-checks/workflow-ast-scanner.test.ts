@@ -218,3 +218,28 @@ test("ban-if-fromjson exempts the canonical contract-only predicate while still 
   assert.equal(fromJsonFindings.length, 1);
   assert.equal(fromJsonFindings[0]?.line, 6);
 });
+
+test("zero-workflow-comments skips standards sync-managed caller workflows while still flagging arbitrary workflows", () => {
+  const managed = {
+    path: ".github/workflows/pr-check-managed-files-hosted.yml",
+    content: [
+      "name: PR Check Managed Files",
+      "",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "permissions:",
+      "  pull-requests: read # managed permission note",
+    ].join("\n"),
+  };
+  const spoofed = {
+    path: ".github/workflows/custom.yml",
+    content: [
+      "name: Custom",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "jobs: {}",
+    ].join("\n"),
+  };
+  assert.deepEqual(evaluateWorkflowComments([managed], "error"), []);
+  const findings = evaluateWorkflowComments([spoofed], "error");
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, "zero-workflow-comments");
+});
