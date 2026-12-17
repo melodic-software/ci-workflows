@@ -78,6 +78,18 @@ for repository in $repositories; do
   if [[ -n "$caller_config" ]]; then
     if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$caller_config"; then
       config="$caller_config"
+      local_overlay=""
+      for local_candidate in .github/zizmor-local.yaml .github/zizmor-local.yml; do
+        if [[ -f "$checkout/$local_candidate" ]]; then
+          local_overlay="$checkout/$local_candidate"
+          break
+        fi
+      done
+      if [[ -n "$local_overlay" ]]; then
+        merged="$work/${repository//\//_}-merged-zizmor.yml"
+        node "$here/../resolve-zizmor-config/merge-config.mjs" --base "$config" --overlay "$local_overlay" --output "$merged"
+        config="$merged"
+      fi
     else
       merged="$work/${repository//\//_}-merged-zizmor.yml"
       node "$here/../resolve-zizmor-config/merge-config.mjs" --base "$config" --overlay "$caller_config" --output "$merged"
