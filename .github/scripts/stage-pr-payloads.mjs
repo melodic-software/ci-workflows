@@ -247,26 +247,6 @@ export function runPrPayloadAction(kind, env = process.env) {
     return "";
   }
 
-  if (kind === "standards-opt-in") {
-    const filePath =
-      env.SOURCE_CONTROL_FILE || "docs/conventions/source-control.yaml";
-    let optedIn = false;
-    if (fs.existsSync(filePath) && !fs.lstatSync(filePath).isSymbolicLink()) {
-      const text = fs.readFileSync(filePath, "utf8");
-      const match = /^standards_repository:[ \t]*(.+)$/mu.exec(text);
-      if (match) {
-        const cleaned = (match[1] ?? "")
-          .replace(/[ \t]#.*$/u, "")
-          .trim()
-          .replace(/^["'](.*)["']$/u, "$1");
-        if (cleaned.toLowerCase() === "melodic-software/standards") {
-          optedIn = true;
-        }
-      }
-    }
-    return `opted-in=${String(optedIn)}\n`;
-  }
-
   if (kind === "owner-threat-model") {
     const content =
       readDefaultBranchOwnerThreatModel(env) ?? OWNER_THREAT_MODEL_FALLBACK;
