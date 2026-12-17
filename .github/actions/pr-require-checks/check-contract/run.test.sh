@@ -1193,14 +1193,12 @@ for queue_shape in absent-entry null-queue short-labels short-entries; do
   expect_output 'hold=fail'
   expect_log "::error::check-contract: hold-label-unreadable: cannot tell whether the merge queue of 'main' (pull request #${pr_number} absent from it, or its entries or their labels incomplete) carries the 'needs-human' hold label"
 done
-
 echo 'case: a merge group on a branch with a slash reads that branch queue'
 set_queue "1:${pr_number}:"
 run_case 0 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/release/v1/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" ENFORCE_HOLD_LABEL=true
 expect_output 'hold=pass'
 expect_gh_call '-f branch=release/v1'
 clear_queue
-
 echo 'case: action.yml still wires every consolidated input this harness exercises'
 action_metadata="$script_directory/action.yml"
 for input_name in token repository pr-number exempt-authors enforce-hold-label options-json; do
@@ -1218,7 +1216,6 @@ for output_name in title do-not-merge linkage hold; do
     fail_case "action.yml declares no '${output_name}' output"
   fi
 done
-
 echo 'case: options-json populates policy overrides and rejects invalid payloads'
 set_pull 'feat(core): add options-json' "$conforming_body" someone ''
 run_case 0 'OPTIONS_JSON={"require-scope":true,"linkage-mode":"enforce"}'
@@ -1231,9 +1228,7 @@ run_case 1 'OPTIONS_JSON={bad-json'
 expect_log '::error::check-contract: options-json must be a JSON object'
 run_case 1 'OPTIONS_JSON={"unknown-key":"value"}'
 expect_log '::error::check-contract: options-json contains unsupported key(s): unknown-key'
-
 summary_file="$temporary_directory/step-summary"
-
 echo 'case: a passing run reports its one GraphQL read as the api-calls notice and summary line'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 : >"$summary_file"
@@ -1245,13 +1240,11 @@ fi
 if [[ "$(tail -n1 "$log_file")" != '::notice title=api-calls::github-token=1 not-modified=0 graphql=1' ]]; then
   fail_case 'expected the api-calls notice as the last log line' "$log_file"
 fi
-
 echo 'case: a run that fails on three 500s still reports all three reads'
 printf '3\n' >"$fixtures/${pull_key}.fail-times"
 run_case 1
 expect_log '::notice title=api-calls::github-token=3 not-modified=0 graphql=3'
 rm -f -- "$fixtures/${pull_key}.fail-times"
-
 echo 'case: a 304 answer counts as not-modified, not as a request'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 printf 'HTTP/2.0 304 Not Modified\r\n' >"$fixtures/POST_${labels_key}.headers"
@@ -1259,7 +1252,6 @@ run_case 0
 expect_gh_call "-X POST repos/${repository}/issues/${pr_number}/labels"
 expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1)) not-modified=1 graphql=1"
 rm -f -- "$fixtures/POST_${labels_key}.headers"
-
 echo 'case: a paginated listing counts one request per page'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 set_comments '[]'
@@ -1270,7 +1262,6 @@ expect_gh_call "-X GET repos/${repository}/issues/${pr_number}/comments"
 expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1 + 3)) not-modified=0 graphql=1"
 rm -f -- "$fixtures/GET_${comments_key}.pages.json"
 set_comments '[]'
-
 echo 'case: an unwritable step summary changes neither the exit status nor the notice'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
