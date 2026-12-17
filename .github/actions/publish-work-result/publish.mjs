@@ -340,3 +340,15 @@ export async function publishWork({
 
   return { status, prNumber, tddVerified, tidyDiff, summary, issueAction };
 }
+
+export async function publishWorkFromAction({
+  github,
+  getOctokit,
+  context,
+  core,
+  env = process.env,
+}) {
+  const issueToken = String(env.ISSUE_TOKEN || "").trim();
+  const issueGithub = issueToken ? getOctokit(issueToken) : github;
+  return await publishWork({ github, issueGithub, context, core, env });
+}

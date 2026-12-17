@@ -127,4 +127,12 @@ async function run({ github, context, core, env = process.env }) {
   return { action, issue: number };
 }
 
-module.exports = { run };
+async function runWithBudget({ github, context, core, actionPath }) {
+  const path = require("node:path");
+  require(
+    path.join(actionPath, "..", "report-api-budget", "api-budget.cjs"),
+  ).watch(github, "github-token");
+  return await run({ github, context, core });
+}
+
+module.exports = { run, runWithBudget };

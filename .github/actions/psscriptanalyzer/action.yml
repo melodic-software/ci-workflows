@@ -56,8 +56,6 @@ runs:
             Write-Output "::error::powershell: settings file not found: $($env:SETTINGS)"
             exit 2
         }
-        # Wrap in @() so an empty input stays an empty array, never $null
-        # (a bare null would violate the runner's non-null parameter contract).
         $paths = @($env:PATHS -split '\s+' | Where-Object { $_ })
         $exclude = @($env:EXCLUDE -split '\s+' | Where-Object { $_ })
         $failOnNoFiles = $env:FAIL_ON_NO_FILES -eq 'true'

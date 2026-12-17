@@ -319,9 +319,5 @@ runs:
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}
       with:
-        script: |
-          const path = require("node:path");
-          const { reportLaneOutcome } = require(
-            path.join(process.env.ACTION_PATH, "report.cjs"),
-          );
-          reportLaneOutcome({ core, env: process.env });
+        script: >-
+          require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).reportLaneOutcome({ core, env: process.env });
