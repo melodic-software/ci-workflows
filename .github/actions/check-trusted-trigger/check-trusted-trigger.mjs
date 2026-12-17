@@ -271,6 +271,8 @@ function extractAutomationTriggerDefaults(doc) {
   return out;
 }
 
+const DEFAULT_AUTOMATION_CONFIG_PATH = "automation.json";
+
 function resolveConfigPathFromEnv(env) {
   const explicit = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
   if (explicit !== "") return explicit;
@@ -289,7 +291,7 @@ function resolveConfigPathFromEnv(env) {
       return "";
     }
   }
-  return "";
+  return DEFAULT_AUTOMATION_CONFIG_PATH;
 }
 
 export function loadAutomationTriggerDefaults(env) {
