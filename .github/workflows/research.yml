@@ -336,7 +336,7 @@ jobs:
 
       - name: Publish investigation
         id: publish
-        uses: $/.github/actions/commit-investigation
+        uses: $/.github/actions/publish-investigation
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           issue-number: ${{ needs.resolve-config.outputs.issue-number }}

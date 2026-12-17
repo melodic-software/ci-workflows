@@ -196,7 +196,7 @@ const OIDC_PUBLISH_ACTIONS = [
   "publish-pr-verdict",
   "publish-work-item",
   "publish-unblock-result",
-  "commit-investigation",
+  "publish-investigation",
   "publish-mutation-report",
 ];
 

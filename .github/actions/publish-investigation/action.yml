@@ -1,4 +1,4 @@
-name: Commit Investigation
+name: Publish Investigation
 description: >-
   Commit exploration or research outputs to the issue investigation branch (or
   prune closed branches), post the sticky comment, emit past-tense labels, and

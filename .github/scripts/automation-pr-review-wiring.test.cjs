@@ -73,7 +73,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
 
   const invAction = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../actions/commit-investigation/action.yml"),
+      path.join(__dirname, "../actions/publish-investigation/action.yml"),
       "utf8",
     ),
   );
