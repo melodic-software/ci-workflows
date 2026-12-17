@@ -198,6 +198,12 @@ if (
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   const env = resolveAutomationCoreEnv(process.env);
+  if (env.AUTOMATION_ENTITY_KIND) {
+    process.env.AUTOMATION_ENTITY_KIND = env.AUTOMATION_ENTITY_KIND;
+  }
+  if (env.AUTOMATION_ENTITY_ID) {
+    process.env.AUTOMATION_ENTITY_ID = env.AUTOMATION_ENTITY_ID;
+  }
   const rawPayloadJson = env.AUTOMATION_PAYLOAD_JSON ?? "";
   const inlinePayload =
     rawPayloadJson.trim() !== ""

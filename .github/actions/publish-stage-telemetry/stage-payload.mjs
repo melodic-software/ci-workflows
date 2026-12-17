@@ -184,10 +184,20 @@ export function resolveTelemetryEnv(rawEnv) {
   const stem = (merged.FILE_STEM || "").trim();
   const runnerTemp = (merged.RUNNER_TEMP || "").trim();
   const origStem = (rawEnv.FILE_STEM || "").trim();
+  const defaultOrigRollup =
+    runnerTemp !== ""
+      ? `${runnerTemp}/automation-telemetry-${origStem}/rollup.jsonl`
+      : "";
   if (stem !== "" && runnerTemp !== "" && stem !== origStem) {
     merged.PAYLOAD_FILE = `${runnerTemp}/telemetry-payload-${stem}.json`;
     merged.OTEL_FILE = `${runnerTemp}/automation-telemetry-${stem}/telemetry.jsonl`;
     merged.LIFECYCLE_FILE = `${runnerTemp}/automation-telemetry-${stem}/lifecycle-event.v1.jsonl`;
+    if (
+      merged.INCLUDE_ROLLUP === "true" &&
+      (!merged.ROLLUP_FILE || merged.ROLLUP_FILE === defaultOrigRollup)
+    ) {
+      merged.ROLLUP_FILE = `${runnerTemp}/automation-telemetry-${stem}/rollup.jsonl`;
+    }
   }
   if (
     merged.INCLUDE_ROLLUP === "true" &&
