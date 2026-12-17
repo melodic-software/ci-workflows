@@ -46,6 +46,7 @@
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
     },
     "ratchets": {
+      "mode": "enforcing",
       "maxInlineRunLines": 25,
       "maxInlineScriptLines": 15,
       "maxParams": 5,

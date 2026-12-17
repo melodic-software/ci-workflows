@@ -42,17 +42,23 @@ test("a normal exit removes the directory", async () => {
   assert.equal(fs.existsSync(directory), false);
 });
 
+const POSIX_SIGNAL_OPTIONS = {
+  skip: process.platform === "win32" && "Windows has no POSIX signals",
+  timeout: 10_000,
+};
+
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  test(`${signal} removes the directory and still ends the process by ${signal}`, {
-    skip: process.platform === "win32" && "Windows has no POSIX signals",
-    timeout: 10_000,
-  }, async (t) => {
-    const { child, created, closed } = startChild(true);
-    t.after(() => child.kill("SIGKILL"));
-    const { directory, exists } = await created;
-    assert.equal(exists, true);
-    child.kill(signal);
-    assert.deepEqual(await closed, { code: null, signal });
-    assert.equal(fs.existsSync(directory), false);
-  });
+  test(
+    `${signal} removes the directory and still ends the process by ${signal}`,
+    POSIX_SIGNAL_OPTIONS,
+    async (t) => {
+      const { child, created, closed } = startChild(true);
+      t.after(() => child.kill("SIGKILL"));
+      const { directory, exists } = await created;
+      assert.equal(exists, true);
+      child.kill(signal);
+      assert.deepEqual(await closed, { code: null, signal });
+      assert.equal(fs.existsSync(directory), false);
+    },
+  );
 }
