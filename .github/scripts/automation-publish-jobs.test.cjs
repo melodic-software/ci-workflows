@@ -189,9 +189,29 @@ for (const split of SPLITS) {
     const checkout = jobs[push].steps.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    assert.equal(checkout.with.ref, jobs[agent].with["checkout-ref"]);
+    const checkoutRefInner = String(checkout.with.ref)
+      .replace(/^\$\{\{\s*/u, "")
+      .replace(/\s*\}\}$/u, "");
+    const agentOpts = String(jobs[agent].with["options-json"] ?? "");
+    assert.match(agentOpts, /"checkout-ref":/u);
+    assert.ok(
+      agentOpts.includes(`toJSON(${checkoutRefInner})`),
+      `${file} agent options-json must forward checkout-ref ${checkoutRefInner}`,
+    );
     const { with: pushed } = jobs[push].steps.find(({ id }) => id === "push");
-    assert.equal(pushed["expected-head-oid"], split.expectedHead);
+    const pushOpts = String(pushed["options-json"] ?? "");
+    if (split.expectedHead === undefined) {
+      assert.doesNotMatch(pushOpts, /"expected-head-oid":/u);
+    } else {
+      const expectedInner = String(split.expectedHead)
+        .replace(/^\$\{\{\s*/u, "")
+        .replace(/\s*\}\}$/u, "");
+      assert.match(pushOpts, /"expected-head-oid":/u);
+      assert.ok(
+        pushOpts.includes(`toJSON(${expectedInner})`),
+        `${file} push options-json must forward expected-head-oid ${expectedInner}`,
+      );
+    }
   });
 
   test(`${file} reports what its push step did`, () => {

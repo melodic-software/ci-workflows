@@ -15,62 +15,14 @@ on:
         description: Positive integer issue number owning the investigation branch.
         type: string
         default: ''
-      work-item-id:
-        description: Optional opaque work item identifier.
-        type: string
-        default: ''
-      targets:
-        description: Optional target paths for scoping exploration.
-        type: string
-        default: ''
-      scope:
-        description: Optional scope hint for exploration.
-        type: string
-        default: ''
-      command-label:
-        description: Investigation command trigger (`needs-exploration` or `prune`).
-        type: string
-        default: needs-exploration
       role:
         description: Funding role (`automations`).
         type: string
         default: automations
-      model:
-        description: Optional model identifier override.
-        type: string
-        default: ''
-      preamble:
-        description: Optional unattended instruction preamble.
-        type: string
-        default: ''
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. Each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        default: ''
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides (`work-item-id`, `targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -188,10 +140,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: exploration
-          entity-kind: issue
-          entity-id: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id)) }}
 
       - name: Plan exploration phase
         id: plan
@@ -281,20 +232,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: exploration
       role: ${{ needs.resolve-config.outputs.role }}
-      use-metered-api-keys: ${{ needs.resolve-config.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: packages/automation-core/src/capabilities/exploration/explore.md
-      json-schema-file: packages/automation-core/src/capabilities/exploration/explore.schema.json
-      context-artifact: ${{ needs.resolve-config.outputs.context-artifact }}
-      model: ${{ needs.resolve-config.outputs.model }}
-      effort: ${{ needs.resolve-config.outputs.effort }}
-      max-turns: ${{ needs.resolve-config.outputs.max-turns }}
-      harness: ${{ needs.resolve-config.outputs.harness }}
-      provider: ${{ needs.resolve-config.outputs.provider }}
-      block-outside-reads: ${{ needs.resolve-config.outputs.block-outside-reads == 'true' }}
-      plugin-dirs: ${{ needs.resolve-config.outputs.plugin-dirs }}
-      checkout-ref: ${{ github.sha }}
-      config-path: ${{ needs.resolve-config.outputs.config-path }}
-      traceparent: ${{ needs.resolve-config.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/exploration/explore.md","json-schema-file":"packages/automation-core/src/capabilities/exploration/explore.schema.json","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}

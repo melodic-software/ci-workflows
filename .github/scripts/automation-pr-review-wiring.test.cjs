@@ -130,9 +130,9 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
     ),
   );
   for (const jobId of ["review-code", "review-security", "verify-spec"]) {
-    assert.equal(
-      reviewWf.jobs[jobId]?.with?.["block-outside-reads"],
-      true,
+    assert.match(
+      String(reviewWf.jobs[jobId]?.with?.["options-json"] ?? ""),
+      /"block-outside-reads":true/u,
       jobId,
     );
   }
@@ -151,8 +151,10 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
       "utf8",
     ),
   ).jobs["resolve-pr-context"];
+  const stageConfigsWith = steps.find(({ id }) => id === "stage-configs").with;
   const configs = JSON.parse(
-    steps.find(({ id }) => id === "stage-configs").with["payload-json"],
+    stageConfigsWith["payload-json"] ??
+      JSON.parse(stageConfigsWith["options-json"])["payload-json"],
   );
   for (const [jobId, prefix, stage] of [
     ["review-code", "code", "code-review"],
@@ -160,9 +162,13 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
     ["verify-spec", "spec", "spec-verify"],
   ]) {
     assert.equal(configs.find(({ id }) => id === prefix).stage, stage);
-    assert.equal(
-      jobs[jobId].with["max-turns"],
-      `\${{ needs.resolve-pr-context.outputs.${prefix}-max-turns }}`,
+    const optsJson = String(jobs[jobId].with["options-json"] ?? "");
+    assert.match(optsJson, /"max-turns":\{5\}/u, jobId);
+    assert.ok(
+      optsJson.includes(
+        `toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`,
+      ),
+      jobId,
     );
     assert.equal(
       outputs[`${prefix}-max-turns`],
@@ -617,10 +623,11 @@ test("the review run records the base branch it checked and passes it to the mer
   ]) {
     assert.equal(fetchEnv[key], undefined, key);
   }
-  assert.equal(
-    jobs["merge-pull-request"].with["base-ref"],
-    `\${{ needs.resolve-pr-context.outputs.base-ref }}`,
+  const mergeOpts = String(
+    jobs["merge-pull-request"].with["options-json"] ?? "",
   );
+  assert.match(mergeOpts, /"base-ref":/u);
+  assert.ok(mergeOpts.includes("needs.resolve-pr-context.outputs.base-ref"));
 });
 
 async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {

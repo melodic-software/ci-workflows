@@ -150,13 +150,13 @@ test("review-pull-request.yml wires collect-review-standards fail-closed before 
     `\${{ steps.standards.outputs.path }}`,
   );
 
-  assert.equal(
-    workflow.jobs["review-code"]?.with?.["block-outside-reads"],
-    true,
+  assert.match(
+    String(workflow.jobs["review-code"]?.with?.["options-json"] ?? ""),
+    /"block-outside-reads":true/u,
   );
-  assert.equal(
-    workflow.jobs["review-security"]?.with?.["block-outside-reads"],
-    true,
+  assert.match(
+    String(workflow.jobs["review-security"]?.with?.["options-json"] ?? ""),
+    /"block-outside-reads":true/u,
   );
 
   assert.ok(

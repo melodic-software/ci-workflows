@@ -219,17 +219,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        core-engine: automation
-        pipeline-name: review-pull-request
-        task-name: publish-pipeline-verdict
-        stage: review
-        capability: pull-request-review
-        task-result: ${{ steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure' }}
-        entity-kind: pr
-        entity-id: ${{ inputs.pr-number }}
-        verify-hold: ${{ steps.publish.outputs.verify-hold }}
-        parent-traceparent: ${{ inputs.traceparent }}
-        artifact-name: automation-otel-review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-        file-stem: review-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-        include-rollup: 'true'
-        retention-days: '7'
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"review-pull-request","task-name":"publish-pipeline-verdict","stage":"review","capability":"pull-request-review","task-result":{0},"entity-kind":"pr","entity-id":{1},"verify-hold":{2},"parent-traceparent":{3},"artifact-name":{4},"file-stem":{5},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.publish.outputs.pipeline-outcome == 'pass' && 'success' || 'failure'), toJSON(inputs.pr-number), toJSON(steps.publish.outputs.verify-hold), toJSON(inputs.traceparent), toJSON(format('automation-otel-review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('review-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}

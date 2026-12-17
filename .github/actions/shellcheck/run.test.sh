@@ -368,12 +368,13 @@ printf 'PASS: the most severe batch status is the action status\n'
 run_action 1 FAKE_STATUS_MATCH='fanout/f50.sh=1'
 printf 'PASS: findings in one batch fail the action when the other batches are clean\n'
 
-grep -F "FILES: \${{ inputs.files }}" "$action_directory/action.yml" >/dev/null
-grep -F "FILES_FROM: \${{ inputs.files-from }}" "$action_directory/action.yml" >/dev/null
-grep -F "EXTRA_GLOBS: \${{ inputs.extra-globs }}" "$action_directory/action.yml" >/dev/null
-grep -F "EXTRA_EXCLUDE_CODES: \${{ inputs.extra-exclude-codes }}" "$action_directory/action.yml" >/dev/null
+grep -F "FILES: ''" "$action_directory/action.yml" >/dev/null
+grep -F "FILES_FROM: ''" "$action_directory/action.yml" >/dev/null
+grep -F "EXTRA_GLOBS: ''" "$action_directory/action.yml" >/dev/null
+grep -F "EXTRA_EXCLUDE_CODES: ''" "$action_directory/action.yml" >/dev/null
+grep -F "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_directory/action.yml" >/dev/null
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
-printf 'PASS: action metadata forwards the new inputs to the tested runner\n'
+printf 'PASS: action metadata forwards options-json to the tested runner\n'
 
 printf '#!/usr/bin/env bash\ntrue\n' >"$repository/nested/space script.sh"
 files_from_list="$temporary_directory/files-from.txt"

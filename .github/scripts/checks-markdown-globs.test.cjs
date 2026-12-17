@@ -23,7 +23,7 @@ const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
 const markdownStep = checks.jobs["run-checks"].steps
   .flatMap((step) => step?.parallel ?? [step])
   .find((step) => step?.id === "markdown");
-const extraGlobs = checks.on.workflow_call.inputs["markdown-extra-globs"];
+const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
 const BASE_GLOB = "**/*.md";
 const DOTFILES_EXTRA = [
@@ -55,12 +55,11 @@ function wordSplit(value) {
   return result.stdout.replace(/\n$/u, "").split("\n");
 }
 
-test("markdown-extra-globs is an optional string and defaults empty", () => {
-  assert.ok(extraGlobs, "run-checks.yml has no markdown-extra-globs input");
-  assert.equal(extraGlobs.type, "string");
-  assert.equal(extraGlobs.default, "");
-  assert.notEqual(extraGlobs.required, true);
-  assert.match(extraGlobs.description, /space-separated/iu);
+test("options-json is an optional string and defaults to empty JSON object", () => {
+  assert.ok(optionsJsonInput, "run-checks.yml has no options-json input");
+  assert.equal(optionsJsonInput.type, "string");
+  assert.equal(optionsJsonInput.default, "{}");
+  assert.notEqual(optionsJsonInput.required, true);
 });
 
 test("the markdown, link and static-analysis checks run after the parallel group and the policy checks", () => {
@@ -116,7 +115,7 @@ test("an empty extra value resolves to the composite default only", async () => 
   const resolveRunChecksOptions = await loadResolveOptions();
   const forwarded = resolveRunChecksOptions({
     rootDir: repoRoot,
-    legacyInputsJson: JSON.stringify({ "markdown-extra-globs": "" }),
+    optionsJson: JSON.stringify({ "markdown-extra-globs": "" }),
   })["markdown-globs"];
   assert.equal(forwarded, BASE_GLOB);
   assert.deepEqual(wordSplit(forwarded), [BASE_GLOB]);
@@ -126,7 +125,7 @@ test("dotfiles template paths are appended after the composite default", async (
   const resolveRunChecksOptions = await loadResolveOptions();
   const forwarded = resolveRunChecksOptions({
     rootDir: repoRoot,
-    legacyInputsJson: JSON.stringify({
+    optionsJson: JSON.stringify({
       "markdown-extra-globs": DOTFILES_EXTRA,
     }),
   })["markdown-globs"];

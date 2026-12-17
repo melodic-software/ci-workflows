@@ -203,16 +203,16 @@ jobs:
   );
 });
 
-test("ban-if-fromjson exempts the canonical contract-only predicate while still flagging other fromJSON calls", () => {
-  const canonical =
+test("ban-if-fromjson flags all fromJSON calls including legacy labeled/unlabeled predicates", () => {
+  const legacyPredicate =
     "!(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('[\"labeled\",\"unlabeled\"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base)))";
   const yaml = [
     "jobs:",
     "  run-checks:",
-    `    if: \${{ ${canonical} }}`,
+    `    if: \${{ ${legacyPredicate} }}`,
     "    runs-on: ubuntu-24.04",
     "  custom:",
-    `    if: \${{ ${canonical} && contains(fromJSON('["foo"]'), github.ref_name) }}`,
+    `    if: \${{ contains(fromJSON('["foo"]'), github.ref_name) }}`,
     "    runs-on: ubuntu-24.04",
   ].join("\n");
   const findings = evaluateWorkflowIfComplexity(
@@ -220,8 +220,10 @@ test("ban-if-fromjson exempts the canonical contract-only predicate while still 
     4,
   );
   const fromJsonFindings = findings.filter((f) => f.rule === "ban-if-fromjson");
-  assert.equal(fromJsonFindings.length, 1);
-  assert.equal(fromJsonFindings[0]?.line, 6);
+  assert.deepEqual(
+    fromJsonFindings.map((f) => f.line),
+    [3, 6],
+  );
 });
 
 test("evaluateWorkflowIfComplexity flags high operator counts and fromJSON across concurrency.group, env, with, and run-name while exempting strategy.matrix", () => {
@@ -405,6 +407,15 @@ test("zero-workflow-comments skips standards sync-managed caller workflows while
       "  pull-requests: read # managed permission note",
     ].join("\n"),
   };
+  const managedLinks = {
+    path: ".github/workflows/maintenance-check-links-online.yml",
+    content: [
+      "name: Maintenance Check Links Online",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "permissions:",
+      "  contents: read # managed permission note",
+    ].join("\n"),
+  };
   const spoofed = {
     path: ".github/workflows/custom.yml",
     content: [
@@ -413,7 +424,10 @@ test("zero-workflow-comments skips standards sync-managed caller workflows while
       "jobs: {}",
     ].join("\n"),
   };
-  assert.deepEqual(evaluateWorkflowComments([managed], "error"), []);
+  assert.deepEqual(
+    evaluateWorkflowComments([managed, managedLinks], "error"),
+    [],
+  );
   const findings = evaluateWorkflowComments([spoofed], "error");
   assert.equal(findings.length, 1);
   assert.equal(findings[0]?.rule, "zero-workflow-comments");

@@ -8,46 +8,12 @@ inputs:
   command:
     description: prepare, publish or summary.
     required: true
-  policy:
-    description: Policy file, relative to the repository root (command prepare).
-    required: false
-    default: .github/version-bump/policy.yaml
-  standards-ref:
-    description: >-
-      Branch or full commit SHA of melodic-software/standards whose
-      components/dependabot-policy/policy.json gives the cooldownDays when the policy file sets
-      none (command prepare; see the download-standards action). It is read only when the
-      repository's docs/conventions/source-control.yaml names melodic-software/standards as
-      its standards_repository; otherwise prepare fails. Pass the run's resolved SHA so every
-      job reads one commit.
-    required: false
-    default: main
-  out:
-    description: Directory for results.json and the prepared bumps, relative to the repository root.
-    required: false
-    default: .work/version-bump
-  only:
-    description: Comma-separated tool or group names from the policy; empty for all (command prepare).
-    required: false
-    default: ''
-  dry-run:
-    description: Resolve and verify only; write nothing (command prepare).
-    required: false
-    default: 'false'
   token:
     description: >-
       Token for GitHub reads and writes. Read-only for prepare; the App installation token for
       publish, or the release lookups and downloads run with the workflow's own token.
     required: false
     default: ${{ github.token }}
-  app-slug:
-    description: Slug of the App whose token is passed to publish (command publish).
-    required: false
-    default: ''
-  osslsigncode:
-    description: Install osslsigncode, for tools whose verify block names authenticode (command prepare).
-    required: false
-    default: 'false'
   python-version:
     description: Exact Python patch version for the engine (command prepare).
     required: false
@@ -55,9 +21,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,
-      standards-ref, out, only, dry-run, app-slug, osslsigncode). Explicit
-      legacy inputs override values in this object. Secrets such as token must
-      be passed as dedicated inputs.
+      standards-ref, out, only, dry-run, app-slug, osslsigncode). Secrets such
+      as token must be passed as dedicated inputs.
     required: false
     default: '{}'
 
@@ -82,7 +47,7 @@ runs:
       if: ${{ inputs.command == 'prepare' }}
       shell: bash
       env:
-        INSTALL_OSSLSIGNCODE: ${{ inputs.osslsigncode }}
+        INSTALL_OSSLSIGNCODE: 'false'
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/install-tools.sh"
     - name: Run the version-bump engine
@@ -91,12 +56,12 @@ runs:
       env:
         GH_TOKEN: ${{ inputs.token }}
         BUMP_COMMAND: ${{ inputs.command }}
-        BUMP_POLICY: ${{ inputs.policy }}
-        STANDARDS_REF: ${{ inputs.standards-ref }}
-        BUMP_OUT: ${{ inputs.out }}
-        BUMP_ONLY: ${{ inputs.only }}
-        BUMP_DRY_RUN: ${{ inputs.dry-run }}
-        BUMP_APP_SLUG: ${{ inputs.app-slug }}
+        BUMP_POLICY: .github/version-bump/policy.yaml
+        STANDARDS_REF: main
+        BUMP_OUT: .work/version-bump
+        BUMP_ONLY: ''
+        BUMP_DRY_RUN: 'false'
+        BUMP_APP_SLUG: ''
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

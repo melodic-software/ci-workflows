@@ -307,5 +307,5 @@ printf '[extend]\nuseDefault = true\n' >"$fallback_workspace/.gitleaks.toml"
 scan_default_config
 assert_captured_args 'in-tree config wins' dir . --config .gitleaks.toml --no-banner --redact
 
-grep -F "default: 'true'" "$action_dir/action.yml" >/dev/null
-grep -F 'always redacted' "$action_dir/action.yml" >/dev/null
+grep -F "REDACT: 'true'" "$action_dir/action.yml" >/dev/null
+grep -F "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_dir/action.yml" >/dev/null

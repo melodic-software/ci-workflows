@@ -111,11 +111,7 @@ runs:
         branch: ${{ inputs.investigation-branch }}
         commit-headline: 'docs(investigation): update issue #${{ inputs.issue-number }} investigation'
         token: ${{ inputs.github-token }}
-        create-branch: 'true'
-        max-attempts: '3'
-        stage-dir: ${{ runner.temp }}/investigation-staged
-        stage-subdir: investigation
-        enforce-restricted-paths: 'true'
+        options-json: ${{ format('{{"create-branch":"true","max-attempts":"3","stage-dir":{0},"stage-subdir":"investigation","enforce-restricted-paths":"true"}}', toJSON(format('{0}/investigation-staged', runner.temp))) }}
 
     - name: Stage sticky investigation comment payload
       id: stage-comment
@@ -209,16 +205,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        core-engine: automation
-        pipeline-name: investigation
-        task-name: publish-investigation
-        stage: investigation
-        capability: investigation
-        task-result: ${{ steps.push.outcome == 'failure' && 'failure' || 'success' }}
-        entity-kind: issue
-        entity-id: ${{ inputs.issue-number }}
-        parent-traceparent: ${{ inputs.traceparent }}
-        artifact-name: automation-otel-investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-        file-stem: investigation-${{ inputs.issue-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-        include-rollup: 'true'
-        retention-days: '7'
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.push.outcome == 'failure' && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}

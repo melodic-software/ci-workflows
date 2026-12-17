@@ -16,28 +16,8 @@ inputs:
     description: Stage name used by config, prompt, and telemetry subcommands.
     required: false
     default: ""
-  prompt-file:
-    description: Repository-relative prompt path for `resolve-prompt`.
-    required: false
-    default: ""
-  json-schema-file:
-    description: Optional repository-relative JSON schema path for `resolve-prompt`.
-    required: false
-    default: ""
-  allow-workspace-override:
-    description: When `false`, use bundled prompts, schemas and automation config instead of the workspace's.
-    required: false
-    default: "true"
-  promote-stale-verifiers:
-    description: Promote weaker verifier models upward with a warning annotation when `true`.
-    required: false
-    default: "false"
   payload-file:
     description: Path to a JSON input file for policy, diff, or telemetry subcommands.
-    required: false
-    default: ""
-  payload-json:
-    description: Optional inline JSON payload passed via environment variable.
     required: false
     default: ""
   write-summary:
@@ -48,21 +28,11 @@ inputs:
     description: Optional incoming W3C `traceparent` for trace propagation.
     required: false
     default: ""
-  entity-kind:
-    description: Optional automation entity kind (`issue`, `pr`, `repo`, `work-item`).
-    required: false
-    default: ""
-  entity-id:
-    description: Optional automation entity identifier such as issue or PR number.
-    required: false
-    default: ""
   options-json:
     description: >-
       Optional JSON object carrying kebab-case automation-core options
-      (config-path, stage, prompt-file, json-schema-file,
-      allow-workspace-override, promote-stale-verifiers, payload-file,
-      payload-json, write-summary, traceparent, entity-kind, entity-id).
-      Explicit legacy inputs override values in this object.
+      (prompt-file, json-schema-file, allow-workspace-override,
+      promote-stale-verifiers, payload-json, entity-kind, entity-id, etc.).
     required: false
     default: "{}"
 
@@ -709,15 +679,15 @@ runs:
         AUTOMATION_COMMAND: ${{ inputs.command }}
         AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
         AUTOMATION_STAGE: ${{ inputs.stage }}
-        AUTOMATION_PROMPT_FILE: ${{ inputs.prompt-file }}
-        AUTOMATION_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
-        AUTOMATION_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
-        AUTOMATION_PROMOTE_STALE_VERIFIERS: ${{ inputs.promote-stale-verifiers }}
+        AUTOMATION_PROMPT_FILE: ""
+        AUTOMATION_JSON_SCHEMA_FILE: ""
+        AUTOMATION_ALLOW_WORKSPACE_OVERRIDE: "true"
+        AUTOMATION_PROMOTE_STALE_VERIFIERS: "false"
         AUTOMATION_PAYLOAD_FILE: ${{ inputs.payload-file }}
-        AUTOMATION_PAYLOAD_JSON: ${{ inputs.payload-json }}
+        AUTOMATION_PAYLOAD_JSON: ""
         AUTOMATION_WRITE_SUMMARY: ${{ inputs.write-summary }}
         AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
-        AUTOMATION_ENTITY_KIND: ${{ inputs.entity-kind }}
-        AUTOMATION_ENTITY_ID: ${{ inputs.entity-id }}
+        AUTOMATION_ENTITY_KIND: ""
+        AUTOMATION_ENTITY_ID: ""
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run-cli.sh"

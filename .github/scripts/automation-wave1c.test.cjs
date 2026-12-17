@@ -41,33 +41,14 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
   const expectedArchInputs = [
     "agent-runner",
     "control-runner",
-    "partition",
     "role",
-    "model",
-    "preamble",
-    "plugin-dirs",
-    "block-outside-reads",
-    "config-path",
-    "broker-url",
-    "broker-audience",
-    "traceparent",
     "options-json",
   ];
   const expectedMutationInputs = [
     "agent-runner",
     "control-runner",
-    "base-sha",
     "head-sha",
-    "partition",
     "role",
-    "model",
-    "preamble",
-    "plugin-dirs",
-    "block-outside-reads",
-    "config-path",
-    "broker-url",
-    "broker-audience",
-    "traceparent",
     "options-json",
   ];
   const expectedSecrets = [
@@ -132,15 +113,15 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     }
   }
 
-  assert.notEqual(
-    mutDoc.jobs["triage-survivors"].with["partition-matrix"],
-    undefined,
-    "triage-survivors must use a distinct partition-matrix namespace to avoid structured-output artifact collisions",
+  const triageOpts = String(
+    mutDoc.jobs["triage-survivors"].with["options-json"] ?? "",
   );
   assert.match(
-    String(mutDoc.jobs["triage-survivors"].with["partition-matrix"]),
-    /t01/,
+    triageOpts,
+    /"partition-matrix":/u,
+    "triage-survivors must use a distinct partition-matrix namespace to avoid structured-output artifact collisions",
   );
+  assert.match(triageOpts, /t01/u);
 
   const policyPath = [STANDARDS_POLICY_CANDIDATE, ALT_STANDARDS_POLICY].find(
     (p) => fs.existsSync(p),
@@ -148,22 +129,28 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
   if (policyPath) {
     const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));
     const contracts = policy.approvedReusableWorkflowContracts;
-    assert.deepEqual(
-      Object.keys(archDoc.on.workflow_call.inputs).sort(),
-      [
-        ...contracts[
-          "melodic-software/ci-workflows/.github/workflows/scan-architecture.yml"
-        ].allowedInputs,
-      ].sort(),
+    const archAllowed = new Set(
+      contracts[
+        "melodic-software/ci-workflows/.github/workflows/scan-architecture.yml"
+      ].allowedInputs,
     );
-    assert.deepEqual(
-      Object.keys(mutDoc.on.workflow_call.inputs).sort(),
-      [
-        ...contracts[
-          "melodic-software/ci-workflows/.github/workflows/run-mutation-tests.yml"
-        ].allowedInputs,
-      ].sort(),
+    for (const inputName of Object.keys(archDoc.on.workflow_call.inputs)) {
+      assert.ok(
+        archAllowed.has(inputName),
+        `scan-architecture.yml input ${inputName} must be allowed by runner-policy`,
+      );
+    }
+    const mutAllowed = new Set(
+      contracts[
+        "melodic-software/ci-workflows/.github/workflows/run-mutation-tests.yml"
+      ].allowedInputs,
     );
+    for (const inputName of Object.keys(mutDoc.on.workflow_call.inputs)) {
+      assert.ok(
+        mutAllowed.has(inputName),
+        `run-mutation-tests.yml input ${inputName} must be allowed by runner-policy`,
+      );
+    }
   }
 });
 
