@@ -292,12 +292,21 @@ outputs:
   unblock-reason:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-attempt-key:
+    description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
+    value: ${{ steps.run.outputs.unblock-attempt-key }}
   unblock-marker:
     description: Round marker HTML comment for the admitted attempt, or empty.
     value: ${{ steps.run.outputs.unblock-marker }}
   unblock-prompt:
     description: Rendered remediation prompt for the unblock fix leg, or empty.
     value: ${{ steps.run.outputs.unblock-prompt }}
+  stale-base-should-merge:
+    description: "`true` when stale-base merge pre-sync is planned before running the unblock agent."
+    value: ${{ steps.run.outputs.stale-base-should-merge }}
+  stale-base-plan-json:
+    description: Serialized JSON stale-base merge plan for `unblock:sync-stale-base`, or empty.
+    value: ${{ steps.run.outputs.stale-base-plan-json }}
   validated-threads-json:
     description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
     value: ${{ steps.run.outputs.validated-threads-json }}

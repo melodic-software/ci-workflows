@@ -96,6 +96,9 @@ outputs:
   config-path:
     description: Resolved `config-path` option.
     value: ${{ steps.resolve.outputs.config-path }}
+  conflict-action:
+    description: Resolved `conflict-action` option.
+    value: ${{ steps.resolve.outputs.conflict-action }}
   context-artifact:
     description: Resolved `context-artifact` option.
     value: ${{ steps.resolve.outputs.context-artifact }}
@@ -147,6 +150,12 @@ outputs:
   export-patch:
     description: Resolved `export-patch` option.
     value: ${{ steps.resolve.outputs.export-patch }}
+  failed-head-sha:
+    description: Resolved `failed-head-sha` option.
+    value: ${{ steps.resolve.outputs.failed-head-sha }}
+  failed-run-id:
+    description: Resolved `failed-run-id` option.
+    value: ${{ steps.resolve.outputs.failed-run-id }}
   failure-class:
     description: Resolved `failure-class` option.
     value: ${{ steps.resolve.outputs.failure-class }}
@@ -207,6 +216,9 @@ outputs:
   merge-enabled:
     description: Resolved `merge-enabled` option.
     value: ${{ steps.resolve.outputs.merge-enabled }}
+  merge-group-base-sha:
+    description: Resolved `merge-group-base-sha` option.
+    value: ${{ steps.resolve.outputs.merge-group-base-sha }}
   merge-risk-escalated:
     description: Resolved `merge-risk-escalated` option.
     value: ${{ steps.resolve.outputs.merge-risk-escalated }}
@@ -363,6 +375,21 @@ outputs:
   stage:
     description: Resolved `stage` option.
     value: ${{ steps.resolve.outputs.stage }}
+  stale-base-commit-sha:
+    description: Resolved `stale-base-commit-sha` option.
+    value: ${{ steps.resolve.outputs.stale-base-commit-sha }}
+  stale-base-message:
+    description: Resolved `stale-base-message` option.
+    value: ${{ steps.resolve.outputs.stale-base-message }}
+  stale-base-outcome:
+    description: Resolved `stale-base-outcome` option.
+    value: ${{ steps.resolve.outputs.stale-base-outcome }}
+  stale-base-sync:
+    description: Resolved `stale-base-sync` option.
+    value: ${{ steps.resolve.outputs.stale-base-sync }}
+  stale-base-verdict:
+    description: Resolved `stale-base-verdict` option.
+    value: ${{ steps.resolve.outputs.stale-base-verdict }}
   switch-flags:
     description: Resolved `switch-flags` option.
     value: ${{ steps.resolve.outputs.switch-flags }}
@@ -390,6 +417,9 @@ outputs:
   triage-output-artifact:
     description: Resolved `triage-output-artifact` option.
     value: ${{ steps.resolve.outputs.triage-output-artifact }}
+  trigger-event:
+    description: Resolved `trigger-event` option.
+    value: ${{ steps.resolve.outputs.trigger-event }}
   trusted-prompts-only:
     description: Resolved `trusted-prompts-only` option.
     value: ${{ steps.resolve.outputs.trusted-prompts-only }}
