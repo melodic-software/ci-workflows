@@ -93,11 +93,12 @@ function loadBaseRatchets(jsonText, source) {
 }
 
 /**
- * Block on the union of findings from the base and head settings, so a head
- * can tighten its limits but never loosen them.
+ * Merge findings from the base and head settings, blocking on either, so a
+ * head can tighten its limits but never loosen them.
  * @template {{
  *   readonly ok: boolean;
  *   readonly blockingFindings: readonly { rule: string; file: string; line?: number }[];
+ *   readonly advisoryFindings: readonly { rule: string; file: string; line?: number }[];
  *   readonly summaryMarkdown: string;
  *   readonly report: unknown;
  * }} R
@@ -107,14 +108,33 @@ function loadBaseRatchets(jsonText, source) {
  */
 export function strictestResult(baseResult, headResult) {
   const key = (f) => `${f.rule}\0${f.file}\0${String(f.line ?? "")}`;
-  const seen = new Set(baseResult.blockingFindings.map(key));
-  const extra = headResult.blockingFindings.filter((f) => !seen.has(key(f)));
-  if (extra.length === 0) return baseResult;
+  const blockingKeys = new Set(baseResult.blockingFindings.map(key));
+  const extraBlocking = headResult.blockingFindings.filter(
+    (f) => !blockingKeys.has(key(f)),
+  );
+  for (const f of extraBlocking) blockingKeys.add(key(f));
+  const advisoryKeys = new Set(baseResult.advisoryFindings.map(key));
+  const extraAdvisory = headResult.advisoryFindings.filter(
+    (f) => !advisoryKeys.has(key(f)) && !blockingKeys.has(key(f)),
+  );
+  if (extraBlocking.length === 0 && extraAdvisory.length === 0) {
+    return baseResult;
+  }
+  const advisoryFindings = baseResult.advisoryFindings.filter(
+    (f) => !blockingKeys.has(key(f)),
+  );
   return Object.freeze({
     ...baseResult,
-    ok: false,
-    blockingFindings: Object.freeze([...baseResult.blockingFindings, ...extra]),
-    report: baseResult.ok ? headResult.report : baseResult.report,
+    ok: baseResult.ok && extraBlocking.length === 0,
+    blockingFindings: Object.freeze([
+      ...baseResult.blockingFindings,
+      ...extraBlocking,
+    ]),
+    advisoryFindings: Object.freeze([...advisoryFindings, ...extraAdvisory]),
+    report:
+      baseResult.ok && extraBlocking.length > 0
+        ? headResult.report
+        : baseResult.report,
     summaryMarkdown: `${baseResult.summaryMarkdown}\n${headResult.summaryMarkdown}`,
   });
 }

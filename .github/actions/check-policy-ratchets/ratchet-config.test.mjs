@@ -188,6 +188,33 @@ test("a PR that tightens a limit is held to its own stricter limit as well", () 
   );
 });
 
+test("advisory findings under a tightened head limit are still reported", () => {
+  withRepo(
+    {
+      "automation.json": ratchetConfig({ maxParams: 5 }),
+      "src/a.mjs": "export function a(x) { return x; }\n",
+    },
+    {
+      "automation.json": ratchetConfig({ maxParams: 3 }),
+      "src/a.mjs": "export function a(p, q, r, s) { return p + q + r + s; }\n",
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        mode: "advisory",
+      });
+      assert.equal(result.ok, true);
+      assert.deepEqual(
+        result.advisoryFindings
+          .filter((f) => f.rule === "max-params")
+          .map((f) => f.file),
+        ["src/a.mjs"],
+      );
+    },
+  );
+});
+
 test("an explicit config-path is read at the base revision", () => {
   withRepo(
     {
