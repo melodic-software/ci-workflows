@@ -52,11 +52,13 @@ test("the replace step runs after the components apply and right before the PR s
 
 test("the replace step deletes only the branch the PR step pushes, with the target token", () => {
   const replaceBranch = /branch: (\S+)/u.exec(stepBlock(replaceStepIndex))?.[1];
-  const prBranch = /branch: (\S+)/u.exec(
+  const prOptions = /options-json: '([^']+)'/u.exec(
     workflowLines
       .slice(stepIndex("Open or update reviewed sync PR"))
       .join("\n"),
   )?.[1];
+  assert.ok(prOptions, "publish-sync-pr step must pass options-json");
+  const prBranch = JSON.parse(prOptions).branch;
   assert.equal(replaceBranch, "chore/standards-sync");
   assert.equal(prBranch, replaceBranch);
   assert.match(

@@ -974,3 +974,48 @@ test("a reset that took effect before its rate-limit reply is not sent again", (
     assert.equal(run.outputs["pull-request-head-sha"], "c".repeat(40));
     assert.equal(run.outputs["pull-request-number"], "41");
   }));
+
+test("REPOSITORY and OPTIONS_JSON resolve target identity, paths, and options fail-closed", () =>
+  withPrepared(async (root, prepared) => {
+    const bodyPath = path.join(root, "from-default-body.md");
+    fs.writeFileSync(bodyPath, "Fixture body.\n");
+    const run = await runPublish(root, prepared, fakeGithub({}), {
+      env: {
+        OWNER: "",
+        REPO: "",
+        REPOSITORY: "fixture-owner/fixture-repo",
+        BRANCH: "",
+        TITLE: "",
+        LABELS: "",
+        TARGET_PATH: "",
+        BODY_PATH: "",
+        DEFAULT_TARGET_PATH: prepared.target,
+        DEFAULT_BODY_PATH: bodyPath,
+        OPTIONS_JSON: JSON.stringify({
+          branch: "chore/standards-sync",
+          title: "chore: sync standards components",
+          labels: "standards-sync",
+        }),
+      },
+    });
+    assertQuiet(run.logs);
+    assert.doesNotMatch(run.logs, /failed:/u, run.logs);
+    assert.equal(run.outputs["pull-request-number"], "41");
+    assert.equal(run.outputs["pull-request-branch"], "chore/standards-sync");
+
+    const badJson = await runPublish(root, prepared, fakeGithub({}), {
+      env: { OPTIONS_JSON: "{bad" },
+    });
+    assert.match(
+      badJson.logs,
+      /failed: Publishing the sync PR stopped: OPTIONS_JSON is not valid JSON\.$/u,
+    );
+
+    const badRepo = await runPublish(root, prepared, fakeGithub({}), {
+      env: { OWNER: "", REPO: "", REPOSITORY: "not-a-repo" },
+    });
+    assert.match(
+      badRepo.logs,
+      /failed: Publishing the sync PR stopped: REPOSITORY must be in owner\/repo form\.$/u,
+    );
+  }));

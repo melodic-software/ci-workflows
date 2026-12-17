@@ -146,7 +146,7 @@ jobs:
         with:
           client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
           private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
-          owner: melodic-software # zizmor: ignore[github-app] attesting the App identity and its repository access needs an org-wide metadata read
+          owner: melodic-software
           permission-metadata: read
 
       - name: Attest App identity and target repository access
@@ -157,14 +157,9 @@ jobs:
           app-client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
           app-private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           app-slug: ${{ steps.token.outputs.app-slug }}
-          expected-app-slug: melodic-standards-sync
-          expected-installation-id: '144867070'
-          expected-owner: melodic-software
-          expected-repositories: ${{ needs.build-sync-matrix.outputs.expected-repositories }}
-          trust-root-repositories: melodic-software/azure-iac
-          source-repository: ${{ github.repository }}
-          github-api-url: ${{ github.api_url }}
           installation-id: ${{ steps.token.outputs.installation-id }}
+          expected-repositories: ${{ needs.build-sync-matrix.outputs.expected-repositories }}
+          options-json: '{"expected-app-slug":"melodic-standards-sync","expected-installation-id":"144867070","expected-owner":"melodic-software","trust-root-repositories":"melodic-software/azure-iac"}'
 
   sync:
     name: Sync (${{ matrix.repo }})
@@ -279,7 +274,6 @@ jobs:
             ${{ steps.advance-lock.outputs.ci-workflows-advanced == 'true' && 'ci-workflows' || '' }}
             ${{ steps.advance-lock.outputs.official-advanced == 'true' && 'official' || '' }}
           manifest: ${{ inputs.manifest }}
-          pr-body: ${{ github.workspace }}/.standards-sync-pr-body.md
           refs: ${{ inputs.refs }}
           standards-ref: ${{ inputs.standards-ref }}
           standards-sha: ${{ needs.build-sync-matrix.outputs.sha }}
@@ -313,18 +307,13 @@ jobs:
         if: steps.merge-queue.outputs.queued != 'true'
         uses: $/.github/actions/publish-sync-pr
         with:
-          path: ${{ github.workspace }}/.target
           token: ${{ steps.token.outputs.token }}
-          owner: ${{ matrix.repo_owner }}
-          repo: ${{ matrix.repo_name }}
-          branch: chore/standards-sync
+          repository: ${{ matrix.repo }}
           base-sha: ${{ steps.prepared.outputs.base-sha }}
           base-tree: ${{ steps.prepared.outputs.base-tree }}
           prepared-tree: ${{ steps.prepared.outputs.tree }}
           commit-message: "chore: sync standards components (${{ needs.build-sync-matrix.outputs.sha }})"
-          title: "chore: sync standards components"
-          body-path: ${{ github.workspace }}/.standards-sync-pr-body.md
-          labels: standards-sync
+          options-json: '{"branch":"chore/standards-sync","title":"chore: sync standards components","labels":"standards-sync"}'
 
       - name: Arm auto-merge on the sync PR
         if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != '' && matrix.automerge

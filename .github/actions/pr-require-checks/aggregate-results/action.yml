@@ -33,291 +33,24 @@ inputs:
     default: >-
       ${{ github.event.pull_request.head.repo.full_name == github.repository &&
       contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
-  same-repo:
-    description: >-
-      `false` for a fork pull request, whose token is read-only on
-      `pull_request` whatever `permissions:` requests. A fork run aggregates and
-      reports the lanes verdict but records no commit status, because it cannot;
-      it therefore runs the full workflow on every event, as before.
-    default: >-
-      ${{ !github.event.pull_request ||
-      github.event.pull_request.head.repo.full_name == github.repository }}
-  status-context:
-    description: >-
-      Commit-status context this action writes in full mode and reads in
-      carry-forward mode. Distinct from the `ci-status` check-run name on
-      purpose: a check run cannot say which event produced it, so only a status
-      only full runs write can stop a chain of contract-only runs from
-      self-certifying. A carried `success` passes only when the run its
-      `target_url` names is a full run (not a contract-only one) of this same
-      workflow on this SHA whose same-named step of the same-named job
-      concluded `success` (a step still running is waited for like an
-      in-flight run), and no completed full run on the SHA whose latest
-      attempt started at or after it ended that step otherwise, so any carry-forward
-      needs `actions: read` on the calling job; a writer that cannot be read
-      fails the run.
-    default: ci-lanes
-  carry-forward-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on the carry-forward wait. In carry-forward mode this
-      action polls 15 seconds apart, then backs off: every wait in this action
-      doubles its interval after each poll up to 40 seconds, adds a jitter of
-      up to a quarter of it taken from the run id, and never sleeps past its
-      ceiling. Each poll lists the runs of this same
-      workflow on this same head SHA that are still incomplete, excluding this
-      run, and then reads the `status-context` status list. A `success` is a
-      settled verdict and ends the poll. A `failure` or `error` ends it too,
-      unless the full run that wrote it (the run its `target_url` names) is
-      re-running with an attempt that started after the status was created;
-      then the poll waits on that run alone. Otherwise the run stops
-      when nothing is in flight, which is the immediate fail on an absent status
-      that this action has always had when no full run is coming, and sleeps
-      when something is.
-      ANY in-flight sibling is waited on, at any run id. Waiting only on lower
-      run ids, as v0.22.1 did, assumed a full run always outranks the
-      contract-only run beside it; a pull request opened with labels already
-      applied creates the two together and either may draw the lower id, so the
-      contract-only run that drew it read a status not yet written and failed
-      instantly. Reading the settled status each poll is what now stops two
-      contract-only runs waiting on each other: the full run's verdict releases
-      both.
-      Listing before reading WITHIN a poll is load-bearing. A sibling writes the
-      status and flips to `completed` moments later, and the other order lets
-      that completion land between the two calls and report both no status and
-      nothing in flight.
-      Reaching the ceiling fails the run; there is no pass-on-timeout path. Two
-      cases run to the ceiling and fail closed: two or more contract-only runs
-      on a SHA with no status and no full run in flight to write one, and a
-      writer re-run slower than the ceiling. The ceiling counts elapsed
-      wall-clock time from before the own-job lookup, API calls included, so it
-      overruns by at most one poll's calls. Every red names the remedy that
-      fits the status it read (see `rerun-contract-only-siblings`).
-      `0` never waits: it reads the status, and a `success` is read again
-      after the run listing that verifies its writer, and carried only if the
-      newest entry is unchanged.
-      `yield-to-full-run` replaces the wait instead and is the recommended
-      setting, with `record-pending`, `rerun-contract-only-siblings` and a
-      calling-job `timeout-minutes` of 7: no contract-only run then waits for
-      another, and only a full run that records `success` while a
-      contract-only sibling is in flight waits, up to `rerun-wait-seconds`.
-      Add `yield-wait-seconds` to hold for the full run instead of failing.
-      A wait above `0` needs `actions: read` on the calling job: under an
-      explicit `permissions:` block the default is none, and a 403 warns
-      naming the scope and degrades to the status read alone.
-      A WAIT ABOVE `0` IS SIZED FROM THE REPOSITORY'S OWN MEASURED FULL RUN,
-      not from the calling job's budget. The ceiling must cover the queue wait
-      plus the p95 wall of the full `ci` run; set the calling job's
-      `timeout-minutes` to at least that figure plus two minutes, then set
-      this input to `timeout-minutes * 60 - 60`. Staying 60 seconds below
-      `timeout-minutes` keeps the job timeout from preempting the fail-closed
-      error. The `240` default suits only a repository whose full run finishes
-      in well under two minutes; see the composite's README section for the
-      values in use.
-    default: '240'
-  rerun-contract-only-siblings:
-    description: >-
-      `true` to have a full run that records `success` re-run every failed
-      contract-only run of this same workflow on the same head SHA, so each
-      red `ci-status` check run is replaced by one that reads the success.
-      A contract-only run is recognized by its jobs: in its latest attempt
-      every job but one was skipped, and that one failed. A full run always
-      runs more than its gate and this run is excluded by id, so neither is
-      ever re-run. A re-run attempt keeps its original event and is
-      contract-only again, so it never re-runs anything itself. With
-      `yield-to-full-run`, or a carry-forward wait of `0`, a contract-only
-      sibling still in flight could have read the status before it was
-      written and finish red after the listing, so the full run first waits
-      up to `rerun-wait-seconds`, re-listing 10 seconds apart and backing off
-      (see `carry-forward-wait-seconds`), for every in-flight
-      sibling not
-      known to be a full run (two or more jobs are running or ran) to
-      complete, then re-runs. A wait above `0` without yield needs no such
-      wait: that sibling polls and reads the success itself, as does one
-      holding under `yield-wait-seconds`. A carry-forward
-      red then says the full run will re-run it instead of
-      telling the reader to. Under `yield-to-full-run`, when an attempt-1 full
-      run's lanes all pass and its gate job concludes `cancelled` before this
-      step runs (for example an action download timeout) with no `status-context`
-      verdict recorded, a contract-only run verifies the pull request is still
-      open on `sha` (`pull-requests: read`) and re-runs that run's failed jobs
-      once so the PR is not stranded. The calling job needs `actions: write`; a
-      refusal warns and never changes this run's verdict. Off by default.
-    default: 'false'
-  rerun-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on the full run's wait for in-flight contract-only
-      siblings before it re-runs the failed ones (see
-      `rerun-contract-only-siblings`). Applies only with
-      `rerun-contract-only-siblings` and either `yield-to-full-run` or a
-      carry-forward wait of `0`, and never with `yield-wait-seconds` above `0`.
-      The wait holds the full run's own
-      `ci-status` check open, so keep it under the calling job's
-      `timeout-minutes` with room for the rest of the job; the default fits
-      the recommended 7. Raise it where contract-only gate jobs queue longer
-      for a runner. A sibling still in flight at the ceiling is not re-run.
-      `0` never waits.
-    default: '90'
-  rerun-created-after:
-    description: >-
-      A UTC time, `YYYY-MM-DDTHH:MM:SSZ`, from just before this run read a
-      pull-request contract that failed. With `rerun-contract-only-siblings`,
-      only failed siblings whose later of `created_at` and `run_started_at`
-      is at or after it, less 60 seconds for clock skew, are re-run: one
-      started earlier read the same failing title or labels and would fail
-      again, while a later one, or a later re-run, may have read them
-      cleared. Empty re-runs every candidate; a malformed value warns and
-      re-runs every candidate too.
-    default: ''
-  record-pending:
-    description: >-
-      `true` to mark `status-context` `pending` on `sha` and stop, with no
-      aggregation and no carry-forward. Call it from the first job of the
-      full run: a contract-only run that reads the status while this run is
-      in flight then finds `pending` and fails, instead of carrying an older
-      run's `success` forward (a draft run's, for example), and this run's
-      own gate records the real verdict over it. It writes only on a
-      same-repository pull request event that is not contract-only, and
-      notes the skip and passes otherwise: a fork's token is read-only, and
-      neither a push nor a contract-only run is the full run a contract-only
-      run waits for. `results` is ignored. The calling job needs
-      `statuses: write`. Off by default.
-    default: 'false'
-  yield-to-full-run:
-    description: >-
-      `true` to have a contract-only run not wait for a full run's verdict: it
-      lists this workflow's in-flight runs on the head SHA, then reads the
-      `status-context` status. A full run in flight supersedes it, so, unless
-      `yield-wait-seconds` holds it, it fails at once
-      with `superseded by full run <url>`: that run's own `ci-status` check run
-      is newer and decides the merge gate, and with
-      `rerun-contract-only-siblings` it re-runs this run once it records
-      `success`. The superseded run stays red, not neutral: GitHub counts
-      `neutral` and `skipped` as passing a required check
-      (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks),
-      so a non-failure here would pass the gate early whenever it is the
-      newest `ci-status`. With no full run in flight it passes only on a recorded
-      `success`. An in-flight sibling whose latest attempt skipped every job
-      but one, and that one has this run's gate name, is contract-only and
-      ignored, and so is a re-run attempt whose first attempt had that shape
-      (a re-run keeps its event); any other sibling, including one whose jobs
-      cannot be read yet,
-      counts as a full run, so a misread goes red, never green. The writer of
-      a `success` already on the SHA is ignored while the attempt that wrote
-      it finishes. When the newest status is a `success` written by the
-      current attempt of the one full run in flight, and that run's step that
-      wrote it is still running (re-running failed siblings), it re-lists and
-      re-reads 5 seconds apart for up to 30, and 30 apart for the rest of any
-      `yield-wait-seconds`, each backing off (see
-      `carry-forward-wait-seconds`), until that step finishes, then
-      carries the `success` once the step reads back `success`; a step still
-      running at 30 seconds fails superseded, and a full run still waiting on
-      this run re-runs it. Overrides
-      `carry-forward-wait-seconds`. Closes the gap `record-pending` alone
-      leaves, a full run queued before its `pending` marker is written. The
-      calling job needs `actions: read`; a listing that still fails after
-      three sends of a 5xx or a network error fails the run, and a 4xx fails
-      it at once. Off by default.
-    default: 'false'
-  yield-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on how long a run under `yield-to-full-run` holds
-      instead of failing while a full run supersedes it. The job stays in
-      progress, so its `ci-status` check run has no conclusion and no red. It
-      lists this workflow's runs on the head SHA and reads the newest status,
-      two reads, 30 seconds apart and backing off (see
-      `carry-forward-wait-seconds`). When the superseding runs complete or that
-      status changes, it lists and reads again and passes only on a `success`
-      created at or after their latest start. An older `success` does not pass:
-      a full run cancelled during the hold fails this run, while a held run that
-      turns out contract-only does not count. Any other status is
-      red, and so is a full run still in flight at the ceiling. The failure path
-      it replaces is what `0`, the default, keeps. A full run under this input does not wait
-      `rerun-wait-seconds`, because a holding sibling reads its `success`
-      itself; it still re-runs any red sibling. Size the ceiling from the
-      repository's measured full run and keep it under the calling job's
-      `timeout-minutes` with room for the job's other waits. On a contract-only
-      run whose earlier step failed, pass `0`, so that red lands at once:
-      holding a run that cannot pass only delays it. Keep a full run's value
-      constant, since that value is what skips `rerun-wait-seconds`.
-    default: '0'
-  step-name:
-    description: >-
-      Name of the calling job's step that runs this action, as the jobs API
-      lists it (the step's `name:`). Carrying a `success` forward and the
-      `yield-to-full-run` listing find this run's own gate job by
-      `job.check_run_id`, which must name a job of this run (its status is not
-      read, since the jobs API can list a running re-run attempt's job as
-      queued); where that is empty (GHES, or a runner before v2.324.0), as the
-      one in-progress job of this run on this runner (`RUNNER_NAME`). They then
-      find this step in it: the step of this name in progress when set, else
-      the one step of that job in progress. Keyed by `job.check_run_id`, a
-      step of this name the jobs API does not list yet is taken as given,
-      unless it is listed only as completed. Set it on every caller: the jobs
-      API has listed a running job's steps as `[]` for minutes, and without
-      this name such a run fails closed. It is also needed when the job runs
-      steps in parallel or in the background. The job and the
-      step are looked up once per run, before any run listing: a read that
-      does not resolve, or a jobs read that fails other than with HTTP 403 or
-      429, is read again, up to 9 reads over 120 seconds in all; a 403 or 429
-      fails at once with no retry. Then
-      the run fails closed with a warning naming the cause: no key, a job id
-      not in this run, no job or more than one job in progress on the runner,
-      or no single matching step.
-      The writer step of the full run is matched by the same name. A writer
-      gate job completed with `success` whose steps the jobs API does not list
-      reads as a succeeded step: the step cannot fail once its `success`
-      write lands, and a job concluding `success` was not cancelled or timed
-      out. Any other conclusion with no steps listed fails closed.
-    default: ''
-  alias-jobs:
-    description: >-
-      Newline-separated display names (one per line, so a name may hold
-      spaces) of jobs that only mirror the
-      gate's conclusion under an older check name while a required-check
-      rename rolls out (a job that needs the gate and exits with its result).
-      Such a job runs on contract-only events too, so the run-shape reads
-      ignore it: a run whose only other non-skipped job is an alias still
-      reads as contract-only, and a failed contract-only run with a failed
-      alias is still re-run by `rerun-contract-only-siblings`. A carried
-      `success` written by a run from before the rename, whose gate job had
-      the alias's name, still finds its gate step under that name. Name here
-      too any other job that runs on contract-only events, such as a check
-      the gate reads: the run-shape reads ignore it the same way.
-    default: ''
-  rate-limit-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on the time this step spends waiting out GitHub API
-      rate limits, summed over its calls. A 403 or 429 is a rate limit when it
-      carries `retry-after`, `x-ratelimit-remaining: 0`, or a rate-limit
-      message, and so is a GraphQL error of type `RATE_LIMITED`, which
-      GraphQL returns with HTTP 200; the step then waits `retry-after`, else until
-      `x-ratelimit-reset`, else 60 seconds, and retries once. A wait that does
-      not fit in what is left fails the call at once and prints the reset
-      time, and a second rate limit fails it too: the call fails closed, as any
-      other failed read does, and never ends neutral. Every 403 or 429, and
-      every GraphQL error, prints its status, message and `x-ratelimit-*`, `retry-after` and
-      `x-accepted-github-permissions` headers. A read that fails with a 5xx
-      or a network error is sent up to twice more, which can add up to 32
-      seconds to that call. Keep this, plus that resend time,
-      `rerun-wait-seconds` and any other step's wait, under the calling job's
-      `timeout-minutes`, and under 3600, the life of a GitHub App installation
-      token. `0` never waits.
-    default: '60'
   token:
     description: >-
       Token used to write and read the commit status. The calling job needs
       `statuses: write`; on a same-repository run the status write is
       load-bearing and a run whose write is refused fails.
     default: ${{ github.token }}
-  repository:
-    description: Target repository identity OWNER/REPO (defaults to this repo).
-    default: ${{ github.repository }}
-  sha:
+  options-json:
     description: >-
-      Commit SHA the status is written to and read from: the pull request head,
-      or on a `merge_group` event the group head, where the `ci-status` check
-      run itself reports.
-    default: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+      Optional JSON object consolidating carry-forward, sibling re-run, and
+      context overrides: `same-repo`, `status-context` (default `ci-lanes`),
+      `carry-forward-wait-seconds` (default `240`),
+      `rerun-contract-only-siblings` (default `false`), `rerun-wait-seconds`
+      (default `90`), `rerun-created-after`, `record-pending` (default `false`),
+      `yield-to-full-run` (default `false`), `yield-wait-seconds` (default `0`),
+      `step-name`, `alias-jobs` (newline-separated display names),
+      `rate-limit-wait-seconds` (`0`-`3600`, default `60`), `repository`, and
+      `sha`.
+    default: '{}'
 
 runs:
   using: composite
@@ -328,20 +61,12 @@ runs:
         RESULTS: ${{ inputs.results }}
         TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
         CONTRACT_ONLY: ${{ inputs.contract-only }}
-        SAME_REPO: ${{ inputs.same-repo }}
-        STATUS_CONTEXT: ${{ inputs.status-context }}
-        CARRY_FORWARD_WAIT_SECONDS: ${{ inputs.carry-forward-wait-seconds }}
-        RERUN_CONTRACT_ONLY_SIBLINGS: ${{ inputs.rerun-contract-only-siblings }}
-        RERUN_WAIT_SECONDS: ${{ inputs.rerun-wait-seconds }}
-        RERUN_CREATED_AFTER: ${{ inputs.rerun-created-after }}
-        RATE_LIMIT_WAIT_SECONDS: ${{ inputs.rate-limit-wait-seconds }}
-        RECORD_PENDING: ${{ inputs.record-pending }}
-        YIELD_TO_FULL_RUN: ${{ inputs.yield-to-full-run }}
-        YIELD_WAIT_SECONDS: ${{ inputs.yield-wait-seconds }}
-        STEP_NAME: ${{ inputs.step-name }}
-        ALIAS_JOBS: ${{ inputs.alias-jobs }}
+        SAME_REPO: >-
+          ${{ !github.event.pull_request ||
+          github.event.pull_request.head.repo.full_name == github.repository }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
         GH_TOKEN: ${{ inputs.token }}
-        REPOSITORY: ${{ inputs.repository }}
-        SHA: ${{ inputs.sha }}
+        REPOSITORY: ${{ github.repository }}
+        SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

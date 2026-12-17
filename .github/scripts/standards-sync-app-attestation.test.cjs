@@ -299,16 +299,53 @@ test("an over-grant that reaches azure-iac fails the whole attestation", async (
 });
 
 test("the workflow names azure-iac as a trust root", () => {
-  assert.match(
-    workflow,
-    /trust-root-repositories: melodic-software\/azure-iac\n/u,
+  const optionsMatch = workflow.match(
+    /uses: \$\/\.github\/actions\/attest-standards-sync-app[\s\S]*?options-json: '([^']+)'/u,
+  );
+  assert.ok(optionsMatch, "attest step must pass options-json");
+  const options = JSON.parse(optionsMatch[1]);
+  assert.equal(
+    options["trust-root-repositories"],
+    "melodic-software/azure-iac",
   );
 });
 
-test("the workflow passes the calling repository as the sync source", () => {
+test("the attest action passes the calling repository as the sync source", () => {
+  const actionYaml = fs.readFileSync(
+    path.join(attestActionDir, "action.yml"),
+    "utf8",
+  );
   assert.match(
-    workflow,
-    /source-repository: \$\{\{ github\.repository \}\}\n/u,
+    actionYaml,
+    /SOURCE_REPOSITORY: \$\{\{ github\.repository \}\}\n/u,
+  );
+});
+
+test("OPTIONS_JSON populates attestation policy and rejects invalid payloads", async () => {
+  const result = await runAttestation({
+    env: {
+      EXPECTED_APP_SLUG: "",
+      EXPECTED_INSTALLATION_ID: "",
+      EXPECTED_OWNER: "",
+      TRUST_ROOT_REPOSITORIES: "",
+      OPTIONS_JSON: JSON.stringify({
+        "expected-app-slug": "melodic-standards-sync",
+        "expected-installation-id": "144867070",
+        "expected-owner": "melodic-software",
+        "trust-root-repositories": "melodic-software/azure-iac",
+      }),
+    },
+  });
+  assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
+  await assert.rejects(
+    runAttestation({ env: { OPTIONS_JSON: "{bad json" } }),
+    /OPTIONS_JSON is not valid JSON/u,
+  );
+  await assert.rejects(
+    runAttestation({
+      env: { OPTIONS_JSON: JSON.stringify({ unknown: "value" }) },
+    }),
+    /OPTIONS_JSON contains unsupported key: unknown/u,
   );
 });
 

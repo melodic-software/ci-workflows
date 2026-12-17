@@ -1,6 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" ]]; then
+  if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+    echo '::error::options-json must be a JSON object.'
+    exit 2
+  fi
+  unknown_keys="$(jq -r 'keys - ["osv-version","osv-asset","osv-sha256","osv-provenance-sha256","slsa-verifier-version","slsa-verifier-sha256"] | join(", ")' <<<"$OPTIONS_JSON")"
+  if [[ -n "$unknown_keys" ]]; then
+    echo "::error::options-json contains unsupported key(s): $unknown_keys"
+    exit 2
+  fi
+  read_pin_option() {
+    local key="$1" target="$2" val
+    if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+      val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
+      printf -v "$target" '%s' "$val"
+    fi
+  }
+  read_pin_option osv-version OSV_VERSION
+  read_pin_option osv-asset OSV_ASSET
+  read_pin_option osv-sha256 OSV_SHA256
+  read_pin_option osv-provenance-sha256 OSV_PROVENANCE_SHA256
+  read_pin_option slsa-verifier-version SLSA_VERIFIER_VERSION
+  read_pin_option slsa-verifier-sha256 SLSA_VERIFIER_SHA256
+fi
+
 : "${OSV_VERSION:?OSV_VERSION is required}"
 : "${OSV_ASSET:?OSV_ASSET is required}"
 : "${OSV_SHA256:?OSV_SHA256 is required}"
