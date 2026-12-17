@@ -90,7 +90,7 @@ async function mergeSyncPrOnBypass({
     );
     return;
   }
-  if (!initial || !initial.headRefOid) {
+  if (!initial?.headRefOid) {
     core.info(
       `Direct squash merge skipped for ${owner}/${repo}#${pullNumber}: pull request or head oid unavailable.`,
     );
