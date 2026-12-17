@@ -51,6 +51,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     "broker-url",
     "broker-audience",
     "traceparent",
+    "options-json",
   ];
   const expectedMutationInputs = [
     "agent-runner",
@@ -67,6 +68,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     "broker-url",
     "broker-audience",
     "traceparent",
+    "options-json",
   ];
   const expectedSecrets = [
     "AGENT_CREDENTIAL",

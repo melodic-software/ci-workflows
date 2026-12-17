@@ -67,6 +67,10 @@ on:
         description: Optional incoming W3C `traceparent`.
         type: string
         default: ''
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        default: ''
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -140,10 +144,16 @@ jobs:
       advisory-clones-count: ${{ steps.plan.outputs.advisory-clones-count }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      model: ${{ inputs.model || steps.config.outputs.model }}
+      model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      role: ${{ steps.opts.outputs.role }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -158,6 +168,15 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"base-branch":"main","role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+          top-level-only-keys: '["base-branch"]'
+
       - name: Resolve code tidying configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -167,7 +186,7 @@ jobs:
           GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: code-tidying
 
       - name: Derive trace context
@@ -178,16 +197,16 @@ jobs:
           stage: code-tidying
           entity-kind: repo
           entity-id: ${{ github.run_id }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
       - name: Mint OIDC tidying read token
         id: mint
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: tidy-code
           activity: tidy-code
           allow-kill-switch-skip: 'true'
@@ -199,10 +218,10 @@ jobs:
         env:
           BASE_BRANCH: ${{ inputs.base-branch }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
-          BASE_SHA: ${{ inputs.base-sha }}
-          HEAD_SHA: ${{ inputs.head-sha }}
-          TARGETS: ${{ inputs.targets }}
-          SCOPE: ${{ inputs.scope }}
+          BASE_SHA: ${{ steps.opts.outputs.base-sha }}
+          HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+          TARGETS: ${{ steps.opts.outputs.targets }}
+          SCOPE: ${{ steps.opts.outputs.scope }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_FILE: ${{ runner.temp }}/tidy-context/context.json
@@ -217,7 +236,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: tidy-code
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/tidy-plan-input.json
 
       - name: Upload tidying context artifact
@@ -249,7 +268,7 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: code-tidying
-      role: ${{ inputs.role }}
+      role: ${{ needs.select-tidy-targets.outputs.role }}
       use-metered-api-keys: ${{ needs.select-tidy-targets.outputs.use-metered-api-keys == 'true' }}
       prompt-file: ${{ needs.select-tidy-targets.outputs.prompt-file }}
       json-schema-file: packages/automation-core/src/capabilities/code-tidying/tidy.schema.json
@@ -264,10 +283,10 @@ jobs:
       tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
       disallowed-tools: "WebFetch\nWebSearch"
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
+      block-outside-reads: ${{ needs.select-tidy-targets.outputs.block-outside-reads == 'true' }}
+      plugin-dirs: ${{ needs.select-tidy-targets.outputs.plugin-dirs }}
       checkout-ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
-      config-path: ${{ inputs.config-path }}
+      config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
       traceparent: ${{ needs.select-tidy-targets.outputs.traceparent }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
@@ -281,7 +300,7 @@ jobs:
   push-tidying:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
-    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', inputs.broker-url != '', inputs.broker-audience != '') == 'true:true:true:true' }}
+    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', needs.select-tidy-targets.outputs.broker-url != '', needs.select-tidy-targets.outputs.broker-audience != '') == 'true:true:true:true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -299,48 +318,21 @@ jobs:
           ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
           persist-credentials: false
 
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: 'true'
-
-      - name: Download tidying structured output
-        if: ${{ needs.tidy-code.outputs.structured-output-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.tidy-code.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/tidy-out
-
       - name: Download exported tidying patch
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.tidy-code.outputs.patch-artifact }}
           path: ${{ runner.temp }}/tidy-patch
 
-      - name: Stage tidying evaluation payload
-        uses: $/.github/actions/run-automation-script
-        env:
-          OUT_DIR: ${{ runner.temp }}/tidy-out
-          OUT_ARTIFACT: ${{ needs.tidy-code.outputs.structured-output-artifact }}
-          PATCH_ARTIFACT: ${{ needs.tidy-code.outputs.patch-artifact }}
-          HEAD_SHA: ${{ needs.select-tidy-targets.outputs.head-sha }}
-          BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
-          ADVISORY_CLONES_COUNT: ${{ needs.select-tidy-targets.outputs.advisory-clones-count }}
-          PR_BODY_FILE: ${{ runner.temp }}/tidy-pr-body.md
-          STICKY_COMMENT_FILE: ${{ runner.temp }}/tidy-sticky.md
-          EVAL_PAYLOAD: ${{ runner.temp }}/tidy-eval-input.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:tidy-eval-payload
-
-      - name: Evaluate tidying output and render briefing
+      - name: Analyze tidying output and render briefing
         id: evaluate
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/analyze-cleanup-output
         with:
-          command: tidy-code
-          config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/tidy-eval-input.json
+          mode: tidy
+          config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
+          output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
+          patch-artifact: ${{ needs.tidy-code.outputs.patch-artifact }}
+          payload-json: ${{ format('{{"head-sha":{0},"base-branch":{1},"advisory-clones-count":{2}}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(needs.select-tidy-targets.outputs.base-branch), toJSON(needs.select-tidy-targets.outputs.advisory-clones-count)) }}
           write-summary: 'false'
 
       - name: Mint OIDC branch push token
@@ -348,8 +340,8 @@ jobs:
         if: ${{ steps.evaluate.outputs.tidy-should-publish == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ needs.select-tidy-targets.outputs.broker-url }}
+          broker-audience: ${{ needs.select-tidy-targets.outputs.broker-audience }}
           lane: tidy-code
           activity: tidy-code
           allow-kill-switch-skip: 'true'
@@ -399,50 +391,24 @@ jobs:
           ref: ${{ needs.select-tidy-targets.outputs.head-sha || github.sha }}
           persist-credentials: false
 
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: 'true'
-
-      - name: Download tidying structured output
-        if: ${{ needs.tidy-code.outputs.structured-output-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.tidy-code.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/tidy-out
-
-      - name: Stage tidying evaluation payload
-        uses: $/.github/actions/run-automation-script
-        env:
-          OUT_DIR: ${{ runner.temp }}/tidy-out
-          OUT_ARTIFACT: ${{ needs.tidy-code.outputs.structured-output-artifact }}
-          PATCH_ARTIFACT: ${{ needs.tidy-code.outputs.patch-artifact }}
-          HEAD_SHA: ${{ needs.select-tidy-targets.outputs.head-sha }}
-          BASE_BRANCH: ${{ needs.select-tidy-targets.outputs.base-branch }}
-          ADVISORY_CLONES_COUNT: ${{ needs.select-tidy-targets.outputs.advisory-clones-count }}
-          PR_BODY_FILE: ${{ runner.temp }}/tidy-pr-body.md
-          STICKY_COMMENT_FILE: ${{ runner.temp }}/tidy-sticky.md
-          EVAL_PAYLOAD: ${{ runner.temp }}/tidy-eval-input.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:tidy-eval-payload
-
-      - name: Evaluate tidying output and render briefing
+      - name: Analyze tidying output and render briefing
         id: evaluate
-        uses: $/.github/actions/run-automation-core
+        uses: $/.github/actions/analyze-cleanup-output
         with:
-          command: tidy-code
-          config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/tidy-eval-input.json
+          mode: tidy
+          config-path: ${{ needs.select-tidy-targets.outputs.config-path }}
+          output-artifact: ${{ needs.tidy-code.outputs.structured-output-artifact }}
+          patch-artifact: ${{ needs.tidy-code.outputs.patch-artifact }}
+          payload-json: ${{ format('{{"head-sha":{0},"base-branch":{1},"advisory-clones-count":{2}}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(needs.select-tidy-targets.outputs.base-branch), toJSON(needs.select-tidy-targets.outputs.advisory-clones-count)) }}
+          write-summary: 'true'
 
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ needs.select-tidy-targets.outputs.broker-url != '' && needs.select-tidy-targets.outputs.broker-audience != '' && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ needs.select-tidy-targets.outputs.broker-url }}
+          broker-audience: ${{ needs.select-tidy-targets.outputs.broker-audience }}
           lane: tidy-code
           activity: open-pr
           allow-kill-switch-skip: 'true'

@@ -67,6 +67,10 @@ on:
         description: Optional incoming W3C `traceparent`.
         type: string
         default: ''
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        type: string
+        default: ''
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -133,9 +137,17 @@ jobs:
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      model: ${{ inputs.model || steps.config.outputs.model }}
+      model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      issue-number: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+      command-label: ${{ steps.opts.outputs.command-label }}
+      role: ${{ steps.opts.outputs.role }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -150,6 +162,14 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"command-label":"needs-exploration","role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+
       - name: Resolve exploration configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -159,7 +179,7 @@ jobs:
           GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: exploration
 
       - name: Derive trace context
@@ -169,16 +189,16 @@ jobs:
           command: derive-trace-context
           stage: exploration
           entity-kind: issue
-          entity-id: ${{ inputs.issue-number || inputs.work-item-id }}
-          traceparent: ${{ inputs.traceparent }}
+          entity-id: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
 
       - name: Plan exploration phase
         id: plan
         uses: $/.github/actions/run-automation-script
         env:
-          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
+          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           STAGE_ENABLED: ${{ steps.config.outputs.stage-enabled }}
           INVESTIGATION_ENABLED: ${{ steps.config.outputs.investigation-enabled }}
           BRANCH_PREFIX: ${{ steps.config.outputs.investigation-branch-prefix }}
@@ -188,11 +208,11 @@ jobs:
 
       - name: Mint OIDC pre-check read token
         id: mint
-        if: ${{ steps.plan.outputs.run-explore == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.plan.outputs.run-explore == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: explore
           activity: explore
           allow-kill-switch-skip: 'true'
@@ -201,7 +221,7 @@ jobs:
         if: ${{ steps.plan.outputs.run-explore == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
+          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
           PRECHECK_INPUT: ${{ runner.temp }}/explore-precheck-input.json
         with:
@@ -222,8 +242,8 @@ jobs:
         if: ${{ steps.plan.outputs.run-explore == 'true' && steps.precheck.outputs.existing-fix-pivot != 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          ISSUE_NUMBER: ${{ inputs.issue-number || inputs.work-item-id }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
+          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
           INVESTIGATION_BRANCH: ${{ steps.plan.outputs.investigation-branch }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/explore-context
@@ -260,7 +280,7 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: exploration
-      role: ${{ inputs.role }}
+      role: ${{ needs.resolve-config.outputs.role }}
       use-metered-api-keys: ${{ needs.resolve-config.outputs.use-metered-api-keys == 'true' }}
       prompt-file: packages/automation-core/src/capabilities/exploration/explore.md
       json-schema-file: packages/automation-core/src/capabilities/exploration/explore.schema.json
@@ -270,10 +290,10 @@ jobs:
       max-turns: ${{ needs.resolve-config.outputs.max-turns }}
       harness: ${{ needs.resolve-config.outputs.harness }}
       provider: ${{ needs.resolve-config.outputs.provider }}
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
+      block-outside-reads: ${{ needs.resolve-config.outputs.block-outside-reads == 'true' }}
+      plugin-dirs: ${{ needs.resolve-config.outputs.plugin-dirs }}
       checkout-ref: ${{ github.sha }}
-      config-path: ${{ inputs.config-path }}
+      config-path: ${{ needs.resolve-config.outputs.config-path }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
@@ -295,12 +315,12 @@ jobs:
     uses: $/.github/workflows/_commit-investigation.yml
     with:
       runner: ${{ inputs.control-runner }}
-      issue-number: ${{ inputs.issue-number || inputs.work-item-id }}
-      command-label: ${{ inputs.command-label }}
+      issue-number: ${{ needs.resolve-config.outputs.issue-number }}
+      command-label: ${{ needs.resolve-config.outputs.command-label }}
       investigation-branch: ${{ needs.resolve-config.outputs.investigation-branch }}
       run-prune: ${{ needs.resolve-config.outputs.run-prune }}
       existing-fix-pivot: ${{ needs.resolve-config.outputs.existing-fix-pivot }}
       explore-artifact: ${{ needs.explore-issue.outputs.structured-output-artifact }}
-      broker-url: ${{ inputs.broker-url }}
-      broker-audience: ${{ inputs.broker-audience }}
+      broker-url: ${{ needs.resolve-config.outputs.broker-url }}
+      broker-audience: ${{ needs.resolve-config.outputs.broker-audience }}
       traceparent: ${{ needs.resolve-config.outputs.traceparent }}

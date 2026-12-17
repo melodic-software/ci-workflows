@@ -45,7 +45,7 @@
       "maxIfOperators": 4,
       "maxWorkflowInputs": 45,
       "maxWorkflowInputsByFile": {
-        ".github/workflows/merge-pull-request.yml": 13
+        ".github/workflows/merge-pull-request.yml": 14
       },
       "maxActionInputs": 43,
       "zeroWorkflowComments": "error",

@@ -17,50 +17,10 @@ inputs:
     description: Positive integer issue number allocated to the run.
     required: false
     default: ""
-  slot-id:
-    description: Dynamic WIP slot identifier for summary reporting.
+  options-json:
+    description: Optional JSON object carrying `slot-id`, `artifact-name`, `output-dir`, `pushed`, `branch`, `default-branch`, `normalized-body-file`, `summary-payload`, `resolve-outcome`, `resolve-failure-class`, and `push-work-result`.
     required: false
-    default: ""
-  artifact-name:
-    description: Structured output artifact filename written by the agent stage.
-    required: false
-    default: ""
-  output-dir:
-    description: Directory containing the downloaded structured output artifact.
-    required: false
-    default: ""
-  pushed:
-    description: "'true' when push-work pushed a verified commit."
-    required: false
-    default: "false"
-  branch:
-    description: Head branch pushed by push-work.
-    required: false
-    default: ""
-  default-branch:
-    description: Repository default branch used as PR base.
-    required: false
-    default: main
-  normalized-body-file:
-    description: Path to normalized PR body Markdown file.
-    required: false
-    default: ""
-  summary-payload:
-    description: Path where rendered step-summary JSON payload is written.
-    required: false
-    default: ""
-  resolve-outcome:
-    description: Outcome of the resolve-issue stage.
-    required: false
-    default: ""
-  resolve-failure-class:
-    description: Classified failure class from resolve-issue.
-    required: false
-    default: ""
-  push-work-result:
-    description: Job result of push-work.
-    required: false
-    default: ""
+    default: "{}"
 
 outputs:
   work-status:
@@ -86,17 +46,7 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
         ISSUE_TOKEN: ${{ inputs.issue-token }}
         SELECTED_ISSUE: ${{ inputs.selected-issue }}
-        SLOT_ID: ${{ inputs.slot-id }}
-        ARTIFACT_NAME: ${{ inputs.artifact-name }}
-        OUTPUT_DIR: ${{ inputs.output-dir }}
-        PUSHED: ${{ inputs.pushed }}
-        BRANCH: ${{ inputs.branch }}
-        DEFAULT_BRANCH: ${{ inputs.default-branch }}
-        NORMALIZED_BODY_FILE: ${{ inputs.normalized-body-file }}
-        SUMMARY_PAYLOAD: ${{ inputs.summary-payload }}
-        RESOLVE_OUTCOME: ${{ inputs.resolve-outcome }}
-        RESOLVE_FAILURE_CLASS: ${{ inputs.resolve-failure-class }}
-        PUSH_WORK_RESULT: ${{ inputs.push-work-result }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.github-token }}
         script: >-

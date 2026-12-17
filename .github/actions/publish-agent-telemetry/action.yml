@@ -1,0 +1,77 @@
+name: Publish Agent Telemetry
+description: >-
+  Unpack compact JSON stage telemetry fields and delegate emission to
+  `publish-stage-telemetry` while keeping caller workflows concise.
+
+inputs:
+  pipeline-name:
+    description: Top-level pipeline identifier (for example `run-agent-stage`).
+    required: true
+  stage:
+    description: Automation stage identifier.
+    required: true
+  leg-id:
+    description: Execution unit identifier within the stage.
+    required: false
+    default: ""
+  payload-json:
+    description: Compact JSON object of telemetry fields forwarded to `publish-stage-telemetry`.
+    required: true
+
+outputs:
+  traceparent:
+    description: Propagated W3C `traceparent` emitted by `publish-stage-telemetry`.
+    value: ${{ steps.emit.outputs.traceparent }}
+  artifact-name:
+    description: Uploaded telemetry artifact name emitted by `publish-stage-telemetry`.
+    value: ${{ steps.emit.outputs.artifact-name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Unpack telemetry payload
+      id: unpack
+      shell: bash
+      env:
+        TELEMETRY_PAYLOAD_JSON: ${{ inputs.payload-json }}
+      run: node "$GITHUB_ACTION_PATH/unpack.ts"
+
+    - name: Publish stage trace telemetry
+      id: emit
+      uses: $/.github/actions/publish-stage-telemetry
+      with:
+        core-engine: automation
+        pipeline-name: ${{ inputs.pipeline-name }}
+        task-name: ${{ steps.unpack.outputs.task-name }}
+        stage: ${{ inputs.stage }}
+        capability: ${{ steps.unpack.outputs.capability }}
+        leg-id: ${{ inputs.leg-id }}
+        provider: ${{ steps.unpack.outputs.provider }}
+        harness: ${{ steps.unpack.outputs.harness }}
+        task-result: ${{ steps.unpack.outputs.task-result }}
+        failure-class: ${{ steps.unpack.outputs.failure-class }}
+        handoff: ${{ steps.unpack.outputs.handoff }}
+        handoff-reason: ${{ steps.unpack.outputs.handoff-reason }}
+        fallback-reason: ${{ steps.unpack.outputs.fallback-reason }}
+        stop-reason: ${{ steps.unpack.outputs.stop-reason }}
+        parent-traceparent: ${{ steps.unpack.outputs.parent-traceparent }}
+        credential: ${{ steps.unpack.outputs.credential }}
+        models: ${{ steps.unpack.outputs.models }}
+        turns: ${{ steps.unpack.outputs.turns }}
+        max-turns: ${{ steps.unpack.outputs.max-turns }}
+        effort: ${{ steps.unpack.outputs.effort }}
+        duration-ms: ${{ steps.unpack.outputs.duration-ms }}
+        input-tokens: ${{ steps.unpack.outputs.input-tokens }}
+        output-tokens: ${{ steps.unpack.outputs.output-tokens }}
+        cache-read-tokens: ${{ steps.unpack.outputs.cache-read-tokens }}
+        cache-creation-tokens: ${{ steps.unpack.outputs.cache-creation-tokens }}
+        cost-usd: ${{ steps.unpack.outputs.cost-usd }}
+        harness-problems: ${{ steps.unpack.outputs.harness-problems }}
+        artifact-name: ${{ steps.unpack.outputs.artifact-name }}
+        file-stem: ${{ steps.unpack.outputs.file-stem }}
+        include-rollup: ${{ steps.unpack.outputs.include-rollup || 'true' }}
+        retention-days: ${{ steps.unpack.outputs.retention-days || '7' }}
