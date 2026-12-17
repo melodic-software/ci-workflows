@@ -592,9 +592,16 @@ class HookTest(unittest.TestCase):
         )
 
     def test_no_hooks_is_a_no_op(self) -> None:
-        with mock.patch.object(runtime, "run") as run:
-            bump.run_hooks({}, [])
-        run.assert_not_called()
+        ready = [({"tool": "a", "target": "1.1"}, {"file": "f"}, [])]
+        snapshot = json.dumps(ready)
+        executed: list[list[str]] = []
+        with mock.patch.object(
+            runtime, "run", side_effect=lambda argv, **_: executed.append(argv)
+        ):
+            result = bump.run_hooks({}, ready)
+        self.assertIsNone(result)
+        self.assertEqual(executed, [])
+        self.assertEqual(json.dumps(ready), snapshot)
 
 
 if __name__ == "__main__":
