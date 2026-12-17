@@ -33,6 +33,14 @@ export interface WorkflowStructuralFinding {
 
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
+const SYNC_MANAGED_CALLER_WORKFLOWS = new Set([
+  ".github/workflows/pr-check-managed-files.yml",
+  ".github/workflows/pr-check-managed-files-hosted.yml",
+  ".github/workflows/pr-automerge-dependabot.yml",
+  ".github/workflows/pr-automerge-dependabot-hosted.yml",
+]);
+const SYNC_MANAGED_MARKER =
+  "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.";
 const SHA_PIN_COMMENT_RE =
   /@[0-9a-f]{40}\s+#\s*v?[0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9._-]+)?\s*$/u;
 const ENV_KEY_BLOCK_RE = /^(\s+)([A-Z0-9_]+)\s*:\s*([|>][-+]?)\s*(?:#.*)?$/u;
@@ -262,6 +270,12 @@ export function evaluateWorkflowComments(
     const normalized = normalizePath(file.path);
     if (!isWorkflowOrAction(normalized)) continue;
     const lines = file.content.split(/\r?\n/u);
+    if (
+      SYNC_MANAGED_CALLER_WORKFLOWS.has(normalized) &&
+      lines.slice(0, 5).some((line) => line.trim() === SYNC_MANAGED_MARKER)
+    ) {
+      continue;
+    }
     let blockIndent = -1;
 
     for (let i = 0; i < lines.length; i += 1) {
