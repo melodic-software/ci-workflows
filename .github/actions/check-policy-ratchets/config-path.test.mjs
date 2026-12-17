@@ -9,7 +9,7 @@ import {
   resolvePolicyConfigPath,
 } from "./ratchet-config.mjs";
 import { runPolicyRatchets } from "./run.mjs";
-import { ratchetConfig, withRepo } from "./test-repo.mjs";
+import { git, ratchetConfig, withRepo } from "./test-repo.mjs";
 
 const REJECTED = ["/abs.json", "..\\x.json", "a/../../x.json", ".", "custom/"];
 
@@ -108,6 +108,52 @@ test("a probed file that replaces an absent explicit config-path keeps the shipp
     },
     {
       ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": SIX_PARAMS,
+    },
+    (dir) => {
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
+    },
+  );
+});
+
+test("only the head substituting a probed file still keeps the shipped defaults floor", () => {
+  withRepo(
+    {
+      "automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x) { return x; }\n",
+    },
+    {
+      ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": SIX_PARAMS,
+    },
+    (dir) => {
+      fs.rmSync(path.join(dir, "automation.json"));
+      git(dir, ["add", "-A"]);
+      const result = runPolicyRatchets({
+        rootDir: dir,
+        baseRef: "main",
+        configPath: "automation.json",
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.blockingFindings[0]?.rule, "max-params");
+    },
+  );
+});
+
+test("only the base substituting a probed file still keeps the shipped defaults floor", () => {
+  withRepo(
+    {
+      ".github/automation.json": ratchetConfig({ maxParams: 9 }),
+      "src/a.mjs": "export function a(x) { return x; }\n",
+    },
+    {
+      "automation.json": ratchetConfig({ maxParams: 9 }),
       "src/a.mjs": SIX_PARAMS,
     },
     (dir) => {

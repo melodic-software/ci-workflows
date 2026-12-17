@@ -35,6 +35,8 @@ Repository behavior is configured through a validated JSON document (`schemas/v1
 2. `automation.json`
 3. `.github/automation.json`
 
+When an explicit `config-path` is absent, the first probed file that exists is used and enforced on top of the shipped defaults, in the working tree and at the base branch alike.
+
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.

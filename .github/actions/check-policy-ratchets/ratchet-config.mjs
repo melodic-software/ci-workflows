@@ -52,6 +52,16 @@ function configCandidates(normalized) {
 }
 
 /**
+ * Whether a probed file replaced an absent explicit config path.
+ * @param {string} normalized
+ * @param {string} configPath
+ * @returns {boolean}
+ */
+function isSubstituted(normalized, configPath) {
+  return normalized !== "" && configPath !== normalized;
+}
+
+/**
  * Resolve the working-tree config path: the explicit path when present, else
  * `automation.json`, then `.github/automation.json`.
  * @param {string} rootDir
@@ -240,14 +250,18 @@ export const SHIPPED_DEFAULTS = Object.freeze({
 });
 
 /**
+ * Load ratchet settings from the working tree.
  * @param {string} rootDir
  * @param {string | undefined} explicitPath
+ * @returns {{ config: unknown; source: string; substituted?: boolean }}
  */
 export function loadWorkingTreeConfig(rootDir, explicitPath) {
   const configPath = resolvePolicyConfigPath(rootDir, explicitPath);
   const fullPath = path.join(rootDir, configPath);
-  const normalized = normalizeConfigPath(explicitPath);
-  const substituted = normalized !== "" && configPath !== normalized;
+  const substituted = isSubstituted(
+    normalizeConfigPath(explicitPath),
+    configPath,
+  );
   if (!existsSync(fullPath)) {
     return {
       config: DEFAULT_AUTOMATION_CONFIG,
@@ -276,7 +290,7 @@ export function loadWorkingTreeConfig(rootDir, explicitPath) {
  *   readonly explicitPath?: string;
  *   readonly baseRef: string;
  * }} params
- * @returns {{ config: unknown; source: string; warning?: string }}
+ * @returns {{ config: unknown; source: string; warning?: string; substituted?: boolean }}
  */
 export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
   if (!baseRef) return loadWorkingTreeConfig(rootDir, explicitPath);
@@ -302,7 +316,7 @@ export function loadRatchetConfig({ rootDir, explicitPath, baseRef }) {
       ["cat-file", "blob", oid],
       `read ${source}`,
     );
-    const substituted = normalized !== "" && configPath !== normalized;
+    const substituted = isSubstituted(normalized, configPath);
     try {
       return {
         config: loadBaseRatchets(jsonText, source),
