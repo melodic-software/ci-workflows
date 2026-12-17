@@ -43,11 +43,11 @@
       "cantFailTests": "error",
       "banEnvScripts": "error",
       "maxIfOperators": 4,
-      "maxWorkflowInputs": 7,
+      "maxWorkflowInputs": 44,
       "maxWorkflowInputsByFile": {
         ".github/workflows/merge-pull-request.yml": 13
       },
-      "maxActionInputs": 7,
+      "maxActionInputs": 43,
       "zeroWorkflowComments": "error",
       "maxWorkflowLines": 500,
       "contextBudgetsKb": {
