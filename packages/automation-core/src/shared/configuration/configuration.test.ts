@@ -640,7 +640,6 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
     schemaVersion: 1,
     checks: {
       runChecks: {
-        timeoutMinutes: 20,
         markdownGlobs: ["**/*.md", "dot_claude/CLAUDE.md.tmpl"],
         shellGlobs: ["dot_bashrc"],
         commentLint: false,
@@ -659,7 +658,6 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
       },
     },
   });
-  assert.equal(configured.checks.runChecks?.timeoutMinutes, 20);
   assert.deepEqual(configured.checks.runChecks?.markdownGlobs, [
     "**/*.md",
     "dot_claude/CLAUDE.md.tmpl",

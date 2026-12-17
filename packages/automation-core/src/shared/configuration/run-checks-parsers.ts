@@ -95,27 +95,6 @@ function readStringOrArray(
   return undefined;
 }
 
-function readTimeoutMinutes(
-  value: unknown,
-  fieldPath: string,
-  rejections: Rejection[],
-): number | undefined {
-  if (
-    typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= 1 &&
-    value <= 120
-  ) {
-    return value;
-  }
-  rejections.push({
-    path: fieldPath,
-    message: "Expected integer between 1 and 120",
-    code: "invalid-integer",
-  });
-  return undefined;
-}
-
 export function parseRunChecksConfig(
   raw: unknown,
   rejections: Rejection[],
@@ -133,11 +112,6 @@ export function parseRunChecksConfig(
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) continue;
     const fieldPath = `checks.runChecks.${key}`;
-    if (key === "timeoutMinutes") {
-      const parsed = readTimeoutMinutes(value, fieldPath, rejections);
-      if (parsed !== undefined) out[key] = parsed;
-      continue;
-    }
     if (BOOLEAN_KEYS.has(key)) {
       if (typeof value === "boolean") {
         out[key] = value;
