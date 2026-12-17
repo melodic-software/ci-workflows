@@ -411,12 +411,23 @@ jobs:
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}
           repo: ${{ matrix.repo_name }}
 
+      - name: Merge blocked trust-root sync PR via ruleset bypass
+        if: steps.arm.outputs.armed == 'true' && matrix.repo == 'melodic-software/azure-iac'
+        id: direct-merge
+        uses: $/.github/actions/merge-sync-pr-on-bypass
+        with:
+          token: ${{ steps.token.outputs.token }}
+          owner: ${{ matrix.repo_owner }}
+          pr-number: ${{ steps.cpr.outputs.pull-request-number }}
+          repo: ${{ matrix.repo_name }}
+
       - name: Record non-blocking sync handoff
         id: handoff
         if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != ''
         env:
           ARMED: ${{ steps.arm.outputs.armed }}
           AUTOMERGE: ${{ matrix.automerge }}
+          MERGED: ${{ steps.direct-merge.outputs.merged }}
           OPERATION: ${{ steps.cpr.outputs.pull-request-operation }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
           PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
@@ -425,6 +436,8 @@ jobs:
           set -euo pipefail
           if [[ "$AUTOMERGE" != 'true' ]]; then
             queue_state='manual-review'
+          elif [[ "${MERGED:-false}" == 'true' ]]; then
+            queue_state='direct-merged'
           elif [[ "$ARMED" == 'true' ]]; then
             queue_state='async-auto-merge'
           else
