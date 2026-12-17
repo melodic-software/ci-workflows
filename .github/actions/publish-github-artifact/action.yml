@@ -1,0 +1,57 @@
+name: Publish GitHub Artifact
+description: >-
+  Publish an additive Markdown or HTML Pull Request Artifact (via
+  github/gh-pr-artifact) or Issue Artifact (via gh issue artifact). Honors
+  GH_ARTIFACTS_DISABLED=true and warns without failing CI if preview or token
+  capabilities are unavailable.
+
+inputs:
+  kind:
+    description: Artifact target kind (`pr` or `issue`).
+    required: true
+  target:
+    description: Positive integer pull request or issue number.
+    required: true
+  name:
+    description: Artifact display name.
+    required: true
+  body-file:
+    description: Path to the Markdown or HTML content file to publish.
+    required: true
+  commit:
+    description: Optional head commit SHA to anchor Pull Request Artifacts.
+    required: false
+    default: ''
+  repository:
+    description: Target repository in OWNER/REPO format.
+    required: false
+    default: ${{ github.repository }}
+  github-token:
+    description: GitHub token with pull-requests:write (for `pr`) or issues:write (for `issue`).
+    required: false
+    default: ${{ github.token }}
+  disabled:
+    description: Set to `'true'` to skip publishing.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned gh-pr-artifact extension
+      if: ${{ inputs.kind == 'pr' && inputs.disabled != 'true' && env.GH_ARTIFACTS_DISABLED != 'true' }}
+      uses: $/.github/actions/install-gh-extension
+
+    - name: Publish additive GitHub artifact
+      if: ${{ inputs.disabled != 'true' && env.GH_ARTIFACTS_DISABLED != 'true' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        ARTIFACT_KIND: ${{ inputs.kind }}
+        ARTIFACT_TARGET: ${{ inputs.target }}
+        ARTIFACT_NAME: ${{ inputs.name }}
+        ARTIFACT_BODY_FILE: ${{ inputs.body-file }}
+        ARTIFACT_COMMIT: ${{ inputs.commit }}
+        ARTIFACT_REPOSITORY: ${{ inputs.repository }}
+        ARTIFACT_DISABLED: ${{ inputs.disabled }}
+      run: bash "$GITHUB_ACTION_PATH/publish.sh"

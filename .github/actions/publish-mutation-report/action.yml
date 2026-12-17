@@ -119,6 +119,7 @@ runs:
         overwrite: false
 
     - name: Publish sticky survivor report and step summary
+      id: publish-sticky
       uses: $/.github/actions/run-automation-script
       env:
         SUMMARY_FILE: ${{ steps.merge-payload.outputs.summary-file }}
@@ -126,6 +127,17 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: mutation:publish-report
+
+    - name: Publish additive mutation survivor issue artifact
+      if: ${{ !cancelled() && steps.publish-sticky.outputs.target-number != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-github-artifact
+      with:
+        kind: issue
+        target: ${{ steps.publish-sticky.outputs.target-number }}
+        name: mutation-survivor-report
+        body-file: ${{ steps.merge-payload.outputs.summary-file }}
+        github-token: ${{ inputs.github-token }}
 
     - name: Publish stage telemetry
       id: emit-telemetry

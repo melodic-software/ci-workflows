@@ -1,0 +1,40 @@
+name: Install GitHub CLI Extension
+description: >-
+  Download, SHA-256 verify via _shared/install-release.sh, and register a
+  pinned precompiled GitHub CLI extension binary under the local gh extensions
+  directory.
+
+inputs:
+  repo:
+    description: Extension repository in OWNER/REPO format.
+    required: false
+    default: github/gh-pr-artifact
+  version:
+    description: Exact extension version without leading `v`.
+    required: false
+    default: 0.5.1
+  asset:
+    description: Release asset filename for Linux amd64.
+    required: false
+    default: linux-amd64
+  sha256:
+    description: Lowercase 64-hex SHA-256 digest of the release asset.
+    required: false
+    default: 36d2307fb991d3752eb6c87ccfde1911288eb20faa1062cfdc5dc1a62990e126
+  version-cmd:
+    description: Flag passed by _shared/install-release.sh to smoke-check the binary.
+    required: false
+    default: --help
+
+runs:
+  using: composite
+  steps:
+    - name: Install verified gh extension
+      shell: bash
+      env:
+        EXT_REPO: ${{ inputs.repo }}
+        EXT_VERSION: ${{ inputs.version }}
+        EXT_ASSET: ${{ inputs.asset }}
+        EXT_SHA256: ${{ inputs.sha256 }}
+        EXT_VERSION_CMD: ${{ inputs.version-cmd }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
