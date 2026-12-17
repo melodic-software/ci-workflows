@@ -90,9 +90,14 @@ async function runArming({
   headSha = "1111111111111111111111111111111111111111",
   headRefOids = [headSha],
   pullRequest = {},
+  pullStates,
   missingPullRequest = false,
   graphqlError,
   armErrors = [],
+  directMergeWhenBlocked = false,
+  directMergeWaitSeconds = 0,
+  directMergePollSeconds = 0,
+  mergeError,
 } = {}) {
   const keys = [
     "OWNER",
@@ -101,6 +106,9 @@ async function runArming({
     "OPERATION",
     "HEAD_SHA",
     "HEAD_RETRY_SECONDS",
+    "DIRECT_MERGE_WHEN_BLOCKED",
+    "DIRECT_MERGE_WAIT_SECONDS",
+    "DIRECT_MERGE_POLL_SECONDS",
   ];
   const originalValues = Object.fromEntries(
     keys.map((key) => [key, process.env[key]]),
@@ -112,16 +120,29 @@ async function runArming({
     OPERATION: operation,
     HEAD_SHA: headSha,
     HEAD_RETRY_SECONDS: "0",
+    DIRECT_MERGE_WHEN_BLOCKED: directMergeWhenBlocked ? "true" : "false",
+    DIRECT_MERGE_WAIT_SECONDS: String(directMergeWaitSeconds),
+    DIRECT_MERGE_POLL_SECONDS: String(directMergePollSeconds),
   });
   let reads = 0;
   let arms = 0;
   const graphqlCalls = [];
+  const mergeCalls = [];
   const warnings = [];
   const infos = [];
   const failures = [];
   const outputs = {};
   try {
     const github = {
+      rest: {
+        pulls: {
+          merge: async (params) => {
+            mergeCalls.push(params);
+            if (mergeError) throw mergeError;
+            return { data: { merged: true } };
+          },
+        },
+      },
       graphql: async (query, variables) => {
         graphqlCalls.push({ query, variables });
         if (/disablePullRequestAutoMerge/u.test(query)) {
@@ -146,14 +167,37 @@ async function runArming({
         assert.equal(variables.repo, repo);
         assert.equal(variables.number, prNumber);
         if (missingPullRequest) return { repository: { pullRequest: null } };
-        const headRefOid = headRefOids[Math.min(reads, headRefOids.length - 1)];
+        const readIndex = reads;
         reads += 1;
+        const headRefOid =
+          headRefOids[Math.min(readIndex, headRefOids.length - 1)];
+        const stateSnapshot = pullStates
+          ? pullStates[Math.min(readIndex, pullStates.length - 1)]
+          : pullRequest;
         return {
           repository: {
             pullRequest: {
               id: nodeId,
-              headRefOid,
-              autoMergeRequest: pullRequest.autoMergeRequest ?? null,
+              state: stateSnapshot.state ?? "OPEN",
+              mergeStateStatus: stateSnapshot.mergeStateStatus ?? "UNKNOWN",
+              headRefOid: stateSnapshot.headRefOid ?? headRefOid,
+              autoMergeRequest:
+                stateSnapshot.autoMergeRequest ??
+                pullRequest.autoMergeRequest ??
+                null,
+              commits: stateSnapshot.rollupState
+                ? {
+                    nodes: [
+                      {
+                        commit: {
+                          statusCheckRollup: {
+                            state: stateSnapshot.rollupState,
+                          },
+                        },
+                      },
+                    ],
+                  }
+                : undefined,
               timelineItems: {
                 totalCount: 4,
                 nodes: pullRequest.wasEverArmed
@@ -173,8 +217,13 @@ async function runArming({
         outputs[name] = value;
       },
     };
-    await enableSyncAutomerge({ github, core, env: process.env });
-    return { graphqlCalls, warnings, infos, failures, outputs };
+    await enableSyncAutomerge({
+      github,
+      core,
+      env: process.env,
+      sleep: async () => {},
+    });
+    return { graphqlCalls, mergeCalls, warnings, infos, failures, outputs };
   } finally {
     for (const key of keys) {
       if (originalValues[key] === undefined) delete process.env[key];
@@ -422,4 +471,152 @@ test("an unrelated mutation failure is also swallowed rather than failing the ru
   });
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not arm auto-merge/u);
+});
+
+test("the workflow enables direct-merge-when-blocked only for azure-iac", () => {
+  const block = workflowLines
+    .slice(armingStepIndex, armingStepIndex + 14)
+    .join("\n");
+  assert.match(
+    block,
+    /direct-merge-when-blocked: \$\{\{ matrix\.repo == 'melodic-software\/azure-iac' \}\}/u,
+  );
+});
+
+test("direct-merge-when-blocked merges an already-armed BLOCKED PR with green checks immediately", async () => {
+  const { mergeCalls, outputs, failures, warnings } = await runArming({
+    repo: "azure-iac",
+    prNumber: 325,
+    operation: "none",
+    directMergeWhenBlocked: true,
+    pullRequest: {
+      ...armed,
+      mergeStateStatus: "BLOCKED",
+      rollupState: "SUCCESS",
+    },
+  });
+  assert.equal(failures.length, 0);
+  assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(outputs.merged, "true");
+  assert.deepEqual(mergeCalls, [
+    {
+      owner: "melodic-software",
+      repo: "azure-iac",
+      pull_number: 325,
+      merge_method: "squash",
+      sha: "1111111111111111111111111111111111111111",
+    },
+  ]);
+});
+
+test("direct-merge-when-blocked waits across PENDING checks and merges once SUCCESS + BLOCKED", async () => {
+  const { mergeCalls, outputs, failures } = await runArming({
+    repo: "azure-iac",
+    prNumber: 326,
+    operation: "created",
+    headSha: newHead,
+    directMergeWhenBlocked: true,
+    directMergeWaitSeconds: 5,
+    directMergePollSeconds: 0,
+    pullStates: [
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "PENDING",
+      },
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "PENDING",
+      },
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "SUCCESS",
+      },
+    ],
+  });
+  assert.equal(failures.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(outputs.merged, "true");
+  assert.equal(mergeCalls.length, 1);
+  assert.equal(mergeCalls[0].sha, newHead);
+});
+
+test("direct-merge-when-blocked stops on FAILURE rollup without attempting merge", async () => {
+  const { mergeCalls, outputs, failures } = await runArming({
+    repo: "azure-iac",
+    prNumber: 327,
+    operation: "created",
+    headSha: newHead,
+    directMergeWhenBlocked: true,
+    directMergeWaitSeconds: 5,
+    pullStates: [
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "PENDING",
+      },
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "FAILURE",
+      },
+    ],
+  });
+  assert.equal(failures.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 0);
+});
+
+test("direct-merge-when-blocked never merges if the head moved while waiting", async () => {
+  const { mergeCalls, outputs, failures } = await runArming({
+    repo: "azure-iac",
+    prNumber: 328,
+    operation: "created",
+    headSha: newHead,
+    directMergeWhenBlocked: true,
+    directMergeWaitSeconds: 5,
+    pullStates: [
+      {
+        headRefOid: newHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "PENDING",
+      },
+      {
+        headRefOid: laterHead,
+        mergeStateStatus: "BLOCKED",
+        rollupState: "SUCCESS",
+      },
+    ],
+  });
+  assert.equal(failures.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 0);
+});
+
+test("a refused direct merge logs quietly without failing the arming step", async () => {
+  const { mergeCalls, outputs, failures, infos } = await runArming({
+    repo: "azure-iac",
+    prNumber: 329,
+    operation: "none",
+    directMergeWhenBlocked: true,
+    pullRequest: {
+      ...armed,
+      mergeStateStatus: "BLOCKED",
+      rollupState: "SUCCESS",
+    },
+    mergeError: Object.assign(new Error("secret target path details"), {
+      status: 405,
+    }),
+  });
+  assert.equal(failures.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 1);
+  assert.ok(infos.some((m) => m.includes("Direct squash merge skipped")));
+  assert.ok(infos.every((m) => !m.includes("secret target path details")));
 });

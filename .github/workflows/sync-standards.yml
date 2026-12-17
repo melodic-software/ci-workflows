@@ -410,6 +410,7 @@ jobs:
           owner: ${{ matrix.repo_owner }}
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}
           repo: ${{ matrix.repo_name }}
+          direct-merge-when-blocked: ${{ matrix.repo == 'melodic-software/azure-iac' }}
 
       - name: Record non-blocking sync handoff
         id: handoff
@@ -417,6 +418,7 @@ jobs:
         env:
           ARMED: ${{ steps.arm.outputs.armed }}
           AUTOMERGE: ${{ matrix.automerge }}
+          MERGED: ${{ steps.arm.outputs.merged }}
           OPERATION: ${{ steps.cpr.outputs.pull-request-operation }}
           PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
           PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
@@ -425,6 +427,8 @@ jobs:
           set -euo pipefail
           if [[ "$AUTOMERGE" != 'true' ]]; then
             queue_state='manual-review'
+          elif [[ "${MERGED:-false}" == 'true' ]]; then
+            queue_state='direct-merged'
           elif [[ "$ARMED" == 'true' ]]; then
             queue_state='async-auto-merge'
           else

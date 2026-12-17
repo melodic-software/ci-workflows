@@ -27,11 +27,29 @@ inputs:
   repo:
     description: Target repository name.
     required: true
+  direct-merge-when-blocked:
+    description: >-
+      When 'true', fall back to a synchronous squash merge via the App's ruleset
+      bypass if all status checks succeed and GitHub async auto-merge leaves the
+      PR BLOCKED (e.g., on require_code_owner_review).
+    required: false
+    default: 'false'
+  direct-merge-wait-seconds:
+    description: Maximum seconds to wait for checks before attempting direct squash merge.
+    required: false
+    default: '360'
+  direct-merge-poll-seconds:
+    description: Interval in seconds between check-status polls when direct-merge-when-blocked is enabled.
+    required: false
+    default: '20'
 
 outputs:
   armed:
     description: "'true' when squash auto-merge is armed after the step, else 'false'."
     value: ${{ steps.arm.outputs.armed }}
+  merged:
+    description: "'true' when the sync PR was merged directly via ruleset bypass, else 'false'."
+    value: ${{ steps.arm.outputs.merged }}
 
 runs:
   using: composite
@@ -41,6 +59,9 @@ runs:
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
+        DIRECT_MERGE_POLL_SECONDS: ${{ inputs.direct-merge-poll-seconds }}
+        DIRECT_MERGE_WAIT_SECONDS: ${{ inputs.direct-merge-wait-seconds }}
+        DIRECT_MERGE_WHEN_BLOCKED: ${{ inputs.direct-merge-when-blocked }}
         HEAD_SHA: ${{ inputs.head-sha }}
         HEAD_RETRY_SECONDS: ${{ inputs.head-retry-seconds }}
         OPERATION: ${{ inputs.operation }}
