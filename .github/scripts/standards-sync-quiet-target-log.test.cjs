@@ -96,6 +96,7 @@ test("every github-script entry in the per-target job contains a failing API wit
     ["reconcile-sync-branch/reconcile-branch.cjs", "reconcileSyncBranch"],
     ["check-sync-merge-queue/check-queue.cjs", "checkSyncMergeQueue"],
     ["enable-sync-automerge/arm-automerge.cjs", "enableSyncAutomerge"],
+    ["merge-sync-pr-on-bypass/direct-merge.cjs", "mergeSyncPrOnBypass"],
   ];
   const throwing = () =>
     new Proxy(async () => {}, {
