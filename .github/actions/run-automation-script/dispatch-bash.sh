@@ -13,6 +13,7 @@ case "$AUTOMATION_SCRIPT" in
     exec bash "$here/../../scripts/$AUTOMATION_SCRIPT"
     ;;
   stage-workflow-payload:checks-outcome-payload | \
+    stage-workflow-payload:yamlfmt-opt-in | \
     stage-workflow-payload:work-push-payload | \
     stage-workflow-payload:investigation-push-payload | \
     stage-workflow-payload:simplify-gate-payload | \

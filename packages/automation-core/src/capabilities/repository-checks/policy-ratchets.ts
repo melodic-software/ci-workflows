@@ -43,9 +43,15 @@ import {
   type WorkflowStructuralFinding,
 } from "./workflow-ast-scanner.ts";
 import { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
+import {
+  evaluateActionShaPins,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+} from "./workflow-policy-scanners.ts";
 
 export {
   DEFAULT_RATCHETS,
+  evaluateActionShaPins,
   evaluateBidiUnicode,
   evaluateCantFailTests,
   evaluateContextBudgets,
@@ -55,6 +61,8 @@ export {
   evaluateFunctionParams,
   evaluateInlineRunLines,
   evaluateInlineScriptLines,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
   evaluateWorkflowAndActionInputs,
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
@@ -64,6 +72,7 @@ export {
 };
 
 export interface PolicyRatchetConfigInput {
+  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
   readonly maxInlineRunLines?: number;
   readonly maxInlineScriptLines?: number;
   readonly maxParams?: number;
@@ -78,10 +87,14 @@ export interface PolicyRatchetConfigInput {
   readonly maxActionInputs?: number;
   readonly zeroWorkflowComments?: "off" | "warn" | "error";
   readonly maxWorkflowLines?: number;
+  readonly requireJobTimeout?: "off" | "warn" | "error";
+  readonly requireShaPins?: "off" | "warn" | "error";
+  readonly banLegacyGithubJs?: "off" | "warn" | "error";
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
 }
 
 export interface ResolvedPolicyRatchetSettings {
+  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
   readonly maxInlineRunLines: number;
   readonly maxInlineScriptLines: number;
   readonly maxParams: number;
@@ -96,6 +109,9 @@ export interface ResolvedPolicyRatchetSettings {
   readonly maxActionInputs: number;
   readonly zeroWorkflowComments: "off" | "warn" | "error";
   readonly maxWorkflowLines: number;
+  readonly requireJobTimeout: "off" | "warn" | "error";
+  readonly requireShaPins: "off" | "warn" | "error";
+  readonly banLegacyGithubJs: "off" | "warn" | "error";
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
@@ -129,6 +145,7 @@ export function resolvePolicyRatchetSettings(
   overrides: EvaluatePolicyRatchetsInput["ratchets"],
 ): ResolvedPolicyRatchetSettings {
   return {
+    ...(overrides?.mode === undefined ? {} : { mode: overrides.mode }),
     maxInlineRunLines:
       overrides?.maxInlineRunLines ?? DEFAULT_RATCHETS.maxInlineRunLines,
     maxInlineScriptLines:
@@ -155,6 +172,12 @@ export function resolvePolicyRatchetSettings(
       overrides?.zeroWorkflowComments ?? DEFAULT_RATCHETS.zeroWorkflowComments,
     maxWorkflowLines:
       overrides?.maxWorkflowLines ?? DEFAULT_RATCHETS.maxWorkflowLines,
+    requireJobTimeout:
+      overrides?.requireJobTimeout ?? DEFAULT_RATCHETS.requireJobTimeout,
+    requireShaPins:
+      overrides?.requireShaPins ?? DEFAULT_RATCHETS.requireShaPins,
+    banLegacyGithubJs:
+      overrides?.banLegacyGithubJs ?? DEFAULT_RATCHETS.banLegacyGithubJs,
     contextBudgetsKb:
       overrides?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
   };
@@ -235,6 +258,24 @@ function collectMonotonicEvaluationPairs(
         ? evaluateWorkflowLineCount(baseFiles, ratchets.maxWorkflowLines)
         : null,
     ],
+    [
+      evaluateJobTimeouts(files, ratchets.requireJobTimeout),
+      baseFiles
+        ? evaluateJobTimeouts(baseFiles, ratchets.requireJobTimeout)
+        : null,
+    ],
+    [
+      evaluateActionShaPins(files, ratchets.requireShaPins),
+      baseFiles
+        ? evaluateActionShaPins(baseFiles, ratchets.requireShaPins)
+        : null,
+    ],
+    [
+      evaluateLegacyGithubJs(files, ratchets.banLegacyGithubJs),
+      baseFiles
+        ? evaluateLegacyGithubJs(baseFiles, ratchets.banLegacyGithubJs)
+        : null,
+    ],
   ] as const;
 }
 
@@ -282,12 +323,12 @@ function buildPolicyRatchetsReport(params: {
 export function evaluatePolicyRatchets(
   input: EvaluatePolicyRatchetsInput,
 ): PolicyRatchetsResult {
+  const ratchets = resolvePolicyRatchetSettings(input.ratchets);
   const mode: "auto" | "enforcing" | "advisory" =
     input.mode === "enforcing" || input.mode === "advisory"
       ? input.mode
-      : "auto";
+      : (ratchets.mode ?? "auto");
   const configPath = input.configPath ?? DEFAULT_CONFIG_PATH;
-  const ratchets = resolvePolicyRatchetSettings(input.ratchets);
   const mutationReport = evaluateDiffMutationReport({
     ...(input.mutationReport === undefined
       ? {}

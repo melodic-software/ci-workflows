@@ -11,7 +11,34 @@ import {
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
+const ENFORCEMENT_MODES = new Set<"auto" | "enforcing" | "advisory">([
+  "auto",
+  "enforcing",
+  "advisory",
+]);
 const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
+
+function parseEnforcementMode(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): "auto" | "enforcing" | "advisory" | undefined {
+  if (!("mode" in raw) || raw.mode === undefined) {
+    return undefined;
+  }
+  const value = raw.mode;
+  if (
+    typeof value === "string" &&
+    ENFORCEMENT_MODES.has(value as "auto" | "enforcing" | "advisory")
+  ) {
+    return value as "auto" | "enforcing" | "advisory";
+  }
+  rejections.push({
+    path: "checks.ratchets.mode",
+    message: 'Expected "auto", "enforcing", or "advisory"',
+    code: "invalid-enum",
+  });
+  return undefined;
+}
 
 function parseRatchetMode(
   raw: Readonly<Record<string, unknown>>,
@@ -126,6 +153,7 @@ export function parseRatchetConfig(
     });
     return defaults;
   }
+  const mode = parseEnforcementMode(raw, rejections);
   const maxInlineRunLines =
     readOptionalPositiveInt(
       raw,
@@ -256,12 +284,31 @@ export function parseRatchetConfig(
     ) ??
     defaults.maxWorkflowLines ??
     0;
+  const requireJobTimeout = parseRatchetMode(
+    raw,
+    "requireJobTimeout",
+    defaults.requireJobTimeout ?? "off",
+    rejections,
+  );
+  const requireShaPins = parseRatchetMode(
+    raw,
+    "requireShaPins",
+    defaults.requireShaPins ?? "off",
+    rejections,
+  );
+  const banLegacyGithubJs = parseRatchetMode(
+    raw,
+    "banLegacyGithubJs",
+    defaults.banLegacyGithubJs ?? "off",
+    rejections,
+  );
   const contextBudgetsKb = parseContextBudgetsKb(
     raw.contextBudgetsKb,
     rejections,
   );
 
   return {
+    ...(mode === undefined ? {} : { mode }),
     maxInlineRunLines,
     maxInlineScriptLines,
     maxParams,
@@ -276,6 +323,9 @@ export function parseRatchetConfig(
     maxActionInputs,
     zeroWorkflowComments,
     maxWorkflowLines,
+    requireJobTimeout,
+    requireShaPins,
+    banLegacyGithubJs,
     contextBudgetsKb,
   };
 }

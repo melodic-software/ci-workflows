@@ -27,6 +27,31 @@ export function stageWorkflowPayload(kind, env = process.env) {
     return "";
   }
 
+  if (kind === "yamlfmt-opt-in") {
+    const rootDir = env.GITHUB_WORKSPACE || process.cwd();
+    const candidates = env.CONFIG_PATH
+      ? [env.CONFIG_PATH]
+      : ["automation.json", ".github/automation.json"];
+    let enabled = false;
+    for (const candidate of candidates) {
+      const abs = path.resolve(rootDir, candidate);
+      if (!fs.existsSync(abs)) continue;
+      const raw = JSON.parse(fs.readFileSync(abs, "utf8"));
+      const tools = raw?.checks?.tools;
+      if (Array.isArray(tools)) {
+        enabled = tools.includes("yamlfmt");
+      } else if (tools && typeof tools === "object") {
+        enabled = tools.yamlfmt === true;
+      }
+      break;
+    }
+    writeGithubOutput(
+      env.GITHUB_OUTPUT,
+      `enabled=${enabled ? "true" : "false"}\n`,
+    );
+    return "";
+  }
+
   if (kind === "checks-outcome-payload") {
     const outcomes = {
       "change-detection": env.DETECT,
@@ -65,6 +90,9 @@ export function stageWorkflowPayload(kind, env = process.env) {
         : {}),
       ...(env.YAMLLINT !== undefined
         ? { yamllint: env.YAMLLINT || "skipped" }
+        : {}),
+      ...(env.YAMLFMT !== undefined
+        ? { yamlfmt: env.YAMLFMT || "skipped" }
         : {}),
       ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
     };
