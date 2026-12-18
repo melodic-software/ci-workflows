@@ -13,7 +13,6 @@ WORK_STATUS_FIELD_NAME="${WORK_STATUS_FIELD_NAME:-Work status}"
 
 [[ "$MORE" =~ ^[0-9]+$ ]] || MORE=0
 
-# shellcheck disable=SC2016 # jq string interpolation, not shell expansion.
 if ! listing="$(MARKER="$MARKER" gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&creator=github-actions%5Bbot%5D&per_page=100" \
   --jq '.[] | select(.pull_request == null)
     | select((.body // "") | sub("^\\s+"; "") | split("\n")[0] | rtrimstr("\r") == env.MARKER)

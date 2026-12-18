@@ -91,7 +91,6 @@ require_pattern() {
   fi
 }
 
-# shellcheck disable=SC2329 # invoked from remove_linkage_label, itself reached through best_effort.
 url_encode() {
   jq -rn --arg text "$1" '$text|@uri'
 }
@@ -261,7 +260,6 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
     fi
   else
-    # shellcheck disable=SC2016 # `$number` and `$label` are jq variables.
     hold_verdict="$(jq -r --argjson number "$PR_NUMBER" --arg label "$HOLD_LABEL" '
       .data.repository.mergeQueue.entries
       | select(type == "object" and (.totalCount | type) == "number" and (.nodes | type) == "array"
@@ -852,7 +850,6 @@ find_marker_comment() {
     <"$listing")"
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 upsert_marker_comment() {
   local body="$1"
   # shellcheck disable=SC2310 # find_marker_comment reports the read failure through its status.
@@ -867,13 +864,11 @@ upsert_marker_comment() {
   fi
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 add_linkage_label() {
   jq -n --arg label "$LINKAGE_LABEL" '{labels: [$label]}' >"$scratch/label-payload.json"
   gh_api POST "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels" --input "$scratch/label-payload.json"
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 remove_linkage_label() {
   gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
 }

@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2034,SC2154 # Shared state variables and config are defined across run.sh and its sourced helpers.
+# shellcheck disable=SC2154 # Shared state variables and config are defined across run.sh and its sourced helpers.
 
 rerun_failed_contract_only_siblings() {
   local skip='Not re-running failed contract-only runs.' candidates id contract_shaped rerun_count=0
@@ -12,13 +12,11 @@ rerun_failed_contract_only_siblings() {
   if [[ "$RERUN_WAIT_SECONDS" -gt 0 && "$YIELD_WAIT_SECONDS" -eq 0 && ("$yield_to_full_run" == true || "$CARRY_FORWARD_WAIT_SECONDS" -eq 0) ]]; then
     wait_for_in_flight=true
   fi
-  # shellcheck disable=SC2310 # resolve_workflow_id warns itself; a refusal only skips the re-run.
   if ! resolve_workflow_id 'actions: write' "$skip"; then
     return 0
   fi
   wait_started="$(date +%s)"
   while :; do
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs?head_sha=${SHA}&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs" 'actions: write' "$skip"
       return 0
@@ -30,14 +28,12 @@ rerun_failed_contract_only_siblings() {
     in_flight="$(in_flight_sibling_ids "$runs")"
     waiting=""
     for id in $in_flight; do
-      # shellcheck disable=SC2310 # run_attempt_of returns jq's status; an unparsable listing leaves the attempt unknown.
       attempt="$(run_attempt_of "$id" "$runs")" || attempt=""
       if [[ -n "$attempt" && "$full_runs" == *" ${id}:${attempt} "* ]]; then
         continue
       fi
       ran=0
       # The next poll is this read's retry, so `gh_api` sends it once.
-      # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable sibling is waited for.
       if GH_API_RETRY_ERRORS=false gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/jobs?filter=latest&per_page=100"; then
         ran="$(jq -r --arg gate "$own_gate_job" --argjson aliases "$alias_jobs_json" \
           '[ .jobs[]? ] as $jobs | (if $gate == "" or any($jobs[]; .name == $gate) then $aliases else [] end) as $ignore
@@ -82,7 +78,6 @@ rerun_failed_contract_only_siblings() {
     fi
   fi
   for id in $candidates; do
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/jobs?filter=latest&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/runs/${id}/jobs" 'actions: write' "Not re-running run ${id}."
       continue
@@ -92,7 +87,6 @@ rerun_failed_contract_only_siblings() {
       echo "Not re-running failed run ${id} on ${SHA}: its latest attempt is not contract-only (more than its gate ran, or the gate did not fail)."
       continue
     fi
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api POST "repos/${REPOSITORY}/actions/runs/${id}/rerun-failed-jobs"; then
       if [[ "$GH_FAILURE" == permission ]]; then
         echo "::warning::re-running run ${id} returned HTTP ${GH_HTTP_STATUS}; rerun-contract-only-siblings needs 'actions: write' on the ci-status job."

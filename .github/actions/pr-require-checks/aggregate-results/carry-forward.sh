@@ -16,14 +16,12 @@ read_carried_state() {
   carried_writer_running=false
   carried_state_read=false
   own_gate_lookup_failed=""
-  # shellcheck disable=SC2310 # read_newest_entry reports a failed read through its status.
   if ! read_newest_entry; then
     return 1
   fi
   carried_entry="$newest_entry"
   IFS='|' read -r carried_state carried_created_at carried_writer_run_id _ <<<"$carried_entry"
   if [[ "$carried_state" == success ]]; then
-    # shellcheck disable=SC2310 # verify_carried_writer reports a failed lookup through its status.
     if ! verify_carried_writer; then
       return 1
     fi
@@ -35,7 +33,6 @@ newest_entry=""
 read_newest_entry() {
   newest_entry=""
   # List endpoint carries .creator (https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference) and --slurp combines pages (https://cli.github.com/manual/gh_api).
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
   if ! gh_api GET "repos/${REPOSITORY}/commits/${SHA}/statuses?per_page=100" --paginate --slurp; then
     return 1
   fi
@@ -56,24 +53,20 @@ verify_carried_writer() {
     carried_state=""
     return 0
   fi
-  # shellcheck disable=SC2310 # resolve_workflow_id warns itself; the caller fails closed.
   if ! resolve_workflow_id 'actions: read' "$unverified"; then
     return 1
   fi
   if [[ "$carried_runs_listed" != listed ]]; then
-    # shellcheck disable=SC2310 # resolve_own_step warns itself; the caller fails closed.
     if ! resolve_own_step 'Cannot verify the step that wrote the carried status, so this run fails closed.'; then
       own_gate_lookup_failed=true
       return 1
     fi
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs?head_sha=${SHA}&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs" 'actions: read' "$unverified"
       return 1
     fi
     cp -- "$gh_stdout" "$scratch/runs.json"
     carried_runs_listed=listed
-    # shellcheck disable=SC2310 # read_newest_entry reports a failed read through its status.
     if ! read_newest_entry || [[ "$newest_entry" != "$carried_entry" ]]; then
       echo "::warning::the newest ${STATUS_CONTEXT} status on ${SHA} changed while its writer was verified, or could not be read again; this run fails closed."
       carried_state=""
@@ -85,7 +78,6 @@ verify_carried_writer() {
      | "\(.workflow_id)|\(.head_sha)|\(.run_started_at // "")|\(.run_attempt // 1)"' \
     <"$scratch/runs.json")" || return 1
   if [[ -z "$writer" ]]; then
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}" 'actions: read' "$unverified"
       return 1
@@ -100,7 +92,6 @@ verify_carried_writer() {
     echo "::warning::the newest ${STATUS_CONTEXT} success on ${SHA} names run ${carried_writer_run_id}, which ran on ${writer_head_sha:-an unknown commit}; ignoring it."
     carried_state=""
   else
-    # shellcheck disable=SC2310 # verify_writer_step warns itself; the caller fails closed.
     if ! verify_writer_step; then
       return 1
     fi
@@ -109,27 +100,22 @@ verify_carried_writer() {
 
 verify_writer_step() {
   local outcome unverified='Cannot verify the step that wrote the carried status, so this run fails closed.'
-  # shellcheck disable=SC2310 # resolve_own_step warns itself; the caller fails closed.
   if ! resolve_own_step "$unverified"; then
     own_gate_lookup_failed=true
     return 1
   fi
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
   if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}/jobs?filter=latest&per_page=100"; then
     warn_actions_failed "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}/jobs" 'actions: read' "$unverified"
     return 1
   fi
   cp -- "$gh_stdout" "$scratch/writer-jobs.json"
-  # shellcheck disable=SC2310 # gate_step_outcome returns jq's status; a body it cannot parse is handled here.
   outcome="$(gate_step_outcome "$scratch/writer-jobs.json")" || return 1
   case "$outcome" in
     success)
-      # shellcheck disable=SC2310 # verify_writer_shape warns itself; the caller fails closed.
       if ! verify_writer_shape "$unverified"; then
         return 1
       fi
       if [[ "$carried_state" == success ]]; then
-        # shellcheck disable=SC2310 # verify_no_newer_verdict warns itself; the caller fails closed.
         if ! verify_no_newer_verdict; then
           return 1
         fi
@@ -151,7 +137,6 @@ verify_writer_shape() {
   local consequence="$1" shape
   shape="$(job_shape "$scratch/writer-jobs.json" "$own_gate_job")"
   if [[ "$shape" == full && "$carried_writer_attempt" != 1 ]]; then
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}/attempts/1/jobs?per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/runs/${carried_writer_run_id}/attempts/1/jobs" 'actions: read' "$consequence"
       return 1
@@ -175,7 +160,6 @@ verify_no_newer_verdict() {
   for rival in $rivals; do
     id="${rival%%:*}"
     attempt="${rival#*:}"
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable run discards the status.
     if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/jobs?filter=latest&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/runs/${id}/jobs" 'actions: read' "Cannot rule out a newer verdict from run ${id}; ignoring the ${STATUS_CONTEXT} success that names run ${carried_writer_run_id}."
       carried_state=""
@@ -184,7 +168,6 @@ verify_no_newer_verdict() {
     cp -- "$gh_stdout" "$scratch/rival-jobs.json"
     shape="$(job_shape "$scratch/rival-jobs.json" "$own_gate_job")"
     if [[ "$shape" != contract && "$attempt" != 1 ]]; then
-      # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable first attempt leaves the run full.
       if gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/attempts/1/jobs?per_page=100"; then
         shape="$(job_shape "$gh_stdout" "$own_gate_job")"
       else
@@ -194,7 +177,6 @@ verify_no_newer_verdict() {
     if [[ "$shape" == contract ]]; then
       continue
     fi
-    # shellcheck disable=SC2310 # gate_step_outcome returns jq's status; a body it cannot parse is handled here.
     outcome="$(gate_step_outcome "$scratch/rival-jobs.json")" || outcome=unreadable
     case "$outcome" in
       success | skipped | absent | running) ;;
@@ -220,12 +202,10 @@ wait_for_sibling_runs() {
   local ids all_ids="" remaining wait_started now polls=0
   local no_wait='Reading the recorded status without waiting.'
   wait_started="${contract_started:-$(date +%s)}"
-  # shellcheck disable=SC2310 # resolve_workflow_id warns itself; the caller degrades to one read.
   if ! resolve_workflow_id 'actions: read' "$no_wait"; then
     return 0
   fi
   while :; do
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
     if ! GH_API_RETRY_ERRORS=false gh_api GET "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs?head_sha=${SHA}&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs" 'actions: read' "$no_wait"
       carried_state_read=false
@@ -235,7 +215,6 @@ wait_for_sibling_runs() {
     cp -- "$gh_stdout" "$scratch/runs.json"
     now="$(date +%s)"
     carry_forward_waited=$((now - wait_started))
-    # shellcheck disable=SC2310 # read_carried_state handles its own errexit; the caller classifies the status.
     if ! GH_API_RETRY_ERRORS=false read_carried_state listed; then
       all_ids="${all_ids}${all_ids:+ }${ids}"
       carried_state_read=false
@@ -314,12 +293,10 @@ finish_carry_forward() {
 
 run_carry_forward() {
   echo "Contract-only event: reading the ${STATUS_CONTEXT} status on ${SHA} instead of aggregating skipped lanes."
-  # shellcheck disable=SC2310 # wait_for_sibling_runs reports the ceiling through its status; the caller exits on it.
   if [[ "$CARRY_FORWARD_WAIT_SECONDS" -gt 0 ]] && ! wait_for_sibling_runs; then
     fail_carry_forward
   fi
   if [[ "$carried_state_read" != true ]]; then
-    # shellcheck disable=SC2310 # read_carried_state handles its own errexit; the caller classifies the status.
     if ! read_carried_state; then
       cat "$gh_stderr" >&2
       fail_carry_forward
