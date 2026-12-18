@@ -351,7 +351,7 @@ for (const [
     "hold-human",
     "false",
     "false",
-    "Escalation: Feature issues require human design approval",
+    "Escalation: Feature issues require human design approval before autonomous work (deterministic pre-classification).",
   ],
 ] as const) {
   test(`${name}: ${outcome}, ${nextAction}`, async () => {
@@ -371,7 +371,7 @@ for (const [
       assert.match(body, new RegExp(`next_action=${nextAction}\\b`, "u"));
       assert.equal(outputs["investigation-chain-allowed"], handoff);
       assert.equal(outputs["work-admission-admitted"], admitted);
-      assert.ok(body.includes(`- ${reason}`), reason);
+      assert.ok(body.split("\n").includes(`- ${reason}`), reason);
       assert.equal(
         body.includes(NOT_ADMITTED),
         reason.startsWith(NOT_ADMITTED),
@@ -553,7 +553,7 @@ test("secrets in the summary and reasons are redacted before escaping", async ()
     const { body } = await applyAndRender(await loadOps(), dir, {
       ...ROUTINE,
       needs_human: true,
-      escalation_reason: "Bearer abc~defghijklmnopqrstu",
+      escalation_reason: "Bearer\r\nabc~def\u200bghijklmnopqrstu",
       triage_summary: "see https://bot:p~ss@example.com/x",
     });
     assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u);
@@ -567,18 +567,23 @@ test("secrets in the summary and reasons are redacted before escaping", async ()
 test("a comment ending in a token prefix keeps its closing fence", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
   try {
-    const { body } = await applyAndRender(await loadOps(), dir, {
-      ...ROUTINE,
-      comment: "note x-access-token:",
-    });
-    const lines = body.split("\n");
-    const open = lines.indexOf("```text");
-    assert.deepEqual(lines.slice(open + 1), [
-      "note x-access-token: [REDACTED]",
-      "```",
-      "",
-      "</details>",
-    ]);
+    for (const comment of [
+      "note x-access-token:",
+      "note x-access-token:\\n",
+      "note x-access-token: \\u0000\t",
+    ]) {
+      const { body } = await applyAndRender(await loadOps(), dir, {
+        ...ROUTINE,
+        comment,
+      });
+      const lines = body.split("\n");
+      const open = lines.indexOf("```text");
+      assert.deepEqual(
+        lines.slice(open + 1),
+        ["note x-access-token: [REDACTED]", "```", "", "</details>"],
+        comment,
+      );
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

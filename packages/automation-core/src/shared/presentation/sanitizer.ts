@@ -53,9 +53,13 @@ export function escapeHtmlAngles(text: string): string {
   return text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-/** Redact, then escape text so markdown renders it as written: no HTML, entities, code spans or fences. */
+/**
+ * Strip invisible characters, normalize dashes and redact tokens, then escape
+ * `&`, `<`, `>`, backslash, backtick and tilde so the text adds no HTML,
+ * entity, code span or fence. Other markdown still renders.
+ */
 export function escapePlainText(text: string): string {
-  return redactSensitiveTokens(stripBiDiControlChars(text))
+  return redactSensitiveTokens(normalizeEmDashes(stripBiDiControlChars(text)))
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")

@@ -50,7 +50,11 @@ export function renderTriageComment(input: TriageCommentInput): string {
     detailsSummary: "Triage checklist & routing notes",
     ...(input.reasons === undefined
       ? {}
-      : { bulletItems: input.reasons.map(escapePlainText) }),
+      : {
+          bulletItems: input.reasons.map((reason) =>
+            escapePlainText(reason.replaceAll(/[\r\n]+/gu, " ")),
+          ),
+        }),
     ...(input.details === undefined ||
     sanitizeMultilineText(input.details).trim() === ""
       ? {}
@@ -60,7 +64,7 @@ export function renderTriageComment(input: TriageCommentInput): string {
 
 function fencePlainText(text: string): string {
   const safe = sanitizeMultilineText(text).replace(
-    /(x-access-token:)\s*$/iu,
+    /(x-access-token:)(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*$/iu,
     "$1 [REDACTED]",
   );
   const longestRun = Math.max(
