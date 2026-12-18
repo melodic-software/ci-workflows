@@ -21,7 +21,9 @@ inputs:
     description: >-
       Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       `bidiUnicode` always blocks while structural ratchets fail closed on new or
-      regressed violations versus `base-ref`.
+      regressed violations versus `base-ref`. `auto` applies the mode that
+      `automation.json` sets at `base-ref` (`checks.runChecks.policyRatchetsMode`,
+      else `checks.ratchets.mode`).
     required: false
     default: auto
   base-ref:

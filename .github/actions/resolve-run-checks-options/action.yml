@@ -108,7 +108,9 @@ outputs:
     description: Effective boolean toggle (`true` or `false`) for `check-policy-ratchets`.
     value: ${{ steps.resolve.outputs.policy-ratchets }}
   policy-ratchets-mode:
-    description: Effective enforcement mode for `check-policy-ratchets`.
+    description: >-
+      Enforcement mode for `check-policy-ratchets` from `options-json`, else `auto`.
+      `automation.json`'s mode is left to `check-policy-ratchets`, which reads it at `base-ref`.
     value: ${{ steps.resolve.outputs.policy-ratchets-mode }}
   osv-scanner:
     description: Effective boolean toggle (`true` or `false`) for `osv-scanner`.

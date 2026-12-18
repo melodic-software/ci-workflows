@@ -163,13 +163,31 @@ function findConfigBlob(rootDir, baseRef, filePath) {
 function loadBaseRatchets(jsonText, source) {
   const parsed = JSON.parse(jsonText);
   const ratchets = parsed?.checks?.ratchets;
+  const policyRatchetsMode = parsed?.checks?.runChecks?.policyRatchetsMode;
+  const checks = {
+    ...(ratchets === undefined ? {} : { ratchets }),
+    ...(policyRatchetsMode === undefined
+      ? {}
+      : { runChecks: { policyRatchetsMode } }),
+  };
   return loadConfig({
     raw: {
       schemaVersion: parsed?.schemaVersion,
-      ...(ratchets === undefined ? {} : { checks: { ratchets } }),
+      ...(Object.keys(checks).length === 0 ? {} : { checks }),
     },
     sourcePath: source,
   });
+}
+
+/**
+ * The ratchet settings of one config, with `checks.runChecks.policyRatchetsMode`
+ * taking precedence over `checks.ratchets.mode`.
+ * @param {{ checks?: { ratchets?: object; runChecks?: { policyRatchetsMode?: string } } }} config
+ */
+export function ratchetsWithMode(config) {
+  const ratchets = config.checks?.ratchets ?? {};
+  const mode = config.checks?.runChecks?.policyRatchetsMode;
+  return mode === undefined ? ratchets : { ...ratchets, mode };
 }
 
 /**

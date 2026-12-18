@@ -17,6 +17,7 @@ import {
   loadWorkingTreeConfig,
   mergeEvaluations,
   qualifyBaseRef,
+  ratchetsWithMode,
   SHIPPED_DEFAULTS,
 } from "./ratchet-config.mjs";
 
@@ -238,7 +239,7 @@ export function runPolicyRatchets(options = {}) {
             changedFiles: baseSnapshot.changedFiles,
           }),
       ...(mutationReport === undefined ? {} : { mutationReport }),
-      ratchets: config.checks?.ratchets ?? {},
+      ratchets: ratchetsWithMode(config),
       mode,
       configPath: source,
     });

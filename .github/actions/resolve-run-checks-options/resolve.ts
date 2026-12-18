@@ -263,17 +263,11 @@ function extractAutomationLayer(
   if (!isRecord(checks)) return {};
   const layer: Record<string, unknown> = {};
   applyAutomationTools(checks, layer);
-  if (
-    isRecord(checks.ratchets) &&
-    typeof checks.ratchets.mode === "string" &&
-    VALID_MODES.has(checks.ratchets.mode as CheckMode)
-  ) {
-    layer["policy-ratchets-mode"] = checks.ratchets.mode;
-  }
   applyAutomationStaticAnalysis(checks, layer);
   if (isRecord(checks.runChecks)) {
     Object.assign(layer, normalizeObjectKeys(checks.runChecks));
   }
+  delete layer["policy-ratchets-mode"];
   return layer;
 }
 

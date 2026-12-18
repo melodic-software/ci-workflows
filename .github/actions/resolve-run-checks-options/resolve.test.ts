@@ -120,7 +120,11 @@ test("precedence enforces options-json > automation.json > default and resolves 
       assert.equal(fromAuto["check-jsonschema"], "true");
       assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
       assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
-      assert.equal(fromAuto["policy-ratchets-mode"], "advisory");
+      assert.equal(
+        fromAuto["policy-ratchets-mode"],
+        "auto",
+        "the ratchet mode in automation.json is left to check-policy-ratchets, which reads it at the base",
+      );
       assert.equal(fromAuto.ty, "false");
       assert.equal(fromAuto["ty-mode"], "enforcing");
       assert.equal(fromAuto.hadolint, "false");
