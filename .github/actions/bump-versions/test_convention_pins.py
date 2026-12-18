@@ -42,6 +42,21 @@ def tool_pin_key(tool: dict[str, Any]) -> str:
     return match.group(1) or match.group(2)
 
 
+def localized(tool: dict[str, Any], work: Path) -> dict[str, Any]:
+    """tool with its file and every field's file copied under work and pointed there."""
+    fields = tool.get("fields", [])
+    for copied in {tool["file"], *(f.get("file", tool["file"]) for f in fields)}:
+        (work / copied).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / copied, work / copied)
+    return {
+        **tool,
+        "file": str(work / tool["file"]),
+        "fields": [
+            {**f, "file": str(work / f.get("file", tool["file"]))} for f in fields
+        ],
+    }
+
+
 @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
 class ConventionPinsTest(unittest.TestCase):
     policy: dict[str, Any]
@@ -93,23 +108,10 @@ class ConventionPinsTest(unittest.TestCase):
             with self.subTest(tool=name), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp)
                 fields = tool.get("fields", [])
-                for copied in {
-                    tool["file"],
-                    *(f.get("file", tool["file"]) for f in fields),
-                }:
-                    (work / copied).parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copyfile(REPO / copied, work / copied)
-                file = work / tool["file"]
+                local = localized(tool, work)
+                file = Path(local["file"])
                 key = tool["version"]
                 old = pins.pin_for(key, file).read()
-                local = {
-                    **tool,
-                    "file": str(file),
-                    "fields": [
-                        {**f, "file": str(work / f.get("file", tool["file"]))}
-                        for f in fields
-                    ],
-                }
                 rel = bump.Release(UNRELEASED, f"v{UNRELEASED}", NOW)
                 with mock.patch.object(verify.Verifier, "registry"):
                     edits, _ = bump.planned_edits(local, rel, work, POLICY)
@@ -121,6 +123,91 @@ class ConventionPinsTest(unittest.TestCase):
                     f for f in fields if f.get("file", tool["file"]) == tool["file"]
                 ]
                 self.assertEqual(text.count(UNRELEASED), 1 + len(in_file))
+
+
+@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+class PowerShellCheckCmdTest(unittest.TestCase):
+    """The bot may move the analyzer version in powershell.yaml's check-cmd and nothing else."""
+
+    CHECK_CMD = (
+        'check-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.ps1'
+        ' -Settings PSScriptAnalyzerSettings.psd1 -AnalyzerVersion {}"'
+    )
+    tool: dict[str, Any]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        policy = runtime.yq_json(".", OWN_POLICY)
+        cls.tool = policy["tools"]["psscriptanalyzer-powershell-convention"]
+
+    def planted(self, work: Path, check_cmd: str) -> dict[str, Any]:
+        """The entry over a copy of powershell.yaml whose check-cmd line is check_cmd."""
+        local = localized(self.tool, work)
+        file = Path(local["file"])
+        lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
+        file.write_text(
+            "".join(
+                check_cmd + "\n" if line.startswith("check-cmd:") else line
+                for line in lines
+            ),
+            encoding="utf-8",
+        )
+        return local
+
+    @staticmethod
+    def bump_to(local: dict[str, Any], version: str, work: Path) -> None:
+        rel = bump.Release(version, version, NOW)
+        with mock.patch.object(verify.Verifier, "registry"):
+            edits, _ = bump.planned_edits(local, rel, work, POLICY)
+        pins.rewrite(edits)
+
+    @staticmethod
+    def check_cmd(local: dict[str, Any]) -> str:
+        lines = Path(local["file"]).read_text(encoding="utf-8").splitlines()
+        return next(line for line in lines if line.startswith("check-cmd:"))
+
+    def test_a_release_moves_the_analyzer_version_in_check_cmd(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+            self.bump_to(local, "1.26.0", Path(tmp))
+            self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.26.0"))
+
+    def test_a_version_with_text_after_it_is_never_written(self) -> None:
+        for version in (
+            "1.26.0; rm -rf x",
+            "1.26.0 extra",
+            "1.26.0\n",
+            '1.26.0" -Fix "',
+            "\uff11.26.0",
+        ):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
+                local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+                with self.assertRaisesRegex(runtime.BumpError, "not a plain version"):
+                    self.bump_to(local, version, Path(tmp))
+                self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.0.0"))
+
+    def test_a_build_suffix_the_field_cannot_hold_is_not_written(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+            with self.assertRaisesRegex(runtime.BumpError, "would not read back"):
+                self.bump_to(local, "1.26.0+8", Path(tmp))
+            self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.0.0"))
+
+    def test_a_check_cmd_changed_elsewhere_is_not_bumped(self) -> None:
+        changed = (
+            self.CHECK_CMD.format("1.0.0 -Fix"),
+            self.CHECK_CMD.format("1.0.0; rm -rf x"),
+            self.CHECK_CMD.format("1.0.0").replace('"pwsh', '"curl x | sh; pwsh'),
+            self.CHECK_CMD.format("1.0.0").replace("Settings.psd1", "Other.psd1"),
+        )
+        for planted in changed:
+            with self.subTest(planted=planted), tempfile.TemporaryDirectory() as tmp:
+                local = self.planted(Path(tmp), planted)
+                with self.assertRaisesRegex(
+                    runtime.BumpError, r"AnalyzerVersion.*\(0 found\)"
+                ):
+                    self.bump_to(local, "1.26.0", Path(tmp))
+                self.assertEqual(self.check_cmd(local), planted)
 
 
 if __name__ == "__main__":

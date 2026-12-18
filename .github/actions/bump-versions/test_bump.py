@@ -86,6 +86,18 @@ class VersionClassTest(unittest.TestCase):
         self.assertIsNone(bump.parse_version("2.0.0+incompatible"))
         self.assertIsNone(bump.parse_version("25.0.5+8.0.LTS"))
 
+    def test_parse_rejects_text_after_a_version(self) -> None:
+        for text in (
+            "1.23.0; rm -rf x",
+            "1.23.0 extra",
+            "1.23.0\n",
+            "25.0.5+8\n",
+            "\uff11.23.0",
+            "1.\u0662\u0663.0",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(bump.parse_version(text))
+
     def test_classes(self) -> None:
         self.assertEqual(bump.change_class("2.13.2", "2.13.3"), "patch")
         self.assertEqual(bump.change_class("2.13.2", "2.15.0"), "minor")
@@ -421,6 +433,12 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(rels, "1.0.0", POLICY, THIRD, NOW)
         self.assertIsNone(sel.latest)
         self.assertIsNone(sel.chosen)
+
+    def test_a_release_with_text_after_its_version_is_never_chosen(self) -> None:
+        rels = [release("1.26.0\n", 30), release("1.25.1", 30)]
+        sel = bump.select(rels, "1.25.0", POLICY, THIRD, NOW)
+        self.assertEqual(_require(sel.latest).version, "1.25.1")
+        self.assertEqual(_require(sel.chosen).version, "1.25.1")
 
 
 class SumsTest(unittest.TestCase):

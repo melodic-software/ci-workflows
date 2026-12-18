@@ -24,7 +24,7 @@ import resolve as resolve_mod
 import runtime
 import verify
 from pins import PinEdit
-from runtime import BumpError, RateLimited, RunContext, failure_text, parse_date
+from runtime import BumpError, RateLimitedError, RunContext, failure_text, parse_date
 
 TOOL_ERRORS: tuple[type[Exception], ...] = (
     BumpError,
@@ -185,7 +185,7 @@ def prepare_bump(
                 edits = resolve_fn(row, tool, Path(tmp) / name, res_ctx)
                 if edits is not None:
                     ready.append((row, tool, edits))
-            except RateLimited as exc:
+            except RateLimitedError as exc:
                 row["outcome"], row["detail"] = "deferred", str(exc)
             except TOOL_ERRORS as exc:
                 row["outcome"], row["detail"] = "failed", failure_text(exc)

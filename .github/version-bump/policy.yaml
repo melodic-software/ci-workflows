@@ -395,7 +395,7 @@ tools:
     fields:
       - path: {regex: 'Install-PSResource PSScriptAnalyzer -Version ([0-9.]+) \('}
         template: '{version}'
-      - path: {regex: '^check-cmd: ".* -AnalyzerVersion ([0-9.]+)"$'}
+      - path: {regex: '^check-cmd: "pwsh -NoProfile -File \.github/actions/psscriptanalyzer/Invoke-Pssa\.ps1 -Settings PSScriptAnalyzerSettings\.psd1 -AnalyzerVersion ([0-9.]+)"$'}
         template: '{version}'
       - path: {regex: 'Invoke-Pssa\.ps1 exits 0 with a warning when PSScriptAnalyzer ([0-9.]+) is not installed'}
         template: '{version}'
