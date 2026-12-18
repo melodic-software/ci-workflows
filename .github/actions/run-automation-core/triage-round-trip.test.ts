@@ -19,7 +19,8 @@ const WORKFLOW = path.join(
   "workflows",
   "triage-work-item.yml",
 );
-const ALLOWED = "bug,feature,needs-human,needs-research,duplicate";
+const ALLOWED =
+  "bug,feature,needs-human,needs-research,needs-exploration,duplicate";
 const ESCALATED = {
   issue_type: "Bug",
   priority: "high",
@@ -95,6 +96,43 @@ async function stageAndDedup(ops: Ops, dir: string, comments: unknown[]) {
   });
 }
 
+async function applyAndRender(
+  ops: Ops,
+  dir: string,
+  data: object | null,
+  env: Record<string, string> = {},
+): Promise<string> {
+  if (data !== null) {
+    writeFileSync(path.join(dir, "triage.json"), JSON.stringify(data));
+  }
+  const payloadFile = path.join(dir, "comment-payload.json");
+  await ops.applyWorkTriage?.({
+    github: fakeGithub([], []),
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput() {} },
+    env: {
+      ENABLED: "true",
+      ISSUE_NUMBER: "7",
+      TRUSTED_ORG_AUTHOR: "true",
+      INVESTIGATION_ENABLED: "true",
+      BODY_SHA256: "0".repeat(64),
+      ALLOWED_LABELS: ALLOWED,
+      ...(data === null ? {} : { ARTIFACT_NAME: "triage.json" }),
+      OUTPUT_DIR: dir,
+      COMMENT_PAYLOAD: payloadFile,
+      COMMENT_OUT: path.join(dir, "comment.md"),
+      SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
+      ...env,
+    },
+  });
+  await executeCommandAsync({
+    command: "render-triage-comment",
+    workspaceDir: dir,
+    payloadFile,
+  });
+  return readFileSync(path.join(dir, "comment.md"), "utf8");
+}
+
 test("an escalated triage posts its outcome and is recognized on the next run", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
   try {
@@ -102,34 +140,11 @@ test("an escalated triage posts its outcome and is recognized on the next run", 
     const first = await stageAndDedup(ops, dir, []);
     assert.equal(first.outputs["already-triaged"], "false");
 
-    writeFileSync(path.join(dir, "triage.json"), JSON.stringify(ESCALATED));
-    const payloadFile = path.join(dir, "comment-payload.json");
-    const posted: string[] = [];
-    await ops.applyWorkTriage?.({
-      github: fakeGithub([], posted),
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: { setOutput() {} },
-      env: {
-        ENABLED: "true",
-        ISSUE_NUMBER: "7",
-        TRUSTED_ORG_AUTHOR: "true",
-        INVESTIGATION_ENABLED: "true",
-        BODY_SHA256: first.outputs["body-sha256"],
-        ALLOWED_LABELS: ALLOWED,
-        ARTIFACT_NAME: "triage.json",
-        OUTPUT_DIR: dir,
-        COMMENT_PAYLOAD: payloadFile,
-        COMMENT_OUT: path.join(dir, "comment.md"),
-        SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
-      },
+    const body = await applyAndRender(ops, dir, ESCALATED, {
+      BODY_SHA256: first.outputs["body-sha256"] ?? "",
     });
-    await executeCommandAsync({
-      command: "render-triage-comment",
-      workspaceDir: dir,
-      payloadFile,
-    });
-    const body = readFileSync(path.join(dir, "comment.md"), "utf8");
     assert.match(body, /Triage Work Item - needs-clarification/u);
+    assert.match(body, /Labels applied: bug, needs-human/u);
     assert.match(body, /work_item=7 /u);
     assert.match(body, /next_action=hold-human/u);
     assert.match(body, /Needs a product decision on the retry limit\./u);
@@ -149,6 +164,103 @@ test("an escalated triage posts its outcome and is recognized on the next run", 
   }
 });
 
+const ROUTINE = {
+  issue_type: "Bug",
+  labels: ["bug"],
+  needs_human: false,
+  conwip_eligible: false,
+  escalation_reason: "",
+  triage_summary: "Routine bug.",
+};
+
+for (const [name, data, env, outcome, nextAction] of [
+  [
+    "an admitted item is implemented",
+    { ...ROUTINE, conwip_eligible: true },
+    {},
+    "ready",
+    "implement",
+  ],
+  [
+    "a research handoff is researched",
+    { ...ROUTINE, labels: ["needs-research"] },
+    {},
+    "ready",
+    "research",
+  ],
+  [
+    "an exploration handoff is explored",
+    { ...ROUTINE, labels: ["needs-exploration"], conwip_eligible: true },
+    {},
+    "ready",
+    "explore",
+  ],
+  [
+    "a research label from an untrusted author starts nothing",
+    { ...ROUTINE, labels: ["needs-research"] },
+    { TRUSTED_ORG_AUTHOR: "false" },
+    "blocked",
+    "hold-human",
+  ],
+  [
+    "a research label with investigation off starts nothing",
+    { ...ROUTINE, labels: ["needs-research"] },
+    { INVESTIGATION_ENABLED: "false" },
+    "blocked",
+    "hold-human",
+  ],
+  [
+    "an item that is not admitted is held",
+    ROUTINE,
+    {},
+    "blocked",
+    "hold-human",
+  ],
+  [
+    "an out-of-scope item is held",
+    null,
+    { SCOPE_EXCLUDED: "true" },
+    "blocked",
+    "hold-human",
+  ],
+  [
+    "a feature waits for a person",
+    null,
+    { DETERMINISTIC_FEATURE: "true" },
+    "needs-clarification",
+    "hold-human",
+  ],
+] as const) {
+  test(`${name}: ${outcome}, ${nextAction}`, async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+    try {
+      const body = await applyAndRender(await loadOps(), dir, data, env);
+      assert.match(body, new RegExp(`Triage Work Item - ${outcome}\\b`, "u"));
+      assert.match(body, new RegExp(`next_action=${nextAction}\\b`, "u"));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test("a triage comment with an unknown outcome or next action is not rendered", async () => {
+  for (const payload of [
+    { outcome: "ready" },
+    { nextAction: "explore" },
+    { outcome: "done", nextAction: "explore" },
+    { outcome: "ready", nextAction: "hold_human" },
+  ]) {
+    await assert.rejects(
+      executeCommandAsync({
+        command: "render-triage-comment",
+        workspaceDir: os.tmpdir(),
+        payload: { workItemId: "7", ...payload },
+      }),
+      /known outcome and nextAction/u,
+    );
+  }
+});
+
 test("a triage comment from an untrusted author is not taken as the last triage", async () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
   try {
@@ -160,6 +272,8 @@ test("a triage comment from an untrusted author is not taken as the last triage"
         workspaceDir: dir,
         payload: {
           workItemId: "7",
+          outcome: "ready",
+          nextAction: "implement",
           bodySha256: first.outputs["body-sha256"],
           summary: "x",
         },

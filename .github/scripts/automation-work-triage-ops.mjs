@@ -319,16 +319,23 @@ export async function applyWorkTriage({
       out.investigationChainAllowed !== "true"
         ? out.investigationCommand
         : "";
+    const nextAction = needsHuman
+      ? "hold-human"
+      : out.investigationChainAllowed === "true"
+        ? out.investigationCommand === "needs-research"
+          ? "research"
+          : "explore"
+        : conwipAdmitted
+          ? "implement"
+          : "hold-human";
     writeJson(env.COMMENT_PAYLOAD, {
       workItemId: String(issueNumber),
-      outcome: needsHuman ? "needs-clarification" : "ready",
-      nextAction: needsHuman
-        ? "hold-human"
-        : out.investigationCommand === "needs-research"
-          ? "research"
-          : out.investigationCommand === "" && conwipAdmitted
-            ? "implement"
-            : "explore",
+      outcome: needsHuman
+        ? "needs-clarification"
+        : nextAction === "hold-human"
+          ? "blocked"
+          : "ready",
+      nextAction,
       summary: sanitizedSummary,
       bodySha256: env.BODY_SHA256 || "",
       reasons: [

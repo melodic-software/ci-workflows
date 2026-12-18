@@ -17,6 +17,7 @@ import {
   parseScopeKnowledgeBase,
   preclassifyWorkTriage,
   renderTriageComment,
+  type TriageCommentInput,
   type TriageNextAction,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -28,6 +29,20 @@ import {
   normalizeWorkComments,
   toStringArray,
 } from "./triage-helpers.ts";
+
+const TRIAGE_OUTCOMES: readonly TriageCommentInput["outcome"][] = [
+  "ready",
+  "needs-clarification",
+  "blocked",
+  "already-fixed",
+];
+const TRIAGE_NEXT_ACTIONS: readonly TriageNextAction[] = [
+  "explore",
+  "research",
+  "implement",
+  "close-already-fixed",
+  "hold-human",
+];
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
 
@@ -128,21 +143,13 @@ function handleRenderTriageComment(
   const workItemId = asWorkItemId(
     String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
   );
-  const rawOutcome = String(payload.outcome ?? "ready");
-  const outcome: "ready" | "needs-clarification" | "blocked" | "already-fixed" =
-    rawOutcome === "needs-clarification" ||
-    rawOutcome === "blocked" ||
-    rawOutcome === "already-fixed"
-      ? rawOutcome
-      : "ready";
-  const rawNext = String(payload.nextAction ?? "explore");
-  const nextAction: TriageNextAction =
-    rawNext === "research" ||
-    rawNext === "implement" ||
-    rawNext === "close-already-fixed" ||
-    rawNext === "hold-human"
-      ? rawNext
-      : "explore";
+  const outcome = TRIAGE_OUTCOMES.find((o) => o === payload.outcome);
+  const nextAction = TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
+  if (outcome === undefined || nextAction === undefined) {
+    throw new Error(
+      `render-triage-comment needs a known outcome and nextAction, got ${JSON.stringify(payload.outcome)} and ${JSON.stringify(payload.nextAction)}`,
+    );
+  }
   const body = renderTriageComment({
     workItemId,
     outcome,
