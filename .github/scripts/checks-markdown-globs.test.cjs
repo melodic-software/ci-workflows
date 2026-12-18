@@ -106,9 +106,17 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
+const calledBy = (callers, ...composites) =>
+  composites.some((composite) => callers.at(-1) === composite);
+
 const ALLOWED_ACTIONS = {
   "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
-  "actions/github-script": () => true,
+  "actions/github-script": (_step, callers) =>
+    calledBy(
+      callers,
+      "$/.github/actions/detect-changes",
+      "$/.github/actions/run-automation-script",
+    ),
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
@@ -116,54 +124,84 @@ const ALLOWED_ACTIONS = {
   "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
 };
 
-function cacheWriters(steps, callers = ["job"]) {
-  return steps
-    .flatMap((step) => step.parallel ?? [step])
-    .flatMap((step) => {
-      if (step.uses === undefined) return [];
-      if (step.uses.startsWith("$/.github/actions/")) {
-        const action = parseWorkflow(
-          readRepo(`${step.uses.slice(2)}/action.yml`),
-        );
-        return action.runs.using === "composite"
-          ? cacheWriters(action.runs.steps, [...callers, step.uses])
-          : [`${step.uses}: ${action.runs.using} action`];
-      }
-      const name = step.uses.split("@")[0];
-      return Object.hasOwn(ALLOWED_ACTIONS, name) &&
-        ALLOWED_ACTIONS[name](step, callers)
-        ? []
-        : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
-    });
+const flatten = (steps) =>
+  steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
+
+function disallowedActions(steps, callers = ["job"]) {
+  return flatten(steps).flatMap((step) => {
+    if (step.uses === undefined) return [];
+    if (step.uses.startsWith("$/.github/actions/")) {
+      const action = parseWorkflow(
+        readRepo(`${step.uses.slice(2)}/action.yml`),
+      );
+      return action.runs.using === "composite"
+        ? disallowedActions(action.runs.steps, [...callers, step.uses])
+        : [`${step.uses}: ${action.runs.using} action`];
+    }
+    const name = step.uses.split("@")[0];
+    return Object.hasOwn(ALLOWED_ACTIONS, name) &&
+      ALLOWED_ACTIONS[name](step, callers)
+      ? []
+      : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
+  });
 }
 
 test("the repository-code job saves only lychee's verified asset, before any repository code runs", () => {
   const { steps } = job("run-repo-code-checks");
-  assert.deepEqual(cacheWriters(steps), []);
-  const position = (uses) =>
-    steps.findIndex((step) => step.uses === `$/.github/actions/${uses}`);
-  const lychee = position("lychee-offline");
-  assert.ok(lychee >= 0, "the job runs lychee");
-  assert.ok(
-    lychee < position("markdownlint") &&
-      lychee < position("check-static-analysis"),
-    "lychee saves its asset before markdownlint or static analysis runs",
+  assert.deepEqual(disallowedActions(steps), []);
+  const lychee = steps.findIndex(
+    (step) => step.uses === "$/.github/actions/lychee-offline",
   );
-  const saves = cacheWriters([{ uses: "$/.github/actions/actionlint" }]);
-  assert.ok(saves.length > 0, "the check would notice a composite that saves");
-  for (const save of saves) {
-    assert.match(save, /^\$\/\.github\/actions\/actionlint: /u);
+  assert.ok(lychee >= 0, "lychee runs as a top-level step of the job");
+  assert.deepEqual(
+    steps.slice(0, lychee).map((step) => step.uses?.split("@")[0]),
+    [
+      "actions/checkout",
+      "$/.github/actions/setup-pinned-node",
+      "$/.github/actions/resolve-run-checks-options",
+      "$/.github/actions/run-automation-core",
+      "$/.github/actions/detect-changes",
+      "$/.github/actions/download-standards",
+    ],
+    "only these actions, and no run: step, come before lychee's save",
+  );
+  const flagged = disallowedActions([{ uses: "$/.github/actions/actionlint" }]);
+  assert.ok(
+    flagged.length > 0,
+    "the check would notice a composite that saves",
+  );
+  for (const entry of flagged) {
+    assert.match(entry, /^\$\/\.github\/actions\/actionlint: /u);
+  }
+  const nested = disallowedActions(
+    [{ uses: "$/.github/actions/lychee-offline" }],
+    ["job", "$/.github/actions/markdownlint"],
+  );
+  assert.ok(nested.length > 0, "lychee's save is allowed only from the job");
+  for (const entry of nested) {
+    assert.match(entry, /^\$\/\.github\/actions\/lychee-offline: /u);
   }
   assert.deepEqual(
-    cacheWriters([
+    disallowedActions([
       { name: "a", uses: "actions/cache@v5" },
       { name: "b", uses: "./local" },
       { name: "c", uses: "actions/setup-node@v6" },
       { name: "d", uses: "actions/checkout@v7", with: {} },
       { name: "e", uses: "astral-sh/setup-uv@v7", with: {} },
       { name: "f", uses: "actions/cache/save@v5" },
+      { name: "g", uses: "actions/github-script@v8" },
+      { parallel: [{ parallel: [{ name: "h", uses: "actions/cache@v5" }] }] },
     ]),
-    ["job: a", "job: b", "job: c", "job: d", "job: e", "job: f"],
+    [
+      "job: a",
+      "job: b",
+      "job: c",
+      "job: d",
+      "job: e",
+      "job: f",
+      "job: g",
+      "job: h",
+    ],
     "the check would notice an action it doesn't allow",
   );
 });
