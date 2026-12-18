@@ -557,9 +557,10 @@ test("secrets in the summary and reasons are redacted before escaping", async ()
         escalation_reason: `Bearer${lineBreak}abc~def\u200bghijklmnopqrstu`,
         triage_summary: "see https://bot:p~ss@example.com/x",
       });
-      assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u);
-      assert.match(body, /- Escalation: Bearer \[REDACTED\]/u);
-      assert.match(body, /https:\/\/bot:\[REDACTED\]/u);
+      const label = JSON.stringify(lineBreak);
+      assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u, label);
+      assert.match(body, /- Escalation: Bearer \[REDACTED\]/u, label);
+      assert.match(body, /https:\/\/bot:\[REDACTED\]/u, label);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
