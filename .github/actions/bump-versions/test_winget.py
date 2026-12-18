@@ -779,7 +779,14 @@ class ChangedManifestTest(unittest.TestCase):
 
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         names = ["w/jqlang.jq", "w/MikeFarah.yq"]
-        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+        tools = {
+            n: {
+                "class": "third-party",
+                "file": "f",
+                "source": {"type": "winget-pkgs", "package": n.removeprefix("w/")},
+            }
+            for n in names
+        }
 
         def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
             row["current"], row["target"] = "1.8.1", "1.8.2"

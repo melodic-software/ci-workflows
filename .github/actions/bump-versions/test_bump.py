@@ -492,8 +492,12 @@ class MajorSplitTest(unittest.TestCase):
         moves: dict[str, tuple[str, str] | None],
         taken: tuple[str, ...] = (),
         stale: dict[str, list[dict[str, Any]]] | None = None,
+        sources: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+        tools = {
+            n: {"class": "third-party", "file": "f", "source": (sources or {}).get(n)}
+            for n in names
+        }
 
         def resolve(
             row: dict[str, Any], *_: Any, **__: Any
@@ -533,6 +537,28 @@ class MajorSplitTest(unittest.TestCase):
         self.assertIn("a=2.0.0", by_name["a"]["targets"])
         self.assertNotIn("a=", by_name["g"]["targets"])
         self.assertNotIn("b=", by_name["a"]["targets"])
+
+    def test_tools_moving_to_one_release_are_never_split_apart(self) -> None:
+        for taken in ((), ("a",)):
+            with self.subTest(taken=taken):
+                bumps, rows = self.run_group(
+                    ["a", "c", "b"],
+                    {"a": self.MOVES["a"], "c": self.MOVES["a"], "b": self.MOVES["b"]},
+                    taken,
+                )
+                self.assertEqual([b["name"] for b in bumps], ["g"])
+                self.assertEqual({r["bump"] for r in rows}, {"g"})
+
+    def test_tools_from_different_sources_still_split_at_one_version(self) -> None:
+        bumps, rows = self.run_group(
+            ["a", "c", "b"],
+            {"a": self.MOVES["a"], "c": self.MOVES["a"], "b": self.MOVES["b"]},
+            sources={"a": {"repo": "o/a"}, "c": {"repo": "o/c"}},
+        )
+        self.assertEqual(sorted(b["name"] for b in bumps), ["a", "c", "g"])
+        self.assertEqual(
+            {r["tool"]: r["bump"] for r in rows}, {"a": "a", "c": "c", "b": "g"}
+        )
 
     def test_a_zero_major_minor_counts_as_major(self) -> None:
         bumps, _ = self.run_group(

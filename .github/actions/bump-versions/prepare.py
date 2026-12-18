@@ -196,11 +196,19 @@ def prepare_bump(
             )
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
+        releases = [
+            (json.dumps(tool.get("source"), sort_keys=True), row["target"])
+            for row, tool, _ in ready
+        ]
         split = [
             i
             for i in ready
             if grouped
             and i[0]["tool"] not in run.taken
+            and releases.count(
+                (json.dumps(i[1].get("source"), sort_keys=True), i[0]["target"])
+            )
+            == 1
             and (
                 policy_mod.is_major(i[0])
                 or i[0].get("manifestChanges")
