@@ -1,5 +1,6 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
 import {
+  escapePlainText,
   renderStickyCard,
   sanitizeMultilineText,
   type StickyCardLink,
@@ -50,22 +51,18 @@ export function renderTriageComment(input: TriageCommentInput): string {
     ...(input.reasons === undefined
       ? {}
       : { bulletItems: input.reasons.map(escapePlainText) }),
-    ...(input.details === undefined || input.details.trim() === ""
+    ...(input.details === undefined ||
+    sanitizeMultilineText(input.details).trim() === ""
       ? {}
       : { detailsBody: fencePlainText(input.details) }),
   });
 }
 
-function escapePlainText(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll(/[\\`~]/gu, "\\$&");
-}
-
 function fencePlainText(text: string): string {
-  const safe = sanitizeMultilineText(text);
+  const safe = sanitizeMultilineText(text).replace(
+    /(x-access-token:)\s*$/iu,
+    "$1 [REDACTED]",
+  );
   const longestRun = Math.max(
     0,
     ...[...safe.matchAll(/`+/gu)].map(([run]) => run.length),

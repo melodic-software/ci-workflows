@@ -20,6 +20,7 @@ export {
 } from "./pr-template.ts";
 export {
   escapeHtmlAngles,
+  escapePlainText,
   escapeMarkdownTableCell,
   neutralizeHtmlComments,
   neutralizeMentions,

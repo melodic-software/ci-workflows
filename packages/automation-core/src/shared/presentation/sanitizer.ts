@@ -53,6 +53,15 @@ export function escapeHtmlAngles(text: string): string {
   return text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/** Redact, then escape text so markdown renders it as written: no HTML, entities, code spans or fences. */
+export function escapePlainText(text: string): string {
+  return redactSensitiveTokens(stripBiDiControlChars(text))
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll(/[\\`~]/gu, "\\$&");
+}
+
 /** Remove HTML comments from markdown text before section/header parsing. */
 export function stripHtmlComments(text: string): string {
   return text.replaceAll(/<!--[\s\S]*?-->/g, "");

@@ -130,6 +130,7 @@ async function applyAndRender(
       ISSUE_NUMBER: "7",
       TRUSTED_ORG_AUTHOR: "true",
       TRIAGE_ADMITTED: "true",
+      TRIAGE_ADMISSION_REASON: "ready",
       INVESTIGATION_ENABLED: "true",
       HANDOFF_INPUT: path.join(dir, "handoff-input.json"),
       BODY_SHA256: "0".repeat(64),
@@ -383,9 +384,10 @@ for (const [
 }
 
 test("the admission check sees the issue author", async () => {
-  for (const [association, admitted] of [
-    ["MEMBER", "true"],
-    ["NONE", "false"],
+  for (const [association, state, admitted] of [
+    ["MEMBER", "open", "true"],
+    ["NONE", "open", "false"],
+    ["MEMBER", "closed", "false"],
   ]) {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
     try {
@@ -395,7 +397,7 @@ test("the admission check sees the issue author", async () => {
           title: "Retries never stop",
           body: "## Acceptance Criteria\n\n- Retries stop after three tries.",
           labels: [],
-          state: "open",
+          state,
           author_association: association,
           user: { type: "User", login: "reporter" },
         },
@@ -418,7 +420,11 @@ test("the admission check sees the issue author", async () => {
         workspaceDir: dir,
         payloadFile: admissionFile,
       });
-      assert.equal(res.outputs["triage-admitted"], admitted, association);
+      assert.equal(
+        res.outputs["triage-admitted"],
+        admitted,
+        `${association} ${state}`,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -536,6 +542,56 @@ test("agent text in the summary and reasons cannot open a fence or form an entit
       body.split("\n").filter((line) => /^\s*(?:`{3,}|~{3,})/u.test(line)),
       ["```text", "```"],
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("secrets in the summary and reasons are redacted before escaping", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      needs_human: true,
+      escalation_reason: "Bearer abc~defghijklmnopqrstu",
+      triage_summary: "see https://bot:p~ss@example.com/x",
+    });
+    assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u);
+    assert.match(body, /- Escalation: Bearer \[REDACTED\]/u);
+    assert.match(body, /https:\/\/bot:\[REDACTED\]/u);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a comment ending in a token prefix keeps its closing fence", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      comment: "note x-access-token:",
+    });
+    const lines = body.split("\n");
+    const open = lines.indexOf("```text");
+    assert.deepEqual(lines.slice(open + 1), [
+      "note x-access-token: [REDACTED]",
+      "```",
+      "",
+      "</details>",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a comment of only invisible characters adds no details text", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      comment: "\u200b\ufeff",
+    });
+    assert.doesNotMatch(body, /```/u);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
