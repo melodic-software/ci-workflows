@@ -7,4 +7,4 @@ jobs:
       - name: Run Claude
         uses: $/.github/actions/run-claude-cli
         with:
-          prompt-file: prompt.md
+          options-json: '{"prompt-file":"prompt.md"}'

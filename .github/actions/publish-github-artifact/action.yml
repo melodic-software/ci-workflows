@@ -30,20 +30,16 @@ inputs:
     description: GitHub token with pull-requests:write (for `pr`) or issues:write (for `issue`).
     required: false
     default: ${{ github.token }}
-  disabled:
-    description: Set to `'true'` to skip publishing.
-    required: false
-    default: 'false'
 
 runs:
   using: composite
   steps:
     - name: Install pinned gh-pr-artifact extension
-      if: ${{ inputs.kind == 'pr' && inputs.disabled != 'true' && env.GH_ARTIFACTS_DISABLED != 'true' }}
+      if: ${{ inputs.kind == 'pr' && env.GH_ARTIFACTS_DISABLED != 'true' }}
       uses: $/.github/actions/install-gh-extension
 
     - name: Publish additive GitHub artifact
-      if: ${{ inputs.disabled != 'true' && env.GH_ARTIFACTS_DISABLED != 'true' }}
+      if: ${{ env.GH_ARTIFACTS_DISABLED != 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ inputs.github-token }}
@@ -53,5 +49,4 @@ runs:
         ARTIFACT_BODY_FILE: ${{ inputs.body-file }}
         ARTIFACT_COMMIT: ${{ inputs.commit }}
         ARTIFACT_REPOSITORY: ${{ inputs.repository }}
-        ARTIFACT_DISABLED: ${{ inputs.disabled }}
       run: bash "$GITHUB_ACTION_PATH/publish.sh"
