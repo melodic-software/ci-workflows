@@ -208,18 +208,15 @@ test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the sa
   assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
 });
 
-test("run-claude-cli passes its read-only-paths input to the lane", () => {
+test("run-claude-cli forwards read-only-paths via options-json to the lane", () => {
   const action = parseWorkflow(
     fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
   );
-  assert.equal(action.inputs["read-only-paths"].default, "");
   const lane = action.runs.steps.find((s) =>
     String(s.run ?? "").includes('lane.cjs" run'),
   );
-  assert.equal(
-    lane.env.LANE_READ_ONLY_PATHS,
-    "$" + "{{ inputs.read-only-paths }}",
-  );
+  assert.equal(lane.env.LANE_READ_ONLY_PATHS, "");
+  assert.equal(lane.env.OPTIONS_JSON, "$" + "{{ inputs.options-json }}");
 });
 
 test("a read-only path the caller asked for must exist", () => {

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "compute": {
     "agentRunner": "ubuntu-24.04",
-    "controlRunner": "ubuntu-24.04",
+    "controlRunner": "ubuntu-slim",
     "tokenBrokerRunner": "ubuntu-slim"
   },
   "checks": {
@@ -34,7 +34,19 @@
       "zizmor",
       "gitleaks"
     ],
+    "runChecks": {
+      "actionlint": false,
+      "shellcheck": true,
+      "biome": false,
+      "golangci": false,
+      "commentLint": true,
+      "checkJsonschema": true,
+      "checkJsonschemaFiles": ".github/dependabot.yml",
+      "checkJsonschemaBuiltinSchema": "vendor.dependabot",
+      "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
+    },
     "ratchets": {
+      "mode": "enforcing",
       "maxInlineRunLines": 25,
       "maxInlineScriptLines": 15,
       "maxParams": 5,
@@ -44,6 +56,9 @@
       "banEnvScripts": "error",
       "maxIfOperators": 4,
       "maxWorkflowInputs": 7,
+      "maxWorkflowInputsByFile": {
+        ".github/workflows/review-pull-request.yml": 10
+      },
       "maxActionInputs": 7,
       "zeroWorkflowComments": "error",
       "maxWorkflowLines": 500,

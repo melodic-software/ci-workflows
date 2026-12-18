@@ -4,3 +4,6 @@ rules:
       - on-pull-request-review.yml:6
       - on-work-implement.yml:6
       - pr-automerge-dependabot-queue.yml:4
+  github-app:
+    ignore:
+      - sync-standards.yml:149

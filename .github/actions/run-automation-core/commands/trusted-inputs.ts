@@ -39,14 +39,7 @@ export function pluginDirsForRun(
   if (requested.length === 0 || !runsTrustedOnly(ctx, payload)) {
     return requested;
   }
-  const agentRoots = [ctx.workspaceDir, workingDir].flatMap((dir) => [
-    path.resolve(dir),
-    resolveOrRefuse(
-      dir,
-      "trusted-only run's checkout or working directory",
-      dir,
-    ),
-  ]);
+  const roots = agentRoots(ctx.workspaceDir, workingDir);
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
     const resolved = resolveOrRefuse(
@@ -59,20 +52,127 @@ export function pluginDirsForRun(
         `trusted-only plugin-dirs entry must be a folder: ${dir}`,
       );
     }
-    if (
-      agentRoots.some((root) =>
-        [named, resolved].some(
-          (candidate) =>
-            liesInside(root, candidate) || liesInside(candidate, root),
-        ),
-      )
-    ) {
+    if (overlapsRoots(roots, named, resolved)) {
       throw new Error(
         `trusted-only plugin-dirs entry must not overlap the checkout or working directory: ${dir}`,
       );
     }
     return resolved;
   });
+}
+
+/**
+ * In a trusted-only run, refuses the binary the run would start: the custom command's argv[0], or
+ * else a `binary` override, unless it is an existing absolute path outside the checkout and the
+ * working directory.
+ */
+export function assertTrustedRunBinaries(
+  ctx: TrustContext,
+  payload: Readonly<Record<string, unknown>>,
+  command: readonly string[] | undefined,
+  workingDir: string,
+): void {
+  if (!runsTrustedOnly(ctx, payload)) {
+    return;
+  }
+  if (command && command.length > 0) {
+    assertTrustedCustomCommandBinary(command, ctx.workspaceDir, workingDir);
+    return;
+  }
+  const binary =
+    typeof payload.binary === "string" ? payload.binary.trim() : "";
+  if (binary !== "") {
+    assertTrustedBinary(
+      binary,
+      "binary override",
+      ctx.workspaceDir,
+      workingDir,
+    );
+  }
+}
+
+export function assertTrustedCustomCommandBinary(
+  command: readonly string[],
+  workspaceDir: string,
+  workingDir: string,
+): void {
+  assertTrustedBinary(
+    command[0],
+    "custom-command argv[0]",
+    workspaceDir,
+    workingDir,
+  );
+}
+
+/**
+ * Refuses a binary that is not an existing absolute path, or that names or resolves to a place
+ * inside or above the checkout or the working directory.
+ */
+function assertTrustedBinary(
+  binary: string | undefined,
+  label: string,
+  workspaceDir: string,
+  workingDir: string,
+): void {
+  const subject = `trusted-only ${label}`;
+  if (
+    typeof binary !== "string" ||
+    binary.trim() === "" ||
+    binary.includes("\0") ||
+    !path.isAbsolute(binary)
+  ) {
+    throw new Error(
+      `${subject} must be an absolute path outside the checkout and working directory (got "${String(binary)}")`,
+    );
+  }
+  if (binary.replaceAll("\\", "/").split("/").includes("..")) {
+    throw new Error(`${subject} must not contain '..' segments: ${binary}`);
+  }
+  const named = path.resolve(binary);
+  const resolved = resolveOrRefuse(named, subject, binary);
+  if (overlapsRoots(agentRoots(workspaceDir, workingDir), named, resolved)) {
+    throw new Error(
+      `${subject} must not overlap the checkout or working directory: ${binary}`,
+    );
+  }
+}
+
+function agentRoots(workspaceDir: string, workingDir: string): string[] {
+  return [workspaceDir, workingDir].flatMap((dir) => [
+    path.resolve(dir),
+    resolveOrRefuse(
+      dir,
+      "trusted-only run's checkout or working directory",
+      dir,
+    ),
+  ]);
+}
+
+function overlapsRoots(
+  roots: readonly string[],
+  named: string,
+  resolved: string,
+): boolean {
+  const ancestors = realAncestors(named);
+  return roots.some(
+    (root) =>
+      [named, resolved].some(
+        (candidate) =>
+          liesInside(root, candidate) || liesInside(candidate, root),
+      ) || ancestors.some((ancestor) => liesInside(root, ancestor)),
+  );
+}
+
+function realAncestors(named: string): string[] {
+  const ancestors: string[] = [];
+  for (let dir = path.dirname(named); ; dir = path.dirname(dir)) {
+    ancestors.push(
+      resolveOrRefuse(dir, "trusted-only path's parent folder", dir),
+    );
+    if (path.dirname(dir) === dir) {
+      return ancestors;
+    }
+  }
 }
 
 function resolveOrRefuse(

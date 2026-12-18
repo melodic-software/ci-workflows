@@ -50,6 +50,12 @@ if [[ "$effective_outcome" == "success" && -z "$failure_class" &&
   failure_class="review-unposted"
 fi
 
+if [[ -n "${GITHUB_ENV:-}" && -n "${execution_file:-}" ]]; then
+  run_result_delimiter="LANE_RUN_RESULT_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  printf 'AUTOMATION_RUN_RESULT_FILE<<%s\n%s\n%s\n' \
+    "$run_result_delimiter" "$execution_file" "$run_result_delimiter" >>"$GITHUB_ENV"
+fi
+
 {
   echo "outcome=${effective_outcome}"
   echo "failure-class=${failure_class}"

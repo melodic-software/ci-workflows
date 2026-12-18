@@ -60,7 +60,7 @@ tools:
     verify:
       unverified: a version named in a convention's text, not a download; the shellcheck entry pins the digest of the archive CI installs.
     fields:
-      - path: {regex: '^install-hint: "shellcheck ([0-9.]+) and shfmt '}
+      - path: {regex: '^  shellcheck ([0-9.]+) and shfmt [0-9.]+ \(the versions CI pins\):$'}
         template: '{version}'
 
   shellcheck-yaml-convention:
@@ -174,7 +174,7 @@ tools:
   shfmt:
     class: third-party
     group: shfmt
-    line: major
+    line: minor
     file: .github/actions/shfmt/action.yml
     version: .inputs.version.default
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
@@ -187,14 +187,18 @@ tools:
   shfmt-bash-convention:
     class: third-party
     group: shfmt
-    line: major
+    line: minor
     file: docs/conventions/ecosystems/bash.yaml
     version: '.["tool-pin"].shfmt'
     source: {type: github-release, repo: mvdan/sh, tagPrefix: v}
     verify:
       unverified: a version named in a convention's text, not a download; the shfmt entry pins the digest of what CI downloads.
     fields:
-      - path: {regex: '^install-hint: "shellcheck [0-9.]+ and shfmt ([0-9.]+) \('}
+      - path: {regex: '^  shellcheck [0-9.]+ and shfmt ([0-9.]+) \(the versions CI pins\):$'}
+        template: '{version}'
+      - path: {regex: '^  winget install ShellCheck\.ShellCheck; winget install mvdan\.shfmt --version ([0-9.]+) \|$'}
+        template: '{version}'
+      - path: {regex: '^  brew install shellcheck; go install mvdan\.cc/sh/v3/cmd/shfmt@v([0-9.]+)\.$'}
         template: '{version}'
 
   typos:
@@ -298,7 +302,7 @@ tools:
     verify:
       unverified: a version named in a convention's text, not a download; the yq entry pins the digest of what CI downloads.
     fields:
-      - path: {regex: '; yq ([0-9.]+) \(mikefarah\) for the own-policy test'}
+      - path: {regex: '; yq ([0-9.]+) \(mikefarah\) for the tests '}
         template: '{version}'
 
   biome:
@@ -475,3 +479,15 @@ tools:
     fields:
       - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
+
+  gh-pr-artifact:
+    class: third-party
+    line: minor
+    file: .github/actions/install-gh-extension/action.yml
+    version: .inputs.version.default
+    source: {type: github-release, repo: github/gh-pr-artifact, tagPrefix: v}
+    verify:
+      unverified: Upstream release workflow uses cli/gh-extension-precompile with contents:write only and publishes no attestations or checksums.
+    fields:
+      - path: .inputs.sha256.default
+        digest: {assetFile: linux-amd64}

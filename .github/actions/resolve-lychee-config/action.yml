@@ -1,0 +1,31 @@
+name: Resolve Lychee Config
+description: >-
+  Determine whether the caller's lychee config layers over melodic-software/standards'
+  canonical lychee.toml or runs standalone.
+
+inputs:
+  config:
+    description: Path to the caller's lychee config file.
+    required: true
+
+outputs:
+  standards:
+    description: "`true` when standards' canonical lychee.toml should be layered first."
+    value: ${{ steps.resolve.outputs.standards }}
+  file:
+    description: Caller config path to pass to lychee, or empty when absent on the default path.
+    value: ${{ steps.resolve.outputs.file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Resolve lychee config layering
+      id: resolve
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+      run: node "$GITHUB_ACTION_PATH/resolve.ts"

@@ -146,14 +146,50 @@ async function recordWorkFailure({
   return { status, summary, issueAction };
 }
 
+function resolvePublishEnv(rawEnv) {
+  const merged = { ...rawEnv };
+  const raw = String(rawEnv.OPTIONS_JSON || "").trim();
+  if (!raw) return merged;
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("OPTIONS_JSON must be a JSON object");
+  }
+  const map = [
+    ["selected-issue", "SELECTED_ISSUE"],
+    ["slot-id", "SLOT_ID"],
+    ["artifact-name", "ARTIFACT_NAME"],
+    ["output-dir", "OUTPUT_DIR"],
+    ["pushed", "PUSHED"],
+    ["branch", "BRANCH"],
+    ["default-branch", "DEFAULT_BRANCH"],
+    ["normalized-body-file", "NORMALIZED_BODY_FILE"],
+    ["summary-payload", "SUMMARY_PAYLOAD"],
+    ["resolve-outcome", "RESOLVE_OUTCOME"],
+    ["resolve-failure-class", "RESOLVE_FAILURE_CLASS"],
+    ["push-work-result", "PUSH_WORK_RESULT"],
+  ];
+  for (const [optKey, envKey] of map) {
+    if (
+      (merged[envKey] === undefined || merged[envKey] === "") &&
+      Object.hasOwn(parsed, optKey) &&
+      parsed[optKey] !== undefined &&
+      parsed[optKey] !== null
+    ) {
+      merged[envKey] = String(parsed[optKey]);
+    }
+  }
+  return merged;
+}
+
 export async function publishWork({
   github,
   issueGithub,
   context,
   core,
-  env = process.env,
+  env: rawEnv = process.env,
   now = () => Date.now(),
 }) {
+  const env = resolvePublishEnv(rawEnv);
   const prClient = github;
   const issueClient = issueGithub || github;
 
@@ -339,4 +375,16 @@ export async function publishWork({
   }
 
   return { status, prNumber, tddVerified, tidyDiff, summary, issueAction };
+}
+
+export async function publishWorkFromAction({
+  github,
+  getOctokit,
+  context,
+  core,
+  env = process.env,
+}) {
+  const issueToken = String(env.ISSUE_TOKEN || "").trim();
+  const issueGithub = issueToken ? getOctokit(issueToken) : github;
+  return await publishWork({ github, issueGithub, context, core, env });
 }

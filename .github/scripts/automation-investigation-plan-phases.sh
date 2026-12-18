@@ -31,7 +31,7 @@ if [[ "$enabled" == "true" ]]; then
       ;;
     prune) run_prune="true" ;;
     *)
-      echo "::error::Unsupported command-label for _commit-investigation: '${command_label}' (silent needs-prototype no-op is disabled; map to needs-exploration, needs-research, all, or prune)." >&2
+      echo "::error::Unsupported command-label for commit-investigation: '${command_label}' (silent needs-prototype no-op is disabled; map to needs-exploration, needs-research, all, or prune)." >&2
       exit 1
       ;;
   esac

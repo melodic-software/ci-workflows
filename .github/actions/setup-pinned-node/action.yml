@@ -32,9 +32,4 @@ runs:
       env:
         VERSION_FILE: ${{ inputs.node-version-file }}
         ALLOW_PREINSTALLED: ${{ inputs.allow-preinstalled }}
-      run: |
-        if [[ "$ALLOW_PREINSTALLED" == "true" ]]; then
-          bash "$GITHUB_ACTION_PATH/ensure-node.sh" "$VERSION_FILE"
-        else
-          bash "$GITHUB_ACTION_PATH/install-node.sh" "$VERSION_FILE"
-        fi
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

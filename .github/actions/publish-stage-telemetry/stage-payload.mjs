@@ -3,17 +3,66 @@
  * Shared across active automation workflows via `publish-stage-telemetry`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
 /**
  * Parse an optional non-negative safe integer from an env string.
  * @param {string | undefined} raw
  * @returns {number | null}
  */
+const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
+const SENSITIVE_MODEL_TOKEN_RE =
+  /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|Bearer\s+[A-Za-z0-9._-]{8,})\b/gu;
+
+/**
+ * Read validated `judgeProvenance` from `run-result.v1.json` when present.
+ * Missing/malformed files degrade silently to `undefined`.
+ */
+function readJudgeProvenanceFromRunResult(env) {
+  const filePath = String(
+    env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "",
+  ).trim();
+  if (filePath === "") return undefined;
+  try {
+    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+    const jp = parsed?.judgeProvenance;
+    if (!jp || typeof jp !== "object" || Array.isArray(jp)) return undefined;
+    const catalogSha =
+      typeof jp.catalogSha === "string" ? jp.catalogSha.trim() : "";
+    const rubricHash =
+      typeof jp.rubricHash === "string" ? jp.rubricHash.trim() : "";
+    const rawModel =
+      typeof jp.resolvedModelId === "string" ? jp.resolvedModelId : "";
+    if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
+      return undefined;
+    }
+    const resolvedModelId = rawModel
+      .replace(/[\r\n\t]+/gu, " ")
+      .replace(SENSITIVE_MODEL_TOKEN_RE, "[REDACTED]")
+      .trim()
+      .slice(0, 120);
+    if (resolvedModelId === "") return undefined;
+    return {
+      catalogSha: catalogSha.toLowerCase(),
+      resolvedModelId,
+      rubricHash: rubricHash.toLowerCase(),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 function parseNonNegInt(raw) {
   const trimmed = (raw || "").trim();
   if (!/^\d+$/u.test(trimmed)) return null;
@@ -79,12 +128,91 @@ function assignTelemetryContextFields(payload, env) {
   }
 }
 
+const TELEMETRY_OPTION_SPECS = [
+  { key: "pipeline-name", envVar: "PIPELINE_NAME", defaultValue: "" },
+  { key: "task-name", envVar: "TASK_NAME", defaultValue: "" },
+  { key: "stage", envVar: "STAGE", defaultValue: "" },
+  { key: "lane", envVar: "LANE", defaultValue: "" },
+  { key: "capability", envVar: "CAPABILITY", defaultValue: "" },
+  { key: "leg-id", envVar: "LEG_ID", defaultValue: "" },
+  { key: "partition-id", envVar: "PARTITION_ID", defaultValue: "" },
+  { key: "core-engine", envVar: "CORE_ENGINE", defaultValue: "automation" },
+  { key: "task-result", envVar: "TASK_RESULT", defaultValue: "" },
+  { key: "failure-class", envVar: "FAILURE_CLASS", defaultValue: "" },
+  { key: "handoff", envVar: "HANDOFF", defaultValue: "" },
+  { key: "handoff-reason", envVar: "HANDOFF_REASON", defaultValue: "" },
+  { key: "fallback-reason", envVar: "FALLBACK_REASON", defaultValue: "" },
+  { key: "stop-reason", envVar: "STOP_REASON", defaultValue: "" },
+  { key: "entity-kind", envVar: "ENTITY_KIND", defaultValue: "" },
+  { key: "entity-id", envVar: "ENTITY_ID", defaultValue: "" },
+  { key: "entity-url", envVar: "ENTITY_URL", defaultValue: "" },
+  { key: "run-url", envVar: "RUN_URL", defaultValue: "" },
+  { key: "work-type", envVar: "WORK_TYPE", defaultValue: "" },
+  { key: "provider", envVar: "PROVIDER", defaultValue: "" },
+  { key: "provider-system", envVar: "PROVIDER_SYSTEM", defaultValue: "" },
+  { key: "harness", envVar: "HARNESS", defaultValue: "" },
+  { key: "parent-traceparent", envVar: "PARENT_TRACEPARENT", defaultValue: "" },
+  { key: "credential", envVar: "CREDENTIAL", defaultValue: "" },
+  { key: "models", envVar: "MODELS", defaultValue: "" },
+  { key: "turns", envVar: "TURNS", defaultValue: "" },
+  { key: "max-turns", envVar: "MAX_TURNS", defaultValue: "" },
+  { key: "effort", envVar: "EFFORT", defaultValue: "" },
+  { key: "duration-ms", envVar: "DURATION_MS", defaultValue: "" },
+  { key: "input-tokens", envVar: "INPUT_TOKENS", defaultValue: "" },
+  { key: "output-tokens", envVar: "OUTPUT_TOKENS", defaultValue: "" },
+  { key: "cache-read-tokens", envVar: "CACHE_READ_TOKENS", defaultValue: "" },
+  {
+    key: "cache-creation-tokens",
+    envVar: "CACHE_CREATION_TOKENS",
+    defaultValue: "",
+  },
+  { key: "cost-usd", envVar: "COST_USD", defaultValue: "" },
+  { key: "verify-hold", envVar: "VERIFY_HOLD", defaultValue: "" },
+  { key: "harness-problems", envVar: "HARNESS_PROBLEMS", defaultValue: "" },
+  { key: "artifact-name", envVar: "ARTIFACT_NAME", defaultValue: "" },
+  { key: "file-stem", envVar: "FILE_STEM", defaultValue: "" },
+  { key: "include-rollup", envVar: "INCLUDE_ROLLUP", defaultValue: "false" },
+  { key: "write-summary", envVar: "WRITE_SUMMARY", defaultValue: "false" },
+  { key: "retention-days", envVar: "RETENTION_DAYS", defaultValue: "1" },
+];
+
+export function resolveTelemetryEnv(rawEnv) {
+  const merged = mergeActionOptions({
+    env: rawEnv,
+    specs: TELEMETRY_OPTION_SPECS,
+  });
+  const stem = (merged.FILE_STEM || "").trim();
+  const runnerTemp = (merged.RUNNER_TEMP || "").trim();
+  const origStem = (rawEnv.FILE_STEM || "").trim();
+  if (stem !== "" && runnerTemp !== "" && stem !== origStem) {
+    merged.PAYLOAD_FILE = `${runnerTemp}/telemetry-payload-${stem}.json`;
+    merged.OTEL_FILE = `${runnerTemp}/automation-telemetry-${stem}/telemetry.jsonl`;
+    merged.LIFECYCLE_FILE = `${runnerTemp}/automation-telemetry-${stem}/lifecycle-event.v1.jsonl`;
+  }
+  if (
+    merged.INCLUDE_ROLLUP === "true" &&
+    !merged.ROLLUP_FILE &&
+    runnerTemp !== "" &&
+    stem !== ""
+  ) {
+    merged.ROLLUP_FILE = `${runnerTemp}/automation-telemetry-${stem}/rollup.jsonl`;
+  } else if (
+    merged.INCLUDE_ROLLUP === "false" &&
+    rawEnv.INCLUDE_ROLLUP !== "true" &&
+    !rawEnv.ROLLUP_FILE
+  ) {
+    merged.ROLLUP_FILE = "";
+  }
+  return merged;
+}
+
 /**
  * Build a redacted `emit-telemetry` JSON payload from composite-action env inputs.
- * @param {Readonly<Record<string, string | undefined>>} env
+ * @param {Readonly<Record<string, string | undefined>>} rawEnv
  * @returns {Record<string, unknown>}
  */
-export function buildTelemetryPayload(env) {
+export function buildTelemetryPayload(rawEnv) {
+  const env = resolveTelemetryEnv(rawEnv);
   const models = (env.MODELS || "")
     .split(",")
     .map((s) => s.trim())
@@ -163,6 +291,10 @@ export function buildTelemetryPayload(env) {
   if (env.ENTITY_ID) {
     payload.entityId = env.ENTITY_ID;
   }
+  const baseRef = (env.TELEMETRY_BASE_REF || "").trim();
+  if (baseRef) {
+    payload.baseRef = baseRef;
+  }
   assignTelemetryContextFields(payload, env);
   if (env.CREDENTIAL) {
     payload.credentialSecretName = env.CREDENTIAL;
@@ -219,6 +351,10 @@ export function buildTelemetryPayload(env) {
   if (env.ROLLUP_FILE) {
     payload.rollupOutputFile = env.ROLLUP_FILE;
   }
+  const judgeProvenance = readJudgeProvenanceFromRunResult(env);
+  if (judgeProvenance !== undefined) {
+    payload.judgeProvenance = judgeProvenance;
+  }
 
   return payload;
 }
@@ -233,7 +369,8 @@ const escapeCommandData = (text) =>
  * @param {Readonly<Record<string, string | undefined>>} env
  * @returns {string}
  */
-export function laneRecordLine(env) {
+export function laneRecordLine(rawEnv) {
+  const env = resolveTelemetryEnv(rawEnv);
   if ((env.LANE_RECORD || "").trim() === "false") return "";
   const { laneReport, MODEL_PATTERN, recordText, runContext } = createRequire(
     import.meta.url,
@@ -291,27 +428,47 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  const payloadFile = process.env.PAYLOAD_FILE || "";
+  const resolvedEnv = resolveTelemetryEnv(process.env);
+  const payloadFile = resolvedEnv.PAYLOAD_FILE || "";
   if (!payloadFile) {
     throw new Error("PAYLOAD_FILE is required");
   }
-  const otelFile = process.env.OTEL_FILE || "";
+  const otelFile = resolvedEnv.OTEL_FILE || "";
   if (otelFile) {
     mkdirSync(path.dirname(otelFile), { recursive: true });
   }
-  const lifecycleFile = process.env.LIFECYCLE_FILE || "";
+  const lifecycleFile = resolvedEnv.LIFECYCLE_FILE || "";
   if (lifecycleFile) {
     mkdirSync(path.dirname(lifecycleFile), { recursive: true });
   }
   mkdirSync(path.dirname(payloadFile), { recursive: true });
   writeFileSync(
     payloadFile,
-    JSON.stringify(buildTelemetryPayload(process.env)),
+    JSON.stringify(buildTelemetryPayload(resolvedEnv)),
     "utf8",
   );
+  if (resolvedEnv.GITHUB_OUTPUT) {
+    const otelDir = otelFile
+      ? `${path.dirname(otelFile)}/`
+      : resolvedEnv.RUNNER_TEMP && resolvedEnv.FILE_STEM
+        ? `${resolvedEnv.RUNNER_TEMP}/automation-telemetry-${resolvedEnv.FILE_STEM}/`
+        : "";
+    const outLines = [
+      `payload-file=${payloadFile}`,
+      `otel-dir=${otelDir}`,
+      `artifact-name=${resolvedEnv.ARTIFACT_NAME || ""}`,
+      `write-summary=${resolvedEnv.WRITE_SUMMARY || "false"}`,
+      `retention-days=${resolvedEnv.RETENTION_DAYS || "1"}`,
+    ];
+    appendFileSync(
+      resolvedEnv.GITHUB_OUTPUT,
+      `${outLines.join("\n")}\n`,
+      "utf8",
+    );
+  }
   let recordLine = "";
   try {
-    recordLine = laneRecordLine(process.env);
+    recordLine = laneRecordLine(resolvedEnv);
   } catch (error) {
     recordLine = `::warning::${escapeCommandData(`publish-stage-telemetry wrote no lane record: ${error.name}: ${error.message}`)}`;
   }

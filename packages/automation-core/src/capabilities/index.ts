@@ -28,6 +28,7 @@ export type {
   DegradationContextInput,
   DetectOpenPrOverlapInput,
   IndexedPartitionContract,
+  JudgedStageKey,
   OpenPrChangedFiles,
   OpenPrOverlapResult,
   PartitionReviewData,

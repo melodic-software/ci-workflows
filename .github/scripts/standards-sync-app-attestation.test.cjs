@@ -299,16 +299,53 @@ test("an over-grant that reaches azure-iac fails the whole attestation", async (
 });
 
 test("the workflow names azure-iac as a trust root", () => {
-  assert.match(
-    workflow,
-    /trust-root-repositories: melodic-software\/azure-iac\n/u,
+  const optionsMatch = workflow.match(
+    /uses: \$\/\.github\/actions\/attest-standards-sync-app[\s\S]*?options-json: '([^']+)'/u,
+  );
+  assert.ok(optionsMatch, "attest step must pass options-json");
+  const options = JSON.parse(optionsMatch[1]);
+  assert.equal(
+    options["trust-root-repositories"],
+    "melodic-software/azure-iac",
   );
 });
 
-test("the workflow passes the calling repository as the sync source", () => {
+test("the attest action passes the calling repository as the sync source", () => {
+  const actionYaml = fs.readFileSync(
+    path.join(attestActionDir, "action.yml"),
+    "utf8",
+  );
   assert.match(
-    workflow,
-    /source-repository: \$\{\{ github\.repository \}\}\n/u,
+    actionYaml,
+    /SOURCE_REPOSITORY: \$\{\{ github\.repository \}\}\n/u,
+  );
+});
+
+test("OPTIONS_JSON populates attestation policy and rejects invalid payloads", async () => {
+  const result = await runAttestation({
+    env: {
+      EXPECTED_APP_SLUG: "",
+      EXPECTED_INSTALLATION_ID: "",
+      EXPECTED_OWNER: "",
+      TRUST_ROOT_REPOSITORIES: "",
+      OPTIONS_JSON: JSON.stringify({
+        "expected-app-slug": "melodic-standards-sync",
+        "expected-installation-id": "144867070",
+        "expected-owner": "melodic-software",
+        "trust-root-repositories": "melodic-software/azure-iac",
+      }),
+    },
+  });
+  assert.deepEqual(JSON.parse(result.outputs["unreachable-repositories"]), []);
+  await assert.rejects(
+    runAttestation({ env: { OPTIONS_JSON: "{bad json" } }),
+    /OPTIONS_JSON is not valid JSON/u,
+  );
+  await assert.rejects(
+    runAttestation({
+      env: { OPTIONS_JSON: JSON.stringify({ unknown: "value" }) },
+    }),
+    /OPTIONS_JSON contains unsupported key: unknown/u,
   );
 });
 
@@ -660,14 +697,17 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
     workflow,
     /expected-repositories: \$\{\{ steps\.build\.outputs\.expected-repositories \}\}/u,
   );
-  assert.match(
-    workflow,
-    /full_matrix="\$\([\s\S]*?sync-manifest\.sh matrix[\s\S]*?--manifest "\$MANIFEST"\s*\n\s*\)"/u,
+  assert.match(workflow, /uses: \$\/\.github\/actions\/build-sync-matrix/u);
+  const buildMatrixSource = fs.readFileSync(
+    path.join(__dirname, "..", "actions", "build-sync-matrix", "build.ts"),
+    "utf8",
   );
-  assert.doesNotMatch(
-    workflow.match(/full_matrix="\$\(([\s\S]*?)\n\s*\)"/u)?.[1] ?? "",
-    /--targets/u,
-  );
+  const fullCall = buildMatrixSource.match(
+    /const full = spawn\(([\s\S]*?)\);/u,
+  )?.[1];
+  assert.ok(fullCall, "build-sync-matrix must compute full manifest matrix");
+  assert.match(fullCall, /"distribution\/sync-manifest\.sh"/u);
+  assert.doesNotMatch(fullCall, /--targets/u);
   assert.match(attest, /needs: build-sync-matrix/u);
   assert.match(attest, /if: \$\{\{ !inputs\.dry-run \}\}/u);
   assert.match(attest, /owner: melodic-software/u);
@@ -706,27 +746,31 @@ test("workflow gates every target mutation behind full-manifest attestation", ()
   );
 });
 
+const targetGateScript = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "check-sync-target-access",
+  "check.ts",
+);
+
 function extractTargetGate() {
   const lines = workflow.split(/\r?\n/u);
   const stepIndex = lines.findIndex((line) =>
     line.includes("- name: Require App access to this target"),
   );
   assert.notEqual(stepIndex, -1, "per-target access gate must exist");
-  const runIndex = lines.findIndex(
-    (line, index) => index > stepIndex && /^ {8}run: \|$/u.test(line),
+  const nextStepIndex = lines.findIndex(
+    (line, index) => index > stepIndex && /^ {6}- name:/u.test(line),
   );
-  const block = lines.slice(stepIndex, runIndex).join("\n");
-  const body = [];
-  for (let index = runIndex + 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    if (line.length > 0 && !line.startsWith("          ")) break;
-    body.push(line.slice(10));
-  }
-  return { block, script: body.join("\n") };
+  const block = lines
+    .slice(stepIndex, nextStepIndex === -1 ? lines.length : nextStepIndex)
+    .join("\n");
+  return { block };
 }
 
 function runTargetGate(target, unreachable) {
-  return spawnSync("bash", ["-c", extractTargetGate().script], {
+  return spawnSync(process.execPath, [targetGateScript], {
     encoding: "utf8",
     env: { PATH: process.env.PATH, TARGET: target, UNREACHABLE: unreachable },
   });
@@ -739,11 +783,12 @@ test("the per-target gate is the sync job's first step and reads the attest outp
     /steps:\n {6}- name: Require App access to this target\n/u,
   );
   const { block } = extractTargetGate();
+  assert.match(block, /uses: \$\/\.github\/actions\/check-sync-target-access/u);
   assert.match(
     block,
-    /UNREACHABLE: \$\{\{ needs\.attest\.outputs\.unreachable-repositories \}\}/u,
+    /unreachable: \$\{\{ needs\.attest\.outputs\.unreachable-repositories \}\}/u,
   );
-  assert.match(block, /TARGET: \$\{\{ matrix\.repo \}\}/u);
+  assert.match(block, /target: \$\{\{ matrix\.repo \}\}/u);
 });
 
 test("an unreachable target fails only its own sync job", () => {

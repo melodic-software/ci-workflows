@@ -28,10 +28,9 @@ const actionSource = fs.readFileSync(
 );
 
 function stepScript() {
-  const marker = "        script: |\n";
-  const start = actionSource.indexOf(marker);
-  assert.notEqual(start, -1, "the outcome step must carry a literal script");
-  const body = actionSource.slice(start + marker.length);
+  const match = actionSource.match(/ {8}script: [|>]-?\n/u);
+  assert.ok(match, "the outcome step must carry a literal script");
+  const body = actionSource.slice(match.index + match[0].length);
   return body
     .split("\n")
     .map((line) => {

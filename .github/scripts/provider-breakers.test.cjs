@@ -209,11 +209,16 @@ const GATES = {
     jobs: { "triage-work-item": ENABLED, "apply-triage": ENABLED },
   },
   "unblock-pull-request.yml": {
-    steps: [STAGE_ON, "steps.evaluate.outputs.unblock-eligible == 'true'"],
+    steps: [
+      STAGE_ON,
+      "steps.evaluate.outputs.unblock-eligible == 'true'",
+      "steps.evaluate.outputs.unblock-eligible == 'true'",
+    ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
   },
 };
 const PLANS_ONLY = "automation-investigation-plan-phases.sh";
+const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 /** Runs on always(); the last test covers what it does for a disabled stage. */
 const ALWAYS_RUNS = "publish-unblock";
@@ -235,7 +240,7 @@ for (const [file, gates] of Object.entries(GATES)) {
         const acts =
           /request-lane-token|run-automation-script/u.test(uses) ||
           PICKS_WORK.includes(inputs?.command);
-        return acts && inputs?.script !== PLANS_ONLY;
+        return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
       })
       .map((step) => step.if ?? "");
     assert.equal(conditions.length, gates.steps.length);
@@ -349,6 +354,7 @@ test("each review stage is switched off by its own provider and by the automatio
 
 test("each review job needs its stage to be planned and switched on", () => {
   const jobs = jobsOf("review-pull-request.yml");
+  const resolveJobs = jobsOf("_resolve-pr-context.yml");
   const planned = "needs.resolve-pr-context.outputs";
   for (const [job, plan, stage] of [
     ["review-code", "run-code-review", "code"],
@@ -361,7 +367,7 @@ test("each review job needs its stage to be planned and switched on", () => {
       `\${{ ${planned}.${plan} == 'true' && ${planned}.${flag} != 'true' }}`,
     );
     assert.equal(
-      jobs["resolve-pr-context"].outputs[flag],
+      resolveJobs["resolve-pr-context"].outputs[flag],
       `\${{ steps.cred.outputs.${flag} || 'false' }}`,
     );
   }

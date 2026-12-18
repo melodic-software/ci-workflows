@@ -2971,42 +2971,29 @@ rm -f -- "$fixtures/${pr_fixture_key}.json"
 
 reset_yield_fixtures
 
-echo 'case: action.yml still wires every input this harness exercises'
+echo 'case: action.yml still wires every consolidated input this harness exercises'
 action_metadata="$script_directory/action.yml"
-for input_name in results treat-skipped-as contract-only same-repo status-context carry-forward-wait-seconds rerun-contract-only-siblings rerun-wait-seconds rerun-created-after rate-limit-wait-seconds record-pending yield-to-full-run yield-wait-seconds token repository sha; do
+for input_name in results treat-skipped-as contract-only token options-json; do
   if ! grep -qE "^  ${input_name}:" "$action_metadata"; then
     fail_case "action.yml declares no '${input_name}' input"
   fi
 done
-for environment_name in RESULTS TREAT_SKIPPED_AS CONTRACT_ONLY SAME_REPO STATUS_CONTEXT CARRY_FORWARD_WAIT_SECONDS RERUN_CONTRACT_ONLY_SIBLINGS RERUN_WAIT_SECONDS RERUN_CREATED_AFTER RATE_LIMIT_WAIT_SECONDS RECORD_PENDING YIELD_TO_FULL_RUN YIELD_WAIT_SECONDS GH_TOKEN REPOSITORY SHA; do
+for environment_name in RESULTS TREAT_SKIPPED_AS CONTRACT_ONLY SAME_REPO OPTIONS_JSON JOB_CHECK_RUN_ID GH_TOKEN REPOSITORY SHA; do
   if ! grep -qF "        ${environment_name}: " "$action_metadata"; then
     fail_case "action.yml does not pass '${environment_name}' to run.sh"
   fi
 done
 
-for input_name in rerun-contract-only-siblings record-pending yield-to-full-run; do
-  input_default="$(awk -v key="  ${input_name}:" '$0 == key { found = 1; next } found && /^    default:/ { print; exit }' "$action_metadata")"
-  if [[ "$input_default" != "    default: 'false'" ]]; then
-    fail_case "action.yml does not default ${input_name} to 'false' (got: ${input_default})"
-  fi
-done
-
-if ! grep -qF "    default: '240'" "$action_metadata"; then
-  fail_case "action.yml does not default carry-forward-wait-seconds to 240"
+echo 'case: options-json populates aggregate options and rejects invalid payloads'
+run_case 0 'success success' pass '' true 'OPTIONS_JSON={"status-context":"custom-lanes","record-pending":false}'
+expect_gh_call "-X POST repos/${repository}/statuses/${sha}"
+if ! jq -e '.context == "custom-lanes" and .state == "success"' "$calls/POST_repos_melodic-software_ci-workflows_statuses_${sha}.input.json" >/dev/null; then
+  fail_case 'options-json did not apply status-context' "$calls/POST_repos_melodic-software_ci-workflows_statuses_${sha}.input.json"
 fi
-
-rerun_wait_default="$(awk '$0 == "  rerun-wait-seconds:" { found = 1; next } found && /^    default:/ { print; exit }' "$action_metadata")"
-if [[ "$rerun_wait_default" != "    default: '90'" ]]; then
-  fail_case "action.yml does not default rerun-wait-seconds to '90' (got: ${rerun_wait_default})"
-fi
-
-if ! grep -qE '^  step-name:' "$action_metadata" || ! grep -qF '        STEP_NAME: ' "$action_metadata"; then
-  fail_case "action.yml does not declare and wire the step-name input"
-fi
-step_name_default="$(awk '$0 == "  step-name:" { found = 1; next } found && /^    default:/ { print; exit }' "$action_metadata")"
-if [[ "$step_name_default" != "    default: ''" ]]; then
-  fail_case "action.yml does not default step-name to '' (got: ${step_name_default})"
-fi
+run_case 1 'success success' pass '' true 'OPTIONS_JSON={bad-json'
+expect_log '::error::options-json must be a JSON object'
+run_case 1 'success success' pass '' true 'OPTIONS_JSON={"unknown-key":"value"}'
+expect_log '::error::options-json contains unsupported key(s): unknown-key'
 
 summary_file="$temporary_directory/step-summary"
 calls_post_key="POST_repos_melodic-software_ci-workflows_statuses_${sha}"

@@ -34,6 +34,7 @@ test("publishPrVerdict posts an advisory spec failure without failing the check,
       context: { repo: { owner: "o", repo: "r" }, payload: {} },
       core: {
         setOutput: () => {},
+        exportVariable: () => {},
         info: () => {},
         warning: () => {},
         setFailed: (message) => failed.push(message),

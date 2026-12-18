@@ -4,88 +4,6 @@ description: >-
   standards' when the caller has none.
 
 inputs:
-  files:
-    description: >-
-      An explicit list of files to check, one per line or space-separated,
-      each relative to the workspace. Set and non-blank, this WINS over
-      `paths`: no discovery runs and ShellCheck sees exactly the listed files
-      that still exist on disk and end in .sh or .bash. A listed path that was
-      deleted, or that is not a shell script by that rule, is skipped rather
-      than failing the action, so a caller can hand over a raw diff. A
-      non-blank list that keeps nothing after filtering prints a notice and
-      exits 0. Blank (the default) reads as unset and changes nothing. Because
-      the list is whitespace-separated, a path containing a space cannot be
-      expressed here; use `files-from`, `paths`, or `extra-globs` for those.
-      For large file lists that could approach the Linux 128 KiB per-variable
-      environment limit, use `files-from` instead. This exists so a
-      caller can diff-scope the scan on pull requests; see the README for the
-      caller pattern and its fail-closed caveat.
-    default: ''
-  files-from:
-    description: >-
-      Path to a file listing explicit files to check, one per line, each
-      relative to the workspace (blank lines and CR endings are ignored; spaces
-      inside a path are preserved). Use this instead of `files` whenever the
-      list may exceed the Linux 128 KiB environment variable limit (`Argument
-      list too long`). Mutually exclusive with `files`: setting both fails
-      closed (exit 2). A missing or unreadable path fails closed (exit 2). An
-      existing file with no non-blank lines reads as unset and falls back to
-      `paths` or git-tracked discovery, matching a blank `files` input.
-    default: ''
-  paths:
-    description: >-
-      Roots to search for shell scripts (*.sh, *.bash), space-separated.
-      Empty (the default) runs git-tracked discovery: only files tracked by
-      git are linted, so ignored or generated artifacts present in a dirty or
-      post-build tree are never gated (mirrors the editorconfig action's
-      git-aware default). Pass explicit roots to opt into a raw filesystem walk
-      that does NOT consult .gitignore — checking exactly what is found under
-      those roots, including untracked files. Ignored entirely when `files` or
-      `files-from` provides at least one path.
-    default: ''
-  extra-globs:
-    description: >-
-      Additional tracked shell inputs, one Git pathspec per line. Use this for
-      extensionless sourced files that the default *.sh/*.bash discovery cannot
-      see (for example, `dot_bash*`). Blank by default. Matches are always read
-      from Git's index, even when `paths` opts the primary discovery into a raw
-      filesystem walk, so ignored or generated files are not pulled in silently.
-      When `files` or `files-from` provides explicit paths, matches are
-      additionally narrowed to paths that appear in that list, so "exactly the
-      listed files" holds for this lane too rather than the extra lane quietly
-      staying repository-wide.
-    default: ''
-  extra-exclude-codes:
-    description: >-
-      Optional comma-separated ShellCheck codes to suppress only while checking
-      files selected by `extra-globs` (for example, SC1090,SC1091). This keeps a
-      sourced extensionless-file exception from weakening the ordinary
-      *.sh/*.bash lane. Requires at least one non-blank `extra-globs` entry.
-    default: ''
-  rcfile:
-    description: >-
-      Path to the .shellcheckrc ruleset in the caller repo. When the default
-      path is absent, melodic-software/standards' own .shellcheckrc at
-      `standards-ref` is used instead.
-    default: .shellcheckrc
-  standards-ref:
-    description: >-
-      Branch or full commit SHA of melodic-software/standards the rcfile
-      falls back to (see the download-standards action). Pass the run's
-      resolved SHA so every job reads one commit.
-    default: main
-  exclude:
-    description: >-
-      Path substrings to skip, space-separated (e.g. intentionally-bad
-      fixtures). The .git directory is always skipped.
-    default: ''
-  severity:
-    description: >-
-      Minimum severity to report and fail on: error, warning, info, or style.
-      Empty (the default) omits --severity, so ShellCheck applies its own
-      default (style) and reports everything. Set e.g. warning to ignore
-      info/style findings. Not expressible via the rcfile, hence an input.
-    default: ''
   version:
     description: >-
       Exact ShellCheck version to install. The version-bump bot moves it
@@ -102,6 +20,12 @@ inputs:
       SHA-256 of the linux x86_64 .tar.gz release asset for `version`. Change
       together with `version`.
     default: b7af85e41cc99489dcc21d66c6d5f3685138f06d34651e6d34b42ec6d54fe6f6
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (files,
+      files-from, paths, extra-globs, extra-exclude-codes, rcfile,
+      standards-ref, exclude, severity).
+    default: '{}'
 
 runs:
   using: composite
@@ -133,8 +57,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Save from the default branch only: every ref restores its entries, a PR ref's serve that ref alone
-    # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
     - name: Save ShellCheck release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -145,18 +67,24 @@ runs:
         path: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
         key: ${{ steps.shellcheck-cache.outputs.cache-primary-key }}
 
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Run ShellCheck
       shell: bash
       env:
-        FILES: ${{ inputs.files }}
-        FILES_FROM: ${{ inputs.files-from }}
-        PATHS: ${{ inputs.paths }}
-        EXTRA_GLOBS: ${{ inputs.extra-globs }}
-        EXTRA_EXCLUDE_CODES: ${{ inputs.extra-exclude-codes }}
-        RCFILE: ${{ inputs.rcfile }}
-        STANDARDS_REF: ${{ inputs.standards-ref }}
-        EXCLUDE: ${{ inputs.exclude }}
-        SEVERITY: ${{ inputs.severity }}
+        FILES: ''
+        FILES_FROM: ''
+        PATHS: ''
+        EXTRA_GLOBS: ''
+        EXTRA_EXCLUDE_CODES: ''
+        RCFILE: .shellcheckrc
+        STANDARDS_REF: main
+        EXCLUDE: ''
+        SEVERITY: ''
+        OPTIONS_JSON: ${{ inputs.options-json }}
         SHELLCHECK_BATCH_SIZE: '40'
         SHELLCHECK_JOBS: ''
         SHELLCHECK_CPU_MAX_FILE: ''

@@ -1,0 +1,40 @@
+name: Build Sync Matrix
+description: >-
+  Validate the standards sync manifest, compute the filtered target matrix and
+  the full-manifest expected repository inventory for attestation, and emit
+  `expected-repositories`, `matrix`, and `target-count`.
+
+inputs:
+  manifest:
+    description: Repository-relative manifest path in the standards checkout.
+    required: true
+  targets:
+    description: Comma-separated exact target allowlist; empty selects all manifest targets.
+    required: false
+    default: ''
+
+outputs:
+  expected-repositories:
+    description: Sorted JSON array of every unique repository in the full sync manifest.
+    value: ${{ steps.build.outputs.expected-repositories }}
+  matrix:
+    description: Compact JSON target matrix (`{"include":[...]}`) for the sync job.
+    value: ${{ steps.build.outputs.matrix }}
+  target-count:
+    description: Number of target repositories selected in `matrix`.
+    value: ${{ steps.build.outputs.target-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Validate manifest and build target matrix
+      id: build
+      shell: bash
+      env:
+        MANIFEST: ${{ inputs.manifest }}
+        TARGETS: ${{ inputs.targets }}
+      run: node "$GITHUB_ACTION_PATH/build.ts"

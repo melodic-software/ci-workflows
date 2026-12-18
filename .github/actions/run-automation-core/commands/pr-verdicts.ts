@@ -13,8 +13,8 @@ import {
   renderPrVerdictComment,
   renderStageStepSummary,
   type StickyCardLink,
-  type StickyJudgeProvenance,
   type StickyPartitionRow,
+  sanitizeJudgeProvenance,
   scoreMergeRisk,
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
@@ -159,12 +159,7 @@ function handleRenderVerdictComment(
   const links = Array.isArray(payload.links)
     ? (payload.links as readonly StickyCardLink[])
     : undefined;
-  const judgeProvenance =
-    payload.judgeProvenance &&
-    typeof payload.judgeProvenance === "object" &&
-    !Array.isArray(payload.judgeProvenance)
-      ? (payload.judgeProvenance as StickyJudgeProvenance)
-      : undefined;
+  const judgeProvenance = sanitizeJudgeProvenance(payload.judgeProvenance);
 
   const body = renderPrVerdictComment({
     heading,
@@ -308,6 +303,9 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
     ...(codexFallback ? { codexFallback } : {}),
     ...(degradation ? { isSameRepo: degradation.isSameRepo, degradation } : {}),
+    ...(artifacts.judgeProvenanceByStage !== undefined
+      ? { judgeProvenanceByStage: artifacts.judgeProvenanceByStage }
+      : {}),
   });
 
   return {

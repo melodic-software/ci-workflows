@@ -1,0 +1,25 @@
+name: Check Agent Switches
+description: >-
+  Evaluate organization/repository lane switches, metered API key policy, and
+  provider-specific primary credential availability from step environment
+  variables for `run-agent-stage.yml`.
+
+outputs:
+  use-metered-api-keys:
+    description: "`true` when metered API keys are enabled via `METERED_ON`."
+    value: ${{ steps.evaluate.outputs.use-metered-api-keys }}
+  has-primary-credential:
+    description: "`true` when lanes are enabled and a permitted primary credential exists for `PROVIDER`."
+    value: ${{ steps.evaluate.outputs.has-primary-credential }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Evaluate credential and lane switches
+      id: evaluate
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/evaluate.ts"

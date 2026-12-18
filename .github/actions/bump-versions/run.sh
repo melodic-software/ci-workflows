@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map 'policy=BUMP_POLICY=.github/version-bump/policy.yaml' \
+    --map 'standards-ref=STANDARDS_REF=main' \
+    --map 'out=BUMP_OUT=.work/version-bump' \
+    --map 'only=BUMP_ONLY=' \
+    --map 'dry-run=BUMP_DRY_RUN=false' \
+    --map 'app-slug=BUMP_APP_SLUG=')"
+  eval "$_merged_opts"
+fi
+
 : "${BUMP_COMMAND:?}"
 : "${BUMP_OUT:?}"
 : "${GITHUB_OUTPUT:?}"

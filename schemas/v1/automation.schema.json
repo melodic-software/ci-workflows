@@ -119,6 +119,7 @@
                   "ty",
                   "hadolint",
                   "yamllint",
+                  "yamlfmt",
                   "tombi"
                 ]
               }
@@ -153,6 +154,7 @@
             }
           }
         },
+        "runChecks": { "$ref": "#/$defs/runChecksConfig" },
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
@@ -160,6 +162,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "mode": { "enum": ["auto", "enforcing", "advisory"] },
             "maxInlineRunLines": { "type": "integer", "minimum": 1, "maximum": 200 },
             "maxInlineScriptLines": { "type": "integer", "minimum": 1, "maximum": 200 },
             "maxParams": { "type": "integer", "minimum": 1, "maximum": 12 },
@@ -174,9 +177,17 @@
             "banEnvScripts": { "enum": ["off", "warn", "error", true, false] },
             "maxIfOperators": { "type": "integer", "minimum": 0, "maximum": 50 },
             "maxWorkflowInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "maxWorkflowInputsByFile": {
+              "type": "object",
+              "propertyNames": { "pattern": "^\\.github/workflows/[^/\\\\]+\\.ya?ml$" },
+              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 50 }
+            },
             "maxActionInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
             "zeroWorkflowComments": { "enum": ["off", "warn", "error", true, false] },
             "maxWorkflowLines": { "type": "integer", "minimum": 0, "maximum": 2000 },
+            "requireJobTimeout": { "enum": ["off", "warn", "error", true, false] },
+            "requireShaPins": { "enum": ["off", "warn", "error", true, false] },
+            "banLegacyGithubJs": { "enum": ["off", "warn", "error", true, false] },
             "contextBudgetsKb": {
               "type": "object",
               "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 512 }
@@ -730,6 +741,73 @@
         "enabled": { "type": "boolean" },
         "mode": { "enum": ["auto", "enforcing", "advisory"] },
         "includePlugins": { "type": "boolean" }
+      }
+    },
+    "stringOrStringArray": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      ]
+    },
+    "runChecksConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "typos": { "type": "boolean" },
+        "gitleaks": { "type": "boolean" },
+        "editorconfig": { "type": "boolean" },
+        "markdown": { "type": "boolean" },
+        "markdownGlobs": { "$ref": "#/$defs/stringOrStringArray" },
+        "markdownExtraGlobs": { "$ref": "#/$defs/stringOrStringArray" },
+        "shellcheck": { "type": "boolean" },
+        "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
+        "shellExtraExcludeCodes": { "type": "string" },
+        "actionlint": { "type": "boolean" },
+        "yamlfmt": { "type": "boolean" },
+        "execBit": { "type": "boolean" },
+        "machineSpecificPaths": { "type": "boolean" },
+        "machineSpecificPathsExclude": { "type": "string" },
+        "eolRenormalize": { "type": "boolean" },
+        "commentHygiene": { "type": "boolean" },
+        "commentHygieneExclude": { "type": "string" },
+        "commentLint": { "type": "boolean" },
+        "lycheeOffline": { "type": "boolean" },
+        "lycheeOfflineExclude": { "type": "string" },
+        "checkJsonschema": { "type": "boolean" },
+        "checkJsonschemaFiles": { "type": "string" },
+        "checkJsonschemaBuiltinSchema": { "type": "string" },
+        "maxFileLines": { "type": "boolean" },
+        "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "maxFileLinesStrictRatchet": { "type": "boolean" },
+        "policyRatchets": { "type": "boolean" },
+        "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "osvScanner": { "type": "boolean" },
+        "osvScannerMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "biome": { "type": "boolean" },
+        "biomeMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "biomeIncludePlugins": { "type": "boolean" },
+        "ruff": { "type": "boolean" },
+        "ruffMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "golangci": { "type": "boolean" },
+        "golangciMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "knip": { "type": "boolean" },
+        "knipMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "vulture": { "type": "boolean" },
+        "vultureMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "astGrep": { "type": "boolean" },
+        "astGrepMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "ty": { "type": "boolean" },
+        "tyMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "hadolint": { "type": "boolean" },
+        "hadolintMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "yamllint": { "type": "boolean" },
+        "yamllintMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "tombi": { "type": "boolean" },
+        "tombiMode": { "enum": ["auto", "enforcing", "advisory"] }
       }
     }
   }

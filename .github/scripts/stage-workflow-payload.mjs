@@ -27,6 +27,31 @@ export function stageWorkflowPayload(kind, env = process.env) {
     return "";
   }
 
+  if (kind === "yamlfmt-opt-in") {
+    const rootDir = env.GITHUB_WORKSPACE || process.cwd();
+    const candidates = env.CONFIG_PATH
+      ? [env.CONFIG_PATH]
+      : ["automation.json", ".github/automation.json"];
+    let enabled = false;
+    for (const candidate of candidates) {
+      const abs = path.resolve(rootDir, candidate);
+      if (!fs.existsSync(abs)) continue;
+      const raw = JSON.parse(fs.readFileSync(abs, "utf8"));
+      const tools = raw?.checks?.tools;
+      if (Array.isArray(tools)) {
+        enabled = tools.includes("yamlfmt");
+      } else if (tools && typeof tools === "object") {
+        enabled = typeof tools.yamlfmt === "boolean" && tools.yamlfmt;
+      }
+      break;
+    }
+    writeGithubOutput(
+      env.GITHUB_OUTPUT,
+      `enabled=${enabled ? "true" : "false"}\n`,
+    );
+    return "";
+  }
+
   if (kind === "checks-outcome-payload") {
     const outcomes = {
       "change-detection": env.DETECT,
@@ -65,6 +90,9 @@ export function stageWorkflowPayload(kind, env = process.env) {
         : {}),
       ...(env.YAMLLINT !== undefined
         ? { yamllint: env.YAMLLINT || "skipped" }
+        : {}),
+      ...(env.YAMLFMT !== undefined
+        ? { yamlfmt: env.YAMLFMT || "skipped" }
         : {}),
       ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
     };
@@ -185,9 +213,15 @@ export function stageWorkflowPayload(kind, env = process.env) {
       path.join(contextDir, "context.json"),
     );
     const basePrompt = env.UNBLOCK_PROMPT || "";
+    const staleBaseOutcome = String(env.STALE_BASE_OUTCOME || "").trim();
+    const staleBaseMessage = String(env.STALE_BASE_MESSAGE || "").trim();
+    const conflictNote =
+      staleBaseOutcome === "conflict"
+        ? `\n\n## Stale-base merge conflict\nAutomatic base merge returned HTTP 409 (${staleBaseMessage || "merge conflict"}). Resolve the merge conflicts against the base branch and ensure checks pass.`
+        : "";
     fs.writeFileSync(
       path.join(contextDir, "unblock-context.md"),
-      `${basePrompt}\n`,
+      `${basePrompt}${conflictNote}\n`,
       "utf8",
     );
     const artifact = `${env.ARTIFACT_PREFIX || "automation-unblock-context"}-${env.PR_NUMBER}-${env.RUN_ATTEMPT}`;

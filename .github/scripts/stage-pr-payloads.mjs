@@ -4,6 +4,7 @@ import path from "node:path";
 import process from "node:process";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
+import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 import {
   listPartitions,
@@ -244,26 +245,6 @@ export function runPrPayloadAction(kind, env = process.env) {
       "utf8",
     );
     return "";
-  }
-
-  if (kind === "standards-opt-in") {
-    const filePath =
-      env.SOURCE_CONTROL_FILE || "docs/conventions/source-control.yaml";
-    let optedIn = false;
-    if (fs.existsSync(filePath) && !fs.lstatSync(filePath).isSymbolicLink()) {
-      const text = fs.readFileSync(filePath, "utf8");
-      const match = /^standards_repository:[ \t]*(.+)$/mu.exec(text);
-      if (match) {
-        const cleaned = (match[1] ?? "")
-          .replace(/[ \t]#.*$/u, "")
-          .trim()
-          .replace(/^["'](.*)["']$/u, "$1");
-        if (cleaned.toLowerCase() === "melodic-software/standards") {
-          optedIn = true;
-        }
-      }
-    }
-    return `opted-in=${String(optedIn)}\n`;
   }
 
   if (kind === "owner-threat-model") {
@@ -528,6 +509,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
         : []),
     ];
+    const judgeProvenance = sanitizeJudgeProvenance(r.judgeProvenance);
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,
       JSON.stringify({
@@ -558,6 +540,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         highRiskFiles: arr(hr),
         overlapFindings: overlaps,
         findings: findingsSummary,
+        ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
         ...(detailLines.length > 0
           ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
           : {}),

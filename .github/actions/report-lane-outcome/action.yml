@@ -49,7 +49,8 @@ inputs:
     description: >-
       The Claude action step's `outcome` (e.g. steps.claude-review.outcome).
       Anything other than "success" is treated as an infrastructure failure.
-    required: true
+    required: false
+    default: ""
   execution-file:
     description: >-
       The Claude action step's execution_file output. Unset or missing
@@ -57,142 +58,33 @@ inputs:
       unparsable degrades to `other`.
     required: false
     default: ""
-  log-file:
-    description: >-
-      run-claude-cli's `log-file` output, the leg's credential-scanned JSONL
-      log. When set, the record carries the leg's token usage and its
-      subscription rate-limit windows (docs/lane-outcome.md), read from this
-      log only, never the execution file. Empty or missing adds neither.
-    required: false
-    default: ""
   lane:
     description: >-
       Human-readable lane name used in the annotation text, e.g.
       "Claude review" or "Claude security review".
-    required: true
-  step-started-at:
-    description: >-
-      Unix epoch seconds taken just before the Claude action step started.
-      With step-timeout-minutes, a failed step that ran its whole budget
-      classifies as `timeout`. Empty never classifies as timeout.
-    required: false
-    default: ""
-  step-timeout-minutes:
-    description: The Claude action step's timeout-minutes.
-    required: false
-    default: ""
-  require-completion:
-    description: >-
-      "true" makes a successful outcome with execution evidence count as a
-      review only when `completion` is "complete". Anything else concludes
-      completion-class: review-failed "true", review-ran "false". Empty
-      keeps the plain success rule (intake triage).
-    required: false
-    default: ""
-  detect-failed-shell:
-    description: >-
-      "true" flags a successful outcome with execution evidence whose run
-      made at least failed-shell-min-calls Bash calls it was allowed to
-      make and every one returned an error (a sandbox that would not start
-      fails them all). That run stays a success (review-failed "false",
-      review-ran "true", no failure-class) with a shell-failed
-      warning and `shellFailed: true` in the record, so a runner fault never
-      holds merges. A denied call is not counted. A require-completion `incomplete` is reported
-      first. Empty keeps the plain success rule.
-    required: false
-    default: ""
-  failed-shell-min-calls:
-    description: >-
-      The fewest allowed Bash calls, all failed, that detect-failed-shell
-      reads as no working shell. Fewer are normal non-zero exits, such as a
-      grep with no match. A whole number from 1; anything else fails the
-      step before it reports.
-    required: false
-    default: "3"
-  completion:
-    description: >-
-      The lane's completion check: "complete", or the reason no completed
-      review was found. A fixed-vocabulary string the lane computes, never
-      model text; it is printed in the annotation.
-    required: false
-    default: ""
-  completion-class:
-    description: >-
-      The class a require-completion failure concludes: `incomplete`, or
-      `review-unposted` when the session ended without returning a review
-      to post (no structured output, or no summary). Empty is `incomplete`;
-      any other value fails the step before it reports.
-    required: false
-    default: ""
-  credential:
-    description: >-
-      Name (never the value) of the secret the run authenticated with, e.g.
-      CLAUDE_CODE_OAUTH_TOKEN. The record's `credential.secret`; empty, or
-      anything but a Claude credential's secret name, writes no record.
-    required: false
-    default: ""
-  fallback-reason:
-    description: >-
-      Why this run used a fallback credential: `credit-stop` (the previous
-      leg credit-stopped), `auth` (the API refused the previous leg's
-      credential with status 401, disabled or deleted, or 402, billing; a
-      403 hands off nothing), `no-key` (the key was empty), `limit-stop`
-      (the subscription leg hit a usage limit, so the fallback leg ran), or
-      `api-keys-disabled` (metered API keys are disabled because
-      `vars.METERED_API_KEYS_ENABLED` is not `'true'`);
-      run-claude-cli's handoff-reason output gives it. The record's
-      `fallback.reason`. Empty adds nothing; any other value fails the step
-      before it reports.
-    required: false
-    default: ""
-  install-outcome:
-    description: >-
-      "failure" when the Claude action's Bun install did not put bun on PATH.
-      With a failed outcome and no execution file it classifies as
-      `install-failed`: Claude never started.
-    required: false
-    default: ""
-  max-turns:
-    description: >-
-      The run's --max-turns cap, the record's `maxTurns` beside `turns`,
-      so turn headroom shows per run. A failed run whose result
-      reports more turns than this cap classifies as `max-turns`. Empty or
-      non-numeric is omitted.
     required: false
     default: ""
   lane-id:
     description: >-
       The lane's stable machine id for the lane-outcome record, e.g.
-      intake-triage; its rule is `lane` in docs/lane-outcome.md. With a
-      valid lane-id and credential the record is written. A set lane-id
-      with no record possible (it is invalid, or the credential is empty or
-      invalid) writes a warning naming what is missing; an empty lane-id
-      writes no record and no warning.
+      intake-triage; its rule is `lane` in docs/lane-outcome.md.
     required: false
     default: ""
-  handoff:
+  credential:
     description: >-
-      "true" when this attempt handed off to another credential: an intake
-      key leg's credit stop or rejected key, or a review lane's first token
-      at a usage limit. The record carries `handoff: true`, and with a
-      lane-id set a failure is written as a notice, not an error, even when
-      no record can be written. Anything else changes nothing.
+      Name (never the value) of the secret the run authenticated with, e.g.
+      CLAUDE_CODE_OAUTH_TOKEN.
     required: false
     default: ""
-  known-failure-class:
+  options-json:
     description: >-
-      A failure class the caller already decided, such as run-claude-cli's
-      `lane-class`. When set, a failed run reports it instead of
-      reclassifying execution-file, which cannot see the launcher's
-      credit-stop or leg-timeout decisions. Empty reclassifies as before.
+      Optional JSON object carrying kebab-case lane-outcome reporting options
+      (log-file, step-started-at, step-timeout-minutes, require-completion,
+      detect-failed-shell, failed-shell-min-calls, completion, completion-class,
+      fallback-reason, install-outcome, max-turns, handoff, known-failure-class,
+      parent-traceparent).
     required: false
-    default: ""
-  parent-traceparent:
-    description: >-
-      Optional W3C traceparent propagated from an upstream workflow or issue
-      context so the lane-outcome record preserves the root traceId.
-    required: false
-    default: ""
+    default: "{}"
 
 outputs:
   review-failed:
@@ -295,33 +187,30 @@ runs:
       env:
         LANE_OUTCOME: ${{ inputs.outcome }}
         EXECUTION_FILE: ${{ steps.messages.outputs.file || inputs.execution-file }}
-        LOG_FILE: ${{ inputs.log-file }}
+        LOG_FILE: ""
         LANE_NAME: ${{ inputs.lane }}
-        STEP_STARTED_AT: ${{ inputs.step-started-at }}
-        STEP_TIMEOUT_MINUTES: ${{ inputs.step-timeout-minutes }}
-        REQUIRE_COMPLETION: ${{ inputs.require-completion }}
-        COMPLETION: ${{ inputs.completion }}
-        COMPLETION_CLASS: ${{ inputs.completion-class }}
-        DETECT_FAILED_SHELL: ${{ inputs.detect-failed-shell }}
-        FAILED_SHELL_MIN_CALLS: ${{ inputs.failed-shell-min-calls }}
+        STEP_STARTED_AT: ""
+        STEP_TIMEOUT_MINUTES: ""
+        REQUIRE_COMPLETION: ""
+        COMPLETION: ""
+        COMPLETION_CLASS: ""
+        DETECT_FAILED_SHELL: ""
+        FAILED_SHELL_MIN_CALLS: "3"
         CREDENTIAL: ${{ inputs.credential }}
-        FALLBACK_REASON: ${{ inputs.fallback-reason }}
-        MAX_TURNS: ${{ inputs.max-turns }}
-        INSTALL_OUTCOME: ${{ inputs.install-outcome }}
-        KNOWN_FAILURE_CLASS: ${{ inputs.known-failure-class }}
+        FALLBACK_REASON: ""
+        MAX_TURNS: ""
+        INSTALL_OUTCOME: ""
+        KNOWN_FAILURE_CLASS: ""
         LANE_ID: ${{ inputs.lane-id }}
-        HANDOFF: ${{ inputs.handoff }}
+        HANDOFF: ""
         RUN_ID: ${{ github.run_id }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         JOB_ID: ${{ github.job }}
         LEG_JOB_ID: ${{ env.LANE_LEG_JOB_ID }}
-        PARENT_TRACEPARENT: ${{ inputs.parent-traceparent }}
+        PARENT_TRACEPARENT: ""
+        OPTIONS_JSON: ${{ inputs.options-json }}
         API_BUDGET_DIR: ${{ runner.temp }}/api-budget
         ACTION_PATH: ${{ github.action_path }}
       with:
-        script: |
-          const path = require("node:path");
-          const { reportLaneOutcome } = require(
-            path.join(process.env.ACTION_PATH, "report.cjs"),
-          );
-          reportLaneOutcome({ core, env: process.env });
+        script: >-
+          require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).reportLaneOutcome({ core, env: process.env });
