@@ -20,9 +20,11 @@ const markdownAction = parseWorkflow(
   readRepo(".github/actions/markdownlint/action.yml"),
 );
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
-const markdownStep = (checks.jobs["run-repo-code-checks"]?.steps ?? [])
-  .flatMap((step) => step?.parallel ?? [step])
-  .find((step) => step?.id === "markdown");
+const flatten = (steps) =>
+  steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
+const markdownStep = flatten(
+  checks.jobs["run-repo-code-checks"]?.steps ?? [],
+).find((step) => step.id === "markdown");
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
 
 const BASE_GLOB = "**/*.md";
@@ -117,9 +119,6 @@ const ALLOWED_ACTIONS = {
   "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
 };
 
-const flatten = (steps) =>
-  steps.flatMap((step) => (step.parallel ? flatten(step.parallel) : [step]));
-
 function disallowedActions(steps, callers = ["job"]) {
   return flatten(steps).flatMap((step) => {
     if (step.uses === undefined) return [];
@@ -140,7 +139,8 @@ function disallowedActions(steps, callers = ["job"]) {
 }
 
 test("the repository-code job saves only lychee's verified asset, before any repository code runs", () => {
-  const { steps } = job("run-repo-code-checks");
+  const repoCodeJob = job("run-repo-code-checks");
+  const { steps } = repoCodeJob;
   assert.deepEqual(disallowedActions(steps), []);
   const lychee = steps.findIndex(
     (step) => step.uses === "$/.github/actions/lychee-offline",
@@ -153,11 +153,17 @@ test("the repository-code job saves only lychee's verified asset, before any rep
     1,
     "lychee runs once",
   );
-  const repoCodeJob = job("run-repo-code-checks");
-  assert.equal(repoCodeJob.env, undefined, "the job sets no environment");
-  assert.equal(repoCodeJob.container, undefined, "the job runs no container");
-  assert.equal(repoCodeJob.defaults, undefined, "the job sets no defaults");
-  for (const step of steps.slice(0, lychee)) {
+  assert.deepEqual(
+    Object.keys(checks).sort(),
+    ["jobs", "name", "on", "permissions"],
+    "the workflow sets no environment or defaults",
+  );
+  assert.deepEqual(
+    Object.keys(repoCodeJob).sort(),
+    ["name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
+    "the job sets no environment, container, services or defaults",
+  );
+  for (const step of steps.slice(0, lychee + 1)) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
   }
   assert.deepEqual(
@@ -170,7 +176,7 @@ test("the repository-code job saves only lychee's verified asset, before any rep
       "$/.github/actions/detect-changes",
       "$/.github/actions/download-standards",
     ],
-    "only these actions, and no run: step, come before lychee's save",
+    "only these actions, and no top-level run: step, come before lychee's save",
   );
   const flagged = disallowedActions([{ uses: "$/.github/actions/actionlint" }]);
   assert.ok(
@@ -218,6 +224,15 @@ test("the repository-code job saves only lychee's verified asset, before any rep
     ]),
     false,
     "github-script runs only inside detect-changes and run-automation-script",
+  );
+  assert.equal(
+    ALLOWED_ACTIONS["actions/github-script"]({}, [
+      "job",
+      "$/.github/actions/markdownlint",
+      "$/.github/actions/detect-changes",
+    ]),
+    false,
+    "the job itself must call detect-changes",
   );
 });
 
