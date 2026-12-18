@@ -572,6 +572,7 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
       payload: {
         issueNumber: 88,
         commandLabel: "needs-exploration",
+        nextAction: "explore",
         bodySha256: "deadbeef",
         outputFile: handoffFile,
       },

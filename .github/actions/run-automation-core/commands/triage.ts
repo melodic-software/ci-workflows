@@ -46,12 +46,6 @@ const TRIAGE_NEXT_ACTIONS = Object.keys({
   "close-already-fixed": true,
   "hold-human": true,
 } satisfies Record<TriageNextAction, true>) as readonly TriageNextAction[];
-const COMMAND_NEXT_ACTIONS: ReadonlyMap<string, TriageNextAction> = new Map([
-  ["needs-research", "research"],
-  ["needs-exploration", "explore"],
-  ["needs-prototype", "explore"],
-  ["all", "explore"],
-]);
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
 
@@ -284,13 +278,10 @@ function handleBuildTriageInvestigationHandoff(
     String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
   );
   const cmdLabel = String(payload.commandLabel ?? "");
-  const nextAction =
-    payload.nextAction === undefined
-      ? COMMAND_NEXT_ACTIONS.get(cmdLabel)
-      : TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
+  const nextAction = TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
   if (nextAction === undefined) {
     throw new Error(
-      `build-triage-investigation-handoff needs a known nextAction or commandLabel, got ${JSON.stringify(payload.nextAction)} and ${JSON.stringify(cmdLabel)}`,
+      `build-triage-investigation-handoff needs a known nextAction, got ${JSON.stringify(payload.nextAction)}`,
     );
   }
   const handoff = {

@@ -155,11 +155,14 @@ export async function stageWorkTriageContext({
   );
 }
 
+function scopeExclusionReason(env) {
+  return env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
+}
+
 function loadTriageData(env) {
   if (env.ENABLED !== "true" || env.ALREADY_TRIAGED === "true") return null;
   if (env.SCOPE_EXCLUDED === "true") {
-    const reason =
-      env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
+    const reason = scopeExclusionReason(env);
     return {
       issue_type: "Task",
       labels: [],
@@ -218,7 +221,10 @@ export async function applyWorkTriage({
     const isFeature = data.issue_type === "Feature";
     const needsHuman = isFeature || Boolean(data.needs_human);
     const conwipAdmitted =
-      !isFeature && Boolean(data.conwip_eligible && !needsHuman);
+      !isFeature &&
+      Boolean(data.conwip_eligible && !needsHuman) &&
+      trustedOrgAuthor &&
+      env.TRIAGE_ADMITTED === "true";
     const allow = new Set(
       (env.ALLOWED_LABELS || "")
         .split(",")
@@ -282,6 +288,8 @@ export async function applyWorkTriage({
       ? labels
       : labels.filter((l) => !INVESTIGATION_COMMAND_LABELS.has(l));
     const issueNumber = Number(env.ISSUE_NUMBER);
+    const investigationAction =
+      out.investigationCommand === "needs-research" ? "research" : "explore";
     if (
       out.investigationCommand !== "" &&
       out.investigationChainAllowed === "true" &&
@@ -290,6 +298,7 @@ export async function applyWorkTriage({
       writeJson(env.HANDOFF_INPUT, {
         issueNumber,
         commandLabel: out.investigationCommand,
+        nextAction: investigationAction,
         outputFile: env.HANDOFF_OUT || "",
       });
     }
@@ -321,9 +330,7 @@ export async function applyWorkTriage({
         : "";
     const nextAction =
       out.investigationChainAllowed === "true"
-        ? out.investigationCommand === "needs-research"
-          ? "research"
-          : "explore"
+        ? investigationAction
         : conwipAdmitted
           ? "implement"
           : "hold-human";
@@ -350,7 +357,7 @@ export async function applyWorkTriage({
         ...(!needsHuman && nextAction === "hold-human"
           ? [
               env.SCOPE_EXCLUDED === "true"
-                ? `Out of scope: ${env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory"}`
+                ? `Out of scope: ${scopeExclusionReason(env)}`
                 : "Not admitted for autonomous implementation",
             ]
           : []),

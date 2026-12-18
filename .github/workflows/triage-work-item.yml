@@ -107,6 +107,7 @@ jobs:
       existing-comment-id: ${{ steps.dedup.outputs.existing-comment-id }}
       scope-excluded: ${{ steps.admission.outputs.scope-excluded || 'false' }}
       scope-exclusion-reason: ${{ steps.admission.outputs.scope-exclusion-reason || '' }}
+      triage-admitted: ${{ steps.admission.outputs.triage-admitted || 'false' }}
       investigation-enabled: ${{ steps.config.outputs.investigation-enabled }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -306,6 +307,7 @@ jobs:
           SCOPE_EXCLUSION_REASON: ${{ needs.resolve-config.outputs.scope-exclusion-reason }}
           TRUSTED_ORG_AUTHOR: ${{ needs.resolve-config.outputs.trusted-org-author }}
           TRUSTED_ACTOR_REASON: ${{ needs.resolve-config.outputs.trusted-actor-reason }}
+          TRIAGE_ADMITTED: ${{ needs.resolve-config.outputs.triage-admitted }}
           INVESTIGATION_ENABLED: ${{ needs.resolve-config.outputs.investigation-enabled }}
           BODY_SHA256: ${{ needs.resolve-config.outputs.body-sha256 }}
           ARTIFACT_NAME: ${{ needs.triage-work-item.outputs.structured-output-artifact }}

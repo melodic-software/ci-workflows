@@ -1,5 +1,6 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
 import {
+  escapeHtmlAngles,
   renderStickyCard,
   type StickyCardLink,
 } from "#shared/presentation/index.ts";
@@ -40,20 +41,26 @@ export function renderTriageComment(input: TriageCommentInput): string {
       next_action: input.nextAction,
       body_sha: input.bodySha256,
     },
-    summary: input.summary,
+    summary: escapeHtmlAngles(input.summary),
     ...(input.judgeProvenance === undefined
       ? {}
       : { judgeProvenance: input.judgeProvenance }),
     ...(input.links === undefined ? {} : { links: input.links }),
     detailsSummary: "Triage checklist & routing notes",
-    ...(input.reasons === undefined ? {} : { bulletItems: input.reasons }),
-    ...(input.details === undefined
+    ...(input.reasons === undefined
       ? {}
-      : {
-          detailsBody: input.details
-            .replaceAll("&", "&amp;")
-            .replaceAll("<", "&lt;")
-            .replaceAll(">", "&gt;"),
-        }),
+      : { bulletItems: input.reasons.map(escapeHtmlAngles) }),
+    ...(input.details === undefined || input.details.trim() === ""
+      ? {}
+      : { detailsBody: fencePlainText(input.details) }),
   });
+}
+
+function fencePlainText(text: string): string {
+  const longestRun = Math.max(
+    0,
+    ...[...text.matchAll(/`+/gu)].map(([run]) => run.length),
+  );
+  const fence = "`".repeat(Math.max(3, longestRun + 1));
+  return `${fence}text\n${text}\n${fence}`;
 }
