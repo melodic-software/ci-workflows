@@ -20,6 +20,10 @@ inputs:
     description: Pre-located caller config file path when invoking resolution only.
     required: false
     default: ''
+  local-overlay:
+    description: Pre-located caller `.github/zizmor-local.yaml` overlay file path for base-config repositories.
+    required: false
+    default: ''
   standards-checkout:
     description: Path to checked-out melodic-software/standards repository for base policy resolution and overlay merging.
     required: false
@@ -29,6 +33,9 @@ outputs:
   file:
     description: Resolved path to the caller's zizmor config file, or empty when absent.
     value: ${{ steps.config.outputs.file }}
+  local-overlay:
+    description: Resolved path to `.github/zizmor-local.yaml` when the caller config is a full base config, or empty.
+    value: ${{ steps.config.outputs.local-overlay }}
   config:
     description: Effective zizmor config path after fallback or overlay merge against standards.
     value: ${{ steps.resolve.outputs.config }}
@@ -52,5 +59,6 @@ runs:
       shell: bash
       env:
         CALLER_CONFIG: ${{ inputs.caller-config || steps.config.outputs.file }}
+        LOCAL_OVERLAY: ${{ inputs.local-overlay || steps.config.outputs.local-overlay }}
         STANDARDS_CHECKOUT: ${{ inputs.standards-checkout }}
       run: bash "$GITHUB_ACTION_PATH/resolve-effective-config.sh"

@@ -67,7 +67,7 @@ test("empty or omitted LANE_MODEL leaves --model out while non-empty valid and i
   const actionYml = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
   assert.match(
     actionYml,
-    /^\s*model:\n\s*description:[^\n]*\n\s*required:\s*false\n\s*default:\s*""/mu,
-    "run-claude-cli/action.yml must allow omitted model with default empty string",
+    /^\s*LANE_MODEL:\s*""/mu,
+    "run-claude-cli/action.yml must default LANE_MODEL to empty string when omitted from options-json",
   );
 });

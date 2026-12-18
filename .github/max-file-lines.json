@@ -2,10 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/melodic-software/standards/main/components/max-file-lines/repository-config.schema.json",
   "schemaVersion": 1,
   "ratchets": {
-    ".github/actions/bump-versions/test_bump.py": {
-      "maxLines": 3011,
-      "reason": "Legacy test suite for bump-versions pending split"
-    },
     ".github/actions/pr-require-checks/aggregate-results/run.test.sh": {
       "maxLines": 3046,
       "reason": "Legacy aggregate-results test suite pending split"
@@ -23,7 +19,7 @@
       "reason": "Legacy outcome-step test suite pending split"
     },
     ".github/actions/run-claude-cli/lane.test.cjs": {
-      "maxLines": 4073,
+      "maxLines": 4059,
       "reason": "Legacy Claude CLI test suite pending split"
     },
     ".github/scripts/check-managed-files-sync.test.cjs": {

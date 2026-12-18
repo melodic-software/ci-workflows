@@ -222,6 +222,7 @@ export interface AdapterResultFields {
   readonly credential?: string | undefined;
   readonly executionFile?: string | undefined;
   readonly executionFileClean?: boolean | undefined;
+  readonly transcriptFile?: string | undefined;
   readonly otelFile?: string | undefined;
   readonly logFile?: string | undefined;
   readonly structuredOutputFile?: string | undefined;
@@ -243,6 +244,7 @@ export function formatAdapterResult(
       credential: fields.credential ?? "",
       "execution-file": fields.executionFile ?? "",
       "execution-file-clean": String(Boolean(fields.executionFileClean)),
+      "transcript-file": fields.transcriptFile ?? "",
       "otel-file": fields.otelFile ?? "",
       "log-file": fields.logFile ?? "",
       "structured-output-file": fields.structuredOutputFile ?? "",

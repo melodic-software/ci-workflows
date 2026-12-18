@@ -117,21 +117,22 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
                     pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
                 )
                 armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
-                if waiting is None:
-                    self.assertEqual(
-                        armed,
+                expected_armed = (
+                    [
                         [
-                            [
-                                *["gh", "pr", "merge", "11", "-R", "o/r"],
-                                *["--auto", "--squash", "--match-head-commit", sha],
-                            ]
-                        ],
-                    )
-                    self.assertTrue(pin["autoMerge"])
-                else:
-                    self.assertEqual(armed, [])
-                    self.assertFalse(pin["autoMerge"])
-                    self.assertEqual(pin["detail"], f"waits for {waiting} on {sha[:12]}")
+                            *["gh", "pr", "merge", "11", "-R", "o/r"],
+                            *["--auto", "--squash", "--match-head-commit", sha],
+                        ]
+                    ]
+                    if waiting is None
+                    else []
+                )
+                expected_detail = (
+                    None if waiting is None else f"waits for {waiting} on {sha[:12]}"
+                )
+                self.assertEqual(armed, expected_armed)
+                self.assertEqual(pin["autoMerge"], waiting is None)
+                self.assertEqual(pin.get("detail"), expected_detail)
 
 
 if __name__ == "__main__":

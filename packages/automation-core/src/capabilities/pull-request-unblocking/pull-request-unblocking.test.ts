@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
+import { formatUnblockRoundMarker } from "#shared/presentation/index.ts";
 import {
   buildUnblockPrompt,
+  computeAttemptKey,
   evaluateAutoResolvableThreads,
   evaluateUnblockEligibility,
   normalizeFailingChecks,
@@ -130,4 +132,126 @@ test("thread resolution safeguards manual threads and reads canonical unblock ma
   ]);
   assert.equal(fellThrough.sha, "abc");
   assert.equal(fellThrough.attempt, 1);
+});
+
+test("computeAttemptKey scopes merge_group failures without masking prior non-push unblocks and round-trips through round markers", () => {
+  const head = "a".repeat(40);
+  const mgSha1 = "b".repeat(40);
+  const mgSha2 = "c".repeat(40);
+
+  assert.equal(computeAttemptKey({ headSha: "" }), "");
+  assert.equal(computeAttemptKey({ headSha: head.toUpperCase() }), head);
+  assert.equal(
+    computeAttemptKey({ headSha: head, triggerEvent: "workflow_run" }),
+    head,
+  );
+  assert.equal(
+    computeAttemptKey({
+      headSha: head,
+      failedHeadSha: head,
+      triggerEvent: "pull_request",
+    }),
+    head,
+  );
+
+  const mgKey1 = computeAttemptKey({
+    headSha: head,
+    failedHeadSha: mgSha1,
+    triggerEvent: "merge_group",
+  });
+  const mgKey2 = computeAttemptKey({
+    headSha: head,
+    failedHeadSha: mgSha2,
+    triggerEvent: "merge_group",
+  });
+  const mgNoSha = computeAttemptKey({
+    headSha: head,
+    triggerEvent: "merge_group",
+  });
+
+  assert.equal(mgKey1, `${head}:merge_group:${mgSha1}`);
+  assert.notEqual(mgKey1, head);
+  assert.notEqual(mgKey1, mgKey2);
+  assert.equal(mgNoSha, `${head}:merge_group`);
+  assert.notEqual(mgNoSha, head);
+
+  assert.equal(
+    computeAttemptKey({ headSha: head, failedHeadSha: mgSha1 }),
+    `${head}:failed:${mgSha1}`,
+  );
+  assert.notEqual(
+    computeAttemptKey({ headSha: "a:merge_group" }),
+    computeAttemptKey({ headSha: "a", triggerEvent: "merge_group" }),
+  );
+
+  const marker = formatUnblockRoundMarker(mgKey1, 2);
+  const parsed = parseLatestUnblockMarker([marker]);
+  assert.equal(parsed.found, true);
+  assert.equal(parsed.sha, mgKey1);
+  assert.equal(parsed.attempt, 2);
+});
+
+test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is enabled and preserves merge_group source in prompt", () => {
+  const cleanSnapshot = parseGitHubPrSnapshot({
+    number: 302,
+    headSha: "112233445566",
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: null,
+    checks: [],
+    unresolvedThreads: [],
+  });
+
+  assert.equal(
+    evaluateUnblockEligibility({
+      snapshot: cleanSnapshot,
+      labels: [],
+      authorLogin: "maintainer",
+      attemptCount: 0,
+      mergeStateStatus: "BEHIND",
+    }).eligible,
+    false,
+  );
+
+  const behindEligible = evaluateUnblockEligibility({
+    snapshot: cleanSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    mergeStateStatus: "BEHIND",
+    syncStaleBase: true,
+  });
+  assert.equal(behindEligible.eligible, true);
+  assert.equal(behindEligible.targetMode, "rebase");
+
+  const behindHeld = evaluateUnblockEligibility({
+    snapshot: cleanSnapshot,
+    labels: ["needs-human"],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    mergeStateStatus: "BEHIND",
+    syncStaleBase: true,
+  });
+  assert.equal(behindHeld.eligible, false);
+
+  const normalized = normalizeFailingChecks(
+    [
+      {
+        name: "Queue Check",
+        kind: "check",
+        state: "FAILURE",
+        source: "merge_group",
+      },
+    ],
+    { "Queue Check": "AssertionError: boom" },
+  );
+  assert.equal(normalized[0]?.source, "merge_group");
+  const prompt = buildUnblockPrompt({
+    snapshot: cleanSnapshot,
+    targetMode: "fix-checks",
+    failingChecks: normalized,
+  });
+  assert.match(prompt.promptText, /Queue Check \(source: merge_group\)/u);
 });

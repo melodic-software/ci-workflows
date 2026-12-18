@@ -71,13 +71,26 @@ test("actionlint installs the canonical checksum-pinned ShellCheck release", () 
     path.join(workflowsRoot, "pr-require-checks.yml"),
     "utf8",
   );
-  assert.match(ciWorkflow, /actionlint-shellcheck\.txt/u);
-  assert.match(ciWorkflow, /actual_version.*shellcheck --version/su);
-  assert.match(ciWorkflow, /expected_version.*shellcheck-version/su);
   assert.match(
     ciWorkflow,
-    /if \[\[ -z "\$expected_version" \|\| "\$actual_version" != "\$expected_version" \]\]/u,
+    /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u,
   );
-  assert.match(ciWorkflow, /grep -F '\[shellcheck\]'/u);
-  assert.match(ciWorkflow, /grep -F 'SC2086'/u);
+  const testContractsWorkflow = fs.readFileSync(
+    path.join(workflowsRoot, "_pr-test-contracts.yml"),
+    "utf8",
+  );
+  assert.match(
+    testContractsWorkflow,
+    /node \.github\/scripts\/verify-actionlint-shellcheck\.ts/u,
+  );
+  const verifier = fs.readFileSync(
+    path.join(__dirname, "verify-actionlint-shellcheck.ts"),
+    "utf8",
+  );
+  assert.match(verifier, /actionlint-shellcheck\.txt/u);
+  assert.match(verifier, /shellcheck.*--version/u);
+  assert.match(verifier, /shellcheck-version:/u);
+  assert.match(verifier, /actualVersion !== expectedVersion/u);
+  assert.match(verifier, /\[shellcheck\]/u);
+  assert.match(verifier, /SC2086/u);
 });

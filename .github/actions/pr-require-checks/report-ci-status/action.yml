@@ -13,13 +13,6 @@ inputs:
       `needs.<lane>.result` (for example `join(needs.*.result, ' ')`). Passed to
       `aggregate-results`; empty fails.
     required: true
-  treat-skipped-as:
-    description: >-
-      Whether a `skipped` lane passes: `pass` or `fail`. Defaults to `fail`,
-      the setting most callers use: their lanes skip only on a contract-only
-      event, which is carried forward instead. A caller whose lanes skip on a
-      change-detection result passes `pass`.
-    default: fail
   draft:
     description: >-
       `refuse` fails a draft pull request; `allow` passes it. A contract-only
@@ -29,35 +22,6 @@ inputs:
       `ready_for_review` in its `pull_request` types, or a draft never gets a
       passing run once it is marked ready.
     default: allow
-  exempt-authors:
-    description: >-
-      Comma-separated exact pull-request author logins that skip the
-      issue-linkage check, passed to `check-contract`.
-    default: ''
-  enforce-hold-label:
-    description: >-
-      `true` fails the contract step while the pull request carries
-      `check-contract`'s hold label (`needs-human`). Passed to
-      `check-contract`.
-    default: 'false'
-  rerun-contract-only-siblings:
-    description: >-
-      `true` has a full run that records `success` re-run the red
-      contract-only runs of this workflow on the same head SHA. Passed to
-      `aggregate-results`. When this run's contract step failed, only
-      siblings created after its read (less 60 seconds for clock skew) are
-      re-run; the calling job needs `actions: write`.
-    default: 'true'
-  yield-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on how long a contract-only run holds, in progress,
-      while a full run on the SHA is in flight, instead of failing at once.
-      Passed to `aggregate-results`. The composite passes `0` instead on a
-      contract-only run whose job, contract step or draft step already
-      failed: that run cannot pass, so holding it only delays the red. Size
-      it from the repository's measured full run and keep it under the
-      calling job's `timeout-minutes`.
-    default: '0'
   step-name:
     description: >-
       The caller's `name:` for the step that runs this action, which is how
@@ -66,19 +30,19 @@ inputs:
       every caller: the jobs API has listed a running job's steps as `[]` for
       minutes, and without the name such a run fails closed.
     default: ''
-  alias-jobs:
-    description: >-
-      Passed to `aggregate-results`: newline-separated display names of jobs the run-shape
-      reads ignore beside the gate. Name every job besides the gate that runs
-      on contract-only events, or a contract-only sibling reads as a full run
-      and two of them hold for each other until the yield ceiling.
-    default: ''
   token:
     description: >-
       Token for every API call. The calling job needs `pull-requests: write`
       (the linkage comment and label), `statuses: write` (the `ci-lanes`
       status) and `actions: write` (the run listing and sibling re-runs).
     default: ${{ github.token }}
+  options-json:
+    description: >-
+      Optional JSON object consolidating non-secret policy inputs
+      (`treat-skipped-as`, `draft`, `exempt-authors`, `enforce-hold-label`,
+      `rerun-contract-only-siblings`, `yield-wait-seconds`, `step-name`,
+      `alias-jobs`).
+    default: '{}'
 
 outputs:
   contract:
@@ -95,6 +59,15 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve report options
+      id: resolve
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        DRAFT: ${{ inputs.draft }}
+        STEP_NAME: ${{ inputs.step-name }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
+
     - name: Record the contract read time
       id: contract-read
       continue-on-error: true
@@ -107,23 +80,37 @@ runs:
       uses: $/.github/actions/pr-require-checks/check-contract
       with:
         token: ${{ inputs.token }}
-        exempt-authors: ${{ inputs.exempt-authors }}
-        enforce-hold-label: ${{ inputs.enforce-hold-label }}
+        exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
+        enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
 
     - name: Apply the draft policy
       id: draft
       continue-on-error: true
       shell: bash
       env:
-        DRAFT_POLICY: ${{ inputs.draft }}
+        DRAFT_POLICY: ${{ steps.resolve.outputs.draft }}
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         PR_URL: ${{ github.event.pull_request.url }}
         GH_TOKEN: ${{ inputs.token }}
         CONTRACT_ONLY: >-
           ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base)) }}
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
+
+    - name: Build aggregate options
+      id: aggregate-options
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        AGGREGATE_BASE_JSON: ${{ steps.resolve.outputs.aggregate-base-json }}
+        CONTRACT_ONLY: >-
+          ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
+        JOB_STATUS: ${{ job.status }}
+        CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
+        DRAFT_OUTCOME: ${{ steps.draft.outcome }}
+        CONTRACT_READ_AT: ${{ steps.contract-read.outputs.at }}
+      run: bash "$GITHUB_ACTION_PATH/build-aggregate-options.sh"
 
     - name: Aggregate lane results
       if: ${{ !cancelled() }}
@@ -131,19 +118,5 @@ runs:
       with:
         token: ${{ inputs.token }}
         results: ${{ inputs.results }}
-        treat-skipped-as: ${{ inputs.treat-skipped-as }}
-        yield-to-full-run: 'true'
-        carry-forward-wait-seconds: '0'
-        rerun-contract-only-siblings: ${{ inputs.rerun-contract-only-siblings }}
-        rerun-created-after: >-
-          ${{ steps.contract.outcome != 'success' &&
-          steps.contract-read.outputs.at || '' }}
-        step-name: ${{ inputs.step-name }}
-        alias-jobs: ${{ inputs.alias-jobs }}
-        yield-wait-seconds: >-
-          ${{ (job.status == 'failure' || steps.contract.outcome == 'failure' ||
-          steps.draft.outcome == 'failure') &&
-          (github.event.pull_request.head.repo.full_name == github.repository &&
-          (contains(fromJSON('["labeled","unlabeled"]'), github.event.action) ||
-          (github.event.action == 'edited' && !github.event.changes.base))) &&
-          '0' || inputs.yield-wait-seconds }}
+        treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}
+        options-json: ${{ steps.aggregate-options.outputs.options-json }}

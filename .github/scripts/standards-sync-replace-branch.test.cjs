@@ -52,11 +52,13 @@ test("the replace step runs after the components apply and right before the PR s
 
 test("the replace step deletes only the branch the PR step pushes, with the target token", () => {
   const replaceBranch = /branch: (\S+)/u.exec(stepBlock(replaceStepIndex))?.[1];
-  const prBranch = /branch: (\S+)/u.exec(
+  const prOptions = /options-json: '([^']+)'/u.exec(
     workflowLines
       .slice(stepIndex("Open or update reviewed sync PR"))
       .join("\n"),
   )?.[1];
+  assert.ok(prOptions, "publish-sync-pr step must pass options-json");
+  const prBranch = JSON.parse(prOptions).branch;
   assert.equal(replaceBranch, "chore/standards-sync");
   assert.equal(prBranch, replaceBranch);
   assert.match(
@@ -71,28 +73,23 @@ test("the replace step deletes only the branch the PR step pushes, with the targ
   assert.doesNotMatch(replaceScript, /updateRef|force/u);
 });
 
+const preparedTreeScriptPath = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "build-sync-prepared-tree",
+  "build.ts",
+);
+
 test("the prepared tree is staged in a throwaway index outside the target checkout", () => {
   const block = stepBlock(stepIndex("Compute the prepared sync tree"));
+  assert.match(block, /uses: \$\/\.github\/actions\/build-sync-prepared-tree/u);
   assert.match(block, /working-directory: \.target/u);
   assert.match(
     block,
     /GIT_INDEX_FILE: \$\{\{ runner\.temp \}\}\/standards-sync-prepared\.index/u,
   );
 });
-
-function extractRunScript(name) {
-  const start = stepIndex(name);
-  const runIndex = workflowLines.findIndex(
-    (line, index) => index > start && /^ {8}run: \|$/u.test(line),
-  );
-  const body = [];
-  for (let index = runIndex + 1; index < workflowLines.length; index += 1) {
-    const line = workflowLines[index];
-    if (line.length > 0 && !line.startsWith("          ")) break;
-    body.push(line.slice(10));
-  }
-  return body.join("\n");
-}
 
 test("the prepared tree equals what the PR step's git add -A commits", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-tree-"));
@@ -115,18 +112,14 @@ test("the prepared tree equals what the PR step's git add -A commits", () => {
     fs.writeFileSync(path.join(dir, "managed.md"), "synced\n");
 
     const output = path.join(dir, "..", `${path.basename(dir)}.output`);
-    execFileSync(
-      "bash",
-      ["-c", extractRunScript("Compute the prepared sync tree")],
-      {
-        cwd: dir,
-        env: {
-          ...process.env,
-          GIT_INDEX_FILE: path.join(dir, "..", `${path.basename(dir)}.index`),
-          GITHUB_OUTPUT: output,
-        },
+    execFileSync(process.execPath, [preparedTreeScriptPath], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        GIT_INDEX_FILE: path.join(dir, "..", `${path.basename(dir)}.index`),
+        GITHUB_OUTPUT: output,
       },
-    );
+    });
     const outputs = Object.fromEntries(
       fs
         .readFileSync(output, "utf8")

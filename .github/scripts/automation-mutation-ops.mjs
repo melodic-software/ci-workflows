@@ -81,8 +81,10 @@ export async function publishMutationReport({
   });
   if (!Number.isInteger(targetNumber) || targetNumber <= 0 || !commentBody) {
     core.setOutput("published-comment-id", "");
+    core.setOutput("target-number", "");
     return;
   }
+  core.setOutput("target-number", String(targetNumber));
 
   let existingId = null;
   for (let page = 1; page <= 5; page += 1) {

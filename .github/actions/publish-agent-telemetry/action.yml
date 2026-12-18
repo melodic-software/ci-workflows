@@ -1,0 +1,43 @@
+name: Publish Agent Telemetry
+description: >-
+  Unpack compact JSON stage telemetry fields and delegate emission to
+  `publish-stage-telemetry` while keeping caller workflows concise.
+
+inputs:
+  pipeline-name:
+    description: Top-level pipeline identifier (for example `run-agent-stage`).
+    required: true
+  stage:
+    description: Automation stage identifier.
+    required: true
+  leg-id:
+    description: Execution unit identifier within the stage.
+    required: false
+    default: ""
+  payload-json:
+    description: Compact JSON object of telemetry fields forwarded to `publish-stage-telemetry`.
+    required: true
+
+outputs:
+  traceparent:
+    description: Propagated W3C `traceparent` emitted by `publish-stage-telemetry`.
+    value: ${{ steps.emit.outputs.traceparent }}
+  artifact-name:
+    description: Uploaded telemetry artifact name emitted by `publish-stage-telemetry`.
+    value: ${{ steps.emit.outputs.artifact-name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Publish stage trace telemetry
+      id: emit
+      uses: $/.github/actions/publish-stage-telemetry
+      with:
+        pipeline-name: ${{ inputs.pipeline-name }}
+        stage: ${{ inputs.stage }}
+        leg-id: ${{ inputs.leg-id }}
+        options-json: ${{ inputs.payload-json }}

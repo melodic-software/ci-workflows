@@ -34,7 +34,7 @@ const TRUSTED_MARKER_BOTS = new Set([
   "melodic-automation-lanes",
 ]);
 
-function checkSameRepoOrigin(pr, repoFull, env) {
+function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
     pr.head?.repo?.full_name === repoFull &&
       pr.base?.repo?.full_name === repoFull &&
@@ -42,11 +42,11 @@ function checkSameRepoOrigin(pr, repoFull, env) {
         String(env.GITHUB_REPOSITORY_ID ?? "") &&
       pr.head?.repo?.id === pr.base?.repo?.id,
   );
+  const eventHead = context.payload?.pull_request?.head?.repo;
   const eventSameRepo =
-    env.EVENT_HAS_PR !== "true" ||
-    (env.EVENT_HEAD_REPO_FULL_NAME === repoFull &&
-      String(env.EVENT_HEAD_REPO_ID ?? "") ===
-        String(env.GITHUB_REPOSITORY_ID ?? ""));
+    !context.payload?.pull_request ||
+    (eventHead?.full_name === repoFull &&
+      String(eventHead?.id ?? "") === String(env.GITHUB_REPOSITORY_ID ?? ""));
   return apiSameRepo && eventSameRepo;
 }
 
@@ -198,6 +198,16 @@ async function fetchOpenPullRequestFiles(github, repo, currentPrNumber) {
   return openPrs;
 }
 
+function checkedBaseRef(context, env) {
+  const eventPr = context.payload?.pull_request;
+  return eventPr ? (eventPr.base?.ref ?? "") : env.REVIEWED_BASE_REF || "";
+}
+
+function baseChange(pr, checkedBase, prNumber) {
+  if (checkedBase === pr.base?.ref) return "";
+  return `The base branch of #${prNumber} changed from '${checkedBase}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
+}
+
 export async function fetchPrMetadataAndThreads({
   github,
   context,
@@ -208,10 +218,15 @@ export async function fetchPrMetadataAndThreads({
   const pr = (
     await github.rest.pulls.get({ ...context.repo, pull_number: pullNumber })
   ).data;
+  if (context.payload?.pull_request) {
+    const changed = baseChange(pr, checkedBaseRef(context, env), env.PR_NUMBER);
+    if (changed) throw new Error(changed);
+  }
+  core.setOutput("base-ref", pr.base?.ref || "");
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
   core.setOutput(
     "is-same-repo",
-    String(checkSameRepoOrigin(pr, repoFull, env)),
+    String(checkSameRepoOrigin(pr, repoFull, env, context)),
   );
   const isDependabot =
     String(pr.user?.login || "").toLowerCase() === "dependabot[bot]";
@@ -308,6 +323,27 @@ export async function publishPrVerdict({
   core,
   env = process.env,
 }) {
+  const checkedBase = checkedBaseRef(context, env);
+  if (context.payload?.pull_request || checkedBase) {
+    const pr = (
+      await github.rest.pulls.get({
+        ...context.repo,
+        pull_number: Number(env.PR_NUMBER),
+      })
+    ).data;
+    const changed = baseChange(pr, checkedBase, env.PR_NUMBER);
+    if (changed) {
+      core.setOutput("code-review-verdict", "skip");
+      core.setOutput("security-review-verdict", "skip");
+      core.setOutput("spec-verify-status", "hold");
+      core.setOutput("verify-hold", "true");
+      core.setOutput("auto-resolved-threads", "0");
+      core.setOutput("pipeline-outcome", "fail");
+      core.setFailed(changed);
+      return;
+    }
+  }
+  core.exportVariable("TELEMETRY_BASE_REF", checkedBase);
   const reduced = JSON.parse(env.REDUCED_JSON || "{}");
   let resolvedCount = 0;
 

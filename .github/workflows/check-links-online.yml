@@ -82,21 +82,9 @@ jobs:
       - name: Find the lychee config
         id: config
         if: steps.gate.outputs.run == 'true'
-        env:
-          CONFIG: ${{ inputs.config }}
-        run: |
-          set -euo pipefail
-          CONFIG="${CONFIG:?the config input is empty}"
-          standards=false
-          file=$CONFIG
-          if [[ $CONFIG == lychee.toml ]]; then
-            standards=true
-            if [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
-              file=
-              echo "The repository has no lychee.toml; using standards' canonical one alone."
-            fi
-          fi
-          { echo "standards=$standards"; echo "file=$file"; } >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/resolve-lychee-config
+        with:
+          config: ${{ inputs.config }}
 
       - name: Check out the standards lychee config
         id: standards
@@ -139,30 +127,11 @@ jobs:
       - name: Extract the dead links
         id: dead
         if: steps.gate.outputs.run == 'true' && !cancelled()
-        env:
-          REPORT: ${{ runner.temp }}/lychee/report.json
-          DEAD_LINKS: ${{ runner.temp }}/dead-links/dead-links.json
-          ARTIFACT: link-check-online-dead-links
-        run: |
-          set -euo pipefail
-          if [ ! -s "$REPORT" ] || ! jq -e 'type == "object"' "$REPORT" >/dev/null 2>&1; then
-            echo "No readable lychee report: no dead-links artifact."
-            exit 0
-          fi
-          mkdir -p "$(dirname "$DEAD_LINKS")"
-          jq -c '
-            [(.error_map // {}) | to_entries[] | .key as $path | .value[]
-              | {url, status: (.status.code // null),
-                 detail: (.status.details // .status.text // "" | gsub("[\r\n]+"; " ")),
-                 location: {path: $path, line: (.span.line // null), column: (.span.column // null)}}]
-            | group_by(.url)
-            | map({url: .[0].url, status: .[0].status, detail: .[0].detail,
-                   locations: (map(.location) | unique_by([.path, .line, .column]))})
-          ' "$REPORT" >"$DEAD_LINKS"
-          {
-            echo "artifact=$ARTIFACT"
-            echo "count=$(jq 'length' "$DEAD_LINKS")"
-          } >>"$GITHUB_OUTPUT"
+        uses: $/.github/actions/collect-dead-links
+        with:
+          report: ${{ runner.temp }}/lychee/report.json
+          dead-links: ${{ runner.temp }}/dead-links/dead-links.json
+          artifact: link-check-online-dead-links
 
       - name: Upload the dead links
         id: upload

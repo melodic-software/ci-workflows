@@ -64,50 +64,16 @@ jobs:
           echo '::error::pr-run-checks-dotnet-mutation: no .NET SDK version; set dotnet-version or commit a global.json at the repository root.'
           exit 1
 
-      - name: Install pinned dotnet-stryker
-        shell: bash
-        env:
-          STRYKER_VERSION: '5.2.0'
-          TOOL_DIR: ${{ runner.temp }}/ci-workflows/stryker-tool
-        run: |
-          set -euo pipefail
-          mkdir -p -- "$TOOL_DIR"
-          if [[ ! -x "$TOOL_DIR/dotnet-stryker" ]]; then
-            dotnet tool install dotnet-stryker --tool-path "$TOOL_DIR" --version "$STRYKER_VERSION"
-          fi
-          echo "$TOOL_DIR" >>"$GITHUB_PATH"
-
       - name: Run diff-scoped .NET mutation tests
         id: stryker
-        shell: bash
-        working-directory: ${{ inputs.working-directory }}
-        env:
-          STRYKER_PROJECT: ${{ inputs.project }}
-          STRYKER_SOLUTION: ${{ inputs.solution }}
-          STRYKER_SINCE: ${{ inputs.since-target }}
-          FAIL_ON_THRESHOLD: ${{ inputs.fail-on-threshold }}
-          REPORT_DIR: ${{ runner.temp }}/stryker-output
-        run: |
-          set -euo pipefail
-          mkdir -p -- "$REPORT_DIR"
-          args=(--output "$REPORT_DIR" --reporter markdown --reporter json)
-          if [[ -n "$STRYKER_SINCE" ]]; then args+=(--since:"$STRYKER_SINCE"); fi
-          if [[ -n "$STRYKER_SOLUTION" ]]; then args+=(--solution "$STRYKER_SOLUTION"); fi
-          if [[ -n "$STRYKER_PROJECT" ]]; then args+=(--project "$STRYKER_PROJECT"); fi
-          set +e
-          dotnet-stryker "${args[@]}"
-          rc=$?
-          set -e
-          md_report="$(find "$REPORT_DIR" -type f -name '*.md' | head -n 1 || true)"
-          if [[ -n "$md_report" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-            cat "$md_report" >>"$GITHUB_STEP_SUMMARY"
-          fi
-          if [[ "$rc" -ne 0 && "$FAIL_ON_THRESHOLD" == "true" ]]; then
-            exit "$rc"
-          fi
-          if [[ "$rc" -ne 0 ]]; then
-            echo "::warning::dotnet-stryker exited $rc in advisory mode (fail-on-threshold=false)."
-          fi
+        uses: $/.github/actions/run-dotnet-mutation
+        with:
+          working-directory: ${{ inputs.working-directory }}
+          project: ${{ inputs.project }}
+          solution: ${{ inputs.solution }}
+          since-target: ${{ inputs.since-target }}
+          fail-on-threshold: ${{ inputs.fail-on-threshold }}
+          stryker-version: '5.2.0'
 
       - name: Upload mutation report
         if: ${{ always() && !cancelled() }}

@@ -257,4 +257,31 @@ async function runQueue({
   return counts;
 }
 
-module.exports = { runQueue };
+async function checkOpenDependabotPrs({ github, context, core }) {
+  const pulls = await github.paginate(github.rest.pulls.list, {
+    ...context.repo,
+    state: "open",
+    per_page: 100,
+  });
+  const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
+  core.setOutput("has-open-dependabot-prs", String(hasOpen));
+  return hasOpen;
+}
+
+async function runQueueWithBudget({
+  github,
+  getOctokit,
+  context,
+  core,
+  env = process.env,
+}) {
+  const budget = require(
+    path.join(__dirname, "..", "report-api-budget", "api-budget.cjs"),
+  );
+  const app = getOctokit(env.APP_TOKEN);
+  budget.watch(github, "github-token");
+  budget.watch(app, "release-app-token");
+  return await runQueue({ github, app, context, core, env });
+}
+
+module.exports = { checkOpenDependabotPrs, runQueue, runQueueWithBudget };

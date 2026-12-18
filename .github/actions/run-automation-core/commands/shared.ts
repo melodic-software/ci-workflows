@@ -21,6 +21,7 @@ import {
   type ResolvedAutomationConfig,
   resolveCatalogModel,
 } from "#automation-core/config";
+import type { CommandExecutionContext } from "./batch.ts";
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -134,7 +135,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
       effort: "high",
       escalationEffort: "xhigh",
       escalateOn: Object.freeze(["deterministic-failure"]),
-      maxTurns: 40,
+      maxTurns: 60,
       prompt:
         "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.md",
       schema:
@@ -208,7 +209,7 @@ export function safeResolveWithin(
   }
   const base = realpathSync(path.resolve(rootDir));
   const target = path.resolve(base, relativePath);
-  if (target !== base && !target.startsWith(`${base}${path.sep}`)) {
+  if (!liesInside(base, target)) {
     throw new Error(`path escapes root directory: ${relativePath}`);
   }
   let probe = target;
@@ -219,7 +220,7 @@ export function safeResolveWithin(
   }
   if (existsSync(probe)) {
     const realProbe = realpathSync(probe);
-    if (realProbe !== base && !realProbe.startsWith(`${base}${path.sep}`)) {
+    if (!liesInside(base, realProbe)) {
       throw new Error(`symlink path escapes root directory: ${relativePath}`);
     }
   }
@@ -227,13 +228,14 @@ export function safeResolveWithin(
 }
 
 export function resolvePromptOrSchemaFile(
-  workspaceDir: string,
-  bundledRoot: string,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "bundledRoot" | "allowWorkspaceOverride"
+  >,
   relativePath: string,
-  options: { readonly allowWorkspaceOverride?: boolean | undefined } = {},
 ): string {
-  const allowWorkspaceOverride = options.allowWorkspaceOverride ?? true;
-  if (allowWorkspaceOverride) {
+  const { workspaceDir, bundledRoot } = ctx;
+  if (ctx.allowWorkspaceOverride) {
     const consumerPath = safeResolveWithin(workspaceDir, relativePath);
     if (existsSync(consumerPath)) {
       return consumerPath;
@@ -261,13 +263,26 @@ export interface WorkspaceConfigResult {
   readonly promotions: readonly VerifierPromotionSummary[];
 }
 
+const BUNDLED_CONFIG_RESULT: WorkspaceConfigResult = Object.freeze({
+  config: DEFAULT_AUTOMATION_CONFIG,
+  source: "defaults",
+  promotions: [],
+});
+
 export function loadWorkspaceConfig(
-  workspaceDir: string,
-  configPath: string = DEFAULT_CONFIG_PATH,
+  ctx: Pick<
+    CommandExecutionContext,
+    "workspaceDir" | "configPath" | "allowWorkspaceOverride"
+  >,
   options: { readonly promoteStaleVerifiers?: boolean | undefined } = {},
 ): WorkspaceConfigResult {
+  if (!ctx.allowWorkspaceOverride) {
+    return BUNDLED_CONFIG_RESULT;
+  }
+  const { workspaceDir } = ctx;
+  const configPath = ctx.configPath || DEFAULT_CONFIG_PATH;
   const candidates =
-    configPath && configPath !== DEFAULT_CONFIG_PATH
+    configPath !== DEFAULT_CONFIG_PATH
       ? [configPath]
       : [...CONFIG_PROBE_CANDIDATES];
   let resolvedPath = "";
@@ -281,11 +296,7 @@ export function loadWorkspaceConfig(
     }
   }
   if (!resolvedPath) {
-    return {
-      config: DEFAULT_AUTOMATION_CONFIG,
-      source: "defaults",
-      promotions: [],
-    };
+    return BUNDLED_CONFIG_RESULT;
   }
   const raw = readFileSync(resolvedPath, "utf8");
   const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });
@@ -327,39 +338,11 @@ export {
   writePrettyJsonFile,
 } from "./payload.ts";
 
-export function assertTrustedCustomCommandBinary(
-  command: readonly string[],
-  workspaceDir: string,
-): void {
-  const binary = command[0];
-  if (
-    typeof binary !== "string" ||
-    binary.trim() === "" ||
-    binary.includes("\0") ||
-    !path.isAbsolute(binary)
-  ) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must be an absolute path outside workspace (got "${String(binary)}")`,
-    );
-  }
-  const normalizedSegments = binary.replaceAll("\\", "/").split("/");
-  if (normalizedSegments.includes("..")) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must not contain '..' segments: ${binary}`,
-    );
-  }
-  const baseWorkspace = existsSync(workspaceDir)
-    ? realpathSync(path.resolve(workspaceDir))
-    : path.resolve(workspaceDir);
-  const resolvedBinary = existsSync(binary)
-    ? realpathSync(path.resolve(binary))
-    : path.resolve(binary);
-  if (
-    resolvedBinary === baseWorkspace ||
-    resolvedBinary.startsWith(`${baseWorkspace}${path.sep}`)
-  ) {
-    throw new Error(
-      `trusted-only custom-command argv[0] must lie outside workspace: ${binary}`,
-    );
-  }
+export function liesInside(directory: string, candidate: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return (
+    !path.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`)
+  );
 }

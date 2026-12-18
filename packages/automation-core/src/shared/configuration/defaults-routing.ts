@@ -75,7 +75,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     enabled: true,
     profile: { capabilityTier: "balanced" },
     effort: "medium",
-    maxTurns: 30,
+    maxTurns: 60,
     escalateOn: ["findings"],
   },
   "code-simplification": {

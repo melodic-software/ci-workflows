@@ -10,7 +10,8 @@ inputs:
       repo). A glob matching nothing is dropped, so patterns may be listed
       defensively (e.g. both *.yml and *.yaml); the step fails if the whole
       list expands to no files.
-    required: true
+    required: false
+    default: ''
   builtin-schema:
     description: >-
       Name of a built-in vendored schema (e.g. vendor.dependabot,
@@ -22,33 +23,30 @@ inputs:
       Path or URL of a caller-supplied JSON Schema. Mutually exclusive with
       builtin-schema; set exactly one.
     default: ''
-  no-cache:
-    description: Disable schema/$ref caching (true/false).
-    default: 'false'
-  output-format:
-    description: 'Output format: TEXT or JSON. Empty uses the tool default (TEXT).'
-    default: ''
-  default-filetype:
-    description: >-
-      Parser for files whose extension is not json/yaml/toml (e.g. yaml for
-      WinGet `.winget` documents). Empty (the default) leaves the tool's own
-      behavior, which parses such a file as JSON and fails on a YAML document.
-    default: ''
   version:
     description: Exact check-jsonschema version to run.
     default: 0.40.0
   python-version:
     description: Exact Python patch version uv provisions for the ephemeral tool environment.
     default: '3.14.10'
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (files,
+      builtin-schema, schemafile, no-cache, output-format, default-filetype).
+    default: '{}'
 
 runs:
   using: composite
   steps:
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Set up uv
-      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      uses: $/.github/actions/setup-uv
       with:
         python-version: ${{ inputs.python-version }}
-        enable-cache: false
 
     - name: Validate
       shell: bash
@@ -56,9 +54,10 @@ runs:
         FILES: ${{ inputs.files }}
         BUILTIN: ${{ inputs.builtin-schema }}
         SCHEMAFILE: ${{ inputs.schemafile }}
-        NO_CACHE: ${{ inputs.no-cache }}
-        OUTPUT_FORMAT: ${{ inputs.output-format }}
-        DEFAULT_FILETYPE: ${{ inputs.default-filetype }}
+        NO_CACHE: 'false'
+        OUTPUT_FORMAT: ''
+        DEFAULT_FILETYPE: ''
         VERSION: ${{ inputs.version }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: bash "$GITHUB_ACTION_PATH/run.sh"

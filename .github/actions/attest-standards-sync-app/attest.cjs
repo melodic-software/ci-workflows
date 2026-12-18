@@ -3,6 +3,41 @@
 const { createSign } = require("node:crypto");
 
 const REQUEST_TIMEOUT_MILLISECONDS = 30_000;
+const ATTEST_OPTION_KEYS = {
+  "expected-app-slug": "EXPECTED_APP_SLUG",
+  "expected-installation-id": "EXPECTED_INSTALLATION_ID",
+  "expected-owner": "EXPECTED_OWNER",
+  "trust-root-repositories": "TRUST_ROOT_REPOSITORIES",
+  "source-repository": "SOURCE_REPOSITORY",
+  "github-api-url": "GITHUB_API_URL",
+};
+
+function resolveAttestEnv(env, fail) {
+  const resolved = { ...env };
+  const rawOptions = env.OPTIONS_JSON;
+  if (typeof rawOptions !== "string" || rawOptions.trim().length === 0) {
+    return resolved;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(rawOptions);
+  } catch (error) {
+    fail(`OPTIONS_JSON is not valid JSON: ${error.message}`);
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    fail("OPTIONS_JSON must be a JSON object");
+  }
+  for (const [key, value] of Object.entries(parsed)) {
+    const envKey = ATTEST_OPTION_KEYS[key];
+    if (!envKey) {
+      fail(`OPTIONS_JSON contains unsupported key: ${key}`);
+    }
+    if (value !== null && value !== undefined) {
+      resolved[envKey] = String(value);
+    }
+  }
+  return resolved;
+}
 
 async function attestStandardsSyncApp({
   github,
@@ -14,8 +49,9 @@ async function attestStandardsSyncApp({
   const fail = (message) => {
     throw new Error(`Standards sync App attestation failed: ${message}`);
   };
+  const resolvedEnv = resolveAttestEnv(env, fail);
   const required = (name) => {
-    const value = env[name];
+    const value = resolvedEnv[name];
     if (typeof value !== "string" || value.length === 0) {
       fail(`${name} is missing`);
     }

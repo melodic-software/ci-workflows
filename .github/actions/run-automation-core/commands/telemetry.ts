@@ -28,6 +28,7 @@ import {
   STOP_REASONS,
   type StopReason,
   sanitizeClosedToken,
+  sanitizeJudgeProvenance,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./shared.ts";
@@ -208,6 +209,7 @@ async function handleEmitTelemetry(
         ? "cancellation"
         : taskResult;
   const fallbackReason = stringField(payload.fallbackReason).trim();
+  const baseRef = stringField(payload.baseRef).trim();
   const handoffReason = stringField(payload.handoffReason).trim();
   const lifecycleStatus: LifecycleEventStatus =
     stageOutcome === "success" || stageOutcome === "skip"
@@ -233,6 +235,8 @@ async function handleEmitTelemetry(
     explicitRunUrl: stringField(payload.runUrl),
     explicitEntityUrl: stringField(payload.entityUrl),
   });
+
+  const judgeProvenance = sanitizeJudgeProvenance(payload.judgeProvenance);
 
   const outcomeEvent = buildLifecycleEvent({
     eventType:
@@ -271,6 +275,8 @@ async function handleEmitTelemetry(
         : {}),
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
+      ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+      ...(baseRef ? { baseRef } : {}),
       runId,
       runAttempt,
     },

@@ -46,8 +46,6 @@ runs:
         dotnet-version: ${{ inputs.dotnet-version }}
 
     - name: Require a .NET SDK version
-      # With no version and no global.json, setup-dotnet uses the runner's latest SDK:
-      # https://github.com/actions/setup-dotnet#readme
       if: steps.setup-dotnet.outputs.dotnet-version == ''
       shell: bash
       run: |
@@ -60,12 +58,4 @@ runs:
         PROJECT: ${{ inputs.project }}
         CONFIGURATION: ${{ inputs.configuration }}
         LOCKED_MODE: ${{ inputs.locked-mode }}
-      run: |
-        set -euo pipefail
-        args=()
-        if [[ -n "${PROJECT// }" ]]; then args+=("$PROJECT"); fi
-        args+=(--configuration "$CONFIGURATION" --nologo)
-        if [[ "$LOCKED_MODE" == 'true' ]]; then
-          args+=(-p:RestoreLockedMode=true)
-        fi
-        dotnet build "${args[@]}"
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -24,7 +24,9 @@ class _DotnetSdkMeta:
 
 def _meta(rel: Release) -> _DotnetSdkMeta:
     if not isinstance(rel.meta, _DotnetSdkMeta):
-        raise BumpError(f"dotnet-sdk release {rel.version} is missing its channel metadata")
+        raise BumpError(
+            f"dotnet-sdk release {rel.version} is missing its channel metadata"
+        )
     return rel.meta
 
 
@@ -69,11 +71,16 @@ def parse_releases(doc: dict[str, Any], channel: str) -> list[Release]:
 
 
 def list_releases(
-    _source: dict[str, Any], _policy: dict[str, Any], _now: dt.datetime, _ctx: RunContext
+    _source: dict[str, Any],
+    _policy: dict[str, Any],
+    _now: dt.datetime,
+    _ctx: RunContext,
 ) -> list[Release]:
     """Every stable SDK of each supported channel, from each channel's releases.json."""
     out: list[Release] = []
-    for channel, releases_json in _supported_channels(runtime.http_json(DOTNET_RELEASES_INDEX)):
+    for channel, releases_json in _supported_channels(
+        runtime.http_json(DOTNET_RELEASES_INDEX)
+    ):
         doc = runtime.http_json(releases_json)
         out += parse_releases(doc, channel)
     return out

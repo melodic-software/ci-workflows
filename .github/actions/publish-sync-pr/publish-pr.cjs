@@ -389,7 +389,59 @@ async function publishSyncPr({
   }
 }
 
-async function publish({ github, core, env, sleep, now }) {
+const PUBLISH_OPTION_KEYS = {
+  branch: "BRANCH",
+  title: "TITLE",
+  labels: "LABELS",
+  path: "TARGET_PATH",
+  "body-path": "BODY_PATH",
+};
+
+function resolvePublishEnv(rawEnv) {
+  const resolved = { ...rawEnv };
+  if (typeof rawEnv.OPTIONS_JSON === "string" && rawEnv.OPTIONS_JSON.trim()) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawEnv.OPTIONS_JSON);
+    } catch {
+      throw new PublishFailure("OPTIONS_JSON is not valid JSON");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new PublishFailure("OPTIONS_JSON must be a JSON object");
+    }
+    for (const [key, value] of Object.entries(parsed)) {
+      const envKey = PUBLISH_OPTION_KEYS[key];
+      if (!envKey) {
+        throw new PublishFailure(
+          `OPTIONS_JSON contains unsupported key ${key}`,
+        );
+      }
+      if (value !== null && value !== undefined) {
+        resolved[envKey] = String(value);
+      }
+    }
+  }
+  if ((!resolved.OWNER || !resolved.REPO) && resolved.REPOSITORY) {
+    const match = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/u.exec(
+      resolved.REPOSITORY,
+    );
+    if (!match) {
+      throw new PublishFailure("REPOSITORY must be in owner/repo form");
+    }
+    resolved.OWNER = resolved.OWNER || match[1];
+    resolved.REPO = resolved.REPO || match[2];
+  }
+  if (!resolved.TARGET_PATH && resolved.DEFAULT_TARGET_PATH) {
+    resolved.TARGET_PATH = resolved.DEFAULT_TARGET_PATH;
+  }
+  if (!resolved.BODY_PATH && resolved.DEFAULT_BODY_PATH) {
+    resolved.BODY_PATH = resolved.DEFAULT_BODY_PATH;
+  }
+  return resolved;
+}
+
+async function publish({ github, core, env: rawEnv, sleep, now }) {
+  const env = resolvePublishEnv(rawEnv);
   const owner = env.OWNER;
   const repo = env.REPO;
   const branch = env.BRANCH;

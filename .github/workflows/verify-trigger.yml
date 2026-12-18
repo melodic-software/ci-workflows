@@ -9,71 +9,16 @@ on:
           default so private callers cannot silently bill GitHub-hosted runners.
         type: string
         required: true
-      app-label:
-        description: Comma- or space-separated label names the lanes App may apply.
-        type: string
-        required: false
-        default: ""
-      app-field-name:
-        description: Issue single-select field name resolved via GraphQL repository.issueFields.
-        type: string
-        required: false
-        default: ""
-      app-field-option-name:
-        description: Single-select option name resolved alongside app-field-name.
-        type: string
-        required: false
-        default: ""
-      bot-sender-ids:
-        description: Comma- or space-separated bot user IDs admitted on first attempt.
-        type: string
-        required: false
-        default: ""
-      trusted-workflow-run-path:
-        description: Workflow path(s) (comma- or space-separated) whose default-branch workflow_run may trigger the caller.
-        type: string
-        required: false
-        default: ""
-      trusted-workflow-run-job:
-        description: Optional upstream job name or prefix required on trusted workflow_run.
-        type: string
-        required: false
-        default: ""
-      trusted-workflow-run-conclusions:
-        description: Comma- or space-separated workflow_run conclusions admitted for trusted default-branch triggers.
-        type: string
-        required: false
-        default: "success"
-      trusted-workflow-run-events:
-        description: Optional comma- or space-separated upstream workflow_run triggering event names admitted.
-        type: string
-        required: false
-        default: ""
       allow-schedule:
         description: When true, permit scheduled workflow runs on the repository default branch.
         type: boolean
         required: false
         default: false
-      switch-name:
-        description: Optional stage/provider switch variable name to verify (`true` means disabled unless opt-in).
+      options-json:
+        description: Optional JSON object carrying kebab-case trigger and switch options.
         type: string
         required: false
-        default: ""
-      switch-expected-value:
-        description: Optional exact string value required for `switch-name` (for example `false` for `CLAUDE_EVALS_DISABLED`).
-        type: string
-        required: false
-        default: ""
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        required: false
-        default: automation.json
-      traceparent:
-        description: Optional W3C `traceparent` propagated from the caller.
-        type: string
-        required: false
-        default: ""
+        default: "{}"
     outputs:
       proceed:
         description: "`true` when trigger passes trusted-actor and kill-switch checks."
@@ -110,7 +55,7 @@ jobs:
       reason: ${{ steps.switches.outputs.reason }}
       switch-enabled: ${{ steps.switches.outputs.switch-enabled }}
       trigger-trusted: ${{ steps.switches.outputs.trigger-trusted }}
-      traceparent: ${{ inputs.traceparent }}
+      traceparent: ${{ steps.gate.outputs.traceparent }}
     steps:
       - name: Set up pinned Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
@@ -125,22 +70,14 @@ jobs:
       - name: Check trusted trigger
         id: gate
         uses: $/.github/actions/check-trusted-trigger
+        env:
+          REQUIRE_PR: "false"
+          REQUIRE_KIND: human
         with:
           standards-path: ${{ steps.standards.outputs.path }}
-          require-pr: "false"
-          require-kind: human
           lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
-          app-label: ${{ inputs.app-label }}
-          app-field-name: ${{ inputs.app-field-name }}
-          app-field-option-name: ${{ inputs.app-field-option-name }}
-          bot-sender-ids: ${{ inputs.bot-sender-ids }}
-          trusted-workflow-run-path: ${{ inputs.trusted-workflow-run-path }}
-          trusted-workflow-run-job: ${{ inputs.trusted-workflow-run-job }}
-          trusted-workflow-run-conclusions: ${{ inputs.trusted-workflow-run-conclusions }}
-          trusted-workflow-run-events: ${{ inputs.trusted-workflow-run-events }}
           allow-schedule: ${{ inputs.allow-schedule && 'true' || 'false' }}
-          ref: ${{ github.ref }}
-          sha: ${{ github.sha }}
+          options-json: ${{ inputs.options-json }}
 
       - name: Evaluate automation switches
         id: switches
@@ -150,9 +87,9 @@ jobs:
           gate-reason: ${{ steps.gate.outputs.reason }}
           org-enabled: ${{ vars.AUTOMATION_LANES_ENABLED }}
           repo-enabled: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
-          switch-name: ${{ inputs.switch-name }}
-          switch-value: ${{ vars[inputs.switch-name] }}
-          switch-expected-value: ${{ inputs.switch-expected-value }}
+          switch-name: ${{ steps.gate.outputs.switch-name }}
+          switch-value: ${{ vars[steps.gate.outputs.switch-name] }}
+          switch-expected-value: ${{ steps.gate.outputs.switch-expected-value }}
 
       - name: Report API budget
         if: ${{ always() }}

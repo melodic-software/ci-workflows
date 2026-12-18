@@ -1,26 +1,52 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tools=",${TOOLS_LIST:-},"
+action_dir="$(dirname "${BASH_SOURCE[0]}")"
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _merged_opts="$(node "$action_dir/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map "base-ref=BASE_REF=${OPT_DEFAULT_BASE_REF:-}")"
+  eval "$_merged_opts"
+fi
+effective="$(
+  STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-}" \
+    STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-${TOOLS_LIST:-}}" \
+    STATIC_ANALYSIS_ENABLED_OSV_SCANNER="${OSV_SCANNER_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_BIOME="${BIOME_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_RUFF="${RUFF_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_KNIP="${KNIP_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_VULTURE="${VULTURE_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_AST_GREP="${AST_GREP_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_GOLANGCI="${GOLANGCI_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_TY="${TY_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_HADOLINT="${HADOLINT_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_YAMLLINT="${YAMLLINT_ENABLED:-true}" \
+    STATIC_ANALYSIS_ENABLED_TOMBI="${TOMBI_ENABLED:-true}" \
+    OPTIONS_JSON="${OPTIONS_JSON:-}" \
+    node "$action_dir/run.mjs" --resolve-active
+)"
+tools=",${effective},"
 needs_standards="false"
 needs_uv="false"
 needs_golangci="false"
 needs_hadolint="false"
 
-if [[ "$tools" == *",biome,"* && "${BIOME_ENABLED:-true}" != "false" ]] ||
-  [[ "$tools" == *",ruff,"* && "${RUFF_ENABLED:-true}" != "false" ]] ||
-  [[ "$tools" == *",ast-grep,"* && "${AST_GREP_ENABLED:-true}" != "false" ]] ||
-  [[ "$tools" == *",golangci,"* && "${GOLANGCI_ENABLED:-true}" != "false" ]] ||
-  [[ "$tools" == *",ty,"* || "$tools" == *",hadolint,"* || "$tools" == *",yamllint,"* ]]; then
+if [[ "$tools" == *",biome,"* ]] ||
+  [[ "$tools" == *",ruff,"* ]] ||
+  [[ "$tools" == *",ast-grep,"* ]] ||
+  [[ "$tools" == *",golangci,"* ]] ||
+  [[ "$tools" == *",ty,"* ]] ||
+  [[ "$tools" == *",hadolint,"* ]] ||
+  [[ "$tools" == *",yamllint,"* ]]; then
   needs_standards="true"
 fi
 
 py_files="$(git ls-files -- '*.py' '**/*.py' 2>/dev/null || true)"
 if [[ -n "$py_files" ]]; then
-  if [[ "$tools" == *",ruff,"* && "${RUFF_ENABLED:-true}" != "false" ]] && ! command -v ruff >/dev/null 2>&1; then
+  if [[ "$tools" == *",ruff,"* ]] && ! command -v ruff >/dev/null 2>&1; then
     needs_uv="true"
   fi
-  if [[ "$tools" == *",vulture,"* && "${VULTURE_ENABLED:-true}" != "false" ]] && ! command -v vulture >/dev/null 2>&1; then
+  if [[ "$tools" == *",vulture,"* ]] && ! command -v vulture >/dev/null 2>&1; then
     needs_uv="true"
   fi
   if [[ "$tools" == *",ty,"* ]] && ! command -v ty >/dev/null 2>&1; then
@@ -39,7 +65,7 @@ if [[ "$tools" == *",tombi,"* ]] && ! command -v tombi >/dev/null 2>&1; then
 fi
 
 if [[ "${RUNNER_OS:-}" == "Linux" && "${RUNNER_ARCH:-}" == "X64" ]]; then
-  if [[ "$tools" == *",golangci,"* && "${GOLANGCI_ENABLED:-true}" != "false" ]] && ! command -v golangci-lint >/dev/null 2>&1; then
+  if [[ "$tools" == *",golangci,"* ]] && ! command -v golangci-lint >/dev/null 2>&1; then
     go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
     [[ -n "$go_mods" ]] && needs_golangci="true"
   fi
@@ -54,4 +80,5 @@ fi
   echo "needs-uv=${needs_uv}"
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
+  echo "base-ref=${BASE_REF:-}"
 } >>"${GITHUB_OUTPUT:?}"

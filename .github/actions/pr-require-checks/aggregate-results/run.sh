@@ -1,5 +1,41 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
+
+if [[ -n "${OPTIONS_JSON:-}" ]]; then
+  if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+    echo '::error::options-json must be a JSON object'
+    exit 1
+  fi
+  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","contract-only","same-repo","status-context","carry-forward-wait-seconds","rerun-contract-only-siblings","rerun-wait-seconds","rerun-created-after","record-pending","yield-to-full-run","yield-wait-seconds","step-name","alias-jobs","rate-limit-wait-seconds","repository","sha"] | join(", ")' <<<"$OPTIONS_JSON")"
+  if [[ -n "$unknown_keys" ]]; then
+    echo "::error::options-json contains unsupported key(s): ${unknown_keys}"
+    exit 1
+  fi
+  read_aggregate_option() {
+    local key="$1" target="$2" val
+    if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+      val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
+      printf -v "$target" '%s' "$val"
+    fi
+  }
+  read_aggregate_option treat-skipped-as TREAT_SKIPPED_AS
+  read_aggregate_option contract-only CONTRACT_ONLY
+  read_aggregate_option same-repo SAME_REPO
+  read_aggregate_option status-context STATUS_CONTEXT
+  read_aggregate_option carry-forward-wait-seconds CARRY_FORWARD_WAIT_SECONDS
+  read_aggregate_option rerun-contract-only-siblings RERUN_CONTRACT_ONLY_SIBLINGS
+  read_aggregate_option rerun-wait-seconds RERUN_WAIT_SECONDS
+  read_aggregate_option rerun-created-after RERUN_CREATED_AFTER
+  read_aggregate_option record-pending RECORD_PENDING
+  read_aggregate_option yield-to-full-run YIELD_TO_FULL_RUN
+  read_aggregate_option yield-wait-seconds YIELD_WAIT_SECONDS
+  read_aggregate_option step-name STEP_NAME
+  read_aggregate_option alias-jobs ALIAS_JOBS
+  read_aggregate_option rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
+  read_aggregate_option repository REPOSITORY
+  read_aggregate_option sha SHA
+fi
 
 : "${TREAT_SKIPPED_AS:?TREAT_SKIPPED_AS is required}"
 
@@ -21,6 +57,7 @@ YIELD_WRITER_WAIT_SECONDS=30
 YIELD_WRITER_POLL_SECONDS=5
 YIELD_WAIT_SECONDS="${YIELD_WAIT_SECONDS:-0}"
 YIELD_WAIT_POLL_SECONDS=30
+RATE_LIMIT_WAIT_SECONDS="${RATE_LIMIT_WAIT_SECONDS-60}"
 POLL_BACKOFF_CAP_SECONDS=40
 OWN_GATE_RETRY_DELAYS='1 2 4 8 15 30 30 30'
 INCOMPLETE_RUN_STATUSES='["queued","in_progress","waiting","pending","requested"]'
