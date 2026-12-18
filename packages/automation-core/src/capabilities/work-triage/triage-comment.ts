@@ -66,7 +66,7 @@ export function renderTriageComment(input: TriageCommentInput): string {
 function fencePlainText(text: string): string {
   const safe = sanitizeMultilineText(text).replace(
     new RegExp(`${X_ACCESS_TOKEN_PREFIX}$`, "iu"),
-    "x-access-token: [REDACTED]",
+    (prefix) => `${prefix.slice(0, "x-access-token:".length)} [REDACTED]`,
   );
   const longestRun = Math.max(
     0,
