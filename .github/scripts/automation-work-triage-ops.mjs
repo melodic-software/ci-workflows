@@ -145,6 +145,9 @@ export async function stageWorkTriageContext({
       title,
       body,
       labels,
+      state: issue.state || "open",
+      authorLogin: issue.user?.login || "",
+      authorAssociation: issue.author_association || "",
       needsHuman: false,
       scopeMemoryPaths,
     });
@@ -358,7 +361,9 @@ export async function applyWorkTriage({
           ? [
               env.SCOPE_EXCLUDED === "true"
                 ? `Out of scope: ${scopeExclusionReason(env)}`
-                : "Not admitted for autonomous implementation",
+                : env.TRIAGE_ADMITTED !== "true" && env.TRIAGE_ADMISSION_REASON
+                  ? `Not admitted for autonomous implementation: ${env.TRIAGE_ADMISSION_REASON}`
+                  : "Not admitted for autonomous implementation",
             ]
           : []),
         ...(Number.isInteger(data.duplicate_of)

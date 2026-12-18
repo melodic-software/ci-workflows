@@ -1,7 +1,7 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
 import {
-  escapeHtmlAngles,
   renderStickyCard,
+  sanitizeMultilineText,
   type StickyCardLink,
 } from "#shared/presentation/index.ts";
 import type { TriageNextAction } from "./triage-handoff.ts";
@@ -41,7 +41,7 @@ export function renderTriageComment(input: TriageCommentInput): string {
       next_action: input.nextAction,
       body_sha: input.bodySha256,
     },
-    summary: escapeHtmlAngles(input.summary),
+    summary: escapePlainText(input.summary),
     ...(input.judgeProvenance === undefined
       ? {}
       : { judgeProvenance: input.judgeProvenance }),
@@ -49,18 +49,27 @@ export function renderTriageComment(input: TriageCommentInput): string {
     detailsSummary: "Triage checklist & routing notes",
     ...(input.reasons === undefined
       ? {}
-      : { bulletItems: input.reasons.map(escapeHtmlAngles) }),
+      : { bulletItems: input.reasons.map(escapePlainText) }),
     ...(input.details === undefined || input.details.trim() === ""
       ? {}
       : { detailsBody: fencePlainText(input.details) }),
   });
 }
 
+function escapePlainText(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll(/[\\`~]/gu, "\\$&");
+}
+
 function fencePlainText(text: string): string {
+  const safe = sanitizeMultilineText(text);
   const longestRun = Math.max(
     0,
-    ...[...text.matchAll(/`+/gu)].map(([run]) => run.length),
+    ...[...safe.matchAll(/`+/gu)].map(([run]) => run.length),
   );
   const fence = "`".repeat(Math.max(3, longestRun + 1));
-  return `${fence}text\n${text}\n${fence}`;
+  return `${fence}text\n${safe}\n${fence}`;
 }

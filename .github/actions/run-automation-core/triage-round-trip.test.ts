@@ -300,14 +300,17 @@ for (const [
     NOT_ADMITTED,
   ],
   [
-    "an eligible item the admission check refused is held",
+    "an eligible item the admission check refused is held with its reason",
     { ...ROUTINE, conwip_eligible: true },
-    { TRIAGE_ADMITTED: "false" },
+    {
+      TRIAGE_ADMITTED: "false",
+      TRIAGE_ADMISSION_REASON: "Missing non-empty Acceptance Criteria section",
+    },
     "blocked",
     "hold-human",
     "false",
     "false",
-    NOT_ADMITTED,
+    `${NOT_ADMITTED}: Missing non-empty Acceptance Criteria section`,
   ],
   [
     "an item that is not admitted is held",
@@ -370,7 +373,7 @@ for (const [
       assert.ok(body.includes(`- ${reason}`), reason);
       assert.equal(
         body.includes(NOT_ADMITTED),
-        reason === NOT_ADMITTED,
+        reason.startsWith(NOT_ADMITTED),
         "hold reason",
       );
     } finally {
@@ -378,6 +381,49 @@ for (const [
     }
   });
 }
+
+test("the admission check sees the issue author", async () => {
+  for (const [association, admitted] of [
+    ["MEMBER", "true"],
+    ["NONE", "false"],
+  ]) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+    try {
+      const github = fakeGithub([], []);
+      github.rest.issues.get = async () => ({
+        data: {
+          title: "Retries never stop",
+          body: "## Acceptance Criteria\n\n- Retries stop after three tries.",
+          labels: [],
+          state: "open",
+          author_association: association,
+          user: { type: "User", login: "reporter" },
+        },
+      });
+      const admissionFile = path.join(dir, "admission.json");
+      await (await loadOps()).stageWorkTriageContext?.({
+        github,
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: { setOutput() {} },
+        env: {
+          ISSUE_NUMBER: "7",
+          RUN_ATTEMPT: "1",
+          CONTEXT_DIR: path.join(dir, "context"),
+          DEDUP_INPUT_FILE: path.join(dir, "dedup.json"),
+          ADMISSION_INPUT_FILE: admissionFile,
+        },
+      });
+      const res = await executeCommandAsync({
+        command: "evaluate-work-triage-admission",
+        workspaceDir: dir,
+        payloadFile: admissionFile,
+      });
+      assert.equal(res.outputs["triage-admitted"], admitted, association);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
 
 test("the admission result reaches the workflow output callers read", () => {
   const action = parseWorkflow(
@@ -417,6 +463,15 @@ test("the admission result reaches the workflow output callers read", () => {
       ?.env?.TRIAGE_ADMITTED,
     "${{ needs.resolve-config.outputs.triage-admitted }}",
   );
+  assert.equal(
+    workflow.jobs["resolve-config"]?.outputs?.["triage-admission-reason"],
+    "${{ steps.admission.outputs.triage-admission-reason || '' }}",
+  );
+  assert.equal(
+    workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")
+      ?.env?.TRIAGE_ADMISSION_REASON,
+    "${{ needs.resolve-config.outputs.triage-admission-reason }}",
+  );
 });
 
 test("the agent's comment is shown as plain text and cannot close the details block", async () => {
@@ -433,6 +488,54 @@ test("the agent's comment is shown as plain text and cannot close the details bl
     assert.notEqual(open, -1, body);
     assert.deepEqual(lines.slice(open + 1, open + 5), comment.split("\n"));
     assert.deepEqual(lines.slice(open + 5), ["````", "", "</details>"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("invisible characters cannot rebuild a fence that closes the agent's comment", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      comment: "`\u200b`\u200b`\ufeff`\n</details><h1>x</h1>",
+    });
+    const lines = body.split("\n");
+    const open = lines.indexOf("`````text");
+    assert.notEqual(open, -1, body);
+    assert.deepEqual(lines.slice(open + 1), [
+      "````",
+      "</details><h1>x</h1>",
+      "`````",
+      "",
+      "</details>",
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("agent text in the summary and reasons cannot open a fence or form an entity", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      needs_human: true,
+      escalation_reason: "```",
+      triage_summary: "~~~\n`\u200b`\u200b`\n&commat;someone \\`x`",
+      comment: "ok",
+    });
+    assert.ok(
+      body.includes(
+        "\n\\~\\~\\~\n\\`\\`\\`\n&amp;commat;someone \\\\\\`x\\`\n",
+      ),
+      body,
+    );
+    assert.ok(body.includes("\n- Escalation: \\`\\`\\`\n"), body);
+    assert.deepEqual(
+      body.split("\n").filter((line) => /^\s*(?:`{3,}|~{3,})/u.test(line)),
+      ["```text", "```"],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -512,6 +615,8 @@ test("an investigation handoff carries the next action the apply step chose", as
       { commandLabel: "needs-research" },
       { commandLabel: "needs-research", nextAction: "investigate" },
       { commandLabel: "needs-research", nextAction: "constructor" },
+      { commandLabel: "needs-research", nextAction: "implement" },
+      { commandLabel: "needs-research", nextAction: "hold-human" },
     ]) {
       await assert.rejects(
         executeCommandAsync({
@@ -519,7 +624,7 @@ test("an investigation handoff carries the next action the apply step chose", as
           workspaceDir: dir,
           payload: { issueNumber: 7, ...payload },
         }),
-        /known nextAction/u,
+        /nextAction research or explore/u,
       );
     }
   } finally {
