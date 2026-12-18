@@ -92,12 +92,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
       installs,
       `${dir}: every install-release.sh step must set ASSET_CACHE_DIR`,
     );
-    const action = parseWorkflow(content);
-    const { steps } = action.runs;
-    const optOut =
-      action.inputs?.["save-cache"]?.default === "true"
-        ? "inputs.save-cache != 'false' && "
-        : "";
+    const steps = parseWorkflow(content).runs.steps;
     assert.ok(
       steps.every(
         (step) => !String(step.uses ?? "").startsWith("actions/cache@"),
@@ -156,12 +151,10 @@ test("every shared-installer consumer caches its verified release asset", () => 
       );
       const localId = restore.id.replace(/-cache$/u, "-local");
       const baseSaveIf =
-        optOut +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
         `steps.${restore.id}.outputs.cache-hit != 'true'`;
       const localSaveIf =
-        optOut +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
         `steps.${localId}.outputs.hit != 'true' && ` +

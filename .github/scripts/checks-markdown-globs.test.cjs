@@ -106,28 +106,17 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
-function hasTopLevelOr(expression) {
-  let depth = 0;
-  for (const [index, char] of [...expression].entries()) {
-    depth += char === "(" ? 1 : char === ")" ? -1 : 0;
-    if (depth === 0 && expression.startsWith("||", index)) return true;
-  }
-  return false;
-}
-
 const NON_SAVING_ACTIONS = {
   "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
   "actions/github-script": () => true,
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
-  "actions/cache/save": (step, inputs) =>
-    inputs["save-cache"] === "false" &&
-    String(step.if).startsWith("inputs.save-cache != 'false' && ") &&
-    !hasTopLevelOr(step.if),
+  "actions/cache/save": (_step, caller) =>
+    caller === "$/.github/actions/lychee-offline",
   "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
 };
 
-function cacheWriters(steps, inputs = {}, caller = "job") {
+function cacheWriters(steps, caller = "job") {
   return steps
     .flatMap((step) => step.parallel ?? [step])
     .flatMap((step) => {
@@ -137,21 +126,30 @@ function cacheWriters(steps, inputs = {}, caller = "job") {
           readRepo(`${step.uses.slice(2)}/action.yml`),
         );
         return action.runs.using === "composite"
-          ? cacheWriters(action.runs.steps, step.with ?? {}, step.uses)
+          ? cacheWriters(action.runs.steps, step.uses)
           : [`${step.uses}: ${action.runs.using} action`];
       }
       const name = step.uses.split("@")[0];
-      return NON_SAVING_ACTIONS[name]?.(step, inputs)
+      return NON_SAVING_ACTIONS[name]?.(step, caller)
         ? []
         : [`${caller}: ${step.name ?? step.uses}`];
     });
 }
 
-test("no action the repository-code job calls can save a cache", () => {
+test("the repository-code job saves only lychee's verified asset, before any repository code runs", () => {
   assert.deepEqual(cacheWriters(job("run-repo-code-checks").steps), []);
+  const order = ids("run-repo-code-checks");
+  assert.ok(
+    order.indexOf("lychee_offline") < order.indexOf("markdown") &&
+      order.indexOf("lychee_offline") < order.indexOf("static_analysis"),
+    "lychee saves its asset before markdownlint or static analysis runs",
+  );
   assert.deepEqual(
-    cacheWriters([{ uses: "$/.github/actions/lychee-offline" }]),
-    ["$/.github/actions/lychee-offline: Save lychee release asset"],
+    cacheWriters([{ uses: "$/.github/actions/actionlint" }]),
+    [
+      "$/.github/actions/actionlint: Save actionlint release asset",
+      "$/.github/actions/actionlint: Save ShellCheck release asset",
+    ],
     "the check would notice a composite that saves",
   );
   assert.deepEqual(
@@ -163,6 +161,19 @@ test("no action the repository-code job calls can save a cache", () => {
     ["job: a", "job: b", "job: c"],
     "the check would notice an action it doesn't know",
   );
+});
+
+test("each job publishes its own trace span", () => {
+  const stages = ["run-checks", "run-repo-code-checks"].map((name) => {
+    const { steps } = job(name);
+    const trace = steps.find((step) => step.id === "trace").with.stage;
+    const published = /"stage":"([a-z-]+)"/u.exec(
+      steps.find((step) => step.id === "emit-telemetry").with["options-json"],
+    )?.[1];
+    assert.equal(published, trace, name);
+    return trace;
+  });
+  assert.deepEqual(stages, ["checks", "checks-repo-code"]);
 });
 
 test("run-checks runs its own checks after the parallel group and the policy checks", () => {
