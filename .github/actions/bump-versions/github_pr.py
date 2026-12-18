@@ -287,16 +287,20 @@ def arm_auto_merge(
     the lanes are stalled (a usage limit, a broken lane) instead of updates stopping quietly. A bump
     whose release changes what the pin had (manifestChanges: a winget-pkgs installer fact, or a
     provenance attestation the pinned npm or PyPI release carried) is never armed: the new
-    install differs from the one the lock was adopted with.
+    install differs from the one the lock was adopted with. A bump with a tool that failed this
+    run (failedTools) is never armed, so a group's other rows do not merge without it.
     """
     lanes_fn = check_lanes or unreviewed_lanes
     missing = lanes_fn(bump["pr"], repo, tip["sha"])
     changed = sorted({c["field"] for r in rows for c in r.get("manifestChanges", [])})
+    failed = bump.get("failedTools", [])
     held = (
         f"waits for {' and '.join(missing)} on {tip['sha'][:12]}"
         if missing
         else f"the release changes {', '.join(changed)}; waits for review"
         if changed
+        else f"{', '.join(failed)} failed in this run; waits for the whole group"
+        if failed
         else None
     )
     if held:

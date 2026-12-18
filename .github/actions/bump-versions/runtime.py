@@ -91,7 +91,7 @@ def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
 def run_raw(
     args: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(  # noqa: S603 -- args is a list; no shell runs
+    return subprocess.run(  # noqa: S603 -- argv comes from fixed tool names and policy/registry values passed as separate arguments
         args,
         check=False,
         capture_output=True,

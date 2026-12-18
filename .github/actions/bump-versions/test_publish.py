@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import publish
 import runtime
 from test_bump import DISARMED, NOW, bump, init_temp_git_repo
 from test_helpers import (
@@ -128,6 +129,37 @@ class PublishGuardTest(unittest.TestCase):
             run.assert_called_once()
             self.assertIn("--auto", run.call_args.args[0])
         self.assertTrue(row["autoMerge"])
+
+    def test_a_group_with_a_failed_tool_is_not_armed(self) -> None:
+        row = {"pr": 9, "tagCooldown": 0, "failedTools": ["shfmt"]}
+        now = dt.datetime.now(dt.UTC).isoformat()
+        with (
+            mock.patch.object(runtime, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
+        ):
+            bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
+            run.assert_not_called()
+            self.assertIn("--disable-auto", run_raw.call_args.args[0])
+        self.assertFalse(row["autoMerge"])
+        self.assertEqual(
+            row["detail"], "shfmt failed in this run; waits for the whole group"
+        )
+
+    def test_failed_in_group_names_only_that_bumps_failed_tools(self) -> None:
+        results = {
+            "tools": [
+                {"tool": "shfmt", "bump": "shfmt", "outcome": "failed"},
+                {
+                    "tool": "shfmt-bash-convention",
+                    "bump": "shfmt",
+                    "outcome": "prepared",
+                },
+                {"tool": "typos", "bump": "typos", "outcome": "failed"},
+                {"tool": "ruff", "bump": "ruff", "outcome": "deferred"},
+            ]
+        }
+        self.assertEqual(publish.failed_in_group(results, "shfmt"), ["shfmt"])
+        self.assertEqual(publish.failed_in_group(results, "ruff"), [])
 
     def test_a_minor_move_below_one_is_armed(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}

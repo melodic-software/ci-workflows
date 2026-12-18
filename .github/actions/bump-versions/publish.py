@@ -270,6 +270,15 @@ def publish_bump(
     arm_fn(bump, rows, pub.repo, commit)
 
 
+def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
+    """The tools in bump name whose resolve failed this run."""
+    return sorted(
+        r["tool"]
+        for r in results["tools"]
+        if r.get("bump") == name and r.get("outcome") == "failed"
+    )
+
+
 def run_publish(
     args: argparse.Namespace,
     *,
@@ -304,6 +313,7 @@ def run_publish(
             for r in results["tools"]
             if r.get("bump") == bump["name"] and r.get("outcome") == "prepared"
         ]
+        bump["failedTools"] = failed_in_group(results, bump["name"])
         try:
             if bump["outcome"] == "stale-pr":
                 do_close(bump, repo, args.app_slug)

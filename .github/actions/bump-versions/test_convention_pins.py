@@ -101,6 +101,19 @@ class ConventionPinsTest(unittest.TestCase):
             with self.subTest(tool=name):
                 self.assertIn(tool.get("group"), ci_groups)
 
+    def test_each_convention_entry_moves_like_its_ci_entries(self) -> None:
+        conventions = convention_tools(self.policy)
+        for name, tool in conventions.items():
+            partners = {
+                ci: entry
+                for ci, entry in self.policy["tools"].items()
+                if ci not in conventions and entry.get("group", ci) == tool.get("group")
+            }
+            for ci, entry in partners.items():
+                for key in ("line", "source", "class"):
+                    with self.subTest(tool=name, ci=ci, key=key):
+                        self.assertEqual(tool.get(key), entry.get(key))
+
     def test_a_bump_rewrites_every_mention_of_the_version_in_the_convention(
         self,
     ) -> None:
@@ -112,17 +125,24 @@ class ConventionPinsTest(unittest.TestCase):
                 file = Path(local["file"])
                 key = tool["version"]
                 old = pins.pin_for(key, file).read()
+                mention = rf"(?<![\d.]){re.escape(old)}(?!\.?\d)"
+                before = len(re.findall(mention, file.read_text(encoding="utf-8")))
                 rel = bump.Release(UNRELEASED, f"v{UNRELEASED}", NOW)
                 with mock.patch.object(verify.Verifier, "registry"):
                     edits, _ = bump.planned_edits(local, rel, work, POLICY)
                 pins.rewrite(edits)
                 self.assertEqual(pins.pin_for(key, file).read(), UNRELEASED)
                 text = file.read_text(encoding="utf-8")
-                self.assertNotRegex(text, rf"(?<![\d.]){re.escape(old)}(?!\.?\d)")
                 in_file = [
                     f for f in fields if f.get("file", tool["file"]) == tool["file"]
                 ]
                 self.assertEqual(text.count(UNRELEASED), 1 + len(in_file))
+                self.assertEqual(
+                    len(re.findall(mention, text)), before - 1 - len(in_file)
+                )
+                others = runtime.yq_json('[.["tool-pin"] // {} | .[]]', file)
+                if old not in others:
+                    self.assertNotRegex(text, mention)
 
 
 @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
