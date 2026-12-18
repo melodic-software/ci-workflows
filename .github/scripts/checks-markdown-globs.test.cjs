@@ -20,7 +20,7 @@ const markdownAction = parseWorkflow(
   readRepo(".github/actions/markdownlint/action.yml"),
 );
 const markdownRunner = readRepo(".github/actions/markdownlint/run.sh");
-const markdownStep = checks.jobs["run-repo-code-checks"].steps
+const markdownStep = (checks.jobs["run-repo-code-checks"]?.steps ?? [])
   .flatMap((step) => step?.parallel ?? [step])
   .find((step) => step?.id === "markdown");
 const optionsJsonInput = checks.on.workflow_call.inputs["options-json"];
@@ -62,20 +62,33 @@ test("options-json is an optional string and defaults to empty JSON object", () 
   assert.notEqual(optionsJsonInput.required, true);
 });
 
-const REPO_CODE_CHECKS = ["markdown", "lychee_offline", "static_analysis"];
-const ids = (job) =>
-  checks.jobs[job].steps
-    .flatMap((step) => step.parallel ?? [step])
+const REPO_CODE_CHECKS = ["lychee_offline", "markdown", "static_analysis"];
+const job = (name) => {
+  assert.ok(checks.jobs[name], `run-checks.yml has no ${name} job`);
+  return checks.jobs[name];
+};
+const ids = (name) =>
+  job(name)
+    .steps.flatMap((step) => step.parallel ?? [step])
     .map((step) => step.id);
-const repoCodeJob = checks.jobs["run-repo-code-checks"];
 
 test("checks that run repository code have their own job", () => {
+  const repoCodeJob = job("run-repo-code-checks");
   assert.deepEqual(
-    ids("run-repo-code-checks").filter(
-      (id) =>
-        id && !["opts", "detect", "stage-outcome", "outcome"].includes(id),
-    ),
-    REPO_CODE_CHECKS,
+    repoCodeJob.steps.map((step) => step.id ?? step.uses?.split("@")[0]),
+    [
+      "actions/checkout",
+      "$/.github/actions/setup-pinned-node",
+      "opts",
+      "trace",
+      "detect",
+      "$/.github/actions/download-standards",
+      ...REPO_CODE_CHECKS,
+      "stage-outcome",
+      "outcome",
+      undefined,
+      "emit-telemetry",
+    ],
   );
   for (const id of REPO_CODE_CHECKS) {
     assert.equal(ids("run-checks").includes(id), false, id);
@@ -86,20 +99,74 @@ test("checks that run repository code have their own job", () => {
     contents: "read",
     "pull-requests": "read",
   });
-  assert.equal(repoCodeJob["runs-on"], checks.jobs["run-checks"]["runs-on"]);
+  assert.equal(repoCodeJob["runs-on"], job("run-checks")["runs-on"]);
   assert.equal(
     repoCodeJob["timeout-minutes"],
-    checks.jobs["run-checks"]["timeout-minutes"],
+    job("run-checks")["timeout-minutes"],
   );
+});
+
+function savesCache(uses, inputs, seen = new Set()) {
+  if (!uses?.startsWith("$/.github/actions/") || seen.has(uses)) return [];
+  seen.add(uses);
+  const action = parseWorkflow(readRepo(`${uses.slice(2)}/action.yml`));
+  return action.runs.steps.flatMap((step) => {
+    if (step.uses?.startsWith("actions/cache/save@")) {
+      return inputs["save-cache"] === "false" &&
+        /inputs\.save-cache != 'false'/u.test(step.if ?? "")
+        ? []
+        : [`${uses}: ${step.name}`];
+    }
+    return savesCache(step.uses, step.with ?? {}, seen);
+  });
+}
+
+test("no action the repository-code job calls can save a cache", () => {
+  const saves = job("run-repo-code-checks").steps.flatMap((step) =>
+    savesCache(step.uses, step.with ?? {}),
+  );
+  assert.deepEqual(saves, []);
   assert.deepEqual(
-    repoCodeJob.steps
-      .filter(
-        (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
-      )
-      .map((step) => step.with.mode),
-    ["restore"],
-    "the job restores the shared tool cache and never saves it",
+    savesCache("$/.github/actions/lychee-offline", {}),
+    ["$/.github/actions/lychee-offline: Save lychee release asset"],
+    "the check would notice a composite that saves",
   );
+});
+
+test("run-checks runs its own checks after the parallel group and the policy checks", () => {
+  const { steps } = job("run-checks");
+  assert.deepEqual(
+    steps
+      .slice(steps.findIndex((step) => step.parallel))
+      .filter(
+        (step) =>
+          step.parallel ||
+          (step["continue-on-error"] && step.id !== "emit-telemetry"),
+      )
+      .map((step) => step.id ?? "parallel"),
+    ["parallel", "max_file_lines", "policy_ratchets", "osv_scanner"],
+  );
+});
+
+test("each job checks out and sets up Node first, and fails when its checks fail", () => {
+  for (const name of ["run-checks", "run-repo-code-checks"]) {
+    const { steps } = job(name);
+    assert.deepEqual(
+      steps.slice(0, 2).map((step) => step.uses.split("@")[0]),
+      ["actions/checkout", "$/.github/actions/setup-pinned-node"],
+      name,
+    );
+    const enforce = steps.find(
+      (step) => step.name === "Enforce checks outcome",
+    );
+    assert.equal(
+      enforce?.if,
+      "${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}",
+      name,
+    );
+    assert.match(enforce.run, /exit 1$/u, name);
+    assert.equal(enforce["continue-on-error"], undefined, name);
+  }
 });
 
 test("run-checks keeps the trimmed shared tool cache save gate", () => {

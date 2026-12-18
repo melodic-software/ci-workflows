@@ -171,11 +171,23 @@ const STANDARDS_GATES = {
   "run-repo-code-checks": "repo-code-needs-standards",
 };
 
+const REPO_CODE_STANDARDS_READERS = new Set([
+  "markdown",
+  "lychee-offline",
+  "biome",
+  "ruff",
+  "golangci",
+  "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+]);
+
 test("run-checks.yml downloads standards before every check that reads it", async () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
-  const { REPO_CODE_CHECKS, STANDARDS_READING_CHECKS } = await import(
+  const { STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(
       path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
     ).href
@@ -197,7 +209,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
       );
       assert.equal(
-        REPO_CODE_CHECKS.includes(optionName),
+        REPO_CODE_STANDARDS_READERS.has(optionName),
         job === "run-repo-code-checks",
         `${name} (${optionName}) must be pre-warmed by its own job's gate`,
       );
@@ -251,11 +263,7 @@ function standardsReaders(steps, gateOutput) {
 }
 
 test("run-checks.yml pre-warms standards in each job exactly when a check of that job that reads it is on", async () => {
-  const {
-    resolveRunChecksOptions,
-    REPO_CODE_CHECKS,
-    STANDARDS_READING_CHECKS,
-  } = await import(
+  const { resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(
       path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
     ).href
@@ -282,7 +290,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
       "run-repo-code-checks": "false",
     });
     for (const name of STANDARDS_READING_CHECKS) {
-      const inRepoCodeJob = REPO_CODE_CHECKS.includes(name);
+      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(name);
       assert.deepEqual(
         needed(new Set([name])),
         {
@@ -459,12 +467,10 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
     );
     const stage = steps.find((step) => step.id === "stage-outcome");
     for (const key of keys) {
-      assert.match(
-        stage.env[key] ?? "",
-        new RegExp(
-          `^\\$\\{\\{ steps\\.${id}\\.outputs\\.[a-z-]+-outcome \\|\\| steps\\.${id}\\.outcome \\}\\}$`,
-          "u",
-        ),
+      const output = `${key.toLowerCase().replaceAll("_", "-")}-outcome`;
+      assert.equal(
+        stage.env[key],
+        `\${{ steps.${id}.outputs.${output} || steps.${id}.outcome }}`,
         `${job}: stage-outcome env must forward ${key}`,
       );
     }

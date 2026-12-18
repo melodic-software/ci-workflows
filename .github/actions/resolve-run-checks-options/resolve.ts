@@ -492,25 +492,25 @@ export function resolveRunChecksOptions(
   }
   outputs["shellcheck-options-json"] = JSON.stringify(shellcheckPayload);
 
-  const readsStandards = (inRepoCodeJob: boolean) =>
-    STANDARDS_READING_CHECKS.some(
-      (key) =>
-        booleans[key] && REPO_CODE_CHECKS.includes(key) === inRepoCodeJob,
-    )
-      ? "true"
-      : "false";
-  outputs["needs-standards"] = readsStandards(false);
-  outputs["repo-code-needs-standards"] = readsStandards(true);
+  const inRepoCodeJob = (check: string) => REPO_CODE_CHECKS.includes(check);
+  const readsStandards = (checks: readonly string[]) =>
+    checks.some((key) => booleans[key]) ? "true" : "false";
+  outputs["needs-standards"] = readsStandards(
+    STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
+  );
+  outputs["repo-code-needs-standards"] = readsStandards(
+    STANDARDS_READING_CHECKS.filter(inRepoCodeJob),
+  );
   outputs["osv-scanner-options-json"] = buildStaticAnalysisOptionsJson(
     booleans,
     modes,
-    STATIC_ANALYSIS_TOOLS.filter((tool) => !REPO_CODE_CHECKS.includes(tool)),
+    STATIC_ANALYSIS_TOOLS.filter((tool) => !inRepoCodeJob(tool)),
   );
   outputs["repo-code-static-analysis-options-json"] =
     buildStaticAnalysisOptionsJson(
       booleans,
       modes,
-      STATIC_ANALYSIS_TOOLS.filter((tool) => REPO_CODE_CHECKS.includes(tool)),
+      STATIC_ANALYSIS_TOOLS.filter(inRepoCodeJob),
     );
 
   return outputs;

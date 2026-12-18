@@ -225,7 +225,7 @@ test("each job needs standards exactly when one of its standards-reading checks 
         rootDir: dir,
         optionsJson: JSON.stringify({ ...allOff, [check]: true }),
       });
-      const inRepoCodeJob = REPO_CODE_CHECKS.includes(check);
+      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(check);
       assert.equal(single["needs-standards"], String(!inRepoCodeJob), check);
       assert.equal(
         single["repo-code-needs-standards"],
@@ -235,6 +235,18 @@ test("each job needs standards exactly when one of its standards-reading checks 
     }
   });
 });
+
+const REPO_CODE_STANDARDS_READERS = new Set([
+  "markdown",
+  "lychee-offline",
+  "biome",
+  "ruff",
+  "golangci",
+  "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+]);
 
 test("the repository-code checks are markdown, links and every static-analysis tool but the dependency scan", () => {
   assert.deepEqual(REPO_CODE_CHECKS, [

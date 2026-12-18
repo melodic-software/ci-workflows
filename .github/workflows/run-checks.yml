@@ -272,26 +272,23 @@ jobs:
         uses: $/.github/actions/resolve-run-checks-options
         with:
           options-json: ${{ inputs.options-json }}
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: checks
+          traceparent: ${{ steps.opts.outputs.traceparent }}
+          write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(github.event.pull_request.number && 'pr' || 'run'), toJSON(github.event.pull_request.number || github.run_id)) }}
       - name: Detect relevant checks
         id: detect
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
-      - name: Restore shared check tool cache
-        uses: $/.github/actions/setup-check-tool-cache
-        with:
-          mode: restore
       - name: Pre-warm standards checkout for linters
         if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
-      - name: Lint markdown
-        id: markdown
-        if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/markdownlint
-        with:
-          globs: ${{ steps.opts.outputs.markdown-globs }}
       - name: Check links and anchors offline
         id: lychee_offline
         if: ${{ steps.opts.outputs.lychee-offline == 'true' && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
@@ -300,6 +297,15 @@ jobs:
         uses: $/.github/actions/lychee-offline
         with:
           exclude: ${{ steps.opts.outputs.lychee-offline-exclude }}
+          save-cache: 'false'
+      - name: Lint markdown
+        id: markdown
+        if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/markdownlint
+        with:
+          globs: ${{ steps.opts.outputs.markdown-globs }}
       - name: Run static-analysis ratchets
         id: static_analysis
         if: ${{ !cancelled() }}
@@ -345,3 +351,13 @@ jobs:
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
         run: echo "Checks failed; inspect the step summary table." >&2 && exit 1
+      - name: Publish checks trace telemetry
+        id: emit-telemetry
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        uses: $/.github/actions/publish-stage-telemetry
+        with:
+          task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
+          entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
+          entity-id: ${{ github.event.pull_request.number || github.run_id }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-repo-code-checks","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-repo-code-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-repo-code-{0}-{1}', github.run_id, github.run_attempt))) }}
