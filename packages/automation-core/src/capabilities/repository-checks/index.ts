@@ -75,12 +75,29 @@ export {
   parseAstGrepJsonFindings,
   parseBiomeJsonFindings,
   parseGolangciJsonFindings,
+  parseHadolintJsonFindings,
   parseKnipJsonFindings,
   parseOsvJsonFindings,
   parseRuffJsonFindings,
+  parseTombiGithubFindings,
+  parseTyConciseFindings,
   parseVultureTextFindings,
+  parseYamllintParsableFindings,
   STATIC_ANALYSIS_TOOLS,
   type StaticAnalysisFinding,
   type StaticAnalysisRatchetResult,
   type StaticAnalysisTool,
 } from "./static-analysis.ts";
+export {
+  evaluateEnvScripts,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
+  type WorkflowStructuralFinding,
+} from "./workflow-ast-scanner.ts";
+export { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
+export {
+  evaluateActionShaPins,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+} from "./workflow-policy-scanners.ts";

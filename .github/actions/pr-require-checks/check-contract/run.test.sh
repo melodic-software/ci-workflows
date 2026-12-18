@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
@@ -327,7 +327,7 @@ expect_comment_body() {
   local payload="$calls/${key}.input.json"
   if [[ ! -f "$payload" ]]; then
     fail_case "expected a recorded request body for ${key}, none written" "$gh_log"
-  elif ! jq -r '.body' <"$payload" | grep -qF -- "$expected"; then
+  elif ! grep -qF -- "$expected" < <(jq -r '.body' <"$payload"); then
     fail_case "expected the ${key} body to contain '$expected', got:"
     jq -r '.body' <"$payload"
   fi
@@ -1193,22 +1193,20 @@ for queue_shape in absent-entry null-queue short-labels short-entries; do
   expect_output 'hold=fail'
   expect_log "::error::check-contract: hold-label-unreadable: cannot tell whether the merge queue of 'main' (pull request #${pr_number} absent from it, or its entries or their labels incomplete) carries the 'needs-human' hold label"
 done
-
 echo 'case: a merge group on a branch with a slash reads that branch queue'
 set_queue "1:${pr_number}:"
 run_case 0 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="refs/heads/gh-readonly-queue/release/v1/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567" ENFORCE_HOLD_LABEL=true
 expect_output 'hold=pass'
 expect_gh_call '-f branch=release/v1'
 clear_queue
-
-echo 'case: action.yml still wires every input this harness exercises'
+echo 'case: action.yml still wires every consolidated input this harness exercises'
 action_metadata="$script_directory/action.yml"
-for input_name in token repository pr-number types require-scope do-not-merge-label enforce-hold-label hold-label exempt-authors linkage-label linkage-mode issue-ref-pattern pr-template-path rate-limit-wait-seconds; do
+for input_name in token repository pr-number exempt-authors enforce-hold-label options-json; do
   if ! grep -qE "^  ${input_name}:" "$action_metadata"; then
     fail_case "action.yml declares no '${input_name}' input"
   fi
 done
-for environment_name in GH_TOKEN REPOSITORY PR_NUMBER TYPES REQUIRE_SCOPE DO_NOT_MERGE_LABEL ENFORCE_HOLD_LABEL HOLD_LABEL EXEMPT_AUTHORS LINKAGE_LABEL LINKAGE_MODE ISSUE_REF_PATTERN PR_TEMPLATE_PATH RATE_LIMIT_WAIT_SECONDS EVENT_NAME MERGE_GROUP_HEAD_REF; do
+for environment_name in GH_TOKEN REPOSITORY PR_NUMBER ENFORCE_HOLD_LABEL EXEMPT_AUTHORS OPTIONS_JSON EVENT_NAME MERGE_GROUP_HEAD_REF; do
   if ! grep -qF "        ${environment_name}: " "$action_metadata"; then
     fail_case "action.yml does not pass '${environment_name}' to run.sh"
   fi
@@ -1218,16 +1216,19 @@ for output_name in title do-not-merge linkage hold; do
     fail_case "action.yml declares no '${output_name}' output"
   fi
 done
-
-echo 'case: the action.yml issue-ref-pattern default equals the runner default'
-metadata_default="$(sed -n '/^  issue-ref-pattern:/,/^  [a-z]/s/^    default: '"'"'\(.*\)'"'"'$/\1/p' "$action_metadata")"
-runner_default="$(sed -n "s/^DEFAULT_ISSUE_REF_PATTERN='\(.*\)'\$/\1/p" "$script_directory/run.sh")"
-if [[ -z "$metadata_default" || "$metadata_default" != "$runner_default" ]]; then
-  fail_case "action.yml default '${metadata_default}' differs from run.sh default '${runner_default}'"
-fi
-
+echo 'case: options-json populates policy overrides and rejects invalid payloads'
+set_pull 'feat(core): add options-json' "$conforming_body" someone ''
+run_case 0 'OPTIONS_JSON={"require-scope":true,"linkage-mode":"enforce"}'
+expect_output 'title=pass'
+expect_output 'linkage=pass'
+set_pull 'feat: missing scope' "$conforming_body" someone ''
+run_case 1 'OPTIONS_JSON={"require-scope":true}'
+expect_output 'title=fail'
+run_case 1 'OPTIONS_JSON={bad-json'
+expect_log '::error::check-contract: options-json must be a JSON object'
+run_case 1 'OPTIONS_JSON={"unknown-key":"value"}'
+expect_log '::error::check-contract: options-json contains unsupported key(s): unknown-key'
 summary_file="$temporary_directory/step-summary"
-
 echo 'case: a passing run reports its one GraphQL read as the api-calls notice and summary line'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 : >"$summary_file"
@@ -1239,13 +1240,11 @@ fi
 if [[ "$(tail -n1 "$log_file")" != '::notice title=api-calls::github-token=1 not-modified=0 graphql=1' ]]; then
   fail_case 'expected the api-calls notice as the last log line' "$log_file"
 fi
-
 echo 'case: a run that fails on three 500s still reports all three reads'
 printf '3\n' >"$fixtures/${pull_key}.fail-times"
 run_case 1
 expect_log '::notice title=api-calls::github-token=3 not-modified=0 graphql=3'
 rm -f -- "$fixtures/${pull_key}.fail-times"
-
 echo 'case: a 304 answer counts as not-modified, not as a request'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 printf 'HTTP/2.0 304 Not Modified\r\n' >"$fixtures/POST_${labels_key}.headers"
@@ -1253,7 +1252,6 @@ run_case 0
 expect_gh_call "-X POST repos/${repository}/issues/${pr_number}/labels"
 expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1)) not-modified=1 graphql=1"
 rm -f -- "$fixtures/POST_${labels_key}.headers"
-
 echo 'case: a paginated listing counts one request per page'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 set_comments '[]'
@@ -1264,7 +1262,6 @@ expect_gh_call "-X GET repos/${repository}/issues/${pr_number}/comments"
 expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1 + 3)) not-modified=0 graphql=1"
 rm -f -- "$fixtures/GET_${comments_key}.pages.json"
 set_comments '[]'
-
 echo 'case: an unwritable step summary changes neither the exit status nor the notice'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"

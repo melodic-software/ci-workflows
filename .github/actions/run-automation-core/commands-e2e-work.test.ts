@@ -103,7 +103,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       JSON.stringify({
         verification_passed: true,
         resolved_threads: [
-          { id: "bot-1", reply: "fixed" },
+          { id: "bot-1", reply: "fixed <!-- x --> for @someone" },
           { id: "human-1", reply: "should reject" },
         ],
       }),
@@ -113,8 +113,8 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       contextFile,
       JSON.stringify({
         unresolvedThreads: [
-          { id: "bot-1", outdated: true, authorLogin: "github-actions[bot]" },
-          { id: "human-1", outdated: false, authorLogin: "reviewer" },
+          { id: "bot-1", autoResolvable: true, authorLogin: "claude" },
+          { id: "human-1", autoResolvable: false, authorLogin: "reviewer" },
         ],
       }),
       "utf8",
@@ -122,12 +122,12 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
     const valRes = await executeCommandAsync({
       command: "validate-resolved-threads",
       workspaceDir: tmp,
-      payload: { outputFile, contextFile, hasPatch: true, pushed: true },
+      payload: { outputFile, contextFile },
     });
     assert.equal(valRes.outputs["rejected-thread-count"], "1");
     assert.deepEqual(
       JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
-      [{ id: "bot-1", reply: "fixed" }],
+      [{ id: "bot-1", reply: "fixed &lt;!-- x --&gt; for @\u200Bsomeone" }],
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
@@ -204,6 +204,40 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
   }
 });
 
+test("evaluate-unblock takes the higher of the pushed rounds and the comment's round", async () => {
+  const tmp = makeTempDir("unblock-rounds-");
+  const evaluate = async (pushedUnblockRounds: number, attempt: number) => {
+    const { outputs } = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 79,
+        headSha: "d".repeat(40),
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+        pushedUnblockRounds,
+        comments:
+          attempt > 0
+            ? [
+                `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+              ]
+            : [],
+      },
+    });
+    return [outputs["unblock-status"], outputs["unblock-round"]];
+  };
+  try {
+    assert.deepEqual(await evaluate(0, 0), ["eligible", "1"]);
+    assert.deepEqual(await evaluate(2, 0), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(1, 2), ["eligible", "3"]);
+    assert.deepEqual(await evaluate(3, 0), ["escalate-max-rounds", "3"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("evaluate-unblock keeps other annotations that start like log boilerplate", async () => {
   const tmp = makeTempDir("unblock-annotations-");
   try {
@@ -243,6 +277,151 @@ test("evaluate-unblock keeps other annotations that start like log boilerplate",
       prompt,
       /Other annotations: npm warn deprecated left-pad \| Node 20 is deprecated/,
     );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_group, and plans stale-base sync", async () => {
+  const tmp = makeTempDir("unblock-merge-group-");
+  const headSha = "a".repeat(40);
+  const mgSha1 = "b".repeat(40);
+  const mgSha2 = "c".repeat(40);
+  const baseSha = "d".repeat(40);
+  try {
+    const priorNonPushMarker = `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=1 -->`;
+
+    const repeatNonPush = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 22430,
+        headSha,
+        headRef: "feat/mg-pr",
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+        comments: [priorNonPushMarker],
+      },
+    });
+    assert.equal(
+      repeatNonPush.outputs["unblock-status"],
+      "already-attempted-head",
+    );
+    assert.equal(repeatNonPush.outputs["stale-base-should-merge"], "false");
+
+    const payloadFile = path.join(tmp, "eval-mg.json");
+    writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        unblockEnabled: true,
+        prNumber: 22430,
+        headSha,
+        headRef: "feat/mg-pr",
+        baseRef: "main",
+        prState: "OPEN",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "BEHIND",
+        triggerEvent: "merge_group",
+        failedRunId: "50079927212",
+        failedHeadSha: mgSha1,
+        mergeGroupBaseSha: baseSha,
+        staleBaseSync: "merge",
+        conflictAction: "escalate",
+        failingChecks: [
+          {
+            name: "Queue Check",
+            conclusion: "failure",
+            source: "merge_group",
+            excerpt: "failed against main",
+          },
+        ],
+        comments: [priorNonPushMarker],
+      }),
+      "utf8",
+    );
+    const mgFirst = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payloadFile,
+    });
+    assert.equal(mgFirst.outputs["unblock-eligible"], "true");
+    assert.equal(mgFirst.outputs["unblock-round"], "2");
+    assert.equal(
+      mgFirst.outputs["unblock-attempt-key"],
+      `${headSha}:merge_group:${mgSha1}`,
+    );
+    assert.equal(mgFirst.outputs["stale-base-should-merge"], "true");
+    const plan = JSON.parse(mgFirst.outputs["stale-base-plan-json"] ?? "{}");
+    assert.equal(plan.targetBranch, "feat/mg-pr");
+    assert.equal(plan.sourceRef, baseSha);
+    assert.equal(plan.conflictAction, "escalate");
+    assert.match(
+      mgFirst.outputs["unblock-prompt"] ?? "",
+      /Queue Check \(source: merge_group\)/u,
+    );
+    assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /run=50079927212/u);
+    const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
+    assert.equal(persisted.failingChecks[0].source, "merge_group");
+
+    const mgRepeat = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 22430,
+        headSha,
+        headRef: "feat/mg-pr",
+        baseRef: "main",
+        prState: "OPEN",
+        triggerEvent: "merge_group",
+        failedHeadSha: mgSha1,
+        failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
+        comments: [priorNonPushMarker, mgFirst.outputs["unblock-marker"] ?? ""],
+      },
+    });
+    assert.equal(mgRepeat.outputs["unblock-status"], "already-attempted-head");
+
+    const mgNewer = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 22430,
+        headSha,
+        headRef: "feat/mg-pr",
+        baseRef: "main",
+        prState: "OPEN",
+        triggerEvent: "merge_group",
+        failedHeadSha: mgSha2,
+        staleBaseSync: "none",
+        failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
+        comments: [priorNonPushMarker, mgFirst.outputs["unblock-marker"] ?? ""],
+      },
+    });
+    assert.equal(mgNewer.outputs["unblock-eligible"], "true");
+    assert.equal(mgNewer.outputs["stale-base-should-merge"], "false");
+
+    const dirtyRes = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 22431,
+        headSha,
+        headRef: "feat/dirty",
+        baseRef: "main",
+        prState: "OPEN",
+        mergeable: "UNKNOWN",
+        mergeStateStatus: "DIRTY",
+        staleBaseSync: "merge",
+        failingChecks: [],
+        comments: [],
+      },
+    });
+    assert.equal(dirtyRes.outputs["unblock-eligible"], "true");
+    assert.equal(dirtyRes.outputs["stale-base-should-merge"], "true");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

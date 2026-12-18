@@ -257,6 +257,42 @@ function renderPartitionTable(
   return lines;
 }
 
+const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
+const MAX_JUDGE_MODEL_LEN = 120;
+
+/**
+ * Validate and sanitize an untrusted `judgeProvenance` object, returning
+ * `undefined` if required hashes or model identifiers are missing/invalid.
+ */
+export function sanitizeJudgeProvenance(
+  raw: unknown,
+): StickyJudgeProvenance | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return undefined;
+  }
+  const obj = raw as Record<string, unknown>;
+  const catalogRaw =
+    typeof obj.catalogSha === "string" ? obj.catalogSha.trim() : "";
+  const rubricRaw =
+    typeof obj.rubricHash === "string" ? obj.rubricHash.trim() : "";
+  const modelRaw =
+    typeof obj.resolvedModelId === "string" ? obj.resolvedModelId : "";
+  if (!HEX_SHA_RE.test(catalogRaw) || !HEX_SHA_RE.test(rubricRaw)) {
+    return undefined;
+  }
+  const resolvedModelId = sanitizeInlineText(modelRaw)
+    .slice(0, MAX_JUDGE_MODEL_LEN)
+    .trim();
+  if (resolvedModelId === "") {
+    return undefined;
+  }
+  return {
+    catalogSha: catalogRaw.toLowerCase(),
+    resolvedModelId,
+    rubricHash: rubricRaw.toLowerCase(),
+  };
+}
+
 function renderProvenanceLine(provenance: StickyJudgeProvenance): string {
   const model = sanitizeInlineText(provenance.resolvedModelId);
   const catalog = formatShortSha(provenance.catalogSha);
@@ -342,9 +378,21 @@ export function renderPrVerdictComment(
   return renderStickyCard({ ...input, capability: "review-pull-request" });
 }
 
+const UNBLOCK_CAPABILITY = "unblock-pull-request";
+
+/** Whether a comment carries the marker `renderUnblockStickyComment` writes. */
+export function isUnblockStickyComment(body: string): boolean {
+  return listStickyMarkers(body, UNBLOCK_CAPABILITY).length > 0;
+}
+
+/** The marker that records which head an unblock round worked on. */
+export function formatUnblockRoundMarker(sha: string, attempt: number): string {
+  return `${formatStickyMarker(UNBLOCK_CAPABILITY)}\n${formatStickyMarkerMeta(UNBLOCK_CAPABILITY, { sha, attempt })}`;
+}
+
 /** Convenience sticky card renderer for pull-request unblock status comments. */
 export function renderUnblockStickyComment(
   input: Omit<StickyCardInput, "capability">,
 ): string {
-  return renderStickyCard({ ...input, capability: "unblock-pull-request" });
+  return renderStickyCard({ ...input, capability: UNBLOCK_CAPABILITY });
 }

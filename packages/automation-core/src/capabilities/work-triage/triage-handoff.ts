@@ -1,11 +1,7 @@
 import type { WorkItemId, WorkItemRef } from "#shared/kernel/index.ts";
 
 export type TriageNextAction =
-  | "explore"
-  | "research"
-  | "implement"
-  | "close-already-fixed"
-  | "hold-human";
+  "explore" | "research" | "implement" | "close-already-fixed" | "hold-human";
 
 export interface TriageInvestigationChainInput {
   readonly workItemId: WorkItemId;

@@ -321,3 +321,35 @@ export async function emitInvestigationEvents({
     );
   }
 }
+
+export async function pruneInvestigationBranch({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  let pruned = "false";
+  try {
+    await github.rest.git.deleteRef({
+      ...context.repo,
+      ref: `heads/${env.INVESTIGATION_BRANCH}`,
+    });
+    pruned = "true";
+  } catch (error) {
+    if (error.status !== 422 && error.status !== 404) throw error;
+  }
+  core.setOutput("pruned", pruned);
+  return { pruned };
+}
+
+export async function checkOpenDependabotPrs({ github, context, core }) {
+  const DEPENDABOT_ID = 49699333;
+  const pulls = await github.paginate(github.rest.pulls.list, {
+    ...context.repo,
+    state: "open",
+    per_page: 100,
+  });
+  const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
+  core.setOutput("has-open-dependabot-prs", String(hasOpen));
+  return { hasOpen };
+}

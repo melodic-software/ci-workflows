@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
-PATTERNS_FILE="${PATTERNS_FILE:?comment-hygiene: PATTERNS_FILE is required}"
+if [[ -z "${PATTERNS_FILE:-}" || -z "${PATTERNS_FILE// /}" ]]; then
+  PATTERNS_FILE="$(dirname "${BASH_SOURCE[0]}")/comment-hygiene-patterns.sh"
+fi
 if [[ ! -f "$PATTERNS_FILE" ]]; then
   echo "comment-hygiene: patterns file not found: $PATTERNS_FILE" >&2
   exit 2
@@ -46,9 +49,6 @@ while IFS= read -r match; do
   lineno="${rest%%:*}"
   content="${rest#*:}"
 
-  # No `$(…)`: it forks per hit. The stdout redirect is no subshell and still
-  # collects a replacement scanner; a non-zero return means findings.
-  # shellcheck disable=SC2310
   scan_rc=0
   chp_violation_sink=__chp_scan_hits
   __chp_scan_hits=()

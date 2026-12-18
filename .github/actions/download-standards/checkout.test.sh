@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
@@ -156,6 +157,23 @@ export RUNNER_TEMP="$leftover/temp"
 STANDARDS_REF=main run checkout.sh
 [[ $rc -eq 0 && $out == "$RUNNER_TEMP/ci-workflows-standards/$second" ]] ||
   fail "a parent folder's git configuration was used: got '$out' (exit $rc, $err)"
+
+new_job 9
+gh_out="$temporary_directory/run-sh-true.out"
+: >"$gh_out"
+STANDARDS_REF=main CHECKOUT=true GITHUB_OUTPUT="$gh_out" run run.sh
+[[ $rc -eq 0 ]] || fail "run.sh checkout=true: exit $rc ($err)"
+grep -qxF "sha=$second" "$gh_out" || fail "run.sh checkout=true: missing sha"
+grep -qxF "path=$RUNNER_TEMP/ci-workflows-standards/$second" "$gh_out" || fail "run.sh checkout=true: missing path"
+
+: >"$gh_out"
+STANDARDS_REF=main CHECKOUT=false GITHUB_OUTPUT="$gh_out" run run.sh
+[[ $rc -eq 0 ]] || fail "run.sh checkout=false: exit $rc ($err)"
+grep -qxF "sha=$second" "$gh_out" || fail "run.sh checkout=false: missing sha"
+grep -qxF "path=" "$gh_out" || fail "run.sh checkout=false: expected empty path"
+
+STANDARDS_REF=main CHECKOUT=maybe GITHUB_OUTPUT="$gh_out" run run.sh
+[[ $rc -ne 0 && $out == *"checkout must be true or false"* ]] || fail "run.sh invalid checkout: exit $rc ($out)"
 
 if ((failures > 0)); then
   printf '%d download-standards test(s) failed\n' "$failures"

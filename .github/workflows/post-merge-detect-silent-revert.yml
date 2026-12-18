@@ -1,0 +1,86 @@
+name: Post Merge Detect Silent Revert
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for the silent-revert canary job. Required with no default.
+        type: string
+        required: true
+      event-before:
+        description: Git SHA before the push event, or empty on dispatch.
+        type: string
+        required: false
+        default: ''
+      event-after:
+        description: Git SHA after the push event, or empty to scan HEAD.
+        type: string
+        required: false
+        default: ''
+      script-path:
+        description: Repository-relative path to the silent-revert detector script.
+        type: string
+        required: false
+        default: scripts/check-silent-revert.sh
+      test-script-path:
+        description: Optional repository-relative path to the silent-revert detector test script.
+        type: string
+        required: false
+        default: ''
+      verify-known-incidents:
+        description: When true, replay recorded incidents with `--verify-known-incidents`.
+        type: boolean
+        required: false
+        default: true
+      verify-restoration:
+        description: When true, assert recorded incident content restoration with `--verify-restoration`.
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  detect-silent-revert:
+    name: Silent-Revert Canary
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    env:
+      API_BUDGET_TOKEN: github-token
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Test silent-revert detector
+        if: ${{ inputs.test-script-path != '' }}
+        shell: bash
+        env:
+          TEST_SCRIPT: ${{ inputs.test-script-path }}
+        run: bash "$TEST_SCRIPT"
+
+      - name: Replay recorded incidents
+        if: ${{ inputs.verify-known-incidents }}
+        shell: bash
+        env:
+          SCRIPT_PATH: ${{ inputs.script-path }}
+        run: bash "$SCRIPT_PATH" --verify-known-incidents
+
+      - name: Scan merged commits for silent reverts
+        uses: $/.github/actions/detect-silent-revert
+        with:
+          event-before: ${{ inputs.event-before }}
+          event-after: ${{ inputs.event-after }}
+          script-path: ${{ inputs.script-path }}
+          verify-restoration: ${{ inputs.verify-restoration && 'true' || 'false' }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token

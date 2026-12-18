@@ -6,6 +6,7 @@ export interface NormalizedFailingCheck {
   readonly name: string;
   readonly kind: CheckRunIR["kind"];
   readonly url?: string;
+  readonly source?: CheckRunIR["source"];
   readonly elidedLog: string;
   readonly originalBytes: number;
   readonly elidedBytes: number;
@@ -30,6 +31,7 @@ export function normalizeFailingChecks(
       name: sanitizeInlineText(check.name),
       kind: check.kind,
       ...(check.url === undefined ? {} : { url: check.url }),
+      ...(check.source === undefined ? {} : { source: check.source }),
       elidedLog: elided.text,
       originalBytes: elided.originalBytes,
       elidedBytes: elided.elidedBytes,

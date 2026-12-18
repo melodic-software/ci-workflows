@@ -10,8 +10,11 @@ import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
+import { resolveHadolintConfig } from "./tools/hadolint.mjs";
 import { checkKnip, knipConfigChange } from "./tools/knip.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
+import { buildTyEnv } from "./tools/ty.mjs";
+import { resolveYamllintConfig } from "./tools/yamllint.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
   os.tmpdir(),
@@ -757,6 +760,200 @@ test("knipConfigChange compares the working tree's knip configuration with the b
     fs.writeFileSync(path.join(dir, "package.json"), "{", "utf8");
     assert.equal(change(), "this change edits the knip field of package.json");
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("knipConfigChange refuses a code configuration that imports anything but Node builtins and types", () => {
+  const { dir, gitEnv } = initFixtureRepo({
+    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+    "knip.ts": "export default {};\n",
+  });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  const reasonFor = (config) => {
+    fs.writeFileSync(path.join(dir, "knip.ts"), config, "utf8");
+    git("add", "knip.ts");
+    git("commit", "-q", "--allow-empty", "-m", "config");
+    return knipConfigChange(dir, { resolvedBaseRef: "HEAD" });
+  };
+  const refused = "the knip configuration imports modules, so it is not run";
+  try {
+    for (const config of [
+      "export default {};\n",
+      'import type { KnipConfig } from "knip";\nexport default {} satisfies KnipConfig;\n',
+      'import path from "node:path";\nimport { readFileSync } from "node:fs";\nexport default { entry: [path.join("src", "a.ts")] };\n',
+      'export type { KnipConfig } from "knip";\nexport default {};\n',
+    ]) {
+      assert.equal(reasonFor(config), undefined, config);
+    }
+    for (const config of [
+      'import { entry } from "./config/entry.js";\nexport default { entry };\n',
+      'import config from "../shared/knip.js";\nexport default config;\n',
+      'import base from "some-package";\nexport default base;\n',
+      'import "./side-effect.js";\nexport default {};\n',
+      'export { default } from "./other.js";\n',
+      'export * from "./other.js";\n',
+      'const c = require("./config.cjs");\nmodule.exports = c;\n',
+      'const name = "./config.js";\nexport default (await import(name)).default;\n',
+      'import fs from "fs";\nexport default {};\n',
+      'import { type A, b } from "./types.js";\nexport default { b };\n',
+    ]) {
+      assert.equal(reasonFor(config), refused, config);
+    }
+    fs.writeFileSync(path.join(dir, "knip.ts"), "export default {};\n", "utf8");
+    git("add", "knip.ts");
+    git("commit", "-q", "--allow-empty", "-m", "config");
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "knip-fixture" }),
+      "utf8",
+    );
+    assert.equal(
+      knipConfigChange(dir, { resolvedBaseRef: "HEAD" }),
+      "this change edits the type field of package.json",
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("knipConfigChange ignores the package type for a JSON configuration", () => {
+  const { dir } = initFixtureRepo({
+    "package.json": JSON.stringify({ name: "knip-fixture", type: "module" }),
+    "knip.json": "{}",
+  });
+  try {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "knip-fixture" }),
+      "utf8",
+    );
+    assert.equal(knipConfigChange(dir, { resolvedBaseRef: "HEAD" }), undefined);
+    assert.equal(
+      knipConfigChange(dir, {
+        baseRef: "refs/heads/no-such-branch",
+        resolvedBaseRef: "",
+      }),
+      "the base branch reference could not be resolved",
+    );
+    assert.equal(
+      knipConfigChange(dir, { baseRef: "", resolvedBaseRef: "" }),
+      undefined,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("knip configuration names that knip itself does not read are not configuration", () => {
+  const files = {
+    ...KNIP_FIXTURE,
+    "knip.config.mjs": "export default {};\n",
+  };
+  delete files["knip.json"];
+  const { result } = knipAfter(files, (dir) =>
+    fs.writeFileSync(path.join(dir, "knip.config.mjs"), "export {};\n"),
+  );
+  assert.equal(
+    result.report.summary,
+    "No explicit knip config (a knip config file or package.json#knip) or ratchet ceiling found",
+  );
+});
+
+test("knipConfigChange refuses a knip root that is reached through a symbolic link", () => {
+  const { dir } = initFixtureRepo({
+    "packages/app/package.json": "{}",
+    "other/app/package.json": "{}",
+  });
+  const change = (rel) =>
+    knipConfigChange(path.join(dir, rel), { resolvedBaseRef: "HEAD" });
+  const reason = "the knip root is reached through a symbolic link";
+  try {
+    assert.equal(change("packages/app"), undefined);
+    fs.symlinkSync("other/app", path.join(dir, "linked"));
+    fs.symlinkSync("other", path.join(dir, "parent"));
+    fs.symlinkSync(".", path.join(dir, "self"));
+    assert.equal(change("linked"), reason);
+    assert.equal(change("parent/app"), reason);
+    assert.equal(change("self/packages/app"), reason);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("createRepoSnapshot refuses a root directory that git reads as its own bare repository", () => {
+  const { dir, gitEnv } = initFixtureRepo({ "sub/package.json": "{}" });
+  const sub = path.join(dir, "sub");
+  try {
+    assert.equal(createRepoSnapshot(sub, "HEAD").resolvedBaseRef, "HEAD");
+    execFileSync("git", ["init", "-q", "--bare", "."], {
+      cwd: sub,
+      env: gitEnv,
+    });
+    assert.throws(
+      () => createRepoSnapshot(sub, "HEAD"),
+      /the root directory is a bare git repository/u,
+    );
+    execFileSync("git", ["config", "-f", "config", "core.bare", "false"], {
+      cwd: sub,
+      env: gitEnv,
+    });
+    assert.throws(
+      () => createRepoSnapshot(sub, "HEAD"),
+      /the root directory is a bare git repository/u,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly when no matching files exist", () => {
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
+  const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
+  try {
+    fs.mkdirSync(path.join(standardsDir, "components", "ty"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(standardsDir, "components", "ty", "ty.toml"),
+      "[rules]\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(standardsDir, ".hadolint.yaml"),
+      "ignored: []\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(standardsDir, ".yamllint.yaml"),
+      "extends: default\n",
+      "utf8",
+    );
+
+    const tyEnv = buildTyEnv(standardsDir, {});
+    assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
+    assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
+    assert.equal(
+      resolveHadolintConfig(dir, standardsDir),
+      path.join(standardsDir, ".hadolint.yaml"),
+    );
+    assert.equal(
+      resolveYamllintConfig(dir, standardsDir),
+      path.join(standardsDir, ".yamllint.yaml"),
+    );
+
+    for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
+      const res = runStaticAnalysisCheck({
+        tool,
+        rootDir: dir,
+        standardsDir,
+        mode: "auto",
+      });
+      assert.equal(res.ok, true, `${tool} should skip cleanly on empty repo`);
+      assert.equal(res.skipped, true, `${tool} should mark skipped`);
+    }
+  } finally {
+    fs.rmSync(standardsDir, { recursive: true, force: true });
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

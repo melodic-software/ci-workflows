@@ -10,24 +10,55 @@ inputs:
     default: ''
   repository:
     description: Caller repository in owner/name form for base-commit API reads.
-    required: true
+    required: false
+    default: ''
   token:
     description: GitHub token used to read a symlinked or uncached base config via the contents API.
-    required: true
+    required: false
+    default: ''
+  caller-config:
+    description: Pre-located caller config file path when invoking resolution only.
+    required: false
+    default: ''
+  local-overlay:
+    description: Pre-located caller `.github/zizmor-local.yaml` overlay file path for base-config repositories.
+    required: false
+    default: ''
+  standards-checkout:
+    description: Path to checked-out melodic-software/standards repository for base policy resolution and overlay merging.
+    required: false
+    default: ''
 
 outputs:
   file:
     description: Resolved path to the caller's zizmor config file, or empty when absent.
     value: ${{ steps.config.outputs.file }}
+  local-overlay:
+    description: Resolved path to `.github/zizmor-local.yaml` when the caller config is a full base config, or empty.
+    value: ${{ steps.config.outputs.local-overlay }}
+  config:
+    description: Effective zizmor config path after fallback or overlay merge against standards.
+    value: ${{ steps.resolve.outputs.config }}
 
 runs:
   using: composite
   steps:
     - name: Find the caller's zizmor config
       id: config
+      if: ${{ inputs.caller-config == '' && inputs.repository != '' }}
       shell: bash
       env:
         BASE_SHA: ${{ inputs.base-sha }}
         REPOSITORY: ${{ inputs.repository }}
         GH_TOKEN: ${{ inputs.token }}
       run: bash "$GITHUB_ACTION_PATH/find-caller-config.sh"
+
+    - name: Resolve effective zizmor config
+      id: resolve
+      if: ${{ inputs.standards-checkout != '' || inputs.caller-config != '' }}
+      shell: bash
+      env:
+        CALLER_CONFIG: ${{ inputs.caller-config || steps.config.outputs.file }}
+        LOCAL_OVERLAY: ${{ inputs.local-overlay || steps.config.outputs.local-overlay }}
+        STANDARDS_CHECKOUT: ${{ inputs.standards-checkout }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-effective-config.sh"

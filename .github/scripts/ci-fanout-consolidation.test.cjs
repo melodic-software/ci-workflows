@@ -42,8 +42,7 @@ function normalizeExpression(text) {
 
 const CONTRACT_ONLY_PREDICATE =
   "github.event.pull_request.head.repo.full_name == github.repository && " +
-  '(contains(fromJSON(\'["labeled","unlabeled"]\'), github.event.action) || ' +
-  "(github.event.action == 'edited' && !github.event.changes.base))";
+  "contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))";
 const CONTRACT_ONLY_GATE = `!(${CONTRACT_ONLY_PREDICATE})`;
 
 test("pr-require-checks.yml branches the concurrency group on the contract-only predicate", () => {
@@ -78,11 +77,26 @@ test("the contract-only predicate excludes forks and base changes", () => {
       "github.event.pull_request.head.repo.full_name == github.repository &&",
     ),
   );
-  assert.ok(
-    CONTRACT_ONLY_PREDICATE.includes(
-      "github.event.action == 'edited' && !github.event.changes.base",
-    ),
+  const evalFor = (action, { fullName = "o/r", changes } = {}) =>
+    evaluate(CONTRACT_ONLY_PREDICATE, {
+      github: {
+        repository: "o/r",
+        event: {
+          action,
+          ...(changes ? { changes } : {}),
+          pull_request: { head: { repo: { full_name: fullName } } },
+        },
+      },
+    });
+  assert.equal(evalFor("labeled"), true);
+  assert.equal(evalFor("unlabeled"), true);
+  assert.equal(evalFor("edited"), true);
+  assert.equal(
+    evalFor("edited", { changes: { base: { ref: { from: "main" } } } }),
+    false,
   );
+  assert.equal(evalFor("labeled", { fullName: "fork/r" }), false);
+  assert.equal(evalFor("synchronize"), false);
   assert.doesNotMatch(
     ciWorkflow,
     /contains\(fromJSON\('\["edited","labeled","unlabeled"\]'\)/u,
@@ -155,7 +169,9 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   );
   const contexts = {
     ...mergeGroupContext,
-    needs: { "detect-changes": { outputs: { results: relevant } } },
+    needs: {
+      "detect-changes": { outputs: { results: relevant, skipped: "" } },
+    },
   };
   const gated = [];
   for (const name of [...needs, "ci-status"]) {
@@ -198,7 +214,16 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml uses job-level concurrency and calls canonical review workflow at @main", () => {
+test("on-pull-request-review.yml uses job-level concurrency and delegates trigger gating to resolve-pr-review-trigger", async () => {
+  const { pathToFileURL } = require("node:url");
+  const { evaluateReviewTrigger } = await import(
+    pathToFileURL(
+      path.join(
+        repositoryRoot,
+        ".github/actions/resolve-pr-review-trigger/resolve.mjs",
+      ),
+    ).href
+  );
   const reviewWorkflow = parseWorkflow(
     fs.readFileSync(
       path.join(
@@ -218,7 +243,10 @@ test("on-pull-request-review.yml uses job-level concurrency and calls canonical 
     reviewJob.uses,
     "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
   );
-  assert.equal(reviewJob.with?.["config-path"], "automation.json");
+  assert.match(
+    String(reviewJob.with?.["options-json"] ?? ""),
+    /"config-path":"automation\.json"/u,
+  );
   assert.equal(
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
     "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
@@ -229,66 +257,111 @@ test("on-pull-request-review.yml uses job-level concurrency and calls canonical 
     reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
     false,
   );
-  assert.ok(reviewWorkflow.jobs?.["resolve-dispatch-head"]);
+  const resolveJob = reviewWorkflow.jobs?.["resolve-dispatch-head"];
+  assert.ok(resolveJob);
+  assert.equal(
+    resolveJob.steps?.[0]?.uses,
+    "$/" + ".github/actions/resolve-pr-review-trigger",
+  );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ inputs['head-sha'] || needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-dispatch-head.outputs.head-sha }}`,
   );
-  assert.match(
-    String(reviewJob.if),
-    /\(github\.event\.action != 'edited' \|\| github\.event\.changes\.base\)/u,
+  assert.equal(
+    reviewJob.if,
+    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
   );
-  const evalIf = String(reviewJob.if).replaceAll(
-    "github.event.pull_request.labels.*.name",
-    "github.event.pull_request.labelNames",
-  );
-  const prEditedCtx = (changes) => ({
-    github: {
-      event_name: "pull_request",
+
+  const prEdited = (changes) =>
+    evaluateReviewTrigger({
+      eventName: "pull_request",
       ref: "refs/heads/feat",
       repository: "melodic-software/ci-workflows",
-      repository_id: 1,
-      run_id: 99,
-      event: {
+      repositoryId: "1",
+      payload: {
         action: "edited",
         changes,
-        sender: { id: 101 },
+        sender: { login: "kyle-sexton" },
         pull_request: {
+          number: 42,
           draft: false,
-          labelNames: [],
-          user: { login: "kyle-sexton", id: 101 },
+          labels: [],
+          user: { login: "kyle-sexton" },
           head: {
             ref: "feat",
+            sha: "a".repeat(40),
             repo: { full_name: "melodic-software/ci-workflows", id: 1 },
           },
         },
       },
-    },
-    vars: {
-      AUTOMATION_LANES_ENABLED: "true",
-      AUTOMATION_LANES_REPO_ENABLED: "true",
-    },
-    needs: { "verify-trigger": { result: "skipped" } },
-  });
-  assert.equal(Boolean(evaluate(evalIf, prEditedCtx({}))), false);
+    });
+  assert.equal(prEdited({}).proceed, false);
+  assert.equal(prEdited({ base: { ref: { from: "main" } } }).proceed, true);
+
   assert.equal(
-    Boolean(evaluate(evalIf, prEditedCtx({ base: { ref: { from: "main" } } }))),
+    evaluateReviewTrigger({
+      eventName: "pull_request",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        sender: { login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { login: "dependabot[bot]" },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
+    false,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "pull_request_target",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        sender: { login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { login: "dependabot[bot]" },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
     true,
   );
-  const dispatchCtx = (resolveResult) => ({
-    github: { event_name: "workflow_dispatch", ref: "refs/heads/main" },
-    vars: {
-      AUTOMATION_LANES_ENABLED: "true",
-      AUTOMATION_LANES_REPO_ENABLED: "true",
-    },
-    needs: {
-      "verify-trigger": { result: "success", outputs: { proceed: "true" } },
-      "resolve-dispatch-head": { result: resolveResult },
-    },
-  });
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("success"))), true);
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("skipped"))), true);
-  assert.equal(Boolean(evaluate(evalIf, dispatchCtx("failure"))), false);
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/main",
+      verifyProceed: "true",
+      inputPrNumber: "99",
+    }).needsHeadLookup,
+    true,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "workflow_dispatch",
+      ref: "refs/heads/main",
+      verifyProceed: "false",
+      inputPrNumber: "99",
+    }).proceed,
+    false,
+  );
 });
 
 test("every job except ci-status carries the contract-only gate", () => {
@@ -390,7 +463,10 @@ test("the ci-status job runs the report-ci-status composite from this commit", (
     ciStatusJob,
     /pr-require-checks\/(?:check-contract|aggregate-results)/u,
   );
-  assert.match(ciStatusJob, /^ {10}treat-skipped-as: pass$/mu);
+  assert.match(
+    ciStatusJob,
+    /^ {10}options-json: '.*"treat-skipped-as":"pass".*'$/mu,
+  );
   const reportStep =
     /^ {6}- name: (?<name>.+)\n {8}id: (?<id>[a-z-]+)\n {8}uses: \$\/\.github\/actions\/pr-require-checks\/report-ci-status$/mu.exec(
       ciStatusJob,
@@ -420,8 +496,8 @@ test("the ci-status job runs the report-ci-status composite from this commit", (
     "ci-status has no timeout-minutes",
   );
   const holdSeconds = Number(
-    /^ {10}yield-wait-seconds: '(?<seconds>[1-9]\d*)'$/mu.exec(ciStatusJob)
-      ?.groups?.seconds,
+    /"yield-wait-seconds":"(?<seconds>[1-9]\d*)"/u.exec(ciStatusJob)?.groups
+      ?.seconds,
   );
   assert.ok(
     Number.isInteger(holdSeconds),
@@ -466,19 +542,22 @@ test("the report-ci-status composite runs the contract, then the draft policy, t
   }
   const aggregateStep = compositeStep("aggregate-results");
   assert.match(aggregateStep, /^ {6}if: \$\{\{ !cancelled\(\) \}\}$/mu);
-  assert.match(aggregateStep, /^ {8}yield-to-full-run: 'true'$/mu);
-  assert.match(aggregateStep, /^ {8}carry-forward-wait-seconds: '0'$/mu);
   assert.match(
-    ciStatusComposite,
-    /^ {2}rerun-contract-only-siblings:\n(?: {4}.*\n)*? {4}default: 'true'$/mu,
+    aggregateStep,
+    /^ {8}options-json: \$\{\{ steps\.aggregate-options\.outputs\.options-json \}\}$/mu,
   );
-  assert.match(
-    ciStatusComposite,
-    /^ {2}treat-skipped-as:\n(?: {4}.*\n)*? {4}default: fail$/mu,
+  const buildOptionsStep = compositeSteps.find((step) =>
+    step.includes("build-aggregate-options.sh"),
   );
+  assert.ok(buildOptionsStep !== undefined);
+  assert.match(buildOptionsStep, /^ {6}if: \$\{\{ !cancelled\(\) \}\}$/mu);
   assert.match(
     ciStatusComposite,
     /^ {2}draft:\n(?: {4}.*\n)*? {4}default: allow$/mu,
+  );
+  assert.match(
+    ciStatusComposite,
+    /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: '\{\}'$/mu,
   );
 });
 
@@ -489,45 +568,105 @@ test("the report-ci-status composite's contract-only copies match the aggregatio
     normalizeExpression(foldedValue(draftStep, "CONTRACT_ONLY")),
     normalizeExpression(CONTRACT_ONLY_PREDICATE),
   );
-  const hold = normalizeExpression(
-    foldedValue(compositeStep("aggregate-results"), "yield-wait-seconds"),
+  const buildOptionsStep = compositeSteps.find((step) =>
+    step.includes("build-aggregate-options.sh"),
   );
-  assert.ok(
-    hold.includes(`(${normalizeExpression(CONTRACT_ONLY_PREDICATE)})`),
-    `the hold drop does not use the contract-only predicate: ${hold}`,
+  assert.ok(buildOptionsStep !== undefined);
+  assert.equal(
+    normalizeExpression(foldedValue(buildOptionsStep, "CONTRACT_ONLY")),
+    normalizeExpression(CONTRACT_ONLY_PREDICATE),
   );
 });
 
+function runBuildAggregateOptions({
+  contractOnly,
+  jobStatus = "success",
+  contract,
+  draft,
+  readAt = "2026-11-19T12:00:00Z",
+  yieldWait = "420",
+  rerunSiblings = "true",
+  stepName = "Aggregate lane results",
+  aliasJobs = "",
+}) {
+  const dir = makeTemporaryDirectory("report-aggregate-opts-");
+  const out = path.join(dir, "github-output");
+  fs.writeFileSync(out, "");
+  const script = path.join(
+    repositoryRoot,
+    ".github",
+    "actions",
+    "pr-require-checks",
+    "report-ci-status",
+    "build-aggregate-options.sh",
+  );
+  execFileSync("bash", [script], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: out,
+      AGGREGATE_BASE_JSON: JSON.stringify({
+        "rerun-contract-only-siblings": rerunSiblings,
+        "yield-wait-seconds": yieldWait,
+        "step-name": stepName,
+        "alias-jobs": aliasJobs,
+      }),
+      CONTRACT_ONLY: String(contractOnly),
+      JOB_STATUS: jobStatus,
+      CONTRACT_OUTCOME: contract,
+      DRAFT_OUTCOME: draft,
+      CONTRACT_READ_AT: readAt,
+    },
+    encoding: "utf8",
+  });
+  const line = fs
+    .readFileSync(out, "utf8")
+    .split("\n")
+    .find((entry) => entry.startsWith("options-json="));
+  assert.ok(line, "build-aggregate-options.sh must emit options-json");
+  return JSON.parse(line.slice("options-json=".length));
+}
+
 test("the report-ci-status composite passes alias-jobs to the aggregation", () => {
-  assert.match(
-    ciStatusComposite,
-    /^ {2}alias-jobs:\n(?: {4}.*\n)*? {4}default: ''$/mu,
+  const resolveStep = compositeSteps.find((step) =>
+    step.includes("resolve-options.sh"),
   );
+  assert.ok(resolveStep !== undefined);
   assert.match(
-    compositeStep("aggregate-results"),
-    /^ {8}alias-jobs: \$\{\{ inputs\.alias-jobs \}\}$/mu,
+    resolveStep,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
   );
+  const built = runBuildAggregateOptions({
+    contractOnly: false,
+    contract: "success",
+    draft: "success",
+    aliasJobs: "Legacy Gate\nExtra Gate",
+  });
+  assert.equal(built["alias-jobs"], "Legacy Gate\nExtra Gate");
+  assert.equal(built["yield-to-full-run"], "true");
+  assert.equal(built["carry-forward-wait-seconds"], "0");
 });
 
 test("the report-ci-status composite drops the hold only on a failed contract-only run", () => {
-  const hold = foldedValue(
-    compositeStep("aggregate-results"),
-    "yield-wait-seconds",
+  const buildOptionsStep = compositeSteps.find((step) =>
+    step.includes("build-aggregate-options.sh"),
   );
+  const contractOnlyExpr = foldedValue(buildOptionsStep, "CONTRACT_ONLY");
   const event = (action) => ({
     action,
     pull_request: { head: { repo: { full_name: "o/r" } } },
   });
-  const holdFor = ({ action, jobStatus = "success", contract, draft }) =>
-    evaluate(hold, {
+  const holdFor = ({ action, jobStatus = "success", contract, draft }) => {
+    const isContractOnly = evaluate(contractOnlyExpr, {
       github: { repository: "o/r", event: event(action) },
-      job: { status: jobStatus },
-      steps: {
-        contract: { outcome: contract },
-        draft: { outcome: draft },
-      },
-      inputs: { "yield-wait-seconds": "420" },
     });
+    return runBuildAggregateOptions({
+      contractOnly: isContractOnly,
+      jobStatus,
+      contract,
+      draft,
+      yieldWait: "420",
+    })["yield-wait-seconds"];
+  };
   assert.equal(
     holdFor({ action: "labeled", contract: "failure", draft: "skipped" }),
     "0",
@@ -556,10 +695,13 @@ test("the report-ci-status composite drops the hold only on a failed contract-on
 });
 
 test("the report-ci-status composite limits sibling re-runs to after a failed contract read", () => {
-  const aggregateStep = compositeStep("aggregate-results");
+  const resolveStep = compositeSteps.find((step) =>
+    step.includes("resolve-options.sh"),
+  );
+  assert.ok(resolveStep !== undefined);
   assert.match(
-    aggregateStep,
-    /^ {8}rerun-contract-only-siblings: \$\{\{ inputs\.rerun-contract-only-siblings \}\}$/mu,
+    resolveStep,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
   );
   const readStep = compositeSteps.find((step) =>
     /^ {6}id: contract-read$/mu.test(step),
@@ -571,14 +713,13 @@ test("the report-ci-status composite limits sibling re-runs to after a failed co
       ciStatusComposite.indexOf("id: contract\n"),
     "the read time is recorded after the contract step",
   );
-  const createdAfter = foldedValue(aggregateStep, "rerun-created-after");
   const createdAfterFor = (contract) =>
-    evaluate(createdAfter, {
-      steps: {
-        contract: { outcome: contract },
-        "contract-read": { outputs: { at: "2026-11-19T12:00:00Z" } },
-      },
-    });
+    runBuildAggregateOptions({
+      contractOnly: false,
+      contract,
+      draft: "success",
+      readAt: "2026-11-19T12:00:00Z",
+    })["rerun-created-after"];
   assert.equal(
     createdAfterFor("failure"),
     "2026-11-19T12:00:00Z",
@@ -607,9 +748,11 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04$/mu);
-  assert.match(checksJob, /^ {6}config-path: automation\.json$/mu);
-  assert.match(checksJob, /^ {6}comment-lint: true$/mu);
-  assert.match(checksJob, /^ {6}biome: false$/mu);
+  const automationConfig = JSON.parse(
+    fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
+  );
+  assert.equal(automationConfig.checks?.runChecks?.commentLint, true);
+  assert.equal(automationConfig.checks?.runChecks?.biome, false);
 
   for (const job of [
     "hygiene",
@@ -661,10 +804,20 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     (Array.isArray(steps) ? steps : []).flatMap((step) =>
       Array.isArray(step?.parallel) ? flattenSteps(step.parallel) : [step],
     );
-  const parsedCiWorkflow = parseWorkflow(ciWorkflow);
-  const allSteps = Object.values(parsedCiWorkflow.jobs ?? {}).flatMap((job) =>
-    flattenSteps(job?.steps),
+  const testContractsWorkflow = fs.readFileSync(
+    path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
+    "utf8",
   );
+  const parsedCiWorkflow = parseWorkflow(ciWorkflow);
+  const parsedTestContracts = parseWorkflow(testContractsWorkflow);
+  assert.equal(
+    parsedCiWorkflow.jobs?.["test-contracts"]?.uses,
+    "$/" + ".github/workflows/_pr-test-contracts.yml",
+  );
+  const allSteps = [
+    ...Object.values(parsedCiWorkflow.jobs ?? {}),
+    ...Object.values(parsedTestContracts.jobs ?? {}),
+  ].flatMap((job) => flattenSteps(job?.steps));
   assert.ok(
     allSteps.some(
       (step) =>
@@ -672,7 +825,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
         step.run.trim() ===
           "bash .github/actions/check-comment-markers/superset-test.sh",
     ),
-    "pr-require-checks.yml must run check-comment-markers/superset-test.sh as a job step",
+    "pr-require-checks.yml (via _pr-test-contracts.yml) must run check-comment-markers/superset-test.sh as a job step",
   );
 });
 
@@ -740,8 +893,16 @@ test("root CI runs this repository's own test suite in a gating lane", () => {
     "pr-require-checks.yml must declare the test-execution lane before the zizmor lane",
   );
   const lane = ciWorkflow.slice(laneStart, laneEnd);
-  assert.match(lane, /node --test \.github\/scripts\/\*\.test\.cjs/u);
-  assert.match(lane, /bash \.github\/scripts\/osv-scan-guard\.test\.sh/u);
+  assert.match(lane, /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u);
+  const childWorkflow = fs.readFileSync(
+    path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
+    "utf8",
+  );
+  assert.match(childWorkflow, /node --test \.github\/scripts\/\*\.test\.cjs/u);
+  assert.match(
+    childWorkflow,
+    /bash \.github\/scripts\/osv-scan-guard\.test\.sh/u,
+  );
   assert.match(ciWorkflow, /needs: \[[^\]]*test-contracts[^\]]*\]/u);
   assert.match(
     ciWorkflow,
@@ -749,7 +910,7 @@ test("root CI runs this repository's own test suite in a gating lane", () => {
     "the lane's path filter must admit a .github/scripts change",
   );
   assert.match(
-    ciWorkflow,
+    childWorkflow,
     /- name: Check shell formatting\n {8}uses: \S+\/\.github\/actions\/shfmt\n {6}- /u,
     "shfmt must take no paths input, so its tracked-file discovery covers .github/scripts",
   );

@@ -14,18 +14,24 @@ const action = fs.readFileSync(
   "utf8",
 );
 
-const modeScript = (() => {
-  const step = action
-    .split(/^ {4}- name: /mu)
-    .find((s) => /^ {6}id: mode$/mu.test(s));
-  assert.ok(step, "mode step not found");
-  const body = step.split(/^ {6}run: \|\n/mu)[1];
-  return body
-    .split("\n")
-    .filter((line) => line === "" || line.startsWith("        "))
-    .map((line) => line.slice(8))
-    .join("\n");
-})();
+const modeScriptPath = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "check-managed-files",
+  "select-mode.sh",
+);
+const modeScript = fs.readFileSync(modeScriptPath, "utf8");
+
+test("the mode step delegates to select-mode.sh", () => {
+  const { steps } = parseWorkflow(action).runs;
+  const modeStep = steps.find((s) => s.id === "mode");
+  assert.ok(modeStep, "mode step not found");
+  assert.equal(
+    modeStep.run.trim(),
+    'bash "$GITHUB_ACTION_PATH/select-mode.sh"',
+  );
+});
 
 const SYNC_PR = {
   PR_AUTHOR: "melodic-standards-sync[bot]",
@@ -34,11 +40,11 @@ const SYNC_PR = {
   PR_BASE_REPO: "melodic-software/claude-code-plugins",
 };
 
-function mode(overrides) {
+function modeOutputs(overrides) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-mode-"));
   const output = path.join(dir, "out");
   try {
-    execFileSync("bash", ["-c", modeScript], {
+    execFileSync("bash", [modeScriptPath], {
       env: {
         ...process.env,
         GITHUB_EVENT_NAME: "pull_request",
@@ -48,10 +54,21 @@ function mode(overrides) {
       },
       stdio: "pipe",
     });
-    return fs.readFileSync(output, "utf8").trim();
+    return Object.fromEntries(
+      fs
+        .readFileSync(output, "utf8")
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.split(/=(.*)/su).slice(0, 2)),
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function mode(overrides) {
+  return `mode=${modeOutputs(overrides).mode}`;
 }
 
 test("a PR meeting all three sync conditions is verified, not skipped", () => {
@@ -191,7 +208,7 @@ test("verification steps run only in sync mode and no step skips it", () => {
   );
   assert.equal(
     gate("List the pull request's changed files"),
-    "(steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit' && github.event_name == 'pull_request' && inputs.repository == github.repository && inputs.base-ref == github.event.pull_request.base.sha && inputs.head-ref == github.event.pull_request.head.sha",
+    "(steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit' && steps.mode.outputs.can-list-files == 'true'",
   );
   assert.equal(
     gate("Map the merge group to its pull requests"),
@@ -251,6 +268,39 @@ test("the action checks out the repository under check, in full, before the merg
         },
       ],
     ],
+  );
+});
+
+test("select-mode.sh enables API file listing only for same-repo matching PR refs", () => {
+  const baseEnv = {
+    GITHUB_EVENT_NAME: "pull_request",
+    INPUT_REPOSITORY: "melodic-software/ci-workflows",
+    EVENT_REPOSITORY: "melodic-software/ci-workflows",
+    INPUT_BASE_REF: "aaa",
+    PR_BASE_SHA: "aaa",
+    INPUT_HEAD_REF: "bbb",
+    PR_HEAD_SHA: "bbb",
+  };
+  assert.equal(modeOutputs(baseEnv)["can-list-files"], "true");
+  assert.equal(
+    modeOutputs({ ...baseEnv, GITHUB_EVENT_NAME: "merge_group" })[
+      "can-list-files"
+    ],
+    "false",
+  );
+  assert.equal(
+    modeOutputs({ ...baseEnv, INPUT_REPOSITORY: "other/repo" })[
+      "can-list-files"
+    ],
+    "false",
+  );
+  assert.equal(
+    modeOutputs({ ...baseEnv, INPUT_BASE_REF: "ccc" })["can-list-files"],
+    "false",
+  );
+  assert.equal(
+    modeOutputs({ ...baseEnv, INPUT_HEAD_REF: "ddd" })["can-list-files"],
+    "false",
   );
 });
 

@@ -27,19 +27,13 @@ inputs:
       `merge_group` event, which reads the queued pull request's number from
       the group's head ref instead.
     default: ${{ github.event.pull_request.number }}
-  types:
+  exempt-authors:
     description: >-
-      Comma-separated allowed Conventional Commits types. The default is the
-      twelve types melodic-software/standards
-      `components/pr-convention-policy/policy.json` declares: the eleven spec
-      defaults plus `security`.
-    default: build,chore,ci,docs,feat,fix,perf,refactor,revert,security,style,test
-  require-scope:
-    description: Require a scope to always be present in the title (`true`/`false`).
-    default: 'false'
-  do-not-merge-label:
-    description: Label whose presence blocks the merge.
-    default: do-not-merge
+      Comma-separated exact PR-author logins that skip the issue-linkage check
+      (e.g. `dependabot[bot]`). Matched by exact equality against the PR author
+      login — never a `*[bot]` pattern, so an unknown future bot is not silently
+      skipped. Fail-closed: the default empty string exempts no one.
+    default: ''
   enforce-hold-label:
     description: >-
       `true` to fail the step while the pull request carries `hold-label`, read
@@ -49,71 +43,19 @@ inputs:
       request is read in the same request, since a passing group merges them
       all. A label that cannot be read, after the read's resends, fails the
       step with `hold-label-unreadable`; a re-run reads it again, which clears
-      a transient failure. A failure that repeats on every read (a token that
-      cannot read the merge queue, a server that rejects `mergeQueue`, or a
-      queue of more than 100 entries or an entry with more than 100 labels)
-      fails every merge group until the input is turned off. Off by default.
+      a transient failure. Off by default.
     default: 'false'
-  hold-label:
-    description: Label whose presence holds the merge while `enforce-hold-label` is on.
-    default: needs-human
-  exempt-authors:
+  options-json:
     description: >-
-      Comma-separated exact PR-author logins that skip the issue-linkage check
-      (e.g. `dependabot[bot]`). Matched by exact equality against the PR author
-      login — never a `*[bot]` pattern, so an unknown future bot is not silently
-      skipped. Fail-closed: the default empty string exempts no one.
-    default: ''
-  linkage-label:
-    description: >-
-      Label added while the body fails the issue-linkage contract and removed
-      once it passes.
-    default: needs-issue-linkage
-  linkage-mode:
-    description: >-
-      `advisory` (default) warns, upserts one marker comment, adds the label, and
-      exits 0. `enforce` fails the step instead, so a repository can opt back in
-      to a hard gate without a composite change.
-    default: advisory
-  issue-ref-pattern:
-    description: >-
-      POSIX extended regex for the issue reference that follows a closing
-      keyword (`Closes <ref>`) or a `Refs:`/`Relates to:` marker. Matched
-      case-insensitively: the body and the pattern are both lowercased first.
-      The default is GitHub's grammar, `#N` with an optional `OWNER/REPO`
-      prefix. A repository whose work items live in another tracker sets its
-      own id grammar, e.g. `[a-z][a-z0-9]*-[0-9]+` for `Closes ENG-123`. Empty
-      means the default; a pattern that matches the empty string is rejected.
-    default: '([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
-  pr-template-path:
-    description: >-
-      Optional path to a pull-request template whose top-level `##` headings
-      define the required PR body sections. When empty, the step checks
-      standard template paths in the checked-out repository, then the
-      repository's GraphQL `pullRequestTemplates` (including organization
-      `.github` defaults), and finally falls back to `Summary`, `Fix`,
-      `Verification`, `Related`.
-    default: ''
-  rate-limit-wait-seconds:
-    description: >-
-      Ceiling, in seconds, on the time this step spends waiting out GitHub API
-      rate limits, summed over its calls. A 403 or 429 is a rate limit when it
-      carries `retry-after`, `x-ratelimit-remaining: 0`, or a rate-limit
-      message, and so is a GraphQL error of type `RATE_LIMITED`, which
-      GraphQL returns with HTTP 200; the step then waits `retry-after`, else until
-      `x-ratelimit-reset`, else 60 seconds, and retries once. A wait that does
-      not fit in what is left fails the call at once and prints the reset
-      time, and a second rate limit fails it too. A failed pull request read
-      fails the step; the advisory comment and label writes still degrade to a
-      notice. Every 403 or 429, and every GraphQL error, prints its status,
-      message and
-      `x-ratelimit-*`, `retry-after` and `x-accepted-github-permissions`
-      headers. The pull request read is sent up to twice more on a 5xx or a
-      network error, which can add up to 32 seconds; the advisory reads and
-      writes are sent once. Keep this, plus that resend time and the other
-      steps' waits, under the calling job's `timeout-minutes`, and under 3600, the life of a GitHub App installation
-      token. `0` never waits.
-    default: '60'
+      Optional JSON object of policy overrides: `types` (comma-separated
+      Conventional Commits types), `require-scope` (`true`/`false`),
+      `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
+      `needs-human`), `linkage-label` (default `needs-issue-linkage`),
+      `linkage-mode` (`advisory` or `enforce`), `issue-ref-pattern` (POSIX ERE),
+      `pr-template-path`, and `rate-limit-wait-seconds` (`0`-`3600`, default
+      `60`). Also accepts `exempt-authors`, `enforce-hold-label`, `repository`,
+      and `pr-number`.
+    default: '{}'
 
 outputs:
   title:
@@ -144,17 +86,9 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         REPOSITORY: ${{ inputs.repository }}
         PR_NUMBER: ${{ inputs.pr-number }}
-        TYPES: ${{ inputs.types }}
-        REQUIRE_SCOPE: ${{ inputs.require-scope }}
-        DO_NOT_MERGE_LABEL: ${{ inputs.do-not-merge-label }}
         ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
-        HOLD_LABEL: ${{ inputs.hold-label }}
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
-        LINKAGE_LABEL: ${{ inputs.linkage-label }}
-        LINKAGE_MODE: ${{ inputs.linkage-mode }}
-        ISSUE_REF_PATTERN: ${{ inputs.issue-ref-pattern }}
-        PR_TEMPLATE_PATH: ${{ inputs.pr-template-path }}
-        RATE_LIMIT_WAIT_SECONDS: ${{ inputs.rate-limit-wait-seconds }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         EVENT_NAME: ${{ github.event_name }}
         MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -9,6 +9,7 @@ const {
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,
@@ -227,6 +228,19 @@ test("filterUnresolvedThreads marks autoResolvable only for configured bots and 
   );
 });
 
+test("filterUnresolvedThreads never lets the lane close our own bots' threads", () => {
+  const configuredBots = new Set(["github-actions"]);
+  const comment = {
+    author: { __typename: "Bot", login: "github-actions" },
+    body: "workflow notice",
+  };
+  const [thread] = filterUnresolvedThreads(
+    [{ id: "T_1", isResolved: false, comments: { nodes: [comment] } }],
+    { configuredBots, feedbackBots: configuredBots },
+  );
+  assert.equal(thread.autoResolvable, false);
+});
+
 test("selectLatestChangesRequestedReviews keeps only active trusted changes-requested reviews and caps at 5", () => {
   const feedbackBots = new Set(["github-actions"]);
   const findings = selectLatestChangesRequestedReviews(
@@ -345,6 +359,16 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
             nodes: [{ name: "bug" }],
           },
           reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          commits: {
+            nodes: [
+              {
+                commit: {
+                  messageHeadline: "fix(unblock): remediate PR #42 failures",
+                  author: { user: { login: "melodic-automation-lanes[bot]" } },
+                },
+              },
+            ],
+          },
         },
       },
     }),
@@ -451,6 +475,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
 
   const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
   assert.equal(payload.maxRounds, 4);
+  assert.equal(payload.pushedUnblockRounds, 1);
   assert.deepEqual(payload.labels, ["bug"]);
   assert.equal(payload.comments.length, 1);
   assert.equal(payload.failingChecks.length, 3);
@@ -507,6 +532,41 @@ test("collect-unblock-context composite action stays thin, env-bound, and free o
     /\.\.\//u,
     "collect.cjs must not contain parent directory traversals",
   );
+});
+
+test("countPushedRounds counts only commits the automation bots pushed for unblock rounds", () => {
+  const commit = (login, messageHeadline) => ({
+    commit: { messageHeadline, author: { user: login ? { login } : null } },
+  });
+  const bot = "melodic-automation-lanes[bot]";
+  const pushStep = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows/unblock-pull-request.yml"),
+      "utf8",
+    ),
+  ).jobs["push-unblock"].steps.find(({ id }) => id === "push");
+  const headlineFor = (number) =>
+    pushStep.with["commit-headline"].replace(
+      `\${{ inputs.pr-number }}`,
+      String(number),
+    );
+  const headline = headlineFor(42);
+  assert.equal(
+    countPushedRounds(
+      [
+        commit(bot, headline),
+        commit("github-actions", headline),
+        commit(bot, headlineFor(4)),
+        commit(bot, headlineFor(421)),
+        commit(bot, "chore: merge main"),
+        commit("someone", headline),
+        commit(null, headline),
+      ],
+      42,
+    ),
+    2,
+  );
+  assert.equal(countPushedRounds(undefined, 42), 0);
 });
 
 test("collectFailingChecks drops notice annotations and still fetches the job log", async () => {
@@ -590,4 +650,60 @@ test("collectFailingChecks keeps notice annotations from apps other than GitHub 
     headSha: SHA_A,
   });
   assert.deepEqual(check.annotations, [notice]);
+});
+
+test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", async () => {
+  const dir = makeTemporaryDirectory("unblock-opts-");
+  try {
+    const payloadFile = path.join(dir, "eval.json");
+    const github = {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            isDraft: false,
+            isCrossRepository: false,
+            headRefOid: SHA_A,
+            headRefName: "feat/demo",
+            baseRefName: "main",
+            headRepository: { nameWithOwner: "acme/demo" },
+            baseRepository: { nameWithOwner: "acme/demo" },
+            labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+            commits: { nodes: [] },
+            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          },
+        },
+      }),
+      paginate: async () => [],
+      rest: {
+        issues: { listComments: async () => ({ data: [] }) },
+        checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
+        pulls: { listReviews: async () => ({ data: [] }) },
+      },
+    };
+    await collectUnblockContext({
+      github,
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { info: () => {}, setOutput: () => {} },
+      env: {
+        PR_NUMBER: "42",
+        EVAL_PAYLOAD_FILE: payloadFile,
+        OPTIONS_JSON: JSON.stringify({
+          "unblock-enabled": "true",
+          "max-rounds": "5",
+          "pipeline-outcome": "changes-requested",
+          "trigger-event": "workflow_dispatch",
+          "reviewers-trusted-bots": '["coderabbitai"]',
+        }),
+      },
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(payload.unblockEnabled, true);
+    assert.equal(payload.maxRounds, 5);
+    assert.equal(payload.pipelineOutcome, "changes-requested");
+    assert.equal(payload.triggerEvent, "workflow_dispatch");
+    assert.deepEqual(payload.configuredReviewerBots, ["coderabbitai"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

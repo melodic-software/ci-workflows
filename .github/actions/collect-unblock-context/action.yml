@@ -9,29 +9,17 @@ inputs:
   pr-number:
     description: Positive integer pull request number to inspect.
     required: true
-  unblock-enabled:
-    description: "`true` when stages.unblock.enabled is enabled in automation.json."
-    required: false
-    default: "false"
-  reviewers-trusted-bots:
-    description: JSON array of configured trusted reviewer bot logins from automation.json.
-    required: false
-    default: "[]"
-  max-rounds:
-    description: Maximum bounded unblock attempts before escalating to needs-human.
-    required: false
-    default: "3"
-  pipeline-outcome:
-    description: Optional pull-request review outcome (`pass`, `fail`, `hold`, or empty to infer).
-    required: false
-    default: ""
-  trigger-event:
-    description: Optional originating event label (`workflow_run`, `pull_request_review`, or `workflow_dispatch`).
-    required: false
-    default: ""
   eval-payload-file:
     description: Filesystem path where the collected unblock evaluation JSON payload is written.
     required: true
+  options-json:
+    description: >-
+      Optional JSON object carrying `unblock-enabled`, `reviewers-trusted-bots`,
+      `max-rounds`, `pipeline-outcome`, `trigger-event`, `failed-run-id`,
+      `failed-head-sha`, `merge-group-base-sha`, `stale-base-sync`, and
+      `conflict-action`.
+    required: false
+    default: "{}"
   github-token:
     description: Optional GitHub token used for API reads (defaults to github.token).
     required: false
@@ -57,12 +45,8 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         PR_NUMBER: ${{ inputs.pr-number }}
-        UNBLOCK_ENABLED: ${{ inputs.unblock-enabled }}
-        REVIEWERS_TRUSTED_BOTS: ${{ inputs.reviewers-trusted-bots }}
-        MAX_ROUNDS: ${{ inputs.max-rounds }}
-        INPUT_PIPELINE_OUTCOME: ${{ inputs.pipeline-outcome }}
-        TRIGGER_EVENT: ${{ inputs.trigger-event }}
         EVAL_PAYLOAD_FILE: ${{ inputs.eval-payload-file }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |

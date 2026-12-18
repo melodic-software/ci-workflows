@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+# shellcheck source=../download-standards/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
+CONFIG="$(standards_config "${CONFIG:-.editorconfig-checker.json}" .editorconfig-checker.json .editorconfig-checker.json)"
+args=(-config "$CONFIG")
+EXCLUDE="${EXCLUDE:-}"
+FORMAT="${FORMAT:-}"
+PATHS="${PATHS:-}"
+if [[ -n "${EXCLUDE// /}" ]]; then
+  args+=(-exclude "$EXCLUDE")
+fi
+if [[ -n "${FORMAT// /}" ]]; then
+  args+=(-format "$FORMAT")
+fi
+paths=()
+read -r -d '' -a paths <<<"$PATHS" || true
+editorconfig-checker "${args[@]}" "${paths[@]}"

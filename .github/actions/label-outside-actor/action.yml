@@ -1,0 +1,34 @@
+name: Label Outside Actor
+description: >-
+  Detect untrusted outside-actor writes on issues, comments, pull requests, and
+  reviews, apply the outside-actor hold label and notice comment, and restore
+  the label if removed by a non-trusted actor.
+
+inputs:
+  standards-path:
+    description: Path to checked-out melodic-software/standards holding components/trusted-actors/trusted-actors.json.
+    required: true
+  label-name:
+    description: Outside-actor hold label name.
+    required: false
+    default: 'security: outside-actor'
+  needs-human-label:
+    description: Human-review hold label applied alongside label-name on pull requests.
+    required: false
+    default: needs-human
+  token:
+    description: GitHub token with issues:write and pull-requests:write.
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Evaluate and flag outside actor activity
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        TRUSTED_ACTORS_PATH: ${{ inputs.standards-path }}/components/trusted-actors/trusted-actors.json
+        OUTSIDE_ACTOR_LABEL: ${{ inputs.label-name }}
+        NEEDS_HUMAN_LABEL: ${{ inputs.needs-human-label }}
+      run: node "$GITHUB_ACTION_PATH/flag.mjs"

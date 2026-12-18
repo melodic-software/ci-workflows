@@ -7,6 +7,7 @@ import type {
   CantFailLanguage,
   CantFailTestFinding,
 } from "./cant-fail-configs.ts";
+import { readCsharpFlow } from "./cant-fail-csharp.ts";
 import {
   advanceFnScope,
   type FnScopeState,
@@ -29,8 +30,12 @@ export { getLanguageProfile, type LanguagePatternProfile };
 
 export interface ExtractedTestBlock {
   readonly line: number;
+  /** Line number of `lines[0]`, when that is not `line`. */
+  readonly bodyLine?: number;
   readonly name: string;
   readonly lines: readonly string[];
+  /** Lines that continue a statement, so they can't end an `if`. */
+  readonly carried?: readonly boolean[];
 }
 
 function makeTestFinding(params: {
@@ -207,12 +212,18 @@ function inspectBodyFlow(params: {
   };
   let allAssertionsConditional = true;
   let assertionSeenCount = 0;
+  let nestedDefIndent: number | null = null;
 
   for (let idx = 0; idx < block.lines.length; idx += 1) {
     const raw = block.lines[idx] ?? "";
-    const lineNo = block.line + idx;
+    const lineNo = (block.bodyLine ?? block.line) + idx;
     const text = profile.language === "js-ts" ? maskJsLiterals(raw) : raw;
-    const insideCallback = fnScope.fnDepths.length > 0;
+    if (profile.language === "python" && !block.carried?.[idx]) {
+      nestedDefIndent = nextNestedDefIndent(raw, nestedDefIndent);
+    }
+    const insideNestedDef =
+      nestedDefIndent !== null && indentOf(raw) > nestedDefIndent;
+    const insideCallback = fnScope.fnDepths.length > 0 || insideNestedDef;
     const masked = profile.language === "go" ? maskJsLiterals(raw) : text;
     if (profile.language === "js-ts" || profile.language === "go") {
       fnScope = advanceFnScope(masked, idx === 0, fnScope, profile.language);
@@ -227,6 +238,7 @@ function inspectBodyFlow(params: {
       profile,
       findings,
     });
+    if (profile.language === "csharp") continue;
     if (
       !insideCallback &&
       assertionSeenCount === 0 &&
@@ -242,20 +254,33 @@ function inspectBodyFlow(params: {
     ) {
       allAssertionsConditional = false;
     }
-    condState = trackConditionalState({
-      raw,
-      masked: text,
-      language: profile.language,
-      startRe: profile.conditionalStartRe,
-      currentDepth: condState.depth,
-      startIndent: condState.startIndent,
-    });
+    if (!block.carried?.[idx]) {
+      condState = trackConditionalState({
+        raw,
+        masked: text,
+        language: profile.language,
+        startRe: profile.conditionalStartRe,
+        currentDepth: condState.depth,
+        startIndent: condState.startIndent,
+      });
+    }
     if (isAssertionLine(text, profile, helperRe)) {
       assertionSeenCount += 1;
       const gated =
         condState.insideConditional ||
         isInlineConditionalAssertion(text, profile, helperRe);
       if (!gated) allAssertionsConditional = false;
+    }
+  }
+  if (profile.language === "csharp") {
+    const flow = readCsharpFlow(block.lines, [
+      profile.assertionSignalRe,
+      profile.mockOnlyRe,
+    ]);
+    assertionSeenCount = flow.assertions;
+    allAssertionsConditional = !flow.alwaysAsserts;
+    if (flow.returnLine !== null) {
+      earlyReturnLine = block.line + flow.returnLine;
     }
   }
 
@@ -270,6 +295,27 @@ function inspectBodyFlow(params: {
     findings,
   });
   return Object.freeze(findings);
+}
+
+/** Python's indent column: a form feed in the indent resets it to zero. */
+function indentOf(line: string): number {
+  const lead = line.slice(0, line.length - line.trimStart().length);
+  return lead.length - lead.lastIndexOf("\f") - 1;
+}
+
+/**
+ * The indent of the outermost `def` a Python test body is inside after `line`,
+ * or null outside one: a `return` there leaves that def, not the test.
+ */
+function nextNestedDefIndent(
+  line: string,
+  current: number | null,
+): number | null {
+  if (line.trim() === "" || line.trimStart().startsWith("#")) return current;
+  const indent = indentOf(line);
+  const inside = current !== null && indent > current ? current : null;
+  if (inside === null && /^\s*(?:async\s+)?def\s/u.test(line)) return indent;
+  return inside;
 }
 
 /**

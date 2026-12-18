@@ -1,0 +1,434 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import {
+  evaluateActionShaPins,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+  evaluatePolicyRatchets,
+} from "./policy-ratchets.ts";
+import {
+  evaluateEnvScripts,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
+} from "./workflow-ast-scanner.ts";
+import { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
+
+test("evaluateEnvScripts flags bash scripts smuggled in env: while allowing benign CHECK_RESULTS blocks", () => {
+  const smuggled = `.github/workflows/demo.yml`;
+  const files = [
+    {
+      path: smuggled,
+      content: `name: Demo
+jobs:
+  run:
+    env:
+      API_BUDGET_SH: |
+        set -euo pipefail
+        retry_call() {
+          echo hi
+        }
+      CHECK_RESULTS: |
+        lint=success
+        test=success
+        build=success
+    steps:
+      - run: echo ok
+`,
+    },
+  ];
+  const findings = evaluateEnvScripts(files, "error");
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, "ban-env-scripts");
+  assert.equal(findings[0]?.name, "API_BUDGET_SH");
+});
+
+test("evaluateWorkflowIfComplexity flags high operator counts and fromJSON inside if:", () => {
+  const files = [
+    {
+      path: ".github/workflows/gate.yml",
+      content: `jobs:
+  dirty:
+    if: >-
+      \${{ a == '1' && b == '2' && c == '3' && d == '4' && e == '5' && contains(fromJSON('["x"]'), f) }}
+  clean:
+    if: needs.gate.outputs.should-run == 'true'
+`,
+    },
+  ];
+  const findings = evaluateWorkflowIfComplexity(files, 4);
+  assert.deepEqual(
+    findings.map((f) => f.rule),
+    ["max-if-operators", "ban-if-fromjson"],
+  );
+});
+
+test("evaluateWorkflowAndActionInputs enforces caps on workflow_call and actions while exempting workflow_dispatch", () => {
+  const files = [
+    {
+      path: ".github/workflows/caller.yml",
+      content: `on:
+  workflow_dispatch:
+    inputs:
+      a: { type: string }
+      b: { type: string }
+      c: { type: string }
+      d: { type: string }
+      e: { type: string }
+      f: { type: string }
+      g: { type: string }
+      h: { type: string }
+  workflow_call:
+    inputs:
+      i1: { type: string }
+      i2: { type: string }
+      i3: { type: string }
+      i4: { type: string }
+      i5: { type: string }
+      i6: { type: string }
+      i7: { type: string }
+      i8: { type: string }
+`,
+    },
+    {
+      path: ".github/actions/big/action.yml",
+      content: `name: Big
+inputs:
+  a: { description: a }
+  b: { description: b }
+  c: { description: c }
+  d: { description: d }
+  e: { description: e }
+  f: { description: f }
+  g: { description: g }
+  h: { description: h }
+runs:
+  using: composite
+  steps: []
+`,
+    },
+  ];
+  const findings = evaluateWorkflowAndActionInputs(files, 7, 7);
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, actual: f.actual })),
+    [
+      { rule: "max-workflow-inputs", actual: 8 },
+      { rule: "max-action-inputs", actual: 8 },
+    ],
+  );
+});
+
+test("evaluateWorkflowComments flags comments and ignores while allowing 40-hex SHA version tags", () => {
+  const files = [
+    {
+      path: ".github/workflows/clean-and-dirty.yml",
+      content: `name: Demo
+# stale prose comment
+jobs:
+  build:
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.base/.github/actions/foo # zizmor: ignore[self-repository]
+`,
+    },
+  ];
+  const findings = evaluateWorkflowComments(files, "error");
+  assert.deepEqual(
+    findings.map((f) => f.line),
+    [2, 7],
+  );
+});
+
+test("evaluateWorkflowLineCount and evaluatePolicyRatchets enforce monotonic workflow guardrails", () => {
+  const wf = `.github/workflows/huge.yml`;
+  const big = Array.from({ length: 12 }, (_, idx) => `k${String(idx)}: v`).join(
+    "\n",
+  );
+  assert.equal(
+    evaluateWorkflowLineCount([{ path: wf, content: big }], 10).length,
+    1,
+  );
+
+  const result = evaluatePolicyRatchets({
+    mode: "enforcing",
+    files: [
+      {
+        path: ".github/workflows/demo.yml",
+        content: `name: Demo\n# comment\njobs:\n  a:\n    if: a && b && c && d && e && f\n    steps:\n      - run: echo ok\n`,
+      },
+    ],
+    ratchets: {
+      maxIfOperators: 4,
+      zeroWorkflowComments: "error",
+    },
+  });
+  assert.equal(result.ok, false);
+  assert.ok(result.blockingFindings.some((f) => f.rule === "max-if-operators"));
+  assert.ok(
+    result.blockingFindings.some((f) => f.rule === "zero-workflow-comments"),
+  );
+});
+
+test("evaluateWorkflowIfComplexity handles sequence-item - if: blocks and plain multiline scalars", () => {
+  const seqIf = {
+    path: ".github/workflows/seq-if.yml",
+    content: `name: Seq
+jobs:
+  build:
+    steps:
+      - if: >-
+          github.ref == 'refs/heads/main'
+        run: echo a && echo b && echo c && fromJSON('[]')
+`,
+  };
+  assert.deepEqual(evaluateWorkflowIfComplexity([seqIf], 1), []);
+
+  const multilinePlain = {
+    path: ".github/workflows/plain-if.yml",
+    content: `name: Plain
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+      && github.event_name == 'push'
+      && contains(fromJSON('["a"]'), 'a')
+    steps:
+      - run: echo ok
+`,
+  };
+  const findings = evaluateWorkflowIfComplexity([multilinePlain], 1);
+  assert.deepEqual(
+    findings.map((f) => f.rule),
+    ["max-if-operators", "ban-if-fromjson"],
+  );
+});
+
+test("ban-if-fromjson flags all fromJSON calls including legacy labeled/unlabeled predicates", () => {
+  const legacyPredicate =
+    "!(github.event.pull_request.head.repo.full_name == github.repository && (contains(fromJSON('[\"labeled\",\"unlabeled\"]'), github.event.action) || (github.event.action == 'edited' && !github.event.changes.base)))";
+  const yaml = [
+    "jobs:",
+    "  run-checks:",
+    `    if: \${{ ${legacyPredicate} }}`,
+    "    runs-on: ubuntu-24.04",
+    "  custom:",
+    `    if: \${{ contains(fromJSON('["foo"]'), github.ref_name) }}`,
+    "    runs-on: ubuntu-24.04",
+  ].join("\n");
+  const findings = evaluateWorkflowIfComplexity(
+    [{ path: ".github/workflows/pr-require-checks.yml", content: yaml }],
+    4,
+  );
+  const fromJsonFindings = findings.filter((f) => f.rule === "ban-if-fromjson");
+  assert.deepEqual(
+    fromJsonFindings.map((f) => f.line),
+    [3, 6],
+  );
+});
+
+test("evaluateWorkflowIfComplexity flags high operator counts and fromJSON across concurrency.group, env, with, and run-name while exempting strategy.matrix", () => {
+  const yaml = [
+    "name: Wide Expressions",
+    `run-name: Run \${{ a && b && c && d && e && f }}`,
+    "concurrency:",
+    "  group: >-",
+    `    on-review-\${{`,
+    "      (a || b || c || d || e) && format('skip-{0}', github.run_id) || github.run_id",
+    "    }}",
+    "  cancel-in-progress: false",
+    "jobs:",
+    "  build:",
+    "    strategy:",
+    "      matrix:",
+    `        target: \${{ fromJSON(needs.plan.outputs.targets) }}`,
+    `    env: { MSG: \${{ a && b && c && d && e && f }} }`,
+    "    steps:",
+    "      - uses: $/.github/actions/demo",
+    "        with:",
+    `          items: \${{ fromJSON(steps.prev.outputs.items) }}`,
+  ].join("\n");
+  const findings = evaluateWorkflowIfComplexity(
+    [{ path: ".github/workflows/wide.yml", content: yaml }],
+    4,
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, name: f.name })),
+    [
+      { rule: "max-if-operators", name: "run-name" },
+      { rule: "max-if-operators", name: "group" },
+      { rule: "max-if-operators", name: "env" },
+      { rule: "ban-if-fromjson", name: "items" },
+    ],
+  );
+});
+
+test("evaluateWorkflowComments catches comments inside run/script blocks while ignoring heredoc bodies and bash length expansions", () => {
+  const yaml = [
+    "name: Block Comments",
+    "jobs:",
+    "  build:",
+    "    steps:",
+    "      - run: |",
+    "          # shellcheck source=/dev/null",
+    "          arr=(a b)",
+    `          echo "\${#arr[@]}"`,
+    "          cat <<'EOF'",
+    "          # markdown heading inside heredoc",
+    "          EOF",
+  ].join("\n");
+  const findings = evaluateWorkflowComments(
+    [{ path: ".github/workflows/block-comments.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => f.line),
+    [6],
+  );
+});
+
+test("evaluateJobTimeouts flags regular jobs without timeout-minutes while exempting reusable workflow calls", () => {
+  const yaml = [
+    "name: Timeouts",
+    "jobs:",
+    "  reusable:",
+    "    uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main",
+    "  missing:",
+    "    runs-on: ubuntu-slim",
+    "    steps:",
+    "      - run: echo hi",
+    "  present:",
+    "    runs-on: ubuntu-slim",
+    "    timeout-minutes: 5",
+    "    steps:",
+    "      - run: echo ok",
+  ].join("\n");
+  const findings = evaluateJobTimeouts(
+    [{ path: ".github/workflows/timeouts.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, name: f.name, line: f.line })),
+    [{ rule: "require-job-timeout", name: "missing", line: 5 }],
+  );
+
+  const fourSpaceYaml = [
+    "name: Four Space",
+    "jobs:",
+    "    four-missing:",
+    "        runs-on: ubuntu-slim",
+    "        steps:",
+    "            - run: echo hi",
+    "    six-present:",
+    "          runs-on: ubuntu-slim",
+    "          timeout-minutes: 5",
+    "          steps:",
+    "              - run: echo ok",
+  ].join("\n");
+  assert.deepEqual(
+    evaluateJobTimeouts(
+      [{ path: ".github/workflows/four-space.yml", content: fourSpaceYaml }],
+      "error",
+    ).map((f) => ({ name: f.name, line: f.line })),
+    [{ name: "four-missing", line: 3 }],
+  );
+});
+
+test("evaluateActionShaPins flags mutable third-party tags while allowing 40-hex SHAs, local refs, and first-party ci-workflows@main", () => {
+  const yaml = [
+    "name: Pins",
+    "jobs:",
+    "  reusable:",
+    "    uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main",
+    "  build:",
+    "    runs-on: ubuntu-slim",
+    "    timeout-minutes: 5",
+    "    steps:",
+    "      - uses: actions/checkout@v7",
+    "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+    "      - uses: melodic-software/ci-workflows/.github/actions/setup-pinned-node@main",
+    "      - uses: $/.github/actions/local-helper",
+    "      - uses: ./.github/actions/local-rel",
+  ].join("\n");
+  const findings = evaluateActionShaPins(
+    [{ path: ".github/workflows/pins.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, name: f.name, line: f.line })),
+    [{ rule: "require-sha-pins", name: "actions/checkout@v7", line: 9 }],
+  );
+});
+
+test("evaluateLegacyGithubJs blocks new legacy JS files under .github/ monotonically while honoring ratchets.mode enforcing", () => {
+  const existing = { path: ".github/scripts/old.mjs", content: "export {};\n" };
+  const added = {
+    path: ".github/scripts/new.cjs",
+    content: "module.exports = {};\n",
+  };
+  const tsFile = {
+    path: ".github/scripts/clean.ts",
+    content: "export const x = 1;\n",
+  };
+
+  assert.deepEqual(
+    evaluateLegacyGithubJs([existing, tsFile], "error").map((f) => f.file),
+    [".github/scripts/old.mjs"],
+  );
+
+  const autoResult = evaluatePolicyRatchets({
+    mode: "auto",
+    files: [existing, added, tsFile],
+    baseFiles: [existing],
+    ratchets: { banLegacyGithubJs: "error" },
+  });
+  assert.equal(autoResult.ok, false);
+  assert.deepEqual(
+    autoResult.blockingFindings.map((f) => f.file),
+    [".github/scripts/new.cjs"],
+  );
+
+  const configEnforcing = evaluatePolicyRatchets({
+    mode: "auto",
+    files: [existing],
+    ratchets: { mode: "enforcing", banLegacyGithubJs: "error" },
+  });
+  assert.equal(configEnforcing.mode, "enforcing");
+  assert.equal(configEnforcing.ok, false);
+});
+
+test("zero-workflow-comments skips standards sync-managed caller workflows while still flagging arbitrary workflows", () => {
+  const managed = {
+    path: ".github/workflows/pr-check-managed-files-hosted.yml",
+    content: [
+      "name: PR Check Managed Files",
+      "",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "permissions:",
+      "  pull-requests: read # managed permission note",
+    ].join("\n"),
+  };
+  const managedLinks = {
+    path: ".github/workflows/maintenance-check-links-online.yml",
+    content: [
+      "name: Maintenance Check Links Online",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "permissions:",
+      "  contents: read # managed permission note",
+    ].join("\n"),
+  };
+  const spoofed = {
+    path: ".github/workflows/custom.yml",
+    content: [
+      "name: Custom",
+      "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.",
+      "jobs: {}",
+    ].join("\n"),
+  };
+  assert.deepEqual(
+    evaluateWorkflowComments([managed, managedLinks], "error"),
+    [],
+  );
+  const findings = evaluateWorkflowComments([spoofed], "error");
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0]?.rule, "zero-workflow-comments");
+});

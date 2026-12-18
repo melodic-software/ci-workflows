@@ -1,0 +1,42 @@
+name: Check Merge Kill Switch
+description: >-
+  Evaluate organization and repository automation kill switches for pull-request
+  merging and record a step summary when automation lanes are disabled.
+
+inputs:
+  org-enabled:
+    description: Value of `vars.AUTOMATION_LANES_ENABLED` (must equal `true`).
+    required: true
+  repo-enabled:
+    description: Value of `vars.AUTOMATION_LANES_REPO_ENABLED` (must equal `true`).
+    required: true
+  pr-number:
+    description: Pull request number included in the disabled step summary.
+    required: true
+
+outputs:
+  enabled:
+    description: "`true` when both organization and repository automation switches are enabled."
+    value: ${{ steps.check.outputs.enabled }}
+  skip-status:
+    description: Skip status (`skipped-automation-off`) when disabled, or empty.
+    value: ${{ steps.check.outputs.skip-status }}
+  skip-reason:
+    description: Skip reason (`automation-lanes-disabled`) when disabled, or empty.
+    value: ${{ steps.check.outputs.skip-reason }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Check automation kill switches
+      id: check
+      shell: bash
+      env:
+        ORG_ON: ${{ inputs.org-enabled }}
+        REPO_ON: ${{ inputs.repo-enabled }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+      run: node "$GITHUB_ACTION_PATH/check.ts"

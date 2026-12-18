@@ -81,6 +81,108 @@ run_case "refuse fails closed on a null live draft field" 1 \
   "draft pull request" 1 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=null
 
+gh_output="$temporary_directory/github-output"
+read_output() {
+  local key="$1"
+  awk -F= -v k="$key" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' "$gh_output"
+}
+
+: >"$gh_output"
+env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+  TREAT_SKIPPED_AS=fail DRAFT=allow EXEMPT_AUTHORS='dependabot[bot]' \
+  ENFORCE_HOLD_LABEL=false RERUN_CONTRACT_ONLY_SIBLINGS=true \
+  YIELD_WAIT_SECONDS=420 STEP_NAME='Aggregate lane results' \
+  ALIAS_JOBS=$'Job A\nJob B' OPTIONS_JSON='{}' \
+  bash "$script_directory/resolve-options.sh"
+got_skipped="$(read_output treat-skipped-as)"
+got_exempt="$(read_output exempt-authors)"
+if [[ "$got_skipped" != fail || "$got_exempt" != 'dependabot[bot]' ]]; then
+  echo "FAIL legacy resolve-options failed"
+  failures=$((failures + 1))
+else
+  echo "ok legacy resolve-options preserves legacy inputs"
+fi
+
+base_json="$(read_output aggregate-base-json)"
+if ! jq -e '."yield-wait-seconds" == "420" and ."alias-jobs" == "Job A\nJob B" and ."step-name" == "Aggregate lane results"' <<<"$base_json" >/dev/null; then
+  echo "FAIL legacy aggregate-base-json mismatch: $base_json"
+  failures=$((failures + 1))
+else
+  echo "ok legacy resolve-options preserves multiline alias-jobs"
+fi
+
+: >"$gh_output"
+env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+  TREAT_SKIPPED_AS=fail DRAFT=allow EXEMPT_AUTHORS='' \
+  ENFORCE_HOLD_LABEL=false RERUN_CONTRACT_ONLY_SIBLINGS=true \
+  YIELD_WAIT_SECONDS=0 STEP_NAME='' ALIAS_JOBS='' \
+  OPTIONS_JSON='{"treat-skipped-as":"pass","draft":"refuse","exempt-authors":"bot[bot]","enforce-hold-label":true,"rerun-contract-only-siblings":false,"yield-wait-seconds":420,"step-name":"Gate","alias-jobs":"Legacy\nGate"}' \
+  bash "$script_directory/resolve-options.sh"
+got_skipped="$(read_output treat-skipped-as)"
+got_draft="$(read_output draft)"
+got_exempt="$(read_output exempt-authors)"
+got_hold="$(read_output enforce-hold-label)"
+if [[ "$got_skipped" != pass || "$got_draft" != refuse || "$got_exempt" != 'bot[bot]' || "$got_hold" != true ]]; then
+  echo "FAIL options-json override failed"
+  failures=$((failures + 1))
+else
+  echo "ok options-json overrides legacy defaults"
+fi
+
+override_base="$(read_output aggregate-base-json)"
+if ! jq -e '."rerun-contract-only-siblings" == "false" and ."yield-wait-seconds" == "420" and ."step-name" == "Gate" and ."alias-jobs" == "Legacy\nGate"' <<<"$override_base" >/dev/null; then
+  echo "FAIL options-json aggregate-base-json mismatch: $override_base"
+  failures=$((failures + 1))
+else
+  echo "ok options-json populates aggregate-base-json"
+fi
+
+: >"$gh_output"
+if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" OPTIONS_JSON='{bad' \
+  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+  echo "FAIL invalid options-json must fail"
+  failures=$((failures + 1))
+else
+  echo "ok invalid options-json fails closed"
+fi
+
+: >"$gh_output"
+if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" OPTIONS_JSON='{"unknown":1}' \
+  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+  echo "FAIL unknown options-json key must fail"
+  failures=$((failures + 1))
+else
+  echo "ok unknown options-json key fails closed"
+fi
+
+: >"$gh_output"
+env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+  AGGREGATE_BASE_JSON="$base_json" CONTRACT_ONLY=true JOB_STATUS=success \
+  CONTRACT_OUTCOME=failure DRAFT_OUTCOME=success \
+  CONTRACT_READ_AT=2026-11-19T12:00:00Z \
+  bash "$script_directory/build-aggregate-options.sh"
+built_failed="$(read_output options-json)"
+if ! jq -e '."yield-wait-seconds" == "0" and ."rerun-created-after" == "2026-11-19T12:00:00Z" and ."yield-to-full-run" == "true" and ."carry-forward-wait-seconds" == "0"' <<<"$built_failed" >/dev/null; then
+  echo "FAIL build-aggregate-options failed contract-only drop: $built_failed"
+  failures=$((failures + 1))
+else
+  echo "ok build-aggregate-options drops hold and sets rerun-created-after on failed contract-only run"
+fi
+
+: >"$gh_output"
+env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+  AGGREGATE_BASE_JSON="$base_json" CONTRACT_ONLY=false JOB_STATUS=success \
+  CONTRACT_OUTCOME=failure DRAFT_OUTCOME=success \
+  CONTRACT_READ_AT=2026-11-19T12:00:00Z \
+  bash "$script_directory/build-aggregate-options.sh"
+built_full="$(read_output options-json)"
+if ! jq -e '."yield-wait-seconds" == "420" and ."rerun-created-after" == "2026-11-19T12:00:00Z"' <<<"$built_full" >/dev/null; then
+  echo "FAIL build-aggregate-options full run hold mismatch: $built_full"
+  failures=$((failures + 1))
+else
+  echo "ok build-aggregate-options keeps hold on full run"
+fi
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures case(s) failed"
   exit 1

@@ -43,15 +43,4 @@ runs:
         STANDARDS_REF: ${{ inputs.standards-ref }}
         CONFIG: ${{ inputs.config }}
         DEPENDABOT: ${{ inputs.dependabot }}
-      run: |
-        set -euo pipefail
-        POLICY="$(bash "$GITHUB_ACTION_PATH/policy.sh")" || exit 2
-
-        dir="$(mktemp -d "${RUNNER_TEMP%/}/check-dependabot-policy.XXXXXXXX")"
-        cp "$GITHUB_ACTION_PATH/package.json" "$GITHUB_ACTION_PATH/package-lock.json" \
-          "$GITHUB_ACTION_PATH/check-dependabot-policy.mjs" \
-          "$GITHUB_ACTION_PATH/policy.schema.json" \
-          "$GITHUB_ACTION_PATH/dependabot-policy.schema.json" "$dir/"
-        npm ci --prefix "$dir" --ignore-scripts --no-audit --no-fund
-        node "$dir/check-dependabot-policy.mjs" --root "$ROOT" --policy "$POLICY" \
-          --config "$CONFIG" --dependabot "$DEPENDABOT"
+      run: node "$GITHUB_ACTION_PATH/run.ts"

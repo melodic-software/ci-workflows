@@ -15,38 +15,10 @@ on:
         description: Optional opaque work item identifier to evaluate for admission.
         type: string
         default: ''
-      targets:
-        description: Optional target paths or packages for filtering eligible work items.
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides (`targets`, `scope`, `command-label`, `max-concurrent`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
-      scope:
-        description: Optional scope hint for filtering eligible work items.
-        type: string
-        default: ''
-      command-label:
-        description: Optional command label context for work admission.
-        type: string
-        default: ''
-      max-concurrent:
-        description: Optional CONWIP ceiling override (`highWater`) as a positive integer string.
-        type: string
-        default: ''
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Lanes token broker `/token` HTTPS URL required on private repositories for PR occupancy reads (omit only on public repositories).
-        type: string
-        default: ''
-      broker-audience:
-        description: Lanes token broker OIDC audience required on private repositories for PR occupancy reads (omit only on public repositories).
-        type: string
-        default: ''
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
+        default: '{}'
     outputs:
       admitted-issue:
         description: Primary admitted work item identifier, or empty when deferred/saturated.
@@ -93,7 +65,7 @@ jobs:
     name: Admit Work Items
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -124,12 +96,21 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"config-path":"automation.json"}'
+          top-level-only-keys: '["issue-number","work-item-id"]'
+
       - name: Resolve work admission configuration
         id: config
         uses: $/.github/actions/run-automation-core
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: work-admission
 
       - name: Derive trace context
@@ -138,18 +119,17 @@ jobs:
         with:
           command: derive-trace-context
           stage: work-admission
-          entity-kind: ${{ (inputs.issue-number || inputs.work-item-id) != '' && 'work-item' || 'repo' }}
-          entity-id: ${{ inputs.issue-number || inputs.work-item-id || github.run_id }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":{0},"entity-id":{1}}}', toJSON(format('{0}{1}', inputs.issue-number, inputs.work-item-id) != '' && 'work-item' || 'repo'), toJSON(inputs.issue-number || inputs.work-item-id || github.run_id)) }}
 
       - name: Mint OIDC admission read token
         id: mint
-        if: ${{ steps.config.outputs.stage-enabled == 'true' && inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ steps.opts.outputs.broker-url }}
+          broker-audience: ${{ steps.opts.outputs.broker-audience }}
           lane: admit-work-items
           activity: admit-work-items
           allow-kill-switch-skip: 'true'
@@ -160,10 +140,10 @@ jobs:
         env:
           EXPLICIT_ISSUE: ${{ inputs.issue-number || inputs.work-item-id }}
           HAS_READ_TOKEN: ${{ steps.mint.outputs.token != '' }}
-          TARGETS: ${{ inputs.targets }}
-          SCOPE: ${{ inputs.scope }}
-          COMMAND_LABEL: ${{ inputs.command-label }}
-          MAX_CONCURRENT: ${{ inputs.max-concurrent }}
+          TARGETS: ${{ steps.opts.outputs.targets }}
+          SCOPE: ${{ steps.opts.outputs.scope }}
+          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
+          MAX_CONCURRENT: ${{ steps.opts.outputs.max-concurrent }}
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           PAYLOAD_FILE: ${{ runner.temp }}/admission-state.json
@@ -177,27 +157,19 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: admit-work-items
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/admission-state.json
 
       - name: Publish work admission telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          core-engine: automation
-          pipeline-name: admit-work-items
-          task-name: work-admission
-          stage: work-admission
-          capability: work-admission
           task-result: ${{ steps.evaluate.outcome == 'failure' && 'failure' || (steps.evaluate.outcome == 'success' && 'success' || 'skipped') }}
           entity-kind: ${{ steps.evaluate.outputs.admitted-issue != '' && 'issue' || 'repo' }}
           entity-id: ${{ steps.evaluate.outputs.admitted-issue || inputs.issue-number || inputs.work-item-id || github.run_id }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          artifact-name: automation-otel-admission-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: admission-${{ github.run_id }}-${{ github.run_attempt }}
-          retention-days: '7'
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"admit-work-items","task-name":"work-admission","stage":"work-admission","capability":"work-admission","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-admission-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('admission-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke admission lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

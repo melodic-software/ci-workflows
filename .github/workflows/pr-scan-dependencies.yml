@@ -1,10 +1,5 @@
 name: PR Scan Dependencies
 
-# Reusable dependency-vulnerability lane. The caller supplies its governed
-# runner selection; the workload itself needs only a Linux X64 worker and no
-# Docker socket. Google's exact native release is checksum- and SLSA-verified
-# before it runs. Findings are advisory by default, while download, provenance,
-# scanner, and result-validation failures always fail closed.
 on:
   workflow_call:
     inputs:
@@ -55,12 +50,7 @@ jobs:
       - name: Run OSV-Scanner
         uses: $/.github/actions/osv-scanner
         with:
-          osv-version: ${{ env.OSV_VERSION }}
-          osv-asset: ${{ env.OSV_ASSET }}
-          osv-sha256: ${{ env.OSV_SHA256 }}
-          osv-provenance-sha256: ${{ env.OSV_PROVENANCE_SHA256 }}
-          slsa-verifier-version: ${{ env.SLSA_VERIFIER_VERSION }}
-          slsa-verifier-sha256: ${{ env.SLSA_VERIFIER_SHA256 }}
+          options-json: '{"osv-version":"${{ env.OSV_VERSION }}","osv-asset":"${{ env.OSV_ASSET }}","osv-sha256":"${{ env.OSV_SHA256 }}","osv-provenance-sha256":"${{ env.OSV_PROVENANCE_SHA256 }}","slsa-verifier-version":"${{ env.SLSA_VERIFIER_VERSION }}","slsa-verifier-sha256":"${{ env.SLSA_VERIFIER_SHA256 }}"}'
           scan-args: ${{ inputs.scan-args }}
           fail-on-vuln: ${{ inputs.fail-on-vuln }}
           allow-no-lockfiles: ${{ inputs.allow-no-lockfiles }}

@@ -1,0 +1,51 @@
+name: Run .NET Mutation
+description: >-
+  Install the pinned dotnet-stryker tool into runner temp, execute diff-scoped
+  .NET mutation tests, append the Markdown report to the step summary, and
+  enforce fail-on-threshold when enabled.
+
+inputs:
+  working-directory:
+    description: Working directory containing the .NET solution or project.
+    required: false
+    default: '.'
+  project:
+    description: Optional target project path passed to `dotnet stryker --project`.
+    required: false
+    default: ''
+  solution:
+    description: Optional solution path passed to `dotnet stryker --solution`.
+    required: false
+    default: ''
+  since-target:
+    description: Git ref for diff-scoped mutation testing (`--since:<ref>`).
+    required: false
+    default: origin/main
+  fail-on-threshold:
+    description: When `true`, fail the step if Stryker exits non-zero.
+    required: false
+    default: 'false'
+  stryker-version:
+    description: Exact pinned `dotnet-stryker` tool version to install.
+    required: false
+    default: 5.2.0
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Install dotnet-stryker and run mutation tests
+      shell: bash
+      env:
+        STRYKER_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        STRYKER_PROJECT: ${{ inputs.project }}
+        STRYKER_SOLUTION: ${{ inputs.solution }}
+        STRYKER_SINCE: ${{ inputs.since-target }}
+        FAIL_ON_THRESHOLD: ${{ inputs.fail-on-threshold }}
+        STRYKER_VERSION: ${{ inputs.stryker-version }}
+        TOOL_DIR: ${{ runner.temp }}/ci-workflows/stryker-tool
+        REPORT_DIR: ${{ runner.temp }}/stryker-output
+      run: node "$GITHUB_ACTION_PATH/run.ts"

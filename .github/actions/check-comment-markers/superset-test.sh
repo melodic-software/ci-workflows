@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=coarse-prefilter.sh
@@ -23,7 +24,7 @@ assert_caught() {
     fail "library did not flag [$desc]: $line"
     return
   fi
-  if ! printf '%s\n' "$line" | grep -qiE "$coarse_re"; then
+  if ! grep -qiE "$coarse_re" <<<"$line"; then
     fail "prefilter dropped a real violation — fail-open [$desc]: $line"
   fi
 }

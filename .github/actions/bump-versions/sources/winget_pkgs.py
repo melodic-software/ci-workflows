@@ -52,7 +52,9 @@ class _WingetMeta:
 
 def _meta(rel: Release) -> _WingetMeta:
     if not isinstance(rel.meta, _WingetMeta):
-        raise BumpError(f"winget-pkgs release {rel.version} is missing its manifest path")
+        raise BumpError(
+            f"winget-pkgs release {rel.version} is missing its manifest path"
+        )
     return rel.meta
 
 
@@ -71,7 +73,9 @@ class WingetState:
 
     throttle: Throttle = field(default_factory=Throttle)
     dates: dict[str, dt.datetime] = field(default_factory=dict)
-    index: tuple[dict[str, dict[str, WingetEntry]], dt.datetime] | BumpError | None = None
+    index: tuple[dict[str, dict[str, WingetEntry]], dt.datetime] | BumpError | None = (
+        None
+    )
     manifests: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
@@ -190,7 +194,9 @@ def load_index(
         )
         return state.index
     if written is None:
-        state.index = BumpError(f"winget source index {WINGET_INDEX} has no lastwritetime")
+        state.index = BumpError(
+            f"winget source index {WINGET_INDEX} has no lastwritetime"
+        )
         return state.index
     for package, version, path, sha in rows:
         versions.setdefault(package, {})[version] = (path, bytes(sha or b"").hex())
@@ -198,7 +204,9 @@ def load_index(
     return state.index
 
 
-def winget_versions(ctx: RunContext) -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
+def winget_versions(
+    ctx: RunContext,
+) -> tuple[dict[str, dict[str, WingetEntry]], dt.datetime]:
     index = load_index(ctx)
     if isinstance(index, BumpError):
         raise index
@@ -306,11 +314,16 @@ def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]
         raise RateLimited(state.throttle.deferred) from exc
     got = hashlib.sha256(data).hexdigest()
     if got != sha:
-        raise BumpError(f"{url} has SHA256 {got}, the source index records {sha or 'none'}")
+        raise BumpError(
+            f"{url} has SHA256 {got}, the source index records {sha or 'none'}"
+        )
     doc: Any = json.loads(
         runtime.run(["yq", "-o=json", ".", "-"], input_text=data.decode("utf-8"))
     )
-    if not isinstance(doc, dict) or doc.get("ManifestType") not in ("merged", "singleton"):
+    if not isinstance(doc, dict) or doc.get("ManifestType") not in (
+        "merged",
+        "singleton",
+    ):
         raise BumpError(f"{url} is not a merged or singleton manifest")
     manifest = cast("dict[str, Any]", doc)
     state.manifests[key] = manifest
@@ -400,7 +413,13 @@ def winget_changes(
     try:
         old, old_publisher = winget_facts(package, current, ctx)
     except BumpError as exc:
-        return [{"field": "Manifest", "old": f"{current} unreadable: {exc}", "new": rel.version}]
+        return [
+            {
+                "field": "Manifest",
+                "old": f"{current} unreadable: {exc}",
+                "new": rel.version,
+            }
+        ]
     common = sorted(set(old) & set(new))
 
     def shown(facts: dict[str, dict[str, str]], field: str) -> str:

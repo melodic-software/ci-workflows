@@ -58,6 +58,26 @@ test("automation-pr-switch-matrix.sh fails closed when METERED_API_KEYS_ENABLED 
   const outMetered = fs.readFileSync(meteredOut, "utf8");
   assert.match(outMetered, /use-metered-api-keys=true/);
   assert.match(outMetered, /code-has-primary-key=true/);
+
+  const repoUnsetOut = path.join(tmpDir, "out-repo-unset.txt");
+  execFileSync(
+    "bash",
+    [path.join(__dirname, "automation-pr-switch-matrix.sh")],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: repoUnsetOut,
+        ORG_ON: "true",
+        REPO_ON: "",
+        CODE_PROV: "claude",
+        SEC_PROV: "claude",
+        SPEC_PROV: "claude",
+      },
+    },
+  );
+  const outRepoUnset = fs.readFileSync(repoUnsetOut, "utf8");
+  assert.match(outRepoUnset, /all-ai-disabled=true/);
+  assert.match(outRepoUnset, /"automationOff":true/);
 });
 
 test("implement-work-item queue fetch wires PAYLOAD_FILE and allocates field-ready and manual work cleanly", async () => {
@@ -246,7 +266,7 @@ test("agent-stage-normalize-outputs.sh emits failure-class and stage telemetry k
 
 test("review-pull-request.yml extracts selected path diffs with xargs -0 git diff instead of unsupported --pathspec-from-file", () => {
   const workflowText = fs.readFileSync(
-    path.join(__dirname, "../workflows/review-pull-request.yml"),
+    path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
     "utf8",
   );
   const workflowDoc = parseWorkflow(workflowText);
@@ -326,8 +346,9 @@ test("review-pull-request.yml extracts selected path diffs with xargs -0 git dif
 
 test("reusable workflows never invoke .github/scripts directly from caller workspace and resolve via GITHUB_ACTION_PATH", () => {
   const wfDir = path.join(__dirname, "../workflows");
+  const repoSelfTestHelpers = new Set(["_pr-test-contracts.yml"]);
   for (const entry of fs.readdirSync(wfDir)) {
-    if (!entry.endsWith(".yml")) continue;
+    if (!entry.endsWith(".yml") || repoSelfTestHelpers.has(entry)) continue;
     const content = fs.readFileSync(path.join(wfDir, entry), "utf8");
     const doc = parseWorkflow(content);
     if (!doc.on?.workflow_call) continue;
@@ -381,11 +402,11 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   assert.ok(adapterStep?.env, "expected adapter step env");
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_SANDBOX,
-    `\${{ inputs.sandbox }}`,
+    `\${{ steps.opts.outputs.sandbox }}`,
   );
   assert.equal(
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
-    `\${{ inputs.block-outside-reads }}`,
+    `\${{ steps.opts.outputs.block-outside-reads }}`,
   );
 
   const stageWf = parseWorkflow(
@@ -400,8 +421,19 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
   const switchStep = stageWf.jobs["resolve-stage"].steps.find(
     (s) => s.id === "switches",
   );
-  assert.equal(cfgStep?.env?.AUTOMATION_PROVIDER, `\${{ inputs.provider }}`);
-  assert.equal(cfgStep?.env?.AUTOMATION_HARNESS, `\${{ inputs.harness }}`);
-  assert.match(String(switchStep?.run), /codex\|codex-cli\|openai/u);
-  assert.match(String(switchStep?.run), /gemini\|gemini-cli\|google/u);
+  assert.equal(
+    cfgStep?.env?.AUTOMATION_PROVIDER,
+    `\${{ steps.opts.outputs.provider }}`,
+  );
+  assert.equal(
+    cfgStep?.env?.AUTOMATION_HARNESS,
+    `\${{ steps.opts.outputs.harness }}`,
+  );
+  assert.equal(switchStep?.uses, "$/.github/actions/check-agent-switches");
+  const switchSource = fs.readFileSync(
+    path.join(__dirname, "../actions/check-agent-switches/evaluate.ts"),
+    "utf8",
+  );
+  assert.match(switchSource, /case "codex":/u);
+  assert.match(switchSource, /case "gemini":/u);
 });

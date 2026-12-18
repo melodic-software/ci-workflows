@@ -4,26 +4,21 @@
  */
 
 export type CheckKind = "check" | "code-review-gate";
+export type CheckSource = "pr" | "merge_group";
 export type CheckState =
-  | "SUCCESS"
-  | "SKIPPED"
-  | "NEUTRAL"
-  | "PENDING"
-  | "FAILURE";
+  "SUCCESS" | "SKIPPED" | "NEUTRAL" | "PENDING" | "FAILURE";
 
 export interface CheckRunIR {
   readonly name: string;
   readonly kind: CheckKind;
   readonly state: CheckState;
   readonly url?: string | undefined;
+  readonly source?: CheckSource | undefined;
 }
 
 export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
 export type ReviewDecision =
-  | "APPROVED"
-  | "REVIEW_REQUIRED"
-  | "CHANGES_REQUESTED"
-  | null;
+  "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
 
 export interface ReviewThreadIR {
   readonly id: string;

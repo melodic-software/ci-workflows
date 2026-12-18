@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  formatGithubOutput,
+  REPO_CODE_CHECKS,
+  resolveRunChecksOptions,
+  STANDARDS_READING_CHECKS,
+} from "./resolve.ts";
+
+const RESOLVE_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "resolve.ts",
+);
+
+function withTempRepo(
+  files: Readonly<Record<string, string>>,
+  fn: (dir: string) => void,
+): void {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-run-checks-"));
+  try {
+    for (const [rel, content] of Object.entries(files)) {
+      const abs = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, content, "utf8");
+    }
+    fn(dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("defaults enable standard checks, keep opt-in checks disabled, and emit static-analysis payload", () => {
+  withTempRepo({}, (dir) => {
+    const out = resolveRunChecksOptions({ rootDir: dir });
+    assert.equal(out.typos, "true");
+    assert.equal(out.gitleaks, "true");
+    assert.equal(out.markdown, "true");
+    assert.equal(out["markdown-globs"], "**/*.md");
+    assert.equal(out["markdown-extra-globs"], "");
+    assert.equal(out["shell-globs"], "");
+    assert.equal(out.yamlfmt, "false");
+    assert.equal(out["check-jsonschema"], "false");
+    assert.equal(out["max-file-lines-strict-ratchet"], "false");
+    assert.equal(out["policy-ratchets-mode"], "auto");
+    assert.equal(out.ty, "true");
+    assert.equal(out.hadolint, "true");
+    assert.equal(out.yamllint, "true");
+    assert.equal(out.tombi, "true");
+    assert.equal(out["needs-standards"], "true");
+    assert.equal(out["repo-code-needs-standards"], "true");
+
+    const osv = JSON.parse(out["osv-scanner-options-json"] ?? "{}") as Record<
+      string,
+      string
+    >;
+    assert.equal(osv.tools, "osv-scanner");
+    assert.equal(osv["osv-scanner-enabled"], "true");
+    assert.equal(osv["biome-enabled"], undefined);
+
+    const sa = JSON.parse(
+      out["repo-code-static-analysis-options-json"] ?? "{}",
+    ) as Record<string, string>;
+    assert.equal(
+      sa.tools,
+      "biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
+    );
+    assert.equal(sa["osv-scanner-enabled"], undefined);
+    assert.equal(sa["ty-enabled"], "true");
+    assert.equal(sa["hadolint-enabled"], "true");
+    assert.equal(sa["yamllint-enabled"], "true");
+    assert.equal(sa["tombi-enabled"], "true");
+    assert.equal(sa["biome-include-plugins"], "true");
+  });
+});
+
+test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
+  withTempRepo(
+    {
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          tools: ["yamlfmt"],
+          ratchets: { mode: "advisory" },
+          staticAnalysis: {
+            mode: "advisory",
+            tools: {
+              ty: { enabled: false, mode: "enforcing" },
+              hadolint: { enabled: false },
+              biome: { includePlugins: false },
+            },
+          },
+          runChecks: {
+            commentLint: false,
+            markdownExtraGlobs: ["docs/extra.md.tmpl"],
+            shellGlobs: ["dot_bashrc", "dot_profile"],
+            shellExtraExcludeCodes: "SC2034",
+            checkJsonschema: true,
+            checkJsonschemaFiles: "automation.json",
+            maxFileLinesMode: "enforcing",
+            tombi: false,
+            yamllintMode: "enforcing",
+          },
+        },
+      }),
+      "custom/automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            typos: false,
+          },
+        },
+      }),
+    },
+    (dir) => {
+      const fromAuto = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(fromAuto["config-path"], "automation.json");
+      assert.equal(fromAuto.traceparent, "");
+      assert.equal(fromAuto.yamlfmt, "true");
+      assert.equal(fromAuto["comment-lint"], "false");
+      assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
+      assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
+      assert.deepEqual(
+        JSON.parse(fromAuto["shellcheck-options-json"] ?? "{}"),
+        {
+          "extra-globs": "dot_bashrc\ndot_profile",
+          "extra-exclude-codes": "SC2034",
+        },
+      );
+      assert.equal(fromAuto["check-jsonschema"], "true");
+      assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
+      assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
+      assert.equal(fromAuto["policy-ratchets-mode"], "advisory");
+      assert.equal(fromAuto.ty, "false");
+      assert.equal(fromAuto["ty-mode"], "enforcing");
+      assert.equal(fromAuto.hadolint, "false");
+      assert.equal(fromAuto.tombi, "false");
+      assert.equal(fromAuto["yamllint-mode"], "enforcing");
+      assert.equal(fromAuto["biome-include-plugins"], "false");
+
+      const fromOptions = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({
+          "comment-lint": true,
+          ty: true,
+          "ty-mode": "advisory",
+          "markdown-globs": "**/*.md custom.mdx",
+          "policy-ratchets-mode": "enforcing",
+          "biome-include-plugins": true,
+          traceparent:
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
+        }),
+      });
+      assert.equal(fromOptions["comment-lint"], "true");
+      assert.equal(fromOptions.ty, "true");
+      assert.equal(fromOptions["ty-mode"], "advisory");
+      assert.equal(fromOptions["markdown-globs"], "**/*.md custom.mdx");
+      assert.equal(fromOptions["policy-ratchets-mode"], "enforcing");
+      assert.equal(fromOptions["max-file-lines-mode"], "enforcing");
+      assert.equal(fromOptions["biome-include-plugins"], "true");
+      assert.equal(
+        fromOptions.traceparent,
+        "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa01a902b7-01",
+      );
+
+      const fromCustomConfig = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({
+          "config-path": "custom/automation.json",
+        }),
+      });
+      assert.equal(fromCustomConfig["config-path"], "custom/automation.json");
+      assert.equal(fromCustomConfig.typos, "false");
+    },
+  );
+});
+
+test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () => {
+  withTempRepo(
+    {
+      ".github/automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          tools: {
+            yamlfmt: true,
+            "golangci-lint": false,
+            "markdownlint-cli2": false,
+            ty: false,
+            tombi: false,
+          },
+        },
+      }),
+    },
+    (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(out.yamlfmt, "true");
+      assert.equal(out.golangci, "false");
+      assert.equal(out.markdown, "false");
+      assert.equal(out.ty, "false");
+      assert.equal(out.tombi, "false");
+    },
+  );
+});
+
+test("each job needs standards exactly when one of its standards-reading checks is on", () => {
+  withTempRepo({}, (dir) => {
+    const allOff: Record<string, boolean> = {};
+    for (const check of STANDARDS_READING_CHECKS) {
+      allOff[check] = false;
+    }
+    const none = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify(allOff),
+    });
+    assert.equal(none["needs-standards"], "false");
+    assert.equal(none["repo-code-needs-standards"], "false");
+
+    for (const check of STANDARDS_READING_CHECKS) {
+      const single = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({ ...allOff, [check]: true }),
+      });
+      const inRepoCodeJob = REPO_CODE_CHECKS.includes(check);
+      assert.equal(single["needs-standards"], String(!inRepoCodeJob), check);
+      assert.equal(
+        single["repo-code-needs-standards"],
+        String(inRepoCodeJob),
+        check,
+      );
+    }
+  });
+});
+
+test("the repository-code checks are markdown, links and every static-analysis tool but the dependency scan", () => {
+  assert.deepEqual(REPO_CODE_CHECKS, [
+    "markdown",
+    "lychee-offline",
+    "biome",
+    "ruff",
+    "golangci",
+    "knip",
+    "vulture",
+    "ast-grep",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi",
+  ]);
+});
+
+test("resolver fails closed on invalid JSON, invalid mode, and secret keys", () => {
+  withTempRepo({}, (dir) => {
+    assert.throws(
+      () => resolveRunChecksOptions({ rootDir: dir, optionsJson: "{bad" }),
+      /options-json must be valid JSON/u,
+    );
+    assert.throws(
+      () =>
+        resolveRunChecksOptions({
+          rootDir: dir,
+          optionsJson: JSON.stringify({ token: "secret" }),
+        }),
+      /Secret input "token"/u,
+    );
+    assert.throws(
+      () =>
+        resolveRunChecksOptions({
+          rootDir: dir,
+          optionsJson: JSON.stringify({ "ty-mode": "bogus" }),
+        }),
+      /must be auto, enforcing, or advisory/u,
+    );
+  });
+});
+
+test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", () => {
+  withTempRepo(
+    {
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            shellGlobs: ["dot_bashrc", "dot_zshrc"],
+            ty: false,
+          },
+        },
+      }),
+    },
+    (dir) => {
+      const outputFile = path.join(dir, "github.out");
+      fs.writeFileSync(outputFile, "", "utf8");
+      execFileSync(process.execPath, [RESOLVE_PATH], {
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_WORKSPACE: dir,
+          GITHUB_OUTPUT: outputFile,
+          CONFIG_PATH: "automation.json",
+          OPTIONS_JSON: JSON.stringify({ hadolint: false }),
+        },
+        encoding: "utf8",
+      });
+      const written = fs.readFileSync(outputFile, "utf8");
+      assert.match(written, /^ty=false$/mu);
+      assert.match(written, /^hadolint=false$/mu);
+      assert.match(
+        written,
+        /^shell-globs<<RUN_CHECKS_EOF\ndot_bashrc\ndot_zshrc\nRUN_CHECKS_EOF$/mu,
+      );
+
+      const escaped = formatGithubOutput({
+        "shell-globs": "RUN_CHECKS_EOF\nsecond",
+      });
+      assert.match(escaped, /^shell-globs<<RUN_CHECKS_EOF_1\n/u);
+    },
+  );
+});

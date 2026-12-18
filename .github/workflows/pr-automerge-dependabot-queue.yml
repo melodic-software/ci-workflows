@@ -1,7 +1,7 @@
 name: PR Automerge Dependabot Queue
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] checks out default_branch only, never downloads artifacts, and verifies Dependabot identity via API
+  workflow_run:
     workflows: ["PR Require Checks"]
     types: [completed]
   schedule:
@@ -15,11 +15,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  preflight:
+  check-preflight:
     name: Check Open Dependabot PRs
     if: >-
-      ${{ (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))
-      || ((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') }}
+      ${{ format('{0}:{1}:{2}:{3}', github.event_name == 'workflow_run', github.event.workflow_run.conclusion == 'success', github.event.workflow_run.head_repository.full_name == github.repository, startsWith(github.event.workflow_run.head_branch, 'dependabot/')) == 'true:true:true:true'
+      || (contains(',schedule,workflow_dispatch,', format(',{0},', github.event_name)) && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -29,33 +29,23 @@ jobs:
     steps:
       - name: Check for open Dependabot pull requests
         id: check
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: $/.github/actions/run-automation-script
         with:
-          script: |
-            const DEPENDABOT_ID = 49699333;
-            const pulls = await github.paginate(github.rest.pulls.list, {
-              ...context.repo,
-              state: 'open',
-              per_page: 100,
-            });
-            const hasOpen = pulls.some((pr) => pr?.user?.id === DEPENDABOT_ID);
-            core.setOutput('has-open-dependabot-prs', String(hasOpen));
+          script: dependabot:check-open-prs
 
   automerge-dependabot-prs:
     name: Automerge Dependabot Prs
-    needs: preflight
-    if: ${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}
+    needs: check-preflight
+    if: ${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     environment:
       name: plugin-release
-      # Secrets only, else each run writes a deployment; incompatible with custom protection rules:
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
       deployment: false
     permissions:
       contents: read
-      pull-requests: read # List the pull requests and their commits; read the merge-queue state.
-      checks: read # Read CI Status on each head; the App holds no checks permission.
+      pull-requests: read
+      checks: read
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -92,15 +82,8 @@ jobs:
           PACKAGE_AUTO_MERGE: "true"
           REVIEW_ONLY_LOCKFILE: .github/actions/check-dependabot-policy/package-lock.json
         with:
-          script: |
-            const path = require("node:path");
-            const actions = path.join(process.env.GITHUB_WORKSPACE, ".github", "actions");
-            const budget = require(path.join(actions, "report-api-budget", "api-budget.cjs"));
-            const app = getOctokit(process.env.APP_TOKEN);
-            budget.watch(github, "github-token");
-            budget.watch(app, "release-app-token");
-            const { runQueue } = require(path.join(actions, "automerge-dependabot", "queue.cjs"));
-            await runQueue({ github, app, context, core, env: process.env });
+          script: >-
+            await require(require("node:path").join(process.env.GITHUB_WORKSPACE, ".github", "actions", "automerge-dependabot", "queue.cjs")).runQueueWithBudget({ github, getOctokit, context, core, env: process.env });
 
       - name: Log the API budget
         if: ${{ always() }}

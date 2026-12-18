@@ -1,4 +1,5 @@
 export {
+  CODEX_ELIGIBLE_FAILURE_CLASSES,
   CODEX_FALLBACK_PROVENANCE,
   type CodexBodyParseResult,
   type CodexCommentAuthor,
@@ -87,6 +88,7 @@ export type {
   CoverageMode,
   DegradationContextInput,
   IndexedPartitionContract,
+  JudgedStageKey,
   PartitionContract,
   PartitionReviewData,
   PartitionValidationResult,

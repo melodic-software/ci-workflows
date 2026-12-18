@@ -4,15 +4,15 @@ description: >-
   request body Markdown file for a target repository.
 
 inputs:
-  lock-advanced:
-    description: "'true' when this sync also advances the target's locked ci-workflows commit."
+  lock-advances:
+    description: >-
+      Space-separated kinds of actions.lock entry this sync also advances:
+      `ci-workflows` for the target's locked ci-workflows commit, `official`
+      for official actions' tag entries; empty for none.
     required: false
-    default: 'false'
+    default: ''
   manifest:
     description: Repository-relative sync manifest path inside .standards-src.
-    required: true
-  pr-body:
-    description: Output path where the rendered pull request body Markdown is written.
     required: true
   refs:
     description: Optional comma- or newline-separated issue references to emit as Refs lines.
@@ -37,9 +37,9 @@ runs:
     - name: Build reviewed sync PR body
       shell: bash
       env:
-        LOCK_ADVANCED: ${{ inputs.lock-advanced }}
+        LOCK_ADVANCES: ${{ inputs.lock-advances }}
         MANIFEST: ${{ inputs.manifest }}
-        PR_BODY: ${{ inputs.pr-body }}
+        PR_BODY: ${{ github.workspace }}/.standards-sync-pr-body.md
         REFS: ${{ inputs.refs }}
         STANDARDS_REF: ${{ inputs.standards-ref }}
         STANDARDS_SHA: ${{ inputs.standards-sha }}

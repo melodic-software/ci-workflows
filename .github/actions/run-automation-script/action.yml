@@ -60,6 +60,12 @@ outputs:
   enabled:
     description: "`true` when the stage or investigation phase is enabled."
     value: ${{ steps.js.outputs.enabled || steps.bash.outputs.enabled }}
+  pruned:
+    description: "`true` when a closed investigation branch was pruned."
+    value: ${{ steps.js.outputs.pruned }}
+  has-open-dependabot-prs:
+    description: "`true` when open Dependabot pull requests exist in the repository."
+    value: ${{ steps.js.outputs.has-open-dependabot-prs }}
   investigation-branch:
     description: Computed investigation branch name.
     value: ${{ steps.bash.outputs.investigation-branch }}
@@ -78,6 +84,9 @@ outputs:
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  artifact-path:
+    description: Local path to the artifact file a shell helper staged, or empty.
+    value: ${{ steps.bash.outputs.artifact-path }}
   use-metered-api-keys:
     description: "`true` when metered API keys are permitted."
     value: ${{ steps.bash.outputs.use-metered-api-keys }}
@@ -171,6 +180,9 @@ outputs:
   is-same-repo:
     description: "`true` when PR head and base belong to the same repository."
     value: ${{ steps.js.outputs.is-same-repo }}
+  base-ref:
+    description: Base branch of the pull request that the review read and checked.
+    value: ${{ steps.js.outputs.base-ref }}
   is-dependabot:
     description: "`true` when PR author is dependabot[bot]."
     value: ${{ steps.js.outputs.is-dependabot }}
@@ -204,6 +216,12 @@ outputs:
   resolved-thread-count:
     description: Count of allowlisted review threads resolved by unblock.
     value: ${{ steps.js.outputs.resolved-thread-count }}
+  failed-thread-count:
+    description: Count of allowlisted review threads unblock tried to close and could not.
+    value: ${{ steps.js.outputs.failed-thread-count }}
+  resolved-threads-json:
+    description: JSON array of the review threads GitHub reported resolved, each with its reply.
+    value: ${{ steps.js.outputs.resolved-threads-json }}
   unblock-status:
     description: Effective unblock publish status.
     value: ${{ steps.js.outputs.unblock-status }}
@@ -225,6 +243,27 @@ outputs:
   needs-human-label:
     description: "`true` when unblock should apply the needs-human label."
     value: ${{ steps.js.outputs.needs-human-label }}
+  eligible:
+    description: "`true` when unblock remediation should proceed to the agent leg."
+    value: ${{ steps.js.outputs.eligible }}
+  eval-status:
+    description: Effective resolved unblock evaluation status prior to agent execution.
+    value: ${{ steps.js.outputs.eval-status }}
+  should-escalate:
+    description: "`true` when resolved unblock state requires human escalation."
+    value: ${{ steps.js.outputs.should-escalate }}
+  stale-base-outcome:
+    description: Outcome of stale-base branch merge (`merged`, `already-current`, `conflict`, or `skipped`).
+    value: ${{ steps.js.outputs.stale-base-outcome }}
+  stale-base-verdict:
+    description: Workflow next-action verdict from stale-base merge (`exit-synced`, `proceed-to-agent`, `exit-no-work`, or `escalate-conflict`).
+    value: ${{ steps.js.outputs.stale-base-verdict }}
+  stale-base-commit-sha:
+    description: Merge commit SHA created by `POST /repos/{owner}/{repo}/merges`, or empty.
+    value: ${{ steps.js.outputs.stale-base-commit-sha }}
+  stale-base-message:
+    description: Sanitized conflict message when stale-base merge returned HTTP 409, or empty.
+    value: ${{ steps.js.outputs.stale-base-message }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}
@@ -291,6 +330,9 @@ outputs:
   published-comment-id:
     description: Comment ID created or updated for sticky mutation report, or empty.
     value: ${{ steps.js.outputs.published-comment-id }}
+  target-number:
+    description: Target issue or pull request number where the sticky mutation report was published, or empty.
+    value: ${{ steps.js.outputs.target-number }}
   report-file:
     description: Path to staged public report JSON file.
     value: ${{ steps.bash.outputs.report-file }}
@@ -322,21 +364,7 @@ runs:
       shell: bash
       env:
         AUTOMATION_SCRIPT: ${{ inputs.script }}
-      run: |
-        set -euo pipefail
-        case "$AUTOMATION_SCRIPT" in
-          agent-stage-normalize-outputs.sh|automation-investigation-plan-phases.sh|automation-pr-diff-stage.sh|automation-pr-switch-matrix.sh)
-            exec bash "$GITHUB_ACTION_PATH/../../scripts/$AUTOMATION_SCRIPT"
-            ;;
-          stage-workflow-payload:checks-outcome-payload|stage-workflow-payload:work-push-payload|stage-workflow-payload:investigation-push-payload|stage-workflow-payload:simplify-gate-payload|stage-workflow-payload:simplify-open-pr-payload|stage-workflow-payload:simplify-eval-payload|stage-workflow-payload:tidy-eval-payload|stage-workflow-payload:unblock-stage-context|stage-workflow-payload:diff-select-paths|stage-workflow-payload:pr-partition-payload|stage-workflow-payload:pr-overlap-payload|stage-workflow-payload:standards-opt-in|stage-workflow-payload:dependabot-tier-payload|stage-workflow-payload:pr-plan-stages|stage-workflow-payload:pr-reduce-payload|stage-workflow-payload:pr-verdict-comment-payload|stage-workflow-payload:arch-context-payload|stage-workflow-payload:arch-filter-payload|stage-workflow-payload:mutation-resolve-payload|stage-workflow-payload:mutation-partition-payload|stage-workflow-payload:mutation-exec-payload|stage-workflow-payload:mutation-triage-payload|stage-workflow-payload:mutation-merge-payload)
-            bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
-            exec node "$GITHUB_ACTION_PATH/../../scripts/stage-workflow-payload.mjs" "${AUTOMATION_SCRIPT#stage-workflow-payload:}"
-            ;;
-          *)
-            echo "Unsupported automation shell script: $AUTOMATION_SCRIPT" >&2
-            exit 1
-            ;;
-        esac
+      run: bash "$GITHUB_ACTION_PATH/dispatch-bash.sh"
 
     - name: Run allowlisted automation github-script operation
       id: js
@@ -347,10 +375,5 @@ runs:
         AUTOMATION_SCRIPT: ${{ inputs.script }}
       with:
         github-token: ${{ inputs.github-token }}
-        script: |
-          const path = require("node:path");
-          const { pathToFileURL } = require("node:url");
-          const { dispatchAutomationScript } = await import(
-            pathToFileURL(path.join(process.env.ACTION_PATH, "dispatch.mjs")).href
-          );
-          await dispatchAutomationScript(process.env.AUTOMATION_SCRIPT, { github, context, core, env: process.env });
+        script: >-
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "dispatch.mjs")).href)).dispatchAutomationScript(process.env.AUTOMATION_SCRIPT, { github, context, core, env: process.env });

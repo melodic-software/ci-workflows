@@ -7,8 +7,10 @@ import path from "node:path";
 
 import {
   buildUnblockPrompt,
-  type CheckRunIR,
+  computeAttemptKey,
+  evaluateStaleBaseSyncPlan,
   evaluateUnblockEligibility,
+  formatUnblockRoundMarker,
   hasHumanHoldLabel,
   type MergeableState,
   normalizeFailingChecks,
@@ -16,101 +18,20 @@ import {
   parseLatestUnblockMarker,
   renderStageStepSummary,
   renderUnblockStickyComment,
+  resolveConflictAction,
+  resolveStaleBaseSyncMode,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
+import {
+  buildMergeGroupExtraContext,
+  buildUnblockChecks,
+} from "./unblock-checks.ts";
 import {
   handleValidateResolvedThreads,
   normalizeReviewThreads,
   toStringArray,
 } from "./unblock-validate.ts";
-
-/**
- * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
- * failures, then the job log, then the other annotations on a single line, so that
- * they cannot take the places of the end of the log.
- */
-function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
-  const parts: string[] = [];
-  if (typeof rec.excerpt === "string" && rec.excerpt) parts.push(rec.excerpt);
-  if (typeof rec.logTail === "string" && rec.logTail) parts.push(rec.logTail);
-  if (typeof rec.text === "string" && rec.text) parts.push(rec.text);
-  if (typeof rec.summary === "string" && rec.summary) parts.push(rec.summary);
-  const failures: string[] = [];
-  const others: string[] = [];
-  if (Array.isArray(rec.annotations)) {
-    for (const ann of rec.annotations) {
-      if (ann && typeof ann === "object" && "message" in ann) {
-        const { annotation_level: level, message } = ann as {
-          readonly annotation_level?: unknown;
-          readonly message?: unknown;
-        };
-        const text = String(message ?? "");
-        if (level === "failure") {
-          failures.push(
-            ...text
-              .split(/\r?\n/u)
-              .filter((line) => line.trim() !== "")
-              .map((line) => `##[error]${line}`),
-          );
-        } else {
-          others.push(text);
-        }
-      }
-    }
-  }
-  parts.push(...failures);
-  if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
-  if (others.length > 0) {
-    parts.push(
-      `Other annotations: ${others.join(" | ")}`.replaceAll(/\s+/gu, " "),
-    );
-  }
-  return parts.join("\n");
-}
-
-function buildUnblockChecks(rawChecks: unknown): {
-  readonly checks: readonly CheckRunIR[];
-  readonly rawLogsByCheckName: Readonly<Record<string, string>>;
-} {
-  if (!Array.isArray(rawChecks)) {
-    return { checks: [], rawLogsByCheckName: {} };
-  }
-  const checks: CheckRunIR[] = [];
-  const rawLogsByCheckName: Record<string, string> = {};
-  for (const item of rawChecks) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
-    const name = String(rec.name ?? "check");
-    const conclusion = String(
-      rec.state ?? rec.conclusion ?? "FAILURE",
-    ).toUpperCase();
-    const state: CheckRunIR["state"] =
-      conclusion === "SUCCESS" ||
-      conclusion === "SKIPPED" ||
-      conclusion === "NEUTRAL" ||
-      conclusion === "PENDING"
-        ? conclusion
-        : "FAILURE";
-    const url =
-      typeof (rec.url ?? rec.htmlUrl ?? rec.detailsUrl) === "string"
-        ? String(rec.url ?? rec.htmlUrl ?? rec.detailsUrl)
-        : undefined;
-    checks.push({
-      name,
-      kind: rec.kind === "code-review-gate" ? "code-review-gate" : "check",
-      state,
-      ...(url ? { url } : {}),
-    });
-    const log = extractRawLog(rec);
-    if (log) {
-      rawLogsByCheckName[name] = log;
-    }
-  }
-  return { checks, rawLogsByCheckName };
-}
 
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
@@ -118,9 +39,15 @@ function toPrState(raw: unknown): PrSnapshotIR["state"] {
   return "OPEN";
 }
 
-function toMergeableState(raw: unknown): MergeableState {
+function toMergeableState(
+  raw: unknown,
+  mergeStateStatus?: unknown,
+): MergeableState {
   const s = String(raw ?? "UNKNOWN").toUpperCase();
   if (s === "MERGEABLE" || s === "CONFLICTING") return s;
+  if (String(mergeStateStatus ?? "").toUpperCase() === "DIRTY") {
+    return "CONFLICTING";
+  }
   return "UNKNOWN";
 }
 
@@ -143,6 +70,27 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   }
 
   const headSha = String(payload.headSha ?? "");
+  const failedHeadSha = String(payload.failedHeadSha ?? "").trim();
+  const failedRunId = String(payload.failedRunId ?? "").trim();
+  const triggerEvent = String(payload.triggerEvent ?? "").trim();
+  const mergeGroupBaseSha = String(payload.mergeGroupBaseSha ?? "").trim();
+  const mergeStateStatus = String(payload.mergeStateStatus ?? "").trim();
+  const staleBaseSyncMode = resolveStaleBaseSyncMode(
+    typeof payload.staleBaseSync === "string"
+      ? payload.staleBaseSync
+      : undefined,
+    triggerEvent,
+  );
+  const conflictAction = resolveConflictAction(
+    typeof payload.conflictAction === "string"
+      ? payload.conflictAction
+      : undefined,
+  );
+  const attemptKey = computeAttemptKey({
+    headSha,
+    failedHeadSha,
+    triggerEvent,
+  });
   const maxRounds =
     typeof payload.maxRounds === "number" && payload.maxRounds >= 1
       ? Math.trunc(payload.maxRounds)
@@ -157,10 +105,12 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       )
     : [];
   const markerLookup = parseLatestUnblockMarker(commentBodies);
-  const priorRounds =
-    typeof payload.priorUnblockRounds === "number"
-      ? payload.priorUnblockRounds
-      : (markerLookup.attempt ?? 0);
+  const priorRounds = Math.max(
+    typeof payload.pushedUnblockRounds === "number"
+      ? payload.pushedUnblockRounds
+      : 0,
+    markerLookup.attempt ?? 0,
+  );
   const labels = toStringArray(payload.labels);
   const threads = normalizeReviewThreads(payload.unresolvedThreads);
   const snapshot: PrSnapshotIR = {
@@ -169,7 +119,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     baseRef: String(payload.baseRef ?? "main"),
     state: toPrState(payload.prState),
     isDraft: Boolean(payload.isDraft),
-    mergeable: toMergeableState(payload.mergeable),
+    mergeable: toMergeableState(payload.mergeable, mergeStateStatus),
     reviewDecision: null,
     checks,
     unresolvedThreads: threads.filter((t) => !t.resolved),
@@ -192,11 +142,14 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   } else if (
     markerLookup.found &&
     markerLookup.sha &&
-    headSha &&
-    markerLookup.sha.toLowerCase() === headSha.toLowerCase()
+    attemptKey &&
+    markerLookup.sha.toLowerCase() === attemptKey.toLowerCase()
   ) {
     status = "already-attempted-head";
-    reason = `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+    reason =
+      attemptKey !== headSha.trim().toLowerCase()
+        ? `Unblock already attempted for ${attemptKey}`
+        : `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
   } else {
     const decision = evaluateUnblockEligibility({
       snapshot,
@@ -205,6 +158,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       attemptCount: priorRounds,
       maxAttempts: maxRounds,
       trustedBots: toStringArray(payload.configuredReviewerBots),
+      ...(mergeStateStatus ? { mergeStateStatus } : {}),
+      syncStaleBase: staleBaseSyncMode === "merge",
     });
     eligible = decision.eligible;
     targetMode = decision.targetMode;
@@ -218,9 +173,26 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   }
 
   const nextRound = eligible ? priorRounds + 1 : priorRounds;
-  const marker = headSha
-    ? `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=${nextRound} -->`
+  const marker = attemptKey
+    ? formatUnblockRoundMarker(attemptKey, nextRound)
     : "";
+
+  const hasAgentWork =
+    snapshot.checks.some((check) => check.state === "FAILURE") ||
+    snapshot.mergeable === "CONFLICTING" ||
+    snapshot.unresolvedThreads.length > 0;
+  const staleBasePlan = eligible
+    ? evaluateStaleBaseSyncPlan({
+        syncMode: staleBaseSyncMode,
+        conflictAction,
+        headRef: String(payload.headRef ?? ""),
+        baseRef: snapshot.baseRef,
+        mergeGroupBaseSha,
+        isCrossRepository: Boolean(payload.isCrossRepository || payload.isFork),
+        prNumber: snapshot.number,
+        hasAgentWork,
+      })
+    : { shouldMerge: false as const, reason: "PR is not eligible for unblock" };
 
   const threadNotes = Array.isArray(payload.unresolvedThreads)
     ? payload.unresolvedThreads.map((t) => {
@@ -229,6 +201,15 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         return `${String(rec.path ?? "unknown")}: ${String(rec.body ?? "")}`;
       })
     : [];
+  const extraContext = buildMergeGroupExtraContext({
+    triggerEvent,
+    failedRunId,
+    failedHeadSha,
+    mergeGroupBaseSha,
+    hasMergeGroupChecks: normalizedChecks.some(
+      (check) => check.source === "merge_group",
+    ),
+  });
   const promptArtifact = eligible
     ? buildUnblockPrompt({
         snapshot,
@@ -237,6 +218,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         ...(threadNotes.length > 0
           ? { unresolvedThreadNotes: threadNotes }
           : {}),
+        ...(extraContext !== undefined ? { extraContext } : {}),
       })
     : undefined;
   const unblockPrompt = promptArtifact?.promptText ?? "";
@@ -252,7 +234,9 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         priorRounds,
         targetMode,
         reason,
+        attemptKey,
         marker,
+        staleBasePlan,
         prompt: unblockPrompt,
       }),
       "unblock-status": status,
@@ -261,8 +245,13 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       "unblock-round": String(nextRound),
       "unblock-max-rounds": String(maxRounds),
       "unblock-reason": reason,
+      "unblock-attempt-key": attemptKey,
       "unblock-marker": marker,
       "unblock-prompt": unblockPrompt,
+      "stale-base-should-merge": String(staleBasePlan.shouldMerge),
+      "stale-base-plan-json": staleBasePlan.shouldMerge
+        ? JSON.stringify(staleBasePlan)
+        : "",
     },
     summaryMarkdown: eligible
       ? ""

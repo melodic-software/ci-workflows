@@ -11,46 +11,14 @@ on:
         description: Runner label for config, disclosure sealing, and issue publishing jobs. Required with no default.
         type: string
         required: true
-      partition:
-        description: Optional partition label or JSON partition matrix for scan scoping.
-        type: string
-        default: ''
       role:
         description: Funding role (`automations`).
         type: string
         default: automations
-      model:
-        description: Optional model identifier override.
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides (`partition`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
-      preamble:
-        description: Optional unattended instruction preamble.
-        type: string
-        default: ''
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
-        type: string
-        default: ''
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -103,7 +71,7 @@ jobs:
     name: Resolve Scan Context
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -116,10 +84,16 @@ jobs:
       context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
-      model: ${{ inputs.model || steps.config.outputs.model }}
+      model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      partition: ${{ steps.opts.outputs.partition }}
+      role: ${{ steps.opts.outputs.role }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -134,6 +108,14 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+
       - name: Resolve architecture scanning configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -143,7 +125,7 @@ jobs:
           GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: architecture-scanning
 
       - name: Derive trace context
@@ -152,10 +134,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: architecture-scanning
-          entity-kind: repo
-          entity-id: ${{ github.repository }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.repository)) }}
 
       - name: Download optional telemetry summary artifact
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
@@ -170,7 +151,7 @@ jobs:
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          SCAN_PARTITION: ${{ inputs.partition }}
+          SCAN_PARTITION: ${{ steps.opts.outputs.partition }}
           PAYLOAD_FILE: ${{ runner.temp }}/arch-context-payload.json
         with:
           runner: bash
@@ -182,7 +163,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: prepare-architecture-context
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/arch-context-payload.json
 
       - name: Upload architecture scan context artifact
@@ -206,27 +187,8 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: architecture-scanning
-      role: ${{ inputs.role }}
-      partition-matrix: ${{ startsWith(inputs.partition, '{') && inputs.partition || '' }}
-      partition-count: ${{ needs.resolve-scan-context.outputs.partition-count || '1' }}
-      use-metered-api-keys: ${{ needs.resolve-scan-context.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md
-      json-schema-file: packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json
-      context-artifact: ${{ needs.resolve-scan-context.outputs.context-artifact }}
-      model: ${{ needs.resolve-scan-context.outputs.model }}
-      effort: ${{ needs.resolve-scan-context.outputs.effort }}
-      max-turns: ${{ needs.resolve-scan-context.outputs.max-turns }}
-      harness: ${{ needs.resolve-scan-context.outputs.harness }}
-      provider: ${{ needs.resolve-scan-context.outputs.provider }}
-      adapter-command: ${{ needs.resolve-scan-context.outputs.adapter-command }}
-      allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
-      export-patch: false
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      checkout-ref: ${{ github.sha }}
-      config-path: ${{ inputs.config-path }}
-      traceparent: ${{ needs.resolve-scan-context.outputs.traceparent }}
+      role: ${{ needs.resolve-scan-context.outputs.role }}
+      options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"partition-count":{2},"prompt-file":"packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md","json-schema-file":"packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{3}}}', toJSON(needs.resolve-scan-context.outputs), toJSON(startsWith(needs.resolve-scan-context.outputs.partition, '{') && needs.resolve-scan-context.outputs.partition || ''), toJSON(needs.resolve-scan-context.outputs.partition-count || '1'), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -276,11 +238,11 @@ jobs:
 
       - name: Mint OIDC token for issue reading and publishing
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ needs.resolve-scan-context.outputs.broker-url != '' && needs.resolve-scan-context.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ needs.resolve-scan-context.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-scan-context.outputs.broker-audience }}
           lane: architecture
           activity: scan-architecture
           allow-kill-switch-skip: 'true'
@@ -298,7 +260,7 @@ jobs:
         id: filter-payload
         uses: $/.github/actions/run-automation-script
         env:
-          SCAN_PARTITION: ${{ inputs.partition }}
+          SCAN_PARTITION: ${{ needs.resolve-scan-context.outputs.partition }}
           EXISTING_ISSUES_FILE: ${{ runner.temp }}/existing-arch-issues.json
           SEAL_PUBLIC_KEY: ${{ vars.SCAN_SEAL_PUBLIC_KEY || vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
           TELEMETRY_AVAILABLE: ${{ needs.resolve-scan-context.outputs.telemetry-available }}
@@ -315,7 +277,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: filter-architecture-disclosures
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ needs.resolve-scan-context.outputs.config-path }}
           payload-file: ${{ runner.temp }}/arch-filter-payload.json
           write-summary: 'false'
 
@@ -351,28 +313,11 @@ jobs:
 
       - name: Publish stage telemetry
         id: emit-telemetry
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          core-engine: automation
-          pipeline-name: scan-architecture
-          task-name: publish-proposals
-          stage: architecture-scanning
-          capability: architecture-scanning
-          work-type: architecture
-          task-result: ${{ needs.run-scan.result }}
-          failure-class: ${{ needs.run-scan.outputs.failure-class }}
-          entity-kind: repo
-          entity-id: ${{ github.repository }}
-          provider: ${{ needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider }}
-          harness: ${{ needs.resolve-scan-context.outputs.harness }}
-          models: ${{ needs.resolve-scan-context.outputs.model }}
-          harness-problems: ${{ steps.filter.outputs.harness-problems || '0' }}
-          parent-traceparent: ${{ needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent }}
-          artifact-name: automation-telemetry-scan-architecture-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: scan-architecture
-          retention-days: '30'
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"scan-architecture","task-name":"publish-proposals","stage":"architecture-scanning","capability":"architecture-scanning","work-type":"architecture","task-result":{0},"failure-class":{1},"entity-kind":"repo","entity-id":{2},"provider":{3},"harness":{4},"models":{5},"harness-problems":{6},"parent-traceparent":{7},"artifact-name":{8},"file-stem":"scan-architecture","retention-days":"30"}}', toJSON(needs.run-scan.result), toJSON(needs.run-scan.outputs.failure-class), toJSON(github.repository), toJSON(needs.run-scan.outputs.provider || needs.resolve-scan-context.outputs.provider), toJSON(needs.resolve-scan-context.outputs.harness), toJSON(needs.resolve-scan-context.outputs.model), toJSON(steps.filter.outputs.harness-problems || '0'), toJSON(needs.run-scan.outputs.traceparent || needs.resolve-scan-context.outputs.traceparent), toJSON(format('automation-telemetry-scan-architecture-{0}-{1}', github.run_id, github.run_attempt))) }}
 
       - name: Revoke architecture lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

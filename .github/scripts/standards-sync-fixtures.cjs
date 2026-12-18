@@ -9,7 +9,7 @@ const util = require("node:util");
 
 const repoRoot = path.join(__dirname, "..", "..");
 const workflow = fs.readFileSync(
-  path.join(repoRoot, ".github", "workflows", "maintenance-sync-standards.yml"),
+  path.join(repoRoot, ".github", "workflows", "sync-standards.yml"),
   "utf8",
 );
 const syncJob = workflow.match(/\n {2}sync:\n([\s\S]*)$/u)?.[1] ?? "";
@@ -26,6 +26,13 @@ const publishModule = path.join(
   "actions",
   "publish-sync-pr",
   "publish-pr.cjs",
+);
+const preparedTreeScript = path.join(
+  repoRoot,
+  ".github",
+  "actions",
+  "build-sync-prepared-tree",
+  "build.ts",
 );
 
 const FIXTURE_SUBJECT = "fixture: zebra quartz subject that must stay private";
@@ -164,19 +171,15 @@ function prepareSync(root, { addBaseFiles, changeTarget = () => {} } = {}) {
   fs.rmSync(path.join(target, "retired.md"));
   changeTarget(target);
   const output = path.join(root, "prepared.output");
-  const result = spawnSync(
-    "bash",
-    ["-c", extractRunScript("Compute the prepared sync tree")],
-    {
-      cwd: target,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        GIT_INDEX_FILE: path.join(root, "prepared.index"),
-        GITHUB_OUTPUT: output,
-      },
+  const result = spawnSync(process.execPath, [preparedTreeScript], {
+    cwd: target,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_INDEX_FILE: path.join(root, "prepared.index"),
+      GITHUB_OUTPUT: output,
     },
-  );
+  });
   const outputs = Object.fromEntries(
     fs
       .readFileSync(output, "utf8")

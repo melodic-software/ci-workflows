@@ -24,7 +24,7 @@ function isPlainObject(value) {
 
 /** Blank a single leading `---`, which `parseWorkflow` rejects, keeping line numbers. */
 function stripLeadingDocumentStart(source) {
-  const lines = source.replace(/^﻿/u, "").split(/\r?\n/u);
+  const lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
   for (let index = 0; index < lines.length; index += 1) {
     const trimmed = lines[index].trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;

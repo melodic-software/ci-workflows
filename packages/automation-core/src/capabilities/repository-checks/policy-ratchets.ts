@@ -35,21 +35,44 @@ import {
   evaluateInlineRunLines,
   type FileContentInput,
 } from "./ratchet-scanners.ts";
+import {
+  evaluateEnvScripts,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
+  type WorkflowStructuralFinding,
+} from "./workflow-ast-scanner.ts";
+import { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
+import {
+  evaluateActionShaPins,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+} from "./workflow-policy-scanners.ts";
 
 export {
   DEFAULT_RATCHETS,
+  evaluateActionShaPins,
   evaluateBidiUnicode,
   evaluateCantFailTests,
   evaluateContextBudgets,
   evaluateDeepParentTraversals,
   evaluateDiffMutationReport,
+  evaluateEnvScripts,
   evaluateFunctionParams,
   evaluateInlineRunLines,
   evaluateInlineScriptLines,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+  evaluateWorkflowAndActionInputs,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
   type RatchetViolationFinding,
+  type WorkflowStructuralFinding,
 };
 
 export interface PolicyRatchetConfigInput {
+  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
   readonly maxInlineRunLines?: number;
   readonly maxInlineScriptLines?: number;
   readonly maxParams?: number;
@@ -57,10 +80,21 @@ export interface PolicyRatchetConfigInput {
   readonly bidiUnicodeExclude?: readonly string[];
   readonly noDeepParentTraversal?: "off" | "warn" | "error";
   readonly cantFailTests?: "off" | "warn" | "error";
+  readonly banEnvScripts?: "off" | "warn" | "error";
+  readonly maxIfOperators?: number;
+  readonly maxWorkflowInputs?: number;
+  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
+  readonly maxActionInputs?: number;
+  readonly zeroWorkflowComments?: "off" | "warn" | "error";
+  readonly maxWorkflowLines?: number;
+  readonly requireJobTimeout?: "off" | "warn" | "error";
+  readonly requireShaPins?: "off" | "warn" | "error";
+  readonly banLegacyGithubJs?: "off" | "warn" | "error";
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
 }
 
 export interface ResolvedPolicyRatchetSettings {
+  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
   readonly maxInlineRunLines: number;
   readonly maxInlineScriptLines: number;
   readonly maxParams: number;
@@ -68,6 +102,16 @@ export interface ResolvedPolicyRatchetSettings {
   readonly bidiUnicodeExclude: readonly string[];
   readonly noDeepParentTraversal: "off" | "warn" | "error";
   readonly cantFailTests: "off" | "warn" | "error";
+  readonly banEnvScripts: "off" | "warn" | "error";
+  readonly maxIfOperators: number;
+  readonly maxWorkflowInputs: number;
+  readonly maxWorkflowInputsByFile: Readonly<Record<string, number>>;
+  readonly maxActionInputs: number;
+  readonly zeroWorkflowComments: "off" | "warn" | "error";
+  readonly maxWorkflowLines: number;
+  readonly requireJobTimeout: "off" | "warn" | "error";
+  readonly requireShaPins: "off" | "warn" | "error";
+  readonly banLegacyGithubJs: "off" | "warn" | "error";
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
@@ -101,6 +145,7 @@ export function resolvePolicyRatchetSettings(
   overrides: EvaluatePolicyRatchetsInput["ratchets"],
 ): ResolvedPolicyRatchetSettings {
   return {
+    ...(overrides?.mode === undefined ? {} : { mode: overrides.mode }),
     maxInlineRunLines:
       overrides?.maxInlineRunLines ?? DEFAULT_RATCHETS.maxInlineRunLines,
     maxInlineScriptLines:
@@ -113,6 +158,26 @@ export function resolvePolicyRatchetSettings(
       overrides?.noDeepParentTraversal ??
       DEFAULT_RATCHETS.noDeepParentTraversal,
     cantFailTests: overrides?.cantFailTests ?? DEFAULT_RATCHETS.cantFailTests,
+    banEnvScripts: overrides?.banEnvScripts ?? DEFAULT_RATCHETS.banEnvScripts,
+    maxIfOperators:
+      overrides?.maxIfOperators ?? DEFAULT_RATCHETS.maxIfOperators,
+    maxWorkflowInputs:
+      overrides?.maxWorkflowInputs ?? DEFAULT_RATCHETS.maxWorkflowInputs,
+    maxWorkflowInputsByFile:
+      overrides?.maxWorkflowInputsByFile ??
+      DEFAULT_RATCHETS.maxWorkflowInputsByFile,
+    maxActionInputs:
+      overrides?.maxActionInputs ?? DEFAULT_RATCHETS.maxActionInputs,
+    zeroWorkflowComments:
+      overrides?.zeroWorkflowComments ?? DEFAULT_RATCHETS.zeroWorkflowComments,
+    maxWorkflowLines:
+      overrides?.maxWorkflowLines ?? DEFAULT_RATCHETS.maxWorkflowLines,
+    requireJobTimeout:
+      overrides?.requireJobTimeout ?? DEFAULT_RATCHETS.requireJobTimeout,
+    requireShaPins:
+      overrides?.requireShaPins ?? DEFAULT_RATCHETS.requireShaPins,
+    banLegacyGithubJs:
+      overrides?.banLegacyGithubJs ?? DEFAULT_RATCHETS.banLegacyGithubJs,
     contextBudgetsKb:
       overrides?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
   };
@@ -153,6 +218,62 @@ function collectMonotonicEvaluationPairs(
       evaluateCantFailTests(files, ratchets.cantFailTests),
       baseFiles
         ? evaluateCantFailTests(baseFiles, ratchets.cantFailTests)
+        : null,
+    ],
+    [
+      evaluateEnvScripts(files, ratchets.banEnvScripts),
+      baseFiles ? evaluateEnvScripts(baseFiles, ratchets.banEnvScripts) : null,
+    ],
+    [
+      evaluateWorkflowIfComplexity(files, ratchets.maxIfOperators),
+      baseFiles
+        ? evaluateWorkflowIfComplexity(baseFiles, ratchets.maxIfOperators)
+        : null,
+    ],
+    [
+      evaluateWorkflowAndActionInputs(
+        files,
+        ratchets.maxWorkflowInputs,
+        ratchets.maxActionInputs,
+        ratchets.maxWorkflowInputsByFile,
+      ),
+      baseFiles
+        ? evaluateWorkflowAndActionInputs(
+            baseFiles,
+            ratchets.maxWorkflowInputs,
+            ratchets.maxActionInputs,
+            ratchets.maxWorkflowInputsByFile,
+          )
+        : null,
+    ],
+    [
+      evaluateWorkflowComments(files, ratchets.zeroWorkflowComments),
+      baseFiles
+        ? evaluateWorkflowComments(baseFiles, ratchets.zeroWorkflowComments)
+        : null,
+    ],
+    [
+      evaluateWorkflowLineCount(files, ratchets.maxWorkflowLines),
+      baseFiles
+        ? evaluateWorkflowLineCount(baseFiles, ratchets.maxWorkflowLines)
+        : null,
+    ],
+    [
+      evaluateJobTimeouts(files, ratchets.requireJobTimeout),
+      baseFiles
+        ? evaluateJobTimeouts(baseFiles, ratchets.requireJobTimeout)
+        : null,
+    ],
+    [
+      evaluateActionShaPins(files, ratchets.requireShaPins),
+      baseFiles
+        ? evaluateActionShaPins(baseFiles, ratchets.requireShaPins)
+        : null,
+    ],
+    [
+      evaluateLegacyGithubJs(files, ratchets.banLegacyGithubJs),
+      baseFiles
+        ? evaluateLegacyGithubJs(baseFiles, ratchets.banLegacyGithubJs)
         : null,
     ],
   ] as const;
@@ -202,12 +323,12 @@ function buildPolicyRatchetsReport(params: {
 export function evaluatePolicyRatchets(
   input: EvaluatePolicyRatchetsInput,
 ): PolicyRatchetsResult {
+  const ratchets = resolvePolicyRatchetSettings(input.ratchets);
   const mode: "auto" | "enforcing" | "advisory" =
     input.mode === "enforcing" || input.mode === "advisory"
       ? input.mode
-      : "auto";
+      : (ratchets.mode ?? "auto");
   const configPath = input.configPath ?? DEFAULT_CONFIG_PATH;
-  const ratchets = resolvePolicyRatchetSettings(input.ratchets);
   const mutationReport = evaluateDiffMutationReport({
     ...(input.mutationReport === undefined
       ? {}

@@ -1,0 +1,358 @@
+name: Sync Standards
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label selected by the caller's governed selector.
+        type: string
+        default: ubuntu-24.04
+      manifest:
+        description: Repository-relative manifest path in the standards checkout.
+        type: string
+        default: distribution/sync-manifest.yml
+      standards-ref:
+        description: Ref (branch, tag, or SHA) of standards to distribute.
+        type: string
+        default: main
+      dry-run:
+        description: Validate and print the plan without checking out targets or opening PRs.
+        type: boolean
+        default: true
+      targets:
+        description: Comma-separated exact target allowlist; empty selects all manifest targets.
+        type: string
+        default: ''
+      refs:
+        description: >-
+          Optional comma- or newline-separated issue references (for example
+          `melodic-software/claude-code-plugins#18899`, or `#18899` when
+          `targets` selects a single repository) to emit as `Refs: <ref>` lines
+          at the top of the sync PR body when a sync carries an authorized
+          change. Multi-target syncs require `owner/repo#N`. Empty emits
+          `No related issue: ...`.
+        type: string
+        default: ''
+      environment:
+        description: >-
+          Caller-repository environment that holds the App secrets under the
+          names STANDARDS_SYNC_APP_CLIENT_ID and STANDARDS_SYNC_APP_PRIVATE_KEY;
+          an environment secret overrides the passed secret of the same name.
+          Environment secret names cannot contain hyphens. Restrict its
+          deployments to the default branch. The jobs that use the App set
+          `deployment: false`, so the environment must not use custom protection
+          rules. A job naming a nonexistent environment creates it, unprotected.
+        type: string
+        default: standards-sync
+    secrets:
+      STANDARDS_SYNC_APP_CLIENT_ID:
+        description: GitHub App client ID for cross-repository sync.
+        required: false
+      STANDARDS_SYNC_APP_PRIVATE_KEY:
+        description: GitHub App private key for cross-repository sync.
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standards-sync-${{ inputs.dry-run && 'dry-run' || 'apply' }}
+  cancel-in-progress: false
+
+jobs:
+  build-sync-matrix:
+    name: Build Sync Matrix
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      expected-repositories: ${{ steps.build.outputs.expected-repositories }}
+      matrix: ${{ steps.build.outputs.matrix }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      target-count: ${{ steps.build.outputs.target-count }}
+    steps:
+      - name: Check out standards
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: melodic-software/standards
+          ref: ${{ inputs.standards-ref }}
+          persist-credentials: false
+
+      - name: Detect the engine flavor
+        id: engine
+        run: |
+          set -euo pipefail
+          [[ -f distribution/sync-manifest.mjs ]] && echo "node=true" >>"$GITHUB_OUTPUT" && exit 0
+          echo "node=false" >>"$GITHUB_OUTPUT" && echo "Pinned standards ref predates the Node engine — skipping Node prep."
+      - name: Set up Node
+        if: steps.engine.outputs.node == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Install engine dependencies
+        if: steps.engine.outputs.node == 'true'
+        run: |
+          set -euo pipefail
+          npm ci --prefix distribution --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
+
+      - name: Resolve standards commit
+        id: resolve
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Validate manifest and build target matrix
+        id: build
+        uses: $/.github/actions/build-sync-matrix
+        with:
+          manifest: ${{ inputs.manifest }}
+          targets: ${{ inputs.targets }}
+
+      - name: Log distribution plan
+        env:
+          DRY_RUN: ${{ inputs.dry-run }}
+          MANIFEST: ${{ inputs.manifest }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          set -euo pipefail
+          echo "dry-run=${DRY_RUN}"
+          bash distribution/sync-manifest.sh plan --source-root . --manifest "$MANIFEST" --targets "$TARGETS"
+
+  attest:
+    name: Attest
+    needs: build-sync-matrix
+    if: ${{ !inputs.dry-run }}
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      unreachable-repositories: ${{ steps.attestation.outputs.unreachable-repositories }}
+    steps:
+      - name: Require App credentials
+        env:
+          APP_CLIENT_ID: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+        run: |
+          [[ -n "$APP_CLIENT_ID" && -n "$APP_PRIVATE_KEY" ]] && exit 0
+          echo "::error::STANDARDS_SYNC_APP_CLIENT_ID and STANDARDS_SYNC_APP_PRIVATE_KEY are required when dry-run is false"
+          exit 1
+
+      - name: Mint read-only App token for installation attestation
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: melodic-software
+          permission-metadata: read
+
+      - name: Attest App identity and target repository access
+        id: attestation
+        uses: $/.github/actions/attest-standards-sync-app
+        with:
+          token: ${{ steps.token.outputs.token }}
+          app-client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          app-slug: ${{ steps.token.outputs.app-slug }}
+          installation-id: ${{ steps.token.outputs.installation-id }}
+          expected-repositories: ${{ needs.build-sync-matrix.outputs.expected-repositories }}
+          options-json: '{"expected-app-slug":"melodic-standards-sync","expected-installation-id":"144867070","expected-owner":"melodic-software","trust-root-repositories":"melodic-software/azure-iac"}'
+
+  sync:
+    name: Sync (${{ matrix.repo }})
+    needs: [build-sync-matrix, attest]
+    if: ${{ !inputs.dry-run }}
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJson(needs.build-sync-matrix.outputs.matrix) }}
+    steps:
+      - name: Require App access to this target
+        uses: $/.github/actions/check-sync-target-access
+        with:
+          target: ${{ matrix.repo }}
+          unreachable: ${{ needs.attest.outputs.unreachable-repositories }}
+
+      - name: Require App credentials
+        env:
+          APP_CLIENT_ID: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+        run: |
+          [[ -n "$APP_CLIENT_ID" && -n "$APP_PRIVATE_KEY" ]] && exit 0
+          echo "::error::STANDARDS_SYNC_APP_CLIENT_ID and STANDARDS_SYNC_APP_PRIVATE_KEY are required when dry-run is false"
+          exit 1
+
+      - name: Mint App token scoped to target
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ matrix.repo_owner }}
+          repositories: ${{ matrix.repo_name }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+
+      - name: Check out exact standards source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: melodic-software/standards
+          ref: ${{ needs.build-sync-matrix.outputs.sha }}
+          path: .standards-src
+          persist-credentials: false
+
+      - name: Detect the engine flavor
+        id: engine
+        run: |
+          set -euo pipefail
+          [[ -f .standards-src/distribution/sync-manifest.mjs ]] && echo "node=true" >>"$GITHUB_OUTPUT" && exit 0
+          echo "node=false" >>"$GITHUB_OUTPUT" && echo "Pinned standards ref predates the Node engine — skipping Node prep."
+      - name: Set up Node
+        if: steps.engine.outputs.node == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .standards-src/.node-version
+      - name: Install engine dependencies
+        if: steps.engine.outputs.node == 'true'
+        run: |
+          set -euo pipefail
+          npm ci --prefix .standards-src/distribution --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
+
+      - name: Check whether a sync PR is in the merge queue
+        id: merge-queue
+        uses: $/.github/actions/check-sync-merge-queue
+        with:
+          token: ${{ steps.token.outputs.token }}
+          branch: chore/standards-sync
+          owner: ${{ matrix.repo_owner }}
+          repo: ${{ matrix.repo_name }}
+
+      - name: Check out target
+        if: steps.merge-queue.outputs.queued != 'true'
+        uses: $/.github/actions/download-sync-target
+        with:
+          repository: ${{ matrix.repo }}
+          token: ${{ steps.token.outputs.token }}
+          path: .target
+
+      - name: Apply managed components
+        if: steps.merge-queue.outputs.queued != 'true'
+        env:
+          MANIFEST: ${{ inputs.manifest }}
+          TARGET: ${{ matrix.repo }}
+        run: |
+          set -euo pipefail
+          bash .standards-src/distribution/sync-manifest.sh apply --source-root .standards-src --manifest "$MANIFEST" --target "$TARGET" --target-root .target
+
+      - name: Advance the target's ci-workflows lock
+        id: advance-lock
+        if: steps.merge-queue.outputs.queued != 'true'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/repin-actions-lock
+        with:
+          official-policy: ${{ github.workspace }}/.standards-src/components/dependabot-policy/policy.json
+          path: .target
+          token: ${{ github.token }}
+
+      - name: Build reviewed sync PR body
+        if: steps.merge-queue.outputs.queued != 'true'
+        uses: $/.github/actions/build-sync-pr-body
+        with:
+          lock-advances: >-
+            ${{ steps.advance-lock.outputs.ci-workflows-advanced == 'true' && 'ci-workflows' || '' }}
+            ${{ steps.advance-lock.outputs.official-advanced == 'true' && 'official' || '' }}
+          manifest: ${{ inputs.manifest }}
+          refs: ${{ inputs.refs }}
+          standards-ref: ${{ inputs.standards-ref }}
+          standards-sha: ${{ needs.build-sync-matrix.outputs.sha }}
+          target: ${{ matrix.repo }}
+          target-count: ${{ needs.build-sync-matrix.outputs.target-count }}
+
+      - name: Compute the prepared sync tree
+        id: prepared
+        if: steps.merge-queue.outputs.queued != 'true'
+        uses: $/.github/actions/build-sync-prepared-tree
+        env:
+          GIT_INDEX_FILE: ${{ runner.temp }}/standards-sync-prepared.index
+        with:
+          working-directory: .target
+
+      - name: Replace the sync branch when the target refuses its update
+        id: replace
+        if: steps.merge-queue.outputs.queued != 'true'
+        uses: $/.github/actions/reconcile-sync-branch
+        with:
+          token: ${{ steps.token.outputs.token }}
+          base-sha: ${{ steps.prepared.outputs.base-sha }}
+          base-tree: ${{ steps.prepared.outputs.base-tree }}
+          branch: chore/standards-sync
+          owner: ${{ matrix.repo_owner }}
+          prepared-tree: ${{ steps.prepared.outputs.tree }}
+          repo: ${{ matrix.repo_name }}
+
+      - name: Open or update reviewed sync PR
+        id: cpr
+        if: steps.merge-queue.outputs.queued != 'true'
+        uses: $/.github/actions/publish-sync-pr
+        with:
+          token: ${{ steps.token.outputs.token }}
+          repository: ${{ matrix.repo }}
+          base-sha: ${{ steps.prepared.outputs.base-sha }}
+          base-tree: ${{ steps.prepared.outputs.base-tree }}
+          prepared-tree: ${{ steps.prepared.outputs.tree }}
+          commit-message: "chore: sync standards components (${{ needs.build-sync-matrix.outputs.sha }})"
+          options-json: '{"branch":"chore/standards-sync","title":"chore: sync standards components","labels":"standards-sync"}'
+
+      - name: Arm auto-merge on the sync PR
+        if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != '' && matrix.automerge
+        id: arm
+        uses: $/.github/actions/enable-sync-automerge
+        with:
+          token: ${{ steps.token.outputs.token }}
+          head-sha: ${{ steps.cpr.outputs.pull-request-head-sha }}
+          head-retry-seconds: '5'
+          operation: ${{ steps.cpr.outputs.pull-request-operation }}
+          owner: ${{ matrix.repo_owner }}
+          pr-number: ${{ steps.cpr.outputs.pull-request-number }}
+          repo: ${{ matrix.repo_name }}
+
+      - name: Merge blocked trust-root sync PR via ruleset bypass
+        if: steps.arm.outputs.armed == 'true' && matrix.repo == 'melodic-software/azure-iac'
+        id: direct-merge
+        uses: $/.github/actions/merge-sync-pr-on-bypass
+        with:
+          token: ${{ steps.token.outputs.token }}
+          owner: ${{ matrix.repo_owner }}
+          pr-number: ${{ steps.cpr.outputs.pull-request-number }}
+          repo: ${{ matrix.repo_name }}
+
+      - name: Record non-blocking sync handoff
+        id: handoff
+        if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != ''
+        uses: $/.github/actions/record-sync-handoff
+        with:
+          armed: ${{ steps.arm.outputs.armed }}
+          automerge: ${{ matrix.automerge }}
+          merged: ${{ steps.direct-merge.outputs.merged }}
+          operation: ${{ steps.cpr.outputs.pull-request-operation }}
+          pr-number: ${{ steps.cpr.outputs.pull-request-number }}
+          pr-url: ${{ steps.cpr.outputs.pull-request-url }}
+          target: ${{ matrix.repo }}
+
+      - name: Fail when the lock could not be advanced
+        if: steps.advance-lock.outcome == 'failure'
+        run: |
+          echo "::error::At least one entry of this target's lock, melodic-software/ci-workflows or an official action, was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh in the target with RELOCK_SHOW_DETAILS=true, RELOCK_LOCK_BIN set to the gh-actions-lock binary and RELOCK_OFFICIAL_POLICY set to the policy.json of components/dependabot-policy in standards. Its components synced as usual."
+          exit 1

@@ -1,7 +1,5 @@
 export type SwitchKind =
-  | "kill-switch"
-  | "opt-in-feature"
-  | "operational-toggle";
+  "kill-switch" | "opt-in-feature" | "operational-toggle";
 
 export interface SwitchDefinition {
   readonly canonicalName: string;

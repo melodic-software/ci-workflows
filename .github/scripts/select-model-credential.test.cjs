@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const select = require("../actions/select-model-credential/select.cjs");
-const { markerName } = require("../actions/check-key-credit/gate.cjs");
+const { markerName } = require("../actions/select-model-credential/gate.cjs");
 const {
   FALLBACK_REASONS,
 } = require("../actions/report-lane-outcome/classify.cjs");
@@ -394,10 +394,10 @@ test("the action passes every input to the script and holds the job token back u
   }
   assert.equal(
     run.env.GITHUB_TOKEN,
-    `\${{ inputs.key-job != '' && inputs.github-token || '' }}`,
+    `\${{ inputs.options-json != '' && inputs.options-json != '{}' && inputs.github-token || '' }}`,
   );
-  assert.equal(action.inputs["window-hours"].default, "");
-  assert.equal(action.inputs["probe-minutes"].default, "");
+  assert.equal(run.env.INPUT_WINDOW_HOURS, "");
+  assert.equal(run.env.INPUT_PROBE_MINUTES, "");
   for (const name of Object.keys(action.outputs)) {
     assert.equal(
       action.outputs[name].value,

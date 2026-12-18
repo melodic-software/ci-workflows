@@ -193,16 +193,10 @@ function configEnv(extra) {
   return { ...CONFIG_ENV, LANE_PROMPT_FILE: prompt, ...extra };
 }
 
-test("the action's otel-receiver input defaults to false and reaches the launcher", () => {
+test("the action's otel-receiver option defaults to false and reaches the launcher via options-json", () => {
   const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
-  assert.match(
-    action,
-    /\n {2}otel-receiver:\n[\s\S]*?\n {4}default: "false"\n {2}plugin-dirs:/u,
-  );
-  assert.match(
-    action,
-    /LANE_OTEL_RECEIVER: \$\{\{ inputs\.otel-receiver \}\}/u,
-  );
+  assert.match(action, /LANE_OTEL_RECEIVER: "false"/u);
+  assert.match(action, /OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}/u);
 });
 
 test("readConfig turns the receiver on only for true and refuses other values", () => {

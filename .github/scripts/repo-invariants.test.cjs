@@ -2,8 +2,10 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -133,19 +135,6 @@ test("guard actions are the sole implementation of their guards", () => {
       );
     }
   }
-
-  const hookPath = path.join(
-    REPO_ROOT,
-    ".lefthook",
-    "pre-commit",
-    "ci-workflows-exec-bit.sh",
-  );
-  const hookBody = fs.readFileSync(hookPath, "utf8");
-  assert.match(
-    hookBody,
-    /\.github\/actions\/check-exec-bit\/check-exec-bit\.sh/u,
-    "lefthook exec-bit hook must delegate to the canonical check-exec-bit action",
-  );
 });
 
 test("fixtures/ holds only contract test fixtures, never standards policy mirrors", () => {
@@ -177,37 +166,59 @@ test("run-checks.yml runs its checks in two jobs of composite steps", () => {
   );
 });
 
-test("run-checks.yml downloads standards before every check that reads it", () => {
+const STANDARDS_GATES = {
+  "run-checks": "needs-standards",
+  "run-repo-code-checks": "repo-code-needs-standards",
+};
+
+test("run-checks.yml downloads standards before every check that reads it", async () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
-  const found = Object.fromEntries(
-    Object.entries(jobs).map(([id, { steps }]) => [
-      id,
-      standardsReaders(steps),
-    ]),
+  const { REPO_CODE_CHECKS, STANDARDS_READING_CHECKS } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
+    ).href
   );
+  const ownDownloads = {};
+  let preWarmed = 0;
+  for (const [job, gateOutput] of Object.entries(STANDARDS_GATES)) {
+    const found = standardsReaders(jobs[job].steps, gateOutput);
+    ownDownloads[job] = found.ownDownload;
+    preWarmed += found.needPreWarm.length;
+    for (const { name, if: condition } of found.needPreWarm) {
+      const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(
+        condition ?? "",
+      );
+      assert.ok(match, `${name} names no resolved option in its condition`);
+      const [, optionName] = match;
+      assert.ok(
+        STANDARDS_READING_CHECKS.includes(optionName),
+        `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
+      );
+      assert.equal(
+        REPO_CODE_CHECKS.includes(optionName),
+        job === "run-repo-code-checks",
+        `${name} (${optionName}) must be pre-warmed by its own job's gate`,
+      );
+    }
+  }
   assert.deepEqual(
-    Object.fromEntries(
-      Object.entries(found).map(([id, { ownDownload }]) => [id, ownDownload]),
-    ),
+    ownDownloads,
     {
       "run-checks": ["max_file_lines", "osv_scanner"],
       "run-repo-code-checks": ["static_analysis"],
     },
-    "steps whose action can start its own standards download are found",
-  );
-  const preWarmed = Object.values(found).reduce(
-    (count, { needPreWarm }) => count + needPreWarm.length,
-    0,
+    "checks that start their own download are found",
   );
   assert.ok(preWarmed >= 7, "the checks that read standards are found");
 });
 
-function standardsReaders(steps) {
+function standardsReaders(steps, gateOutput) {
   const downloadAt = steps.findIndex(
     (s) => s.uses === "$/.github/actions/download-standards",
   );
+  assert.notEqual(downloadAt, -1);
   const actionTexts = (step) =>
     String(step.uses ?? "").startsWith("$/")
       ? walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
@@ -222,36 +233,80 @@ function standardsReaders(steps) {
     downloadsItself(step) ||
     actionTexts(step).some((text) => text.includes("/download-standards/"));
   const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
-  const before =
-    downloadAt === -1 ? flat(steps) : flat(steps.slice(0, downloadAt));
-  const after = downloadAt === -1 ? [] : flat(steps.slice(downloadAt + 1));
-  assert.deepEqual(
-    before
-      .filter((s) => readsStandards(s) && !downloadsItself(s))
-      .map((s) => s.id),
-    [],
+  assert.notEqual(downloadAt, -1);
+  assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
+  const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
+  const gate = steps.find((s) => s.id === "opts");
+  assert.ok(gate, "the resolve-run-checks-options step exists");
+  assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
+  assert.equal(
+    steps[downloadAt].if,
+    `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`,
   );
-  const ownDownload = [...before, ...after]
-    .filter(downloadsItself)
-    .map((step) => step.id);
-  const needPreWarm = after.filter(
-    (step) => readsStandards(step) && !downloadsItself(step),
-  );
-  for (const { name, if: condition } of needPreWarm) {
-    const match = /\binputs\.([a-z-]+) &&/u.exec(condition ?? "");
-    assert.ok(match, `${name} names no input in its condition`);
-    const [, input] = match;
-    assert.match(
-      steps[downloadAt].if,
-      new RegExp(`\\binputs\\.${input}(?= )`, "u"),
-      name,
-    );
-  }
-  return { ownDownload, needPreWarm };
+  assert.ok(steps.indexOf(gate) < downloadAt);
+  return {
+    ownDownload: readers.filter(downloadsItself).map((step) => step.id),
+    needPreWarm: readers.filter((step) => !downloadsItself(step)),
+  };
 }
 
+test("run-checks.yml pre-warms standards in each job exactly when a check of that job that reads it is on", async () => {
+  const {
+    resolveRunChecksOptions,
+    REPO_CODE_CHECKS,
+    STANDARDS_READING_CHECKS,
+  } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
+    ).href
+  );
+  assert.ok(STANDARDS_READING_CHECKS.length >= 7);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "standards-gate-"));
+  const allOff = Object.fromEntries(
+    STANDARDS_READING_CHECKS.map((name) => [name, false]),
+  );
+  const needed = (on) => {
+    const opts = { ...allOff };
+    for (const name of on) opts[name] = true;
+    const out = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify(opts),
+    });
+    return Object.fromEntries(
+      Object.entries(STANDARDS_GATES).map(([job, gate]) => [job, out[gate]]),
+    );
+  };
+  try {
+    assert.deepEqual(needed(new Set()), {
+      "run-checks": "false",
+      "run-repo-code-checks": "false",
+    });
+    for (const name of STANDARDS_READING_CHECKS) {
+      const inRepoCodeJob = REPO_CODE_CHECKS.includes(name);
+      assert.deepEqual(
+        needed(new Set([name])),
+        {
+          "run-checks": String(!inRepoCodeJob),
+          "run-repo-code-checks": String(inRepoCodeJob),
+        },
+        name,
+      );
+    }
+    assert.deepEqual(needed(new Set(STANDARDS_READING_CHECKS)), {
+      "run-checks": "true",
+      "run-repo-code-checks": "true",
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
-  for (const wfPath of listWorkflowFiles()) {
+  const workflowFiles = listWorkflowFiles();
+  const actionFiles = listActionFiles();
+  assert.ok(workflowFiles.length > 0, "expected at least one workflow file");
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const wfPath of workflowFiles) {
     const rel = path.relative(REPO_ROOT, wfPath);
     const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
@@ -293,7 +348,9 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
 });
 
 test("every composite action run: step declares an explicit shell", () => {
-  for (const actionPath of listActionFiles()) {
+  const actionFiles = listActionFiles();
+  assert.ok(actionFiles.length > 0, "expected at least one action file");
+  for (const actionPath of actionFiles) {
     const rel = path.relative(REPO_ROOT, actionPath);
     const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
     const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
@@ -350,4 +407,117 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
     [],
     `deep parent traversals found; use package.json imports, marker lookup, or canonical URIs:\n${violations.join("\n")}`,
   );
+});
+
+test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption under 500 lines", () => {
+  const raw = fs.readFileSync(
+    path.join(WORKFLOWS_DIR, "run-checks.yml"),
+    "utf8",
+  );
+  assert.ok(
+    raw.split(/\r?\n/u).length <= 500,
+    "run-checks.yml must stay within maxWorkflowLines (500)",
+  );
+  const doc = parseWorkflow(raw);
+  assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
+  assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
+  for (const [job, id, output, keys] of [
+    ["run-checks", "osv_scanner", "osv-scanner-options-json", ["OSV_SCANNER"]],
+    [
+      "run-repo-code-checks",
+      "static_analysis",
+      "repo-code-static-analysis-options-json",
+      [
+        "BIOME",
+        "RUFF",
+        "GOLANGCI",
+        "KNIP",
+        "VULTURE",
+        "AST_GREP",
+        "TY",
+        "HADOLINT",
+        "YAMLLINT",
+        "TOMBI",
+      ],
+    ],
+  ]) {
+    const steps = doc.jobs[job].steps;
+    const opts = steps.find((step) => step.id === "opts");
+    assert.ok(opts, `${job}: opts step must exist`);
+    assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
+    const sa = steps.find((step) => step.id === id);
+    assert.ok(sa, `${job}: ${id} step must exist`);
+    assert.equal(sa.uses, "$/.github/actions/check-static-analysis");
+    assert.equal(
+      sa.with["options-json"],
+      `\${{ steps.opts.outputs.${output} }}`,
+    );
+    assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
+    assert.equal(
+      sa.env.DETECT_RESULTS,
+      `\${{ steps.detect.outputs.results || '{}' }}`,
+    );
+    const stage = steps.find((step) => step.id === "stage-outcome");
+    for (const key of keys) {
+      assert.match(
+        stage.env[key] ?? "",
+        new RegExp(
+          `^\\$\\{\\{ steps\\.${id}\\.outputs\\.[a-z-]+-outcome \\|\\| steps\\.${id}\\.outcome \\}\\}$`,
+          "u",
+        ),
+        `${job}: stage-outcome env must forward ${key}`,
+      );
+    }
+  }
+});
+
+test("internal helper workflows (_*.yml) never request OIDC id-token: write or invoke request-lane-token", () => {
+  const helperWorkflows = listWorkflowFiles().filter((wfPath) =>
+    path.basename(wfPath).startsWith("_"),
+  );
+  assert.ok(helperWorkflows.length > 0, "expected internal helper workflows");
+
+  const collectCompositeUses = (steps, seen = new Set()) => {
+    const found = [];
+    for (const step of (steps ?? []).flatMap((s) => s?.parallel ?? [s])) {
+      const ref = String(step?.uses ?? "");
+      if (!ref) continue;
+      found.push(ref);
+      if (ref.startsWith("$/" + ".github/actions/")) {
+        const actionName = ref.slice(("$/" + ".github/actions/").length);
+        if (seen.has(actionName)) continue;
+        seen.add(actionName);
+        const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
+        if (fs.existsSync(actionPath)) {
+          const actionDoc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+          found.push(...collectCompositeUses(actionDoc.runs?.steps, seen));
+        }
+      }
+    }
+    return found;
+  };
+
+  for (const wfPath of helperWorkflows) {
+    const rel = path.relative(REPO_ROOT, wfPath);
+    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    assert.notEqual(
+      doc.permissions?.["id-token"],
+      "write",
+      `${rel} must not declare top-level id-token: write (innermost reusable workflow overrides OIDC job_workflow_ref; extract a composite action under .github/actions/ instead)`,
+    );
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      assert.notEqual(
+        job?.permissions?.["id-token"],
+        "write",
+        `${rel}#${jobId} must not declare id-token: write (extract a composite action under .github/actions/ so OIDC job_workflow_ref stays bound to the allowlisted caller workflow)`,
+      );
+      for (const ref of collectCompositeUses(job?.steps)) {
+        assert.equal(
+          ref.includes("/actions/request-lane-token"),
+          false,
+          `${rel}#${jobId} must not invoke request-lane-token (${ref}); mint OIDC tokens in a top-level allowlisted workflow job or composite action`,
+        );
+      }
+    }
+  }
 });

@@ -1,0 +1,79 @@
+name: Publish Agent Output
+description: >-
+  Stage and upload agent structured output artifacts, report harness problems,
+  and upload exported workspace patch artifacts when present.
+
+inputs:
+  stage:
+    description: Canonical stage identifier used in artifact naming and reporting.
+    required: true
+  leg-id:
+    description: Execution unit identifier within the stage.
+    required: true
+  structured-output-file:
+    description: Path to scrubbed structured output JSON file, or empty.
+    required: false
+    default: ""
+  patch-artifact-name:
+    description: Exported workspace patch artifact name, or empty.
+    required: false
+    default: ""
+  patch-artifact-path:
+    description: Filesystem path to exported workspace patch file, or empty.
+    required: false
+    default: ""
+
+outputs:
+  artifact-name:
+    description: Uploaded structured output artifact name, or empty.
+    value: ${{ steps.structured.outputs.artifact-name }}
+  harness-problems:
+    description: Count of harness problems reported in structured output.
+    value: ${{ steps.harness-problems.outputs.harness-problems }}
+
+runs:
+  using: composite
+  steps:
+    - name: Stage structured output artifact
+      id: structured
+      if: ${{ inputs.structured-output-file != '' }}
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+        LEG_ID: ${{ inputs.leg-id }}
+        RUN_ATTEMPT: ${{ github.run_attempt }}
+        SRC_FILE: ${{ inputs.structured-output-file }}
+      run: |
+        set -euo pipefail
+        name="automation-structured-output-${STAGE}-${LEG_ID}-${RUN_ATTEMPT}.json"
+        cp -- "$SRC_FILE" "$RUNNER_TEMP/$name" && printf 'artifact-name=%s\nartifact-path=%s\n' "$name" "$RUNNER_TEMP/$name" >>"$GITHUB_OUTPUT"
+
+    - name: Upload structured output artifact
+      if: ${{ steps.structured.outputs.artifact-path != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.structured.outputs.artifact-name }}
+        path: ${{ steps.structured.outputs.artifact-path }}
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false
+
+    - name: Report harness problems
+      id: harness-problems
+      if: ${{ inputs.structured-output-file != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: report-harness-problems
+        stage: ${{ inputs.stage }}
+        payload-file: ${{ inputs.structured-output-file }}
+
+    - name: Upload workspace patch artifact
+      if: ${{ inputs.patch-artifact-path != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.patch-artifact-name }}
+        path: ${{ inputs.patch-artifact-path }}
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false

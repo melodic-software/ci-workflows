@@ -11,54 +11,18 @@ on:
         description: Runner label for control-plane planning, SHA-256 chain verification, and report publication. Required with no default.
         type: string
         required: true
-      base-sha:
-        description: Base commit SHA bounding the diff scoped for mutation testing.
-        type: string
-        default: ''
       head-sha:
         description: Head commit SHA bounding the diff scoped for mutation testing.
-        type: string
-        default: ''
-      partition:
-        description: Optional partition filter or matrix override.
         type: string
         default: ''
       role:
         description: Funding role (`automations`).
         type: string
         default: automations
-      model:
-        description: Optional model identifier override.
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides (`base-sha`, `partition`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
-      preamble:
-        description: Optional unattended instruction preamble.
-        type: string
-        default: ''
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories.
-        type: string
-        default: ''
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -108,7 +72,7 @@ jobs:
     name: Resolve Mutation Scope & Config
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
-      && (!vars.AUTOMATION_LANES_REPO_ENABLED || vars.AUTOMATION_LANES_REPO_ENABLED == 'true') }}
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -120,10 +84,17 @@ jobs:
       context-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
-      adapter-command: ${{ steps.config.outputs.adapter-command }}
-      model: ${{ inputs.model || steps.config.outputs.model }}
+      model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
+      base-sha: ${{ steps.opts.outputs.base-sha }}
+      head-sha: ${{ steps.opts.outputs.head-sha || github.sha }}
+      role: ${{ steps.opts.outputs.role }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -139,6 +110,14 @@ jobs:
         with:
           allow-preinstalled: 'true'
 
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"role":"automations","block-outside-reads":false,"config-path":"automation.json"}'
+
       - name: Resolve mutation testing configuration
         id: config
         uses: $/.github/actions/run-automation-core
@@ -148,7 +127,7 @@ jobs:
           GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           stage: mutation-testing
 
       - name: Derive trace context
@@ -157,18 +136,17 @@ jobs:
         with:
           command: derive-trace-context
           stage: mutation-testing
-          entity-kind: repo
-          entity-id: ${{ github.repository }}
-          traceparent: ${{ inputs.traceparent }}
+          traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"repo","entity-id":{0}}}', toJSON(github.repository)) }}
 
       - name: Stage mutation resolve payload
         id: stage-payload
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
-          MUTATION_BASE_SHA: ${{ inputs.base-sha }}
-          MUTATION_HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          MUTATION_BASE_SHA: ${{ steps.opts.outputs.base-sha }}
+          MUTATION_HEAD_SHA: ${{ steps.opts.outputs.head-sha || github.sha }}
           PAYLOAD_FILE: ${{ runner.temp }}/mutation-resolve-payload.json
         with:
           runner: bash
@@ -180,7 +158,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: resolve-mutation-config
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ steps.opts.outputs.config-path }}
           payload-file: ${{ runner.temp }}/mutation-resolve-payload.json
 
       - name: Upload mutation generation context artifact
@@ -204,25 +182,8 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: mutation-testing
-      role: ${{ inputs.role }}
-      use-metered-api-keys: ${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.md
-      json-schema-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json
-      context-artifact: ${{ needs.resolve-mutation-plan.outputs.context-artifact }}
-      model: ${{ needs.resolve-mutation-plan.outputs.model }}
-      effort: ${{ needs.resolve-mutation-plan.outputs.effort }}
-      max-turns: ${{ needs.resolve-mutation-plan.outputs.max-turns }}
-      harness: ${{ needs.resolve-mutation-plan.outputs.harness }}
-      provider: ${{ needs.resolve-mutation-plan.outputs.provider }}
-      adapter-command: ${{ needs.resolve-mutation-plan.outputs.adapter-command }}
-      allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
-      export-patch: false
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      checkout-ref: ${{ inputs.head-sha || github.sha }}
-      config-path: ${{ inputs.config-path }}
-      traceparent: ${{ needs.resolve-mutation-plan.outputs.traceparent }}
+      role: ${{ needs.resolve-mutation-plan.outputs.role }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{1}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -236,63 +197,15 @@ jobs:
     name: Build Mutation Partitions
     needs: [resolve-mutation-plan, generate-mutants]
     if: ${{ needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.generate-mutants.outputs.outcome == 'success' }}
-    runs-on: ${{ inputs.control-runner }}
-    timeout-minutes: 10
-    cache-mode: none
     permissions:
       contents: read
-    outputs:
-      generation-digest: ${{ steps.partition.outputs.generation-digest }}
-      partition-count: ${{ steps.partition.outputs.partition-count || '0' }}
-      partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
-      partitions-artifact: ${{ steps.stage-payload.outputs.artifact-name }}
-    steps:
-      - name: Check out repository at head commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ inputs.head-sha || github.sha }}
-          persist-credentials: false
-
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: 'true'
-
-      - name: Download generated mutants artifact
-        if: ${{ needs.generate-mutants.outputs.structured-output-artifact != '' }}
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.generate-mutants.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/mutation-gen-outputs
-
-      - name: Stage mutation partition payload
-        id: stage-payload
-        uses: $/.github/actions/run-automation-script
-        env:
-          MUTATION_BASE_SHA: ${{ inputs.base-sha }}
-          MUTATION_HEAD_SHA: ${{ inputs.head-sha || github.sha }}
-          PAYLOAD_FILE: ${{ runner.temp }}/mutation-partition-payload.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:mutation-partition-payload
-
-      - name: Validate mutants and seal generation SHA-256 link
-        id: partition
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: build-mutation-partitions
-          config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/mutation-partition-payload.json
-
-      - name: Upload validated mutation partitions artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.stage-payload.outputs.artifact-name }}
-          path: ${{ steps.stage-payload.outputs.partitions-dir }}
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: false
+    uses: $/.github/workflows/_build-mutation-partitions.yml
+    with:
+      runner: ${{ inputs.control-runner }}
+      base-sha: ${{ needs.resolve-mutation-plan.outputs.base-sha }}
+      head-sha: ${{ needs.resolve-mutation-plan.outputs.head-sha }}
+      config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
+      artifact-name: ${{ needs.generate-mutants.outputs.structured-output-artifact }}
 
   run-mutation-partition:
     name: Run Mutation Partition
@@ -311,7 +224,7 @@ jobs:
       - name: Check out clean repository at head commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.head-sha || github.sha }}
+          ref: ${{ needs.resolve-mutation-plan.outputs.head-sha }}
           persist-credentials: false
 
       - name: Set up Node
@@ -342,7 +255,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: execute-mutation-partition
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
           payload-file: ${{ runner.temp }}/mutation-exec-payload.json
 
       - name: Upload signed partition receipt artifact
@@ -370,7 +283,7 @@ jobs:
       - name: Check out repository at head commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.head-sha || github.sha }}
+          ref: ${{ needs.resolve-mutation-plan.outputs.head-sha }}
           persist-credentials: false
 
       - name: Set up Node
@@ -390,8 +303,8 @@ jobs:
         id: stage-payload
         uses: $/.github/actions/run-automation-script
         env:
-          MUTATION_BASE_SHA: ${{ inputs.base-sha }}
-          MUTATION_HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          MUTATION_BASE_SHA: ${{ needs.resolve-mutation-plan.outputs.base-sha }}
+          MUTATION_HEAD_SHA: ${{ needs.resolve-mutation-plan.outputs.head-sha }}
           PAYLOAD_FILE: ${{ runner.temp }}/mutation-triage-payload.json
         with:
           runner: bash
@@ -402,7 +315,7 @@ jobs:
         uses: $/.github/actions/run-automation-core
         with:
           command: prepare-survivor-triage
-          config-path: ${{ inputs.config-path }}
+          config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
           payload-file: ${{ runner.temp }}/mutation-triage-payload.json
 
       - name: Upload survivor triage context artifact
@@ -426,27 +339,8 @@ jobs:
       agent-runner: ${{ inputs.agent-runner }}
       control-runner: ${{ inputs.control-runner }}
       stage: mutation-testing
-      role: ${{ inputs.role }}
-      partition-matrix: ${{ format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns)) }}
-      partition-count: '1'
-      use-metered-api-keys: ${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.md
-      json-schema-file: packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json
-      context-artifact: ${{ needs.resolve-survivor-triage.outputs.triage-context-artifact }}
-      model: ${{ needs.resolve-mutation-plan.outputs.model }}
-      effort: ${{ needs.resolve-mutation-plan.outputs.effort }}
-      max-turns: ${{ needs.resolve-mutation-plan.outputs.max-turns }}
-      harness: ${{ needs.resolve-mutation-plan.outputs.harness }}
-      provider: ${{ needs.resolve-mutation-plan.outputs.provider }}
-      adapter-command: ${{ needs.resolve-mutation-plan.outputs.adapter-command }}
-      allowed-tools: "Read\nGrep\nGlob"
-      disallowed-tools: "Bash\nEdit\nWrite\nWebFetch\nWebSearch"
-      export-patch: false
-      block-outside-reads: ${{ inputs.block-outside-reads }}
-      plugin-dirs: ${{ inputs.plugin-dirs }}
-      checkout-ref: ${{ inputs.head-sha || github.sha }}
-      config-path: ${{ inputs.config-path }}
-      traceparent: ${{ needs.resolve-mutation-plan.outputs.traceparent }}
+      role: ${{ needs.resolve-mutation-plan.outputs.role }}
+      options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"partition-count":"1","prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","context-artifact":{2},"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{3}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns))), toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -468,118 +362,33 @@ jobs:
       id-token: write
       issues: write
     outputs:
-      chain-valid: ${{ steps.verify.outputs.chain-valid || 'false' }}
-      chain-final-digest: ${{ steps.verify.outputs.chain-final-digest || '' }}
-      total-evaluated: ${{ steps.verify.outputs.total-evaluated || '0' }}
-      actionable-gaps-count: ${{ steps.verify.outputs.actionable-gaps-count || '0' }}
-      traceparent: ${{ steps.emit-telemetry.outputs.traceparent || needs.resolve-mutation-plan.outputs.traceparent }}
+      chain-valid: ${{ steps.publish.outputs.chain-valid }}
+      chain-final-digest: ${{ steps.publish.outputs.chain-final-digest }}
+      total-evaluated: ${{ steps.publish.outputs.total-evaluated }}
+      actionable-gaps-count: ${{ steps.publish.outputs.actionable-gaps-count }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
     steps:
-      - name: Check out repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node
-        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
-        uses: $/.github/actions/setup-pinned-node
-        with:
-          allow-preinstalled: 'true'
-
-      - name: Download generation chain artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.build-mutation-partitions.outputs.partitions-artifact }}
-          path: ${{ runner.temp }}/mutation-partitions
-
-      - name: Download signed partition receipts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: mutation-receipt-*-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mutation-receipts
-          merge-multiple: true
-
-      - name: Download optional survivor triage structured output
-        if: ${{ needs.triage-survivors.outputs.structured-output-artifact != '' }}
-        continue-on-error: true
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ needs.triage-survivors.outputs.structured-output-artifact }}
-          path: ${{ runner.temp }}/mutation-triage-outputs
-
-      - name: Stage merge and chain verification payload
-        id: merge-payload
-        uses: $/.github/actions/run-automation-script
-        env:
-          MUTATION_HEAD_SHA: ${{ inputs.head-sha || github.sha }}
-          RESOLVED_MODEL: ${{ needs.resolve-mutation-plan.outputs.model }}
-          RESOLVED_PROVIDER: ${{ needs.resolve-mutation-plan.outputs.provider }}
-          RESOLVED_HARNESS: ${{ needs.resolve-mutation-plan.outputs.harness }}
-          PAYLOAD_FILE: ${{ runner.temp }}/mutation-merge-payload.json
-        with:
-          runner: bash
-          script: stage-workflow-payload:mutation-merge-payload
-
-      - name: Verify SHA-256 chain and classify survivors (zero % gate)
-        id: verify
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: merge-verify-classify-mutations
-          config-path: ${{ inputs.config-path }}
-          payload-file: ${{ runner.temp }}/mutation-merge-payload.json
-          write-summary: 'false'
-
-      - name: Upload final mutation survivor report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mutation-report-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.merge-payload.outputs.report-file }}
-          retention-days: 30
-          if-no-files-found: ignore
-          overwrite: false
-
       - name: Mint OIDC token for report comment publishing
         id: mint
-        if: ${{ inputs.broker-url != '' && inputs.broker-audience != '' }}
+        if: ${{ needs.resolve-mutation-plan.outputs.broker-url != '' && needs.resolve-mutation-plan.outputs.broker-audience != '' }}
         uses: $/.github/actions/request-lane-token
         with:
-          broker-url: ${{ inputs.broker-url }}
-          broker-audience: ${{ inputs.broker-audience }}
+          broker-url: ${{ needs.resolve-mutation-plan.outputs.broker-url }}
+          broker-audience: ${{ needs.resolve-mutation-plan.outputs.broker-audience }}
           lane: automations
           activity: run-mutation-tests
           allow-kill-switch-skip: 'true'
 
-      - name: Publish sticky survivor report and step summary
-        uses: $/.github/actions/run-automation-script
-        env:
-          SUMMARY_FILE: ${{ steps.merge-payload.outputs.summary-file }}
-          HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+      - name: Verify chain and publish survivor report
+        id: publish
+        uses: $/.github/actions/publish-mutation-report
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: mutation:publish-report
-
-      - name: Publish stage telemetry
-        id: emit-telemetry
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        uses: $/.github/actions/publish-stage-telemetry
-        with:
-          core-engine: automation
-          pipeline-name: run-mutation-tests
-          task-name: publish-mutation-report
-          stage: mutation-testing
-          capability: mutation-testing
-          work-type: mutation-testing
-          task-result: ${{ needs.run-mutation-partition.result }}
-          entity-kind: repo
-          entity-id: ${{ github.repository }}
-          provider: ${{ needs.triage-survivors.outputs.provider || needs.generate-mutants.outputs.provider || needs.resolve-mutation-plan.outputs.provider }}
-          harness: ${{ needs.resolve-mutation-plan.outputs.harness }}
-          models: ${{ needs.resolve-mutation-plan.outputs.model }}
-          parent-traceparent: ${{ needs.triage-survivors.outputs.traceparent || needs.generate-mutants.outputs.traceparent || needs.resolve-mutation-plan.outputs.traceparent }}
-          artifact-name: automation-telemetry-mutation-testing-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: mutation-testing
-          retention-days: '30'
+          partitions-artifact: ${{ needs.build-mutation-partitions.outputs.partitions-artifact }}
+          triage-output-artifact: ${{ needs.triage-survivors.outputs.structured-output-artifact }}
+          partition-result: ${{ needs.run-mutation-partition.result }}
+          config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
+          options-json: ${{ format('{{"head-sha":{0},"model":{1},"provider":{2},"harness":{3},"traceparent":{4}}}', toJSON(needs.resolve-mutation-plan.outputs.head-sha), toJSON(needs.resolve-mutation-plan.outputs.model), toJSON(needs.triage-survivors.outputs.provider || needs.generate-mutants.outputs.provider || needs.resolve-mutation-plan.outputs.provider), toJSON(needs.resolve-mutation-plan.outputs.harness), toJSON(needs.triage-survivors.outputs.traceparent || needs.generate-mutants.outputs.traceparent || needs.resolve-mutation-plan.outputs.traceparent)) }}
 
       - name: Revoke report comment lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

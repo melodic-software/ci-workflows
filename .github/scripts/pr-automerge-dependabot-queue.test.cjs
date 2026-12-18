@@ -779,7 +779,7 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
     /^\*\/|,/u,
     "safety sweep cron must run at low frequency (no */N or multi-minute polling)",
   );
-  const preflight = queueWorkflow.jobs.preflight;
+  const preflight = queueWorkflow.jobs["check-preflight"];
   assert.ok(preflight, "expected cheap GITHUB_TOKEN preflight job");
   assert.equal(preflight.environment, undefined);
   assert.deepEqual(preflight.permissions, { "pull-requests": "read" });
@@ -796,10 +796,10 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
     preflight.if,
     /startsWith\(github\.event\.workflow_run\.head_branch, 'dependabot\/'\)/u,
   );
-  assert.equal(job.needs, "preflight");
+  assert.equal(job.needs, "check-preflight");
   assert.equal(
     job.if,
-    `\${{ needs.preflight.outputs.has-open-dependabot-prs == 'true' }}`,
+    `\${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}`,
   );
   const checkoutStep = step("Check out");
   assert.equal(
@@ -947,8 +947,13 @@ test("a named lockfile that cannot be read leaves every pull request alone", asy
 
 test("both tokens' API calls are logged", () => {
   const queue = step("Queue in-tier Dependabot pull requests");
-  assert.match(queue.with.script, /budget\.watch\(github, "github-token"\)/u);
-  assert.match(queue.with.script, /budget\.watch\(app, "release-app-token"\)/u);
+  assert.match(queue.with.script, /runQueueWithBudget/u);
+  const queueSource = fs.readFileSync(
+    path.join(__dirname, "../actions/automerge-dependabot/queue.cjs"),
+    "utf8",
+  );
+  assert.match(queueSource, /budget\.watch\(github, "github-token"\)/u);
+  assert.match(queueSource, /budget\.watch\(app, "release-app-token"\)/u);
   const log = step("Log the API budget");
   assert.equal(log.uses, "$/.github/actions/report-api-budget");
   assert.deepEqual(log.with.tokens.split(" "), [

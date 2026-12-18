@@ -61,19 +61,38 @@ const reviewHasKey = (provider, env) =>
     ...env,
   })["code-has-primary-key"];
 
+const STAGE_SWITCH_SCRIPT = path.join(
+  __dirname,
+  "../actions/check-agent-switches/evaluate.ts",
+);
+
 const stageHasKey = (provider, env) => {
-  const { run, env: names } = jobsOf("run-agent-stage.yml")[
-    "resolve-stage"
-  ].steps.find(({ id }) => id === "switches");
-  const unset = Object.fromEntries(
-    Object.keys(names).map((name) => [name, ""]),
+  const step = jobsOf("run-agent-stage.yml")["resolve-stage"].steps.find(
+    ({ id }) => id === "switches",
   );
-  return outputsOf(["-c", run], {
-    ...unset,
-    ORG_ON: "true",
-    PROVIDER: provider,
-    ...env,
-  })["has-primary-credential"];
+  assert.equal(step.uses, "$/.github/actions/check-agent-switches");
+  const unset = Object.fromEntries(
+    Object.keys(step.env).map((name) => [name, ""]),
+  );
+  const file = path.join(makeTemporaryDirectory("metered-keys-"), "out.txt");
+  execFileSync(process.execPath, [STAGE_SWITCH_SCRIPT], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: file,
+      ...unset,
+      ORG_ON: "true",
+      REPO_ON: "true",
+      PROVIDER: provider,
+      ...env,
+    },
+  });
+  return Object.fromEntries(
+    fs
+      .readFileSync(file, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
+  )["has-primary-credential"];
 };
 
 const switchedTo = (name, value) =>
@@ -219,7 +238,7 @@ test("every step that gets a provider API key also gets the switch", () => {
         ["METERED_API_KEYS_ENABLED"],
       ],
       [
-        "review-pull-request.yml",
+        "_resolve-pr-context.yml",
         "Check configured switches and credentials",
         ["METERED_ON"],
       ],

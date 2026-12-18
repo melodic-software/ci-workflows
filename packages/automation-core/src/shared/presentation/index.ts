@@ -46,6 +46,8 @@ export {
   formatShortSha,
   formatStickyMarker,
   formatStickyMarkerMeta,
+  formatUnblockRoundMarker,
+  isUnblockStickyComment,
   listStickyMarkers,
   parseStickyCardMeta,
   readStickyMarker,
@@ -58,5 +60,6 @@ export {
   type StickyMarkerMatch,
   type StickyOutcome,
   type StickyPartitionRow,
+  sanitizeJudgeProvenance,
   shouldExpandStickyDetails,
 } from "./sticky-comment.ts";

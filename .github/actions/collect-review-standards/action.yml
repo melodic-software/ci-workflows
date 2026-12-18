@@ -1,0 +1,78 @@
+name: Collect Review Standards
+description: >-
+  Resolve organization standards opt-in for the target repository, download
+  melodic-software/standards fail-closed when opted in, and stage composed
+  review criteria into each existing target directory.
+
+inputs:
+  repository:
+    description: Target repository in OWNER/REPO form used to evaluate default organization opt-in.
+    required: false
+    default: ${{ github.repository }}
+  standards-ref:
+    description: Branch or full commit SHA of melodic-software/standards to download when opted in.
+    required: false
+    default: main
+  stage-review:
+    description: "`true` to compose and stage org-review.md into existing target directories."
+    required: false
+    default: 'true'
+  target-dirs:
+    description: Newline-separated list of target directories where staged review criteria files are written.
+    required: false
+    default: ''
+  source-control-file:
+    description: Repository-relative path to the source-control conventions YAML file checked for standards opt-in.
+    required: false
+    default: docs/conventions/source-control.yaml
+
+outputs:
+  opted-in:
+    description: "`true` when the repository opts into melodic-software/standards, otherwise `false`."
+    value: ${{ steps.opt-in.outputs.opted-in }}
+  sha:
+    description: The 40-hex commit SHA resolved from melodic-software/standards when opted in.
+    value: ${{ steps.standards.outputs.sha }}
+  path:
+    description: Absolute read-only checkout path of melodic-software/standards when opted in.
+    value: ${{ steps.standards.outputs.path }}
+  criteria-staged:
+    description: "`true` when composed review criteria were written to target directories, otherwise `false`."
+    value: ${{ steps.stage.outputs.criteria-staged }}
+  criteria-mode:
+    description: Composition mode applied (`org`, `extended`, `replace`, `repo-only`, or `none`).
+    value: ${{ steps.stage.outputs.criteria-mode }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Resolve standards opt-in
+      id: opt-in
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        SOURCE_CONTROL_FILE: ${{ inputs.source-control-file }}
+      run: node "$GITHUB_ACTION_PATH/collect.mjs" opt-in
+
+    - name: Download standards repository
+      id: standards
+      if: ${{ steps.opt-in.outputs.opted-in == 'true' }}
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
+    - name: Stage review criteria
+      id: stage
+      if: ${{ inputs.stage-review == 'true' }}
+      shell: bash
+      env:
+        OPTED_IN: ${{ steps.opt-in.outputs.opted-in }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        STANDARDS_SHA: ${{ steps.standards.outputs.sha }}
+        REPOSITORY: ${{ inputs.repository }}
+        TARGET_DIRS: ${{ inputs.target-dirs }}
+      run: node "$GITHUB_ACTION_PATH/collect.mjs" stage

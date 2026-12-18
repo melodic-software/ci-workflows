@@ -3,10 +3,40 @@ import path from "node:path";
 import process from "node:process";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import {
+  loadTrustedList,
+  trustedListPath,
+} from "../actions/check-trusted-trigger/trusted-actors.mjs";
+import { isTrustedBotComment } from "./automation-work-markers.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
     comment { id }
+  }
+}`;
+
+const THREAD_QUERY = `query($threadId: ID!) {
+  node(id: $threadId) {
+    ... on PullRequestReviewThread {
+      isResolved isOutdated resolvedBy { login }
+      pullRequest {
+        number headRefOid
+        author { __typename ... on User { databaseId } }
+        repository { nameWithOwner }
+      }
+      comments(first: 100) {
+        totalCount
+        nodes {
+          body lastEditedAt
+          author { __typename login }
+          editor { __typename login }
+          userContentEdits(first: 20) {
+            totalCount
+            nodes { editor { __typename login } }
+          }
+        }
+      }
+    }
   }
 }`;
 
@@ -16,20 +46,16 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
   }
 }`;
 
-const STICKY_MARKERS = ["<!-- automation-pull-request-unblocking -->"];
 const PUSH_FAILURE_MARKER_RE =
   /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
-const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
-
-function isTrustedBotComment(comment) {
-  const baseLogin = String(comment?.user?.login || "")
-    .replace(/\[bot\]$/iu, "")
-    .toLowerCase();
-  return comment?.user?.type === "Bot" && TRUSTED_BOTS.has(baseLogin);
-}
+const FAILED_STATUSES = new Set([
+  "push-failed",
+  "closing-failed",
+  "agent-failed",
+]);
 
 export function countPushFailuresForHead(comments, headSha) {
   if (!SHA_RE.test(headSha)) return 0;
@@ -63,8 +89,84 @@ export function sanitizeFallback(value, maxLen) {
     .slice(0, maxLen);
 }
 
+/** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
+const CRITICAL_FINDING_RE =
+  /(?<![a-z0-9])(?:critical|block(?:ing|ers?)|P0)(?![a-z0-9])|[\u{1F534}\u{1F7E5}\u{1F6D1}\u{1F6A8}]/iu;
+/** A rating below critical, where the reviewer bots write it: up front or on its own line. */
+const LOWER_RATING_RE =
+  /(?<![\s\S])[^\n]{0,20}!\[P[1-3] Badge\]|(?<![\s\S])\s{0,10}\*\*(?:important|suggestion)(?:\*\*|[:,]|\s\()|^[>*_`#\s]{0,10}severity\b[*_`:\s]{1,10}(?:important|suggestion)\b/imu;
+
+const botLogin = (actor) =>
+  actor?.__typename === "Bot"
+    ? String(actor.login || "")
+        .replace(/\[bot\]$/iu, "")
+        .toLowerCase()
+    : "";
+
+/** Whether GitHub's complete history shows no editor but the comment's author. */
+function isEditedOnlyByAuthor({
+  author,
+  editor,
+  lastEditedAt,
+  userContentEdits,
+}) {
+  const edits = userContentEdits?.nodes ?? [];
+  const editors = edits.map((edit) => edit?.editor);
+  if (editor || lastEditedAt) {
+    if (edits.length === 0) return false;
+    editors.push(editor);
+  }
+  return (
+    edits.length === (userContentEdits?.totalCount ?? 0) &&
+    editors.every((actor) => botLogin(actor) === botLogin(author))
+  );
+}
+
+/** Threads are closed only on pull requests by a person on the trusted list. */
+const mayCloseThreadsOn = ({ author }, owners) =>
+  author?.__typename === "User" && owners.has(author.databaseId);
+
+/** Why a thread stays open, judged on what GitHub returns now; empty when it may be closed. */
+function reasonToLeaveOpen(
+  thread,
+  { repository, prNumber, headSha, reviewers, owners },
+) {
+  const pr = thread?.pullRequest;
+  const comments = thread?.comments?.nodes ?? [];
+  if (pr?.number !== prNumber || pr.repository?.nameWithOwner !== repository) {
+    return "it is not on this pull request";
+  }
+  if (!headSha || pr.headRefOid !== headSha) {
+    return "the pull request has newer commits";
+  }
+  if (!mayCloseThreadsOn(pr, owners)) {
+    return "its pull request was not opened by a trusted owner";
+  }
+  if (thread.isResolved ?? true) return "it is already closed";
+  if (thread.resolvedBy) return "someone closed it before";
+  if (comments.length === 0 || comments.length !== thread.comments.totalCount) {
+    return "not all of its comments could be read";
+  }
+  for (const comment of comments) {
+    const login = botLogin(comment.author);
+    if (!reviewers.has(login) || isTrustedBotComment(comment)) {
+      return "not every comment is by a configured reviewer bot";
+    }
+    if (!isEditedOnlyByAuthor(comment))
+      return "someone else may have edited it";
+    if (CRITICAL_FINDING_RE.test(comment.body)) {
+      return "it may be rated critical";
+    }
+  }
+  if (!LOWER_RATING_RE.test(comments[0].body)) {
+    return "it has no rating below critical";
+  }
+  return thread.isOutdated ? "" : "GitHub does not mark it outdated";
+}
+
 export async function resolveAllowlistedThreads({
   github,
+  context,
   core,
   env = process.env,
 }) {
@@ -76,20 +178,209 @@ export async function resolveAllowlistedThreads({
       `Rejected ${rejectedCount} untrusted, human, or invalid review thread resolution request(s).`,
     );
   }
-  let resolvedCount = 0;
+  const { configuredReviewerBots } = JSON.parse(
+    fs.readFileSync(env.UNBLOCK_CONTEXT_FILE, "utf8"),
+  );
+  const expected = {
+    repository: `${context.repo.owner}/${context.repo.repo}`,
+    prNumber: Number(env.PR_NUMBER),
+    headSha: env.EXPECTED_HEAD_SHA,
+    reviewers: new Set(configuredReviewerBots),
+    owners: loadTrustedList(trustedListPath(env)).humans,
+  };
+  const resolved = [];
+  let failedCount = 0;
   for (const item of accepted) {
+    try {
+      const { node } = await github.graphql(THREAD_QUERY, {
+        threadId: item.id,
+      });
+      const reason = reasonToLeaveOpen(node, expected);
+      if (reason) {
+        core.info(`Left review thread ${item.id} open: ${reason}`);
+        continue;
+      }
+      const res = await github.graphql(RESOLVE_MUTATION, {
+        threadId: item.id,
+      });
+      if (res?.resolveReviewThread?.thread?.isResolved) {
+        resolved.push(item);
+        core.info(`Closed review thread ${item.id}`);
+      } else {
+        failedCount += 1;
+        core.warning(`GitHub left review thread ${item.id} unresolved`);
+      }
+    } catch (err) {
+      failedCount += 1;
+      core.warning(
+        `Failed to resolve thread ${item.id}: ${err.message || err}`,
+      );
+    }
+  }
+  core.setOutput("resolved-thread-count", String(resolved.length));
+  core.setOutput("failed-thread-count", String(failedCount));
+  core.setOutput("resolved-threads-json", JSON.stringify(resolved));
+}
+
+/** The token that resolves threads cannot write comments, so replies run in the next job. */
+export async function replyToResolvedThreads({
+  github,
+  core,
+  env = process.env,
+}) {
+  for (const item of JSON.parse(env.RESOLVED_THREADS_JSON || "[]")) {
     try {
       await github.graphql(REPLY_MUTATION, {
         threadId: item.id,
         body: item.reply,
       });
-      await github.graphql(RESOLVE_MUTATION, { threadId: item.id });
-      resolvedCount += 1;
     } catch (err) {
-      core.info(`Failed to resolve thread ${item.id}: ${err.message || err}`);
+      core.warning(
+        `Failed to reply to thread ${item.id}: ${err.message || err}`,
+      );
     }
   }
-  core.setOutput("resolved-thread-count", String(resolvedCount));
+}
+
+export async function syncStaleBaseBranch({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const rawPlan = String(env.STALE_BASE_PLAN_JSON || "").trim();
+  if (!rawPlan) {
+    core.setOutput("stale-base-outcome", "skipped");
+    core.setOutput("stale-base-verdict", "proceed-to-agent");
+    core.setOutput("stale-base-commit-sha", "");
+    core.setOutput("stale-base-message", "");
+    return;
+  }
+  const plan = JSON.parse(rawPlan);
+  if (typeof plan?.shouldMerge !== "boolean" || !plan.shouldMerge) {
+    core.setOutput("stale-base-outcome", "skipped");
+    core.setOutput("stale-base-verdict", "proceed-to-agent");
+    core.setOutput("stale-base-commit-sha", "");
+    core.setOutput("stale-base-message", "");
+    return;
+  }
+  const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import(
+    "#automation-core"
+  );
+  const port = createOctokitBranchMergePort(github.rest.repos);
+  const { result, verdict } = await executeStaleBaseMerge({
+    plan,
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    port,
+  });
+  core.setOutput("stale-base-outcome", result.outcome);
+  core.setOutput("stale-base-verdict", verdict.action);
+  core.setOutput(
+    "stale-base-commit-sha",
+    result.outcome === "merged" ? result.commitSha : "",
+  );
+  core.setOutput(
+    "stale-base-message",
+    result.outcome === "conflict" ? sanitizeFallback(result.message, 300) : "",
+  );
+  core.info(
+    `Stale-base merge (${plan.sourceRef} -> ${plan.targetBranch}): outcome=${result.outcome}, verdict=${verdict.action}`,
+  );
+}
+
+const STALE_BASE_VERDICT_EVAL_STATUS = Object.freeze({
+  "exit-synced": "unblocked",
+  "escalate-conflict": "needs-human",
+  "exit-no-work": "skipped",
+});
+
+function normalizeResolutionField(value) {
+  return String(value ?? "").trim();
+}
+
+function parseResolutionPayload(rawJson) {
+  if (!rawJson) {
+    return {};
+  }
+  const parsed = JSON.parse(rawJson);
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new TypeError("RESOLUTION_JSON must be a JSON object");
+  }
+  return parsed;
+}
+
+/** Pure resolver for `resolve-unblock` routing outputs after stale-base sync. */
+export function computeUnblockResolution({
+  unblockEligible = "",
+  unblockStatus = "",
+  unblockShouldEscalate = "",
+  mintSkipStatus = "",
+  staleBaseOutcome = "",
+  staleBaseVerdict = "",
+} = {}) {
+  const mintSkipped =
+    normalizeResolutionField(mintSkipStatus) === "skipped-kill-switch";
+  const staleBaseFailed =
+    normalizeResolutionField(staleBaseOutcome) === "failure";
+  const verdict = normalizeResolutionField(staleBaseVerdict);
+  const isTerminalVerdict = Object.hasOwn(
+    STALE_BASE_VERDICT_EVAL_STATUS,
+    verdict,
+  );
+
+  const eligible =
+    normalizeResolutionField(unblockEligible) === "true" &&
+    !mintSkipped &&
+    !staleBaseFailed &&
+    !isTerminalVerdict;
+
+  let evalStatus = normalizeResolutionField(unblockStatus);
+  if (mintSkipped) {
+    evalStatus = "skipped";
+  } else if (staleBaseFailed) {
+    evalStatus = "push-failed";
+  } else if (isTerminalVerdict) {
+    evalStatus = STALE_BASE_VERDICT_EVAL_STATUS[verdict];
+  }
+
+  const shouldEscalate =
+    !mintSkipped &&
+    (verdict === "escalate-conflict" ||
+      normalizeResolutionField(unblockShouldEscalate) === "true");
+
+  return { eligible, evalStatus, shouldEscalate };
+}
+
+export async function finalizeUnblockResolution({ core, env = process.env }) {
+  const payload = parseResolutionPayload(
+    String(env.RESOLUTION_JSON || "").trim(),
+  );
+  const resolution = computeUnblockResolution({
+    unblockEligible: payload.unblockEligible ?? env.UNBLOCK_ELIGIBLE ?? "",
+    unblockStatus: payload.unblockStatus ?? env.UNBLOCK_STATUS ?? "",
+    unblockShouldEscalate:
+      payload.unblockShouldEscalate ?? env.UNBLOCK_SHOULD_ESCALATE ?? "",
+    mintSkipStatus: payload.mintSkipStatus ?? env.MINT_SKIP_STATUS ?? "",
+    staleBaseOutcome: payload.staleBaseOutcome ?? env.STALE_BASE_OUTCOME ?? "",
+    staleBaseVerdict: payload.staleBaseVerdict ?? env.STALE_BASE_VERDICT ?? "",
+  });
+  core.setOutput("eligible", String(resolution.eligible));
+  core.setOutput("eval-status", resolution.evalStatus);
+  core.setOutput("should-escalate", String(resolution.shouldEscalate));
+}
+
+/** The new round marker, or the one `body` records when that round is higher. */
+function latestRoundMarker(
+  body,
+  roundMarker,
+  { parseLatestUnblockMarker, ...core },
+) {
+  const { sha, attempt = 0 } = parseLatestUnblockMarker([body]);
+  const { attempt: newAttempt = 0 } = parseLatestUnblockMarker([roundMarker]);
+  return attempt > newAttempt
+    ? core.formatUnblockRoundMarker(sha, attempt)
+    : roundMarker;
 }
 
 export async function stageUnblockPublish({
@@ -102,10 +393,8 @@ export async function stageUnblockPublish({
   const resolvedThreadCount =
     Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0;
   const hasPatch = Boolean(env.PATCH_NAME);
-  const pushFailed =
-    env.MINT_OUTCOME === "failure" ||
-    env.PUSH_OUTCOME === "failure" ||
-    (hasPatch && env.PUSHED !== "true");
+  const pushFailed = hasPatch && env.PUSHED !== "true";
+  let closingFailed = false;
   const failureClass = String(env.FAILURE_CLASS || "")
     .trim()
     .toLowerCase();
@@ -117,18 +406,46 @@ export async function stageUnblockPublish({
     env.PUSHED !== "true" &&
     !pushFailed &&
     !isMaxTurns;
+  const staleBaseVerdict = String(env.STALE_BASE_VERDICT || "").trim();
+  const staleBaseCommitSha = String(env.STALE_BASE_COMMIT_SHA || "").trim();
+  const staleBaseMessage = String(env.STALE_BASE_MESSAGE || "").trim();
   let status = env.EVAL_STATUS || "skipped";
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
   let escalationReason = "";
 
-  if (env.ARTIFACT_NAME) {
+  if (staleBaseVerdict === "exit-synced") {
+    status = "unblocked";
+    const shortSha = staleBaseCommitSha.slice(0, 7);
+    summary = shortSha
+      ? `Merged base branch into PR branch (${shortSha}); awaiting fresh CI from synchronize.`
+      : "Merged base branch into PR branch; awaiting fresh CI from synchronize.";
+  } else if (staleBaseVerdict === "exit-no-work") {
+    status = "skipped";
+    summary =
+      "PR branch is already up to date with base and no failing checks or unresolved threads remain.";
+  } else if (staleBaseVerdict === "escalate-conflict") {
+    status = "needs-human";
+    escalationReason = sanitizeFallback(
+      staleBaseMessage || "Merge conflict when syncing PR branch with base",
+      300,
+    );
+    summary =
+      "Automatic stale-base merge hit a merge conflict; human conflict resolution is required.";
+  } else if (env.ELIGIBLE !== "true" && status === "push-failed") {
+    summary = "Automatic stale-base merge failed before agent execution.";
+  } else if (env.ARTIFACT_NAME) {
     const filePath = path.join(env.OUTPUT_DIR, env.ARTIFACT_NAME);
     if (fs.existsSync(filePath)) {
       const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
       summary = String(data.summary || summary);
       verificationCommand = String(data.verification_command || "");
       escalationReason = String(data.escalation_reason || "");
+      closingFailed =
+        !hasPatch &&
+        data.status !== "needs-human" &&
+        env.CLOSING_FAILED === "true" &&
+        data.resolved_threads?.length > 0;
       if (env.PUSH_REJECTED_REASON) {
         status = "needs-human";
         escalationReason = escalationReason
@@ -142,6 +459,9 @@ export async function stageUnblockPublish({
         status = "needs-human";
       } else if (pushFailed) {
         status = "push-failed";
+      } else if (closingFailed) {
+        status = "closing-failed";
+        summary = `The run could not close all of the review threads. ${summary}`;
       } else if (env.PUSHED === "true" || resolvedThreadCount > 0) {
         status = "unblocked";
       } else {
@@ -167,40 +487,47 @@ export async function stageUnblockPublish({
     }
   }
 
-  const isRoundPost = env.ELIGIBLE === "true" && Boolean(env.MARKER);
-  const isEscalatePost = !isRoundPost && env.SHOULD_ESCALATE === "true";
+  const isStaleBaseSilentExit =
+    staleBaseVerdict === "exit-synced" || staleBaseVerdict === "exit-no-work";
+  const isRoundPost =
+    !isStaleBaseSilentExit && env.ELIGIBLE === "true" && Boolean(env.MARKER);
+  const isEscalatePost =
+    !isStaleBaseSilentExit &&
+    !isRoundPost &&
+    (env.SHOULD_ESCALATE === "true" ||
+      staleBaseVerdict === "escalate-conflict");
   const shouldPost =
     Number.isInteger(prNumber) &&
     prNumber > 0 &&
     (isRoundPost || isEscalatePost);
 
+  const corePkg = await import("#automation-core");
   let comments = [];
-  let existingId = "";
+  let existing;
   if (shouldPost) {
     comments = await github.paginate(github.rest.issues.listComments, {
       ...context.repo,
       issue_number: prNumber,
       per_page: 100,
     });
-    const existing = comments.find(
+    existing = comments.findLast(
       (c) =>
         isTrustedBotComment(c) &&
         typeof c.body === "string" &&
-        STICKY_MARKERS.some((marker) => c.body.includes(marker)),
+        corePkg.isUnblockStickyComment(c.body),
     );
-    if (existing) {
-      existingId = String(existing.id);
-    }
   }
 
   let pushFailureMarker = "";
   let pushFailureCapReached = false;
-  if (status === "push-failed" || status === "agent-failed") {
+  if (FAILED_STATUSES.has(status)) {
     const pushNote = agentLegFailed
       ? `unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)})`
       : env.MINT_OUTCOME === "failure"
         ? "OIDC push token mint failed"
-        : "exported patch was not pushed";
+        : closingFailed
+          ? "review threads could not be closed"
+          : "exported patch was not pushed";
     const rawOldHead = String(env.OLD_HEAD_SHA || "")
       .trim()
       .toLowerCase();
@@ -229,20 +556,32 @@ export async function stageUnblockPublish({
     status === "needs-human" || status === "escalate-max-rounds";
   const roundMarker =
     isRoundPost &&
-    (!(pushFailed || agentLegFailed) || pushFailureCapReached || isMaxTurns)
+    (!(pushFailed || closingFailed || agentLegFailed) ||
+      pushFailureCapReached ||
+      isMaxTurns)
       ? env.MARKER || ""
       : "";
+  const recordedBody = existing?.body ?? "";
+  const newFailureHead = MARKER_HEAD_RE.exec(pushFailureMarker)?.[1];
+  const pushFailureMarkers = (recordedBody.match(PUSH_FAILURE_MARKER_RE) ?? [])
+    .filter((marker) => MARKER_HEAD_RE.exec(marker)[1] !== newFailureHead)
+    .concat(pushFailureMarker || [])
+    .join("\n");
   const stageStatus =
     status === "unblocked"
       ? "pass"
-      : status === "push-failed" || status === "agent-failed"
+      : FAILED_STATUSES.has(status)
         ? "fail"
         : status === "needs-human" || status === "escalate-max-rounds"
           ? "hold"
           : "skip";
   const round = Number(env.ROUND || "0");
   const maxRounds = Number(env.MAX_ROUNDS || "3");
-  const headSha = (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12);
+  const effectiveHeadSha =
+    env.NEW_HEAD_SHA || staleBaseCommitSha || env.OLD_HEAD_SHA || "";
+  const headSha = effectiveHeadSha.slice(0, 12);
+  const effectivePushed =
+    env.PUSHED === "true" || staleBaseVerdict === "exit-synced";
   fs.writeFileSync(
     env.COMMENT_PAYLOAD,
     JSON.stringify({
@@ -264,8 +603,8 @@ export async function stageUnblockPublish({
       summary,
       verificationCommand,
       escalationReason,
-      marker: roundMarker,
-      pushFailureMarker,
+      marker: latestRoundMarker(recordedBody, roundMarker, corePkg),
+      pushFailureMarker: pushFailureMarkers,
       resolvedThreadCount,
       outputFile: env.COMMENT_OUT,
     }),
@@ -280,10 +619,9 @@ export async function stageUnblockPublish({
       metrics: {
         unblockStatus: status,
         round: `${env.ROUND || "0"}/${env.MAX_ROUNDS || "3"}`,
-        pushed: env.PUSHED === "true",
+        pushed: effectivePushed,
         resolvedThreads: resolvedThreadCount,
-        headSha:
-          (env.NEW_HEAD_SHA || env.OLD_HEAD_SHA || "").slice(0, 12) || "none",
+        headSha: headSha || "none",
       },
     }),
     "utf8",
@@ -294,7 +632,7 @@ export async function stageUnblockPublish({
   core.setOutput("should-post", String(shouldPost));
   core.setOutput("round-marker", roundMarker);
   core.setOutput("push-failure-marker", pushFailureMarker);
-  core.setOutput("existing-comment-id", existingId);
+  core.setOutput("existing-comment-id", String(existing?.id ?? ""));
   core.setOutput("needs-human-label", String(needsHumanLabel));
 }
 
@@ -307,9 +645,16 @@ export async function publishUnblockUpdate({
   const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
   if (Number.isInteger(prNumber) && prNumber > 0) {
     if (env.SHOULD_POST === "true") {
+      const renderSucceeded =
+        !env.RENDER_COMMENT_OUTCOME || env.RENDER_COMMENT_OUTCOME === "success";
       const renderedExists = Boolean(
-        env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT),
+        renderSucceeded && env.COMMENT_OUT && fs.existsSync(env.COMMENT_OUT),
       );
+      if (!renderSucceeded && typeof core?.warning === "function") {
+        core.warning(
+          `render-unblock-comment ended with outcome=${env.RENDER_COMMENT_OUTCOME}; posting fallback unblock comment.`,
+        );
+      }
       const status =
         sanitizeFallback(env.UNBLOCK_STATUS || "skipped", 64) || "skipped";
       const safeSummary =
@@ -330,13 +675,21 @@ export async function publishUnblockUpdate({
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")
         : `${fallbackLines.join("\n")}\n`;
       const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
+      let updated = false;
       if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
-        await github.rest.issues.updateComment({
-          ...context.repo,
-          comment_id: existingId,
-          body,
-        });
-      } else {
+        try {
+          await github.rest.issues.updateComment({
+            ...context.repo,
+            comment_id: existingId,
+            body,
+          });
+          updated = true;
+        } catch (error) {
+          const commentWasDeleted = error?.status === 404;
+          if (!commentWasDeleted) throw error;
+        }
+      }
+      if (!updated) {
         await github.rest.issues.createComment({
           ...context.repo,
           issue_number: prNumber,

@@ -2,6 +2,14 @@
 set -euo pipefail
 
 : "${GITHUB_OUTPUT:?}"
+if [[ -n "${GITHUB_ENV:-}" ]]; then
+  delimiter="LANE_ENV_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  {
+    printf 'LANE_MESSAGES_FILE<<%s\n%s\n%s\n' "$delimiter" "${LANE_MESSAGES_FILE:-}" "$delimiter"
+    printf 'LANE_LEG_JOB_ID<<%s\n%s\n%s\n' "$delimiter" "${LANE_LEG_JOB_ID:-}" "$delimiter"
+    echo "LANE_RECORD=false"
+  } >>"$GITHUB_ENV"
+fi
 claude_outcome="${CLAUDE_OUTCOME:-}"
 if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
   effective_outcome="${claude_outcome:-failure}"
@@ -40,6 +48,12 @@ if [[ "$effective_outcome" == "success" && -z "$failure_class" &&
   -n "${JSON_SCHEMA_FILE:-}" && -z "$structured_output_file" ]]; then
   effective_outcome="failure"
   failure_class="review-unposted"
+fi
+
+if [[ -n "${GITHUB_ENV:-}" && -n "${execution_file:-}" ]]; then
+  run_result_delimiter="LANE_RUN_RESULT_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  printf 'AUTOMATION_RUN_RESULT_FILE<<%s\n%s\n%s\n' \
+    "$run_result_delimiter" "$execution_file" "$run_result_delimiter" >>"$GITHUB_ENV"
 fi
 
 {

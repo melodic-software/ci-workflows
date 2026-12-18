@@ -35,25 +35,41 @@ function yamlFiles(dir, nameFilter) {
     .sort();
 }
 
+function walkActionFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const found = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      found.push(...walkActionFiles(fullPath));
+    } else if (/^action\.ya?ml$/u.test(entry.name)) {
+      found.push(fullPath);
+    }
+  }
+  return found.sort();
+}
+
 function sourceFiles() {
-  const actionsDir = path.join(githubDir, "actions");
-  const actionFiles = fs.existsSync(actionsDir)
-    ? fs
-        .readdirSync(actionsDir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .flatMap((entry) =>
-          yamlFiles(path.join(actionsDir, entry.name), (name) =>
-            /^action\.ya?ml$/u.test(name),
-          ),
-        )
-        .sort()
-    : [];
+  const actionFiles = walkActionFiles(path.join(githubDir, "actions"));
   return [
     ...yamlFiles(path.join(githubDir, "workflows"), (name) =>
       /\.ya?ml$/u.test(name),
     ),
     ...actionFiles,
   ];
+}
+
+function flattenSteps(steps) {
+  if (!Array.isArray(steps)) return [];
+  const flat = [];
+  for (const step of steps) {
+    if (Array.isArray(step?.parallel)) {
+      flat.push(...flattenSteps(step.parallel));
+    } else {
+      flat.push(step);
+    }
+  }
+  return flat;
 }
 
 function stepsOf(document) {
@@ -63,7 +79,7 @@ function stepsOf(document) {
   ]);
   lists.push(["", document?.runs?.steps]);
   return lists.flatMap(([prefix, steps]) =>
-    Array.isArray(steps) ? steps.map((step) => ({ prefix, step })) : [],
+    flattenSteps(steps).map((step) => ({ prefix, step })),
   );
 }
 
@@ -107,7 +123,7 @@ test("a body redeclaring any injected name fails to compile", () => {
 
 for (const entry of cases) {
   test(`${entry.name} compiles as a github-script body`, () => {
-    if (entry.error) throw entry.error;
+    assert.ifError(entry.error);
     assert.equal(
       typeof entry.body,
       "string",

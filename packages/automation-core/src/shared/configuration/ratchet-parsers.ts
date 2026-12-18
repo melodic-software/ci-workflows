@@ -11,6 +11,34 @@ import {
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
+const ENFORCEMENT_MODES = new Set<"auto" | "enforcing" | "advisory">([
+  "auto",
+  "enforcing",
+  "advisory",
+]);
+const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
+
+function parseEnforcementMode(
+  raw: Readonly<Record<string, unknown>>,
+  rejections: Rejection[],
+): "auto" | "enforcing" | "advisory" | undefined {
+  if (!("mode" in raw) || raw.mode === undefined) {
+    return undefined;
+  }
+  const value = raw.mode;
+  if (
+    typeof value === "string" &&
+    ENFORCEMENT_MODES.has(value as "auto" | "enforcing" | "advisory")
+  ) {
+    return value as "auto" | "enforcing" | "advisory";
+  }
+  rejections.push({
+    path: "checks.ratchets.mode",
+    message: 'Expected "auto", "enforcing", or "advisory"',
+    code: "invalid-enum",
+  });
+  return undefined;
+}
 
 function parseRatchetMode(
   raw: Readonly<Record<string, unknown>>,
@@ -67,6 +95,45 @@ function parseContextBudgetsKb(
   return merged;
 }
 
+function parseMaxWorkflowInputsByFile(
+  raw: unknown,
+  rejections: Rejection[],
+): Readonly<Record<string, number>> {
+  if (raw === undefined) {
+    return {};
+  }
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "checks.ratchets.maxWorkflowInputsByFile",
+      message: "Expected object mapping workflow paths to integer input limits",
+      code: "invalid-object",
+    });
+    return {};
+  }
+  const limits: Record<string, number> = {};
+  for (const [file, value] of Object.entries(raw)) {
+    if (!WORKFLOW_PATH_RE.test(file)) {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${file}`,
+        message:
+          "Expected a repo-relative workflow path such as .github/workflows/name.yml",
+        code: "invalid-path",
+      });
+      continue;
+    }
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+      rejections.push({
+        path: `checks.ratchets.maxWorkflowInputsByFile.${file}`,
+        message: "Expected positive integer input limit",
+        code: "invalid-integer",
+      });
+      continue;
+    }
+    limits[file] = value;
+  }
+  return limits;
+}
+
 /**
  * Parse `checks.ratchets` into canonical `ResolvedAutomationConfig["checks"]["ratchets"]`.
  */
@@ -86,6 +153,7 @@ export function parseRatchetConfig(
     });
     return defaults;
   }
+  const mode = parseEnforcementMode(raw, rejections);
   const maxInlineRunLines =
     readOptionalPositiveInt(
       raw,
@@ -160,12 +228,87 @@ export function parseRatchetConfig(
     defaults.cantFailTests,
     rejections,
   );
+  const banEnvScripts = parseRatchetMode(
+    raw,
+    "banEnvScripts",
+    defaults.banEnvScripts ?? "error",
+    rejections,
+  );
+  const maxIfOperators =
+    readOptionalPositiveInt(
+      raw,
+      "maxIfOperators",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxIfOperators ??
+    0;
+  const maxWorkflowInputs =
+    readOptionalPositiveInt(
+      raw,
+      "maxWorkflowInputs",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxWorkflowInputs ??
+    0;
+  const maxWorkflowInputsByFile = parseMaxWorkflowInputsByFile(
+    raw.maxWorkflowInputsByFile,
+    rejections,
+  );
+  const maxActionInputs =
+    readOptionalPositiveInt(
+      raw,
+      "maxActionInputs",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxActionInputs ??
+    0;
+  const zeroWorkflowComments = parseRatchetMode(
+    raw,
+    "zeroWorkflowComments",
+    defaults.zeroWorkflowComments ?? "off",
+    rejections,
+  );
+  const maxWorkflowLines =
+    readOptionalPositiveInt(
+      raw,
+      "maxWorkflowLines",
+      "checks.ratchets",
+      rejections,
+      0,
+    ) ??
+    defaults.maxWorkflowLines ??
+    0;
+  const requireJobTimeout = parseRatchetMode(
+    raw,
+    "requireJobTimeout",
+    defaults.requireJobTimeout ?? "off",
+    rejections,
+  );
+  const requireShaPins = parseRatchetMode(
+    raw,
+    "requireShaPins",
+    defaults.requireShaPins ?? "off",
+    rejections,
+  );
+  const banLegacyGithubJs = parseRatchetMode(
+    raw,
+    "banLegacyGithubJs",
+    defaults.banLegacyGithubJs ?? "off",
+    rejections,
+  );
   const contextBudgetsKb = parseContextBudgetsKb(
     raw.contextBudgetsKb,
     rejections,
   );
 
   return {
+    ...(mode === undefined ? {} : { mode }),
     maxInlineRunLines,
     maxInlineScriptLines,
     maxParams,
@@ -173,6 +316,16 @@ export function parseRatchetConfig(
     bidiUnicodeExclude,
     noDeepParentTraversal,
     cantFailTests,
+    banEnvScripts,
+    maxIfOperators,
+    maxWorkflowInputs,
+    maxWorkflowInputsByFile,
+    maxActionInputs,
+    zeroWorkflowComments,
+    maxWorkflowLines,
+    requireJobTimeout,
+    requireShaPins,
+    banLegacyGithubJs,
     contextBudgetsKb,
   };
 }

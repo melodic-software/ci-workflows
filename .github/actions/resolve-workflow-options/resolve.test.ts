@@ -1,0 +1,339 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import {
+  formatGithubOutputs,
+  main,
+  resolveWorkflowOptions,
+} from "./resolve.ts";
+
+test("explicit non-default legacy inputs take precedence over options-json and defaults", () => {
+  const resolved = resolveWorkflowOptions({
+    inputsJson: JSON.stringify({
+      "config-path": "custom/automation.json",
+      role: "automations",
+      "issue-number": "42",
+      "block-outside-reads": false,
+      "options-json": JSON.stringify({
+        "config-path": "from-options.json",
+        role: "reviews",
+        "issue-number": "99",
+        "block-outside-reads": true,
+        model: "claude-opus-4-6",
+      }),
+    }),
+    defaultsJson: JSON.stringify({
+      "config-path": "automation.json",
+      role: "automations",
+      "block-outside-reads": false,
+    }),
+  });
+
+  assert.equal(resolved["config-path"], "custom/automation.json");
+  assert.equal(resolved.role, "reviews");
+  assert.equal(resolved["issue-number"], "42");
+  assert.equal(resolved["block-outside-reads"], "true");
+  assert.equal(resolved.model, "claude-opus-4-6");
+});
+
+test("boolean legacy input differing from default overrides options-json", () => {
+  const resolved = resolveWorkflowOptions({
+    inputsJson: JSON.stringify({
+      "trusted-prompts-only": false,
+      "options-json": JSON.stringify({ "trusted-prompts-only": true }),
+    }),
+    defaultsJson: JSON.stringify({ "trusted-prompts-only": true }),
+  });
+
+  assert.equal(resolved["trusted-prompts-only"], "false");
+});
+
+test("options-json boolean false overrides default true when legacy input matches default", () => {
+  const resolved = resolveWorkflowOptions({
+    inputsJson: JSON.stringify({
+      "trusted-prompts-only": true,
+      "merge-enabled": "true",
+      "options-json": JSON.stringify({
+        "trusted-prompts-only": false,
+        "merge-enabled": "false",
+      }),
+    }),
+    defaultsJson: JSON.stringify({
+      "trusted-prompts-only": true,
+      "merge-enabled": "true",
+    }),
+  });
+
+  assert.equal(resolved["trusted-prompts-only"], "false");
+  assert.equal(resolved["merge-enabled"], "false");
+});
+
+test("nested ctx object in options-json flattens with top-level keys taking precedence", () => {
+  const resolved = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: {
+        "head-sha": "a".repeat(40),
+        "base-ref": "main",
+        stage: "all",
+      },
+      stage: "code-review",
+      "ctx-result": "success",
+    }),
+  });
+
+  assert.equal(resolved["head-sha"], "a".repeat(40));
+  assert.equal(resolved["base-ref"], "main");
+  assert.equal(resolved.stage, "code-review");
+  assert.equal(resolved["ctx-result"], "success");
+});
+
+test("malformed or non-object options-json fails closed", () => {
+  assert.throws(
+    () => resolveWorkflowOptions({ optionsJson: "{bad json" }),
+    /options-json is not valid JSON/u,
+  );
+  assert.throws(
+    () => resolveWorkflowOptions({ optionsJson: "[1,2,3]" }),
+    /options-json must be a JSON object/u,
+  );
+});
+
+test("strict-keys rejects unknown options-json keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        optionsJson: JSON.stringify({ model: "sonnet", bogus: "1" }),
+        strictKeysJson: JSON.stringify(["model"]),
+      }),
+    /unsupported key\(s\): bogus/u,
+  );
+});
+
+test("multiline option values serialize with safe heredoc delimiters in GITHUB_OUTPUT", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rwo-test-"));
+  try {
+    const outFile = path.join(dir, "output");
+    fs.writeFileSync(outFile, "");
+    const code = main({
+      GITHUB_OUTPUT: outFile,
+      RWO_OPTIONS_JSON: JSON.stringify({
+        tools: "Read\nGrep\nGlob",
+        model: "claude-sonnet-4-6",
+      }),
+    });
+    assert.equal(code, 0);
+    const written = fs.readFileSync(outFile, "utf8");
+    assert.match(written, /^model=claude-sonnet-4-6$/mu);
+    assert.match(
+      written,
+      /^tools<<__RWO_[0-9a-f]+__\nRead\nGrep\nGlob\n__RWO_[0-9a-f]+__$/mu,
+    );
+    const formatted = formatGithubOutputs({ a: "1" });
+    assert.match(formatted, /^resolved-json=\{"a":"1"\}$/mu);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rejects concurrency-key inputs supplied inside options-json when listed in top-level-only-keys", () => {
+  assert.throws(
+    () =>
+      resolveWorkflowOptions({
+        inputsJson: JSON.stringify({ "issue-number": "", "work-item-id": "" }),
+        optionsJson: JSON.stringify({ "issue-number": "42", model: "opus" }),
+        topLevelOnlyKeysJson: JSON.stringify(["issue-number", "work-item-id"]),
+      }),
+    /must be passed as top-level workflow inputs.*issue-number/u,
+  );
+  const ok = resolveWorkflowOptions({
+    inputsJson: JSON.stringify({ "issue-number": "42", "work-item-id": "" }),
+    optionsJson: JSON.stringify({ model: "opus" }),
+    topLevelOnlyKeysJson: JSON.stringify(["issue-number", "work-item-id"]),
+  });
+  assert.equal(ok["issue-number"], "42");
+  assert.equal(ok.model, "opus");
+});
+
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+
+const ALL_15_AGENT_WORKFLOWS = [
+  "admit-work-items.yml",
+  "explore.yml",
+  "implement-work-item.yml",
+  "merge-pull-request.yml",
+  "research.yml",
+  "review-pull-request.yml",
+  "run-agent-stage.yml",
+  "run-mutation-tests.yml",
+  "scan-architecture.yml",
+  "simplify-code.yml",
+  "tidy-code.yml",
+  "triage-work-item.yml",
+  "unblock-pull-request.yml",
+  "_execute-agent.yml",
+  "_partitioned-agent-stage.yml",
+];
+
+const DECOMPOSED_MONOLITHS = [
+  "review-pull-request.yml",
+  "unblock-pull-request.yml",
+  "run-mutation-tests.yml",
+  "_execute-agent.yml",
+  "implement-work-item.yml",
+  "simplify-code.yml",
+  "tidy-code.yml",
+];
+
+const NEW_CHILD_WORKFLOWS = [
+  "_resolve-pr-context.yml",
+  "_build-mutation-partitions.yml",
+];
+
+const OIDC_PUBLISH_ACTIONS = [
+  "publish-pr-verdict",
+  "publish-work-item",
+  "publish-unblock-result",
+  "publish-investigation",
+  "publish-mutation-report",
+];
+
+function countTopLevelInputs(yamlText: string): string[] {
+  const lines = yamlText.split(/\r?\n/u);
+  const names: string[] = [];
+  let inInputs = false;
+  let inputsIndent = -1;
+  let itemIndent = -1;
+  for (const line of lines) {
+    if (!inInputs) {
+      const m = /^(\s*)inputs:\s*$/u.exec(line);
+      if (m) {
+        inInputs = true;
+        inputsIndent = m[1].length;
+      }
+      continue;
+    }
+    if (/^\s*$/u.test(line)) continue;
+    const indent = (/^(\s*)/u.exec(line)?.[1] ?? "").length;
+    if (indent <= inputsIndent) break;
+    if (itemIndent === -1) itemIndent = indent;
+    if (indent === itemIndent) {
+      const km = /^\s*([a-z0-9-]+):\s*$/u.exec(line);
+      if (km) names.push(km[1]);
+    }
+  }
+  return names;
+}
+
+test("all 15 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
+  for (const name of ALL_15_AGENT_WORKFLOWS) {
+    const file = path.join(REPO_ROOT, ".github/workflows", name);
+    const text = fs.readFileSync(file, "utf8");
+    const inputs = countTopLevelInputs(text);
+    assert.ok(
+      inputs.includes("options-json"),
+      `${name} must declare options-json in workflow_call.inputs`,
+    );
+    const delegatesToContextChild =
+      name === "review-pull-request.yml" &&
+      /uses:\s*\$\/\.github\/workflows\/_resolve-pr-context\.yml/u.test(text) &&
+      /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
+        fs.readFileSync(
+          path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
+          "utf8",
+        ),
+      );
+    assert.ok(
+      delegatesToContextChild ||
+        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(text),
+      `${name} must invoke $/.github/actions/resolve-workflow-options (directly or via _resolve-pr-context.yml)`,
+    );
+  }
+});
+
+test("all 7 decomposed monoliths and child workflows stay <= 500 lines and child workflows stay <= 7 inputs", () => {
+  for (const name of [...DECOMPOSED_MONOLITHS, ...NEW_CHILD_WORKFLOWS]) {
+    const file = path.join(REPO_ROOT, ".github/workflows", name);
+    const text = fs.readFileSync(file, "utf8");
+    const lineCount = text.split(/\r?\n/u).length;
+    assert.ok(
+      lineCount <= 500,
+      `${name} has ${lineCount} lines (must be <= 500)`,
+    );
+  }
+  for (const name of NEW_CHILD_WORKFLOWS) {
+    const file = path.join(REPO_ROOT, ".github/workflows", name);
+    const text = fs.readFileSync(file, "utf8");
+    const inputs = countTopLevelInputs(text);
+    assert.ok(
+      inputs.length <= 7,
+      `${name} declares ${inputs.length} inputs (must be <= 7)`,
+    );
+  }
+});
+
+test("internal publish/context composite actions declare <= 7 inputs and accept options-json", () => {
+  for (const actionName of [
+    "collect-unblock-context",
+    "publish-work-result",
+    ...OIDC_PUBLISH_ACTIONS,
+  ]) {
+    const file = path.join(
+      REPO_ROOT,
+      ".github/actions",
+      actionName,
+      "action.yml",
+    );
+    const text = fs.readFileSync(file, "utf8");
+    const inputs = countTopLevelInputs(text);
+    assert.ok(
+      inputs.length <= 7,
+      `${actionName} declares ${inputs.length} inputs (must be <= 7)`,
+    );
+    assert.ok(
+      inputs.includes("options-json"),
+      `${actionName} must declare options-json`,
+    );
+    if (OIDC_PUBLISH_ACTIONS.includes(actionName)) {
+      assert.match(
+        text,
+        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u,
+        `${actionName} must unpack options-json via resolve-workflow-options`,
+      );
+    }
+  }
+});
+
+test("publish-work-result unpacks OPTIONS_JSON for reduced action surface", async () => {
+  const { publishWork } = await import("../publish-work-result/publish.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pwr-opts-"));
+  try {
+    const summaryFile = path.join(dir, "summary.json");
+    const outputs: Record<string, string> = {};
+    const result = await publishWork({
+      github: {},
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        setOutput: (k: string, v: string) => {
+          outputs[k] = String(v);
+        },
+      },
+      env: {
+        SELECTED_ISSUE: "",
+        OPTIONS_JSON: JSON.stringify({
+          "slot-id": "slot-2",
+          "should-run": "false",
+          "summary-payload": summaryFile,
+        }),
+      },
+    });
+    assert.equal(result.status, "skipped");
+    assert.equal(outputs["work-status"], "skipped");
+    const summary = JSON.parse(fs.readFileSync(summaryFile, "utf8"));
+    assert.equal(summary.stageId, "work-implementation (slot-2)");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

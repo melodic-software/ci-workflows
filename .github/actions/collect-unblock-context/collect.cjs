@@ -10,6 +10,10 @@ const FAILING_CONCLUSIONS = new Set([
   "action_required",
 ]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const REVIEW_CHECK_NAME_RE =
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec) \/ .+)$/u;
+const CHECKS_PER_PAGE = 100;
+const MAX_CHECK_PAGES = 10;
 const MAX_ENRICHED_CHECKS = 5;
 const MAX_LOG_BYTES = 65536;
 const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
@@ -18,9 +22,11 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       state isDraft isCrossRepository headRefOid headRefName baseRefName
+      mergeable mergeStateStatus
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
+      commits(last: 100) { nodes { commit { messageHeadline author { user { login } } } } }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
@@ -63,6 +69,20 @@ function isTrustedMarker(comment) {
   );
 }
 
+/**
+ * Rounds that pushed a commit, for pull requests whose rounds left no comment.
+ * The headline is the workflow's `commit-headline`; its number leaves out the
+ * rounds of a pull request this one is stacked on.
+ */
+function countPushedRounds(commitNodes, prNumber) {
+  const headline = `fix(unblock): remediate PR #${prNumber} failures`;
+  return (commitNodes || []).filter(
+    ({ commit }) =>
+      MARKER_BOTS.has(baseBotLogin(commit?.author?.user?.login)) &&
+      commit.messageHeadline === headline,
+  ).length;
+}
+
 function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
   return (rawThreads || [])
     .filter((thread) => {
@@ -78,6 +98,7 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
     .map((thread) => {
       const first = thread.comments?.nodes?.[0];
       const authorLogin = first?.author?.login || "";
+      const botLogin = baseBotLogin(authorLogin);
       const authorIsBot = first?.author?.__typename === "Bot";
       return {
         id: thread.id,
@@ -86,7 +107,9 @@ function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
         authorLogin,
         authorIsBot,
         autoResolvable:
-          authorIsBot && configuredBots.has(baseBotLogin(authorLogin)),
+          authorIsBot &&
+          configuredBots.has(botLogin) &&
+          !MARKER_BOTS.has(botLogin),
         body: first?.body || "",
       };
     });
@@ -99,20 +122,60 @@ function decodeLogPayload(data) {
   return "";
 }
 
-async function collectFailingChecks({ github, repo, core, headSha }) {
-  const checksRes = await github.rest.checks.listForRef({
-    ...repo,
-    ref: headSha,
-    per_page: 100,
-  });
-  const rawFailed = (checksRes.data.check_runs || []).filter((check) =>
-    FAILING_CONCLUSIONS.has(String(check.conclusion || "")),
-  );
+async function listCheckRuns({ github, repo, core, headSha }) {
+  const checkRuns = new Map();
+  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
+    const { data } = await github.rest.checks.listForRef({
+      ...repo,
+      ref: headSha,
+      per_page: CHECKS_PER_PAGE,
+      page,
+    });
+    const pageRuns = data.check_runs || [];
+    for (const run of pageRuns) checkRuns.set(run.id ?? run, run);
+    if (pageRuns.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) {
+      core.info(`Read the first ${checkRuns.size} check runs of ${headSha}.`);
+    }
+  }
+  return [...checkRuns.values()];
+}
+
+async function listWorkflowRunJobs({ github, repo, core, runId }) {
+  const jobs = new Map();
+  for (let page = 1; page <= MAX_CHECK_PAGES; page += 1) {
+    const { data } = await github.rest.actions.listJobsForWorkflowRun({
+      ...repo,
+      run_id: runId,
+      per_page: CHECKS_PER_PAGE,
+      page,
+    });
+    const pageJobs = data.jobs || [];
+    for (const job of pageJobs) jobs.set(job.id ?? job, job);
+    if (pageJobs.length < CHECKS_PER_PAGE) break;
+    if (page === MAX_CHECK_PAGES) {
+      core.info(`Read the first ${jobs.size} jobs of workflow run ${runId}.`);
+    }
+  }
+  return [...jobs.values()];
+}
+
+function summarizeFailedJobSteps(job) {
+  const failedSteps = (job?.steps || [])
+    .filter((step) => FAILING_CONCLUSIONS.has(String(step?.conclusion || "")))
+    .map((step) => String(step?.name || "").trim())
+    .filter(Boolean);
+  return failedSteps.length > 0
+    ? `Failed steps: ${failedSteps.join(", ")}`
+    : "";
+}
+
+async function enrichFailingChecks({ rawFailed, github, repo, core, source }) {
   let enrichedCount = 0;
   const failingChecks = [];
 
   for (const check of rawFailed) {
-    const excerpt = String(
+    let excerpt = String(
       check.output?.summary || check.output?.title || "",
     ).trim();
     let annotations = [];
@@ -130,7 +193,7 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
 
       if (numericId || (isActionsCheck && jobId)) {
         enrichedCount += 1;
-        if (numericId) {
+        if (numericId && github.rest.checks?.listAnnotations) {
           try {
             const annRes = await github.rest.checks.listAnnotations({
               ...repo,
@@ -173,16 +236,120 @@ async function collectFailingChecks({ github, repo, core, headSha }) {
       }
     }
 
+    if (!excerpt && !rawLog && check._fallbackExcerpt) {
+      excerpt = check._fallbackExcerpt;
+    }
+
     failingChecks.push({
       name: check.name || "check",
       conclusion: check.conclusion || "failure",
       excerpt,
+      ...(source ? { source } : {}),
       ...(annotations.length > 0 ? { annotations } : {}),
       ...(rawLog ? { rawLog } : {}),
     });
   }
 
   return failingChecks;
+}
+
+/**
+ * Failed checks of the head commit, with logs for the first few that need one.
+ * Jobs that only report a review or other checks come last: the review's
+ * verdict comment is in the worker's `context.json` under `comments`.
+ */
+async function collectFailingChecks({ github, repo, core, headSha, source }) {
+  const isReviewCheck = (check) =>
+    REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+  const rawFailed = (await listCheckRuns({ github, repo, core, headSha }))
+    .filter((check) => FAILING_CONCLUSIONS.has(String(check.conclusion || "")))
+    .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+  return await enrichFailingChecks({ rawFailed, github, repo, core, source });
+}
+
+/**
+ * Fallback reader for `merge_group` failures when PR-head checks have no
+ * failures: reads failing check runs on `failedHeadSha` first, and falls back
+ * to failed workflow run jobs on `failedRunId`, tagging results with
+ * `source: "merge_group"`.
+ */
+async function collectMergeGroupFailingChecks({
+  github,
+  repo,
+  core,
+  headSha,
+  failedHeadSha,
+  failedRunId,
+}) {
+  const cleanFailedSha = String(failedHeadSha || "").trim();
+  const cleanHeadSha = String(headSha || "").trim();
+  if (
+    /^[0-9a-f]{7,40}$/iu.test(cleanFailedSha) &&
+    cleanFailedSha.toLowerCase() !== cleanHeadSha.toLowerCase()
+  ) {
+    try {
+      const checks = await collectFailingChecks({
+        github,
+        repo,
+        core,
+        headSha: cleanFailedSha,
+        source: "merge_group",
+      });
+      if (checks.length > 0) {
+        return checks;
+      }
+    } catch (err) {
+      core.info(
+        `merge_group check lookup skipped for ${cleanFailedSha}: ${err.message || err}`,
+      );
+    }
+  }
+
+  const cleanRunId = String(failedRunId || "").trim();
+  const parsedRunId = /^\d+$/u.test(cleanRunId)
+    ? Number(cleanRunId)
+    : Number.NaN;
+  if (
+    Number.isSafeInteger(parsedRunId) &&
+    parsedRunId > 0 &&
+    github.rest.actions?.listJobsForWorkflowRun
+  ) {
+    try {
+      const isReviewCheck = (check) =>
+        REVIEW_CHECK_NAME_RE.test(String(check.name || ""));
+      const jobs = await listWorkflowRunJobs({
+        github,
+        repo,
+        core,
+        runId: parsedRunId,
+      });
+      const rawFailed = jobs
+        .filter((job) => FAILING_CONCLUSIONS.has(String(job.conclusion || "")))
+        .map((job) => ({
+          id: job.id,
+          name: job.name || "job",
+          conclusion: job.conclusion || "failure",
+          app: { slug: "github-actions" },
+          details_url: job.html_url || "",
+          output: { title: "", summary: "" },
+          _fallbackExcerpt: summarizeFailedJobSteps(job),
+        }))
+        .sort((a, b) => Number(isReviewCheck(a)) - Number(isReviewCheck(b)));
+      return await enrichFailingChecks({
+        rawFailed,
+        github,
+        repo,
+        core,
+        source: "merge_group",
+      });
+    } catch (err) {
+      core.info(
+        `merge_group job lookup skipped for run ${parsedRunId}: ${err.message || err}`,
+      );
+    }
+  }
+
+  return [];
 }
 
 function selectLatestChangesRequestedReviews(allReviews, feedbackBots) {
@@ -236,10 +403,47 @@ function inferPipelineOutcome({
   return reviewFindings.length > 0 ? "hold" : "pass";
 }
 
+function resolveCollectEnv(env) {
+  const merged = { ...env };
+  const raw = String(env.OPTIONS_JSON || "").trim();
+  if (!raw) return merged;
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("OPTIONS_JSON must be a JSON object");
+  }
+  const map = [
+    ["unblock-enabled", "UNBLOCK_ENABLED"],
+    ["reviewers-trusted-bots", "REVIEWERS_TRUSTED_BOTS"],
+    ["max-rounds", "MAX_ROUNDS"],
+    ["pipeline-outcome", "INPUT_PIPELINE_OUTCOME"],
+    ["trigger-event", "TRIGGER_EVENT"],
+    ["failed-run-id", "FAILED_RUN_ID"],
+    ["failed-head-sha", "FAILED_HEAD_SHA"],
+    ["merge-group-base-sha", "MERGE_GROUP_BASE_SHA"],
+    ["stale-base-sync", "STALE_BASE_SYNC"],
+    ["conflict-action", "CONFLICT_ACTION"],
+  ];
+  for (const [optKey, envKey] of map) {
+    if (
+      (merged[envKey] === undefined || merged[envKey] === "") &&
+      Object.hasOwn(parsed, optKey) &&
+      parsed[optKey] !== undefined &&
+      parsed[optKey] !== null
+    ) {
+      merged[envKey] =
+        typeof parsed[optKey] === "string"
+          ? parsed[optKey]
+          : JSON.stringify(parsed[optKey]);
+    }
+  }
+  return merged;
+}
+
 async function collectUnblockContext({ github, context, core, env }) {
-  const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
-  const maxRounds = Number.parseInt(env.MAX_ROUNDS || "3", 10);
-  const payloadFile = env.EVAL_PAYLOAD_FILE;
+  const effectiveEnv = resolveCollectEnv(env);
+  const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
+  const maxRounds = Number.parseInt(effectiveEnv.MAX_ROUNDS || "3", 10);
+  const payloadFile = effectiveEnv.EVAL_PAYLOAD_FILE;
 
   if (!Number.isInteger(prNumber) || prNumber <= 0) {
     fs.writeFileSync(
@@ -266,7 +470,9 @@ async function collectUnblockContext({ github, context, core, env }) {
   core.setOutput("head-ref", headRef);
   core.setOutput("base-ref", baseRef);
 
-  const configuredBots = parseConfiguredBots(env.REVIEWERS_TRUSTED_BOTS);
+  const configuredBots = parseConfiguredBots(
+    effectiveEnv.REVIEWERS_TRUSTED_BOTS,
+  );
   const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
 
   const allComments = await github.paginate(github.rest.issues.listComments, {
@@ -283,6 +489,14 @@ async function collectUnblockContext({ github, context, core, env }) {
     feedbackBots,
   });
 
+  const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
+  const failedRunId = String(effectiveEnv.FAILED_RUN_ID || "").trim();
+  const mergeGroupBaseSha = String(
+    effectiveEnv.MERGE_GROUP_BASE_SHA || "",
+  ).trim();
+  const staleBaseSync = String(effectiveEnv.STALE_BASE_SYNC || "").trim();
+  const conflictAction = String(effectiveEnv.CONFLICT_ACTION || "").trim();
+
   let failingChecks = [];
   let reviewFindings = [];
   if (headSha) {
@@ -292,6 +506,16 @@ async function collectUnblockContext({ github, context, core, env }) {
       core,
       headSha,
     });
+    if (failingChecks.length === 0 && (failedHeadSha || failedRunId)) {
+      failingChecks = await collectMergeGroupFailingChecks({
+        github,
+        repo: context.repo,
+        core,
+        headSha,
+        failedHeadSha,
+        failedRunId,
+      });
+    }
     const allReviews = await github.paginate(github.rest.pulls.listReviews, {
       ...context.repo,
       pull_number: prNumber,
@@ -304,7 +528,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   }
 
   const pipelineOutcome = inferPipelineOutcome({
-    inputPipelineOutcome: env.INPUT_PIPELINE_OUTCOME,
+    inputPipelineOutcome: effectiveEnv.INPUT_PIPELINE_OUTCOME,
     failingChecks,
     reviewFindings,
   });
@@ -312,13 +536,21 @@ async function collectUnblockContext({ github, context, core, env }) {
   fs.writeFileSync(
     payloadFile,
     JSON.stringify({
-      unblockEnabled: env.UNBLOCK_ENABLED === "true",
+      unblockEnabled: effectiveEnv.UNBLOCK_ENABLED === "true",
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
+      pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
       headSha,
       headRef,
       baseRef,
-      triggerEvent: env.TRIGGER_EVENT || "",
+      mergeable: pr?.mergeable || "UNKNOWN",
+      mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
+      triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
+      failedRunId,
+      failedHeadSha,
+      mergeGroupBaseSha,
+      staleBaseSync,
+      conflictAction,
       prState: pr?.state || "",
       isDraft: Boolean(pr?.isDraft),
       isCrossRepository: Boolean(pr?.isCrossRepository),
@@ -345,12 +577,15 @@ module.exports = Object.freeze({
   PR_UNBLOCK_CONTEXT_QUERY,
   baseBotLogin,
   collectFailingChecks,
+  collectMergeGroupFailingChecks,
   collectUnblockContext,
+  countPushedRounds,
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,
   isTrustedFeedback,
   isTrustedMarker,
   parseConfiguredBots,
+  resolveCollectEnv,
   selectLatestChangesRequestedReviews,
 });

@@ -1,6 +1,9 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
 import {
   evaluateActors,
@@ -161,14 +164,245 @@ export async function evaluateTrigger({
   };
 }
 
+const TRIGGER_OPTION_SPECS = [
+  {
+    key: "event-name",
+    envVar: "EVENT_NAME",
+    defaultEnvVar: "OPT_DEFAULT_EVENT_NAME",
+  },
+  {
+    key: "event-path",
+    envVar: "EVENT_PATH",
+    defaultEnvVar: "OPT_DEFAULT_EVENT_PATH",
+  },
+  { key: "standards-path", envVar: "STANDARDS_DIR", defaultValue: "" },
+  { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
+  { key: "denied-actor-ids", envVar: "DENIED_ACTOR_IDS", defaultValue: "" },
+  { key: "lanes-app-id", envVar: "LANES_APP_ID", defaultValue: "" },
+  { key: "require-kind", envVar: "REQUIRE_KIND", defaultValue: "" },
+  { key: "app-label", envVar: "APP_LABEL", defaultValue: "" },
+  { key: "app-field-id", envVar: "APP_FIELD_ID", defaultValue: "" },
+  { key: "app-field-option", envVar: "APP_FIELD_OPTION", defaultValue: "" },
+  { key: "app-field-name", envVar: "APP_FIELD_NAME", defaultValue: "" },
+  {
+    key: "app-field-option-name",
+    envVar: "APP_FIELD_OPTION_NAME",
+    defaultValue: "",
+  },
+  { key: "app-field-config", envVar: "APP_FIELD_CONFIG", defaultValue: "" },
+  { key: "bot-sender-ids", envVar: "BOT_SENDER_IDS", defaultValue: "" },
+  {
+    key: "trusted-workflow-run-path",
+    envVar: "TRUSTED_WORKFLOW_RUN_PATH",
+    defaultValue: "",
+  },
+  {
+    key: "trusted-workflow-run-job",
+    envVar: "TRUSTED_WORKFLOW_RUN_JOB",
+    defaultValue: "",
+  },
+  {
+    key: "trusted-workflow-run-conclusions",
+    envVar: "TRUSTED_WORKFLOW_RUN_CONCLUSIONS",
+    defaultValue: "success",
+  },
+  {
+    key: "trusted-workflow-run-events",
+    envVar: "TRUSTED_WORKFLOW_RUN_EVENTS",
+    defaultValue: "",
+  },
+  { key: "allow-schedule", envVar: "ALLOW_SCHEDULE", defaultValue: "false" },
+  {
+    key: "ref",
+    envVar: "TRIGGER_REF",
+    defaultEnvVar: "OPT_DEFAULT_TRIGGER_REF",
+  },
+  {
+    key: "sha",
+    envVar: "TRIGGER_SHA",
+    defaultEnvVar: "OPT_DEFAULT_TRIGGER_SHA",
+  },
+  { key: "issue-author", envVar: "ISSUE_AUTHOR", defaultValue: "" },
+  { key: "fault-reason", envVar: "FAULT_REASON", defaultValue: "" },
+  { key: "require-pr", envVar: "REQUIRE_PR", defaultValue: "true" },
+  {
+    key: "switch-name",
+    envVar: "VERIFY_TRIGGER_SWITCH_NAME",
+    defaultValue: "",
+  },
+  {
+    key: "switch-expected-value",
+    envVar: "VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE",
+    defaultValue: "",
+  },
+  {
+    key: "config-path",
+    envVar: "AUTOMATION_CONFIG_PATH",
+    defaultValue: "automation.json",
+  },
+  {
+    key: "traceparent",
+    envVar: "VERIFY_TRIGGER_TRACEPARENT",
+    defaultValue: "",
+  },
+];
+
+function camelToKebab(name) {
+  return name.replace(/[A-Z]/gu, (ch) => `-${ch.toLowerCase()}`);
+}
+
+function extractAutomationTriggerDefaults(doc) {
+  const section =
+    doc?.triggers ??
+    doc?.verifyTrigger ??
+    doc?.capabilities?.["verify-trigger"]?.options;
+  if (!section || typeof section !== "object" || Array.isArray(section)) {
+    return {};
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(section)) {
+    if (v === undefined || v === null) continue;
+    out[k] = v;
+    const kebab = camelToKebab(k);
+    if (kebab !== k && !Object.hasOwn(section, kebab)) {
+      out[kebab] = v;
+    }
+  }
+  return out;
+}
+
+const DEFAULT_AUTOMATION_CONFIG_PATH = "automation.json";
+
+function resolveConfigPathFromEnv(env) {
+  const explicit = (env.AUTOMATION_CONFIG_PATH ?? "").trim();
+  if (explicit !== "") return explicit;
+  const rawOptions = (env.OPTIONS_JSON ?? "").trim();
+  if (rawOptions !== "" && rawOptions !== "{}") {
+    try {
+      const parsed = JSON.parse(rawOptions);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        typeof parsed["config-path"] === "string"
+      ) {
+        return parsed["config-path"].trim();
+      }
+    } catch {
+      return "";
+    }
+  }
+  return DEFAULT_AUTOMATION_CONFIG_PATH;
+}
+
+export function loadAutomationTriggerDefaults(env) {
+  const configPath = resolveConfigPathFromEnv(env);
+  if (configPath === "") return {};
+  const workspace = (env.GITHUB_WORKSPACE ?? "").trim();
+  if (workspace === "") return {};
+  const resolvedRoot = path.resolve(workspace);
+  const resolvedConfig = path.resolve(resolvedRoot, configPath);
+  if (
+    resolvedConfig !== resolvedRoot &&
+    !resolvedConfig.startsWith(`${resolvedRoot}${path.sep}`)
+  ) {
+    return {};
+  }
+  if (!existsSync(resolvedConfig)) return {};
+  try {
+    return extractAutomationTriggerDefaults(
+      JSON.parse(readFileSync(resolvedConfig, "utf8")),
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function loadRemoteAutomationTriggerDefaults(env, event, github) {
+  const configPath = resolveConfigPathFromEnv(env);
+  if (
+    configPath === "" ||
+    configPath.includes("..") ||
+    configPath.startsWith("/")
+  ) {
+    return {};
+  }
+  const repository = (env.REPOSITORY ?? "").trim();
+  const defaultBranch = (event?.repository?.default_branch ?? "").trim();
+  if (!repository.includes("/") || defaultBranch === "" || !github) {
+    return {};
+  }
+  try {
+    const encodedPath = configPath
+      .split("/")
+      .filter(Boolean)
+      .map((segment) => encodeURIComponent(segment))
+      .join("/");
+    const raw = await github(
+      "GET",
+      `/repos/${repository}/contents/${encodedPath}?ref=${encodeURIComponent(defaultBranch)}`,
+      undefined,
+      { Accept: "application/vnd.github.raw+json" },
+    );
+    const parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+    return extractAutomationTriggerDefaults(parsed);
+  } catch {
+    return {};
+  }
+}
+
+export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
+  const localFallback = loadAutomationTriggerDefaults(rawEnv);
+  const fallbackOptions =
+    Object.keys(localFallback).length > 0 ? localFallback : remoteFallback;
+  return mergeActionOptions({
+    env: rawEnv,
+    specs: TRIGGER_OPTION_SPECS,
+    forbiddenKeys: ["github-token"],
+    ...(Object.keys(fallbackOptions).length > 0 ? { fallbackOptions } : {}),
+  });
+}
+
 export async function main({
-  env = process.env,
+  env: rawEnv = process.env,
   github,
   sleep = defaultSleep,
   attemptTimeoutMs,
 } = {}) {
+  let env = rawEnv;
   let result;
   try {
+    let initialEnv;
+    try {
+      initialEnv = resolveTrustedTriggerEnv(rawEnv);
+    } catch {
+      throw new Stop("list-unreadable");
+    }
+    env = initialEnv;
+    let event;
+    try {
+      event = JSON.parse(readFileSync(env.EVENT_PATH, "utf8"));
+    } catch {
+      throw new Stop("no-pr");
+    }
+    const client =
+      github ??
+      createGitHub({
+        token: env.GITHUB_TOKEN,
+        apiUrl: env.GITHUB_API_URL || undefined,
+      });
+    if (
+      resolveConfigPathFromEnv(env) !== "" &&
+      Object.keys(loadAutomationTriggerDefaults(env)).length === 0
+    ) {
+      const remoteDefaults = await loadRemoteAutomationTriggerDefaults(
+        env,
+        event,
+        client,
+      );
+      if (Object.keys(remoteDefaults).length > 0) {
+        env = resolveTrustedTriggerEnv(rawEnv, remoteDefaults);
+      }
+    }
     let list;
     let deniedIds;
     let botSenderIds;
@@ -178,12 +412,6 @@ export async function main({
       botSenderIds = parseDeniedIds(env.BOT_SENDER_IDS ?? "");
     } catch {
       throw new Stop("list-unreadable");
-    }
-    let event;
-    try {
-      event = JSON.parse(readFileSync(env.EVENT_PATH, "utf8"));
-    } catch {
-      throw new Stop("no-pr");
     }
     result = await evaluateTrigger({
       eventName: env.EVENT_NAME,
@@ -225,12 +453,7 @@ export async function main({
       issueAuthor: env.ISSUE_AUTHOR === "true",
       runId: env.GITHUB_RUN_ID ?? "",
       runAttempt: env.GITHUB_RUN_ATTEMPT ?? "",
-      github:
-        github ??
-        createGitHub({
-          token: env.GITHUB_TOKEN,
-          apiUrl: env.GITHUB_API_URL || undefined,
-        }),
+      github: client,
       sleep,
       attemptTimeoutMs,
     });
@@ -250,8 +473,21 @@ export async function main({
           : "no-pr",
     );
   }
+  const outputs = {
+    ...result,
+    ...(env.VERIFY_TRIGGER_SWITCH_NAME !== undefined ||
+    env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE !== undefined
+      ? {
+          "switch-name": (env.VERIFY_TRIGGER_SWITCH_NAME ?? "").trim(),
+          "switch-expected-value": (
+            env.VERIFY_TRIGGER_SWITCH_EXPECTED_VALUE ?? ""
+          ).trim(),
+        }
+      : {}),
+    traceparent: (env.VERIFY_TRIGGER_TRACEPARENT ?? "").trim(),
+  };
   try {
-    writeOutputs(result, env.GITHUB_OUTPUT);
+    writeOutputs(outputs, env.GITHUB_OUTPUT);
   } catch {
     console.log(
       "check-trusted-trigger: could not write outputs; the lane stays stopped",

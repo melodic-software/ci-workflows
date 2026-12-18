@@ -64,14 +64,21 @@ for file in "${group_files[@]}"; do
 done
 
 emit_results() {
-  local results="{" index
+  local results="{" skipped="" index
   for index in "${!names[@]}"; do
     [[ "$index" -eq 0 ]] || results+=","
     results+="\"${names[$index]}\":\"${values[$index]}\""
+    if [[ "${values[$index]}" == "false" ]]; then
+      skipped+="${names[$index]},"
+    fi
     echo "${names[$index]}: ${values[$index]}"
   done
   results+="}"
+  if [[ -n "$skipped" ]]; then
+    skipped=",${skipped}"
+  fi
   echo "results=${results}" >>"$github_output"
+  echo "skipped=${skipped}" >>"$github_output"
 }
 
 emit_all_relevant() {
@@ -111,7 +118,7 @@ for index in "${!names[@]}"; do
 done
 jobs=4
 if ((${#worker_indices[@]} > 0)); then
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "${worker_indices[@]}" | xargs -0 -n 1 -P "$jobs" -r env \
     MATCHER="$matcher" \
     SCRATCH="$scratch" \

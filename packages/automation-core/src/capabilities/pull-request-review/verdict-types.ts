@@ -3,7 +3,11 @@
  * Zero Node builtins, zero I/O.
  */
 
+import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
+
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
+
+export type JudgedStageKey = "code-review" | "security-review" | "spec-verify";
 
 export interface StageLegOutcomeInput {
   readonly leg: string;
@@ -83,6 +87,8 @@ export interface CodexFallbackInput {
   readonly comments?: readonly CodexCommentInput[] | undefined;
   readonly expectedBotUserId?: number | undefined;
   readonly expectedBotLogin?: string | undefined;
+  /** Time of the latest base change; empty when there was none, null when it is unknown. */
+  readonly baseChangedAt?: string | null | undefined;
   readonly codeClaudeDisabled?: boolean | undefined;
   readonly securityClaudeDisabled?: boolean | undefined;
   readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
@@ -133,6 +139,9 @@ export interface ReducePrPipelineVerdictsParams {
   readonly codexFallback?: CodexFallbackInput | undefined;
   readonly isSameRepo?: boolean | undefined;
   readonly degradation?: DegradationContextInput | undefined;
+  readonly judgeProvenanceByStage?:
+    | Readonly<Partial<Record<JudgedStageKey, StickyJudgeProvenance>>>
+    | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -164,4 +173,5 @@ export interface ReducedPipelineVerdicts {
   readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];
   readonly partitionsEvaluated: number;
+  readonly judgeProvenance?: StickyJudgeProvenance | undefined;
 }
