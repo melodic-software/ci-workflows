@@ -150,25 +150,17 @@ test("every shared-installer consumer caches its verified release asset", () => 
         `${dir}: save key`,
       );
       const localId = restore.id.replace(/-cache$/u, "-local");
-      const baseSaveIf =
-        "!startsWith(github.event_name, 'pull_request') && " +
-        "(github.event_name == 'schedule' || " +
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
-        `steps.${restore.id}.outputs.cache-hit != 'true'`;
-      const localSaveIf =
-        "!startsWith(github.event_name, 'pull_request') && " +
-        "(github.event_name == 'schedule' || " +
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && " +
-        `steps.${localId}.outputs.hit != 'true' && ` +
-        `steps.${restore.id}.outputs.cache-hit != 'true'`;
-      assert.ok(
-        save.if === baseSaveIf || save.if === localSaveIf,
-        `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
-      );
       const restoreGate =
         "!startsWith(github.event_name, 'pull_request') && " +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
+      const missed = `steps.${restore.id}.outputs.cache-hit != 'true'`;
+      const baseSaveIf = `${restoreGate} && ${missed}`;
+      const localSaveIf = `${restoreGate} && steps.${localId}.outputs.hit != 'true' && ${missed}`;
+      assert.ok(
+        save.if === baseSaveIf || save.if === localSaveIf,
+        `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
+      );
       assert.equal(
         restore.if,
         save.if === localSaveIf

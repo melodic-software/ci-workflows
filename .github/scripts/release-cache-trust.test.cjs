@@ -54,8 +54,7 @@ function runs(
     .replace(/steps\.[\w-]+\.outputs\.[\w-]+/gu, JSON.stringify(output))
     .replace(/github\.event_name/gu, JSON.stringify(event))
     .replace(/github\.ref\b/gu, JSON.stringify(ref))
-    .replaceAll("==", "===")
-    .replaceAll("!===", "!==")
+    .replace(/([!=])=/gu, "$1==")
     .replaceAll("'", '"');
   assert.match(expression, /^[\s"a-z0-9/_=!&|()-]+$/u, expression);
   return Function(`return Boolean(${expression});`)();
