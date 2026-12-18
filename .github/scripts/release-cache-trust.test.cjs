@@ -13,7 +13,10 @@ const CACHE_USES = /^actions\/cache(?:\/(restore|save))?@/u;
 function cacheSteps() {
   const found = [];
   for (const entry of fs.readdirSync(ACTIONS_DIR, { recursive: true })) {
-    if (path.basename(entry) !== "action.yml") {
+    if (
+      path.basename(entry) !== "action.yml" ||
+      entry.split(path.sep).includes("node_modules")
+    ) {
       continue;
     }
     const dir = path.dirname(entry);
