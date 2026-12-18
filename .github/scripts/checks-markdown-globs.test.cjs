@@ -156,12 +156,12 @@ test("the repository-code job saves only lychee's verified asset, before any rep
   assert.deepEqual(
     Object.keys(checks).sort(),
     ["jobs", "name", "on", "permissions"],
-    "the workflow sets no environment or defaults",
+    "the workflow has only a name, triggers, permissions and jobs",
   );
   assert.deepEqual(
     Object.keys(repoCodeJob).sort(),
     ["name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
-    "the job sets no environment, container, services or defaults",
+    "the job has only a name, runner, timeout, permissions, outputs and steps",
   );
   for (const step of steps.slice(0, lychee + 1)) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
@@ -233,6 +233,15 @@ test("the repository-code job saves only lychee's verified asset, before any rep
     ]),
     false,
     "the job itself must call detect-changes",
+  );
+  assert.equal(
+    ALLOWED_ACTIONS["actions/github-script"]({}, [
+      "job",
+      "$/.github/actions/detect-changes",
+      "$/.github/actions/markdownlint",
+    ]),
+    false,
+    "github-script must sit directly inside detect-changes",
   );
 });
 
