@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 
-import { resolvePolicyConfigPath, runPolicyRatchets } from "./run.mjs";
+import { resolvePolicyConfigPath } from "./ratchet-config.mjs";
+import { runPolicyRatchets } from "./run.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
   os.tmpdir(),

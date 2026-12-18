@@ -44,6 +44,7 @@ export {
   type RatchetViolationFinding,
   type ResolvedPolicyRatchetSettings,
   resolvePolicyRatchetSettings,
+  summarizePolicyRatchets,
 } from "./policy-ratchets.ts";
 export {
   type DeepParentTraversalFinding,

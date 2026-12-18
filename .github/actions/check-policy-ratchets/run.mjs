@@ -9,20 +9,21 @@ import {
   evaluatePolicyRatchets,
   isBinaryPath,
   isKnownTextPath,
+  summarizePolicyRatchets,
 } from "#automation-core/checks";
+
 import {
-  DEFAULT_AUTOMATION_CONFIG,
-  DEFAULT_CONFIG_PATH,
-  loadConfig,
-} from "#automation-core/config";
+  loadRatchetConfig,
+  loadWorkingTreeConfig,
+  mergeEvaluations,
+  qualifyBaseRef,
+  ratchetsWithMode,
+  SHIPPED_DEFAULTS,
+} from "./ratchet-config.mjs";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
-const CONFIG_PROBE_ORDER = Object.freeze([
-  "automation.json",
-  ".github/automation.json",
-]);
 
 /**
  * List tracked git files in `rootDir` (null-delimited).
@@ -79,22 +80,6 @@ function collectGitBinaryPaths(rootDir, candidates) {
 }
 
 /**
- * Resolve config path honoring explicit input else probing `automation.json`
- * and `.github/automation.json`.
- * @param {string} rootDir
- * @param {string | undefined} explicitPath
- * @returns {string}
- */
-export function resolvePolicyConfigPath(rootDir, explicitPath) {
-  const trimmed = String(explicitPath ?? "").trim();
-  if (trimmed) return trimmed;
-  for (const candidate of CONFIG_PROBE_ORDER) {
-    if (existsSync(path.join(rootDir, candidate))) return candidate;
-  }
-  return DEFAULT_CONFIG_PATH;
-}
-
-/**
  * Collect tracked repository files with decoded text and raw bytes for D5 parity.
  * @param {string} rootDir
  * @param {readonly string[]} trackedFiles
@@ -143,21 +128,12 @@ function readBaseFile(rootDir, baseRef, filePath) {
 }
 
 /**
- * Collect base-ref snapshots for changed tracked files when `baseRef` resolves in git.
+ * Collect base-ref snapshots for changed tracked files.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
  */
 function collectBaseSnapshot(rootDir, baseRef, headFiles) {
-  if (!baseRef) return undefined;
-  try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", baseRef], {
-      cwd: rootDir,
-      stdio: "ignore",
-    });
-  } catch {
-    return undefined;
-  }
   const diffOut = execFileSync("git", ["diff", "--name-only", "-z", baseRef], {
     cwd: rootDir,
     encoding: "buffer",
@@ -215,6 +191,18 @@ function loadMutationReport(rootDir, reportPath) {
   return JSON.parse(readFileSync(full, "utf8"));
 }
 
+const MODE_STRICTNESS = Object.freeze(["advisory", "auto", "enforcing"]);
+
+/**
+ * The strictest of the evaluations' modes.
+ * @param {readonly ("auto" | "enforcing" | "advisory")[]} modes
+ */
+function strictestMode(modes) {
+  return MODE_STRICTNESS[
+    Math.max(...modes.map((m) => MODE_STRICTNESS.indexOf(m)))
+  ];
+}
+
 /**
  * Run policy ratchets against `rootDir`.
  * @param {{
@@ -227,24 +215,19 @@ function loadMutationReport(rootDir, reportPath) {
  */
 export function runPolicyRatchets(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
-  const configPath = resolvePolicyConfigPath(rootDir, options.configPath);
-  const fullConfigPath = path.join(rootDir, configPath);
-  const config = existsSync(fullConfigPath)
-    ? loadConfig({
-        jsonText: readFileSync(fullConfigPath, "utf8"),
-        sourcePath: configPath,
-      })
-    : DEFAULT_AUTOMATION_CONFIG;
+  const resolvedBaseRef = qualifyBaseRef(options.baseRef);
+  const settings = loadRatchetConfig({
+    rootDir,
+    explicitPath: options.configPath,
+    baseRef: resolvedBaseRef,
+  });
+  const headSettings = resolvedBaseRef
+    ? loadWorkingTreeConfig(rootDir, options.configPath)
+    : null;
 
   const trackedFiles = listTrackedFiles(rootDir);
   const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
   const files = collectPolicyScanFiles(rootDir, trackedFiles);
-  const resolvedBaseRef = options.baseRef
-    ? options.baseRef.startsWith("origin/") ||
-      options.baseRef.startsWith("refs/")
-      ? options.baseRef
-      : `origin/${options.baseRef}`
-    : "";
   const baseSnapshot = resolvedBaseRef
     ? collectBaseSnapshot(rootDir, resolvedBaseRef, files)
     : undefined;
@@ -257,19 +240,55 @@ export function runPolicyRatchets(options = {}) {
       ? options.mode
       : "auto";
 
-  return evaluatePolicyRatchets({
-    files,
-    gitBinaryPaths,
-    ...(baseSnapshot === undefined
-      ? {}
-      : {
-          baseFiles: baseSnapshot.baseFiles,
-          changedFiles: baseSnapshot.changedFiles,
-        }),
-    ...(mutationReport === undefined ? {} : { mutationReport }),
-    ratchets: config.checks?.ratchets ?? {},
-    mode,
-    configPath,
+  const evaluate = ({ config, source, mode: configMode }) =>
+    evaluatePolicyRatchets({
+      files,
+      gitBinaryPaths,
+      ...(baseSnapshot === undefined
+        ? {}
+        : {
+            baseFiles: baseSnapshot.baseFiles,
+            changedFiles: baseSnapshot.changedFiles,
+          }),
+      ...(mutationReport === undefined ? {} : { mutationReport }),
+      ratchets:
+        configMode === undefined
+          ? ratchetsWithMode(config)
+          : { ...ratchetsWithMode(config), mode: configMode },
+      mode,
+      configPath: source,
+    });
+  const baseResult = evaluate(settings);
+  const configFields = {
+    configSource: settings.source,
+    configWarning: settings.warning,
+  };
+  const extraSettings = [
+    ...(headSettings ? [headSettings] : []),
+    ...(settings.substituted || headSettings?.substituted
+      ? [{ ...SHIPPED_DEFAULTS, mode: ratchetsWithMode(settings.config).mode }]
+      : []),
+  ];
+  if (extraSettings.length === 0) {
+    return Object.freeze({ ...baseResult, ...configFields });
+  }
+  const extraResults = extraSettings.map(evaluate);
+  const merged = {
+    ...extraResults.reduce(mergeEvaluations, baseResult),
+    mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
+  };
+  const summary = summarizePolicyRatchets({
+    configPath: settings.source,
+    filesCount: files.length,
+    mode: merged.mode,
+    buckets: merged,
+    mutationReport: merged.mutationReport,
+  });
+  return Object.freeze({
+    ...merged,
+    report: summary.report,
+    summaryMarkdown: summary.summaryMarkdown,
+    ...configFields,
   });
 }
 
@@ -280,18 +299,26 @@ if (
   const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
   const mode =
     rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
-  const result = runPolicyRatchets({
-    rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
-    configPath: process.env.AUTOMATION_CONFIG_PATH || "",
-    mode,
-    baseRef: process.env.BASE_REF || "",
-    mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
-  });
+  let result;
+  try {
+    result = runPolicyRatchets({
+      rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
+      configPath: process.env.AUTOMATION_CONFIG_PATH || "",
+      mode,
+      baseRef: process.env.BASE_REF || "",
+      mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
+    });
+  } catch (error) {
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, "outcome=failure\n", "utf8");
+    }
+    throw error;
+  }
 
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `outcome=${result.ok ? "success" : "failure"}\n`,
+      `outcome=${result.ok ? "success" : "failure"}\nconfig-source=${result.configSource.replaceAll(/[\r\n]/gu, " ")}\n`,
       "utf8",
     );
   }
@@ -313,6 +340,16 @@ if (
       `[advisory] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`,
     );
   }
+  if (result.configWarning) {
+    process.stdout.write(
+      `::warning::${result.configWarning.replaceAll(/[\r\n]/gu, " ")}\n`,
+    );
+  }
+  process.stdout.write(
+    process.env.BASE_REF
+      ? `policy-ratchets: ratchet settings from ${result.configSource}, blocking on findings under these or the head settings\n`
+      : `policy-ratchets: ratchet settings from ${result.configSource}\n`,
+  );
   process.stdout.write(
     `policy-ratchets (${result.mode}): ${String(result.blockingFindings.length)} blocking, ${String(result.advisoryFindings.length)} advisory.\n`,
   );
