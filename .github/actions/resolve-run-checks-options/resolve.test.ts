@@ -169,6 +169,32 @@ test("precedence enforces options-json > automation.json > default and resolves 
   );
 });
 
+test("no automation.json spelling sets policy-ratchets-mode", () => {
+  const spellings = [
+    { ratchets: { mode: "advisory" } },
+    { runChecks: { policyRatchetsMode: "advisory" } },
+    { runChecks: { "policy-ratchets-mode": "advisory" } },
+    { staticAnalysis: { tools: { "policy-ratchets": { mode: "advisory" } } } },
+    { staticAnalysis: { tools: { policyRatchets: { mode: "advisory" } } } },
+  ];
+  for (const checks of spellings) {
+    withTempRepo(
+      { "automation.json": JSON.stringify({ schemaVersion: 1, checks }) },
+      (dir) => {
+        const out = resolveRunChecksOptions({
+          rootDir: dir,
+          configPath: "automation.json",
+        });
+        assert.equal(
+          out["policy-ratchets-mode"],
+          "auto",
+          JSON.stringify(checks),
+        );
+      },
+    );
+  }
+});
+
 test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () => {
   withTempRepo(
     {
