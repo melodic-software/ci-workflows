@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -159,7 +160,8 @@ def prepare_bump(
     group's other moves keep auto-merge and the split one can be reviewed and reverted
     alone. So does a security fix (securityBypass), so no other row's wait from the bot's
     commit (tag_cooldown) holds it. A tool whose name is another unit's keeps its place in
-    the group rather than share that unit's branch.
+    the group rather than share that unit's branch, and tools moving the same source to the
+    same version (a CI pin and its convention mirrors) never split apart.
     """
     resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
     list_prs = run.hooks.bot_prs or github_pr.bot_prs
@@ -196,19 +198,18 @@ def prepare_bump(
             )
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
-        releases = [
-            (json.dumps(tool.get("source"), sort_keys=True), row["target"])
-            for row, tool, _ in ready
-        ]
+
+        def release(item: Ready) -> tuple[str, str]:
+            row, tool, _ = item
+            return json.dumps(tool.get("source"), sort_keys=True), row["target"]
+
+        shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
         split = [
             i
             for i in ready
             if grouped
             and i[0]["tool"] not in run.taken
-            and releases.count(
-                (json.dumps(i[1].get("source"), sort_keys=True), i[0]["target"])
-            )
-            == 1
+            and release(i) not in shared
             and (
                 policy_mod.is_major(i[0])
                 or i[0].get("manifestChanges")
