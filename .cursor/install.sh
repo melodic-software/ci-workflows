@@ -29,7 +29,7 @@ if [[ -f .node-version ]]; then
   fi
 
   set +u # nvm.sh reads intentionally-unset variables under `set -u`
-  # shellcheck disable=SC1091
+  # shellcheck source=/dev/null
   . "$NVM_DIR/nvm.sh"
   if [[ "$(nvm version "$node_pin" 2>/dev/null)" != "v$node_pin" ]]; then
     log "installing Node $node_pin"

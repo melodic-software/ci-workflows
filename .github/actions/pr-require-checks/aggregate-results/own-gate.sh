@@ -49,7 +49,6 @@ resolve_own_gate() {
   local need="$1" consequence="$2"
   if [[ -z "$own_gate_looked_up" ]]; then
     own_gate_looked_up=true
-    # shellcheck disable=SC2310 # lookup_own_gate reports through its status and own_gate_cause.
     if lookup_own_gate "$consequence"; then
       return 0
     fi
@@ -82,7 +81,6 @@ lookup_own_gate() {
       sleep "$delay"
     fi
     reads=$((reads + 1))
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the retry loop classifies the status.
     if ! gh_api GET "${endpoint}${own_job_query}"; then
       if [[ "$GH_HTTP_STATUS" == 403 || "$GH_HTTP_STATUS" == 429 || "$GH_FAILURE" == rate-limit || "$reads" -gt "$own_gate_retries" ]]; then
         own_gate_cause="${endpoint} could not be read (HTTP ${GH_HTTP_STATUS:-unknown}) after ${reads} reads."
