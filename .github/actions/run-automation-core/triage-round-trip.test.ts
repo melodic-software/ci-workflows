@@ -553,7 +553,7 @@ test("secrets in the summary and reasons are redacted before escaping", async ()
     const { body } = await applyAndRender(await loadOps(), dir, {
       ...ROUTINE,
       needs_human: true,
-      escalation_reason: "Bearer\r\nabc~def\u200bghijklmnopqrstu",
+      escalation_reason: "Bearer\rabc~def\u200bghijklmnopqrstu",
       triage_summary: "see https://bot:p~ss@example.com/x",
     });
     assert.doesNotMatch(body, /p\\?~ss|defghijklmnopqrstu/u);
@@ -565,13 +565,13 @@ test("secrets in the summary and reasons are redacted before escaping", async ()
 });
 
 test("a comment ending in a token prefix keeps its closing fence", async () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
-  try {
-    for (const comment of [
-      "note x-access-token:",
-      "note x-access-token:\\n",
-      "note x-access-token: \\u0000\t",
-    ]) {
+  for (const comment of [
+    "note x-access-token:",
+    "note x-access-token:\\n",
+    "note x-access-token: \\u0000\t",
+  ]) {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+    try {
       const { body } = await applyAndRender(await loadOps(), dir, {
         ...ROUTINE,
         comment,
@@ -583,9 +583,9 @@ test("a comment ending in a token prefix keeps its closing fence", async () => {
         ["note x-access-token: [REDACTED]", "```", "", "</details>"],
         comment,
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -56,7 +56,8 @@ export function escapeHtmlAngles(text: string): string {
 /**
  * Strip invisible characters, normalize dashes and redact tokens, then escape
  * `&`, `<`, `>`, backslash, backtick and tilde so the text adds no HTML,
- * entity, code span or fence. Other markdown still renders.
+ * entity, code span or fence. Other markdown still renders and mentions stay
+ * live, so pass the result through sanitizeInlineText or sanitizeMultilineText.
  */
 export function escapePlainText(text: string): string {
   return redactSensitiveTokens(normalizeEmDashes(stripBiDiControlChars(text)))

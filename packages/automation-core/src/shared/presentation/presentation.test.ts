@@ -56,6 +56,10 @@ test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and tabl
     escapePlainText("Bearer abc~def\u200bghijklmnopqrstu"),
     "Bearer [REDACTED]",
   );
+  assert.equal(
+    escapePlainText("Bearer ab\u2014cd~efghijklmnop"),
+    "Bearer [REDACTED]",
+  );
 
   const inline = sanitizeInlineText(dirty);
   assert.ok(inline.includes("@\u200Balice"));

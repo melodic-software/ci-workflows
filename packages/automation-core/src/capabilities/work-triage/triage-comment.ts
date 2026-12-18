@@ -1,4 +1,5 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
+import { X_ACCESS_TOKEN_PREFIX } from "#shared/runtime/token-redaction.ts";
 import {
   escapePlainText,
   renderStickyCard,
@@ -64,8 +65,8 @@ export function renderTriageComment(input: TriageCommentInput): string {
 
 function fencePlainText(text: string): string {
   const safe = sanitizeMultilineText(text).replace(
-    /(x-access-token:)(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*$/iu,
-    "$1 [REDACTED]",
+    new RegExp(`${X_ACCESS_TOKEN_PREFIX}$`, "iu"),
+    "x-access-token: [REDACTED]",
   );
   const longestRun = Math.max(
     0,
