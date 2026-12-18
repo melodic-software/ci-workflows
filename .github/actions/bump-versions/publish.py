@@ -273,7 +273,8 @@ def publish_bump(
 def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
     """The tools that failed this run in any policy group bump name's rows came from.
 
-    A split bump is named after its tool, but its row keeps the group it was resolved in.
+    A split bump is named after its tool, but its row keeps the group it was resolved in. Rows
+    of a bump that failed to publish earlier in the run count as failed too.
     """
     rows = results["tools"]
     groups = {name} | {r.get("group", name) for r in rows if r.get("bump") == name}

@@ -529,6 +529,7 @@ class MajorSplitTest(unittest.TestCase):
         self.assertEqual(by_name["a"]["branch"], "version-bump/a")
         self.assertEqual(by_name["g"]["branch"], "version-bump/g")
         self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"a": "a", "b": "g"})
+        self.assertEqual({r["tool"]: r["group"] for r in rows}, {"a": "g", "b": "g"})
         self.assertIn("a=2.0.0", by_name["a"]["targets"])
         self.assertNotIn("a=", by_name["g"]["targets"])
         self.assertNotIn("b=", by_name["a"]["targets"])
