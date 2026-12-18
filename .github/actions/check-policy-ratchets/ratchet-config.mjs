@@ -155,8 +155,8 @@ function findConfigBlob(rootDir, baseRef, filePath) {
 }
 
 /**
- * Validate only `checks.ratchets` from the base document so unrelated base
- * sections cannot fail the check.
+ * Validate only `checks.ratchets` and `checks.runChecks.policyRatchetsMode`
+ * from the base document so unrelated base sections cannot fail the check.
  * @param {string} jsonText
  * @param {string} source
  */

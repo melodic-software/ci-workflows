@@ -228,7 +228,7 @@ export function runPolicyRatchets(options = {}) {
       ? options.mode
       : "auto";
 
-  const evaluate = ({ config, source }) =>
+  const evaluate = ({ config, source, mode: configMode }) =>
     evaluatePolicyRatchets({
       files,
       gitBinaryPaths,
@@ -239,7 +239,10 @@ export function runPolicyRatchets(options = {}) {
             changedFiles: baseSnapshot.changedFiles,
           }),
       ...(mutationReport === undefined ? {} : { mutationReport }),
-      ratchets: ratchetsWithMode(config),
+      ratchets:
+        configMode === undefined
+          ? ratchetsWithMode(config)
+          : { ...ratchetsWithMode(config), mode: configMode },
       mode,
       configPath: source,
     });
@@ -251,7 +254,7 @@ export function runPolicyRatchets(options = {}) {
   const extraSettings = [
     ...(headSettings ? [headSettings] : []),
     ...(settings.substituted || headSettings?.substituted
-      ? [SHIPPED_DEFAULTS]
+      ? [{ ...SHIPPED_DEFAULTS, mode: ratchetsWithMode(settings.config).mode }]
       : []),
   ];
   if (extraSettings.length === 0) {
