@@ -22,13 +22,6 @@ function createCleanRunnerTree(tmp: string): string {
   mkdirSync(path.join(cleanRoot, "packages", "automation-core"), {
     recursive: true,
   });
-  for (const pkgName of ["automation-console"]) {
-    mkdirSync(path.join(cleanRoot, "packages", pkgName), { recursive: true });
-    cpSync(
-      path.join(REPO_ROOT, "packages", pkgName, "package.json"),
-      path.join(cleanRoot, "packages", pkgName, "package.json"),
-    );
-  }
   cpSync(
     path.join(REPO_ROOT, "package.json"),
     path.join(cleanRoot, "package.json"),
@@ -50,6 +43,11 @@ function createCleanRunnerTree(tmp: string): string {
     ACTION_DIR,
     path.join(cleanRoot, ".github", "actions", "run-automation-core"),
     { recursive: true },
+  );
+  mkdirSync(path.join(cleanRoot, ".github", "scripts"), { recursive: true });
+  cpSync(
+    path.join(REPO_ROOT, ".github", "scripts", "merge-action-options.mts"),
+    path.join(cleanRoot, ".github", "scripts", "merge-action-options.mts"),
   );
   return cleanRoot;
 }

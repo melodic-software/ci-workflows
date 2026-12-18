@@ -123,7 +123,7 @@ export function formatCodexMcpToml(
       if (Object.keys(entry.env).length > 0) {
         blocks.push(`[mcp_servers.${JSON.stringify(entry.name)}.env]`);
         for (const [k, v] of Object.entries(entry.env)) {
-          blocks.push(`${k} = ${JSON.stringify(v)}`);
+          blocks.push(`${JSON.stringify(k)} = ${JSON.stringify(v)}`);
         }
       }
     } else if (entry.url !== undefined) {

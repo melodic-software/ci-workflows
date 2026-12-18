@@ -49,9 +49,28 @@ git(ciWorkflows, "switch", "--quiet", "--detach");
 const CI_UNMERGED = commit(ciWorkflows, "never merged");
 git(ciWorkflows, "branch", "pull-request");
 
+const actions = makeTemporaryDirectory("managed-files-actions-");
+const checkoutRepo = path.join(actions, "checkout.git");
+fs.mkdirSync(checkoutRepo);
+git(checkoutRepo, "init", "--quiet", "--initial-branch=main");
+const CHECKOUT_TAG = commit(checkoutRepo, "v7");
+git(checkoutRepo, "tag", "v7");
+const CHECKOUT_UNTAGGED = commit(checkoutRepo, "not released");
+const cacheRepo = path.join(actions, "cache.git");
+fs.mkdirSync(cacheRepo);
+git(cacheRepo, "init", "--quiet", "--initial-branch=main");
+const CACHE_TAG = commit(cacheRepo, "v6");
+git(cacheRepo, "tag", "v6");
+const fooRepo = path.join(actions, "foo.git");
+fs.mkdirSync(fooRepo);
+git(fooRepo, "init", "--quiet", "--initial-branch=main");
+const FOO_TAG = commit(fooRepo, "v1");
+git(fooRepo, "tag", "v1");
+
 function lock({
   ci = CI_OLD,
   checkout = OLD,
+  third = OLD,
   setup = "a".repeat(40),
   repoId = "7",
 } = {}) {
@@ -75,6 +94,76 @@ dependencies:
         repo_id: 9
         uses:
             - 'actions/setup-python@${setup}'
+    'some/action@v1':
+        ref: 'v1'
+        commit: 'sha1-${third}'
+        repo_id: 10
+`;
+}
+
+const REPOSITORIES = {
+  "actions/checkout": { id: 7 },
+  "actions/cache": { id: 11 },
+};
+
+const DAY = 86_400_000;
+const released = (days) => ({
+  immutable: true,
+  published_at: new Date(Date.now() - days * DAY).toISOString(),
+});
+const RELEASES = {
+  "actions/checkout/releases/tags/v7": released(30),
+  "actions/cache/releases/tags/v6": released(30),
+};
+
+function githubApi({
+  repositories = REPOSITORIES,
+  releases = RELEASES,
+  compares = {},
+  ciUses,
+  ciPathUses = {},
+} = {}) {
+  const replies = {};
+  const ciFile = ciUses && {
+    content: Buffer.from(
+      `runs:\n  steps:\n${ciUses.map((key) => `    - uses: ${key}\n`).join("")}`,
+    ).toString("base64"),
+  };
+  for (const [name, found] of Object.entries(repositories)) {
+    replies[name] =
+      found === "moved"
+        ? '{"message":"Moved"}\n301'
+        : `${JSON.stringify({ owner: { id: 1 }, default_branch: "main", ...found })}\n200`;
+  }
+  for (const [path, release] of Object.entries(releases)) {
+    const tag = path.split("/").at(-1);
+    replies[path] = `${JSON.stringify({ tag_name: tag, ...release })}\n200`;
+  }
+  for (const [dir, uses] of Object.entries(ciPathUses)) {
+    replies[
+      `melodic-software/ci-workflows/contents/${dir}/action.yml?ref=${CI_NEW}`
+    ] = `${JSON.stringify({
+      content: Buffer.from(
+        `runs:\n  steps:\n${uses.map((key) => `    - uses: ${key}\n`).join("")}`,
+      ).toString("base64"),
+    })}\n200`;
+  }
+  for (const [path, status] of Object.entries(compares)) {
+    replies[`${path}?per_page=1`] = `${JSON.stringify({ status })}\n200`;
+  }
+  return `#!${process.execPath}
+const path = process.argv.at(-1).slice("https://api.github.com/repos/".length);
+const replies = ${JSON.stringify(replies)};
+const ciFile = ${JSON.stringify(ciFile ?? null)};
+process.stdout.write(
+  replies[path] ??
+    (ciFile && path.startsWith("melodic-software/ci-workflows/contents/")
+      ? JSON.stringify(ciFile) + "\\n200"
+      : null) ??
+    (path.includes("/contents/action.yml")
+      ? \`\${JSON.stringify({ content: Buffer.from("runs:\\n  using: node24\\n").toString("base64") })}\\n200\`
+      : path.includes("/compare/") ? '{"status":"ahead"}\\n200' : '{"message":"Not Found"}\\n404'),
+);
 `;
 }
 
@@ -90,6 +179,9 @@ function verify({
   after,
   mainMovesLock = false,
   stubs = {},
+  engine = ENGINE,
+  extraEnv = {},
+  targetFiles = {},
   upstream = ciWorkflows,
 }) {
   const dir = makeTemporaryDirectory("managed-files-lock-");
@@ -107,10 +199,21 @@ function verify({
     git(root, "init", "--quiet", "--initial-branch=main");
   }
   write(standards, "distribution/sync-manifest.mjs", "// engine marker\n");
-  write(standards, "distribution/sync-manifest.sh", ENGINE);
+  write(standards, "distribution/sync-manifest.sh", engine);
+  write(
+    standards,
+    "components/dependabot-policy/policy.json",
+    JSON.stringify({
+      cooldownDays: { patch: 3, minor: 3 },
+      fastTrack: { "github-actions": [] },
+      autoMerge: { publishers: { "actions/*": { tier: "auto" } } },
+    }),
+  );
   commit(standards, "standards");
 
   write(target, "managed.txt", "v1\n");
+  for (const [file, text] of Object.entries(targetFiles))
+    write(target, file, text);
   write(target, LOCK, before);
   let base = commit(target, "base");
   git(target, "switch", "--quiet", "--create", "chore/standards-sync");
@@ -119,12 +222,15 @@ function verify({
   const head = commit(target, "sync");
   if (mainMovesLock) {
     git(target, "switch", "--quiet", "main");
-    write(target, LOCK, lock({ checkout: NEW }));
+    write(target, LOCK, lock({ third: NEW }));
     base = commit(target, "a lock change landed on main");
   }
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  for (const [name, script] of Object.entries(stubs)) {
+  for (const [name, script] of Object.entries({
+    curl: githubApi(),
+    ...stubs,
+  })) {
     fs.writeFileSync(path.join(bin, name), script, { mode: 0o755 });
   }
   return spawnSync("bash", [verifySync], {
@@ -133,14 +239,17 @@ function verify({
     env: {
       ...env,
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
-      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_COUNT: "2",
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`,
       GIT_CONFIG_VALUE_0:
         "https://github.com/melodic-software/ci-workflows.git",
+      GIT_CONFIG_KEY_1: `url.${actions}/.insteadOf`,
+      GIT_CONFIG_VALUE_1: "https://github.com/actions/",
       REPOSITORY: TARGET,
       BASE_REF: base,
       HEAD_REF: head,
       STANDARDS_ROOT: standards,
+      ...extraEnv,
     },
   });
 }
@@ -153,14 +262,46 @@ function assertRejected(result, problem) {
   );
 }
 
-test("a sync PR that advances only the ci-workflows lock passes", () => {
-  for (const after of [
-    lock({ ci: CI_NEW }),
-    lock({ ci: CI_NEW, setup: "b".repeat(40) }),
+const SETUP_B = `actions/setup-python@${"b".repeat(40)}`;
+
+test("a sync PR that advances only the ci-workflows lock passes, with the uses its action files declare", () => {
+  for (const [after, ciUses] of [
+    [lock({ ci: CI_NEW }), undefined],
+    [lock({ ci: CI_NEW, setup: "b".repeat(40) }), [SETUP_B]],
   ]) {
-    const result = verify({ after });
+    const result = verify({ after, stubs: { curl: githubApi({ ciUses }) } });
     assert.equal(result.status, 0, result.stderr);
   }
+  assertRejected(
+    verify({ after: lock({ ci: CI_NEW, setup: "b".repeat(40) }) }),
+    "melodic-software/ci-workflows@main: its uses are not what its action file declares at that commit",
+  );
+});
+
+test("a sync PR's ci-workflows uses are read from the actions the head's locked workflows use", () => {
+  const targetFiles = {
+    ".github/workflows/bump.yml":
+      "jobs:\n  a:\n    steps:\n      - uses: melodic-software/ci-workflows/.github/actions/x@main\n",
+  };
+  const after = lock({ ci: CI_NEW, setup: "b".repeat(40) });
+  const result = verify({
+    after,
+    targetFiles,
+    stubs: {
+      curl: githubApi({ ciPathUses: { ".github/actions/x": [SETUP_B] } }),
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assertRejected(
+    verify({
+      after,
+      targetFiles,
+      stubs: {
+        curl: githubApi({ ciPathUses: { ".github/actions/y": [SETUP_B] } }),
+      },
+    }),
+    "the locks could not be compared: melodic-software/ci-workflows has no action file at .github/actions/x",
+  );
 });
 
 test("the lock is compared with the merge base, not a main that moved on", () => {
@@ -170,9 +311,187 @@ test("the lock is compared with the merge base, not a main that moved on", () =>
 
 test("a sync PR that moves a third-party tag in the lock fails, named", () => {
   assertRejected(
-    verify({ after: lock({ ci: CI_NEW, checkout: NEW }) }),
-    `actions/checkout@v7: sha1-${OLD} -> sha1-${NEW}`,
+    verify({ after: lock({ ci: CI_NEW, third: NEW }) }),
+    `some/action@v1: sha1-${OLD} -> sha1-${NEW}`,
   );
+});
+
+test("a sync PR that moves an official action to its tag's commit passes, with or without ci-workflows", () => {
+  for (const ci of [CI_OLD, CI_NEW]) {
+    const result = verify({ after: lock({ ci, checkout: CHECKOUT_TAG }) });
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
+
+test("a sync PR whose ci-workflows brings or drops an official tag passes", () => {
+  const entry = (commit) => `    'actions/cache@v6':
+        ref: 'v6'
+        commit: 'sha1-${commit}'
+        repo_id: 11
+`;
+  const locked = (ci, commit, used = commit !== undefined) =>
+    lock({ ci })
+      .replace("dependencies:\n", `$&${commit ? entry(commit) : ""}`)
+      .replace(
+        "        uses:\n",
+        `$&${used ? "            - 'actions/cache@v6'\n" : ""}`,
+      );
+  const setup = `actions/setup-python@${"a".repeat(40)}`;
+  for (const [before, after, ciUses] of [
+    [undefined, CACHE_TAG, ["actions/cache@v6", setup]],
+    [OLD, undefined, [setup]],
+  ]) {
+    const result = verify({
+      before: locked(CI_OLD, before),
+      after: locked(CI_NEW, after),
+      stubs: { curl: githubApi({ ciUses }) },
+    });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assertRejected(
+    verify({ before: locked(CI_OLD), after: locked(CI_NEW, NEW) }),
+    `actions/cache@v6: absent -> sha1-${NEW} is not the commit its tag points to`,
+  );
+  for (const ci of [CI_OLD, CI_NEW]) {
+    assertRejected(
+      verify({ before: locked(CI_OLD), after: locked(ci, CACHE_TAG, false) }),
+      "actions/cache@v6: added while no changed entry started using it",
+    );
+    assertRejected(
+      verify({ before: locked(CI_OLD, OLD, false), after: locked(ci) }),
+      "actions/cache@v6: removed while no changed entry stopped using it",
+    );
+  }
+});
+
+test("a sync PR that moves an official action to a tag released within the wait, or to an older commit, fails, named", () => {
+  const after = lock({ checkout: CHECKOUT_TAG });
+  assertRejected(
+    verify({
+      after,
+      stubs: {
+        curl: githubApi({
+          releases: {
+            ...RELEASES,
+            "actions/checkout/releases/tags/v7": released(0.001),
+          },
+        }),
+      },
+    }),
+    "actions/checkout@v7: its release is younger than the policy's wait",
+  );
+  assertRejected(
+    verify({
+      after,
+      stubs: {
+        curl: githubApi({
+          compares: {
+            [`actions/checkout/compare/${OLD}...${CHECKOUT_TAG}`]: "behind",
+          },
+        }),
+      },
+    }),
+    `actions/checkout@v7: sha1-${OLD} -> sha1-${CHECKOUT_TAG} is not a later commit than the locked one`,
+  );
+});
+
+test("a sync PR that adds an official action through uses its action file does not declare fails, named", () => {
+  const after = lock({ checkout: CHECKOUT_TAG })
+    .replace(
+      "        repo_id: 7\n",
+      "        repo_id: 7\n        uses:\n            - 'actions/foo@v1'\n",
+    )
+    .replace(
+      "dependencies:\n",
+      `dependencies:\n    'actions/foo@v1':\n        ref: 'v1'\n        commit: 'sha1-${FOO_TAG}'\n        repo_id: 12\n`,
+    );
+  assert.match(after, /uses:\n {12}- 'actions\/foo@v1'/u);
+  assertRejected(
+    verify({
+      after,
+      stubs: {
+        curl: githubApi({
+          repositories: { ...REPOSITORIES, "actions/foo": { id: 12 } },
+          releases: {
+            ...RELEASES,
+            "actions/foo/releases/tags/v1": released(30),
+          },
+        }),
+      },
+    }),
+    "actions/checkout@v7: its uses are not what its action file declares at that commit",
+  );
+});
+
+test("only the lock comparison sees the guard's token, which the action passes to verify-sync alone", () => {
+  const probe = path.join(
+    makeTemporaryDirectory("managed-files-token-"),
+    "seen",
+  );
+  const engine = ENGINE.replace(
+    "case $1 in",
+    `printf 'engine %s %s\\n' "\${GH_TOKEN-none}" "\${LOCK_CHANGES_TOKEN-none}" >>${JSON.stringify(probe)}\ncase $1 in`,
+  );
+  const curl = githubApi().replace(
+    "const path =",
+    `require("node:fs").appendFileSync(${JSON.stringify(probe)}, "curl " + require("node:fs").readFileSync(0, "utf8").includes("Bearer fixture-token") + "\\n");\nconst path =`,
+  );
+  const result = verify({
+    after: lock({ checkout: CHECKOUT_TAG }),
+    engine,
+    stubs: { curl },
+    extraEnv: { LOCK_CHANGES_TOKEN: "fixture-token" },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const seen = fs.readFileSync(probe, "utf8").trim().split("\n");
+  assert.ok(seen.includes("curl true"), seen.join("\n"));
+  assert.ok(!seen.includes("curl false"), seen.join("\n"));
+  assert.ok(
+    seen.some((line) => line.startsWith("engine ")),
+    seen.join("\n"),
+  );
+  for (const line of seen.filter((entry) => entry.startsWith("engine "))) {
+    assert.equal(line, "engine none none");
+  }
+  const actionText = fs.readFileSync(
+    path.join(__dirname, "..", "actions", "check-managed-files", "action.yml"),
+    "utf8",
+  );
+  assert.equal(
+    actionText.match(
+      /^ {8}LOCK_CHANGES_TOKEN: \$\{\{ inputs\.github-token \}\}$/gmu,
+    )?.length,
+    2,
+  );
+  assert.doesNotMatch(actionText, /^ {8}GH_TOKEN:/mu);
+});
+
+test("a sync PR that moves an official action whose repository moved, or is another, fails, named", () => {
+  for (const [found, problem] of [
+    ["moved", "its repository moved to another name"],
+    [{ id: 8 }, "its repository is not the one the lock records"],
+  ]) {
+    assertRejected(
+      verify({
+        after: lock({ checkout: CHECKOUT_TAG }),
+        stubs: {
+          curl: githubApi({
+            repositories: { ...REPOSITORIES, "actions/checkout": found },
+          }),
+        },
+      }),
+      `actions/checkout@v7: ${problem}`,
+    );
+  }
+});
+
+test("a sync PR that moves an official action anywhere but its tag's commit fails, named", () => {
+  for (const to of [CHECKOUT_UNTAGGED, NEW]) {
+    assertRejected(
+      verify({ after: lock({ checkout: to }) }),
+      `actions/checkout@v7: sha1-${OLD} -> sha1-${to} is not the commit its tag points to`,
+    );
+  }
 });
 
 test("a sync PR that locks ci-workflows to anything but a later commit on its main fails, named", () => {

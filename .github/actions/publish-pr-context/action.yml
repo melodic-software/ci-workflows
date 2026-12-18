@@ -1,0 +1,95 @@
+name: Publish PR Context
+description: >-
+  Collect organization review standards, classify Dependabot PR tier, and
+  upload staged PR review context and partition artifacts.
+
+inputs:
+  config-path:
+    description: Repository-relative path to `automation.json`.
+    required: false
+    default: automation.json
+  is-dependabot:
+    description: "`true` when the PR author is Dependabot."
+    required: false
+    default: "false"
+  all-ai-disabled:
+    description: "`true` when all AI review legs are disabled by switches."
+    required: false
+    default: "false"
+  context-artifact:
+    description: Artifact name for the staged PR review context directory.
+    required: false
+    default: ""
+  partitions-artifact:
+    description: Artifact name for the staged PR diff partitions directory.
+    required: false
+    default: ""
+  partition-count:
+    description: Number of diff partitions staged for review.
+    required: false
+    default: "1"
+
+outputs:
+  dependabot-tier:
+    description: Classified Dependabot tier (`auto`, `review`, or `not-dependabot`).
+    value: ${{ steps.dependabot.outputs.dependabot-tier }}
+  dependabot-reasons:
+    description: Comma-separated reasons when Dependabot tier is `review`.
+    value: ${{ steps.dependabot.outputs.dependabot-reasons }}
+
+runs:
+  using: composite
+  steps:
+    - name: Collect organization review standards
+      id: standards
+      if: ${{ inputs.is-dependabot == 'true' || inputs.all-ai-disabled != 'true' }}
+      uses: $/.github/actions/collect-review-standards
+      with:
+        repository: ${{ github.repository }}
+        stage-review: ${{ inputs.all-ai-disabled != 'true' }}
+        target-dirs: |
+          ${{ runner.temp }}/pr-context
+          ${{ runner.temp }}/pr-partitions
+
+    - name: Stage Dependabot payload
+      if: ${{ inputs.is-dependabot == 'true' }}
+      uses: $/.github/actions/run-automation-script
+      env:
+        STANDARDS_OPT_IN: ${{ steps.standards.outputs.opted-in }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
+        RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
+        PAYLOAD_FILE: ${{ runner.temp }}/dependabot-tier-payload.json
+      with:
+        runner: bash
+        script: stage-workflow-payload:dependabot-tier-payload
+
+    - name: Classify Dependabot tier
+      id: dependabot
+      if: ${{ inputs.is-dependabot == 'true' }}
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: classify-dependabot-tier
+        config-path: ${{ inputs.config-path }}
+        payload-file: ${{ runner.temp }}/dependabot-tier-payload.json
+        write-summary: "false"
+
+    - name: Upload PR context artifact
+      if: ${{ inputs.all-ai-disabled != 'true' && inputs.context-artifact != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.context-artifact }}
+        path: ${{ runner.temp }}/pr-context/
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false
+
+    - name: Upload unified PR partition artifact
+      if: ${{ inputs.all-ai-disabled != 'true' && inputs.partition-count != '1' && inputs.partitions-artifact != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.partitions-artifact }}
+        path: ${{ runner.temp }}/pr-partitions/
+        retention-days: 7
+        if-no-files-found: error
+        overwrite: false

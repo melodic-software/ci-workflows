@@ -591,3 +591,107 @@ test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to emp
     /checks\.ratchets\.bidiUnicodeExclude/u,
   );
 });
+
+test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknown tools", () => {
+  const configured = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      languages: ["python", "dockerfile", "yaml", "toml"],
+      tools: ["ty", "hadolint", "yamllint", "tombi"],
+      staticAnalysis: {
+        mode: "advisory",
+        tools: {
+          ty: { enabled: true, mode: "enforcing" },
+          hadolint: { enabled: false },
+          yamllint: { mode: "auto" },
+          tombi: { enabled: true, mode: "advisory" },
+          biome: { includePlugins: false },
+        },
+      },
+    },
+  });
+  assert.equal(configured.checks.staticAnalysis?.mode, "advisory");
+  assert.equal(configured.checks.staticAnalysis?.tools?.ty?.mode, "enforcing");
+  assert.equal(
+    configured.checks.staticAnalysis?.tools?.hadolint?.enabled,
+    false,
+  );
+  assert.equal(
+    configured.checks.staticAnalysis?.tools?.biome?.includePlugins,
+    false,
+  );
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          staticAnalysis: {
+            tools: { "not-a-tool": { enabled: false } },
+          },
+        },
+      }),
+    /checks\.staticAnalysis\.tools\.not-a-tool/u,
+  );
+});
+
+test("checks.runChecks parses check toggles, globs, modes, and rejects invalid keys or modes", () => {
+  const configured = loadConfigStrict({
+    schemaVersion: 1,
+    checks: {
+      runChecks: {
+        markdownGlobs: ["**/*.md", "dot_claude/CLAUDE.md.tmpl"],
+        shellGlobs: ["dot_bashrc"],
+        commentLint: false,
+        checkJsonschema: true,
+        checkJsonschemaFiles: "automation.json",
+        policyRatchets: true,
+        policyRatchetsMode: "enforcing",
+        maxFileLines: true,
+        maxFileLinesStrictRatchet: true,
+        yamlfmt: true,
+        ty: false,
+        hadolint: true,
+        hadolintMode: "advisory",
+        yamllint: true,
+        tombi: false,
+      },
+    },
+  });
+  assert.deepEqual(configured.checks.runChecks?.markdownGlobs, [
+    "**/*.md",
+    "dot_claude/CLAUDE.md.tmpl",
+  ]);
+  assert.deepEqual(configured.checks.runChecks?.shellGlobs, ["dot_bashrc"]);
+  assert.equal(configured.checks.runChecks?.commentLint, false);
+  assert.equal(configured.checks.runChecks?.yamlfmt, true);
+  assert.equal(configured.checks.runChecks?.ty, false);
+  assert.equal(configured.checks.runChecks?.hadolintMode, "advisory");
+  assert.equal(configured.checks.runChecks?.tombi, false);
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            tyMode: "invalid-mode",
+          },
+        },
+      }),
+    /checks\.runChecks\.tyMode/u,
+  );
+
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            unknownKnob: true,
+          },
+        },
+      }),
+    /checks\.runChecks\.unknownKnob/u,
+  );
+});

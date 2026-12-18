@@ -1,0 +1,478 @@
+name: Resolve PR Context
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for PR context resolution. Required with no default.
+        type: string
+        required: true
+      pr-number:
+        description: Positive integer pull request number.
+        type: string
+        required: true
+      inputs-json:
+        description: Serialized caller `inputs` JSON for option precedence resolution.
+        type: string
+        default: '{}'
+      options-json:
+        description: Optional JSON object of kebab-case workflow option overrides.
+        type: string
+        default: ''
+    secrets:
+      AGENT_CREDENTIAL:
+        description: Generic BYO or role-synthesized agent credential.
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Subscription OAuth token secret.
+        required: false
+      CLAUDE_API_KEY:
+        description: Metered Claude API key secret.
+        required: false
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
+        description: Central fallback OAuth token secret.
+        required: false
+      CUSTOM_AGENT_TOKEN:
+        description: Custom agent provider bearer token.
+        required: false
+      GEMINI_API_KEY:
+        description: Google Gemini API key secret.
+        required: false
+      OPENAI_API_KEY:
+        description: OpenAI API key secret.
+        required: false
+    outputs:
+      run-code-review:
+        value: ${{ jobs.resolve-pr-context.outputs.run-code-review }}
+      run-security-review:
+        value: ${{ jobs.resolve-pr-context.outputs.run-security-review }}
+      run-spec-verify:
+        value: ${{ jobs.resolve-pr-context.outputs.run-spec-verify }}
+      run-auto-merge:
+        value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge }}
+      head-sha:
+        value: ${{ jobs.resolve-pr-context.outputs.head-sha }}
+      base-ref:
+        value: ${{ jobs.resolve-pr-context.outputs.base-ref }}
+      dependabot-tier:
+        value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier }}
+      dependabot-reasons:
+        value: ${{ jobs.resolve-pr-context.outputs.dependabot-reasons }}
+      merge-enabled:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-enabled }}
+      use-metered-api-keys:
+        value: ${{ jobs.resolve-pr-context.outputs.use-metered-api-keys }}
+      code-has-primary-key:
+        value: ${{ jobs.resolve-pr-context.outputs.code-has-primary-key }}
+      sec-has-primary-key:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-has-primary-key }}
+      spec-has-primary-key:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-has-primary-key }}
+      code-claude-disabled:
+        value: ${{ jobs.resolve-pr-context.outputs.code-claude-disabled }}
+      sec-claude-disabled:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-claude-disabled }}
+      spec-claude-disabled:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-claude-disabled }}
+      all-ai-disabled:
+        value: ${{ jobs.resolve-pr-context.outputs.all-ai-disabled }}
+      switch-flags:
+        value: ${{ jobs.resolve-pr-context.outputs.switch-flags }}
+      is-same-repo:
+        value: ${{ jobs.resolve-pr-context.outputs.is-same-repo }}
+      high-risk-files:
+        value: ${{ jobs.resolve-pr-context.outputs.high-risk-files }}
+      overlap-detected:
+        value: ${{ jobs.resolve-pr-context.outputs.overlap-detected }}
+      overlap-findings-json:
+        value: ${{ jobs.resolve-pr-context.outputs.overlap-findings-json }}
+      execution-mode:
+        value: ${{ jobs.resolve-pr-context.outputs.execution-mode }}
+      spec-verify-enabled:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-verify-enabled }}
+      spec-verify-mode:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-verify-mode }}
+      spec-verify-skip:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-verify-skip }}
+      security-review-skip:
+        value: ${{ jobs.resolve-pr-context.outputs.security-review-skip }}
+      security-review-skip-reason:
+        value: ${{ jobs.resolve-pr-context.outputs.security-review-skip-reason }}
+      merge-risk-tier:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-tier }}
+      merge-risk-score:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-score }}
+      merge-risk-escalated:
+        value: ${{ jobs.resolve-pr-context.outputs.merge-risk-escalated }}
+      context-artifact:
+        value: ${{ jobs.resolve-pr-context.outputs.context-artifact }}
+      partitions-artifact:
+        value: ${{ jobs.resolve-pr-context.outputs.partitions-artifact }}
+      partition-summary-json:
+        value: ${{ jobs.resolve-pr-context.outputs.partition-summary-json }}
+      triage-auto-resolve-ids:
+        value: ${{ jobs.resolve-pr-context.outputs.triage-auto-resolve-ids }}
+      triage-invariant-protected-count:
+        value: ${{ jobs.resolve-pr-context.outputs.triage-invariant-protected-count }}
+      partition-count:
+        value: ${{ jobs.resolve-pr-context.outputs.partition-count }}
+      coverage-mode:
+        value: ${{ jobs.resolve-pr-context.outputs.coverage-mode }}
+      partition-matrix:
+        value: ${{ jobs.resolve-pr-context.outputs.partition-matrix }}
+      code-provider:
+        value: ${{ jobs.resolve-pr-context.outputs.code-provider }}
+      code-harness:
+        value: ${{ jobs.resolve-pr-context.outputs.code-harness }}
+      code-model:
+        value: ${{ jobs.resolve-pr-context.outputs.code-model }}
+      code-effort:
+        value: ${{ jobs.resolve-pr-context.outputs.code-effort }}
+      code-max-turns:
+        value: ${{ jobs.resolve-pr-context.outputs.code-max-turns }}
+      code-prompt:
+        value: ${{ jobs.resolve-pr-context.outputs.code-prompt }}
+      sec-provider:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-provider }}
+      sec-harness:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-harness }}
+      sec-model:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-model }}
+      sec-effort:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-effort }}
+      sec-max-turns:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-max-turns }}
+      sec-prompt:
+        value: ${{ jobs.resolve-pr-context.outputs.sec-prompt }}
+      spec-provider:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-provider }}
+      spec-harness:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-harness }}
+      spec-model:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-model }}
+      spec-effort:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-effort }}
+      spec-max-turns:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-max-turns }}
+      spec-prompt:
+        value: ${{ jobs.resolve-pr-context.outputs.spec-prompt }}
+      stage:
+        value: ${{ jobs.resolve-pr-context.outputs.stage }}
+      role:
+        value: ${{ jobs.resolve-pr-context.outputs.role }}
+      plugin-dirs:
+        value: ${{ jobs.resolve-pr-context.outputs.plugin-dirs }}
+      config-path:
+        value: ${{ jobs.resolve-pr-context.outputs.config-path }}
+      broker-url:
+        value: ${{ jobs.resolve-pr-context.outputs.broker-url }}
+      broker-audience:
+        value: ${{ jobs.resolve-pr-context.outputs.broker-audience }}
+      traceparent:
+        value: ${{ jobs.resolve-pr-context.outputs.traceparent }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  resolve-pr-context:
+    name: Resolve PR Context
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run-code-review: ${{ steps.plan.outputs.run-code-review }}
+      run-security-review: ${{ steps.plan.outputs.run-security-review }}
+      run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
+      run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      head-sha: ${{ steps.validate.outputs.head-sha }}
+      base-ref: ${{ steps.fetch.outputs.base-ref }}
+      dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+      dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
+      merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
+      use-metered-api-keys: ${{ steps.cred.outputs.use-metered-api-keys || 'false' }}
+      code-has-primary-key: ${{ steps.cred.outputs.code-has-primary-key || 'false' }}
+      sec-has-primary-key: ${{ steps.cred.outputs.sec-has-primary-key || 'false' }}
+      spec-has-primary-key: ${{ steps.cred.outputs.spec-has-primary-key || 'false' }}
+      code-claude-disabled: ${{ steps.cred.outputs.code-claude-disabled || 'false' }}
+      sec-claude-disabled: ${{ steps.cred.outputs.sec-claude-disabled || 'false' }}
+      spec-claude-disabled: ${{ steps.cred.outputs.spec-claude-disabled || 'false' }}
+      all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled || 'false' }}
+      switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
+      is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
+      high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
+      overlap-detected: ${{ steps.overlap.outputs.overlap-detected || 'false' }}
+      overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
+      execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
+      spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
+      spec-verify-mode: ${{ steps.stage-configs.outputs.spec-stage-mode }}
+      spec-verify-skip: ${{ steps.plan.outputs.spec-verify-skip || steps.risk.outputs.spec-verify-skip }}
+      security-review-skip: ${{ steps.plan.outputs.security-review-skip || 'false' }}
+      security-review-skip-reason: ${{ steps.plan.outputs.security-review-skip-reason || '' }}
+      merge-risk-tier: ${{ steps.risk.outputs.merge-risk-tier }}
+      merge-risk-score: ${{ steps.risk.outputs.merge-risk-score }}
+      merge-risk-escalated: ${{ steps.risk.outputs.merge-risk-escalated || 'false' }}
+      context-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.context-artifact || '' }}
+      partitions-artifact: ${{ steps.cred.outputs.all-ai-disabled != 'true' && steps.fetch.outputs.partitions-artifact || '' }}
+      partition-summary-json: ${{ steps.partition.outputs.partition-summary-json || '' }}
+      triage-auto-resolve-ids: ${{ steps.triage-inline.outputs.auto-resolve-ids || '[]' }}
+      triage-invariant-protected-count: ${{ steps.triage-inline.outputs.invariant-protected-count || '0' }}
+      partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
+      coverage-mode: ${{ steps.partition.outputs.coverage-mode || 'full' }}
+      partition-matrix: ${{ steps.partition.outputs.partition-matrix }}
+      code-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.code-provider }}
+      code-harness: ${{ steps.opts.outputs.harness || steps.stage-configs.outputs.code-harness }}
+      code-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.code-model }}
+      code-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.code-effort }}
+      code-max-turns: ${{ steps.stage-configs.outputs.code-max-turns }}
+      code-prompt: ${{ steps.stage-configs.outputs.code-prompt }}
+      sec-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
+      sec-harness: ${{ steps.opts.outputs.harness || steps.stage-configs.outputs.sec-harness }}
+      sec-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.sec-model }}
+      sec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.sec-effort }}
+      sec-max-turns: ${{ steps.stage-configs.outputs.sec-max-turns }}
+      sec-prompt: ${{ steps.stage-configs.outputs.sec-prompt }}
+      spec-provider: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
+      spec-harness: ${{ steps.opts.outputs.harness || steps.stage-configs.outputs.spec-harness }}
+      spec-model: ${{ steps.opts.outputs.model || steps.stage-configs.outputs.spec-model }}
+      spec-effort: ${{ steps.opts.outputs.effort || steps.stage-configs.outputs.spec-effort }}
+      spec-max-turns: ${{ steps.stage-configs.outputs.spec-max-turns }}
+      spec-prompt: ${{ steps.stage-configs.outputs.spec-prompt }}
+      stage: ${{ steps.opts.outputs.stage }}
+      role: ${{ steps.opts.outputs.role }}
+      plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
+      config-path: ${{ steps.opts.outputs.config-path }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
+      traceparent: ${{ steps.trace.outputs.traceparent }}
+    steps:
+      - name: Check out trusted base branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve workflow options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ inputs.inputs-json }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"stage":"all","role":"reviews","config-path":"automation.json"}'
+
+      - name: Validate PR inputs
+        id: validate
+        uses: $/.github/actions/validate-pr-review-inputs
+        with:
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ steps.opts.outputs.head-sha || github.event.pull_request.head.sha }}
+
+      - name: Resolve stage configs in batch
+        id: stage-configs
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: batch
+          config-path: ${{ steps.opts.outputs.config-path }}
+          write-summary: 'false'
+          options-json: '{"promote-stale-verifiers":"true","payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"}]"}'
+
+      - name: Check configured switches and credentials
+        id: cred
+        uses: $/.github/actions/run-automation-script
+        env:
+          METERED_ON: ${{ vars.METERED_API_KEYS_ENABLED }}
+          ORG_ON: ${{ vars.AUTOMATION_LANES_ENABLED }}
+          REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
+          ANTHROPIC_OFF: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
+          OPENAI_OFF: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
+          GOOGLE_OFF: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
+          CODE_REVIEW_OFF: ${{ vars.PR_REVIEW_DISABLED == 'true' }}
+          SEC_REVIEW_OFF: ${{ vars.SECURITY_REVIEW_DISABLED == 'true' }}
+          HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
+          HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
+          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
+          HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
+          CODE_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.code-provider }}
+          SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
+          SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
+        with:
+          runner: bash
+          script: automation-pr-switch-matrix.sh
+
+      - name: Fetch PR metadata, review threads, and open PR files
+        id: fetch
+        uses: $/.github/actions/run-automation-script
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
+          DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
+          OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
+        with:
+          script: pr-review:fetch-metadata
+
+      - name: Triage bot review threads inline
+        id: triage-inline
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: triage-bot-threads
+          payload-file: ${{ runner.temp }}/pr-threads-input.json
+          write-summary: 'false'
+
+      - name: Compute local git diff raw and numstat metadata
+        id: git-diff
+        uses: $/.github/actions/run-automation-script
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+          CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
+          NUMSTAT_FILE: ${{ runner.temp }}/pr-numstat.tsv
+          PATCH_FILE: ${{ runner.temp }}/pr-full.patch
+          SELECT_PAYLOAD: ${{ runner.temp }}/select-paths-payload.json
+          PATHS_FILE: ${{ runner.temp }}/paths-to-fetch.nul
+          SKIP_PATCH_FETCH: 'true'
+        with:
+          runner: bash
+          script: automation-pr-diff-stage.sh
+
+      - name: Select diff paths needing patch content
+        id: select-paths
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: select-diff-paths
+          payload-file: ${{ runner.temp }}/select-paths-payload.json
+          write-summary: 'false'
+
+      - name: Extract diff patches for selected paths
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+        shell: bash
+        env:
+          MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
+          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+          PATHS_FILE: ${{ runner.temp }}/paths-to-fetch.nul
+          PATCH_FILE: ${{ runner.temp }}/pr-full.patch
+        run: |
+          set -euo pipefail
+          : >"$PATCH_FILE"
+          [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
+
+      - name: Stage diff partition payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
+          HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
+          MERGE_BASE: ${{ steps.git-diff.outputs.merge-base }}
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
+          NUMSTAT_FILE: ${{ runner.temp }}/pr-numstat.tsv
+          PATCH_FILE: ${{ runner.temp }}/pr-full.patch
+          CONTEXT_ARTIFACT: ${{ steps.fetch.outputs.context-artifact }}
+          PARTITIONS_ARTIFACT: ${{ steps.fetch.outputs.partitions-artifact }}
+          CONTEXT_DIR: ${{ runner.temp }}/pr-context
+          PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
+          RISK_FILE: ${{ runner.temp }}/merge-risk-input.json
+          PARTITION_PAYLOAD: ${{ runner.temp }}/partition-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-partition-payload
+
+      - name: Stage open PR overlap payload
+        uses: $/.github/actions/run-automation-script
+        env:
+          META_FILE: ${{ runner.temp }}/pr-meta.json
+          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
+          OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
+          OVERLAP_PAYLOAD: ${{ runner.temp }}/pr-overlap-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-overlap-payload
+
+      - name: Partition PR diff
+        id: partition
+        uses: $/.github/actions/collect-pr-review-context
+        with:
+          config-path: ${{ steps.opts.outputs.config-path }}
+          head-sha: ${{ steps.validate.outputs.head-sha }}
+          stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+
+      - name: Score merge risk
+        id: risk
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: score-merge-risk
+          payload-file: ${{ runner.temp }}/merge-risk-input.json
+
+      - name: Derive trace context
+        id: trace
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: derive-trace-context
+          stage: review-pull-request
+          traceparent: ${{ steps.opts.outputs.traceparent }}
+          write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0}}}', toJSON(inputs.pr-number)) }}
+
+      - name: Detect open PR file overlap
+        id: overlap
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: detect-open-pr-overlap
+          payload-file: ${{ runner.temp }}/pr-overlap-payload.json
+
+      - name: Collect standards, classify Dependabot, and upload context
+        id: dependabot
+        uses: $/.github/actions/publish-pr-context
+        with:
+          config-path: ${{ steps.opts.outputs.config-path }}
+          is-dependabot: ${{ steps.fetch.outputs.is-dependabot }}
+          all-ai-disabled: ${{ steps.cred.outputs.all-ai-disabled }}
+          context-artifact: ${{ steps.fetch.outputs.context-artifact }}
+          partitions-artifact: ${{ steps.fetch.outputs.partitions-artifact }}
+          partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
+
+      - name: Plan enabled review stages
+        id: plan
+        uses: $/.github/actions/run-automation-script
+        env:
+          STAGE: ${{ steps.opts.outputs.stage }}
+          CODE_EN: ${{ steps.stage-configs.outputs.code-stage-enabled }}
+          SEC_EN: ${{ steps.stage-configs.outputs.sec-stage-enabled }}
+          SPEC_EN: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
+          MERGE_EN: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
+          SEC_SKIP: ${{ steps.risk.outputs.security-review-skip }}
+          SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
+          SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
+          DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+          DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
+        with:
+          runner: bash
+          script: stage-workflow-payload:pr-plan-stages
+
+      - name: Plan review stage execution DAG
+        id: dag
+        uses: $/.github/actions/run-automation-core
+        with:
+          command: plan-stage-dag
+          config-path: ${{ steps.opts.outputs.config-path }}
+          payload-file: ${{ runner.temp }}/stage-dag-payload.json
+          write-summary: 'false'

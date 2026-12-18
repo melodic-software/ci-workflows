@@ -88,12 +88,15 @@ async function runPolicySh({ sourceControl = NAMES_STANDARDS, env }) {
 }
 
 test("action.yml delegates directly to standards dependabot-policy.mjs", async () => {
-  const source = await readFile(ACTION_YML, "utf8");
-  assert.match(
-    source,
-    /components\/dependabot-policy\/dependabot-policy\.mjs/u,
+  const actionSource = await readFile(ACTION_YML, "utf8");
+  assert.match(actionSource, /node "\$GITHUB_ACTION_PATH\/run\.ts"/u);
+  const runnerSource = await readFile(
+    new URL("./run.ts", import.meta.url),
+    "utf8",
   );
-  assert.doesNotMatch(source, /check-dependabot-policy\.mjs/u);
+  assert.match(runnerSource, /"dependabot-policy\.mjs"/u);
+  assert.doesNotMatch(actionSource, /check-dependabot-policy\.mjs/u);
+  assert.doesNotMatch(runnerSource, /check-dependabot-policy\.mjs/u);
 });
 
 test("the action's policy is standards' own at the resolved commit, never the synced copy", async () => {

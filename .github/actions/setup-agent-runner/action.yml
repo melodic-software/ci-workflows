@@ -1,0 +1,32 @@
+name: Setup Agent Runner
+description: >-
+  Validate agent wall-clock timeout budget and ensure pinned Node is available
+  on self-hosted runners.
+
+inputs:
+  timeout-minutes:
+    description: Wall-clock cap for agent execution in whole minutes (1..75).
+    required: false
+    default: "45"
+  allow-preinstalled:
+    description: Pass `true` to reuse preinstalled pinned Node on self-hosted runners.
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Validate timeout budget
+      shell: bash
+      env:
+        TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+      run: |
+        [[ "$TIMEOUT_MINUTES" =~ ^[1-9][0-9]*$ ]] && ((TIMEOUT_MINUTES <= 75)) && exit 0
+        echo "timeout-minutes must be an integer between 1 and 75 to preserve job headroom." >&2
+        exit 1
+
+    - name: Set up Node
+      if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: ${{ inputs.allow-preinstalled }}

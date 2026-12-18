@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --map 'files=FILES=' \
+    --map 'builtin-schema=BUILTIN=' \
+    --map 'schemafile=SCHEMAFILE=' \
+    --map 'no-cache=NO_CACHE=false' \
+    --map 'output-format=OUTPUT_FORMAT=' \
+    --map 'default-filetype=DEFAULT_FILETYPE=')"
+  eval "$_merged_opts"
+fi
+
 FILES="${FILES:-}"
 BUILTIN="${BUILTIN:-}"
 SCHEMAFILE="${SCHEMAFILE:-}"

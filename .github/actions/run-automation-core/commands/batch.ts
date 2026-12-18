@@ -121,7 +121,10 @@ export function buildStepContext(
       ? { jsonSchemaFile: step.jsonSchemaFile }
       : {}),
     ...(typeof step.allowWorkspaceOverride === "boolean"
-      ? { allowWorkspaceOverride: step.allowWorkspaceOverride }
+      ? {
+          allowWorkspaceOverride:
+            base.allowWorkspaceOverride && step.allowWorkspaceOverride,
+        }
       : {}),
     ...(typeof step.promoteStaleVerifiers === "boolean"
       ? { promoteStaleVerifiers: step.promoteStaleVerifiers }
@@ -161,6 +164,7 @@ export function finalizeBatchResult(
     for (const [k, v] of Object.entries(item.outputs)) {
       if (k !== "result-json") {
         mergedOutputs[k] = v;
+        mergedOutputs[`${item.id}-${k}`] = v;
       }
     }
     if (item.summaryMarkdown) {

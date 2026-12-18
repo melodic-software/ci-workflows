@@ -31,8 +31,6 @@ runs:
         dotnet-version: ${{ inputs.dotnet-version }}
 
     - name: Require a .NET SDK version
-      # With no version and no global.json, setup-dotnet uses the runner's latest SDK:
-      # https://github.com/actions/setup-dotnet#readme
       if: steps.setup-dotnet.outputs.dotnet-version == ''
       shell: bash
       run: |
@@ -43,18 +41,10 @@ runs:
       shell: bash
       env:
         PROJECT: ${{ inputs.project }}
-      run: |
-        set -euo pipefail
-        args=()
-        if [[ -n "${PROJECT// }" ]]; then args+=("$PROJECT"); fi
-        dotnet format whitespace "${args[@]}" --verify-no-changes
+      run: bash "$GITHUB_ACTION_PATH/run.sh" whitespace
 
     - name: Verify import ordering
       shell: bash
       env:
         PROJECT: ${{ inputs.project }}
-      run: |
-        set -euo pipefail
-        args=()
-        if [[ -n "${PROJECT// }" ]]; then args+=("$PROJECT"); fi
-        dotnet format style "${args[@]}" --diagnostics IDE0055 --verify-no-changes
+      run: bash "$GITHUB_ACTION_PATH/run.sh" style --diagnostics IDE0055

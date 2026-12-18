@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
+
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --map 'files=FILES=' \
+    --map 'files-from=FILES_FROM=' \
+    --map 'paths=PATHS=' \
+    --map 'extra-globs=EXTRA_GLOBS=' \
+    --map 'extra-exclude-codes=EXTRA_EXCLUDE_CODES=' \
+    --map 'rcfile=RCFILE=.shellcheckrc' \
+    --map 'standards-ref=STANDARDS_REF=main' \
+    --map 'exclude=EXCLUDE=' \
+    --map 'severity=SEVERITY=')"
+  eval "$_merged_opts"
+fi
 
 files="${FILES:-}"
 files_from="${FILES_FROM:-}"

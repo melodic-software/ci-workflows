@@ -68,28 +68,11 @@ runs:
         LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
       run: |
         node "$GITHUB_ACTION_PATH/../run-claude-cli/managed-settings.cjs"
-        if ! sudo -n true 2>/dev/null; then
-          echo "::error title=apply-claude-managed-settings::sudo is unavailable: run apply-claude-managed-settings before runner isolation"
-          exit 1
-        fi
-        sudo install -d -o root -g root -m 755 /etc/claude-code
-        printf '%s\n' "$SETTINGS" | sudo tee /etc/claude-code/managed-settings.json >/dev/null
-        sudo chown root:root /etc/claude-code/managed-settings.json
-        sudo chmod 644 /etc/claude-code/managed-settings.json
+        node "$GITHUB_ACTION_PATH/apply.ts" settings
     - name: Write the managed settings drop-in
       if: inputs.drop-in-file != '' || inputs.drop-in-name != ''
       shell: bash
       env:
         DROP_IN_FILE: ${{ inputs.drop-in-file }}
         DROP_IN_NAME: ${{ inputs.drop-in-name }}
-      run: |
-        json=$(node "$GITHUB_ACTION_PATH/drop-in.cjs") || { printf '%s\n' "$json"; exit 1; }
-        if ! sudo -n true 2>/dev/null; then
-          echo "::error title=apply-claude-managed-settings::sudo is unavailable: run apply-claude-managed-settings before runner isolation"
-          exit 1
-        fi
-        target="/etc/claude-code/managed-settings.d/$DROP_IN_NAME.json"
-        sudo install -d -o root -g root -m 755 /etc/claude-code /etc/claude-code/managed-settings.d
-        printf '%s' "$json" | sudo tee "$target" >/dev/null
-        sudo chown root:root "$target"
-        sudo chmod 644 "$target"
+      run: node "$GITHUB_ACTION_PATH/apply.ts" drop-in

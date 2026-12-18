@@ -4,58 +4,6 @@ description: >-
   caller's own merged in.
 
 inputs:
-  paths:
-    description: >-
-      Files/dirs to check (relative to the caller repo), space-separated.
-      Directories recurse. Default checks the whole repo.
-    default: '.'
-  config:
-    description: >-
-      Path to the caller's typos config. On the default path,
-      melodic-software/standards' canonical _typos.toml at `standards-ref` is
-      always the --config, and typos discovers the caller's root _typos.toml,
-      when present, and merges it in natively: its words, identifiers,
-      ignore patterns and excludes add to standards', and on a key both set,
-      standards' value wins. Any other path is the --config instead of
-      standards' (typos still discovers a root _typos.toml).
-    default: _typos.toml
-  standards-ref:
-    description: >-
-      Branch or full commit SHA of melodic-software/standards whose
-      _typos.toml the default path reads (see the download-standards action). Pass the run's
-      resolved SHA so every job reads one commit.
-    default: main
-  exclude:
-    description: >-
-      Gitignore-syntax globs to skip, space-separated (e.g. intentionally-bad
-      fixtures). Additive on top of the config's own extend-exclude and typos'
-      defaults, never replacing them.
-    default: ''
-  hidden:
-    description: >-
-      Also check hidden files and directories (true/false). typos skips them by
-      default, so dotted paths such as `.config/` go unchecked without this.
-      `.git/` stays excluded either way.
-    default: 'false'
-  format:
-    description: >-
-      Output format: silent, brief, long, json, or sarif. Empty uses typos'
-      default (long). For a code-scanning upload set sarif together with
-      report-path, which writes the SARIF to a file (stdout alone is not
-      uploadable).
-    default: ''
-  report-path:
-    description: >-
-      Path to write the gate pass's output when set (pair with a machine format
-      such as sarif). Written before a non-zero exit, so the file exists even
-      when typos are found. Empty (the default) prints to the step log.
-    default: ''
-  annotations:
-    description: >-
-      Emit GitHub inline PR-diff annotations for each typo (a json pass piped to
-      `::warning` workflow commands, ported from crate-ci/typos-action).
-      Advisory — the gate pass owns pass/fail. Set false for summary output only.
-    default: 'true'
   version:
     description: Exact typos version to install.
     default: 1.53.0
@@ -64,6 +12,11 @@ inputs:
       SHA-256 of the x86_64-unknown-linux-musl .tar.gz release asset for
       `version`. Change together with `version`.
     default: e9f7ad767336661a22b4977e929bdb8fef3d3d1ddb630e0cace651058e762681
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case action options (paths, config,
+      standards-ref, exclude, hidden, format, report-path, annotations).
+    default: '{}'
 
 runs:
   using: composite
@@ -95,8 +48,6 @@ runs:
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/typos
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
-    # Save from the default branch only: every ref restores its entries, a PR ref's serve that ref alone
-    # (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching).
     - name: Save typos release asset
       if: >-
         (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
@@ -107,15 +58,21 @@ runs:
         path: ${{ runner.temp }}/ci-workflows-release-cache/typos
         key: ${{ steps.typos-cache.outputs.cache-primary-key }}
 
+    - name: Ensure Node for options-json
+      if: ${{ inputs.options-json != '' && inputs.options-json != '{}' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Spell-check
       shell: bash
       env:
-        PATHS: ${{ inputs.paths }}
-        CONFIG: ${{ inputs.config }}
-        STANDARDS_REF: ${{ inputs.standards-ref }}
-        EXCLUDE: ${{ inputs.exclude }}
-        HIDDEN: ${{ inputs.hidden }}
-        FORMAT: ${{ inputs.format }}
-        REPORT_PATH: ${{ inputs.report-path }}
-        ANNOTATIONS: ${{ inputs.annotations }}
+        PATHS: '.'
+        CONFIG: _typos.toml
+        STANDARDS_REF: main
+        EXCLUDE: ''
+        HIDDEN: 'false'
+        FORMAT: ''
+        REPORT_PATH: ''
+        ANNOTATIONS: 'true'
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

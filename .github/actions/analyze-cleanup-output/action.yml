@@ -1,0 +1,93 @@
+name: Analyze Cleanup Output
+description: >-
+  Download structured output, stage evaluation payload, and evaluate
+  simplification or tidying results with `run-automation-core`.
+
+inputs:
+  mode:
+    description: Cleanup workflow mode (`simplify` or `tidy`).
+    required: true
+  config-path:
+    description: Repository-relative path to `automation.json`.
+    required: false
+    default: automation.json
+  output-artifact:
+    description: Structured output artifact name from the agent stage, or empty.
+    required: false
+    default: ""
+  patch-artifact:
+    description: Exported patch artifact name from the agent stage, or empty.
+    required: false
+    default: ""
+  payload-json:
+    description: JSON object containing `head-sha`, `base-branch`, and optional `pr-number` or `advisory-clones-count`.
+    required: true
+  write-summary:
+    description: Write structured summary to `$GITHUB_STEP_SUMMARY` when `true`.
+    required: false
+    default: "false"
+
+outputs:
+  outcome:
+    description: Evaluated cleanup outcome (`changes-proposed`, `clean`, `skipped`, or `failed`).
+    value: ${{ steps.evaluate.outputs.outcome }}
+  simplify-should-publish:
+    description: "`true` when `simplify-code` produced a verified patch ready for commit."
+    value: ${{ steps.evaluate.outputs.simplify-should-publish }}
+  files-simplified-count:
+    description: Count of files simplified reported by `simplify-code`.
+    value: ${{ steps.evaluate.outputs.files-simplified-count }}
+  tidy-should-publish:
+    description: "`true` when `tidy-code` produced a verified patch ready for commit."
+    value: ${{ steps.evaluate.outputs.tidy-should-publish }}
+  files-tidied-count:
+    description: Count of files tidied reported by `tidy-code`.
+    value: ${{ steps.evaluate.outputs.files-tidied-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: "true"
+
+    - name: Download cleanup structured output
+      if: ${{ inputs.output-artifact != '' }}
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ inputs.output-artifact }}
+        path: ${{ runner.temp }}/${{ inputs.mode }}-out
+
+    - name: Unpack cleanup context payload
+      id: opts
+      uses: $/.github/actions/resolve-workflow-options
+      with:
+        options-json: ${{ inputs.payload-json }}
+
+    - name: Stage cleanup evaluation payload
+      uses: $/.github/actions/run-automation-script
+      env:
+        OUT_DIR: ${{ runner.temp }}/${{ inputs.mode }}-out
+        OUT_ARTIFACT: ${{ inputs.output-artifact }}
+        PATCH_ARTIFACT: ${{ inputs.patch-artifact }}
+        HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+        PR_NUMBER: ${{ steps.opts.outputs.pr-number }}
+        BASE_BRANCH: ${{ steps.opts.outputs.base-branch }}
+        ADVISORY_CLONES_COUNT: ${{ steps.opts.outputs.advisory-clones-count }}
+        PR_BODY_FILE: ${{ runner.temp }}/${{ inputs.mode }}-pr-body.md
+        STICKY_COMMENT_FILE: ${{ runner.temp }}/${{ inputs.mode }}-sticky.md
+        EVAL_PAYLOAD: ${{ runner.temp }}/${{ inputs.mode }}-eval-input.json
+      with:
+        runner: bash
+        script: stage-workflow-payload:${{ inputs.mode }}-eval-payload
+
+    - name: Evaluate cleanup output and render briefing
+      id: evaluate
+      uses: $/.github/actions/run-automation-core
+      with:
+        command: ${{ inputs.mode }}-code
+        config-path: ${{ inputs.config-path }}
+        payload-file: ${{ runner.temp }}/${{ inputs.mode }}-eval-input.json
+        write-summary: ${{ inputs.write-summary }}

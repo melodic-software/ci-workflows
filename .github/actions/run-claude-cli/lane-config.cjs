@@ -4,6 +4,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
+  mergeActionOptions,
+} = require("../../scripts/merge-action-options.mts");
+const {
   resolveNpmToolVersion,
 } = require("../../scripts/resolve-npm-tool-version.cjs");
 const {
@@ -142,7 +145,107 @@ function dirLines(text, label, workspace) {
   });
 }
 
-function readConfig(env, options = {}) {
+const DEFAULT_LANE_PREAMBLE =
+  "You are running unattended in GitHub Actions: no person can answer a question or approve a prompt during this run. Report what you did, and anything left undone, on the issue or pull request you were given. When a step needs a person's decision, say so there and apply the repository's human-gated label instead of guessing.";
+
+const LANE_SECRET_KEYS = ["api-key", "subscription-token", "fallback-token"];
+
+const LANE_OPTION_SPECS = [
+  { key: "lane", envVar: "LANE_NAME", defaultValue: "" },
+  { key: "role", envVar: "LANE_ROLE", defaultValue: "" },
+  { key: "prompt-file", envVar: "LANE_PROMPT_FILE", defaultValue: "" },
+  {
+    key: "require-slash-command",
+    envVar: "LANE_REQUIRE_SLASH_COMMAND",
+    defaultValue: "",
+  },
+  {
+    key: "fallback-prompt-file",
+    envVar: "LANE_FALLBACK_PROMPT_FILE",
+    defaultValue: "",
+  },
+  {
+    key: "preamble",
+    envVar: "LANE_PREAMBLE",
+    defaultValue: DEFAULT_LANE_PREAMBLE,
+  },
+  { key: "fallback-ready", envVar: "LANE_FALLBACK_READY", defaultValue: "" },
+  { key: "model", envVar: "LANE_MODEL", defaultValue: "" },
+  { key: "effort", envVar: "LANE_EFFORT", defaultValue: "" },
+  { key: "max-turns", envVar: "LANE_MAX_TURNS", defaultValue: "" },
+  {
+    key: "permission-mode",
+    envVar: "LANE_PERMISSION_MODE",
+    defaultValue: "",
+  },
+  { key: "allowed-tools", envVar: "LANE_ALLOWED_TOOLS", defaultValue: "" },
+  {
+    key: "disallowed-tools",
+    envVar: "LANE_DISALLOWED_TOOLS",
+    defaultValue: "",
+  },
+  { key: "disallow-mcp", envVar: "LANE_DISALLOW_MCP", defaultValue: "true" },
+  { key: "tools", envVar: "LANE_TOOLS", defaultValue: "" },
+  { key: "sandbox", envVar: "LANE_SANDBOX", defaultValue: "true" },
+  {
+    key: "block-outside-reads",
+    envVar: "LANE_BLOCK_OUTSIDE_READS",
+    defaultValue: "false",
+  },
+  { key: "live-log", envVar: "LANE_LIVE_LOG", defaultValue: "true" },
+  {
+    key: "otel-receiver",
+    envVar: "LANE_OTEL_RECEIVER",
+    defaultValue: "false",
+  },
+  { key: "plugin-dirs", envVar: "LANE_PLUGIN_DIRS", defaultValue: "" },
+  { key: "add-dirs", envVar: "LANE_ADD_DIRS", defaultValue: "" },
+  {
+    key: "read-only-paths",
+    envVar: "LANE_READ_ONLY_PATHS",
+    defaultValue: "",
+  },
+  {
+    key: "json-schema-file",
+    envVar: "LANE_JSON_SCHEMA_FILE",
+    defaultValue: "",
+  },
+  {
+    key: "cli-version",
+    envVar: "LANE_CLI_VERSION_INPUT",
+    defaultValue: "latest",
+  },
+  {
+    key: "watchdog-max-wait-ms",
+    envVar: "LANE_WATCHDOG_MAX_WAIT_MS",
+    defaultValue: "1800000",
+  },
+  {
+    key: "leg-timeout-minutes",
+    envVar: "LANE_LEG_TIMEOUT_MINUTES",
+    defaultValue: "30",
+  },
+  {
+    key: "loopback-base-url",
+    envVar: "LANE_LOOPBACK_BASE_URL",
+    defaultValue: "",
+  },
+];
+
+function resolveLaneOptionsEnv(rawEnv) {
+  try {
+    return mergeActionOptions({
+      env: rawEnv,
+      specs: LANE_OPTION_SPECS,
+      forbiddenKeys: LANE_SECRET_KEYS,
+    });
+  } catch (error) {
+    throw new LaneError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function readConfig(rawEnv, options = {}) {
+  const env = resolveLaneOptionsEnv(rawEnv);
   const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
   const supplied = [
     ["api-key", env.LANE_API_KEY ?? "", "CLAUDE_API_KEY"],
@@ -337,4 +440,5 @@ module.exports = {
   READ_BLOCKED_ROOTS,
   readConfig,
   resolveCliVersion,
+  resolveLaneOptionsEnv,
 };

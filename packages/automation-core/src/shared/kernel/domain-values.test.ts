@@ -313,6 +313,25 @@ test("agent-execution-result schema rejects a missing judgeProvenance", () => {
   );
 });
 
+test("automation schema accepts integer per-file workflow input limits and rejects others", () => {
+  const validate = createAjv2020().compile(
+    readJson(path.join(schemasDir, "automation.schema.json")),
+  );
+  const withLimit = (limit: unknown): JsonObject => ({
+    schemaVersion: 1,
+    checks: {
+      ratchets: {
+        maxWorkflowInputsByFile: {
+          ".github/workflows/merge-pull-request.yml": limit,
+        },
+      },
+    },
+  });
+  assert.equal(validate(withLimit(13)), true);
+  assert.equal(validate(withLimit(13.5)), false);
+  assert.equal(validate(withLimit("13")), false);
+});
+
 test("inferAgentEffectsForStage enables write effects for coding stages and keeps reviews read-only", () => {
   assert.deepEqual(inferAgentEffectsForStage("code-review"), ["read-only"]);
   assert.deepEqual(inferAgentEffectsForStage("security-review"), ["read-only"]);

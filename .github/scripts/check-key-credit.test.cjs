@@ -387,21 +387,32 @@ test("a healthy key, with no credit-stop marker in retention, reads once and wri
 });
 
 test("a failed probing-marker read runs the key and writes no probe", async () => {
-  for (const probes of [undefined, {}]) {
+  for (const [label, extraRoutes, expectedLine] of [
+    [
+      "404 response",
+      [],
+      "check-key-credit: claude-review-key runs the key: the probing markers were not read (HTTP 404)",
+    ],
+    [
+      "malformed payload",
+      [[PROBES, {}]],
+      "check-key-credit: claude-review-key runs the key: the probing marker list was not a list",
+    ],
+  ]) {
     const dir = makeTemporaryDirectory("check-key-credit-");
-    const routes = [[ARTIFACTS, { artifacts: [marker(90, 7)] }]];
-    if (probes) routes.push([PROBES, probes]);
+    const routes = [
+      [ARTIFACTS, { artifacts: [marker(90, 7)] }],
+      ...extraRoutes,
+    ];
     const { urls, fetchImpl } = fakeFetch(routes);
     const { verdict, lines } = await main(env(dir), fetchImpl, now);
-    assert.equal(verdict.skip, false, JSON.stringify(probes));
-    assert.equal(urls.length, 2);
-    assert.match(
-      lines[0],
-      /^check-key-credit: claude-review-key runs the key: the probing marker(s were not read \(HTTP 404\)| list was not a list)$/u,
-    );
+    assert.equal(verdict.skip, false, label);
+    assert.equal(urls.length, 2, label);
+    assert.equal(lines[0], expectedLine, label);
     assert.equal(
       output(dir),
       `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
+      label,
     );
   }
 });

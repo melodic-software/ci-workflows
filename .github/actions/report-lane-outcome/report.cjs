@@ -2,6 +2,9 @@
 
 const fs = require("node:fs");
 const {
+  mergeActionOptions,
+} = require("../../scripts/merge-action-options.mts");
+const {
   CLASS_PATTERN,
   classifyExecutionFile,
   failedShellCalls,
@@ -61,7 +64,61 @@ function emitTelemetryOutputs(
   }
 }
 
-function reportLaneOutcome({ core, env = process.env, now = Date.now }) {
+const REPORT_OUTCOME_OPTION_SPECS = [
+  { key: "outcome", envVar: "LANE_OUTCOME", defaultValue: "" },
+  { key: "execution-file", envVar: "EXECUTION_FILE", defaultValue: "" },
+  { key: "log-file", envVar: "LOG_FILE", defaultValue: "" },
+  { key: "lane", envVar: "LANE_NAME", defaultValue: "" },
+  { key: "step-started-at", envVar: "STEP_STARTED_AT", defaultValue: "" },
+  {
+    key: "step-timeout-minutes",
+    envVar: "STEP_TIMEOUT_MINUTES",
+    defaultValue: "",
+  },
+  {
+    key: "require-completion",
+    envVar: "REQUIRE_COMPLETION",
+    defaultValue: "",
+  },
+  {
+    key: "detect-failed-shell",
+    envVar: "DETECT_FAILED_SHELL",
+    defaultValue: "",
+  },
+  {
+    key: "failed-shell-min-calls",
+    envVar: "FAILED_SHELL_MIN_CALLS",
+    defaultValue: "3",
+  },
+  { key: "completion", envVar: "COMPLETION", defaultValue: "" },
+  { key: "completion-class", envVar: "COMPLETION_CLASS", defaultValue: "" },
+  { key: "credential", envVar: "CREDENTIAL", defaultValue: "" },
+  { key: "fallback-reason", envVar: "FALLBACK_REASON", defaultValue: "" },
+  { key: "install-outcome", envVar: "INSTALL_OUTCOME", defaultValue: "" },
+  { key: "max-turns", envVar: "MAX_TURNS", defaultValue: "" },
+  { key: "lane-id", envVar: "LANE_ID", defaultValue: "" },
+  { key: "handoff", envVar: "HANDOFF", defaultValue: "" },
+  {
+    key: "known-failure-class",
+    envVar: "KNOWN_FAILURE_CLASS",
+    defaultValue: "",
+  },
+  {
+    key: "parent-traceparent",
+    envVar: "PARENT_TRACEPARENT",
+    defaultValue: "",
+  },
+];
+
+function reportLaneOutcome({
+  core,
+  env: rawEnv = process.env,
+  now = Date.now,
+}) {
+  const env = mergeActionOptions({
+    env: rawEnv,
+    specs: REPORT_OUTCOME_OPTION_SPECS,
+  });
   const fallbackReason = env.FALLBACK_REASON ?? "";
   if (fallbackReason !== "" && !FALLBACK_REASONS.includes(fallbackReason)) {
     core.setFailed(

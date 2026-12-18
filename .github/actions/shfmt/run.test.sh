@@ -47,7 +47,7 @@ git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add script.sh nested/tool.bash .gitignore
 
 reset_captures() {
-  rm -f -- "$captures"/*
+  rm -f -- "${captures:?}"/*
 }
 
 run_action() {

@@ -11,6 +11,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
+import {
+  mergeActionOptions,
+  parseOptionsObject,
+} from "../../scripts/merge-action-options.mts";
 
 import { checkAstGrep } from "./tools/ast-grep.mjs";
 import { checkBiome } from "./tools/biome.mjs";
@@ -68,6 +72,68 @@ function loadRatchetConfigDocument(rootDir, configPath) {
     };
   }
   return out;
+}
+
+/** @param {Record<string, any>} checks */
+function extractAutomationToolsMap(checks) {
+  /** @type {Record<string, { readonly enabled?: boolean; readonly mode?: "auto" | "enforcing" | "advisory"; readonly includePlugins?: boolean }>} */
+  const tools = {};
+  if (
+    checks.tools &&
+    typeof checks.tools === "object" &&
+    !Array.isArray(checks.tools)
+  ) {
+    for (const [tool, flag] of Object.entries(checks.tools)) {
+      if (typeof flag === "boolean") tools[tool] = { enabled: flag };
+    }
+  }
+  const saTools = checks.staticAnalysis?.tools;
+  if (!saTools || typeof saTools !== "object") return tools;
+  for (const [tool, entry] of Object.entries(saTools)) {
+    if (!entry || typeof entry !== "object") continue;
+    const mode = normalizeModeValue(entry.mode);
+    tools[tool] = {
+      ...(tools[tool] ?? {}),
+      ...(typeof entry.enabled === "boolean" ? { enabled: entry.enabled } : {}),
+      ...(mode ? { mode } : {}),
+      ...(typeof entry.includePlugins === "boolean"
+        ? { includePlugins: entry.includePlugins }
+        : {}),
+    };
+  }
+  return tools;
+}
+
+/** @param {string} rootDir @param {string | undefined} configPath */
+function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
+  const candidates = configPath
+    ? [configPath]
+    : ["automation.json", ".github/automation.json"];
+  for (const candidate of candidates) {
+    const abs = path.resolve(rootDir, candidate);
+    if (!fs.existsSync(abs)) continue;
+    const checks = JSON.parse(fs.readFileSync(abs, "utf8"))?.checks;
+    if (!checks || typeof checks !== "object") return { tools: {} };
+    return {
+      mode: normalizeModeValue(checks.staticAnalysis?.mode),
+      tools: extractAutomationToolsMap(checks),
+    };
+  }
+  return { tools: {} };
+}
+
+/** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
+function parseDetectResults(raw) {
+  if (!raw) return {};
+  if (typeof raw === "object") return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 /** @param {string | undefined} raw @returns {"enforcing" | "advisory" | undefined} */
@@ -132,15 +198,44 @@ function buildExecutionErrorResult(tool, mode, error) {
   };
 }
 
+function parseExplicitOptionsKeys(env) {
+  const raw = (env?.OPTIONS_JSON ?? "").trim();
+  if (raw === "" || raw === "{}") return new Set();
+  const parsed = parseOptionsObject(raw, "options-json");
+  const keys = new Set();
+  for (const [key, value] of Object.entries(parsed)) {
+    if (value !== undefined && value !== null) keys.add(key);
+  }
+  return keys;
+}
+
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
   const ratchetCfg = shared.ratchetDoc[tool] ?? {};
+  const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
+  const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
+    ? normalizeModeValue(
+        shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
+      )
+    : undefined;
   const mode =
     normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
-    normalizeExplicitMode(shared.opts.mode) ??
+    explicitOptionMode ??
+    autoToolCfg.mode ??
     ratchetCfg.mode ??
+    normalizeExplicitMode(shared.opts.mode) ??
+    shared.automationCfg.mode ??
     "auto";
+  const explicitIncludePlugins =
+    shared.explicitKeys.has("biome-include-plugins") ||
+    shared.explicitKeys.has("include-plugins");
+  const includePlugins =
+    tool === "biome" &&
+    !explicitIncludePlugins &&
+    typeof autoToolCfg.includePlugins === "boolean"
+      ? shared.includePlugins && autoToolCfg.includePlugins
+      : shared.includePlugins;
   try {
     return runner({
       rootDir: shared.rootDir,
@@ -149,13 +244,46 @@ function executeBatchTool(tool, shared) {
       maxFindings: ratchetCfg.maxFindings,
       snapshot: shared.snapshot,
       standardsDir: shared.standardsDir,
-      includePlugins: shared.includePlugins,
+      includePlugins,
       actionDir: ACTION_DIR,
     });
   } catch (error) {
     if (!shared.opts.isolateErrors) throw error;
     return buildExecutionErrorResult(tool, mode, error);
   }
+}
+
+/**
+ * Resolve the effective enabled static-analysis tools after applying env flags,
+ * `detectResults`, and `automation.json` (`checks.staticAnalysis` / `checks.tools`).
+ * @param {readonly string[]} requestedTools
+ * @param {{ rootDir?: string; configPath?: string; detectResults?: string | Readonly<Record<string, unknown>>; env?: NodeJS.ProcessEnv }} [opts]
+ * @returns {string[]}
+ */
+export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
+  const rootDir = path.resolve(opts.rootDir || process.cwd());
+  const env = opts.env || process.env;
+  const automationCfg = loadAutomationStaticAnalysisConfig(
+    rootDir,
+    opts.configPath,
+  );
+  const detectResults = parseDetectResults(opts.detectResults);
+  const explicitKeys = parseExplicitOptionsKeys(env);
+  return requestedTools.filter((tool) => {
+    const envEnabled = env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`];
+    if (envEnabled === "false") {
+      return false;
+    }
+    if (String(detectResults[tool]) === "false") return false;
+    if (explicitKeys.has(`${tool}-enabled`) && envEnabled === "true") {
+      return true;
+    }
+    const configured = automationCfg.tools[tool];
+    if (configured && "enabled" in configured && !configured.enabled) {
+      return false;
+    }
+    return true;
+  });
 }
 
 /**
@@ -169,31 +297,49 @@ export function runStaticAnalysisBatch(opts) {
     rootDir,
     opts.ratchetConfig || ".github/static-analysis-ratchets.json",
   );
+  const automationCfg = loadAutomationStaticAnalysisConfig(
+    rootDir,
+    opts.configPath,
+  );
+  const enabledTools = resolveActiveStaticAnalysisTools(opts.tools, {
+    rootDir,
+    configPath: opts.configPath,
+    detectResults: opts.detectResults,
+    env,
+  });
   const snapshot =
-    opts.tools.length > 0
+    enabledTools.length > 0
       ? createRepoSnapshot(rootDir, opts.baseRef || "")
       : null;
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins =
     typeof opts.includePlugins !== "boolean" || opts.includePlugins;
+  const explicitKeys = parseExplicitOptionsKeys(env);
 
   /** @type {Record<string, any>} */
   const resultsByTool = {};
   let allOk = true;
-  for (const tool of opts.tools) {
+  for (const tool of enabledTools) {
     const result = executeBatchTool(tool, {
       opts,
       rootDir,
       env,
       ratchetDoc,
+      automationCfg,
       snapshot,
       standardsDir,
       includePlugins,
+      explicitKeys,
     });
     resultsByTool[tool] = result;
     if (!result.ok) allOk = false;
   }
-  return { ok: allOk, orderedTools: [...opts.tools], resultsByTool, snapshot };
+  return {
+    ok: allOk,
+    orderedTools: [...enabledTools],
+    resultsByTool,
+    snapshot,
+  };
 }
 
 /**
@@ -253,42 +399,191 @@ function writeBatchSummaries(batch) {
   }
 }
 
+const STATIC_ANALYSIS_OPTION_SPECS = [
+  { key: "tool", envVar: "STATIC_ANALYSIS_TOOL", defaultValue: "" },
+  { key: "tools", envVar: "STATIC_ANALYSIS_TOOLS", defaultValue: "" },
+  { key: "mode", envVar: "STATIC_ANALYSIS_MODE", defaultValue: "auto" },
+  {
+    key: "osv-scanner-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_OSV_SCANNER",
+    defaultValue: "true",
+  },
+  {
+    key: "osv-scanner-mode",
+    envVar: "STATIC_ANALYSIS_MODE_OSV_SCANNER",
+    defaultValue: "",
+  },
+  {
+    key: "biome-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_BIOME",
+    defaultValue: "true",
+  },
+  {
+    key: "biome-mode",
+    envVar: "STATIC_ANALYSIS_MODE_BIOME",
+    defaultValue: "",
+  },
+  {
+    key: "biome-include-plugins",
+    envVar: "INCLUDE_PLUGINS",
+    defaultValue: "true",
+  },
+  {
+    key: "include-plugins",
+    envVar: "INCLUDE_PLUGINS",
+    defaultValue: "true",
+  },
+  {
+    key: "ruff-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_RUFF",
+    defaultValue: "true",
+  },
+  { key: "ruff-mode", envVar: "STATIC_ANALYSIS_MODE_RUFF", defaultValue: "" },
+  {
+    key: "knip-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_KNIP",
+    defaultValue: "true",
+  },
+  { key: "knip-mode", envVar: "STATIC_ANALYSIS_MODE_KNIP", defaultValue: "" },
+  {
+    key: "vulture-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_VULTURE",
+    defaultValue: "true",
+  },
+  {
+    key: "vulture-mode",
+    envVar: "STATIC_ANALYSIS_MODE_VULTURE",
+    defaultValue: "",
+  },
+  {
+    key: "ast-grep-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_AST_GREP",
+    defaultValue: "true",
+  },
+  {
+    key: "ast-grep-mode",
+    envVar: "STATIC_ANALYSIS_MODE_AST_GREP",
+    defaultValue: "",
+  },
+  {
+    key: "golangci-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_GOLANGCI",
+    defaultValue: "true",
+  },
+  {
+    key: "golangci-mode",
+    envVar: "STATIC_ANALYSIS_MODE_GOLANGCI",
+    defaultValue: "",
+  },
+  {
+    key: "ty-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_TY",
+    defaultValue: "true",
+  },
+  { key: "ty-mode", envVar: "STATIC_ANALYSIS_MODE_TY", defaultValue: "" },
+  {
+    key: "hadolint-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_HADOLINT",
+    defaultValue: "true",
+  },
+  {
+    key: "hadolint-mode",
+    envVar: "STATIC_ANALYSIS_MODE_HADOLINT",
+    defaultValue: "",
+  },
+  {
+    key: "yamllint-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_YAMLLINT",
+    defaultValue: "true",
+  },
+  {
+    key: "yamllint-mode",
+    envVar: "STATIC_ANALYSIS_MODE_YAMLLINT",
+    defaultValue: "",
+  },
+  {
+    key: "tombi-enabled",
+    envVar: "STATIC_ANALYSIS_ENABLED_TOMBI",
+    defaultValue: "true",
+  },
+  {
+    key: "tombi-mode",
+    envVar: "STATIC_ANALYSIS_MODE_TOMBI",
+    defaultValue: "",
+  },
+  {
+    key: "ratchet-config",
+    envVar: "RATCHET_CONFIG",
+    defaultValue: ".github/static-analysis-ratchets.json",
+  },
+  {
+    key: "base-ref",
+    envVar: "BASE_REF",
+    defaultEnvVar: "OPT_DEFAULT_BASE_REF",
+  },
+];
+
+export function resolveStaticAnalysisEnv(env = process.env) {
+  return mergeActionOptions({
+    env,
+    specs: STATIC_ANALYSIS_OPTION_SPECS,
+    forbiddenKeys: ["token"],
+  });
+}
+
 function main() {
+  const env = resolveStaticAnalysisEnv(process.env);
+  const argv = process.argv.slice(2);
+  const resolveOnly = argv.includes("--resolve-active");
+  const parseArgv = argv.filter((arg) => arg !== "--resolve-active");
   /** @type {string[]} */
   let requestedTools;
   try {
-    requestedTools = parseRequestedTools(process.argv.slice(2), process.env);
+    requestedTools = parseRequestedTools(parseArgv, env);
   } catch (error) {
+    if (resolveOnly) {
+      process.stdout.write("\n");
+      return;
+    }
     process.stderr.write(
       `check-static-analysis: ${error instanceof Error ? error.message : String(error)}\n`,
     );
     process.exit(2);
   }
 
-  const activeTools = requestedTools.filter(
-    (tool) =>
-      process.env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] !== "false",
-  );
-  const defaultMode = normalizeExplicitMode(process.env.STATIC_ANALYSIS_MODE);
+  const activeTools = resolveActiveStaticAnalysisTools(requestedTools, {
+    rootDir: env.ROOT_DIR || process.cwd(),
+    configPath: env.CONFIG_PATH || "",
+    detectResults: env.DETECT_RESULTS || "",
+    env,
+  });
+  if (resolveOnly) {
+    process.stdout.write(`${activeTools.join(",")}\n`);
+    return;
+  }
+  const defaultMode = normalizeExplicitMode(env.STATIC_ANALYSIS_MODE);
   /** @type {Record<string, "enforcing" | "advisory">} */
   const modesByTool = {};
   for (const tool of activeTools) {
     const explicit = normalizeExplicitMode(
-      process.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
+      env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
     );
     if (explicit) modesByTool[tool] = explicit;
   }
 
   const batch = runStaticAnalysisBatch({
     tools: activeTools,
-    rootDir: process.env.ROOT_DIR || process.cwd(),
+    rootDir: env.ROOT_DIR || process.cwd(),
+    env,
     ...(defaultMode ? { mode: defaultMode } : {}),
     modesByTool,
-    baseRef: process.env.BASE_REF || "",
-    standardsDir: process.env.STANDARDS_DIR || "",
-    includePlugins: process.env.INCLUDE_PLUGINS !== "false",
+    configPath: env.CONFIG_PATH || "",
+    detectResults: env.DETECT_RESULTS || "",
+    baseRef: env.BASE_REF || "",
+    standardsDir: env.STANDARDS_DIR || "",
+    includePlugins: env.INCLUDE_PLUGINS !== "false",
     ratchetConfig:
-      process.env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
+      env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
     isolateErrors: requestedTools.length > 1,
   });
 

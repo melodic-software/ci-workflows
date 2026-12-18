@@ -16,28 +16,8 @@ inputs:
     description: Stage name used by config, prompt, and telemetry subcommands.
     required: false
     default: ""
-  prompt-file:
-    description: Repository-relative prompt path for `resolve-prompt`.
-    required: false
-    default: ""
-  json-schema-file:
-    description: Optional repository-relative JSON schema path for `resolve-prompt`.
-    required: false
-    default: ""
-  allow-workspace-override:
-    description: Allow workspace prompt and schema overrides when `true`.
-    required: false
-    default: "true"
-  promote-stale-verifiers:
-    description: Promote weaker verifier models upward with a warning annotation when `true`.
-    required: false
-    default: "false"
   payload-file:
     description: Path to a JSON input file for policy, diff, or telemetry subcommands.
-    required: false
-    default: ""
-  payload-json:
-    description: Optional inline JSON payload passed via environment variable.
     required: false
     default: ""
   write-summary:
@@ -48,14 +28,13 @@ inputs:
     description: Optional incoming W3C `traceparent` for trace propagation.
     required: false
     default: ""
-  entity-kind:
-    description: Optional automation entity kind (`issue`, `pr`, `repo`, `work-item`).
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case automation-core options
+      (prompt-file, json-schema-file, allow-workspace-override,
+      promote-stale-verifiers, payload-json, entity-kind, entity-id, etc.).
     required: false
-    default: ""
-  entity-id:
-    description: Optional automation entity identifier such as issue or PR number.
-    required: false
-    default: ""
+    default: "{}"
 
 outputs:
   result-json:
@@ -313,12 +292,21 @@ outputs:
   unblock-reason:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-attempt-key:
+    description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
+    value: ${{ steps.run.outputs.unblock-attempt-key }}
   unblock-marker:
     description: Round marker HTML comment for the admitted attempt, or empty.
     value: ${{ steps.run.outputs.unblock-marker }}
   unblock-prompt:
     description: Rendered remediation prompt for the unblock fix leg, or empty.
     value: ${{ steps.run.outputs.unblock-prompt }}
+  stale-base-should-merge:
+    description: "`true` when stale-base merge pre-sync is planned before running the unblock agent."
+    value: ${{ steps.run.outputs.stale-base-should-merge }}
+  stale-base-plan-json:
+    description: Serialized JSON stale-base merge plan for `unblock:sync-stale-base`, or empty.
+    value: ${{ steps.run.outputs.stale-base-plan-json }}
   validated-threads-json:
     description: JSON array of allowlist-validated `{ id, reply }` review thread resolutions.
     value: ${{ steps.run.outputs.validated-threads-json }}
@@ -487,6 +475,9 @@ outputs:
   execution-file-clean:
     description: "`true` when execution transcript was scrubbed cleanly."
     value: ${{ steps.run.outputs.execution-file-clean }}
+  transcript-file:
+    description: Path to the adapter's raw transcript file emitted by `invoke-agent-adapter`, or empty.
+    value: ${{ steps.run.outputs.transcript-file }}
   otel-file:
     description: Path to captured local OTLP JSONL telemetry, or empty.
     value: ${{ steps.run.outputs.otel-file }}
@@ -601,6 +592,75 @@ outputs:
   chain-final-digest:
     description: Final SHA-256 chain digest anchoring survivor classification.
     value: ${{ steps.run.outputs.chain-final-digest }}
+  merge-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `merge`.
+    value: ${{ steps.run.outputs.merge-stage-enabled }}
+  code-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `code`.
+    value: ${{ steps.run.outputs.code-stage-enabled }}
+  code-provider:
+    description: Batch-prefixed `provider` output for step id `code`.
+    value: ${{ steps.run.outputs.code-provider }}
+  code-harness:
+    description: Batch-prefixed `harness` output for step id `code`.
+    value: ${{ steps.run.outputs.code-harness }}
+  code-model:
+    description: Batch-prefixed `model` output for step id `code`.
+    value: ${{ steps.run.outputs.code-model }}
+  code-effort:
+    description: Batch-prefixed `effort` output for step id `code`.
+    value: ${{ steps.run.outputs.code-effort }}
+  code-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `code`.
+    value: ${{ steps.run.outputs.code-max-turns }}
+  code-prompt:
+    description: Batch-prefixed `prompt` output for step id `code`.
+    value: ${{ steps.run.outputs.code-prompt }}
+  sec-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-stage-enabled }}
+  sec-provider:
+    description: Batch-prefixed `provider` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-provider }}
+  sec-harness:
+    description: Batch-prefixed `harness` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-harness }}
+  sec-model:
+    description: Batch-prefixed `model` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-model }}
+  sec-effort:
+    description: Batch-prefixed `effort` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-effort }}
+  sec-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-max-turns }}
+  sec-prompt:
+    description: Batch-prefixed `prompt` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-prompt }}
+  spec-stage-enabled:
+    description: Batch-prefixed `stage-enabled` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-stage-enabled }}
+  spec-stage-mode:
+    description: Batch-prefixed `stage-mode` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-stage-mode }}
+  spec-provider:
+    description: Batch-prefixed `provider` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-provider }}
+  spec-harness:
+    description: Batch-prefixed `harness` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-harness }}
+  spec-model:
+    description: Batch-prefixed `model` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-model }}
+  spec-effort:
+    description: Batch-prefixed `effort` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-effort }}
+  spec-max-turns:
+    description: Batch-prefixed `max-turns` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-max-turns }}
+  spec-prompt:
+    description: Batch-prefixed `prompt` output for step id `spec`.
+    value: ${{ steps.run.outputs.spec-prompt }}
 
 runs:
   using: composite
@@ -628,14 +688,15 @@ runs:
         AUTOMATION_COMMAND: ${{ inputs.command }}
         AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
         AUTOMATION_STAGE: ${{ inputs.stage }}
-        AUTOMATION_PROMPT_FILE: ${{ inputs.prompt-file }}
-        AUTOMATION_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
-        AUTOMATION_ALLOW_WORKSPACE_OVERRIDE: ${{ inputs.allow-workspace-override }}
-        AUTOMATION_PROMOTE_STALE_VERIFIERS: ${{ inputs.promote-stale-verifiers }}
+        AUTOMATION_PROMPT_FILE: ""
+        AUTOMATION_JSON_SCHEMA_FILE: ""
+        AUTOMATION_ALLOW_WORKSPACE_OVERRIDE: "true"
+        AUTOMATION_PROMOTE_STALE_VERIFIERS: "false"
         AUTOMATION_PAYLOAD_FILE: ${{ inputs.payload-file }}
-        AUTOMATION_PAYLOAD_JSON: ${{ inputs.payload-json }}
+        AUTOMATION_PAYLOAD_JSON: ""
         AUTOMATION_WRITE_SUMMARY: ${{ inputs.write-summary }}
         AUTOMATION_TRACEPARENT: ${{ inputs.traceparent }}
-        AUTOMATION_ENTITY_KIND: ${{ inputs.entity-kind }}
-        AUTOMATION_ENTITY_ID: ${{ inputs.entity-id }}
+        AUTOMATION_ENTITY_KIND: ""
+        AUTOMATION_ENTITY_ID: ""
+        OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/run-cli.sh"

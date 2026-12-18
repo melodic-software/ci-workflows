@@ -6,22 +6,18 @@ list_in_flight_full_runs() {
   local closed='Cannot tell whether a full run is in flight on this SHA, so this run fails closed; re-run it.'
   local ids id shape gate=""
   yield_full_runs=""
-  # shellcheck disable=SC2310 # resolve_workflow_id warns itself; the caller fails closed.
   if ! resolve_workflow_id 'actions: read' "$closed"; then
     return 1
   fi
-  # shellcheck disable=SC2310 # gh_api handles its own errexit and its retries; the caller fails closed.
   if ! gh_api GET "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs?head_sha=${SHA}&per_page=100"; then
     warn_actions_failed "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs" 'actions: read' "$closed"
     return 1
   fi
-  # shellcheck disable=SC2310 # in_flight_sibling_ids returns jq's status; a body it cannot parse fails closed here.
   ids="$(in_flight_sibling_ids "$gh_stdout")" || return 1
   cp -- "$gh_stdout" "$scratch/runs.json"
   if [[ -z "$ids" ]]; then
     return 0
   fi
-  # shellcheck disable=SC2310 # resolve_own_gate warns itself; no gate name counts every sibling as a full run.
   if resolve_own_gate job 'Counting every run in flight as a full run.'; then
     gate="$own_gate_job"
   fi
@@ -38,13 +34,11 @@ contract_sibling_attempts=" "
 read_sibling_shape() {
   local id="$1" gate="$2" attempt
   sibling_shape=unknown
-  # shellcheck disable=SC2310 # run_attempt_of returns jq's status; an unparsable listing leaves the attempt unknown.
   attempt="$(run_attempt_of "$id" "$scratch/runs.json")" || attempt=""
   if [[ -n "$attempt" && "$contract_sibling_attempts" == *" ${id}:${attempt}:${gate} "* ]]; then
     sibling_shape=contract
     return 0
   fi
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable sibling counts as a full run.
   if gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/jobs?filter=latest&per_page=100"; then
     sibling_shape="$(job_shape "$gh_stdout" "$gate")"
   else
@@ -52,7 +46,6 @@ read_sibling_shape() {
   fi
   if [[ "$sibling_shape" != contract ]] &&
     [[ "$(jq -r --arg id "$id" '[ .workflow_runs[]? | select((.id | tostring) == $id and (.run_attempt // 1) > 1) ] | length > 0' <"$scratch/runs.json")" == true ]]; then
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable first attempt leaves the run full.
     if gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/attempts/1/jobs?per_page=100"; then
       sibling_shape="$(job_shape "$gh_stdout" "$gate")"
     else
@@ -84,7 +77,6 @@ yield_hold() {
     echo "Holding ${poll_sleep}s for full run(s) ${waiting} in flight on ${SHA} (${remaining}s left of ${YIELD_WAIT_SECONDS}s)."
     sleep "$poll_sleep"
     # The next poll is this read's retry, so `gh_api` sends it once.
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; a failed read holds for one more poll.
     if GH_API_RETRY_ERRORS=false gh_api GET "repos/${REPOSITORY}/actions/workflows/${workflow_id}/runs?head_sha=${SHA}&per_page=100"; then
       waiting="$(jq -r --argjson incomplete "$INCOMPLETE_RUN_STATUSES" --arg ids " ${waiting} " \
         '[ .workflow_runs[]? | select(.status as $s | $incomplete | index($s)) | .id | tostring | select(. as $id | $ids | contains(" \($id) ")) ] | join(" ")' \
@@ -95,7 +87,6 @@ yield_hold() {
     elif [[ "$GH_FAILURE" == rate-limit ]]; then
       return 0
     fi
-    # shellcheck disable=SC2310 # read_newest_entry reports a failed read through its status.
     if read_newest_entry; then
       if [[ "$newest_entry" != "$carried_entry" ]]; then
         return 0
@@ -116,7 +107,6 @@ carried_postdates() {
 
 held_success_carries() {
   local id kept=""
-  # shellcheck disable=SC2310 # carried_postdates reports through its status.
   if carried_postdates "$yield_held_ids"; then
     return 0
   fi
@@ -126,7 +116,6 @@ held_success_carries() {
       kept="${kept}${kept:+ }${id}"
     fi
   done
-  # shellcheck disable=SC2310 # carried_postdates reports through its status.
   [[ -z "$kept" ]] || carried_postdates "$kept"
 }
 
@@ -160,12 +149,10 @@ rerun_cancelled_full_gate() {
     return 1
   fi
   if [[ "$carried_state" == success ]]; then
-    # shellcheck disable=SC2310 # held_success_carries reports through its status.
     if [[ -z "$yield_held_ids" ]] || held_success_carries; then
       return 1
     fi
   elif [[ "$carried_state" =~ ^(failure|error)$ ]]; then
-    # shellcheck disable=SC2310 # carried_postdates reports through its status.
     if [[ -z "$yield_held_ids" ]] || carried_postdates "$yield_held_ids"; then
       return 1
     fi
@@ -189,7 +176,6 @@ rerun_cancelled_full_gate() {
     if [[ "$retried_cancelled_runs" == *" ${id} "* ]]; then
       continue
     fi
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; an unreadable run is skipped.
     if ! gh_api GET "repos/${REPOSITORY}/actions/runs/${id}/jobs?filter=latest&per_page=100"; then
       warn_actions_failed "repos/${REPOSITORY}/actions/runs/${id}/jobs" 'actions: read' "Not re-running cancelled run ${id}."
       continue
@@ -219,7 +205,6 @@ rerun_cancelled_full_gate() {
       echo "Not re-running cancelled full run ${id} on ${SHA}: cannot verify live pull-request head without a pull_request event payload."
       return 1
     fi
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; failing closed prevents cancelling a newer head's run.
     if ! gh_api GET "repos/${REPOSITORY}/pulls/${pr_number}"; then
       warn_actions_failed "repos/${REPOSITORY}/pulls/${pr_number}" 'pull-requests: read' "Not re-running cancelled full run ${id}."
       return 1
@@ -230,7 +215,6 @@ rerun_cancelled_full_gate() {
       echo "Not re-running cancelled full run ${id} on ${SHA}: pull request #${pr_number} is ${pr_state:-unknown} on ${pr_head_sha:-unknown}."
       return 1
     fi
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; refusal warns and fails closed.
     if ! gh_api POST "repos/${REPOSITORY}/actions/runs/${id}/rerun-failed-jobs"; then
       if [[ "$GH_FAILURE" == permission ]]; then
         echo "::warning::re-running cancelled full run ${id} returned HTTP ${GH_HTTP_STATUS}; rerun-contract-only-siblings needs 'actions: write' on the ci-status job."
@@ -259,26 +243,22 @@ run_yield_to_full_run() {
   yield_started="$(date +%s)"
   yield_hold_polls=0
   while :; do
-    # shellcheck disable=SC2310 # list_in_flight_full_runs warns itself; the caller fails closed.
     if ! list_in_flight_full_runs; then
       echo "::error::could not list this workflow's runs on ${SHA}, so a full run in flight cannot be ruled out; re-run this run."
       exit 1
     fi
-    # shellcheck disable=SC2310 # read_carried_state handles its own errexit; the caller classifies the status.
     if ! read_carried_state listed; then
       cat "$gh_stderr" >&2
       fail_carry_forward
     fi
     superseding=""
     for id in $yield_full_runs; do
-      # shellcheck disable=SC2310 # writer_attempt_wrote reports through its status; false keeps the run superseding.
       if [[ "$carried_state" == success || ("$YIELD_WAIT_SECONDS" -gt 0 && "$carried_state" =~ ^(failure|error)$) ]] && writer_attempt_wrote "$id"; then
         continue
       fi
       superseding="${superseding}${superseding:+ }${id}"
     done
     if [[ -z "$superseding" ]]; then
-      # shellcheck disable=SC2310 # rerun_cancelled_full_gate reports through its status.
       if rerun_cancelled_full_gate; then
         if [[ $(($(date +%s) - yield_started)) -lt "$YIELD_WAIT_SECONDS" ]]; then
           yield_hold "$retried_cancelled_run_id"
@@ -287,7 +267,6 @@ run_yield_to_full_run() {
       fi
       break
     fi
-    # shellcheck disable=SC2310 # writer_attempt_wrote reports through its status; false fails superseded.
     if [[ "$carried_writer_running" == true && "$superseding" == "$carried_writer_run_id" ]] && writer_attempt_wrote "$superseding"; then
       yield_waited=$(($(date +%s) - yield_started))
       yield_remaining=$((YIELD_WRITER_WAIT_SECONDS - yield_waited))
@@ -314,7 +293,6 @@ run_yield_to_full_run() {
     fi
     fail_superseded "$superseding"
   done
-  # shellcheck disable=SC2310 # held_success_carries reports through its status.
   if [[ "$carried_state" == success && -n "$yield_held_ids" ]] && ! held_success_carries; then
     echo "::error::the full run(s) this run held for ended without recording ${STATUS_CONTEXT} on ${SHA}, so the older success is not carried; re-run the full workflow."
     exit 1

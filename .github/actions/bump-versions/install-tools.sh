@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
+  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+    --forbid 'token' \
+    --map 'osslsigncode=INSTALL_OSSLSIGNCODE=false')"
+  eval "$_merged_opts"
+fi
+
 : "${RUNNER_TEMP:?}"
 : "${GITHUB_PATH:?}"
 if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ARCH:-}" != X64 ]]; then
@@ -8,8 +16,8 @@ if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ARCH:-}" != X64 ]]; then
   exit 2
 fi
 
-yq_version=v4.54.3
-yq_sha256=129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+yq_version=v4.55.1
+yq_sha256=6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9
 osslsigncode_deb=osslsigncode_2.8-2_amd64.deb
 osslsigncode_sha256=1aee7be603102633e80b4c67cd939bba2e16a62813e4a3035696727783f632b0
 

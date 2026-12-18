@@ -1,6 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -97,6 +98,100 @@ test("fetchState writes normalized payload JSON from GraphQL PR state", async ()
       headRefOid: "abc123",
     },
   });
+});
+
+test("fetchState keeps a verdict only for the base branch it was given", async () => {
+  for (const [baseRef, liveBase, expected] of [
+    ["feat/parent", "main", "fail"],
+    ["main", "feat/parent", "fail"],
+    ["main", undefined, "fail"],
+    ["main", "main", "pass"],
+    ["", "feat/parent", "pass"],
+  ]) {
+    const dir = makeTemporaryDirectory("reconcile-base-");
+    const payloadFile = path.join(dir, "payload.json");
+    const calls = [];
+    await reconcile.fetchState({
+      github: {
+        async graphql(query) {
+          calls.push(query);
+          return {
+            repository: {
+              pullRequest: { id: "PR_1", state: "OPEN", baseRefName: liveBase },
+            },
+          };
+        },
+      },
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: {
+        PR_NUMBER: "42",
+        MERGE_ENABLED: "true",
+        PIPELINE_OUTCOME: "pass",
+        HEAD_SHA: "abc123",
+        BASE_REF: baseRef,
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+    assert.match(calls[0], /\bbaseRefName\b/u);
+    const written = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(
+      written.pipelineOutcome,
+      expected,
+      `${baseRef} -> ${liveBase}`,
+    );
+  }
+});
+
+test("the merge step passes the caller's checked base branch, else the event's", () => {
+  const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
+  const fetchStep = action.slice(
+    action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
+    action.indexOf("- name: Evaluate auto-merge eligibility"),
+  );
+  assert.match(fetchStep, /^ {8}BASE_REF: ""$/mu);
+  assert.match(
+    fetchStep,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
+  );
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+    "utf8",
+  );
+  const reconcileStep = workflow.slice(
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+    workflow.indexOf("- name: Publish merge trace telemetry"),
+  );
+  assert.match(reconcileStep, /"base-ref":\{7\}/u);
+  assert.match(
+    reconcileStep,
+    /toJSON\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\)/u,
+  );
+  assert.match(workflow, /resolve-workflow-options[\s\S]*?"base-ref":""/u);
+});
+
+test("the merge step fails when it has no base branch to check against", () => {
+  const workflow = fs.readFileSync(
+    path.join(__dirname, "../../workflows/merge-pull-request.yml"),
+    "utf8",
+  );
+  const reconcileStep = workflow.slice(
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+    workflow.indexOf("- name: Publish merge trace telemetry"),
+  );
+  assert.match(
+    reconcileStep,
+    /"pipeline-outcome":\{2\}[\s\S]*?toJSON\(\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail'\)/u,
+  );
+  const reportStep = workflow.slice(
+    workflow.indexOf("- name: Report a missing base branch"),
+    workflow.indexOf("- name: Reconcile auto-merge state"),
+  );
+  assert.match(
+    reportStep,
+    /^ {8}if: \$\{\{ steps\.gate\.outputs\.enabled == 'true' && steps\.mint\.outputs\.skip-status != 'skipped-kill-switch' && !\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) \}\}$/mu,
+  );
+  assert.match(reportStep, /^ {8}shell: bash$/mu);
+  assert.match(reportStep, /::notice::No base branch was given/u);
 });
 
 test("arm enables auto-merge and records enabledAt in summary", async () => {
@@ -414,4 +509,82 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       expectedHeadOid: headSha,
     });
   }
+});
+
+test("preflight.sh skips missing token and fork PRs and proceeds otherwise", () => {
+  const preflight = path.join(__dirname, "preflight.sh");
+  const runPreflight = (env) => {
+    const dir = makeTemporaryDirectory("reconcile-preflight-");
+    const output = path.join(dir, "output");
+    const summary = path.join(dir, "summary");
+    fs.writeFileSync(output, "");
+    fs.writeFileSync(summary, "");
+    execFileSync("bash", [preflight], {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+        PR_NUMBER: "42",
+        BASE_REF: "main",
+        ...env,
+      },
+    });
+    return {
+      outputs: Object.fromEntries(
+        fs
+          .readFileSync(output, "utf8")
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => line.split(/=(.*)/su).slice(0, 2)),
+      ),
+      summary: fs.readFileSync(summary, "utf8"),
+    };
+  };
+
+  const noToken = runPreflight({ GH_TOKEN: "", IS_FORK: "false" });
+  assert.deepEqual(noToken.outputs, {
+    proceed: "false",
+    "auto-merge-status": "skipped",
+    "auto-merge-reason": "no-auto-merge-token",
+  });
+  assert.match(noToken.summary, /no-auto-merge-token/u);
+
+  const fork = runPreflight({ GH_TOKEN: "tok", IS_FORK: "true" });
+  assert.deepEqual(fork.outputs, {
+    proceed: "false",
+    "auto-merge-status": "skipped",
+    "auto-merge-reason": "fork-pr",
+  });
+  assert.match(fork.summary, /fork-pr/u);
+
+  const ok = runPreflight({ GH_TOKEN: "tok", IS_FORK: "false" });
+  assert.deepEqual(ok.outputs, { proceed: "true" });
+});
+
+test("resolve-status.sh selects the first non-empty status in precedence order", () => {
+  const resolveStatus = path.join(__dirname, "resolve-status.sh");
+  const runResolve = (env) => {
+    const dir = makeTemporaryDirectory("reconcile-status-");
+    const output = path.join(dir, "output");
+    fs.writeFileSync(output, "");
+    execFileSync("bash", [resolveStatus], {
+      env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env },
+    });
+    return fs.readFileSync(output, "utf8").trim();
+  };
+
+  assert.equal(runResolve({}), "status=skipped");
+  assert.equal(
+    runResolve({ PREFLIGHT_STATUS: "skipped", EVAL_STATUS: "already-armed" }),
+    "status=already-armed",
+  );
+  assert.equal(
+    runResolve({ EVAL_STATUS: "already-armed", MERGE_STATUS: "merged" }),
+    "status=merged",
+  );
+  assert.equal(
+    runResolve({ ARM_STATUS: "armed", MERGE_STATUS: "merged" }),
+    "status=armed",
+  );
 });

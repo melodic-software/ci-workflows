@@ -1,8 +1,10 @@
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
+import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 import {
   listPartitions,
@@ -11,6 +13,101 @@ import {
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
+const SHA_PATTERN = /^[0-9a-f]{40}$/u;
+const OWNER_THREAT_MODEL_PATH = "docs/review/owner-threat-model.md";
+const OWNER_THREAT_MODEL_FALLBACK =
+  "No owner threat model is defined on the base branch.\n";
+
+/**
+ * Resolve the PR base SHA from `META_FILE` API metadata and the event values,
+ * returning it only when both agree, the base is the default branch, and the
+ * SHA is well formed and not the head commit. Empty string otherwise.
+ */
+export function resolveTrustedPrBaseSha(env) {
+  if (!env.META_FILE) return "";
+  const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+  const apiRef = String(meta.baseRef || "");
+  const apiSha = String(meta.baseSha || "");
+  const eventRef = env.EVENT_BASE_REF || "";
+  const eventSha = env.EVENT_BASE_SHA || "";
+  const ref = eventRef || apiRef;
+  const sha = eventSha || apiSha;
+  const trusted =
+    (!eventRef || eventRef === apiRef) &&
+    (!eventSha || eventSha === apiSha) &&
+    Boolean(env.DEFAULT_BRANCH) &&
+    ref === env.DEFAULT_BRANCH &&
+    SHA_PATTERN.test(sha) &&
+    sha !== env.HEAD_SHA;
+  return trusted ? sha : "";
+}
+
+/**
+ * Read the owner threat model from the default branch's current tip, only when
+ * the resolved PR base is trusted and an ancestor of that tip, and only when the
+ * tip's entry is a regular (non-executable, non-symlink) file. Null otherwise.
+ */
+function readDefaultBranchOwnerThreatModel(env) {
+  const baseSha = resolveTrustedPrBaseSha(env);
+  const branch = env.DEFAULT_BRANCH || "";
+  if (!SHA_PATTERN.test(baseSha) || !branch) {
+    return null;
+  }
+  const gitEnv = { ...process.env };
+  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
+    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
+      "base64",
+    );
+    process.stdout.write(`::add-mask::${basic}\n`);
+    Object.assign(gitEnv, {
+      GIT_CONFIG_COUNT: "1",
+      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
+      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+    });
+  }
+  const git = (...args) =>
+    spawnSync("git", args, {
+      cwd: env.GITHUB_WORKSPACE || process.cwd(),
+      env: gitEnv,
+    });
+  const text = (run) => (run.status === 0 ? run.stdout.toString().trim() : "");
+  if (
+    branch.startsWith("-") ||
+    git("check-ref-format", `refs/heads/${branch}`).status !== 0
+  ) {
+    return null;
+  }
+  const tracking = `refs/remotes/origin/${branch}`;
+  const shallow = text(git("rev-parse", "--is-shallow-repository")) === "true";
+  const fetched = git(
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--filter=blob:none",
+    ...(shallow ? ["--unshallow"] : []),
+    "origin",
+    `+refs/heads/${branch}:${tracking}`,
+  );
+  if (fetched.status !== 0) {
+    process.stderr.write(
+      `Could not fetch ${branch}; staging the owner threat model fallback.\n`,
+    );
+    return null;
+  }
+  const tip = text(git("rev-parse", "--verify", `${tracking}^{commit}`));
+  if (
+    !SHA_PATTERN.test(tip) ||
+    git("merge-base", "--is-ancestor", baseSha, tip).status !== 0
+  ) {
+    return null;
+  }
+  const entry = /^100644 blob ([0-9a-f]{40})\t/u.exec(
+    text(git("ls-tree", tip, "--", OWNER_THREAT_MODEL_PATH)),
+  );
+  if (!entry) return null;
+  const blob = git("cat-file", "blob", entry[1]);
+  return blob.status === 0 ? blob.stdout : null;
+}
 
 /**
  * Keep untrusted text on one line, with no HTML, link, image or token. Escape
@@ -150,24 +247,30 @@ export function runPrPayloadAction(kind, env = process.env) {
     return "";
   }
 
-  if (kind === "standards-opt-in") {
-    const filePath =
-      env.SOURCE_CONTROL_FILE || "docs/conventions/source-control.yaml";
-    let optedIn = false;
-    if (fs.existsSync(filePath) && !fs.lstatSync(filePath).isSymbolicLink()) {
-      const text = fs.readFileSync(filePath, "utf8");
-      const match = /^standards_repository:[ \t]*(.+)$/mu.exec(text);
-      if (match) {
-        const cleaned = (match[1] ?? "")
-          .replace(/[ \t]#.*$/u, "")
-          .trim()
-          .replace(/^["'](.*)["']$/u, "$1");
-        if (cleaned.toLowerCase() === "melodic-software/standards") {
-          optedIn = true;
+  if (kind === "owner-threat-model") {
+    const content =
+      readDefaultBranchOwnerThreatModel(env) ?? OWNER_THREAT_MODEL_FALLBACK;
+    if (!env.CONTEXT_DIR || !fs.existsSync(env.CONTEXT_DIR)) {
+      throw new Error(
+        `CONTEXT_DIR does not exist: ${env.CONTEXT_DIR || "(unset)"}`,
+      );
+    }
+    const dirs = [env.CONTEXT_DIR];
+    const partitionsDir = env.PARTITIONS_OUT_DIR;
+    if (partitionsDir && fs.existsSync(partitionsDir)) {
+      dirs.push(partitionsDir);
+      for (const entry of fs.readdirSync(partitionsDir, {
+        withFileTypes: true,
+      })) {
+        if (entry.isDirectory()) {
+          dirs.push(path.join(partitionsDir, entry.name));
         }
       }
     }
-    return `opted-in=${String(optedIn)}\n`;
+    for (const dir of dirs) {
+      fs.writeFileSync(path.join(dir, "owner-threat-model.md"), content);
+    }
+    return "";
   }
 
   if (kind === "dependabot-tier-payload") {
@@ -406,6 +509,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
         : []),
     ];
+    const judgeProvenance = sanitizeJudgeProvenance(r.judgeProvenance);
     fs.writeFileSync(
       env.COMMENT_PAYLOAD,
       JSON.stringify({
@@ -436,6 +540,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         highRiskFiles: arr(hr),
         overlapFindings: overlaps,
         findings: findingsSummary,
+        ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
         ...(detailLines.length > 0
           ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
           : {}),

@@ -197,23 +197,9 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
   assert.equal(saved.pullRequest.reviewThreads.nodes[100].isResolved, false);
 });
 
-test("stage-workflow-payload replaces inline node -e and sed standards YAML parsing cleanly", async () => {
+test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("stage-payload-");
-  const scYaml = path.join(tmpDir, "source-control.yaml");
-  fs.writeFileSync(
-    scYaml,
-    'version: 1\nstandards_repository: "melodic-software/standards" # inline comment\n',
-    "utf8",
-  );
-  const ghOut = path.join(tmpDir, "gh.out");
-  fs.writeFileSync(ghOut, "", "utf8");
-  stageWorkflowPayload("standards-opt-in", {
-    SOURCE_CONTROL_FILE: scYaml,
-    GITHUB_OUTPUT: ghOut,
-  });
-  assert.match(fs.readFileSync(ghOut, "utf8"), /^opted-in=true$/mu);
-
   const dagOut = path.join(tmpDir, "dag.json");
   const ghOut2 = path.join(tmpDir, "gh2.out");
   fs.writeFileSync(ghOut2, "", "utf8");
@@ -619,4 +605,224 @@ test("automation-unblock-ops omits roundMarker on first agent-failed retry (#145
     payloadFile: commentPayload,
   });
   assert.match(commentRes.outputs["comment-body"] ?? "", /agent-failed/);
+});
+
+test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.json into sticky PR verdict card without leaking secrets", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const { executeCommandAsync } = await import(
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
+      .href
+  );
+  const { spawnSync } = require("node:child_process");
+  const tmpDir = makeTemporaryDirectory("e2e-judge-prov-");
+  const headSha = "e".repeat(40);
+  const outDir = path.join(tmpDir, "outputs");
+  const otelDir = path.join(tmpDir, "otel");
+  const legOtel = path.join(
+    otelDir,
+    "automation-otel-code-review-p01-primary-1",
+  );
+  fs.mkdirSync(outDir, { recursive: true });
+  fs.mkdirSync(legOtel, { recursive: true });
+
+  const runResultFile = path.join(tmpDir, "run-result.v1.json");
+  const secretToken = ["sk", "test", "abcdef1234567890"].join("-");
+  fs.writeFileSync(
+    runResultFile,
+    JSON.stringify({
+      judgeProvenance: {
+        catalogSha: "a1b2c3d".padEnd(40, "0"),
+        resolvedModelId: `claude-opus-5-5 ${secretToken}`,
+        rubricHash: "f0e1d2c".padEnd(64, "9"),
+      },
+    }),
+  );
+
+  const githubEnv = path.join(tmpDir, "github.env");
+  const githubOutput = path.join(tmpDir, "github.out");
+  fs.writeFileSync(githubEnv, "");
+  fs.writeFileSync(githubOutput, "");
+  const normRes = spawnSync(
+    "bash",
+    [path.join(__dirname, "agent-stage-normalize-outputs.sh")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_ENV: githubEnv,
+        GITHUB_OUTPUT: githubOutput,
+        ADAPTER_STEP_OUTCOME: "success",
+        ADAPTER_OUTCOME: "success",
+        ADAPTER_EXEC_FILE: runResultFile,
+        LANE_MESSAGES_FILE: "",
+        LANE_LEG_JOB_ID: "code-review-p01-primary",
+      },
+    },
+  );
+  assert.equal(normRes.status, 0, normRes.stderr);
+  const envText = fs.readFileSync(githubEnv, "utf8");
+  assert.match(
+    envText,
+    /AUTOMATION_RUN_RESULT_FILE<<[^\n]+\n.*run-result\.v1\.json/,
+  );
+
+  const stagedTelemetry = spawnSync(
+    process.execPath,
+    [
+      path.join(
+        __dirname,
+        "../actions/publish-stage-telemetry/stage-payload.mjs",
+      ),
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        PIPELINE_NAME: "run-agent-stage",
+        STAGE: "code-review",
+        CAPABILITY: "code-review",
+        LEG_ID: "p01-primary",
+        PARTITION_ID: "partition-01",
+        TASK_RESULT: "success",
+        RUN_ID: "42",
+        RUN_ATTEMPT: "1",
+        GITHUB_REPOSITORY: "melodic-software/ci-workflows",
+        OTEL_FILE: path.join(legOtel, "telemetry.jsonl"),
+        LIFECYCLE_FILE: path.join(legOtel, "lifecycle-event.v1.jsonl"),
+        PAYLOAD_FILE: path.join(legOtel, "payload.json"),
+        AUTOMATION_RUN_RESULT_FILE: runResultFile,
+      },
+    },
+  );
+  assert.equal(stagedTelemetry.status, 0, stagedTelemetry.stderr);
+  await executeCommandAsync({
+    command: "emit-telemetry",
+    workspaceDir: tmpDir,
+    payloadFile: path.join(legOtel, "payload.json"),
+  });
+
+  const summaryFile = path.join(tmpDir, "summary.json");
+  fs.writeFileSync(
+    summaryFile,
+    JSON.stringify({
+      coverage_mode: "full",
+      partitions: [
+        {
+          id: "01",
+          partition_id: "partition-01",
+          files: ["src/a.ts"],
+        },
+      ],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(
+      outDir,
+      "automation-structured-output-code-review-p01-primary-1.json",
+    ),
+    JSON.stringify({
+      head_sha: headSha,
+      coverage_mode: "full",
+      files_reviewed: ["src/a.ts"],
+      verdict: "pass",
+      findings: [],
+    }),
+  );
+  fs.writeFileSync(
+    path.join(
+      outDir,
+      "automation-structured-output-security-review-p01-primary-1.json",
+    ),
+    JSON.stringify({
+      head_sha: headSha,
+      coverage_mode: "full",
+      files_reviewed: ["src/a.ts"],
+      verdict: "pass",
+      findings: [],
+    }),
+  );
+
+  const reducePayload = path.join(tmpDir, "reduce-payload.json");
+  stageWorkflowPayload("pr-reduce-payload", {
+    REPOSITORY: "melodic-software/ci-workflows",
+    PR_NUMBER: "77",
+    HEAD_SHA: headSha,
+    CTX_RESULT: "success",
+    STAGE: "all",
+    RUN_CODE: "true",
+    RUN_SEC: "true",
+    RUN_SPEC: "false",
+    SPEC_ENABLED: "false",
+    SPEC_SKIP: "true",
+    RUN_ATTEMPT: "1",
+    SUMMARY_FILE: summaryFile,
+    OUTPUTS_DIR: outDir,
+    OTEL_DIR: otelDir,
+    IS_SAME_REPO: "true",
+    REDUCE_PAYLOAD: reducePayload,
+  });
+  const reducedRes = await executeCommandAsync({
+    command: "reduce-pr-verdicts",
+    workspaceDir: tmpDir,
+    payloadFile: reducePayload,
+  });
+
+  const commentPayload = path.join(tmpDir, "comment-payload.json");
+  const commentOut = path.join(tmpDir, "comment.md");
+  stageWorkflowPayload("pr-verdict-comment-payload", {
+    REDUCED_JSON: reducedRes.outputs["result-json"],
+    HEAD_SHA: headSha,
+    COVERAGE_MODE: "full",
+    PARTITION_COUNT: "1",
+    RISK_TIER: "low",
+    RISK_SCORE: "5",
+    COMMENT_PAYLOAD: commentPayload,
+    COMMENT_OUT: commentOut,
+  });
+  await executeCommandAsync({
+    command: "render-verdict-comment",
+    workspaceDir: tmpDir,
+    payloadFile: commentPayload,
+  });
+  const rendered = fs.readFileSync(commentOut, "utf8");
+  assert.match(rendered, /^<!-- automation-review-pull-request -->/u);
+  assert.match(
+    rendered,
+    /Judge: `claude-opus-5-5 \[REDACTED\]` \(catalog `a1b2c3d`, rubric `f0e1d2c`\)/u,
+  );
+  assert.equal(rendered.includes(secretToken), false);
+
+  const detCommentPayload = path.join(tmpDir, "det-comment-payload.json");
+  const detCommentOut = path.join(tmpDir, "det-comment.md");
+  stageWorkflowPayload("pr-verdict-comment-payload", {
+    REDUCED_JSON: JSON.stringify({
+      pipelineOutcome: "pass",
+      codeVerdict: "skip",
+      codeProvenance: "automation-off-deterministic",
+      codeFindingsCount: 0,
+      securityVerdict: "skip",
+      securityProvenance: "automation-off-deterministic",
+      securityFindingsCount: 0,
+      specStatus: "skip",
+      specProvenance: "",
+      verifyHold: false,
+      failureReasons: [],
+      holdReasons: [],
+      degradedReasons: [],
+      advisoryReasons: [],
+      findingsSummary: [],
+      highRiskFiles: [],
+      overlapFindings: [],
+    }),
+    HEAD_SHA: headSha,
+    COMMENT_PAYLOAD: detCommentPayload,
+    COMMENT_OUT: detCommentOut,
+  });
+  await executeCommandAsync({
+    command: "render-verdict-comment",
+    workspaceDir: tmpDir,
+    payloadFile: detCommentPayload,
+  });
+  const detRendered = fs.readFileSync(detCommentOut, "utf8");
+  assert.doesNotMatch(detRendered, /^Judge:/mu);
 });

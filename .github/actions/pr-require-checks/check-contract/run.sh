@@ -1,6 +1,40 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
+if [[ -n "${OPTIONS_JSON:-}" ]]; then
+  if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+    echo '::error::check-contract: options-json must be a JSON object'
+    exit 1
+  fi
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  if [[ -n "$unknown_keys" ]]; then
+    echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
+    exit 1
+  fi
+  read_contract_option() {
+    local key="$1" target="$2" val
+    if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+      val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
+      printf -v "$target" '%s' "$val"
+    fi
+  }
+  read_contract_option repository REPOSITORY
+  read_contract_option pr-number PR_NUMBER
+  read_contract_option types TYPES
+  read_contract_option require-scope REQUIRE_SCOPE
+  read_contract_option do-not-merge-label DO_NOT_MERGE_LABEL
+  read_contract_option enforce-hold-label ENFORCE_HOLD_LABEL
+  read_contract_option hold-label HOLD_LABEL
+  read_contract_option exempt-authors EXEMPT_AUTHORS
+  read_contract_option linkage-label LINKAGE_LABEL
+  read_contract_option linkage-mode LINKAGE_MODE
+  read_contract_option issue-ref-pattern ISSUE_REF_PATTERN
+  read_contract_option pr-template-path PR_TEMPLATE_PATH
+  read_contract_option rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
+fi
+
+TYPES="${TYPES-build,chore,ci,docs,feat,fix,perf,refactor,revert,security,style,test}"
 : "${REPOSITORY:?REPOSITORY is required}"
 : "${TYPES:?TYPES is required}"
 
@@ -57,7 +91,6 @@ require_pattern() {
   fi
 }
 
-# shellcheck disable=SC2329 # invoked from remove_linkage_label, itself reached through best_effort.
 url_encode() {
   jq -rn --arg text "$1" '$text|@uri'
 }
@@ -227,7 +260,6 @@ if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
     fi
   else
-    # shellcheck disable=SC2016 # `$number` and `$label` are jq variables.
     hold_verdict="$(jq -r --argjson number "$PR_NUMBER" --arg label "$HOLD_LABEL" '
       .data.repository.mergeQueue.entries
       | select(type == "object" and (.totalCount | type) == "number" and (.nodes | type) == "array"
@@ -375,11 +407,12 @@ BEGIN {
 '
 }
 
+# shellcheck disable=SC2310 # extract_template_sections is one awk run; `|| return 1` passes its failure on.
 resolve_required_sections() {
   local extracted="" candidate template_body=""
   if [[ -n "$PR_TEMPLATE_PATH" ]]; then
     if [[ -f "$PR_TEMPLATE_PATH" && -r "$PR_TEMPLATE_PATH" ]]; then
-      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")"
+      extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")" || return 1
     fi
   else
     for candidate in \
@@ -390,7 +423,7 @@ resolve_required_sections() {
       docs/PULL_REQUEST_TEMPLATE.md \
       docs/pull_request_template.md; do
       if [[ -f "$candidate" && -r "$candidate" ]]; then
-        extracted="$(extract_template_sections <"$candidate")"
+        extracted="$(extract_template_sections <"$candidate")" || return 1
         if [[ -n "$extracted" ]]; then
           break
         fi
@@ -404,7 +437,7 @@ resolve_required_sections() {
         | .body // empty
       ' <"$pr_response" 2>/dev/null || true)"
       if [[ -n "$template_body" ]]; then
-        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)"
+        extracted="$(printf '%s\n' "$template_body" | extract_template_sections)" || return 1
       fi
     fi
   fi
@@ -606,7 +639,7 @@ BEGIN {
   custom = (ENVIRON["ISSUE_REF_PATTERN"] != ENVIRON["DEFAULT_ISSUE_REF_PATTERN"])
   non_closing_regex = "^(refs|relates[ \t]+to):[ \t]*" ref "[ \t]*$"
   # A custom id can start with letters, so the keyword needs a real separator,
-  # or "fixture-1" would read as "fix" + "ture-1". `#N` cannot continue a word,
+  # or "fixture-1" would read as the keyword "fix" followed by an id. `#N` cannot continue a word,
   # so the default keeps the original optional separator exactly.
   separator = custom ? "([ \t]+|[ \t]*:[ \t]*)" : "[ \t]*:?[ \t]*"
   closing_regex = "(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)" separator ref
@@ -766,7 +799,11 @@ if [[ "$is_exempt_author" == true ]]; then
   linkage_result=exempt
   echo "::notice::check-contract: PR author \"$(escape_annotation "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
 else
-  REQUIRED_SECTIONS="$(resolve_required_sections)"
+  # shellcheck disable=SC2310 # each template read in resolve_required_sections returns its own failure.
+  if ! REQUIRED_SECTIONS="$(resolve_required_sections)"; then
+    echo '::error::check-contract: cannot read the required sections from the pull request template.'
+    exit 1
+  fi
   export REQUIRED_SECTIONS
   analysis="$scratch/analysis.txt"
   analyze_body <"$scratch/body.txt" >"$analysis"
@@ -813,7 +850,6 @@ find_marker_comment() {
     <"$listing")"
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 upsert_marker_comment() {
   local body="$1"
   # shellcheck disable=SC2310 # find_marker_comment reports the read failure through its status.
@@ -828,13 +864,11 @@ upsert_marker_comment() {
   fi
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 add_linkage_label() {
   jq -n --arg label "$LINKAGE_LABEL" '{labels: [$label]}' >"$scratch/label-payload.json"
   gh_api POST "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels" --input "$scratch/label-payload.json"
 }
 
-# shellcheck disable=SC2329 # invoked indirectly through best_effort.
 remove_linkage_label() {
   gh_api DELETE "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels/$(url_encode "$LINKAGE_LABEL")"
 }
