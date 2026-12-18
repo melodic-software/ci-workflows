@@ -205,6 +205,18 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: pr-review:publish-verdict
 
+    - name: Publish additive PR review artifact
+      if: ${{ !cancelled() && inputs.mint-skip-status == '' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-github-artifact
+      with:
+        kind: pr
+        target: ${{ inputs.pr-number }}
+        name: pr-review-verdict
+        commit: ${{ steps.opts.outputs.head-sha }}
+        body-file: ${{ runner.temp }}/pr-verdict-comment.md
+        github-token: ${{ inputs.github-token }}
+
     - name: Write review step summary
       if: ${{ always() && !cancelled() }}
       continue-on-error: true

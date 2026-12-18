@@ -330,6 +330,9 @@ outputs:
   published-comment-id:
     description: Comment ID created or updated for sticky mutation report, or empty.
     value: ${{ steps.js.outputs.published-comment-id }}
+  target-number:
+    description: Target issue or pull request number where the sticky mutation report was published, or empty.
+    value: ${{ steps.js.outputs.target-number }}
   report-file:
     description: Path to staged public report JSON file.
     value: ${{ steps.bash.outputs.report-file }}
