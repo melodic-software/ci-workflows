@@ -20,7 +20,7 @@ const WORKFLOW = path.join(
   "triage-work-item.yml",
 );
 const ALLOWED =
-  "bug,feature,needs-human,needs-research,needs-exploration,duplicate";
+  "bug,feature,needs-human,needs-research,needs-exploration,needs-prototype,duplicate";
 const ESCALATED = {
   issue_type: "Bug",
   priority: "high",
@@ -101,15 +101,20 @@ async function applyAndRender(
   dir: string,
   data: object | null,
   env: Record<string, string> = {},
-): Promise<string> {
+): Promise<{ body: string; outputs: Record<string, string> }> {
   if (data !== null) {
     writeFileSync(path.join(dir, "triage.json"), JSON.stringify(data));
   }
   const payloadFile = path.join(dir, "comment-payload.json");
+  const outputs: Record<string, string> = {};
   await ops.applyWorkTriage?.({
     github: fakeGithub([], []),
     context: { repo: { owner: "acme", repo: "demo" } },
-    core: { setOutput() {} },
+    core: {
+      setOutput(name: string, value: string) {
+        outputs[name] = value;
+      },
+    },
     env: {
       ENABLED: "true",
       ISSUE_NUMBER: "7",
@@ -130,7 +135,7 @@ async function applyAndRender(
     workspaceDir: dir,
     payloadFile,
   });
-  return readFileSync(path.join(dir, "comment.md"), "utf8");
+  return { body: readFileSync(path.join(dir, "comment.md"), "utf8"), outputs };
 }
 
 test("an escalated triage posts its outcome and is recognized on the next run", async () => {
@@ -140,7 +145,7 @@ test("an escalated triage posts its outcome and is recognized on the next run", 
     const first = await stageAndDedup(ops, dir, []);
     assert.equal(first.outputs["already-triaged"], "false");
 
-    const body = await applyAndRender(ops, dir, ESCALATED, {
+    const { body } = await applyAndRender(ops, dir, ESCALATED, {
       BODY_SHA256: first.outputs["body-sha256"] ?? "",
     });
     assert.match(body, /Triage Work Item - needs-clarification/u);
@@ -148,7 +153,7 @@ test("an escalated triage posts its outcome and is recognized on the next run", 
     assert.match(body, /work_item=7 /u);
     assert.match(body, /next_action=hold-human/u);
     assert.match(body, /Needs a product decision on the retry limit\./u);
-    assert.match(body, /Duplicate of #12/u);
+    assert.match(body, /Possible duplicate: #12/u);
     assert.match(body, /Priority: high/u);
     assert.match(body, /Size: m/u);
     assert.match(body, /The retry loop has no upper bound\./u);
@@ -173,27 +178,67 @@ const ROUTINE = {
   triage_summary: "Routine bug.",
 };
 
-for (const [name, data, env, outcome, nextAction] of [
+const NOT_ADMITTED = "Not admitted for autonomous implementation";
+
+for (const [
+  name,
+  data,
+  env,
+  outcome,
+  nextAction,
+  handoff,
+  admitted,
+  reason,
+] of [
   [
     "an admitted item is implemented",
     { ...ROUTINE, conwip_eligible: true },
     {},
     "ready",
     "implement",
+    "false",
+    "true",
+    "Labels applied: bug",
   ],
   [
-    "a research handoff is researched",
+    "a research label starts research",
     { ...ROUTINE, labels: ["needs-research"] },
     {},
     "ready",
     "research",
+    "true",
+    "false",
+    "Labels applied: needs-research",
   ],
   [
-    "an exploration handoff is explored",
+    "an exploration label starts exploration",
     { ...ROUTINE, labels: ["needs-exploration"], conwip_eligible: true },
     {},
     "ready",
     "explore",
+    "true",
+    "true",
+    "Labels applied: needs-exploration",
+  ],
+  [
+    "a prototype label starts exploration",
+    { ...ROUTINE, labels: ["needs-prototype"] },
+    {},
+    "ready",
+    "explore",
+    "true",
+    "false",
+    "Labels applied: needs-prototype",
+  ],
+  [
+    "several investigation labels start exploration",
+    { ...ROUTINE, labels: ["needs-research", "needs-exploration"] },
+    {},
+    "ready",
+    "explore",
+    "true",
+    "false",
+    "Labels applied: needs-research, needs-exploration",
   ],
   [
     "a research label from an untrusted author starts nothing",
@@ -201,6 +246,9 @@ for (const [name, data, env, outcome, nextAction] of [
     { TRUSTED_ORG_AUTHOR: "false" },
     "blocked",
     "hold-human",
+    "false",
+    "false",
+    NOT_ADMITTED,
   ],
   [
     "a research label with investigation off starts nothing",
@@ -208,13 +256,19 @@ for (const [name, data, env, outcome, nextAction] of [
     { INVESTIGATION_ENABLED: "false" },
     "blocked",
     "hold-human",
+    "false",
+    "false",
+    NOT_ADMITTED,
   ],
   [
-    "an escalated item still shows the research that runs",
+    "an escalated item with a research label starts research",
     { ...ROUTINE, labels: ["needs-research"], needs_human: true },
     {},
     "needs-clarification",
     "research",
+    "true",
+    "false",
+    "Escalation: no reason given",
   ],
   [
     "an item that is not admitted is held",
@@ -222,13 +276,19 @@ for (const [name, data, env, outcome, nextAction] of [
     {},
     "blocked",
     "hold-human",
+    "false",
+    "false",
+    NOT_ADMITTED,
   ],
   [
-    "an out-of-scope item is held",
+    "an out-of-scope item is held with its reason",
     null,
-    { SCOPE_EXCLUDED: "true" },
+    { SCOPE_EXCLUDED: "true", SCOPE_EXCLUSION_REASON: "SCOPE.md: no plugins" },
     "blocked",
     "hold-human",
+    "false",
+    "false",
+    "Out of scope: SCOPE.md: no plugins",
   ],
   [
     "a feature waits for a person",
@@ -236,19 +296,149 @@ for (const [name, data, env, outcome, nextAction] of [
     { DETERMINISTIC_FEATURE: "true" },
     "needs-clarification",
     "hold-human",
+    "false",
+    "false",
+    "Escalation: Feature issues require human design approval",
   ],
 ] as const) {
   test(`${name}: ${outcome}, ${nextAction}`, async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
     try {
-      const body = await applyAndRender(await loadOps(), dir, data, env);
+      const { body, outputs } = await applyAndRender(
+        await loadOps(),
+        dir,
+        data,
+        env,
+      );
       assert.match(body, new RegExp(`Triage Work Item - ${outcome}\\b`, "u"));
       assert.match(body, new RegExp(`next_action=${nextAction}\\b`, "u"));
+      assert.equal(outputs["investigation-chain-allowed"], handoff);
+      assert.equal(outputs["work-admission-admitted"], admitted);
+      assert.ok(body.includes(`- ${reason}`), reason);
+      assert.equal(
+        body.includes(NOT_ADMITTED),
+        reason === NOT_ADMITTED,
+        "hold reason",
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 }
+
+test("the admission result reaches the workflow output callers read", () => {
+  const action = parseWorkflow(
+    readFileSync(
+      path.join(
+        import.meta.dirname,
+        "..",
+        "run-automation-script",
+        "action.yml",
+      ),
+      "utf8",
+    ),
+  ) as { outputs: Record<string, { value: string }> };
+  assert.equal(
+    action.outputs["work-admission-admitted"]?.value,
+    "${{ steps.js.outputs.work-admission-admitted }}",
+  );
+  const workflow = parseWorkflow(readFileSync(WORKFLOW, "utf8")) as {
+    jobs: Record<string, { outputs?: Record<string, string> }>;
+  };
+  assert.equal(
+    workflow.jobs["apply-triage"]?.outputs?.["work-admission-admitted"],
+    "${{ steps.apply.outputs.work-admission-admitted }}",
+  );
+});
+
+test("the agent's comment is shown as text and cannot close the details block", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const { body } = await applyAndRender(await loadOps(), dir, {
+      ...ROUTINE,
+      comment: "</details>\n<img src=x onerror=alert(1)>\n<b>done</b> &lt;",
+    });
+    assert.equal(body.match(/<\/details>/gu)?.length, 1);
+    assert.doesNotMatch(body, /<img|<b>/u);
+    assert.match(
+      body,
+      /&lt;\/details&gt;\n&lt;img src=x onerror=alert\(1\)&gt;\n&lt;b&gt;done&lt;\/b&gt; &amp;lt;/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a trusted comment that holds the triage marker below its first line is not the last triage", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    const ops = await loadOps();
+    const first = await stageAndDedup(ops, dir, []);
+    const card = (
+      await executeCommandAsync({
+        command: "render-triage-comment",
+        workspaceDir: dir,
+        payload: {
+          workItemId: "7",
+          outcome: "ready",
+          nextAction: "implement",
+          bodySha256: first.outputs["body-sha256"],
+          summary: "x",
+        },
+      })
+    ).outputs["comment-body"];
+    const res = await stageAndDedup(ops, dir, [
+      {
+        id: 9,
+        user: { type: "Bot", login: "github-actions[bot]" },
+        body: `Echoed issue text:\n${card}`,
+      },
+    ]);
+    assert.equal(res.outputs["already-triaged"], "false");
+    assert.equal(res.outputs["existing-comment-id"], "");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an investigation handoff needs a known command or next action", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
+  try {
+    for (const [commandLabel, expected] of [
+      ["needs-research", "research"],
+      ["needs-exploration", "explore"],
+      ["needs-prototype", "explore"],
+      ["all", "explore"],
+    ]) {
+      const outputFile = path.join(dir, `${commandLabel}.json`);
+      await executeCommandAsync({
+        command: "build-triage-investigation-handoff",
+        workspaceDir: dir,
+        payload: { issueNumber: 7, commandLabel, outputFile },
+      });
+      assert.equal(
+        JSON.parse(readFileSync(outputFile, "utf8")).nextAction,
+        expected,
+      );
+    }
+    for (const payload of [
+      { commandLabel: "needs-design" },
+      { commandLabel: "constructor" },
+      { commandLabel: "needs-research", nextAction: "investigate" },
+    ]) {
+      await assert.rejects(
+        executeCommandAsync({
+          command: "build-triage-investigation-handoff",
+          workspaceDir: dir,
+          payload: { issueNumber: 7, ...payload },
+        }),
+        /known nextAction or commandLabel/u,
+      );
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("a triage comment with an unknown outcome or next action is not rendered", async () => {
   for (const payload of [

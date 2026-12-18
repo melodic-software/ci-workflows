@@ -176,7 +176,6 @@ jobs:
           TARGETS: ${{ steps.opts.outputs.targets }}
           SCOPE: ${{ steps.opts.outputs.scope }}
           COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
-          TRUSTED_BOTS: ${{ steps.config.outputs.reviewers-trusted-bots }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/triage-context
           DEDUP_INPUT_FILE: ${{ runner.temp }}/triage-dedup-input.json

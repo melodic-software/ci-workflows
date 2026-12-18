@@ -344,9 +344,18 @@ export async function applyWorkTriage({
           : []),
         ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
         `Labels applied: ${labelsToApply.join(", ") || "none"}`,
-        ...(escalationReason ? [`Escalation: ${escalationReason}`] : []),
+        ...(needsHuman
+          ? [`Escalation: ${escalationReason || "no reason given"}`]
+          : []),
+        ...(!needsHuman && nextAction === "hold-human"
+          ? [
+              env.SCOPE_EXCLUDED === "true"
+                ? `Out of scope: ${env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory"}`
+                : "Not admitted for autonomous implementation",
+            ]
+          : []),
         ...(Number.isInteger(data.duplicate_of)
-          ? [`Duplicate of #${data.duplicate_of}`]
+          ? [`Possible duplicate: #${data.duplicate_of}`]
           : []),
         ...(investigationRecommendation
           ? [`Recommended next: ${investigationRecommendation}`]
@@ -359,7 +368,7 @@ export async function applyWorkTriage({
 
   core.setOutput("triage-applied", out.applied);
   core.setOutput("needs-human", out.needsHuman);
-  core.setOutput("conwip-admitted", out.conwipAdmitted);
+  core.setOutput("work-admission-admitted", out.conwipAdmitted);
   core.setOutput("investigation-command", out.investigationCommand);
   core.setOutput("investigation-chain-allowed", out.investigationChainAllowed);
   core.setOutput("investigation-chain-reason", out.investigationChainReason);

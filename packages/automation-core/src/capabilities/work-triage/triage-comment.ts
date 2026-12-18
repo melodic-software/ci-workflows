@@ -47,6 +47,13 @@ export function renderTriageComment(input: TriageCommentInput): string {
     ...(input.links === undefined ? {} : { links: input.links }),
     detailsSummary: "Triage checklist & routing notes",
     ...(input.reasons === undefined ? {} : { bulletItems: input.reasons }),
-    ...(input.details === undefined ? {} : { detailsBody: input.details }),
+    ...(input.details === undefined
+      ? {}
+      : {
+          detailsBody: input.details
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;"),
+        }),
   });
 }

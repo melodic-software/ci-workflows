@@ -30,19 +30,28 @@ import {
   toStringArray,
 } from "./triage-helpers.ts";
 
-const TRIAGE_OUTCOMES: readonly TriageCommentInput["outcome"][] = [
-  "ready",
-  "needs-clarification",
-  "blocked",
-  "already-fixed",
-];
-const TRIAGE_NEXT_ACTIONS: readonly TriageNextAction[] = [
-  "explore",
-  "research",
-  "implement",
-  "close-already-fixed",
-  "hold-human",
-];
+const TRIAGE_OUTCOMES = Object.keys({
+  ready: true,
+  "needs-clarification": true,
+  blocked: true,
+  "already-fixed": true,
+} satisfies Record<
+  TriageCommentInput["outcome"],
+  true
+>) as readonly TriageCommentInput["outcome"][];
+const TRIAGE_NEXT_ACTIONS = Object.keys({
+  explore: true,
+  research: true,
+  implement: true,
+  "close-already-fixed": true,
+  "hold-human": true,
+} satisfies Record<TriageNextAction, true>) as readonly TriageNextAction[];
+const COMMAND_NEXT_ACTIONS: ReadonlyMap<string, TriageNextAction> = new Map([
+  ["needs-research", "research"],
+  ["needs-exploration", "explore"],
+  ["needs-prototype", "explore"],
+  ["all", "explore"],
+]);
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
 
@@ -275,17 +284,15 @@ function handleBuildTriageInvestigationHandoff(
     String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
   );
   const cmdLabel = String(payload.commandLabel ?? "");
-  const rawNext = String(payload.nextAction ?? "");
-  const nextAction: TriageNextAction =
-    rawNext === "research" || cmdLabel === "needs-research"
-      ? "research"
-      : rawNext === "implement"
-        ? "implement"
-        : rawNext === "close-already-fixed"
-          ? "close-already-fixed"
-          : rawNext === "hold-human"
-            ? "hold-human"
-            : "explore";
+  const nextAction =
+    payload.nextAction === undefined
+      ? COMMAND_NEXT_ACTIONS.get(cmdLabel)
+      : TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
+  if (nextAction === undefined) {
+    throw new Error(
+      `build-triage-investigation-handoff needs a known nextAction or commandLabel, got ${JSON.stringify(payload.nextAction)} and ${JSON.stringify(cmdLabel)}`,
+    );
+  }
   const handoff = {
     ...buildTriageInvestigationHandoffPayload({
       workItemRef: {
