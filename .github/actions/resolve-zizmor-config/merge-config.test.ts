@@ -108,3 +108,63 @@ test("strictRules=false extracts allowed overlay rules from a full config withou
     /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu,
   );
 });
+
+test("allows strictly-tighter head overlay to self-heal a disallowed rule in base overlay", () => {
+  const brokenBase = `rules:
+  artipacked:
+    ignore:
+      - work-respond-mention.yml:30
+  dangerous-triggers:
+    ignore:
+      - work-respond-mention.yml:4
+`;
+  const cleanHead = `rules:
+  dangerous-triggers:
+    ignore:
+      - work-respond-mention.yml:4
+`;
+  const merged = mergeZizmorConfigs(BASE_CONFIG, brokenBase, {
+    headOverlayText: cleanHead,
+  });
+  assert.doesNotMatch(merged, /artipacked/u);
+  assert.match(
+    merged,
+    /^ {2}dangerous-triggers:\n {4}ignore:\n {6}- work-respond-mention\.yml:4$/mu,
+  );
+});
+
+test("rejects head overlay recovery when head tries to add a new ignore not in base", () => {
+  const brokenBase = `rules:
+  artipacked:
+    ignore:
+      - work-respond-mention.yml:30
+  dangerous-triggers:
+    ignore:
+      - work-respond-mention.yml:4
+`;
+  const sneakingHead = `rules:
+  dangerous-triggers:
+    ignore:
+      - work-respond-mention.yml:4
+      - another-workflow.yml:1
+`;
+  assert.throws(
+    () =>
+      mergeZizmorConfigs(BASE_CONFIG, brokenBase, {
+        headOverlayText: sneakingHead,
+      }),
+    /disallowed rule "artipacked"/u,
+  );
+});
+
+test("rejects a PR head overlay introducing a disallowed rule even when base has no overlay", () => {
+  const badHead = `rules:
+  artipacked:
+    ignore:
+      - work-respond-mention.yml:30
+`;
+  assert.throws(
+    () => mergeZizmorConfigs(BASE_CONFIG, null, { headOverlayText: badHead }),
+    /disallowed rule "artipacked"/u,
+  );
+});
