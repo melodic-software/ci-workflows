@@ -145,17 +145,60 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
   return ignoresByRule;
 }
 
-export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
-  const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
+function isOverlaySubset(candidateMap, allowedBaseMap) {
+  for (const [rule, entries] of candidateMap.entries()) {
+    const baseEntries = new Set(allowedBaseMap.get(rule) ?? []);
+    for (const entry of entries) {
+      if (!baseEntries.has(entry)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function resolveEffectiveOverlay(overlayText, options) {
+  const { strictRules = true, headOverlayText = null } = options;
+  let headAllowed = null;
+  if (
+    strictRules &&
+    headOverlayText !== null &&
+    headOverlayText !== undefined &&
+    headOverlayText.trim().length > 0 &&
+    !isFullZizmorConfig(headOverlayText)
+  ) {
+    headAllowed = parseOverlayAllowedRules(headOverlayText, {
+      strictRules: true,
+    });
+  }
+
   if (
     overlayText === null ||
     overlayText === undefined ||
     overlayText.trim().length === 0
   ) {
-    return normalizedBase;
+    return new Map();
   }
 
-  const ignoresByRule = parseOverlayAllowedRules(overlayText, options);
+  try {
+    return parseOverlayAllowedRules(overlayText, { strictRules });
+  } catch (error) {
+    if (!strictRules || headAllowed === null) {
+      throw error;
+    }
+    const baseAllowed = parseOverlayAllowedRules(overlayText, {
+      strictRules: false,
+    });
+    if (!isOverlaySubset(headAllowed, baseAllowed)) {
+      throw error;
+    }
+    return headAllowed;
+  }
+}
+
+export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
+  const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
+  const ignoresByRule = resolveEffectiveOverlay(overlayText, options);
   if (ignoresByRule.size === 0) {
     return normalizedBase;
   }
@@ -188,6 +231,7 @@ async function main(argv) {
     options: {
       base: { type: "string" },
       overlay: { type: "string" },
+      "head-overlay": { type: "string" },
       output: { type: "string" },
       "allow-full-config": { type: "boolean", default: false },
     },
@@ -197,7 +241,7 @@ async function main(argv) {
 
   if (!values.base || !values.output) {
     throw new Error(
-      "usage: merge-config.mjs --base <path> [--overlay <path>] [--allow-full-config] --output <path>",
+      "usage: merge-config.mjs --base <path> [--overlay <path>] [--head-overlay <path>] [--allow-full-config] --output <path>",
     );
   }
 
@@ -206,9 +250,14 @@ async function main(argv) {
     values.overlay && existsSync(path.resolve(values.overlay))
       ? await readFile(path.resolve(values.overlay), "utf8")
       : null;
+  const headOverlayText =
+    values["head-overlay"] && existsSync(path.resolve(values["head-overlay"]))
+      ? await readFile(path.resolve(values["head-overlay"]), "utf8")
+      : null;
 
   const rendered = mergeZizmorConfigs(baseText, overlayText, {
     strictRules: !values["allow-full-config"],
+    headOverlayText,
   });
   await writeFile(path.resolve(values.output), rendered, "utf8");
 }

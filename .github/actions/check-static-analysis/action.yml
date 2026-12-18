@@ -14,10 +14,6 @@ inputs:
       or `tombi`).
     required: false
     default: ''
-  tools:
-    description: Comma-separated static-analysis tools to run in one shared pass (overrides `tool`).
-    required: false
-    default: ''
   mode:
     description: >-
       Default enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
@@ -25,78 +21,6 @@ inputs:
       against PR `base-ref` or recorded ceilings in `ratchet-config`.
     required: false
     default: auto
-  osv-scanner-enabled:
-    description: Enable `osv-scanner` when included in `tools`.
-    required: false
-    default: 'true'
-  osv-scanner-mode:
-    description: Optional enforcement mode override for `osv-scanner`.
-    required: false
-    default: ''
-  biome-enabled:
-    description: Enable `biome` when included in `tools`.
-    required: false
-    default: 'true'
-  biome-mode:
-    description: Optional enforcement mode override for `biome`.
-    required: false
-    default: ''
-  biome-include-plugins:
-    description: Include `plugins/` when running `biome` if JS/TS files exist under `plugins/`.
-    required: false
-    default: 'true'
-  include-plugins:
-    description: Legacy alias for `biome-include-plugins` when running `biome`.
-    required: false
-    default: 'true'
-  ruff-enabled:
-    description: Enable `ruff` when included in `tools`.
-    required: false
-    default: 'true'
-  ruff-mode:
-    description: Optional enforcement mode override for `ruff`.
-    required: false
-    default: ''
-  knip-enabled:
-    description: Enable `knip` when included in `tools`.
-    required: false
-    default: 'true'
-  knip-mode:
-    description: Optional enforcement mode override for `knip`.
-    required: false
-    default: ''
-  vulture-enabled:
-    description: Enable `vulture` when included in `tools`.
-    required: false
-    default: 'true'
-  vulture-mode:
-    description: Optional enforcement mode override for `vulture`.
-    required: false
-    default: ''
-  ast-grep-enabled:
-    description: Enable `ast-grep` when included in `tools`.
-    required: false
-    default: 'true'
-  ast-grep-mode:
-    description: Optional enforcement mode override for `ast-grep`.
-    required: false
-    default: ''
-  golangci-enabled:
-    description: Enable `golangci` when included in `tools`.
-    required: false
-    default: 'true'
-  golangci-mode:
-    description: Optional enforcement mode override for `golangci`.
-    required: false
-    default: ''
-  ratchet-config:
-    description: Optional repository-relative path to static-analysis ratchet ceilings JSON.
-    required: false
-    default: .github/static-analysis-ratchets.json
-  base-ref:
-    description: PR base branch ref used for shrinking-ratchet comparison; empty skips base diffing.
-    required: false
-    default: ${{ github.base_ref }}
   token:
     description: >-
       Token used strictly in the isolated base-ref fetch step for private
@@ -107,8 +31,8 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case static-analysis options (tool,
       tools, mode, per-tool enabled/mode flags, biome-include-plugins,
-      ratchet-config, base-ref). Explicit legacy inputs override values in this
-      object. Secrets such as token must be passed as dedicated inputs.
+      ratchet-config, base-ref). Secrets such as token must be passed as
+      dedicated inputs.
     required: false
     default: '{}'
 
@@ -158,17 +82,17 @@ runs:
       id: probe
       shell: bash
       env:
-        TOOLS_LIST: ${{ inputs.tools || inputs.tool }}
+        TOOLS_LIST: ${{ inputs.tool }}
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ${{ inputs.tools }}
-        OSV_SCANNER_ENABLED: ${{ inputs.osv-scanner-enabled }}
-        BIOME_ENABLED: ${{ inputs.biome-enabled }}
-        RUFF_ENABLED: ${{ inputs.ruff-enabled }}
-        KNIP_ENABLED: ${{ inputs.knip-enabled }}
-        VULTURE_ENABLED: ${{ inputs.vulture-enabled }}
-        AST_GREP_ENABLED: ${{ inputs.ast-grep-enabled }}
-        GOLANGCI_ENABLED: ${{ inputs.golangci-enabled }}
-        BASE_REF: ${{ inputs.base-ref }}
+        STATIC_ANALYSIS_TOOLS: ''
+        OSV_SCANNER_ENABLED: 'true'
+        BIOME_ENABLED: 'true'
+        RUFF_ENABLED: 'true'
+        KNIP_ENABLED: 'true'
+        VULTURE_ENABLED: 'true'
+        AST_GREP_ENABLED: 'true'
+        GOLANGCI_ENABLED: 'true'
+        BASE_REF: ${{ github.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/probe-tools.sh"
@@ -208,25 +132,25 @@ runs:
       shell: bash
       env:
         STATIC_ANALYSIS_TOOL: ${{ inputs.tool }}
-        STATIC_ANALYSIS_TOOLS: ${{ inputs.tools }}
+        STATIC_ANALYSIS_TOOLS: ''
         STATIC_ANALYSIS_MODE: ${{ inputs.mode }}
-        STATIC_ANALYSIS_ENABLED_OSV_SCANNER: ${{ inputs.osv-scanner-enabled }}
-        STATIC_ANALYSIS_MODE_OSV_SCANNER: ${{ inputs.osv-scanner-mode }}
-        STATIC_ANALYSIS_ENABLED_BIOME: ${{ inputs.biome-enabled }}
-        STATIC_ANALYSIS_MODE_BIOME: ${{ inputs.biome-mode }}
-        STATIC_ANALYSIS_ENABLED_RUFF: ${{ inputs.ruff-enabled }}
-        STATIC_ANALYSIS_MODE_RUFF: ${{ inputs.ruff-mode }}
-        STATIC_ANALYSIS_ENABLED_KNIP: ${{ inputs.knip-enabled }}
-        STATIC_ANALYSIS_MODE_KNIP: ${{ inputs.knip-mode }}
-        STATIC_ANALYSIS_ENABLED_VULTURE: ${{ inputs.vulture-enabled }}
-        STATIC_ANALYSIS_MODE_VULTURE: ${{ inputs.vulture-mode }}
-        STATIC_ANALYSIS_ENABLED_AST_GREP: ${{ inputs.ast-grep-enabled }}
-        STATIC_ANALYSIS_MODE_AST_GREP: ${{ inputs.ast-grep-mode }}
-        STATIC_ANALYSIS_ENABLED_GOLANGCI: ${{ inputs.golangci-enabled }}
-        STATIC_ANALYSIS_MODE_GOLANGCI: ${{ inputs.golangci-mode }}
-        INCLUDE_PLUGINS: ${{ (inputs.biome-include-plugins != 'false' && inputs.include-plugins != 'false') && 'true' || 'false' }}
-        RATCHET_CONFIG: ${{ inputs.ratchet-config }}
-        BASE_REF: ${{ inputs.base-ref }}
+        STATIC_ANALYSIS_ENABLED_OSV_SCANNER: 'true'
+        STATIC_ANALYSIS_MODE_OSV_SCANNER: ''
+        STATIC_ANALYSIS_ENABLED_BIOME: 'true'
+        STATIC_ANALYSIS_MODE_BIOME: ''
+        STATIC_ANALYSIS_ENABLED_RUFF: 'true'
+        STATIC_ANALYSIS_MODE_RUFF: ''
+        STATIC_ANALYSIS_ENABLED_KNIP: 'true'
+        STATIC_ANALYSIS_MODE_KNIP: ''
+        STATIC_ANALYSIS_ENABLED_VULTURE: 'true'
+        STATIC_ANALYSIS_MODE_VULTURE: ''
+        STATIC_ANALYSIS_ENABLED_AST_GREP: 'true'
+        STATIC_ANALYSIS_MODE_AST_GREP: ''
+        STATIC_ANALYSIS_ENABLED_GOLANGCI: 'true'
+        STATIC_ANALYSIS_MODE_GOLANGCI: ''
+        INCLUDE_PLUGINS: 'true'
+        RATCHET_CONFIG: .github/static-analysis-ratchets.json
+        BASE_REF: ${{ github.base_ref }}
         OPT_DEFAULT_BASE_REF: ${{ github.base_ref }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         STATIC_ANALYSIS_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}

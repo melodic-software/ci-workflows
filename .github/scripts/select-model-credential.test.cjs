@@ -394,10 +394,10 @@ test("the action passes every input to the script and holds the job token back u
   }
   assert.equal(
     run.env.GITHUB_TOKEN,
-    `\${{ (inputs.key-job != '' || (inputs.options-json != '' && inputs.options-json != '{}')) && inputs.github-token || '' }}`,
+    `\${{ inputs.options-json != '' && inputs.options-json != '{}' && inputs.github-token || '' }}`,
   );
-  assert.equal(action.inputs["window-hours"].default, "");
-  assert.equal(action.inputs["probe-minutes"].default, "");
+  assert.equal(run.env.INPUT_WINDOW_HOURS, "");
+  assert.equal(run.env.INPUT_PROBE_MINUTES, "");
   for (const name of Object.keys(action.outputs)) {
     assert.equal(
       action.outputs[name].value,

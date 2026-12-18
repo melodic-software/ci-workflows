@@ -6,6 +6,7 @@ import type { WorkflowStructuralFinding } from "./workflow-finding.ts";
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
 const SYNC_MANAGED_CALLER_WORKFLOWS = new Set([
+  ".github/workflows/maintenance-check-links-online.yml",
   ".github/workflows/pr-check-managed-files.yml",
   ".github/workflows/pr-check-managed-files-hosted.yml",
   ".github/workflows/pr-automerge-dependabot.yml",

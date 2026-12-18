@@ -243,6 +243,27 @@ outputs:
   needs-human-label:
     description: "`true` when unblock should apply the needs-human label."
     value: ${{ steps.js.outputs.needs-human-label }}
+  eligible:
+    description: "`true` when unblock remediation should proceed to the agent leg."
+    value: ${{ steps.js.outputs.eligible }}
+  eval-status:
+    description: Effective resolved unblock evaluation status prior to agent execution.
+    value: ${{ steps.js.outputs.eval-status }}
+  should-escalate:
+    description: "`true` when resolved unblock state requires human escalation."
+    value: ${{ steps.js.outputs.should-escalate }}
+  stale-base-outcome:
+    description: Outcome of stale-base branch merge (`merged`, `already-current`, `conflict`, or `skipped`).
+    value: ${{ steps.js.outputs.stale-base-outcome }}
+  stale-base-verdict:
+    description: Workflow next-action verdict from stale-base merge (`exit-synced`, `proceed-to-agent`, `exit-no-work`, or `escalate-conflict`).
+    value: ${{ steps.js.outputs.stale-base-verdict }}
+  stale-base-commit-sha:
+    description: Merge commit SHA created by `POST /repos/{owner}/{repo}/merges`, or empty.
+    value: ${{ steps.js.outputs.stale-base-commit-sha }}
+  stale-base-message:
+    description: Sanitized conflict message when stale-base merge returned HTTP 409, or empty.
+    value: ${{ steps.js.outputs.stale-base-message }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}
@@ -309,6 +330,9 @@ outputs:
   published-comment-id:
     description: Comment ID created or updated for sticky mutation report, or empty.
     value: ${{ steps.js.outputs.published-comment-id }}
+  target-number:
+    description: Target issue or pull request number where the sticky mutation report was published, or empty.
+    value: ${{ steps.js.outputs.target-number }}
   report-file:
     description: Path to staged public report JSON file.
     value: ${{ steps.bash.outputs.report-file }}

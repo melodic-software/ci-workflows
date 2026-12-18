@@ -11,7 +11,6 @@ export interface ResolveRunChecksParams {
   readonly rootDir?: string;
   readonly configPath?: string;
   readonly optionsJson?: string;
-  readonly legacyInputsJson?: string;
 }
 
 const VALID_MODES = new Set<CheckMode>(["auto", "enforcing", "advisory"]);
@@ -107,6 +106,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "lychee-offline-exclude": "",
   "check-jsonschema-files": "",
   "check-jsonschema-builtin-schema": "",
+  traceparent: "",
 };
 
 const TOOL_MAP_ALIASES: Readonly<Record<string, string>> = {
@@ -298,7 +298,6 @@ function parseJsonLayer(
 }
 
 interface ResolutionLayers {
-  readonly legacy: Readonly<Record<string, unknown>>;
   readonly options: Readonly<Record<string, unknown>>;
   readonly automation: Readonly<Record<string, unknown>>;
 }
@@ -308,13 +307,6 @@ function resolveBooleanOption(
   defaultValue: boolean,
   layers: ResolutionLayers,
 ): boolean {
-  if (Object.hasOwn(layers.legacy, key)) {
-    const legacyVal = coerceBoolean(
-      layers.legacy[key],
-      `legacy input "${key}"`,
-    );
-    if (legacyVal !== defaultValue) return legacyVal;
-  }
   if (Object.hasOwn(layers.options, key)) {
     return coerceBoolean(layers.options[key], `options-json "${key}"`);
   }
@@ -325,15 +317,6 @@ function resolveBooleanOption(
 }
 
 function resolveModeOption(key: string, layers: ResolutionLayers): CheckMode {
-  if (Object.hasOwn(layers.legacy, key)) {
-    const raw = coerceString(
-      layers.legacy[key],
-      `legacy input "${key}"`,
-    ).trim();
-    if (raw !== "" && raw !== "auto") {
-      return coerceMode(raw, `legacy input "${key}"`);
-    }
-  }
   if (Object.hasOwn(layers.options, key)) {
     return coerceMode(layers.options[key], `options-json "${key}"`);
   }
@@ -348,10 +331,6 @@ function resolveStringOption(
   defaultValue: string,
   layers: ResolutionLayers,
 ): string {
-  if (Object.hasOwn(layers.legacy, key)) {
-    const legacyVal = coerceString(layers.legacy[key], `legacy input "${key}"`);
-    if (legacyVal !== defaultValue) return legacyVal;
-  }
   if (Object.hasOwn(layers.options, key)) {
     return coerceString(layers.options[key], `options-json "${key}"`);
   }
@@ -366,14 +345,6 @@ function resolveGlobOption(
   separator: string,
   layers: ResolutionLayers,
 ): string {
-  if (Object.hasOwn(layers.legacy, key)) {
-    const legacyVal = coerceGlobList(
-      layers.legacy[key],
-      separator,
-      `legacy input "${key}"`,
-    );
-    if (legacyVal !== "") return legacyVal;
-  }
   if (Object.hasOwn(layers.options, key)) {
     return coerceGlobList(
       layers.options[key],
@@ -395,19 +366,6 @@ function resolveMarkdownGlobs(layers: ResolutionLayers): {
   readonly markdownGlobs: string;
   readonly markdownExtraGlobs: string;
 } {
-  const legacyExtra = Object.hasOwn(layers.legacy, "markdown-extra-globs")
-    ? coerceGlobList(
-        layers.legacy["markdown-extra-globs"],
-        " ",
-        'legacy input "markdown-extra-globs"',
-      )
-    : "";
-  if (legacyExtra !== "") {
-    return {
-      markdownGlobs: `${BASE_MARKDOWN_GLOB} ${legacyExtra}`,
-      markdownExtraGlobs: legacyExtra,
-    };
-  }
   if (Object.hasOwn(layers.options, "markdown-globs")) {
     const globs = coerceGlobList(
       layers.options["markdown-globs"],
@@ -460,6 +418,7 @@ function buildStaticAnalysisOptionsJson(
   modes: Readonly<Record<string, CheckMode>>,
 ): string {
   const payload: Record<string, string> = {
+    tools: STATIC_ANALYSIS_TOOLS.join(","),
     "biome-include-plugins": booleans["biome-include-plugins"]
       ? "true"
       : "false",
@@ -475,22 +434,23 @@ export function resolveRunChecksOptions(
   params: ResolveRunChecksParams = {},
 ): Record<string, string> {
   const rootDir = path.resolve(params.rootDir ?? process.cwd());
-  const doc = loadAutomationDocument(
-    rootDir,
-    params.configPath ?? "automation.json",
-  );
+  const options = parseJsonLayer(params.optionsJson, "options-json", true);
+  const effectiveConfigPath = Object.hasOwn(options, "config-path")
+    ? coerceString(
+        options["config-path"],
+        'options-json "config-path"',
+      ).trim() || "automation.json"
+    : (params.configPath ?? "automation.json").trim() || "automation.json";
+  const doc = loadAutomationDocument(rootDir, effectiveConfigPath);
   const layers: ResolutionLayers = {
-    legacy: parseJsonLayer(
-      params.legacyInputsJson,
-      "legacy-inputs-json",
-      false,
-    ),
-    options: parseJsonLayer(params.optionsJson, "options-json", true),
+    options,
     automation: extractAutomationLayer(doc),
   };
 
   const booleans: Record<string, boolean> = {};
-  const outputs: Record<string, string> = {};
+  const outputs: Record<string, string> = {
+    "config-path": effectiveConfigPath,
+  };
 
   for (const [key, defaultValue] of Object.entries(BOOLEAN_DEFAULTS)) {
     const resolved = resolveBooleanOption(key, defaultValue, layers);
@@ -514,6 +474,16 @@ export function resolveRunChecksOptions(
   outputs["markdown-globs"] = markdownGlobs;
   outputs["markdown-extra-globs"] = markdownExtraGlobs;
   outputs["shell-globs"] = resolveGlobOption("shell-globs", "\n", layers);
+
+  const shellcheckPayload: Record<string, string> = {};
+  if (outputs["shell-globs"] !== "") {
+    shellcheckPayload["extra-globs"] = outputs["shell-globs"];
+  }
+  if (outputs["shell-extra-exclude-codes"] !== "") {
+    shellcheckPayload["extra-exclude-codes"] =
+      outputs["shell-extra-exclude-codes"];
+  }
+  outputs["shellcheck-options-json"] = JSON.stringify(shellcheckPayload);
 
   const needsStandards = STANDARDS_READING_CHECKS.some((key) => booleans[key]);
   outputs["needs-standards"] = needsStandards ? "true" : "false";
@@ -550,7 +520,6 @@ function main(): void {
     rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
     configPath: process.env.CONFIG_PATH || "automation.json",
     optionsJson: process.env.OPTIONS_JSON || "{}",
-    legacyInputsJson: process.env.LEGACY_INPUTS_JSON || "{}",
   });
   const formatted = formatGithubOutput(outputs);
   if (process.env.GITHUB_OUTPUT) {

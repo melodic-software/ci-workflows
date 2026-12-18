@@ -123,7 +123,7 @@ test("a body redeclaring any injected name fails to compile", () => {
 
 for (const entry of cases) {
   test(`${entry.name} compiles as a github-script body`, () => {
-    if (entry.error) throw entry.error;
+    assert.ifError(entry.error);
     assert.equal(
       typeof entry.body,
       "string",

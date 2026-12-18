@@ -15,62 +15,14 @@ on:
         description: Optional explicit positive integer issue number.
         type: string
         default: ''
-      work-item-id:
-        description: Optional opaque work item identifier.
-        type: string
-        default: ''
-      targets:
-        description: Optional target paths or packages for work implementation.
-        type: string
-        default: ''
-      scope:
-        description: Optional scope hint for work implementation.
-        type: string
-        default: ''
-      command-label:
-        description: Optional command label context for work implementation.
-        type: string
-        default: ''
       role:
         description: Funding role (`automations`).
         type: string
         default: automations
-      model:
-        description: Optional model identifier override.
-        type: string
-        default: ''
-      preamble:
-        description: Optional unattended instruction preamble.
-        type: string
-        default: ''
-      plugin-dirs:
-        description: Optional JSON array or newline-separated plugin directories. Each must already exist on the runner outside the checked-out repository and not contain it.
-        type: string
-        default: ''
-      block-outside-reads:
-        description: Restrict file reads strictly inside the checked-out repository.
-        type: boolean
-        default: false
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL for OIDC branch/PR minting.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional incoming W3C `traceparent`.
-        type: string
-        default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides (`work-item-id`, `targets`, `scope`, `command-label`, `model`, `plugin-dirs`, `block-outside-reads`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
+        default: '{}'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -197,10 +149,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: work-implementation
-          entity-kind: issue
-          entity-id: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id || github.run_id)) }}
 
       - name: Mint OIDC selection read token
         id: mint
@@ -321,25 +272,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
-      use-metered-api-keys: ${{ needs.select-work-slot.outputs.use-metered-api-keys == 'true' }}
-      prompt-file: ${{ needs.select-work-slot.outputs.prompt-file }}
-      json-schema-file: packages/automation-core/src/capabilities/work-implementation/implement.schema.json
-      context-artifact: ${{ needs.select-work-slot.outputs.context-artifact }}
-      export-patch: true
-      model: ${{ needs.select-work-slot.outputs.model }}
-      effort: ${{ needs.select-work-slot.outputs.effort }}
-      max-turns: ${{ needs.select-work-slot.outputs.max-turns }}
-      harness: ${{ needs.select-work-slot.outputs.harness }}
-      provider: ${{ needs.select-work-slot.outputs.provider }}
-      permission-mode: acceptEdits
-      tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
-      allowed-tools: "Read\nGrep\nGlob\nEdit\nWrite\nBash"
-      disallowed-tools: "WebFetch\nWebSearch"
-      block-outside-reads: ${{ needs.select-work-slot.outputs.block-outside-reads == 'true' }}
-      plugin-dirs: ${{ needs.select-work-slot.outputs.plugin-dirs }}
-      checkout-ref: ${{ github.sha }}
-      config-path: ${{ needs.select-work-slot.outputs.config-path }}
-      traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
+      options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -392,10 +325,7 @@ jobs:
           branch: automation/issue-${{ needs.select-work-slot.outputs.selected-issue }}
           commit-headline: 'feat(automation): resolve issue #${{ needs.select-work-slot.outputs.selected-issue }}'
           token: ${{ steps.mint.outputs.token || github.token }}
-          create-branch: 'true'
-          reset-to-base: 'true'
-          patch-file: ${{ runner.temp }}/work-patch/${{ needs.implement-issue.outputs.patch-artifact }}
-          enforce-restricted-paths: 'true'
+          options-json: ${{ format('{{"create-branch":"true","reset-to-base":"true","patch-file":{0},"enforce-restricted-paths":"true"}}', toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact))) }}
 
       - name: Revoke branch push lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
@@ -409,14 +339,42 @@ jobs:
     name: Publish Work
     needs: [select-work-slot, implement-issue, push-work]
     if: ${{ always() && !cancelled() && needs.select-work-slot.outputs.selected-issue != '' }}
+    runs-on: ${{ inputs.control-runner }}
+    timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
       id-token: write
-    uses: $/.github/workflows/_publish-work-item.yml
-    with:
-      runner: ${{ inputs.control-runner }}
-      selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
-      broker-url: ${{ needs.select-work-slot.outputs.broker-url }}
-      broker-audience: ${{ needs.select-work-slot.outputs.broker-audience }}
-      traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
-      options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.push-work.outputs.artifact || needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result)) }}
+    outputs:
+      work-status: ${{ steps.publish.outputs.work-status }}
+      pr-number: ${{ steps.publish.outputs.pr-number }}
+      tdd-verified: ${{ steps.publish.outputs.tdd-verified }}
+      tidy-diff-applied: ${{ steps.publish.outputs.tidy-diff-applied }}
+      traceparent: ${{ steps.publish.outputs.traceparent }}
+    steps:
+      - name: Mint OIDC pull-request token
+        id: mint
+        if: ${{ needs.select-work-slot.outputs.broker-url != '' && needs.select-work-slot.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.select-work-slot.outputs.broker-url }}
+          broker-audience: ${{ needs.select-work-slot.outputs.broker-audience }}
+          lane: implement-work-item
+          activity: open-pr
+
+      - name: Publish work item
+        id: publish
+        uses: $/.github/actions/publish-work-item
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
+          traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
+          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.push-work.outputs.artifact || needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result)) }}
+
+      - name: Revoke pull-request lane token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

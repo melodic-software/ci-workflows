@@ -39,10 +39,12 @@ import {
   publishTidyResult,
 } from "../../scripts/automation-tidy-ops.mjs";
 import {
+  finalizeUnblockResolution,
   publishUnblockUpdate,
   replyToResolvedThreads,
   resolveAllowlistedThreads,
   stageUnblockPublish,
+  syncStaleBaseBranch,
 } from "../../scripts/automation-unblock-ops.mjs";
 import {
   fetchOrgPrTemplate,
@@ -84,10 +86,12 @@ export const OPERATIONS = Object.freeze({
   "telemetry:collect-runs": collectTelemetryRuns,
   "tidy:prepare-context": prepareTidyContext,
   "tidy:publish-result": publishTidyResult,
+  "unblock:finalize-resolution": finalizeUnblockResolution,
   "unblock:publish-update": publishUnblockUpdate,
   "unblock:reply-threads": replyToResolvedThreads,
   "unblock:resolve-threads": resolveAllowlistedThreads,
   "unblock:stage-publish": stageUnblockPublish,
+  "unblock:sync-stale-base": syncStaleBaseBranch,
   "work-triage:apply": applyWorkTriage,
   "work-triage:post-comment": postWorkTriageComment,
   "work-triage:stage-context": stageWorkTriageContext,

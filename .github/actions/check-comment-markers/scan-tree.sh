@@ -49,7 +49,6 @@ while IFS= read -r match; do
   lineno="${rest%%:*}"
   content="${rest#*:}"
 
-  # shellcheck disable=SC2310 # chp::scan_text returns non-zero when findings are detected.
   scan_rc=0
   chp_violation_sink=__chp_scan_hits
   __chp_scan_hits=()

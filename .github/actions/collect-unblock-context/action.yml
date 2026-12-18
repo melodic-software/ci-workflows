@@ -13,7 +13,11 @@ inputs:
     description: Filesystem path where the collected unblock evaluation JSON payload is written.
     required: true
   options-json:
-    description: Optional JSON object carrying `unblock-enabled`, `reviewers-trusted-bots`, `max-rounds`, `pipeline-outcome`, and `trigger-event`.
+    description: >-
+      Optional JSON object carrying `unblock-enabled`, `reviewers-trusted-bots`,
+      `max-rounds`, `pipeline-outcome`, `trigger-event`, `failed-run-id`,
+      `failed-head-sha`, `merge-group-base-sha`, `stale-base-sync`, and
+      `conflict-action`.
     required: false
     default: "{}"
   github-token:

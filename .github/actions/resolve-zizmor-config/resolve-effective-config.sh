@@ -19,10 +19,22 @@ if [[ -n "$STANDARDS_CHECKOUT" ]]; then
   done
 fi
 
+HEAD_OVERLAY=""
+for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
+  if [[ -f "$candidate" ]]; then
+    HEAD_OVERLAY="$candidate"
+    break
+  fi
+done
+
 if [[ -z "$CALLER_CONFIG" ]]; then
   if [[ -z "$STANDARDS_CONFIG" ]]; then
     echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
     exit 2
+  fi
+  if [[ -n "$HEAD_OVERLAY" ]]; then
+    : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+    node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --head-overlay "$HEAD_OVERLAY" --output "$RUNNER_TEMP/zizmor-validated-base.yml"
   fi
   echo "zizmor config: ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
   echo "config=$STANDARDS_CONFIG" >>"$GITHUB_OUTPUT"
@@ -67,6 +79,10 @@ fi
 
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 merged="$RUNNER_TEMP/zizmor-merged-config.yml"
-node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --overlay "$CALLER_CONFIG" --output "$merged"
+merge_args=(--base "$STANDARDS_CONFIG" --overlay "$CALLER_CONFIG" --output "$merged")
+if [[ -n "$HEAD_OVERLAY" ]]; then
+  merge_args+=(--head-overlay "$HEAD_OVERLAY")
+fi
+node "$here/merge-config.mjs" "${merge_args[@]}"
 echo "zizmor config: merged overlay onto ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
 echo "config=$merged" >>"$GITHUB_OUTPUT"

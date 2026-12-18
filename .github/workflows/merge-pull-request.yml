@@ -15,50 +15,14 @@ on:
         description: Exact 40-hex commit SHA under merge evaluation.
         type: string
         required: true
-      base-ref:
-        description: Base branch the caller's verdict covered; defaults to the event's base branch. The merge fails closed when both are empty.
-        type: string
-        default: ''
       pipeline-outcome:
         description: Consolidated PR pipeline outcome (`pass`, `hold`, or `fail`).
         type: string
         required: true
-      verify-hold:
-        description: Fail-closed `verifyHold` gate (`true` blocks merge).
-        type: string
-        default: 'false'
-      merge-enabled:
-        description: Whether configuration enables pull-request merging.
-        type: string
-        default: 'true'
-      is-fork:
-        description: '`true` when the pull request originates from a fork repository.'
-        type: string
-        default: 'false'
-      is-draft:
-        description: '`true` when the pull request is in draft state.'
-        type: string
-        default: 'false'
-      config-path:
-        description: Repository-relative path to `automation.json`.
-        type: string
-        default: automation.json
-      broker-url:
-        description: Optional lanes token broker `/token` HTTPS URL for OIDC auto-merge minting.
-        type: string
-        default: ''
-      broker-audience:
-        description: Optional lanes token broker OIDC audience.
-        type: string
-        default: ''
-      traceparent:
-        description: Optional W3C `traceparent` propagated from the caller.
-        type: string
-        default: ''
       options-json:
-        description: Optional JSON object of kebab-case workflow option overrides. Explicit legacy inputs take precedence over keys in `options-json`.
+        description: Optional JSON object of kebab-case workflow option overrides (`base-ref`, `verify-hold`, `merge-enabled`, `is-fork`, `is-draft`, `config-path`, `broker-url`, `broker-audience`, `traceparent`).
         type: string
-        default: ''
+        default: '{}'
     outputs:
       auto-merge-status:
         description: Native auto-merge outcome (`armed`, `already-armed`, `enqueued`, `already-queued`, `merged`, `dequeued`, `disarmed`, `skipped`, `skipped-automation-off`, or `skipped-kill-switch`).
@@ -103,7 +67,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"verify-hold":"false","merge-enabled":"true","is-fork":"false","is-draft":"false","config-path":"automation.json"}'
+          defaults-json: '{"base-ref":"","verify-hold":"false","merge-enabled":"true","is-fork":"false","is-draft":"false","config-path":"automation.json"}'
           top-level-only-keys: '["pr-number"]'
 
       - name: Derive trace context
@@ -112,10 +76,9 @@ jobs:
         with:
           command: derive-trace-context
           stage: merge
-          entity-kind: pr
-          entity-id: ${{ inputs.pr-number }}
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
+          options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0}}}', toJSON(inputs.pr-number)) }}
 
       - name: Check automation kill switches
         id: gate
@@ -151,14 +114,7 @@ jobs:
         uses: $/.github/actions/reconcile-auto-merge
         with:
           token: ${{ steps.mint.outputs.token || github.token }}
-          pr-number: ${{ inputs.pr-number }}
-          head-sha: ${{ inputs.head-sha }}
-          pipeline-outcome: ${{ (steps.opts.outputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail' }}
-          verify-hold: ${{ steps.opts.outputs.verify-hold }}
-          merge-enabled: ${{ steps.opts.outputs.merge-enabled }}
-          is-fork: ${{ steps.opts.outputs.is-fork }}
-          is-draft: ${{ steps.opts.outputs.is-draft }}
-          base-ref: ${{ steps.opts.outputs.base-ref || github.event.pull_request.base.ref }}
+          options-json: ${{ format('{{"pr-number":{0},"head-sha":{1},"pipeline-outcome":{2},"verify-hold":{3},"merge-enabled":{4},"is-fork":{5},"is-draft":{6},"base-ref":{7}}}', toJSON(inputs.pr-number), toJSON(inputs.head-sha), toJSON((steps.opts.outputs.base-ref || github.event.pull_request.base.ref) && inputs.pipeline-outcome || 'fail'), toJSON(steps.opts.outputs.verify-hold), toJSON(steps.opts.outputs.merge-enabled), toJSON(steps.opts.outputs.is-fork), toJSON(steps.opts.outputs.is-draft), toJSON(steps.opts.outputs.base-ref || github.event.pull_request.base.ref)) }}
 
       - name: Publish merge trace telemetry
         id: emit-telemetry
@@ -166,20 +122,8 @@ jobs:
         continue-on-error: true
         uses: $/.github/actions/publish-stage-telemetry
         with:
-          core-engine: automation
-          pipeline-name: merge-pull-request
-          task-name: reconcile-merge
-          stage: merge
-          capability: pull-request-merging
           task-result: ${{ contains(format(',{0},{1},{2},', steps.gate.outcome, steps.mint.outcome, steps.reconcile.outcome), ',failure,') && 'failure' || (contains(',,skipped,', format(',{0},', steps.reconcile.outputs.status)) && 'skipped' || 'success') }}
-          entity-kind: pr
-          entity-id: ${{ inputs.pr-number }}
-          parent-traceparent: ${{ steps.trace.outputs.traceparent }}
-          verify-hold: ${{ steps.opts.outputs.verify-hold }}
-          artifact-name: automation-otel-merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-          file-stem: merge-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
-          include-rollup: 'true'
-          retention-days: '7'
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"merge-pull-request","task-name":"reconcile-merge","stage":"merge","capability":"pull-request-merging","entity-kind":"pr","entity-id":{0},"parent-traceparent":{1},"verify-hold":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(inputs.pr-number), toJSON(steps.trace.outputs.traceparent), toJSON(steps.opts.outputs.verify-hold), toJSON(format('automation-otel-merge-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt)), toJSON(format('merge-{0}-{1}-{2}', inputs.pr-number, github.run_id, github.run_attempt))) }}
 
       - name: Revoke merge lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

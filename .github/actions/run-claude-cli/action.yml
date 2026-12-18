@@ -63,55 +63,15 @@ description: >-
   whenever lane-class is not empty.
 
 inputs:
-  lane:
-    description: The lane, lower-case kebab (for example `intake` or `fix-ci`); recorded in the log.
-    required: false
-    default: ""
-  role:
-    description: >-
-      The funding role whose secret the caller passes, lower-case kebab (for
-      example `automations`); recorded in the log. It names the secret,
-      `<ROLE>_CLAUDE_API_KEY` or `<ROLE>_CLAUDE_CODE_OAUTH_TOKEN` with the
-      role upper-snake (`issue-lane` gives `ISSUE_LANE_CLAUDE_API_KEY`).
-    required: false
-    default: ""
-  prompt-file:
-    description: Path to the prompt file. Never inline head text.
-    required: false
-    default: ""
-  require-slash-command:
-    description: >-
-      A slash command the leg's CLI must list in its init message's
-      slash_commands. When the init lists it, the leg runs prompt-file; when
-      it does not, the step stops that CLI at its init message and runs the
-      leg on fallback-prompt-file instead, and the slash-command output says
-      which. Set together with fallback-prompt-file. Empty checks nothing.
-    required: false
-    default: ""
-  fallback-prompt-file:
-    description: The prompt the leg runs when require-slash-command is not listed.
-    required: false
-    default: ""
-  preamble:
-    description: >-
-      Text prepended to the prompt, separated by a blank line and followed by
-      a line stating the leg's max-turns and leg-timeout-minutes limits. Empty
-      sends the prompt alone.
-    required: false
-    default: >-
-      You are running unattended in GitHub Actions: no person can answer a
-      question or approve a prompt during this run. Report what you did, and
-      anything left undone, on the issue or pull request you were given. When
-      a step needs a person's decision, say so there and apply the
-      repository's human-gated label instead of guessing.
   api-key:
-    description: The role's Console API key secret. Set exactly one of this and subscription-token.
+    description: The role's Console API key secret. Set exactly one of this, subscription-token, or fallback-token.
     required: false
     default: ""
   subscription-token:
     description: >-
-      The role's subscription OAuth token secret. Set exactly one of this and
-      api-key; pass it only in the job that runs the subscription leg.
+      The role's subscription OAuth token secret. Set exactly one of this,
+      api-key, or fallback-token; pass it only in the job that runs the
+      subscription leg.
     required: false
     default: ""
   fallback-token:
@@ -122,186 +82,22 @@ inputs:
       fallback leg after a subscription leg handed off.
     required: false
     default: ""
-  fallback-ready:
-    description: >-
-      `true` when the caller runs a fallback leg after this one, so a
-      subscription leg may hand off to it; pass
-      `secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN != ''`. `handoff-only` when
-      this subscription leg is the last but the caller still wants handoff
-      and handoff-reason on those stops, to end green on a capacity stop:
-      the outputs match `true`, and no note names a fallback job. `false`
-      or empty keeps the subscription leg the last with no handoff. Any
-      other value fails the step.
-    required: false
-    default: ""
-  model:
-    description: Model alias or full name passed to `--model`. Empty passes none, so the CLI's default applies.
-    required: false
-    default: ""
-  effort:
-    description: Effort level passed to `--effort`. Empty passes none, so the model's default applies.
-    required: false
-    default: ""
-  max-turns:
-    description: Positive whole number passed to `--max-turns`.
-    required: false
-    default: ""
-  permission-mode:
-    description: >-
-      `--permission-mode`: default, acceptEdits, plan, auto or dontAsk.
-      bypassPermissions is refused. Prompts are always answered `none`.
-    required: false
-    default: ""
-  allowed-tools:
-    description: Permission rules passed to `--allowedTools`, one per line. Empty passes none.
-    required: false
-    default: ""
-  disallowed-tools:
-    description: Permission rules passed to `--disallowedTools`, one per line. Empty passes none (except `mcp__*` while `disallow-mcp` is `true`).
-    required: false
-    default: ""
-  disallow-mcp:
-    description: >-
-      `true` (the default) appends `mcp__*` to `--disallowedTools` (without
-      duplicating an entry already in `disallowed-tools`), so MCP tools stay
-      blocked alongside `--strict-mcp-config`. Set `false` only for a lane
-      that intentionally loads MCP tools. Any other value fails the step.
-    required: false
-    default: "true"
-  tools:
-    description: >-
-      Built-in tools the model may use, one per line, passed to `--tools`.
-      Empty leaves the CLI's default set. The CLI runs with `--restricted`,
-      which removes Bash, PowerShell, the other code-running tools and
-      WebFetch unless this input names them: list Bash here for the model to
-      run commands.
-    required: false
-    default: ""
-  sandbox:
-    description: >-
-      `true` (the default) passes `--settings` turning on Claude Code's
-      sandbox: Bash runs under bubblewrap, a command that fails there is not
-      retried unsandboxed, and its network reaches only github.com and
-      api.github.com. `false` passes no settings, so Bash runs unsandboxed as
-      the runner user; set it only when the lane's Bash needs other hosts,
-      for example a nested `claude` or `npm ci`. Any other value fails the
-      step.
-    required: false
-    default: "true"
-  block-outside-reads:
-    description: >-
-      `true` adds `permissions.blockReadsOutsideWorkingDirectories` to the
-      `--settings` it passes: Claude Code then refuses Read, Grep, Glob and
-      LSP calls on paths outside the leg's working directories in every
-      permission mode, and with the sandbox on denies sandboxed commands
-      the home directory and the user-file roots (/home, /root, /mnt and
-      the like) apart from the working directories; other paths, such as
-      /etc or /tmp, stay readable to Bash
-      (https://code.claude.com/docs/en/settings-reference). It needs Claude
-      Code 2.1.257 or later: an older cli-version fails the step. `false`
-      (the default) leaves the settings unchanged. Any other value fails
-      the step.
-    required: false
-    default: "false"
-  live-log:
-    description: >-
-      `true` (the default) prints the agent's text and each tool call to the
-      step log as the CLI emits them, one line each, prefixed with the turn
-      number; a tool call prints as `tool <name> <arg>=<value>`, each value
-      cut to 200 characters with newlines collapsed. Tool results, thinking,
-      system and user messages and the final result text never print, and a
-      line holding the leg's credential or an Anthropic key shape prints as
-      a placeholder. `false` prints none of it; set it for a lane whose agent
-      reads private content. Any other value fails the step.
-    required: false
-    default: "true"
-  otel-receiver:
-    description: >-
-      `true` runs an OTLP/HTTP receiver inside this step, bound to 127.0.0.1,
-      for the leg's traces and logs, and sets otel-file. `false` (the default)
-      or empty starts no receiver and leaves the leg's environment alone. Any
-      other value fails the step. With `true` the leg's inherited OTEL_*
-      settings are replaced, so telemetry goes only to the receiver and prompt
-      and tool content stay redacted; OTLP settings in the managed settings
-      still win over these. A receiver that fails adds a warning and never
-      changes the leg's outcome.
-    required: false
-    default: "false"
-  plugin-dirs:
-    description: >-
-      Plugin directories, one per line, each passed to `--plugin-dir` and
-      also to `--add-dir`, so under `--restricted` a plugin's skills can read
-      their own files. Each entry is relative to GITHUB_WORKSPACE (or absolute
-      inside it), has no `..` part, and must resolve to an existing directory
-      inside the workspace. Empty passes none.
-    required: false
-    default: ""
-  add-dirs:
-    description: >-
-      Extra working directories, one per line, passed to `--add-dir`, checked
-      the same way as plugin-dirs. Empty passes none.
-    required: false
-    default: ""
-  read-only-paths:
-    description: >-
-      Extra absolute paths, one per line, bound read-only for the whole leg so
-      the agent cannot change them. Empty passes none.
-    required: false
-    default: ""
-  json-schema-file:
-    description: >-
-      Path to a JSON Schema the final result must match (`--json-schema`); the
-      result's `structured_output` is in structured-output-file. Empty passes
-      none.
-    required: false
-    default: ""
-  cli-version:
-    description: >-
-      `latest` (the default) resolves the newest @anthropic-ai/claude-code
-      release with `npm view` at run time; an exact major.minor.patch
-      reproduces a run. The resolved version is logged and output. The
-      install fails unless `npm audit signatures` verifies the wrapper and
-      platform packages and the binary matches the release's GPG-signed
-      manifest.json, so the version must be 2.1.89 or later.
-    required: false
-    default: latest
-  watchdog-max-wait-ms:
-    description: CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS, the most each request waits out 429 and 529 errors.
-    required: false
-    default: "1800000"
-  leg-timeout-minutes:
-    description: >-
-      Wall-clock cap for the leg, in whole minutes (30 by default); a leg that
-      reaches it ends with class `timeout`. Empty means none.
-    required: false
-    default: "30"
-  loopback-base-url:
-    description: >-
-      Empty (the default) keeps the managed settings pinned to
-      `https://api.anthropic.com`. Exactly `http://127.0.0.1:<port>` or
-      `http://[::1]:<port>` (no path, query or userinfo) instead requires the
-      managed settings to pin `env.ANTHROPIC_BASE_URL` to that value, so the
-      leg's requests go through a key proxy the caller runs on the runner's
-      loopback and the leg can hold a dummy key. Allowed only on an `api-key`
-      leg: with `subscription-token` or `fallback-token` the step fails
-      before the leg, since an OAuth token may not be routed through a proxy
-      the caller runs. The action cannot see what the proxy injects: it must
-      hold only a Console key, forward only requests carrying the per-run
-      dummy key, and run as another user (README, loopback key proxy). Pass
-      apply-claude-managed-settings the same value.
-    required: false
-    default: ""
   options-json:
     description: >-
-      Optional JSON object carrying non-secret kebab-case lane options.
-      Explicit legacy inputs override values in this object. Secrets (api-key,
+      JSON object carrying non-secret kebab-case lane options (lane, role,
+      prompt-file, preamble, fallback-ready, model, effort, max-turns,
+      permission-mode, allowed-tools, disallowed-tools, disallow-mcp, tools,
+      sandbox, block-outside-reads, live-log, otel-receiver, plugin-dirs,
+      add-dirs, read-only-paths, json-schema-file, cli-version,
+      watchdog-max-wait-ms, leg-timeout-minutes, loopback-base-url,
+      require-slash-command, fallback-prompt-file). Secrets (api-key,
       subscription-token, fallback-token) must be passed as dedicated inputs.
     required: false
     default: "{}"
   payload-file:
     description: >-
       Optional path to a JSON file carrying non-secret kebab-case lane options.
-      Explicit legacy inputs and options-json override values in this file.
+      Values in options-json override values in this file.
     required: false
     default: ""
 
@@ -431,8 +227,8 @@ runs:
       shell: bash
       env:
         LANE_MANAGED_SETTINGS: /etc/claude-code/managed-settings.json
-        LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
-        LANE_SANDBOX: ${{ inputs.sandbox }}
+        LANE_LOOPBACK_BASE_URL: ""
+        LANE_SANDBOX: "true"
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
       run: node "$GITHUB_ACTION_PATH/lane.cjs" verify-isolation
@@ -448,7 +244,7 @@ runs:
       id: install
       shell: bash
       env:
-        LANE_CLI_VERSION_INPUT: ${{ inputs.cli-version }}
+        LANE_CLI_VERSION_INPUT: latest
         LANE_WORK_DIR: ${{ steps.workdir.outputs.path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
@@ -458,35 +254,40 @@ runs:
       id: run
       shell: bash
       env:
-        LANE_NAME: ${{ inputs.lane }}
-        LANE_ROLE: ${{ inputs.role }}
-        LANE_PROMPT_FILE: ${{ inputs.prompt-file }}
-        LANE_REQUIRE_SLASH_COMMAND: ${{ inputs.require-slash-command }}
-        LANE_FALLBACK_PROMPT_FILE: ${{ inputs.fallback-prompt-file }}
-        LANE_PREAMBLE: ${{ inputs.preamble }}
+        LANE_NAME: ""
+        LANE_ROLE: ""
+        LANE_PROMPT_FILE: ""
+        LANE_REQUIRE_SLASH_COMMAND: ""
+        LANE_FALLBACK_PROMPT_FILE: ""
+        LANE_PREAMBLE: >-
+          You are running unattended in GitHub Actions: no person can answer a
+          question or approve a prompt during this run. Report what you did, and
+          anything left undone, on the issue or pull request you were given. When
+          a step needs a person's decision, say so there and apply the
+          repository's human-gated label instead of guessing.
         LANE_API_KEY: ${{ inputs.api-key }}
         LANE_SUBSCRIPTION_TOKEN: ${{ inputs.subscription-token }}
         LANE_FALLBACK_TOKEN: ${{ inputs.fallback-token }}
-        LANE_FALLBACK_READY: ${{ inputs.fallback-ready }}
-        LANE_MODEL: ${{ inputs.model }}
-        LANE_EFFORT: ${{ inputs.effort }}
-        LANE_MAX_TURNS: ${{ inputs.max-turns }}
-        LANE_PERMISSION_MODE: ${{ inputs.permission-mode }}
-        LANE_ALLOWED_TOOLS: ${{ inputs.allowed-tools }}
-        LANE_DISALLOWED_TOOLS: ${{ inputs.disallowed-tools }}
-        LANE_DISALLOW_MCP: ${{ inputs.disallow-mcp }}
-        LANE_TOOLS: ${{ inputs.tools }}
-        LANE_SANDBOX: ${{ inputs.sandbox }}
-        LANE_BLOCK_OUTSIDE_READS: ${{ inputs.block-outside-reads }}
-        LANE_LIVE_LOG: ${{ inputs.live-log }}
-        LANE_OTEL_RECEIVER: ${{ inputs.otel-receiver }}
-        LANE_PLUGIN_DIRS: ${{ inputs.plugin-dirs }}
-        LANE_ADD_DIRS: ${{ inputs.add-dirs }}
-        LANE_READ_ONLY_PATHS: ${{ inputs.read-only-paths }}
-        LANE_JSON_SCHEMA_FILE: ${{ inputs.json-schema-file }}
-        LANE_WATCHDOG_MAX_WAIT_MS: ${{ inputs.watchdog-max-wait-ms }}
-        LANE_LEG_TIMEOUT_MINUTES: ${{ inputs.leg-timeout-minutes }}
-        LANE_LOOPBACK_BASE_URL: ${{ inputs.loopback-base-url }}
+        LANE_FALLBACK_READY: ""
+        LANE_MODEL: ""
+        LANE_EFFORT: ""
+        LANE_MAX_TURNS: ""
+        LANE_PERMISSION_MODE: ""
+        LANE_ALLOWED_TOOLS: ""
+        LANE_DISALLOWED_TOOLS: ""
+        LANE_DISALLOW_MCP: "true"
+        LANE_TOOLS: ""
+        LANE_SANDBOX: "true"
+        LANE_BLOCK_OUTSIDE_READS: "false"
+        LANE_LIVE_LOG: "true"
+        LANE_OTEL_RECEIVER: "false"
+        LANE_PLUGIN_DIRS: ""
+        LANE_ADD_DIRS: ""
+        LANE_READ_ONLY_PATHS: ""
+        LANE_JSON_SCHEMA_FILE: ""
+        LANE_WATCHDOG_MAX_WAIT_MS: "1800000"
+        LANE_LEG_TIMEOUT_MINUTES: "30"
+        LANE_LOOPBACK_BASE_URL: ""
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
         LANE_CLI_VERSION: ${{ steps.install.outputs.cli-version }}

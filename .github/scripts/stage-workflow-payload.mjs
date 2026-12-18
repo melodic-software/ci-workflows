@@ -213,9 +213,15 @@ export function stageWorkflowPayload(kind, env = process.env) {
       path.join(contextDir, "context.json"),
     );
     const basePrompt = env.UNBLOCK_PROMPT || "";
+    const staleBaseOutcome = String(env.STALE_BASE_OUTCOME || "").trim();
+    const staleBaseMessage = String(env.STALE_BASE_MESSAGE || "").trim();
+    const conflictNote =
+      staleBaseOutcome === "conflict"
+        ? `\n\n## Stale-base merge conflict\nAutomatic base merge returned HTTP 409 (${staleBaseMessage || "merge conflict"}). Resolve the merge conflicts against the base branch and ensure checks pass.`
+        : "";
     fs.writeFileSync(
       path.join(contextDir, "unblock-context.md"),
-      `${basePrompt}\n`,
+      `${basePrompt}${conflictNote}\n`,
       "utf8",
     );
     const artifact = `${env.ARTIFACT_PREFIX || "automation-unblock-context"}-${env.PR_NUMBER}-${env.RUN_ATTEMPT}`;

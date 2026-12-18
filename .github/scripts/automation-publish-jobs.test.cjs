@@ -11,12 +11,13 @@ const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const WORKFLOWS_DIR = path.join(__dirname, "..", "workflows");
+const ACTIONS_DIR = path.join(__dirname, "..", "actions");
 const MINT_TOKEN = `\${{ steps.mint.outputs.token || github.token }}`;
 
 const SPLITS = [
   {
     file: "unblock-pull-request.yml",
-    publishFile: "_publish-unblock-result.yml",
+    publishAction: "publish-unblock-result",
     agent: "unblock-pr",
     push: "push-unblock",
     publish: "publish-unblock",
@@ -64,6 +65,31 @@ function loadWorkflow(file) {
   return parseWorkflow(fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8"));
 }
 
+function loadAction(name) {
+  return parseWorkflow(
+    fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"),
+  );
+}
+
+function expandStepsWithComposites(steps, seen = new Set()) {
+  const out = [];
+  for (const step of flattenSteps(steps ?? [])) {
+    out.push(step);
+    const uses = String(step?.uses ?? "");
+    if (uses.startsWith("$/" + ".github/actions/")) {
+      const actionName = uses.slice(("$/" + ".github/actions/").length);
+      if (seen.has(actionName)) continue;
+      seen.add(actionName);
+      const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
+      if (fs.existsSync(actionPath)) {
+        const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+        out.push(...expandStepsWithComposites(doc.runs?.steps ?? [], seen));
+      }
+    }
+  }
+  return out;
+}
+
 const usesAction = (name) => (step) => step.uses?.includes(`/actions/${name}`);
 
 for (const split of SPLITS) {
@@ -71,46 +97,64 @@ for (const split of SPLITS) {
     const { jobs } = loadWorkflow(split.file);
     const push = jobs[split.push];
     const publishCaller = jobs[split.publish];
-    const publish = split.publishFile
-      ? loadWorkflow(split.publishFile).jobs[split.publish]
-      : publishCaller;
+    const publishSteps = split.publishAction
+      ? loadAction(split.publishAction).runs.steps
+      : publishCaller.steps;
     assert.ok(push, split.push);
     assert.ok(publishCaller.needs.includes(split.push));
+    const publishActionStep = split.publishAction
+      ? publishCaller.steps.find(
+          (step) => step.uses === `$/.github/actions/${split.publishAction}`,
+        )
+      : undefined;
+    if (split.publishAction) {
+      assert.ok(
+        publishActionStep,
+        `${split.publish} should invoke $/.github/actions/${split.publishAction}`,
+      );
+      assert.equal(publishActionStep.with["github-token"], MINT_TOKEN);
+    }
 
-    const activity = (job) =>
-      job.steps.filter(usesAction("request-lane-token")).map((s) => s.with);
+    const activity = (steps) =>
+      steps.filter(usesAction("request-lane-token")).map((s) => s.with);
     assert.deepEqual(
-      activity(push).map((w) => w.activity),
+      activity(push.steps).map((w) => w.activity),
       [split.pushActivity],
     );
     assert.deepEqual(
-      activity(publish).map((w) => w.activity),
+      activity(publishCaller.steps).map((w) => w.activity),
       ["open-pr"],
     );
-    assert.equal(activity(push)[0].lane, activity(publish)[0].lane);
     assert.equal(
-      activity(push)[0]["pr-number"],
-      activity(publish)[0]["pr-number"],
+      activity(push.steps)[0].lane,
+      activity(publishCaller.steps)[0].lane,
+    );
+    assert.equal(
+      activity(push.steps)[0]["pr-number"],
+      activity(publishCaller.steps)[0]["pr-number"],
     );
 
     assert.equal(
       push.steps.filter(usesAction("publish-verified-commit")).length,
       1,
     );
-    assert.ok(!publish.steps.some(usesAction("publish-verified-commit")));
+    assert.ok(!publishSteps.some(usesAction("publish-verified-commit")));
 
-    const scripts = publish.steps
+    const expectedScriptToken = split.publishAction
+      ? `\${{ inputs.github-token }}`
+      : MINT_TOKEN;
+    const scripts = publishSteps
       .filter((step) => step.with?.["github-token"])
       .map((step) => {
-        assert.equal(step.with["github-token"], MINT_TOKEN, step.name);
+        assert.equal(step.with["github-token"], expectedScriptToken, step.name);
         return step.with.script;
       });
     assert.deepEqual(scripts, split.publishScripts);
-    assert.deepEqual(publish.permissions, {
+    assert.deepEqual(publishCaller.permissions, {
       contents: "read",
       "id-token": "write",
     });
-    assert.deepEqual(push.permissions, publish.permissions);
+    assert.deepEqual(push.permissions, publishCaller.permissions);
   });
 
   test(`${split.file} reads only outputs the push job declares`, () => {
@@ -145,9 +189,29 @@ for (const split of SPLITS) {
     const checkout = jobs[push].steps.find((step) =>
       step.uses?.startsWith("actions/checkout@"),
     );
-    assert.equal(checkout.with.ref, jobs[agent].with["checkout-ref"]);
+    const checkoutRefInner = String(checkout.with.ref)
+      .replace(/^\$\{\{\s*/u, "")
+      .replace(/\s*\}\}$/u, "");
+    const agentOpts = String(jobs[agent].with["options-json"] ?? "");
+    assert.match(agentOpts, /"checkout-ref":/u);
+    assert.ok(
+      agentOpts.includes(`toJSON(${checkoutRefInner})`),
+      `${file} agent options-json must forward checkout-ref ${checkoutRefInner}`,
+    );
     const { with: pushed } = jobs[push].steps.find(({ id }) => id === "push");
-    assert.equal(pushed["expected-head-oid"], split.expectedHead);
+    const pushOpts = String(pushed["options-json"] ?? "");
+    if (split.expectedHead === undefined) {
+      assert.doesNotMatch(pushOpts, /"expected-head-oid":/u);
+    } else {
+      const expectedInner = String(split.expectedHead)
+        .replace(/^\$\{\{\s*/u, "")
+        .replace(/\s*\}\}$/u, "");
+      assert.match(pushOpts, /"expected-head-oid":/u);
+      assert.ok(
+        pushOpts.includes(`toJSON(${expectedInner})`),
+        `${file} push options-json must forward expected-head-oid ${expectedInner}`,
+      );
+    }
   });
 
   test(`${file} reports what its push step did`, () => {
@@ -170,7 +234,9 @@ for (const split of SPLITS) {
 
 test("unblock hands each push result to the comment under its own name", () => {
   const { jobs } = loadWorkflow("unblock-pull-request.yml");
-  const publishCall = jobs["publish-unblock"].with["options-json"];
+  const publishCall = jobs["publish-unblock"].steps.find(
+    ({ id }) => id === "publish",
+  ).with["options-json"];
   for (const [optKey, output] of [
     ["mint-outcome", "mint-outcome"],
     ["pushed", "pushed"],
@@ -183,9 +249,9 @@ test("unblock hands each push result to the comment under its own name", () => {
       `${optKey} -> ${output}`,
     );
   }
-  const { env } = loadWorkflow("_publish-unblock-result.yml").jobs[
-    "publish-unblock"
-  ].steps.find(({ id }) => id === "stage-publish");
+  const { env } = loadAction("publish-unblock-result").runs.steps.find(
+    ({ id }) => id === "stage-publish",
+  );
   for (const [name, optKey] of [
     ["MINT_OUTCOME", "mint-outcome"],
     ["PUSHED", "pushed"],
@@ -287,7 +353,7 @@ test("every workflow job asks for at most one lane token", () => {
     .flatMap((file) =>
       Object.entries(loadWorkflow(file).jobs ?? {}).map(([jobId, job]) => ({
         job: `${file}:${jobId}`,
-        mints: flattenSteps(job.steps ?? []).filter(
+        mints: expandStepsWithComposites(job.steps ?? []).filter(
           usesAction("request-lane-token"),
         ).length,
       })),

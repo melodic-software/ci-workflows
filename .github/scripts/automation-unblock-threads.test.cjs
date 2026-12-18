@@ -573,18 +573,20 @@ test("the push job only pushes, and the comment hears from the closing job", () 
   ];
   assert.deepEqual([...new Set(read.map(([, name]) => name))].sort(), names);
   assert.ok(
-    publishCaller.with["options-json"].includes(
-      "needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')",
-    ),
+    publishCaller.steps
+      .find(({ id }) => id === "publish")
+      .with["options-json"].includes(
+        "needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')",
+      ),
   );
-  const publish = parseWorkflow(
+  const publishSteps = parseWorkflow(
     fs.readFileSync(
-      path.join(__dirname, "../workflows/_publish-unblock-result.yml"),
+      path.join(__dirname, "../actions/publish-unblock-result/action.yml"),
       "utf8",
     ),
-  ).jobs["publish-unblock"];
+  ).runs.steps;
   const envOf = (script) =>
-    publish.steps.find((step) => step.with?.script === script).env;
+    publishSteps.find((step) => step.with?.script === script).env;
   assert.equal(
     envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
     `\${{ steps.opts.outputs.resolved-threads-json }}`,
@@ -594,7 +596,7 @@ test("the push job only pushes, and the comment hears from the closing job", () 
     `\${{ steps.opts.outputs.resolved-thread-count || '0' }}`,
   );
   assert.equal(
-    publish.steps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
+    publishSteps.find(({ id }) => id === "stage-publish").env.CLOSING_FAILED,
     `\${{ steps.opts.outputs.closing-failed }}`,
   );
 });

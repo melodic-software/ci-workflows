@@ -275,3 +275,15 @@ tools:
     fields:
       - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
+
+  gh-pr-artifact:
+    class: third-party
+    line: minor
+    file: .github/actions/install-gh-extension/action.yml
+    version: .inputs.version.default
+    source: {type: github-release, repo: github/gh-pr-artifact, tagPrefix: v}
+    verify:
+      unverified: Upstream release workflow uses cli/gh-extension-precompile with contents:write only and publishes no attestations or checksums.
+    fields:
+      - path: .inputs.sha256.default
+        digest: {assetFile: linux-amd64}

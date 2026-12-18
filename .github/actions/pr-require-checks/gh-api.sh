@@ -246,7 +246,6 @@ gh_api() {
       RATE_LIMIT_WAITED=$((RATE_LIMIT_WAITED + wait))
       rate_waited=true
     else
-      # shellcheck disable=SC2310 # gh_api_resendable answers through its status.
       if [[ "$attempt" -ge "$GH_API_ATTEMPTS" || "$GH_API_RETRY_ERRORS" != true ]] ||
         [[ -n "$GH_HTTP_STATUS" && ! "$GH_HTTP_STATUS" =~ ^5[0-9][0-9]$ ]] ||
         ! gh_api_resendable "$@"; then

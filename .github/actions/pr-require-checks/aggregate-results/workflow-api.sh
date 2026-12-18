@@ -11,7 +11,6 @@ write_status() {
     --arg target_url "${GITHUB_SERVER_URL:-https://github.com}/${REPOSITORY}/actions/runs/${GITHUB_RUN_ID:-0}" \
     '{state: $state, context: $context, description: $description, target_url: $target_url}' \
     >"$scratch/status-payload.json"
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; the status is classified below.
   if gh_api POST "repos/${REPOSITORY}/statuses/${SHA}" --input "$scratch/status-payload.json"; then
     return 0
   fi
@@ -48,7 +47,6 @@ resolve_workflow_id() {
   if [[ "$workflow_id" =~ ^[0-9]+$ ]]; then
     return 0
   fi
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller classifies the status.
   if ! gh_api POST graphql -f query="$run_workflow_query" -f url="${GITHUB_SERVER_URL:-https://github.com}/${REPOSITORY}/actions/runs/${run_id}"; then
     warn_actions_failed "graphql WorkflowRun ${run_id}" "$scope" "$consequence"
     return 1

@@ -148,7 +148,11 @@ test("the merge step passes the caller's checked base branch, else the event's",
     action.indexOf("- name: Fetch PR auto-merge state via GraphQL"),
     action.indexOf("- name: Evaluate auto-merge eligibility"),
   );
-  assert.match(fetchStep, /^ {8}BASE_REF: \$\{\{ inputs\.base-ref \}\}$/mu);
+  assert.match(fetchStep, /^ {8}BASE_REF: ""$/mu);
+  assert.match(
+    fetchStep,
+    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
+  );
   const workflow = fs.readFileSync(
     path.join(__dirname, "../../workflows/merge-pull-request.yml"),
     "utf8",
@@ -157,16 +161,12 @@ test("the merge step passes the caller's checked base branch, else the event's",
     workflow.indexOf("- name: Reconcile auto-merge state"),
     workflow.indexOf("- name: Publish merge trace telemetry"),
   );
+  assert.match(reconcileStep, /"base-ref":\{7\}/u);
   assert.match(
     reconcileStep,
-    /^ {10}base-ref: \$\{\{ steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref \}\}$/mu,
+    /toJSON\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\)/u,
   );
-  const input = workflow.slice(
-    workflow.indexOf("\n      base-ref:\n"),
-    workflow.indexOf("\n      pipeline-outcome:\n"),
-  );
-  assert.match(input, /^ {8}type: string$/mu);
-  assert.match(input, /^ {8}default: ''$/mu);
+  assert.match(workflow, /resolve-workflow-options[\s\S]*?"base-ref":""/u);
 });
 
 test("the merge step fails when it has no base branch to check against", () => {
@@ -180,7 +180,7 @@ test("the merge step fails when it has no base branch to check against", () => {
   );
   assert.match(
     reconcileStep,
-    /^ {10}pipeline-outcome: \$\{\{ \(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail' \}\}$/mu,
+    /"pipeline-outcome":\{2\}[\s\S]*?toJSON\(\(steps\.opts\.outputs\.base-ref \|\| github\.event\.pull_request\.base\.ref\) && inputs\.pipeline-outcome \|\| 'fail'\)/u,
   );
   const reportStep = workflow.slice(
     workflow.indexOf("- name: Report a missing base branch"),
