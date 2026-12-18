@@ -67,10 +67,7 @@ const job = (name) => {
   assert.ok(checks.jobs[name], `run-checks.yml has no ${name} job`);
   return checks.jobs[name];
 };
-const ids = (name) =>
-  job(name)
-    .steps.flatMap((step) => step.parallel ?? [step])
-    .map((step) => step.id);
+const ids = (name) => flatten(job(name).steps).map((step) => step.id);
 
 test("checks that run repository code have their own job", () => {
   const repoCodeJob = job("run-repo-code-checks");
@@ -106,17 +103,13 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
-const calledBy = (callers, ...composites) =>
-  composites.some((composite) => callers.at(-1) === composite);
-
 const ALLOWED_ACTIONS = {
   "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
   "actions/github-script": (_step, callers) =>
-    calledBy(
-      callers,
-      "$/.github/actions/detect-changes",
-      "$/.github/actions/run-automation-script",
-    ),
+    [
+      "job > $/.github/actions/detect-changes",
+      "job > $/.github/actions/run-automation-script",
+    ].includes(callers.join(" > ")),
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
@@ -153,6 +146,20 @@ test("the repository-code job saves only lychee's verified asset, before any rep
     (step) => step.uses === "$/.github/actions/lychee-offline",
   );
   assert.ok(lychee >= 0, "lychee runs as a top-level step of the job");
+  assert.equal(
+    flatten(steps).filter(
+      (step) => step.uses === "$/.github/actions/lychee-offline",
+    ).length,
+    1,
+    "lychee runs once",
+  );
+  const repoCodeJob = job("run-repo-code-checks");
+  assert.equal(repoCodeJob.env, undefined, "the job sets no environment");
+  assert.equal(repoCodeJob.container, undefined, "the job runs no container");
+  assert.equal(repoCodeJob.defaults, undefined, "the job sets no defaults");
+  for (const step of steps.slice(0, lychee)) {
+    assert.equal(step.env, undefined, `${step.uses} sets no environment`);
+  }
   assert.deepEqual(
     steps.slice(0, lychee).map((step) => step.uses?.split("@")[0]),
     [
@@ -203,6 +210,14 @@ test("the repository-code job saves only lychee's verified asset, before any rep
       "job: h",
     ],
     "the check would notice an action it doesn't allow",
+  );
+  assert.equal(
+    ALLOWED_ACTIONS["actions/github-script"]({}, [
+      "job",
+      "$/.github/actions/markdownlint",
+    ]),
+    false,
+    "github-script runs only inside detect-changes and run-automation-script",
   );
 });
 
