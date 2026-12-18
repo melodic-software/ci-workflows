@@ -10,11 +10,11 @@ description: >-
 inputs:
   config-path:
     description: >-
-      Repository-relative path to the config file. Empty, or a path absent
-      from the working tree or the base branch, probes `automation.json` then
-      `.github/automation.json` there (a probed file that replaces an absent
-      path is enforced on top of the shipped defaults). A path that is not a
-      repository-relative file path fails.
+      Repository-relative path to the config file. Empty, `automation.json`,
+      or a path absent from the working tree or the base branch, probes
+      `automation.json` then `.github/automation.json` there (a probed file
+      that replaces another absent path is enforced on top of the shipped
+      defaults). A path that is not a repository-relative file path fails.
     required: false
     default: ''
   mode:

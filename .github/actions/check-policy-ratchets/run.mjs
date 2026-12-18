@@ -191,6 +191,18 @@ function loadMutationReport(rootDir, reportPath) {
   return JSON.parse(readFileSync(full, "utf8"));
 }
 
+const MODE_STRICTNESS = Object.freeze(["advisory", "auto", "enforcing"]);
+
+/**
+ * The strictest of the evaluations' modes.
+ * @param {readonly ("auto" | "enforcing" | "advisory")[]} modes
+ */
+function strictestMode(modes) {
+  return MODE_STRICTNESS[
+    Math.max(...modes.map((m) => MODE_STRICTNESS.indexOf(m)))
+  ];
+}
+
 /**
  * Run policy ratchets against `rootDir`.
  * @param {{
@@ -260,10 +272,11 @@ export function runPolicyRatchets(options = {}) {
   if (extraSettings.length === 0) {
     return Object.freeze({ ...baseResult, ...configFields });
   }
-  const merged = extraSettings.reduce(
-    (acc, extra) => mergeEvaluations(acc, evaluate(extra)),
-    baseResult,
-  );
+  const extraResults = extraSettings.map(evaluate);
+  const merged = {
+    ...extraResults.reduce(mergeEvaluations, baseResult),
+    mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
+  };
   const summary = summarizePolicyRatchets({
     configPath: settings.source,
     filesCount: files.length,

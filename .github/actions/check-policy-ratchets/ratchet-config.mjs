@@ -40,13 +40,23 @@ export function normalizeConfigPath(explicitPath) {
 }
 
 /**
+ * Whether a normalized config path names a file other than the default
+ * `automation.json`, which probes like an empty path.
+ * @param {string} normalized
+ * @returns {boolean}
+ */
+function isExplicit(normalized) {
+  return normalized !== "" && normalized !== DEFAULT_CONFIG_PATH;
+}
+
+/**
  * List the explicit config path (when given) followed by the default probe
  * order, without duplicates.
  * @param {string} normalized
  * @returns {readonly string[]}
  */
 function configCandidates(normalized) {
-  return normalized
+  return isExplicit(normalized)
     ? [normalized, ...CONFIG_PROBE_ORDER.filter((c) => c !== normalized)]
     : CONFIG_PROBE_ORDER;
 }
@@ -58,7 +68,7 @@ function configCandidates(normalized) {
  * @returns {boolean}
  */
 function isSubstituted(normalized, configPath) {
-  return normalized !== "" && configPath !== normalized;
+  return isExplicit(normalized) && configPath !== normalized;
 }
 
 /**

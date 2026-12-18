@@ -80,6 +80,8 @@ for (const [input, expected] of [
 const SIX_PARAMS =
   "export function a(p, q, r, s, t, u) { return p + q + r + s + t + u; }\n";
 
+const EXPLICIT_PATH = "ci/automation.json";
+
 test("a probed file that replaces an absent explicit config-path keeps the shipped defaults as a floor (no base ref)", () => {
   withRepo(
     {},
@@ -92,7 +94,7 @@ test("a probed file that replaces an absent explicit config-path keeps the shipp
         rootDir: dir,
         baseRef: "",
         mode: "enforcing",
-        configPath: "automation.json",
+        configPath: EXPLICIT_PATH,
       });
       assert.equal(result.ok, false);
       assert.equal(result.blockingFindings[0]?.rule, "max-params");
@@ -114,7 +116,7 @@ test("a probed file that replaces an absent explicit config-path keeps the shipp
       const result = runPolicyRatchets({
         rootDir: dir,
         baseRef: "main",
-        configPath: "automation.json",
+        configPath: EXPLICIT_PATH,
       });
       assert.equal(result.ok, false);
       assert.equal(result.blockingFindings[0]?.rule, "max-params");
@@ -125,7 +127,7 @@ test("a probed file that replaces an absent explicit config-path keeps the shipp
 test("only the head substituting a probed file still keeps the shipped defaults floor", () => {
   withRepo(
     {
-      "automation.json": ratchetConfig({ maxParams: 9 }),
+      [EXPLICIT_PATH]: ratchetConfig({ maxParams: 9 }),
       "src/a.mjs": "export function a(x) { return x; }\n",
     },
     {
@@ -133,12 +135,12 @@ test("only the head substituting a probed file still keeps the shipped defaults 
       "src/a.mjs": SIX_PARAMS,
     },
     (dir) => {
-      fs.rmSync(path.join(dir, "automation.json"));
+      fs.rmSync(path.join(dir, EXPLICIT_PATH));
       git(dir, ["add", "-A"]);
       const result = runPolicyRatchets({
         rootDir: dir,
         baseRef: "main",
-        configPath: "automation.json",
+        configPath: EXPLICIT_PATH,
       });
       assert.equal(result.ok, false);
       assert.equal(result.blockingFindings[0]?.rule, "max-params");
@@ -153,14 +155,14 @@ test("only the base substituting a probed file still keeps the shipped defaults 
       "src/a.mjs": "export function a(x) { return x; }\n",
     },
     {
-      "automation.json": ratchetConfig({ maxParams: 9 }),
+      [EXPLICIT_PATH]: ratchetConfig({ maxParams: 9 }),
       "src/a.mjs": SIX_PARAMS,
     },
     (dir) => {
       const result = runPolicyRatchets({
         rootDir: dir,
         baseRef: "main",
-        configPath: "automation.json",
+        configPath: EXPLICIT_PATH,
       });
       assert.equal(result.ok, false);
       assert.equal(result.blockingFindings[0]?.rule, "max-params");

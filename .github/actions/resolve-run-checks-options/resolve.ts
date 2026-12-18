@@ -265,9 +265,10 @@ function extractAutomationLayer(
   applyAutomationTools(checks, layer);
   applyAutomationStaticAnalysis(checks, layer);
   if (isRecord(checks.runChecks)) {
-    Object.assign(layer, normalizeObjectKeys(checks.runChecks));
+    const { "policy-ratchets-mode": _baseOnly, ...runChecks } =
+      normalizeObjectKeys(checks.runChecks);
+    Object.assign(layer, runChecks);
   }
-  delete layer["policy-ratchets-mode"];
   return layer;
 }
 

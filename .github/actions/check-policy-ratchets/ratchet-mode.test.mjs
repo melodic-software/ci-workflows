@@ -15,11 +15,8 @@ function automationJson(checks) {
 }
 
 /** Run the check the way run-checks.yml wires it: `config-path` and `mode` are the resolved options. */
-function runAsWorkflow(dir) {
-  const opts = resolveRunChecksOptions({
-    rootDir: dir,
-    configPath: "automation.json",
-  });
+function runAsWorkflow(dir, configPath = "automation.json") {
+  const opts = resolveRunChecksOptions({ rootDir: dir, configPath });
   return runPolicyRatchets({
     rootDir: dir,
     configPath: opts["config-path"],
@@ -105,7 +102,9 @@ for (const [label, headChecks] of HEAD_ADVISORY_EDITS) {
   });
 }
 
-test("the shipped-defaults floor under a base .github/automation.json takes that base's advisory mode", () => {
+const ABSENT_CONFIG_PATH = "ci/automation.json";
+
+test("the shipped-defaults floor under a probed base .github/automation.json takes that base's advisory mode", () => {
   withRepo(
     {
       ".github/automation.json": automationJson({
@@ -115,7 +114,7 @@ test("the shipped-defaults floor under a base .github/automation.json takes that
     },
     { "src/a.mjs": SIX_PARAMS },
     (dir) => {
-      const result = runAsWorkflow(dir);
+      const result = runAsWorkflow(dir, ABSENT_CONFIG_PATH);
       assert.equal(
         result.ok,
         true,
@@ -144,11 +143,29 @@ test("the shipped-defaults floor keeps the base's auto mode when the head sets a
       "src/a.mjs": SIX_PARAMS,
     },
     (dir) => {
-      const result = runAsWorkflow(dir);
+      const result = runAsWorkflow(dir, ABSENT_CONFIG_PATH);
       assert.equal(result.ok, false);
       assert.deepEqual(
         result.blockingFindings.map((f) => [f.rule, f.file]),
         [["max-params", "src/a.mjs"]],
+      );
+    },
+  );
+});
+
+test("the default config-path probes .github/automation.json without the shipped-defaults floor", () => {
+  withRepo(
+    {
+      ".github/automation.json": automationJson({ ratchets: { maxParams: 9 } }),
+      "src/a.mjs": ONE_PARAM,
+    },
+    { "src/a.mjs": SIX_PARAMS },
+    (dir) => {
+      const result = runAsWorkflow(dir);
+      assert.equal(result.ok, true, "the repo's own maxParams 9 applies");
+      assert.deepEqual(
+        result.advisoryFindings.filter((f) => f.rule === "max-params"),
+        [],
       );
     },
   );
@@ -168,6 +185,7 @@ test("a head that sets enforcing blocks on a finding the base mode leaves adviso
     (dir) => {
       const result = runAsWorkflow(dir);
       assert.equal(result.ok, false, "the head can tighten the mode");
+      assert.equal(result.mode, "enforcing", "the strictest mode is reported");
       assert.deepEqual(
         result.blockingFindings.map((f) => [f.rule, f.file]),
         [["max-params", "src/a.mjs"]],
