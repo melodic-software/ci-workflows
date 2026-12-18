@@ -288,7 +288,8 @@ def arm_auto_merge(
     whose release changes what the pin had (manifestChanges: a winget-pkgs installer fact, or a
     provenance attestation the pinned npm or PyPI release carried) is never armed: the new
     install differs from the one the lock was adopted with. A bump with a tool that failed this
-    run (failedTools) is never armed, so a group's other rows do not merge without it.
+    run in any of its rows' policy groups (failedTools) is never armed, split bumps included,
+    so a group's other rows do not merge without it.
     """
     lanes_fn = check_lanes or unreviewed_lanes
     missing = lanes_fn(bump["pr"], repo, tip["sha"])

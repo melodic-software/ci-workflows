@@ -178,6 +178,7 @@ def prepare_bump(
             row: dict[str, Any] = {
                 "tool": name,
                 "bump": unit,
+                "group": unit,
                 "class": tool.get("class"),
                 "file": tool.get("file"),
             }

@@ -161,6 +161,27 @@ class PublishGuardTest(unittest.TestCase):
         self.assertEqual(publish.failed_in_group(results, "shfmt"), ["shfmt"])
         self.assertEqual(publish.failed_in_group(results, "ruff"), [])
 
+    def test_failed_in_group_holds_a_split_bump_for_its_groups_failures(self) -> None:
+        results = {
+            "tools": [
+                {
+                    "tool": "shfmt",
+                    "bump": "shfmt",
+                    "group": "shfmt",
+                    "outcome": "failed",
+                },
+                {
+                    "tool": "shfmt-bash-convention",
+                    "bump": "shfmt-bash-convention",
+                    "group": "shfmt",
+                    "outcome": "prepared",
+                },
+            ]
+        }
+        self.assertEqual(
+            publish.failed_in_group(results, "shfmt-bash-convention"), ["shfmt"]
+        )
+
     def test_a_minor_move_below_one_is_armed(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
         rows = [{"current": "0.24.2", "target": "0.25.0"}]
@@ -563,7 +584,14 @@ class PublishPathTest(unittest.TestCase):
                         "targetCooldown": 3,
                         "verification": "ok",
                         "edits": [{"path": ".version", "old": "1.0.0", "new": "1.1.0"}],
-                    }
+                    },
+                    {
+                        "tool": "jq-convention",
+                        "bump": "jq",
+                        "group": "jq",
+                        "outcome": "failed",
+                        "detail": "BumpError: registry",
+                    },
                 ],
                 "bumps": [
                     {
@@ -616,6 +644,8 @@ class PublishPathTest(unittest.TestCase):
             by_name = {b["name"]: b for b in saved["bumps"]}
             self.assertEqual(by_name["jq"]["outcome"], "pr-opened")
             self.assertEqual(by_name["jq"]["pr"], 21)
+            self.assertFalse(by_name["jq"]["autoMerge"])
+            self.assertEqual(by_name["jq"]["failedTools"], ["jq-convention"])
             self.assertEqual(by_name["old"]["outcome"], "stale-pr-closed")
             self.assertEqual(by_name["old"]["pr"], 8)
             self.assertEqual(by_name["broken"]["outcome"], "failed")
