@@ -486,6 +486,9 @@ class MajorSplitTest(unittest.TestCase):
         "z": ("0.4.0", "0.5.0"),
     }
 
+    def setUp(self) -> None:
+        self.flags: dict[str, dict[str, Any]] = {}
+
     def run_group(
         self,
         names: list[str],
@@ -493,7 +496,6 @@ class MajorSplitTest(unittest.TestCase):
         taken: tuple[str, ...] = (),
         stale: dict[str, list[dict[str, Any]]] | None = None,
         sources: dict[str, Any] | None = None,
-        flags: dict[str, dict[str, Any]] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         tools = {
             n: {"class": "third-party", "file": "f", "source": (sources or {}).get(n)}
@@ -508,7 +510,7 @@ class MajorSplitTest(unittest.TestCase):
                 row["current"], row["outcome"] = "1.0.0", "current"
                 return None
             row["current"], row["target"] = move
-            row.update((flags or {}).get(row["tool"], {}))
+            row.update(self.flags.get(row["tool"], {}))
             return [
                 pins.PinEdit(
                     pins.YqLinePin(Path("f"), row["tool"]), move[0], move[1], 1
@@ -564,18 +566,15 @@ class MajorSplitTest(unittest.TestCase):
         }
         for reason, (move, flag) in reasons.items():
             with self.subTest(reason=reason):
+                self.flags = {"a": flag, "c": flag}
                 alone, _ = self.run_group(
-                    ["a", "b"],
-                    {"a": move, "b": self.MOVES["b"]},
-                    sources=sources,
-                    flags={"a": flag},
+                    ["a", "b"], {"a": move, "b": self.MOVES["b"]}, sources=sources
                 )
                 self.assertIn("a", {b["name"] for b in alone})
                 bumps, rows = self.run_group(
                     ["a", "c", "b"],
                     {"a": move, "c": move, "b": self.MOVES["b"]},
                     sources=sources,
-                    flags={"a": flag, "c": flag},
                 )
                 self.assertEqual([b["name"] for b in bumps], ["g"])
                 self.assertEqual({r["bump"] for r in rows}, {"g"})
