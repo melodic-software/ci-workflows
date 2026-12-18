@@ -53,6 +53,20 @@ export function escapeHtmlAngles(text: string): string {
   return text.replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+/**
+ * Strip invisible characters, normalize dashes and redact tokens, then escape
+ * `&`, `<`, `>`, backslash, backtick and tilde so the text adds no HTML,
+ * entity, code span or fence. Other markdown still renders and mentions stay
+ * live, so pass the result through sanitizeInlineText or sanitizeMultilineText.
+ */
+export function escapePlainText(text: string): string {
+  return redactSensitiveTokens(normalizeEmDashes(stripBiDiControlChars(text)))
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll(/[\\`~]/gu, "\\$&");
+}
+
 /** Remove HTML comments from markdown text before section/header parsing. */
 export function stripHtmlComments(text: string): string {
   return text.replaceAll(/<!--[\s\S]*?-->/g, "");

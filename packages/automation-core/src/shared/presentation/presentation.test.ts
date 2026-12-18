@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   containsNegatedClosingKeyword,
   escapeHtmlAngles,
+  escapePlainText,
   escapeMarkdownTableCell,
   extractClosingIssueNumbers,
   formatFrontierStepSummary,
@@ -47,6 +48,18 @@ test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and tabl
   );
   assert.equal(neutralizeHtmlComments("<!-- x -->"), "&lt;!-- x --&gt;");
   assert.equal(escapeHtmlAngles("<script>"), "&lt;script&gt;");
+  assert.equal(
+    escapePlainText("a\u200b & <b> \\ `c` ~~~ \u2014 d"),
+    "a &amp; &lt;b&gt; \\\\ \\`c\\` \\~\\~\\~ - d",
+  );
+  assert.equal(
+    escapePlainText("Bearer abc~def\u200bghijklmnopqrstu"),
+    "Bearer [REDACTED]",
+  );
+  assert.equal(
+    escapePlainText("Bearer ab\u2014cd~efghijklmnop"),
+    "Bearer [REDACTED]",
+  );
 
   const inline = sanitizeInlineText(dirty);
   assert.ok(inline.includes("@\u200Balice"));
