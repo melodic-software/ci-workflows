@@ -319,9 +319,8 @@ export async function applyWorkTriage({
       out.investigationChainAllowed !== "true"
         ? out.investigationCommand
         : "";
-    const nextAction = needsHuman
-      ? "hold-human"
-      : out.investigationChainAllowed === "true"
+    const nextAction =
+      out.investigationChainAllowed === "true"
         ? out.investigationCommand === "needs-research"
           ? "research"
           : "explore"

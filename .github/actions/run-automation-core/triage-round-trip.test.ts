@@ -210,6 +210,13 @@ for (const [name, data, env, outcome, nextAction] of [
     "hold-human",
   ],
   [
+    "an escalated item still shows the research that runs",
+    { ...ROUTINE, labels: ["needs-research"], needs_human: true },
+    {},
+    "needs-clarification",
+    "research",
+  ],
+  [
     "an item that is not admitted is held",
     ROUTINE,
     {},
