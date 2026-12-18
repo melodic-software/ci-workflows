@@ -106,17 +106,17 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
-const NON_SAVING_ACTIONS = {
+const ALLOWED_ACTIONS = {
   "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
   "actions/github-script": () => true,
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
-  "actions/cache/save": (_step, caller) =>
-    caller === "$/.github/actions/lychee-offline",
+  "actions/cache/save": (_step, callers) =>
+    callers.join(" > ") === "job > $/.github/actions/lychee-offline",
   "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
 };
 
-function cacheWriters(steps, caller = "job") {
+function cacheWriters(steps, callers = ["job"]) {
   return steps
     .flatMap((step) => step.parallel ?? [step])
     .flatMap((step) => {
@@ -126,54 +126,82 @@ function cacheWriters(steps, caller = "job") {
           readRepo(`${step.uses.slice(2)}/action.yml`),
         );
         return action.runs.using === "composite"
-          ? cacheWriters(action.runs.steps, step.uses)
+          ? cacheWriters(action.runs.steps, [...callers, step.uses])
           : [`${step.uses}: ${action.runs.using} action`];
       }
       const name = step.uses.split("@")[0];
-      return NON_SAVING_ACTIONS[name]?.(step, caller)
+      return Object.hasOwn(ALLOWED_ACTIONS, name) &&
+        ALLOWED_ACTIONS[name](step, callers)
         ? []
-        : [`${caller}: ${step.name ?? step.uses}`];
+        : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
     });
 }
 
 test("the repository-code job saves only lychee's verified asset, before any repository code runs", () => {
-  assert.deepEqual(cacheWriters(job("run-repo-code-checks").steps), []);
-  const order = ids("run-repo-code-checks");
+  const { steps } = job("run-repo-code-checks");
+  assert.deepEqual(cacheWriters(steps), []);
+  const position = (uses) =>
+    steps.findIndex((step) => step.uses === `$/.github/actions/${uses}`);
+  const lychee = position("lychee-offline");
+  assert.ok(lychee >= 0, "the job runs lychee");
   assert.ok(
-    order.indexOf("lychee_offline") < order.indexOf("markdown") &&
-      order.indexOf("lychee_offline") < order.indexOf("static_analysis"),
+    lychee < position("markdownlint") &&
+      lychee < position("check-static-analysis"),
     "lychee saves its asset before markdownlint or static analysis runs",
   );
-  assert.deepEqual(
-    cacheWriters([{ uses: "$/.github/actions/actionlint" }]),
-    [
-      "$/.github/actions/actionlint: Save actionlint release asset",
-      "$/.github/actions/actionlint: Save ShellCheck release asset",
-    ],
-    "the check would notice a composite that saves",
-  );
+  const saves = cacheWriters([{ uses: "$/.github/actions/actionlint" }]);
+  assert.ok(saves.length > 0, "the check would notice a composite that saves");
+  for (const save of saves) {
+    assert.match(save, /^\$\/\.github\/actions\/actionlint: /u);
+  }
   assert.deepEqual(
     cacheWriters([
       { name: "a", uses: "actions/cache@v5" },
       { name: "b", uses: "./local" },
       { name: "c", uses: "actions/setup-node@v6" },
+      { name: "d", uses: "actions/checkout@v7", with: {} },
+      { name: "e", uses: "astral-sh/setup-uv@v7", with: {} },
+      { name: "f", uses: "actions/cache/save@v5" },
     ]),
-    ["job: a", "job: b", "job: c"],
-    "the check would notice an action it doesn't know",
+    ["job: a", "job: b", "job: c", "job: d", "job: e", "job: f"],
+    "the check would notice an action it doesn't allow",
   );
 });
 
-test("each job publishes its own trace span", () => {
-  const stages = ["run-checks", "run-repo-code-checks"].map((name) => {
+test("each job publishes its own trace span and telemetry artifact", () => {
+  const published = ["run-checks", "run-repo-code-checks"].map((name) => {
     const { steps } = job(name);
-    const trace = steps.find((step) => step.id === "trace").with.stage;
-    const published = /"stage":"([a-z-]+)"/u.exec(
-      steps.find((step) => step.id === "emit-telemetry").with["options-json"],
-    )?.[1];
-    assert.equal(published, trace, name);
-    return trace;
+    const options = steps.find((step) => step.id === "emit-telemetry").with[
+      "options-json"
+    ];
+    const field = (key) =>
+      new RegExp(`"${key}":"([a-z-]+)"`, "u").exec(options)?.[1];
+    assert.equal(
+      field("stage"),
+      steps.find((step) => step.id === "trace").with.stage,
+      name,
+    );
+    return {
+      stage: field("stage"),
+      task: field("task-name"),
+      artifact: /'(automation-otel-[a-z-]+)\{0\}/u.exec(options)?.[1],
+      stem: /'(checks-[a-z-]*)\{0\}/u.exec(options)?.[1],
+    };
   });
-  assert.deepEqual(stages, ["checks", "checks-repo-code"]);
+  assert.deepEqual(published, [
+    {
+      stage: "checks",
+      task: "run-checks",
+      artifact: "automation-otel-checks-",
+      stem: "checks-",
+    },
+    {
+      stage: "checks-repo-code",
+      task: "run-repo-code-checks",
+      artifact: "automation-otel-checks-repo-code-",
+      stem: "checks-repo-code-",
+    },
+  ]);
 });
 
 test("run-checks runs its own checks after the parallel group and the policy checks", () => {
