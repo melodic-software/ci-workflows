@@ -106,30 +106,62 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
-function savesCache(uses, inputs, seen = new Set()) {
-  if (!uses?.startsWith("$/.github/actions/") || seen.has(uses)) return [];
-  seen.add(uses);
-  const action = parseWorkflow(readRepo(`${uses.slice(2)}/action.yml`));
-  return action.runs.steps.flatMap((step) => {
-    if (step.uses?.startsWith("actions/cache/save@")) {
-      return inputs["save-cache"] === "false" &&
-        /inputs\.save-cache != 'false'/u.test(step.if ?? "")
+function hasTopLevelOr(expression) {
+  let depth = 0;
+  for (const [index, char] of [...expression].entries()) {
+    depth += char === "(" ? 1 : char === ")" ? -1 : 0;
+    if (depth === 0 && expression.startsWith("||", index)) return true;
+  }
+  return false;
+}
+
+const NON_SAVING_ACTIONS = {
+  "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
+  "actions/github-script": () => true,
+  "actions/upload-artifact": () => true,
+  "actions/cache/restore": () => true,
+  "actions/cache/save": (step, inputs) =>
+    inputs["save-cache"] === "false" &&
+    String(step.if).startsWith("inputs.save-cache != 'false' && ") &&
+    !hasTopLevelOr(step.if),
+  "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
+};
+
+function cacheWriters(steps, inputs = {}, caller = "job") {
+  return steps
+    .flatMap((step) => step.parallel ?? [step])
+    .flatMap((step) => {
+      if (step.uses === undefined) return [];
+      if (step.uses.startsWith("$/.github/actions/")) {
+        const action = parseWorkflow(
+          readRepo(`${step.uses.slice(2)}/action.yml`),
+        );
+        return action.runs.using === "composite"
+          ? cacheWriters(action.runs.steps, step.with ?? {}, step.uses)
+          : [`${step.uses}: ${action.runs.using} action`];
+      }
+      const name = step.uses.split("@")[0];
+      return NON_SAVING_ACTIONS[name]?.(step, inputs)
         ? []
-        : [`${uses}: ${step.name}`];
-    }
-    return savesCache(step.uses, step.with ?? {}, seen);
-  });
+        : [`${caller}: ${step.name ?? step.uses}`];
+    });
 }
 
 test("no action the repository-code job calls can save a cache", () => {
-  const saves = job("run-repo-code-checks").steps.flatMap((step) =>
-    savesCache(step.uses, step.with ?? {}),
-  );
-  assert.deepEqual(saves, []);
+  assert.deepEqual(cacheWriters(job("run-repo-code-checks").steps), []);
   assert.deepEqual(
-    savesCache("$/.github/actions/lychee-offline", {}),
+    cacheWriters([{ uses: "$/.github/actions/lychee-offline" }]),
     ["$/.github/actions/lychee-offline: Save lychee release asset"],
     "the check would notice a composite that saves",
+  );
+  assert.deepEqual(
+    cacheWriters([
+      { name: "a", uses: "actions/cache@v5" },
+      { name: "b", uses: "./local" },
+      { name: "c", uses: "actions/setup-node@v6" },
+    ]),
+    ["job: a", "job: b", "job: c"],
+    "the check would notice an action it doesn't know",
   );
 });
 
