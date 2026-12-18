@@ -154,18 +154,17 @@ test("every shared-installer consumer caches its verified release asset", () => 
         "!startsWith(github.event_name, 'pull_request') && " +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
+      const localRestoreIf = `${restoreGate} && steps.${localId}.outputs.hit != 'true'`;
       const missed = `steps.${restore.id}.outputs.cache-hit != 'true'`;
       const baseSaveIf = `${restoreGate} && ${missed}`;
-      const localSaveIf = `${restoreGate} && steps.${localId}.outputs.hit != 'true' && ${missed}`;
+      const localSaveIf = `${localRestoreIf} && ${missed}`;
       assert.ok(
         save.if === baseSaveIf || save.if === localSaveIf,
         `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
       );
       assert.equal(
         restore.if,
-        save.if === localSaveIf
-          ? `${restoreGate} && steps.${localId}.outputs.hit != 'true'`
-          : restoreGate,
+        save.if === localSaveIf ? localRestoreIf : restoreGate,
         `${dir}: restore only on the default branch, and only without a local binary`,
       );
     });
