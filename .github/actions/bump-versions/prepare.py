@@ -45,6 +45,11 @@ TOOL_ERRORS: tuple[type[Exception], ...] = (
 Ready = tuple[dict[str, Any], dict[str, Any], list[PinEdit]]
 
 
+def release(item: Ready) -> tuple[str, str]:
+    row, tool, _ = item
+    return json.dumps(tool.get("source"), sort_keys=True), row["target"]
+
+
 @dataclass(frozen=True)
 class PrepareHooks:
     """Injectable callouts for unit preparation and stale-PR detection."""
@@ -161,7 +166,7 @@ def prepare_bump(
     alone. So does a security fix (securityBypass), so no other row's wait from the bot's
     commit (tag_cooldown) holds it. A tool whose name is another unit's keeps its place in
     the group rather than share that unit's branch, and tools moving the same source to the
-    same version (a CI pin and its convention mirrors) never split apart.
+    same version (a CI pin and its convention mirrors) stay in the group's bump.
     """
     resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
     list_prs = run.hooks.bot_prs or github_pr.bot_prs
@@ -198,11 +203,6 @@ def prepare_bump(
             )
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
-
-        def release(item: Ready) -> tuple[str, str]:
-            row, tool, _ = item
-            return json.dumps(tool.get("source"), sort_keys=True), row["target"]
-
         shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
         split = [
             i

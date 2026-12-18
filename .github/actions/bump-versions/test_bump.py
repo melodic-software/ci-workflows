@@ -554,18 +554,27 @@ class MajorSplitTest(unittest.TestCase):
     def test_mirrors_stay_together_for_every_split_reason(self) -> None:
         minor = ("1.2.0", "1.3.0")
         reasons = {
-            "manifestChanges": {"manifestChanges": [{"field": "f"}]},
-            "securityBypass": {"securityBypass": True},
+            "major": (self.MOVES["a"], {}),
+            "manifestChanges": (minor, {"manifestChanges": [{"field": "f"}]}),
+            "securityBypass": (minor, {"securityBypass": True}),
         }
-        for reason, flag in reasons.items():
+        sources = {
+            "a": {"type": "github-release", "repo": "o/a"},
+            "c": {"repo": "o/a", "type": "github-release"},
+        }
+        for reason, (move, flag) in reasons.items():
             with self.subTest(reason=reason):
                 alone, _ = self.run_group(
-                    ["a", "b"], {"a": minor, "b": ("1.2.0", "1.2.1")}, flags={"a": flag}
+                    ["a", "b"],
+                    {"a": move, "b": self.MOVES["b"]},
+                    sources=sources,
+                    flags={"a": flag},
                 )
                 self.assertIn("a", {b["name"] for b in alone})
                 bumps, rows = self.run_group(
                     ["a", "c", "b"],
-                    {"a": minor, "c": minor, "b": ("1.2.0", "1.2.1")},
+                    {"a": move, "c": move, "b": self.MOVES["b"]},
+                    sources=sources,
                     flags={"a": flag, "c": flag},
                 )
                 self.assertEqual([b["name"] for b in bumps], ["g"])
