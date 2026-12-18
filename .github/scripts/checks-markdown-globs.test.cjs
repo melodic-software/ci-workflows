@@ -194,6 +194,15 @@ test("the repository-code job saves only lychee's verified asset, before any rep
   for (const entry of nested) {
     assert.match(entry, /^\$\/\.github\/actions\/lychee-offline: /u);
   }
+  assert.equal(
+    ALLOWED_ACTIONS["actions/cache/save"]({}, [
+      "job",
+      "$/.github/actions/lychee-offline",
+      "$/.github/actions/markdownlint",
+    ]),
+    false,
+    "cache/save must sit directly inside lychee-offline",
+  );
   assert.deepEqual(
     disallowedActions([
       { name: "a", uses: "actions/cache@v5" },
