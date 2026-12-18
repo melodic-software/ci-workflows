@@ -12,11 +12,12 @@ const CACHE_USES = /^actions\/cache(?:\/(restore|save))?@/u;
 
 function cacheSteps() {
   const found = [];
-  for (const dir of fs.readdirSync(ACTIONS_DIR)) {
-    const file = path.join(ACTIONS_DIR, dir, "action.yml");
-    if (!fs.existsSync(file)) {
+  for (const entry of fs.readdirSync(ACTIONS_DIR, { recursive: true })) {
+    if (path.basename(entry) !== "action.yml") {
       continue;
     }
+    const dir = path.dirname(entry);
+    const file = path.join(ACTIONS_DIR, entry);
     const action = parseWorkflow(fs.readFileSync(file, "utf8"));
     for (const step of action.runs?.steps ?? []) {
       const match = CACHE_USES.exec(String(step.uses ?? ""));
