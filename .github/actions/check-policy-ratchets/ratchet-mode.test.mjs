@@ -131,9 +131,12 @@ test("the shipped-defaults floor under a base .github/automation.json takes that
   );
 });
 
-test("a head that adds .github/automation.json in advisory mode is held to the floor's auto mode", () => {
+test("the shipped-defaults floor keeps the base's auto mode when the head sets advisory", () => {
   withRepo(
-    { "src/a.mjs": ONE_PARAM },
+    {
+      ".github/automation.json": automationJson({ ratchets: { maxParams: 9 } }),
+      "src/a.mjs": ONE_PARAM,
+    },
     {
       ".github/automation.json": automationJson({
         ratchets: { maxParams: 9, mode: "advisory" },
