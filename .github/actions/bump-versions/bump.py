@@ -70,7 +70,7 @@ from policy import (
 from prepare import run_hooks
 from publish import branch_tip, checked_out_default_branch, update_ref
 from resolve import date_tags, list_releases, planned_edits, release_url
-from runtime import BumpError, RateLimited, RunContext, parse_version
+from runtime import BumpError, RateLimitedError, RunContext, parse_version
 from sources.base import Release
 from verify import (
     Verifier,
@@ -88,7 +88,7 @@ __all__ = [
     "STANDARDS_DEPENDABOT_POLICY",
     "TARGETS_MARKER",
     "BumpError",
-    "RateLimited",
+    "RateLimitedError",
     "Release",
     "Verifier",
     "apply_case",

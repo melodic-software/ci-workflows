@@ -270,6 +270,21 @@ def publish_bump(
     arm_fn(bump, rows, pub.repo, commit)
 
 
+def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
+    """The tools that failed this run in any policy group bump name's rows came from.
+
+    A split bump is named after its tool, but its row keeps the group it was resolved in. Rows
+    of a bump that failed to publish earlier in the run count as failed too.
+    """
+    rows = results["tools"]
+    groups = {name} | {r.get("group", name) for r in rows if r.get("bump") == name}
+    return sorted(
+        r["tool"]
+        for r in rows
+        if r.get("outcome") == "failed" and r.get("group", r.get("bump")) in groups
+    )
+
+
 def run_publish(
     args: argparse.Namespace,
     *,
@@ -304,6 +319,7 @@ def run_publish(
             for r in results["tools"]
             if r.get("bump") == bump["name"] and r.get("outcome") == "prepared"
         ]
+        bump["failedTools"] = failed_in_group(results, bump["name"])
         try:
             if bump["outcome"] == "stale-pr":
                 do_close(bump, repo, args.app_slug)

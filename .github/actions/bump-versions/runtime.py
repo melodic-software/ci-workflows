@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-VERSION_RE = re.compile(r"^(\d+(?:\.\d+)*)(?:\+\d+)?$")
+VERSION_RE = re.compile(r"([0-9]+(?:\.[0-9]+)*)(?:\+[0-9]+)?")
 HEX = {"sha256": 64, "sha512": 128}
 CURL_OPTIONS = [
     *["--connect-timeout", "10", "--max-time", "300"],
@@ -32,7 +32,7 @@ class BumpError(Exception):
     """A tool's bump cannot proceed; recorded as that tool's failed outcome."""
 
 
-class RateLimited(Exception):
+class RateLimitedError(Exception):
     """GitHub or the winget CDN kept rate-limiting past the run's retries or wait budget; the
     tool is deferred, not failed."""
 
@@ -56,11 +56,12 @@ class RunContext:
 
 
 def parse_version(text: str) -> tuple[int, ...] | None:
-    """Numeric dotted version, or None for anything else (prereleases included).
+    """Numeric dotted version in ASCII digits, or None for anything else (prereleases, and any
+    text or newline after the version, included).
 
     A numeric build suffix (Temurin's `25.0.5+8`) is accepted and, as in SemVer, ignored for order.
     """
-    match = VERSION_RE.match(text)
+    match = VERSION_RE.fullmatch(text)
     return tuple(int(p) for p in match.group(1).split(".")) if match else None
 
 
@@ -90,7 +91,7 @@ def nupkg_hash_matches(data: bytes, package_hash: str, algo: str) -> bool:
 def run_raw(
     args: list[str], *, env: dict[str, str] | None = None, input_text: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    return subprocess.run(  # noqa: S603 -- argv comes from fixed tool names and policy/registry values passed as separate arguments
         args,
         check=False,
         capture_output=True,
@@ -117,7 +118,9 @@ def gh_json(path: str, ctx: RunContext | None = None) -> Any:
     return json.loads(run(["gh", "api", path]))
 
 
-def gh_response(path: str, ctx: RunContext | None = None) -> tuple[int, dict[str, str], str]:
+def gh_response(
+    path: str, ctx: RunContext | None = None
+) -> tuple[int, dict[str, str], str]:
     """One REST read with its status and lower-cased headers, error statuses included."""
     if ctx is not None:
         ctx.api_calls["rest"] += 1
@@ -131,7 +134,8 @@ def gh_response(path: str, ctx: RunContext | None = None) -> tuple[int, dict[str
             f"gh api {path} failed ({proc.returncode}): {proc.stderr.strip()[-400:]}"
         )
     headers = {
-        k.strip().lower(): v.strip() for k, _, v in (ln.partition(":") for ln in lines[1:])
+        k.strip().lower(): v.strip()
+        for k, _, v in (ln.partition(":") for ln in lines[1:])
     }
     return int(found[1]), headers, body
 

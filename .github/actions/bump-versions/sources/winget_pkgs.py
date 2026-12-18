@@ -23,7 +23,7 @@ from runtime import (
     GITHUB_COMMITTER,
     UNDATED,
     BumpError,
-    RateLimited,
+    RateLimitedError,
     RunContext,
     failure_text,
     parse_date,
@@ -115,14 +115,14 @@ def winget_rest(path: str, ctx: RunContext) -> Any:
     """A winget-pkgs REST read, serial and WINGET_SPACING apart, retried after a rate limit.
 
     The commits endpoint on that repository is git-backed and costly. A rate
-    limit that outlasts RATE_LIMIT_RETRIES or the run's RATE_LIMIT_BUDGET raises RateLimited,
+    limit that outlasts RATE_LIMIT_RETRIES or the run's RATE_LIMIT_BUDGET raises RateLimitedError,
     and every later read in the run raises it too without sending a request.
     """
     throttle = _state(ctx).throttle
     attempt = 0
     while True:
         if throttle.deferred:
-            raise RateLimited(throttle.deferred)
+            raise RateLimitedError(throttle.deferred)
         time.sleep(max(0.0, throttle.last + WINGET_SPACING - time.monotonic()))
         status, headers, body = runtime.gh_response(path, ctx=ctx)
         throttle.last = time.monotonic()
@@ -145,7 +145,7 @@ def winget_rest(path: str, ctx: RunContext) -> Any:
                 f" {RATE_LIMIT_BUDGET:.0f}s wait budget; deferred to the next run"
             )
             print(json.dumps({**event, "deferred": True}), file=sys.stderr, flush=True)
-            raise RateLimited(throttle.deferred)
+            raise RateLimitedError(throttle.deferred)
         print(json.dumps(event), file=sys.stderr, flush=True)
         throttle.waited += wait
         time.sleep(wait)
@@ -287,7 +287,7 @@ def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]
     defers the tool and every later winget read in the run."""
     state = _state(ctx)
     if state.throttle.deferred:
-        raise RateLimited(state.throttle.deferred)
+        raise RateLimitedError(state.throttle.deferred)
     key = (package, version)
     if key in state.manifests:
         return state.manifests[key]
@@ -311,7 +311,7 @@ def load_manifest(package: str, version: str, ctx: RunContext) -> dict[str, Any]
             file=sys.stderr,
             flush=True,
         )
-        raise RateLimited(state.throttle.deferred) from exc
+        raise RateLimitedError(state.throttle.deferred) from exc
     got = hashlib.sha256(data).hexdigest()
     if got != sha:
         raise BumpError(

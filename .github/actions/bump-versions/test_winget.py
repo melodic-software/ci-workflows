@@ -608,7 +608,7 @@ class WingetRateLimitTest(WingetCase):
                 runtime, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
             ) as gh,
             contextlib.redirect_stderr(err),
-            self.assertRaisesRegex(bump.RateLimited, "HTTP 429"),
+            self.assertRaisesRegex(bump.RateLimitedError, "HTTP 429"),
         ):
             winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertEqual(gh.call_count, 3, "the first request and two retries")
@@ -623,10 +623,10 @@ class WingetRateLimitTest(WingetCase):
             ) as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            with self.assertRaises(bump.RateLimited):
+            with self.assertRaises(bump.RateLimitedError):
                 winget_pkgs.winget_rest(COMMITS, self.ctx)
             sent = gh.call_count
-            with self.assertRaises(bump.RateLimited):
+            with self.assertRaises(bump.RateLimitedError):
                 winget_pkgs.winget_rest(COMMITS.replace("1.8.2", "1.8.1"), self.ctx)
         self.assertEqual(gh.call_count, sent)
 
@@ -636,7 +636,7 @@ class WingetRateLimitTest(WingetCase):
                 runtime, "run_raw", side_effect=throttled(SECONDARY_LIMIT)
             ),
             contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaises(bump.RateLimited),
+            self.assertRaises(bump.RateLimitedError),
         ):
             winget_pkgs.winget_rest(COMMITS, self.ctx)
         fresh = runtime.RunContext()
@@ -650,7 +650,7 @@ class WingetRateLimitTest(WingetCase):
         with (
             mock.patch.object(runtime, "run_raw", side_effect=throttled(limited)) as gh,
             contextlib.redirect_stderr(io.StringIO()),
-            self.assertRaises(bump.RateLimited),
+            self.assertRaises(bump.RateLimitedError),
         ):
             winget_pkgs.winget_rest(COMMITS, self.ctx)
         self.assertEqual(gh.call_count, 1)
@@ -688,11 +688,11 @@ class WingetRateLimitTest(WingetCase):
             mock.patch.object(runtime, "run_raw") as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            with self.assertRaisesRegex(bump.RateLimited, "HTTP 429"):
+            with self.assertRaisesRegex(bump.RateLimitedError, "HTTP 429"):
                 bump.Verifier(
                     {"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx
                 ).registry()
-            with self.assertRaises(bump.RateLimited):
+            with self.assertRaises(bump.RateLimitedError):
                 winget_pkgs.winget_rest(COMMITS, self.ctx)
         gh.assert_not_called()
 
@@ -779,7 +779,14 @@ class ChangedManifestTest(unittest.TestCase):
 
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         names = ["w/jqlang.jq", "w/MikeFarah.yq"]
-        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+        tools = {
+            n: {
+                "class": "third-party",
+                "file": "f",
+                "source": {"type": "winget-pkgs", "package": n.removeprefix("w/")},
+            }
+            for n in names
+        }
 
         def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
             row["current"], row["target"] = "1.8.1", "1.8.2"
