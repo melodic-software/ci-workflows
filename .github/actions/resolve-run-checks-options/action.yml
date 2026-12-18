@@ -24,8 +24,11 @@ outputs:
     description: Compact JSON options object forwarded to `shellcheck`.
     value: ${{ steps.resolve.outputs.shellcheck-options-json }}
   needs-standards:
-    description: '`true` when at least one enabled check reads standards configuration.'
+    description: '`true` when at least one enabled check in the `run-checks` job reads standards configuration.'
     value: ${{ steps.resolve.outputs.needs-standards }}
+  repo-code-needs-standards:
+    description: '`true` when at least one enabled check in the `run-repo-code-checks` job reads standards configuration.'
+    value: ${{ steps.resolve.outputs.repo-code-needs-standards }}
   comment-lint:
     description: Effective boolean toggle (`true` or `false`) for `check-comment-lint`.
     value: ${{ steps.resolve.outputs.comment-lint }}
@@ -179,9 +182,12 @@ outputs:
   tombi-mode:
     description: Effective enforcement mode for `tombi`.
     value: ${{ steps.resolve.outputs.tombi-mode }}
-  static-analysis-options-json:
-    description: Compact JSON options object forwarded to `check-static-analysis`.
-    value: ${{ steps.resolve.outputs.static-analysis-options-json }}
+  osv-scanner-options-json:
+    description: Compact JSON options object forwarded to `check-static-analysis` for the dependency scan.
+    value: ${{ steps.resolve.outputs.osv-scanner-options-json }}
+  repo-code-static-analysis-options-json:
+    description: Compact JSON options object forwarded to `check-static-analysis` for the tools that run repository code.
+    value: ${{ steps.resolve.outputs.repo-code-static-analysis-options-json }}
 
 runs:
   using: composite

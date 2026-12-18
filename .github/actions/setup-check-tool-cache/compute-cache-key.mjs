@@ -55,24 +55,6 @@ function readActionInputDefault(filePath, inputName) {
 }
 
 /**
- * Extract a pinned constant `const <CONST_NAME> = "<value>"` from a JS/MJS file.
- * @param {string} filePath
- * @param {string} constName
- * @returns {string}
- */
-function readPinnedJsConstant(filePath, constName) {
-  const source = fs.readFileSync(filePath, "utf8");
-  const match = new RegExp(
-    `\\bconst\\s+${constName}\\s*=\\s*["']([^"']+)["']`,
-    "u",
-  ).exec(source);
-  if (!match) {
-    throw new Error(`Missing pinned constant '${constName}' in ${filePath}`);
-  }
-  return match[1].trim();
-}
-
-/**
  * Collect the sorted, deterministic tool pin manifest from `repoRoot`.
  * @param {string} [repoRoot]
  * @returns {Record<string, string>}
@@ -99,10 +81,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     "actionlint.shellcheck-sha256": readActionInputDefault(
       path.join(actionsDir, "actionlint", "action.yml"),
       "shellcheck-sha256",
-    ),
-    "biome.version": readPinnedJsConstant(
-      path.join(actionsDir, "check-static-analysis", "tools", "biome.mjs"),
-      "PINNED_BIOME_VERSION",
     ),
     "check-comment-lint.python-version": readActionInputDefault(
       path.join(actionsDir, "check-comment-lint", "action.yml"),
@@ -132,35 +110,11 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       path.join(actionsDir, "gitleaks", "action.yml"),
       "sha256",
     ),
-    "knip.version": readPinnedJsConstant(
-      path.join(actionsDir, "check-static-analysis", "tools", "knip.mjs"),
-      "PINNED_KNIP_VERSION",
-    ),
-    "lychee-offline.version": readActionInputDefault(
-      path.join(actionsDir, "lychee-offline", "action.yml"),
-      "version",
-    ),
-    "lychee-offline.sha256": readActionInputDefault(
-      path.join(actionsDir, "lychee-offline", "action.yml"),
-      "sha256",
-    ),
-    "markdownlint.version": readActionInputDefault(
-      path.join(actionsDir, "markdownlint", "action.yml"),
-      "version",
-    ),
-    "markdownlint.node-version": readActionInputDefault(
-      path.join(actionsDir, "markdownlint", "action.yml"),
-      "node-version",
-    ),
     "osv-scanner.version": String(osvPin.version ?? ""),
     "osv-scanner.binary.sha256": String(osvPin.binary?.sha256 ?? ""),
     "osv-scanner.provenance.sha256": String(osvPin.provenance?.sha256 ?? ""),
     "osv-scanner.verifier.version": String(osvPin.verifier?.version ?? ""),
     "osv-scanner.verifier.sha256": String(osvPin.verifier?.sha256 ?? ""),
-    "ruff.version": readPinnedJsConstant(
-      path.join(actionsDir, "check-static-analysis", "tools", "ruff.mjs"),
-      "PINNED_RUFF_VERSION",
-    ),
     "shellcheck.version": readActionInputDefault(
       path.join(actionsDir, "shellcheck", "action.yml"),
       "version",
@@ -176,10 +130,6 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     "typos.sha256": readActionInputDefault(
       path.join(actionsDir, "typos", "action.yml"),
       "sha256",
-    ),
-    "vulture.version": readPinnedJsConstant(
-      path.join(actionsDir, "check-static-analysis", "tools", "vulture.mjs"),
-      "PINNED_VULTURE_VERSION",
     ),
   };
 

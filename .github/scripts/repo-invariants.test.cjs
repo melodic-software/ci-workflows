@@ -154,22 +154,79 @@ test("fixtures/ holds only contract test fixtures, never standards policy mirror
   }
 });
 
-test("run-checks.yml consolidates checks into a single job of composite steps", () => {
+test("run-checks.yml runs its checks in two jobs of composite steps", () => {
   const checksDoc = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
   );
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
-    ["run-checks"],
-    "run-checks.yml must consolidate all checks into one run-checks job",
+    ["run-checks", "run-repo-code-checks"],
+    "run-checks.yml keeps checks that run repository code in their own job",
   );
 });
 
+const STANDARDS_GATES = {
+  "run-checks": "needs-standards",
+  "run-repo-code-checks": "repo-code-needs-standards",
+};
+
+const REPO_CODE_STANDARDS_READERS = new Set([
+  "markdown",
+  "lychee-offline",
+  "biome",
+  "ruff",
+  "golangci",
+  "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+]);
+
 test("run-checks.yml downloads standards before every check that reads it", async () => {
-  const { steps } = parseWorkflow(
+  const { jobs } = parseWorkflow(
     fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
-  ).jobs["run-checks"];
+  );
+  const { STANDARDS_READING_CHECKS } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
+    ).href
+  );
+  const ownDownloads = {};
+  let preWarmed = 0;
+  for (const [job, gateOutput] of Object.entries(STANDARDS_GATES)) {
+    const found = standardsReaders(jobs[job].steps, gateOutput);
+    ownDownloads[job] = found.ownDownload;
+    preWarmed += found.needPreWarm.length;
+    for (const { name, if: condition } of found.needPreWarm) {
+      const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(
+        condition ?? "",
+      );
+      assert.ok(match, `${name} names no resolved option in its condition`);
+      const [, optionName] = match;
+      assert.ok(
+        STANDARDS_READING_CHECKS.includes(optionName),
+        `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
+      );
+      assert.equal(
+        REPO_CODE_STANDARDS_READERS.has(optionName),
+        job === "run-repo-code-checks",
+        `${name} (${optionName}) must be pre-warmed by its own job's gate`,
+      );
+    }
+  }
+  assert.deepEqual(
+    ownDownloads,
+    {
+      "run-checks": ["max_file_lines", "osv_scanner"],
+      "run-repo-code-checks": ["static_analysis"],
+    },
+    "checks that start their own download are found",
+  );
+  assert.ok(preWarmed >= 7, "the checks that read standards are found");
+});
+
+function standardsReaders(steps, gateOutput) {
   const downloadAt = steps.findIndex(
     (s) => s.uses === "$/.github/actions/download-standards",
   );
@@ -188,45 +245,24 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
     downloadsItself(step) ||
     actionTexts(step).some((text) => text.includes("/download-standards/"));
   const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
+  assert.notEqual(downloadAt, -1);
   assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
   const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
-  assert.deepEqual(
-    readers.filter(downloadsItself).map((step) => step.id),
-    ["max_file_lines", "static_analysis"],
-    "checks that start their own download are found",
-  );
   const gate = steps.find((s) => s.id === "opts");
   assert.ok(gate, "the resolve-run-checks-options step exists");
   assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
-  assert.match(
+  assert.equal(
     steps[downloadAt].if,
-    /^\$\{\{ steps\.opts\.outputs\.needs-standards == 'true' \}\}$/u,
+    `\${{ steps.opts.outputs.${gateOutput} == 'true' }}`,
   );
   assert.ok(steps.indexOf(gate) < downloadAt);
-  const { STANDARDS_READING_CHECKS } = await import(
-    pathToFileURL(
-      path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
-    ).href
-  );
-  const needPreWarm = readers.filter((step) => !downloadsItself(step));
-  assert.ok(
-    needPreWarm.length >= 7,
-    "the checks that read standards are found",
-  );
-  for (const { name, if: condition } of needPreWarm) {
-    const match = /\bsteps\.opts\.outputs\.([a-z-]+) == 'true' &&/u.exec(
-      condition ?? "",
-    );
-    assert.ok(match, `${name} names no resolved option in its condition`);
-    const [, optionName] = match;
-    assert.ok(
-      STANDARDS_READING_CHECKS.includes(optionName),
-      `${name} (${optionName}) must be tracked by STANDARDS_READING_CHECKS`,
-    );
-  }
-});
+  return {
+    ownDownload: readers.filter(downloadsItself).map((step) => step.id),
+    needPreWarm: readers.filter((step) => !downloadsItself(step)),
+  };
+}
 
-test("run-checks.yml pre-warms standards exactly when a check that reads it is on", async () => {
+test("run-checks.yml pre-warms standards in each job exactly when a check of that job that reads it is on", async () => {
   const { resolveRunChecksOptions, STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(
       path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
@@ -240,17 +276,34 @@ test("run-checks.yml pre-warms standards exactly when a check that reads it is o
   const needed = (on) => {
     const opts = { ...allOff };
     for (const name of on) opts[name] = true;
-    return resolveRunChecksOptions({
+    const out = resolveRunChecksOptions({
       rootDir: dir,
       optionsJson: JSON.stringify(opts),
-    })["needs-standards"];
+    });
+    return Object.fromEntries(
+      Object.entries(STANDARDS_GATES).map(([job, gate]) => [job, out[gate]]),
+    );
   };
   try {
-    assert.equal(needed(new Set()), "false");
+    assert.deepEqual(needed(new Set()), {
+      "run-checks": "false",
+      "run-repo-code-checks": "false",
+    });
     for (const name of STANDARDS_READING_CHECKS) {
-      assert.equal(needed(new Set([name])), "true", name);
+      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(name);
+      assert.deepEqual(
+        needed(new Set([name])),
+        {
+          "run-checks": String(!inRepoCodeJob),
+          "run-repo-code-checks": String(inRepoCodeJob),
+        },
+        name,
+      );
     }
-    assert.equal(needed(new Set(STANDARDS_READING_CHECKS)), "true");
+    assert.deepEqual(needed(new Set(STANDARDS_READING_CHECKS)), {
+      "run-checks": "true",
+      "run-repo-code-checks": "true",
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -376,24 +429,51 @@ test("run-checks.yml wires all 11 static-analysis tools with automation.json abs
   const doc = parseWorkflow(raw);
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.default, "{}");
-  const steps = doc.jobs["run-checks"].steps;
-  const opts = steps.find((step) => step.id === "opts");
-  assert.ok(opts, "opts step must exist");
-  assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
-  const sa = steps.find((step) => step.id === "static_analysis");
-  assert.ok(sa, "static_analysis step must exist");
-  assert.equal(
-    sa.with["options-json"],
-    `\${{ steps.opts.outputs.static-analysis-options-json }}`,
-  );
-  assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
-  assert.equal(
-    sa.env.DETECT_RESULTS,
-    `\${{ steps.detect.outputs.results || '{}' }}`,
-  );
-  const stage = steps.find((step) => step.id === "stage-outcome");
-  for (const key of ["TY", "HADOLINT", "YAMLLINT", "TOMBI"]) {
-    assert.ok(stage.env[key], `stage-outcome env must forward ${key}`);
+  for (const [job, id, output, keys] of [
+    ["run-checks", "osv_scanner", "osv-scanner-options-json", ["OSV_SCANNER"]],
+    [
+      "run-repo-code-checks",
+      "static_analysis",
+      "repo-code-static-analysis-options-json",
+      [
+        "BIOME",
+        "RUFF",
+        "GOLANGCI",
+        "KNIP",
+        "VULTURE",
+        "AST_GREP",
+        "TY",
+        "HADOLINT",
+        "YAMLLINT",
+        "TOMBI",
+      ],
+    ],
+  ]) {
+    const steps = doc.jobs[job].steps;
+    const opts = steps.find((step) => step.id === "opts");
+    assert.ok(opts, `${job}: opts step must exist`);
+    assert.equal(opts.uses, "$/.github/actions/resolve-run-checks-options");
+    const sa = steps.find((step) => step.id === id);
+    assert.ok(sa, `${job}: ${id} step must exist`);
+    assert.equal(sa.uses, "$/.github/actions/check-static-analysis");
+    assert.equal(
+      sa.with["options-json"],
+      `\${{ steps.opts.outputs.${output} }}`,
+    );
+    assert.equal(sa.env.CONFIG_PATH, `\${{ steps.opts.outputs.config-path }}`);
+    assert.equal(
+      sa.env.DETECT_RESULTS,
+      `\${{ steps.detect.outputs.results || '{}' }}`,
+    );
+    const stage = steps.find((step) => step.id === "stage-outcome");
+    for (const key of keys) {
+      const output = `${key.toLowerCase().replaceAll("_", "-")}-outcome`;
+      assert.equal(
+        stage.env[key],
+        `\${{ steps.${id}.outputs.${output} || steps.${id}.outcome }}`,
+        `${job}: stage-outcome env must forward ${key}`,
+      );
+    }
   }
 });
 
