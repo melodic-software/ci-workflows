@@ -146,6 +146,7 @@ async function unblock({
     prompt: outputs["unblock-prompt"] ?? "",
     posts: staged["should-post"],
     label: staged["needs-human-label"],
+    escalationLabel: staged["escalation-label"],
     status: staged["unblock-status"],
     work: [
       agentContext.comments,
@@ -256,27 +257,22 @@ test("without a hold the agent still gets the open review work", async () => {
   );
 });
 
-for (const [name, setup, status, label] of [
-  ["a disabled lane", { enabled: false }, "skipped-disabled", "false"],
-  ["a fork", { fork: true }, "skipped-fork", "false"],
+for (const [name, setup, status, escalationLabel] of [
+  ["a disabled lane", { enabled: false }, "skipped", ""],
+  ["a fork", { fork: true }, "skipped-fork", ""],
   [
     "an attempted head",
     { comments: [roundComment(HEAD, 1)] },
     "already-attempted-head",
-    "false",
+    "",
   ],
   [
     "a used-up round limit",
     { comments: [roundComment(OTHER, 3)] },
     "escalate-max-rounds",
-    "true",
+    "needs-session",
   ],
-  [
-    "a human hold label",
-    { labels: ["needs-human"] },
-    "escalate-max-rounds",
-    "true",
-  ],
+  ["a human hold label", { labels: ["needs-human"] }, "skipped", ""],
 ] as const) {
   test(`another failing check during a hold keeps the rule for ${name}`, async () => {
     const { comments = [], ...rest } = {
@@ -290,7 +286,8 @@ for (const [name, setup, status, label] of [
     });
     assert.equal(result.starts, false);
     assert.equal(result.status, status);
-    assert.equal(result.label, label);
+    assert.equal(result.escalationLabel, escalationLabel);
+    assert.equal(result.label, "false");
   });
 }
 
@@ -324,6 +321,7 @@ test("the lane reads the verdict comment that the review updates", async () => {
     },
     context: { repo: { owner: "acme", repo: "demo" }, payload: {} },
     core: {
+      exportVariable: () => {},
       setOutput: () => {},
       info: () => {},
       warning: () => {},
