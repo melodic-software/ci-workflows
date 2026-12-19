@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import tempfile
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,7 +25,7 @@ import resolve as resolve_mod
 import runtime
 import verify
 from pins import PinEdit
-from runtime import BumpError, RateLimited, RunContext, failure_text, parse_date
+from runtime import BumpError, RateLimitedError, RunContext, failure_text, parse_date
 
 TOOL_ERRORS: tuple[type[Exception], ...] = (
     BumpError,
@@ -42,6 +43,11 @@ TOOL_ERRORS: tuple[type[Exception], ...] = (
 )
 
 Ready = tuple[dict[str, Any], dict[str, Any], list[PinEdit]]
+
+
+def release(item: Ready) -> tuple[str, str]:
+    row, tool, _ = item
+    return json.dumps(tool.get("source"), sort_keys=True), row["target"]
 
 
 @dataclass(frozen=True)
@@ -159,7 +165,8 @@ def prepare_bump(
     group's other moves keep auto-merge and the split one can be reviewed and reverted
     alone. So does a security fix (securityBypass), so no other row's wait from the bot's
     commit (tag_cooldown) holds it. A tool whose name is another unit's keeps its place in
-    the group rather than share that unit's branch.
+    the group rather than share that unit's branch, and tools moving the same source to the
+    same version (a CI pin and its convention mirrors) stay in the group's bump.
     """
     resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
     list_prs = run.hooks.bot_prs or github_pr.bot_prs
@@ -178,6 +185,7 @@ def prepare_bump(
             row: dict[str, Any] = {
                 "tool": name,
                 "bump": unit,
+                "group": unit,
                 "class": tool.get("class"),
                 "file": tool.get("file"),
             }
@@ -185,7 +193,7 @@ def prepare_bump(
                 edits = resolve_fn(row, tool, Path(tmp) / name, res_ctx)
                 if edits is not None:
                     ready.append((row, tool, edits))
-            except RateLimited as exc:
+            except RateLimitedError as exc:
                 row["outcome"], row["detail"] = "deferred", str(exc)
             except TOOL_ERRORS as exc:
                 row["outcome"], row["detail"] = "failed", failure_text(exc)
@@ -195,11 +203,13 @@ def prepare_bump(
             )
             for edit in row.get("edits", []):
                 print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
+        shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
         split = [
             i
             for i in ready
             if grouped
             and i[0]["tool"] not in run.taken
+            and release(i) not in shared
             and (
                 policy_mod.is_major(i[0])
                 or i[0].get("manifestChanges")

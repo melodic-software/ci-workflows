@@ -98,8 +98,8 @@ jobs:
             selector-contract:
               .github/**
               .node-version
-              package.json
-              package-lock.json
+              docs/conventions/ecosystems/**
+              package*.json
               packages/automation-core/**
               schemas/**
             zizmor-fleet:

@@ -5,7 +5,10 @@ description: >-
 
 inputs:
   version:
-    description: Exact ShellCheck version to install.
+    description: >-
+      Exact ShellCheck version to install. The version-bump bot moves it with
+      the rest of the `shellcheck` group in .github/version-bump/policy.yaml;
+      consumers' local ShellCheck pins follow its minor line.
     default: 0.11.0
   sha256:
     description: >-

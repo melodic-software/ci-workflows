@@ -67,6 +67,18 @@ class VersionClassTest(unittest.TestCase):
         self.assertIsNone(bump.parse_version("2.0.0+incompatible"))
         self.assertIsNone(bump.parse_version("25.0.5+8.0.LTS"))
 
+    def test_parse_rejects_text_after_a_version(self) -> None:
+        for text in (
+            "1.23.0; rm -rf x",
+            "1.23.0 extra",
+            "1.23.0\n",
+            "25.0.5+8\n",
+            "\uff11.23.0",
+            "1.\u0662\u0663.0",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(bump.parse_version(text))
+
     def test_classes(self) -> None:
         self.assertEqual(bump.change_class("2.13.2", "2.13.3"), "patch")
         self.assertEqual(bump.change_class("2.13.2", "2.15.0"), "minor")
@@ -135,6 +147,12 @@ class SelectTest(unittest.TestCase):
         sel = bump.select(rels, "1.0.0", POLICY, THIRD, NOW)
         self.assertIsNone(sel.latest)
         self.assertIsNone(sel.chosen)
+
+    def test_a_release_with_text_after_its_version_is_never_chosen(self) -> None:
+        rels = [release("1.26.0\n", 30), release("1.25.1", 30)]
+        sel = bump.select(rels, "1.25.0", POLICY, THIRD, NOW)
+        self.assertEqual(_require(sel.latest).version, "1.25.1")
+        self.assertEqual(_require(sel.chosen).version, "1.25.1")
 
 
 class SumsTest(unittest.TestCase):
@@ -468,14 +486,21 @@ class MajorSplitTest(unittest.TestCase):
         "z": ("0.4.0", "0.5.0"),
     }
 
+    def setUp(self) -> None:
+        self.flags: dict[str, dict[str, Any]] = {}
+
     def run_group(
         self,
         names: list[str],
         moves: dict[str, tuple[str, str] | None],
         taken: tuple[str, ...] = (),
         stale: dict[str, list[dict[str, Any]]] | None = None,
+        sources: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        tools = {n: {"class": "third-party", "file": "f"} for n in names}
+        tools = {
+            n: {"class": "third-party", "file": "f", "source": (sources or {}).get(n)}
+            for n in names
+        }
 
         def resolve(
             row: dict[str, Any], *_: Any, **__: Any
@@ -485,6 +510,7 @@ class MajorSplitTest(unittest.TestCase):
                 row["current"], row["outcome"] = "1.0.0", "current"
                 return None
             row["current"], row["target"] = move
+            row.update(self.flags.get(row["tool"], {}))
             return [
                 pins.PinEdit(
                     pins.YqLinePin(Path("f"), row["tool"]), move[0], move[1], 1
@@ -511,9 +537,58 @@ class MajorSplitTest(unittest.TestCase):
         self.assertEqual(by_name["a"]["branch"], "version-bump/a")
         self.assertEqual(by_name["g"]["branch"], "version-bump/g")
         self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"a": "a", "b": "g"})
+        self.assertEqual({r["tool"]: r["group"] for r in rows}, {"a": "g", "b": "g"})
         self.assertIn("a=2.0.0", by_name["a"]["targets"])
         self.assertNotIn("a=", by_name["g"]["targets"])
         self.assertNotIn("b=", by_name["a"]["targets"])
+
+    def test_tools_moving_to_one_release_are_never_split_apart(self) -> None:
+        for taken in ((), ("a",)):
+            with self.subTest(taken=taken):
+                bumps, rows = self.run_group(
+                    ["a", "c", "b"],
+                    {"a": self.MOVES["a"], "c": self.MOVES["a"], "b": self.MOVES["b"]},
+                    taken,
+                )
+                self.assertEqual([b["name"] for b in bumps], ["g"])
+                self.assertEqual({r["bump"] for r in rows}, {"g"})
+
+    def test_mirrors_stay_together_for_every_split_reason(self) -> None:
+        minor = ("1.2.0", "1.3.0")
+        reasons = {
+            "major": (self.MOVES["a"], {}),
+            "manifestChanges": (minor, {"manifestChanges": [{"field": "f"}]}),
+            "securityBypass": (minor, {"securityBypass": True}),
+        }
+        sources = {
+            "a": {"type": "github-release", "repo": "o/a"},
+            "c": {"repo": "o/a", "type": "github-release"},
+        }
+        for reason, (move, flag) in reasons.items():
+            with self.subTest(reason=reason):
+                self.flags = {"a": flag, "c": flag}
+                alone, _ = self.run_group(
+                    ["a", "b"], {"a": move, "b": self.MOVES["b"]}, sources=sources
+                )
+                self.assertIn("a", {b["name"] for b in alone})
+                bumps, rows = self.run_group(
+                    ["a", "c", "b"],
+                    {"a": move, "c": move, "b": self.MOVES["b"]},
+                    sources=sources,
+                )
+                self.assertEqual([b["name"] for b in bumps], ["g"])
+                self.assertEqual({r["bump"] for r in rows}, {"g"})
+
+    def test_tools_from_different_sources_still_split_at_one_version(self) -> None:
+        bumps, rows = self.run_group(
+            ["a", "c", "b"],
+            {"a": self.MOVES["a"], "c": self.MOVES["a"], "b": self.MOVES["b"]},
+            sources={"a": {"repo": "o/a"}, "c": {"repo": "o/c"}},
+        )
+        self.assertEqual(sorted(b["name"] for b in bumps), ["a", "c", "g"])
+        self.assertEqual(
+            {r["tool"]: r["bump"] for r in rows}, {"a": "a", "c": "c", "b": "g"}
+        )
 
     def test_a_zero_major_minor_counts_as_major(self) -> None:
         bumps, _ = self.run_group(

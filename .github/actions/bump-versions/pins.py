@@ -144,7 +144,15 @@ class RegexPin:
     def splice(self, text: str, edit: PinEdit) -> str:
         if edit.line is None:
             raise BumpError(f"regex pin {self.pattern!r} has no line number")
-        return replace_on_line(text, edit.line, edit.old, edit.new)
+        spliced = replace_on_line(text, edit.line, edit.old, edit.new)
+        found = [
+            m[1] for s in spliced.splitlines() if (m := re.search(self.pattern, s))
+        ]
+        if found != [edit.new]:
+            raise BumpError(
+                f"{edit.new!r} would not read back through {self.pattern!r}"
+            )
+        return spliced
 
 
 @dataclass(frozen=True)

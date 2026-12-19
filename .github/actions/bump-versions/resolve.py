@@ -130,9 +130,17 @@ def planned_edits(
     policy: dict[str, Any],
     ctx: RunContext | None = None,
 ) -> tuple[list[PinEdit], str]:
-    """Planned PinEdits for every scalar the bump rewrites, and the verification note."""
+    """Planned PinEdits for every scalar the bump rewrites, and the verification note.
+
+    Only a plain version (parse_version) is written: a pin or field can sit inside a command,
+    such as a convention's check-cmd, that the bot's pull request then auto-merges.
+    """
     file = Path(tool["file"])
     version = release.version
+    if parse_version(version) is None:
+        raise BumpError(
+            f"release {version!r} is not a plain version; nothing is written"
+        )
     verifier = Verifier(tool, release, work, policy, ctx=ctx)
     verifier.registry()
     targets: list[tuple[Pin, str]] = [
