@@ -106,7 +106,8 @@ test("checks that run repository code have their own job", () => {
 });
 
 const ALLOWED_ACTIONS = {
-  "actions/checkout": (step) => step.with?.["persist-credentials"] === false,
+  "actions/checkout": (step) =>
+    String(step.with?.["persist-credentials"]) === "false",
   "actions/github-script": (_step, callers) =>
     [
       "job > $/.github/actions/detect-changes",
@@ -116,7 +117,8 @@ const ALLOWED_ACTIONS = {
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
     callers.join(" > ") === "job > $/.github/actions/lychee-offline",
-  "astral-sh/setup-uv": (step) => step.with?.["enable-cache"] === false,
+  "astral-sh/setup-uv": (step) =>
+    String(step.with?.["enable-cache"]) === "false",
 };
 
 function disallowedActions(steps, callers = ["job"]) {
@@ -318,7 +320,7 @@ test("each job checks out and sets up Node first, and fails when its checks fail
     );
     assert.equal(
       enforce?.if,
-      "${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}",
+      `\${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}`,
       name,
     );
     assert.match(enforce.run, /exit 1$/u, name);
@@ -335,7 +337,7 @@ test("run-checks keeps the trimmed shared tool cache save gate", () => {
   assert.equal(save.length, 1);
   assert.equal(
     save[0].if,
-    "${{ always() && !cancelled() && steps.tool_cache.outputs.cache-key != '' }}",
+    `\${{ always() && !cancelled() && steps.tool_cache.outputs.cache-key != '' }}`,
   );
 });
 
@@ -431,11 +433,11 @@ test("the dependency scan runs in run-checks and the other static-analysis tools
     checks.jobs[job].steps.find((candidate) => candidate.id === id);
   assert.equal(
     step("run-checks", "osv_scanner").with["options-json"],
-    "${{ steps.opts.outputs.osv-scanner-options-json }}",
+    `\${{ steps.opts.outputs.osv-scanner-options-json }}`,
   );
   assert.equal(
     step("run-repo-code-checks", "static_analysis").with["options-json"],
-    "${{ steps.opts.outputs.repo-code-static-analysis-options-json }}",
+    `\${{ steps.opts.outputs.repo-code-static-analysis-options-json }}`,
   );
 });
 
