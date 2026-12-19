@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   formatGithubOutput,
+  REPO_CODE_CHECKS,
   resolveRunChecksOptions,
   STANDARDS_READING_CHECKS,
 } from "./resolve.ts";
@@ -52,10 +53,24 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out.yamllint, "true");
     assert.equal(out.tombi, "true");
     assert.equal(out["needs-standards"], "true");
+    assert.equal(out["repo-code-needs-standards"], "true");
+
+    const osv = JSON.parse(out["osv-scanner-options-json"] ?? "{}") as Record<
+      string,
+      string
+    >;
+    assert.equal(osv.tools, "osv-scanner");
+    assert.equal(osv["osv-scanner-enabled"], "true");
+    assert.equal(osv["biome-enabled"], undefined);
 
     const sa = JSON.parse(
-      out["static-analysis-options-json"] ?? "{}",
+      out["repo-code-static-analysis-options-json"] ?? "{}",
     ) as Record<string, string>;
+    assert.equal(
+      sa.tools,
+      "biome,ruff,golangci,knip,vulture,ast-grep,ty,hadolint,yamllint,tombi",
+    );
+    assert.equal(sa["osv-scanner-enabled"], undefined);
     assert.equal(sa["ty-enabled"], "true");
     assert.equal(sa["hadolint-enabled"], "true");
     assert.equal(sa["yamllint-enabled"], "true");
@@ -222,7 +237,7 @@ test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () =
   );
 });
 
-test("needs-standards is false when all standards-reading checks are off and true when any one is on", () => {
+test("each job needs standards exactly when one of its standards-reading checks is on", () => {
   withTempRepo({}, (dir) => {
     const allOff: Record<string, boolean> = {};
     for (const check of STANDARDS_READING_CHECKS) {
@@ -233,15 +248,51 @@ test("needs-standards is false when all standards-reading checks are off and tru
       optionsJson: JSON.stringify(allOff),
     });
     assert.equal(none["needs-standards"], "false");
+    assert.equal(none["repo-code-needs-standards"], "false");
 
     for (const check of STANDARDS_READING_CHECKS) {
       const single = resolveRunChecksOptions({
         rootDir: dir,
         optionsJson: JSON.stringify({ ...allOff, [check]: true }),
       });
-      assert.equal(single["needs-standards"], "true", check);
+      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(check);
+      assert.equal(single["needs-standards"], String(!inRepoCodeJob), check);
+      assert.equal(
+        single["repo-code-needs-standards"],
+        String(inRepoCodeJob),
+        check,
+      );
     }
   });
+});
+
+const REPO_CODE_STANDARDS_READERS = new Set([
+  "markdown",
+  "lychee-offline",
+  "biome",
+  "ruff",
+  "golangci",
+  "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+]);
+
+test("the repository-code checks are markdown, links and every static-analysis tool but the dependency scan", () => {
+  assert.deepEqual(REPO_CODE_CHECKS, [
+    "markdown",
+    "lychee-offline",
+    "biome",
+    "ruff",
+    "golangci",
+    "knip",
+    "vulture",
+    "ast-grep",
+    "ty",
+    "hadolint",
+    "yamllint",
+    "tombi",
+  ]);
 });
 
 test("resolver fails closed on invalid JSON, invalid mode, and secret keys", () => {

@@ -31,6 +31,12 @@ const STATIC_ANALYSIS_TOOLS = [
   "tombi",
 ] as const;
 
+export const REPO_CODE_CHECKS: readonly string[] = [
+  "markdown",
+  "lychee-offline",
+  ...STATIC_ANALYSIS_TOOLS.filter((tool) => tool !== "osv-scanner"),
+];
+
 export const STANDARDS_READING_CHECKS = [
   "typos",
   "gitleaks",
@@ -410,14 +416,15 @@ function resolveMarkdownGlobs(layers: ResolutionLayers): {
 function buildStaticAnalysisOptionsJson(
   booleans: Readonly<Record<string, boolean>>,
   modes: Readonly<Record<string, CheckMode>>,
+  tools: readonly string[],
 ): string {
   const payload: Record<string, string> = {
-    tools: STATIC_ANALYSIS_TOOLS.join(","),
+    tools: tools.join(","),
     "biome-include-plugins": booleans["biome-include-plugins"]
       ? "true"
       : "false",
   };
-  for (const tool of STATIC_ANALYSIS_TOOLS) {
+  for (const tool of tools) {
     payload[`${tool}-enabled`] = booleans[tool] ? "true" : "false";
     payload[`${tool}-mode`] = modes[`${tool}-mode`] ?? "auto";
   }
@@ -479,12 +486,26 @@ export function resolveRunChecksOptions(
   }
   outputs["shellcheck-options-json"] = JSON.stringify(shellcheckPayload);
 
-  const needsStandards = STANDARDS_READING_CHECKS.some((key) => booleans[key]);
-  outputs["needs-standards"] = needsStandards ? "true" : "false";
-  outputs["static-analysis-options-json"] = buildStaticAnalysisOptionsJson(
+  const inRepoCodeJob = (check: string) => REPO_CODE_CHECKS.includes(check);
+  const readsStandards = (checks: readonly string[]) =>
+    checks.some((key) => booleans[key]) ? "true" : "false";
+  outputs["needs-standards"] = readsStandards(
+    STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
+  );
+  outputs["repo-code-needs-standards"] = readsStandards(
+    STANDARDS_READING_CHECKS.filter(inRepoCodeJob),
+  );
+  outputs["osv-scanner-options-json"] = buildStaticAnalysisOptionsJson(
     booleans,
     modes,
+    STATIC_ANALYSIS_TOOLS.filter((tool) => !inRepoCodeJob(tool)),
   );
+  outputs["repo-code-static-analysis-options-json"] =
+    buildStaticAnalysisOptionsJson(
+      booleans,
+      modes,
+      STATIC_ANALYSIS_TOOLS.filter(inRepoCodeJob),
+    );
 
   return outputs;
 }
