@@ -11,8 +11,11 @@ const functions = {
   startsWith: (text, prefix) => lower(text).startsWith(lower(prefix)),
   endsWith: (text, suffix) => lower(text).endsWith(lower(suffix)),
   format: (template, ...args) =>
-    template.replace(/\{(\d+)\}/gu, (_, i) => str(args[Number(i)])),
+    template.replace(/\{\{|\}\}|\{(\d+)\}/gu, (match, i) =>
+      match === "{{" ? "{" : match === "}}" ? "}" : str(args[Number(i)]),
+    ),
   fromJSON: (text) => JSON.parse(text),
+  toJSON: (value) => JSON.stringify(value ?? null),
   always: () => true,
   cancelled: () => false,
 };

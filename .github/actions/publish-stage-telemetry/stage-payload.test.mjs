@@ -100,6 +100,50 @@ test("buildTelemetryPayload records the base branch the review checked", () => {
   );
 });
 
+test("review telemetry counts every review hold once", () => {
+  const root = path.resolve(import.meta.dirname, "../../..");
+  const load = createRequire(import.meta.url);
+  const { evaluate } = load(
+    path.join(root, ".github/scripts/actions-expression.cjs"),
+  );
+  const { parseWorkflow } = load(
+    path.join(root, ".github/scripts/workflow-yaml.cjs"),
+  );
+  const { runs } = parseWorkflow(
+    fs.readFileSync(
+      path.join(root, ".github/actions/publish-pr-verdict/action.yml"),
+      "utf8",
+    ),
+  );
+  const { with: inputs } = runs.steps.find(
+    (step) => step.id === "emit-telemetry",
+  );
+  const holdCount = (outputs) =>
+    buildTelemetryPayload({
+      OPTIONS_JSON: String(
+        evaluate(inputs["options-json"], {
+          inputs: { "pr-number": "42", traceparent: "" },
+          github: { run_id: "1", run_attempt: "1" },
+          steps: { publish: { outputs } },
+        }),
+      ),
+    }).kpiEvents[0].holdCount;
+  for (const [verifyHold, outcome, expected] of [
+    ["false", "hold", 1],
+    ["true", "hold", 1],
+    ["true", "fail", 1],
+    ["false", "fail", 0],
+    ["false", "pass", 0],
+    [undefined, undefined, 0],
+  ]) {
+    assert.equal(
+      holdCount({ "verify-hold": verifyHold, "pipeline-outcome": outcome }),
+      expected,
+      `${verifyHold} ${outcome}`,
+    );
+  }
+});
+
 test("buildTelemetryPayload parses real token, cost, and duration metrics and ignores invalid values", () => {
   const payload = buildTelemetryPayload({
     PIPELINE_NAME: "run-agent-stage",
