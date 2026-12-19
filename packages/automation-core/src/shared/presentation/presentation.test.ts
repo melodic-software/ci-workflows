@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   containsNegatedClosingKeyword,
   escapeHtmlAngles,
-  escapePlainText,
   escapeMarkdownTableCell,
+  escapePlainText,
   extractClosingIssueNumbers,
   formatFrontierStepSummary,
   formatOutcomeBadge,

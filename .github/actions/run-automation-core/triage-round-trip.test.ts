@@ -445,7 +445,7 @@ test("the admission result reaches the workflow output callers read", () => {
   ) as { outputs: Record<string, { value: string }> };
   assert.equal(
     action.outputs["work-admission-admitted"]?.value,
-    "${{ steps.js.outputs.work-admission-admitted }}",
+    `\${{ steps.js.outputs.work-admission-admitted }}`,
   );
   const workflow = parseWorkflow(readFileSync(WORKFLOW, "utf8")) as {
     jobs: Record<
@@ -458,25 +458,25 @@ test("the admission result reaches the workflow output callers read", () => {
   };
   assert.equal(
     workflow.jobs["apply-triage"]?.outputs?.["work-admission-admitted"],
-    "${{ steps.apply.outputs.work-admission-admitted }}",
+    `\${{ steps.apply.outputs.work-admission-admitted }}`,
   );
   assert.equal(
     workflow.jobs["resolve-config"]?.outputs?.["triage-admitted"],
-    "${{ steps.admission.outputs.triage-admitted || 'false' }}",
+    `\${{ steps.admission.outputs.triage-admitted || 'false' }}`,
   );
   assert.equal(
     workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")
       ?.env?.TRIAGE_ADMITTED,
-    "${{ needs.resolve-config.outputs.triage-admitted }}",
+    `\${{ needs.resolve-config.outputs.triage-admitted }}`,
   );
   assert.equal(
     workflow.jobs["resolve-config"]?.outputs?.["triage-admission-reason"],
-    "${{ steps.admission.outputs.triage-admission-reason || '' }}",
+    `\${{ steps.admission.outputs.triage-admission-reason || '' }}`,
   );
   assert.equal(
     workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")
       ?.env?.TRIAGE_ADMISSION_REASON,
-    "${{ needs.resolve-config.outputs.triage-admission-reason }}",
+    `\${{ needs.resolve-config.outputs.triage-admission-reason }}`,
   );
 });
 

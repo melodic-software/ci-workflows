@@ -1,11 +1,11 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
-import { X_ACCESS_TOKEN_PREFIX } from "#shared/runtime/token-redaction.ts";
 import {
   escapePlainText,
   renderStickyCard,
-  sanitizeMultilineText,
   type StickyCardLink,
+  sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
+import { X_ACCESS_TOKEN_PREFIX } from "#shared/runtime/token-redaction.ts";
 import type { TriageNextAction } from "./triage-handoff.ts";
 
 export interface TriageCommentInput {
