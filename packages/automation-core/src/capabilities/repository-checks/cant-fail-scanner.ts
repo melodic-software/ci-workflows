@@ -96,7 +96,12 @@ function scanBraceLanguageBlocks(params: {
   for (let i = 0; i < params.lines.length; i += 1) {
     const testName = params.headerMatcher(params.lines, i);
     if (testName === null) continue;
-    const block = extractBraceBlock(params.lines, i);
+    const block = extractBraceBlock(
+      params.lines,
+      i,
+      240,
+      params.language === "js-ts" ? "js-callback" : "default",
+    );
     if (!block) continue;
     const extracted: ExtractedTestBlock = {
       line: i + 1,

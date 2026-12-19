@@ -168,6 +168,36 @@ test("cant-fail-scanner detects weak tests across all 6 languages and runner con
   );
 });
 
+test("evaluateCantFailTests scans JS/TS test bodies past destructured params and options objects", () => {
+  const content = [
+    'import { expect, test as it } from "@playwright/test";',
+    "function verifyDestructured({ value }: { value: number }) {",
+    "  expect(value).toBe(1);",
+    "}",
+    'it("destructured fixture asserts", async ({ page: browserPage }) => {',
+    '  await browserPage.goto("/login");',
+    '  await expect(browserPage).toHaveScreenshot("login.png");',
+    "});",
+    'it("options object and destructured fixture", { tag: "@smoke" }, async ({ page }) => {',
+    '  await expect(page).toHaveTitle("Home");',
+    "});",
+    'it("function expression with destructured fixture", async function ({ page }) {',
+    "  verifyDestructured({ value: 1 });",
+    "});",
+    'it("empty destructured fixture still fails", async ({ page }) => {',
+    '  await page.goto("/empty");',
+    "});",
+  ].join("\n");
+  const findings = evaluateCantFailTests(
+    [{ path: "tests/e2e/specs/identity-pages.spec.ts", content }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map(({ name, kind }) => [name, kind]),
+    [["empty destructured fixture still fails", "zero-assertion"]],
+  );
+});
+
 test("Go failure guards check the result even when the failure call is skipped", () => {
   const checks = {
     Compare: 'if got != want { t.Errorf("got %v", got) }',
