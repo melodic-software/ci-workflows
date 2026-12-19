@@ -36,15 +36,128 @@ function stepInsideQuoteComment(
   return null;
 }
 
+export type BraceBlockMode = "default" | "js-callback" | "js-function";
+
+interface BraceBlockState {
+  quote: string;
+  inBlockComment: boolean;
+  depth: number;
+  foundOpen: boolean;
+  mode: BraceBlockMode;
+  preBodyBraceDepth: number;
+  callParenDepth: number;
+  sawCallParen: boolean;
+  sawArrow: boolean;
+  sawFunction: boolean;
+  fnParenDepth: number;
+  sawFnParen: boolean;
+  sawFunctionParamsClose: boolean;
+  callClosedWithoutBody: boolean;
+}
+
+function isIdentChar(ch: string): boolean {
+  return /[A-Za-z0-9_$]/u.test(ch);
+}
+
+function matchesKeywordAt(line: string, col: number, word: string): boolean {
+  if (!line.startsWith(word, col)) return false;
+  const prev = col > 0 ? (line[col - 1] ?? "") : "";
+  const next = line[col + word.length] ?? "";
+  return !isIdentChar(prev) && !isIdentChar(next);
+}
+
+function stepJsPreBodyChar(
+  line: string,
+  col: number,
+  state: BraceBlockState,
+): number {
+  const ch = line[col] ?? "";
+  const next = line[col + 1] ?? "";
+  if (ch === "(") {
+    state.callParenDepth += 1;
+    state.sawCallParen = true;
+    if (state.sawFunction && state.preBodyBraceDepth === 0) {
+      state.fnParenDepth += 1;
+      state.sawFnParen = true;
+    }
+    return col;
+  }
+  if (ch === ")") {
+    if (state.callParenDepth > 0) state.callParenDepth -= 1;
+    if (state.sawFunction && state.preBodyBraceDepth === 0) {
+      if (state.fnParenDepth > 0) state.fnParenDepth -= 1;
+      if (state.fnParenDepth === 0 && state.sawFnParen) {
+        state.sawFunctionParamsClose = true;
+      }
+    }
+    if (
+      state.mode === "js-callback" &&
+      state.sawCallParen &&
+      state.callParenDepth === 0
+    ) {
+      state.callClosedWithoutBody = true;
+    }
+    return col;
+  }
+  if (
+    state.mode === "js-callback" &&
+    state.preBodyBraceDepth === 0 &&
+    ch === ","
+  ) {
+    state.sawArrow = false;
+    state.sawFunction = false;
+    state.fnParenDepth = 0;
+    state.sawFnParen = false;
+    state.sawFunctionParamsClose = false;
+    return col;
+  }
+  if (
+    state.mode === "js-callback" &&
+    state.preBodyBraceDepth === 0 &&
+    ch === "=" &&
+    next === ">"
+  ) {
+    state.sawArrow = true;
+    return col + 1;
+  }
+  if (
+    state.mode === "js-callback" &&
+    state.preBodyBraceDepth === 0 &&
+    matchesKeywordAt(line, col, "function")
+  ) {
+    state.sawFunction = true;
+    state.fnParenDepth = 0;
+    state.sawFnParen = false;
+    state.sawFunctionParamsClose = false;
+    return col + "function".length - 1;
+  }
+  if (ch === "{") {
+    const readyForCallbackBody =
+      state.mode === "js-callback" &&
+      state.preBodyBraceDepth === 0 &&
+      (state.sawArrow || state.sawFunctionParamsClose);
+    const readyForFunctionBody =
+      state.mode === "js-function" &&
+      state.sawCallParen &&
+      state.callParenDepth === 0;
+    if (readyForCallbackBody || readyForFunctionBody) {
+      state.depth = 1;
+      state.foundOpen = true;
+    } else {
+      state.preBodyBraceDepth += 1;
+    }
+    return col;
+  }
+  if (ch === "}" && state.preBodyBraceDepth > 0) {
+    state.preBodyBraceDepth -= 1;
+  }
+  return col;
+}
+
 function stepCodeChar(
   line: string,
   col: number,
-  state: {
-    quote: string;
-    inBlockComment: boolean;
-    depth: number;
-    foundOpen: boolean;
-  },
+  state: BraceBlockState,
 ): number {
   const ch = line[col] ?? "";
   const next = line[col + 1] ?? "";
@@ -60,6 +173,9 @@ function stepCodeChar(
   if (ch === "/" && isRegexStart(line, col)) {
     return skipJsRegexLiteral(line, col);
   }
+  if (!state.foundOpen && state.mode !== "default") {
+    return stepJsPreBodyChar(line, col, state);
+  }
   if (ch === "{") {
     state.depth += 1;
     state.foundOpen = true;
@@ -69,15 +185,7 @@ function stepCodeChar(
   return col;
 }
 
-function advanceBlockState(
-  line: string,
-  state: {
-    quote: string;
-    inBlockComment: boolean;
-    depth: number;
-    foundOpen: boolean;
-  },
-): void {
+function advanceBlockState(line: string, state: BraceBlockState): void {
   for (let col = 0; col < line.length; col += 1) {
     const stepped = stepInsideQuoteComment(line, col, state);
     if (stepped !== null) {
@@ -85,6 +193,7 @@ function advanceBlockState(
       continue;
     }
     col = stepCodeChar(line, col, state);
+    if (state.callClosedWithoutBody) return;
     if (state.foundOpen && state.depth <= 0) return;
   }
 }
@@ -93,12 +202,23 @@ export function extractBraceBlock(
   lines: readonly string[],
   startIndex: number,
   maxLines = 240,
+  mode: BraceBlockMode = "default",
 ): { readonly lines: readonly string[]; readonly endIndex: number } | null {
-  const state = {
+  const state: BraceBlockState = {
     quote: "",
     inBlockComment: false,
     depth: 0,
     foundOpen: false,
+    mode,
+    preBodyBraceDepth: 0,
+    callParenDepth: 0,
+    sawCallParen: false,
+    sawArrow: false,
+    sawFunction: false,
+    fnParenDepth: 0,
+    sawFnParen: false,
+    sawFunctionParamsClose: false,
+    callClosedWithoutBody: false,
   };
   const bodyLines: string[] = [];
   const lastIndex = Math.min(lines.length - 1, startIndex + maxLines);
@@ -106,6 +226,7 @@ export function extractBraceBlock(
     const line = lines[row] ?? "";
     bodyLines.push(line);
     advanceBlockState(line, state);
+    if (state.callClosedWithoutBody) return null;
     if (state.foundOpen && state.depth <= 0) {
       return { lines: bodyLines, endIndex: row };
     }
@@ -124,7 +245,7 @@ export function collectJsHelperPattern(
         lines[i] ?? "",
       );
     if (!match) continue;
-    const block = extractBraceBlock(lines, i, 120);
+    const block = extractBraceBlock(lines, i, 120, "js-function");
     if (block && assertionRe.test(block.lines.map(maskJsLiterals).join("\n"))) {
       names.push(escapeRegexLiteral(match[1] ?? ""));
     }
