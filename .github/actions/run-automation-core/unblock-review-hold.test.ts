@@ -410,3 +410,41 @@ test("the review's jobs have the names that the lane looks for", () => {
     "Merge Pull Request": false,
   });
 });
+
+test("isReviewVerdictCheck matches verdict checks linearly without backtracking", () => {
+  const cases: readonly [string, boolean][] = [
+    ["Publish Pipeline Verdict", true],
+    ["Review Pull Request / Publish Pipeline Verdict", true],
+    ["CI Status", true],
+    ["PR Require Checks / CI Status", true],
+    ["Review Code / Run Agent", true],
+    ["Review Pull Request / Review Code / Run Agent", true],
+    ["Review Pull Request / Review Security / Run Fallback", true],
+    ["Review Pull Request / Verify Spec / Run Agent", true],
+    ["a / Review Code / x / Review Code / ", true],
+    ["a / Review Code / \n / Review Code / Run", true],
+    ["CI Status Report", false],
+    ["My Publish Pipeline Verdict", false],
+    ["Publish Pipeline Verdict Lint", false],
+    ["Review Code", false],
+    ["Review Code / ", false],
+    ["a / Review Code / ", false],
+    ["My Review Code / Run", false],
+    ["Review Code / Run\nTrailing", false],
+    ["Test Contracts", false],
+    ["", false],
+  ];
+  for (const [name, expected] of cases) {
+    assert.equal(isReviewVerdictCheck(name), expected, JSON.stringify(name));
+  }
+
+  const repeated = " / Review Code / ".repeat(10_000);
+  const startedAt = performance.now();
+  assert.equal(isReviewVerdictCheck(repeated), true);
+  assert.equal(isReviewVerdictCheck(`${repeated}\n`), false);
+  const elapsedMs = performance.now() - startedAt;
+  assert.ok(
+    elapsedMs < 200,
+    `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`,
+  );
+});
