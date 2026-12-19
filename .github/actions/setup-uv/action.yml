@@ -12,8 +12,8 @@ runs:
     - name: Set up uv
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
-        version: 0.13.12
-        checksum: ${{ runner.os == 'Linux' && runner.arch == 'X64' && '0bc2e0afabc7791518b20545e54bc5dec8c401b4063ce4b5060133a73210f8ee' || '' }}
+        version: 0.13.16
+        checksum: ${{ runner.os == 'Linux' && runner.arch == 'X64' && '26978cb79bfc8ce241cbe9d991003bd83a261c4e585d54c8a02901ee4783f806' || '' }}
         require-checksums: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
         enable-cache: false
         python-version: ${{ inputs.python-version }}
