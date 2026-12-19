@@ -262,3 +262,64 @@ test("the change counts as sensitive when the payload doesn't say", async (t) =>
   });
   assert.equal(run.security, "hold");
 });
+
+test("an absent or non-boolean securityFindingOnHead fails closed on sensitive changes only", (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), "codex-security-finding-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const commentsFile = path.join(dir, "comments.json");
+  writeFileSync(commentsFile, JSON.stringify([SUMMARY]));
+  const reduceDirect = (
+    securitySensitive: boolean,
+    codexFallback: Record<string, unknown>,
+  ) => {
+    const payloadFile = path.join(dir, "direct-payload.json");
+    writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        headSha: HEAD_SHA,
+        securitySensitive,
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: true,
+        specSkip: true,
+        partitionSummary: {
+          coverage_mode: "full",
+          partitions: [{ id: "01", partitionId: "p01" }],
+        },
+        commentsFile,
+        structuredOutputsDir: dir,
+        codeLegOutcomes: LIMIT,
+        securityLegOutcomes: LIMIT,
+        isSameRepo: true,
+        degradation: { isSameRepo: true },
+        codexFallback,
+      }),
+    );
+    const ctx = {
+      payloadFile,
+    } as unknown as Parameters<typeof handleAwaitCodexFallback>[0];
+    return JSON.parse(String(reduce?.(ctx).outputs?.["result-json"] ?? "{}"));
+  };
+
+  for (const codexFallback of [
+    {},
+    { securityFindingOnHead: null },
+    { securityFindingOnHead: "false" },
+  ]) {
+    const sensitive = reduceDirect(true, codexFallback);
+    assert.deepEqual(
+      [
+        sensitive.codeVerdict,
+        sensitive.securityVerdict,
+        sensitive.pipelineOutcome,
+      ],
+      ["pass", "hold", "hold"],
+    );
+  }
+  const ordinary = reduceDirect(false, {});
+  assert.deepEqual(
+    [ordinary.codeVerdict, ordinary.securityVerdict, ordinary.pipelineOutcome],
+    ["pass", "pass", "pass"],
+  );
+});
