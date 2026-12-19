@@ -187,6 +187,9 @@ test("evaluateCantFailTests scans JS/TS test bodies past destructured params and
     'it("empty destructured fixture still fails", async ({ page }) => {',
     '  await page.goto("/empty");',
     "});",
+    'it("multi-param empty function still fails", function (t, done) {',
+    "  done();",
+    "});",
   ].join("\n");
   const findings = evaluateCantFailTests(
     [{ path: "tests/e2e/specs/identity-pages.spec.ts", content }],
@@ -194,7 +197,10 @@ test("evaluateCantFailTests scans JS/TS test bodies past destructured params and
   );
   assert.deepEqual(
     findings.map(({ name, kind }) => [name, kind]),
-    [["empty destructured fixture still fails", "zero-assertion"]],
+    [
+      ["empty destructured fixture still fails", "zero-assertion"],
+      ["multi-param empty function still fails", "zero-assertion"],
+    ],
   );
 });
 

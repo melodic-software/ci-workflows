@@ -102,6 +102,7 @@ function stepJsPreBodyChar(
   if (
     state.mode === "js-callback" &&
     state.preBodyBraceDepth === 0 &&
+    state.callParenDepth === 1 &&
     ch === ","
   ) {
     state.sawArrow = false;
