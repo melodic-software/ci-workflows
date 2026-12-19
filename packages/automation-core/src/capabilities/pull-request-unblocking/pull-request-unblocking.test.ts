@@ -42,6 +42,30 @@ test("unblock eligibility respects human holds, attempt caps, and mode routing",
     attemptCount: 0,
   });
   assert.equal(held.eligible, false);
+
+  const sessionHeld = evaluateUnblockEligibility({
+    snapshot,
+    labels: ["needs-session"],
+    authorLogin: "github-actions[bot]",
+    attemptCount: 0,
+  });
+  assert.equal(sessionHeld.eligible, false);
+
+  for (const depInput of [
+    { authorLogin: "dependabot[bot]" },
+    { authorLogin: "dependabot", isBotAuthor: true },
+  ]) {
+    const depCheck = evaluateUnblockEligibility({
+      snapshot,
+      labels: [],
+      ...depInput,
+      attemptCount: 0,
+      mergeStateStatus: "DIRTY",
+      syncStaleBase: true,
+    });
+    assert.equal(depCheck.eligible, false);
+    assert.match(depCheck.reason, /Dependabot/u);
+  }
 });
 
 test("failing check normalizer applies D4 log elision and builds CQS-clean prompt", () => {

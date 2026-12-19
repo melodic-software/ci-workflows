@@ -34,7 +34,7 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./shared.ts";
 import {
   normalizeExtraKpiSample,
-  optionalFiniteNumber,
+  normalizeTelemetryMetrics,
   resolveTelemetryProviderAndHarness,
   resolveTelemetryUrls,
   resolveTraceInputs,
@@ -121,13 +121,7 @@ async function handleEmitTelemetry(
   const startNs = `${Math.trunc(startMs)}000000`;
   const endNs = `${Math.trunc(endMs)}000000`;
 
-  const modelsList = Array.isArray(payload.models)
-    ? payload.models.filter(
-        (m): m is string => typeof m === "string" && m.trim() !== "",
-      )
-    : [];
-  const primaryModel =
-    stringField(payload.model).trim() || modelsList[0] || "unknown";
+  const metrics = normalizeTelemetryMetrics(payload, credentialSecretName);
   const {
     harness,
     provider: providerId,
@@ -136,7 +130,7 @@ async function handleEmitTelemetry(
     explicitProvider: stringField(payload.provider),
     explicitProviderSystem: stringField(payload.providerSystem),
     explicitHarness: stringField(payload.harness),
-    primaryModel,
+    primaryModel: metrics.primaryModel,
     credentialSecretName,
   });
   const workType = inferWorkTypeForStage(
@@ -162,11 +156,6 @@ async function handleEmitTelemetry(
   const failureClass: FailureClass | undefined = rawFailureClass
     ? sanitizeClosedToken(rawFailureClass, FAILURE_CLASSES, "other")
     : undefined;
-  const inputTokens = optionalFiniteNumber(payload.inputTokens) ?? 0;
-  const outputTokens = optionalFiniteNumber(payload.outputTokens) ?? 0;
-  const cacheReadTokens = optionalFiniteNumber(payload.cacheReadTokens);
-  const cacheWriteTokens = optionalFiniteNumber(payload.cacheCreationTokens);
-  const turnsUsed = optionalFiniteNumber(payload.turns) ?? 0;
 
   const attrs = buildAutomationSpanAttributes({
     capability,
@@ -181,14 +170,20 @@ async function handleEmitTelemetry(
     ...(failureClass !== undefined ? { failureClass } : {}),
     ...(credentialSecretName ? { credentialRef: credentialSecretName } : {}),
     runId,
-    model: primaryModel,
+    model: metrics.primaryModel,
     genAiSystem,
-    turnsUsed,
+    turnsUsed: metrics.turnsUsed,
+    ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),
     durationMs,
-    inputTokens,
-    outputTokens,
-    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(metrics.costUsd !== undefined ? { costUsd: metrics.costUsd } : {}),
+    inputTokens: metrics.inputTokens,
+    outputTokens: metrics.outputTokens,
+    ...(metrics.cacheReadTokens !== undefined
+      ? { cacheReadTokens: metrics.cacheReadTokens }
+      : {}),
+    ...(metrics.cacheWriteTokens !== undefined
+      ? { cacheWriteTokens: metrics.cacheWriteTokens }
+      : {}),
   });
 
   const spanRecord = buildOtlpSpanRecord({
@@ -277,6 +272,25 @@ async function handleEmitTelemetry(
       ...(entityId ? { entityId } : {}),
       ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
       ...(baseRef ? { baseRef } : {}),
+      ...(metrics.hasUsage
+        ? {
+            usage: {
+              inputTokens: metrics.inputTokens,
+              outputTokens: metrics.outputTokens,
+              cacheReadTokens: metrics.cacheReadTokens ?? 0,
+              cacheCreationTokens: metrics.cacheWriteTokens ?? 0,
+            },
+          }
+        : {}),
+      ...(metrics.costUsd !== undefined ? { costUsd: metrics.costUsd } : {}),
+      ...(metrics.hasTurns ? { turns: metrics.turnsUsed } : {}),
+      ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),
+      ...(metrics.effectiveModels.length > 0
+        ? { models: metrics.effectiveModels }
+        : {}),
+      ...(metrics.sanitizedCredential
+        ? { credential: metrics.sanitizedCredential }
+        : {}),
       runId,
       runAttempt,
     },
@@ -287,10 +301,10 @@ async function handleEmitTelemetry(
     stageId: stage,
     status: toKpiStatus(taskResult),
     durationMs,
-    costUsd: optionalFiniteNumber(payload.costUsd) ?? 0,
-    inputTokens,
-    outputTokens,
-    cacheReadTokens: cacheReadTokens ?? 0,
+    costUsd: metrics.costUsd ?? 0,
+    inputTokens: metrics.inputTokens,
+    outputTokens: metrics.outputTokens,
+    cacheReadTokens: metrics.cacheReadTokens ?? 0,
   };
   const extraSamples = Array.isArray(payload.kpiEvents)
     ? payload.kpiEvents

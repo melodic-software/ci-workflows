@@ -707,3 +707,59 @@ test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", as
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("collectUnblockContext queries PR author and normalizes GraphQL bot logins for Dependabot", async () => {
+  const {
+    PR_UNBLOCK_CONTEXT_QUERY,
+  } = require("../actions/collect-unblock-context/collect.cjs");
+  assert.match(
+    PR_UNBLOCK_CONTEXT_QUERY,
+    /author\s*\{\s*__typename\s+login\s*\}/u,
+  );
+
+  const dir = makeTemporaryDirectory("unblock-author-");
+  try {
+    const payloadFile = path.join(dir, "eval.json");
+    const github = {
+      graphql: async () => ({
+        repository: {
+          pullRequest: {
+            state: "OPEN",
+            isDraft: false,
+            isCrossRepository: false,
+            headRefOid: SHA_A,
+            headRefName: "dependabot/npm/biome",
+            baseRefName: "main",
+            author: { __typename: "Bot", login: "dependabot" },
+            headRepository: { nameWithOwner: "acme/demo" },
+            baseRepository: { nameWithOwner: "acme/demo" },
+            labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+            commits: { nodes: [] },
+            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+          },
+        },
+      }),
+      paginate: async () => [],
+      rest: {
+        issues: { listComments: async () => ({ data: [] }) },
+        checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
+        pulls: { listReviews: async () => ({ data: [] }) },
+      },
+    };
+    await collectUnblockContext({
+      github,
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: { info: () => {}, setOutput: () => {} },
+      env: {
+        PR_NUMBER: "43",
+        UNBLOCK_ENABLED: "true",
+        EVAL_PAYLOAD_FILE: payloadFile,
+      },
+    });
+    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    assert.equal(payload.authorLogin, "dependabot[bot]");
+    assert.equal(payload.authorIsBot, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

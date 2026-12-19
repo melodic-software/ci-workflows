@@ -87,8 +87,15 @@ function validateThreadOutputAgainstContext(params: {
   readonly rejected: readonly string[];
   readonly skippedReason: string;
 } {
-  if (params.outputObj.status === "needs-human") {
-    return { accepted: [], rejected: [], skippedReason: "needs-human" };
+  if (
+    params.outputObj.status === "needs-human" ||
+    params.outputObj.status === "needs-session"
+  ) {
+    return {
+      accepted: [],
+      rejected: [],
+      skippedReason: params.outputObj.status,
+    };
   }
   const changedFiles = params.outputObj.changed_files;
   if (

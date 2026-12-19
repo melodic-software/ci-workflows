@@ -23,6 +23,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
     pullRequest(number: $number) {
       state isDraft isCrossRepository headRefOid headRefName baseRefName
       mergeable mergeStateStatus
+      author { __typename login }
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
       labels(first: 50) { pageInfo { hasNextPage } nodes { name } }
@@ -466,6 +467,12 @@ async function collectUnblockContext({ github, context, core, env }) {
   const headSha = pr?.headRefOid || "";
   const headRef = pr?.headRefName || "";
   const baseRef = pr?.baseRefName || "";
+  const rawAuthorLogin = String(pr?.author?.login || "").trim();
+  const authorIsBot = pr?.author?.__typename === "Bot";
+  const authorLogin =
+    authorIsBot && rawAuthorLogin && !/\[bot\]$/iu.test(rawAuthorLogin)
+      ? `${rawAuthorLogin}[bot]`
+      : rawAuthorLogin;
   core.setOutput("head-sha", headSha);
   core.setOutput("head-ref", headRef);
   core.setOutput("base-ref", baseRef);
@@ -552,6 +559,8 @@ async function collectUnblockContext({ github, context, core, env }) {
       staleBaseSync,
       conflictAction,
       prState: pr?.state || "",
+      authorLogin,
+      authorIsBot,
       isDraft: Boolean(pr?.isDraft),
       isCrossRepository: Boolean(pr?.isCrossRepository),
       headRepoFullName: pr?.headRepository?.nameWithOwner || "",

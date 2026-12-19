@@ -19,6 +19,7 @@ export type StickyOutcome =
   | "blocked"
   | "error"
   | "warn"
+  | "needs-session"
   | "needs-human"
   | "action-required"
   | "skipped"
@@ -69,6 +70,7 @@ const EXPANDED_OUTCOMES = new Set([
   "failure",
   "blocked",
   "error",
+  "needs-session",
   "needs-human",
   "action-required",
   "changes-requested",
@@ -77,10 +79,9 @@ const EXPANDED_OUTCOMES = new Set([
 /** Truncate a commit SHA or content hash to its short 7-character display prefix. */
 export function formatShortSha(sha: string): string {
   const cleaned = sha.trim().replace(/[^a-fA-F0-9]/g, "");
-  if (cleaned.length <= SHORT_SHA_LENGTH) {
-    return cleaned;
-  }
-  return cleaned.slice(0, SHORT_SHA_LENGTH);
+  return cleaned.length <= SHORT_SHA_LENGTH
+    ? cleaned
+    : cleaned.slice(0, SHORT_SHA_LENGTH);
 }
 
 /** Format canonical sticky comment marker line for a capability. */
@@ -112,9 +113,7 @@ function parseMetaPairs(rawPairs: string): Readonly<Record<string, string>> {
   for (const token of rawPairs.trim().split(/\s+/)) {
     const eqIndex = token.indexOf("=");
     if (eqIndex > 0) {
-      const key = token.slice(0, eqIndex);
-      const value = token.slice(eqIndex + 1);
-      parsed[key] = value;
+      parsed[token.slice(0, eqIndex)] = token.slice(eqIndex + 1);
     }
   }
   return parsed;
@@ -135,10 +134,10 @@ function extractMatchingMarker(
   const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
   const nextLine = lines[headerIndex + 1]?.trim() ?? "";
   const metaMatch = metaRegex.exec(nextLine);
-  if (metaMatch?.[1] !== undefined) {
-    return { matched: true, meta: parseMetaPairs(metaMatch[1]) };
-  }
-  return { matched: true, meta: {} };
+  return {
+    matched: true,
+    meta: metaMatch?.[1] !== undefined ? parseMetaPairs(metaMatch[1]) : {},
+  };
 }
 
 function buildCanonicalTag(capability?: string): string | undefined {

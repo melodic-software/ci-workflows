@@ -56,6 +56,7 @@ const FAILED_STATUSES = new Set([
   "closing-failed",
   "agent-failed",
 ]);
+const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
 
 export function countPushFailuresForHead(comments, headSha) {
   if (!SHA_RE.test(headSha)) return 0;
@@ -291,7 +292,7 @@ export async function syncStaleBaseBranch({
 
 const STALE_BASE_VERDICT_EVAL_STATUS = Object.freeze({
   "exit-synced": "unblocked",
-  "escalate-conflict": "needs-human",
+  "escalate-conflict": "needs-session",
   "exit-no-work": "skipped",
 });
 
@@ -425,13 +426,13 @@ export async function stageUnblockPublish({
     summary =
       "PR branch is already up to date with base and no failing checks or unresolved threads remain.";
   } else if (staleBaseVerdict === "escalate-conflict") {
-    status = "needs-human";
+    status = "needs-session";
     escalationReason = sanitizeFallback(
       staleBaseMessage || "Merge conflict when syncing PR branch with base",
       300,
     );
     summary =
-      "Automatic stale-base merge hit a merge conflict; human conflict resolution is required.";
+      "Automatic stale-base merge hit a merge conflict; interactive session resolution is required.";
   } else if (env.ELIGIBLE !== "true" && status === "push-failed") {
     summary = "Automatic stale-base merge failed before agent execution.";
   } else if (env.ARTIFACT_NAME) {
@@ -444,19 +445,30 @@ export async function stageUnblockPublish({
       closingFailed =
         !hasPatch &&
         data.status !== "needs-human" &&
+        data.status !== "needs-session" &&
         env.CLOSING_FAILED === "true" &&
         data.resolved_threads?.length > 0;
       if (env.PUSH_REJECTED_REASON) {
-        status = "needs-human";
+        status = "needs-session";
         escalationReason = escalationReason
           ? `${env.PUSH_REJECTED_REASON}: ${escalationReason}`
           : env.PUSH_REJECTED_REASON;
       } else if (isMaxTurns && env.PUSHED !== "true") {
-        status = "needs-human";
+        status = "needs-session";
         escalationReason =
           escalationReason || "unblock agent exceeded max-turns cap";
       } else if (data.status === "needs-human") {
         status = "needs-human";
+      } else if (data.status === "needs-session") {
+        status = "needs-session";
+      } else if (
+        data.status === "fixed" &&
+        data.verification_passed === false
+      ) {
+        status = "needs-session";
+        escalationReason =
+          escalationReason ||
+          "unverified fix: structured output verification_passed=false";
       } else if (pushFailed) {
         status = "push-failed";
       } else if (closingFailed) {
@@ -470,7 +482,7 @@ export async function stageUnblockPublish({
     }
   } else if (env.ELIGIBLE === "true") {
     if (isMaxTurns && env.PUSHED !== "true") {
-      status = "needs-human";
+      status = "needs-session";
       escalationReason = "unblock agent exceeded max-turns cap";
       summary =
         "Unblock agent exceeded max-turns cap without completing remediation";
@@ -542,7 +554,7 @@ export async function stageUnblockPublish({
       pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha} -->`;
       pushFailureCapReached = nextCount >= MAX_PUSH_FAILURES_PER_HEAD;
       if (pushFailureCapReached) {
-        status = "needs-human";
+        status = "needs-session";
         escalationReason = escalationReason
           ? `${escalationReason}; ${pushNote} (${nextCount} attempts on head ${targetHeadSha.slice(0, 7)})`
           : `${pushNote} across ${nextCount} consecutive attempts on head ${targetHeadSha.slice(0, 7)}`;
@@ -552,13 +564,19 @@ export async function stageUnblockPublish({
     }
   }
 
-  const needsHumanLabel =
-    status === "needs-human" || status === "escalate-max-rounds";
+  const escalationLabel =
+    status === "needs-human"
+      ? "needs-human"
+      : status === "needs-session" || status === "escalate-max-rounds"
+        ? "needs-session"
+        : "";
+  const needsHumanLabel = escalationLabel === "needs-human";
   const roundMarker =
     isRoundPost &&
     (!(pushFailed || closingFailed || agentLegFailed) ||
       pushFailureCapReached ||
-      isMaxTurns)
+      isMaxTurns ||
+      escalationLabel !== "")
       ? env.MARKER || ""
       : "";
   const recordedBody = existing?.body ?? "";
@@ -572,7 +590,7 @@ export async function stageUnblockPublish({
       ? "pass"
       : FAILED_STATUSES.has(status)
         ? "fail"
-        : status === "needs-human" || status === "escalate-max-rounds"
+        : escalationLabel !== ""
           ? "hold"
           : "skip";
   const round = Number(env.ROUND || "0");
@@ -589,8 +607,8 @@ export async function stageUnblockPublish({
       outcome:
         stageStatus === "pass"
           ? "pass"
-          : stageStatus === "hold"
-            ? "needs-human"
+          : escalationLabel !== ""
+            ? escalationLabel
             : stageStatus === "skip"
               ? "skipped"
               : "fail",
@@ -634,6 +652,7 @@ export async function stageUnblockPublish({
   core.setOutput("push-failure-marker", pushFailureMarker);
   core.setOutput("existing-comment-id", String(existing?.id ?? ""));
   core.setOutput("needs-human-label", String(needsHumanLabel));
+  core.setOutput("escalation-label", escalationLabel);
 }
 
 export async function publishUnblockUpdate({
@@ -697,11 +716,17 @@ export async function publishUnblockUpdate({
         });
       }
     }
-    if (env.NEEDS_HUMAN_LABEL === "true") {
+    const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
+    const labelToApply = ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)
+      ? rawEscalationLabel
+      : env.NEEDS_HUMAN_LABEL === "true"
+        ? "needs-human"
+        : "";
+    if (labelToApply) {
       await github.rest.issues.addLabels({
         ...context.repo,
         issue_number: prNumber,
-        labels: ["needs-human"],
+        labels: [labelToApply],
       });
     }
   }

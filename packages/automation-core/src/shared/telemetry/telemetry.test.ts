@@ -108,7 +108,9 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
     model: "gpt-5.4",
     genAiSystem: "openai",
     turnsUsed: 4,
+    maxTurns: 25,
     durationMs: 12500,
+    costUsd: 0.42,
     inputTokens: 1000,
     outputTokens: 250,
     cacheReadTokens: 400,
@@ -118,6 +120,8 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
     assert.equal(key.startsWith("factory."), false);
   }
   assert.equal(attrs["automation.credential_ref"], "redacted");
+  assert.equal(attrs["automation.max_turns"], 25);
+  assert.equal(attrs["automation.cost_usd"], 0.42);
   assert.equal(attrs["gen_ai.system"], "openai");
 
   const spanRecord = buildOtlpSpanRecord({

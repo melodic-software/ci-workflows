@@ -169,6 +169,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(synced.outputs["unblock-status"], "unblocked");
     assert.equal(synced.outputs["should-post"], "false");
     assert.equal(synced.outputs["needs-human-label"], "false");
+    assert.equal(synced.outputs["escalation-label"], "");
     assert.equal(synced.summary.metrics.pushed, true);
     assert.equal(synced.summary.metrics.headSha, mergedSha.slice(0, 12));
 
@@ -179,14 +180,15 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(noWork.outputs["should-post"], "false");
 
     const escalated = await stageFor({
-      EVAL_STATUS: "needs-human",
+      EVAL_STATUS: "needs-session",
       SHOULD_ESCALATE: "true",
       STALE_BASE_VERDICT: "escalate-conflict",
       STALE_BASE_MESSAGE: "Merge conflict in README.md",
     });
-    assert.equal(escalated.outputs["unblock-status"], "needs-human");
+    assert.equal(escalated.outputs["unblock-status"], "needs-session");
     assert.equal(escalated.outputs["should-post"], "true");
-    assert.equal(escalated.outputs["needs-human-label"], "true");
+    assert.equal(escalated.outputs["needs-human-label"], "false");
+    assert.equal(escalated.outputs["escalation-label"], "needs-session");
     assert.equal(
       escalated.comment.escalationReason,
       "Merge conflict in README.md",
@@ -203,6 +205,7 @@ test("unblock:sync-stale-base and stageUnblockPublish handle merged, already-cur
     assert.equal(staleMergeFailed.outputs["should-post"], "false");
     assert.equal(staleMergeFailed.outputs["round-marker"], "");
     assert.equal(staleMergeFailed.outputs["needs-human-label"], "false");
+    assert.equal(staleMergeFailed.outputs["escalation-label"], "");
     assert.equal(staleMergeFailed.summary.status, "fail");
     assert.match(staleMergeFailed.summary.summary, /stale-base merge failed/iu);
 
@@ -310,7 +313,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
       staleBaseOutcome: "success",
       staleBaseVerdict: "escalate-conflict",
     }),
-    { eligible: false, evalStatus: "needs-human", shouldEscalate: true },
+    { eligible: false, evalStatus: "needs-session", shouldEscalate: true },
   );
 
   assert.deepEqual(
@@ -361,7 +364,7 @@ test("computeUnblockResolution and unblock:finalize-resolution resolve eligible,
   });
   assert.deepEqual(jsonOutputs, {
     eligible: "false",
-    "eval-status": "needs-human",
+    "eval-status": "needs-session",
     "should-escalate": "true",
   });
 
@@ -496,12 +499,30 @@ test("unblock-pull-request.yml wires stale-base sync and finalize-resolution cle
     resolveJob.outputs["should-escalate"],
     `${"$"}{{ steps.finalize.outputs.should-escalate }}`,
   );
-  for (const outName of ["eligible", "eval-status", "should-escalate"]) {
+  for (const outName of [
+    "eligible",
+    "eval-status",
+    "should-escalate",
+    "escalation-label",
+  ]) {
     assert.equal(
       actionDoc.outputs[outName].value,
       `${"$"}{{ steps.js.outputs.${outName} }}`,
     );
   }
+  const publishActionDoc = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/publish-unblock-result/action.yml"),
+      "utf8",
+    ),
+  );
+  const publishStep = publishActionDoc.runs.steps.find(
+    ({ id }) => id === "publish",
+  );
+  assert.equal(
+    publishStep.env.ESCALATION_LABEL,
+    `${"$"}{{ steps.stage-publish.outputs.escalation-label }}`,
+  );
 
   const stageStep = resolveSteps.find(({ id }) => id === "stage-context");
   assert.equal(

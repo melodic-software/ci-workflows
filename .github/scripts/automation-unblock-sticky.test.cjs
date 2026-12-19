@@ -17,7 +17,7 @@ const roundMarker = (sha, attempt) =>
   `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
 
 /** One run's comment, staged, rendered and posted by the real steps. */
-async function post(comments, env, { render = true, deleted } = {}) {
+async function postWithDetails(comments, env, { render = true, deleted } = {}) {
   const { stageUnblockPublish, publishUnblockUpdate } = await load(
     "automation-unblock-ops.mjs",
   );
@@ -32,13 +32,16 @@ async function post(comments, env, { render = true, deleted } = {}) {
   };
   const outputs = {};
   const writes = [];
+  const addedLabels = [];
   const runtime = {
     github: {
       paginate: async () => comments,
       rest: {
         issues: {
           listComments() {},
-          addLabels: async () => {},
+          addLabels: async ({ labels }) => {
+            addedLabels.push(...labels);
+          },
           createComment: async ({ body }) => {
             writes.push("create");
             comments.push({ id: comments.length + 1, user: LANES_BOT, body });
@@ -76,14 +79,21 @@ async function post(comments, env, { render = true, deleted } = {}) {
     ...runtime,
     env: {
       PR_NUMBER: "7",
+      UNBLOCK_STATUS: outputs["unblock-status"],
       SHOULD_POST: outputs["should-post"],
       EXISTING_COMMENT_ID: outputs["existing-comment-id"],
+      NEEDS_HUMAN_LABEL: outputs["needs-human-label"],
+      ESCALATION_LABEL: outputs["escalation-label"],
       COMMENT_OUT: files.COMMENT_OUT,
       MARKER: outputs["round-marker"],
       PUSH_FAILURE_MARKER: outputs["push-failure-marker"],
     },
   });
-  return writes;
+  return { writes, outputs, addedLabels };
+}
+
+async function post(comments, env, opts) {
+  return (await postWithDetails(comments, env, opts)).writes;
 }
 
 function agentResult(result) {
@@ -260,8 +270,164 @@ test("a round that could not close its threads is tried once more", async () => 
   assert.equal((await recorded(comments)).attempt, undefined);
   assert.match(comments[0].body, /closing-failed/u);
   assert.match(comments[0].body, /could not close all of the review threads/iu);
-  await post(comments, run);
+  const second = await postWithDetails(comments, run);
   const { attempt, failures } = await recorded(comments);
   assert.deepEqual([attempt, failures], [1, [2, 0]]);
-  assert.match(comments[0].body, /needs-human/u);
+  assert.match(comments[0].body, /needs-session/u);
+  assert.doesNotMatch(comments[0].body, /needs-human/u);
+  assert.deepEqual(second.addedLabels, ["needs-session"]);
+  assert.equal(second.outputs["needs-human-label"], "false");
+  assert.equal(second.outputs["escalation-label"], "needs-session");
+});
+
+test("escalation routing applies needs-session to mechanical/infra blockers and needs-human only on explicit agent needs-human", async () => {
+  const cases = [
+    [
+      "restricted path rejection",
+      () => {
+        const { file, folder } = agentResult({
+          status: "fixed",
+          summary: "Edited workflow",
+          verification_passed: true,
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+          PATCH_NAME: "fix.patch",
+          PUSHED: "false",
+          PUSH_REJECTED_REASON:
+            "restricted workflow path .github/workflows/ci.yml",
+        });
+      },
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "unverified fix via push rejection",
+      () => {
+        const { file, folder } = agentResult({
+          status: "fixed",
+          summary: "Attempted fix",
+          verification_passed: false,
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+          PATCH_NAME: "fix.patch",
+          PUSHED: "false",
+          PUSH_REJECTED_REASON:
+            "unverified fix: structured output verification_passed=false",
+        });
+      },
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "unverified fix without patch",
+      () => {
+        const { file, folder } = agentResult({
+          status: "fixed",
+          summary: "Unverified fix",
+          verification_passed: false,
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+        });
+      },
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "max-turns without artifact",
+      () =>
+        round(HEAD_1, 1, {
+          FAILURE_CLASS: "max-turns",
+          AGENT_OUTCOME: "failure",
+        }),
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "max-turns with artifact and no push",
+      () => {
+        const { file, folder } = agentResult({
+          status: "no-changes",
+          summary: "Ran out of turns",
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+          FAILURE_CLASS: "max-turns",
+        });
+      },
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "mechanical round-cap exhaustion",
+      () => escalation(HEAD_1),
+      "escalate-max-rounds",
+      "needs-session",
+    ],
+    [
+      "agent explicit needs-session",
+      () => {
+        const { file, folder } = agentResult({
+          status: "needs-session",
+          summary: "Missing local tool binary",
+          escalation_reason: "biome unavailable",
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+        });
+      },
+      "needs-session",
+      "needs-session",
+    ],
+    [
+      "agent explicit needs-human",
+      () => {
+        const { file, folder } = agentResult({
+          status: "needs-human",
+          summary: "Spec intent conflicts with existing contract",
+          escalation_reason: "owner design decision required",
+        });
+        return round(HEAD_1, 1, {
+          ARTIFACT_NAME: file,
+          OUTPUT_DIR: folder,
+        });
+      },
+      "needs-human",
+      "needs-human",
+    ],
+  ];
+
+  for (const [name, buildEnv, expectedStatus, expectedLabel] of cases) {
+    const comments = [];
+    const result = await postWithDetails(comments, buildEnv());
+    assert.equal(result.outputs["unblock-status"], expectedStatus, name);
+    assert.equal(result.outputs["escalation-label"], expectedLabel, name);
+    assert.equal(
+      result.outputs["needs-human-label"],
+      String(expectedLabel === "needs-human"),
+      name,
+    );
+    assert.deepEqual(result.addedLabels, [expectedLabel], name);
+  }
+
+  const agentFailComments = [];
+  const agentFailEnv = round(HEAD_1, 1, {
+    AGENT_OUTCOME: "failure",
+    FAILURE_CLASS: "infra",
+  });
+  const firstFail = await postWithDetails(agentFailComments, agentFailEnv);
+  assert.equal(firstFail.outputs["unblock-status"], "agent-failed");
+  assert.deepEqual(firstFail.addedLabels, []);
+  const secondFail = await postWithDetails(agentFailComments, agentFailEnv);
+  assert.equal(secondFail.outputs["unblock-status"], "needs-session");
+  assert.equal(secondFail.outputs["escalation-label"], "needs-session");
+  assert.equal(secondFail.outputs["needs-human-label"], "false");
+  assert.deepEqual(secondFail.addedLabels, ["needs-session"]);
 });
