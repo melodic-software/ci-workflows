@@ -42,7 +42,7 @@ function isDependabotAuthor(
   const normalized = authorLogin.trim().toLowerCase();
   return (
     normalized === DEPENDABOT_USER_LOGIN ||
-    (isBotAuthor === true && normalized === "dependabot")
+    (Boolean(isBotAuthor) && normalized === "dependabot")
   );
 }
 

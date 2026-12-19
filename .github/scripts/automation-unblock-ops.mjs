@@ -463,7 +463,8 @@ export async function stageUnblockPublish({
         status = "needs-session";
       } else if (
         data.status === "fixed" &&
-        data.verification_passed === false
+        typeof data.verification_passed === "boolean" &&
+        !data.verification_passed
       ) {
         status = "needs-session";
         escalationReason =
