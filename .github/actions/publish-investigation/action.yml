@@ -153,6 +153,16 @@ runs:
       with:
         script: investigation:post-comment
 
+    - name: Publish additive investigation issue artifact
+      if: ${{ !cancelled() && steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-github-artifact
+      with:
+        kind: issue
+        target: ${{ inputs.issue-number }}
+        name: investigation-summary
+        body-file: ${{ runner.temp }}/investigation-comment.md
+
     - name: Emit investigation past-tense labels
       id: emit
       if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}

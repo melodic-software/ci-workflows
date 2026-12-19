@@ -139,6 +139,18 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: unblock:publish-update
 
+    - name: Publish additive PR unblock artifact
+      if: ${{ !cancelled() && steps.stage-publish.outputs.should-post == 'true' && steps.render-comment.outcome == 'success' }}
+      continue-on-error: true
+      uses: $/.github/actions/publish-github-artifact
+      with:
+        kind: pr
+        target: ${{ inputs.pr-number }}
+        name: pr-unblock-result
+        commit: ${{ steps.opts.outputs.new-head-sha || steps.opts.outputs.stale-base-commit-sha || steps.opts.outputs.old-head-sha }}
+        body-file: ${{ runner.temp }}/unblock-comment.md
+        github-token: ${{ inputs.github-token }}
+
     - name: Write unblock step summary
       if: ${{ !cancelled() }}
       uses: $/.github/actions/run-automation-core
