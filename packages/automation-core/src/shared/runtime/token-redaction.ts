@@ -8,6 +8,9 @@ const START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|\b)`;
 /** Like START, but never inside a run of base64url characters, so a long run is scanned once. */
 const RUN_START = String.raw`(?:(?<=\\(?:[nrtbf]|u[0-9A-Fa-f]{4}))|(?<![A-Za-z0-9_-]))`;
 
+/** `x-access-token:` and the whitespace or JSON escapes that may follow it. */
+export const X_ACCESS_TOKEN_PREFIX = String.raw`x-access-token:(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*`;
+
 /** A slash, plain or escaped as in serialized JSON. */
 const SLASH = String.raw`(?:\\{0,4}\/)`;
 
@@ -50,7 +53,10 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     "$1[REDACTED]",
   ],
   [
-    /(x-access-token:(?:\s|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*(?:(?:(?:\\{0,7}["']|\\{1,7}u00(?:22|27))(?:[^\S\r\n]|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*)+@?(?=[^\s@"'\\,:{}[\]]))?)(?!x-access-token:)[^\s@"'\\{[](?:(?!x-access-token:)[^\s@"'\\])*/giu,
+    new RegExp(
+      String.raw`(${X_ACCESS_TOKEN_PREFIX}(?:(?:(?:\\{0,7}["']|\\{1,7}u00(?:22|27))(?:[^\S\r\n]|\\{1,4}(?:[bfnrt]|u00[01][0-9A-Fa-f]))*)+@?(?=[^\s@"'\\,:{}[\]]))?)(?!x-access-token:)[^\s@"'\\{[](?:(?!x-access-token:)[^\s@"'\\])*`,
+      "giu",
+    ),
     "$1[REDACTED]",
   ],
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],

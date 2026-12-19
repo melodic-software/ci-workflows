@@ -115,7 +115,7 @@ export async function stageWorkTriageContext({
     title,
     body,
     workStatus,
-    trustedBots: ["github-actions", "melodic-automation-lanes"],
+    trustedBots: ["github-actions[bot]", "melodic-automation-lanes[bot]"],
     comments: comments.map((c) => ({
       id: c.id,
       authorLogin: c.user?.login || "",
@@ -145,6 +145,9 @@ export async function stageWorkTriageContext({
       title,
       body,
       labels,
+      state: issue.state || "open",
+      authorLogin: issue.user?.login || "",
+      authorAssociation: issue.author_association || "",
       needsHuman: false,
       scopeMemoryPaths,
     });
@@ -155,11 +158,14 @@ export async function stageWorkTriageContext({
   );
 }
 
+function scopeExclusionReason(env) {
+  return env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
+}
+
 function loadTriageData(env) {
   if (env.ENABLED !== "true" || env.ALREADY_TRIAGED === "true") return null;
   if (env.SCOPE_EXCLUDED === "true") {
-    const reason =
-      env.SCOPE_EXCLUSION_REASON || "matched repository out-of-scope memory";
+    const reason = scopeExclusionReason(env);
     return {
       issue_type: "Task",
       labels: [],
@@ -218,7 +224,10 @@ export async function applyWorkTriage({
     const isFeature = data.issue_type === "Feature";
     const needsHuman = isFeature || Boolean(data.needs_human);
     const conwipAdmitted =
-      !isFeature && Boolean(data.conwip_eligible && !needsHuman);
+      !isFeature &&
+      Boolean(data.conwip_eligible && !needsHuman) &&
+      trustedOrgAuthor &&
+      env.TRIAGE_ADMITTED === "true";
     const allow = new Set(
       (env.ALLOWED_LABELS || "")
         .split(",")
@@ -282,6 +291,8 @@ export async function applyWorkTriage({
       ? labels
       : labels.filter((l) => !INVESTIGATION_COMMAND_LABELS.has(l));
     const issueNumber = Number(env.ISSUE_NUMBER);
+    const investigationAction =
+      out.investigationCommand === "needs-research" ? "research" : "explore";
     if (
       out.investigationCommand !== "" &&
       out.investigationChainAllowed === "true" &&
@@ -290,6 +301,7 @@ export async function applyWorkTriage({
       writeJson(env.HANDOFF_INPUT, {
         issueNumber,
         commandLabel: out.investigationCommand,
+        nextAction: investigationAction,
         outputFile: env.HANDOFF_OUT || "",
       });
     }
@@ -310,33 +322,65 @@ export async function applyWorkTriage({
     out.conwipAdmitted = String(conwipAdmitted);
     out.summary = sanitizedSummary;
     out.shouldComment = "true";
+    const escalationReason =
+      typeof data.escalation_reason === "string"
+        ? data.escalation_reason.trim()
+        : "";
+    const investigationRecommendation =
+      out.investigationCommand !== "" &&
+      out.investigationChainAllowed !== "true"
+        ? out.investigationCommand
+        : "";
+    const nextAction =
+      out.investigationChainAllowed === "true"
+        ? investigationAction
+        : conwipAdmitted
+          ? "implement"
+          : "hold-human";
     writeJson(env.COMMENT_PAYLOAD, {
-      issueType: out.issueType,
-      labelsApplied: labelsToApply,
-      needsHuman,
-      conwipEligible: conwipAdmitted,
+      workItemId: String(issueNumber),
+      outcome: needsHuman
+        ? "needs-clarification"
+        : nextAction === "hold-human"
+          ? "blocked"
+          : "ready",
+      nextAction,
       summary: sanitizedSummary,
       bodySha256: env.BODY_SHA256 || "",
-      escalationReason:
-        typeof data.escalation_reason === "string"
-          ? data.escalation_reason
-          : "",
-      duplicateOf: Number.isInteger(data.duplicate_of)
-        ? data.duplicate_of
-        : null,
-      investigationRecommendation:
-        out.investigationCommand !== "" &&
-        out.investigationChainAllowed !== "true"
-          ? out.investigationCommand
-          : "",
-      detailComment: typeof data.comment === "string" ? data.comment : "",
+      reasons: [
+        `Type: ${out.issueType}`,
+        ...(typeof data.priority === "string"
+          ? [`Priority: ${data.priority}`]
+          : []),
+        ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
+        `Labels applied: ${labelsToApply.join(", ") || "none"}`,
+        ...(needsHuman
+          ? [`Escalation: ${escalationReason || "no reason given"}`]
+          : []),
+        ...(!needsHuman && nextAction === "hold-human"
+          ? [
+              env.SCOPE_EXCLUDED === "true"
+                ? `Out of scope: ${scopeExclusionReason(env)}`
+                : env.TRIAGE_ADMITTED !== "true" && env.TRIAGE_ADMISSION_REASON
+                  ? `Not admitted for autonomous implementation: ${env.TRIAGE_ADMISSION_REASON}`
+                  : "Not admitted for autonomous implementation",
+            ]
+          : []),
+        ...(Number.isInteger(data.duplicate_of)
+          ? [`Possible duplicate: #${data.duplicate_of}`]
+          : []),
+        ...(investigationRecommendation
+          ? [`Recommended next: ${investigationRecommendation}`]
+          : []),
+      ],
+      details: typeof data.comment === "string" ? data.comment : "",
       outputFile: env.COMMENT_OUT,
     });
   }
 
   core.setOutput("triage-applied", out.applied);
   core.setOutput("needs-human", out.needsHuman);
-  core.setOutput("conwip-admitted", out.conwipAdmitted);
+  core.setOutput("work-admission-admitted", out.conwipAdmitted);
   core.setOutput("investigation-command", out.investigationCommand);
   core.setOutput("investigation-chain-allowed", out.investigationChainAllowed);
   core.setOutput("investigation-chain-reason", out.investigationChainReason);

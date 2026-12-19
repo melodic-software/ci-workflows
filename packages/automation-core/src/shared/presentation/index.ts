@@ -21,6 +21,7 @@ export {
 export {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
+  escapePlainText,
   neutralizeHtmlComments,
   neutralizeMentions,
   normalizeEmDashes,

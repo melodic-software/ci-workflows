@@ -1,4 +1,5 @@
 import {
+  formatStickyMarker,
   readStickyMarker,
   type StickyMarkerMatch,
   sanitizeBoundedWorkItemComment,
@@ -118,10 +119,17 @@ export function findLatestStickyWorkComment(
   return undefined;
 }
 
-/** Find the newest trusted triage sticky comment (`work-triage`). */
+/** Find the newest trusted triage sticky comment (`work-triage`) whose first line is its marker. */
 export function findTrustedTriageComment(
   comments: readonly WorkItemComment[],
   options: ActorTrustOptions = {},
 ): StickyCommentLookup | undefined {
-  return findLatestStickyWorkComment(comments, "work-triage", options);
+  const marker = formatStickyMarker("work-triage");
+  return findLatestStickyWorkComment(
+    comments.filter(
+      (comment) => comment.body.split(/\r?\n/u, 1)[0]?.trim() === marker,
+    ),
+    "work-triage",
+    options,
+  );
 }
