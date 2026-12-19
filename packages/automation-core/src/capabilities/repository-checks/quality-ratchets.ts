@@ -16,6 +16,8 @@ const SOURCE_OR_CONFIG_EXT_RE =
   /\.(?:[cm]?js|[cm]?ts|py|go|sh|bash|ps1|ya?ml|json)$/u;
 const SKIP_SCAN_PATH_RE =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
+const SKIP_SCAN_FILE_RE =
+  /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|packages\.lock\.json)$/u;
 
 export interface InlineScriptLinesFinding {
   readonly rule: "max-inline-script-lines";
@@ -145,6 +147,7 @@ export function evaluateDeepParentTraversals(
     const normalized = normalizePath(file.path);
     if (
       SKIP_SCAN_PATH_RE.test(normalized) ||
+      SKIP_SCAN_FILE_RE.test(normalized) ||
       !SOURCE_OR_CONFIG_EXT_RE.test(normalized)
     ) {
       continue;

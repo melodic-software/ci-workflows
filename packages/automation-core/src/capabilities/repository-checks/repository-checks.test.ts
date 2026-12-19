@@ -353,6 +353,39 @@ test("monotonic ratchets block regressions against base while allowing existing 
     ]).length,
     1,
   );
+  const deepTraversal = `${["..", "..", "..", "..", "lib", "media-render"].join("/")}`;
+  assert.equal(
+    evaluateDeepParentTraversals([
+      {
+        path: "plugins/knowledge/skills/video-digest/extraction/package-lock.json",
+        content: JSON.stringify({ packages: { [deepTraversal]: {} } }),
+      },
+      {
+        path: "npm-shrinkwrap.json",
+        content: JSON.stringify({ packages: { [deepTraversal]: {} } }),
+      },
+      {
+        path: "sub/pnpm-lock.yaml",
+        content: `importers:\n  ${deepTraversal}:\n    dependencies: {}\n`,
+      },
+      {
+        path: "src/packages.lock.json",
+        content: JSON.stringify({ dependencies: { path: deepTraversal } }),
+      },
+    ]).length,
+    0,
+  );
+  assert.equal(
+    evaluateDeepParentTraversals([
+      {
+        path: "plugins/example/package.json",
+        content: JSON.stringify({
+          dependencies: { local: `file:${deepTraversal}` },
+        }),
+      },
+    ]).length,
+    1,
+  );
 });
 
 test("static-analysis parsers handle ast-grep and golangci and checks-summary covers run-checks tools", () => {
