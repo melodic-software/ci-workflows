@@ -120,7 +120,11 @@ test("precedence enforces options-json > automation.json > default and resolves 
       assert.equal(fromAuto["check-jsonschema"], "true");
       assert.equal(fromAuto["check-jsonschema-files"], "automation.json");
       assert.equal(fromAuto["max-file-lines-mode"], "enforcing");
-      assert.equal(fromAuto["policy-ratchets-mode"], "advisory");
+      assert.equal(
+        fromAuto["policy-ratchets-mode"],
+        "auto",
+        "the ratchet mode in automation.json is left to check-policy-ratchets, which reads it at the base",
+      );
       assert.equal(fromAuto.ty, "false");
       assert.equal(fromAuto["ty-mode"], "enforcing");
       assert.equal(fromAuto.hadolint, "false");
@@ -163,6 +167,32 @@ test("precedence enforces options-json > automation.json > default and resolves 
       assert.equal(fromCustomConfig.typos, "false");
     },
   );
+});
+
+test("no automation.json spelling sets policy-ratchets-mode", () => {
+  const spellings = [
+    { ratchets: { mode: "advisory" } },
+    { runChecks: { policyRatchetsMode: "advisory" } },
+    { runChecks: { "policy-ratchets-mode": "advisory" } },
+    { staticAnalysis: { tools: { "policy-ratchets": { mode: "advisory" } } } },
+    { staticAnalysis: { tools: { policyRatchets: { mode: "advisory" } } } },
+  ];
+  for (const checks of spellings) {
+    withTempRepo(
+      { "automation.json": JSON.stringify({ schemaVersion: 1, checks }) },
+      (dir) => {
+        const out = resolveRunChecksOptions({
+          rootDir: dir,
+          configPath: "automation.json",
+        });
+        assert.equal(
+          out["policy-ratchets-mode"],
+          "auto",
+          JSON.stringify(checks),
+        );
+      },
+    );
+  }
 });
 
 test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () => {

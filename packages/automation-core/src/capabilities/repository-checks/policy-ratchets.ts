@@ -7,13 +7,16 @@
  */
 
 import { DEFAULT_CONFIG_PATH } from "#shared/configuration/index.ts";
-import type {
-  ResolvedAutomationConfig,
-  StageReport,
-} from "#shared/kernel/index.ts";
+import type { StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
 import { evaluateCantFailTests } from "./cant-fail-scanner.ts";
+import {
+  type PolicyRatchetConfigInput,
+  type PolicyRatchetOverrides,
+  type ResolvedPolicyRatchetSettings,
+  resolvePolicyRatchetSettings,
+} from "./policy-ratchet-settings.ts";
 import {
   type DiffMutationReport,
   evaluateDeepParentTraversals,
@@ -67,53 +70,12 @@ export {
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,
+  type PolicyRatchetConfigInput,
   type RatchetViolationFinding,
+  type ResolvedPolicyRatchetSettings,
+  resolvePolicyRatchetSettings,
   type WorkflowStructuralFinding,
 };
-
-export interface PolicyRatchetConfigInput {
-  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
-  readonly maxInlineRunLines?: number;
-  readonly maxInlineScriptLines?: number;
-  readonly maxParams?: number;
-  readonly bidiUnicode?: "off" | "warn" | "error";
-  readonly bidiUnicodeExclude?: readonly string[];
-  readonly noDeepParentTraversal?: "off" | "warn" | "error";
-  readonly cantFailTests?: "off" | "warn" | "error";
-  readonly banEnvScripts?: "off" | "warn" | "error";
-  readonly maxIfOperators?: number;
-  readonly maxWorkflowInputs?: number;
-  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
-  readonly maxActionInputs?: number;
-  readonly zeroWorkflowComments?: "off" | "warn" | "error";
-  readonly maxWorkflowLines?: number;
-  readonly requireJobTimeout?: "off" | "warn" | "error";
-  readonly requireShaPins?: "off" | "warn" | "error";
-  readonly banLegacyGithubJs?: "off" | "warn" | "error";
-  readonly contextBudgetsKb?: Readonly<Record<string, number>>;
-}
-
-export interface ResolvedPolicyRatchetSettings {
-  readonly mode?: "auto" | "enforcing" | "advisory" | undefined;
-  readonly maxInlineRunLines: number;
-  readonly maxInlineScriptLines: number;
-  readonly maxParams: number;
-  readonly bidiUnicode: "off" | "warn" | "error";
-  readonly bidiUnicodeExclude: readonly string[];
-  readonly noDeepParentTraversal: "off" | "warn" | "error";
-  readonly cantFailTests: "off" | "warn" | "error";
-  readonly banEnvScripts: "off" | "warn" | "error";
-  readonly maxIfOperators: number;
-  readonly maxWorkflowInputs: number;
-  readonly maxWorkflowInputsByFile: Readonly<Record<string, number>>;
-  readonly maxActionInputs: number;
-  readonly zeroWorkflowComments: "off" | "warn" | "error";
-  readonly maxWorkflowLines: number;
-  readonly requireJobTimeout: "off" | "warn" | "error";
-  readonly requireShaPins: "off" | "warn" | "error";
-  readonly banLegacyGithubJs: "off" | "warn" | "error";
-  readonly contextBudgetsKb: Readonly<Record<string, number>>;
-}
 
 export interface EvaluatePolicyRatchetsInput {
   readonly files: readonly FileContentInput[];
@@ -121,9 +83,7 @@ export interface EvaluatePolicyRatchetsInput {
   readonly changedFiles?: readonly string[];
   readonly gitBinaryPaths?: ReadonlySet<string>;
   readonly mutationReport?: MutationReportInput | null;
-  readonly ratchets?:
-    | Partial<ResolvedAutomationConfig["checks"]["ratchets"]>
-    | PolicyRatchetConfigInput;
+  readonly ratchets?: PolicyRatchetOverrides;
   readonly mode?: "auto" | "enforcing" | "advisory";
   readonly configPath?: string;
 }
@@ -138,49 +98,6 @@ export interface PolicyRatchetsResult {
   readonly mutationReport: DiffMutationReport;
   readonly report: StageReport;
   readonly summaryMarkdown: string;
-}
-
-/** Merge optional caller policy-ratchet overrides onto `DEFAULT_RATCHETS`. */
-export function resolvePolicyRatchetSettings(
-  overrides: EvaluatePolicyRatchetsInput["ratchets"],
-): ResolvedPolicyRatchetSettings {
-  return {
-    ...(overrides?.mode === undefined ? {} : { mode: overrides.mode }),
-    maxInlineRunLines:
-      overrides?.maxInlineRunLines ?? DEFAULT_RATCHETS.maxInlineRunLines,
-    maxInlineScriptLines:
-      overrides?.maxInlineScriptLines ?? DEFAULT_RATCHETS.maxInlineScriptLines,
-    maxParams: overrides?.maxParams ?? DEFAULT_RATCHETS.maxParams,
-    bidiUnicode: overrides?.bidiUnicode ?? DEFAULT_RATCHETS.bidiUnicode,
-    bidiUnicodeExclude:
-      overrides?.bidiUnicodeExclude ?? DEFAULT_RATCHETS.bidiUnicodeExclude,
-    noDeepParentTraversal:
-      overrides?.noDeepParentTraversal ??
-      DEFAULT_RATCHETS.noDeepParentTraversal,
-    cantFailTests: overrides?.cantFailTests ?? DEFAULT_RATCHETS.cantFailTests,
-    banEnvScripts: overrides?.banEnvScripts ?? DEFAULT_RATCHETS.banEnvScripts,
-    maxIfOperators:
-      overrides?.maxIfOperators ?? DEFAULT_RATCHETS.maxIfOperators,
-    maxWorkflowInputs:
-      overrides?.maxWorkflowInputs ?? DEFAULT_RATCHETS.maxWorkflowInputs,
-    maxWorkflowInputsByFile:
-      overrides?.maxWorkflowInputsByFile ??
-      DEFAULT_RATCHETS.maxWorkflowInputsByFile,
-    maxActionInputs:
-      overrides?.maxActionInputs ?? DEFAULT_RATCHETS.maxActionInputs,
-    zeroWorkflowComments:
-      overrides?.zeroWorkflowComments ?? DEFAULT_RATCHETS.zeroWorkflowComments,
-    maxWorkflowLines:
-      overrides?.maxWorkflowLines ?? DEFAULT_RATCHETS.maxWorkflowLines,
-    requireJobTimeout:
-      overrides?.requireJobTimeout ?? DEFAULT_RATCHETS.requireJobTimeout,
-    requireShaPins:
-      overrides?.requireShaPins ?? DEFAULT_RATCHETS.requireShaPins,
-    banLegacyGithubJs:
-      overrides?.banLegacyGithubJs ?? DEFAULT_RATCHETS.banLegacyGithubJs,
-    contextBudgetsKb:
-      overrides?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
-  };
 }
 
 function collectMonotonicEvaluationPairs(
@@ -283,7 +200,10 @@ function buildPolicyRatchetsReport(params: {
   readonly configPath: string;
   readonly filesCount: number;
   readonly mode: "auto" | "enforcing" | "advisory";
-  readonly buckets: RatchetBucket;
+  readonly buckets: {
+    readonly blockingFindings: readonly RatchetViolationFinding[];
+    readonly advisoryFindings: readonly RatchetViolationFinding[];
+  };
   readonly mutationReport: DiffMutationReport;
 }): StageReport {
   const { buckets, configPath, filesCount, mode, mutationReport } = params;
@@ -314,6 +234,17 @@ function buildPolicyRatchetsReport(params: {
           ),
         }
       : {}),
+  });
+}
+
+/** Build the stage report and step summary for already-classified findings. */
+export function summarizePolicyRatchets(
+  params: Parameters<typeof buildPolicyRatchetsReport>[0],
+): { readonly report: StageReport; readonly summaryMarkdown: string } {
+  const report = buildPolicyRatchetsReport(params);
+  return Object.freeze({
+    report,
+    summaryMarkdown: renderStageStepSummary(report),
   });
 }
 

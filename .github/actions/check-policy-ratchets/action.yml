@@ -3,26 +3,38 @@ description: >-
   Evaluate policy ratchets (`bidiUnicode`, `contextBudgetsKb`, `maxInlineRunLines`,
   `maxInlineScriptLines`, `maxParams`, `noDeepParentTraversal`, `cantFailTests`,
   and diff-scoped surviving-mutant reporting) via `@melodic-software/automation-core`
-  using monotonic comparison against the PR base ref.
+  using monotonic comparison against the base branch. When a base branch is
+  set, findings block under either the base revision's ratchet settings or
+  the working tree's, so a change can tighten its limits but not raise them.
 
 inputs:
   config-path:
     description: >-
-      Repository-relative path to `automation.json` or `.github/automation.json`;
-      empty probes the default precedence order.
+      Repository-relative path to the config file. Empty, `automation.json`,
+      or a path absent from the working tree or the base branch, probes
+      `automation.json` then `.github/automation.json` there (a probed file
+      that replaces another absent path is enforced on top of the shipped
+      defaults). A path that is not a repository-relative file path fails.
     required: false
     default: ''
   mode:
     description: >-
       Enforcement mode (`auto`, `enforcing`, or `advisory`). In `auto` mode,
       `bidiUnicode` always blocks while structural ratchets fail closed on new or
-      regressed violations versus `base-ref`.
+      regressed violations versus `base-ref`. `auto` applies the mode that
+      `automation.json` sets at `base-ref` (`checks.runChecks.policyRatchetsMode`,
+      else `checks.ratchets.mode`), also to the shipped-defaults floor; the
+      head's mode can only add blocking findings.
     required: false
     default: auto
   base-ref:
-    description: PR base branch ref used for ratchet regression comparison; empty skips base diffing.
+    description: >-
+      Base branch: a branch name or `refs/heads/<branch>`, not
+      `origin/<branch>` (defaults to the pull request or merge group base).
+      It supplies the regression baseline and the authoritative ratchet
+      settings; empty skips both and uses the working tree's settings alone.
     required: false
-    default: ${{ github.base_ref }}
+    default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   mutation-report-path:
     description: Optional path to a diff-scoped mutation test JSON report for advisory reporting.
     required: false
@@ -38,6 +50,15 @@ outputs:
   outcome:
     description: Final ratchet outcome (`success` or `failure`).
     value: ${{ steps.run.outputs.outcome }}
+  config-source:
+    description: >-
+      Where the ratchet settings came from. With a base branch:
+      `refs/remotes/origin/<branch>:<path>`,
+      `refs/remotes/origin/<branch>:<path> (invalid; shipped defaults)`, or
+      `refs/remotes/origin/<branch> (no config file; shipped defaults)`.
+      Without one: `working tree:<path>` or
+      `working tree (no config file; shipped defaults)`.
+    value: ${{ steps.run.outputs.config-source }}
 
 runs:
   using: composite
@@ -46,11 +67,18 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Fetch PR base ref for ratchet comparison
-      if: ${{ inputs.base-ref != '' }}
+    - name: Normalize base branch
+      id: base
       shell: bash
       env:
         BASE_REF: ${{ inputs.base-ref }}
+      run: node "$GITHUB_ACTION_PATH/base-ref.mjs"
+
+    - name: Fetch base branch for ratchet comparison
+      if: ${{ steps.base.outputs.branch != '' }}
+      shell: bash
+      env:
+        BASE_REF: ${{ steps.base.outputs.branch }}
         GIT_TOKEN: ${{ inputs.token }}
         GITHUB_SERVER_URL: ${{ github.server_url }}
       run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
@@ -61,6 +89,6 @@ runs:
       env:
         AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
         POLICY_RATCHETS_MODE: ${{ inputs.mode }}
-        BASE_REF: ${{ inputs.base-ref }}
+        BASE_REF: ${{ steps.base.outputs.branch }}
         MUTATION_REPORT_PATH: ${{ inputs.mutation-report-path }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"
