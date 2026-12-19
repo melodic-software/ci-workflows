@@ -158,7 +158,7 @@
     "merge-risk": { "enabled": true },
     "spec-verify": { "enabled": false },
     "pull-request-unblocking": { "enabled": false },
-    "merge": { "enabled": false }
+    "merge": { "enabled": true }
   },
   "capabilities": {
     "run-checks": {
@@ -211,6 +211,13 @@
         "open-pr": { "enabled": true, "effect": "pull-request-write" },
         "comment": { "enabled": true, "effect": "comment" },
         "label": { "enabled": true, "effect": "label" }
+      }
+    },
+    "merge-pull-request": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "merge-queue"],
+      "activities": {
+        "merge": { "enabled": true, "effect": "merge-queue" }
       }
     }
   }
