@@ -30,7 +30,7 @@ const FINDING = {
   user: CODEX,
   original_commit_id: HEAD_SHA,
   commit_id: HEAD_SHA,
-  body: "<!-- codex-security-review-finding:v1 -->\n\n### 🛡️ Codex Security Review\n\nA finding.",
+  body: "<!-- codex-security-review-finding:v1 -->\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nA finding.",
 };
 const LIMIT = [
   { leg: "primary", result: "failure", failureClass: "rate-limit" },
