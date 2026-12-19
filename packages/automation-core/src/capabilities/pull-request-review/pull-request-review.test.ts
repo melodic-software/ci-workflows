@@ -711,9 +711,15 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     ["src/list.ts", false],
     ["infra/runner.tf", false],
   ];
+  const fileChange = (filename: string) => ({
+    filename,
+    additions: 1,
+    deletions: 0,
+    changes: 1,
+  });
   for (const [filePath, expected] of cases) {
     assert.equal(SECURITY_PATH_PATTERN.test(filePath), expected, filePath);
-    const assessment = scoreMergeRisk({ files: [{ filename: filePath }] });
+    const assessment = scoreMergeRisk({ files: [fileChange(filePath)] });
     assert.equal(
       assessment.signals.some((signal) => signal.id === "security-path"),
       expected,
@@ -745,7 +751,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     ["docs/readme.md", []],
   ];
   for (const [filePath, expectedSignals] of siblingCases) {
-    const assessment = scoreMergeRisk({ files: [{ filename: filePath }] });
+    const assessment = scoreMergeRisk({ files: [fileChange(filePath)] });
     assert.deepEqual(
       assessment.signals.map((signal) => signal.id),
       expectedSignals,
@@ -764,7 +770,7 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     false,
   );
   assert.deepEqual(
-    scoreMergeRisk({ files: [{ filename: pathological }] }).signals,
+    scoreMergeRisk({ files: [fileChange(pathological)] }).signals,
     [],
   );
   const elapsedMs = performance.now() - startedAt;
