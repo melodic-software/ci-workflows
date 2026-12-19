@@ -50,7 +50,7 @@ const receipt = (sha: string) => ({
   id: 2,
   user: { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN, type: "Bot" },
   updated_at: "2026-12-15T00:00:00Z",
-  body: `<!-- codex-review-receipt:v1 -->\n\n### 🛡️ Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha}\``,
+  body: `<!-- codex-review-receipt:v1 -->\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha}\``,
 });
 
 interface Setup {
@@ -332,12 +332,22 @@ test("scoring reports a cut file list as sensitive", async () => {
 
 test("the workflow passes the classification from the scoring step to the verdict", () => {
   const action = readYaml(".github/actions/run-automation-core/action.yml");
-  const { jobs } = readYaml(".github/workflows/review-pull-request.yml");
-  const context = jobs["resolve-pr-context"];
+  const contextWorkflow = readYaml(".github/workflows/_resolve-pr-context.yml");
+  const reviewWorkflow = readYaml(".github/workflows/review-pull-request.yml");
+  const resolveOptions = readYaml(
+    ".github/actions/resolve-workflow-options/action.yml",
+  );
+  const publishVerdict = readYaml(
+    ".github/actions/publish-pr-verdict/action.yml",
+  );
+  const context = contextWorkflow.jobs["resolve-pr-context"];
   const risk = context.steps.find(
     (step: { id?: string }) => step.id === "risk",
   );
-  const reduce = jobs["publish-pipeline-verdict"].steps.find(
+  const publishStep = reviewWorkflow.jobs[
+    "publish-pipeline-verdict"
+  ].steps.find((step: { id?: string }) => step.id === "publish");
+  const reduce = publishVerdict.runs.steps.find(
     (step: { id?: string }) => step.id === "prepare-reduce",
   );
   assert.equal(risk.with.command, "score-merge-risk");
@@ -350,8 +360,24 @@ test("the workflow passes the classification from the scoring step to the verdic
     `\${{ steps.risk.outputs.security-sensitive }}`,
   );
   assert.equal(
+    contextWorkflow.on.workflow_call.outputs["security-sensitive"].value,
+    `\${{ jobs.resolve-pr-context.outputs.security-sensitive }}`,
+  );
+  assert.equal(
+    reviewWorkflow.jobs["resolve-pr-context"].uses,
+    "$/.github/workflows/_resolve-pr-context.yml",
+  );
+  assert.match(
+    publishStep.with["options-json"],
+    /toJSON\(needs\.resolve-pr-context\.outputs\)/u,
+  );
+  assert.equal(
+    resolveOptions.outputs["security-sensitive"].value,
+    `\${{ steps.resolve.outputs.security-sensitive }}`,
+  );
+  assert.equal(
     reduce.env.SEC_SENSITIVE,
-    `\${{ needs.resolve-pr-context.outputs.security-sensitive }}`,
+    `\${{ steps.opts.outputs.security-sensitive }}`,
   );
 });
 
@@ -395,6 +421,7 @@ test("a held review reaches the comment, the job result and the merge decision",
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: {
+      exportVariable: () => {},
       setOutput: (name: string, value: string) => {
         outputs[name] = value;
       },
