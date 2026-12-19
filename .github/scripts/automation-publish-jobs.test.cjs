@@ -458,7 +458,7 @@ for (const [
   [
     "was rejected",
     { PUSHED: "false", PUSH_REJECTED_REASON: "restricted-path" },
-    "needs-human",
+    "needs-session",
   ],
   ["failed", { PUSHED: "false" }, "push-failed"],
   [
@@ -525,5 +525,9 @@ for (const [
     await stageUnblockPublish(run.runtime);
     assert.equal(run.outputs["should-post"], "true");
     assert.equal(run.outputs["unblock-status"], status);
+    if (status === "needs-session") {
+      assert.equal(run.outputs["escalation-label"], "needs-session");
+      assert.equal(run.outputs["needs-human-label"], "false");
+    }
   });
 }

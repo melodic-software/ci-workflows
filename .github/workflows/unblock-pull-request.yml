@@ -47,7 +47,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-session`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
@@ -110,6 +110,7 @@ jobs:
       effort: ${{ steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
+      check-tools: ${{ steps.config.outputs.check-tools }}
       role: ${{ steps.opts.outputs.role }}
       plugin-dirs: ${{ steps.opts.outputs.plugin-dirs }}
       block-outside-reads: ${{ steps.opts.outputs.block-outside-reads }}

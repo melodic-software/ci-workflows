@@ -48,6 +48,7 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
   );
   assert.equal(isTrustedActor({ login: "github-actions[bot]" }), true);
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-human"]), true);
+  assert.equal(hasHumanHoldLabel(["agent-ready", "needs-session"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready"]), false);
 
   const comments = [

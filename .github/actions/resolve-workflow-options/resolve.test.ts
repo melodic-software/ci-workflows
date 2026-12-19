@@ -90,6 +90,49 @@ test("nested ctx object in options-json flattens with top-level keys taking prec
   assert.equal(resolved["ctx-result"], "success");
 });
 
+test("check-tools aliases to tools-to-install unless tools-to-install is explicitly set", () => {
+  const fromCtx = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: { "check-tools": '["biome","ruff"]' },
+    }),
+  });
+  assert.equal(fromCtx["tools-to-install"], '["biome","ruff"]');
+  assert.equal(fromCtx["check-tools"], '["biome","ruff"]');
+
+  const explicitWins = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: { "check-tools": '["biome"]' },
+      "tools-to-install": '["shfmt"]',
+    }),
+  });
+  assert.equal(explicitWins["tools-to-install"], '["shfmt"]');
+
+  const explicitEmptyArrayWins = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      ctx: { "check-tools": '["biome"]' },
+      "tools-to-install": "[]",
+    }),
+  });
+  assert.equal(explicitEmptyArrayWins["tools-to-install"], "[]");
+});
+
+test("unblock-pull-request.yml and implement-work-item.yml export check-tools from config resolution", () => {
+  for (const [workflowFile, jobKey] of [
+    ["unblock-pull-request.yml", "resolve-unblock"],
+    ["implement-work-item.yml", "select-work-slot"],
+  ] as const) {
+    const text = fs.readFileSync(
+      path.join(REPO_ROOT, ".github/workflows", workflowFile),
+      "utf8",
+    );
+    assert.match(
+      text,
+      /check-tools:\s*\$\{\{\s*steps\.config\.outputs\.check-tools\s*\}\}/u,
+      `${workflowFile} (${jobKey}) must export check-tools from config step`,
+    );
+  }
+});
+
 test("malformed or non-object options-json fails closed", () => {
   assert.throws(
     () => resolveWorkflowOptions({ optionsJson: "{bad json" }),

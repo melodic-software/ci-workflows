@@ -1,4 +1,7 @@
-import type { PrSnapshotIR } from "#shared/kernel/index.ts";
+import {
+  DEPENDABOT_USER_LOGIN,
+  type PrSnapshotIR,
+} from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
 export type UnblockTargetMode =
@@ -31,6 +34,17 @@ export interface UnblockEligibilityDecision {
 
 const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
+
+function isDependabotAuthor(
+  authorLogin: string,
+  isBotAuthor?: boolean,
+): boolean {
+  const normalized = authorLogin.trim().toLowerCase();
+  return (
+    normalized === DEPENDABOT_USER_LOGIN ||
+    (Boolean(isBotAuthor) && normalized === "dependabot")
+  );
+}
 
 function normalizeAttemptKeySegment(value: string | undefined): string {
   return (value ?? "")
@@ -94,6 +108,14 @@ export function evaluateUnblockEligibility(
       eligible: false,
       targetMode: "none",
       reason: "Owner gate approval pending",
+    };
+  }
+  if (isDependabotAuthor(input.authorLogin, input.isBotAuthor)) {
+    return {
+      eligible: false,
+      targetMode: "none",
+      reason:
+        "Dependabot pull requests are not auto-unblocked to preserve Dependabot commit provenance",
     };
   }
   if (input.attemptCount >= maxAttempts) {

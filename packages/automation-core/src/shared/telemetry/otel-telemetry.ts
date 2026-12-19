@@ -47,7 +47,9 @@ export interface AutomationSpanAttributeInput {
   readonly model: string;
   readonly genAiSystem?: string | undefined;
   readonly turnsUsed: number;
+  readonly maxTurns?: number | undefined;
   readonly durationMs: number;
+  readonly costUsd?: number | undefined;
   readonly inputTokens: number;
   readonly outputTokens: number;
   readonly cacheReadTokens?: number | undefined;
@@ -247,6 +249,20 @@ export function buildAutomationSpanAttributes(
     "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
   };
 
+  if (
+    input.maxTurns !== undefined &&
+    Number.isFinite(input.maxTurns) &&
+    input.maxTurns >= 0
+  ) {
+    attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
+  }
+  if (
+    input.costUsd !== undefined &&
+    Number.isFinite(input.costUsd) &&
+    input.costUsd >= 0
+  ) {
+    attrs["automation.cost_usd"] = input.costUsd;
+  }
   if (input.capability !== undefined && input.capability.trim() !== "") {
     attrs["automation.capability"] = sanitizeAttributeText(
       input.capability,

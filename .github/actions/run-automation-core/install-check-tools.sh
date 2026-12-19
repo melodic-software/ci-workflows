@@ -31,6 +31,19 @@ read_action_default() {
   ' "$file"
 }
 
+read_pinned_js_constant() {
+  local file="$1"
+  local name="$2"
+  awk -v k="$name" '
+    $0 ~ "^const[[:space:]]+" k "[[:space:]]*=" {
+      sub(/^[^"'\'']*["'\'']/, "")
+      sub(/["'\''].*$/, "")
+      print
+      exit
+    }
+  ' "$file"
+}
+
 version_ge() {
   local have="${1#v}"
   local want="${2#v}"
@@ -100,6 +113,13 @@ tool_satisfies_floor() {
     pytest)
       have="$(pytest --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       version_ge "$have" "$pytest_version"
+      return
+      ;;
+    biome)
+      local want=""
+      want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
+      have="$(biome --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
+      [[ -n "$want" ]] && version_ge "$have" "$want"
       return
       ;;
     *) return 0 ;;
@@ -176,10 +196,11 @@ install_zip_tool() {
 }
 
 install_npm_tool() {
-  local tool="$1" action_name="$2" pkg="$3"
-  local action_file="$actions_root/$action_name/action.yml"
-  local version
-  version="$(read_action_default "$action_file" version)"
+  local tool="$1" action_name="$2" pkg="$3" version="${4:-}"
+  if [[ -z "$version" ]]; then
+    local action_file="$actions_root/$action_name/action.yml"
+    version="$(read_action_default "$action_file" version)"
+  fi
   [[ -n "$version" ]] || return 1
   local prefix="$runtime_root/npm-${tool}-${version}"
   local tool_bin="$prefix/node_modules/.bin"
@@ -192,6 +213,13 @@ install_npm_tool() {
   (cd "$prefix" && npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$prefix" "${pkg}@${version}" >/dev/null)
   [[ -x "$tool_bin/$tool" ]] || return 1
   append_github_path "$tool_bin"
+}
+
+install_biome_tool() {
+  local version
+  version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
+  [[ -n "$version" ]] || return 1
+  install_npm_tool "biome" "" "@biomejs/biome" "$version"
 }
 
 install_pytest_tool() {
@@ -248,6 +276,7 @@ for tool in $cleaned; do
     markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_npm_tool "markdownlint-cli2" "markdownlint" "markdownlint-cli2" ;;
     pyright) ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright" ;;
     pytest) ensure_optional_tool pytest install_pytest_tool ;;
+    biome) ensure_optional_tool biome install_biome_tool ;;
     *) echo "Warning: ignoring unallowlisted check tool '${tool}'." >&2 ;;
   esac
 done

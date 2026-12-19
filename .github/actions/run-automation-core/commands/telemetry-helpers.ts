@@ -12,6 +12,7 @@ import {
   PROVIDER_IDS,
   type ProviderId,
   sanitizeClosedToken,
+  sanitizeCredentialName,
   type TelemetrySampleExtended,
 } from "#automation-core";
 import { getProviderMetadata } from "#automation-core/agent-execution";
@@ -27,6 +28,70 @@ export function optionalFiniteNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)
     ? value
     : undefined;
+}
+
+function optionalNonNegInt(value: unknown): number | undefined {
+  const num = optionalFiniteNumber(value);
+  return num !== undefined && num >= 0 ? Math.trunc(num) : undefined;
+}
+
+export interface NormalizedTelemetryMetrics {
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens?: number | undefined;
+  readonly cacheWriteTokens?: number | undefined;
+  readonly hasUsage: boolean;
+  readonly turnsUsed: number;
+  readonly hasTurns: boolean;
+  readonly maxTurns?: number | undefined;
+  readonly costUsd?: number | undefined;
+  readonly primaryModel: string;
+  readonly effectiveModels: readonly string[];
+  readonly sanitizedCredential: string;
+}
+
+export function normalizeTelemetryMetrics(
+  payload: Readonly<Record<string, unknown>>,
+  credentialSecretName: string,
+): NormalizedTelemetryMetrics {
+  const modelsList = Array.isArray(payload.models)
+    ? payload.models.filter(
+        (m): m is string => typeof m === "string" && m.trim() !== "",
+      )
+    : [];
+  const explicitModel = stringField(payload.model).trim();
+  const primaryModel = explicitModel || modelsList[0] || "unknown";
+  const effectiveModels =
+    modelsList.length > 0 ? modelsList : explicitModel ? [explicitModel] : [];
+  const rawInputTokens = optionalNonNegInt(payload.inputTokens);
+  const rawOutputTokens = optionalNonNegInt(payload.outputTokens);
+  const cacheReadTokens = optionalNonNegInt(payload.cacheReadTokens);
+  const cacheWriteTokens = optionalNonNegInt(payload.cacheCreationTokens);
+  const rawTurns = optionalNonNegInt(payload.turns);
+  const maxTurns = optionalNonNegInt(payload.maxTurns);
+  const rawCostUsd = optionalFiniteNumber(payload.costUsd);
+  const costUsd =
+    rawCostUsd !== undefined && rawCostUsd >= 0 ? rawCostUsd : undefined;
+  return {
+    inputTokens: rawInputTokens ?? 0,
+    outputTokens: rawOutputTokens ?? 0,
+    ...(cacheReadTokens !== undefined ? { cacheReadTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    hasUsage:
+      rawInputTokens !== undefined ||
+      rawOutputTokens !== undefined ||
+      cacheReadTokens !== undefined ||
+      cacheWriteTokens !== undefined,
+    turnsUsed: rawTurns ?? 0,
+    hasTurns: rawTurns !== undefined,
+    ...(maxTurns !== undefined ? { maxTurns } : {}),
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    primaryModel,
+    effectiveModels,
+    sanitizedCredential: credentialSecretName
+      ? sanitizeCredentialName(credentialSecretName)
+      : "",
+  };
 }
 
 export function resolveTraceInputs(

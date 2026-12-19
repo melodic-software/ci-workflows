@@ -22,7 +22,7 @@ inputs:
 
 outputs:
   unblock-status:
-    description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-human`, or `skipped`).
+    description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-session`, `needs-human`, or `skipped`).
     value: ${{ steps.publish.outputs.unblock-status }}
   pushed:
     description: '`true` when a verified remediation or base-sync commit was pushed.'
@@ -133,6 +133,7 @@ runs:
         SHOULD_POST: ${{ steps.stage-publish.outputs.should-post }}
         EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
         NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
+        ESCALATION_LABEL: ${{ steps.stage-publish.outputs.escalation-label }}
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md
         RENDER_COMMENT_OUTCOME: ${{ steps.render-comment.outcome }}
       with:

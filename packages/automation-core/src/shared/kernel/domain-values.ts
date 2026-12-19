@@ -350,6 +350,7 @@ export type CheckSeverity =
 
 export const MERGE_HOLD_LABELS = Object.freeze([
   "needs-human",
+  "needs-session",
   "needs-owner-decision",
   "security: outside-actor",
   "do-not-merge",

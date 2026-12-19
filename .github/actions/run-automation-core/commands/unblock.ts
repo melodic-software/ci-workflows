@@ -155,6 +155,9 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       snapshot,
       labels,
       authorLogin: String(payload.authorLogin ?? ""),
+      ...(typeof payload.authorIsBot === "boolean"
+        ? { isBotAuthor: payload.authorIsBot }
+        : {}),
       attemptCount: priorRounds,
       maxAttempts: maxRounds,
       trustedBots: toStringArray(payload.configuredReviewerBots),
@@ -164,7 +167,12 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     eligible = decision.eligible;
     targetMode = decision.targetMode;
     reason = decision.reason;
-    shouldEscalate = priorRounds >= maxRounds || hasHumanHoldLabel(labels);
+    const alreadyHeld = hasHumanHoldLabel(labels);
+    shouldEscalate =
+      !eligible &&
+      !alreadyHeld &&
+      priorRounds >= maxRounds &&
+      decision.reason.startsWith("Unblock attempt cap");
     status = eligible
       ? "eligible"
       : shouldEscalate

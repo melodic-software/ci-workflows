@@ -317,3 +317,106 @@ test("install-check-tools.sh keeps a host shfmt only when it is the shfmt action
     `a host shfmt ${newer} above the pin ${pinned} is replaced by the pinned install`,
   );
 });
+
+test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and enforces the biome version floor", () => {
+  const biomeSource = fs.readFileSync(
+    path.join(
+      REPO_ROOT,
+      ".github",
+      "actions",
+      "check-static-analysis",
+      "tools",
+      "biome.mjs",
+    ),
+    "utf8",
+  );
+  const pinnedMatch = /^const PINNED_BIOME_VERSION = "([^"]+)";$/mu.exec(
+    biomeSource,
+  );
+  assert.ok(pinnedMatch, "PINNED_BIOME_VERSION exists in biome.mjs");
+  const pinned = pinnedMatch[1];
+
+  const root = makeTemporaryDirectory("automation-tools-biome-");
+  const fakeBin = path.join(root, "bin");
+  fs.mkdirSync(fakeBin);
+  for (const tool of [
+    "bash",
+    "awk",
+    "grep",
+    "dirname",
+    "install",
+    "mkdir",
+    "chmod",
+  ]) {
+    const resolved = spawnSync("bash", ["-c", `command -v ${tool}`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    fs.symlinkSync(resolved, path.join(fakeBin, tool));
+  }
+  const npmArgsLog = path.join(root, "npm-args");
+  fs.writeFileSync(
+    path.join(fakeBin, "npm"),
+    [
+      "#!/bin/sh",
+      `printf '%s\\n' "$@" >"${npmArgsLog}"`,
+      'prefix=""',
+      'while [ "$#" -gt 0 ]; do',
+      '  if [ "$1" = "--prefix" ]; then shift; prefix="$1"; fi',
+      "  shift",
+      "done",
+      'mkdir -p "$prefix/node_modules/.bin"',
+      "printf '#!/bin/sh\\necho \"Version: " +
+        pinned +
+        '"\\n\' >"$prefix/node_modules/.bin/biome"',
+      'chmod +x "$prefix/node_modules/.bin/biome"',
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  const githubPath = path.join(root, "github-path");
+  fs.writeFileSync(githubPath, "");
+
+  const installed = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      GITHUB_PATH: githubPath,
+      AUTOMATION_CHECK_TOOLS: '["biome"]',
+    },
+  });
+  assert.equal(installed.status, 0, installed.stderr);
+  assert.doesNotMatch(installed.stderr, /unallowlisted|failed to install/u);
+  const recordedArgs = fs.readFileSync(npmArgsLog, "utf8").trim().split("\n");
+  assert.ok(recordedArgs.includes(`@biomejs/biome@${pinned}`));
+  assert.ok(recordedArgs.includes("--ignore-scripts"));
+  const expectedBin = path.join(
+    root,
+    "ci-workflows",
+    `npm-biome-${pinned}`,
+    "node_modules",
+    ".bin",
+  );
+  assert.match(
+    fs.readFileSync(githubPath, "utf8"),
+    new RegExp(expectedBin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+  );
+
+  fs.unlinkSync(npmArgsLog);
+  fs.writeFileSync(
+    path.join(fakeBin, "biome"),
+    `#!/bin/sh\necho "Version: ${pinned}"\n`,
+    { mode: 0o755 },
+  );
+  const satisfied = spawnSync(path.join(fakeBin, "bash"), [INSTALL_SCRIPT], {
+    encoding: "utf8",
+    env: {
+      PATH: fakeBin,
+      RUNNER_TEMP: root,
+      GITHUB_PATH: githubPath,
+      AUTOMATION_CHECK_TOOLS: '["biome"]',
+    },
+  });
+  assert.equal(satisfied.status, 0, satisfied.stderr);
+  assert.equal(fs.existsSync(npmArgsLog), false);
+});

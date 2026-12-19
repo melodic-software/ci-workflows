@@ -189,6 +189,10 @@ export function resolveWorkflowOptions(
     }
   }
 
+  if (!resolved["tools-to-install"] && resolved["check-tools"]) {
+    resolved["tools-to-install"] = resolved["check-tools"];
+  }
+
   return resolved;
 }
 

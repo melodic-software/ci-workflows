@@ -80,6 +80,11 @@ for (const [name, output, skipped] of [
     "verification-not-passed",
   ],
   ["the agent asks for a person", { status: "needs-human" }, "needs-human"],
+  [
+    "the agent asks for an interactive session",
+    { status: "needs-session" },
+    "needs-session",
+  ],
 ] as const) {
   test(`validate-resolved-threads accepts nothing when ${name}`, async () => {
     assert.deepEqual(await validate({ ...output, resolved_threads: listed }), {

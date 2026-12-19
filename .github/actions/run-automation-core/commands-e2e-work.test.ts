@@ -427,6 +427,73 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
   }
 });
 
+test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs without escalating", async () => {
+  const tmp = makeTempDir("unblock-holds-dep-");
+  const headSha = "e".repeat(40);
+  try {
+    for (const label of [
+      "do-not-merge",
+      "wip",
+      "needs-human",
+      "needs-session",
+    ]) {
+      const heldRes = await executeCommandAsync({
+        command: "evaluate-unblock",
+        workspaceDir: tmp,
+        payload: {
+          unblockEnabled: true,
+          prNumber: 301,
+          headSha,
+          headRef: "feat/held",
+          baseRef: "main",
+          prState: "OPEN",
+          labels: [label],
+          pushedUnblockRounds: 5,
+          maxRounds: 3,
+          failingChecks: [{ name: "unit", conclusion: "failure" }],
+          comments: [],
+        },
+      });
+      assert.equal(heldRes.outputs["unblock-eligible"], "false", label);
+      assert.equal(heldRes.outputs["unblock-should-escalate"], "false", label);
+      assert.equal(heldRes.outputs["unblock-status"], "skipped", label);
+      assert.equal(heldRes.outputs["stale-base-should-merge"], "false", label);
+    }
+
+    for (const author of [
+      { authorLogin: "dependabot[bot]", authorIsBot: true },
+      { authorLogin: "dependabot", authorIsBot: true },
+    ]) {
+      const depRes = await executeCommandAsync({
+        command: "evaluate-unblock",
+        workspaceDir: tmp,
+        payload: {
+          unblockEnabled: true,
+          prNumber: 302,
+          headSha,
+          headRef: "dependabot/npm/biome-2.6.11",
+          baseRef: "main",
+          prState: "OPEN",
+          ...author,
+          mergeable: "CONFLICTING",
+          mergeStateStatus: "DIRTY",
+          staleBaseSync: "merge",
+          pushedUnblockRounds: 4,
+          maxRounds: 3,
+          failingChecks: [{ name: "unit", conclusion: "failure" }],
+          comments: [],
+        },
+      });
+      assert.equal(depRes.outputs["unblock-eligible"], "false");
+      assert.equal(depRes.outputs["unblock-should-escalate"], "false");
+      assert.equal(depRes.outputs["unblock-status"], "skipped");
+      assert.equal(depRes.outputs["stale-base-should-merge"], "false");
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("work-simplify subcommands allocate WIP slots, triage threads, check cadence, and normalize PR bodies", async () => {
   const tmp = makeTempDir("work-simplify-e2e-");
   try {
