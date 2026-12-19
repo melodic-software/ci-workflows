@@ -51,10 +51,14 @@ export function isWebFlowBotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, WEB_FLOW_USER_LOGIN, WEB_FLOW_USER_ID);
 }
 
-const KNOWN_AUTOMATION_BOT_LOGINS = new Set<string>([
+export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze([
   "github-actions[bot]",
   "melodic-automation-lanes[bot]",
 ]);
+
+const KNOWN_AUTOMATION_BOT_LOGINS = new Set<string>(
+  TRUSTED_AUTOMATION_BOT_LOGINS,
+);
 
 /** Check whether a login belongs to any known GitHub automation bot account. */
 export function isKnownBotAccount(login: string): boolean {

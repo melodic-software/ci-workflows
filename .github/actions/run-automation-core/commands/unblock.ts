@@ -12,6 +12,7 @@ import {
   evaluateUnblockEligibility,
   formatUnblockRoundMarker,
   hasHumanHoldLabel,
+  isReviewOnHold,
   type MergeableState,
   normalizeFailingChecks,
   type PrSnapshotIR,
@@ -33,6 +34,15 @@ import {
   toStringArray,
 } from "./unblock-validate.ts";
 
+function toVerdictComments(raw: unknown) {
+  return (Array.isArray(raw) ? raw : []).map((comment) => ({
+    id: "",
+    authorLogin: String(comment?.authorLogin ?? ""),
+    body: String(comment?.body ?? ""),
+    createdAt: "",
+  }));
+}
+
 function toPrState(raw: unknown): PrSnapshotIR["state"] {
   const s = String(raw ?? "OPEN").toUpperCase();
   if (s === "CLOSED" || s === "MERGED") return s;
@@ -53,10 +63,19 @@ function toMergeableState(
 
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
+  const headSha = String(payload.headSha ?? "");
+  const reviewOnHold = isReviewOnHold(
+    toVerdictComments(payload.comments),
+    headSha,
+  );
   const { checks, rawLogsByCheckName } = buildUnblockChecks(
     payload.failingChecks,
+    reviewOnHold,
   );
   const normalizedChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
+  const work = reviewOnHold
+    ? { ...payload, comments: [], reviewFindings: [], unresolvedThreads: [] }
+    : payload;
   if (
     typeof ctx.payloadFile === "string" &&
     ctx.payloadFile.trim() !== "" &&
@@ -64,12 +83,11 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   ) {
     writeFileSync(
       ctx.payloadFile,
-      JSON.stringify({ ...payload, failingChecks: normalizedChecks }),
+      JSON.stringify({ ...work, failingChecks: normalizedChecks }),
       "utf8",
     );
   }
 
-  const headSha = String(payload.headSha ?? "");
   const failedHeadSha = String(payload.failedHeadSha ?? "").trim();
   const failedRunId = String(payload.failedRunId ?? "").trim();
   const triggerEvent = String(payload.triggerEvent ?? "").trim();
@@ -112,7 +130,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     markerLookup.attempt ?? 0,
   );
   const labels = toStringArray(payload.labels);
-  const threads = normalizeReviewThreads(payload.unresolvedThreads);
+  const threads = normalizeReviewThreads(work.unresolvedThreads);
   const snapshot: PrSnapshotIR = {
     number: Number(payload.prNumber ?? 0),
     headSha,
@@ -150,6 +168,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       attemptKey !== headSha.trim().toLowerCase()
         ? `Unblock already attempted for ${attemptKey}`
         : `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+  } else if (reviewOnHold && checks.length === 0) {
+    reason = `Pull request review is on hold for HEAD ${headSha.slice(0, 7)}`;
   } else {
     const decision = evaluateUnblockEligibility({
       snapshot,
@@ -202,8 +222,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       })
     : { shouldMerge: false as const, reason: "PR is not eligible for unblock" };
 
-  const threadNotes = Array.isArray(payload.unresolvedThreads)
-    ? payload.unresolvedThreads.map((t) => {
+  const threadNotes = Array.isArray(work.unresolvedThreads)
+    ? work.unresolvedThreads.map((t) => {
         if (!t || typeof t !== "object") return String(t ?? "");
         const rec = t as Record<string, unknown>;
         return `${String(rec.path ?? "unknown")}: ${String(rec.body ?? "")}`;

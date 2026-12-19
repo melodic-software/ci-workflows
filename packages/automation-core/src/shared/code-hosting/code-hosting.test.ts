@@ -90,6 +90,30 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(latest?.comment.id, "c2");
   assert.equal(latest?.marker.source, "automation");
   assert.equal(latest?.headSha, "deadbeef1234");
+
+  const lanesVerdict = findLatestStickyPrVerdictComment([
+    ...comments,
+    {
+      id: "c3",
+      authorLogin: "melodic-automation-lanes[bot]",
+      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=hold -->",
+      createdAt: "2026-12-13T02:00:00Z",
+    },
+    {
+      id: "c4",
+      authorLogin: "melodic-automation-lanes",
+      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass -->",
+      createdAt: "2026-12-13T03:00:00Z",
+    },
+    {
+      id: "c5",
+      authorLogin: "other[bot]",
+      body: "<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=deadbeef1234 outcome=pass -->",
+      createdAt: "2026-12-13T04:00:00Z",
+    },
+  ]);
+  assert.equal(lanesVerdict?.comment.id, "c3");
+  assert.equal(lanesVerdict?.marker.meta.outcome, "hold");
 });
 
 test("GraphQL pagination readers fetch multi-page files and commits cleanly", async () => {
