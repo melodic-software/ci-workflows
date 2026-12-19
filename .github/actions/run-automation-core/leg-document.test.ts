@@ -138,6 +138,7 @@ async function verdictOf(
   stage: string,
   legs: readonly Leg[],
   isSameRepo = true,
+  securitySensitive = false,
 ) {
   const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   t.after(() => {
@@ -161,6 +162,7 @@ async function verdictOf(
       runSpecVerify: stage === "spec-verify",
       specEnabled: stage === "spec-verify",
       specSkip: stage !== "spec-verify",
+      securitySensitive,
       specResult: rows[0]?.result,
       codeLegOutcomes: rows,
       securityLegOutcomes: rows,
@@ -210,6 +212,24 @@ for (const [stage, leg, document, field, failed, limited] of LANES) {
     });
   }
 }
+
+test("security-review is hold after a leg that hit a limit on a sensitive change", async (t) => {
+  const reduced = await verdictOf(
+    t,
+    "security-review",
+    [
+      {
+        leg: "p01-primary",
+        document: { ...REVIEWED, verdict: "pass" },
+        result: LIMIT,
+      },
+    ],
+    true,
+    true,
+  );
+  assert.equal(reduced.securityVerdict, "hold");
+  assert.equal(reduced.pipelineOutcome, "hold");
+});
 
 test("a fork's review fails after a leg that hit a limit", async (t) => {
   const document = { ...REVIEWED, verdict: "pass" };

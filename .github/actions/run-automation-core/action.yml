@@ -223,6 +223,9 @@ outputs:
   high-risk-files:
     description: JSON array of matched high-risk file paths.
     value: ${{ steps.run.outputs.high-risk-files }}
+  security-sensitive:
+    description: "`false` when no changed path is security-sensitive."
+    value: ${{ steps.run.outputs.security-sensitive }}
   spec-verify-skip:
     description: "`true` when tiered `spec-verify` cleanly skips."
     value: ${{ steps.run.outputs.spec-verify-skip }}

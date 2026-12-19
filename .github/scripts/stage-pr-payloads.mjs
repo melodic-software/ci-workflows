@@ -412,6 +412,7 @@ export function runPrPayloadAction(kind, env = process.env) {
         specMode: env.SPEC_MODE || "",
         specResult,
         securitySkipReason: env.SEC_SKIP_REASON || "",
+        securitySensitive: env.SEC_SENSITIVE !== "false",
         dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
         runAttempt: env.RUN_ATTEMPT,
         ...summarySource,

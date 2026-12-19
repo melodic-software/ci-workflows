@@ -122,6 +122,7 @@ interface ReviewOptions {
   readonly rows?: string;
   readonly verdicts?: Readonly<Record<string, string>>;
   readonly sameRepo?: boolean;
+  readonly sensitive?: boolean;
   readonly switches?: object;
 }
 
@@ -134,6 +135,7 @@ async function review(
     rows = "primary,success,,,;fallback,skipped,,,",
     verdicts = {},
     sameRepo = true,
+    sensitive = false,
     switches = {},
   }: ReviewOptions = {},
 ) {
@@ -180,6 +182,7 @@ async function review(
     OTEL_DIR: otelDir,
     COMMENTS_FILE: path.join(tmp, "comments.json"),
     [isCode ? "CODE_LEGS" : "SEC_LEGS"]: rows,
+    SEC_SENSITIVE: String(sensitive),
     IS_SAME_REPO: String(sameRepo),
     SWITCH_FLAGS: JSON.stringify(switches),
     REDUCE_PAYLOAD: payloadFile,
@@ -268,6 +271,8 @@ for (const stage of ["code-review", "security-review"] as const) {
       asksCodex: true,
       outcome: "pass",
     });
+    const sensitive = await review(legs, { stage, sensitive: true });
+    assert.equal(sensitive.outcome, stage === "code-review" ? "pass" : "hold");
   });
 }
 

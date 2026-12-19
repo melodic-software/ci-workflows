@@ -6,16 +6,15 @@
  */
 
 import {
-  type StickyJudgeProvenance,
-  sanitizeJudgeProvenance,
-} from "#shared/presentation/index.ts";
-
-import {
   CODEX_FALLBACK_PROVENANCE,
   codexReviewFoundNothing,
 } from "./codex-fallback.ts";
-import { resolveStageWithCodexFallback } from "./degradation.ts";
+import {
+  type ResolvedReviewStage,
+  resolveStageWithCodexFallback,
+} from "./degradation.ts";
 import { summarizeFindings } from "./finding-summary.ts";
+import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
 import {
   CODE_VERDICT_PRIORITY,
   normalizeReviewedPath,
@@ -28,12 +27,14 @@ import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
 import type {
   CoverageMode,
   IndexedPartitionContract,
-  JudgedStageKey,
   PartitionVerdictEntry,
   ReducedPipelineVerdicts,
   ReducePrPipelineVerdictsParams,
   ReviewFindingRecord,
 } from "./verdict-types.ts";
+
+const SECURITY_HOLD_REASON =
+  "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit. Re-run all jobs of this run once the limit has reset or credit is available.";
 
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
@@ -53,7 +54,7 @@ function resolvePartitionedReviewStage(params: {
   readonly codexFallback?: ReducePrPipelineVerdictsParams["codexFallback"];
   readonly degradation?: ReducePrPipelineVerdictsParams["degradation"];
   readonly isSameRepo: boolean;
-}): { readonly verdict: string; readonly provenance: string } {
+}): ResolvedReviewStage {
   const laneFailureReasons: string[] = [];
   const laneRes = reducePartitionLane({
     lane: params.lane,
@@ -101,7 +102,9 @@ function evaluateReviewStages(params: {
   readonly codexFallback: ReducePrPipelineVerdictsParams["codexFallback"];
   readonly degradation: ReducePrPipelineVerdictsParams["degradation"];
   readonly effectiveIsSameRepo: boolean;
+  readonly securitySensitive: boolean;
   readonly failureReasons: string[];
+  readonly holdReasons: string[];
   readonly degradedReasons: string[];
   readonly advisoryReasons: string[];
   readonly codeFindings: ReviewFindingRecord[];
@@ -140,6 +143,7 @@ function evaluateReviewStages(params: {
     }
   }
   if (params.runSecurityReview) {
+    const securityDegradedReasons: string[] = [];
     const resolved = resolvePartitionedReviewStage({
       lane: "security-review",
       partitions: params.partitions,
@@ -148,14 +152,20 @@ function evaluateReviewStages(params: {
       headSha: params.headSha,
       expectedCoverageMode: params.expectedCoverageMode,
       failureReasons: params.failureReasons,
-      degradedReasons: params.degradedReasons,
+      degradedReasons: securityDegradedReasons,
       findingsOut: params.securityFindings,
       codexFallback: params.codexFallback,
       degradation: params.degradation,
       isSameRepo: params.effectiveIsSameRepo,
     });
-    securityVerdict = resolved.verdict;
-    securityProvenance = resolved.provenance;
+    if (resolved.stoppedAtLimit && params.securitySensitive) {
+      securityVerdict = "hold";
+      params.holdReasons.push(SECURITY_HOLD_REASON);
+    } else {
+      securityVerdict = resolved.verdict;
+      securityProvenance = resolved.provenance;
+      params.degradedReasons.push(...securityDegradedReasons);
+    }
   }
   if (
     (params.stage === "all" || params.stage === "spec-verify") &&
@@ -198,49 +208,6 @@ function evaluateReviewStages(params: {
   };
 }
 
-function selectReducedJudgeProvenance(params: {
-  readonly codeVerdict: string;
-  readonly codeProvenance: string;
-  readonly securityVerdict: string;
-  readonly securityProvenance: string;
-  readonly specStatus: string;
-  readonly specProvenance: string;
-  readonly judgeProvenanceByStage?:
-    | Readonly<Partial<Record<JudgedStageKey, StickyJudgeProvenance>>>
-    | undefined;
-}): StickyJudgeProvenance | undefined {
-  if (!params.judgeProvenanceByStage) return undefined;
-  const candidates: readonly {
-    readonly key: JudgedStageKey;
-    readonly active: boolean;
-    readonly provenance: string;
-  }[] = [
-    {
-      key: "code-review",
-      active: params.codeVerdict !== "skip",
-      provenance: params.codeProvenance,
-    },
-    {
-      key: "security-review",
-      active: params.securityVerdict !== "skip",
-      provenance: params.securityProvenance,
-    },
-    {
-      key: "spec-verify",
-      active: params.specStatus !== "skip",
-      provenance: params.specProvenance,
-    },
-  ];
-  for (const candidate of candidates) {
-    if (!candidate.active || candidate.provenance !== "") continue;
-    const sanitized = sanitizeJudgeProvenance(
-      params.judgeProvenanceByStage[candidate.key],
-    );
-    if (sanitized !== undefined) return sanitized;
-  }
-  return undefined;
-}
-
 /** Reduce all partition and stage outputs into a fail-closed pipeline verdict. */
 export function reducePrPipelineVerdicts({
   headSha,
@@ -253,6 +220,7 @@ export function reducePrPipelineVerdicts({
   specSkip,
   specMode = "",
   securitySkipReason = "",
+  securitySensitive = true,
   partitions,
   expectedCoverageMode,
   codeVerdictsByPartition = {},
@@ -293,7 +261,9 @@ export function reducePrPipelineVerdicts({
           codexFallback,
           degradation,
           effectiveIsSameRepo,
+          securitySensitive,
           failureReasons,
+          holdReasons,
           degradedReasons,
           advisoryReasons,
           codeFindings,
@@ -334,7 +304,8 @@ export function reducePrPipelineVerdicts({
   const hasHold =
     verifyHold ||
     stageState.codeVerdict === "escalate" ||
-    stageState.securityVerdict === "escalate";
+    stageState.securityVerdict === "escalate" ||
+    stageState.securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
   const findingsCount = (
     lane: "code-review" | "security-review",
@@ -377,11 +348,14 @@ export function reducePrPipelineVerdicts({
       stageState.codeProvenance,
       codeFindings,
     ),
-    securityFindingsCount: findingsCount(
-      "security-review",
-      stageState.securityProvenance,
-      securityFindings,
-    ),
+    securityFindingsCount:
+      stageState.securityVerdict === "hold"
+        ? null
+        : findingsCount(
+            "security-review",
+            stageState.securityProvenance,
+            securityFindings,
+          ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
     ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),

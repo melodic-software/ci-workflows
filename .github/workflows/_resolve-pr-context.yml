@@ -82,6 +82,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.is-same-repo }}
       high-risk-files:
         value: ${{ jobs.resolve-pr-context.outputs.high-risk-files }}
+      security-sensitive:
+        value: ${{ jobs.resolve-pr-context.outputs.security-sensitive }}
       overlap-detected:
         value: ${{ jobs.resolve-pr-context.outputs.overlap-detected }}
       overlap-findings-json:
@@ -205,6 +207,7 @@ jobs:
       switch-flags: ${{ steps.cred.outputs.switch-flags || '{}' }}
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
+      security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
       overlap-detected: ${{ steps.overlap.outputs.overlap-detected || 'false' }}
       overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}

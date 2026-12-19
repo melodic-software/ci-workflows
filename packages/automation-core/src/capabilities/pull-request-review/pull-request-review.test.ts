@@ -11,6 +11,7 @@ import {
   detectOpenPrOverlap,
   evaluatePrReadiness,
   evaluateStackFrontier,
+  isSecuritySensitiveChange,
   planStageExecution,
   reducePrPipelineVerdicts,
   runPipeline,
@@ -19,6 +20,7 @@ import {
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
 } from "./index.ts";
+import { SECURITY_PATH_PATTERN } from "./merge-risk.ts";
 
 const HEAD_SHA = "a".repeat(40);
 
@@ -686,4 +688,94 @@ test("reducePrPipelineVerdicts forwards judgeProvenance from active judged stage
     },
   });
   assert.equal(deterministic.judgeProvenance, undefined);
+});
+
+test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtracking", () => {
+  const cases: readonly [string, boolean][] = [
+    [".github/workflows/x.yml", true],
+    ["a/.github/workflows/x", true],
+    ["x.github/workflows/y", false],
+    ["pkg/.github/workflows", false],
+    ["src/auth/x.ts", true],
+    ["TOKEN.md", true],
+    ["security.ts", true],
+    ["sub/rbac/policy.json", true],
+    ["oauth-client.ts", true],
+    ["secrets/key.pem", true],
+    ["sandbox/run.sh", true],
+    ["permissions.ts", true],
+    ["trust-gate.ts", true],
+    ["zizmor.yml", true],
+    ["gitleaks.toml", true],
+    ["docs/readme.md", false],
+    ["src/list.ts", false],
+    ["infra/runner.tf", false],
+  ];
+  const fileChange = (filename: string) => ({
+    filename,
+    additions: 1,
+    deletions: 0,
+    changes: 1,
+  });
+  for (const [filePath, expected] of cases) {
+    assert.equal(SECURITY_PATH_PATTERN.test(filePath), expected, filePath);
+    const assessment = scoreMergeRisk({ files: [fileChange(filePath)] });
+    assert.equal(
+      assessment.signals.some((signal) => signal.id === "security-path"),
+      expected,
+      `scoreMergeRisk ${filePath}`,
+    );
+    assert.equal(
+      isSecuritySensitiveChange({
+        files: [{ filename: filePath }],
+        filesTruncated: false,
+      }),
+      expected,
+      `isSecuritySensitiveChange ${filePath}`,
+    );
+  }
+
+  const siblingCases: readonly [string, readonly string[]][] = [
+    ["infra/billing/plan.ts", ["billing"]],
+    ["src/QUOTA.json", ["billing"]],
+    ["infra/runner.tf", ["billing"]],
+    ["migrations/001.ts", ["migration"]],
+    ["db/migration/init.ts", ["migration"]],
+    ["xmigrations/001.ts", []],
+    ["db/init.sql", ["migration"]],
+    ["db/init.sql.txt", []],
+    ["src/schema-v2.ts", ["migration"]],
+    ["scripts/backfill.py", ["migration"]],
+    ["src/mutex.go", ["concurrency"]],
+    ["pkg/lockfile.ts", ["concurrency"]],
+    ["docs/readme.md", []],
+  ];
+  for (const [filePath, expectedSignals] of siblingCases) {
+    const assessment = scoreMergeRisk({ files: [fileChange(filePath)] });
+    assert.deepEqual(
+      assessment.signals.map((signal) => signal.id),
+      expectedSignals,
+      `scoreMergeRisk signals for ${filePath}`,
+    );
+  }
+
+  const pathological = `/${"/a".repeat(50_000)}`;
+  const startedAt = performance.now();
+  assert.equal(SECURITY_PATH_PATTERN.test(pathological), false);
+  assert.equal(
+    isSecuritySensitiveChange({
+      files: [{ filename: pathological }],
+      filesTruncated: false,
+    }),
+    false,
+  );
+  assert.deepEqual(
+    scoreMergeRisk({ files: [fileChange(pathological)] }).signals,
+    [],
+  );
+  const elapsedMs = performance.now() - startedAt;
+  assert.ok(
+    elapsedMs < 200,
+    `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`,
+  );
 });

@@ -351,6 +351,9 @@ outputs:
   security-review-skip-reason:
     description: Resolved `security-review-skip-reason` option.
     value: ${{ steps.resolve.outputs.security-review-skip-reason }}
+  security-sensitive:
+    description: Resolved `security-sensitive` option.
+    value: ${{ steps.resolve.outputs.security-sensitive }}
   selected-issue:
     description: Resolved `selected-issue` option.
     value: ${{ steps.resolve.outputs.selected-issue }}
