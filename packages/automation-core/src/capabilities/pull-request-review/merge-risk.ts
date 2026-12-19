@@ -14,7 +14,7 @@ import type {
 } from "#shared/kernel/index.ts";
 
 export const SECURITY_PATH_PATTERN =
-  /(?:^|\/)(?:\.github\/workflows\/|.*(?:security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks))/iu;
+  /(?:^|\/)\.github\/workflows\/|security|auth|rbac|oauth|token|secret|sandbox|permission|trust|zizmor|gitleaks/iu;
 
 const PATH_RISK_RULES: readonly {
   readonly id: string;
