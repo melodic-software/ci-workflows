@@ -200,7 +200,7 @@ jobs:
       - name: Guard managed files
         uses: $/.github/actions/check-managed-files
         with:
-          standards-ref: 92f05d583144b14026affea049e47f4d12c0b649
+          standards-ref: c0a8884bb759b59806b354a718626e57b4205fd0
 
   test-contracts:
     name: Test Contracts
