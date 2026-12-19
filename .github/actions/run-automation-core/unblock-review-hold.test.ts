@@ -353,6 +353,16 @@ test("only our workflow's newest verdict on this head counts as a hold", async (
     [
       "lanes bot",
       [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }],
+      false,
+    ],
+    [
+      "person named like the lanes bot",
+      [
+        {
+          ...hold,
+          user: { type: "User", login: "melodic-automation-lanes[bot]" },
+        },
+      ],
       true,
     ],
     ["person", [{ ...hold, user: { login: "someone", type: "User" } }], true],

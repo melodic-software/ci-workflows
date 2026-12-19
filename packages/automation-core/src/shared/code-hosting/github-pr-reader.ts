@@ -9,6 +9,7 @@ import {
   readStickyMarker,
   type StickyMarkerMatch,
 } from "#shared/presentation/index.ts";
+import { TRUSTED_AUTOMATION_BOT_LOGINS } from "./github-bots.ts";
 
 export interface PullRequestCommentRecord {
   readonly id: string;
@@ -206,7 +207,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
  */
 export function findLatestStickyPrVerdictComment(
   comments: readonly PullRequestCommentRecord[],
-  trustedAuthors: readonly string[] = ["github-actions[bot]"],
+  trustedAuthors: readonly string[] = TRUSTED_AUTOMATION_BOT_LOGINS,
 ): StickyVerdictReadResult | undefined {
   const allowed = new Set(trustedAuthors.map((name) => name.toLowerCase()));
   for (let index = comments.length - 1; index >= 0; index -= 1) {
