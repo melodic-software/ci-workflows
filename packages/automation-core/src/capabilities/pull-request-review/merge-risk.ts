@@ -32,20 +32,19 @@ const PATH_RISK_RULES: readonly {
     id: "billing",
     weight: 30,
     reason: "touches infrastructure, runner, or billing-sensitive paths",
-    pattern:
-      /(?:^|\/)(?:.*(?:billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota))/iu,
+    pattern: /billing|cost|runner|pulumi|terraform|bicep|azure|iac|quota/iu,
   }),
   Object.freeze({
     id: "migration",
     weight: 25,
     reason: "touches schema or data migration paths",
-    pattern: /(?:^|\/)(?:migrations?\/|.*(?:\.sql$|schema|migrate|backfill))/iu,
+    pattern: /(?:^|\/)migrations?\/|\.sql$|schema|migrate|backfill/iu,
   }),
   Object.freeze({
     id: "concurrency",
     weight: 20,
     reason: "touches concurrency, queue, or locking paths",
-    pattern: /(?:^|\/).*(?:concurren|lock|mutex|queue|race|atomic|slot)/iu,
+    pattern: /concurren|lock|mutex|queue|race|atomic|slot/iu,
   }),
   Object.freeze({
     id: "ci-workflow",

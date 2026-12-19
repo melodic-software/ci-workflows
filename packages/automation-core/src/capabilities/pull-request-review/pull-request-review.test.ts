@@ -729,6 +729,30 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     );
   }
 
+  const siblingCases: readonly [string, readonly string[]][] = [
+    ["infra/billing/plan.ts", ["billing"]],
+    ["src/QUOTA.json", ["billing"]],
+    ["infra/runner.tf", ["billing"]],
+    ["migrations/001.ts", ["migration"]],
+    ["db/migration/init.ts", ["migration"]],
+    ["xmigrations/001.ts", []],
+    ["db/init.sql", ["migration"]],
+    ["db/init.sql.txt", []],
+    ["src/schema-v2.ts", ["migration"]],
+    ["scripts/backfill.py", ["migration"]],
+    ["src/mutex.go", ["concurrency"]],
+    ["pkg/lockfile.ts", ["concurrency"]],
+    ["docs/readme.md", []],
+  ];
+  for (const [filePath, expectedSignals] of siblingCases) {
+    const assessment = scoreMergeRisk({ files: [{ filename: filePath }] });
+    assert.deepEqual(
+      assessment.signals.map((signal) => signal.id),
+      expectedSignals,
+      `scoreMergeRisk signals for ${filePath}`,
+    );
+  }
+
   const pathological = `/${"/a".repeat(50_000)}`;
   const startedAt = performance.now();
   assert.equal(SECURITY_PATH_PATTERN.test(pathological), false);
@@ -738,6 +762,10 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
       filesTruncated: false,
     }),
     false,
+  );
+  assert.deepEqual(
+    scoreMergeRisk({ files: [{ filename: pathological }] }).signals,
+    [],
   );
   const elapsedMs = performance.now() - startedAt;
   assert.ok(
