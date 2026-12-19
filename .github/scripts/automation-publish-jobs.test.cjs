@@ -143,12 +143,15 @@ for (const split of SPLITS) {
     const expectedScriptToken = split.publishAction
       ? `\${{ inputs.github-token }}`
       : MINT_TOKEN;
-    const scripts = publishSteps
-      .filter((step) => step.with?.["github-token"])
-      .map((step) => {
-        assert.equal(step.with["github-token"], expectedScriptToken, step.name);
-        return step.with.script;
-      });
+    const tokenSteps = publishSteps.filter(
+      (step) => step.with?.["github-token"],
+    );
+    for (const step of tokenSteps) {
+      assert.equal(step.with["github-token"], expectedScriptToken, step.name);
+    }
+    const scripts = tokenSteps
+      .filter((step) => step.with.script)
+      .map((step) => step.with.script);
     assert.deepEqual(scripts, split.publishScripts);
     assert.deepEqual(publishCaller.permissions, {
       contents: "read",
