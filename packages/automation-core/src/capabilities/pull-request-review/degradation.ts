@@ -272,7 +272,8 @@ function applyFallbackHierarchy(params: {
       provenance: decision.provenance,
       stoppedAtLimit:
         !flags.disabledByFlag &&
-        !codexReviewFoundNothing(params.lane, params.codexFallback),
+        (!codexReviewFoundNothing(params.lane, params.codexFallback) ||
+          params.codexFallback?.securityFindingOnHead),
     };
   }
   return evaluateFallbackTier3Degradation({

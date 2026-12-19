@@ -99,6 +99,12 @@ async function verdict(file: string, setup: Setup = {}) {
     SWITCH_FLAGS: JSON.stringify(setup.switches ?? {}),
     REDUCE_PAYLOAD: payloadFile,
   });
+  const staged = JSON.parse(readFileSync(payloadFile, "utf8"));
+  staged.codexFallback = {
+    ...staged.codexFallback,
+    securityFindingOnHead: false,
+  };
+  writeFileSync(payloadFile, JSON.stringify(staged));
   const { outputs } = await executeCommandAsync({
     command: "reduce-pr-verdicts",
     workspaceDir: ROOT,

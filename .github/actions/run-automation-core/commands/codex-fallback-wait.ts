@@ -21,6 +21,7 @@ import {
   type NormalizedComment,
   postPrComment,
 } from "./codex-fallback-http.ts";
+import { recordCodexSecurityFinding } from "./codex-security-finding.ts";
 import { readPayload } from "./payload.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
@@ -265,6 +266,16 @@ export async function handleAwaitCodexFallback(
       }
       break;
     }
+  }
+  if (payload.runSecurityReview && (payload.securitySensitive ?? true)) {
+    const unread = await recordCodexSecurityFinding({
+      read: readParams,
+      payloadFile: ctx.payloadFile,
+      headSha,
+      expectedBotUserId,
+      expectedBotLogin,
+    });
+    if (unread !== "") warn(`Could not read review comments: ${unread}`);
   }
 
   if (polls > 1) {
