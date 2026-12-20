@@ -601,7 +601,8 @@ tools:
       - path: .binary.sha256
         digest: {asset: osv-scanner_linux_amd64}
       - path: .provenance.sha256
-        digest: {assetFile: multiple.intoto.jsonl} # spellchecker:disable-line
+        # spellchecker:ignore-next-line
+        digest: {assetFile: multiple.intoto.jsonl}
 
   osv-scanner-workflow:
     class: third-party
@@ -617,7 +618,8 @@ tools:
       - path: .jobs.scan.env.OSV_SHA256
         digest: {asset: osv-scanner_linux_amd64}
       - path: .jobs.scan.env.OSV_PROVENANCE_SHA256
-        digest: {assetFile: multiple.intoto.jsonl} # spellchecker:disable-line
+        # spellchecker:ignore-next-line
+        digest: {assetFile: multiple.intoto.jsonl}
 
   python-check-static-analysis:
     class: third-party
