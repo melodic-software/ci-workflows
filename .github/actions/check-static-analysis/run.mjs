@@ -20,6 +20,7 @@ import { checkAstGrep } from "./tools/ast-grep.mjs";
 import { checkBiome } from "./tools/biome.mjs";
 import {
   createRepoSnapshot,
+  resolveDiffBaseRef,
   resolveGitBaseRef,
 } from "./tools/git-snapshots.mjs";
 import { checkGolangci } from "./tools/golangci.mjs";
@@ -32,7 +33,7 @@ import { checkTy } from "./tools/ty.mjs";
 import { checkVulture } from "./tools/vulture.mjs";
 import { checkYamllint } from "./tools/yamllint.mjs";
 
-export { resolveGitBaseRef };
+export { resolveDiffBaseRef, resolveGitBaseRef };
 
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
 const TOOL_RUNNERS = new Map([

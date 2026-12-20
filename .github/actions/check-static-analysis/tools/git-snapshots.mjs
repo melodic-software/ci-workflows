@@ -85,22 +85,60 @@ export function resolveGitBaseRef(rootDir, rawBaseRef) {
 }
 
 /**
- * Return changed file paths relative to `resolvedBaseRef`, or `null` if unset/unresolvable.
+ * Resolve the commit to diff against and read baseline snapshots from:
+ * 1. `git merge-base <resolvedBaseRef> HEAD` when the two commits share history.
+ * 2. `HEAD^1` when `merge-base` has no common ancestor (e.g. a shallow clone of a
+ *    synthetic PR merge commit) and `HEAD` is a merge commit (`HEAD^2` exists).
+ * 3. `resolvedBaseRef` otherwise (preserving fail-closed behavior on single-commit grafts
+ *    or unrelated histories).
+ *
+ * Policy and trust-gate files must continue to be read from `resolvedBaseRef`.
  * @param {string} rootDir
  * @param {string} resolvedBaseRef
+ * @returns {string}
+ */
+export function resolveDiffBaseRef(rootDir, resolvedBaseRef) {
+  if (!resolvedBaseRef) return "";
+  const mergeBase = spawnSync("git", ["merge-base", resolvedBaseRef, "HEAD"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  if (mergeBase.status === 0) {
+    const sha = mergeBase.stdout.trim();
+    if (sha) return sha;
+  }
+  const secondParent = spawnSync(
+    "git",
+    ["rev-parse", "--verify", "--quiet", "HEAD^2^{commit}"],
+    { cwd: rootDir, stdio: "ignore" },
+  );
+  if (secondParent.status === 0) {
+    const firstParent = spawnSync(
+      "git",
+      ["rev-parse", "--verify", "--quiet", "HEAD^1^{commit}"],
+      { cwd: rootDir, encoding: "utf8" },
+    );
+    if (firstParent.status === 0) {
+      const sha = firstParent.stdout.trim();
+      if (sha) return sha;
+    }
+  }
+  return resolvedBaseRef;
+}
+
+/**
+ * Return changed file paths relative to `diffBaseRef`, or `null` if unset/unresolvable.
+ * @param {string} rootDir
+ * @param {string} diffBaseRef
  * @returns {string[] | null}
  */
-export function listChangedFiles(rootDir, resolvedBaseRef) {
-  if (!resolvedBaseRef) return null;
-  const diff = spawnSync(
-    "git",
-    ["diff", "--name-only", "-z", resolvedBaseRef],
-    {
-      cwd: rootDir,
-      encoding: "buffer",
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
+export function listChangedFiles(rootDir, diffBaseRef) {
+  if (!diffBaseRef) return null;
+  const diff = spawnSync("git", ["diff", "--name-only", "-z", diffBaseRef], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: 16 * 1024 * 1024,
+  });
   if (diff.status !== 0 || !diff.stdout) return null;
   return diff.stdout
     .toString("utf8")
@@ -287,24 +325,25 @@ function assertNotBareRepository(rootDir) {
 export function createRepoSnapshot(rootDir, rawBaseRef) {
   assertNotBareRepository(rootDir);
   const resolvedBaseRef = resolveGitBaseRef(rootDir, rawBaseRef);
+  const diffBaseRef = resolveDiffBaseRef(rootDir, resolvedBaseRef);
   const repoFiles = listRepoFiles(rootDir).filter(
     (p) => !SKIP_DIRS_PATTERN.test(p),
   );
-  const changedAll = listChangedFiles(rootDir, resolvedBaseRef);
+  const changedAll = listChangedFiles(rootDir, diffBaseRef);
   /** @type {string[] | null} */
   let cachedBaseTree = null;
 
   /**
-   * List tracked files present on `resolvedBaseRef` matching `predicate`.
+   * List tracked files present on `diffBaseRef` matching `predicate`.
    * @param {(relPath: string) => boolean} predicate
    * @returns {string[]}
    */
   const listBaseTreeFiles = (predicate) => {
-    if (!resolvedBaseRef) return [];
+    if (!diffBaseRef) return [];
     if (cachedBaseTree === null) {
       const res = spawnSync(
         "git",
-        ["ls-tree", "-r", "--name-only", "-z", resolvedBaseRef],
+        ["ls-tree", "-r", "--name-only", "-z", diffBaseRef],
         {
           cwd: rootDir,
           encoding: "buffer",
@@ -325,6 +364,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   return {
     baseRef: String(rawBaseRef || "").trim(),
     resolvedBaseRef,
+    diffBaseRef,
     repoFiles,
     changedAll,
     listBaseTreeFiles,

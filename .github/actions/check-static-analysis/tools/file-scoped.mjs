@@ -36,7 +36,7 @@ export function collectChangedMatching(rootDir, changedAll, filePattern) {
  *   readonly rootDir: string;
  *   readonly mode: "auto" | "enforcing" | "advisory";
  *   readonly maxFindings: number | undefined;
- *   readonly snapshot: { readonly resolvedBaseRef: string; readonly repoFiles: readonly string[]; readonly changedAll: readonly string[] | null };
+ *   readonly snapshot: { readonly resolvedBaseRef: string; readonly diffBaseRef?: string; readonly repoFiles: readonly string[]; readonly changedAll: readonly string[] | null };
  *   readonly filePattern: RegExp;
  *   readonly emptyMessage: string;
  *   readonly resolveFullTargets?: (matchingFiles: string[]) => string[];
@@ -89,10 +89,11 @@ export function runFileScopedRatchet({
   const headFindings = scanDir(rootDir, headTargets);
 
   let baseFindings;
-  if (changedMatching && snapshot.resolvedBaseRef) {
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  if (changedMatching && diffBaseRef) {
     baseFindings = withBaseContentInPlace(
       rootDir,
-      snapshot.resolvedBaseRef,
+      diffBaseRef,
       changedMatching,
       (staged) => (staged.length > 0 ? scanDir(rootDir, staged) : []),
     );
