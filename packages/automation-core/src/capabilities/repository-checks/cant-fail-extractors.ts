@@ -172,6 +172,11 @@ function stepJsPreBodyChar(
   return col;
 }
 
+function isPowerShellTokenStart(line: string, col: number): boolean {
+  if (col === 0) return true;
+  return /[\s;(){}|,=]/u.test(line[col - 1] ?? "");
+}
+
 function stepPowerShellCodeChar(
   line: string,
   col: number,
@@ -179,11 +184,11 @@ function stepPowerShellCodeChar(
 ): number {
   const ch = line[col] ?? "";
   const next = line[col + 1] ?? "";
-  if (ch === "<" && next === "#") {
+  if (ch === "<" && next === "#" && isPowerShellTokenStart(line, col)) {
     state.inBlockComment = true;
     return col + 1;
   }
-  if (ch === "#") return line.length;
+  if (ch === "#" && isPowerShellTokenStart(line, col)) return line.length;
   if (ch === "`") {
     if (line.slice(col + 1).trim().length === 0) return line.length;
     return col + 1;

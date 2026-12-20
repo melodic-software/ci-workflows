@@ -222,6 +222,8 @@ test("evaluateCantFailTests treats PowerShell backticks as continuations and esc
     "  $single = 'don''t {close}'",
     "  $quoted | Should -Be $single",
     "}",
+    'It "empty with mid-token hash" { Write-Output foo#bar }',
+    'It "empty with mid-token block opener" { Write-Output foo<#bar }',
   ].join("\n");
   const psFindings = evaluateCantFailTests(
     [{ path: "modules/Sample.Tests.ps1", content: psContent }],
@@ -229,7 +231,11 @@ test("evaluateCantFailTests treats PowerShell backticks as continuations and esc
   );
   assert.deepEqual(
     psFindings.map(({ name, kind }) => [name, kind]),
-    [["empty block after backtick block still fails", "zero-assertion"]],
+    [
+      ["empty block after backtick block still fails", "zero-assertion"],
+      ["empty with mid-token hash", "zero-assertion"],
+      ["empty with mid-token block opener", "zero-assertion"],
+    ],
   );
 
   const jsContent = [
