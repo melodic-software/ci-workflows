@@ -196,6 +196,149 @@ function loadTriageData(env) {
   return null;
 }
 
+const VALID_ISSUE_TYPES = new Set([
+  "Bug",
+  "Feature",
+  "Task",
+  "Chore",
+  "Docs",
+  "Decision",
+]);
+
+const ISSUE_FIELDS_QUERY = `query($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    issueFields(first: 50) {
+      nodes {
+        ... on IssueFieldSingleSelect {
+          fullDatabaseId
+          name
+          options { name }
+        }
+      }
+    }
+  }
+}`;
+
+function matchOptionName(options, wanted) {
+  if (typeof wanted !== "string" || wanted.trim() === "") return null;
+  const norm = wanted.trim().toLowerCase();
+  const found = (options || []).find(
+    (opt) => String(opt?.name || "").toLowerCase() === norm,
+  );
+  return found ? String(found.name) : null;
+}
+
+function buildOrgFieldValues(nodes, data, workStatus) {
+  const desired = {
+    "work status": workStatus,
+    priority: typeof data.priority === "string" ? data.priority : "",
+    size: typeof data.size === "string" ? data.size : "",
+    complexity: typeof data.complexity === "string" ? data.complexity : "",
+    uncertainty: typeof data.uncertainty === "string" ? data.uncertainty : "",
+  };
+  const values = [];
+  for (const node of nodes) {
+    const key = String(node?.name || "").toLowerCase();
+    const fieldId = Number(node?.fullDatabaseId);
+    if (!Number.isInteger(fieldId) || fieldId <= 0 || !desired[key]) continue;
+    const matched = matchOptionName(node?.options, desired[key]);
+    if (matched) values.push({ field_id: fieldId, value: matched });
+  }
+  return values;
+}
+
+async function applyNativeIssueType({
+  github,
+  context,
+  core,
+  issueNumber,
+  issueType,
+}) {
+  if (
+    !VALID_ISSUE_TYPES.has(issueType) ||
+    typeof github.rest?.issues?.update !== "function"
+  ) {
+    return;
+  }
+  try {
+    await github.rest.issues.update({
+      ...context.repo,
+      issue_number: issueNumber,
+      type: issueType,
+    });
+  } catch (err) {
+    core?.warning?.(
+      `Could not set native issue type '${issueType}' on #${issueNumber}: ${err?.message || err}`,
+    );
+  }
+}
+
+async function applyOrgIssueFields({
+  github,
+  context,
+  issueNumber,
+  data,
+  workStatus,
+}) {
+  if (
+    typeof github.graphql !== "function" ||
+    typeof github.request !== "function"
+  ) {
+    return;
+  }
+  const res = await github.graphql(ISSUE_FIELDS_QUERY, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+  });
+  const values = buildOrgFieldValues(
+    res?.repository?.issueFields?.nodes || [],
+    data,
+    workStatus,
+  );
+  if (values.length === 0) return;
+  await github.request(
+    "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
+    {
+      owner: context.repo.owner,
+      repo: context.repo.repo,
+      issue_number: issueNumber,
+      headers: { "X-GitHub-Api-Version": "2026-03-10" },
+      issue_field_values: values,
+    },
+  );
+}
+
+async function applyNativeIssueTypeAndFields({
+  github,
+  context,
+  core,
+  issueNumber,
+  data,
+  needsHuman,
+  conwipAdmitted,
+  investigationCommand = "",
+}) {
+  await applyNativeIssueType({
+    github,
+    context,
+    core,
+    issueNumber,
+    issueType: data.issue_type,
+  });
+  const workStatus = needsHuman
+    ? "needs-owner-decision"
+    : conwipAdmitted && !investigationCommand
+      ? "agent-ready"
+      : "needs-triage";
+  await applyOrgIssueFields({
+    github,
+    context,
+    issueNumber,
+    data,
+    workStatus,
+  });
+}
+
 export async function applyWorkTriage({
   github,
   context,
@@ -255,15 +398,6 @@ export async function applyWorkTriage({
           labels.push(l);
         }
       }
-      if (
-        needsHuman &&
-        allow.has("needs-human") &&
-        existing.has("needs-human") &&
-        !isForbiddenLabel("needs-human") &&
-        !labels.includes("needs-human")
-      ) {
-        labels.push("needs-human");
-      }
     }
     const matchedCmd = labels.filter((l) =>
       INVESTIGATION_COMMAND_LABELS.has(l),
@@ -312,6 +446,16 @@ export async function applyWorkTriage({
         labels: labelsToApply,
       });
     }
+    await applyNativeIssueTypeAndFields({
+      github,
+      context,
+      core,
+      issueNumber,
+      data,
+      needsHuman,
+      conwipAdmitted,
+      investigationCommand: out.investigationCommand,
+    });
     const sanitizedSummary = String(data.triage_summary || "triage completed")
       .replace(/\s*\u2014\s*/gu, " - ")
       .replaceAll(/@(?!\u200b)/gu, "@\u200b");

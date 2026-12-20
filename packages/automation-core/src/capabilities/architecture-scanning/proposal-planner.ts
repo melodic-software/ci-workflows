@@ -116,6 +116,7 @@ export function renderArchitectureProposalIssue(
     ],
     filesLikelyAffected: proposal.targetPaths,
     constraints: [
+      `Source: architecture-improve`,
       `Category: ${proposal.category}`,
       `Tier 2 proposal-only finding (${shortSha ? `scan ${shortSha}` : "scheduled/manual scan"})`,
       "Preserve module line budgets (< 400 LOC) and vertical-slice boundaries.",
@@ -196,7 +197,7 @@ export function planArchitectureProposals(
   const baseLabels =
     input.defaultLabels && input.defaultLabels.length > 0
       ? input.defaultLabels
-      : ["architecture", "proposal", "automation"];
+      : [];
 
   const { openCount, fingerprints, normalizedTitles } =
     collectKnownFingerprintsAndTitles(input.existingIssues, baseLabels);
@@ -221,9 +222,10 @@ export function planArchitectureProposals(
     fingerprints.add(fp);
     normalizedTitles.add(titleKey);
     const cleanTitle = sanitizeInlineText(proposal.title);
-    const issueTitle = /^\[architecture\]/iu.test(cleanTitle)
-      ? cleanTitle
-      : `[Architecture] ${cleanTitle}`;
+    const issueTitle = cleanTitle.replace(
+      /^\[(?:arch(?:itecture)?|scan)\]\s*/iu,
+      "",
+    );
     accepted.push({
       proposal,
       fingerprint: fp,

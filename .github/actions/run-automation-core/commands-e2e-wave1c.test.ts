@@ -293,10 +293,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
 
     const proposals = JSON.parse(filteredRes.outputs["proposals-json"] ?? "[]");
     assert.equal(proposals.length, 1);
-    assert.equal(
-      proposals[0]?.issueTitle,
-      "[Architecture] Split shallow config adapter",
-    );
+    assert.equal(proposals[0]?.issueTitle, "Split shallow config adapter");
     assert.match(
       proposals[0]?.issueBody ?? "",
       /<!-- automation-scan-architecture -->/,
