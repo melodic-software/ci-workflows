@@ -105,8 +105,6 @@ function runLycheeStep({
   callerConfig = "",
   extraArgs = "",
   globs = "'**/*.md'",
-  requestedVersion = "",
-  installedVersion = "0.24.2",
   exitCode = 0,
   token = "test-token",
 } = {}) {
@@ -141,8 +139,6 @@ exit "$FAKE_EXIT"
       CALLER_CONFIG: callerConfig,
       EXTRA_ARGS: extraArgs,
       GLOBS: globs,
-      REQUESTED_VERSION: requestedVersion,
-      INSTALLED_VERSION: installedVersion,
       CAPTURE_ARGV: capturePath,
       CAPTURE_TOKEN: tokenPath,
       FAKE_EXIT: String(exitCode),
@@ -173,10 +169,6 @@ test("lychee installs via shared install-lychee and hands a verbose JSON report 
   assert.equal(lychee.shell, "bash");
   assert.equal(lychee.env.GITHUB_TOKEN, `\${{ github.token }}`);
   assert.equal(lychee.env.REPORT, `\${{ runner.temp }}/lychee/report.json`);
-  assert.equal(
-    lychee.env.INSTALLED_VERSION,
-    `\${{ steps.install-lychee.outputs.version }}`,
-  );
   assert.equal(gate.uses, "$/.github/actions/check-opt-in-property");
   assert.equal(gate.with["opt-in-property"], `\${{ inputs.opt-in-property }}`);
   assert.equal(report.uses, "$/.github/actions/report-online-links");
@@ -229,7 +221,7 @@ test("lychee installs via shared install-lychee and hands a verbose JSON report 
   assert.equal(run.argv.includes("--offline"), false);
 });
 
-test("direct lychee invocation rejects shell injection, malformed quotes, and version mismatches", () => {
+test("direct lychee invocation rejects shell injection and malformed quotes", () => {
   const marker = makeTemporaryDirectory("check-links-online-injection-");
   const pwnedFile = path.join(marker, "pwned");
   const injected = runLycheeStep({
@@ -239,22 +231,6 @@ test("direct lychee invocation rejects shell injection, malformed quotes, and ve
   assert.equal(injected.status, 0, injected.log);
   assert.equal(fs.existsSync(pwnedFile), false);
   assert.ok(injected.argv.includes(`$(touch ${pwnedFile})`));
-
-  const matchingWithPrefix = runLycheeStep({
-    requestedVersion: "v0.24.2",
-    installedVersion: "0.24.2",
-  });
-  assert.equal(matchingWithPrefix.status, 0, matchingWithPrefix.log);
-  assert.equal(matchingWithPrefix.output, "exit_code=0\n");
-
-  const mismatch = runLycheeStep({
-    requestedVersion: "v0.23.0",
-    installedVersion: "0.24.2",
-  });
-  assert.equal(mismatch.status, 1);
-  assert.equal(mismatch.output, "exit_code=2\n");
-  assert.equal(mismatch.argv, undefined);
-  assert.match(mismatch.log, /does not match the SHA-256 pinned/u);
 
   const malformed = runLycheeStep({
     extraArgs: "--exclude-path 'unterminated",
@@ -590,7 +566,6 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
     "config",
     "extra-args",
     "globs",
-    "lychee-version",
   ]);
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);

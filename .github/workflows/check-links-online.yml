@@ -37,13 +37,6 @@ on:
         description: Input globs, shell-quoted. Default scans all Markdown.
         type: string
         default: "'**/*.md'"
-      lychee-version:
-        description: >-
-          Deprecated; ignored when empty or matching the pinned install-lychee
-          release. Retained for workflow_call compatibility until removed from
-          the runner-policy contract.
-        type: string
-        default: ''
     outputs:
       dead-links-artifact:
         description: >-
@@ -110,15 +103,8 @@ jobs:
           CALLER_CONFIG: ${{ steps.config.outputs.file }}
           EXTRA_ARGS: ${{ inputs.extra-args }}
           GLOBS: ${{ inputs.globs }}
-          REQUESTED_VERSION: ${{ inputs.lychee-version }}
-          INSTALLED_VERSION: ${{ steps.install-lychee.outputs.version }}
         run: |
           set -euo pipefail
-          if [[ -n "$REQUESTED_VERSION" && "${REQUESTED_VERSION#v}" != "$INSTALLED_VERSION" ]]; then
-            echo "::error::lychee-version '$REQUESTED_VERSION' does not match the SHA-256 pinned install-lychee version '$INSTALLED_VERSION'." >&2
-            printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"
-            exit 1
-          fi
           mkdir -p -- "$(dirname -- "$REPORT")"
           args=(--no-progress --verbose --format json --output "$REPORT")
           if [[ -n "$STANDARDS_PATH" ]]; then args+=(--config "${STANDARDS_PATH}/lychee.toml"); fi
