@@ -40,22 +40,25 @@ function copyGroupScopeFor(filename: string): string | null {
   return `copy:${filename}`;
 }
 
-function basenameOf(filename: string): string {
-  const idx = filename.lastIndexOf("/");
-  return idx >= 0 ? filename.slice(idx + 1) : filename;
-}
-
 function isSameCopyFamily(a: string, b: string): boolean {
   const scopeA = copyGroupScopeFor(a);
   const scopeB = copyGroupScopeFor(b);
-  if (scopeA !== null && scopeA === scopeB) return true;
-  if (
-    (a.startsWith("plugins/") || b.startsWith("plugins/")) &&
-    basenameOf(a) === basenameOf(b)
-  ) {
-    return true;
+  return scopeA !== null && scopeA === scopeB;
+}
+
+function lookupVerifiedCanonical(
+  verifiedCopyMap:
+    | ReadonlyMap<string, string>
+    | Readonly<Record<string, string>>
+    | undefined,
+  copyPath: string,
+): string | undefined {
+  if (!verifiedCopyMap) return undefined;
+  if (verifiedCopyMap instanceof Map) {
+    return verifiedCopyMap.get(copyPath);
   }
-  return false;
+  const record = verifiedCopyMap as Readonly<Record<string, string>>;
+  return Object.hasOwn(record, copyPath) ? record[copyPath] : undefined;
 }
 
 function blobIdentityKey(entry: DiffFileInput): string {
@@ -112,7 +115,7 @@ function extractNormalizedHunkSignature(patchText: string): string {
   return `delta:${initialLineDelta}\n${normalized.join("\n")}`;
 }
 
-function hasExactHunkLineShift(
+function hasZeroHunkLineShift(
   anchorPatch: string,
   candidatePatch: string,
 ): boolean {
@@ -127,8 +130,7 @@ function hasExactHunkLineShift(
   if (!aMatch || !cMatch) return false;
   const aOld = Number.parseInt(aMatch[1] ?? "0", 10);
   const cOld = Number.parseInt(cMatch[1] ?? "0", 10);
-  const shift = cOld - aOld;
-  return shift > 0 && shift <= 6;
+  return cOld === aOld;
 }
 
 function deduplicateByContentKey<
@@ -204,18 +206,29 @@ export function deduplicateSyncedPluginCopies<
   ).result;
 }
 
+export interface DeduplicatePatchCopiesOptions {
+  readonly verifiedCopyMap?:
+    | ReadonlyMap<string, string>
+    | Readonly<Record<string, string>>
+    | undefined;
+}
+
 /**
  * Deduplicate remaining reviewable synced copies whose unified diff hunk bodies
- * are 100% byte-identical (ignoring `diff --git` / `index` / `---` / `+++` path
- * headers and constant header-banner line-number shifts) and whose status,
- * modes, additions, and deletions match within the same copy family.
+ * are 100% byte-identical and whose status, modes, additions, and deletions
+ * match. Copies whose Git blob OIDs differ from the anchor are deduplicated
+ * only when explicitly proven banner-only equivalent in `verifiedCopyMap`.
  */
 export function deduplicateIdenticalPatchCopies<
   T extends DiffFileInput & {
     readonly category: DiffFileCategory;
     readonly patchText: string;
   },
->(entries: readonly T[]): readonly T[] {
+>(
+  entries: readonly T[],
+  options?: DeduplicatePatchCopiesOptions,
+): readonly T[] {
+  const verifiedCopyMap = options?.verifiedCopyMap;
   const { result: updated, repRedirect } = deduplicateByContentKey(
     entries,
     (entry) => {
@@ -232,16 +245,28 @@ export function deduplicateIdenticalPatchCopies<
       ].join("\0");
     },
     (anchor, candidate) => {
-      if (!isSameCopyFamily(anchor.filename, candidate.filename)) return false;
-      const blobsDiffer =
+      const verifiedCanonical = lookupVerifiedCanonical(
+        verifiedCopyMap,
+        candidate.filename,
+      );
+      const isExplicitlyVerified =
+        verifiedCanonical !== undefined &&
+        verifiedCanonical === anchor.filename;
+      const blobsKnown =
         hasVerifiableBlobPair(anchor.oldBlob, anchor.newBlob) &&
-        hasVerifiableBlobPair(candidate.oldBlob, candidate.newBlob) &&
+        hasVerifiableBlobPair(candidate.oldBlob, candidate.newBlob);
+      const blobsDiffer =
+        blobsKnown &&
         (anchor.oldBlob !== candidate.oldBlob ||
           anchor.newBlob !== candidate.newBlob);
-      if (!blobsDiffer) return true;
-      if (anchor.filename.startsWith("plugins/")) return false;
-      if (!candidate.filename.startsWith("plugins/")) return false;
-      return hasExactHunkLineShift(anchor.patchText, candidate.patchText);
+      if (blobsDiffer) {
+        return isExplicitlyVerified;
+      }
+      if (isExplicitlyVerified) return true;
+      return (
+        isSameCopyFamily(anchor.filename, candidate.filename) &&
+        hasZeroHunkLineShift(anchor.patchText, candidate.patchText)
+      );
     },
   );
   if (repRedirect.size === 0) return entries;

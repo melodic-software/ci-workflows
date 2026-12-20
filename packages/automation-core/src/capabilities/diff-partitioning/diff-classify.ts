@@ -4,6 +4,7 @@
  */
 
 import {
+  type DeduplicatePatchCopiesOptions,
   deduplicateIdenticalPatchCopies,
   deduplicateSyncedPluginCopies,
 } from "./diff-dedupe.ts";
@@ -15,6 +16,7 @@ import type {
 } from "./diff-types.ts";
 
 export {
+  type DeduplicatePatchCopiesOptions,
   type DiffFileCategory,
   type DiffFileInput,
   type DiffRiskTier,

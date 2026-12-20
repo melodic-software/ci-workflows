@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   classifyDiffFile,
   combineDiffNumstat,
+  extractGeneratedBannerSource,
   MAX_PARTITIONS,
   PARTITION_MAX_BYTES,
   parseGitDiffNumstat,
@@ -12,6 +13,7 @@ import {
   selectPathsForPatchFetch,
   splitPatchIntoLineBoundedChunks,
   splitUnifiedDiffByFile,
+  verifyBannerOnlyCopyPair,
 } from "./index.ts";
 
 test("parseGitDiffRaw, parseGitDiffNumstat, and combineDiffNumstat handle renames and binaries", () => {
@@ -296,6 +298,9 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
       "plugins/diverged/lib/prerequisites.mjs": divergedPatch,
       ".changes/plugin-00/chore-sync-prereq.md": fragPatch,
     },
+    verifiedCopyMap: {
+      "plugins/plugin-00/lib/prerequisites.mjs": "lib/prerequisites.mjs",
+    },
     requireFullPatches: true,
   });
 
@@ -387,4 +392,254 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
     "plugins/added-not-modified/lib/a.mjs",
     "plugins/one-byte-diff/lib/a.mjs",
   ]);
+});
+
+test("partitionPrDiff refuses unverified differing-blob copies and unrelated same-basename files", () => {
+  const canonOld = "1010101010101010101010101010101010101010";
+  const canonNew = "2020202020202020202020202020202020202020";
+  const copyOld = "3030303030303030303030303030303030303030";
+  const copyNew = "4040404040404040404040404040404040404040";
+
+  const makeShiftedPatch = (p: string, start: number) =>
+    [
+      `diff --git a/${p} b/${p}`,
+      `--- a/${p}`,
+      `+++ b/${p}`,
+      `@@ -${start},2 +${start},2 @@`,
+      "-export const v = 1;",
+      "+export const v = 2;",
+      "",
+    ].join("\n");
+
+  const files = [
+    {
+      filename: "lib/helper.mjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldBlob: canonOld,
+      newBlob: canonNew,
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "plugins/unverified/lib/helper.mjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldBlob: copyOld,
+      newBlob: copyNew,
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "plugins/other/unrelated/helper.mjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldBlob: canonOld,
+      newBlob: canonNew,
+      additions: 1,
+      deletions: 1,
+    },
+  ];
+  const patchesByPath = {
+    "lib/helper.mjs": makeShiftedPatch("lib/helper.mjs", 10),
+    "plugins/unverified/lib/helper.mjs": makeShiftedPatch(
+      "plugins/unverified/lib/helper.mjs",
+      12,
+    ),
+    "plugins/other/unrelated/helper.mjs": makeShiftedPatch(
+      "plugins/other/unrelated/helper.mjs",
+      10,
+    ),
+  };
+
+  const result = partitionPrDiff({
+    files,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.summary.reviewableFiles, 3);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 0);
+  const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
+  assert.deepEqual([...reviewed].sort(), [
+    "lib/helper.mjs",
+    "plugins/other/unrelated/helper.mjs",
+    "plugins/unverified/lib/helper.mjs",
+  ]);
+});
+
+test("verifyBannerOnlyCopyPair validates full-file banner equivalence and rejects off-hunk divergence", () => {
+  const canonicalOld = "#!/usr/bin/env bash\nset -euo pipefail\necho old\n";
+  const canonicalNew = "#!/usr/bin/env bash\nset -euo pipefail\necho new\n";
+  const banner = [
+    "# GENERATED from lib/run.sh by scripts/sync-shared-copies.sh. Do not edit this copy:",
+    "# edit the canonical source, then rerun the script.",
+  ].join("\n");
+  const copyOld = `#!/usr/bin/env bash\n${banner}\nset -euo pipefail\necho old\n`;
+  const copyNew = `#!/usr/bin/env bash\n${banner}\nset -euo pipefail\necho new\n`;
+
+  assert.equal(extractGeneratedBannerSource(copyNew), "lib/run.sh");
+  assert.equal(
+    verifyBannerOnlyCopyPair({
+      canonicalPath: "lib/run.sh",
+      copyPath: "plugins/alpha/scripts/run.sh",
+      canonicalOldText: canonicalOld,
+      canonicalNewText: canonicalNew,
+      copyOldText: copyOld,
+      copyNewText: copyNew,
+    }),
+    true,
+  );
+  assert.equal(
+    verifyBannerOnlyCopyPair({
+      canonicalPath: "lib/run.sh",
+      copyPath: "plugins/alpha/scripts/run.sh",
+      canonicalOldText: canonicalOld,
+      canonicalNewText: canonicalNew,
+      copyOldText: copyOld.replace("pipefail", "pipefail # diverged"),
+      copyNewText: copyNew.replace("pipefail", "pipefail # diverged"),
+    }),
+    false,
+  );
+  assert.equal(
+    verifyBannerOnlyCopyPair({
+      canonicalPath: "lib/other.sh",
+      copyPath: "plugins/alpha/scripts/run.sh",
+      canonicalOldText: canonicalOld,
+      canonicalNewText: canonicalNew,
+      copyOldText: copyOld,
+      copyNewText: copyNew,
+    }),
+    false,
+  );
+
+  const mdCanonical = "---\nname: guide\n---\n# Guide\nBody\n";
+  const mdCopy =
+    "---\nname: guide\n---\n\n<!-- GENERATED from docs/guide.md by scripts/sync-shared-copies.sh. Do not edit this copy:\nedit the canonical source, then rerun the script. -->\n# Guide\nBody\n";
+  assert.equal(extractGeneratedBannerSource(mdCopy), "docs/guide.md");
+  assert.equal(
+    verifyBannerOnlyCopyPair({
+      canonicalPath: "docs/guide.md",
+      copyPath: "plugins/alpha/docs/guide.md",
+      canonicalOldText: mdCanonical,
+      canonicalNewText: mdCanonical,
+      copyOldText: mdCopy,
+      copyNewText: mdCopy,
+    }),
+    true,
+  );
+});
+
+test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication drops a 321-file Tier B PR below 301", () => {
+  const makeOid = (n: number, suffix: string) =>
+    `${n.toString(16).padStart(8, "0")}${suffix.repeat(32)}`;
+  const makePatch = (p: string, start: number) =>
+    [
+      `diff --git a/${p} b/${p}`,
+      `--- a/${p}`,
+      `+++ b/${p}`,
+      `@@ -${start},2 +${start},2 @@`,
+      "-const a = 1;",
+      "+const a = 2;",
+      "",
+    ].join("\n");
+
+  const files: Array<{
+    filename: string;
+    status: string;
+    oldMode: string;
+    newMode: string;
+    oldBlob: string;
+    newBlob: string;
+    additions: number;
+    deletions: number;
+  }> = [];
+  const verifiedCopyMap: Record<string, string> = {};
+
+  for (let i = 0; i < 40; i += 1) {
+    const canon = `lib/shared-${String(i).padStart(2, "0")}.mjs`;
+    const copy = `plugins/p0/lib/shared-${String(i).padStart(2, "0")}.mjs`;
+    files.push(
+      {
+        filename: canon,
+        status: "M",
+        oldMode: "100644",
+        newMode: "100644",
+        oldBlob: makeOid(i + 1, "a"),
+        newBlob: makeOid(i + 1, "b"),
+        additions: 1,
+        deletions: 1,
+      },
+      {
+        filename: copy,
+        status: "M",
+        oldMode: "100644",
+        newMode: "100644",
+        oldBlob: makeOid(i + 1, "c"),
+        newBlob: makeOid(i + 1, "d"),
+        additions: 1,
+        deletions: 1,
+      },
+    );
+    verifiedCopyMap[copy] = canon;
+  }
+  for (let i = 0; i < 241; i += 1) {
+    files.push({
+      filename: `src/mod-${String(i).padStart(3, "0")}.mjs`,
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldBlob: makeOid(1000 + i, "e"),
+      newBlob: makeOid(1000 + i, "f"),
+      additions: 1,
+      deletions: 1,
+    });
+  }
+
+  const selection = selectPathsForPatchFetch(files);
+  assert.equal(selection.preclassifiedTier3, true);
+  assert.equal(selection.pathsToFetch.length, 300);
+
+  const patchesByPath: Record<string, string> = {};
+  for (const p of selection.pathsToFetch) {
+    patchesByPath[p] = makePatch(p, p.startsWith("plugins/") ? 12 : 10);
+  }
+
+  const result = partitionPrDiff({
+    files,
+    patchesByPath,
+    verifiedCopyMap,
+    requireFullPatches: true,
+  });
+  assert.equal(result.summary.totalFiles, 321);
+  assert.equal(result.summary.reviewableFiles, 281);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 40);
+  assert.equal(result.tier, 3);
+  assert.equal(result.coverageMode, "risk-prioritized");
+
+  const withMissingTierA = [
+    ...files,
+    {
+      filename: ".github/workflows/ci.yml",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldBlob: makeOid(9999, "1"),
+      newBlob: makeOid(9999, "2"),
+      additions: 1,
+      deletions: 1,
+    },
+  ];
+  assert.throws(
+    () =>
+      partitionPrDiff({
+        files: withMissingTierA,
+        patchesByPath,
+        verifiedCopyMap,
+        requireFullPatches: true,
+      }),
+    /missing unified diff patch for reviewable file '\.github\/workflows\/ci\.yml'/u,
+  );
 });

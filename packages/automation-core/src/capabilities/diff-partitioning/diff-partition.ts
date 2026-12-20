@@ -40,6 +40,10 @@ export interface PartitionPrDiffParams {
     | ReadonlyMap<string, string>
     | Readonly<Record<string, string>>
     | undefined;
+  readonly verifiedCopyMap?:
+    | ReadonlyMap<string, string>
+    | Readonly<Record<string, string>>
+    | undefined;
   readonly prNumber?: number | undefined;
   readonly headSha?: string | undefined;
   readonly baseRef?: string | undefined;
@@ -82,7 +86,13 @@ export interface PartitionPrDiffResult {
 function collectClassifiedFiles(
   files: readonly DiffFileInput[],
   patchesByPath: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-): readonly ClassifiedDiffFile[] {
+  verifiedCopyMap?:
+    | ReadonlyMap<string, string>
+    | Readonly<Record<string, string>>,
+): {
+  readonly allFiles: readonly ClassifiedDiffFile[];
+  readonly prePatchReviewableCount: number;
+} {
   const getPatch = (p: string): string =>
     patchesByPath instanceof Map
       ? (patchesByPath.get(p) ?? "")
@@ -122,7 +132,13 @@ function collectClassifiedFiles(
   const blobDeduped = deduplicateSyncedPluginCopies(
     Object.freeze([...deduped.values()]),
   );
-  return deduplicateIdenticalPatchCopies(blobDeduped);
+  const prePatchReviewableCount = blobDeduped.filter(
+    (f) => f.category === "reviewable",
+  ).length;
+  const allFiles = deduplicateIdenticalPatchCopies(blobDeduped, {
+    verifiedCopyMap,
+  });
+  return { allFiles, prePatchReviewableCount };
 }
 
 function buildDedupedSummary(
@@ -269,6 +285,7 @@ function buildTier2Partitions(params: {
 export function partitionPrDiff({
   files,
   patchesByPath = new Map<string, string>(),
+  verifiedCopyMap,
   prNumber = 0,
   headSha = "",
   baseRef = "main",
@@ -277,11 +294,21 @@ export function partitionPrDiff({
   body = "",
   requireFullPatches = false,
 }: PartitionPrDiffParams): PartitionPrDiffResult {
-  const allFiles = collectClassifiedFiles(files, patchesByPath);
+  const { allFiles, prePatchReviewableCount } = collectClassifiedFiles(
+    files,
+    patchesByPath,
+    verifiedCopyMap,
+  );
   const reviewable = allFiles.filter((f) => f.category === "reviewable");
+  const hasMissingNonTierAPatch = reviewable.some(
+    (f) => f.riskTier !== "A" && f.changes > 0 && !f.patchText,
+  );
+  const preserveTier3FromFetchCap =
+    prePatchReviewableCount > TIER2_MAX_FILES && hasMissingNonTierAPatch;
+
   if (requireFullPatches) {
     const scope =
-      reviewable.length <= TIER2_MAX_FILES
+      reviewable.length <= TIER2_MAX_FILES && !preserveTier3FromFetchCap
         ? reviewable
         : reviewable.filter((f) => f.riskTier === "A");
     const missing = scope.find((f) => f.changes > 0 && !f.patchText);
@@ -312,6 +339,7 @@ export function partitionPrDiff({
   };
 
   if (
+    !preserveTier3FromFetchCap &&
     totalReviewableBytes <= TIER1_MAX_BYTES &&
     reviewable.length <= TIER1_MAX_FILES
   ) {
@@ -324,6 +352,7 @@ export function partitionPrDiff({
   }
 
   if (
+    !preserveTier3FromFetchCap &&
     totalReviewableBytes <= TIER2_MAX_BYTES &&
     reviewable.length <= TIER2_MAX_FILES
   ) {
