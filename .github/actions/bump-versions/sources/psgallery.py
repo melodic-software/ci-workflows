@@ -32,7 +32,12 @@ def _meta(rel: Release) -> _PSGalleryMeta:
 
 def parse_page(xml_text: str) -> tuple[list[Release], str | None]:
     """Listed, non-prerelease versions of one OData page, and the next page's URL."""
-    root = ElementTree.fromstring(xml_text)
+    upper = xml_text.upper()
+    if "<!DOCTYPE" in upper or "<!ENTITY" in upper:
+        raise BumpError(
+            "PSGallery OData response contains disallowed DTD/entity markup"
+        )
+    root = ElementTree.fromstring(xml_text)  # noqa: S314 -- stdlib-only engine; DTD and entity markup rejected above
     out: list[Release] = []
     for entry in root.iter(f"{ATOM}entry"):
         props = entry.find(f"{ODATA_M}properties")
@@ -76,7 +81,9 @@ def list_releases(
 
 
 def release_url(source: dict[str, Any], rel: Release) -> str:
-    return f"https://www.powershellgallery.com/packages/{source['package']}/{rel.version}"
+    return (
+        f"https://www.powershellgallery.com/packages/{source['package']}/{rel.version}"
+    )
 
 
 def verify(verifier: RegistryVerifier, source: dict[str, Any], rel: Release) -> str:

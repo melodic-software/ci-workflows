@@ -2,7 +2,7 @@ name: PR Automerge Dependabot Queue
 
 on:
   workflow_run:
-    workflows: ["PR Require Checks"]
+    workflows: ["PR Require Checks", "On Pull Request Review"]
     types: [completed]
   schedule:
     - cron: "17 6 * * *"
@@ -44,6 +44,7 @@ jobs:
       deployment: false
     permissions:
       contents: read
+      issues: read
       pull-requests: read
       checks: read
     steps:
@@ -78,7 +79,6 @@ jobs:
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
-          PUBLISHER_ALLOWLIST: '["actions/*","github/*","anthropics/*"]'
           PACKAGE_AUTO_MERGE: "true"
           REVIEW_ONLY_LOCKFILE: .github/actions/check-dependabot-policy/package-lock.json
         with:

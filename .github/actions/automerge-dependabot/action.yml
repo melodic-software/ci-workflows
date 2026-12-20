@@ -19,10 +19,13 @@ inputs:
     description: The event sender's account id.
     required: true
   publisher-allowlist:
-    description: JSON array of GitHub Actions publisher globs.
-    required: true
+    description: >-
+      Optional JSON array of GitHub Actions publisher globs to narrow auto-merge.
+      Empty reads standards policy.json trustTiers directly as SSOT.
+    required: false
+    default: ""
   package-auto-merge:
-    description: "`true` to also arm npm, pip, uv and NuGet bumps."
+    description: "`true` to also arm npm, pip, uv, NuGet, dotnet-sdk, gomod and Docker bumps."
     required: true
   review-only-dependencies:
     description: JSON array of package names never armed.

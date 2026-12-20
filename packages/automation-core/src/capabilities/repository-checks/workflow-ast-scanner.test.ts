@@ -333,7 +333,7 @@ test("evaluateJobTimeouts flags regular jobs without timeout-minutes while exemp
   );
 });
 
-test("evaluateActionShaPins flags mutable third-party tags while allowing 40-hex SHAs, local refs, and first-party ci-workflows@main", () => {
+test("evaluateActionShaPins allows platform major tags by default, requires SHAs for third-party, and enforces strict mode when enabled", () => {
   const yaml = [
     "name: Pins",
     "jobs:",
@@ -344,18 +344,76 @@ test("evaluateActionShaPins flags mutable third-party tags while allowing 40-hex
     "    timeout-minutes: 5",
     "    steps:",
     "      - uses: actions/checkout@v7",
+    "      - uses: github/codeql-action/init@v3",
+    "      - uses: anthropics/claude-code-action@v1",
+    "      - uses: dependabot/fetch-metadata@v3.1.0",
+    "      - uses: microsoft/setup-msbuild@v2",
+    "      - uses: Azure/login@v2",
+    "      - uses: azure/cli@v2",
+    "      - uses: openai/codex-action@v1",
+    "      - uses: google-github-actions/auth@v2",
+    "      - uses: google/osv-scanner-action@v2",
+    "      - uses: google-untrusted/action@v1",
+    "      - uses: actions/checkout@main",
+    "      - uses: astral-sh/setup-uv@v5",
     "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
     "      - uses: melodic-software/ci-workflows/.github/actions/setup-pinned-node@main",
+    "      - uses: melodic-software/standards/.github/actions/sync@main",
     "      - uses: $/.github/actions/local-helper",
     "      - uses: ./.github/actions/local-rel",
   ].join("\n");
-  const findings = evaluateActionShaPins(
+  const defaultFindings = evaluateActionShaPins(
     [{ path: ".github/workflows/pins.yml", content: yaml }],
     "error",
   );
   assert.deepEqual(
-    findings.map((f) => ({ rule: f.rule, name: f.name, line: f.line })),
-    [{ rule: "require-sha-pins", name: "actions/checkout@v7", line: 9 }],
+    defaultFindings.map((f) => ({ rule: f.rule, name: f.name, line: f.line })),
+    [
+      {
+        rule: "require-sha-pins",
+        name: "google-untrusted/action@v1",
+        line: 19,
+      },
+      { rule: "require-sha-pins", name: "actions/checkout@main", line: 20 },
+      { rule: "require-sha-pins", name: "astral-sh/setup-uv@v5", line: 21 },
+    ],
+  );
+
+  const strictFindings = evaluateActionShaPins(
+    [{ path: ".github/workflows/pins.yml", content: yaml }],
+    "error",
+    { strict: true },
+  );
+  assert.equal(strictFindings.length, 14);
+  assert.ok(
+    strictFindings.some((f) => f.name === "actions/checkout@v7"),
+    "strict mode must flag platform moving major tags",
+  );
+  assert.ok(
+    strictFindings.some(
+      (f) => f.name === "melodic-software/standards/.github/actions/sync@main",
+    ),
+    "strict mode flags non-ci-workflows org refs without SHA",
+  );
+  assert.ok(
+    !strictFindings.some(
+      (f) =>
+        f.name ===
+        "melodic-software/ci-workflows/.github/actions/setup-pinned-node@main",
+    ),
+    "strict mode still allows first-party ci-workflows@main",
+  );
+
+  const ratchetResult = evaluatePolicyRatchets({
+    mode: "enforcing",
+    files: [{ path: ".github/workflows/pins.yml", content: yaml }],
+    ratchets: { requireShaPins: "error", requireShaPinsStrict: true },
+  });
+  assert.equal(ratchetResult.ok, false);
+  assert.equal(
+    ratchetResult.blockingFindings.filter((f) => f.rule === "require-sha-pins")
+      .length,
+    14,
   );
 });
 

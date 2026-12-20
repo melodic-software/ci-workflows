@@ -120,6 +120,7 @@ class Verifier:
         self.manifest: dict[str, Any] | None = None
         self.downloads: dict[str, Path] = {}
         self.assets: dict[str, Path] = {}
+        self.crypto_verified: bool = False
 
     def download_asset(self, asset: str) -> Path:
         """Each asset fetched once per bump, so every check reads the same bytes."""
@@ -168,6 +169,7 @@ class Verifier:
             text = decoded_text(path.read_bytes())
             self.notes.append(f"sums from the release's {path.name}")
         self.sums = parse_sums(text)
+        self.crypto_verified = True
         return self.sums
 
     def gpg_verified(self, signed: Path, gpg: dict[str, str]) -> str:
@@ -270,6 +272,10 @@ class Verifier:
                 )
         else:
             raise BumpError("a digest names no asset, url, download, oci or manifest")
+        if "unverified" not in self.verify and any(
+            k in spec for k in ("asset", "url", "oci", "manifest")
+        ):
+            self.crypto_verified = True
         return apply_case(value, spec.get("case"))
 
     def manifest_value(self, path: str) -> str:
@@ -296,6 +302,8 @@ class Verifier:
 
     def publisher(self) -> None:
         """Run the checks not derived from the release's own download."""
+        if "checksums" in self.verify:
+            self.checksums()
         if "authenticode" in self.verify:
             self.authenticode(self.verify["authenticode"])
         if "attestation" in self.verify:
@@ -329,6 +337,7 @@ class Verifier:
         if file_digest(file, "sha256") != lookup_sum(self.checksums(), name, "sha256"):
             raise BumpError(f"{name} does not match the release checksums")
         self.notes.append(f"Authenticode signer checked: {spec['subject']}")
+        self.crypto_verified = True
 
     def attestation(self, spec: dict[str, Any]) -> None:
         common = [
@@ -352,6 +361,7 @@ class Verifier:
         self.notes.append(
             f"{len(subjects)} subjects attested by {spec['signerWorkflow']}"
         )
+        self.crypto_verified = True
 
     def registry(self) -> None:
         """Check and record the registry's own integrity data for the chosen version."""
@@ -359,6 +369,10 @@ class Verifier:
         kind = sources.source_type(source)
         if kind.verify is not None:
             self.notes.append(kind.verify(self, source, self.release))
+            self.crypto_verified = True
+
+    def is_cryptographically_verified(self) -> bool:
+        return self.crypto_verified and "unverified" not in self.verify
 
     def verification(self) -> str:
         if "note" in self.verify:

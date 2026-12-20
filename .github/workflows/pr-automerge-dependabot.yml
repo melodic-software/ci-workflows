@@ -9,25 +9,29 @@ on:
         default: ubuntu-24.04
       package-auto-merge:
         description: >-
-          Also arm npm, pip, uv and NuGet patch and minor bumps. Pass false where a
-          merge can lead to a deploy.
+          Also arm npm, pip, uv, NuGet, dotnet-sdk, gomod and Docker bumps.
+          Pass false where a merge can lead to a deploy.
         type: boolean
         default: true
       review-only-dependencies:
         description: >-
-          JSON array of package dependency names never armed: the caller's
-          entries in standards dependabot-policy autoMerge.reviewOnly.
+          JSON array of package dependency names gated on AI review in addition
+          to standards dependabot-policy autoMerge.reviewOnly.
         type: string
         default: "[]"
       publisher-allowlist:
         description: >-
-          JSON array of GitHub Actions publisher globs (`*` matches any run of
-          characters) whose patch and minor bumps are armed. At this default,
-          the standards dependabot-policy (standards' own, from the standards
-          repository the base names) sets the list instead. Narrow it to keep a
-          publisher's bumps for a person.
+          Optional JSON array of GitHub Actions publisher globs to narrow
+          auto-merge below standards dependabot-policy trustTiers. Leave empty
+          to read standards policy.json trustTiers directly as SSOT.
         type: string
-        default: '["actions/*","github/*","anthropics/*"]'
+        default: ""
+      pr-number:
+        description: >-
+          Optional pull request number for event-driven arming after AI review
+          completes.
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -40,6 +44,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      issues: read
     steps:
       - name: Fetch Dependabot metadata
         id: metadata
@@ -53,6 +58,24 @@ jobs:
           metadata-outcome: ${{ steps.metadata.outcome }}
           sender-id: ${{ github.event.sender.id }}
           updated-dependencies-json: ${{ steps.metadata.outputs.updated-dependencies-json }}
+          publisher-allowlist: ${{ inputs.publisher-allowlist }}
+          package-auto-merge: ${{ inputs.package-auto-merge }}
+          review-only-dependencies: ${{ inputs.review-only-dependencies }}
+
+  arm-after-review:
+    name: Arm After AI Review
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+    steps:
+      - name: Gate and arm auto-merge after AI review
+        uses: $/.github/actions/automerge-dependabot-review
+        with:
+          pr-number: ${{ inputs.pr-number }}
           publisher-allowlist: ${{ inputs.publisher-allowlist }}
           package-auto-merge: ${{ inputs.package-auto-merge }}
           review-only-dependencies: ${{ inputs.review-only-dependencies }}

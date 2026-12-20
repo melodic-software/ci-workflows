@@ -1,4 +1,3 @@
-
 # The npm registry's signing key, from https://registry.npmjs.org/-/npm/v1/keys (the key with no
 # expiry).
 npmRegistryKeys:
@@ -16,8 +15,6 @@ exceptions:
     reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck
     reason: pr-run-checks-go.yml pins the module's go.sum hash (GOVULNCHECK_MODULE_SUM), which the engine has no digest source for.
-  - tool: osv-scanner
-    reason: .github/osv-scanner-pin.json and pr-scan-dependencies.yml pin the release's source commit and its SLSA provenance digest with the slsa-verifier that checks it, and the pin file sets automaticMerge false.
   - tool: osslsigncode
     reason: The bump-versions installer takes the Ubuntu 24.04 archive package, which changes only with the runner image's release; there is no upstream release to track.
 
@@ -482,6 +479,7 @@ tools:
 
   gh-pr-artifact:
     class: third-party
+    trustTier: platform
     line: minor
     file: .github/actions/install-gh-extension/action.yml
     version: .inputs.version.default
@@ -491,3 +489,141 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: linux-amd64}
+
+  ast-grep-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    line: major
+    file: .github/actions/check-static-analysis/tools/ast-grep.mjs
+    version: {regex: '^const PINNED_AST_GREP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: npm, package: '@ast-grep/cli'}
+
+  biome-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    group: biome
+    line: major
+    file: .github/actions/check-static-analysis/tools/biome.mjs
+    version: {regex: '^const PINNED_BIOME_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: npm, package: '@biomejs/biome'}
+
+  knip-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    line: major
+    file: .github/actions/check-static-analysis/tools/knip.mjs
+    version: {regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: npm, package: knip}
+
+  ruff-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    group: ruff
+    line: major
+    file: .github/actions/check-static-analysis/tools/ruff.mjs
+    version: {regex: '^const PINNED_RUFF_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: pypi, package: ruff}
+
+  tombi-static-analysis:
+    class: third-party
+    trustTier: community
+    line: major
+    file: .github/actions/check-static-analysis/tools/tombi.mjs
+    version: {regex: '^const PINNED_TOMBI_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: pypi, package: tombi}
+
+  ty-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    line: major
+    file: .github/actions/check-static-analysis/tools/ty.mjs
+    version: {regex: '^const PINNED_TY_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: pypi, package: ty}
+
+  vulture-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    line: major
+    file: .github/actions/check-static-analysis/tools/vulture.mjs
+    version: {regex: '^const PINNED_VULTURE_VERSION = "([0-9]+(?:\.[0-9]+)+)";$'}
+    source: {type: pypi, package: vulture}
+
+  yamllint-static-analysis:
+    class: third-party
+    trustTier: community
+    line: major
+    file: .github/actions/check-static-analysis/tools/yamllint.mjs
+    version: {regex: '^const PINNED_YAMLLINT_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
+    source: {type: pypi, package: yamllint}
+
+  golangci-lint-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    group: golangci-lint
+    line: major
+    file: .github/actions/check-static-analysis/install-golangci.sh
+    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
+    source: {type: github-release, repo: golangci/golangci-lint, tagPrefix: v}
+    verify:
+      checksums: {asset: 'golangci-lint-{version}-checksums.txt', algo: sha256}
+    fields:
+      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
+        digest: {asset: 'golangci-lint-{version}-linux-amd64.tar.gz'}
+
+  hadolint-static-analysis:
+    class: third-party
+    trustTier: ecosystem
+    line: major
+    file: .github/actions/check-static-analysis/install-hadolint.sh
+    version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
+    source: {type: github-release, repo: hadolint/hadolint, tagPrefix: v}
+    verify:
+      note: sha256 from the .sha256 file the release publishes beside the binary
+    fields:
+      - path: {regex: '^sha256="([0-9a-f]{64})"$'}
+        digest: {url: 'https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-x86_64.sha256'}
+
+  osv-scanner-pin:
+    class: third-party
+    trustTier: platform
+    group: osv-scanner
+    line: major
+    file: .github/osv-scanner-pin.json
+    version: .version
+    source: {type: github-release, repo: google/osv-scanner, tagPrefix: v}
+    verify:
+      checksums: {asset: osv-scanner_SHA256SUMS, algo: sha256}
+    fields:
+      - path: .releaseUrl
+        template: 'https://github.com/google/osv-scanner/releases/tag/v{version}'
+      - path: .provenance.sourceTag
+        template: 'v{version}'
+      - path: .binary.sha256
+        digest: {asset: osv-scanner_linux_amd64}
+      - path: .provenance.sha256
+        digest: {assetFile: multiple.intoto.jsonl} # spellchecker:disable-line
+
+  osv-scanner-workflow:
+    class: third-party
+    trustTier: platform
+    group: osv-scanner
+    line: major
+    file: .github/workflows/pr-scan-dependencies.yml
+    version: .jobs.scan.env.OSV_VERSION
+    source: {type: github-release, repo: google/osv-scanner, tagPrefix: v}
+    verify:
+      checksums: {asset: osv-scanner_SHA256SUMS, algo: sha256}
+    fields:
+      - path: .jobs.scan.env.OSV_SHA256
+        digest: {asset: osv-scanner_linux_amd64}
+      - path: .jobs.scan.env.OSV_PROVENANCE_SHA256
+        digest: {assetFile: multiple.intoto.jsonl} # spellchecker:disable-line
+
+  python-check-static-analysis:
+    class: third-party
+    trustTier: platform
+    group: python
+    line: minor
+    file: .github/actions/check-static-analysis/action.yml
+    version: {regex: "^ {8}python-version: '([0-9]+\\.[0-9]+\\.[0-9]+)'$"}
+    source: {type: python-org}

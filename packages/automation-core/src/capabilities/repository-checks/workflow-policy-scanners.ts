@@ -8,7 +8,24 @@ const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
 const LEGACY_GITHUB_JS_RE = /^\.github\/.+\.(?:[cm]?js)$/u;
 const USES_LINE_RE = /^(\s*)(?:-\s+)?uses\s*:\s*['"]?([^'"\s#]+)['"]?/u;
 const HEX_40_RE = /^[0-9a-f]{40}$/u;
+const VERSION_TAG_RE = /^v\d+(?:\.\d+)*$/u;
+const FIRST_PARTY_ORG_PREFIX = "melodic-software/";
 const FIRST_PARTY_MAIN_PREFIX = "melodic-software/ci-workflows/.github/";
+const PLATFORM_ACTION_OWNERS = new Set([
+  "actions",
+  "github",
+  "anthropics",
+  "dependabot",
+  "microsoft",
+  "azure",
+  "openai",
+  "google",
+  "google-github-actions",
+]);
+
+function isPlatformActionOwner(owner: string): boolean {
+  return PLATFORM_ACTION_OWNERS.has(owner.toLowerCase());
+}
 
 function normalizePath(filePath: string): string {
   return filePath.replace(/\\/gu, "/").replace(/^\.\//u, "");
@@ -30,7 +47,7 @@ function resolveSeverity(mode: RatchetMode): "error" | "warning" {
   return mode === "warn" ? "warning" : "error";
 }
 
-function isExemptUsesRef(usesTarget: string): boolean {
+function isExemptUsesRef(usesTarget: string, strict: boolean): boolean {
   if (
     usesTarget.startsWith("./") ||
     usesTarget.startsWith("$/") ||
@@ -47,7 +64,23 @@ function isExemptUsesRef(usesTarget: string): boolean {
   if (HEX_40_RE.test(ref)) {
     return true;
   }
-  return repoPath.startsWith(FIRST_PARTY_MAIN_PREFIX) && ref === "main";
+  if (repoPath.startsWith(FIRST_PARTY_MAIN_PREFIX) && ref === "main") {
+    return true;
+  }
+  if (strict) {
+    return false;
+  }
+  if (repoPath.startsWith(FIRST_PARTY_ORG_PREFIX) && ref === "main") {
+    return true;
+  }
+  const slashIndex = repoPath.indexOf("/");
+  if (slashIndex > 0) {
+    const owner = repoPath.slice(0, slashIndex);
+    if (isPlatformActionOwner(owner) && VERSION_TAG_RE.test(ref)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isReusableWorkflowCallRef(usesTarget: string): boolean {
@@ -185,11 +218,17 @@ export function evaluateJobTimeouts(
   return Object.freeze(findings);
 }
 
+export interface ActionShaPinOptions {
+  readonly strict?: boolean;
+}
+
 export function evaluateActionShaPins(
   files: readonly FileContentInput[],
   mode: RatchetMode = "off",
+  options: ActionShaPinOptions = {},
 ): readonly WorkflowStructuralFinding[] {
   if (mode === "off") return [];
+  const strict = options.strict === true;
   const severity = resolveSeverity(mode);
   const findings: WorkflowStructuralFinding[] = [];
 
@@ -224,7 +263,7 @@ export function evaluateActionShaPins(
       const usesTarget = match[2] ?? "";
       if (
         isReusableWorkflowCallRef(usesTarget) ||
-        isExemptUsesRef(usesTarget)
+        isExemptUsesRef(usesTarget, strict)
       ) {
         continue;
       }

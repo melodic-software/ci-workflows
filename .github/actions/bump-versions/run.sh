@@ -10,7 +10,8 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map 'out=BUMP_OUT=.work/version-bump' \
     --map 'only=BUMP_ONLY=' \
     --map 'dry-run=BUMP_DRY_RUN=false' \
-    --map 'app-slug=BUMP_APP_SLUG=')"
+    --map 'app-slug=BUMP_APP_SLUG=' \
+    --map 'pr-number=BUMP_PR_NUMBER=')"
   eval "$_merged_opts"
 fi
 
@@ -37,6 +38,11 @@ case "$BUMP_COMMAND" in
     ;;
   summary)
     python -B "$engine" summary --out "$BUMP_OUT"
+    ;;
+  arm)
+    : "${BUMP_PR_NUMBER:?arm needs pr-number}"
+    : "${BUMP_APP_SLUG:?arm needs app-slug}"
+    python -B "$engine" arm --pr "$BUMP_PR_NUMBER" --app-slug "$BUMP_APP_SLUG"
     ;;
   *)
     echo "::error::unknown command: $BUMP_COMMAND" >&2

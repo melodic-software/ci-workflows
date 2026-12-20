@@ -30,6 +30,8 @@ relative to that root, and key and CA files are relative to the policy file.
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -291,6 +293,15 @@ def cmd_summary(args: argparse.Namespace) -> int:
     return github_pr.emit_summary(Path(args.out))
 
 
+def cmd_arm(args: argparse.Namespace) -> int:
+    repo = args.repo or os.environ["GITHUB_REPOSITORY"]
+    result = github_pr.arm_reviewed_pr(
+        args.pr, repo, args.app_slug, check_lanes=unreviewed_lanes
+    )
+    print(json.dumps(result), flush=True)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -310,6 +321,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("summary")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_summary)
+    p = sub.add_parser("arm")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--app-slug", required=True)
+    p.add_argument("--repo", default="")
+    p.set_defaults(func=cmd_arm)
     args = parser.parse_args(argv)
     return args.func(args)
 

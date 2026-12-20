@@ -296,6 +296,18 @@ export function parseRatchetConfig(
     defaults.requireShaPins ?? "off",
     rejections,
   );
+  let requireShaPinsStrict = defaults.requireShaPinsStrict ?? false;
+  if ("requireShaPinsStrict" in raw && raw.requireShaPinsStrict !== undefined) {
+    if (typeof raw.requireShaPinsStrict === "boolean") {
+      requireShaPinsStrict = raw.requireShaPinsStrict;
+    } else {
+      rejections.push({
+        path: "checks.ratchets.requireShaPinsStrict",
+        message: "Expected boolean",
+        code: "invalid-boolean",
+      });
+    }
+  }
   const banLegacyGithubJs = parseRatchetMode(
     raw,
     "banLegacyGithubJs",
@@ -325,6 +337,7 @@ export function parseRatchetConfig(
     maxWorkflowLines,
     requireJobTimeout,
     requireShaPins,
+    requireShaPinsStrict,
     banLegacyGithubJs,
     contextBudgetsKb,
   };

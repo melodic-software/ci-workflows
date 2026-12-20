@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   command:
-    description: prepare, publish or summary.
+    description: prepare, publish, summary or arm.
     required: true
   token:
     description: >-
