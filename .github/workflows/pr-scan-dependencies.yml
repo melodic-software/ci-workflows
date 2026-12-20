@@ -35,10 +35,10 @@ jobs:
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     env:
-      OSV_VERSION: 2.5.1
+      OSV_VERSION: 2.8.0
       OSV_ASSET: osv-scanner_linux_amd64
-      OSV_SHA256: f9f25499a2c8cc367b3af45df2ea7eeca7fbccceab9c35079968f4b3652194be
-      OSV_PROVENANCE_SHA256: 664273601759eb6540f35bfdbfa6ff083026c09e2e9bb7ad3cded795967dd462
+      OSV_SHA256: 8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
+      OSV_PROVENANCE_SHA256: 3164b0bba7b5d277d1ad290a508f054acd2a7b34fec18e5c22b36082af915267
       SLSA_VERIFIER_VERSION: 2.7.1
       SLSA_VERIFIER_SHA256: 946dbec729094195e88ef78e1734324a27869f03e2c6bd2f61cbc06bd5350339
     steps:
