@@ -2,6 +2,15 @@ export {
   type NormalizedFailingCheck,
   normalizeFailingChecks,
 } from "./check-normalizer.ts";
+export {
+  type DeterministicDependabotFixPlan,
+  type DeterministicFileUpdate,
+  type PipDependencyGroup,
+  type PipGroupParityInput,
+  parsePipDependencyGroups,
+  planAllowScriptsPinFix,
+  planPipGroupParityFix,
+} from "./dependabot-deterministic-fix.ts";
 export { isReviewOnHold, isReviewVerdictCheck } from "./review-hold.ts";
 export {
   type BranchMergeHttpResponse,

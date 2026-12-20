@@ -270,6 +270,18 @@ outputs:
   stale-base-message:
     description: Sanitized conflict message when stale-base merge returned HTTP 409, or empty.
     value: ${{ steps.js.outputs.stale-base-message }}
+  deterministic-fix-outcome:
+    description: Outcome of zero-LLM deterministic Dependabot fix (`applied`, `not-applicable`, or `skipped`).
+    value: ${{ steps.js.outputs.deterministic-fix-outcome }}
+  deterministic-fix-verdict:
+    description: Next-action verdict from deterministic Dependabot fix (`exit-synced` or `proceed-to-agent`).
+    value: ${{ steps.js.outputs.deterministic-fix-verdict }}
+  deterministic-fix-commit-sha:
+    description: Verified commit SHA created by deterministic Dependabot fix, or empty.
+    value: ${{ steps.js.outputs.deterministic-fix-commit-sha }}
+  deterministic-fix-message:
+    description: Sanitized summary message for deterministic Dependabot fix, or empty.
+    value: ${{ steps.js.outputs.deterministic-fix-message }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}

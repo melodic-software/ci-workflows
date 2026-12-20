@@ -28,6 +28,7 @@ import {
   publishTidyResult,
 } from "../../scripts/automation-tidy-ops.mjs";
 import {
+  applyDeterministicDependabotFix,
   finalizeUnblockResolution,
   publishUnblockUpdate,
   replyToResolvedThreads,
@@ -68,6 +69,7 @@ export const OPERATIONS = Object.freeze({
   "telemetry:collect-runs": collectTelemetryRuns,
   "tidy:prepare-context": prepareTidyContext,
   "tidy:publish-result": publishTidyResult,
+  "unblock:deterministic-fix": applyDeterministicDependabotFix,
   "unblock:finalize-resolution": finalizeUnblockResolution,
   "unblock:publish-update": publishUnblockUpdate,
   "unblock:reply-threads": replyToResolvedThreads,
