@@ -125,7 +125,8 @@ const ALLOWED_ACTIONS = {
   "actions/upload-artifact": () => true,
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
-    callers.join(" > ") === "job > $/.github/actions/lychee-offline",
+    callers.join(" > ") ===
+    "job > $/.github/actions/lychee-offline > $/.github/actions/install-lychee",
   "astral-sh/setup-uv": (step) =>
     String(step.with?.["enable-cache"]) === "false",
   "actions/setup-dotnet": (step) =>
@@ -205,7 +206,7 @@ test("the repository-code job saves only lychee's verified asset, before any rep
   );
   assert.ok(nested.length > 0, "lychee's save is allowed only from the job");
   for (const entry of nested) {
-    assert.match(entry, /^\$\/\.github\/actions\/lychee-offline: /u);
+    assert.match(entry, /^\$\/\.github\/actions\/install-lychee: /u);
   }
   assert.equal(
     ALLOWED_ACTIONS["actions/cache/save"]({}, [
@@ -214,7 +215,7 @@ test("the repository-code job saves only lychee's verified asset, before any rep
       "$/.github/actions/markdownlint",
     ]),
     false,
-    "cache/save must sit directly inside lychee-offline",
+    "cache/save must sit inside install-lychee called directly by lychee-offline",
   );
   assert.deepEqual(
     disallowedActions([

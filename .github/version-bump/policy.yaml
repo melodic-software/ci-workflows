@@ -119,11 +119,11 @@ tools:
     verify:
       unverified: a version named in a convention's text, not a download; the gitleaks entry pins the digest of what CI downloads.
 
-  lychee-offline:
+  install-lychee:
     class: third-party
     group: lychee
     line: major
-    file: .github/actions/lychee-offline/action.yml
+    file: .github/actions/install-lychee/action.yml
     version: .inputs.version.default
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
     verify:
@@ -131,17 +131,6 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-x86_64-unknown-linux-gnu.tar.gz.sha256'}
-
-  lychee-online:
-    class: third-party
-    group: lychee
-    line: major
-    file: .github/workflows/check-links-online.yml
-    version: .on.workflow_call.inputs["lychee-version"].default
-    format: 'v{version}'
-    source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
-    verify:
-      note: lychee-action installs this release; the offline lane's pin in the same pull request carries its sha256
 
   lychee-convention:
     class: third-party
@@ -151,7 +140,7 @@ tools:
     version: '.["tool-pin"].lychee'
     source: {type: github-release, repo: lycheeverse/lychee, tagPrefix: lychee-v}
     verify:
-      unverified: a version named in a convention's text, not a download; the lychee-offline entry pins the digest of what CI downloads.
+      unverified: a version named in a convention's text, not a download; the install-lychee entry pins the digest of what CI downloads.
 
   zizmor:
     class: third-party

@@ -28,9 +28,9 @@ on:
       extra-args:
         description: >-
           Extra lychee arguments appended before the globs, such as
-          `--exclude-path` regexes for intentionally broken fixtures.
-          lychee-action evaluates `args` in a shell, so single-quote each
-          regex and glob.
+          `--exclude-path` regexes for intentionally broken fixtures. Tokens
+          are quote-split without shell evaluation, so single-quote each regex
+          and glob.
         type: string
         default: ''
       globs:
@@ -38,9 +38,12 @@ on:
         type: string
         default: "'**/*.md'"
       lychee-version:
-        description: Exact lychee release tag lychee-action installs.
+        description: >-
+          Deprecated; ignored when empty or matching the pinned install-lychee
+          release. Retained for workflow_call compatibility until removed from
+          the runner-policy contract.
         type: string
-        default: v0.24.2
+        default: ''
     outputs:
       dead-links-artifact:
         description: >-
@@ -91,30 +94,49 @@ jobs:
         if: steps.gate.outputs.run == 'true' && steps.config.outputs.standards == 'true'
         uses: $/.github/actions/download-standards
 
+      - name: Install lychee
+        id: install-lychee
+        if: steps.gate.outputs.run == 'true'
+        uses: $/.github/actions/install-lychee
+
       - name: Check links (online)
         id: lychee
         if: steps.gate.outputs.run == 'true'
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        with:
-          lycheeVersion: ${{ inputs.lychee-version }}
-          token: ${{ github.token }}
-          fail: false
-          failIfEmpty: false
-          jobSummary: false
-          format: json
-          output: ${{ runner.temp }}/lychee/report.json
-          args: >-
-            --no-progress
-            --verbose
-            ${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}
-            ${{ steps.config.outputs.file != '' && format('--config ''{0}''', steps.config.outputs.file) || '' }}
-            --host-concurrency 4
-            --host-request-interval 250ms
-            --max-retries 4
-            --retry-wait-time 5
-            --timeout 40
-            ${{ inputs.extra-args }}
-            ${{ inputs.globs }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REPORT: ${{ runner.temp }}/lychee/report.json
+          STANDARDS_PATH: ${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}
+          CALLER_CONFIG: ${{ steps.config.outputs.file }}
+          EXTRA_ARGS: ${{ inputs.extra-args }}
+          GLOBS: ${{ inputs.globs }}
+          REQUESTED_VERSION: ${{ inputs.lychee-version }}
+          INSTALLED_VERSION: ${{ steps.install-lychee.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$REQUESTED_VERSION" && "${REQUESTED_VERSION#v}" != "$INSTALLED_VERSION" ]]; then
+            echo "::error::lychee-version '$REQUESTED_VERSION' does not match the SHA-256 pinned install-lychee version '$INSTALLED_VERSION'." >&2
+            printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"
+            exit 1
+          fi
+          mkdir -p -- "$(dirname -- "$REPORT")"
+          args=(--no-progress --verbose --format json --output "$REPORT")
+          if [[ -n "$STANDARDS_PATH" ]]; then args+=(--config "${STANDARDS_PATH}/lychee.toml"); fi
+          if [[ -n "$CALLER_CONFIG" ]]; then args+=(--config "$CALLER_CONFIG"); fi
+          args+=(--host-concurrency 4 --host-request-interval 250ms --max-retries 4 --retry-wait-time 5 --timeout 40)
+          extra=()
+          if [[ -n "$EXTRA_ARGS" ]]; then
+            mapfile -d '' -t extra < <(printf '%s\n' "$EXTRA_ARGS" | xargs -r printf -- '%s\0')
+            wait "$!" || { printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"; exit 1; }
+          fi
+          globs=()
+          if [[ -n "$GLOBS" ]]; then
+            mapfile -d '' -t globs < <(printf '%s\n' "$GLOBS" | xargs -r printf -- '%s\0')
+            wait "$!" || { printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"; exit 1; }
+          fi
+          rc=0
+          lychee "${args[@]}" "${extra[@]}" "${globs[@]}" || rc=$?
+          printf 'exit_code=%s\n' "$rc" >>"$GITHUB_OUTPUT"
 
       - name: Write the report
         if: steps.gate.outputs.run == 'true' && !cancelled()

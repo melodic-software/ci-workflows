@@ -46,8 +46,17 @@ const source = fs.readFileSync(
 );
 const workflow = parseWorkflow(source);
 const job = workflow.jobs["check-links"];
-const [gate, checkout, config, standards, lychee, report, dead, upload] =
-  job.steps;
+const [
+  gate,
+  checkout,
+  config,
+  standards,
+  installLychee,
+  lychee,
+  report,
+  dead,
+  upload,
+] = job.steps;
 
 async function runGate({
   eventName,
@@ -91,30 +100,172 @@ test("the workflow is reusable only, read-only, and declares no secrets", () => 
   assert.doesNotMatch(source, /\$\{\{\s*secrets\./u);
 });
 
-test("lychee uses the GITHUB_TOKEN and hands a verbose JSON report to the report step", () => {
-  assert.match(lychee.uses, /^lycheeverse\/lychee-action@[0-9a-f]{40}$/u);
-  assert.equal(lychee.with.token, `\${{ github.token }}`);
-  // lychee-action writes a job summary only for markdown and fails on lychee's exit code:
-  // https://github.com/lycheeverse/lychee-action/blob/master/action.yml
-  assert.equal(lychee.with.format, "json");
-  assert.equal(lychee.with.jobSummary, false);
-  assert.equal(lychee.with.fail, false);
-  assert.equal(lychee.with.failIfEmpty, false);
-  assert.match(lychee.with.args, /(^|\s)--verbose(\s|$)/u);
-  assert.doesNotMatch(lychee.with.args, /--offline|--format|--output/u);
+function runLycheeStep({
+  standardsPath = "",
+  callerConfig = "",
+  extraArgs = "",
+  globs = "'**/*.md'",
+  requestedVersion = "",
+  installedVersion = "0.24.2",
+  exitCode = 0,
+  token = "test-token",
+} = {}) {
+  const directory = makeTemporaryDirectory("check-links-online-lychee-");
+  const binDir = path.join(directory, "bin");
+  const reportPath = path.join(directory, "nested", "report.json");
+  const outputPath = path.join(directory, "github-output.txt");
+  const capturePath = path.join(directory, "argv.json");
+  const tokenPath = path.join(directory, "token.txt");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(outputPath, "");
+  const fakeLychee = path.join(binDir, "lychee");
+  fs.writeFileSync(
+    fakeLychee,
+    `#!/usr/bin/env bash
+printf '%s' "\${GITHUB_TOKEN:-}" >"$CAPTURE_TOKEN"
+node -e 'require("node:fs").writeFileSync(process.env.CAPTURE_ARGV, JSON.stringify(process.argv.slice(1)))' -- "$@"
+exit "$FAKE_EXIT"
+`,
+    { mode: 0o755 },
+  );
+  const result = spawnSync("bash", ["-c", lychee.run], {
+    cwd: directory,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ""}`,
+      GITHUB_TOKEN: token,
+      GITHUB_OUTPUT: outputPath,
+      REPORT: reportPath,
+      STANDARDS_PATH: standardsPath,
+      CALLER_CONFIG: callerConfig,
+      EXTRA_ARGS: extraArgs,
+      GLOBS: globs,
+      REQUESTED_VERSION: requestedVersion,
+      INSTALLED_VERSION: installedVersion,
+      CAPTURE_ARGV: capturePath,
+      CAPTURE_TOKEN: tokenPath,
+      FAKE_EXIT: String(exitCode),
+    },
+  });
+  return {
+    directory,
+    reportPath,
+    status: result.status,
+    log: `${result.stdout}${result.stderr}`,
+    output: fs.readFileSync(outputPath, "utf8"),
+    argv: fs.existsSync(capturePath)
+      ? JSON.parse(fs.readFileSync(capturePath, "utf8"))
+      : undefined,
+    token: fs.existsSync(tokenPath)
+      ? fs.readFileSync(tokenPath, "utf8")
+      : undefined,
+  };
+}
+
+test("lychee installs via shared install-lychee and hands a verbose JSON report to the report step", () => {
+  assert.doesNotMatch(source, /lycheeverse\/lychee-action/u);
+  assert.equal(installLychee.uses, "$/.github/actions/install-lychee");
+  assert.equal(installLychee.id, "install-lychee");
+  assert.equal(lychee.id, "lychee");
+  assert.equal(lychee.name, "Check links (online)");
+  assert.equal(lychee.uses, undefined);
+  assert.equal(lychee.shell, "bash");
+  assert.equal(lychee.env.GITHUB_TOKEN, `\${{ github.token }}`);
+  assert.equal(lychee.env.REPORT, `\${{ runner.temp }}/lychee/report.json`);
+  assert.equal(
+    lychee.env.INSTALLED_VERSION,
+    `\${{ steps.install-lychee.outputs.version }}`,
+  );
   assert.equal(gate.uses, "$/.github/actions/check-opt-in-property");
   assert.equal(gate.with["opt-in-property"], `\${{ inputs.opt-in-property }}`);
   assert.equal(report.uses, "$/.github/actions/report-online-links");
-  assert.equal(report.with.report, lychee.with.output);
+  assert.equal(report.with.report, lychee.env.REPORT);
   assert.equal(
     report.with["lychee-exit"],
     `\${{ steps.lychee.outputs.exit_code }}`,
   );
   assert.equal(checkout.with["persist-credentials"], false);
+
+  const run = runLycheeStep({
+    standardsPath: "standards-dir",
+    callerConfig: "lychee.toml",
+    extraArgs:
+      "--exclude-path '(^|/)plugins/[^/]+/(skills/[^/]+/)?evals/[^/]+/' --exclude-path '(^|/)scripts/fixtures/hooks-lifecycle-table\\.md$'",
+    globs: "'**/*.md'",
+    exitCode: 2,
+  });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.output, "exit_code=2\n");
+  assert.equal(run.token, "test-token");
+  assert.equal(fs.existsSync(path.dirname(run.reportPath)), true);
+  assert.deepEqual(run.argv, [
+    "--no-progress",
+    "--verbose",
+    "--format",
+    "json",
+    "--output",
+    run.reportPath,
+    "--config",
+    "standards-dir/lychee.toml",
+    "--config",
+    "lychee.toml",
+    "--host-concurrency",
+    "4",
+    "--host-request-interval",
+    "250ms",
+    "--max-retries",
+    "4",
+    "--retry-wait-time",
+    "5",
+    "--timeout",
+    "40",
+    "--exclude-path",
+    "(^|/)plugins/[^/]+/(skills/[^/]+/)?evals/[^/]+/",
+    "--exclude-path",
+    "(^|/)scripts/fixtures/hooks-lifecycle-table\\.md$",
+    "**/*.md",
+  ]);
+  assert.equal(run.argv.includes("--offline"), false);
+});
+
+test("direct lychee invocation rejects shell injection, malformed quotes, and version mismatches", () => {
+  const marker = makeTemporaryDirectory("check-links-online-injection-");
+  const pwnedFile = path.join(marker, "pwned");
+  const injected = runLycheeStep({
+    extraArgs: `--exclude-path '$(touch ${pwnedFile})'`,
+    globs: `'**/*.md'`,
+  });
+  assert.equal(injected.status, 0, injected.log);
+  assert.equal(fs.existsSync(pwnedFile), false);
+  assert.ok(injected.argv.includes(`$(touch ${pwnedFile})`));
+
+  const matchingWithPrefix = runLycheeStep({
+    requestedVersion: "v0.24.2",
+    installedVersion: "0.24.2",
+  });
+  assert.equal(matchingWithPrefix.status, 0, matchingWithPrefix.log);
+  assert.equal(matchingWithPrefix.output, "exit_code=0\n");
+
+  const mismatch = runLycheeStep({
+    requestedVersion: "v0.23.0",
+    installedVersion: "0.24.2",
+  });
+  assert.equal(mismatch.status, 1);
+  assert.equal(mismatch.output, "exit_code=2\n");
+  assert.equal(mismatch.argv, undefined);
+  assert.match(mismatch.log, /does not match the SHA-256 pinned/u);
+
+  const malformed = runLycheeStep({
+    extraArgs: "--exclude-path 'unterminated",
+  });
+  assert.equal(malformed.status, 1);
+  assert.equal(malformed.output, "exit_code=2\n");
+  assert.equal(malformed.argv, undefined);
 });
 
 test("every step after the gate runs only when the gate says so", () => {
-  for (const step of [checkout, config, lychee]) {
+  for (const step of [checkout, config, installLychee, lychee]) {
     assert.equal(step.if, "steps.gate.outputs.run == 'true'");
   }
   assert.equal(report.if, "steps.gate.outputs.run == 'true' && !cancelled()");
@@ -157,12 +308,18 @@ test("the default path layers the caller's lychee.toml over standards'; a named 
   const empty = runConfig("", { withFile: false });
   assert.notEqual(empty.status, 0);
   assert.equal(empty.output, "");
-  const standardsArg = lychee.with.args.indexOf(
-    `\${{ steps.config.outputs.standards == 'true' && format('--config ''{0}/lychee.toml''', steps.standards.outputs.path) || '' }}`,
+  assert.equal(
+    lychee.env.STANDARDS_PATH,
+    `\${{ steps.config.outputs.standards == 'true' && steps.standards.outputs.path || '' }}`,
   );
-  const callerArg = lychee.with.args.indexOf(
-    `\${{ steps.config.outputs.file != '' && format('--config ''{0}''', steps.config.outputs.file) || '' }}`,
-  );
+  assert.equal(lychee.env.CALLER_CONFIG, `\${{ steps.config.outputs.file }}`);
+  const layered = runLycheeStep({
+    standardsPath: "standards-dir",
+    callerConfig: "lychee.toml",
+  });
+  assert.equal(layered.status, 0, layered.log);
+  const standardsArg = layered.argv.indexOf("standards-dir/lychee.toml");
+  const callerArg = layered.argv.indexOf("lychee.toml");
   assert.notEqual(standardsArg, -1);
   assert.ok(callerArg > standardsArg);
 });
@@ -308,7 +465,7 @@ test("a run that found no links fails the job", () => {
   assert.match(log, /::error::No links were found\./u);
 });
 
-test("an empty report, as lychee-action leaves after a lychee error, fails with a pointer to the lychee step", () => {
+test("an empty report, as lychee leaves after an error, fails with a pointer to the lychee step", () => {
   const { status, log, summary } = runReport("", "1");
   assert.equal(status, 1);
   assert.match(
@@ -438,7 +595,7 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
   assert.match(upload.uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
   assert.equal(upload.with.name, `\${{ steps.dead.outputs.artifact }}`);
   assert.equal(upload.with["retention-days"], 3);
-  assert.equal(dead.with.report, lychee.with.output);
+  assert.equal(dead.with.report, lychee.env.REPORT);
   assert.equal(
     path.basename(dead.with["dead-links"]),
     path.basename(upload.with.path),
