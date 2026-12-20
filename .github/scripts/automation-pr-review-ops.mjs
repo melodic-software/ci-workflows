@@ -423,6 +423,43 @@ async function loadCommentsForLabelCheck({
   return listIssueComments({ github, repo, issueNumber: prNum });
 }
 
+async function resolveLivePrForLabelCheck({
+  github,
+  context,
+  core,
+  prNum,
+  livePr,
+}) {
+  if (livePr || typeof github?.rest?.pulls?.get !== "function") {
+    return livePr;
+  }
+  try {
+    return (
+      await github.rest.pulls.get({
+        ...context.repo,
+        pull_number: prNum,
+      })
+    )?.data;
+  } catch (err) {
+    core.warning?.(
+      `Could not read PR #${prNum} before checking stale '${NEEDS_SESSION_LABEL}' label: ${err?.message || String(err)}`,
+    );
+    return null;
+  }
+}
+
+function isFreshOpenHead(pr, normalizedHeadSha) {
+  const liveHeadSha = String(pr?.head?.sha || "")
+    .trim()
+    .toLowerCase();
+  return (
+    pr?.state === "open" &&
+    pr?.merged !== true &&
+    SHA_HEX_RE.test(normalizedHeadSha) &&
+    liveHeadSha === normalizedHeadSha
+  );
+}
+
 async function clearStaleNeedsSessionLabel({
   github,
   context,
@@ -432,39 +469,20 @@ async function clearStaleNeedsSessionLabel({
   livePr,
   loadedComments,
 }) {
-  let pr = livePr;
-  if (!pr && typeof github?.rest?.pulls?.get === "function") {
-    try {
-      pr = (
-        await github.rest.pulls.get({
-          ...context.repo,
-          pull_number: prNum,
-        })
-      )?.data;
-    } catch (err) {
-      core.warning?.(
-        `Could not read PR #${prNum} before checking stale '${NEEDS_SESSION_LABEL}' label: ${err?.message || String(err)}`,
-      );
-      return;
-    }
-  }
+  const pr = await resolveLivePrForLabelCheck({
+    github,
+    context,
+    core,
+    prNum,
+    livePr,
+  });
   const needsSessionLabel = findNeedsSessionLabel(pr);
   if (!needsSessionLabel) return;
 
   const normalizedHeadSha = String(env.HEAD_SHA || "")
     .trim()
     .toLowerCase();
-  const liveHeadSha = String(pr?.head?.sha || "")
-    .trim()
-    .toLowerCase();
-  if (
-    pr?.state !== "open" ||
-    pr?.merged === true ||
-    !SHA_HEX_RE.test(normalizedHeadSha) ||
-    liveHeadSha !== normalizedHeadSha
-  ) {
-    return;
-  }
+  if (!isFreshOpenHead(pr, normalizedHeadSha)) return;
 
   let comments;
   try {
