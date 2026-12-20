@@ -17,7 +17,7 @@ inputs:
   python-version:
     description: Exact Python patch version for the engine (command prepare).
     required: false
-    default: '3.14.10'
+    default: '3.14.11'
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,

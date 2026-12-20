@@ -106,7 +106,7 @@ runs:
       if: ${{ steps.probe.outputs.needs-uv == 'true' }}
       uses: $/.github/actions/setup-uv
       with:
-        python-version: '3.14.10'
+        python-version: '3.14.11'
 
     - name: Install verified golangci-lint
       if: ${{ steps.probe.outputs.needs-golangci == 'true' }}
