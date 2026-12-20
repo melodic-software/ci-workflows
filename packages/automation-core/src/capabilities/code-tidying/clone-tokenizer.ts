@@ -3,6 +3,8 @@
  * Zero I/O.
  */
 
+import { replaceDelimitedBlocks } from "#shared/runtime/index.ts";
+
 export interface IndexedToken {
   readonly kind: "kw" | "op" | "id" | "lit";
   readonly text: string;
@@ -79,7 +81,7 @@ export function isCloneScanEligiblePath(filePath: string): boolean {
 }
 
 function stripCommentsPreserveLines(source: string): string {
-  const withoutBlock = source.replace(/\/\*[\s\S]*?\*\//gu, (block) =>
+  const withoutBlock = replaceDelimitedBlocks(source, "/*", "*/", (block) =>
     block.replace(/[^\n]/gu, " "),
   );
   return withoutBlock

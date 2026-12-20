@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 
 import {
@@ -89,4 +92,38 @@ test("verifyActionlintShellcheck fails on version mismatch or passing fixture", 
     1,
   );
   assert.match(passOut.join(""), /unexpectedly passed actionlint/u);
+});
+
+test("verifyActionlintShellcheck uses a unique temp directory and cleans it up when RUNNER_TEMP is unset", () => {
+  const writtenPaths: string[] = [];
+  const rc = verifyActionlintShellcheck(
+    {},
+    {
+      readFileSync: () => SAMPLE_ACTION,
+      writeFileSync: (targetPath, data) => {
+        writtenPaths.push(targetPath);
+        fs.writeFileSync(targetPath, data, "utf8");
+      },
+      writeStdout: () => {},
+      spawn: (command) =>
+        command === "shellcheck"
+          ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" }
+          : {
+              status: 1,
+              stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n",
+              stderr: "",
+            },
+    },
+  );
+  assert.equal(rc, 0);
+  assert.equal(writtenPaths.length, 1);
+  const outputPath = writtenPaths[0];
+  assert.notEqual(
+    outputPath,
+    path.join(os.tmpdir(), "actionlint-shellcheck.txt"),
+  );
+  const tempDir = path.dirname(outputPath);
+  assert.equal(path.dirname(tempDir), os.tmpdir());
+  assert.match(path.basename(tempDir), /^actionlint-shellcheck-/u);
+  assert.equal(fs.existsSync(tempDir), false);
 });

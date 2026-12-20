@@ -3,7 +3,11 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+import {
+  loadOptionsOverlay,
+  mergeActionOptions,
+  stringifyOptionValue,
+} from "../../scripts/merge-action-options.mts";
 
 import {
   evaluateActors,
@@ -350,6 +354,50 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   }
 }
 
+function readPublicOption(explicitValue, key, overlay, fallback) {
+  const explicit = (explicitValue ?? "").trim();
+  if (explicit !== "") return explicit;
+  if (
+    Object.hasOwn(overlay, key) &&
+    overlay[key] !== undefined &&
+    overlay[key] !== null
+  ) {
+    return stringifyOptionValue(overlay[key]).trim();
+  }
+  if (
+    fallback !== undefined &&
+    Object.hasOwn(fallback, key) &&
+    fallback[key] !== undefined &&
+    fallback[key] !== null
+  ) {
+    return stringifyOptionValue(fallback[key]).trim();
+  }
+  return "";
+}
+
+function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
+  const overlay = loadOptionsOverlay({
+    env: {
+      OPTIONS_JSON: rawEnv.OPTIONS_JSON,
+      OPTIONS_PAYLOAD_FILE: rawEnv.OPTIONS_PAYLOAD_FILE,
+    },
+    forbiddenKeys: ["github-token"],
+  });
+  const name = readPublicOption(
+    rawEnv.APP_FIELD_NAME,
+    "app-field-name",
+    overlay,
+    fallbackOptions,
+  );
+  const option = readPublicOption(
+    rawEnv.APP_FIELD_OPTION_NAME,
+    "app-field-option-name",
+    overlay,
+    fallbackOptions,
+  );
+  return name !== "" && option !== "" ? { name, option } : null;
+}
+
 export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   const localFallback = loadAutomationTriggerDefaults(rawEnv);
   const fallbackOptions =
@@ -390,11 +438,13 @@ export async function main({
         token: env.GITHUB_TOKEN,
         apiUrl: env.GITHUB_API_URL || undefined,
       });
+    const localDefaults = loadAutomationTriggerDefaults(rawEnv);
+    let remoteDefaults = {};
     if (
       resolveConfigPathFromEnv(env) !== "" &&
-      Object.keys(loadAutomationTriggerDefaults(env)).length === 0
+      Object.keys(localDefaults).length === 0
     ) {
-      const remoteDefaults = await loadRemoteAutomationTriggerDefaults(
+      remoteDefaults = await loadRemoteAutomationTriggerDefaults(
         env,
         event,
         client,
@@ -403,6 +453,9 @@ export async function main({
         env = resolveTrustedTriggerEnv(rawEnv, remoteDefaults);
       }
     }
+    const effectiveDefaults =
+      Object.keys(localDefaults).length > 0 ? localDefaults : remoteDefaults;
+    const appFieldName = resolveAppFieldName(rawEnv, effectiveDefaults);
     let list;
     let deniedIds;
     let botSenderIds;
@@ -431,14 +484,7 @@ export async function main({
         ENV_ID.test(env.APP_FIELD_OPTION ?? "")
           ? { id: env.APP_FIELD_ID, option: env.APP_FIELD_OPTION }
           : null,
-      appFieldName:
-        (env.APP_FIELD_NAME ?? "").trim() !== "" &&
-        (env.APP_FIELD_OPTION_NAME ?? "").trim() !== ""
-          ? {
-              name: env.APP_FIELD_NAME.trim(),
-              option: env.APP_FIELD_OPTION_NAME.trim(),
-            }
-          : null,
+      appFieldName,
       appFieldConfig: (env.APP_FIELD_CONFIG ?? "").trim(),
       botSenderIds,
       trustedWorkflowRunPath: (env.TRUSTED_WORKFLOW_RUN_PATH ?? "").trim(),

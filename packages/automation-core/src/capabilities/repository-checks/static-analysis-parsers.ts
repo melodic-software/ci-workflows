@@ -5,6 +5,8 @@
  * Zero filesystem, process, or network imports.
  */
 
+import { trimTrailingChar } from "#shared/runtime/index.ts";
+
 export const STATIC_ANALYSIS_TOOLS = Object.freeze([
   "osv-scanner",
   "biome",
@@ -34,9 +36,10 @@ export interface StaticAnalysisFinding {
  */
 export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
   const normalized = String(rawPath || "").replaceAll("\\", "/");
-  const normalizedRoot = String(rootDir || "")
-    .replaceAll("\\", "/")
-    .replace(/\/+$/u, "");
+  const normalizedRoot = trimTrailingChar(
+    String(rootDir || "").replaceAll("\\", "/"),
+    "/",
+  );
   if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) {
     return normalized.slice(normalizedRoot.length + 1);
   }
@@ -298,6 +301,20 @@ export function parseKnipJsonFindings(
   return Object.freeze(findings);
 }
 
+function parseVultureLine(trimmed: string): {
+  readonly file: string;
+  readonly line: number;
+  readonly message: string;
+} | null {
+  const marker = /:(\d+):[ \t]+/u.exec(trimmed);
+  if (!marker || marker.index === 0) return null;
+  const file = trimmed.slice(0, marker.index);
+  const line = Number.parseInt(marker[1] ?? "0", 10);
+  const message = trimmed.slice(marker.index + marker[0].length).trim();
+  if (message.length === 0) return null;
+  return { file, line, message };
+}
+
 /**
  * Parse `vulture` plain-text output (`path:line: message`) into normalized findings.
  */
@@ -307,18 +324,18 @@ export function parseVultureTextFindings(
 ): readonly StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = [];
   for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const match = /^(.+?):(\d+):\s+(.+)$/u.exec(rawLine.trim());
-    if (!match) continue;
-    const file = normalizeFindingPath(match[1] ?? "", rootDir);
-    const line = Number.parseInt(match[2] ?? "0", 10);
-    const message = (match[3] ?? "").trim();
+    const parsed = parseVultureLine(rawLine.trim());
+    if (!parsed) continue;
+    const file = normalizeFindingPath(parsed.file, rootDir);
     findings.push(
       Object.freeze({
         tool: "vulture" as const,
         file,
-        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0
+          ? { line: parsed.line }
+          : {}),
         code: "dead-code",
-        message,
+        message: parsed.message,
       }),
     );
   }

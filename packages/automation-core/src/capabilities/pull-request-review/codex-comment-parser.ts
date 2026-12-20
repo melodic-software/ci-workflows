@@ -8,8 +8,7 @@ import { CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
-const CODEX_REVIEW_STATE_REGEX =
-  /<!--\s*codex-review-state:v1\s([\s\S]*?)-->/gu;
+const CODEX_STATE_TAG = "codex-review-state:v1";
 const CODEX_REVIEW_SUMMARY_START_REGEX =
   /^<!--\s*codex-pull-request-review-summary\s*-->\s*<!--\s*codex-review-state:v1\s[\s\S]*?-->/u;
 const CODEX_REVIEW_LANES = ["code-review", "security-review"] as const;
@@ -135,6 +134,43 @@ function parseStageReviewState(
   };
 }
 
+function isWhitespaceChar(ch: string | undefined): boolean {
+  return ch !== undefined && /\s/u.test(ch);
+}
+
+function extractCodexStateBlocks(
+  body: string,
+): readonly { readonly raw: string; readonly payload: string }[] {
+  const blocks: { readonly raw: string; readonly payload: string }[] = [];
+  let cursor = 0;
+  while (cursor < body.length) {
+    const start = body.indexOf("<!--", cursor);
+    if (start < 0) break;
+    let pos = start + 4;
+    while (pos < body.length && isWhitespaceChar(body[pos])) {
+      pos += 1;
+    }
+    if (!body.startsWith(CODEX_STATE_TAG, pos)) {
+      cursor = pos;
+      continue;
+    }
+    pos += CODEX_STATE_TAG.length;
+    if (!isWhitespaceChar(body[pos])) {
+      cursor = pos;
+      continue;
+    }
+    const payloadStart = pos + 1;
+    const closeIdx = body.indexOf("-->", payloadStart);
+    if (closeIdx < 0) break;
+    blocks.push({
+      raw: body.slice(start, closeIdx + 3),
+      payload: body.slice(payloadStart, closeIdx),
+    });
+    cursor = closeIdx + 3;
+  }
+  return blocks;
+}
+
 /**
  * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
  */
@@ -144,11 +180,11 @@ export function parseCodexReviewStateFromBody(
   if (typeof body !== "string" || body === "") {
     return Object.freeze({ found: false, state: null, error: "" });
   }
-  const matches = [...body.matchAll(CODEX_REVIEW_STATE_REGEX)];
-  if (matches.length === 0) {
+  const blocks = extractCodexStateBlocks(body);
+  if (blocks.length === 0) {
     return Object.freeze({ found: false, state: null, error: "" });
   }
-  const latestRaw = matches[matches.length - 1]?.[1]?.trim() ?? "";
+  const latestRaw = blocks[blocks.length - 1]?.payload.trim() ?? "";
   let parsed: unknown;
   try {
     parsed = JSON.parse(latestRaw);
@@ -278,10 +314,8 @@ export function extractCodexReviewStates(params: {
   for (const { comment } of trusted.reverse()) {
     const body = String(comment.body ?? "");
     const commentId = comment.id ?? null;
-    for (const marker of (
-      body.match(CODEX_REVIEW_STATE_REGEX) ?? []
-    ).reverse()) {
-      const { state, error } = parseCodexReviewStateFromBody(marker);
+    for (const block of [...extractCodexStateBlocks(body)].reverse()) {
+      const { state, error } = parseCodexReviewStateFromBody(block.raw);
       states.push(
         Object.freeze({
           ok: state !== null,

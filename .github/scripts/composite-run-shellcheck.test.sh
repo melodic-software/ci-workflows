@@ -33,7 +33,7 @@ expect_check_failure() {
 broken="$temp/composite-run-shellcheck-broken.txt"
 expect_check_failure "$broken" \
   'The intentionally broken composite run: block unexpectedly passed.' \
-  fixtures/composite-action/bad/action.yml \
+  fixtures/composite-action/bad/action.fixture.yml \
   fixtures/composite-action/uses-only/action.yml
 grep -F 'SC2086' "$broken"
 grep -F "ls \$PATHS" "$broken"
@@ -65,13 +65,13 @@ fi
 spans="$temp/composite-run-shellcheck-expression-spans.txt"
 expect_check_failure "$spans" \
   'The expression-spans fixture unexpectedly passed.' \
-  fixtures/composite-action/expression-spans/action.yml
+  fixtures/composite-action/expression-spans/action.fixture.yml
 
-spanning=fixtures/composite-action/expression-spans/action.yml.step-0.bash
+spanning=fixtures/composite-action/expression-spans/action.fixture.yml.step-0.bash
 expect_findings "$spanning" 1 "$spans"
 findings_at "$spanning" 6 "$spans" | grep -F 'SC2086'
 
-literal=fixtures/composite-action/expression-spans/action.yml.step-1.bash
+literal=fixtures/composite-action/expression-spans/action.fixture.yml.step-1.bash
 expect_findings "$literal" 1 "$spans"
 findings_at "$literal" 7 "$spans" | grep -F 'SC2086'
 if grep -E 'SC107[23]' "$spans"; then
@@ -82,17 +82,17 @@ fi
 unterminated="$temp/composite-run-shellcheck-unterminated.txt"
 expect_check_failure "$unterminated" \
   'The unterminated-expression fixture unexpectedly passed.' \
-  fixtures/composite-action/unterminated-expression/action.yml
+  fixtures/composite-action/unterminated-expression/action.fixture.yml
 
-swallowed=fixtures/composite-action/unterminated-expression/action.yml.step-0.bash
+swallowed=fixtures/composite-action/unterminated-expression/action.fixture.yml.step-0.bash
 expect_findings "$swallowed" 1 "$unterminated"
 findings_at "$swallowed" 7 "$unterminated" | grep -F 'SC2086'
 
-intact=fixtures/composite-action/unterminated-expression/action.yml.step-1.bash
+intact=fixtures/composite-action/unterminated-expression/action.fixture.yml.step-1.bash
 findings_at "$intact" 4 "$unterminated" | grep -F 'SC1073'
 
 outside="$temp/composite-run-shellcheck-outside.txt"
-for bad in "$PWD/fixtures/composite-action/bad/action.yml" ../action.yml; do
+for bad in "$PWD/fixtures/composite-action/bad/action.fixture.yml" ../action.yml; do
   expect_check_failure "$outside" \
     "A path that is not repo-relative was unexpectedly accepted: $bad" "$bad"
   grep -F 'must be a repo-relative path' "$outside"

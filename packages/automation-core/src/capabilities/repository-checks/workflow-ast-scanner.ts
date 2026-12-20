@@ -1,4 +1,5 @@
 import type { RatchetMode } from "#shared/kernel/index.ts";
+import { extractDelimitedBlocks } from "#shared/runtime/index.ts";
 
 import type { FileContentInput } from "./param-scanner.ts";
 import {
@@ -15,15 +16,22 @@ export {
 
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
-const ENV_KEY_BLOCK_RE = /^(\s+)([A-Z0-9_]+)\s*:\s*([|>][-+]?)\s*(?:#.*)?$/u;
-const IF_LINE_RE = /^(\s*(?:-\s+)?)if\s*:\s*(.*)$/u;
-const KEY_VALUE_LINE_RE = /^(\s*(?:-\s+)?)([A-Za-z0-9_.-]+)\s*:\s*(.*)$/u;
-const SHELL_SCRIPT_INDICATOR_RE =
-  /(?:^#!\/|^\s*set\s+-[a-zA-Z]*[euo]|^\s*(?:function\s+[a-zA-Z_]|[a-zA-Z_][a-zA-Z0-9_]*\s*\(\)\s*\{)|^\s*(?:if|for|while|case)\s+.+;\s*(?:then|do|in)\b|\b(?:eval|bash\s+-c|source\s+<\())/mu;
+const ENV_KEY_BLOCK_RE =
+  /^([ \t]+)([A-Z0-9_]+)[ \t]*:[ \t]*([|>][-+]?)[ \t]*(?:#.*)?$/u;
+const IF_LINE_RE = /^([ \t]*(?:-[ \t]+)?)if[ \t]*:([^\r\n]*)$/u;
+const KEY_VALUE_LINE_RE =
+  /^([ \t]*(?:-[ \t]+)?)([A-Za-z0-9_.-]+)[ \t]*:([^\r\n]*)$/u;
+const SHELL_LINE_INDICATOR_PATTERNS: readonly RegExp[] = [
+  /^#!\//u,
+  /^set[ \t]+-[a-zA-Z]*[euo]/u,
+  /^(?:function[ \t]+[a-zA-Z_]|[a-zA-Z_][a-zA-Z0-9_]*[ \t]*\(\)[ \t]*\{)/u,
+  /\b(?:eval|bash[ \t]+-c|source[ \t]+<\()/u,
+];
+const SHELL_CONTROL_START_RE = /^(?:if|for|while|case)[ \t]+/u;
+const SHELL_CONTROL_CLAUSE_RE = /;[ \t]*(?:then|do|in)\b/u;
 const KEY_VALUE_DATA_LINE_RE = /^[a-z0-9_.-]+=\S/u;
 const LOGICAL_OP_RE = /&&|\|\|/gu;
 const FROM_JSON_RE = /\bfromJSON\s*\(/u;
-const EXPRESSION_BLOCK_RE = /\$\{\{([\s\S]*?)\}\}/gu;
 const SKIPPED_EXPRESSION_KEYS = new Set([
   "run",
   "script",
@@ -65,13 +73,24 @@ function collectBlockScalar(
   return { blockLines, nextIndex: index };
 }
 
+function isShellScriptIndicatorLine(line: string): boolean {
+  if (SHELL_LINE_INDICATOR_PATTERNS.some((pattern) => pattern.test(line))) {
+    return true;
+  }
+  const startMatch = SHELL_CONTROL_START_RE.exec(line);
+  if (!startMatch) return false;
+  const clauseMatch = SHELL_CONTROL_CLAUSE_RE.exec(
+    line.slice(startMatch[0].length),
+  );
+  return clauseMatch !== null && clauseMatch.index > 0;
+}
+
 function isExecutableEnvBlock(blockLines: readonly string[]): boolean {
   const nonEmpty = blockLines.filter((line) => line.length > 0);
   if (nonEmpty.length === 0) {
     return false;
   }
-  const joined = nonEmpty.join("\n");
-  if (SHELL_SCRIPT_INDICATOR_RE.test(joined)) {
+  if (nonEmpty.some((line) => isShellScriptIndicatorLine(line))) {
     return true;
   }
   if (nonEmpty.length > 15) {
@@ -207,10 +226,7 @@ function scanNonIfExpressionValue(params: {
     maxIfOperators,
     findings,
   } = params;
-  EXPRESSION_BLOCK_RE.lastIndex = 0;
-  let exprMatch: RegExpExecArray | null = EXPRESSION_BLOCK_RE.exec(rawValue);
-  while (exprMatch !== null) {
-    const inner = exprMatch[1] ?? "";
+  for (const inner of extractDelimitedBlocks(rawValue, "${{", "}}")) {
     recordExpressionFindings({
       normalized,
       lineNumber,
@@ -219,7 +235,6 @@ function scanNonIfExpressionValue(params: {
       maxIfOperators,
       findings,
     });
-    exprMatch = EXPRESSION_BLOCK_RE.exec(rawValue);
   }
 }
 

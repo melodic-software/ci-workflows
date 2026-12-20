@@ -49,15 +49,26 @@ export function parseNextLink(
   ) {
     return null;
   }
-  const linkPattern = /<([^>]+)>\s*;\s*([^,]*)/g;
-  for (const match of linkHeader.matchAll(linkPattern)) {
-    const url = match[1]?.trim();
-    const params = match[2] ?? "";
-    const relMatch = /rel\s*=\s*"([^"]+)"/i.exec(params);
-    const relTokens = relMatch?.[1]?.trim().split(/\s+/) ?? [];
-    if (url !== undefined && url.length > 0 && relTokens.includes("next")) {
-      return url;
+  let cursor = 0;
+  while (cursor < linkHeader.length) {
+    const openIdx = linkHeader.indexOf("<", cursor);
+    if (openIdx < 0) break;
+    const closeIdx = linkHeader.indexOf(">", openIdx + 1);
+    if (closeIdx < 0) break;
+    const url = linkHeader.slice(openIdx + 1, closeIdx).trim();
+    const nextComma = linkHeader.indexOf(",", closeIdx + 1);
+    const segmentEnd = nextComma < 0 ? linkHeader.length : nextComma;
+    const afterUrl = linkHeader.slice(closeIdx + 1, segmentEnd).trimStart();
+    if (afterUrl.startsWith(";") && url.length > 0) {
+      for (const param of afterUrl.slice(1).split(";")) {
+        const relMatch = /^[ \t]*rel[ \t]*=[ \t]*"([^"]+)"[ \t]*$/i.exec(param);
+        const relTokens = relMatch?.[1]?.trim().split(/\s+/) ?? [];
+        if (relTokens.includes("next")) {
+          return url;
+        }
+      }
     }
+    cursor = nextComma < 0 ? linkHeader.length : nextComma + 1;
   }
   return null;
 }

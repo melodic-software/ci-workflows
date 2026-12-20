@@ -95,13 +95,28 @@ export function extractUsageFromRecord(raw: unknown): Partial<AgentUsage> {
   };
 }
 
+function extractFirstFencedBlock(text: string): string | undefined {
+  const openIdx = text.indexOf("```");
+  if (openIdx < 0) {
+    return undefined;
+  }
+  let contentStart = openIdx + 3;
+  if (text.slice(contentStart, contentStart + 4).toLowerCase() === "json") {
+    contentStart += 4;
+  }
+  const closeIdx = text.indexOf("```", contentStart);
+  if (closeIdx < 0) {
+    return undefined;
+  }
+  return text.slice(contentStart, closeIdx).trim();
+}
+
 export function parseJsonFromMarkdownText(text: string): unknown {
   const trimmed = text.trim();
   if (trimmed === "") {
     return undefined;
   }
-  const fenced = /```(?:json)?\s*([\s\S]*?)\s*```/iu.exec(trimmed);
-  const candidate = fenced?.[1]?.trim() ?? trimmed;
+  const candidate = extractFirstFencedBlock(trimmed) ?? trimmed;
   if (!candidate.startsWith("{") && !candidate.startsWith("[")) {
     return undefined;
   }

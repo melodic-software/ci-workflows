@@ -51,6 +51,12 @@ export {
 export { sha256Hex, sha256ShortHex } from "./sha256.ts";
 export { writeStepSummary } from "./step-summary-io.ts";
 export {
+  extractDelimitedBlocks,
+  replaceDelimitedBlocks,
+  trimChar,
+  trimTrailingChar,
+} from "./string-scan.ts";
+export {
   BYTES_PER_KB,
   BYTES_PER_MIB,
   kbToBytes,

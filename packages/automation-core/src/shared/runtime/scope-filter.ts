@@ -1,3 +1,5 @@
+import { trimChar } from "./string-scan.ts";
+
 const STOP_WORDS = new Set([
   "with",
   "from",
@@ -56,10 +58,7 @@ export interface ScopeMatch {
 }
 
 function slugifyHeading(text: string, fallbackIndex: number): string {
-  const slug = text
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "");
+  const slug = trimChar(text.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-"), "-");
   return slug.length > 0 ? slug : `rule-${fallbackIndex}`;
 }
 
@@ -88,12 +87,53 @@ function extractBacktickedPaths(lines: readonly string[]): readonly string[] {
   return [...new Set(found)];
 }
 
+function stripOptionalBullet(line: string): string {
+  const trimmed = line.trimStart();
+  if (trimmed.startsWith("-") || trimmed.startsWith("*")) {
+    return trimmed.slice(1).trimStart();
+  }
+  return trimmed;
+}
+
+function isKeywordsLine(line: string): boolean {
+  return stripOptionalBullet(line).toLowerCase().startsWith("keywords:");
+}
+
+function extractKeywordsLinePayload(line: string): string | null {
+  const rest = stripOptionalBullet(line);
+  if (!rest.toLowerCase().startsWith("keywords:")) {
+    return null;
+  }
+  const payload = rest.slice("keywords:".length).trim();
+  return payload.length > 0 ? payload : null;
+}
+
+function extractHeading(
+  line: string,
+  minHashes: number,
+  maxHashes: number,
+): string | null {
+  let hashes = 0;
+  while (hashes < line.length && line[hashes] === "#") {
+    hashes += 1;
+  }
+  if (hashes < minHashes || hashes > maxHashes) {
+    return null;
+  }
+  const sep = line[hashes];
+  if (sep !== " " && sep !== "\t") {
+    return null;
+  }
+  const heading = line.slice(hashes + 1).trim();
+  return heading.length > 0 ? heading : null;
+}
+
 function extractExplicitKeywords(lines: readonly string[]): readonly string[] {
   const keywords: string[] = [];
   for (const line of lines) {
-    const match = /^\s*[-*]?\s*keywords:\s*(.+)$/i.exec(line);
-    if (match?.[1] !== undefined) {
-      keywords.push(...normalizeTokenList(match[1]));
+    const payload = extractKeywordsLinePayload(line);
+    if (payload !== null) {
+      keywords.push(...normalizeTokenList(payload));
     }
   }
   return [...new Set(keywords)];
@@ -111,9 +151,7 @@ function buildRuleFromSection(
   const pathGlobs = extractBacktickedPaths(trimmedLines);
   const bodyTokens = normalizeTokenList([heading, ...trimmedLines].join(" "));
   const keywords = [...new Set([...explicitKeywords, ...bodyTokens])];
-  const rationaleLine = trimmedLines.find(
-    (line) => !/^\s*[-*]?\s*keywords:/i.test(line),
-  );
+  const rationaleLine = trimmedLines.find((line) => !isKeywordsLine(line));
   return {
     id: slugifyHeading(heading, index),
     heading,
@@ -132,23 +170,19 @@ export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
   const rules: ScopeRule[] = [];
 
   for (const line of lines) {
-    const h1 = /^#\s+(.+)$/.exec(line);
-    if (
-      h1?.[1] !== undefined &&
-      rules.length === 0 &&
-      currentHeading === undefined
-    ) {
-      title = h1[1].trim();
+    const h1 = extractHeading(line, 1, 1);
+    if (h1 !== null && rules.length === 0 && currentHeading === undefined) {
+      title = h1;
       continue;
     }
-    const section = /^#{2,3}\s+(.+)$/.exec(line);
-    if (section?.[1] !== undefined) {
+    const section = extractHeading(line, 2, 3);
+    if (section !== null) {
       if (currentHeading !== undefined) {
         rules.push(
           buildRuleFromSection(currentHeading, currentBody, rules.length + 1),
         );
       }
-      currentHeading = section[1].trim();
+      currentHeading = section;
       currentBody = [];
       continue;
     }

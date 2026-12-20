@@ -67,6 +67,53 @@ export function parseGolangciJsonFindings(
   return Object.freeze(findings);
 }
 
+function splitFileLineColPrefix(prefix: string): {
+  readonly file: string;
+  readonly line: number;
+} | null {
+  const lastColon = prefix.lastIndexOf(":");
+  if (lastColon <= 0) return null;
+  const colStr = prefix.slice(lastColon + 1);
+  if (!/^\d+$/u.test(colStr)) return null;
+  const prevColon = prefix.lastIndexOf(":", lastColon - 1);
+  if (prevColon <= 0) return null;
+  const lineStr = prefix.slice(prevColon + 1, lastColon);
+  if (!/^\d+$/u.test(lineStr)) return null;
+  const file = prefix.slice(0, prevColon);
+  if (file.length === 0) return null;
+  return { file, line: Number.parseInt(lineStr, 10) };
+}
+
+function parseTyConciseLine(trimmed: string): {
+  readonly file: string;
+  readonly line: number;
+  readonly code: string;
+  readonly message: string;
+} | null {
+  const marker = /:[ \t]+(?:error|warning)\[/u.exec(trimmed);
+  if (!marker) return null;
+  const loc = splitFileLineColPrefix(trimmed.slice(0, marker.index));
+  if (!loc) return null;
+  const codeStart = marker.index + marker[0].length;
+  const codeEnd = trimmed.indexOf("]", codeStart);
+  if (codeEnd <= codeStart) return null;
+  const afterBracket = trimmed.slice(codeEnd + 1);
+  if (
+    afterBracket.length === 0 ||
+    (afterBracket[0] !== " " && afterBracket[0] !== "\t")
+  ) {
+    return null;
+  }
+  const message = afterBracket.trim();
+  if (message.length === 0) return null;
+  return {
+    file: loc.file,
+    line: loc.line,
+    code: trimmed.slice(codeStart, codeEnd).trim(),
+    message,
+  };
+}
+
 /**
  * Parse `ty check --output-format concise` lines (`path:line:col: error[code] msg`).
  */
@@ -76,19 +123,17 @@ export function parseTyConciseFindings(
 ): readonly StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = [];
   for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const match =
-      /^(.+?):(\d+):(\d+):\s+(?:error|warning)\[([^\]]+)\]\s+(.+)$/u.exec(
-        rawLine.trim(),
-      );
-    if (!match) continue;
-    const line = Number.parseInt(match[2] ?? "0", 10);
+    const parsed = parseTyConciseLine(rawLine.trim());
+    if (!parsed) continue;
     findings.push(
       Object.freeze({
         tool: "ty" as const,
-        file: normalizeFindingPath(match[1] ?? "", rootDir),
-        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
-        code: (match[4] ?? "ty").trim(),
-        message: (match[5] ?? "ty diagnostic").trim(),
+        file: normalizeFindingPath(parsed.file, rootDir),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0
+          ? { line: parsed.line }
+          : {}),
+        code: parsed.code || "ty",
+        message: parsed.message || "ty diagnostic",
       }),
     );
   }
@@ -128,6 +173,52 @@ export function parseHadolintJsonFindings(
   return Object.freeze(findings);
 }
 
+function parseYamllintParsableLine(trimmed: string): {
+  readonly file: string;
+  readonly line: number;
+  readonly code: string;
+  readonly message: string;
+} | null {
+  const marker = /:[ \t]+\[(?:error|warning)\]/u.exec(trimmed);
+  if (!marker) return null;
+  const loc = splitFileLineColPrefix(trimmed.slice(0, marker.index));
+  if (!loc) return null;
+  const afterLevel = trimmed.slice(marker.index + marker[0].length);
+  if (
+    afterLevel.length === 0 ||
+    (afterLevel[0] !== " " && afterLevel[0] !== "\t")
+  ) {
+    return null;
+  }
+  const body = afterLevel.trim();
+  if (!body.endsWith(")")) return null;
+  const openParen = body.lastIndexOf("(");
+  if (openParen <= 0) return null;
+  const code = body.slice(openParen + 1, -1).trim();
+  if (code.length === 0 || code.includes(")")) return null;
+  const beforeParen = body.slice(0, openParen);
+  if (
+    beforeParen.length === 0 ||
+    (beforeParen[beforeParen.length - 1] !== " " &&
+      beforeParen[beforeParen.length - 1] !== "\t")
+  ) {
+    return null;
+  }
+  const message = beforeParen.trim();
+  if (message.length === 0) return null;
+  return { file: loc.file, line: loc.line, code, message };
+}
+
+function extractTombiTitleCode(rawLine: string): string | undefined {
+  const marker = /title=tombi[ \t]+\(/u.exec(rawLine);
+  if (!marker) return undefined;
+  const start = marker.index + marker[0].length;
+  const closeIdx = rawLine.indexOf(")", start);
+  if (closeIdx <= start) return undefined;
+  const code = rawLine.slice(start, closeIdx).trim();
+  return code.length > 0 ? code : undefined;
+}
+
 /**
  * Parse `yamllint -f parsable` lines (`path:line:col: [level] msg (rule)`).
  */
@@ -137,19 +228,17 @@ export function parseYamllintParsableFindings(
 ): readonly StaticAnalysisFinding[] {
   const findings: StaticAnalysisFinding[] = [];
   for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const match =
-      /^(.+?):(\d+):(\d+):\s+\[(?:error|warning)\]\s+(.+?)\s+\(([^)]+)\)$/u.exec(
-        rawLine.trim(),
-      );
-    if (!match) continue;
-    const line = Number.parseInt(match[2] ?? "0", 10);
+    const parsed = parseYamllintParsableLine(rawLine.trim());
+    if (!parsed) continue;
     findings.push(
       Object.freeze({
         tool: "yamllint" as const,
-        file: normalizeFindingPath(match[1] ?? "", rootDir),
-        ...(Number.isInteger(line) && line > 0 ? { line } : {}),
-        code: (match[5] ?? "yamllint").trim(),
-        message: (match[4] ?? "yamllint diagnostic").trim(),
+        file: normalizeFindingPath(parsed.file, rootDir),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0
+          ? { line: parsed.line }
+          : {}),
+        code: parsed.code || "yamllint",
+        message: parsed.message || "yamllint diagnostic",
       }),
     );
   }
@@ -166,18 +255,18 @@ export function parseTombiGithubFindings(
   const findings: StaticAnalysisFinding[] = [];
   for (const rawLine of String(text || "").split(/\r?\n/u)) {
     const match =
-      /^::(?:error|warning)\s+file=([^,]+),line=(\d+)(?:,[^:]*)?::(.+)$/u.exec(
+      /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
         rawLine.trim(),
       );
     if (!match) continue;
     const line = Number.parseInt(match[2] ?? "0", 10);
-    const titleMatch = /title=tombi\s+\(([^)]+)\)/u.exec(rawLine);
+    const code = extractTombiTitleCode(rawLine);
     findings.push(
       Object.freeze({
         tool: "tombi" as const,
         file: normalizeFindingPath(match[1] ?? "", rootDir),
         ...(Number.isInteger(line) && line > 0 ? { line } : {}),
-        code: (titleMatch?.[1] ?? "tombi").trim(),
+        code: code ?? "tombi",
         message: (match[3] ?? "tombi diagnostic").trim(),
       }),
     );

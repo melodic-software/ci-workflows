@@ -8,7 +8,7 @@ function sanitizeFailureToken(raw) {
     .replace(/[\r\n]+/gu, " ")
     .replace(/`/gu, "'")
     .replaceAll("\u2014", "-")
-    .replace(/<!--|-->/gu, "")
+    .replace(/[<>]/gu, "")
     .replace(/@/gu, "@\u200b")
     .trim()
     .slice(0, 120);

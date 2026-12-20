@@ -11,6 +11,7 @@ import {
   renderStageStepSummary,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
+import { trimTrailingChar } from "#shared/runtime/index.ts";
 
 export interface TidyAreaWatermark {
   readonly area: string;
@@ -78,7 +79,7 @@ function normalizePathList(
   const seen = new Set<string>();
   const out: string[] = [];
   for (const item of raw) {
-    const cleaned = item.trim().replace(/^\.\//u, "").replace(/\/+$/u, "");
+    const cleaned = trimTrailingChar(item.trim().replace(/^\.\//u, ""), "/");
     if (cleaned === "" || seen.has(cleaned)) continue;
     seen.add(cleaned);
     out.push(cleaned);
