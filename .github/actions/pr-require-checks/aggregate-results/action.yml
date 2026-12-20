@@ -1,55 +1,34 @@
 name: Aggregate Results
 description: >-
   Aggregate lane results into one pass/fail gate. Fails naming the first result
-  that does not pass; whether `skipped` passes is the caller's policy. Records
-  the verdict as a commit status so a contract-only pull-request event
-  (`edited`, `labeled`, `unlabeled`) can carry it forward without re-running the
-  lanes.
+  that does not pass; whether `skipped` passes is the caller's policy.
 
 inputs:
   results:
     description: >-
       Whitespace-separated job results, one per aggregated lane — the caller
       builds this from `needs.<lane>.result`. Empty fails: a gate with nothing
-      to aggregate is a miswired `needs` list, not a pass. Ignored when
-      `contract-only` is true, where every lane is `skipped` by construction,
-      and when `record-pending` is true.
+      to aggregate is a miswired `needs` list, not a pass.
     required: true
   treat-skipped-as:
     description: >-
       Whether a `skipped` lane passes the gate: `pass` or `fail`. Defaults to
-      `pass`. Use `fail` where a skip means a lane that should have run did not
-      — for example a runner selector that fell back and left downstream lanes
-      skipped, which must go red rather than green.
+      `pass`. Use `fail` where a skip means a lane that should have run did not.
     default: pass
   contract-only:
     description: >-
-      `true` when this run's lanes were gated off because only the pull-request
-      contract could have changed, so aggregation is skipped and the recorded
-      commit status decides instead. The default is the contract-only predicate
-      itself, so a caller passes nothing; it must stay identical to the
-      expression the caller's lane jobs are gated on, or the two disagree about
-      whether the lanes ran.
-    default: >-
-      ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-      contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
+      Deprecated no-op compatibility input retained while callers migrate to
+      standalone `pr-check-contract.yml`.
+    default: 'false'
   token:
     description: >-
-      Token used to write and read the commit status. The calling job needs
-      `statuses: write`; on a same-repository run the status write is
-      load-bearing and a run whose write is refused fails.
-    default: ${{ github.token }}
+      Deprecated no-op compatibility input retained while callers drop excess
+      `ci-status` write permissions.
+    default: ''
   options-json:
     description: >-
-      Optional JSON object consolidating carry-forward, sibling re-run, and
-      context overrides: `same-repo`, `status-context` (default `ci-lanes`),
-      `carry-forward-wait-seconds` (default `240`),
-      `rerun-contract-only-siblings` (default `false`), `rerun-wait-seconds`
-      (default `90`), `rerun-created-after`, `record-pending` (default `false`),
-      `yield-to-full-run` (default `false`), `yield-wait-seconds` (default `0`),
-      `step-name`, `alias-jobs` (newline-separated display names),
-      `rate-limit-wait-seconds` (`0`-`3600`, default `60`), `repository`, and
-      `sha`.
+      Optional JSON object consolidating policy overrides (`treat-skipped-as`
+      and deprecated compatibility keys).
     default: '{}'
 
 runs:
@@ -61,32 +40,5 @@ runs:
       env:
         RESULTS: ${{ inputs.results }}
         TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
-        CONTRACT_ONLY: ${{ inputs.contract-only }}
-        SAME_REPO: >-
-          ${{ !github.event.pull_request ||
-          github.event.pull_request.head.repo.full_name == github.repository }}
         OPTIONS_JSON: ${{ inputs.options-json }}
-        JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
-        GH_TOKEN: ${{ inputs.token }}
-        REPOSITORY: ${{ github.repository }}
-        SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
-        RERUN_SIBLINGS_DEFER: 'true'
-      run: bash "$GITHUB_ACTION_PATH/run.sh"
-
-    - name: Re-run failed contract-only siblings
-      if: ${{ !cancelled() && steps.aggregate.outputs.should-rerun == 'true' }}
-      shell: bash
-      env:
-        RESULTS: ${{ inputs.results }}
-        TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
-        CONTRACT_ONLY: ${{ inputs.contract-only }}
-        SAME_REPO: >-
-          ${{ !github.event.pull_request ||
-          github.event.pull_request.head.repo.full_name == github.repository }}
-        OPTIONS_JSON: ${{ inputs.options-json }}
-        JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
-        GH_TOKEN: ${{ inputs.token }}
-        REPOSITORY: ${{ github.repository }}
-        SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
-        RERUN_SIBLINGS_ONLY: 'true'
       run: bash "$GITHUB_ACTION_PATH/run.sh"

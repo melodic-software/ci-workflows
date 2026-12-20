@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+    types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
 
@@ -12,17 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: >-
-    ${{ (github.event.pull_request.head.repo.full_name == github.repository &&
-    contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)))
-    && format('ci-contract-{0}-{1}', github.event.pull_request.number, github.run_id)
-    || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.run_id) }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   detect-changes:
     name: Detect Changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
@@ -132,7 +127,6 @@ jobs:
 
   pr-run-checks:
     name: PR Run Checks
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) }}
     permissions:
       contents: read
       pull-requests: read
@@ -185,7 +179,7 @@ jobs:
 
   check-managed-files:
     name: Check Managed Files
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
+    if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
@@ -205,7 +199,7 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) && !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
+    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -215,7 +209,7 @@ jobs:
   pr-audit-workflows:
     name: PR Audit Workflows
     needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) && !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}
+    if: ${{ !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/pr-audit-workflows.yml
@@ -226,7 +220,7 @@ jobs:
   pr-run-checks-go:
     name: PR Run Checks Go
     needs: detect-changes
-    if: ${{ !(github.event.pull_request.head.repo.full_name == github.repository && contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null))) && !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
+    if: ${{ !cancelled() && !contains(needs.detect-changes.outputs.skipped, ',go,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/pr-run-checks-go.yml
@@ -243,19 +237,10 @@ jobs:
     timeout-minutes: 12
     permissions:
       contents: read
-      pull-requests: write
-      statuses: write
-      actions: write
     steps:
       - name: Aggregate lane results
         id: report
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
-          step-name: Aggregate lane results
           results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.check-managed-files.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
-          options-json: '{"exempt-authors":"dependabot[bot]","treat-skipped-as":"pass"}'
-      - name: Fail on the contract or draft policy
-        if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
-        run: |
-          echo "::error::ci-status: the pull-request contract or the draft policy failed; see the step above."
-          exit 1
+          options-json: '{"treat-skipped-as":"pass"}'
