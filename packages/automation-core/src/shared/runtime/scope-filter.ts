@@ -1,4 +1,4 @@
-import { trimChar } from "./string-scan.ts";
+import { extractMarkdownHeading, trimChar } from "./string-scan.ts";
 
 const STOP_WORDS = new Set([
   "with",
@@ -108,26 +108,6 @@ function extractKeywordsLinePayload(line: string): string | null {
   return payload.length > 0 ? payload : null;
 }
 
-function extractHeading(
-  line: string,
-  minHashes: number,
-  maxHashes: number,
-): string | null {
-  let hashes = 0;
-  while (hashes < line.length && line[hashes] === "#") {
-    hashes += 1;
-  }
-  if (hashes < minHashes || hashes > maxHashes) {
-    return null;
-  }
-  const sep = line[hashes];
-  if (sep !== " " && sep !== "\t") {
-    return null;
-  }
-  const heading = line.slice(hashes + 1).trim();
-  return heading.length > 0 ? heading : null;
-}
-
 function extractExplicitKeywords(lines: readonly string[]): readonly string[] {
   const keywords: string[] = [];
   for (const line of lines) {
@@ -170,12 +150,12 @@ export function parseScopeKnowledgeBase(markdown: string): ScopeKnowledgeBase {
   const rules: ScopeRule[] = [];
 
   for (const line of lines) {
-    const h1 = extractHeading(line, 1, 1);
+    const h1 = extractMarkdownHeading(line, 1, 1);
     if (h1 !== null && rules.length === 0 && currentHeading === undefined) {
       title = h1;
       continue;
     }
-    const section = extractHeading(line, 2, 3);
+    const section = extractMarkdownHeading(line, 2, 3);
     if (section !== null) {
       if (currentHeading !== undefined) {
         rules.push(

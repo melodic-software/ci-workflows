@@ -1,3 +1,4 @@
+import { extractMarkdownHeading } from "../runtime/string-scan.ts";
 import {
   MAX_PR_BRIEFING_LINES,
   type PrBriefingInput,
@@ -54,12 +55,12 @@ export function parsePrTemplateSections(
   let buffer: string[] = [];
 
   for (const line of stripped.split(/\r?\n/)) {
-    const match = /^##\s+(.+)$/.exec(line.trim());
-    if (match?.[1] !== undefined) {
+    const heading = extractMarkdownHeading(line.trim(), 2, 2);
+    if (heading !== null) {
       if (currentHeading !== undefined) {
         sections.set(currentHeading, buffer.join("\n").trim());
       }
-      currentHeading = sanitizeInlineText(match[1]);
+      currentHeading = sanitizeInlineText(heading);
       buffer = [];
       continue;
     }

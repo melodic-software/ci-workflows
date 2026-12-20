@@ -78,3 +78,27 @@ export function extractDelimitedBlocks(
   }
   return blocks;
 }
+
+/**
+ * Extract the trimmed text of an ATX Markdown heading (`#`..`######` followed
+ * by horizontal whitespace) in O(n) time.
+ */
+export function extractMarkdownHeading(
+  line: string,
+  minHashes: number,
+  maxHashes: number,
+): string | null {
+  let hashes = 0;
+  while (hashes < line.length && line[hashes] === "#") {
+    hashes += 1;
+  }
+  if (hashes < minHashes || hashes > maxHashes) {
+    return null;
+  }
+  const sep = line[hashes];
+  if (sep !== " " && sep !== "\t") {
+    return null;
+  }
+  const heading = line.slice(hashes + 1).trim();
+  return heading.length > 0 ? heading : null;
+}
