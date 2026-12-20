@@ -834,6 +834,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
         TRIAGE_ADMITTED: "true",
         INVESTIGATION_ENABLED: "true",
         ALLOWED_LABELS: "needs-exploration,needs-research",
+        SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
       },
     });
     assert.equal(res.investigationCommand, "needs-exploration");
@@ -880,6 +881,7 @@ test("org issue field write failure propagates before triage marks complete", as
           TRUSTED_ORG_AUTHOR: "true",
           TRIAGE_ADMITTED: "true",
           ALLOWED_LABELS: "",
+          SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
         },
       }),
       /simulated GraphQL outage/u,
