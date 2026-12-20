@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  appendGithubOutputRaw,
+  formatGithubOutputEntry,
+} from "#automation-core/runtime";
 
 export const HANDOFF_FAILURE_CLASSES = new Set([
   "rate-limit",
@@ -369,12 +373,10 @@ if (
   const outputPath = process.env.GITHUB_OUTPUT || "";
   const core = {
     setOutput(name, value) {
-      const line = `${name}=${String(value)}\n`;
-      if (outputPath) {
-        fs.appendFileSync(outputPath, line, "utf8");
-      } else {
-        process.stdout.write(line);
-      }
+      appendGithubOutputRaw(
+        formatGithubOutputEntry(name, String(value)),
+        outputPath,
+      );
     },
   };
   selectPendingPartitions({ core, env: process.env });

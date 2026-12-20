@@ -2,6 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import {
+  TRUSTED_AUTOMATION_BOT_LOGINS,
+  upsertIssueComment,
+} from "#automation-core/code-hosting";
+import {
   readCommentText,
   readIssueText,
   selectReporterContextComments,
@@ -115,7 +119,7 @@ export async function stageWorkTriageContext({
     title,
     body,
     workStatus,
-    trustedBots: ["github-actions[bot]", "melodic-automation-lanes[bot]"],
+    trustedBots: [...TRUSTED_AUTOMATION_BOT_LOGINS],
     comments: comments.map((c) => ({
       id: c.id,
       authorLogin: c.user?.login || "",
@@ -567,24 +571,13 @@ export async function postWorkTriageComment({
   const issueNumber = Number(env.ISSUE_NUMBER);
   const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
   const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
-  let persisted = false;
-  if (Number.isInteger(existingId) && existingId > 0) {
-    try {
-      await github.rest.issues.updateComment({
-        ...context.repo,
-        comment_id: existingId,
-        body,
-      });
-      persisted = true;
-    } catch (err) {
-      if (err?.status !== 404 && err?.response?.status !== 404) throw err;
-    }
-  }
-  if (!persisted) {
-    await github.rest.issues.createComment({
-      ...context.repo,
-      issue_number: issueNumber,
-      body,
-    });
-  }
+  await upsertIssueComment({
+    github,
+    repo: context.repo,
+    issueNumber,
+    body,
+    existingCommentId:
+      Number.isInteger(existingId) && existingId > 0 ? existingId : null,
+    tolerateNotFound: true,
+  });
 }

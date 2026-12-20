@@ -2,10 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import {
+  ensureOpenPullRequest,
+  upsertStickyComment,
+} from "#automation-core/code-hosting";
+import {
   readLatestTrustedArtifactJson,
   sanitizeRecordedAt,
 } from "./automation-simplify-checkpoint.mjs";
-import { isTrustedBotComment } from "./automation-work-markers.mjs";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -248,56 +251,25 @@ export async function publishTidyResult({
     );
   } else {
     if (pushed && branch) {
-      const existing = await withBoundedRetry(() =>
-        github.rest.pulls.list({
-          ...context.repo,
-          head: `${context.repo.owner}:${branch}`,
-          state: "open",
-          per_page: 1,
-        }),
-      );
-      if (existing.data.length > 0) {
-        prNumber = String(existing.data[0].number);
-      } else {
-        const created = await withBoundedRetry(() =>
-          github.rest.pulls.create({
-            ...context.repo,
-            title: "chore(tidy): clean up dead code and duplication",
-            head: branch,
-            base: baseBranch,
-            body: body || "No related issue: periodic Loop 3 code tidying.",
-          }),
-        );
-        prNumber = String(created.data.number);
-      }
+      const pr = await ensureOpenPullRequest({
+        github,
+        repo: context.repo,
+        head: branch,
+        base: baseBranch,
+        title: "chore(tidy): clean up dead code and duplication",
+        body: body || "No related issue: periodic Loop 3 code tidying.",
+        retry: withBoundedRetry,
+      });
+      prNumber = String(pr.number);
     }
     if (prNumber && sticky) {
-      const comments = await github.paginate(github.rest.issues.listComments, {
-        ...context.repo,
-        issue_number: Number(prNumber),
-        per_page: 100,
+      await upsertStickyComment({
+        github,
+        repo: context.repo,
+        issueNumber: Number(prNumber),
+        body: sticky,
+        markers: [TIDY_STICKY_MARKER],
       });
-      const existing = comments
-        .filter(
-          (c) =>
-            isTrustedBotComment(c) &&
-            typeof c?.body === "string" &&
-            c.body.includes(TIDY_STICKY_MARKER),
-        )
-        .at(-1);
-      if (existing?.id) {
-        await github.rest.issues.updateComment({
-          ...context.repo,
-          comment_id: existing.id,
-          body: sticky,
-        });
-      } else {
-        await github.rest.issues.createComment({
-          ...context.repo,
-          issue_number: Number(prNumber),
-          body: sticky,
-        });
-      }
     }
   }
   let watermarksPath = "";

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { upsertStickyComment } from "#automation-core/code-hosting";
 import {
   buildInvestigationFailureComment,
   buildInvestigationRunUrl,
@@ -26,7 +27,6 @@ const TRUNCATION_SUFFIX = "\n[text after this point removed]";
 const INVESTIGATION_SUMMARY_MARKERS = [
   "<!-- automation-investigation-summary -->",
 ];
-const TRUSTED_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 
 export function truncateCommentBody(raw) {
   const text = typeof raw === "string" ? raw : "";
@@ -131,42 +131,14 @@ export async function postInvestigationComment({
   const issueNumber = Number(env.ISSUE_NUMBER);
   if (!env.COMMENT_OUT || !fs.existsSync(env.COMMENT_OUT)) return;
   const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
-  const comments = await github.paginate(github.rest.issues.listComments, {
-    ...context.repo,
-    issue_number: issueNumber,
-    per_page: 100,
+  await upsertStickyComment({
+    github,
+    repo: context.repo,
+    issueNumber,
+    body,
+    markers: INVESTIGATION_SUMMARY_MARKERS,
+    tolerateNotFound: true,
   });
-  const existing = comments.findLast((c) => {
-    const baseLogin = String(c.user?.login || "")
-      .replace(/\[bot\]$/iu, "")
-      .toLowerCase();
-    return (
-      c.user?.type === "Bot" &&
-      TRUSTED_BOTS.has(baseLogin) &&
-      typeof c.body === "string" &&
-      INVESTIGATION_SUMMARY_MARKERS.some((marker) => c.body.includes(marker))
-    );
-  });
-  let persisted = false;
-  if (existing && Number.isInteger(existing.id) && existing.id > 0) {
-    try {
-      await github.rest.issues.updateComment({
-        ...context.repo,
-        comment_id: existing.id,
-        body,
-      });
-      persisted = true;
-    } catch (err) {
-      if (err?.status !== 404 && err?.response?.status !== 404) throw err;
-    }
-  }
-  if (!persisted) {
-    await github.rest.issues.createComment({
-      ...context.repo,
-      issue_number: issueNumber,
-      body,
-    });
-  }
 }
 
 export async function emitInvestigationEvents({

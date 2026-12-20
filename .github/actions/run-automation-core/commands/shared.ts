@@ -2,13 +2,7 @@
  * Shared helpers for `.github/actions/run-automation-core` subcommand modules.
  */
 
-import { randomUUID } from "node:crypto";
-import {
-  appendFileSync,
-  existsSync,
-  readFileSync,
-  realpathSync,
-} from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -21,6 +15,7 @@ import {
   type ResolvedAutomationConfig,
   resolveCatalogModel,
 } from "#automation-core/config";
+import { writeGithubOutputs } from "#automation-core/runtime";
 import type { CommandExecutionContext } from "./batch.ts";
 
 export const BUNDLED_ROOT = path.resolve(
@@ -186,18 +181,7 @@ export function writeOutputs(
   outputs: Readonly<Record<string, string>>,
   outputFile: string | undefined,
 ): void {
-  if (!outputFile) return;
-  const lines: string[] = [];
-  for (const [key, value] of Object.entries(outputs)) {
-    const text = String(value);
-    if (text.includes("\n") || text.includes("\r")) {
-      const delimiter = `EOF_${key}_${randomUUID()}`;
-      lines.push(`${key}<<${delimiter}`, text, delimiter);
-    } else {
-      lines.push(`${key}=${text}`);
-    }
-  }
-  appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
+  writeGithubOutputs(outputs, outputFile);
 }
 
 export function safeResolveWithin(

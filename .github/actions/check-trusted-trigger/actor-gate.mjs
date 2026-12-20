@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { appendFileSync } from "node:fs";
 import process from "node:process";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 import {
   appTrigger,
@@ -26,16 +25,7 @@ export function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
   if (!outputPath) {
     throw new Error("GITHUB_OUTPUT is not set");
   }
-  let text = "";
-  for (const [name, value] of Object.entries(outputs)) {
-    const delimiter = `ghadelimiter_${randomUUID()}`;
-    const body = String(value);
-    if (body.includes(delimiter)) {
-      throw new Error(`output ${name} contains its delimiter`);
-    }
-    text += `${name}<<${delimiter}\n${body}\n${delimiter}\n`;
-  }
-  appendFileSync(outputPath, text);
+  writeGithubOutputs(outputs, outputPath, { alwaysHeredoc: true });
 }
 
 export function parseDeniedIds(value = "") {

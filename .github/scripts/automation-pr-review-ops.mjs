@@ -1,5 +1,10 @@
 import fs from "node:fs";
 import process from "node:process";
+import {
+  findLatestTrustedStickyComment,
+  listIssueComments,
+  upsertIssueComment,
+} from "#automation-core/code-hosting";
 
 const PR_REVIEW_THREADS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
@@ -29,10 +34,6 @@ const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "COLLABORATOR",
 ]);
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
-const TRUSTED_MARKER_BOTS = new Set([
-  "github-actions",
-  "melodic-automation-lanes",
-]);
 
 function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
@@ -444,21 +445,14 @@ export async function publishPrVerdict({
       const comments =
         env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)
           ? JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"))
-          : await github.paginate(github.rest.issues.listComments, {
-              ...context.repo,
-              issue_number: prNum,
-              per_page: 100,
+          : await listIssueComments({
+              github,
+              repo: context.repo,
+              issueNumber: prNum,
             });
-      const existing = comments.findLast((c) => {
-        const baseLogin = String(c.user?.login || "")
-          .replace(/\[bot\]$/iu, "")
-          .toLowerCase();
-        return (
-          c.user?.type === "Bot" &&
-          TRUSTED_MARKER_BOTS.has(baseLogin) &&
-          typeof c.body === "string" &&
-          TRUSTED_VERDICT_MARKERS.some((marker) => c.body.includes(marker))
-        );
+      const existing = findLatestTrustedStickyComment({
+        comments,
+        markers: TRUSTED_VERDICT_MARKERS,
       });
       const headRef = String(
         env.HEAD_REF || context?.payload?.pull_request?.head?.ref || "",
@@ -476,19 +470,13 @@ export async function publishPrVerdict({
           reduced.advisoryReasons.length > 0)
       ) {
         const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
-        if (existing) {
-          await github.rest.issues.updateComment({
-            ...context.repo,
-            comment_id: existing.id,
-            body,
-          });
-        } else {
-          await github.rest.issues.createComment({
-            ...context.repo,
-            issue_number: prNum,
-            body,
-          });
-        }
+        await upsertIssueComment({
+          github,
+          repo: context.repo,
+          issueNumber: prNum,
+          body,
+          existingCommentId: existing?.id ?? null,
+        });
       }
     } catch (err) {
       core.warning(

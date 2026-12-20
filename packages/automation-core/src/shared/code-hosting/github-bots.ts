@@ -51,14 +51,68 @@ export function isWebFlowBotActor(actor: ActorIdentityHint): boolean {
   return matchesActor(actor, WEB_FLOW_USER_LOGIN, WEB_FLOW_USER_ID);
 }
 
-export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze([
-  "github-actions[bot]",
-  "melodic-automation-lanes[bot]",
+export const TRUSTED_AUTOMATION_BOT_BASE_LOGINS: readonly string[] =
+  Object.freeze(["github-actions", "melodic-automation-lanes"]);
+
+export const TRUSTED_ORG_BOT_BASE_LOGINS: readonly string[] = Object.freeze([
+  ...TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
+  "melodic-release",
 ]);
+
+export const TRUSTED_AUTOMATION_BOT_LOGINS: readonly string[] = Object.freeze(
+  TRUSTED_AUTOMATION_BOT_BASE_LOGINS.map((login) => `${login}[bot]`),
+);
 
 const KNOWN_AUTOMATION_BOT_LOGINS = new Set<string>(
   TRUSTED_AUTOMATION_BOT_LOGINS,
 );
+
+const TRUSTED_AUTOMATION_BOT_BASE_SET = new Set<string>(
+  TRUSTED_AUTOMATION_BOT_BASE_LOGINS,
+);
+
+export function normalizeBotBaseLogin(login: string | undefined): string {
+  return String(login ?? "")
+    .trim()
+    .replace(/\[bot\]$/iu, "")
+    .toLowerCase();
+}
+
+export function isTrustedAutomationBotLogin(
+  login: string | undefined,
+  extraBaseLogins: readonly string[] = [],
+): boolean {
+  const base = normalizeBotBaseLogin(login);
+  if (base.length === 0) return false;
+  if (TRUSTED_AUTOMATION_BOT_BASE_SET.has(base)) return true;
+  return extraBaseLogins.some((entry) => normalizeBotBaseLogin(entry) === base);
+}
+
+export interface TrustedBotCommentOptions {
+  readonly requireBotType?: boolean;
+  readonly extraBaseLogins?: readonly string[];
+}
+
+export function isTrustedAutomationBotComment(
+  comment: unknown,
+  options: TrustedBotCommentOptions = {},
+): boolean {
+  if (!comment || typeof comment !== "object") return false;
+  const record = comment as {
+    readonly author?: { readonly login?: string; readonly __typename?: string };
+    readonly user?: { readonly login?: string; readonly type?: string };
+  };
+  const actor =
+    record.author && typeof record.author === "object"
+      ? { login: record.author.login, type: record.author.__typename }
+      : record.user && typeof record.user === "object"
+        ? { login: record.user.login, type: record.user.type }
+        : null;
+  if (!actor) return false;
+  const requireBotType = options.requireBotType ?? true;
+  if (requireBotType && actor.type !== "Bot") return false;
+  return isTrustedAutomationBotLogin(actor.login, options.extraBaseLogins);
+}
 
 /** Check whether a login belongs to any known GitHub automation bot account. */
 export function isKnownBotAccount(login: string): boolean {

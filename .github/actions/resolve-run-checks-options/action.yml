@@ -12,6 +12,14 @@ inputs:
     description: Optional JSON object carrying kebab-case `run-checks` options.
     required: false
     default: '{}'
+  run-managed-files-guard:
+    description: Optional opt-in toggle (`true` or `false`) enabling `managed-files-guard` unless overridden in `options-json`.
+    required: false
+    default: 'false'
+  run-zizmor:
+    description: Optional opt-in toggle (`true` or `false`) enabling `zizmor` unless overridden in `options-json`.
+    required: false
+    default: 'false'
 
 outputs:
   config-path:
@@ -211,6 +219,21 @@ outputs:
   repo-code-static-analysis-options-json:
     description: Compact JSON options object forwarded to `check-static-analysis` for the tools that run repository code.
     value: ${{ steps.resolve.outputs.repo-code-static-analysis-options-json }}
+  managed-files-guard:
+    description: Effective boolean toggle (`true` or `false`) for inline `check-managed-files`.
+    value: ${{ steps.resolve.outputs.managed-files-guard }}
+  managed-files-guard-standards-ref:
+    description: Git ref of `melodic-software/standards` forwarded to inline `check-managed-files`.
+    value: ${{ steps.resolve.outputs.managed-files-guard-standards-ref }}
+  zizmor:
+    description: Effective boolean toggle (`true` or `false`) for inline `zizmor` workflow auditing.
+    value: ${{ steps.resolve.outputs.zizmor }}
+  zizmor-paths:
+    description: Whitespace-separated paths forwarded to inline `zizmor`.
+    value: ${{ steps.resolve.outputs.zizmor-paths }}
+  zizmor-fail-on-severity:
+    description: Severity threshold forwarded to inline `zizmor`.
+    value: ${{ steps.resolve.outputs.zizmor-fail-on-severity }}
 
 runs:
   using: composite
@@ -224,4 +247,6 @@ runs:
       env:
         CONFIG_PATH: ${{ inputs.config-path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
+        RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
+        RUN_ZIZMOR: ${{ inputs.run-zizmor }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

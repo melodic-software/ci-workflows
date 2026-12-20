@@ -1,11 +1,11 @@
+import {
+  normalizeBotBaseLogin,
+  TRUSTED_ORG_BOT_BASE_LOGINS,
+} from "#automation-core/code-hosting";
 import { OUTCOME_COMMENT_MARKER } from "../actions/publish-work-result/work-status.mjs";
 
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
-const TRUSTED_BOTS = new Set([
-  "github-actions",
-  "melodic-automation-lanes",
-  "melodic-release",
-]);
+const TRUSTED_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 /** Written by a caller's own triage, and by earlier lanes on issues still open. */
 const OTHER_CONTENT_MARKERS =
   /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
@@ -15,10 +15,7 @@ const RECORD_MARKERS =
 function readActor(actor) {
   return {
     type: actor?.__typename ?? actor?.type ?? "",
-    login: String(actor?.login ?? "")
-      .trim()
-      .replace(/\[bot\]$/iu, "")
-      .toLowerCase(),
+    login: normalizeBotBaseLogin(actor?.login),
   };
 }
 

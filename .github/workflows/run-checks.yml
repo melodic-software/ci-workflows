@@ -15,6 +15,14 @@ on:
         description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`).
         type: string
         default: '{}'
+      run-managed-files-guard:
+        description: Opt-in toggle to run `check-managed-files` inline on `pull_request` and `merge_group` events.
+        type: boolean
+        default: false
+      run-zizmor:
+        description: Opt-in toggle to run `.github/**`-gated `zizmor` workflow auditing inline.
+        type: boolean
+        default: false
     outputs:
       results:
         description: Verbatim `detect-changes` JSON output map.
@@ -57,6 +65,8 @@ jobs:
         uses: $/.github/actions/resolve-run-checks-options
         with:
           options-json: ${{ inputs.options-json }}
+          run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+          run-zizmor: ${{ inputs.run-zizmor }}
       - name: Validate input combination
         id: configuration
         if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files == '' }}
@@ -83,6 +93,7 @@ jobs:
         with:
           mode: restore
       - name: Pre-warm standards checkout for linters
+        id: standards
         if: ${{ steps.opts.outputs.needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
       - parallel:
@@ -195,6 +206,33 @@ jobs:
           DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
         with:
           options-json: ${{ steps.opts.outputs.osv-scanner-options-json }}
+      - name: Guard managed files
+        id: managed_files_guard
+        if: ${{ steps.opts.outputs.managed-files-guard == 'true' && contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: $/.github/actions/check-managed-files
+        with:
+          standards-ref: ${{ steps.opts.outputs.managed-files-guard-standards-ref }}
+      - name: Resolve zizmor config
+        id: zizmor_config
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        uses: $/.github/actions/resolve-zizmor-config
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}
+          standards-checkout: ${{ steps.standards.outputs.path }}
+      - name: Audit workflows with zizmor
+        id: zizmor
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') && steps.zizmor_config.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/zizmor
+        with:
+          paths: ${{ steps.opts.outputs.zizmor-paths }}
+          options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -217,6 +255,9 @@ jobs:
           MAX_FILE_LINES: ${{ steps.max_file_lines.outcome }}
           POLICY_RATCHETS: ${{ steps.policy_ratchets.outcome }}
           OSV_SCANNER: ${{ steps.osv_scanner.outputs.osv-scanner-outcome || steps.osv_scanner.outcome }}
+          MANAGED_FILES_GUARD: ${{ steps.managed_files_guard.outcome }}
+          ZIZMOR_CONFIG: ${{ steps.zizmor_config.outcome }}
+          ZIZMOR: ${{ steps.zizmor.outcome }}
           YAMLFMT: ${{ steps.yamlfmt.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
@@ -275,6 +316,8 @@ jobs:
         uses: $/.github/actions/resolve-run-checks-options
         with:
           options-json: ${{ inputs.options-json }}
+          run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
+          run-zizmor: ${{ inputs.run-zizmor }}
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core

@@ -159,7 +159,7 @@ const HAS_PARTITIONS = ".outputs.partition-count != ''";
 /** The condition on each step after the configuration that acts, and on each later job. */
 const GATES = {
   "explore.yml": {
-    steps: Array(3).fill("steps.plan.outputs.run-explore == 'true'"),
+    steps: Array(2).fill("steps.plan.outputs.run-explore == 'true'"),
     jobs: {
       "explore-issue": ".outputs.run-explore == 'true'",
       "publish-investigation": ENABLED,
@@ -174,7 +174,7 @@ const GATES = {
     },
   },
   "research.yml": {
-    steps: Array(3).fill("steps.plan.outputs.run-research == 'true'"),
+    steps: Array(2).fill("steps.plan.outputs.run-research == 'true'"),
     jobs: {
       "research-issue": ".outputs.run-research == 'true'",
       "publish-investigation": ENABLED,
@@ -238,8 +238,9 @@ for (const [file, gates] of Object.entries(GATES)) {
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script/u.test(uses) ||
-          PICKS_WORK.includes(inputs?.command);
+          /request-lane-token|run-automation-script|collect-investigation-context/u.test(
+            uses,
+          ) || PICKS_WORK.includes(inputs?.command);
         return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
       })
       .map((step) => step.if ?? "");

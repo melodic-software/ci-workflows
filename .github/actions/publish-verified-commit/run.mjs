@@ -6,7 +6,6 @@
  */
 
 import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +13,7 @@ import {
   buildCreateCommitOnBranchVariables,
   isExpectedHeadMismatchError,
 } from "#automation-core/code-hosting";
+import { writeGithubOutputs as writeCoreGithubOutputs } from "#automation-core/runtime";
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   executeCreateCommitOnBranch,
@@ -258,14 +258,14 @@ export async function createVerifiedCommit(opts) {
   return { pushed: false, branch, headSha: fallbackHead, rejectedReason: "" };
 }
 
-/** @param {Record<string, string>} outputs */
 function writeGithubOutputs(outputs) {
-  const outPath = process.env.GITHUB_OUTPUT;
-  if (!outPath) return;
-  const lines = Object.entries(outputs).map(
-    ([k, v]) => `${k}=${String(v).replace(/[\r\n]+/gu, " ")}`,
+  const normalized = Object.fromEntries(
+    Object.entries(outputs).map(([k, v]) => [
+      k,
+      String(v).replace(/[\r\n]+/gu, " "),
+    ]),
   );
-  fs.appendFileSync(outPath, `${lines.join("\n")}\n`, "utf8");
+  writeCoreGithubOutputs(normalized);
 }
 
 const PUBLISH_COMMIT_OPTION_SPECS = [
