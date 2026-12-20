@@ -74,6 +74,59 @@ export interface PartitionPrDiffResult {
   readonly summary: PartitionPrDiffSummary;
 }
 
+const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
+
+function extractPatchBody(patchText: string): string | null {
+  if (!patchText) return null;
+  const hunkStart = patchText.indexOf("\n@@");
+  if (hunkStart !== -1) return patchText.slice(hunkStart + 1);
+  return patchText.startsWith("@@") ? patchText : null;
+}
+
+function deduplicateSyncedPluginCopies(
+  files: readonly ClassifiedDiffFile[],
+): readonly ClassifiedDiffFile[] {
+  const canonicalByPath = new Map<
+    string,
+    { readonly file: ClassifiedDiffFile; readonly body: string }
+  >();
+  for (const file of files) {
+    if (file.category !== "reviewable") continue;
+    const body = extractPatchBody(file.patchText);
+    if (body !== null) {
+      canonicalByPath.set(file.filename, { file, body });
+    }
+  }
+  if (canonicalByPath.size === 0) return files;
+
+  return Object.freeze(
+    files.map((file) => {
+      if (file.category !== "reviewable") return file;
+      const match = PLUGIN_SHARED_COPY_RE.exec(file.filename);
+      if (!match?.[1]) return file;
+      const canonical = canonicalByPath.get(match[1]);
+      if (!canonical) return file;
+      const body = extractPatchBody(file.patchText);
+      if (
+        body === null ||
+        body !== canonical.body ||
+        file.status !== canonical.file.status ||
+        file.oldMode !== canonical.file.oldMode ||
+        file.newMode !== canonical.file.newMode ||
+        file.additions !== canonical.file.additions ||
+        file.deletions !== canonical.file.deletions
+      ) {
+        return file;
+      }
+      return Object.freeze({
+        ...file,
+        category: "copy_unchanged" as const,
+        oldFilename: canonical.file.filename,
+      });
+    }),
+  );
+}
+
 function collectClassifiedFiles(
   files: readonly DiffFileInput[],
   patchesByPath: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
@@ -261,7 +314,9 @@ export function partitionPrDiff({
   body = "",
   requireFullPatches = false,
 }: PartitionPrDiffParams): PartitionPrDiffResult {
-  const allFiles = collectClassifiedFiles(files, patchesByPath);
+  const allFiles = deduplicateSyncedPluginCopies(
+    collectClassifiedFiles(files, patchesByPath),
+  );
   const reviewable = allFiles.filter((f) => f.category === "reviewable");
   if (requireFullPatches) {
     const scope =

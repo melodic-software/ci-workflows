@@ -108,3 +108,82 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
   const byFile = splitUnifiedDiffByFile(patches35["src/mod0.ts"] ?? "");
   assert.equal(byFile.size, 1);
 });
+
+test("partitionPrDiff deduplicates byte-identical synced plugin copies while keeping diverged and orphan copies reviewable", () => {
+  const canonicalHunk =
+    "@@ -1,2 +1,2 @@\n-export const v = 1;\n+export const v = 2;\n";
+  const divergedHunk =
+    "@@ -1,2 +1,2 @@\n-export const v = 1;\n+export const v = 3;\n";
+  const patchFor = (filePath: string, hunk: string) =>
+    `diff --git a/${filePath} b/${filePath}\n--- a/${filePath}\n+++ b/${filePath}\n${hunk}`;
+
+  const syncedPaths = Array.from(
+    { length: 40 },
+    (_, i) => `plugins/p${i}/lib/shared.mjs`,
+  );
+  const files = [
+    { filename: "lib/shared.mjs", status: "M", additions: 1, deletions: 1 },
+    ...syncedPaths.map((filename) => ({
+      filename,
+      status: "M",
+      additions: 1,
+      deletions: 1,
+    })),
+    {
+      filename: "plugins/diverged/lib/shared.mjs",
+      status: "M",
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "plugins/mode-changed/lib/shared.mjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100755",
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "plugins/orphan/lib/only-plugin.mjs",
+      status: "M",
+      additions: 1,
+      deletions: 1,
+    },
+  ];
+  const patchesByPath: Record<string, string> = {
+    "lib/shared.mjs": patchFor("lib/shared.mjs", canonicalHunk),
+    "plugins/diverged/lib/shared.mjs": patchFor(
+      "plugins/diverged/lib/shared.mjs",
+      divergedHunk,
+    ),
+    "plugins/mode-changed/lib/shared.mjs": patchFor(
+      "plugins/mode-changed/lib/shared.mjs",
+      canonicalHunk,
+    ),
+    "plugins/orphan/lib/only-plugin.mjs": patchFor(
+      "plugins/orphan/lib/only-plugin.mjs",
+      canonicalHunk,
+    ),
+  };
+  for (const syncedPath of syncedPaths) {
+    patchesByPath[syncedPath] = patchFor(syncedPath, canonicalHunk);
+  }
+
+  const result = partitionPrDiff({ files, patchesByPath });
+  assert.equal(result.tier, 1);
+  assert.equal(result.coverageMode, "full");
+  assert.equal(result.summary.totalFiles, 44);
+  assert.equal(result.summary.reviewableFiles, 4);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 40);
+  assert.equal(
+    result.dedupedSummary.copies_unchanged[0]?.old_filename,
+    "lib/shared.mjs",
+  );
+  const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
+  assert.deepEqual([...reviewed].sort(), [
+    "lib/shared.mjs",
+    "plugins/diverged/lib/shared.mjs",
+    "plugins/mode-changed/lib/shared.mjs",
+    "plugins/orphan/lib/only-plugin.mjs",
+  ]);
+});
