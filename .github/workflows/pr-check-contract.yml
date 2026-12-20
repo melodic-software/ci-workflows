@@ -1,0 +1,33 @@
+name: PR Check Contract
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  pr-contract:
+    name: PR Contract
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out contract action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/pr-require-checks
+      - name: Check pull-request contract
+        uses: $/.github/actions/pr-require-checks/check-pr-contract
+        with:
+          draft: allow
+          options-json: '{"exempt-authors":"dependabot[bot]"}'
