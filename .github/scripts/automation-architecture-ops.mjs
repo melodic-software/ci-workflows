@@ -99,6 +99,7 @@ export async function publishArchitectureProposals({
       repo,
       title: item.issueTitle,
       body: item.issueBody,
+      type: "Task",
       ...(labels.length > 0 ? { labels } : {}),
     });
     created.push({

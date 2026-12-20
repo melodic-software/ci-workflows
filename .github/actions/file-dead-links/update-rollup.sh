@@ -65,6 +65,7 @@ render_body() {
   jq -r --arg marker "$MARKER" --arg run "$RUN_URL" --arg demote "$DEMOTION_PATH" \
     --argjson keep "$keep_n" --argjson more "$more_n" '
     "\($marker)\n\n"
+    + "## Summary\n\n"
     + "The weekly online link check found these links dead in \($run). Each run rewrites this list.\n\n"
     + ([.[:$keep][] | "- [ ] `\(.url)`, status \(.status // "none"): "
         + ([.locations[:5][] | "`\(.path)`" + (if .line then " line \(.line)" else "" end)] | join(", "))
@@ -72,11 +73,11 @@ render_body() {
            | if $k > 0 then ", +\($k) more locations" else "" end)]
        | join("\n"))
     + (if $more > 0 then "\n- +\($more) more, see the run." else "" end)
-    + "\n\nThe status is the code alone: the text the server sent is left out, since it is written outside the org and intake reads this body.\n\n"
+    + "\n\n## Context\n\nThe status is the code alone: the text the server sent is left out, since it is written outside the org and intake reads this body.\n\n"
     + (if ($demote | length) > 0 then
         "Repair each pointer by [the demotion path when a pointer later dies](\($demote)): point at a live source that holds the same fact, or demote the pointer to a stamped record or an archived-snapshot citation; never re-expand it into a copy. A page that is alive but refuses the checker gets an exact-URL `.lycheeignore` entry under a reason comment of at most 2 lines ending in a URL that records the dated evidence.\n\n"
       else "" end)
-    + "Close this only once the link check no longer reports these URLs: removed, replaced, or in `.lycheeignore`. A run that reports none closes it.\n"
+    + "## Acceptance criteria\n\n- [ ] Every URL listed above is removed, replaced with a live target, or ignored via `.lycheeignore` with dated evidence so the weekly link check reports zero dead links.\n"
   ' <<<"$LINKS"
 }
 
@@ -111,6 +112,7 @@ if [[ -z "$number" ]]; then
     echo "::error::could not parse created rollup issue number '$number'"
     exit 1
   fi
+  gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$number/labels" -f "labels[]=recurring" >/dev/null 2>&1 || true
   if [[ -n "$WORK_STATUS_FIELD_NAME" ]]; then
     field_id="$(resolve_work_status_field_id | head -n 1)"
     if [[ "$field_id" =~ ^[1-9][0-9]*$ ]]; then

@@ -257,6 +257,14 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
+function mergeVerificationNote(raw: string, note: string): string {
+  const verificationHeading = /^(##\s+Verification\b[^\n]*)$/im;
+  if (verificationHeading.test(raw)) {
+    return raw.replace(verificationHeading, `$1\n\n- ${note}`);
+  }
+  return `${raw}\n\n## Verification\n- ${note}`;
+}
+
 function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   let raw = String(payload.body ?? "").trim();
@@ -288,7 +296,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
       payload.verificationNote.trim() !== "" &&
       !raw.includes(payload.verificationNote.trim())
     ) {
-      raw = `${raw}\n\n## Verification\n- ${payload.verificationNote.trim()}`;
+      raw = mergeVerificationNote(raw, payload.verificationNote.trim());
     }
   }
   const body = normalizePrBody(raw);

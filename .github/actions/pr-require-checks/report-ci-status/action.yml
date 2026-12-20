@@ -30,6 +30,11 @@ inputs:
       every caller: the jobs API has listed a running job's steps as `[]` for
       minutes, and without the name such a run fails closed.
     default: ''
+  exempt-authors:
+    description: >-
+      Optional top-level compatibility shim for `options-json.exempt-authors`
+      (comma-separated logins exempt from issue-linkage enforcement).
+    default: ''
   token:
     description: >-
       Token for every API call. The calling job needs `pull-requests: write`
@@ -66,6 +71,7 @@ runs:
         OPTIONS_JSON: ${{ inputs.options-json }}
         DRAFT: ${{ inputs.draft }}
         STEP_NAME: ${{ inputs.step-name }}
+        EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
       run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
 
     - name: Record the contract read time

@@ -78,7 +78,7 @@ permissions:
   issues: write
 
 env:
-  ALLOWED_LABELS: 'bug,feature,enhancement,documentation,chore,needs-human,needs-exploration,needs-research,duplicate'
+  ALLOWED_LABELS: 'needs-exploration,needs-research,duplicate'
 
 concurrency:
   group: work-triage-${{ inputs.issue-number || inputs.work-item-id }}
