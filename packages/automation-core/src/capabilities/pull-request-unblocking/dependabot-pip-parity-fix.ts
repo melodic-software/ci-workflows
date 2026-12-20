@@ -181,10 +181,13 @@ function planLaggingDirectoryUpdate(params: {
   if (!laggingPins) return null;
 
   for (const [key, bumpedPin] of params.bumpedPins.entries()) {
-    const matchesGroup = params.group.patterns.some((pattern) =>
+    const included = params.group.patterns.some((pattern) =>
       matchesGlobPattern(pattern, key),
     );
-    const laggingPin = matchesGroup ? laggingPins.get(key) : undefined;
+    const excluded = params.group.excludePatterns.some((pattern) =>
+      matchesGlobPattern(pattern, key),
+    );
+    const laggingPin = included && !excluded ? laggingPins.get(key) : undefined;
     if (!laggingPin || laggingPin.version === bumpedPin.version) continue;
     if (!hasIdenticalNonTargetPins(params.bumpedPins, laggingPins, key)) {
       continue;

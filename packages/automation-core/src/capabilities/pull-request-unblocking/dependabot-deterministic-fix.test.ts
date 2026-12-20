@@ -131,6 +131,7 @@ describe("planPipGroupParityFix", () => {
         name: "playwright",
         directories: ["plugins/explainer-video", "lib/media-render"],
         patterns: ["playwright"],
+        excludePatterns: [],
       },
     ]);
   });
@@ -204,6 +205,42 @@ describe("planPipGroupParityFix", () => {
           "lib/media-render/requirements.txt",
         ],
         readHeadFile: async (repoPath) => unsafeLock[repoPath] ?? null,
+      }),
+      null,
+    );
+  });
+
+  it("honors exclude-patterns precedence over wildcard patterns", async () => {
+    const excludedYaml = `version: 2
+updates:
+  - package-ecosystem: pip
+    directories:
+      - /plugins/explainer-video
+      - /lib/media-render
+    schedule:
+      interval: weekly
+    groups:
+      pip-shared:
+        group-by: dependency-name
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "playwright"
+`;
+    const files: Record<string, string> = {
+      "lib/media-render/requirements.in": "playwright==1.66.1\n",
+      "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
+      "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
+      "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
+    };
+    assert.equal(
+      await planPipGroupParityFix({
+        dependabotYaml: excludedYaml,
+        changedFiles: [
+          "lib/media-render/requirements.in",
+          "lib/media-render/requirements.txt",
+        ],
+        readHeadFile: async (repoPath) => files[repoPath] ?? null,
       }),
       null,
     );

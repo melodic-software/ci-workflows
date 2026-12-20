@@ -12,6 +12,7 @@ export interface PipDependencyGroup {
   readonly name: string;
   readonly directories: readonly string[];
   readonly patterns: readonly string[];
+  readonly excludePatterns: readonly string[];
 }
 
 interface DependabotGroupDraft {
@@ -19,6 +20,7 @@ interface DependabotGroupDraft {
   readonly indent: number;
   groupBy: string | null;
   readonly patterns: string[];
+  readonly excludePatterns: string[];
 }
 
 interface DependabotEntryDraft {
@@ -39,6 +41,19 @@ function unquoteYaml(raw: string): string {
   return raw.trim().replace(/^(["'])(.*)\1$/u, "$2");
 }
 
+function appendGroupListItem(
+  state: DependabotParseState,
+  rawValue: string,
+): void {
+  if (!state.group) return;
+  const value = unquoteYaml(rawValue);
+  if (state.field === "patterns") {
+    state.group.patterns.push(value);
+  } else if (state.field === "exclude-patterns") {
+    state.group.excludePatterns.push(value);
+  }
+}
+
 function applyDependabotGroupsLine(
   state: DependabotParseState,
   indent: number,
@@ -46,17 +61,18 @@ function applyDependabotGroupsLine(
   itemMatch: RegExpExecArray | null,
 ): void {
   if (!state.entry) return;
-  if (itemMatch && state.group && state.field === "patterns") {
-    state.group.patterns.push(unquoteYaml(itemMatch[1] ?? ""));
+  if (itemMatch) {
+    appendGroupListItem(state, itemMatch[1] ?? "");
     return;
   }
-  if (!keyMatch || itemMatch) return;
+  if (!keyMatch) return;
   if (!state.group || indent <= state.group.indent) {
     state.group = {
       name: keyMatch[1] ?? "",
       indent,
       groupBy: null,
       patterns: [],
+      excludePatterns: [],
     };
     state.field = null;
     state.entry.groups.push(state.group);
@@ -109,6 +125,7 @@ function extractPipGroupsFromEntries(
           name: group.name,
           directories: literalDirs,
           patterns: [...group.patterns],
+          excludePatterns: [...group.excludePatterns],
         });
       }
     }
