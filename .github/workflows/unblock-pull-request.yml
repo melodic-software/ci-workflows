@@ -102,6 +102,8 @@ jobs:
       marker: ${{ steps.evaluate.outputs.unblock-marker }}
       head-sha: ${{ steps.collect.outputs.head-sha }}
       head-ref: ${{ steps.collect.outputs.head-ref }}
+      trigger-event: ${{ steps.opts.outputs.trigger-event }}
+      failed-head-sha: ${{ steps.opts.outputs.failed-head-sha }}
       entity-kind: pr
       entity-id: ${{ inputs.pr-number }}
       context-artifact: ${{ steps.stage-context.outputs.artifact-name }}
