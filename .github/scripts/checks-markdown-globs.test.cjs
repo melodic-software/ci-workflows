@@ -64,7 +64,16 @@ test("options-json is an optional string and defaults to empty JSON object", () 
   assert.notEqual(optionsJsonInput.required, true);
 });
 
-const REPO_CODE_CHECKS = ["lychee_offline", "markdown", "static_analysis"];
+const REPO_CODE_CHECKS = [
+  "lychee_offline",
+  "markdown",
+  "static_analysis",
+  "tsc",
+  "pyright",
+  "shfmt",
+  "psscriptanalyzer",
+  "dotnet_format",
+];
 const job = (name) => {
   assert.ok(checks.jobs[name], `run-checks.yml has no ${name} job`);
   return checks.jobs[name];
@@ -119,6 +128,8 @@ const ALLOWED_ACTIONS = {
     callers.join(" > ") === "job > $/.github/actions/lychee-offline",
   "astral-sh/setup-uv": (step) =>
     String(step.with?.["enable-cache"]) === "false",
+  "actions/setup-dotnet": (step) =>
+    String(step.with?.cache ?? "false") === "false",
 };
 
 function disallowedActions(steps, callers = ["job"]) {

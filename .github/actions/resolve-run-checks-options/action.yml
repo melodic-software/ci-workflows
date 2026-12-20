@@ -32,6 +32,12 @@ outputs:
   comment-lint:
     description: Effective boolean toggle (`true` or `false`) for `check-comment-lint`.
     value: ${{ steps.resolve.outputs.comment-lint }}
+  comment-lint-scope:
+    description: Effective scan scope (`diff` or `repo`) for `check-comment-lint`.
+    value: ${{ steps.resolve.outputs.comment-lint-scope }}
+  comment-lint-max-findings:
+    description: Effective optional ratchet ceiling for `check-comment-lint` in `repo` scope.
+    value: ${{ steps.resolve.outputs.comment-lint-max-findings }}
   typos:
     description: Effective boolean toggle (`true` or `false`) for `typos`.
     value: ${{ steps.resolve.outputs.typos }}
@@ -184,6 +190,21 @@ outputs:
   tombi-mode:
     description: Effective enforcement mode for `tombi`.
     value: ${{ steps.resolve.outputs.tombi-mode }}
+  tsc:
+    description: Effective boolean toggle (`true` or `false`) for `check-tsc`.
+    value: ${{ steps.resolve.outputs.tsc }}
+  pyright:
+    description: Effective boolean toggle (`true` or `false`) for `pyright`.
+    value: ${{ steps.resolve.outputs.pyright }}
+  shfmt:
+    description: Effective boolean toggle (`true` or `false`) for `shfmt`.
+    value: ${{ steps.resolve.outputs.shfmt }}
+  psscriptanalyzer:
+    description: Effective boolean toggle (`true` or `false`) for `psscriptanalyzer`.
+    value: ${{ steps.resolve.outputs.psscriptanalyzer }}
+  dotnet-format:
+    description: Effective boolean toggle (`true` or `false`) for `dotnet-format`.
+    value: ${{ steps.resolve.outputs.dotnet-format }}
   osv-scanner-options-json:
     description: Compact JSON options object forwarded to `check-static-analysis` for the dependency scan.
     value: ${{ steps.resolve.outputs.osv-scanner-options-json }}

@@ -385,6 +385,7 @@ for code in 11 12 13 14; do
   [[ $rc -eq $code ]] || fail "json-v1 output exits $code for its highest severity"
 done
 
+capture_cases=()
 # shellcheck source=fixtures/capture.sh
 . "$fixtures/capture.sh"
 unversioned='s/zizmor v[0-9]+\.[0-9]+\.[0-9]+/zizmor vX.Y.Z/'

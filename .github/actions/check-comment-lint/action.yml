@@ -26,6 +26,16 @@ inputs:
       Only the fetch step's environment holds it; the lint runs in a later
       step whose processes never had it.
     default: ${{ github.token }}
+  scope:
+    description: >-
+      Scan scope: `diff` (default, lint comments added by the pull request diff)
+      or `repo` (whole-repo scan across tracked files).
+    default: diff
+  max-findings:
+    description: >-
+      Optional non-negative integer ratchet ceiling for `scope: repo`. When set,
+      findings at or below the ceiling pass; findings above fail.
+    default: ''
 
 runs:
   using: composite
@@ -36,6 +46,8 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         GIT_TOKEN: ${{ inputs.token }}
+        COMMENT_LINT_SCOPE: ${{ inputs.scope }}
+        COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
 
     - name: Read the comment policy at the merge base
@@ -44,6 +56,8 @@ runs:
       env:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
+        COMMENT_LINT_SCOPE: ${{ inputs.scope }}
+        COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" prepare
 
     - name: Check preinstalled Python for comment lint
@@ -65,4 +79,6 @@ runs:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
         LINT_SHA: ${{ steps.prepare.outputs.lint-sha }}
+        COMMENT_LINT_SCOPE: ${{ inputs.scope }}
+        COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" lint

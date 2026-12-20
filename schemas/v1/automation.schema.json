@@ -187,6 +187,7 @@
             "maxWorkflowLines": { "type": "integer", "minimum": 0, "maximum": 2000 },
             "requireJobTimeout": { "enum": ["off", "warn", "error", true, false] },
             "requireShaPins": { "enum": ["off", "warn", "error", true, false] },
+            "requireShaPinsStrict": { "type": "boolean" },
             "banLegacyGithubJs": { "enum": ["off", "warn", "error", true, false] },
             "contextBudgetsKb": {
               "type": "object",
@@ -775,6 +776,13 @@
         "commentHygiene": { "type": "boolean" },
         "commentHygieneExclude": { "type": "string" },
         "commentLint": { "type": "boolean" },
+        "commentLintScope": { "enum": ["diff", "repo"] },
+        "commentLintMaxFindings": {
+          "oneOf": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "string", "pattern": "^[0-9]*$" }
+          ]
+        },
         "lycheeOffline": { "type": "boolean" },
         "lycheeOfflineExclude": { "type": "string" },
         "checkJsonschema": { "type": "boolean" },
@@ -807,7 +815,12 @@
         "yamllint": { "type": "boolean" },
         "yamllintMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tombi": { "type": "boolean" },
-        "tombiMode": { "enum": ["auto", "enforcing", "advisory"] }
+        "tombiMode": { "enum": ["auto", "enforcing", "advisory"] },
+        "tsc": { "type": "boolean" },
+        "pyright": { "type": "boolean" },
+        "shfmt": { "type": "boolean" },
+        "psscriptanalyzer": { "type": "boolean" },
+        "dotnetFormat": { "type": "boolean" }
       }
     }
   }

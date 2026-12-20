@@ -26,7 +26,7 @@ REFS = pkt(f"{'a' * 40} refs/tags/v1.0.0\n") + b"0000"
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self) -> None:
-        with open(log_file, "a", encoding="utf-8") as log:
+        with pathlib.Path(log_file).open("a", encoding="utf-8") as log:
             log.write(f"{self.command} {self.path}\n")
         if scope == "api" and self.path.endswith(".git/git-upload-pack"):
             self.reply(200, REFS, "application/x-git-upload-pack-result")
@@ -36,7 +36,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             self.reply(status, b'{"message": "stub"}', "application/json")
 
-    do_POST = do_GET
+    def do_POST(self) -> None:
+        self.do_GET()
 
     def reply(self, code: int, body: bytes, kind: str) -> None:
         self.send_response(code)

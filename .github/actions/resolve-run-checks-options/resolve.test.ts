@@ -278,7 +278,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
   "yamllint",
 ]);
 
-test("the repository-code checks are markdown, links and every static-analysis tool but the dependency scan", () => {
+test("the repository-code checks include markdown, links, static-analysis tools, and optional repo-code checks", () => {
   assert.deepEqual(REPO_CODE_CHECKS, [
     "markdown",
     "lychee-offline",
@@ -292,7 +292,105 @@ test("the repository-code checks are markdown, links and every static-analysis t
     "hadolint",
     "yamllint",
     "tombi",
+    "tsc",
+    "pyright",
+    "shfmt",
+    "psscriptanalyzer",
+    "dotnet-format",
   ]);
+});
+
+test("optional repo-code checks auto-detect from repo files and honor automation.json opt-out", () => {
+  withTempRepo({}, (dir) => {
+    const empty = resolveRunChecksOptions({ rootDir: dir });
+    assert.equal(empty.tsc, "false");
+    assert.equal(empty.pyright, "false");
+    assert.equal(empty.shfmt, "false");
+    assert.equal(empty.psscriptanalyzer, "false");
+    assert.equal(empty["dotnet-format"], "false");
+    assert.equal(empty["comment-lint-scope"], "diff");
+    assert.equal(empty["comment-lint-max-findings"], "");
+  });
+
+  withTempRepo(
+    {
+      "tsconfig.json": "{}",
+      "pyrightconfig.json": "{}",
+      "scripts/check.sh": "#!/usr/bin/env bash\n",
+      "PSScriptAnalyzerSettings.psd1": "@{}",
+      "global.json": '{"sdk":{"version":"10.0.100"}}',
+      "src/App.csproj": "<Project />",
+    },
+    (dir) => {
+      const detected = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(detected.tsc, "true");
+      assert.equal(detected.pyright, "true");
+      assert.equal(detected.shfmt, "true");
+      assert.equal(detected.psscriptanalyzer, "true");
+      assert.equal(detected["dotnet-format"], "true");
+    },
+  );
+
+  withTempRepo(
+    {
+      "tsconfig.json": "{}",
+      "pyrightconfig.json": "{}",
+      "scripts/check.sh": "#!/usr/bin/env bash\n",
+      "PSScriptAnalyzerSettings.psd1": "@{}",
+      "global.json": '{"sdk":{"version":"10.0.100"}}',
+      "App.sln": "",
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          runChecks: {
+            tsc: false,
+            pyright: false,
+            shfmt: false,
+            psscriptanalyzer: false,
+            dotnetFormat: false,
+            commentLintScope: "repo",
+            commentLintMaxFindings: 12,
+          },
+        },
+      }),
+    },
+    (dir) => {
+      const optedOut = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(optedOut.tsc, "false");
+      assert.equal(optedOut.pyright, "false");
+      assert.equal(optedOut.shfmt, "false");
+      assert.equal(optedOut.psscriptanalyzer, "false");
+      assert.equal(optedOut["dotnet-format"], "false");
+      assert.equal(optedOut["comment-lint-scope"], "repo");
+      assert.equal(optedOut["comment-lint-max-findings"], "12");
+
+      const overridden = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({
+          tsc: true,
+          "comment-lint-scope": "diff",
+          "comment-lint-max-findings": "",
+        }),
+      });
+      assert.equal(overridden.tsc, "true");
+      assert.equal(overridden["comment-lint-scope"], "diff");
+      assert.equal(overridden["comment-lint-max-findings"], "");
+    },
+  );
+
+  withTempRepo(
+    {
+      "global.json": '{"sdk":{"version":"10.0.100"}}',
+    },
+    (dir) => {
+      const globalJsonOnly = resolveRunChecksOptions({ rootDir: dir });
+      assert.equal(
+        globalJsonOnly["dotnet-format"],
+        "false",
+        "global.json without .sln/.slnx/.csproj must not activate dotnet-format",
+      );
+    },
+  );
 });
 
 test("resolver fails closed on invalid JSON, invalid mode, and secret keys", () => {

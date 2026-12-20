@@ -27,12 +27,24 @@ summary() {
   fi
 }
 
-if [[ -z ${HEAD_SHA:-} || -z ${BASE_REF:-} ]]; then
-  echo "::notice::check-comment-lint: no pull request head and base on a ${GITHUB_EVENT_NAME:-local} event; there is no change to lint."
-  exit 0
+scope="${COMMENT_LINT_SCOPE:-diff}"
+max_findings="${COMMENT_LINT_MAX_FINDINGS:-}"
+case "$scope" in
+  diff | repo) ;;
+  *) fail "scope '$scope' must be diff or repo" ;;
+esac
+if [[ -n $max_findings && ! $max_findings =~ ^[0-9]+$ ]]; then
+  fail "max-findings '$max_findings' must be a non-negative integer"
 fi
-[[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]] || fail "head-sha '$HEAD_SHA' is not a full commit SHA"
-git check-ref-format "refs/heads/$BASE_REF" || fail "base-ref '$BASE_REF' is not a branch name"
+
+if [[ $scope == diff ]]; then
+  if [[ -z ${HEAD_SHA:-} || -z ${BASE_REF:-} ]]; then
+    echo "::notice::check-comment-lint: no pull request head and base on a ${GITHUB_EVENT_NAME:-local} event; there is no change to lint."
+    exit 0
+  fi
+  [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]] || fail "head-sha '$HEAD_SHA' is not a full commit SHA"
+  git check-ref-format "refs/heads/$BASE_REF" || fail "base-ref '$BASE_REF' is not a branch name"
+fi
 
 lint_url="${COMMENT_LINT_URL:-https://github.com/melodic-software/claude-code-plugins.git}"
 lint_ref="${COMMENT_LINT_REF:-main}"
@@ -40,6 +52,9 @@ root="${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci-workflows-comment-lint"
 mkdir -p "$root"
 
 fetch_change() {
+  if [[ $scope == repo ]]; then
+    return 0
+  fi
   if [[ -n ${GIT_TOKEN:-} ]]; then
     basic="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
     echo "::add-mask::$basic"
@@ -69,6 +84,35 @@ fetch_change() {
   done
 }
 
+run_repo_lint() {
+  local venv="$1" lint="$2" entry="$3"
+  local output_file status findings repo_hook scratch
+  output_file="$root/repo-lint-output.txt"
+  : >"$output_file"
+  repo_hook="$lint/plugins/code-tidying/git-hooks/comment-lint.sh"
+  status=0
+  if [[ -f $repo_hook ]]; then
+    scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
+    trap 'rm -rf -- "$scratch"' RETURN
+    git archive HEAD | tar -x -C "$scratch"
+    git -C "$scratch" -c init.defaultBranch=main init -q
+    git -C "$scratch" add -A
+    (cd "$scratch" && PATH="$venv/bin:$PATH" AI_AGENT=ci sh "$repo_hook") >"$output_file" 2>&1 || status=$?
+  else
+    PATH="$venv/bin:$PATH" bash "$entry" --repo HEAD >"$output_file" 2>&1 || status=$?
+  fi
+  cat "$output_file" >&2
+  findings="$(grep -cE '^[^[:space:]:]+:[0-9]+:' "$output_file" || true)"
+  if [[ -n $max_findings ]]; then
+    if ((findings <= max_findings)); then
+      echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s) (ratchet ceiling: $max_findings)."
+      return 0
+    fi
+    fail "whole-repo scan found $findings finding(s), exceeding ratchet ceiling $max_findings"
+  fi
+  return "$status"
+}
+
 case "${1:-}" in
   fetch)
     fetch_change
@@ -76,8 +120,10 @@ case "${1:-}" in
     ;;
   prepare | lint)
     [[ -z ${GIT_TOKEN:-} ]] || fail "the lint step must run without the fetch token"
-    git merge-base "refs/remotes/origin/$BASE_REF" "$HEAD_SHA" >/dev/null 2>&1 ||
-      fail "the change and origin/$BASE_REF share no merge base here; run.sh fetch runs first"
+    if [[ $scope == diff ]]; then
+      git merge-base "refs/remotes/origin/$BASE_REF" "$HEAD_SHA" >/dev/null 2>&1 ||
+        fail "the change and origin/$BASE_REF share no merge base here; run.sh fetch runs first"
+    fi
     ;;
   *) fail "usage: run.sh fetch|prepare|lint" ;;
 esac
@@ -98,6 +144,10 @@ if [[ $1 == lint ]]; then
   mkdir -p -- "$PIP_CACHE_DIR"
   retry "pip install of pygments" "$venv/bin/python3" -I -m pip install --quiet --disable-pip-version-check \
     --only-binary=:all: --require-hashes --requirement "$pins"
+  if [[ $scope == repo ]]; then
+    run_repo_lint "$venv" "$lint" "$entry"
+    exit $?
+  fi
   PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"
   exit 0
 fi
@@ -128,14 +178,22 @@ entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 [[ -f $entry ]] || fail "the comment lint at $lint_sha has no plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 
 status=0
-level="$(bash "$entry" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
-((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
-echo "check-comment-lint: comment lint $lint_sha, level $level at the merge base with origin/$BASE_REF" >&2
-# shellcheck disable=SC2016 # The backticks are Markdown code spans.
-summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"
+if [[ $scope == repo ]]; then
+  level="$(bash "$entry" --level HEAD HEAD)" || status=$?
+  ((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
+  echo "check-comment-lint: comment lint $lint_sha, scope repo, level $level at HEAD" >&2
+  # shellcheck disable=SC2016 # The backticks are Markdown code spans.
+  summary "$(printf 'Comment lint (repo scope): `%s` at HEAD, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"
+else
+  level="$(bash "$entry" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
+  ((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
+  echo "check-comment-lint: comment lint $lint_sha, level $level at the merge base with origin/$BASE_REF" >&2
+  # shellcheck disable=SC2016 # The backticks are Markdown code spans.
+  summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"
+fi
 case "$level" in
   off)
-    echo "check-comment-lint: comment_lint is off at the merge base; nothing to lint." >&2
+    echo "check-comment-lint: comment_lint is off; nothing to lint." >&2
     exit 0
     ;;
   report | block) ;;

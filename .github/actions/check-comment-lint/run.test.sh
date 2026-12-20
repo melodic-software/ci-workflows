@@ -28,6 +28,13 @@ if [[ $1 == --level ]]; then
   printf '%s\n' "$STUB_LEVEL"
   exit "${STUB_LEVEL_STATUS:-0}"
 fi
+if [[ $1 == --repo ]]; then
+  printf 'repo %s python3=%s token=%s\n' "$2" "$(command -v python3)" "${GIT_TOKEN-unset}" >>"$LOG"
+  if [[ -n ${STUB_REPO_OUTPUT:-} ]]; then
+    printf '%b' "$STUB_REPO_OUTPUT" >&2
+  fi
+  exit "${STUB_STATUS:-0}"
+fi
 ancestors=no
 pid=$PPID
 while ((pid > 1)); do
@@ -167,6 +174,34 @@ rc=0
 (cd "$tmp/workspace" && STUB_LEVEL=report bash "$action_directory/run.sh" prepare) >"$tmp/out" 2>&1 || rc=$?
 [[ $rc -eq 0 && "$(<"$GITHUB_OUTPUT")" == "lint-sha=$lint_sha" ]] ||
   fail "the working folder's git configuration was used: exit $rc ($(<"$tmp/out"))"
+
+if ((failures > 0)); then
+  printf '%d check(s) failed\n' "$failures"
+  exit 1
+fi
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_REPO_OUTPUT='' run
+[[ $rc -eq 0 ]] || fail "repo clean: exit $rc, want 0 ($(<"$tmp/out"))"
+grep -q '^repo HEAD ' "$LOG" || fail "repo clean: repo scan did not run ($(<"$LOG"))"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
+[[ $rc -eq 1 ]] || fail "repo findings without ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
+[[ $rc -eq 0 ]] || fail "repo findings within ratchet: exit $rc, want 0 ($(<"$tmp/out"))"
+grep -q 'whole-repo scan found 2 finding(s) (ratchet ceiling: 2)' "$tmp/out" || fail "repo within ratchet: missing notice ($(<"$tmp/out"))"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
+[[ $rc -eq 1 ]] || fail "repo findings above ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+grep -q 'exceeding ratchet ceiling 1' "$tmp/out" || fail "repo above ratchet: missing error ($(<"$tmp/out"))"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=bogus run
+[[ $rc -eq 1 ]] || fail "invalid scope: exit $rc, want 1"
+grep -q "scope 'bogus' must be diff or repo" "$tmp/out" || fail "invalid scope: not named"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=-1 run
+[[ $rc -eq 1 ]] || fail "invalid max-findings: exit $rc, want 1"
+grep -q "max-findings '-1' must be a non-negative integer" "$tmp/out" || fail "invalid max-findings: not named"
 
 if ((failures > 0)); then
   printf '%d check(s) failed\n' "$failures"

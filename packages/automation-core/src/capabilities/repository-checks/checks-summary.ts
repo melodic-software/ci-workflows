@@ -34,6 +34,11 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "yamllint",
   "yamlfmt",
   "tombi",
+  "tsc",
+  "pyright",
+  "shfmt",
+  "psscriptanalyzer",
+  "dotnet-format",
 ]);
 
 export interface EvaluateChecksOutcomeParams {
