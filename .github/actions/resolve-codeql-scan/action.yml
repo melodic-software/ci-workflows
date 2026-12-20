@@ -20,7 +20,7 @@ inputs:
   min-rate-limit-remaining:
     description: Minimum remaining GitHub REST API core quota required to launch a scan.
     required: false
-    default: '2000'
+    default: '400'
   max-age-days:
     description: Maximum age in days before an unchanged commit is re-scanned.
     required: false

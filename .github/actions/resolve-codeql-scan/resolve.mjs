@@ -19,12 +19,23 @@ const MS_PER_DAY = 86_400_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
 
-const RATE_LIMIT_PATTERNS = Object.freeze([
-  ["limit", /^\d+$/u],
-  ["remaining", /^\d+$/u],
-  ["used", /^\d+$/u],
-  ["reset", /^\d+$/u],
-  ["resource", /^[a-z_]+$/u],
+const DEFAULT_MIN_RATE_LIMIT_REMAINING = 400;
+
+const KNOWN_RATE_LIMIT_RESOURCES = new Map([
+  ["core", "core"],
+  ["search", "search"],
+  ["graphql", "graphql"],
+  ["integration_manifest", "integration_manifest"],
+  ["source_import", "source_import"],
+  ["code_scanning_upload", "code_scanning_upload"],
+  ["code_scanning_autofix", "code_scanning_autofix"],
+  ["actions_runner_registration", "actions_runner_registration"],
+  ["scim", "scim"],
+  ["dependency_snapshots", "dependency_snapshots"],
+  ["dependency_sbom", "dependency_sbom"],
+  ["audit_log", "audit_log"],
+  ["audit_log_streaming", "audit_log_streaming"],
+  ["code_search", "code_search"],
 ]);
 
 export function parseLanguages(raw) {
@@ -91,6 +102,18 @@ function parseNumericHeader(headers, name) {
   return Number.parseInt(raw, 10);
 }
 
+function formatNumericHeader(headers, name) {
+  const parsed = parseNumericHeader(headers, name);
+  return parsed !== null && Number.isSafeInteger(parsed) && parsed >= 0
+    ? String(parsed)
+    : "na";
+}
+
+function formatResourceHeader(headers) {
+  const raw = readHeader(headers, "x-ratelimit-resource");
+  return KNOWN_RATE_LIMIT_RESOURCES.get(raw) ?? "na";
+}
+
 export function recordApiBudgetReading({
   dir,
   tokenName,
@@ -99,15 +122,25 @@ export function recordApiBudgetReading({
   route = ANALYSES_ROUTE,
 }) {
   if (!dir || !/^[a-z][a-z0-9-]{0,39}$/u.test(tokenName ?? "")) return;
-  const values = RATE_LIMIT_PATTERNS.map(([key, pattern]) => {
-    const value = readHeader(headers, `x-ratelimit-${key}`);
-    return pattern.test(value) ? value : "na";
-  });
+  const parsedStatus = Number.parseInt(String(status), 10);
+  const safeStatus =
+    Number.isSafeInteger(parsedStatus) && parsedStatus >= 0
+      ? String(parsedStatus)
+      : "0";
+  const fields = [
+    safeStatus,
+    formatNumericHeader(headers, "x-ratelimit-limit"),
+    formatNumericHeader(headers, "x-ratelimit-remaining"),
+    formatNumericHeader(headers, "x-ratelimit-used"),
+    formatNumericHeader(headers, "x-ratelimit-reset"),
+    formatResourceHeader(headers),
+    route,
+  ];
   try {
     mkdirSync(path.join(dir, "api-budget"), { recursive: true });
     appendFileSync(
       path.join(dir, "api-budget", tokenName),
-      `${status} ${values.join(" ")} ${route}\n`,
+      `${fields.join(" ")}\n`,
       "utf8",
     );
   } catch {}
@@ -199,7 +232,9 @@ export async function resolveCodeqlScan(options) {
     repository,
     headSha,
     languages: rawLanguages,
-    minRateLimitRemaining: rawMinRemaining = "2000",
+    minRateLimitRemaining: rawMinRemaining = String(
+      DEFAULT_MIN_RATE_LIMIT_REMAINING,
+    ),
     maxAgeDays: rawMaxAgeDays = "7",
     force: rawForce = "false",
     apiBaseUrl = "https://api.github.com",
@@ -220,7 +255,7 @@ export async function resolveCodeqlScan(options) {
   const minRemaining = parseNonNegativeInt(
     rawMinRemaining,
     "min-rate-limit-remaining",
-    2000,
+    DEFAULT_MIN_RATE_LIMIT_REMAINING,
   );
   const maxAgeDays = parsePositiveNumber(rawMaxAgeDays, "max-age-days", 7);
   const force =
@@ -264,11 +299,19 @@ export async function resolveCodeqlScan(options) {
     headers: response.headers,
   });
 
+  const rateLimitLimit = parseNumericHeader(
+    response.headers,
+    "x-ratelimit-limit",
+  );
   const rateLimitRemaining = parseNumericHeader(
     response.headers,
     "x-ratelimit-remaining",
   );
-  if (rateLimitRemaining !== null && rateLimitRemaining < minRemaining) {
+  const effectiveFloor =
+    rateLimitLimit !== null && rateLimitLimit > 0
+      ? Math.min(minRemaining, Math.floor(rateLimitLimit * 0.5))
+      : minRemaining;
+  if (rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor) {
     return {
       shouldRun: false,
       skipReason: "rate-limit-budget",

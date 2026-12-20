@@ -16,6 +16,7 @@ jobs:
 
   ci-status:
     name: CI Status
+    if: ${{ always() }}
     needs: [check-links]
     runs-on: ubuntu-24.04
     steps:

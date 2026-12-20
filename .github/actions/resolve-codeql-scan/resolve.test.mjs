@@ -329,6 +329,83 @@ test("rate-limit-budget takes precedence over 404 when quota is exhausted", asyn
   assert.equal(result.skipReason, "rate-limit-budget");
 });
 
+test("runs under default 400 floor when GITHUB_TOKEN has limit=1000 and remaining=900", async () => {
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    now: () => NOW_MS,
+    fetchImpl: async () =>
+      mockResponse({ status: 200, limit: "1000", remaining: "900", body: [] }),
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "no-prior-analysis");
+  assert.equal(result.rateLimitRemaining, 900);
+});
+
+test("skips under default 400 floor when limit=1000 and remaining=350", async () => {
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    now: () => NOW_MS,
+    fetchImpl: async () =>
+      mockResponse({ status: 200, limit: "1000", remaining: "350", body: [] }),
+  });
+  assert.equal(result.shouldRun, false);
+  assert.equal(result.skipReason, "rate-limit-budget");
+  assert.equal(result.rateLimitRemaining, 350);
+});
+
+test("clamps unreachable requested floor to half of x-ratelimit-limit (2000 clamped to 500 for limit=1000)", async () => {
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    minRateLimitRemaining: "2000",
+    now: () => NOW_MS,
+    fetchImpl: async () =>
+      mockResponse({ status: 200, limit: "1000", remaining: "600", body: [] }),
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "no-prior-analysis");
+  assert.equal(result.rateLimitRemaining, 600);
+});
+
+test("sanitizes unknown x-ratelimit-resource values to na in API budget log", async () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-res-"));
+  try {
+    await resolveCodeqlScan({
+      token: "test-token",
+      repository: "melodic-software/ci-workflows",
+      headSha: HEAD_SHA,
+      languages: '["actions"]',
+      budgetDir: tempDir,
+      fetchImpl: async () =>
+        mockResponse({
+          status: 200,
+          limit: "1000",
+          remaining: "900",
+          resource: "unexpected-resource",
+          body: [],
+        }),
+    });
+    const budgetLog = readFileSync(
+      path.join(tempDir, "api-budget", "github-token"),
+      "utf8",
+    );
+    assert.match(
+      budgetLog,
+      /^200 1000 900 500 1797800000 na repos\/\{repo\}\/\{x\}\/\{x\}\n$/u,
+    );
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
 test("main writes should-run, skip-reason, and matrix outputs for forced runs", async () => {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-main-"));
   const outputPath = path.join(tempDir, "github-output");
