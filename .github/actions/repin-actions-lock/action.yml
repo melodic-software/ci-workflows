@@ -23,6 +23,13 @@ inputs:
       move too while it rates them `tier: auto`; empty moves none.
     required: false
     default: ''
+  managed-workflows:
+    description: >-
+      Newline-separated list of sync-managed .github/workflows/*.yml paths for
+      the target repository. Any path not yet listed in actions.lock is added
+      before advancing entries.
+    required: false
+    default: ''
   version:
     description: Exact gh-actions-lock version to install.
     required: false
@@ -59,6 +66,7 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         RELOCK_REPOSITORY: ${{ inputs.repository }}
         RELOCK_OFFICIAL_POLICY: ${{ inputs.official-policy }}
+        RELOCK_MANAGED_WORKFLOWS: ${{ inputs.managed-workflows }}
         RELOCK_VERSION: ${{ inputs.version }}
         RELOCK_SHA256: ${{ inputs.sha256 }}
       run: bash "$GITHUB_ACTION_PATH/relock.sh"

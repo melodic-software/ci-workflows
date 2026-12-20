@@ -166,6 +166,43 @@ advance_entry() {
   report_advance
 }
 
+register_added_workflows() {
+  ((${#added_workflows[@]} > 0)) || return 0
+  prepare_tool
+  local next="" wf
+  local -a all_workflows=("${workflows[@]}" "${added_workflows[@]}")
+  local -a added_args=()
+  for wf in "${added_workflows[@]}"; do
+    added_args+=(--added-workflow "$wf")
+  done
+  trap 'rm -f -- ${next:+"$next"}' EXIT
+
+  stage "$scratch/base"
+  "$lock_bin" --no-narrow --no-interactive -- "${all_workflows[@]}" >&3 2>&1 ||
+    die 1 "could not register newly synced workflows in the lock"
+  "$lock_bin" --verify -- "${all_workflows[@]}" >&3 2>&1 ||
+    die 1 "the lock with newly synced workflows does not verify; left unchanged"
+  keep_lock_as registered
+  node "$script_dir/lock-changes.cjs" --root "$scratch/tree" "${added_args[@]}" \
+    "$root/$lockfile" "$scratch/registered" "$repository" >&3 2>&1 ||
+    die 1 "registering newly synced workflows changed more than those workflow entries; left unchanged"
+
+  if ! cmp -s -- "$scratch/registered" "$root/$lockfile"; then
+    cd -- "$root" 2>&3 || die 1 "could not return to the target"
+    rm -rf -- "${scratch:?}/tree"
+    {
+      next="$(mktemp -- "$root/$lockfile.XXXXXX")" &&
+        cp -- "$scratch/registered" "$next" &&
+        cp -- "$scratch/registered" "$scratch/base" &&
+        mv -fT -- "$next" "$root/$lockfile"
+    } 2>&3 || die 1 "could not replace $lockfile; left unchanged"
+    if ! grep -qxF -- changed "$scratch/reported"; then
+      emit_output changed true
+      printf 'changed\n' >>"$scratch/reported"
+    fi
+  fi
+}
+
 advance_own() {
   prepare_tool
   if ! grep -qiF -- "$repository@" "$scratch/base"; then
@@ -224,8 +261,9 @@ advance_official() {
 
 run_advance() {
   local policy="${RELOCK_OFFICIAL_POLICY:-}" own=false failed=0
+  local managed_raw="${RELOCK_MANAGED_WORKFLOWS:-}" wf
   if [[ -f "$lockfile" ]] && grep -qiF "$repository@" "$lockfile"; then own=true; fi
-  if [[ ! -f "$lockfile" ]] || [[ "$own" == false && -z "$policy" ]]; then
+  if [[ ! -f "$lockfile" ]] || [[ "$own" == false && -z "$policy" && -z "$managed_raw" ]]; then
     emit_output changed false
     return 0
   fi
@@ -239,8 +277,26 @@ run_advance() {
   local names
   names="$(node "$script_dir/read-lock.cjs" "$lockfile" 2>&3)" ||
     die 1 "$lockfile is not one gh-actions-lock writes, or it names a file outside .github/workflows"
-  local -a workflows
+  local -a workflows added_workflows=()
   mapfile -t workflows <<<"$names"
+  declare -A existing_wf=()
+  for wf in "${workflows[@]}"; do
+    existing_wf["$wf"]=1
+  done
+  if [[ -n "$managed_raw" ]]; then
+    while IFS= read -r wf; do
+      [[ -n "$wf" ]] || continue
+      [[ "$wf" =~ ^\.github/workflows/[^/]+\.ya?ml$ ]] || continue
+      [[ -z "${existing_wf[$wf]+x}" ]] || continue
+      [[ -f "$root/$wf" && ! -L "$root/$wf" ]] || continue
+      added_workflows+=("$wf")
+      existing_wf["$wf"]=1
+    done <<<"$managed_raw"
+  fi
+  if [[ "$own" == false && -z "$policy" && "${#added_workflows[@]}" -eq 0 ]]; then
+    emit_output changed false
+    return 0
+  fi
   keep_lock_as committed
   : >"$scratch/aside"
   : >"$scratch/waiting"
@@ -252,6 +308,13 @@ run_advance() {
     failed=1
   fi
 
+  if ((${#added_workflows[@]} > 0)); then
+    if (register_added_workflows); then
+      workflows+=("${added_workflows[@]}")
+    else
+      failed=1
+    fi
+  fi
   [[ -z "$policy" ]] || classify_official
   [[ "$own" == false ]] || advance_own
   [[ -z "$policy" ]] || advance_official

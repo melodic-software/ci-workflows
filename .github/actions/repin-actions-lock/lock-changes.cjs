@@ -69,13 +69,38 @@ function officialProblem(official, old, next, { gained, lost, wait, sources }) {
  * come or go only when a changed entry of `repository` or of an official tag starts or stops using it,
  * directly or through official entries that come or go with it.
  */
+function restChangesAllowed(beforeRest, afterRest, addedWorkflows) {
+  if (!addedWorkflows || addedWorkflows.size === 0) {
+    return isDeepStrictEqual(beforeRest, afterRest);
+  }
+  const { workflows: beforeWf, ...beforeOther } = beforeRest;
+  const { workflows: afterWf, ...afterOther } = afterRest;
+  if (!isDeepStrictEqual(beforeOther, afterOther)) return false;
+  if (
+    beforeWf === null ||
+    typeof beforeWf !== "object" ||
+    afterWf === null ||
+    typeof afterWf !== "object"
+  ) {
+    return false;
+  }
+  for (const [key, value] of Object.entries(beforeWf)) {
+    if (!Object.hasOwn(afterWf, key) || !isDeepStrictEqual(afterWf[key], value))
+      return false;
+  }
+  for (const key of Object.keys(afterWf)) {
+    if (!Object.hasOwn(beforeWf, key) && !addedWorkflows.has(key)) return false;
+  }
+  return true;
+}
+
 function unexplainedChanges(
   before,
   after,
-  { repository, history, policy, wait, root },
+  { repository, history, policy, wait, root, addedWorkflows },
 ) {
   const problems = [];
-  if (!isDeepStrictEqual(before.rest, after.rest)) {
+  if (!restChangesAllowed(before.rest, after.rest, addedWorkflows)) {
     problems.push("lines outside dependencies changed");
   }
   const own = repository && `${repository.toLowerCase()}@`;
@@ -198,7 +223,7 @@ function main(args) {
   try {
     const {
       positionals: [beforeFile, afterFile, repository, history],
-      values: { official, wait, root },
+      values: { official, wait, root, "added-workflow": addedWorkflow },
     } = parseArgs({
       args,
       allowPositionals: true,
@@ -206,6 +231,7 @@ function main(args) {
         official: { type: "string" },
         wait: { type: "boolean" },
         root: { type: "string" },
+        "added-workflow": { type: "string", multiple: true },
       },
     });
     problems = unexplainedChanges(readLock(beforeFile), readLock(afterFile), {
@@ -214,6 +240,7 @@ function main(args) {
       policy: official && readPolicy(official),
       wait,
       root,
+      addedWorkflows: new Set(addedWorkflow ?? []),
     });
   } catch (error) {
     problems = [`the locks could not be compared: ${error.message}`];
