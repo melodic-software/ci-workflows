@@ -211,3 +211,206 @@ test("an update type that is not passed in counts as major", async () => {
     assert.equal(tier, "manual-review", name);
   }
 });
+
+const V3_POLICY = JSON.stringify({
+  schemaVersion: 3,
+  trustTiers: {
+    own: {
+      autoMergeUpdates: ["patch", "minor", "zero-minor"],
+      skipAiReview: true,
+      ecosystems: { npm: ["@melodic-software/*"] },
+    },
+    platform: {
+      autoMergeUpdates: ["patch", "minor", "zero-minor"],
+      skipAiReview: true,
+      ecosystems: {
+        npm: [
+          "@anthropic-ai/*",
+          "@modelcontextprotocol/*",
+          "@playwright/*",
+          "typescript",
+        ],
+      },
+    },
+    ecosystem: {
+      autoMergeUpdates: ["patch", "minor", "zero-minor"],
+      skipAiReview: true,
+      ecosystems: { npm: ["@biomejs/*"] },
+    },
+    community: {
+      autoMergeUpdates: [],
+      skipAiReview: false,
+    },
+  },
+  autoMerge: {
+    ecosystems: ["npm"],
+    reviewOnly: [entry("@microsoft/tui-test")],
+  },
+});
+
+const signedCommit = (message) => ({
+  sha: HEAD,
+  authorId: 49699333,
+  committerId: 19864447,
+  verified: true,
+  verificationReason: "valid",
+  message,
+});
+
+test("signed commit metadata classifies grouped Dependabot bumps without payload updateType", async () => {
+  const pr = {
+    authorLogin: "dependabot[bot]",
+    title: "chore(deps): bump the npm-platform group with 2 updates",
+    body: "",
+    headSha: HEAD,
+    headRef: "dependabot/npm_and_yarn/npm-platform-1234",
+  };
+  const platformGroup = signedCommit(
+    [
+      "chore(deps): bump the npm-platform group",
+      "",
+      "Updates `@modelcontextprotocol/sdk` from 1.32.2 to 1.32.3",
+      "Updates `typescript` from 7.0.2 to 7.1.2",
+      "",
+      "---",
+      "updated-dependencies:",
+      '- dependency-name: "@modelcontextprotocol/sdk"',
+      "  dependency-version: 1.32.3",
+      "  dependency-type: direct:production",
+      "  update-type: version-update:semver-patch",
+      "- dependency-name: typescript",
+      "  dependency-version: 7.1.2",
+      "  dependency-type: direct:development",
+      "  update-type: version-update:semver-minor",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [platformGroup] },
+    }),
+    "auto-merge-candidate",
+  );
+
+  const prodPlatformMinor = signedCommit(
+    [
+      "chore(deps): bump @modelcontextprotocol/sdk",
+      "",
+      "Updates `@modelcontextprotocol/sdk` from 1.32.2 to 1.33.0",
+      "",
+      "---",
+      "updated-dependencies:",
+      '- dependency-name: "@modelcontextprotocol/sdk"',
+      "  dependency-version: 1.33.0",
+      "  dependency-type: direct:production",
+      "  update-type: version-update:semver-minor",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [prodPlatformMinor] },
+    }),
+    "auto-merge-candidate",
+  );
+
+  const communityPatch = signedCommit(
+    [
+      "chore(deps): bump left-pad",
+      "",
+      "---",
+      "updated-dependencies:",
+      "- dependency-name: left-pad",
+      "  dependency-version: 1.3.1",
+      "  dependency-type: direct:development",
+      "  update-type: version-update:semver-patch",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [communityPatch] },
+    }),
+    "review-required",
+  );
+
+  const reviewOnlyPatch = signedCommit(
+    [
+      "chore(deps): bump @microsoft/tui-test",
+      "",
+      "---",
+      "updated-dependencies:",
+      '- dependency-name: "@microsoft/tui-test"',
+      "  dependency-version: 0.1.2",
+      "  dependency-type: direct:production",
+      "  update-type: version-update:semver-patch",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [reviewOnlyPatch] },
+    }),
+    "review-required",
+  );
+
+  const mixedMajorGroup = signedCommit(
+    [
+      "chore(deps): bump the npm-platform group",
+      "",
+      "---",
+      "updated-dependencies:",
+      '- dependency-name: "@anthropic-ai/claude-code"',
+      "  dependency-version: 2.1.353",
+      "  dependency-type: direct:development",
+      "  update-type: version-update:semver-patch",
+      "- dependency-name: typescript",
+      "  dependency-version: 8.0.0",
+      "  dependency-type: direct:development",
+      "  update-type: version-update:semver-major",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [mixedMajorGroup] },
+    }),
+    "manual-review",
+  );
+
+  const zeroToOneBump = signedCommit(
+    [
+      "chore(deps): bump @playwright/cli",
+      "",
+      "Updates `@playwright/cli` from 0.1.27 to 1.0.0",
+      "",
+      "---",
+      "updated-dependencies:",
+      '- dependency-name: "@playwright/cli"',
+      "  dependency-version: 1.0.0",
+      "  dependency-type: direct:development",
+      "  update-type: version-update:semver-minor",
+      "...",
+    ].join("\n"),
+  );
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr, commits: [zeroToOneBump] },
+    }),
+    "manual-review",
+  );
+
+  assert.equal(
+    await tierOf({
+      policy: V3_POLICY,
+      data: { pr: { ...pr, headRef: "" }, commits: [platformGroup] },
+    }),
+    "review-required",
+  );
+});
