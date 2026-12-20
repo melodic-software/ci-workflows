@@ -40,10 +40,62 @@ function stepQuotedText(
   return { chunk, endIndex: text.length - 1 };
 }
 
+interface ParamSplitState {
+  nestDepth: number;
+  angleDepth: number;
+  inDefaultValue: boolean;
+  current: string;
+}
+
+function isDefaultValueAssign(trimmed: string, index: number): boolean {
+  if (trimmed[index] !== "=") return false;
+  const next = trimmed[index + 1] ?? "";
+  if (next === "=" || next === ">") return false;
+  const prev = trimmed[index - 1] ?? "";
+  return !"=!<>&|+-*/%^".includes(prev);
+}
+
+function isDefaultValueGenericOpen(
+  trimmed: string,
+  openIndex: number,
+): boolean {
+  const prev = trimmed[openIndex - 1] ?? "";
+  if (!/[A-Za-z0-9_$]/u.test(prev)) return false;
+  let angle = 1;
+  let nest = 0;
+  for (let i = openIndex + 1; i < trimmed.length; i += 1) {
+    const ch = trimmed[i] ?? "";
+    if (ch === "'" || ch === '"' || ch === "`") {
+      i = stepQuotedText(trimmed, i, ch).endIndex;
+      continue;
+    }
+    if (ch === "=" && trimmed[i + 1] === ">") {
+      i += 1;
+      continue;
+    }
+    if (ch === "=" || ch === ";") return false;
+    if (OPEN_NEST.has(ch)) nest += 1;
+    else if (CLOSE_NEST.has(ch)) {
+      if (nest === 0) return false;
+      nest -= 1;
+    } else if (nest === 0 && ch === "<") angle += 1;
+    else if (nest === 0 && ch === ">") {
+      angle -= 1;
+      if (angle === 0) {
+        return trimmed
+          .slice(i + 1)
+          .trimStart()
+          .startsWith("(");
+      }
+    }
+  }
+  return false;
+}
+
 function stepParamTokenChar(
   trimmed: string,
   index: number,
-  state: { nestDepth: number; angleDepth: number; current: string },
+  state: ParamSplitState,
   parts: string[],
 ): number {
   const ch = trimmed[index] ?? "";
@@ -59,12 +111,22 @@ function stepParamTokenChar(
   if (OPEN_NEST.has(ch)) state.nestDepth += 1;
   else if (CLOSE_NEST.has(ch))
     state.nestDepth = Math.max(0, state.nestDepth - 1);
-  else if (ch === "<") state.angleDepth += 1;
-  else if (ch === ">" && state.angleDepth > 0) state.angleDepth -= 1;
-  else if (ch === "," && state.nestDepth === 0 && state.angleDepth === 0) {
-    if (state.current.trim() !== "") parts.push(state.current.trim());
-    state.current = "";
-    return index;
+  else if (state.nestDepth === 0) {
+    if (state.angleDepth === 0 && isDefaultValueAssign(trimmed, index)) {
+      state.inDefaultValue = true;
+    } else if (
+      ch === "<" &&
+      (!state.inDefaultValue || isDefaultValueGenericOpen(trimmed, index))
+    ) {
+      state.angleDepth += 1;
+    } else if (ch === ">" && state.angleDepth > 0) {
+      state.angleDepth -= 1;
+    } else if (ch === "," && state.angleDepth === 0) {
+      if (state.current.trim() !== "") parts.push(state.current.trim());
+      state.current = "";
+      state.inDefaultValue = false;
+      return index;
+    }
   }
   state.current += ch;
   return index;
@@ -72,7 +134,12 @@ function stepParamTokenChar(
 
 function splitTopLevelParams(trimmed: string): string[] {
   const parts: string[] = [];
-  const state = { nestDepth: 0, angleDepth: 0, current: "" };
+  const state: ParamSplitState = {
+    nestDepth: 0,
+    angleDepth: 0,
+    inDefaultValue: false,
+    current: "",
+  };
   for (let i = 0; i < trimmed.length; i += 1) {
     i = stepParamTokenChar(trimmed, i, state, parts);
   }
