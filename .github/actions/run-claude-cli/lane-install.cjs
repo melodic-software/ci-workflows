@@ -155,6 +155,59 @@ function signedManifestEntry(spawn, { dir, version, platform }) {
   return entry;
 }
 
+function resolveVerifiedBinary({
+  prefix,
+  version,
+  platform,
+  platformPackage,
+  entry,
+  cliPath,
+}) {
+  const binaryName =
+    typeof entry.binary === "string" && entry.binary.length > 0
+      ? entry.binary
+      : "claude";
+  if (!/^[A-Za-z0-9._-]+$/u.test(binaryName)) {
+    throw new LaneError(
+      `the signed ${version} manifest specifies an invalid ${platform} binary name`,
+    );
+  }
+  const platformDir = path.join(prefix, "node_modules", platformPackage);
+  const nativeCandidate = path.join(platformDir, binaryName);
+  if (fs.existsSync(nativeCandidate)) {
+    const platformRoot = fs.realpathSync(platformDir);
+    const nativeReal = fs.realpathSync(nativeCandidate);
+    if (!nativeReal.startsWith(`${platformRoot}${path.sep}`)) {
+      throw new LaneError(
+        `the ${platform} binary resolves outside ${platformPackage}`,
+      );
+    }
+    const checksum = sha256File(nativeReal);
+    process.stdout.write(
+      `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
+    );
+    if (checksum !== entry.checksum) {
+      throw new LaneError(
+        `the installed ${platform} binary does not match the signed ${version} manifest`,
+      );
+    }
+    fs.chmodSync(nativeReal, 0o755);
+    fs.mkdirSync(path.dirname(cliPath), { recursive: true });
+    fs.rmSync(cliPath, { force: true });
+    fs.symlinkSync(path.relative(path.dirname(cliPath), nativeReal), cliPath);
+    return;
+  }
+  const checksum = sha256File(fs.realpathSync(cliPath));
+  process.stdout.write(
+    `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
+  );
+  if (checksum !== entry.checksum) {
+    throw new LaneError(
+      `the installed ${platform} binary does not match the signed ${version} manifest`,
+    );
+  }
+}
+
 function install(
   env,
   { spawn = spawnSync, platform = `${process.platform}-${process.arch}` } = {},
@@ -179,12 +232,6 @@ function install(
   const platformPackage = `${CLI_PACKAGE}-${platform}`;
   const prefix = path.join(cwd, "cli");
   fs.mkdirSync(prefix, { recursive: true });
-  // npm 12 blocks dependency install scripts without a root allowScripts entry
-  // (https://docs.npmjs.com/cli/v12/commands/npm-approve-scripts).
-  fs.writeFileSync(
-    path.join(prefix, "package.json"),
-    `${JSON.stringify({ allowScripts: { [`${CLI_PACKAGE}@${version}`]: true } }, null, 2)}\n`,
-  );
   mustRun(
     spawn,
     `npm install ${CLI_PACKAGE}@${version}`,
@@ -192,6 +239,7 @@ function install(
     [
       "install",
       registry,
+      "--ignore-scripts",
       "--save-exact",
       "--no-audit",
       "--no-fund",
@@ -214,15 +262,14 @@ function install(
     platform,
   });
   const cliPath = path.join(prefix, "node_modules", ".bin", "claude");
-  const checksum = sha256File(fs.realpathSync(cliPath));
-  process.stdout.write(
-    `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
-  );
-  if (checksum !== entry.checksum) {
-    throw new LaneError(
-      `the installed ${platform} binary does not match the signed ${version} manifest`,
-    );
-  }
+  resolveVerifiedBinary({
+    prefix,
+    version,
+    platform,
+    platformPackage,
+    entry,
+    cliPath,
+  });
   const reported = mustRun(
     spawn,
     `${cliPath} --version`,

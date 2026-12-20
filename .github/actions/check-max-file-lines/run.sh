@@ -29,9 +29,15 @@ case "$subcommand" in
       exit 1
     fi
     mode="${MODE:-auto}"
+    has_base_ref=false
+    if [[ -n "${BASE_REF:-}" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}" >/dev/null; then
+      has_base_ref=true
+    fi
     case "$mode" in
       auto)
-        if [[ -f ".github/max-file-lines.json" ]]; then
+        if [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${BASE_REF}:.github/max-file-lines.json" 2>/dev/null; then
+          effective_mode="enforcing"
+        elif [[ -f ".github/max-file-lines.json" ]]; then
           effective_mode="enforcing"
         else
           effective_mode="advisory"
@@ -49,7 +55,7 @@ case "$subcommand" in
     if [[ -n "${REPO:-}" ]]; then
       args+=(--repo "$REPO")
     fi
-    if [[ -n "${BASE_REF:-}" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}" >/dev/null; then
+    if [[ "$has_base_ref" == "true" ]]; then
       args+=(--base-ref "origin/${BASE_REF}")
     fi
     if [[ "${STRICT_RATCHET:-false}" == "true" ]]; then

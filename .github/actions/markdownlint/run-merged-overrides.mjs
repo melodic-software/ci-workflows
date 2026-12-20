@@ -6,8 +6,12 @@ import { pathToFileURL } from "node:url";
 const ROOT_OPTIONS_FILES = [
   ".markdownlint-cli2.jsonc",
   ".markdownlint-cli2.yaml",
+];
+const DISALLOWED_DYNAMIC_CONFIGS = [
   ".markdownlint-cli2.cjs",
   ".markdownlint-cli2.mjs",
+  ".markdownlint.cjs",
+  ".markdownlint.mjs",
 ];
 
 function writeStdout(message) {
@@ -16,26 +20,6 @@ function writeStdout(message) {
 
 function writeStderr(message) {
   process.stderr.write(`${message}\n`);
-}
-
-function isJsonSafe(value) {
-  if (
-    value === null ||
-    typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
-  ) {
-    return true;
-  }
-  if (Array.isArray(value)) {
-    return value.every(isJsonSafe);
-  }
-  if (typeof value === "object") {
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return false;
-    return Object.values(value).every(isJsonSafe);
-  }
-  return false;
 }
 
 function makeVirtualRootFs(cwd, targetPath, mergedContent, synthesizeAccess) {
@@ -150,6 +134,15 @@ export async function runMergedOverrides({
     ? standardsOptions.overrides
     : [];
 
+  const disallowedConfig = DISALLOWED_DYNAMIC_CONFIGS.find((name) =>
+    fsNode.existsSync(path.join(cwd, name)),
+  );
+  if (disallowedConfig) {
+    throw new Error(
+      `markdownlint: refusing executable dynamic config ${disallowedConfig}; use declarative .jsonc or .yaml`,
+    );
+  }
+
   let customFs;
 
   if (standardsOverrides.length > 0) {
@@ -158,60 +151,23 @@ export async function runMergedOverrides({
     );
     if (rootName) {
       const rootConfigPath = path.resolve(cwd, rootName);
+      const raw = await fsNode.promises.readFile(rootConfigPath, "utf8");
+      const parsed =
+        rootName === ".markdownlint-cli2.jsonc"
+          ? jsoncParse(raw)
+          : yamlParse(raw);
       if (
-        rootName === ".markdownlint-cli2.jsonc" ||
-        rootName === ".markdownlint-cli2.yaml"
+        parsed &&
+        typeof parsed === "object" &&
+        Array.isArray(parsed.overrides)
       ) {
-        const raw = await fsNode.promises.readFile(rootConfigPath, "utf8");
-        const parsed =
-          rootName === ".markdownlint-cli2.jsonc"
-            ? jsoncParse(raw)
-            : yamlParse(raw);
-        if (
-          parsed &&
-          typeof parsed === "object" &&
-          Array.isArray(parsed.overrides)
-        ) {
-          // markdownlint-cli2 applies overrides first-match-wins, so repo overrides come first:
-          // https://github.com/DavidAnson/markdownlint-cli2#markdownlint-cli2jsonc
-          const mergedContent = JSON.stringify({
-            ...parsed,
-            overrides: [...parsed.overrides, ...standardsOverrides],
-          });
-          customFs = makeVirtualRootFs(
-            cwd,
-            rootConfigPath,
-            mergedContent,
-            false,
-          );
-        }
-      } else {
-        const mod = await import(pathToFileURL(rootConfigPath).href);
-        const rootOptions = mod?.default ?? mod;
-        if (
-          rootOptions &&
-          typeof rootOptions === "object" &&
-          Array.isArray(rootOptions.overrides)
-        ) {
-          if (!isJsonSafe(rootOptions)) {
-            logError(
-              `::warning::markdownlint: cannot merge standards overrides into root ${rootName} because it exports non-JSON values; falling back to default config loading`,
-            );
-          } else {
-            // markdownlint-cli2 probes .markdownlint-cli2.jsonc before .cjs/.mjs, scoping the merge to root:
-            // https://github.com/DavidAnson/markdownlint-cli2#configuration
-            const mergedContent = JSON.stringify({
-              ...rootOptions,
-              overrides: [...rootOptions.overrides, ...standardsOverrides],
-            });
-            customFs = makeVirtualRootFs(
-              cwd,
-              path.resolve(cwd, ".markdownlint-cli2.jsonc"),
-              mergedContent,
-              true,
-            );
-          }
-        }
+        // markdownlint-cli2 applies overrides first-match-wins, so repo overrides come first:
+        // https://github.com/DavidAnson/markdownlint-cli2#markdownlint-cli2jsonc
+        const mergedContent = JSON.stringify({
+          ...parsed,
+          overrides: [...parsed.overrides, ...standardsOverrides],
+        });
+        customFs = makeVirtualRootFs(cwd, rootConfigPath, mergedContent, false);
       }
     }
   }

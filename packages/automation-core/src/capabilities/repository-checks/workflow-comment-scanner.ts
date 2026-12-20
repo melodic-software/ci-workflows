@@ -17,7 +17,9 @@ const SYNC_MANAGED_MARKER =
 const SHA_PIN_COMMENT_RE =
   /@[0-9a-f]{40}\s+#\s*v?[0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9._-]+)?\s*$/u;
 const RUN_OR_SCRIPT_BLOCK_RE =
-  /^(?:-\s+)?(?:run|script)\s*:\s*[|>][-+]?\s*(?:#.*)?$/u;
+  /^(?:-\s+)?(?:run|script)\s*:\s*[|>](?:[1-9][-+]?|[-+]?[1-9]?)?(?:\s*(?:#.*)?)?$/u;
+const BLOCK_SCALAR_INDICATOR_RE =
+  /^[|>](?:[1-9][-+]?|[-+]?[1-9]?)?(?:\s*(?:#.*)?)?$/u;
 const HEREDOC_START_RE = /<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?/u;
 
 function normalizePath(filePath: string): string {
@@ -34,6 +36,35 @@ function isWorkflowOrAction(filePath: string): boolean {
 
 function indentOf(line: string): number {
   return line.length - line.trimStart().length;
+}
+
+function blockScalarIndent(line: string): number | null {
+  const indent = indentOf(line);
+  let keyIndent = indent;
+  let rest = line.slice(indent);
+  if (rest.length === 0 || rest.startsWith("#")) {
+    return null;
+  }
+  let hadSequenceItem = false;
+  while (true) {
+    const seqMatch = /^-\s+/u.exec(rest);
+    if (!seqMatch) break;
+    hadSequenceItem = true;
+    keyIndent += seqMatch[0].length;
+    rest = rest.slice(seqMatch[0].length);
+  }
+  if (hadSequenceItem && BLOCK_SCALAR_INDICATOR_RE.test(rest.trim())) {
+    return indent;
+  }
+  const colonIndex = rest.indexOf(":");
+  if (colonIndex <= 0) {
+    return null;
+  }
+  const afterColon = rest.slice(colonIndex + 1).trim();
+  if (!BLOCK_SCALAR_INDICATOR_RE.test(afterColon)) {
+    return null;
+  }
+  return keyIndent;
 }
 
 function hasDisallowedInlineComment(line: string): boolean {
@@ -163,21 +194,16 @@ export function evaluateWorkflowComments(
           normalized,
           lines,
           startIndex: i + 1,
-          blockIndent: indent,
+          blockIndent: blockScalarIndent(line) ?? indent,
           severity,
           findings,
         });
         i = nextIndex - 1;
         continue;
       }
-      if (
-        /^[|>][-+]?\s*(?:#.*)?$/u.test(
-          trimmed.slice(trimmed.indexOf(":") + 1).trim(),
-        )
-      ) {
-        if (trimmed.includes(":") && !trimmed.startsWith("#")) {
-          blockIndent = indent;
-        }
+      const nextBlockIndent = blockScalarIndent(line);
+      if (nextBlockIndent !== null) {
+        blockIndent = nextBlockIndent;
       }
       if (trimmed.startsWith("#") || hasDisallowedInlineComment(line)) {
         findings.push(

@@ -64,6 +64,7 @@ export {
   type StageValidationResult,
   type StickyVerdictReadResult,
   SYMLINK_MODE,
+  TRUSTED_AUTOMATION_BOT_LOGINS,
   toChangeRef,
   validateStagedEntries,
 } from "./shared/code-hosting/index.ts";
@@ -164,7 +165,10 @@ export {
   formatLifecycleEventJsonl,
   isValidTraceparent,
   OtlpEndpointError,
+  type OtlpLookupAddress,
+  type OtlpLookupFn,
   parseTraceparent,
+  resolveAndValidateOtlpEndpoint,
   sanitizeClosedToken,
   sanitizeCredentialName,
   sanitizeHarnessProblems,

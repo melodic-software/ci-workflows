@@ -14,6 +14,10 @@ cat >"$fake_bin/npx" <<'FAKE'
 #!/usr/bin/env bash
 printf '%s\n' "$@" >"$CAPTURE"
 pwd >"$CAPTURE.cwd"
+printf 'ignore_scripts=%s\nuserconfig=%s\nglobalconfig=%s\n' \
+  "${npm_config_ignore_scripts:-}" \
+  "${npm_config_userconfig:-}" \
+  "${npm_config_globalconfig:-}" >"$CAPTURE.env"
 exit "${FAKE_STATUS:-0}"
 FAKE
 chmod +x "$fake_bin/npx"
@@ -54,6 +58,10 @@ used="$(config_arguments)"
 [[ "$used" == "$standards_copy" ]] || fail "default: markdownlint-cli2 got --config $used"
 [[ "$out" == *"config $standards_copy"* ]] || fail "default: the log does not name the config used"
 grep -qx -F -- 'markdownlint-cli2@0.0.0' "$capture" || fail "default: the pinned version was not run"
+grep -qx -F -- '--ignore-scripts' "$capture" || fail "default: npx did not pass --ignore-scripts"
+grep -qx -F -- 'ignore_scripts=true' "$capture.env" || fail "default: npm_config_ignore_scripts was not forced true"
+usercfg="$(grep '^userconfig=' "$capture.env" | cut -d= -f2-)"
+[[ -n "$usercfg" && "$usercfg" != "$caller"* ]] || fail "default: npm_config_userconfig was not isolated ($usercfg)"
 grep -qx -F -- '!fixtures/**' "$capture" || fail "default: a glob was expanded or dropped"
 
 printf '{ "config": { "MD013": true } }\n' >"$caller/.markdownlint-cli2.jsonc"
@@ -110,6 +118,8 @@ STANDARDS_REF="$standards_ov_sha" run .markdownlint-cli2.jsonc
 [[ "$rc" -eq 0 ]] || fail "standards overrides with root config: exit $rc ($out)"
 grep -qx -F -- '--package=markdownlint-cli2@0.0.0' "$capture" ||
   fail "standards overrides with root config: did not pass --package=markdownlint-cli2@0.0.0"
+grep -qx -F -- '--ignore-scripts' "$capture" ||
+  fail "standards overrides with root config: did not pass --ignore-scripts"
 grep -qx -F -- "$action_directory/run-merged-overrides.mjs" "$capture" ||
   fail "standards overrides with root config: did not invoke run-merged-overrides.mjs"
 used="$(config_arguments)"
@@ -118,6 +128,25 @@ used="$(config_arguments)"
 grep -qx -F -- '!fixtures/**' "$capture" ||
   fail "standards overrides with root config: a glob was dropped"
 rm -- "$caller/.markdownlint-cli2.jsonc"
+
+printf 'export default { overrides: [] };\n' >"$caller/.markdownlint-cli2.mjs"
+STANDARDS_REF="$standards_ov_sha" run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 2 ]] || fail "dynamic mjs root config: exit $rc, want 2 ($out)"
+[[ ! -f "$capture" ]] || fail "dynamic mjs root config: npx ran despite executable JS config"
+rm -- "$caller/.markdownlint-cli2.mjs"
+
+mkdir -p -- "$caller/nested"
+printf 'module.exports = {};\n' >"$caller/nested/.markdownlint-cli2.cjs"
+STANDARDS_REF="$standards_ov_sha" run .markdownlint-cli2.jsonc
+[[ "$rc" -eq 2 ]] || fail "nested dynamic cjs config: exit $rc, want 2 ($out)"
+[[ ! -f "$capture" ]] || fail "nested dynamic cjs config: npx ran despite nested executable JS config"
+rm -r -- "$caller/nested"
+
+printf 'module.exports = {};\n' >"$caller/custom.cjs"
+run custom.cjs
+[[ "$rc" -eq 2 ]] || fail "explicit cjs config: exit $rc, want 2 ($out)"
+[[ ! -f "$capture" ]] || fail "explicit cjs config: npx ran despite explicit .cjs config"
+rm -- "$caller/custom.cjs"
 
 if command -v node >/dev/null 2>&1; then
   node --test "$action_directory/run-merged-overrides.test.mjs" ||

@@ -52,8 +52,6 @@ if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
     local_overlay_state="${RUNNER_TEMP:-}/zizmor-local-overlay.path"
     if [[ -n "${RUNNER_TEMP:-}" && -f "$local_overlay_state" ]]; then
       local_overlay="$(<"$local_overlay_state")"
-    elif [[ -f .github/zizmor-local.yaml ]]; then
-      local_overlay=".github/zizmor-local.yaml"
     fi
   fi
   if [[ -z "$local_overlay" ]]; then

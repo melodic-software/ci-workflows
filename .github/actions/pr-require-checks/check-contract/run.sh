@@ -416,21 +416,7 @@ resolve_required_sections() {
       extracted="$(extract_template_sections <"$PR_TEMPLATE_PATH")" || return 1
     fi
   else
-    for candidate in \
-      .github/PULL_REQUEST_TEMPLATE.md \
-      .github/pull_request_template.md \
-      PULL_REQUEST_TEMPLATE.md \
-      pull_request_template.md \
-      docs/PULL_REQUEST_TEMPLATE.md \
-      docs/pull_request_template.md; do
-      if [[ -f "$candidate" && -r "$candidate" ]]; then
-        extracted="$(extract_template_sections <"$candidate")" || return 1
-        if [[ -n "$extracted" ]]; then
-          break
-        fi
-      fi
-    done
-    if [[ -z "$extracted" && -f "$pr_response" ]]; then
+    if [[ -f "$pr_response" ]]; then
       template_body="$(jq -r '
         (.data.repository.pullRequestTemplates // [])
         | map(select(type == "object" and (.body | type) == "string" and ((.body | gsub("[ \t\r\n]+"; "")) != "")))
@@ -440,6 +426,22 @@ resolve_required_sections() {
       if [[ -n "$template_body" ]]; then
         extracted="$(printf '%s\n' "$template_body" | extract_template_sections)" || return 1
       fi
+    fi
+    if [[ -z "$extracted" ]]; then
+      for candidate in \
+        .github/PULL_REQUEST_TEMPLATE.md \
+        .github/pull_request_template.md \
+        PULL_REQUEST_TEMPLATE.md \
+        pull_request_template.md \
+        docs/PULL_REQUEST_TEMPLATE.md \
+        docs/pull_request_template.md; do
+        if [[ -f "$candidate" && -r "$candidate" ]]; then
+          extracted="$(extract_template_sections <"$candidate")" || return 1
+          if [[ -n "$extracted" ]]; then
+            break
+          fi
+        fi
+      done
     fi
   fi
   if [[ -n "$extracted" ]]; then

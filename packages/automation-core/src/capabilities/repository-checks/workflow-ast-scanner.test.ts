@@ -490,3 +490,77 @@ test("zero-workflow-comments skips standards sync-managed caller workflows while
   assert.equal(findings.length, 1);
   assert.equal(findings[0]?.rule, "zero-workflow-comments");
 });
+
+test("evaluateActionShaPins and evaluateWorkflowComments do not skip sibling step keys after - if: >- block scalars", () => {
+  const yaml = [
+    "name: Block Scalar Bypass",
+    "jobs:",
+    "  build:",
+    "    runs-on: ubuntu-24.04",
+    "    timeout-minutes: 5",
+    "    steps:",
+    "      - if: >-",
+    "          github.ref == 'refs/heads/main'",
+    "        uses: evil/action@v1",
+    "        # smuggled comment after sequence block scalar",
+    "      -   if: |-",
+    "            github.event_name == 'push'",
+    "          uses: another-evil/action@main",
+  ].join("\n");
+
+  const pinFindings = evaluateActionShaPins(
+    [{ path: ".github/workflows/seq-bypass.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    pinFindings.map((f) => ({ name: f.name, line: f.line })),
+    [
+      { name: "evil/action@v1", line: 9 },
+      { name: "another-evil/action@main", line: 13 },
+    ],
+  );
+
+  const commentFindings = evaluateWorkflowComments(
+    [{ path: ".github/workflows/seq-bypass.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    commentFindings.map((f) => f.line),
+    [10],
+  );
+});
+
+test("evaluateActionShaPins flags unpinned external workflows, mutable docker:// tags, and missing @ref", () => {
+  const yaml = [
+    "name: Pin Gaps",
+    "jobs:",
+    "  first-party-reusable:",
+    "    uses: melodic-software/ci-workflows/.github/workflows/run-checks.yml@main",
+    "  external-reusable-unpinned:",
+    "    uses: evil-org/repo/.github/workflows/pwn.yml@main",
+    "  external-reusable-pinned:",
+    "    uses: third-party/repo/.github/workflows/ok.yml@0123456789abcdef0123456789abcdef01234567",
+    "  build:",
+    "    runs-on: ubuntu-24.04",
+    "    timeout-minutes: 5",
+    "    steps:",
+    "      - uses: docker://alpine:latest",
+    "      - uses: docker://ghcr.io/evil/image:v1",
+    "      - uses: docker://alpine@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "      - uses: evil/no-ref-action",
+  ].join("\n");
+
+  const findings = evaluateActionShaPins(
+    [{ path: ".github/workflows/pin-gaps.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ name: f.name, line: f.line })),
+    [
+      { name: "evil-org/repo/.github/workflows/pwn.yml@main", line: 6 },
+      { name: "docker://alpine:latest", line: 13 },
+      { name: "docker://ghcr.io/evil/image:v1", line: 14 },
+      { name: "evil/no-ref-action", line: 16 },
+    ],
+  );
+});

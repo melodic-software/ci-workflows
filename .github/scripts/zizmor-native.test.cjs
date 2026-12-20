@@ -427,6 +427,24 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
       fs.readFileSync(resolvedPrAdded.outputs.config, "utf8"),
       /tampered\.yml:999/u,
     );
+
+    const directTmp = path.join(root, "direct-tmp");
+    fs.mkdirSync(directTmp, { recursive: true });
+    const resolvedDirect = runStep(
+      { run: `bash "${resolveEffectiveScriptPath}"` },
+      {
+        RUNNER_TEMP: directTmp,
+        CALLER_CONFIG: foundPrAdded.outputs.file,
+        STANDARDS_CHECKOUT: standardsCheckout,
+      },
+      prAddedWs,
+    );
+    assert.equal(resolvedDirect.status, 0, resolvedDirect.log);
+    assert.equal(resolvedDirect.outputs.config, foundPrAdded.outputs.file);
+    assert.doesNotMatch(
+      fs.readFileSync(resolvedDirect.outputs.config, "utf8"),
+      /tampered\.yml:999/u,
+    );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

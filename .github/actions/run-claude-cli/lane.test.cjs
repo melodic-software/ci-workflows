@@ -3219,6 +3219,7 @@ function installWorld(options = {}) {
   const {
     input = "2.1.400",
     installed = NATIVE,
+    platformBinary,
     manifest = (version) => ({
       version,
       platforms: {
@@ -3264,6 +3265,18 @@ function installWorld(options = {}) {
         fs.writeFileSync(
           path.join(pkg, "package.json"),
           JSON.stringify({ version }),
+        );
+      }
+      if (platformBinary !== undefined) {
+        fs.writeFileSync(
+          path.join(
+            modules,
+            "@anthropic-ai",
+            "claude-code-linux-x64",
+            "claude",
+          ),
+          platformBinary,
+          { mode: 0o644 },
         );
       }
       const bin = path.join(modules, "@anthropic-ai", "claude-code", "bin");
@@ -3323,7 +3336,7 @@ test("install verifies both packages and the signed binary, then writes the outp
   const installArgs = npm[2].args;
   assert.ok(installArgs.includes("--save-exact"));
   assert.ok(!installArgs.includes("--no-save"));
-  assert.ok(!installArgs.includes("--ignore-scripts"));
+  assert.ok(installArgs.includes("--ignore-scripts"));
   const audit = npm[3].args;
   assert.deepEqual(audit.slice(0, 2), ["audit", "signatures"]);
   assert.equal(
@@ -3343,12 +3356,11 @@ test("install verifies both packages and the signed binary, then writes the outp
     SIGNING_KEY_FINGERPRINT,
     "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE",
   );
-  assert.deepEqual(
-    JSON.parse(
-      fs.readFileSync(path.join(world.dir, "cli", "package.json"), "utf8"),
-    ),
-    { allowScripts: { "@anthropic-ai/claude-code@2.1.400": true } },
-  );
+  const pkgJsonPath = path.join(world.dir, "cli", "package.json");
+  if (fs.existsSync(pkgJsonPath)) {
+    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+    assert.equal("allowScripts" in pkgJson, false);
+  }
   const cliPath = path.join(world.dir, "cli", "node_modules", ".bin", "claude");
   assert.deepEqual(world.calls.at(-1), {
     command: cliPath,
@@ -3484,6 +3496,50 @@ for (const [name, options, pattern] of [
     assert.equal(fs.existsSync(world.output), false);
   });
 }
+
+test("install links and executes the verified platform binary under --ignore-scripts without running postinstall", () => {
+  const world = installWorld({
+    installed: "#!/bin/sh\nexit 1\n",
+    platformBinary: NATIVE,
+  });
+  world.run();
+  const npmInstall = world.calls.find(
+    (c) => c.command === "npm" && c.args[0] === "install",
+  );
+  assert.ok(npmInstall.args.includes("--ignore-scripts"));
+  const cliPath = path.join(world.dir, "cli", "node_modules", ".bin", "claude");
+  assert.equal(
+    fs.realpathSync(cliPath),
+    fs.realpathSync(
+      path.join(
+        world.dir,
+        "cli",
+        "node_modules",
+        "@anthropic-ai",
+        "claude-code-linux-x64",
+        "claude",
+      ),
+    ),
+  );
+  assert.equal(fs.statSync(fs.realpathSync(cliPath)).mode & 0o111, 0o111);
+});
+
+test("install refuses a tampered platform binary before executing --version", () => {
+  const world = installWorld({
+    installed: NATIVE,
+    platformBinary: "tampered-native\n",
+  });
+  assert.throws(
+    world.run,
+    (error) =>
+      error instanceof LaneError &&
+      /does not match the signed 2\.1\.400 manifest/u.test(error.message),
+  );
+  assert.equal(
+    world.calls.some((c) => c.command.endsWith("/.bin/claude")),
+    false,
+  );
+});
 
 const { usageWarning } = require("./lane.cjs");
 

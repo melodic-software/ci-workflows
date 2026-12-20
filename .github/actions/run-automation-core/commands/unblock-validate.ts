@@ -9,6 +9,7 @@ import {
   type AnnotatedReviewThread,
   evaluateAutoResolvableThreads,
   sanitizeMultilineText,
+  TRUSTED_AUTOMATION_BOT_LOGINS,
   validateResolvedThreads,
 } from "#automation-core";
 import { isExplicitTrue } from "./auto-merge-snapshot.ts";
@@ -17,6 +18,55 @@ import { readPayload } from "./shared.ts";
 
 const DEFAULT_THREAD_REPLY = "Resolved by automation unblock";
 const MAX_THREAD_REPLY_CHARS = 2000;
+const TRUSTED_UNBLOCK_MARKER_BOTS = new Set(
+  TRUSTED_AUTOMATION_BOT_LOGINS.map((login) => login.toLowerCase()),
+);
+
+export function extractTrustedUnblockCommentBodies(
+  raw: unknown,
+): readonly string[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const bodies: string[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object") {
+      continue;
+    }
+    const record = entry as {
+      readonly body?: unknown;
+      readonly authorLogin?: unknown;
+      readonly authorIsBot?: unknown;
+      readonly authorType?: unknown;
+      readonly user?: { readonly login?: unknown; readonly type?: unknown };
+    };
+    if (record.authorIsBot === false) {
+      continue;
+    }
+    if (
+      record.authorType !== undefined &&
+      String(record.authorType) !== "Bot"
+    ) {
+      continue;
+    }
+    if (
+      record.user &&
+      typeof record.user === "object" &&
+      record.user.type !== undefined &&
+      String(record.user.type) !== "Bot"
+    ) {
+      continue;
+    }
+    const login = String(record.authorLogin ?? record.user?.login ?? "")
+      .trim()
+      .toLowerCase();
+    if (!TRUSTED_UNBLOCK_MARKER_BOTS.has(login)) {
+      continue;
+    }
+    bodies.push(String(record.body ?? ""));
+  }
+  return bodies;
+}
 
 export function toStringArray(raw: unknown): readonly string[] {
   if (!Array.isArray(raw)) return [];
