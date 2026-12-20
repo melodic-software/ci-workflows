@@ -1,0 +1,40 @@
+name: PR Automerge Version Bump
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label selected by the caller.
+        type: string
+        required: true
+      pr-number:
+        description: Pull request number of the version-bump PR to arm once AI review passes.
+        type: string
+        required: true
+      app-slug:
+        description: GitHub App slug that authored the version-bump PR.
+        type: string
+        required: true
+    secrets:
+      APP_TOKEN:
+        description: Optional GitHub App installation token with pull-requests and contents write.
+        required: false
+
+permissions: {}
+
+jobs:
+  enable-auto-merge:
+    name: Enable Auto Merge
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: read
+      pull-requests: write
+    steps:
+      - name: Arm auto-merge after clean AI review
+        uses: $/.github/actions/bump-versions
+        with:
+          command: arm
+          token: ${{ secrets.APP_TOKEN || github.token }}
+          options-json: ${{ format('{{"pr-number":{0},"app-slug":{1}}}', toJSON(inputs.pr-number), toJSON(inputs.app-slug)) }}

@@ -1,0 +1,24 @@
+name: Check Tsc
+description: >-
+  Run `tsc --noEmit` against a TypeScript project config when present, using
+  installed local TypeScript or lockfile install without lifecycle scripts.
+
+inputs:
+  project:
+    description: Path to tsconfig.json relative to working-directory.
+    required: false
+    default: tsconfig.json
+  working-directory:
+    description: Working directory containing the TypeScript project.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Run TypeScript typecheck
+      shell: bash
+      env:
+        TSC_PROJECT: ${{ inputs.project }}
+        TSC_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

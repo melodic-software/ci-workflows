@@ -63,6 +63,7 @@ export interface ChecksRatchetsConfig {
   readonly maxWorkflowLines?: number;
   readonly requireJobTimeout?: RatchetMode;
   readonly requireShaPins?: RatchetMode;
+  readonly requireShaPinsStrict?: boolean;
   readonly banLegacyGithubJs?: RatchetMode;
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
@@ -166,6 +167,13 @@ export interface RunChecksConfig {
   readonly yamllintMode?: StaticAnalysisMode | undefined;
   readonly tombi?: boolean | undefined;
   readonly tombiMode?: StaticAnalysisMode | undefined;
+  readonly tsc?: boolean | undefined;
+  readonly pyright?: boolean | undefined;
+  readonly shfmt?: boolean | undefined;
+  readonly psscriptanalyzer?: boolean | undefined;
+  readonly dotnetFormat?: boolean | undefined;
+  readonly commentLintScope?: "diff" | "repo" | undefined;
+  readonly commentLintMaxFindings?: string | number | undefined;
 }
 
 export interface ChecksConfig {

@@ -5,8 +5,8 @@ if command -v golangci-lint >/dev/null 2>&1; then
   exit 0
 fi
 
-version="2.15.0"
-sha256="9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea"
+version="2.16.0"
+sha256="9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
 archive_name="golangci-lint-${version}-linux-amd64.tar.gz"
 member="golangci-lint-${version}-linux-amd64/golangci-lint"
 url="https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive_name}"

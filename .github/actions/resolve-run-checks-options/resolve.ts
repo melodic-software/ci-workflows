@@ -31,10 +31,19 @@ const STATIC_ANALYSIS_TOOLS = [
   "tombi",
 ] as const;
 
+export const OPTIONAL_REPO_CODE_CHECKS = [
+  "tsc",
+  "pyright",
+  "shfmt",
+  "psscriptanalyzer",
+  "dotnet-format",
+] as const;
+
 export const REPO_CODE_CHECKS: readonly string[] = [
   "markdown",
   "lychee-offline",
   ...STATIC_ANALYSIS_TOOLS.filter((tool) => tool !== "osv-scanner"),
+  ...OPTIONAL_REPO_CODE_CHECKS,
 ];
 
 export const STANDARDS_READING_CHECKS = [
@@ -109,11 +118,79 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "shell-extra-exclude-codes": "",
   "machine-specific-paths-exclude": "",
   "comment-hygiene-exclude": "",
+  "comment-lint-scope": "diff",
+  "comment-lint-max-findings": "",
   "lychee-offline-exclude": "",
   "check-jsonschema-files": "",
   "check-jsonschema-builtin-schema": "",
   traceparent: "",
 };
+
+const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
+const SKIP_SCAN_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".work",
+  "dist",
+  "bin",
+  "obj",
+]);
+
+function hasMatchingFile(
+  dir: string,
+  predicate: (fileName: string) => boolean,
+  maxDepth: number,
+): boolean {
+  if (maxDepth < 0 || !fs.existsSync(dir)) return false;
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return false;
+  }
+  for (const entry of entries) {
+    if (entry.isFile() && predicate(entry.name)) return true;
+  }
+  if (maxDepth === 0) return false;
+  for (const entry of entries) {
+    if (!entry.isDirectory() || SKIP_SCAN_DIRS.has(entry.name)) continue;
+    if (hasMatchingFile(path.join(dir, entry.name), predicate, maxDepth - 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
+  switch (key) {
+    case "tsc":
+      return fs.existsSync(path.join(rootDir, "tsconfig.json"));
+    case "pyright":
+      return fs.existsSync(path.join(rootDir, "pyrightconfig.json"));
+    case "shfmt":
+      return hasMatchingFile(
+        rootDir,
+        (name) => name.endsWith(".sh") || name.endsWith(".bash"),
+        3,
+      );
+    case "psscriptanalyzer":
+      return fs.existsSync(path.join(rootDir, "PSScriptAnalyzerSettings.psd1"));
+    case "dotnet-format":
+      return (
+        fs.existsSync(path.join(rootDir, "global.json")) &&
+        hasMatchingFile(
+          rootDir,
+          (name) =>
+            name.endsWith(".sln") ||
+            name.endsWith(".slnx") ||
+            name.endsWith(".csproj"),
+          2,
+        )
+      );
+    default:
+      return false;
+  }
+}
 
 const TOOL_MAP_ALIASES: Readonly<Record<string, string>> = {
   "golangci-lint": "golangci",
@@ -178,6 +255,27 @@ function coerceMode(value: unknown, label: string): CheckMode {
 function coerceString(value: unknown, label: string): string {
   if (typeof value === "string") return value;
   throw new Error(`${label} must be a string`);
+}
+
+function coerceCommentLintScope(value: unknown, label: string): string {
+  if (
+    typeof value === "string" &&
+    VALID_COMMENT_LINT_SCOPES.has(value.trim())
+  ) {
+    return value.trim();
+  }
+  throw new Error(`${label} must be diff or repo`);
+}
+
+function coerceCommentLintMaxFindings(value: unknown, label: string): string {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
+    return String(value);
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "" || /^\d+$/u.test(trimmed)) return trimmed;
+  }
+  throw new Error(`${label} must be a non-negative integer or empty string`);
 }
 
 function coerceGlobList(
@@ -459,6 +557,16 @@ export function resolveRunChecksOptions(
     outputs[key] = resolved ? "true" : "false";
   }
 
+  for (const key of OPTIONAL_REPO_CODE_CHECKS) {
+    const resolved =
+      Object.hasOwn(layers.options, key) ||
+      Object.hasOwn(layers.automation, key)
+        ? resolveBooleanOption(key, false, layers)
+        : detectOptionalRepoCodeCheck(rootDir, key);
+    booleans[key] = resolved;
+    outputs[key] = resolved ? "true" : "false";
+  }
+
   const modes: Record<string, CheckMode> = {};
   for (const key of MODE_KEYS) {
     const resolved = resolveModeOption(key, layers);
@@ -468,6 +576,31 @@ export function resolveRunChecksOptions(
 
   for (const [key, defaultValue] of Object.entries(STRING_DEFAULTS)) {
     if (key === "markdown-extra-globs") continue;
+    if (key === "comment-lint-scope") {
+      outputs[key] = Object.hasOwn(layers.options, key)
+        ? coerceCommentLintScope(layers.options[key], `options-json "${key}"`)
+        : Object.hasOwn(layers.automation, key)
+          ? coerceCommentLintScope(
+              layers.automation[key],
+              `automation.json "${key}"`,
+            )
+          : defaultValue;
+      continue;
+    }
+    if (key === "comment-lint-max-findings") {
+      outputs[key] = Object.hasOwn(layers.options, key)
+        ? coerceCommentLintMaxFindings(
+            layers.options[key],
+            `options-json "${key}"`,
+          )
+        : Object.hasOwn(layers.automation, key)
+          ? coerceCommentLintMaxFindings(
+              layers.automation[key],
+              `automation.json "${key}"`,
+            )
+          : defaultValue;
+      continue;
+    }
     outputs[key] = resolveStringOption(key, defaultValue, layers);
   }
 

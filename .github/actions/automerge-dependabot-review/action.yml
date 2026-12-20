@@ -1,0 +1,49 @@
+name: Automerge Dependabot Review
+description: >-
+  Re-evaluates an open Dependabot pull request after AI review completes
+  (workflow_run, issue_comment, or explicit pr-number) and arms squash
+  auto-merge or squash-merges directly when the review verdict is clean on
+  the verified head SHA.
+
+inputs:
+  pr-number:
+    description: Optional pull request number to evaluate directly.
+    required: false
+    default: ""
+  publisher-allowlist:
+    description: >-
+      Optional JSON array of GitHub Actions publisher globs to narrow auto-merge.
+      Empty reads standards policy.json trustTiers directly as SSOT.
+    required: false
+    default: ""
+  package-auto-merge:
+    description: "`true` to also arm npm, pip, uv, NuGet, dotnet-sdk, gomod and Docker bumps."
+    required: true
+  review-only-dependencies:
+    description: JSON array of package names gated on AI review.
+    required: true
+  standards-ref:
+    description: >-
+      Branch or full commit SHA of melodic-software/standards whose
+      dependabot policy applies, read only when the base commit's
+      docs/conventions/source-control.yaml names melodic-software/standards.
+    required: false
+    default: main
+
+runs:
+  using: composite
+  steps:
+    - name: Gate and arm auto-merge after AI review
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        PUBLISHER_ALLOWLIST: ${{ inputs.publisher-allowlist }}
+        PACKAGE_AUTO_MERGE: ${{ inputs.package-auto-merge }}
+        REVIEW_ONLY_DEPENDENCIES: ${{ inputs.review-only-dependencies }}
+        STANDARDS_REF: ${{ inputs.standards-ref }}
+      with:
+        script: |
+          const path = require("node:path");
+          const { runReviewEvent } = require(path.join(process.env.ACTION_PATH, "..", "automerge-dependabot", "gate.cjs"));
+          await runReviewEvent({ github, context, core, env: process.env });

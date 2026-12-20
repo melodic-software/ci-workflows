@@ -182,9 +182,13 @@ function collectMonotonicEvaluationPairs(
         : null,
     ],
     [
-      evaluateActionShaPins(files, ratchets.requireShaPins),
+      evaluateActionShaPins(files, ratchets.requireShaPins, {
+        strict: ratchets.requireShaPinsStrict,
+      }),
       baseFiles
-        ? evaluateActionShaPins(baseFiles, ratchets.requireShaPins)
+        ? evaluateActionShaPins(baseFiles, ratchets.requireShaPins, {
+            strict: ratchets.requireShaPinsStrict,
+          })
         : null,
     ],
     [

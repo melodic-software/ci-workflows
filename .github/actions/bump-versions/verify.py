@@ -120,6 +120,7 @@ class Verifier:
         self.manifest: dict[str, Any] | None = None
         self.downloads: dict[str, Path] = {}
         self.assets: dict[str, Path] = {}
+        self.crypto_verified: bool = False
 
     def download_asset(self, asset: str) -> Path:
         """Each asset fetched once per bump, so every check reads the same bytes."""
@@ -157,6 +158,9 @@ class Verifier:
         spec = self.verify.get("checksums")
         if not spec:
             raise BumpError("a digest names an asset but verify.checksums is not set")
+        algo = str(spec.get("algo", "sha256"))
+        if algo not in HEX:
+            raise BumpError(f"verify.checksums algo {algo!r} is unsupported")
         path = self.download_asset(policy_mod.fill(spec["asset"], self.release.version))
         gpg = self.verify.get("signature", {}).get("gpg")
         if gpg:
@@ -167,7 +171,16 @@ class Verifier:
         else:
             text = decoded_text(path.read_bytes())
             self.notes.append(f"sums from the release's {path.name}")
-        self.sums = parse_sums(text)
+        parsed = parse_sums(text)
+        expected_len = HEX[algo]
+        if not any(
+            len(digest) == expected_len
+            for digests in parsed.values()
+            for digest in digests
+        ):
+            raise BumpError(f"{path.name} contains no valid {algo} checksums")
+        self.sums = parsed
+        self.crypto_verified = True
         return self.sums
 
     def gpg_verified(self, signed: Path, gpg: dict[str, str]) -> str:
@@ -227,6 +240,45 @@ class Verifier:
             self.notes.append(f"digests fetched under the CA embedded in {script}")
         return self.cacert
 
+    def _digest_url(
+        self, spec: dict[str, Any], version: str, path: str, algo: str
+    ) -> str:
+        body = runtime.fetch(
+            policy_mod.fill(spec["url"], version, path),
+            self.work / "digest",
+            self.ca(),
+        )
+        value = (body.read_text(encoding="utf-8").split() or [""])[0].lower()
+        if not re.fullmatch(rf"[0-9a-f]{{{HEX[algo]}}}", value):
+            raise BumpError(f"{spec['url']} served no {algo}")
+        return value
+
+    def _digest_download(
+        self, spec: dict[str, Any], version: str, path: str, algo: str
+    ) -> str:
+        archive = self.download(policy_mod.fill(spec["download"], version, path))
+        if "member" in spec:
+            return zip_member_digest(
+                archive, policy_mod.fill(spec["member"], version), algo
+            )
+        return file_digest(archive, algo)
+
+    def _digest_oci(self, spec: dict[str, Any], version: str) -> str:
+        found = oci_digest(
+            spec["oci"], policy_mod.fill(spec.get("tag", "{version}"), version)
+        )
+        if not found:
+            raise BumpError(f"{spec['oci']} has no tag for {version}")
+        return found
+
+    def _digest_manifest(self, spec: dict[str, Any]) -> str:
+        value = self.manifest_value(spec["manifest"])
+        if "pattern" not in spec or not re.fullmatch(spec["pattern"], value):
+            raise BumpError(
+                f"manifest value at {spec['manifest']} fails its required pattern"
+            )
+        return value
+
     def digest(self, spec: dict[str, Any], version: str, path: str = "") -> str:
         algo = spec.get("algo", "sha256")
         if "asset" in spec:
@@ -234,42 +286,24 @@ class Verifier:
                 self.checksums(), policy_mod.fill(spec["asset"], version, path), algo
             )
         elif "url" in spec:
-            body = runtime.fetch(
-                policy_mod.fill(spec["url"], version, path),
-                self.work / "digest",
-                self.ca(),
-            )
-            value = (body.read_text(encoding="utf-8").split() or [""])[0].lower()
-            if not re.fullmatch(rf"[0-9a-f]{{{HEX[algo]}}}", value):
-                raise BumpError(f"{spec['url']} served no {algo}")
+            value = self._digest_url(spec, version, path, algo)
         elif "download" in spec:
-            archive = self.download(policy_mod.fill(spec["download"], version, path))
-            if "member" in spec:
-                value = zip_member_digest(
-                    archive, policy_mod.fill(spec["member"], version), algo
-                )
-            else:
-                value = file_digest(archive, algo)
+            value = self._digest_download(spec, version, path, algo)
         elif "assetFile" in spec:
             asset = self.download_asset(
                 policy_mod.fill(spec["assetFile"], version, path)
             )
             value = file_digest(asset, algo)
         elif "oci" in spec:
-            found = oci_digest(
-                spec["oci"], policy_mod.fill(spec.get("tag", "{version}"), version)
-            )
-            if not found:
-                raise BumpError(f"{spec['oci']} has no tag for {version}")
-            value = found
+            value = self._digest_oci(spec, version)
         elif "manifest" in spec:
-            value = self.manifest_value(spec["manifest"])
-            if "pattern" not in spec or not re.fullmatch(spec["pattern"], value):
-                raise BumpError(
-                    f"manifest value at {spec['manifest']} fails its required pattern"
-                )
+            value = self._digest_manifest(spec)
         else:
             raise BumpError("a digest names no asset, url, download, oci or manifest")
+        if "unverified" not in self.verify and any(
+            k in spec for k in ("asset", "url", "oci", "manifest")
+        ):
+            self.crypto_verified = True
         return apply_case(value, spec.get("case"))
 
     def manifest_value(self, path: str) -> str:
@@ -296,6 +330,8 @@ class Verifier:
 
     def publisher(self) -> None:
         """Run the checks not derived from the release's own download."""
+        if "checksums" in self.verify:
+            self.checksums()
         if "authenticode" in self.verify:
             self.authenticode(self.verify["authenticode"])
         if "attestation" in self.verify:
@@ -329,6 +365,7 @@ class Verifier:
         if file_digest(file, "sha256") != lookup_sum(self.checksums(), name, "sha256"):
             raise BumpError(f"{name} does not match the release checksums")
         self.notes.append(f"Authenticode signer checked: {spec['subject']}")
+        self.crypto_verified = True
 
     def attestation(self, spec: dict[str, Any]) -> None:
         common = [
@@ -352,6 +389,7 @@ class Verifier:
         self.notes.append(
             f"{len(subjects)} subjects attested by {spec['signerWorkflow']}"
         )
+        self.crypto_verified = True
 
     def registry(self) -> None:
         """Check and record the registry's own integrity data for the chosen version."""
@@ -359,6 +397,10 @@ class Verifier:
         kind = sources.source_type(source)
         if kind.verify is not None:
             self.notes.append(kind.verify(self, source, self.release))
+            self.crypto_verified = True
+
+    def is_cryptographically_verified(self) -> bool:
+        return self.crypto_verified and "unverified" not in self.verify
 
     def verification(self) -> str:
         if "note" in self.verify:

@@ -42,6 +42,11 @@ const BOOLEAN_KEYS = new Set([
   "hadolint",
   "yamllint",
   "tombi",
+  "tsc",
+  "pyright",
+  "shfmt",
+  "psscriptanalyzer",
+  "dotnetFormat",
 ]);
 
 const MODE_KEYS = new Set([
@@ -67,6 +72,8 @@ const STRING_KEYS = new Set([
   "lycheeOfflineExclude",
   "checkJsonschemaFiles",
   "checkJsonschemaBuiltinSchema",
+  "commentLintScope",
+  "commentLintMaxFindings",
 ]);
 
 const STRING_OR_ARRAY_KEYS = new Set([
@@ -140,8 +147,27 @@ export function parseRunChecksConfig(
       continue;
     }
     if (STRING_KEYS.has(key)) {
-      if (typeof value === "string") {
-        out[key] = value;
+      if (
+        key === "commentLintMaxFindings" &&
+        typeof value === "number" &&
+        Number.isInteger(value) &&
+        value >= 0
+      ) {
+        out[key] = String(value);
+      } else if (typeof value === "string") {
+        if (
+          key === "commentLintScope" &&
+          value !== "diff" &&
+          value !== "repo"
+        ) {
+          rejections.push({
+            path: fieldPath,
+            message: 'Expected "diff" or "repo"',
+            code: "invalid-enum",
+          });
+        } else {
+          out[key] = value;
+        }
       } else {
         rejections.push({
           path: fieldPath,

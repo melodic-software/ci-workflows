@@ -95,6 +95,17 @@ export function stageWorkflowPayload(kind, env = process.env) {
         ? { yamlfmt: env.YAMLFMT || "skipped" }
         : {}),
       ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
+      ...(env.TSC !== undefined ? { tsc: env.TSC || "skipped" } : {}),
+      ...(env.PYRIGHT !== undefined
+        ? { pyright: env.PYRIGHT || "skipped" }
+        : {}),
+      ...(env.SHFMT !== undefined ? { shfmt: env.SHFMT || "skipped" } : {}),
+      ...(env.PSSCRIPTANALYZER !== undefined
+        ? { psscriptanalyzer: env.PSSCRIPTANALYZER || "skipped" }
+        : {}),
+      ...(env.DOTNET_FORMAT !== undefined
+        ? { "dotnet-format": env.DOTNET_FORMAT || "skipped" }
+        : {}),
     };
     fs.writeFileSync(
       env.OUTCOME_PAYLOAD,

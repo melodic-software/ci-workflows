@@ -25,6 +25,7 @@ export interface PolicyRatchetConfigInput {
   readonly maxWorkflowLines?: number;
   readonly requireJobTimeout?: "off" | "warn" | "error";
   readonly requireShaPins?: "off" | "warn" | "error";
+  readonly requireShaPinsStrict?: boolean;
   readonly banLegacyGithubJs?: "off" | "warn" | "error";
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
 }
@@ -47,6 +48,7 @@ export interface ResolvedPolicyRatchetSettings {
   readonly maxWorkflowLines: number;
   readonly requireJobTimeout: "off" | "warn" | "error";
   readonly requireShaPins: "off" | "warn" | "error";
+  readonly requireShaPinsStrict: boolean;
   readonly banLegacyGithubJs: "off" | "warn" | "error";
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
@@ -91,6 +93,8 @@ export function resolvePolicyRatchetSettings(
       overrides?.requireJobTimeout ?? DEFAULT_RATCHETS.requireJobTimeout,
     requireShaPins:
       overrides?.requireShaPins ?? DEFAULT_RATCHETS.requireShaPins,
+    requireShaPinsStrict:
+      overrides?.requireShaPinsStrict ?? DEFAULT_RATCHETS.requireShaPinsStrict,
     banLegacyGithubJs:
       overrides?.banLegacyGithubJs ?? DEFAULT_RATCHETS.banLegacyGithubJs,
     contextBudgetsKb:

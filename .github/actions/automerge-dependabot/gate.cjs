@@ -7,11 +7,30 @@ const path = require("node:path");
 const DEPENDABOT_ID = 49699333;
 const WEB_FLOW_ID = 19864447;
 const ACTIONS_ECOSYSTEM = "github_actions";
-const PACKAGE_ECOSYSTEMS = new Set(["npm_and_yarn", "pip", "uv", "nuget"]);
+const PACKAGE_ECOSYSTEMS = new Set([
+  "npm_and_yarn",
+  "pip",
+  "uv",
+  "nuget",
+  "dotnet_sdk",
+  "dotnet-sdk",
+  "gomod",
+  "go_modules",
+  "docker",
+]);
 const UPDATE_TYPES = new Set([
   "version-update:semver-patch",
   "version-update:semver-minor",
 ]);
+const LANE_AUTHOR = "github-actions[bot]";
+const AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->";
+const AUTOMATION_VERDICT_META_RE =
+  /^<!-- automation-review-pull-request:v1 ([^\n]+) -->$/u;
+const PRE_AI_PROVENANCES = new Set([
+  "automation-off-deterministic",
+  "degraded-deterministic",
+]);
+const TRUST_TIER_ORDER = ["own", "platform", "ecosystem"];
 
 const globToRegExp = (glob) =>
   new RegExp(
@@ -28,6 +47,20 @@ function breaksBelowOne(update, own) {
   if (previous?.[1] !== "0") return false;
   const next = majorMinor(update?.newVersion);
   return next === null || next[1] !== "0" || (!own && next[2] !== previous[2]);
+}
+
+function classifyUpdateKind(update) {
+  if (update?.updateType === "version-update:semver-major") return "major";
+  if (!UPDATE_TYPES.has(update?.updateType)) return "";
+  const previous = majorMinor(update?.prevVersion);
+  const next = majorMinor(update?.newVersion);
+  if (previous?.[1] === "0") {
+    if (next === null || next[1] !== "0") return "major";
+    if (next[2] !== previous[2]) return "zero-minor";
+    return "patch";
+  }
+  if (update.updateType === "version-update:semver-minor") return "minor";
+  return "patch";
 }
 
 function metadataMismatch(pr, updates) {
@@ -103,6 +136,7 @@ function readStandardsPolicy(env) {
     };
   }
 }
+
 const DEFAULT_PUBLISHER_ALLOWLIST = ["actions/*", "github/*", "anthropics/*"];
 
 const isObject = (value) =>
@@ -110,6 +144,8 @@ const isObject = (value) =>
 const isGlobList = (value) =>
   Array.isArray(value) &&
   value.every((entry) => typeof entry === "string" && entry.length > 0);
+const isStringList = (value) =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
 const METADATA_ECOSYSTEM = {
   "github-actions": ACTIONS_ECOSYSTEM,
@@ -117,26 +153,128 @@ const METADATA_ECOSYSTEM = {
   pip: "pip",
   uv: "uv",
   nuget: "nuget",
+  "dotnet-sdk": "dotnet_sdk",
+  gomod: "gomod",
+  docker: "docker",
 };
+
+const POLICY_ECOSYSTEM_BY_METADATA = {
+  github_actions: "github-actions",
+  "github-actions": "github-actions",
+  npm_and_yarn: "npm",
+  npm: "npm",
+  pip: "pip",
+  uv: "uv",
+  nuget: "nuget",
+  dotnet_sdk: "dotnet-sdk",
+  "dotnet-sdk": "dotnet-sdk",
+  gomod: "gomod",
+  go_modules: "gomod",
+  docker: "docker",
+};
+
+function normalizePolicyEcosystem(ecosystem) {
+  return (
+    POLICY_ECOSYSTEM_BY_METADATA[String(ecosystem ?? "")] ??
+    String(ecosystem ?? "")
+  );
+}
+
+function isValidTrustTiers(trustTiers) {
+  if (!isObject(trustTiers)) return false;
+  for (const tierName of TRUST_TIER_ORDER) {
+    const tier = trustTiers[tierName];
+    if (
+      !isObject(tier) ||
+      !isStringList(tier.autoMergeUpdates) ||
+      typeof tier.majorGate !== "string" ||
+      !isObject(tier.ecosystems) ||
+      !Object.values(tier.ecosystems).every(isGlobList)
+    ) {
+      return false;
+    }
+  }
+  const community = trustTiers.community;
+  return (
+    isObject(community) &&
+    isStringList(community.autoMergeUpdates) &&
+    typeof community.majorGate === "string" &&
+    typeof community.nonMajorGate === "string"
+  );
+}
+
+function isEmptyOrLegacyDefaultAllowlist(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (trimmed === "") return true;
+  const parsed = parseJson(trimmed);
+  return JSON.stringify(parsed) === JSON.stringify(DEFAULT_PUBLISHER_ALLOWLIST);
+}
+
+function resolveReviewOnly(inputs, policyReviewOnly, repository) {
+  const callerReviewOnly = parseJson(inputs.reviewOnly);
+  if (!Array.isArray(callerReviewOnly)) return inputs.reviewOnly;
+  const scoped = policyReviewOnly
+    .filter(
+      (entry) => entry.repository.toLowerCase() === repository.toLowerCase(),
+    )
+    .map((entry) => entry.dependency);
+  return JSON.stringify([...new Set([...callerReviewOnly, ...scoped])]);
+}
 
 function resolvePolicyInputs(inputs, policyText, repository) {
   const policy = parseJson(policyText);
   const autoMerge = policy?.autoMerge;
-  const publishers = autoMerge?.publishers;
   const ecosystems = autoMerge?.ecosystems;
   const policyReviewOnly = autoMerge?.reviewOnly ?? [];
+  const validReviewOnly =
+    Array.isArray(policyReviewOnly) &&
+    policyReviewOnly.every(
+      (entry) =>
+        isObject(entry) &&
+        typeof entry.repository === "string" &&
+        typeof entry.dependency === "string",
+    );
+
+  if (isObject(policy?.trustTiers)) {
+    if (
+      !isValidTrustTiers(policy.trustTiers) ||
+      !isGlobList(ecosystems) ||
+      !validReviewOnly
+    ) {
+      return {
+        failure: `the standards ${STANDARDS_POLICY_PATH} is not a readable dependabot policy (trustTiers, autoMerge.ecosystems, reviewOnly)`,
+      };
+    }
+    const trustTiers = policy.trustTiers;
+    const actionGlobs = TRUST_TIER_ORDER.flatMap(
+      (tierName) => trustTiers[tierName].ecosystems["github-actions"] ?? [],
+    );
+    const ownGlobs = Object.values(trustTiers.own.ecosystems).flat();
+    const usePolicySsot = isEmptyOrLegacyDefaultAllowlist(
+      inputs.publisherAllowlist,
+    );
+    const resolved = {
+      ...inputs,
+      policyVersion: 3,
+      trustTiers,
+      ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
+      ownGlobs,
+      reviewOnly: resolveReviewOnly(inputs, policyReviewOnly, repository),
+      publisherAllowlistOverride: !usePolicySsot,
+      publisherAllowlist: usePolicySsot
+        ? JSON.stringify([...new Set(actionGlobs)])
+        : inputs.publisherAllowlist,
+    };
+    return { inputs: resolved };
+  }
+
+  const publishers = autoMerge?.publishers;
   const fastTrack = policy?.fastTrack ?? {};
   const tracks = [fastTrack["github-actions"] ?? [], fastTrack.own ?? []];
   if (
     !isObject(publishers) ||
     !isGlobList(ecosystems) ||
-    !Array.isArray(policyReviewOnly) ||
-    !policyReviewOnly.every(
-      (entry) =>
-        isObject(entry) &&
-        typeof entry.repository === "string" &&
-        typeof entry.dependency === "string",
-    ) ||
+    !validReviewOnly ||
     !isObject(fastTrack) ||
     !tracks.every(isGlobList)
   ) {
@@ -146,22 +284,12 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   }
   const resolved = {
     ...inputs,
-    ecosystems: ecosystems.map((name) => METADATA_ECOSYSTEM[name] ?? name),
+    policyVersion: 2,
+    ecosystems: ecosystems.map((name) => normalizePolicyEcosystem(name)),
     ownGlobs: tracks[1],
+    reviewOnly: resolveReviewOnly(inputs, policyReviewOnly, repository),
   };
-  const callerReviewOnly = parseJson(inputs.reviewOnly);
-  if (Array.isArray(callerReviewOnly)) {
-    const scoped = policyReviewOnly
-      .filter(
-        (entry) => entry.repository.toLowerCase() === repository.toLowerCase(),
-      )
-      .map((entry) => entry.dependency);
-    resolved.reviewOnly = JSON.stringify([
-      ...new Set([...callerReviewOnly, ...scoped]),
-    ]);
-  }
-  const input = parseJson(inputs.publisherAllowlist);
-  if (JSON.stringify(input) === JSON.stringify(DEFAULT_PUBLISHER_ALLOWLIST)) {
+  if (isEmptyOrLegacyDefaultAllowlist(inputs.publisherAllowlist)) {
     const auto = Object.keys(publishers).filter(
       (publisher) => publishers[publisher]?.tier === "auto",
     );
@@ -172,7 +300,147 @@ function resolvePolicyInputs(inputs, policyText, repository) {
   return { inputs: resolved };
 }
 
-async function gateFailure({ pr, updates, listCommits, inputs }) {
+function parseAutomationVerdictMeta(headSha, body) {
+  const lines = String(body ?? "").split(/\r?\n/u);
+  if (lines.length < 2 || lines[0] !== AUTOMATION_VERDICT_MARKER) return null;
+  const match = AUTOMATION_VERDICT_META_RE.exec(lines[1]);
+  if (!match) return null;
+  const meta = {};
+  for (const token of match[1].split(/\s+/u)) {
+    const eq = token.indexOf("=");
+    if (eq > 0) meta[token.slice(0, eq)] = token.slice(eq + 1);
+  }
+  return meta.sha === headSha ? meta : null;
+}
+
+function isCleanVerdictMeta(meta) {
+  if (meta?.outcome !== "pass") return false;
+  for (const prefix of ["code", "security"]) {
+    if (
+      meta[prefix] !== "pass" ||
+      meta[`${prefix}_findings`] !== "0" ||
+      PRE_AI_PROVENANCES.has(meta[`${prefix}_provenance`] ?? "none")
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hasCleanAiVerdict(comments, headSha) {
+  if (!Array.isArray(comments) || !headSha) return false;
+  const verdicts = [];
+  for (const comment of comments) {
+    if (comment?.user?.login !== LANE_AUTHOR) continue;
+    const meta = parseAutomationVerdictMeta(headSha, comment.body);
+    if (meta) verdicts.push(meta);
+  }
+  return verdicts.length > 0 && verdicts.every(isCleanVerdictMeta);
+}
+
+function resolveDependencyTier(trustTiers, policyEcosystem, name) {
+  for (const tierName of TRUST_TIER_ORDER) {
+    const patterns = trustTiers[tierName]?.ecosystems?.[policyEcosystem] ?? [];
+    if (patterns.some((glob) => globToRegExp(glob).test(name))) {
+      return tierName;
+    }
+  }
+  return "community";
+}
+
+function evaluateV3Update({
+  update,
+  inputs,
+  reviewOnly,
+  overrideAllowlist,
+  packageAutoMerge,
+  aiReviewReasons,
+}) {
+  const name = String(update?.dependencyName ?? "");
+  const ecosystem = update?.packageEcosystem;
+  const canonicalEco = normalizePolicyEcosystem(ecosystem);
+  if (inputs.ecosystems && !inputs.ecosystems.includes(canonicalEco)) {
+    return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
+  }
+  if (canonicalEco === "github-actions") {
+    if (
+      overrideAllowlist &&
+      !overrideAllowlist.some((pattern) => pattern.test(name))
+    ) {
+      return `${name} is not an allowlisted publisher`;
+    }
+  } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
+    return `${name} is not a supported auto-merge ecosystem update`;
+  } else if (!packageAutoMerge) {
+    return `${name} is a package update and this repository turned package auto-merge off`;
+  }
+
+  const tierName = resolveDependencyTier(inputs.trustTiers, canonicalEco, name);
+  const tierConfig = inputs.trustTiers[tierName];
+  const updateKind = classifyUpdateKind(update);
+  if (!updateKind) {
+    return `${name} is not a patch, minor, or major semver update`;
+  }
+
+  if (reviewOnly.includes(name)) {
+    aiReviewReasons.push(`${name} is a review-only dependency`);
+    return "";
+  }
+  if (updateKind === "major") {
+    if (tierConfig.majorGate === "ai-review") {
+      aiReviewReasons.push(`${name} is a major update`);
+      return "";
+    }
+    if (tierConfig.majorGate === "none") return "";
+    return `${name} is a major update requiring human review`;
+  }
+  if (tierConfig.autoMergeUpdates.includes(updateKind)) {
+    return "";
+  }
+  if (tierConfig.nonMajorGate === "ai-review") {
+    aiReviewReasons.push(`${name} is a ${tierName} update`);
+    return "";
+  }
+  return `${name} is a ${tierName} update requiring human review`;
+}
+
+function evaluateV2Update({
+  update,
+  inputs,
+  reviewOnly,
+  allowlist,
+  own,
+  packageAutoMerge,
+}) {
+  const name = String(update?.dependencyName ?? "");
+  const ecosystem = update?.packageEcosystem;
+  const canonicalEco = normalizePolicyEcosystem(ecosystem);
+  if (inputs.ecosystems && !inputs.ecosystems.includes(canonicalEco)) {
+    return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
+  }
+  if (reviewOnly.includes(name)) return `${name} is a review-only dependency`;
+  if (ecosystem === ACTIONS_ECOSYSTEM) {
+    if (!allowlist.some((pattern) => pattern.test(name)))
+      return `${name} is not an allowlisted publisher`;
+  } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
+    return `${name} is not a GitHub Actions, npm, pip, uv, NuGet, dotnet-sdk, gomod or Docker update`;
+  } else if (!packageAutoMerge) {
+    return `${name} is a package update and this repository turned package auto-merge off`;
+  }
+  if (!UPDATE_TYPES.has(update?.updateType))
+    return `${name} is not a patch or minor update`;
+  if (
+    breaksBelowOne(
+      update,
+      own.some((pattern) => pattern.test(name)),
+    )
+  ) {
+    return `${name} changes its minor version below 1.0`;
+  }
+  return "";
+}
+
+async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
   if (pr?.user?.id !== DEPENDABOT_ID) return "the PR author is not Dependabot";
   if (!Array.isArray(updates) || updates.length === 0)
     return "no updated dependencies";
@@ -183,37 +451,49 @@ async function gateFailure({ pr, updates, listCommits, inputs }) {
   ) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
-  const publishers = parseJson(inputs.publisherAllowlist);
-  if (!isGlobList(publishers)) {
-    return "the publisher-allowlist input is not a JSON array of non-empty globs";
+  const hasTrustTiers = isObject(inputs.trustTiers);
+  let allowlist = [];
+  let overrideAllowlist = null;
+  if (hasTrustTiers) {
+    if (inputs.publisherAllowlistOverride) {
+      const publishers = parseJson(inputs.publisherAllowlist);
+      if (!isGlobList(publishers)) {
+        return "the publisher-allowlist input is not a JSON array of non-empty globs";
+      }
+      overrideAllowlist = publishers.map(globToRegExp);
+    }
+  } else {
+    const publishers = parseJson(inputs.publisherAllowlist);
+    if (!isGlobList(publishers)) {
+      return "the publisher-allowlist input is not a JSON array of non-empty globs";
+    }
+    allowlist = publishers.map(globToRegExp);
   }
-  const allowlist = publishers.map(globToRegExp);
   const own = (inputs.ownGlobs ?? []).map(globToRegExp);
   const packageAutoMerge = inputs.packageAutoMerge === "true";
+  const aiReviewReasons = [];
+
   for (const update of updates) {
-    const name = String(update?.dependencyName ?? "");
-    const ecosystem = update?.packageEcosystem;
-    if (inputs.ecosystems && !inputs.ecosystems.includes(ecosystem))
-      return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
-    if (reviewOnly.includes(name)) return `${name} is a review-only dependency`;
-    if (ecosystem === ACTIONS_ECOSYSTEM) {
-      if (!allowlist.some((pattern) => pattern.test(name)))
-        return `${name} is not an allowlisted publisher`;
-    } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
-      return `${name} is not a GitHub Actions, npm, pip, uv or NuGet update`;
-    } else if (!packageAutoMerge) {
-      return `${name} is a package update and this repository turned package auto-merge off`;
-    }
-    if (!UPDATE_TYPES.has(update?.updateType))
-      return `${name} is not a patch or minor update`;
-    if (
-      breaksBelowOne(
-        update,
-        own.some((pattern) => pattern.test(name)),
-      )
-    )
-      return `${name} changes its minor version below 1.0`;
+    const failure = hasTrustTiers
+      ? evaluateV3Update({
+          update,
+          inputs,
+          reviewOnly,
+          overrideAllowlist,
+          packageAutoMerge,
+          aiReviewReasons,
+        })
+      : evaluateV2Update({
+          update,
+          inputs,
+          reviewOnly,
+          allowlist,
+          own,
+          packageAutoMerge,
+        });
+    if (failure) return failure;
   }
+
   const mismatch = metadataMismatch(pr, updates);
   if (mismatch) return mismatch;
   const commits = await listCommits();
@@ -225,10 +505,17 @@ async function gateFailure({ pr, updates, listCommits, inputs }) {
     if (
       commit.author?.id !== DEPENDABOT_ID ||
       commit.committer?.id !== WEB_FLOW_ID ||
-      verification?.verified !== true ||
+      typeof verification?.verified !== "boolean" ||
+      !verification.verified ||
       verification?.reason !== "valid"
     ) {
       return `commit ${commit.sha} is not a verified Dependabot commit`;
+    }
+  }
+  if (aiReviewReasons.length > 0) {
+    const comments = listComments ? await listComments() : [];
+    if (!hasCleanAiVerdict(comments, pr.head?.sha)) {
+      return `${aiReviewReasons[0]} and awaits a clean AI review verdict`;
     }
   }
   return "";
@@ -316,6 +603,68 @@ const DISARM = `mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId }
 }`;
 
+async function readBasePolicy({ github, context, pr, env, readStandards }) {
+  let sourceControl = "";
+  try {
+    const { data } = await github.rest.repos.getContent({
+      ...context.repo,
+      path: SOURCE_CONTROL_PATH,
+      ref: pr.base.sha,
+      mediaType: { format: "raw" },
+    });
+    sourceControl = String(data);
+  } catch (error) {
+    if (error.status !== 404) {
+      return {
+        failure: `${SOURCE_CONTROL_PATH} could not be read at the base: ${error.message}`,
+      };
+    }
+  }
+  const named = standardsNamed(sourceControl);
+  return named.failure ? named : readStandards(env);
+}
+
+async function applyGateOutcome({ github, context, core, pr, reason }) {
+  if (reason) {
+    core.notice(`Auto-merge not armed: ${reason}.`);
+    if (pr.auto_merge) {
+      await github.graphql(DISARM, { id: pr.node_id });
+      core.notice("Disarmed the auto-merge armed on an earlier head.");
+    }
+    return;
+  }
+  try {
+    await github.graphql(ARM, { id: pr.node_id, head: pr.head.sha });
+  } catch (error) {
+    if (/is in clean status/iu.test(error.message)) {
+      await github.rest.pulls.merge({
+        ...context.repo,
+        pull_number: pr.number,
+        merge_method: "squash",
+        sha: pr.head.sha,
+      });
+      core.info(
+        `Squash-merged #${pr.number} at ${pr.head.sha} directly (PR is in clean status).`,
+      );
+      return;
+    }
+    if (!/is in unstable status/iu.test(error.message)) throw error;
+    core.warning(`Could not arm auto-merge on #${pr.number}: ${error.message}`);
+    return;
+  }
+  core.info(`Armed squash auto-merge on #${pr.number} at ${pr.head.sha}.`);
+}
+
+function listPrComments({ github, context, pullNumber }) {
+  if (!github?.rest?.issues?.listComments) return async () => [];
+  return () =>
+    github.paginate(github.rest.issues.listComments, {
+      ...context.repo,
+      issue_number: pullNumber,
+      per_page: 100,
+    });
+}
+
 // An armed skip is disarmed: only a push by someone without write access turns auto-merge off:
 // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
 async function runEvent({
@@ -335,7 +684,13 @@ async function runEvent({
     const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
     if (updates === undefined)
       return "the Dependabot metadata is not valid JSON";
-    const policy = await readBasePolicy();
+    const policy = await readBasePolicy({
+      github,
+      context,
+      pr,
+      env,
+      readStandards,
+    });
     if (policy.failure) return policy.failure;
     const resolved = resolvePolicyInputs(
       {
@@ -356,60 +711,145 @@ async function runEvent({
           pull_number: pr.number,
           per_page: 100,
         }),
+      listComments: listPrComments({ github, context, pullNumber: pr.number }),
       inputs: resolved.inputs,
     });
   }
 
-  async function readBasePolicy() {
-    let sourceControl = "";
-    try {
-      const { data } = await github.rest.repos.getContent({
-        ...context.repo,
-        path: SOURCE_CONTROL_PATH,
-        ref: pr.base.sha,
-        mediaType: { format: "raw" },
-      });
-      sourceControl = String(data);
-    } catch (error) {
-      if (error.status !== 404) {
-        return {
-          failure: `${SOURCE_CONTROL_PATH} could not be read at the base: ${error.message}`,
-        };
-      }
-    }
-    const named = standardsNamed(sourceControl);
-    return named.failure ? named : readStandards(env);
-  }
-
   const reason = await eventFailure();
-  if (reason) {
-    core.notice(`Auto-merge not armed: ${reason}.`);
-    if (pr.auto_merge) {
-      await github.graphql(DISARM, { id: pr.node_id });
-      core.notice("Disarmed the auto-merge armed on an earlier head.");
+  await applyGateOutcome({ github, context, core, pr, reason });
+}
+
+async function resolveTargetPullRequest({ github, context, env }) {
+  const explicitNumber = Number.parseInt(
+    String(env.PR_NUMBER ?? "").trim(),
+    10,
+  );
+  if (Number.isInteger(explicitNumber) && explicitNumber > 0) {
+    const { data } = await github.rest.pulls.get({
+      ...context.repo,
+      pull_number: explicitNumber,
+    });
+    return data;
+  }
+  const issue = context.payload?.issue;
+  if (issue?.pull_request && Number.isInteger(issue.number)) {
+    const commentAuthor = context.payload?.comment?.user?.login;
+    if (commentAuthor && commentAuthor !== LANE_AUTHOR) return null;
+    const { data } = await github.rest.pulls.get({
+      ...context.repo,
+      pull_number: issue.number,
+    });
+    return data;
+  }
+  const workflowRun = context.payload?.workflow_run;
+  if (workflowRun) {
+    if (workflowRun.conclusion !== "success") return null;
+    const listedPr = workflowRun.pull_requests?.[0]?.number;
+    if (Number.isInteger(listedPr)) {
+      const { data } = await github.rest.pulls.get({
+        ...context.repo,
+        pull_number: listedPr,
+      });
+      return data;
     }
+    const pulls = await github.paginate(github.rest.pulls.list, {
+      ...context.repo,
+      state: "open",
+      per_page: 100,
+    });
+    return (
+      pulls.find(
+        (candidate) =>
+          candidate.user?.id === DEPENDABOT_ID &&
+          (candidate.head?.sha === workflowRun.head_sha ||
+            candidate.head?.ref === workflowRun.head_branch),
+      ) ?? null
+    );
+  }
+  return null;
+}
+
+async function runReviewEvent({
+  github,
+  context,
+  core,
+  env,
+  readStandards = readStandardsPolicy,
+}) {
+  const pr = await resolveTargetPullRequest({ github, context, env });
+  if (pr?.state !== "open" || pr.user?.id !== DEPENDABOT_ID) {
+    core.notice(
+      "Auto-merge review trigger skipped: no matching open Dependabot PR.",
+    );
     return;
   }
-  try {
-    await github.graphql(ARM, { id: pr.node_id, head: pr.head.sha });
-  } catch (error) {
-    if (!/is in (clean|unstable) status/iu.test(error.message)) throw error;
-    core.warning(`Could not arm auto-merge on #${pr.number}: ${error.message}`);
-    return;
+  const commits = await github.paginate(github.rest.pulls.listCommits, {
+    ...context.repo,
+    pull_number: pr.number,
+    per_page: 100,
+  });
+  const updates = parseCommitMetadata(
+    commits.at(-1)?.commit?.message,
+    pr.head?.ref,
+  );
+  let reason = "";
+  if (updates === null) {
+    reason = "its head commit carries no readable Dependabot metadata";
+  } else {
+    const policy = await readBasePolicy({
+      github,
+      context,
+      pr,
+      env,
+      readStandards,
+    });
+    if (policy.failure) {
+      reason = policy.failure;
+    } else {
+      const resolved = resolvePolicyInputs(
+        {
+          publisherAllowlist: env.PUBLISHER_ALLOWLIST,
+          packageAutoMerge: env.PACKAGE_AUTO_MERGE,
+          reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
+        },
+        policy.text,
+        `${context.repo.owner}/${context.repo.repo}`,
+      );
+      reason = resolved.failure
+        ? resolved.failure
+        : await gateFailure({
+            pr,
+            updates,
+            listCommits: async () => commits,
+            listComments: listPrComments({
+              github,
+              context,
+              pullNumber: pr.number,
+            }),
+            inputs: resolved.inputs,
+          });
+    }
   }
-  core.info(`Armed squash auto-merge on #${pr.number} at ${pr.head.sha}.`);
+  await applyGateOutcome({ github, context, core, pr, reason });
 }
 
 module.exports = {
   DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
+  METADATA_ECOSYSTEM,
+  PACKAGE_ECOSYSTEMS,
   SOURCE_CONTROL_PATH,
   STANDARDS_POLICY_PATH,
   WEB_FLOW_ID,
+  classifyUpdateKind,
   gateFailure,
+  hasCleanAiVerdict,
+  normalizePolicyEcosystem,
   parseCommitMetadata,
   readStandardsPolicy,
-  standardsNamed,
   resolvePolicyInputs,
   runEvent,
+  runReviewEvent,
+  standardsNamed,
 };

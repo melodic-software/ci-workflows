@@ -771,6 +771,7 @@ test("the queue runs on workflow_run, daily safety schedule, and dispatch with a
   );
   assert.deepEqual(queueWorkflow.on.workflow_run.workflows, [
     "PR Require Checks",
+    "On Pull Request Review",
   ]);
   assert.deepEqual(queueWorkflow.on.workflow_run.types, ["completed"]);
   assert.equal(queueWorkflow.on.schedule.length, 1);
@@ -814,6 +815,7 @@ test("the job token holds only the reads the queue makes", () => {
   assert.deepEqual(queueWorkflow.permissions, {});
   assert.deepEqual(job.permissions, {
     contents: "read",
+    issues: "read",
     "pull-requests": "read",
     checks: "read",
   });
@@ -857,10 +859,13 @@ test("a failed mint fails the job with a diagnostic error and the queue step doe
   assert.equal(queue.if, `\${{ steps.app-token.outcome == 'success' }}`);
 });
 
-test("the queue's tier inputs are the reusable's defaults", () => {
+test("the queue's tier inputs match the reusable's SSOT defaults", () => {
   const env = step("Queue in-tier Dependabot pull requests").env;
   const inputs = reusable.on.workflow_call.inputs;
-  assert.equal(env.PUBLISHER_ALLOWLIST, inputs["publisher-allowlist"].default);
+  assert.equal(
+    env.PUBLISHER_ALLOWLIST ?? "",
+    inputs["publisher-allowlist"].default,
+  );
   assert.equal(
     env.PACKAGE_AUTO_MERGE,
     String(inputs["package-auto-merge"].default),

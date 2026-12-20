@@ -120,6 +120,14 @@ async function queueOne({
   );
   let reason = policyFailure;
   if (!reason) {
+    const listComments = github?.rest?.issues?.listComments
+      ? () =>
+          github.paginate(github.rest.issues.listComments, {
+            ...repo,
+            issue_number: pr.number,
+            per_page: 100,
+          })
+      : async () => [];
     reason =
       updates === null
         ? "its head commit carries no readable Dependabot metadata"
@@ -127,6 +135,7 @@ async function queueOne({
             pr,
             updates,
             listCommits: async () => commits,
+            listComments,
             inputs,
           });
   }

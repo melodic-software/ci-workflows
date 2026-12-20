@@ -41,6 +41,7 @@ export const DEFAULT_RATCHETS = Object.freeze({
   maxWorkflowLines: 0,
   requireJobTimeout: "off" as const,
   requireShaPins: "off" as const,
+  requireShaPinsStrict: false,
   banLegacyGithubJs: "off" as const,
   contextBudgetsKb: Object.freeze({
     "AGENTS.md": 8,

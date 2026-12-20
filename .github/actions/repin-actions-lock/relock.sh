@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2310
+# shellcheck disable=SC2310 # Helpers report failures via return status under explicit || die guards.
 set -euo pipefail
 shopt -s inherit_errexit
 

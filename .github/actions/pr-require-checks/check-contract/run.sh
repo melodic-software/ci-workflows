@@ -57,6 +57,7 @@ scratch="$(mktemp -d)"
 trap 'declare -F gh_api_calls_report >/dev/null && gh_api_calls_report; rm -rf -- "$scratch"' EXIT
 gh_stdout="$scratch/gh-stdout"
 gh_stderr="$scratch/gh-stderr"
+# shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
 gh_headers="$scratch/gh-headers"
 # shellcheck source=../gh-api.sh
 source "${BASH_SOURCE[0]%/*}/../gh-api.sh"
@@ -831,6 +832,7 @@ else
   fi
 fi
 
+# shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
 GH_API_RETRY_ERRORS=false
 marker_comment_id=""
 find_marker_comment() {

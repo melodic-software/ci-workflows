@@ -20,6 +20,8 @@ STANDARDS_DEPENDABOT_POLICY = "components/dependabot-policy/policy.json"
 SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
 DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standards"
 COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
+TRUST_TIERS = frozenset({"own", "platform", "ecosystem", "community"})
+FAST_TRACK_TIERS = frozenset({"own", "platform", "ecosystem"})
 ENTRY_KEYS = frozenset(
     {"each", "where", "key", "file", "version", "source", "overrides"}
 )
@@ -193,6 +195,35 @@ def is_major(row: dict[str, Any]) -> bool:
     return change_class(row["current"], row["target"]) == "major"
 
 
+def is_major_gte_one(row: dict[str, Any]) -> bool:
+    """True when the bump crosses a major boundary (0.x -> 1.0+ or >=1.0 major)."""
+    cur, new = parse_version(row["current"]), parse_version(row["target"])
+    if cur is None or new is None:
+        return True
+    return cur[0] != new[0]
+
+
+def effective_trust_tier(entry: dict[str, Any]) -> str:
+    """Resolved trust tier for a tool or bump row; defaults to community for third-party."""
+    tier = entry.get("trustTier")
+    if isinstance(tier, str) and tier in TRUST_TIERS:
+        return tier
+    return "own" if entry.get("class") == "own" else "community"
+
+
+def validate_trust_tiers(tools: dict[str, dict[str, Any]]) -> None:
+    """Fail when any tool sets an unrecognized trustTier value."""
+    for name, tool in tools.items():
+        if "trustTier" not in tool:
+            continue
+        tier = tool["trustTier"]
+        if not isinstance(tier, str) or tier not in TRUST_TIERS:
+            allowed = ", ".join(sorted(TRUST_TIERS))
+            raise SystemExit(
+                f"{name}: invalid trustTier {tier!r}; expected one of {allowed}"
+            )
+
+
 def standards_checkout() -> Path:
     """This job's checkout of melodic-software/standards at STANDARDS_REF (download-standards)."""
     return Path(runtime.run(["bash", str(DOWNLOAD_STANDARDS / "checkout.sh")]).strip())
@@ -331,6 +362,7 @@ def load_policy(
         policy["cooldownDays"] = standards_cooldown_days(path, checkout=checkout)
     if "tools" in policy:
         policy["tools"] = expand_each(policy["tools"])
+        validate_trust_tiers(policy["tools"])
         check_branches(policy["tools"])
     return policy
 

@@ -194,7 +194,7 @@ run_embedded_shellcheck() {
     index=$((index + batch_size))
     batch=$((batch + 1))
   done
-  # shellcheck disable=SC2016
+  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     set -- "${@:1:$#-1}"
@@ -217,15 +217,12 @@ run_embedded_shellcheck() {
 }
 
 if [[ ${#bash_scripts[@]} -gt 0 ]]; then
-  # The function records every batch status itself and never relies on errexit,
-  # so capturing its return here is the intended path, not a suppressed exit.
-  # shellcheck disable=SC2310
+  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
   run_embedded_shellcheck "${shellcheck_args[@]}" --shell=bash -- "${bash_scripts[@]}" || status=$?
 fi
 if [[ ${#sh_scripts[@]} -gt 0 ]]; then
   sh_status=0
-  # Same intended capture as the bash lane above.
-  # shellcheck disable=SC2310
+  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
   run_embedded_shellcheck "${shellcheck_args[@]}" --shell=sh -- "${sh_scripts[@]}" || sh_status=$?
   ((sh_status <= status)) || status=$sh_status
 fi

@@ -123,18 +123,13 @@ def file_list_edits(
     return targets
 
 
-def planned_edits(
+def _plan_with_verifier(
     tool: dict[str, Any],
     release: Release,
     work: Path,
     policy: dict[str, Any],
     ctx: RunContext | None = None,
-) -> tuple[list[PinEdit], str]:
-    """Planned PinEdits for every scalar the bump rewrites, and the verification note.
-
-    Only a plain version (parse_version) is written: a pin or field can sit inside a command,
-    such as a convention's check-cmd, that the bot's pull request then auto-merges.
-    """
+) -> tuple[list[PinEdit], str, bool]:
     file = Path(tool["file"])
     version = release.version
     if parse_version(version) is None:
@@ -175,7 +170,23 @@ def planned_edits(
         verifier.notes.append(
             f"release assets not pinned: {', '.join(extra) or 'none'}"
         )
-    return edits, verifier.verification()
+    return edits, verifier.verification(), verifier.is_cryptographically_verified()
+
+
+def planned_edits(
+    tool: dict[str, Any],
+    release: Release,
+    work: Path,
+    policy: dict[str, Any],
+    ctx: RunContext | None = None,
+) -> tuple[list[PinEdit], str]:
+    """Planned PinEdits for every scalar the bump rewrites, and the verification note.
+
+    Only a plain version (parse_version) is written: a pin or field can sit inside a command,
+    such as a convention's check-cmd, that the bot's pull request then auto-merges.
+    """
+    edits, note, _ = _plan_with_verifier(tool, release, work, policy, ctx=ctx)
+    return edits, note
 
 
 def resolve_tool(
@@ -239,9 +250,14 @@ def resolve_tool(
     )
     if sel.bypass:
         row["securityBypass"] = list(sel.bypass)
+    if "trustTier" in tool:
+        row["trustTier"] = tool["trustTier"]
     work.mkdir(parents=True, exist_ok=True)
-    edits, verification = planned_edits(tool, sel.chosen, work, run.policy, ctx=run_ctx)
+    edits, verification, crypto_verified = _plan_with_verifier(
+        tool, sel.chosen, work, run.policy, ctx=run_ctx
+    )
     row["verification"] = verification
+    row["cryptoVerified"] = crypto_verified
     row["edits"] = [e.to_result() for e in edits]
     row["releaseUrl"] = release_url(tool["source"], sel.chosen)
     changes = source_type(tool["source"]).changes

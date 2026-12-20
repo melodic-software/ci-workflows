@@ -203,8 +203,9 @@ function assertSkipped(result, reason) {
   assert.match(result.notices[0], reason);
 }
 
-test("the default allowlist matches standards dependabot-policy autoMerge.publisherAllowlist", () => {
-  assert.deepEqual(JSON.parse(defaultAllowlist()), [
+test("the default publisher-allowlist is empty so standards policy.json trustTiers is SSOT", () => {
+  assert.equal(defaultAllowlist(), "");
+  assert.deepEqual(DEFAULT_PUBLISHER_ALLOWLIST, [
     "actions/*",
     "github/*",
     "anthropics/*",
@@ -246,7 +247,6 @@ for (const malformed of [
   '"actions/*"',
   '["actions/*",""]',
   '["actions/*",7]',
-  "",
 ]) {
   test(`a malformed publisher-allowlist ${JSON.stringify(malformed)} arms nothing`, async () => {
     assertSkipped(
@@ -277,10 +277,6 @@ const policyText = ({ fastTrack, ecosystems, reviewOnly } = {}) =>
       reviewOnly: reviewOnly ?? [],
     },
   });
-
-test("the gate's default allowlist is the reusable's publisher-allowlist default", () => {
-  assert.deepEqual(DEFAULT_PUBLISHER_ALLOWLIST, JSON.parse(defaultAllowlist()));
-});
 
 test("the standards repository comes from the base commit's source-control.yaml, never the head", async () => {
   const { policyReads } = await runGate({ baseSyncedCopy: policyText() });
@@ -848,7 +844,7 @@ test("a head that moved after the event is skipped", async () => {
 });
 
 const defaultAllowlist = () =>
-  inputDefault("publisher-allowlist").replace(/^'(.*)'$/u, "$1");
+  inputDefault("publisher-allowlist").replace(/^(['"])(.*)\1$/u, "$2");
 
 function inputDefault(name) {
   const input = workflowLines.indexOf(`      ${name}:`);
@@ -979,8 +975,8 @@ test("an invalid review-only-dependencies input is skipped", async () => {
   );
 });
 
-for (const ecosystem of ["docker", "dotnet_sdk"]) {
-  test(`a ${ecosystem} update is skipped`, async () => {
+for (const ecosystem of ["cargo", "bundler"]) {
+  test(`an unsupported ${ecosystem} update is skipped`, async () => {
     assertSkipped(
       await runGate({
         updates: [update("thing", "version-update:semver-patch", ecosystem)],
@@ -992,12 +988,15 @@ for (const ecosystem of ["docker", "dotnet_sdk"]) {
               "pip",
               "uv",
               "nuget",
+              "dotnet-sdk",
+              "gomod",
+              "docker",
               ecosystem,
             ],
           }),
         },
       }),
-      /thing is not a GitHub Actions, npm, pip, uv or NuGet update/u,
+      /thing is not a GitHub Actions, npm, pip, uv, NuGet, dotnet-sdk, gomod or Docker update/u,
     );
   });
 }
@@ -1155,17 +1154,15 @@ test("metadata without versions skips", async () => {
   );
 });
 
-for (const status of ["clean", "unstable"]) {
-  test(`an arm refused because the PR is in ${status} status only warns`, async () => {
-    const { armCalls, warnings } = await runGate({
-      armError: new Error(`Pull request is in ${status} status`),
-    });
-    assert.equal(armCalls.length, 1);
-    assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /Could not arm auto-merge on #7/u);
-    assert.match(warnings[0], new RegExp(`${status} status`, "u"));
+test("an arm refused because the PR is in unstable status only warns", async () => {
+  const { armCalls, warnings } = await runGate({
+    armError: new Error("Pull request is in unstable status"),
   });
-}
+  assert.equal(armCalls.length, 1);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Could not arm auto-merge on #7/u);
+  assert.match(warnings[0], /unstable status/u);
+});
 
 test("any other arm failure still fails the job", async () => {
   await assert.rejects(

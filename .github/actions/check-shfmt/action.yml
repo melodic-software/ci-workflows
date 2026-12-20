@@ -1,0 +1,27 @@
+name: Check Shfmt
+description: >-
+  Run shfmt formatting checks inside run-repo-code-checks without saving to
+  Actions cache after repository code executes. Reads the pinned shfmt version
+  and SHA-256 directly from the canonical shfmt action.
+
+inputs:
+  paths:
+    description: Optional space-separated roots to search for shell scripts; empty uses git-tracked discovery.
+    required: false
+    default: ''
+  exclude:
+    description: Optional space-separated path substrings to skip.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Install verified shfmt and check formatting
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        EXCLUDE: ${{ inputs.exclude }}
+        SHFMT_BATCH_SIZE: '40'
+        SHFMT_JOBS: '4'
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -60,6 +60,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       maxWorkflowLines: 0,
       requireJobTimeout: "off",
       requireShaPins: "off",
+      requireShaPinsStrict: false,
       banLegacyGithubJs: "off",
       contextBudgetsKb: {
         promptMarkdown: 64,

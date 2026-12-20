@@ -12,11 +12,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import policy as policy_mod
 import runtime
 import sources
 from runtime import BumpError, RunContext, parse_date
 
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
+TAG_COOLDOWN_MARKER = re.compile(r"<!-- version-bump-tag-cooldown: (\d+) -->")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
@@ -107,6 +109,10 @@ def pr_body(
     verification = "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
     files = "\n".join(f"- `{p}`" for p in bump["paths"])
     note_lines = "".join(f"- {n}\n" for n in notes)
+    tag_wait = int(bump.get("tagCooldown", 0))
+    cooldown_marker = (
+        f"\n<!-- version-bump-tag-cooldown: {tag_wait} -->" if tag_wait > 0 else ""
+    )
     return f"""No related issue: scheduled pin bump under `{policy_path}`.
 
 ## Summary
@@ -128,7 +134,7 @@ Files:
 
 - Opened by {workflow_url}
 
-<!-- version-bump-targets: {bump["targets"]} -->
+<!-- version-bump-targets: {bump["targets"]} -->{cooldown_marker}
 """
 
 
@@ -268,6 +274,72 @@ def disarm_auto_merge(pr: int, repo: str) -> None:
         )
 
 
+MANIFEST_CHANGE_BANNER = (
+    "This release changes what the pin had, so this bump waits for review:"
+)
+CRYPTO_VERIFICATION_TOKENS = (
+    "sums from",
+    "signature checked",
+    "authenticode",
+    "attested by",
+    "sha256",
+    "sha-256",
+    "sha512",
+    "slsa",
+    "provenance",
+    "integrity",
+    "digest",
+)
+
+
+def is_crypto_verified(row: dict[str, Any]) -> bool:
+    """True when the row passed cryptographic verification (SLSA/Authenticode/SHA-256/registry)."""
+    if "cryptoVerified" in row:
+        return bool(row["cryptoVerified"])
+    verification = str(row.get("verification") or "").strip().lower()
+    if (
+        not verification
+        or verification == "none"
+        or verification.startswith("unverified")
+    ):
+        return False
+    return any(token in verification for token in CRYPTO_VERIFICATION_TOKENS)
+
+
+def can_skip_ai_review(rows: list[dict[str, Any]], failed: list[str]) -> bool:
+    """True when every row qualifies for immediate fast-track auto-merge without AI review."""
+    if not rows or failed:
+        return False
+    if any(r.get("manifestChanges") for r in rows):
+        return False
+    return all(
+        policy_mod.effective_trust_tier(r) in policy_mod.FAST_TRACK_TIERS
+        and not policy_mod.is_major_gte_one(r)
+        and is_crypto_verified(r)
+        for r in rows
+    )
+
+
+def _merge_or_arm(pr: int, repo: str, sha: str) -> None:
+    proc = runtime.run_raw(
+        [
+            *["gh", "pr", "merge", str(pr), "-R", repo, "--auto", "--squash"],
+            *["--match-head-commit", sha],
+        ]
+    )
+    if proc.returncode == 0:
+        return
+    if "is in clean status" in proc.stderr.lower():
+        runtime.run(
+            [
+                *["gh", "pr", "merge", str(pr), "-R", repo, "--squash"],
+                *["--match-head-commit", sha],
+            ]
+        )
+        return
+    raise BumpError(f"gh pr merge --auto failed on #{pr}: {proc.stderr.strip()[-400:]}")
+
+
 def arm_auto_merge(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -276,25 +348,13 @@ def arm_auto_merge(
     *,
     check_lanes: Callable[[int, str, str], list[str]] | None = None,
 ) -> None:
-    """Arm auto-merge, except while a tag source in the bump is still inside its cooldown.
-
-    A tag's commit date (and the module proxy's .info Time for a git-sourced module) is set
-    by whoever made the commit, so for those sources the cooldown also runs from the bot's
-    own commit, whose date GitHub sets. A bump is armed only once both AI review lanes have
-    posted a complete verdict with no finding on the branch tip (unreviewed_lanes): the
-    required checks do not wait for the lanes, so a later run arms it once both have; a tip
-    still unreviewed after REVIEW_STALL_DAYS fails the bump, so the run's failure alert says
-    the lanes are stalled (a usage limit, a broken lane) instead of updates stopping quietly. A bump
-    whose release changes what the pin had (manifestChanges: a winget-pkgs installer fact, or a
-    provenance attestation the pinned npm or PyPI release carried) is never armed: the new
-    install differs from the one the lock was adopted with. A bump with a tool that failed this
-    run in any of its rows' policy groups (failedTools) is never armed, split bumps included,
-    so a group's other rows do not merge without it.
-    """
+    """Arm auto-merge immediately for verified own/platform/ecosystem non-major bumps,
+    or once AI review passes for community, >=1.0 major, or unverified bumps."""
     lanes_fn = check_lanes or unreviewed_lanes
-    missing = lanes_fn(bump["pr"], repo, tip["sha"])
     changed = sorted({c["field"] for r in rows for c in r.get("manifestChanges", [])})
     failed = bump.get("failedTools", [])
+    skip_ai = can_skip_ai_review(rows, failed)
+    missing = [] if skip_ai else lanes_fn(bump["pr"], repo, tip["sha"])
     held = (
         f"waits for {' and '.join(missing)} on {tip['sha'][:12]}"
         if missing
@@ -329,6 +389,110 @@ def arm_auto_merge(
         ]
     )
     bump["autoMerge"] = True
+
+
+def _pr_head_commit_date(pr: dict[str, Any], repo: str, head_sha: str) -> str | None:
+    commits = pr.get("commits")
+    if isinstance(commits, list) and commits:
+        for commit in reversed(commits):
+            if not isinstance(commit, dict):
+                continue
+            oid = commit.get("oid")
+            date = commit.get("committedDate")
+            if oid == head_sha and isinstance(date, str) and date:
+                return date
+        last = commits[-1]
+        if isinstance(last, dict) and isinstance(last.get("committedDate"), str):
+            return str(last["committedDate"])
+    proc = runtime.run_raw(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/commits/{head_sha}",
+            "--jq",
+            ".commit.committer.date",
+        ]
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
+def _tag_cooldown_hold(
+    pr: dict[str, Any],
+    body: str,
+    repo: str,
+    head_sha: str,
+    now: dt.datetime | None,
+) -> str | None:
+    cooldown_match = TAG_COOLDOWN_MARKER.search(body)
+    if not cooldown_match:
+        return None
+    wait = int(cooldown_match.group(1))
+    if wait <= 0:
+        return None
+    tip_date = _pr_head_commit_date(pr, repo, head_sha)
+    current_time = now or dt.datetime.now(dt.UTC)
+    if (
+        not tip_date
+        or (current_time - parse_date(tip_date)).total_seconds() < wait * 86400
+    ):
+        return "auto-merge waits for the cooldown from first sighting"
+    return None
+
+
+def arm_reviewed_pr(
+    pr_number: int,
+    repo: str,
+    app_slug: str,
+    *,
+    check_lanes: Callable[[int, str, str], list[str]] | None = None,
+    now: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """Event-driven arming for an open version-bump PR once AI review passes on its head SHA."""
+    fields = (
+        "number,state,headRefName,headRefOid,body,isCrossRepository,author,"
+        "autoMergeRequest,commits"
+    )
+    pr: dict[str, Any] = json.loads(
+        runtime.run(["gh", "pr", "view", str(pr_number), "-R", repo, "--json", fields])
+    )
+    if pr.get("state") != "OPEN" or pr.get("isCrossRepository"):
+        return {"armed": False, "reason": "PR is not an open same-repository PR"}
+    branch = str(pr.get("headRefName") or "")
+    if not branch.startswith(policy_mod.BRANCH_PREFIX):
+        return {
+            "armed": False,
+            "reason": f"branch {branch!r} is not a version-bump branch",
+        }
+    author_login = str((pr.get("author") or {}).get("login") or "")
+    expected_logins = {f"app/{app_slug}", f"{app_slug}[bot]"}
+    if author_login not in expected_logins:
+        return {"armed": False, "reason": f"author {author_login!r} is not {app_slug}"}
+    body = str(pr.get("body") or "")
+    if not TARGETS_MARKER.search(body):
+        return {
+            "armed": False,
+            "reason": "PR body carries no version-bump-targets marker",
+        }
+    if MANIFEST_CHANGE_BANNER in body:
+        return {
+            "armed": False,
+            "reason": "PR has manifestChanges and awaits human review",
+        }
+    head_sha = str(pr.get("headRefOid") or "")
+    lanes_fn = check_lanes or unreviewed_lanes
+    missing = lanes_fn(pr_number, repo, head_sha)
+    if missing:
+        return {
+            "armed": False,
+            "reason": f"waits for {' and '.join(missing)} on {head_sha[:12]}",
+        }
+    cooldown_reason = _tag_cooldown_hold(pr, body, repo, head_sha, now)
+    if cooldown_reason:
+        return {"armed": False, "reason": cooldown_reason}
+    _merge_or_arm(pr_number, repo, head_sha)
+    return {"armed": True, "pr": pr_number, "sha": head_sha}
 
 
 def render_summary(results: dict[str, Any]) -> str:
