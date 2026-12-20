@@ -240,6 +240,45 @@ class Verifier:
             self.notes.append(f"digests fetched under the CA embedded in {script}")
         return self.cacert
 
+    def _digest_url(
+        self, spec: dict[str, Any], version: str, path: str, algo: str
+    ) -> str:
+        body = runtime.fetch(
+            policy_mod.fill(spec["url"], version, path),
+            self.work / "digest",
+            self.ca(),
+        )
+        value = (body.read_text(encoding="utf-8").split() or [""])[0].lower()
+        if not re.fullmatch(rf"[0-9a-f]{{{HEX[algo]}}}", value):
+            raise BumpError(f"{spec['url']} served no {algo}")
+        return value
+
+    def _digest_download(
+        self, spec: dict[str, Any], version: str, path: str, algo: str
+    ) -> str:
+        archive = self.download(policy_mod.fill(spec["download"], version, path))
+        if "member" in spec:
+            return zip_member_digest(
+                archive, policy_mod.fill(spec["member"], version), algo
+            )
+        return file_digest(archive, algo)
+
+    def _digest_oci(self, spec: dict[str, Any], version: str) -> str:
+        found = oci_digest(
+            spec["oci"], policy_mod.fill(spec.get("tag", "{version}"), version)
+        )
+        if not found:
+            raise BumpError(f"{spec['oci']} has no tag for {version}")
+        return found
+
+    def _digest_manifest(self, spec: dict[str, Any]) -> str:
+        value = self.manifest_value(spec["manifest"])
+        if "pattern" not in spec or not re.fullmatch(spec["pattern"], value):
+            raise BumpError(
+                f"manifest value at {spec['manifest']} fails its required pattern"
+            )
+        return value
+
     def digest(self, spec: dict[str, Any], version: str, path: str = "") -> str:
         algo = spec.get("algo", "sha256")
         if "asset" in spec:
@@ -247,40 +286,18 @@ class Verifier:
                 self.checksums(), policy_mod.fill(spec["asset"], version, path), algo
             )
         elif "url" in spec:
-            body = runtime.fetch(
-                policy_mod.fill(spec["url"], version, path),
-                self.work / "digest",
-                self.ca(),
-            )
-            value = (body.read_text(encoding="utf-8").split() or [""])[0].lower()
-            if not re.fullmatch(rf"[0-9a-f]{{{HEX[algo]}}}", value):
-                raise BumpError(f"{spec['url']} served no {algo}")
+            value = self._digest_url(spec, version, path, algo)
         elif "download" in spec:
-            archive = self.download(policy_mod.fill(spec["download"], version, path))
-            if "member" in spec:
-                value = zip_member_digest(
-                    archive, policy_mod.fill(spec["member"], version), algo
-                )
-            else:
-                value = file_digest(archive, algo)
+            value = self._digest_download(spec, version, path, algo)
         elif "assetFile" in spec:
             asset = self.download_asset(
                 policy_mod.fill(spec["assetFile"], version, path)
             )
             value = file_digest(asset, algo)
         elif "oci" in spec:
-            found = oci_digest(
-                spec["oci"], policy_mod.fill(spec.get("tag", "{version}"), version)
-            )
-            if not found:
-                raise BumpError(f"{spec['oci']} has no tag for {version}")
-            value = found
+            value = self._digest_oci(spec, version)
         elif "manifest" in spec:
-            value = self.manifest_value(spec["manifest"])
-            if "pattern" not in spec or not re.fullmatch(spec["pattern"], value):
-                raise BumpError(
-                    f"manifest value at {spec['manifest']} fails its required pattern"
-                )
+            value = self._digest_manifest(spec)
         else:
             raise BumpError("a digest names no asset, url, download, oci or manifest")
         if "unverified" not in self.verify and any(

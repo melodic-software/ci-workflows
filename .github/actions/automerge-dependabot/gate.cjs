@@ -505,7 +505,8 @@ async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
     if (
       commit.author?.id !== DEPENDABOT_ID ||
       commit.committer?.id !== WEB_FLOW_ID ||
-      verification?.verified !== true ||
+      typeof verification?.verified !== "boolean" ||
+      !verification.verified ||
       verification?.reason !== "valid"
     ) {
       return `commit ${commit.sha} is not a verified Dependabot commit`;

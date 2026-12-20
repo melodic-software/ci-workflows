@@ -418,6 +418,29 @@ def _pr_head_commit_date(pr: dict[str, Any], repo: str, head_sha: str) -> str | 
     return None
 
 
+def _tag_cooldown_hold(
+    pr: dict[str, Any],
+    body: str,
+    repo: str,
+    head_sha: str,
+    now: dt.datetime | None,
+) -> str | None:
+    cooldown_match = TAG_COOLDOWN_MARKER.search(body)
+    if not cooldown_match:
+        return None
+    wait = int(cooldown_match.group(1))
+    if wait <= 0:
+        return None
+    tip_date = _pr_head_commit_date(pr, repo, head_sha)
+    current_time = now or dt.datetime.now(dt.UTC)
+    if (
+        not tip_date
+        or (current_time - parse_date(tip_date)).total_seconds() < wait * 86400
+    ):
+        return "auto-merge waits for the cooldown from first sighting"
+    return None
+
+
 def arm_reviewed_pr(
     pr_number: int,
     repo: str,
@@ -465,23 +488,9 @@ def arm_reviewed_pr(
             "armed": False,
             "reason": f"waits for {' and '.join(missing)} on {head_sha[:12]}",
         }
-    cooldown_match = TAG_COOLDOWN_MARKER.search(body)
-    if cooldown_match:
-        wait = int(cooldown_match.group(1))
-        if wait > 0:
-            tip_date = _pr_head_commit_date(pr, repo, head_sha)
-            current_time = now or dt.datetime.now(dt.UTC)
-            if not tip_date:
-                return {
-                    "armed": False,
-                    "reason": "auto-merge waits for the cooldown from first sighting",
-                }
-            age = current_time - parse_date(tip_date)
-            if age.total_seconds() < wait * 86400:
-                return {
-                    "armed": False,
-                    "reason": "auto-merge waits for the cooldown from first sighting",
-                }
+    cooldown_reason = _tag_cooldown_hold(pr, body, repo, head_sha, now)
+    if cooldown_reason:
+        return {"armed": False, "reason": cooldown_reason}
     _merge_or_arm(pr_number, repo, head_sha)
     return {"armed": True, "pr": pr_number, "sha": head_sha}
 
