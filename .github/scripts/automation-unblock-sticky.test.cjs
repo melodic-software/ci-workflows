@@ -431,3 +431,94 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   assert.equal(secondFail.outputs["needs-human-label"], "false");
   assert.deepEqual(secondFail.addedLabels, ["needs-session"]);
 });
+
+test("publishUnblockUpdate skips stale escalation labels when PR is merged, head moved, or CI Status is already green", async () => {
+  const { publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
+  const runCase = async ({ pr, checkRuns = [] }) => {
+    const addedLabels = [];
+    const commentsPosted = [];
+    const warnings = [];
+    const outputs = {};
+    await publishUnblockUpdate({
+      github: {
+        rest: {
+          pulls: {
+            get: async () => ({ data: pr }),
+          },
+          checks: {
+            listForRef: async () => ({ data: { check_runs: checkRuns } }),
+          },
+          issues: {
+            addLabels: async ({ labels }) => {
+              addedLabels.push(...labels);
+            },
+            createComment: async ({ body }) => {
+              commentsPosted.push(body);
+            },
+          },
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        warning: (msg) => warnings.push(msg),
+        setOutput: (name, value) => {
+          outputs[name] = value;
+        },
+      },
+      env: {
+        PR_NUMBER: "42",
+        UNBLOCK_STATUS: "needs-session",
+        UNBLOCK_SUMMARY: "Timed out",
+        SHOULD_POST: "true",
+        ESCALATION_LABEL: "needs-session",
+        TARGET_HEAD_SHA: HEAD_1,
+      },
+    });
+    return { addedLabels, commentsPosted, warnings, outputs };
+  };
+
+  const merged = await runCase({
+    pr: { state: "closed", merged: true, head: { sha: HEAD_1 } },
+  });
+  assert.deepEqual(merged.addedLabels, []);
+  assert.deepEqual(merged.commentsPosted, []);
+  assert.equal(merged.outputs["unblock-status"], "skipped");
+
+  const movedHead = await runCase({
+    pr: { state: "open", merged: false, head: { sha: HEAD_2 } },
+  });
+  assert.deepEqual(movedHead.addedLabels, []);
+  assert.equal(movedHead.outputs["unblock-status"], "skipped");
+
+  const alreadyGreen = await runCase({
+    pr: { state: "open", merged: false, head: { sha: HEAD_1 } },
+    checkRuns: [
+      {
+        status: "completed",
+        conclusion: "failure",
+        completed_at: "2026-12-20T10:00:00Z",
+      },
+      {
+        status: "completed",
+        conclusion: "success",
+        completed_at: "2026-12-20T10:05:00Z",
+      },
+    ],
+  });
+  assert.deepEqual(alreadyGreen.addedLabels, []);
+  assert.equal(alreadyGreen.outputs["unblock-status"], "skipped");
+
+  const stillBroken = await runCase({
+    pr: { state: "open", merged: false, head: { sha: HEAD_1 } },
+    checkRuns: [
+      {
+        status: "completed",
+        conclusion: "failure",
+        completed_at: "2026-12-20T10:05:00Z",
+      },
+    ],
+  });
+  assert.deepEqual(stillBroken.addedLabels, ["needs-session"]);
+  assert.equal(stillBroken.commentsPosted.length, 1);
+  assert.equal(stillBroken.outputs["unblock-status"], "needs-session");
+});

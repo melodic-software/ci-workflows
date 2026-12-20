@@ -657,6 +657,57 @@ export async function stageUnblockPublish({
   core.setOutput("escalation-label", escalationLabel);
 }
 
+async function detectStaleEscalation({
+  github,
+  context,
+  prNumber,
+  targetHeadSha,
+}) {
+  if (typeof github?.rest?.pulls?.get !== "function") {
+    return null;
+  }
+  const { data: pr } = await github.rest.pulls.get({
+    ...context.repo,
+    pull_number: prNumber,
+  });
+  if (!pr || pr.state !== "open" || pr.merged === true) {
+    return `PR #${prNumber} is no longer open (state=${pr?.state ?? "unknown"})`;
+  }
+  const liveHead = String(pr.head?.sha || "")
+    .trim()
+    .toLowerCase();
+  const normalizedTarget = String(targetHeadSha || "")
+    .trim()
+    .toLowerCase();
+  if (
+    SHA_RE.test(normalizedTarget) &&
+    liveHead &&
+    liveHead !== normalizedTarget
+  ) {
+    return `PR #${prNumber} head moved from ${normalizedTarget.slice(0, 7)} to ${liveHead.slice(0, 7)}`;
+  }
+  if (liveHead && typeof github?.rest?.checks?.listForRef === "function") {
+    const { data: checkData } = await github.rest.checks.listForRef({
+      ...context.repo,
+      ref: liveHead,
+      check_name: "CI Status",
+      per_page: 20,
+    });
+    const completed = (checkData?.check_runs ?? []).filter(
+      (run) => run?.status === "completed",
+    );
+    completed.sort((a, b) =>
+      String(b?.completed_at || "").localeCompare(
+        String(a?.completed_at || ""),
+      ),
+    );
+    if (completed[0]?.conclusion === "success") {
+      return `CI Status is already green on head ${liveHead.slice(0, 7)}`;
+    }
+  }
+  return null;
+}
+
 export async function publishUnblockUpdate({
   github,
   context,
@@ -664,7 +715,41 @@ export async function publishUnblockUpdate({
   env = process.env,
 }) {
   const prNumber = Number.parseInt(env.PR_NUMBER || "", 10);
+  let finalStatus = env.UNBLOCK_STATUS || "skipped";
   if (Number.isInteger(prNumber) && prNumber > 0) {
+    const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
+    const labelToApply = ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)
+      ? rawEscalationLabel
+      : env.NEEDS_HUMAN_LABEL === "true"
+        ? "needs-human"
+        : "";
+    let staleReason = null;
+    if (labelToApply) {
+      try {
+        staleReason = await detectStaleEscalation({
+          github,
+          context,
+          prNumber,
+          targetHeadSha: env.TARGET_HEAD_SHA || "",
+        });
+      } catch (error) {
+        if (typeof core?.warning === "function") {
+          core.warning(
+            `Could not verify live PR state before applying ${labelToApply}: ${error?.message || String(error)}`,
+          );
+        }
+      }
+    }
+    if (staleReason) {
+      if (typeof core?.warning === "function") {
+        core.warning(
+          `Skipping stale unblock escalation label '${labelToApply}': ${staleReason}.`,
+        );
+      }
+      finalStatus = "skipped";
+      core.setOutput("unblock-status", finalStatus);
+      return;
+    }
     if (env.SHOULD_POST === "true") {
       const renderSucceeded =
         !env.RENDER_COMMENT_OUTCOME || env.RENDER_COMMENT_OUTCOME === "success";
@@ -708,12 +793,6 @@ export async function publishUnblockUpdate({
         tolerateNotFound: true,
       });
     }
-    const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
-    const labelToApply = ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)
-      ? rawEscalationLabel
-      : env.NEEDS_HUMAN_LABEL === "true"
-        ? "needs-human"
-        : "";
     if (labelToApply) {
       await github.rest.issues.addLabels({
         ...context.repo,
@@ -722,5 +801,5 @@ export async function publishUnblockUpdate({
       });
     }
   }
-  core.setOutput("unblock-status", env.UNBLOCK_STATUS || "skipped");
+  core.setOutput("unblock-status", finalStatus);
 }

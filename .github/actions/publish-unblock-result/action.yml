@@ -134,6 +134,7 @@ runs:
         EXISTING_COMMENT_ID: ${{ steps.stage-publish.outputs.existing-comment-id }}
         NEEDS_HUMAN_LABEL: ${{ steps.stage-publish.outputs.needs-human-label }}
         ESCALATION_LABEL: ${{ steps.stage-publish.outputs.escalation-label }}
+        TARGET_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}
         COMMENT_OUT: ${{ runner.temp }}/unblock-comment.md
         RENDER_COMMENT_OUTCOME: ${{ steps.render-comment.outcome }}
       with:
