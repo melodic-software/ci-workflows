@@ -50,6 +50,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.run-spec-verify }}
       run-auto-merge:
         value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge }}
+      workflow-modified-skip:
+        value: ${{ jobs.resolve-pr-context.outputs.workflow-modified-skip }}
       head-sha:
         value: ${{ jobs.resolve-pr-context.outputs.head-sha }}
       base-ref:
@@ -195,6 +197,7 @@ jobs:
       run-security-review: ${{ steps.plan.outputs.run-security-review }}
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      workflow-modified-skip: ${{ steps.plan.outputs.workflow-modified-skip || 'false' }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
       entity-kind: pr
       entity-id: ${{ inputs.pr-number }}
@@ -472,6 +475,11 @@ jobs:
           SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
+          EVENT_NAME: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+          RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
+          BROKER_URL: ${{ steps.opts.outputs.broker-url }}
+          BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
         with:
           runner: bash
