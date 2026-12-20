@@ -18,6 +18,7 @@ import sources
 from runtime import BumpError, RunContext, parse_date
 
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
+TAG_COOLDOWN_MARKER = re.compile(r"<!-- version-bump-tag-cooldown: (\d+) -->")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
@@ -108,6 +109,10 @@ def pr_body(
     verification = "\n".join(f"- {r['tool']}: {r['verification']}" for r in rows)
     files = "\n".join(f"- `{p}`" for p in bump["paths"])
     note_lines = "".join(f"- {n}\n" for n in notes)
+    tag_wait = int(bump.get("tagCooldown", 0))
+    cooldown_marker = (
+        f"\n<!-- version-bump-tag-cooldown: {tag_wait} -->" if tag_wait > 0 else ""
+    )
     return f"""No related issue: scheduled pin bump under `{policy_path}`.
 
 ## Summary
@@ -129,7 +134,7 @@ Files:
 
 - Opened by {workflow_url}
 
-<!-- version-bump-targets: {bump["targets"]} -->
+<!-- version-bump-targets: {bump["targets"]} -->{cooldown_marker}
 """
 
 
@@ -386,17 +391,45 @@ def arm_auto_merge(
     bump["autoMerge"] = True
 
 
+def _pr_head_commit_date(pr: dict[str, Any], repo: str, head_sha: str) -> str | None:
+    commits = pr.get("commits")
+    if isinstance(commits, list) and commits:
+        for commit in reversed(commits):
+            if not isinstance(commit, dict):
+                continue
+            oid = commit.get("oid")
+            date = commit.get("committedDate")
+            if oid == head_sha and isinstance(date, str) and date:
+                return date
+        last = commits[-1]
+        if isinstance(last, dict) and isinstance(last.get("committedDate"), str):
+            return str(last["committedDate"])
+    proc = runtime.run_raw(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/commits/{head_sha}",
+            "--jq",
+            ".commit.committer.date",
+        ]
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
 def arm_reviewed_pr(
     pr_number: int,
     repo: str,
     app_slug: str,
     *,
     check_lanes: Callable[[int, str, str], list[str]] | None = None,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
     """Event-driven arming for an open version-bump PR once AI review passes on its head SHA."""
     fields = (
         "number,state,headRefName,headRefOid,body,isCrossRepository,author,"
-        "autoMergeRequest"
+        "autoMergeRequest,commits"
     )
     pr: dict[str, Any] = json.loads(
         runtime.run(["gh", "pr", "view", str(pr_number), "-R", repo, "--json", fields])
@@ -432,6 +465,23 @@ def arm_reviewed_pr(
             "armed": False,
             "reason": f"waits for {' and '.join(missing)} on {head_sha[:12]}",
         }
+    cooldown_match = TAG_COOLDOWN_MARKER.search(body)
+    if cooldown_match:
+        wait = int(cooldown_match.group(1))
+        if wait > 0:
+            tip_date = _pr_head_commit_date(pr, repo, head_sha)
+            current_time = now or dt.datetime.now(dt.UTC)
+            if not tip_date:
+                return {
+                    "armed": False,
+                    "reason": "auto-merge waits for the cooldown from first sighting",
+                }
+            age = current_time - parse_date(tip_date)
+            if age.total_seconds() < wait * 86400:
+                return {
+                    "armed": False,
+                    "reason": "auto-merge waits for the cooldown from first sighting",
+                }
     _merge_or_arm(pr_number, repo, head_sha)
     return {"armed": True, "pr": pr_number, "sha": head_sha}
 

@@ -195,6 +195,14 @@ HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB
 [[ $rc -eq 1 ]] || fail "repo findings above ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
 grep -q 'exceeding ratchet ceiling 1' "$tmp/out" || fail "repo above ratchet: missing error ($(<"$tmp/out"))"
 
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=2 STUB_REPO_OUTPUT='comment-lint-ci: usage error\n' run
+[[ $rc -eq 1 ]] || fail "repo scanner exit 2 with ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+grep -q 'refusing to treat a scanner failure as clean' "$tmp/out" || fail "repo exit 2: missing fail-closed error ($(<"$tmp/out"))"
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
+[[ $rc -eq 1 ]] || fail "repo scanner crash with 0 findings and ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
+grep -q 'refusing to treat a scanner failure as clean' "$tmp/out" || fail "repo crash 0 findings: missing fail-closed error ($(<"$tmp/out"))"
+
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=bogus run
 [[ $rc -eq 1 ]] || fail "invalid scope: exit $rc, want 1"
 grep -q "scope 'bogus' must be diff or repo" "$tmp/out" || fail "invalid scope: not named"

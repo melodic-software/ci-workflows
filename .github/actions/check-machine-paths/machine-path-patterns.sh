@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # SC2034 "appears unused" is a false positive for a define-only library.
-# shellcheck disable=SC2034 # Pattern arrays read by sourcing check-machine-specific-paths.sh.
+# shellcheck disable=SC2034
 HPP_WIN_USER_BODY='[A-Za-z]:(/|\\\\?)Users(/|\\\\?)[^\\$%<{~"[:space:]/]([^\\$%<{~"[:space:]/]|%[0-9])*(~[0-9]+)?'
 HPP_MACOS_USER_BODY='/Users/[^\\$%<{~"[:space:]/]([^\\$%<{~"[:space:]/]|%[0-9])*'
 HPP_LINUX_USER_BODY='/home/[^\\$%<{~"[:space:]/]([^\\$%<{~"[:space:]/]|%[0-9])*'

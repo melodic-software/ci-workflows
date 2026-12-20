@@ -103,6 +103,9 @@ run_repo_lint() {
   fi
   cat "$output_file" >&2
   findings="$(grep -cE '^[^[:space:]:]+:[0-9]+:' "$output_file" || true)"
+  if ((status > 1)) || ((status != 0 && findings == 0)); then
+    fail "whole-repo scan exited $status with $findings finding(s); refusing to treat a scanner failure as clean"
+  fi
   if [[ -n $max_findings ]]; then
     if ((findings <= max_findings)); then
       echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s) (ratchet ceiling: $max_findings)."

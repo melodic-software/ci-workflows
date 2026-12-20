@@ -15,6 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import github_pr
 import policy as policy_mod
+import resolve as resolve_mod
 import runtime
 import verify
 from sources.base import Release
@@ -245,6 +246,132 @@ class TrustTierFastTrackTest(unittest.TestCase):
                 verifier.publisher()
             dl.assert_called_once_with("pulumi-3.150.0-checksums.txt")
             self.assertTrue(verifier.is_cryptographically_verified())
+
+    def test_arm_reviewed_pr_respects_first_sighting_tag_cooldown(self) -> None:
+        sha = "d" * 40
+        now = dt.datetime(2026, 12, 20, 12, 0, tzinfo=dt.UTC)
+        body = github_pr.pr_body(
+            {"paths": ["f"], "targets": "tool=1.2.3", "tagCooldown": 3},
+            [
+                {
+                    "tool": "tool",
+                    "current": "1.2.2",
+                    "target": "1.2.3",
+                    "releaseUrl": "https://example.invalid/1.2.3",
+                    "class": "third-party",
+                    "targetCooldown": 3,
+                    "edits": [{"path": "f", "old": "1.2.2", "new": "1.2.3"}],
+                    "verification": "sums from checksums.txt",
+                }
+            ],
+            "https://example.invalid/run",
+            ".github/version-bump/policy.yaml",
+            [],
+        )
+        self.assertIn("<!-- version-bump-tag-cooldown: 3 -->", body)
+        fresh_pr = {
+            "number": 22,
+            "state": "OPEN",
+            "isCrossRepository": False,
+            "headRefName": "version-bump/tool",
+            "headRefOid": sha,
+            "author": {"login": "app/melodic-release"},
+            "body": body,
+            "commits": [
+                {
+                    "oid": sha,
+                    "committedDate": (now - dt.timedelta(days=1)).isoformat(),
+                }
+            ],
+        }
+        with (
+            mock.patch.object(runtime, "run", return_value=json.dumps(fresh_pr)),
+            mock.patch.object(runtime, "run_raw") as run_raw,
+        ):
+            res = github_pr.arm_reviewed_pr(
+                22, "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
+            )
+        self.assertFalse(res["armed"])
+        self.assertIn("cooldown from first sighting", res["reason"])
+        run_raw.assert_not_called()
+
+        aged_pr = {
+            **fresh_pr,
+            "commits": [
+                {
+                    "oid": sha,
+                    "committedDate": (now - dt.timedelta(days=4)).isoformat(),
+                }
+            ],
+        }
+        with (
+            mock.patch.object(runtime, "run", return_value=json.dumps(aged_pr)),
+            mock.patch.object(
+                runtime,
+                "run_raw",
+                return_value=subprocess.CompletedProcess([], 0, "", ""),
+            ) as run_raw,
+        ):
+            res = github_pr.arm_reviewed_pr(
+                22, "o/r", "melodic-release", check_lanes=lambda *_: [], now=now
+            )
+        self.assertTrue(res["armed"])
+        self.assertIn("--auto", run_raw.call_args.args[0])
+
+    def test_planned_edits_verifies_checksums_with_zero_fields_and_fails_closed_on_empty(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pathlib.Path(tmp)
+            pin_file = work / ".pulumi.version"
+            pin_file.write_text("3.280.0\n", encoding="utf-8")
+            tool = {
+                "file": str(pin_file),
+                "version": {"regex": r"^([0-9]+\.[0-9]+\.[0-9]+)$"},
+                "source": {"type": "github-release", "repo": "pulumi/pulumi"},
+                "verify": {
+                    "checksums": {
+                        "asset": "pulumi-{version}-checksums.txt",
+                        "algo": "sha256",
+                    }
+                },
+            }
+            rel = Release("3.281.0", "v3.281.0", dt.datetime.now(dt.UTC))
+            valid_sums = work / "pulumi-3.281.0-checksums.txt"
+            valid_sums.write_text(
+                f"{'b' * 64}  pulumi-v3.281.0-linux-x64.tar.gz\n", encoding="utf-8"
+            )
+            with mock.patch.object(
+                verify.Verifier, "download_asset", return_value=valid_sums
+            ) as dl:
+                edits, note, crypto = resolve_mod._plan_with_verifier(
+                    tool, rel, work, {}
+                )
+            dl.assert_called_once_with("pulumi-3.281.0-checksums.txt")
+            self.assertEqual(len(edits), 1)
+            self.assertTrue(crypto)
+            self.assertIn("pulumi-3.281.0-checksums.txt", note)
+
+            for label, bad_content in (
+                ("empty", ""),
+                ("malformed", "not-a-checksum-line\n"),
+                (
+                    "wrong-algo-length",
+                    f"{'c' * 32}  pulumi-v3.281.0-linux-x64.tar.gz\n",
+                ),
+            ):
+                with self.subTest(label=label):
+                    bad_sums = work / f"bad-{label}.txt"
+                    bad_sums.write_text(bad_content, encoding="utf-8")
+                    with (
+                        mock.patch.object(
+                            verify.Verifier, "download_asset", return_value=bad_sums
+                        ),
+                        self.assertRaisesRegex(
+                            runtime.BumpError, "contains no valid sha256 checksums"
+                        ),
+                    ):
+                        resolve_mod._plan_with_verifier(tool, rel, work, {})
 
 
 if __name__ == "__main__":

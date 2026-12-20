@@ -158,6 +158,9 @@ class Verifier:
         spec = self.verify.get("checksums")
         if not spec:
             raise BumpError("a digest names an asset but verify.checksums is not set")
+        algo = str(spec.get("algo", "sha256"))
+        if algo not in HEX:
+            raise BumpError(f"verify.checksums algo {algo!r} is unsupported")
         path = self.download_asset(policy_mod.fill(spec["asset"], self.release.version))
         gpg = self.verify.get("signature", {}).get("gpg")
         if gpg:
@@ -168,7 +171,15 @@ class Verifier:
         else:
             text = decoded_text(path.read_bytes())
             self.notes.append(f"sums from the release's {path.name}")
-        self.sums = parse_sums(text)
+        parsed = parse_sums(text)
+        expected_len = HEX[algo]
+        if not any(
+            len(digest) == expected_len
+            for digests in parsed.values()
+            for digest in digests
+        ):
+            raise BumpError(f"{path.name} contains no valid {algo} checksums")
+        self.sums = parsed
         self.crypto_verified = True
         return self.sums
 

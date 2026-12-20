@@ -14,10 +14,14 @@ if [[ -z "$version" || -z "$sha256" ]]; then
   exit 2
 fi
 
+runtime_bin="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
+runtime_bin="${runtime_bin%/}/ci-workflows/bin"
+
 URL="https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}_linux_amd64" \
   SHA256="$sha256" \
   BIN="shfmt" \
   ASSET_CACHE_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-workflows-release-cache/shfmt" \
   bash "$here/../_shared/install-release.sh"
 
+export PATH="${runtime_bin}:$PATH"
 exec bash "$shfmt_dir/run.sh"

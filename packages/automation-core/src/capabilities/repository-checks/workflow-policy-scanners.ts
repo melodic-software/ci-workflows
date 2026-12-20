@@ -228,7 +228,7 @@ export function evaluateActionShaPins(
   options: ActionShaPinOptions = {},
 ): readonly WorkflowStructuralFinding[] {
   if (mode === "off") return [];
-  const strict = options.strict === true;
+  const strict = Boolean(options.strict);
   const severity = resolveSeverity(mode);
   const findings: WorkflowStructuralFinding[] = [];
 
