@@ -36,6 +36,20 @@ import type {
 const SECURITY_HOLD_REASON =
   "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit or may have made a security finding on it. Re-run all jobs of this run once the limit has reset or credit is available.";
 
+const BLOCKING_SECURITY_SEVERITIES = new Set(["error", "critical"]);
+
+function hasBlockingSecurityFinding(
+  findings: readonly ReviewFindingRecord[],
+): boolean {
+  return findings.some((finding) =>
+    BLOCKING_SECURITY_SEVERITIES.has(
+      String(finding?.severity ?? "")
+        .trim()
+        .toLowerCase(),
+    ),
+  );
+}
+
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
 
@@ -161,6 +175,16 @@ function evaluateReviewStages(params: {
     if (resolved.stoppedAtLimit && params.securitySensitive) {
       securityVerdict = "hold";
       params.holdReasons.push(SECURITY_HOLD_REASON);
+    } else if (
+      resolved.verdict === "escalate" &&
+      !hasBlockingSecurityFinding(params.securityFindings)
+    ) {
+      securityVerdict = "pass";
+      securityProvenance = resolved.provenance;
+      params.advisoryReasons.push(
+        `security-review escalated without error/critical findings (${params.securityFindings.length} warning(s)); treating as advisory pass`,
+      );
+      params.degradedReasons.push(...securityDegradedReasons);
     } else {
       securityVerdict = resolved.verdict;
       securityProvenance = resolved.provenance;
