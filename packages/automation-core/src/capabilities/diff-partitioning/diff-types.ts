@@ -2,7 +2,30 @@
  * Pure data contracts for `diff-partitioning`. Zero Node builtins, zero I/O.
  */
 
-import type { DiffFileCategory, DiffRiskTier } from "./diff-classify.ts";
+export type DiffRiskTier = "A" | "B" | "C";
+
+export type DiffFileCategory =
+  | "reviewable"
+  | "pure_rename"
+  | "copy_unchanged"
+  | "generated_media"
+  | "binary"
+  | "submodule";
+
+export interface DiffFileInput {
+  readonly filename: string;
+  readonly oldFilename?: string | null | undefined;
+  readonly status?: string | undefined;
+  readonly oldMode?: string | undefined;
+  readonly newMode?: string | undefined;
+  readonly oldBlob?: string | undefined;
+  readonly newBlob?: string | undefined;
+  readonly additions?: number | undefined;
+  readonly deletions?: number | undefined;
+  readonly changes?: number | undefined;
+  readonly isBinary?: boolean | undefined;
+  readonly isSubmodule?: boolean | undefined;
+}
 
 export type DiffCoverageMode = "full" | "partitioned" | "risk-prioritized";
 

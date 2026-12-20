@@ -3,34 +3,26 @@
  * Zero Node builtins, zero I/O.
  */
 
+import {
+  deduplicateIdenticalPatchCopies,
+  deduplicateSyncedPluginCopies,
+} from "./diff-dedupe.ts";
 import type { GitNumstatEntry, GitRawEntry } from "./diff-parser.ts";
+import type {
+  DiffFileCategory,
+  DiffFileInput,
+  DiffRiskTier,
+} from "./diff-types.ts";
+
+export {
+  type DiffFileCategory,
+  type DiffFileInput,
+  type DiffRiskTier,
+  deduplicateIdenticalPatchCopies,
+  deduplicateSyncedPluginCopies,
+};
 
 export const TIER2_MAX_FILES_FOR_FETCH = 300;
-
-export type DiffRiskTier = "A" | "B" | "C";
-
-export type DiffFileCategory =
-  | "reviewable"
-  | "pure_rename"
-  | "copy_unchanged"
-  | "generated_media"
-  | "binary"
-  | "submodule";
-
-export interface DiffFileInput {
-  readonly filename: string;
-  readonly oldFilename?: string | null | undefined;
-  readonly status?: string | undefined;
-  readonly oldMode?: string | undefined;
-  readonly newMode?: string | undefined;
-  readonly oldBlob?: string | undefined;
-  readonly newBlob?: string | undefined;
-  readonly additions?: number | undefined;
-  readonly deletions?: number | undefined;
-  readonly changes?: number | undefined;
-  readonly isBinary?: boolean | undefined;
-  readonly isSubmodule?: boolean | undefined;
-}
 
 export interface DiffFileClassification {
   readonly riskTier: DiffRiskTier;
@@ -184,71 +176,6 @@ export function combineDiffNumstat(
     }
   }
   return Object.freeze([...combined.values()]);
-}
-
-const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
-const GIT_BLOB_OID_RE = /^[0-9a-f]{7,64}$/u;
-const ZERO_BLOB_OID_RE = /^0+$/u;
-
-function hasVerifiableBlobPair(
-  oldBlob: string | undefined,
-  newBlob: string | undefined,
-): boolean {
-  if (!oldBlob || !newBlob) return false;
-  if (!GIT_BLOB_OID_RE.test(oldBlob) || !GIT_BLOB_OID_RE.test(newBlob)) {
-    return false;
-  }
-  return !ZERO_BLOB_OID_RE.test(oldBlob) || !ZERO_BLOB_OID_RE.test(newBlob);
-}
-
-/**
- * Mark `plugins/<plugin>/<canonicalPath>` entries whose pre- and post-change
- * Git blob OIDs and file metadata match `<canonicalPath>` in the same PR as
- * `copy_unchanged`. Shared by `selectPathsForPatchFetch` and `partitionPrDiff`
- * so patch selection and partitioning stay in lockstep.
- */
-export function deduplicateSyncedPluginCopies<
-  T extends DiffFileInput & { readonly category: DiffFileCategory },
->(entries: readonly T[]): readonly T[] {
-  const canonicalByPath = new Map<string, T>();
-  for (const entry of entries) {
-    if (
-      entry.category === "reviewable" &&
-      hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
-    ) {
-      canonicalByPath.set(entry.filename, entry);
-    }
-  }
-  if (canonicalByPath.size === 0) return entries;
-
-  return Object.freeze(
-    entries.map((entry) => {
-      if (
-        entry.category !== "reviewable" ||
-        !hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
-      ) {
-        return entry;
-      }
-      const match = PLUGIN_SHARED_COPY_RE.exec(entry.filename);
-      if (!match?.[1]) return entry;
-      const canonical = canonicalByPath.get(match[1]);
-      if (!canonical) return entry;
-      const sameIdentity =
-        entry.oldBlob === canonical.oldBlob &&
-        entry.newBlob === canonical.newBlob &&
-        (entry.status ?? "M") === (canonical.status ?? "M") &&
-        (entry.oldMode ?? "") === (canonical.oldMode ?? "") &&
-        (entry.newMode ?? "") === (canonical.newMode ?? "") &&
-        (entry.additions ?? 0) === (canonical.additions ?? 0) &&
-        (entry.deletions ?? 0) === (canonical.deletions ?? 0);
-      if (!sameIdentity) return entry;
-      return Object.freeze({
-        ...entry,
-        category: "copy_unchanged" as const,
-        oldFilename: canonical.filename,
-      });
-    }),
-  );
 }
 
 /** Choose which paths need `git diff` patch extraction before partitioning. */

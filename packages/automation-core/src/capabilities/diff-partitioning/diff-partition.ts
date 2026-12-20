@@ -10,6 +10,7 @@ import { utf8ByteLength } from "#shared/runtime/index.ts";
 import {
   classifyDiffFile,
   type DiffFileInput,
+  deduplicateIdenticalPatchCopies,
   deduplicateSyncedPluginCopies,
 } from "./diff-classify.ts";
 import {
@@ -118,7 +119,10 @@ function collectClassifiedFiles(
       patchBytes: patchText ? utf8ByteLength(patchText) : 0,
     });
   }
-  return deduplicateSyncedPluginCopies(Object.freeze([...deduped.values()]));
+  const blobDeduped = deduplicateSyncedPluginCopies(
+    Object.freeze([...deduped.values()]),
+  );
+  return deduplicateIdenticalPatchCopies(blobDeduped);
 }
 
 function buildDedupedSummary(

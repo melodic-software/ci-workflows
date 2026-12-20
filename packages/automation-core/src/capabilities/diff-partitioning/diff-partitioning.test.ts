@@ -178,3 +178,213 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
     "plugins/orphan/lib/only-plugin.mjs",
   ]);
 });
+
+test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synced copies and identical added fragments down to one canonical diff while keeping 1-byte diverged copies reviewable", () => {
+  const canonOld = "0fa36a901013a8f2f9e081b3efb6fac1574f2e88";
+  const canonNew = "aafbff00ce643928401d030cb23d87ca36f9bf02";
+  const copyOld = "988f3abeeb5119586fa8002c0987f126afb31e70";
+  const copyNew = "4741cbd6bc6e497ab9f6256c04a30235eff7d8de";
+  const fragNew = "3c465bafef29100f3e311e671ff5aeb750eb45d5";
+  const zeroOid = "0000000000000000000000000000000000000000";
+  const divergedOld = "5555555555555555555555555555555555555555";
+  const divergedNew = "6666666666666666666666666666666666666666";
+
+  const copyPaths = Array.from(
+    { length: 83 },
+    (_, i) =>
+      `plugins/plugin-${String(i).padStart(2, "0")}/lib/prerequisites.mjs`,
+  );
+  const fragmentPaths = Array.from(
+    { length: 83 },
+    (_, i) =>
+      `.changes/plugin-${String(i).padStart(2, "0")}/chore-sync-prereq.md`,
+  );
+
+  const rawRecords = [
+    `:100755 100755 ${canonOld} ${canonNew} M\0lib/prerequisites.mjs`,
+    ...copyPaths.map((p) => `:100755 100755 ${copyOld} ${copyNew} M\0${p}`),
+    `:100755 100755 ${divergedOld} ${divergedNew} M\0plugins/diverged/lib/prerequisites.mjs`,
+    ...fragmentPaths.map((p) => `:000000 100644 ${zeroOid} ${fragNew} A\0${p}`),
+    "",
+  ].join("\0");
+  const numstatRecords = [
+    "12\t4\tlib/prerequisites.mjs",
+    ...copyPaths.map((p) => `12\t4\t${p}`),
+    "12\t4\tplugins/diverged/lib/prerequisites.mjs",
+    ...fragmentPaths.map((p) => `5\t0\t${p}`),
+    "",
+  ].join("\0");
+
+  const combined = combineDiffNumstat(
+    parseGitDiffRaw(rawRecords),
+    parseGitDiffNumstat(numstatRecords),
+  );
+  const selection = selectPathsForPatchFetch(combined);
+  assert.equal(selection.preclassifiedTier3, false);
+  assert.deepEqual([...selection.pathsToFetch].sort(), [
+    ".changes/plugin-00/chore-sync-prereq.md",
+    "lib/prerequisites.mjs",
+    "plugins/diverged/lib/prerequisites.mjs",
+    "plugins/plugin-00/lib/prerequisites.mjs",
+  ]);
+
+  const sharedHunkBody = [
+    " function run(file, args) {",
+    "-  return oldRun(file, args);",
+    "+  return hardenedRun(file, args);",
+    " }",
+  ].join("\n");
+  const canonPatch = [
+    "diff --git a/lib/prerequisites.mjs b/lib/prerequisites.mjs",
+    `index ${canonOld.slice(0, 11)}..${canonNew.slice(0, 11)} 100755`,
+    "--- a/lib/prerequisites.mjs",
+    "+++ b/lib/prerequisites.mjs",
+    "@@ -425,4 +425,4 @@ function findLocalBin() {",
+    sharedHunkBody,
+    "@@ -769,3 +769,3 @@ function firstNotice() {",
+    "-  writeFileSync(marker, '1');",
+    "+  writeFileSync(marker, '1', { flag: 'wx' });",
+    " }",
+    "",
+  ].join("\n");
+  const shiftedCopyPatch = [
+    "diff --git a/plugins/plugin-00/lib/prerequisites.mjs b/plugins/plugin-00/lib/prerequisites.mjs",
+    `index ${copyOld.slice(0, 11)}..${copyNew.slice(0, 11)} 100755`,
+    "--- a/plugins/plugin-00/lib/prerequisites.mjs",
+    "+++ b/plugins/plugin-00/lib/prerequisites.mjs",
+    "@@ -427,4 +427,4 @@ function findLocalBin() {",
+    sharedHunkBody,
+    "@@ -771,3 +771,3 @@ function firstNotice() {",
+    "-  writeFileSync(marker, '1');",
+    "+  writeFileSync(marker, '1', { flag: 'wx' });",
+    " }",
+    "",
+  ].join("\n");
+  const divergedPatch = [
+    "diff --git a/plugins/diverged/lib/prerequisites.mjs b/plugins/diverged/lib/prerequisites.mjs",
+    `index ${divergedOld.slice(0, 11)}..${divergedNew.slice(0, 11)} 100755`,
+    "--- a/plugins/diverged/lib/prerequisites.mjs",
+    "+++ b/plugins/diverged/lib/prerequisites.mjs",
+    "@@ -427,4 +427,4 @@ function findLocalBin() {",
+    sharedHunkBody,
+    "@@ -771,3 +771,3 @@ function firstNotice() {",
+    "-  writeFileSync(marker, '1');",
+    "+  writeFileSync(marker, '2', { flag: 'wx' });",
+    " }",
+    "",
+  ].join("\n");
+  const fragPatch = [
+    "diff --git a/.changes/plugin-00/chore-sync-prereq.md b/.changes/plugin-00/chore-sync-prereq.md",
+    "new file mode 100644",
+    `index 0000000..${fragNew.slice(0, 11)}`,
+    "--- /dev/null",
+    "+++ b/.changes/plugin-00/chore-sync-prereq.md",
+    "@@ -0,0 +1,5 @@",
+    "+---",
+    "+bump: patch",
+    "+---",
+    "+",
+    "+- Synced lib/prerequisites.mjs.",
+    "",
+  ].join("\n");
+
+  const result = partitionPrDiff({
+    files: combined,
+    patchesByPath: {
+      "lib/prerequisites.mjs": canonPatch,
+      "plugins/plugin-00/lib/prerequisites.mjs": shiftedCopyPatch,
+      "plugins/diverged/lib/prerequisites.mjs": divergedPatch,
+      ".changes/plugin-00/chore-sync-prereq.md": fragPatch,
+    },
+    requireFullPatches: true,
+  });
+
+  assert.equal(result.tier, 1);
+  assert.equal(result.coverageMode, "full");
+  assert.equal(result.summary.totalFiles, 168);
+  assert.equal(result.summary.reviewableFiles, 3);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 165);
+  const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
+  assert.deepEqual([...reviewed].sort(), [
+    ".changes/plugin-00/chore-sync-prereq.md",
+    "lib/prerequisites.mjs",
+    "plugins/diverged/lib/prerequisites.mjs",
+  ]);
+  const copyEntries = result.dedupedSummary.copies_unchanged.filter((c) =>
+    c.filename.endsWith("/lib/prerequisites.mjs"),
+  );
+  assert.equal(copyEntries.length, 83);
+  assert.ok(
+    copyEntries.every((c) => c.old_filename === "lib/prerequisites.mjs"),
+    "all 83 synced plugin copies should point to canonical lib/prerequisites.mjs",
+  );
+  const fragEntries = result.dedupedSummary.copies_unchanged.filter((c) =>
+    c.filename.startsWith(".changes/"),
+  );
+  assert.equal(fragEntries.length, 82);
+  assert.ok(
+    fragEntries.every(
+      (c) => c.old_filename === ".changes/plugin-00/chore-sync-prereq.md",
+    ),
+  );
+});
+
+test("partitionPrDiff deduplicates identical hunk patches even without git blob OIDs and refuses 1-byte or status differences", () => {
+  const hunk = "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 2;\n";
+  const makePatch = (p: string, body = hunk) =>
+    `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n${body}`;
+
+  const copies = Array.from(
+    { length: 39 },
+    (_, i) => `plugins/p${i}/lib/a.mjs`,
+  );
+  const files = [
+    { filename: "lib/a.mjs", status: "M", additions: 1, deletions: 1 },
+    ...copies.map((filename) => ({
+      filename,
+      status: "M",
+      additions: 1,
+      deletions: 1,
+    })),
+    {
+      filename: "plugins/one-byte-diff/lib/a.mjs",
+      status: "M",
+      additions: 1,
+      deletions: 1,
+    },
+    {
+      filename: "plugins/added-not-modified/lib/a.mjs",
+      status: "A",
+      additions: 1,
+      deletions: 1,
+    },
+  ];
+  const patchesByPath: Record<string, string> = {
+    "lib/a.mjs": makePatch("lib/a.mjs"),
+    ...Object.fromEntries(copies.map((p) => [p, makePatch(p)])),
+    "plugins/one-byte-diff/lib/a.mjs": makePatch(
+      "plugins/one-byte-diff/lib/a.mjs",
+      "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 3;\n",
+    ),
+    "plugins/added-not-modified/lib/a.mjs": makePatch(
+      "plugins/added-not-modified/lib/a.mjs",
+    ),
+  };
+
+  const result = partitionPrDiff({
+    files,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.tier, 1);
+  assert.equal(result.coverageMode, "full");
+  assert.equal(result.summary.totalFiles, 42);
+  assert.equal(result.summary.reviewableFiles, 3);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 39);
+  const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
+  assert.deepEqual([...reviewed].sort(), [
+    "lib/a.mjs",
+    "plugins/added-not-modified/lib/a.mjs",
+    "plugins/one-byte-diff/lib/a.mjs",
+  ]);
+});
