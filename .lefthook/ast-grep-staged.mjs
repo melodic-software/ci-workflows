@@ -52,15 +52,39 @@ export function resolveAstGrepConfig(rootDir) {
 }
 
 export function parseAstGrepFindings(jsonText) {
-  if (!jsonText.trim()) return [];
-  const parsed = JSON.parse(jsonText);
-  if (!Array.isArray(parsed)) return [];
+  const trimmed = String(jsonText || "").trim();
+  if (!trimmed) {
+    throw new Error("ast-grep produced empty JSON output");
+  }
+  const parsed = JSON.parse(trimmed);
+  if (!Array.isArray(parsed)) {
+    throw new Error("ast-grep JSON output is not an array");
+  }
   return parsed.map((item) => ({
     ruleId: String(item?.ruleId || "ast-grep"),
     file: String(item?.file || ""),
     line: Number(item?.range?.start?.line ?? 0) + 1,
     message: String(item?.message || ""),
   }));
+}
+
+function parseAstGrepCommandOutput(res) {
+  const stdout = String(res.stdout || "");
+  if (!stdout.trim()) {
+    if (res.status === 0) return [];
+    throw new Error(
+      `ast-grep exited 1 without JSON output: ${(res.stderr || "").trim() || "no stderr"}`,
+    );
+  }
+  try {
+    return parseAstGrepFindings(stdout);
+  } catch (error) {
+    const detail = (res.stderr || "").trim();
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `ast-grep emitted invalid JSON (${reason})${detail ? `: ${detail}` : ""}`,
+    );
+  }
 }
 
 function runAstGrep({ rootDir, configPath, targets, bin }) {
@@ -80,7 +104,7 @@ function runAstGrep({ rootDir, configPath, targets, bin }) {
       `ast-grep exited ${String(res.status)}: ${(res.stderr || "").trim()}`,
     );
   }
-  return parseAstGrepFindings(res.stdout || "");
+  return parseAstGrepCommandOutput(res);
 }
 
 function countByFile(findings, rootDir) {

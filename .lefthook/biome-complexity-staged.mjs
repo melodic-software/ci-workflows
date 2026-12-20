@@ -58,12 +58,19 @@ export function resolveComplexityConfig(rootDir) {
 }
 
 export function extractComplexityDiagnostics(jsonText) {
-  if (!jsonText.trim()) return [];
-  const parsed = JSON.parse(jsonText);
-  const diagnostics = Array.isArray(parsed?.diagnostics)
-    ? parsed.diagnostics
-    : [];
-  return diagnostics
+  const trimmed = String(jsonText || "").trim();
+  if (!trimmed) {
+    throw new Error("biome produced empty JSON output");
+  }
+  const parsed = JSON.parse(trimmed);
+  if (
+    parsed === null ||
+    typeof parsed !== "object" ||
+    !Array.isArray(parsed.diagnostics)
+  ) {
+    throw new Error("biome JSON output missing diagnostics array");
+  }
+  return parsed.diagnostics
     .filter((item) => COMPLEXITY_RULES.has(String(item?.category || "")))
     .map((item) => {
       const rawPath = item.location?.path;
@@ -95,6 +102,25 @@ function createLayeredConfigDir(rootDir, complexityPath) {
   return cfgDir;
 }
 
+function parseBiomeCommandOutput(res) {
+  const stdout = String(res.stdout || "");
+  if (!stdout.trim()) {
+    if (res.status === 0) return [];
+    throw new Error(
+      `biome exited 1 without JSON diagnostics: ${(res.stderr || "").trim() || "no stderr"}`,
+    );
+  }
+  try {
+    return extractComplexityDiagnostics(stdout);
+  } catch (error) {
+    const detail = (res.stderr || "").trim();
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `biome emitted invalid JSON (${reason})${detail ? `: ${detail}` : ""}`,
+    );
+  }
+}
+
 function runBiomeLint({ rootDir, configPath, targets, biomeCmd = "biome" }) {
   if (targets.length === 0) return [];
   const res = spawnSync(
@@ -118,7 +144,7 @@ function runBiomeLint({ rootDir, configPath, targets, biomeCmd = "biome" }) {
       `biome exited ${String(res.status)}: ${(res.stderr || "").trim()}`,
     );
   }
-  return extractComplexityDiagnostics(res.stdout || "");
+  return parseBiomeCommandOutput(res);
 }
 
 function countByFile(diagnostics, rootDir) {

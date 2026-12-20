@@ -130,6 +130,36 @@ test("parseAstGrepFindings parses compact JSON array cleanly", () => {
   ]);
 });
 
+test("biome-complexity-staged fails closed when biome exits 1 without JSON output", () => {
+  const tmp = makeTempDir("lh-biome-failclosed-");
+  try {
+    execFileSync("git", ["init", "-q", tmp]);
+    fs.writeFileSync(path.join(tmp, "sample.ts"), "export const x = 1;\n");
+    fs.writeFileSync(path.join(tmp, "complexity.json"), "{}\n");
+    const fakeBiome = writeFakeBin(
+      tmp,
+      "biome",
+      'if [[ "$1" == "--version" ]]; then echo "2.6.11"; exit 0; fi\necho "unsupported preset option" >&2\nexit 1',
+    );
+    const prev = process.cwd();
+    process.chdir(tmp);
+    try {
+      assert.throws(
+        () =>
+          runBiomeComplexityMain(["sample.ts"], {
+            BIOME_BIN: fakeBiome,
+            BIOME_COMPLEXITY_CONFIG: path.join(tmp, "complexity.json"),
+          }),
+        /biome exited 1 without JSON diagnostics: unsupported preset option/u,
+      );
+    } finally {
+      process.chdir(prev);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("ast-grep-staged blocks newly introduced findings and skips when binary is absent", () => {
   assert.equal(
     runAstGrepMain(["src/a.ts"], { HOOK_AST_GREP_ENABLED: "false" }),
