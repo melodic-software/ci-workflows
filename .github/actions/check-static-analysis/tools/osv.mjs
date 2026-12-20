@@ -95,7 +95,8 @@ export function checkOsvScanner(ctx) {
   const changedLocks = snapshot.changedAll
     ? snapshot.changedAll.filter((p) => LOCKFILE_PATTERN.test(p))
     : undefined;
-  if (snapshot.resolvedBaseRef) {
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  if (diffBaseRef) {
     const baseLockfiles = snapshot.listBaseTreeFiles((p) =>
       LOCKFILE_PATTERN.test(p),
     );
@@ -104,7 +105,7 @@ export function checkOsvScanner(ctx) {
     } else {
       const { tmpDir, staged } = stageBaseSnapshots(
         rootDir,
-        snapshot.resolvedBaseRef,
+        diffBaseRef,
         baseLockfiles,
       );
       try {

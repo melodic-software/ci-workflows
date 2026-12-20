@@ -82,6 +82,75 @@ if [[ "$captured" != *'"--mode","enforcing"'* ]]; then
   fail "expected --mode enforcing when PR adds config, got: $captured"
 fi
 
+echo 'case: fetch deepens shallow pull merge checkout so merge-base resolves M0 even after 60 main commits'
+origin_repo="$temporary_directory/origin"
+init_repo "$origin_repo"
+printf 'v0\n' >"$origin_repo/a.txt"
+git -C "$origin_repo" add -A
+git -C "$origin_repo" commit -qm 'M0'
+m0_sha="$(git -C "$origin_repo" rev-parse HEAD)"
+git -C "$origin_repo" checkout -q -b pr
+printf 'pr\n' >"$origin_repo/b.txt"
+git -C "$origin_repo" add -A
+git -C "$origin_repo" commit -qm 'P1'
+p1_sha="$(git -C "$origin_repo" rev-parse HEAD)"
+git -C "$origin_repo" checkout -q --detach "$m0_sha"
+git -C "$origin_repo" merge -q --no-ff -m 'Merge P1 into M0' "$p1_sha"
+merge_sha="$(git -C "$origin_repo" rev-parse HEAD)"
+git -C "$origin_repo" update-ref refs/pull/1/merge "$merge_sha"
+git -C "$origin_repo" checkout -q main
+for i in $(seq 1 60); do
+  printf 'v%s\n' "$i" >"$origin_repo/a.txt"
+  git -C "$origin_repo" add -A
+  git -C "$origin_repo" commit -qm "M$i"
+done
+
+ws_shallow="$temporary_directory/ws-shallow"
+init_repo "$ws_shallow"
+git -C "$ws_shallow" remote add origin "file://$origin_repo"
+git -C "$ws_shallow" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
+git -C "$ws_shallow" checkout -q --detach refs/remotes/pull/1/merge
+(
+  cd "$ws_shallow"
+  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
+)
+actual_mb="$(git -C "$ws_shallow" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb" != "$m0_sha" ]]; then
+  fail "expected shallow fetch merge-base $m0_sha, got: ${actual_mb:-<none>}"
+fi
+
+echo 'case: fetch still deepens when origin/main already exists at depth=1 without merge-base'
+ws_prefetched="$temporary_directory/ws-prefetched"
+init_repo "$ws_prefetched"
+git -C "$ws_prefetched" remote add origin "file://$origin_repo"
+git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
+git -C "$ws_prefetched" checkout -q --detach refs/remotes/pull/1/merge
+git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/heads/main:refs/remotes/origin/main
+(
+  cd "$ws_prefetched"
+  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
+)
+actual_mb_prefetched="$(git -C "$ws_prefetched" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_prefetched" != "$m0_sha" ]]; then
+  fail "expected prefetched shallow fetch merge-base $m0_sha, got: ${actual_mb_prefetched:-<none>}"
+fi
+
+echo 'case: fetch on a full clone does not turn the repository shallow'
+ws_full="$temporary_directory/ws-full"
+git clone -q --branch pr "file://$origin_repo" "$ws_full"
+git -C "$ws_full" update-ref -d refs/remotes/origin/main
+(
+  cd "$ws_full"
+  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
+)
+if [[ "$(git -C "$ws_full" rev-parse --is-shallow-repository)" != "false" ]]; then
+  fail "expected full clone to remain non-shallow after fetch"
+fi
+actual_mb_full="$(git -C "$ws_full" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_full" != "$m0_sha" ]]; then
+  fail "expected full clone merge-base $m0_sha, got: ${actual_mb_full:-<none>}"
+fi
+
 if [[ "$failures" -ne 0 ]]; then
   printf '%s check-max-file-lines test(s) failed\n' "$failures" >&2
   exit 1

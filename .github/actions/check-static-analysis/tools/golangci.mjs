@@ -147,9 +147,10 @@ function scanGolangciBaseRevision({
   const baseGoTree = snapshot.listBaseTreeFiles(
     (p) => GO_PATTERN.test(p) || GO_MODULE_PATTERN.test(p),
   );
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const { tmpDir, staged } = stageBaseSnapshots(
     rootDir,
-    snapshot.resolvedBaseRef,
+    diffBaseRef,
     baseGoTree,
   );
   try {
@@ -232,8 +233,9 @@ export function checkGolangci(ctx) {
     );
   }
 
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const baseFindings =
-    changedGo && snapshot.resolvedBaseRef
+    changedGo && diffBaseRef
       ? scanGolangciBaseRevision({
           rootDir,
           snapshot,

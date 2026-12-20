@@ -1,0 +1,90 @@
+name: Check PR Contract
+description: >-
+  Standalone composite action for the peer `PR Contract` required check:
+  runs `check-contract` (Conventional Commits title, do-not-merge label,
+  issue linkage, optional hold label) and the draft policy (`allow` or
+  `refuse`) without running code-CI lanes or carry-forward scripts.
+
+inputs:
+  draft:
+    description: >-
+      `refuse` fails a draft pull request; `allow` passes it. Ignored on
+      `merge_group` events.
+    required: false
+    default: allow
+  exempt-authors:
+    description: >-
+      Comma-separated exact PR-author logins exempt from issue-linkage
+      enforcement (e.g. `dependabot[bot]`).
+    required: false
+    default: ''
+  enforce-hold-label:
+    description: >-
+      `true` to fail while the pull request carries the configured hold label
+      (default `needs-human`).
+    required: false
+    default: 'false'
+  options-json:
+    description: >-
+      Optional JSON object carrying contract options (`draft`,
+      `exempt-authors`, `enforce-hold-label`, `hold-label`, `types`,
+      `require-scope`, `do-not-merge-label`, `linkage-label`, `linkage-mode`,
+      `issue-ref-pattern`, `pr-template-path`, `rate-limit-wait-seconds`).
+    required: false
+    default: '{}'
+  token:
+    description: >-
+      Token for GitHub API reads and advisory linkage comments/labels
+      (`contents: read` and `pull-requests: write`).
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  contract:
+    description: '`success` or `failure`.'
+    value: ${{ steps.contract.outcome }}
+  draft:
+    description: '`success` or `failure`.'
+    value: ${{ steps.draft.outcome }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve contract options
+      id: resolve
+      shell: bash
+      env:
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        DRAFT: ${{ inputs.draft }}
+        EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
+        ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
+      run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
+
+    - name: Check the pull-request contract
+      id: contract
+      continue-on-error: true
+      uses: $/.github/actions/pr-require-checks/check-contract
+      with:
+        token: ${{ inputs.token }}
+        exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
+        enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
+        options-json: ${{ steps.resolve.outputs.contract-options-json }}
+
+    - name: Apply the draft policy
+      id: draft
+      continue-on-error: true
+      shell: bash
+      env:
+        DRAFT_POLICY: ${{ steps.resolve.outputs.draft }}
+        EVENT_DRAFT: ${{ github.event.pull_request.draft }}
+        PR_URL: ${{ github.event.pull_request.url }}
+        GH_TOKEN: ${{ inputs.token }}
+        CONTRACT_ONLY: 'false'
+      run: bash "$GITHUB_ACTION_PATH/../report-ci-status/draft.sh"
+
+    - name: Fail on contract or draft policy failure
+      if: ${{ !cancelled() && (steps.contract.outcome != 'success' || steps.draft.outcome != 'success') }}
+      shell: bash
+      run: |
+        echo "::error::pr-contract: the pull-request contract or draft policy failed; see the steps above."
+        exit 1
