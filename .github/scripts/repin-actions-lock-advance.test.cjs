@@ -311,3 +311,33 @@ test("a failed advance keeps the sync going and then fails the target's job", ()
   assert.match(block, /if: steps\.advance-lock\.outcome == 'failure'/u);
   assert.match(block, /exit 1/u);
 });
+
+test("a newly synced managed workflow is registered in the lock and advances cleanly", (t) => {
+  const added = ".github/workflows/pr-automerge-dependabot-hosted.yml";
+  const result = advance(t, {
+    files: {
+      [added]: [
+        "jobs:",
+        "  automerge:",
+        "    uses: melodic-software/ci-workflows/.github/workflows/pr-automerge-dependabot.yml@main",
+        "",
+      ].join("\n"),
+    },
+    managedWorkflows: [added],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(
+    result.after,
+    renderLock({
+      workflows: {
+        ...COMMITTED.workflows,
+        [added]: [CI],
+      },
+      dependencies: {
+        ...COMMITTED.dependencies,
+        [CI]: { commit: NEW, uses: [SETUP] },
+      },
+    }),
+  );
+  assert.match(result.output, /^changed=true$/mu);
+});

@@ -873,3 +873,60 @@ test("lock-changes fails closed on a lock it cannot read", (t) => {
     assert.match(result.stdout, /the locks could not be compared/u);
   }
 });
+
+test("lock-changes allows adding only declared added-workflow entries using existing dependencies", (t) => {
+  const added = ".github/workflows/pr-automerge-dependabot-hosted.yml";
+  const after = renderLock({
+    ...COMMITTED,
+    workflows: {
+      ...COMMITTED.workflows,
+      [added]: [CI],
+    },
+  });
+  const rejectedWithoutFlag = compare(t, after);
+  assert.equal(rejectedWithoutFlag.status, 1, rejectedWithoutFlag.stderr);
+  assert.equal(
+    rejectedWithoutFlag.stdout,
+    "lines outside dependencies changed\n",
+  );
+
+  const accepted = compare(t, after, renderLock(COMMITTED), [
+    "--added-workflow",
+    added,
+  ]);
+  assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
+
+  const alteredExisting = renderLock({
+    ...COMMITTED,
+    workflows: {
+      [WORKFLOW]: [CI],
+      [added]: [CI],
+    },
+  });
+  const rejectedAltered = compare(t, alteredExisting, renderLock(COMMITTED), [
+    "--added-workflow",
+    added,
+  ]);
+  assert.equal(rejectedAltered.status, 1, rejectedAltered.stderr);
+  assert.equal(rejectedAltered.stdout, "lines outside dependencies changed\n");
+
+  const withUnexplainedDep = renderLock({
+    workflows: {
+      ...COMMITTED.workflows,
+      [added]: [`some/action@${"c".repeat(40)}`],
+    },
+    dependencies: {
+      ...COMMITTED.dependencies,
+      [`some/action@${"c".repeat(40)}`]: { commit: NEW },
+    },
+  });
+  const rejectedDep = compare(t, withUnexplainedDep, renderLock(COMMITTED), [
+    "--added-workflow",
+    added,
+  ]);
+  assert.equal(rejectedDep.status, 1, rejectedDep.stderr);
+  assert.match(
+    rejectedDep.stdout,
+    new RegExp(`some/action@${"c".repeat(40)}: absent -> sha1-${NEW}`, "u"),
+  );
+});

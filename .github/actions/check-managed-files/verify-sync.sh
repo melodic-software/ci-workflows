@@ -89,9 +89,14 @@ check_lock_only_advances() {
   git init --quiet --bare "$history"
   standards_retry "git fetch of ci-workflows main" git -C "$history" fetch --quiet --no-tags \
     --filter=tree:0 https://github.com/melodic-software/ci-workflows.git main
+  local -a extra_args=()
+  local wf
+  for wf in "${added_managed_workflows[@]}"; do
+    extra_args+=(--added-workflow "$wf")
+  done
   if ! changes="$(GH_TOKEN="$lock_changes_token" node "$actions/repin-actions-lock/lock-changes.cjs" \
     --official "$STANDARDS_ROOT/components/dependabot-policy/policy.json" --wait \
-    --root "$sources" \
+    --root "$sources" "${extra_args[@]}" \
     "$scratch/lock.base" "$scratch/lock.head" melodic-software/ci-workflows "$history")"; then
     while IFS= read -r change; do
       problems+=("$1: $change")
@@ -102,6 +107,8 @@ check_lock_only_advances() {
 git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" ||
   fail "could not diff $BASE_REF...$HEAD_REF"
 mapfile -d '' -t diff_fields <"$scratch/diff"
+lock_modified=false
+added_managed_workflows=()
 i=0
 while ((i < ${#diff_fields[@]})); do
   status="${diff_fields[i]}"
@@ -110,14 +117,17 @@ while ((i < ${#diff_fields[@]})); do
   case "$status" in
     M)
       if [[ "$path" == .github/workflows/actions.lock ]]; then
-        check_lock_only_advances "$path"
+        lock_modified=true
       elif [[ -z "${managed_set[$path]+x}" ]]; then
         problems+=("$path: not a managed destination for $REPOSITORY")
       fi
       ;;
     A)
-      [[ -n "${managed_set[$path]+x}" ]] ||
+      if [[ -z "${managed_set[$path]+x}" ]]; then
         problems+=("$path: not a managed destination for $REPOSITORY")
+      elif [[ "$path" =~ ^\.github/workflows/[^/]+\.ya?ml$ ]]; then
+        added_managed_workflows+=("$path")
+      fi
       ;;
     D)
       [[ -n "${retired_set[$path]+x}" ]] ||
@@ -126,6 +136,9 @@ while ((i < ${#diff_fields[@]})); do
     *) problems+=("$path: change type $status; sync only adds or modifies files") ;;
   esac
 done
+if [[ "$lock_modified" == true ]]; then
+  check_lock_only_advances .github/workflows/actions.lock
+fi
 
 GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" ||
   fail "could not check out $HEAD_REF into a scratch worktree"

@@ -182,6 +182,7 @@ function verify({
   engine = ENGINE,
   extraEnv = {},
   targetFiles = {},
+  headFiles = {},
   upstream = ciWorkflows,
 }) {
   const dir = makeTemporaryDirectory("managed-files-lock-");
@@ -218,6 +219,8 @@ function verify({
   let base = commit(target, "base");
   git(target, "switch", "--quiet", "--create", "chore/standards-sync");
   write(target, "managed.txt", "v2\n");
+  for (const [file, text] of Object.entries(headFiles))
+    write(target, file, text);
   write(target, LOCK, after);
   const head = commit(target, "sync");
   if (mainMovesLock) {
@@ -553,4 +556,42 @@ test("a comparison that dies without a word fails", () => {
     }),
     "could not be compared with the merge base",
   );
+});
+
+test("a sync PR that adds a managed workflow may register it in actions.lock", () => {
+  const added = ".github/workflows/pr-automerge-dependabot-hosted.yml";
+  const addedContent =
+    "jobs:\n  a:\n    uses: melodic-software/ci-workflows/.github/workflows/pr-automerge-dependabot.yml@main\n";
+  const withAddedWorkflow = lock({ ci: CI_NEW }).replace(
+    "dependencies:\n",
+    `    '${added}':\n        - 'melodic-software/ci-workflows@main'\ndependencies:\n`,
+  );
+  const engine = `#!/usr/bin/env bash
+case $1 in
+  dest-paths) printf '%s\\n' managed.txt '${added}' ;;
+  apply)
+    while (($#)); do
+      if [[ $1 == --target-root ]]; then
+        echo v2 >"$2/managed.txt"
+        mkdir -p "$2/.github/workflows"
+        cat <<'WORKFLOW_EOF' >"$2/${added}"
+${addedContent.trimEnd()}
+WORKFLOW_EOF
+      fi
+      shift
+    done
+    ;;
+esac
+`;
+  const result = verify({
+    after: withAddedWorkflow,
+    engine,
+    headFiles: { [added]: addedContent },
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+
+  const rejectedUnmanaged = verify({
+    after: withAddedWorkflow,
+  });
+  assertRejected(rejectedUnmanaged, "lines outside dependencies changed");
 });
