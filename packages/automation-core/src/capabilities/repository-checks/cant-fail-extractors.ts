@@ -17,11 +17,18 @@ function escapeRegexLiteral(text: string): string {
 function stepInsideQuoteComment(
   line: string,
   col: number,
-  state: { quote: string; inBlockComment: boolean },
+  state: BraceBlockState,
 ): number | null {
   const ch = line[col] ?? "";
   const next = line[col + 1] ?? "";
   if (state.inBlockComment) {
+    if (state.mode === "powershell") {
+      if (ch === "#" && next === ">") {
+        state.inBlockComment = false;
+        return col + 1;
+      }
+      return col;
+    }
     if (ch === "*" && next === "/") {
       state.inBlockComment = false;
       return col + 1;
@@ -29,6 +36,16 @@ function stepInsideQuoteComment(
     return col;
   }
   if (state.quote !== "") {
+    if (state.mode === "powershell") {
+      if (state.quote === '"' && ch === "`" && col + 1 < line.length) {
+        return col + 1;
+      }
+      if (state.quote === "'" && ch === "'" && next === "'") {
+        return col + 1;
+      }
+      if (ch === state.quote) state.quote = "";
+      return col;
+    }
     if (ch === "\\" && col + 1 < line.length) return col + 1;
     if (ch === state.quote) state.quote = "";
     return col;
@@ -36,7 +53,8 @@ function stepInsideQuoteComment(
   return null;
 }
 
-export type BraceBlockMode = "default" | "js-callback" | "js-function";
+export type BraceBlockMode =
+  "default" | "js-callback" | "js-function" | "powershell";
 
 interface BraceBlockState {
   quote: string;
@@ -154,11 +172,48 @@ function stepJsPreBodyChar(
   return col;
 }
 
+function isPowerShellTokenStart(line: string, col: number): boolean {
+  if (col === 0) return true;
+  return /[\s;(){}|,=]/u.test(line[col - 1] ?? "");
+}
+
+function stepPowerShellCodeChar(
+  line: string,
+  col: number,
+  state: BraceBlockState,
+): number {
+  const ch = line[col] ?? "";
+  const next = line[col + 1] ?? "";
+  if (ch === "<" && next === "#" && isPowerShellTokenStart(line, col)) {
+    state.inBlockComment = true;
+    return col + 1;
+  }
+  if (ch === "#" && isPowerShellTokenStart(line, col)) return line.length;
+  if (ch === "`") {
+    if (line.slice(col + 1).trim().length === 0) return line.length;
+    return col + 1;
+  }
+  if (ch === "'" || ch === '"') {
+    state.quote = ch;
+    return col;
+  }
+  if (ch === "{") {
+    state.depth += 1;
+    state.foundOpen = true;
+  } else if (ch === "}" && state.foundOpen) {
+    state.depth -= 1;
+  }
+  return col;
+}
+
 function stepCodeChar(
   line: string,
   col: number,
   state: BraceBlockState,
 ): number {
+  if (state.mode === "powershell") {
+    return stepPowerShellCodeChar(line, col, state);
+  }
   const ch = line[col] ?? "";
   const next = line[col + 1] ?? "";
   if (ch === "/" && next === "/") return line.length;

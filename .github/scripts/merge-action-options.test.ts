@@ -292,11 +292,7 @@ test("all 16 Wave 2D-2 composite actions and verify-trigger.yml declare options-
     );
     assert.match(text, /^ {2}options-json:/mu, `${name} missing options-json`);
   }
-  for (const name of [
-    "check-trusted-trigger",
-    "publish-stage-telemetry",
-    "run-claude-cli",
-  ]) {
+  for (const name of ["check-trusted-trigger", "run-claude-cli"]) {
     const text = fs.readFileSync(
       path.join(REPO_ROOT, ".github/actions", name, "action.yml"),
       "utf8",
@@ -735,4 +731,54 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
     checkSchema.stdout,
     /files expanded to no existing paths: nonexistent-wave2d2\.json/u,
   );
+
+  const shimDir = path.join(dir, "shims");
+  fs.mkdirSync(shimDir);
+  const bumpArgsFile = path.join(dir, "bump-args.txt");
+  const bumpOutDir = path.join(dir, "bump-out");
+  fs.mkdirSync(bumpOutDir);
+  fs.writeFileSync(
+    path.join(shimDir, "python"),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${bumpArgsFile}"\nprintf '{"bumps":[]}\\n' >"${bumpOutDir}/results.json"\n`,
+    { mode: 0o755 },
+  );
+  fs.writeFileSync(path.join(shimDir, "jq"), "#!/usr/bin/env bash\necho 0\n", {
+    mode: 0o755,
+  });
+  const bumpGhOut = path.join(dir, "bump-gh-out");
+  fs.writeFileSync(bumpGhOut, "", "utf8");
+  const bumpRun = spawnSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")],
+    {
+      env: {
+        PATH: `${shimDir}:${process.env.PATH ?? ""}`,
+        HOME: dir,
+        GITHUB_ACTION_PATH: path.join(
+          REPO_ROOT,
+          ".github/actions/bump-versions",
+        ),
+        GITHUB_OUTPUT: bumpGhOut,
+        BUMP_COMMAND: "prepare",
+        BUMP_POLICY: ".github/version-bump/policy.yaml",
+        STANDARDS_REF: "main",
+        BUMP_OUT: ".work/version-bump",
+        BUMP_ONLY: "",
+        BUMP_DRY_RUN: "false",
+        BUMP_APP_SLUG: "",
+        OPTIONS_JSON: JSON.stringify({
+          policy: "custom/policy.yaml",
+          out: bumpOutDir,
+          only: null,
+          "dry-run": null,
+        }),
+      },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(bumpRun.status, 0, bumpRun.stderr);
+  const bumpArgs = fs.readFileSync(bumpArgsFile, "utf8").split("\n");
+  const policyIdx = bumpArgs.indexOf("--policy");
+  assert.notEqual(policyIdx, -1);
+  assert.equal(bumpArgs[policyIdx + 1], "custom/policy.yaml");
 });

@@ -100,7 +100,11 @@ function scanBraceLanguageBlocks(params: {
       params.lines,
       i,
       240,
-      params.language === "js-ts" ? "js-callback" : "default",
+      params.language === "js-ts"
+        ? "js-callback"
+        : params.language === "powershell"
+          ? "powershell"
+          : "default",
     );
     if (!block) continue;
     const extracted: ExtractedTestBlock = {

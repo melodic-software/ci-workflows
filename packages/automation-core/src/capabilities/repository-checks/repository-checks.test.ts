@@ -198,6 +198,65 @@ test("evaluateCantFailTests scans JS/TS test bodies past destructured params and
   );
 });
 
+test("evaluateCantFailTests treats PowerShell backticks as continuations and escapes while preserving JS template literals", () => {
+  const psContent = [
+    'It "asserts after backtick continuation" {',
+    "  $out = Invoke-Thing `",
+    '    -Path "C:\\dir\\" `',
+    '    -Label "ok"',
+    '  $out | Should -Be "ok"',
+    "}",
+    'It "asserts before backtick continuation" {',
+    "  $actual | Should -Be 1",
+    "  $cleanup = Remove-Thing `",
+    '    -Path "C:\\tmp\\file"',
+    "}",
+    'It "empty block after backtick block still fails" {',
+    "  $x = 1 `",
+    "    + 2",
+    "}",
+    'It "handles backtick escapes and comments" {',
+    "  # don't treat apostrophe in comment as quote",
+    "  $raw = Write-Output `{not-a-brace`}",
+    '  $quoted = "say `"hi`" {still-in-string}"',
+    "  $single = 'don''t {close}'",
+    "  $quoted | Should -Be $single",
+    "}",
+    'It "empty with mid-token hash" { Write-Output foo#bar }',
+    'It "empty with mid-token block opener" { Write-Output foo<#bar }',
+  ].join("\n");
+  const psFindings = evaluateCantFailTests(
+    [{ path: "modules/Sample.Tests.ps1", content: psContent }],
+    "error",
+  );
+  assert.deepEqual(
+    psFindings.map(({ name, kind }) => [name, kind]),
+    [
+      ["empty block after backtick block still fails", "zero-assertion"],
+      ["empty with mid-token hash", "zero-assertion"],
+      ["empty with mid-token block opener", "zero-assertion"],
+    ],
+  );
+
+  const jsContent = [
+    'test("template literal braces stay quoted", () => {',
+    "  const text = `unbalanced } brace`;",
+    '  expect(text).toContain("brace");',
+    "});",
+    'test("empty after template literal still fails", () => {',
+    "  const x = `still } quoted`;",
+    "});",
+  ].join("\n");
+  const jsFindings = evaluateCantFailTests(
+    [{ path: "src/template.test.ts", content: jsContent }],
+    "error",
+  );
+  assert.deepEqual(
+    jsFindings.map(({ name, kind }) => [name, kind]),
+    [["empty after template literal still fails", "zero-assertion"]],
+  );
+});
+
 test("Go failure guards check the result even when the failure call is skipped", () => {
   const checks = {
     Compare: 'if got != want { t.Errorf("got %v", got) }',
