@@ -779,3 +779,112 @@ test("SECURITY_PATH_PATTERN preserves path matching without polynomial backtrack
     `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`,
   );
 });
+
+test("reducePrPipelineVerdicts downgrades warning-only security escalate to advisory pass while keeping error/critical escalate and fail blocking", () => {
+  const partitions = [
+    {
+      id: "01",
+      partitionId: "partition-01",
+      requiredFilesReviewed: ["docs/isolation.md"],
+    },
+  ];
+  const makeCodePass = () => ({
+    "partition-01": {
+      data: {
+        head_sha: HEAD_SHA,
+        coverage_mode: "full",
+        files_reviewed: ["docs/isolation.md"],
+        verdict: "pass",
+        findings: [],
+      },
+    },
+  });
+  const reduceWithSecurity = (
+    verdict: string,
+    findings: readonly Record<string, unknown>[],
+  ) =>
+    reducePrPipelineVerdicts({
+      headSha: HEAD_SHA,
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      partitions,
+      expectedCoverageMode: "full",
+      codeVerdictsByPartition: makeCodePass(),
+      securityVerdictsByPartition: {
+        "partition-01": {
+          data: {
+            head_sha: HEAD_SHA,
+            coverage_mode: "full",
+            files_reviewed: ["docs/isolation.md"],
+            verdict,
+            findings,
+          },
+        },
+      },
+    });
+
+  const warningEscalate = reduceWithSecurity("escalate", [
+    {
+      severity: "warning",
+      path: "docs/isolation.md",
+      line: 23,
+      message: "Doc exemption note",
+      remediation: "Confirm in doc",
+    },
+  ]);
+  assert.equal(warningEscalate.securityVerdict, "pass");
+  assert.equal(warningEscalate.pipelineOutcome, "pass");
+  assert.equal(warningEscalate.shouldSetFailed, false);
+  assert.equal(warningEscalate.securityFindingsCount, 1);
+  assert.equal(warningEscalate.findingsSummary.length, 1);
+  assert.equal(warningEscalate.advisoryReasons.length, 1);
+
+  const emptyEscalate = reduceWithSecurity("escalate", []);
+  assert.equal(emptyEscalate.securityVerdict, "pass");
+  assert.equal(emptyEscalate.pipelineOutcome, "pass");
+  assert.equal(emptyEscalate.shouldSetFailed, false);
+
+  const errorEscalate = reduceWithSecurity("escalate", [
+    {
+      severity: "error",
+      path: ".github/workflows/deploy.yml",
+      line: 10,
+      message: "Widens GITHUB_TOKEN permissions to write-all",
+      remediation: "Scope permissions to read-only",
+    },
+  ]);
+  assert.equal(errorEscalate.securityVerdict, "escalate");
+  assert.equal(errorEscalate.pipelineOutcome, "hold");
+  assert.equal(errorEscalate.shouldSetFailed, true);
+
+  const criticalEscalate = reduceWithSecurity("escalate", [
+    {
+      severity: "critical",
+      path: "src/auth.ts",
+      line: 5,
+      message: "Bypasses signature verification",
+      remediation: "Require valid signature",
+    },
+  ]);
+  assert.equal(criticalEscalate.securityVerdict, "escalate");
+  assert.equal(criticalEscalate.pipelineOutcome, "hold");
+  assert.equal(criticalEscalate.shouldSetFailed, true);
+
+  const warningFail = reduceWithSecurity("fail", [
+    {
+      severity: "warning",
+      path: "src/auth.ts",
+      line: 5,
+      message: "Confirmed vulnerability",
+      remediation: "Fix vulnerability",
+    },
+  ]);
+  assert.equal(warningFail.securityVerdict, "fail");
+  assert.equal(warningFail.pipelineOutcome, "fail");
+  assert.equal(warningFail.shouldSetFailed, true);
+});
