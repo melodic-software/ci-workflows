@@ -276,7 +276,6 @@ async function applyNativeIssueType({
 async function applyOrgIssueFields({
   github,
   context,
-  core,
   issueNumber,
   data,
   workStatus,
@@ -287,32 +286,26 @@ async function applyOrgIssueFields({
   ) {
     return;
   }
-  try {
-    const res = await github.graphql(ISSUE_FIELDS_QUERY, {
+  const res = await github.graphql(ISSUE_FIELDS_QUERY, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+  });
+  const values = buildOrgFieldValues(
+    res?.repository?.issueFields?.nodes || [],
+    data,
+    workStatus,
+  );
+  if (values.length === 0) return;
+  await github.request(
+    "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
+    {
       owner: context.repo.owner,
       repo: context.repo.repo,
-    });
-    const values = buildOrgFieldValues(
-      res?.repository?.issueFields?.nodes || [],
-      data,
-      workStatus,
-    );
-    if (values.length === 0) return;
-    await github.request(
-      "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
-      {
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: issueNumber,
-        headers: { "X-GitHub-Api-Version": "2026-03-10" },
-        issue_field_values: values,
-      },
-    );
-  } catch (err) {
-    core?.warning?.(
-      `Could not set org issue fields on #${issueNumber}: ${err?.message || err}`,
-    );
-  }
+      issue_number: issueNumber,
+      headers: { "X-GitHub-Api-Version": "2026-03-10" },
+      issue_field_values: values,
+    },
+  );
 }
 
 async function applyNativeIssueTypeAndFields({
@@ -323,6 +316,7 @@ async function applyNativeIssueTypeAndFields({
   data,
   needsHuman,
   conwipAdmitted,
+  investigationCommand = "",
 }) {
   await applyNativeIssueType({
     github,
@@ -333,13 +327,12 @@ async function applyNativeIssueTypeAndFields({
   });
   const workStatus = needsHuman
     ? "needs-owner-decision"
-    : conwipAdmitted
+    : conwipAdmitted && !investigationCommand
       ? "agent-ready"
       : "needs-triage";
   await applyOrgIssueFields({
     github,
     context,
-    core,
     issueNumber,
     data,
     workStatus,
@@ -461,6 +454,7 @@ export async function applyWorkTriage({
       data,
       needsHuman,
       conwipAdmitted,
+      investigationCommand: out.investigationCommand,
     });
     const sanitizedSummary = String(data.triage_summary || "triage completed")
       .replace(/\s*\u2014\s*/gu, " - ")

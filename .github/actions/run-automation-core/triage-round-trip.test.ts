@@ -774,3 +774,117 @@ test("the triage agent sees the same label list the apply step accepts", () => {
   assert.ok(allowed("apply"));
   assert.equal(allowed("stage"), allowed("apply"));
 });
+
+test("admitted bug with investigation label defers agent-ready Work status", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-field-defer-"));
+  try {
+    const ops = await loadOps();
+    const triagePath = path.join(dir, "triage.json");
+    writeFileSync(
+      triagePath,
+      JSON.stringify({
+        issue_type: "Bug",
+        needs_human: false,
+        conwip_eligible: true,
+        labels: ["needs-exploration"],
+        priority: "P2",
+      }),
+    );
+    const postedValues: unknown[] = [];
+    const github = {
+      paginate: async () => [{ name: "needs-exploration" }],
+      rest: {
+        issues: {
+          addLabels: async () => ({}),
+          update: async () => ({}),
+        },
+      },
+      graphql: async () => ({
+        repository: {
+          issueFields: {
+            nodes: [
+              {
+                id: "F_WS",
+                name: "Work status",
+                options: [
+                  { id: "OPT_READY", name: "agent-ready" },
+                  { id: "OPT_TRIAGE", name: "needs-triage" },
+                ],
+              },
+            ],
+          },
+        },
+      }),
+      request: async (
+        _route: string,
+        params: { issue_field_values: unknown[] },
+      ) => {
+        postedValues.push(...params.issue_field_values);
+        return {};
+      },
+    };
+    const res = await ops.applyWorkTriage({
+      github,
+      context: { repo: { owner: "melodic-software", repo: "test" } },
+      core: { warning: () => {} },
+      env: {
+        ISSUE_NUMBER: "42",
+        TRIAGE_RESULT_FILE: triagePath,
+        TRUSTED_ORG_AUTHOR: "true",
+        TRIAGE_ADMITTED: "true",
+        INVESTIGATION_ENABLED: "true",
+        ALLOWED_LABELS: "needs-exploration,needs-research",
+      },
+    });
+    assert.equal(res.investigationCommand, "needs-exploration");
+    assert.deepEqual(postedValues, [
+      { field_id: "F_WS", single_select_option_id: "OPT_TRIAGE" },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("org issue field write failure propagates before triage marks complete", async () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "triage-field-err-"));
+  try {
+    const ops = await loadOps();
+    const triagePath = path.join(dir, "triage.json");
+    writeFileSync(
+      triagePath,
+      JSON.stringify({
+        issue_type: "Bug",
+        needs_human: false,
+        conwip_eligible: true,
+        labels: [],
+      }),
+    );
+    const github = {
+      paginate: async () => [],
+      rest: {
+        issues: { addLabels: async () => ({}), update: async () => ({}) },
+      },
+      graphql: async () => {
+        throw new Error("simulated GraphQL outage");
+      },
+      request: async () => ({}),
+    };
+    await assert.rejects(
+      ops.applyWorkTriage({
+        github,
+        context: { repo: { owner: "melodic-software", repo: "test" } },
+        core: { warning: () => {} },
+        env: {
+          ISSUE_NUMBER: "43",
+          TRIAGE_RESULT_FILE: triagePath,
+          TRUSTED_ORG_AUTHOR: "true",
+          TRIAGE_ADMITTED: "true",
+          ALLOWED_LABELS: "",
+        },
+      }),
+      /simulated GraphQL outage/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
