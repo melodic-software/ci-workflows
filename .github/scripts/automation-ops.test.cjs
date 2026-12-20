@@ -826,3 +826,90 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
   const detRendered = fs.readFileSync(detCommentOut, "utf8");
   assert.doesNotMatch(detRendered, /^Judge:/mu);
 });
+
+test("pr-plan-stages skips review stages on pull_request when the caller workflow is modified and broker is configured", async () => {
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const tmpDir = makeTemporaryDirectory("workflow-modified-skip-");
+  const baseEnv = {
+    STAGE: "all",
+    CODE_EN: "true",
+    SEC_EN: "true",
+    SPEC_EN: "true",
+    MERGE_EN: "true",
+    SEC_SKIP: "false",
+    SPEC_SKIP: "false",
+    DEPENDABOT_TIER: "not-dependabot",
+    WORKFLOW_REF:
+      "melodic-software/demo/.github/workflows/pr-review.yml@refs/pull/42/merge",
+    BROKER_URL: "https://broker.example/token",
+    BROKER_AUDIENCE: "lanes-token-broker",
+  };
+
+  const runCase = (name, rawContent, overrides = {}) => {
+    const rawFile = path.join(tmpDir, `${name}.raw`);
+    const dagFile = path.join(tmpDir, `${name}.dag.json`);
+    const ghOut = path.join(tmpDir, `${name}.out`);
+    fs.writeFileSync(rawFile, rawContent, "utf8");
+    fs.writeFileSync(ghOut, "", "utf8");
+    stageWorkflowPayload("pr-plan-stages", {
+      ...baseEnv,
+      EVENT_NAME: "pull_request",
+      RAW_FILE: rawFile,
+      DAG_PAYLOAD: dagFile,
+      GITHUB_OUTPUT: ghOut,
+      ...overrides,
+    });
+    return {
+      out: fs.readFileSync(ghOut, "utf8"),
+      dag: JSON.parse(fs.readFileSync(dagFile, "utf8")),
+    };
+  };
+
+  const modified = runCase(
+    "modified",
+    ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
+  );
+  assert.match(modified.out, /^workflow-modified-skip=true$/mu);
+  assert.match(modified.out, /^run-code-review=false$/mu);
+  assert.match(modified.out, /^run-security-review=false$/mu);
+  assert.match(modified.out, /^run-spec-verify=false$/mu);
+  assert.match(modified.out, /^run-bugbot-triage=false$/mu);
+  assert.match(modified.out, /^run-auto-merge=false$/mu);
+  assert.deepEqual(modified.dag.enabledStages, []);
+
+  const renamed = runCase(
+    "renamed",
+    ":100644 100644 aaaa bbbb R100\0.github/workflows/pr-review.yml\0.github/workflows/pr-review-v2.yml\0",
+  );
+  assert.match(renamed.out, /^workflow-modified-skip=true$/mu);
+  assert.deepEqual(renamed.dag.enabledStages, []);
+
+  const dispatched = runCase(
+    "dispatched",
+    ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
+    { EVENT_NAME: "workflow_dispatch" },
+  );
+  assert.match(dispatched.out, /^workflow-modified-skip=false$/mu);
+  assert.match(dispatched.out, /^run-code-review=true$/mu);
+  assert.deepEqual(dispatched.dag.enabledStages, [
+    "code-review",
+    "security-review",
+    "spec-verify",
+    "bugbot-triage",
+  ]);
+
+  const unrelated = runCase(
+    "unrelated",
+    ":100644 100644 aaaa bbbb M\0.github/workflows/pr-require-checks.yml\0",
+  );
+  assert.match(unrelated.out, /^workflow-modified-skip=false$/mu);
+  assert.match(unrelated.out, /^run-code-review=true$/mu);
+
+  const noBroker = runCase(
+    "no-broker",
+    ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",
+    { BROKER_URL: "" },
+  );
+  assert.match(noBroker.out, /^workflow-modified-skip=false$/mu);
+  assert.match(noBroker.out, /^run-code-review=true$/mu);
+});

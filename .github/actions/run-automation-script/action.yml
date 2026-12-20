@@ -141,6 +141,9 @@ outputs:
   run-auto-merge:
     description: "`true` when auto-merge evaluation should execute."
     value: ${{ steps.bash.outputs.run-auto-merge }}
+  workflow-modified-skip:
+    description: "`true` when a pull_request diff modifies the caller workflow and broker-backed review stages skip early."
+    value: ${{ steps.bash.outputs.workflow-modified-skip }}
   should-normalize:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}

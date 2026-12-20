@@ -203,6 +203,47 @@ function needsCodexFallback({
   );
 }
 
+function extractCallerWorkflowPath(workflowRef) {
+  const match = /^[^/\s]+\/[^/\s]+\/([^@\s]+)@/u.exec(
+    String(workflowRef || "").trim(),
+  );
+  return match ? match[1] : "";
+}
+
+function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
+  const changedFiles = [];
+  if (!rawFile || !fs.existsSync(rawFile)) return changedFiles;
+  const rawText = fs.readFileSync(rawFile, "utf8");
+  if (rawText.includes("\0")) {
+    const tokens = rawText.split("\0");
+    for (let i = 0; i < tokens.length; i += 1) {
+      const tok = tokens[i];
+      if (!tok?.startsWith(":")) continue;
+      const status = (tok.trim().split(/\s+/u).pop() || "").trim();
+      const firstPath = tokens[i + 1] || "";
+      if (status.startsWith("R") || status.startsWith("C")) {
+        const newPath = tokens[i + 2] || "";
+        if (includeRenameSource && firstPath) changedFiles.push(firstPath);
+        if (newPath) changedFiles.push(newPath);
+        i += 2;
+      } else {
+        if (firstPath) changedFiles.push(firstPath);
+        i += 1;
+      }
+    }
+  } else {
+    for (const line of rawText.split(/\r?\n/u).filter(Boolean)) {
+      const parts = line.split("\t");
+      if (includeRenameSource && parts.length >= 3 && parts[1]) {
+        changedFiles.push(parts[1]);
+      }
+      const p = parts[parts.length - 1] || "";
+      if (p) changedFiles.push(p);
+    }
+  }
+  return changedFiles;
+}
+
 export function runPrPayloadAction(kind, env = process.env) {
   if (kind === "diff-meta-base-sha") {
     const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
@@ -332,6 +373,14 @@ export function runPrPayloadAction(kind, env = process.env) {
 
   if (kind === "pr-plan-stages") {
     const stage = env.STAGE || "all";
+    const callerWorkflowPath = extractCallerWorkflowPath(env.WORKFLOW_REF);
+    const workflowModifiedSkip =
+      Boolean(env.BROKER_URL && env.BROKER_AUDIENCE) &&
+      env.EVENT_NAME === "pull_request" &&
+      Boolean(callerWorkflowPath) &&
+      parseRawChangedFiles(env.RAW_FILE, {
+        includeRenameSource: true,
+      }).includes(callerWorkflowPath);
     const isAutoTier =
       env.DEPENDABOT_TIER === "auto" ||
       env.DEPENDABOT_TIER === "auto-merge-candidate";
@@ -339,7 +388,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       env.DEPENDABOT_TIER === "review" ||
       env.DEPENDABOT_TIER === "review-required" ||
       env.DEPENDABOT_TIER === "manual-review";
-    const runCode =
+    let runCode =
       (stage === "all" || stage === "code-review") &&
       env.CODE_EN === "true" &&
       !isAutoTier;
@@ -366,8 +415,17 @@ export function runPrPayloadAction(kind, env = process.env) {
       stage === "all" ||
       stage === "bugbot-triage" ||
       stage === "external-reviewers";
-    const runAutoMerge = stage === "all" && env.MERGE_EN === "true";
-    if (isAutoTier) {
+    let runAutoMerge = stage === "all" && env.MERGE_EN === "true";
+    if (workflowModifiedSkip) {
+      runCode = false;
+      runSec = false;
+      runSpec = false;
+      runTriage = false;
+      runAutoMerge = false;
+      process.stdout.write(
+        `::warning::PR modifies caller workflow ${callerWorkflowPath}; skipping automated review stages on pull_request because the OIDC token broker rejects workflow-modified PR runs. Re-run via workflow_dispatch on the default branch if needed.\n`,
+      );
+    } else if (isAutoTier) {
       runTriage = false;
       runSpec = false;
       specSkip = true;
@@ -397,6 +455,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       `security-review-skip-reason=${secSkipReason}`,
       `run-bugbot-triage=${String(runTriage)}`,
       `run-auto-merge=${String(runAutoMerge)}`,
+      `workflow-modified-skip=${String(workflowModifiedSkip)}`,
       "",
     ].join("\n");
   }
@@ -592,33 +651,7 @@ export function runPrPayloadAction(kind, env = process.env) {
       env.OVERLAP_OPEN_PRS_FILE && fs.existsSync(env.OVERLAP_OPEN_PRS_FILE)
         ? JSON.parse(fs.readFileSync(env.OVERLAP_OPEN_PRS_FILE, "utf8"))
         : { openPullRequests: [] };
-    const changedFiles = [];
-    if (env.RAW_FILE && fs.existsSync(env.RAW_FILE)) {
-      const rawText = fs.readFileSync(env.RAW_FILE, "utf8");
-      if (rawText.includes("\0")) {
-        const tokens = rawText.split("\0");
-        for (let i = 0; i < tokens.length; i += 1) {
-          const tok = tokens[i];
-          if (!tok?.startsWith(":")) continue;
-          const status = (tok.trim().split(/\s+/u).pop() || "").trim();
-          const firstPath = tokens[i + 1] || "";
-          if (status.startsWith("R") || status.startsWith("C")) {
-            const newPath = tokens[i + 2] || "";
-            if (newPath) changedFiles.push(newPath);
-            i += 2;
-          } else {
-            if (firstPath) changedFiles.push(firstPath);
-            i += 1;
-          }
-        }
-      } else {
-        for (const line of rawText.split(/\r?\n/u).filter(Boolean)) {
-          const parts = line.split("\t");
-          const p = parts[parts.length - 1] || "";
-          if (p) changedFiles.push(p);
-        }
-      }
-    }
+    const changedFiles = parseRawChangedFiles(env.RAW_FILE);
     fs.writeFileSync(
       env.OVERLAP_PAYLOAD,
       JSON.stringify({

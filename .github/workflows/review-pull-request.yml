@@ -197,7 +197,7 @@ jobs:
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec]
-    if: ${{ always() && !cancelled() }}
+    if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
