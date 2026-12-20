@@ -2,6 +2,7 @@ import fs from "node:fs";
 import process from "node:process";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+import { maybePostStaleNeedsHumanDequeueDiagnostic } from "./stale-hold-diagnostic.mjs";
 
 const RECONCILE_OPTION_SPECS = [
   { key: "pr-number", envVar: "PR_NUMBER", defaultValue: "" },
@@ -263,7 +264,12 @@ export async function merge({ github, core, env: rawEnv = process.env }) {
     .write();
 }
 
-export async function dequeue({ github, core, env: rawEnv = process.env }) {
+export async function dequeue({
+  github,
+  context,
+  core,
+  env: rawEnv = process.env,
+}) {
   const env = resolveReconcileEnv(rawEnv);
   try {
     await github.graphql(DEQUEUE_MUTATION, JSON.parse(env.MUTATION_INPUT));
@@ -275,6 +281,12 @@ export async function dequeue({ github, core, env: rawEnv = process.env }) {
     );
     throw error;
   }
+  await maybePostStaleNeedsHumanDequeueDiagnostic({
+    github,
+    context,
+    core,
+    env,
+  });
   core.setOutput("auto-merge-status", "dequeued");
   await core.summary
     .addHeading(`Merge Queue Dequeued: PR #${env.PR_NUMBER}`, 4)

@@ -137,10 +137,11 @@ runs:
         PR_NUMBER: ""
         HEAD_SHA: ""
         OPTIONS_JSON: ${{ inputs.options-json }}
+        PAYLOAD_FILE: ${{ runner.temp }}/auto-merge-payload.json
       with:
         github-token: ${{ inputs.token }}
         script: >-
-          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).dequeue({ github, core, env: process.env });
+          await (await import(require("node:url").pathToFileURL(require("node:path").join(process.env.ACTION_PATH, "reconcile.mjs")).href)).dequeue({ github, context, core, env: process.env });
 
     - name: Disarm native squash auto-merge
       id: disarm
