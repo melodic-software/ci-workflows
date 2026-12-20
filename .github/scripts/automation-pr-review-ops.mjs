@@ -2,9 +2,11 @@ import fs from "node:fs";
 import process from "node:process";
 import {
   findLatestTrustedStickyComment,
+  isTrustedAutomationBotComment,
   listIssueComments,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
+import { listStickyMarkers } from "#automation-core/presentation";
 
 const PR_REVIEW_THREADS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
@@ -34,6 +36,14 @@ const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
   "COLLABORATOR",
 ]);
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
+const NEEDS_SESSION_LABEL = "needs-session";
+const MIN_SHA_PREFIX_LEN = 7;
+const SHA_HEX_RE = /^[0-9a-f]{7,40}$/u;
+const SHA_TOKEN_RE = /(?<![0-9a-f])[0-9a-f]{7,40}(?![0-9a-f])/giu;
+const MERGE_QUEUE_ESCALATION_MARKER_RE =
+  /<!--\s*merge-queue-escalation(?:\s*-->|\s+[^\s>\r\n][^>\r\n]*?-->)/iu;
+const MERGE_QUEUE_FINGERPRINT_RE =
+  /<!--\s*merge-queue-escalation-fingerprint[ \t]+([^\s>\r\n][^>\r\n]*?)-->/giu;
 
 function checkSameRepoOrigin(pr, repoFull, env, context) {
   const apiSameRepo = Boolean(
@@ -318,6 +328,179 @@ export async function fetchPrMetadataAndThreads({
   }
 }
 
+function findNeedsSessionLabel(pr) {
+  if (!Array.isArray(pr?.labels)) return null;
+  for (const label of pr.labels) {
+    const name = typeof label === "string" ? label : label?.name;
+    if (
+      typeof name === "string" &&
+      name.trim().toLowerCase() === NEEDS_SESSION_LABEL
+    ) {
+      return name;
+    }
+  }
+  return null;
+}
+
+function extractShaTokens(rawValue) {
+  if (typeof rawValue !== "string" || rawValue.trim() === "") return [];
+  const matches = rawValue.match(SHA_TOKEN_RE);
+  return matches ? matches.map((token) => token.toLowerCase()) : [];
+}
+
+function shaMatchesHead(candidate, headSha) {
+  if (
+    candidate.length < MIN_SHA_PREFIX_LEN ||
+    headSha.length < MIN_SHA_PREFIX_LEN
+  ) {
+    return false;
+  }
+  return headSha.startsWith(candidate) || candidate.startsWith(headSha);
+}
+
+function extractEscalationTokensFromComment(comment) {
+  if (
+    !isTrustedAutomationBotComment(comment) ||
+    typeof comment.body !== "string"
+  ) {
+    return null;
+  }
+  const body = comment.body;
+  const unblockMarkers = listStickyMarkers(body, "unblock-pull-request");
+  const isMergeQueueEscalation = MERGE_QUEUE_ESCALATION_MARKER_RE.test(body);
+  if (unblockMarkers.length === 0 && !isMergeQueueEscalation) {
+    return null;
+  }
+  const tokens = [];
+  for (const marker of unblockMarkers) {
+    tokens.push(...extractShaTokens(marker.meta.sha));
+  }
+  if (isMergeQueueEscalation) {
+    MERGE_QUEUE_FINGERPRINT_RE.lastIndex = 0;
+    for (const match of body.matchAll(MERGE_QUEUE_FINGERPRINT_RE)) {
+      tokens.push(...extractShaTokens(match[1]));
+    }
+  }
+  return tokens;
+}
+
+function hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha) {
+  if (!Array.isArray(comments)) return false;
+  let staleCount = 0;
+  for (const comment of comments) {
+    const tokens = extractEscalationTokensFromComment(comment);
+    if (tokens === null) continue;
+    if (tokens.length === 0) return false;
+    if (tokens.some((token) => shaMatchesHead(token, normalizedHeadSha))) {
+      return false;
+    }
+    staleCount += 1;
+  }
+  return staleCount > 0;
+}
+
+function isHttp404(error) {
+  return error?.status === 404 || error?.response?.status === 404;
+}
+
+async function loadCommentsForLabelCheck({
+  github,
+  repo,
+  prNum,
+  env,
+  loadedComments,
+}) {
+  if (Array.isArray(loadedComments)) return loadedComments;
+  if (env.COMMENTS_FILE && fs.existsSync(env.COMMENTS_FILE)) {
+    return JSON.parse(fs.readFileSync(env.COMMENTS_FILE, "utf8"));
+  }
+  if (
+    typeof github?.paginate !== "function" &&
+    typeof github?.rest?.issues?.listComments !== "function"
+  ) {
+    return null;
+  }
+  return listIssueComments({ github, repo, issueNumber: prNum });
+}
+
+async function clearStaleNeedsSessionLabel({
+  github,
+  context,
+  core,
+  env,
+  prNum,
+  livePr,
+  loadedComments,
+}) {
+  let pr = livePr;
+  if (!pr && typeof github?.rest?.pulls?.get === "function") {
+    try {
+      pr = (
+        await github.rest.pulls.get({
+          ...context.repo,
+          pull_number: prNum,
+        })
+      )?.data;
+    } catch (err) {
+      core.warning?.(
+        `Could not read PR #${prNum} before checking stale '${NEEDS_SESSION_LABEL}' label: ${err?.message || String(err)}`,
+      );
+      return;
+    }
+  }
+  const needsSessionLabel = findNeedsSessionLabel(pr);
+  if (!needsSessionLabel) return;
+
+  const normalizedHeadSha = String(env.HEAD_SHA || "")
+    .trim()
+    .toLowerCase();
+  const liveHeadSha = String(pr?.head?.sha || "")
+    .trim()
+    .toLowerCase();
+  if (
+    pr?.state !== "open" ||
+    pr?.merged === true ||
+    !SHA_HEX_RE.test(normalizedHeadSha) ||
+    liveHeadSha !== normalizedHeadSha
+  ) {
+    return;
+  }
+
+  let comments;
+  try {
+    comments = await loadCommentsForLabelCheck({
+      github,
+      repo: context.repo,
+      prNum,
+      env,
+      loadedComments,
+    });
+  } catch (err) {
+    core.warning?.(
+      `Could not read comments for #${prNum} before checking stale '${needsSessionLabel}' label: ${err?.message || String(err)}`,
+    );
+    return;
+  }
+  if (!hasOnlyStaleAutomatedEscalations(comments, normalizedHeadSha)) return;
+  if (typeof github?.rest?.issues?.removeLabel !== "function") return;
+
+  try {
+    await github.rest.issues.removeLabel({
+      ...context.repo,
+      issue_number: prNum,
+      name: needsSessionLabel,
+    });
+    core.info?.(
+      `Cleared stale '${needsSessionLabel}' label on #${prNum} after passing review on ${normalizedHeadSha.slice(0, 7)}.`,
+    );
+  } catch (err) {
+    if (isHttp404(err)) return;
+    core.warning?.(
+      `Could not clear stale '${needsSessionLabel}' label on #${prNum}: ${err?.message || String(err)}`,
+    );
+  }
+}
+
 export async function publishPrVerdict({
   github,
   context,
@@ -325,14 +508,15 @@ export async function publishPrVerdict({
   env = process.env,
 }) {
   const checkedBase = checkedBaseRef(context, env);
+  let livePr = null;
   if (context.payload?.pull_request || checkedBase) {
-    const pr = (
+    livePr = (
       await github.rest.pulls.get({
         ...context.repo,
         pull_number: Number(env.PR_NUMBER),
       })
     ).data;
-    const changed = baseChange(pr, checkedBase, env.PR_NUMBER);
+    const changed = baseChange(livePr, checkedBase, env.PR_NUMBER);
     if (changed) {
       core.setOutput("code-review-verdict", "skip");
       core.setOutput("security-review-verdict", "skip");
@@ -435,6 +619,7 @@ export async function publishPrVerdict({
   }
 
   const prNum = Number(env.PR_NUMBER || "0");
+  let loadedComments = null;
   if (
     Number.isInteger(prNum) &&
     prNum > 0 &&
@@ -450,6 +635,7 @@ export async function publishPrVerdict({
               repo: context.repo,
               issueNumber: prNum,
             });
+      loadedComments = comments;
       const existing = findLatestTrustedStickyComment({
         comments,
         markers: TRUSTED_VERDICT_MARKERS,
@@ -490,5 +676,18 @@ export async function publishPrVerdict({
     core.setFailed(
       `Review Pull Request stopped (${outcome}): ${stopReasons.join("; ") || "fail-closed policy gate"}`,
     );
+    return;
+  }
+
+  if (Number.isInteger(prNum) && prNum > 0) {
+    await clearStaleNeedsSessionLabel({
+      github,
+      context,
+      core,
+      env,
+      prNum,
+      livePr,
+      loadedComments,
+    });
   }
 }
