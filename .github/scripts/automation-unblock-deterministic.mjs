@@ -6,6 +6,17 @@ import { redactSensitiveTokens } from "../../packages/automation-core/src/shared
 
 const SHA_RE = /^[0-9a-f]{40}$/u;
 
+const CREATE_COMMIT_ON_BRANCH_MUTATION = `mutation CreateVerifiedCommit($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) {
+    commit {
+      oid
+      signature {
+        isValid
+      }
+    }
+  }
+}`;
+
 function sanitizeMessage(value, maxLen) {
   const line = stripBiDiControlChars(String(value || "")).replace(
     /[\r\n]+/gu,
@@ -148,10 +159,7 @@ async function publishDeterministicFixCommit({
     })),
     deletions: [],
   });
-  const res = await github.graphql(
-    corePkg.CREATE_COMMIT_ON_BRANCH_MUTATION,
-    variables,
-  );
+  const res = await github.graphql(CREATE_COMMIT_ON_BRANCH_MUTATION, variables);
   return String(res?.createCommitOnBranch?.commit?.oid || "").trim();
 }
 
