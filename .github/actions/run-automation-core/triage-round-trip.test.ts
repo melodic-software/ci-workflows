@@ -821,6 +821,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
       },
     };
     const outputs: Record<string, string> = {};
+    assert.ok(ops.applyWorkTriage);
     await ops.applyWorkTriage({
       github,
       context: { repo: { owner: "melodic-software", repo: "test" } },
@@ -874,6 +875,7 @@ test("org issue field write failure propagates before triage marks complete", as
       },
       request: async () => ({}),
     };
+    assert.ok(ops.applyWorkTriage);
     await assert.rejects(
       ops.applyWorkTriage({
         github,
