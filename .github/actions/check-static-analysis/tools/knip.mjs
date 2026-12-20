@@ -23,7 +23,7 @@ import {
   resolveTrustedNpmBinary,
 } from "./npm-provisioner.mjs";
 
-const PINNED_KNIP_VERSION = "6.49.0";
+const PINNED_KNIP_VERSION = "6.56.2";
 
 /** The files knip reads as its configuration. */
 const KNIP_CONFIG_FILES = [
