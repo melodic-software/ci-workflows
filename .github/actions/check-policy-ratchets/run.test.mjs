@@ -279,3 +279,62 @@ test("check-policy-ratchets skips bidiUnicodeExclude paths while blocking mutabl
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-policy-ratchets honors explicit files filter and changedOnly for fast local checks", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-ratchets-scoped-"));
+  try {
+    git(dir, ["init", "-b", "main"]);
+    fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "src", "clean.mjs"),
+      "export function ok(a, b) { return a + b; }\n",
+    );
+    fs.writeFileSync(
+      path.join(dir, "src", "dirty.mjs"),
+      "export function tooMany(a, b, c, d, e, f) { return a + b + c + d + e + f; }\n",
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-m", "base"]);
+
+    const scopedClean = runPolicyRatchets({
+      rootDir: dir,
+      mode: "enforcing",
+      files: ["src/clean.mjs"],
+    });
+    assert.equal(scopedClean.ok, true);
+    assert.equal(scopedClean.blockingFindings.length, 0);
+
+    const scopedDirty = runPolicyRatchets({
+      rootDir: dir,
+      mode: "enforcing",
+      files: ["src/dirty.mjs"],
+    });
+    assert.equal(scopedDirty.ok, false);
+    assert.equal(scopedDirty.blockingFindings.length, 1);
+    assert.equal(scopedDirty.blockingFindings[0]?.file, "src/dirty.mjs");
+
+    assert.throws(
+      () =>
+        runPolicyRatchets({
+          rootDir: dir,
+          mode: "enforcing",
+          files: ["../outside.mjs"],
+        }),
+      /escapes rootDir/u,
+    );
+
+    fs.writeFileSync(
+      path.join(dir, "src", "clean.mjs"),
+      "export function ok(a, b) { return a + b + 1; }\n",
+    );
+    const changedOnly = runPolicyRatchets({
+      rootDir: dir,
+      mode: "enforcing",
+      changedOnly: true,
+    });
+    assert.equal(changedOnly.ok, true);
+    assert.equal(changedOnly.blockingFindings.length, 0);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

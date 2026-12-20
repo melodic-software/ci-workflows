@@ -447,6 +447,42 @@ test("monotonic ratchets block regressions against base while allowing existing 
   );
 });
 
+test("evaluateFunctionParams keeps destructured options objects with arrow defaults as one parameter", () => {
+  const content = [
+    "export async function runDaily({",
+    "  steps,",
+    "  table = STEP_TABLE,",
+    "  statePath,",
+    "  counts = { requests: {}, credits: 0 },",
+    "  now = () => new Date(),",
+    "  clock = Date.now,",
+    "  log = console.log,",
+    "  full = false,",
+    "  noConsensus = false,",
+    "}) {}",
+    "function sandbox(t, { a = 1, onRun = (c) => write(c), b = 2 > 1, c = 3, d = 4, e = 5, f = 6 } = {}) {}",
+    "function typedGeneric(map: Map<string, number>, items: Array<Record<string, boolean>>, flag: boolean) {}",
+    "function genericDefault(map = new Map<string, number>(), flag = 1) {}",
+    "function realSix(a: number, b: number, c: number, d: number, e: number, f: number) {}",
+    "function sixWithDestructuredLessThan({ compare = (a, b) => a < b } = {}, b, c, d, e, f) {}",
+    "function sixWithDefaultLessThan(flag = a < b, other = c > d, c, d, e, f) {}",
+    "function sixWithTightComparison(a = x<y, b = z>w, c, d, e, f) {}",
+  ].join("\n");
+  const findings = evaluateFunctionParams(
+    [{ path: "tools/daily.ts", content }],
+    5,
+  );
+  assert.deepEqual(
+    findings.map(({ name, actual }) => [name, actual]),
+    [
+      ["realSix", 6],
+      ["sixWithDestructuredLessThan", 6],
+      ["sixWithDefaultLessThan", 6],
+      ["sixWithTightComparison", 6],
+    ],
+  );
+});
+
 test("static-analysis parsers handle ast-grep and golangci and checks-summary covers run-checks tools", () => {
   const astFindings = parseAstGrepJsonFindings(
     JSON.stringify([
