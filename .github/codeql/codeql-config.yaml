@@ -1,0 +1,7 @@
+name: Melodic Software Default CodeQL Config
+paths-ignore:
+  - '**/tests/**'
+  - '**/test/**'
+  - '**/*.test.*'
+  - '**/test_*.py'
+  - '**/fixtures/**'

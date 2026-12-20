@@ -1,0 +1,118 @@
+name: Maintenance Scan CodeQL
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for resolve and analyze jobs. Required with no default.
+        type: string
+        required: true
+      languages:
+        description: Non-empty JSON array of CodeQL languages to scan.
+        type: string
+        required: true
+      force:
+        description: When true, run analysis even if main is unchanged within the freshness window.
+        type: boolean
+        required: false
+        default: false
+      min-rate-limit-remaining:
+        description: Minimum remaining GitHub REST API core quota required to launch a scan.
+        type: string
+        required: false
+        default: '2000'
+      max-age-days:
+        description: Maximum age in days before an unchanged commit is re-scanned.
+        type: string
+        required: false
+        default: '7'
+
+permissions: {}
+
+jobs:
+  resolve:
+    name: Resolve CodeQL Scan
+    runs-on: ${{ inputs.runner }}
+    cache-mode: none
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read
+    outputs:
+      should-run: ${{ steps.resolve.outputs.should-run }}
+      skip-reason: ${{ steps.resolve.outputs.skip-reason }}
+      matrix: ${{ steps.resolve.outputs.matrix }}
+    env:
+      API_BUDGET_TOKEN: github-token
+    steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+
+      - name: Resolve CodeQL scan
+        id: resolve
+        uses: $/.github/actions/resolve-codeql-scan
+        with:
+          token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          head-sha: ${{ github.sha }}
+          languages: ${{ inputs.languages }}
+          min-rate-limit-remaining: ${{ inputs.min-rate-limit-remaining }}
+          max-age-days: ${{ inputs.max-age-days }}
+          force: ${{ inputs.force && 'true' || 'false' }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token
+
+  analyze:
+    name: Analyze
+    needs: [resolve]
+    if: ${{ needs.resolve.outputs.should-run == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    cache-mode: none
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.resolve.outputs.matrix) }}
+    env:
+      API_BUDGET_TOKEN: github-token
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build_mode }}
+          config-file: remote=melodic-software/ci-workflows@main:.github/codeql/codeql-config.yaml
+
+      - name: Autobuild
+        if: ${{ matrix.build_mode == 'autobuild' }}
+        uses: github/codeql-action/autobuild@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+
+      - name: Perform CodeQL analysis
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
+
+      - name: Report API budget
+        if: ${{ always() }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/report-api-budget
+        with:
+          tokens: github-token

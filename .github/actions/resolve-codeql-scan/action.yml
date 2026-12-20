@@ -1,0 +1,59 @@
+name: Resolve CodeQL Scan
+description: >-
+  Decide whether a scheduled or dispatched CodeQL scan should run based on
+  forced dispatch, GitHub REST API rate-limit budget, and prior analysis
+  freshness on refs/heads/main, and emit the language/build-mode matrix.
+
+inputs:
+  token:
+    description: GitHub token with security-events:read and contents:read on the target repository.
+    required: true
+  repository:
+    description: Target repository in owner/name form.
+    required: true
+  head-sha:
+    description: Commit SHA currently at the default branch head.
+    required: true
+  languages:
+    description: Non-empty JSON array of CodeQL languages to evaluate and scan.
+    required: true
+  min-rate-limit-remaining:
+    description: Minimum remaining GitHub REST API core quota required to launch a scan.
+    required: false
+    default: '2000'
+  max-age-days:
+    description: Maximum age in days before an unchanged commit is re-scanned.
+    required: false
+    default: '7'
+  force:
+    description: When 'true', bypass rate-limit and freshness checks and run all requested languages.
+    required: false
+    default: 'false'
+
+outputs:
+  should-run:
+    description: "'true' when CodeQL analysis should run, otherwise 'false'."
+    value: ${{ steps.resolve.outputs.should-run }}
+  skip-reason:
+    description: Machine-readable reason for the scan decision.
+    value: ${{ steps.resolve.outputs.skip-reason }}
+  matrix:
+    description: JSON matrix object with include entries carrying language and build_mode.
+    value: ${{ steps.resolve.outputs.matrix }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve CodeQL scan
+      id: resolve
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ inputs.repository }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        LANGUAGES: ${{ inputs.languages }}
+        MIN_RATE_LIMIT_REMAINING: ${{ inputs.min-rate-limit-remaining }}
+        MAX_AGE_DAYS: ${{ inputs.max-age-days }}
+        FORCE: ${{ inputs.force }}
+        API_BUDGET_TOKEN: github-token
+      run: node "$GITHUB_ACTION_PATH/resolve.mjs"
