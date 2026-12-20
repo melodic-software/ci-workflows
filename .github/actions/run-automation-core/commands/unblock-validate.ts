@@ -40,7 +40,7 @@ export function extractTrustedUnblockCommentBodies(
       readonly authorType?: unknown;
       readonly user?: { readonly login?: unknown; readonly type?: unknown };
     };
-    if (record.authorIsBot === false) {
+    if (typeof record.authorIsBot === "boolean" && !record.authorIsBot) {
       continue;
     }
     if (

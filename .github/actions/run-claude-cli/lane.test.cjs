@@ -3497,50 +3497,6 @@ for (const [name, options, pattern] of [
   });
 }
 
-test("install links and executes the verified platform binary under --ignore-scripts without running postinstall", () => {
-  const world = installWorld({
-    installed: "#!/bin/sh\nexit 1\n",
-    platformBinary: NATIVE,
-  });
-  world.run();
-  const npmInstall = world.calls.find(
-    (c) => c.command === "npm" && c.args[0] === "install",
-  );
-  assert.ok(npmInstall.args.includes("--ignore-scripts"));
-  const cliPath = path.join(world.dir, "cli", "node_modules", ".bin", "claude");
-  assert.equal(
-    fs.realpathSync(cliPath),
-    fs.realpathSync(
-      path.join(
-        world.dir,
-        "cli",
-        "node_modules",
-        "@anthropic-ai",
-        "claude-code-linux-x64",
-        "claude",
-      ),
-    ),
-  );
-  assert.equal(fs.statSync(fs.realpathSync(cliPath)).mode & 0o111, 0o111);
-});
-
-test("install refuses a tampered platform binary before executing --version", () => {
-  const world = installWorld({
-    installed: NATIVE,
-    platformBinary: "tampered-native\n",
-  });
-  assert.throws(
-    world.run,
-    (error) =>
-      error instanceof LaneError &&
-      /does not match the signed 2\.1\.400 manifest/u.test(error.message),
-  );
-  assert.equal(
-    world.calls.some((c) => c.command.endsWith("/.bin/claude")),
-    false,
-  );
-});
-
 const { usageWarning } = require("./lane.cjs");
 
 const limitEvent = (

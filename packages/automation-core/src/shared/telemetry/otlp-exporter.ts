@@ -271,7 +271,7 @@ export function validateOtlpEndpoint(
       "OTLP endpoint URL must not embed basic credentials",
     );
   }
-  const allowLocal = options?.allowInsecureLocalHttp === true;
+  const allowLocal = Boolean(options?.allowInsecureLocalHttp);
   const bareHost = normalizeHost(parsed.hostname);
   if (isBlockedHostname(bareHost, allowLocal)) {
     throw new OtlpEndpointError(
@@ -308,7 +308,7 @@ export async function resolveAndValidateOtlpEndpoint(
     return endpointUrl;
   }
   const allowLocal =
-    options?.allowInsecureLocalHttp === true && bareHost === "localhost";
+    Boolean(options?.allowInsecureLocalHttp) && bareHost === "localhost";
   const lookupFn: OtlpLookupFn =
     options?.lookupFn ??
     ((hostname) => dnsLookup(hostname, { all: true, verbatim: true }));

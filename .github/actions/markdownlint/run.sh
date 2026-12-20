@@ -50,12 +50,14 @@ if [[ -n "${npm_config_cache:-}" ]]; then
   mkdir -p -- "$npm_config_cache"
 fi
 
-isolated_npmrc="$(mktemp)"
-trap 'rm -f -- "$isolated_npmrc"' EXIT
-printf 'ignore-scripts=true\nregistry=https://registry.npmjs.org/\n' >"$isolated_npmrc"
+isolated_user_npmrc="$(mktemp)"
+isolated_global_npmrc="$(mktemp)"
+trap 'rm -f -- "$isolated_user_npmrc" "$isolated_global_npmrc"' EXIT
+printf 'ignore-scripts=true\nregistry=https://registry.npmjs.org/\n' >"$isolated_user_npmrc"
+printf 'ignore-scripts=true\nregistry=https://registry.npmjs.org/\n' >"$isolated_global_npmrc"
 export npm_config_ignore_scripts=true
-export npm_config_userconfig="$isolated_npmrc"
-export npm_config_globalconfig="$isolated_npmrc"
+export npm_config_userconfig="$isolated_user_npmrc"
+export npm_config_globalconfig="$isolated_global_npmrc"
 export npm_config_registry="https://registry.npmjs.org/"
 
 if [[ "$ANNOTATIONS" == "true" ]]; then echo "::add-matcher::$MATCHER"; fi
