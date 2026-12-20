@@ -17,6 +17,8 @@ import {
 } from "../src/capabilities/repository-checks/workflow-ast-scanner.ts";
 import { evaluateWorkflowComments } from "../src/capabilities/repository-checks/workflow-comment-scanner.ts";
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
+import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
+import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";
 import {
   stripCodeFences,
   stripHtmlComments,
@@ -121,5 +123,11 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
     parseScopeKnowledgeBase(
       `#\t${"\t".repeat(10_000)}\n##\t${"\t".repeat(10_000)}\nkeywords:${"\t".repeat(10_000)}\n`,
     );
+  });
+
+  assertLinear("issue-body-and-pr-template", () => {
+    const tabLine = `##\t${"\t\t".repeat(10_000)}`;
+    assert.deepEqual(parseIssueBodySections(`${tabLine}\nbody\n`), {});
+    assert.equal(parsePrTemplateSections(`${tabLine}\nbody\n`).size, 0);
   });
 });

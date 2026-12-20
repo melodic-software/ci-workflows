@@ -1,3 +1,4 @@
+import { extractMarkdownHeading } from "../runtime/string-scan.ts";
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 import { hasHidingFormula } from "./formulas.ts";
 import {
@@ -110,12 +111,12 @@ export function parseIssueBodySections(
   let buffer: string[] = [];
 
   for (const line of stripped.split(/\r?\n/)) {
-    const headingMatch = /^#{2,3}\s+(.+)$/.exec(line.trim());
-    if (headingMatch?.[1] !== undefined) {
+    const heading = extractMarkdownHeading(line.trim(), 2, 3);
+    if (heading !== null) {
       if (currentHeading !== undefined) {
         result[currentHeading] = buffer.join("\n").trim();
       }
-      currentHeading = sanitizeInlineText(headingMatch[1]);
+      currentHeading = sanitizeInlineText(heading);
       buffer = [];
       continue;
     }
