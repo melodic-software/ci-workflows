@@ -1,20 +1,20 @@
 {
   "schemaVersion": 2,
   "component": "google/osv-scanner",
-  "version": "2.5.1",
+  "version": "2.8.0",
   "sourceRevision": "c84fa4568f2526d0333e9a914ea8a0a5f74ad68b",
   "sourceUrl": "https://github.com/google/osv-scanner",
-  "releaseUrl": "https://github.com/google/osv-scanner/releases/tag/v2.5.1",
+  "releaseUrl": "https://github.com/google/osv-scanner/releases/tag/v2.8.0",
   "binary": {
     "asset": "osv-scanner_linux_amd64",
     "platform": "linux/amd64",
-    "sha256": "f9f25499a2c8cc367b3af45df2ea7eeca7fbccceab9c35079968f4b3652194be"
+    "sha256": "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494"
   },
   "provenance": {
     "asset": "multiple.intoto.jsonl",
-    "sha256": "664273601759eb6540f35bfdbfa6ff083026c09e2e9bb7ad3cded795967dd462",
+    "sha256": "3164b0bba7b5d277d1ad290a508f054acd2a7b34fec18e5c22b36082af915267",
     "sourceUri": "github.com/google/osv-scanner",
-    "sourceTag": "v2.5.1"
+    "sourceTag": "v2.8.0"
   },
   "verifier": {
     "repository": "slsa-framework/slsa-verifier",
