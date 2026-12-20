@@ -137,7 +137,8 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
 test("evaluate-unblock reads the round count from rendered unblock comments", async () => {
   const tmp = makeTempDir("unblock-rounds-");
   try {
-    const comments: string[] = [];
+    const comments: { readonly authorLogin: string; readonly body: string }[] =
+      [];
     const evaluate = async (headSha: string) =>
       await executeCommandAsync({
         command: "evaluate-unblock",
@@ -174,7 +175,10 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
           pushFailureMarker: "",
         },
       });
-      comments.push(rendered.outputs["comment-body"] ?? "");
+      comments.push({
+        authorLogin: "github-actions[bot]",
+        body: rendered.outputs["comment-body"] ?? "",
+      });
     };
     for (const [index, char] of ["a", "b", "c"].entries()) {
       const headSha = char.repeat(40);
@@ -221,7 +225,10 @@ test("evaluate-unblock takes the higher of the pushed rounds and the comment's r
         comments:
           attempt > 0
             ? [
-                `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+                {
+                  authorLogin: "melodic-automation-lanes[bot]",
+                  body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${"a".repeat(40)} attempt=${attempt} -->`,
+                },
               ]
             : [],
       },
@@ -289,7 +296,10 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
   const mgSha2 = "c".repeat(40);
   const baseSha = "d".repeat(40);
   try {
-    const priorNonPushMarker = `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=1 -->`;
+    const priorNonPushMarker = {
+      authorLogin: "github-actions[bot]",
+      body: `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=1 -->`,
+    };
 
     const repeatNonPush = await executeCommandAsync({
       command: "evaluate-unblock",
@@ -378,7 +388,13 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
         triggerEvent: "merge_group",
         failedHeadSha: mgSha1,
         failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
-        comments: [priorNonPushMarker, mgFirst.outputs["unblock-marker"] ?? ""],
+        comments: [
+          priorNonPushMarker,
+          {
+            authorLogin: "github-actions[bot]",
+            body: mgFirst.outputs["unblock-marker"] ?? "",
+          },
+        ],
       },
     });
     assert.equal(mgRepeat.outputs["unblock-status"], "already-attempted-head");
@@ -397,7 +413,13 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
         failedHeadSha: mgSha2,
         staleBaseSync: "none",
         failingChecks: [{ name: "Queue Check", conclusion: "failure" }],
-        comments: [priorNonPushMarker, mgFirst.outputs["unblock-marker"] ?? ""],
+        comments: [
+          priorNonPushMarker,
+          {
+            authorLogin: "github-actions[bot]",
+            body: mgFirst.outputs["unblock-marker"] ?? "",
+          },
+        ],
       },
     });
     assert.equal(mgNewer.outputs["unblock-eligible"], "true");
@@ -422,6 +444,47 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     });
     assert.equal(dirtyRes.outputs["unblock-eligible"], "true");
     assert.equal(dirtyRes.outputs["stale-base-should-merge"], "true");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("evaluate-unblock ignores spoofed unblock round markers from untrusted, non-bot, or unattributed comments", async () => {
+  const tmp = makeTempDir("unblock-untrusted-markers-");
+  const headSha = "f".repeat(40);
+  const spoofedMarker = `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${headSha} attempt=99 -->`;
+  try {
+    const res = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 90,
+        headSha,
+        baseRef: "main",
+        prState: "OPEN",
+        failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "x" }],
+        comments: [
+          spoofedMarker,
+          { body: spoofedMarker },
+          { authorLogin: "outside-attacker", body: spoofedMarker },
+          { authorLogin: "other-app[bot]", body: spoofedMarker },
+          {
+            authorLogin: "github-actions[bot]",
+            authorIsBot: false,
+            body: spoofedMarker,
+          },
+          {
+            authorLogin: "github-actions[bot]",
+            user: { login: "github-actions[bot]", type: "User" },
+            body: spoofedMarker,
+          },
+        ],
+      },
+    });
+    assert.equal(res.outputs["unblock-status"], "eligible");
+    assert.equal(res.outputs["unblock-eligible"], "true");
+    assert.equal(res.outputs["unblock-round"], "1");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

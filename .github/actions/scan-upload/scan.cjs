@@ -21,12 +21,16 @@
 "use strict";
 
 const childProcess = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const SOURCE = "https://github.com/melodic-software/claude-code-plugins.git";
+const PINNED_GATE_COMMIT = "c07b3b7956d61ca92742eb196ad5677b076cc6fe";
+const PINNED_GATE_SHA256 =
+  "52c3861bd0e7a9e75ebddd29a40a3e805397c87cba9ee283e04370ee604d78c5";
 const COMPRESSED = [
   Buffer.from([0x1f, 0x8b]),
   Buffer.from("PK\x03\x04", "latin1"),
@@ -44,8 +48,21 @@ const hideTraceIds = (bytes) =>
 const IMPORTS =
   /\bfrom\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]|\bimport\s*\(\s*['"]?([^'")]*)/gmu;
 
-/** lib/publish-gate.mjs from the default-branch tip, written into a fresh directory under `temp`; returns its path. */
-function fetchGate(temp) {
+/** lib/publish-gate.mjs from a pinned commit SHA with SHA-256 verification, written read-only under `temp`; returns its path. */
+function fetchGate(
+  temp,
+  {
+    source = SOURCE,
+    commit = PINNED_GATE_COMMIT,
+    expectedSha256 = PINNED_GATE_SHA256,
+  } = {},
+) {
+  if (!/^[0-9a-f]{40}$/u.test(commit)) {
+    throw new Error("the gate commit pin must be a 40-hex SHA");
+  }
+  if (!/^[0-9a-f]{64}$/u.test(expectedSha256)) {
+    throw new Error("the gate sha256 pin must be a 64-hex digest");
+  }
   const clone = fs.mkdtempSync(path.join(temp, "claude-code-plugins-"));
   const home = fs.mkdtempSync(path.join(temp, "scan-upload-home-"));
   const env = {
@@ -66,24 +83,49 @@ function fetchGate(temp) {
         env,
       },
     );
+  git("init", "--quiet", clone);
   git(
-    "clone",
+    "-C",
+    clone,
+    "fetch",
     "--quiet",
     "--depth=1",
     "--filter=blob:none",
-    "--no-checkout",
-    SOURCE,
-    clone,
+    source,
+    commit,
   );
-  const tip = git("-C", clone, "rev-parse", "HEAD").trim();
-  if (!/^[0-9a-f]{40}$/u.test(tip)) throw new Error("no default branch tip");
-  const text = git("-C", clone, "show", `${tip}:lib/publish-gate.mjs`);
+  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD").trim();
+  if (fetched !== commit) {
+    throw new Error("the fetched commit does not match the pinned commit SHA");
+  }
+  const bytes = childProcess.execFileSync(
+    "/usr/bin/git",
+    [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-C",
+      clone,
+      "show",
+      `${commit}:lib/publish-gate.mjs`,
+    ],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      env,
+    },
+  );
+  const actualSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+  if (actualSha256 !== expectedSha256) {
+    throw new Error(
+      "the fetched gate sha256 digest does not match the pinned digest",
+    );
+  }
+  const text = bytes.toString("utf8");
   checkImports(text);
   const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
   const gate = path.join(directory, "publish-gate.mjs");
-  fs.writeFileSync(gate, text);
+  fs.writeFileSync(gate, bytes, { flag: "wx", mode: 0o444 });
   process.stdout.write(
-    `scan-upload: publish gate from claude-code-plugins@${tip}\n`,
+    `scan-upload: publish gate from claude-code-plugins@${commit}\n`,
   );
   return gate;
 }
@@ -259,7 +301,14 @@ async function main(env = process.env, gatePath = null) {
   return 0;
 }
 
-module.exports = { checkImports, main, scanPaths };
+module.exports = {
+  PINNED_GATE_COMMIT,
+  PINNED_GATE_SHA256,
+  checkImports,
+  fetchGate,
+  main,
+  scanPaths,
+};
 
 if (require.main === module) {
   main().then((code) => {

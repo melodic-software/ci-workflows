@@ -239,6 +239,23 @@ set_pull_with_templates $'Closes #7\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Veri
 run_case 0 "$comment_only"
 expect_output 'linkage=pass'
 
+echo 'case: GraphQL default-branch pullRequestTemplates takes precedence over PR-head local template'
+tampered_pr="$workdir/tampered-pr"
+mkdir -p "$tampered_pr/.github"
+printf '## Weakened\n' >"$tampered_pr/.github/PULL_REQUEST_TEMPLATE.md"
+gql_default='[{"filename":"PULL_REQUEST_TEMPLATE.md","body":"## Summary\n\n## Verification\n"}]'
+set_pull_with_templates $'Closes #9\n\n## Weakened\n\nBypass attempt.\n' "$gql_default"
+run_case 0 "$tampered_pr"
+expect_output 'linkage=fail'
+expect_log 'Missing a "## Summary" section.'
+expect_log 'Missing a "## Verification" section.'
+
+printf '<!-- blanked in PR -->\n' >"$tampered_pr/.github/PULL_REQUEST_TEMPLATE.md"
+set_pull_with_templates $'Closes #9\n\n## Summary\n\nDone.\n' "$gql_default"
+run_case 0 "$tampered_pr"
+expect_output 'linkage=fail'
+expect_log 'Missing a "## Verification" section.'
+
 echo 'case: merge_group with enforce-hold-label also queries pullRequestTemplates'
 jq -n \
   --argjson number "$pr_number" \

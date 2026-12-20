@@ -27,6 +27,9 @@ export {
   type ExportOtlpOptions,
   exportOtlpPayload,
   OtlpEndpointError,
+  type OtlpLookupAddress,
+  type OtlpLookupFn,
+  resolveAndValidateOtlpEndpoint,
   type ValidateOtlpEndpointOptions,
   validateOtlpEndpoint,
 } from "./otlp-exporter.ts";

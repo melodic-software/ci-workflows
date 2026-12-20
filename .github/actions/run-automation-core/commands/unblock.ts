@@ -29,6 +29,7 @@ import {
   buildUnblockChecks,
 } from "./unblock-checks.ts";
 import {
+  extractTrustedUnblockCommentBodies,
   handleValidateResolvedThreads,
   normalizeReviewThreads,
   toStringArray,
@@ -113,15 +114,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     typeof payload.maxRounds === "number" && payload.maxRounds >= 1
       ? Math.trunc(payload.maxRounds)
       : 3;
-  const commentBodies = Array.isArray(payload.comments)
-    ? payload.comments.map((c) =>
-        typeof c === "string"
-          ? c
-          : c && typeof c === "object" && "body" in c
-            ? String((c as { readonly body?: unknown }).body ?? "")
-            : "",
-      )
-    : [];
+  const commentBodies = extractTrustedUnblockCommentBodies(payload.comments);
   const markerLookup = parseLatestUnblockMarker(commentBodies);
   const priorRounds = Math.max(
     typeof payload.pushedUnblockRounds === "number"

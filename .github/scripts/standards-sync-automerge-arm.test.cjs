@@ -313,45 +313,66 @@ const headMismatchError = () =>
 const foreignHead = "3333333333333333333333333333333333333333";
 const laterHead = "4444444444444444444444444444444444444444";
 
-test("a PR whose reported head is not the sync's commit is armed at the reported head", async () => {
-  const { graphqlCalls, failures, warnings } = await runArming({
+test("a PR whose reported head is not the sync's commit fails closed without arming or disarming", async () => {
+  const { graphqlCalls, failures, warnings, outputs } = await runArming({
     operation: "updated",
     headSha: newHead,
     headRefOids: [foreignHead],
     pullRequest: armed,
   });
-  assert.equal(failures.length, 0);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /foreign commit|does not match|not the/u);
   assert.equal(warnings.length, 0);
-  assert.equal(disarmCalls(graphqlCalls).length, 1);
-  const mutations = mutationCalls(graphqlCalls);
-  assert.equal(mutations.length, 1);
-  assert.equal(mutations[0].variables.expectedHeadOid, foreignHead);
+  assert.equal(outputs.armed, "false");
+  assert.equal(disarmCalls(graphqlCalls).length, 0);
+  assert.equal(mutationCalls(graphqlCalls).length, 0);
 });
 
-test("a head-oid mismatch re-reads the head once and re-arms at the new head", async () => {
-  const { graphqlCalls, failures, warnings, infos } = await runArming({
+test("a head-oid mismatch that moves to a foreign commit fails closed instead of arming the foreign commit", async () => {
+  const { graphqlCalls, failures, warnings, outputs } = await runArming({
     operation: "updated",
     headSha: newHead,
     headRefOids: [newHead, laterHead],
     pullRequest: armed,
     armErrors: [headMismatchError()],
   });
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /foreign commit|does not match|not the/u);
+  assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "false");
+  assert.equal(disarmCalls(graphqlCalls).length, 1);
+  const mutations = mutationCalls(graphqlCalls);
+  assert.deepEqual(
+    mutations.map((call) => call.variables.expectedHeadOid),
+    [newHead],
+  );
+});
+
+test("a transient head-oid mismatch re-reads once and re-arms when the reported head still matches pushedHeadOid", async () => {
+  const { graphqlCalls, failures, warnings, infos, outputs } = await runArming({
+    operation: "updated",
+    headSha: newHead,
+    headRefOids: [newHead, newHead],
+    pullRequest: armed,
+    armErrors: [headMismatchError()],
+  });
   assert.equal(failures.length, 0);
   assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "true");
   assert.equal(disarmCalls(graphqlCalls).length, 1, "disarm happens once");
   const mutations = mutationCalls(graphqlCalls);
   assert.deepEqual(
     mutations.map((call) => call.variables.expectedHeadOid),
-    [newHead, laterHead],
+    [newHead, newHead],
   );
-  assert.ok(infos.some((message) => message.includes(`at ${laterHead}`)));
+  assert.ok(infos.some((message) => message.includes(`at ${newHead}`)));
 });
 
 test("a second head-oid mismatch after this run disarmed the PR fails the step", async () => {
   const { graphqlCalls, failures } = await runArming({
     operation: "updated",
     headSha: newHead,
-    headRefOids: [newHead, laterHead],
+    headRefOids: [newHead, newHead],
     pullRequest: armed,
     armErrors: [headMismatchError(), headMismatchError()],
   });
@@ -365,7 +386,7 @@ test("a second head-oid mismatch on a never-armed PR only warns", async () => {
   const { graphqlCalls, failures, warnings } = await runArming({
     operation: "created",
     headSha: newHead,
-    headRefOids: [newHead, laterHead],
+    headRefOids: [newHead, newHead],
     armErrors: [headMismatchError(), headMismatchError()],
   });
   assert.equal(mutationCalls(graphqlCalls).length, 2);

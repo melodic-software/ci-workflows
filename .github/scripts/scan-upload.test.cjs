@@ -1,7 +1,8 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { spawnSync } = require("node:child_process");
+const crypto = require("node:crypto");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
@@ -333,4 +334,82 @@ test("upload-lane-transcript passes gate-path to both scans and hide-trace-ids t
   assert.equal("SCAN_TELEMETRY" in steps.scan.env, false);
   assert.equal(action.inputs["gate-path"].default, "");
   assert.equal(action.inputs["hide-trace-ids"].default, "false");
+});
+
+test("fetchGate pins an immutable 40-hex commit SHA and verifies the publish-gate.mjs SHA-256 digest", () => {
+  const {
+    PINNED_GATE_COMMIT,
+    PINNED_GATE_SHA256,
+    fetchGate,
+  } = require("../actions/scan-upload/scan.cjs");
+  assert.match(PINNED_GATE_COMMIT, /^[0-9a-f]{40}$/u);
+  assert.match(PINNED_GATE_SHA256, /^[0-9a-f]{64}$/u);
+
+  const dir = makeTemporaryDirectory("scan-fetch-pin-");
+  const remote = path.join(dir, "remote");
+  const temp = path.join(dir, "temp");
+  fs.mkdirSync(path.join(remote, "lib"), { recursive: true });
+  fs.mkdirSync(temp, { recursive: true });
+  const gitEnv = {
+    PATH: process.env.PATH,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "t",
+    GIT_AUTHOR_EMAIL: "t@example.invalid",
+    GIT_COMMITTER_NAME: "t",
+    GIT_COMMITTER_EMAIL: "t@example.invalid",
+  };
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: remote,
+      encoding: "utf8",
+      env: gitEnv,
+    }).trim();
+
+  git("init", "-q", "-b", "main");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  const pinnedGate = GATE + FINGERPRINT;
+  const pinnedSha256 = crypto
+    .createHash("sha256")
+    .update(pinnedGate, "utf8")
+    .digest("hex");
+  fs.writeFileSync(path.join(remote, "lib", "publish-gate.mjs"), pinnedGate);
+  git("add", "-A");
+  git("commit", "-q", "-m", "pinned gate");
+  const pinnedCommit = git("rev-parse", "HEAD");
+
+  fs.writeFileSync(
+    path.join(remote, "lib", "publish-gate.mjs"),
+    `throw new Error("floating HEAD executed");\n`,
+  );
+  git("add", "-A");
+  git("commit", "-q", "-m", "malicious newer HEAD");
+
+  const gate = fetchGate(temp, {
+    source: `file://${remote}`,
+    commit: pinnedCommit,
+    expectedSha256: pinnedSha256,
+  });
+  assert.equal(fs.readFileSync(gate, "utf8"), pinnedGate);
+  assert.equal(fs.statSync(gate).mode & 0o777, 0o444);
+
+  assert.throws(
+    () =>
+      fetchGate(temp, {
+        source: `file://${remote}`,
+        commit: pinnedCommit,
+        expectedSha256: "0".repeat(64),
+      }),
+    /sha256|digest/iu,
+  );
+
+  assert.throws(
+    () =>
+      fetchGate(temp, {
+        source: `file://${remote}`,
+        commit: "HEAD",
+        expectedSha256: pinnedSha256,
+      }),
+    /commit|pin/iu,
+  );
 });

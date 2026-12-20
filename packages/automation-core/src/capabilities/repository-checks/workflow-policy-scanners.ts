@@ -8,6 +8,9 @@ const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
 const LEGACY_GITHUB_JS_RE = /^\.github\/.+\.(?:[cm]?js)$/u;
 const USES_LINE_RE = /^(\s*)(?:-\s+)?uses\s*:\s*['"]?([^'"\s#]+)['"]?/u;
 const HEX_40_RE = /^[0-9a-f]{40}$/u;
+const DOCKER_DIGEST_RE = /@sha256:[0-9a-f]{64}$/iu;
+const BLOCK_SCALAR_INDICATOR_RE =
+  /^[|>](?:[1-9][-+]?|[-+]?[1-9]?)?(?:\s*(?:#.*)?)?$/u;
 const VERSION_TAG_RE = /^v\d+(?:\.\d+)*$/u;
 const FIRST_PARTY_ORG_PREFIX = "melodic-software/";
 const FIRST_PARTY_MAIN_PREFIX = "melodic-software/ci-workflows/.github/";
@@ -35,6 +38,35 @@ function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
+function blockScalarIndent(line: string): number | null {
+  const indent = indentOf(line);
+  let keyIndent = indent;
+  let rest = line.slice(indent);
+  if (rest.length === 0 || rest.startsWith("#")) {
+    return null;
+  }
+  let hadSequenceItem = false;
+  while (true) {
+    const seqMatch = /^-\s+/u.exec(rest);
+    if (!seqMatch) break;
+    hadSequenceItem = true;
+    keyIndent += seqMatch[0].length;
+    rest = rest.slice(seqMatch[0].length);
+  }
+  if (hadSequenceItem && BLOCK_SCALAR_INDICATOR_RE.test(rest.trim())) {
+    return indent;
+  }
+  const colonIndex = rest.indexOf(":");
+  if (colonIndex <= 0) {
+    return null;
+  }
+  const afterColon = rest.slice(colonIndex + 1).trim();
+  if (!BLOCK_SCALAR_INDICATOR_RE.test(afterColon)) {
+    return null;
+  }
+  return keyIndent;
+}
+
 function isWorkflowFile(filePath: string): boolean {
   return WORKFLOW_FILE_RE.test(filePath);
 }
@@ -48,16 +80,15 @@ function resolveSeverity(mode: RatchetMode): "error" | "warning" {
 }
 
 function isExemptUsesRef(usesTarget: string, strict: boolean): boolean {
-  if (
-    usesTarget.startsWith("./") ||
-    usesTarget.startsWith("$/") ||
-    usesTarget.startsWith("docker://")
-  ) {
+  if (usesTarget.startsWith("./") || usesTarget.startsWith("$/")) {
     return true;
+  }
+  if (usesTarget.startsWith("docker://")) {
+    return DOCKER_DIGEST_RE.test(usesTarget);
   }
   const atIndex = usesTarget.lastIndexOf("@");
   if (atIndex <= 0) {
-    return true;
+    return false;
   }
   const repoPath = usesTarget.slice(0, atIndex);
   const ref = usesTarget.slice(atIndex + 1);
@@ -81,10 +112,6 @@ function isExemptUsesRef(usesTarget: string, strict: boolean): boolean {
     }
   }
   return false;
-}
-
-function isReusableWorkflowCallRef(usesTarget: string): boolean {
-  return usesTarget.includes("/.github/workflows/");
 }
 
 function findBlockEnd(
@@ -166,13 +193,9 @@ function collectJobsInWorkflow(content: string): readonly {
         if (propIndent < 0 && subIndent > indent) {
           propIndent = subIndent;
         }
-        if (
-          subTrimmed.includes(":") &&
-          /^[|>][-+]?\s*(?:#.*)?$/u.test(
-            subTrimmed.slice(subTrimmed.indexOf(":") + 1).trim(),
-          )
-        ) {
-          nestedBlockIndent = subIndent;
+        const nextBlockIndent = blockScalarIndent(subLine);
+        if (nextBlockIndent !== null) {
+          nestedBlockIndent = nextBlockIndent;
         }
         if (subIndent === propIndent) {
           if (/^uses\s*:/u.test(subTrimmed)) hasUses = true;
@@ -248,23 +271,16 @@ export function evaluateActionShaPins(
         if (indent > blockIndent) continue;
         blockIndent = -1;
       }
-      if (
-        trimmed.includes(":") &&
-        /^[|>][-+]?\s*(?:#.*)?$/u.test(
-          trimmed.slice(trimmed.indexOf(":") + 1).trim(),
-        )
-      ) {
-        blockIndent = indent;
+      const nextBlockIndent = blockScalarIndent(line);
+      if (nextBlockIndent !== null) {
+        blockIndent = nextBlockIndent;
         continue;
       }
 
       const match = USES_LINE_RE.exec(line);
       if (!match) continue;
       const usesTarget = match[2] ?? "";
-      if (
-        isReusableWorkflowCallRef(usesTarget) ||
-        isExemptUsesRef(usesTarget, strict)
-      ) {
+      if (isExemptUsesRef(usesTarget, strict)) {
         continue;
       }
       findings.push(

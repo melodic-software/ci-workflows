@@ -19,6 +19,7 @@ export {
   isDependabotActor,
   isKnownBotAccount,
   isWebFlowBotActor,
+  TRUSTED_AUTOMATION_BOT_LOGINS,
   WEB_FLOW_USER_ID,
   WEB_FLOW_USER_LOGIN,
 } from "./github-bots.ts";

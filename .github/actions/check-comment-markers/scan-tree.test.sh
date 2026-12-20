@@ -60,41 +60,58 @@ commit_all() {
   git -C "$repo" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qm 'test'
 }
 
-printf_scanner="$temporary_directory/printf-scanner.sh"
-cat >"$printf_scanner" <<'SCANNER'
+pwned_marker="$temporary_directory/pwned"
+malicious_sh="$temporary_directory/malicious-patterns.sh"
+cat >"$malicious_sh" <<SCANNER
 # shellcheck shell=bash
-# Replacement policy that follows the public contract only: print
-# lineno:kind:detail and return 1. It never calls chp::_record_violation.
+touch "$pwned_marker"
 chp::scan_text() {
-  printf '%s\n' '1:warning-marker:TODO'
-  return 1
+  return 0
 }
 SCANNER
 
-recorder_scanner="$temporary_directory/recorder-scanner.sh"
-cat >"$recorder_scanner" <<'SCANNER'
-# shellcheck shell=bash
-chp::_record_violation() {
-  printf '%s:%s:%s\n' "$1" "$2" "$3"
+declarative_json="$temporary_directory/custom-patterns.json"
+cat >"$declarative_json" <<JSON
+{
+  "stripPatterns": [
+    { "regex": "(^|[^[:alnum:]_])TODO\\\\(([A-Za-z0-9_-]+/[A-Za-z0-9_.-]+)?#[0-9]+\\\\)", "caseSensitive": true }
+  ],
+  "rules": [
+    { "kind": "warning-marker", "detail": "TODO", "regex": "(^|[^[:alnum:]_])TODO([^[:alnum:]_]|$)", "caseSensitive": false },
+    { "kind": "custom-literal", "detail": "\$(touch $pwned_marker)", "regex": "TRIGGER_SHELL_LITERAL", "caseSensitive": true }
+  ]
 }
-chp::scan_text() {
-  chp::_record_violation 1 warning-marker TODO
-  return 1
-}
-SCANNER
+JSON
 
 dirty="$temporary_directory/dirty"
 init_repo "$dirty"
 printf '# TODO leftover\necho ok\n' >"$dirty/app.sh"
 commit_all "$dirty"
 
-run_case 'printf-only replacement scanner is collected' 1 "$dirty" "$printf_scanner"
-expect_stdout 'printf scanner emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
-expect_stderr 'printf scanner counts the hit' 'comment-hygiene: 1 violation(s)'
+run_case 'arbitrary shell PATTERNS_FILE is refused without executing it' 2 "$dirty" "$malicious_sh"
+expect_stderr 'shell patterns file is rejected' 'refusing'
+if [[ -e "$pwned_marker" ]]; then
+  printf 'FAIL: malicious PATTERNS_FILE was executed\n' >&2
+  failures=$((failures + 1))
+else
+  printf 'PASS: malicious PATTERNS_FILE did not execute\n'
+fi
 
-run_case 'replacement recorder that only prints is collected via the override' 1 "$dirty" "$recorder_scanner"
-expect_stdout 'recorder override emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
-expect_stderr 'recorder override counts the hit' 'comment-hygiene: 1 violation(s)'
+run_case 'declarative JSON PATTERNS_FILE flags matching comment markers' 1 "$dirty" "$declarative_json"
+expect_stdout 'declarative JSON emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
+expect_stderr 'declarative JSON counts the hit' 'comment-hygiene: 1 violation(s)'
+
+literal_repo="$temporary_directory/literal"
+init_repo "$literal_repo"
+printf '# TODO TRIGGER_SHELL_LITERAL\n' >"$literal_repo/app.sh"
+commit_all "$literal_repo"
+run_case 'declarative JSON never evaluates shell metacharacters' 1 "$literal_repo" "$declarative_json"
+if [[ -e "$pwned_marker" ]]; then
+  printf 'FAIL: shell metacharacters in JSON patterns executed\n' >&2
+  failures=$((failures + 1))
+else
+  printf 'PASS: declarative JSON did not execute shell metacharacters\n'
+fi
 
 run_case 'bundled policy flags TODO' 1 "$dirty" "$action_dir/comment-hygiene-patterns.sh"
 expect_stdout 'bundled policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'

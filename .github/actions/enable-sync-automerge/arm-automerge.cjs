@@ -68,12 +68,21 @@ async function armAutomerge({ github, core, env }) {
     );
     return;
   }
+  if (pushedHeadOid && pull.headRefOid !== pushedHeadOid) {
+    core.setOutput("armed", "false");
+    core.setFailed(
+      `${owner}/${repo}#${pullNumber} reports head ${pull.headRefOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
+    );
+    return;
+  }
 
   const arm = (expectedHeadOid) => {
     if (pushedHeadOid && expectedHeadOid !== pushedHeadOid) {
-      core.info(
-        `${owner}/${repo}#${pullNumber} reports head ${expectedHeadOid}, not the ${pushedHeadOid} this run pushed; arming at the reported head.`,
+      const mismatch = new Error(
+        `${owner}/${repo}#${pullNumber} reports head ${expectedHeadOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
       );
+      mismatch.foreignHead = true;
+      throw mismatch;
     }
     return github.graphql(
       `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
@@ -121,6 +130,10 @@ async function armAutomerge({ github, core, env }) {
     core.setOutput("armed", "true");
   } catch (error) {
     core.setOutput("armed", "false");
+    if (error?.foreignHead) {
+      core.setFailed(error.message);
+      return;
+    }
     if (disarmed) {
       core.setFailed(
         `Disarmed auto-merge on ${owner}/${repo}#${pullNumber} but could not re-arm it: ${describeApiFailure("arm auto-merge", error)}.`,

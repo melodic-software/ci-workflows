@@ -3219,6 +3219,7 @@ function installWorld(options = {}) {
   const {
     input = "2.1.400",
     installed = NATIVE,
+    platformBinary,
     manifest = (version) => ({
       version,
       platforms: {
@@ -3264,6 +3265,18 @@ function installWorld(options = {}) {
         fs.writeFileSync(
           path.join(pkg, "package.json"),
           JSON.stringify({ version }),
+        );
+      }
+      if (platformBinary !== undefined) {
+        fs.writeFileSync(
+          path.join(
+            modules,
+            "@anthropic-ai",
+            "claude-code-linux-x64",
+            "claude",
+          ),
+          platformBinary,
+          { mode: 0o644 },
         );
       }
       const bin = path.join(modules, "@anthropic-ai", "claude-code", "bin");
@@ -3323,7 +3336,7 @@ test("install verifies both packages and the signed binary, then writes the outp
   const installArgs = npm[2].args;
   assert.ok(installArgs.includes("--save-exact"));
   assert.ok(!installArgs.includes("--no-save"));
-  assert.ok(!installArgs.includes("--ignore-scripts"));
+  assert.ok(installArgs.includes("--ignore-scripts"));
   const audit = npm[3].args;
   assert.deepEqual(audit.slice(0, 2), ["audit", "signatures"]);
   assert.equal(
@@ -3343,12 +3356,11 @@ test("install verifies both packages and the signed binary, then writes the outp
     SIGNING_KEY_FINGERPRINT,
     "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE",
   );
-  assert.deepEqual(
-    JSON.parse(
-      fs.readFileSync(path.join(world.dir, "cli", "package.json"), "utf8"),
-    ),
-    { allowScripts: { "@anthropic-ai/claude-code@2.1.400": true } },
-  );
+  const pkgJsonPath = path.join(world.dir, "cli", "package.json");
+  if (fs.existsSync(pkgJsonPath)) {
+    const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"));
+    assert.equal("allowScripts" in pkgJson, false);
+  }
   const cliPath = path.join(world.dir, "cli", "node_modules", ".bin", "claude");
   assert.deepEqual(world.calls.at(-1), {
     command: cliPath,
