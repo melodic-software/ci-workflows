@@ -85,7 +85,7 @@ jobs:
       investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
       run-research: ${{ steps.plan.outputs.run-research }}
       run-prune: ${{ steps.plan.outputs.run-prune }}
-      existing-fix-pivot: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
+      existing-fix-pivot: ${{ steps.stage.outputs.existing-fix-pivot || 'false' }}
       context-artifact: ${{ steps.stage.outputs.artifact-name }}
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
@@ -168,49 +168,16 @@ jobs:
           activity: research
           allow-kill-switch-skip: 'true'
 
-      - name: Fetch open PRs and recent commits
-        if: ${{ steps.plan.outputs.run-research == 'true' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
-          PRECHECK_INPUT: ${{ runner.temp }}/research-precheck-input.json
-        with:
-          github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: investigation:precheck-fetch
-
-      - name: Evaluate existing-fix pre-check
-        id: precheck
-        if: ${{ steps.plan.outputs.run-research == 'true' }}
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: evaluate-existing-fix-precheck
-          payload-file: ${{ runner.temp }}/research-precheck-input.json
-          write-summary: 'false'
-
-      - name: Stage issue research context
+      - name: Collect research context
         id: stage
-        if: ${{ steps.plan.outputs.run-research == 'true' && steps.precheck.outputs.existing-fix-pivot != 'true' }}
-        uses: $/.github/actions/run-automation-script
-        env:
-          ISSUE_NUMBER: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
-          COMMAND_LABEL: ${{ steps.opts.outputs.command-label }}
-          INVESTIGATION_BRANCH: ${{ steps.plan.outputs.investigation-branch }}
-          RUN_ATTEMPT: ${{ github.run_attempt }}
-          CONTEXT_DIR: ${{ runner.temp }}/research-context
+        if: ${{ steps.plan.outputs.run-research == 'true' }}
+        uses: $/.github/actions/collect-investigation-context
         with:
+          mode: research
+          issue-number: ${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}
+          command-label: ${{ steps.opts.outputs.command-label }}
+          investigation-branch: ${{ steps.plan.outputs.investigation-branch }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
-          script: investigation:stage-context
-
-      - name: Upload research context artifact
-        if: ${{ steps.stage.outputs.artifact-name != '' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.stage.outputs.artifact-name }}
-          path: ${{ runner.temp }}/research-context/context.json
-          retention-days: 7
-          if-no-files-found: error
-          overwrite: false
 
       - name: Revoke pre-check lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

@@ -10,10 +10,7 @@ import {
   evaluateDeterministicExistingFixPrecheck,
   type InvestigationPhaseId,
   type MergedCommitRef,
-  planExplorationScope,
   planInvestigationCompensation,
-  planInvestigationPhases,
-  renderExplorationComment,
   renderInvestigationComment,
   renderStageStepSummary,
 } from "#automation-core";
@@ -70,49 +67,6 @@ function handleEvaluateExistingFixPrecheck(
   };
 }
 
-function handlePlanExplorationScope(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
-  const plan = planExplorationScope({
-    workItemId,
-    targetPaths: toStringArray(payload.targetPaths ?? payload.targets),
-    ...(typeof payload.verifyExistingFix === "boolean"
-      ? { verifyExistingFix: payload.verifyExistingFix }
-      : {}),
-  });
-  return {
-    outputs: { "result-json": JSON.stringify(plan) },
-    summaryMarkdown: "",
-  };
-}
-
-function handlePlanInvestigationPhases(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
-  const plan = planInvestigationPhases({
-    workItemId,
-    explorationCompleted: Boolean(payload.explorationCompleted),
-    ...(typeof payload.needsPrototype === "boolean"
-      ? { needsPrototype: payload.needsPrototype }
-      : {}),
-    ...(typeof payload.branchPrefix === "string" && payload.branchPrefix
-      ? { branchPrefix: payload.branchPrefix }
-      : {}),
-  });
-  return {
-    outputs: { "result-json": JSON.stringify(plan) },
-    summaryMarkdown: "",
-  };
-}
-
 function readStageInvestigationFiles(
   stageDir: unknown,
   explicitFiles: unknown,
@@ -140,55 +94,6 @@ function readStageInvestigationFiles(
     }
   }
   return files;
-}
-
-function handleRenderExplorationComment(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
-  const files = readStageInvestigationFiles(payload.stageDir, payload.files);
-  const rawOutcome = String(payload.outcome ?? "reproduced");
-  const outcome: "reproduced" | "already-fixed" | "blocked" =
-    rawOutcome === "already-fixed" || rawOutcome === "blocked"
-      ? rawOutcome
-      : "reproduced";
-  const body = renderExplorationComment({
-    workItemId,
-    outcome,
-    ...(typeof payload.sha === "string" ? { sha: payload.sha } : {}),
-    summary:
-      typeof payload.summary === "string" && payload.summary
-        ? payload.summary
-        : `Exploration updated (${files.length} artifact file(s))`,
-    findings: [
-      ...toStringArray(payload.findings),
-      ...files.map((f) => `${f.fileName}: ${f.content.slice(0, 120)}`),
-    ],
-    ...(Array.isArray(payload.disclosedLimits)
-      ? { disclosedLimits: toStringArray(payload.disclosedLimits) }
-      : {}),
-  });
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
-  return {
-    outputs: {
-      "result-json": JSON.stringify({
-        length: body.length,
-        publishedCount: files.length,
-        body,
-      }),
-      "comment-body": body,
-    },
-    summaryMarkdown: "",
-  };
 }
 
 function handleRenderInvestigationComment(
@@ -308,9 +213,6 @@ export const INVESTIGATION_COMMANDS: readonly [
   (ctx: CommandExecutionContext) => CommandResult,
 ][] = [
   ["evaluate-existing-fix-precheck", handleEvaluateExistingFixPrecheck],
-  ["plan-exploration-scope", handlePlanExplorationScope],
-  ["plan-investigation-phases", handlePlanInvestigationPhases],
-  ["render-exploration-comment", handleRenderExplorationComment],
   ["render-investigation-comment", handleRenderInvestigationComment],
   ["plan-investigation-compensation", handlePlanInvestigationCompensation],
 ];

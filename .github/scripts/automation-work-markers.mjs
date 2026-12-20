@@ -1,13 +1,11 @@
+import { isTrustedAutomationBotComment } from "#automation-core/code-hosting";
+
 const VALID_PRIOS = new Set(["critical", "high", "medium", "low"]);
 const FAILURE_MARKER_PATTERN = /<!--\s*automation-work-failure\b([^>]*?)-->/giu;
 const FAILURE_TOKEN_PATTERN = /\b([a-z][a-z0-9-]*)=([^\s]+)/giu;
 const FAILURE_MAX_ATTEMPTS = 2;
 /** Stands in for the failure records of an issue whose comments were not all read. */
 export const UNREAD_COMMENTS = { failureClass: "unread-comments", attempt: 0 };
-const TRUSTED_COMMENT_BOTS = new Set([
-  "github-actions",
-  "melodic-automation-lanes",
-]);
 
 export function readIssueField(item, fieldName) {
   return String(
@@ -45,19 +43,7 @@ export function readIssueSize(item, labels) {
 }
 
 export function isTrustedBotComment(node) {
-  if (!node || typeof node !== "object") return false;
-  const actor =
-    node.author && typeof node.author === "object"
-      ? { login: node.author.login, type: node.author.__typename }
-      : node.user && typeof node.user === "object"
-        ? { login: node.user.login, type: node.user.type }
-        : null;
-  if (actor?.type !== "Bot") return false;
-  const baseLogin = String(actor.login || "")
-    .trim()
-    .replace(/\[bot\]$/iu, "")
-    .toLowerCase();
-  return TRUSTED_COMMENT_BOTS.has(baseLogin);
+  return isTrustedAutomationBotComment(node);
 }
 
 export function parseLatestFailureMarker(commentNodes) {

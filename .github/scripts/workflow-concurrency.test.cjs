@@ -63,26 +63,22 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
 
   const readScript = (n) =>
     fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
-  for (const [wf, file] of [
-    ["implement-work-item.yml", "automation-work-queue.mjs"],
-    ["simplify-code.yml", "automation-simplify-ops.mjs"],
-  ]) {
-    const wfText = readWorkflow(wf).text;
-    const ops = readScript(file);
-    assert.doesNotMatch(wfText, /labels:\s*'agent-ready'/u);
-    assert.doesNotMatch(ops, /labels:\s*['"]agent-ready['"]/u);
-    assert.doesNotMatch(wfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
-    assert.match(ops, /github\.graphql\(/u);
-    assert.match(ops, /issueFieldValues\(first:\s*20\)/u);
-    assert.match(ops, /work status/iu);
-  }
+  const workQueueWfText = readWorkflow("implement-work-item.yml").text;
+  const workQueueOps = readScript("automation-work-queue.mjs");
+  assert.doesNotMatch(workQueueWfText, /labels:\s*'agent-ready'/u);
+  assert.doesNotMatch(workQueueOps, /labels:\s*['"]agent-ready['"]/u);
+  assert.doesNotMatch(workQueueWfText, /l\.toLowerCase\(\) === 'agent-ready'/u);
+  assert.match(workQueueOps, /github\.graphql\(/u);
+  assert.match(workQueueOps, /issueFieldValues\(first:\s*20\)/u);
+  assert.match(workQueueOps, /work status/iu);
+  const simplifyWfText = readWorkflow("simplify-code.yml").text;
+  const simplifyRunOps = readScript("automation-simplify-run.mjs");
+  assert.doesNotMatch(simplifyWfText, /labels:\s*'agent-ready'/u);
+  assert.doesNotMatch(simplifyRunOps, /labels:\s*['"]agent-ready['"]/u);
+  assert.doesNotMatch(simplifyWfText, /needs-triage/u);
+  assert.doesNotMatch(simplifyRunOps, /needs-triage/u);
   const triageOps = readScript("automation-work-triage-ops.mjs");
   assert.match(triageOps, /issueFieldValues\(first:\s*20\)/u);
-  assert.doesNotMatch(readWorkflow("simplify-code.yml").text, /needs-triage/u);
-  assert.doesNotMatch(
-    readScript("automation-simplify-ops.mjs"),
-    /needs-triage/u,
-  );
   const workMarkers = readScript("automation-work-markers.mjs");
   assert.match(workMarkers, /readIssueField\(item,\s*"priority"\)/u);
 });

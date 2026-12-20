@@ -459,3 +459,35 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
     },
   );
 });
+
+test("managed-files-guard and zizmor default off and support opt-in via inputs or options-json", () => {
+  withTempRepo({}, (dir) => {
+    const off = resolveRunChecksOptions({ rootDir: dir, optionsJson: "{}" });
+    assert.equal(off["managed-files-guard"], "false");
+    assert.equal(off.zizmor, "false");
+    assert.equal(off["managed-files-guard-standards-ref"], "main");
+    assert.equal(off["zizmor-fail-on-severity"], "low");
+
+    const onByInputs = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: "{}",
+      runManagedFilesGuard: true,
+      runZizmor: "true",
+    });
+    assert.equal(onByInputs["managed-files-guard"], "true");
+    assert.equal(onByInputs.zizmor, "true");
+    assert.equal(onByInputs["needs-standards"], "true");
+
+    const overridden = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: JSON.stringify({
+        "managed-files-guard": false,
+        zizmor: false,
+      }),
+      runManagedFilesGuard: true,
+      runZizmor: true,
+    });
+    assert.equal(overridden["managed-files-guard"], "false");
+    assert.equal(overridden.zizmor, "false");
+  });
+});

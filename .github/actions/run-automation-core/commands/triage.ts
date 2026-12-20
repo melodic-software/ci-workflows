@@ -9,7 +9,6 @@ import {
   asWorkItemId,
   buildTriageInvestigationHandoffPayload,
   classifyActorTrust,
-  evaluateTriageInvestigationChain,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   findTrustedTriageComment,
@@ -224,52 +223,6 @@ function handlePreclassifyWorkTriage(
   };
 }
 
-function handleEvaluateTriageInvestigationChain(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
-  const decision = evaluateTriageInvestigationChain({
-    workItemId,
-    admitted: payload.admitted !== false,
-    explorationCompleted: Boolean(payload.explorationCompleted),
-    researchCompleted: Boolean(payload.researchCompleted),
-    existingFixVerified: Boolean(payload.existingFixVerified),
-    requiresResearch: payload.requiresResearch !== false,
-  });
-  const trustClass = classifyActorTrust(
-    {
-      login: String(payload.authorLogin ?? ""),
-      ...(typeof payload.authorAssociation === "string" &&
-      payload.authorAssociation !== ""
-        ? { authorAssociation: payload.authorAssociation }
-        : {}),
-    },
-    {
-      trustedBots: toStringArray(payload.trustedOrgBots ?? payload.trustedBots),
-    },
-  );
-  const isTrusted = trustClass !== "untrusted";
-  const shouldChain =
-    (decision.nextAction === "explore" || decision.nextAction === "research") &&
-    (payload.requireTrustedActor === true ? isTrusted : true);
-  return {
-    outputs: {
-      "result-json": JSON.stringify({
-        ...decision,
-        shouldChain,
-        trustedAuthor: isTrusted,
-      }),
-      "investigation-chain-allowed": String(shouldChain),
-      "investigation-chain-reason": decision.reason,
-      "trusted-org-author": String(isTrusted),
-    },
-    summaryMarkdown: "",
-  };
-}
-
 function handleBuildTriageInvestigationHandoff(
   ctx: CommandExecutionContext,
 ): CommandResult {
@@ -338,9 +291,5 @@ export const TRIAGE_COMMANDS: readonly [
   ["evaluate-work-triage-dedup", handleEvaluateWorkTriageDedup],
   ["render-triage-comment", handleRenderTriageComment],
   ["preclassify-work-triage", handlePreclassifyWorkTriage],
-  [
-    "evaluate-triage-investigation-chain",
-    handleEvaluateTriageInvestigationChain,
-  ],
   ["build-triage-investigation-handoff", handleBuildTriageInvestigationHandoff],
 ];

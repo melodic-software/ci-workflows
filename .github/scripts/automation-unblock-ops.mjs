@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { upsertIssueComment } from "#automation-core/code-hosting";
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 import {
@@ -695,27 +696,17 @@ export async function publishUnblockUpdate({
         ? fs.readFileSync(env.COMMENT_OUT, "utf8")
         : `${fallbackLines.join("\n")}\n`;
       const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
-      let updated = false;
-      if (renderedExists && Number.isInteger(existingId) && existingId > 0) {
-        try {
-          await github.rest.issues.updateComment({
-            ...context.repo,
-            comment_id: existingId,
-            body,
-          });
-          updated = true;
-        } catch (error) {
-          const commentWasDeleted = error?.status === 404;
-          if (!commentWasDeleted) throw error;
-        }
-      }
-      if (!updated) {
-        await github.rest.issues.createComment({
-          ...context.repo,
-          issue_number: prNumber,
-          body,
-        });
-      }
+      await upsertIssueComment({
+        github,
+        repo: context.repo,
+        issueNumber: prNumber,
+        body,
+        existingCommentId:
+          renderedExists && Number.isInteger(existingId) && existingId > 0
+            ? existingId
+            : null,
+        tolerateNotFound: true,
+      });
     }
     const rawEscalationLabel = String(env.ESCALATION_LABEL || "").trim();
     const labelToApply = ALLOWED_ESCALATION_LABELS.has(rawEscalationLabel)

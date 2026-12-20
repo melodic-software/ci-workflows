@@ -1,5 +1,5 @@
 /**
- * Work slot allocation, bot-thread triage, PR templates, and simplify cadence subcommands.
+ * Work slot allocation, bot-thread triage, and PR template subcommands.
  */
 
 import {
@@ -15,18 +15,15 @@ import {
   allocateWipSlots,
   type BotReviewThread,
   containsNegatedClosingKeyword,
-  evaluateSimplifyCadence,
   extractClosingIssueNumbers,
   normalizePrBody,
   parsePrTemplateSections,
   renderStageStepSummary,
   resolvePrTemplateMarkdown,
-  type SimplifyTrigger,
   triageBotThreads,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
-  loadWorkspaceConfig,
   readOptionalPayload,
   readPayload,
   safeResolveWithin,
@@ -139,62 +136,6 @@ function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
       summary: `Triaged ${totalTriaged} unresolved thread(s)`,
       detailsBody: `autoResolve=${summary.autoResolvableBotThreadIds.length}, fixRequired=${summary.activeBotThreadIds.length}, escalateHuman=${summary.humanOpenThreadIds.length}`,
     }),
-  };
-}
-
-function handleEvaluateSimplifyCadence(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const { payloadFile, payload: inlinePayload } = ctx;
-  const payload = readOptionalPayload(payloadFile, inlinePayload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
-  const trigger: SimplifyTrigger =
-    payload.trigger === "pre-review" ||
-    payload.trigger === "post-merge-count" ||
-    payload.trigger === "post-merge-interval"
-      ? payload.trigger
-      : config.simplification.trigger;
-  const everyMerges =
-    typeof payload.everyMerges === "number"
-      ? payload.everyMerges
-      : config.simplification.everyMerges;
-  const intervalHours =
-    typeof payload.intervalHours === "number"
-      ? payload.intervalHours
-      : config.simplification.intervalHours;
-  const kind =
-    trigger === "post-merge-interval" ? "interval-hours" : "merge-count";
-  const threshold =
-    trigger === "post-merge-interval" ? intervalHours : everyMerges;
-  const decision = evaluateSimplifyCadence({
-    policy: {
-      cadence: { kind, threshold },
-      trigger,
-      everyMerges,
-      intervalHours,
-    },
-    mergesSinceLastRun: Number(
-      payload.mergesSinceLastRun ?? payload.mergesSinceSweep ?? 0,
-    ),
-    commitsSinceLastRun: Number(payload.commitsSinceLastRun ?? 0),
-    hoursSinceLastRun: Number(payload.hoursSinceLastRun ?? 0),
-    preReviewRequested: Boolean(
-      payload.preReviewRequested ?? trigger === "pre-review",
-    ),
-  });
-  return {
-    outputs: {
-      "result-json": JSON.stringify(decision),
-      "simplify-should-run": String(decision.due),
-      "simplify-pre-review": String(decision.triggerMatched === "pre-review"),
-      "simplify-trigger": decision.triggerMatched,
-      "simplify-reason": decision.reason,
-    },
-    summaryMarkdown: "",
   };
 }
 
@@ -322,7 +263,6 @@ export const WORK_SIMPLIFY_COMMANDS: readonly [
 ][] = [
   ["allocate-wip-slots", handleAllocateWipSlots],
   ["triage-bot-threads", handleTriageBotThreads],
-  ["evaluate-simplify-cadence", handleEvaluateSimplifyCadence],
   ["resolve-pr-template", handleResolvePrTemplate],
   ["normalize-pr-body", handleNormalizePrBody],
 ];

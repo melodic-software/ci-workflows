@@ -1,3 +1,10 @@
+export {
+  appendGithubOutputRaw,
+  type FormatGithubOutputOptions,
+  formatGithubOutputEntry,
+  formatGithubOutputs,
+  writeGithubOutputs,
+} from "./github-output.ts";
 export { appendJsonlRecord, readJsonlRecords } from "./jsonl-io.ts";
 export {
   elideCiLog,

@@ -11,6 +11,8 @@ export interface ResolveRunChecksParams {
   readonly rootDir?: string;
   readonly configPath?: string;
   readonly optionsJson?: string;
+  readonly runManagedFilesGuard?: boolean | string;
+  readonly runZizmor?: boolean | string;
 }
 
 const VALID_MODES = new Set<CheckMode>(["auto", "enforcing", "advisory"]);
@@ -56,6 +58,8 @@ export const STANDARDS_READING_CHECKS = [
   "yamlfmt",
   "lychee-offline",
   "max-file-lines",
+  "managed-files-guard",
+  "zizmor",
   "biome",
   "ruff",
   "golangci",
@@ -83,6 +87,8 @@ const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
   "max-file-lines": true,
   "max-file-lines-strict-ratchet": false,
   "policy-ratchets": true,
+  "managed-files-guard": false,
+  zizmor: false,
   "osv-scanner": true,
   biome: true,
   "biome-include-plugins": true,
@@ -123,6 +129,9 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "lychee-offline-exclude": "",
   "check-jsonschema-files": "",
   "check-jsonschema-builtin-schema": "",
+  "managed-files-guard-standards-ref": "main",
+  "zizmor-paths": ".github/workflows .github/actions",
+  "zizmor-fail-on-severity": "low",
   traceparent: "",
 };
 
@@ -551,8 +560,21 @@ export function resolveRunChecksOptions(
     "config-path": effectiveConfigPath,
   };
 
+  const isEnabledFlag = (value: boolean | string | undefined): boolean =>
+    value === "true" || (typeof value === "boolean" && value);
+
   for (const [key, defaultValue] of Object.entries(BOOLEAN_DEFAULTS)) {
-    const resolved = resolveBooleanOption(key, defaultValue, layers);
+    let effectiveDefault = defaultValue;
+    if (
+      key === "managed-files-guard" &&
+      isEnabledFlag(params.runManagedFilesGuard)
+    ) {
+      effectiveDefault = true;
+    }
+    if (key === "zizmor" && isEnabledFlag(params.runZizmor)) {
+      effectiveDefault = true;
+    }
+    const resolved = resolveBooleanOption(key, effectiveDefault, layers);
     booleans[key] = resolved;
     outputs[key] = resolved ? "true" : "false";
   }
@@ -668,6 +690,8 @@ function main(): void {
     rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
     configPath: process.env.CONFIG_PATH || "automation.json",
     optionsJson: process.env.OPTIONS_JSON || "{}",
+    runManagedFilesGuard: process.env.RUN_MANAGED_FILES_GUARD || "false",
+    runZizmor: process.env.RUN_ZIZMOR || "false",
   });
   const formatted = formatGithubOutput(outputs);
   if (process.env.GITHUB_OUTPUT) {

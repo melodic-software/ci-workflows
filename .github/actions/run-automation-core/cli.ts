@@ -90,7 +90,6 @@ const SYNC_MODULE_SPECS = buildModuleIndex([
     [
       "allocate-wip-slots",
       "triage-bot-threads",
-      "evaluate-simplify-cadence",
       "resolve-pr-template",
       "normalize-pr-body",
     ],
@@ -103,17 +102,7 @@ const SYNC_MODULE_SPECS = buildModuleIndex([
       "evaluate-work-triage-dedup",
       "render-triage-comment",
       "preclassify-work-triage",
-      "evaluate-triage-investigation-chain",
       "build-triage-investigation-handoff",
-    ],
-  ],
-  [
-    "./commands/findings-proposals.ts",
-    "FINDINGS_COMMANDS",
-    [
-      "evaluate-work-admission",
-      "aggregate-findings",
-      "render-findings-proposals",
     ],
   ],
   [
@@ -121,9 +110,6 @@ const SYNC_MODULE_SPECS = buildModuleIndex([
     "INVESTIGATION_COMMANDS",
     [
       "evaluate-existing-fix-precheck",
-      "plan-exploration-scope",
-      "plan-investigation-phases",
-      "render-exploration-comment",
       "render-investigation-comment",
       "plan-investigation-compensation",
     ],

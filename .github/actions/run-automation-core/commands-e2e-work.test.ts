@@ -597,17 +597,6 @@ test("work-simplify subcommands allocate WIP slots, triage threads, check cadenc
     ]);
     assert.equal(botRes.outputs["invariant-protected-count"], "1");
 
-    const cadenceRes = await executeCommandAsync({
-      command: "evaluate-simplify-cadence",
-      workspaceDir: process.cwd(),
-      payload: {
-        trigger: "post-merge-count",
-        everyMerges: 5,
-        mergesSinceLastRun: 5,
-      },
-    });
-    assert.equal(cadenceRes.outputs["simplify-should-run"], "true");
-
     const tmplRes = await executeCommandAsync({
       command: "resolve-pr-template",
       workspaceDir: process.cwd(),
@@ -626,7 +615,7 @@ test("work-simplify subcommands allocate WIP slots, triage threads, check cadenc
   }
 });
 
-test("work-triage, investigation, and findings-proposals execute cleanly and round-trip handoff", async () => {
+test("work-triage and investigation commands execute cleanly and round-trip handoff", async () => {
   const tmp = makeTempDir("triage-invest-e2e-");
   try {
     const admRes = await executeCommandAsync({
@@ -687,13 +676,6 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
       /<!-- automation-work-triage -->/,
     );
 
-    const chainRes = await executeCommandAsync({
-      command: "evaluate-triage-investigation-chain",
-      workspaceDir: tmp,
-      payload: { issueNumber: 88, admitted: true, explorationCompleted: false },
-    });
-    assert.equal(chainRes.outputs["investigation-chain-allowed"], "true");
-
     const handoffFile = path.join(tmp, "triage-handoff.json");
     await executeCommandAsync({
       command: "build-triage-investigation-handoff",
@@ -725,35 +707,6 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
     });
     assert.equal(fixPre.outputs["existing-fix-mode"], "candidate-existing-fix");
 
-    await executeCommandAsync({
-      command: "plan-exploration-scope",
-      workspaceDir: tmp,
-      payload: { issueNumber: 88, targetPaths: ["src/a.ts"] },
-    });
-    await executeCommandAsync({
-      command: "plan-investigation-phases",
-      workspaceDir: tmp,
-      payload: {
-        issueNumber: 88,
-        explorationCompleted: true,
-        needsPrototype: true,
-      },
-    });
-    const expComment = await executeCommandAsync({
-      command: "render-exploration-comment",
-      workspaceDir: tmp,
-      payload: {
-        issueNumber: 88,
-        outcome: "reproduced",
-        sha: "deadbeef",
-        summary: "Reproduced",
-      },
-    });
-    assert.match(
-      expComment.outputs["comment-body"] ?? "",
-      /<!-- automation-exploration -->/,
-    );
-
     const invComment = await executeCommandAsync({
       command: "render-investigation-comment",
       workspaceDir: tmp,
@@ -778,39 +731,6 @@ test("work-triage, investigation, and findings-proposals execute cleanly and rou
       },
     });
     assert.equal(compRes.outputs["compensation-required"], "true");
-
-    const conwipRes = await executeCommandAsync({
-      command: "evaluate-work-admission",
-      workspaceDir: tmp,
-      payload: {
-        openWorkPullRequests: 0,
-        readyWorkItemsCount: 3,
-        policy: { enabled: true, lowWater: 1, highWater: 3 },
-      },
-    });
-    assert.equal(conwipRes.outputs["work-admission-should-replenish"], "true");
-
-    const aggRes = await executeCommandAsync({
-      command: "aggregate-findings",
-      workspaceDir: tmp,
-      payload: {
-        findings: [
-          {
-            title: "High cyclomatic",
-            summary: "Split helper",
-            severity: "medium",
-            path: "src/x.ts",
-            ruleId: "cpx",
-          },
-        ],
-      },
-    });
-    const propRes = await executeCommandAsync({
-      command: "render-findings-proposals",
-      workspaceDir: tmp,
-      payload: { aggregateResultJson: aggRes.outputs["result-json"] },
-    });
-    assert.equal(propRes.outputs["proposals-count"], "1");
 
     const fieldQueueRes = await executeCommandAsync({
       command: "allocate-wip-slots",

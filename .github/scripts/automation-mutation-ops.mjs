@@ -1,13 +1,8 @@
 import fs from "node:fs";
 import process from "node:process";
+import { upsertStickyComment } from "#automation-core/code-hosting";
 
 const STICKY_MARKER = "<!-- automation-run-mutation-tests -->";
-const TRUSTED_LOGINS = new Set([
-  "github-actions[bot]",
-  "github-actions",
-  "melodic-automation-lanes[bot]",
-  "melodic-automation-lanes",
-]);
 
 async function resolveTargetNumber({ github, owner, repo, context, env }) {
   const explicit = Number.parseInt(
@@ -86,45 +81,14 @@ export async function publishMutationReport({
   }
   core.setOutput("target-number", String(targetNumber));
 
-  let existingId = null;
-  for (let page = 1; page <= 5; page += 1) {
-    const { data } = await github.rest.issues.listComments({
-      owner,
-      repo,
-      issue_number: targetNumber,
-      per_page: 100,
-      page,
-    });
-    const list = Array.isArray(data) ? data : [];
-    for (const comment of list) {
-      const login = comment.user?.login || "";
-      if (
-        TRUSTED_LOGINS.has(login) &&
-        typeof comment.body === "string" &&
-        comment.body.includes(STICKY_MARKER)
-      ) {
-        existingId = comment.id;
-      }
-    }
-    if (list.length < 100) break;
-  }
-
-  if (existingId !== null) {
-    await github.rest.issues.updateComment({
-      owner,
-      repo,
-      comment_id: existingId,
-      body: commentBody,
-    });
-    core.setOutput("published-comment-id", String(existingId));
-    return;
-  }
-
-  const { data: created } = await github.rest.issues.createComment({
-    owner,
-    repo,
-    issue_number: targetNumber,
+  const { id } = await upsertStickyComment({
+    github,
+    repo: { owner, repo },
+    issueNumber: targetNumber,
     body: commentBody,
+    markers: [STICKY_MARKER],
+    requireBotType: false,
+    maxPages: 5,
   });
-  core.setOutput("published-comment-id", String(created.id));
+  core.setOutput("published-comment-id", id === null ? "" : String(id));
 }

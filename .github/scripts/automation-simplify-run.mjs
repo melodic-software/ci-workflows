@@ -2,10 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import {
+  ensureOpenPullRequest,
+  upsertStickyComment,
+} from "#automation-core/code-hosting";
+import {
   collectPendingBatchCommits,
   readLatestSimplifyCheckpoint,
 } from "./automation-simplify-checkpoint.mjs";
-import { isTrustedBotComment } from "./automation-work-markers.mjs";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -288,36 +291,6 @@ export async function prepareSimplifyContext({
   core.setOutput("artifact-name", artifactName);
 }
 
-async function upsertStickyPrComment({ github, repo, issueNumber, body }) {
-  const comments = await github.paginate(github.rest.issues.listComments, {
-    ...repo,
-    issue_number: issueNumber,
-    per_page: 100,
-  });
-  const existing = comments
-    .filter(
-      (c) =>
-        isTrustedBotComment(c) &&
-        typeof c?.body === "string" &&
-        c.body.includes(SIMPLIFY_STICKY_MARKER),
-    )
-    .at(-1);
-  if (existing?.id) {
-    await github.rest.issues.updateComment({
-      ...repo,
-      comment_id: existing.id,
-      body,
-    });
-    return existing.id;
-  }
-  const created = await github.rest.issues.createComment({
-    ...repo,
-    issue_number: issueNumber,
-    body,
-  });
-  return created.data.id;
-}
-
 /** Open/reuse batch simplify PR or update sticky `<!-- automation-simplify-code -->` PR comment. */
 export async function publishSimplifyResult({
   github,
@@ -346,36 +319,25 @@ export async function publishSimplifyResult({
     );
   } else {
     if (!prNumber && pushed && branch) {
-      const existing = await withBoundedRetry(() =>
-        github.rest.pulls.list({
-          ...context.repo,
-          head: `${context.repo.owner}:${branch}`,
-          state: "open",
-          per_page: 1,
-        }),
-      );
-      if (existing.data.length > 0) {
-        prNumber = String(existing.data[0].number);
-      } else {
-        const created = await withBoundedRetry(() =>
-          github.rest.pulls.create({
-            ...context.repo,
-            title: "chore(simplify): simplify recent changes",
-            head: branch,
-            base: baseBranch,
-            body: body || "No related issue: periodic code simplification.",
-          }),
-        );
-        prNumber = String(created.data.number);
-      }
+      const pr = await ensureOpenPullRequest({
+        github,
+        repo: context.repo,
+        head: branch,
+        base: baseBranch,
+        title: "chore(simplify): simplify recent changes",
+        body: body || "No related issue: periodic code simplification.",
+        retry: withBoundedRetry,
+      });
+      prNumber = String(pr.number);
     }
 
     if (prNumber && sticky) {
-      await upsertStickyPrComment({
+      await upsertStickyComment({
         github,
         repo: context.repo,
         issueNumber: Number(prNumber),
         body: sticky,
+        markers: [SIMPLIFY_STICKY_MARKER],
       });
     }
   }

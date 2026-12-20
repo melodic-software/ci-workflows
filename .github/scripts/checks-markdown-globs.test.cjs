@@ -314,7 +314,15 @@ test("run-checks runs its own checks after the parallel group and the policy che
           (step["continue-on-error"] && step.id !== "emit-telemetry"),
       )
       .map((step) => step.id ?? "parallel"),
-    ["parallel", "max_file_lines", "policy_ratchets", "osv_scanner"],
+    [
+      "parallel",
+      "max_file_lines",
+      "policy_ratchets",
+      "osv_scanner",
+      "managed_files_guard",
+      "zizmor_config",
+      "zizmor",
+    ],
   );
 });
 

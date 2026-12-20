@@ -2,53 +2,20 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { appendGithubOutputRaw } from "#automation-core/runtime";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
 import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
-
-function writeGithubOutput(outputPath, content) {
-  if (!content) return;
-  if (outputPath) {
-    fs.appendFileSync(outputPath, content, "utf8");
-  } else {
-    process.stdout.write(content);
-  }
-}
 
 export function stageWorkflowPayload(kind, env = process.env) {
   const prOutput = runPrPayloadAction(kind, env);
   if (prOutput !== null) {
     if (kind === "diff-meta-base-sha") return prOutput;
-    writeGithubOutput(env.GITHUB_OUTPUT, prOutput);
+    appendGithubOutputRaw(prOutput, env.GITHUB_OUTPUT);
     return "";
   }
   const wave1cOutput = runWave1cPayloadAction(kind, env);
   if (wave1cOutput !== null) {
-    writeGithubOutput(env.GITHUB_OUTPUT, wave1cOutput);
-    return "";
-  }
-
-  if (kind === "yamlfmt-opt-in") {
-    const rootDir = env.GITHUB_WORKSPACE || process.cwd();
-    const candidates = env.CONFIG_PATH
-      ? [env.CONFIG_PATH]
-      : ["automation.json", ".github/automation.json"];
-    let enabled = false;
-    for (const candidate of candidates) {
-      const abs = path.resolve(rootDir, candidate);
-      if (!fs.existsSync(abs)) continue;
-      const raw = JSON.parse(fs.readFileSync(abs, "utf8"));
-      const tools = raw?.checks?.tools;
-      if (Array.isArray(tools)) {
-        enabled = tools.includes("yamlfmt");
-      } else if (tools && typeof tools === "object") {
-        enabled = typeof tools.yamlfmt === "boolean" && tools.yamlfmt;
-      }
-      break;
-    }
-    writeGithubOutput(
-      env.GITHUB_OUTPUT,
-      `enabled=${enabled ? "true" : "false"}\n`,
-    );
+    appendGithubOutputRaw(wave1cOutput, env.GITHUB_OUTPUT);
     return "";
   }
 
@@ -74,6 +41,13 @@ export function stageWorkflowPayload(kind, env = process.env) {
         ? { "policy-ratchets": env.POLICY_RATCHETS }
         : {}),
       "osv-scanner": env.OSV_SCANNER,
+      ...(env.MANAGED_FILES_GUARD !== undefined
+        ? { "managed-files-guard": env.MANAGED_FILES_GUARD || "skipped" }
+        : {}),
+      ...(env.ZIZMOR_CONFIG !== undefined
+        ? { "zizmor-config": env.ZIZMOR_CONFIG || "skipped" }
+        : {}),
+      ...(env.ZIZMOR !== undefined ? { zizmor: env.ZIZMOR || "skipped" } : {}),
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,
@@ -157,9 +131,9 @@ export function stageWorkflowPayload(kind, env = process.env) {
         should = true;
       }
     }
-    writeGithubOutput(
-      env.GITHUB_OUTPUT,
+    appendGithubOutputRaw(
       `should-normalize=${String(should)}\n`,
+      env.GITHUB_OUTPUT,
     );
     return "";
   }
@@ -177,39 +151,6 @@ export function stageWorkflowPayload(kind, env = process.env) {
         pivot: env.PIVOT === "true",
         stageDir: env.STAGE_DIR || "",
         outputFile: env.COMMENT_OUT,
-      }),
-      "utf8",
-    );
-    return "";
-  }
-
-  if (kind === "simplify-gate-payload") {
-    fs.writeFileSync(
-      env.PROPOSALS_INPUT,
-      JSON.stringify({
-        aggregateResultJson: env.AGGREGATE_RESULT_JSON || "",
-      }),
-      "utf8",
-    );
-    return "";
-  }
-
-  if (kind === "simplify-open-pr-payload") {
-    const batch = env.TARGET_BATCH || "0";
-    const candidates = env.PROPOSAL_CANDIDATES || "0";
-    const opened = env.PROPOSALS_OPENED || "0";
-    writeGithubOutput(env.GITHUB_OUTPUT, `proposals-queued=${candidates}\n`);
-    fs.writeFileSync(
-      env.SUMMARY_PAYLOAD,
-      JSON.stringify({
-        stageId: `${env.STAGE_LABEL || "simplify"} (conwip-replenishment)`,
-        status: "pass",
-        summary: `Target replenishment batch ${batch} with ${candidates} proposal candidate(s), ${opened} proposal(s) opened`,
-        metrics: {
-          targetReplenishmentBatch: Number(batch),
-          proposalCandidates: Number(candidates),
-          rootCauseProposalsOpened: Number(opened),
-        },
       }),
       "utf8",
     );
@@ -236,7 +177,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "utf8",
     );
     const artifact = `${env.ARTIFACT_PREFIX || "automation-unblock-context"}-${env.PR_NUMBER}-${env.RUN_ATTEMPT}`;
-    writeGithubOutput(env.GITHUB_OUTPUT, `artifact-name=${artifact}\n`);
+    appendGithubOutputRaw(`artifact-name=${artifact}\n`, env.GITHUB_OUTPUT);
     return "";
   }
 
