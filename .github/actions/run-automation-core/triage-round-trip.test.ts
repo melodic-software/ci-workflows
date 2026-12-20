@@ -842,6 +842,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
         TRIAGE_ADMITTED: "true",
         INVESTIGATION_ENABLED: "true",
         ALLOWED_LABELS: "needs-exploration,needs-research",
+        COMMENT_PAYLOAD: path.join(dir, "comment.json"),
         SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
       },
     });
