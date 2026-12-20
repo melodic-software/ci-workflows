@@ -1,4 +1,5 @@
 import type { WorkItemId } from "#shared/kernel/index.ts";
+import { trimChar } from "#shared/runtime/index.ts";
 
 export type InvestigationPhaseId =
   | "problem-framing"
@@ -53,10 +54,10 @@ export function buildInvestigationBranchName(
   workItemId: WorkItemId,
   branchPrefix = DEFAULT_BRANCH_PREFIX,
 ): string {
-  const safeId = workItemId
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9_-]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "");
+  const safeId = trimChar(
+    workItemId.toLowerCase().replaceAll(/[^a-z0-9_-]+/g, "-"),
+    "-",
+  );
   return `${branchPrefix}${safeId.length > 0 ? safeId : "unknown"}`;
 }
 

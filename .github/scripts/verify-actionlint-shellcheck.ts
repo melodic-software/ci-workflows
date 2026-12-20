@@ -17,6 +17,11 @@ export interface VerifyActionlintShellcheckDeps {
     data: string,
     encoding: "utf8",
   ) => void;
+  readonly mkdtempSync?: (prefix: string) => string;
+  readonly rmSync?: (
+    targetPath: string,
+    options: { readonly recursive: true; readonly force: true },
+  ) => void;
   readonly writeStdout?: (chunk: string) => void;
 }
 
@@ -65,6 +70,14 @@ export function verifyActionlintShellcheck(
   const writeFileSync =
     deps.writeFileSync ??
     ((p: string, d: string, enc: "utf8") => fs.writeFileSync(p, d, enc));
+  const mkdtempSync =
+    deps.mkdtempSync ?? ((prefix: string) => fs.mkdtempSync(prefix));
+  const rmSync =
+    deps.rmSync ??
+    ((
+      targetPath: string,
+      options: { readonly recursive: true; readonly force: true },
+    ) => fs.rmSync(targetPath, options));
   const writeStdout =
     deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
 
@@ -85,28 +98,33 @@ export function verifyActionlintShellcheck(
   }
 
   const tempBase = env.RUNNER_TEMP?.trim() || os.tmpdir();
-  const outputPath = path.join(tempBase, "actionlint-shellcheck.txt");
-  const lintRun = spawn(
-    "actionlint",
-    [".github/actions/actionlint/fixtures/shellcheck.yml"],
-    { encoding: "utf8" },
-  );
-  const combined = `${lintRun.stdout ?? ""}${lintRun.stderr ?? ""}`;
-  writeFileSync(outputPath, combined, "utf8");
-  if (lintRun.status === 0) {
-    writeStdout(
-      "::error::The intentional ShellCheck fixture unexpectedly passed actionlint.\n",
+  const tempDir = mkdtempSync(path.join(tempBase, "actionlint-shellcheck-"));
+  try {
+    const outputPath = path.join(tempDir, "actionlint-shellcheck.txt");
+    const lintRun = spawn(
+      "actionlint",
+      [".github/actions/actionlint/fixtures/shellcheck.yml"],
+      { encoding: "utf8" },
     );
-    return 1;
+    const combined = `${lintRun.stdout ?? ""}${lintRun.stderr ?? ""}`;
+    writeFileSync(outputPath, combined, "utf8");
+    if (lintRun.status === 0) {
+      writeStdout(
+        "::error::The intentional ShellCheck fixture unexpectedly passed actionlint.\n",
+      );
+      return 1;
+    }
+    writeStdout(combined);
+    if (!combined.includes("[shellcheck]") || !combined.includes("SC2086")) {
+      writeStdout(
+        "::error::actionlint output did not contain expected [shellcheck] SC2086 finding.\n",
+      );
+      return 1;
+    }
+    return 0;
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
   }
-  writeStdout(combined);
-  if (!combined.includes("[shellcheck]") || !combined.includes("SC2086")) {
-    writeStdout(
-      "::error::actionlint output did not contain expected [shellcheck] SC2086 finding.\n",
-    );
-    return 1;
-  }
-  return 0;
 }
 
 if (

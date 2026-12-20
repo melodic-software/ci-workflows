@@ -80,10 +80,11 @@ const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
 const PY_PREFIX = /^(?:[rRuUbB]|[fFtT][rR]?|[rR][fFtTbB]|[bB][rR])$/;
 const PY_ASSIGNMENT = /[ \t]*=(?!=)[ \t]*/y;
 const PY_NUMBER = /(-?\d+(?:\.\d+)?)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
-const PY_OPEN_PAREN = /\((?:\s|#.*)*/y;
+const PY_OPEN_PAREN = /\((?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*/y;
 const PY_QUOTE = /[A-Za-z]{0,2}(?:"""|'''|"|')/y;
 const PY_END = /[ \t]*(?:#.*)?(?:\r?\n|$)/y;
-const PY_CLOSE_PAREN = /(?:\s|#.*)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
+const PY_CLOSE_PAREN =
+  /(?:[ \t\f\v]|(?:#[^\r\n]*)?\r?\n)*\)[ \t]*(?:#.*)?(?:\r?\n|$)/y;
 const PLACEHOLDER = "interpolated";
 const SELECTION = "__typename";
 

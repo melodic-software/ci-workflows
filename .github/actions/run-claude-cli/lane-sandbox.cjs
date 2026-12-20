@@ -86,26 +86,50 @@ function restoreModes(modes) {
 
 function verifyManagedSettings(
   file,
-  { stat = fs.statSync, read = fs.readFileSync, loopbackBaseUrl = "" } = {},
+  {
+    open = fs.openSync,
+    fstat,
+    stat,
+    read = fs.readFileSync,
+    close = fs.closeSync,
+    loopbackBaseUrl = "",
+  } = {},
 ) {
   const { baseUrl, problem } = expectedBaseUrl(loopbackBaseUrl);
   if (problem !== undefined) throw new LaneError(problem);
-  let info;
+  const statFd = fstat ?? stat ?? fs.fstatSync;
+  const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  let fd;
   try {
-    info = stat(file);
-  } catch {
+    fd = open(file, openFlags);
+  } catch (error) {
+    if (error?.code === "ELOOP") {
+      throw new LaneError(`${file} must not be a symbolic link`);
+    }
     throw new LaneError(
       `${file} is missing: run the apply-claude-managed-settings action before runner isolation`,
     );
   }
-  if (info.uid !== 0) throw new LaneError(`${file} is not owned by root`);
-  if ((info.mode & 0o022) !== 0)
-    throw new LaneError(`${file} is writable by group or others`);
   let settings;
   try {
-    settings = JSON.parse(read(file, "utf8"));
-  } catch {
-    throw new LaneError(`${file} is not JSON`);
+    const info = statFd(fd);
+    const isRegularFile =
+      typeof info.isFile === "function"
+        ? info.isFile()
+        : (info.mode & fs.constants.S_IFMT) === fs.constants.S_IFREG;
+    if (!isRegularFile) {
+      throw new LaneError(`${file} is not a regular file`);
+    }
+    if (info.uid !== 0) throw new LaneError(`${file} is not owned by root`);
+    if ((info.mode & 0o022) !== 0)
+      throw new LaneError(`${file} is writable by group or others`);
+    try {
+      settings = JSON.parse(read(fd, "utf8"));
+    } catch {
+      throw new LaneError(`${file} is not JSON`);
+    }
+  } finally {
+    close(fd);
   }
   const wrong = settingsProblem(settings, baseUrl);
   if (wrong !== null) throw new LaneError(`${file} ${wrong}`);

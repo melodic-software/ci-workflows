@@ -163,6 +163,22 @@ test("Python literals join, f-strings resolve constants and placeholders, and on
   ]);
 });
 
+test("Python parenthesized constant parsing stays linear on repeated # and spaces", () => {
+  for (const filler of [`${"#".repeat(30)}!`, `${" ".repeat(30)}!`]) {
+    const sample = [
+      'Q = f"query {{ viewer {{ {X} }} }}"',
+      `X = ("login"${filler}`,
+    ].join("\n");
+    const started = performance.now();
+    extract(schema, "redos.py", sample);
+    const elapsedMs = performance.now() - started;
+    assert.ok(
+      elapsedMs < 10,
+      `expected linear Python paren parse (<10ms), took ${elapsedMs.toFixed(2)}ms`,
+    );
+  }
+});
+
 test("the allowlist must match the unreadable sites either way, and every exclude must match a file", () => {
   const root = repository({
     "src/a.mjs": "await github.graphql(query);\n",

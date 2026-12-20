@@ -50,7 +50,7 @@ function resolveFieldEntry(status, optionName, ErrorCtor) {
   }
   if (!fieldId || !optionId) {
     console.log(
-      `check-trusted-trigger: app-field-config missing valid field-id or option "${optionName}"`,
+      "check-trusted-trigger: app-field-config missing valid field-id or configured option",
     );
     throw new ErrorCtor("list-unreadable");
   }
@@ -116,7 +116,7 @@ function parseYamlFieldConfig(text, appFieldName, ErrorCtor) {
   }
   if (!fieldId || !optionId) {
     console.log(
-      `check-trusted-trigger: YAML app-field-config missing section "${appFieldName.name}" or option "${appFieldName.option}"`,
+      "check-trusted-trigger: YAML app-field-config missing configured section or option",
     );
     throw new ErrorCtor("list-unreadable");
   }

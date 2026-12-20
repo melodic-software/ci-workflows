@@ -15,7 +15,7 @@ const SYNC_MANAGED_CALLER_WORKFLOWS = new Set([
 const SYNC_MANAGED_MARKER =
   "# SYNC-MANAGED FILE: DO NOT EDIT IN THE CONSUMING REPOSITORY.";
 const SHA_PIN_COMMENT_RE =
-  /@[0-9a-f]{40}\s+#\s*v?[0-9]+(?:\.[0-9]+)*(?:[.-][A-Za-z0-9._-]+)?\s*$/u;
+  /@[0-9a-f]{40}[ \t]+#[ \t]*v?[0-9][A-Za-z0-9._-]*[ \t]*$/u;
 const RUN_OR_SCRIPT_BLOCK_RE =
   /^(?:-\s+)?(?:run|script)\s*:\s*[|>](?:[1-9][-+]?|[-+]?[1-9]?)?(?:\s*(?:#.*)?)?$/u;
 const BLOCK_SCALAR_INDICATOR_RE =

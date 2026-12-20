@@ -25,7 +25,7 @@ Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
 $check = '.github/scripts/Invoke-CompositeRunPssa.ps1'
-$badFixture = 'fixtures/composite-action/pwsh-bad/action.yml'
+$badFixture = 'fixtures/composite-action/pwsh-bad/action.fixture.yml'
 $customFixture = 'fixtures/composite-action/pwsh-custom-shell/action.yml'
 $usesOnlyFixture = 'fixtures/composite-action/uses-only/action.yml'
 $mappingFixture = 'fixtures/composite-action/mapping-steps/action.yml'

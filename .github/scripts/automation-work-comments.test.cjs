@@ -244,6 +244,23 @@ test("the work context drops the investigation lane's failure record", async () 
   assert.deepEqual(comments, []);
 });
 
+test("buildInvestigationFailureComment strips nested HTML comment markers and angle brackets", async () => {
+  const { buildInvestigationFailureComment, INVESTIGATION_FAILURE_MARKER } =
+    await loadEsm("automation-investigation-failure.mjs");
+  const body = buildInvestigationFailureComment({
+    commandLabel: "<!<!-- -->--",
+    runExplore: true,
+    exploreFailureClass: "err--!><script>",
+  });
+  assert.ok(body.startsWith(`${INVESTIGATION_FAILURE_MARKER}\n`));
+  const afterMarker = body.slice(INVESTIGATION_FAILURE_MARKER.length);
+  assert.equal(afterMarker.includes("<!--"), false);
+  assert.equal(afterMarker.includes("-->"), false);
+  assert.equal(afterMarker.includes("--!>"), false);
+  assert.equal(afterMarker.includes("<"), false);
+  assert.equal(afterMarker.includes(">"), false);
+});
+
 test("the work context keeps a lane comment that the lane updated", async () => {
   const { comments } = await stage([
     botComment(OUTCOME, {

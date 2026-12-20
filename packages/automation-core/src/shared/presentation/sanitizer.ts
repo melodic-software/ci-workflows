@@ -1,3 +1,4 @@
+import { replaceDelimitedBlocks } from "../runtime/string-scan.ts";
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 
 const ZERO_WIDTH_SPACE = "\u200B";
@@ -67,16 +68,39 @@ export function escapePlainText(text: string): string {
     .replaceAll(/[\\`~]/gu, "\\$&");
 }
 
+function stripFencedBlocks(text: string, fence: string): string {
+  let cursor = 0;
+  let out = "";
+  while (cursor < text.length) {
+    const start = text.indexOf(fence, cursor);
+    if (start < 0) {
+      out += text.slice(cursor);
+      break;
+    }
+    const nlIdx = text.indexOf("\n", start + fence.length);
+    if (nlIdx < 0) {
+      out += text.slice(cursor);
+      break;
+    }
+    const closeIdx = text.indexOf(fence, nlIdx + 1);
+    if (closeIdx < 0) {
+      out += text.slice(cursor);
+      break;
+    }
+    out += text.slice(cursor, start);
+    cursor = closeIdx + fence.length;
+  }
+  return out;
+}
+
 /** Remove HTML comments from markdown text before section/header parsing. */
 export function stripHtmlComments(text: string): string {
-  return text.replaceAll(/<!--[\s\S]*?-->/g, "");
+  return replaceDelimitedBlocks(text, "<!--", "-->");
 }
 
 /** Remove triple-backtick and tilde fenced code blocks from markdown text. */
 export function stripCodeFences(text: string): string {
-  return text
-    .replaceAll(/```[^\n]*\n[\s\S]*?```/g, "")
-    .replaceAll(/~~~[^\n]*\n[\s\S]*?~~~/g, "");
+  return stripFencedBlocks(stripFencedBlocks(text, "```"), "~~~");
 }
 
 /**

@@ -197,20 +197,21 @@ function selectFunctionPattern(normalizedPath: string): {
     return {
       isPy: false,
       pattern:
-        /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][A-Za-z0-9_$]*)(?:\s*<[^>{}()]*>)?\s*\(/u,
+        /^[ \t]*(?:export[ \t]+)?(?:default[ \t]+)?(?:async[ \t]+)?function(?:[ \t]*\*[ \t]*|[ \t]+)([A-Za-z_$][A-Za-z0-9_$]*)(?:[ \t]*<[^>{}()]*>)?[ \t]*\(/u,
     };
   }
   if (/\.py$/u.test(normalizedPath)) {
     return {
       isPy: true,
-      pattern: /^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/u,
+      pattern:
+        /^[ \t]*(?:async[ \t]+)?def[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\(/u,
     };
   }
   if (/\.go$/u.test(normalizedPath)) {
     return {
       isPy: false,
       pattern:
-        /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\s*\(/u,
+        /^[ \t]*func[ \t]+(?:\([^)]*\)[ \t]*)?([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?[ \t]*\(/u,
     };
   }
   return null;

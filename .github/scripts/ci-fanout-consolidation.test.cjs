@@ -243,17 +243,14 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     String(reviewJob.concurrency?.group ?? ""),
     /needs\.resolve-dispatch-head\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
   );
-  assert.equal(
-    reviewJob.uses,
-    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
-  );
+  assert.equal(reviewJob.uses, "$/.github/workflows/review-pull-request.yml");
   assert.match(
     String(reviewJob.with?.["options-json"] ?? ""),
     /"config-path":"automation\.json"/u,
   );
   assert.equal(
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
-    "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
+    "$/.github/workflows/verify-trigger.yml",
   );
   assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
   assert.equal(reviewWorkflow.on?.pull_request_target, undefined);

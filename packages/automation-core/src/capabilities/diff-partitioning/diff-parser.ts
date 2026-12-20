@@ -3,7 +3,11 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
+import {
+  trimTrailingChar,
+  truncateUtf8ToBytes,
+  utf8ByteLength,
+} from "#shared/runtime/index.ts";
 
 export { truncateUtf8ToBytes, utf8ByteLength };
 
@@ -182,7 +186,7 @@ function decodeEscapeAt(
 
 function unquoteGitPath(raw: string): string {
   if (!raw.startsWith('"') || !raw.endsWith('"')) {
-    return raw.replace(/\t+$/u, "");
+    return trimTrailingChar(raw, "\t");
   }
   const inner = raw.slice(1, -1);
   const bytes: number[] = [];
@@ -217,9 +221,9 @@ function extractTargetPathFromDiffBlock(
 ): string {
   const limit = Math.min(blockLines.length, 10);
   for (let i = 1; i < limit; i += 1) {
-    const line = (blockLines[i] ?? "").replace(/\t+$/u, "");
+    const line = trimTrailingChar(blockLines[i] ?? "", "\t");
     if (line.startsWith("@@ ")) break;
-    const nextLine = (blockLines[i + 1] ?? "").replace(/\t+$/u, "");
+    const nextLine = trimTrailingChar(blockLines[i + 1] ?? "", "\t");
     const target = extractLineTarget(line, nextLine);
     if (target !== null) return target;
   }
