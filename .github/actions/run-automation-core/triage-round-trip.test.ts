@@ -823,13 +823,21 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
         return {};
       },
     };
-    const res = await ops.applyWorkTriage({
+    const outputs: Record<string, string> = {};
+    await ops.applyWorkTriage({
       github,
       context: { repo: { owner: "melodic-software", repo: "test" } },
-      core: { warning: () => {}, setOutput: () => {} },
+      core: {
+        warning: () => {},
+        setOutput: (k: string, v: string) => {
+          outputs[k] = String(v);
+        },
+      },
       env: {
+        ENABLED: "true",
         ISSUE_NUMBER: "42",
-        TRIAGE_RESULT_FILE: triagePath,
+        OUTPUT_DIR: dir,
+        ARTIFACT_NAME: "triage.json",
         TRUSTED_ORG_AUTHOR: "true",
         TRIAGE_ADMITTED: "true",
         INVESTIGATION_ENABLED: "true",
@@ -837,7 +845,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
         SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
       },
     });
-    assert.equal(res.investigationCommand, "needs-exploration");
+    assert.equal(outputs["investigation-command"], "needs-exploration");
     assert.deepEqual(postedValues, [
       { field_id: "F_WS", single_select_option_id: "OPT_TRIAGE" },
     ]);
@@ -876,8 +884,10 @@ test("org issue field write failure propagates before triage marks complete", as
         context: { repo: { owner: "melodic-software", repo: "test" } },
         core: { warning: () => {}, setOutput: () => {} },
         env: {
+          ENABLED: "true",
           ISSUE_NUMBER: "43",
-          TRIAGE_RESULT_FILE: triagePath,
+          OUTPUT_DIR: dir,
+          ARTIFACT_NAME: "triage.json",
           TRUSTED_ORG_AUTHOR: "true",
           TRIAGE_ADMITTED: "true",
           ALLOWED_LABELS: "",
