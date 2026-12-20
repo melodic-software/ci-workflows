@@ -670,7 +670,7 @@ async function detectStaleEscalation({
     ...context.repo,
     pull_number: prNumber,
   });
-  if (!pr || pr.state !== "open" || pr.merged === true) {
+  if (pr?.state !== "open" || pr.merged === true) {
     return `PR #${prNumber} is no longer open (state=${pr?.state ?? "unknown"})`;
   }
   const liveHead = String(pr.head?.sha || "")
