@@ -804,12 +804,9 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
           issueFields: {
             nodes: [
               {
-                id: "F_WS",
+                fullDatabaseId: 101,
                 name: "Work status",
-                options: [
-                  { id: "OPT_READY", name: "agent-ready" },
-                  { id: "OPT_TRIAGE", name: "needs-triage" },
-                ],
+                options: [{ name: "agent-ready" }, { name: "needs-triage" }],
               },
             ],
           },
@@ -847,9 +844,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
       },
     });
     assert.equal(outputs["investigation-command"], "needs-exploration");
-    assert.deepEqual(postedValues, [
-      { field_id: "F_WS", single_select_option_id: "OPT_TRIAGE" },
-    ]);
+    assert.deepEqual(postedValues, [{ field_id: 101, value: "needs-triage" }]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
