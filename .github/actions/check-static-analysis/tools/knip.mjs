@@ -282,11 +282,12 @@ export function checkKnip(ctx) {
     ? snapshot.changedAll.filter((p) => JS_TS_PATTERN.test(p))
     : undefined;
   let baseFindings;
-  if (snapshot.resolvedBaseRef) {
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  if (diffBaseRef) {
     const baseTreeFiles = snapshot.listBaseTreeFiles(() => true);
     const { tmpDir, staged } = stageBaseSnapshots(
       rootDir,
-      snapshot.resolvedBaseRef,
+      diffBaseRef,
       baseTreeFiles,
     );
     try {

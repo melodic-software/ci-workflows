@@ -12,6 +12,7 @@ import {
   summarizePolicyRatchets,
 } from "#automation-core/checks";
 
+import { resolveDiffBaseRef } from "../check-static-analysis/tools/git-snapshots.mjs";
 import {
   loadRatchetConfig,
   loadWorkingTreeConfig,
@@ -228,8 +229,11 @@ export function runPolicyRatchets(options = {}) {
   const trackedFiles = listTrackedFiles(rootDir);
   const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
   const files = collectPolicyScanFiles(rootDir, trackedFiles);
-  const baseSnapshot = resolvedBaseRef
-    ? collectBaseSnapshot(rootDir, resolvedBaseRef, files)
+  const diffBaseRef = resolvedBaseRef
+    ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
+    : "";
+  const baseSnapshot = diffBaseRef
+    ? collectBaseSnapshot(rootDir, diffBaseRef, files)
     : undefined;
   const mutationReport = loadMutationReport(
     rootDir,
