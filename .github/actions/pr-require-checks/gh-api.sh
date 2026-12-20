@@ -111,6 +111,9 @@ gh_api_once() {
   if [[ -n "$cached" ]]; then
     if [[ "$code" == 304 && ${#conditional[@]} -gt 0 ]]; then
       cp -- "$cached.body" "$gh_stdout"
+      if [[ -f "$cached.headers" ]]; then
+        cp -- "$cached.headers" "$gh_headers"
+      fi
       status=0
     elif [[ "$status" -eq 0 ]]; then
       # shellcheck disable=SC2311 # gh_header is one awk read; errexit has nothing to stop in it.
@@ -118,8 +121,9 @@ gh_api_once() {
       if [[ -n "$etag" ]]; then
         printf '%s' "$etag" >"$cached.etag"
         cp -- "$gh_stdout" "$cached.body"
+        cp -- "$gh_headers" "$cached.headers"
       else
-        rm -f -- "$cached.etag" "$cached.body"
+        rm -f -- "$cached.etag" "$cached.body" "$cached.headers"
       fi
     fi
   fi

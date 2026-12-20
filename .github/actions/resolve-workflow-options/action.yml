@@ -135,6 +135,12 @@ outputs:
   engines:
     description: Resolved `engines` option.
     value: ${{ steps.resolve.outputs.engines }}
+  entity-id:
+    description: Resolved `entity-id` option.
+    value: ${{ steps.resolve.outputs.entity-id }}
+  entity-kind:
+    description: Resolved `entity-kind` option.
+    value: ${{ steps.resolve.outputs.entity-kind }}
   environment:
     description: Resolved `environment` option.
     value: ${{ steps.resolve.outputs.environment }}

@@ -5,63 +5,57 @@
 import process from "node:process";
 
 import {
+  computeKpiRollup,
+  formatKpiRollupNdjson,
+  type KpiRunSample,
+  renderKpiRollupMarkdown,
+} from "#automation-core/capabilities/telemetry-analysis";
+import { sanitizeJudgeProvenance } from "#automation-core/presentation";
+import {
   appendJsonlRecord,
   appendLifecycleEventJsonl,
-  asWorkItemId,
   buildAutomationSpanAttributes,
   buildLifecycleEvent,
   buildOtlpSpanRecord,
+  exportOtlpPayload,
+  sanitizeClosedToken,
+} from "#automation-core/telemetry";
+import {
+  asWorkItemId,
   CAPABILITY_TIERS,
   type CapabilityTier,
-  computeKpiRollup,
-  deriveTraceContext,
-  exportOtlpPayload,
   FAILURE_CLASSES,
   type FailureClass,
-  formatKpiRollupNdjson,
   inferWorkTypeForStage,
-  type KpiRunSample,
   type LifecycleEventStatus,
-  parseTraceparent,
   ROUTING_ENFORCEMENTS,
-  renderKpiRollupMarkdown,
   STOP_REASONS,
   type StopReason,
-  sanitizeClosedToken,
-  sanitizeJudgeProvenance,
-} from "#automation-core";
+} from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./shared.ts";
 import {
   normalizeExtraKpiSample,
   normalizeTelemetryMetrics,
+  resolveScopedTrace,
   resolveTelemetryProviderAndHarness,
   resolveTelemetryUrls,
-  resolveTraceInputs,
   stringField,
   toKpiStatus,
 } from "./telemetry-helpers.ts";
 
 function handleDeriveTraceContext(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { parentTraceparent, runId, runAttempt, stage } = resolveTraceInputs(
-    ctx,
-    payload,
-  );
-  const trace = deriveTraceContext({
-    ...(parentTraceparent ? { traceparent: parentTraceparent } : {}),
-    runId,
-    runAttempt,
-    stage,
-  });
-  const parentSpanId = parseTraceparent(parentTraceparent)?.spanId ?? "";
+  const { trace, parentSpanId } = resolveScopedTrace(ctx, payload, false);
+  const startTimeMs = String(Date.now());
   return {
     outputs: {
-      "result-json": JSON.stringify({ ...trace, parentSpanId }),
+      "result-json": JSON.stringify({ ...trace, parentSpanId, startTimeMs }),
       traceparent: trace.traceparent,
       "trace-id": trace.traceId,
       "span-id": trace.spanId,
       "parent-span-id": parentSpanId,
+      "start-time-ms": startTimeMs,
     },
     summaryMarkdown: "",
   };
@@ -71,30 +65,24 @@ async function handleEmitTelemetry(
   ctx: CommandExecutionContext,
 ): Promise<CommandResult> {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { parentTraceparent, runId, runAttempt, stage, capability } =
-    resolveTraceInputs(ctx, payload);
-  const trace = deriveTraceContext({
-    ...(parentTraceparent ? { traceparent: parentTraceparent } : {}),
+  const {
     runId,
     runAttempt,
     stage,
-  });
-  const parentSpanId = parseTraceparent(parentTraceparent)?.spanId ?? "";
+    capability,
+    legId,
+    partitionId,
+    trace,
+    parentSpanId,
+  } = resolveScopedTrace(ctx, payload, true);
 
   const entityKind = stringField(
     payload.entityKind,
-    process.env.AUTOMATION_ENTITY_KIND || "",
-  );
+    ctx.entityKind || process.env.AUTOMATION_ENTITY_KIND || "",
+  ).trim();
   const entityId = stringField(
     payload.entityId,
-    process.env.AUTOMATION_ENTITY_ID || "",
-  );
-  const legId = stringField(payload.legId).trim();
-  const partitionId = (
-    stringField(
-      payload.partitionId,
-      process.env.AUTOMATION_PARTITION_ID || "",
-    ) || legId
+    ctx.entityId || process.env.AUTOMATION_ENTITY_ID || "",
   ).trim();
   const credentialSecretName = (
     stringField(payload.credentialSecretName) || stringField(payload.credential)
@@ -157,6 +145,11 @@ async function handleEmitTelemetry(
     ? sanitizeClosedToken(rawFailureClass, FAILURE_CLASSES, "other")
     : undefined;
 
+  const repository =
+    stringField(payload.repository).trim() ||
+    process.env.GITHUB_REPOSITORY ||
+    "unknown/repo";
+
   const attrs = buildAutomationSpanAttributes({
     capability,
     stage,
@@ -184,6 +177,9 @@ async function handleEmitTelemetry(
     ...(metrics.cacheWriteTokens !== undefined
       ? { cacheWriteTokens: metrics.cacheWriteTokens }
       : {}),
+    ...(entityKind ? { entityKind } : {}),
+    ...(entityId ? { entityId } : {}),
+    ...(repository !== "unknown/repo" ? { repository } : {}),
   });
 
   const spanRecord = buildOtlpSpanRecord({
@@ -214,10 +210,6 @@ async function handleEmitTelemetry(
         : stageOutcome === "cancellation"
           ? "cancelled"
           : "failed";
-  const repository =
-    stringField(payload.repository).trim() ||
-    process.env.GITHUB_REPOSITORY ||
-    "unknown/repo";
   const { runUrl, entityUrl } = resolveTelemetryUrls({
     repository,
     runId,
@@ -243,11 +235,18 @@ async function handleEmitTelemetry(
     repository,
     stage,
     status: lifecycleStatus,
-    workItemRef: {
-      provider: "github",
-      id: asWorkItemId(entityId || runId),
-      url: entityUrl,
-    },
+    ...(entityKind === "issue" && entityId !== ""
+      ? {
+          workItemRef: {
+            provider: "github",
+            id: asWorkItemId(entityId),
+            url: entityUrl,
+          },
+        }
+      : {}),
+    ...(entityKind === "pr" && entityId !== ""
+      ? { deepLinks: [{ label: `PR #${entityId}`, url: entityUrl }] }
+      : {}),
     runRef: {
       id: runId,
       url: runUrl,

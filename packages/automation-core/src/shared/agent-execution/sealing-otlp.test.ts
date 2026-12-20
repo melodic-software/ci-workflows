@@ -110,6 +110,36 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
 
     assert.ok(report.outcome.sealedTranscriptPath);
     assert.ok(report.outcome.sealedOtelPath);
+    assert.ok(report.outcome.otelFile);
+    assert.ok(report.outcome.runResultPath);
+    const writtenRunResult = JSON.parse(
+      fs.readFileSync(report.outcome.runResultPath, "utf8"),
+    );
+    assert.equal(writtenRunResult.artifacts.otelPath, report.outcome.otelFile);
+    assert.equal(
+      writtenRunResult.artifacts.sealedTranscriptPath,
+      report.outcome.sealedTranscriptPath,
+    );
+    assert.equal(
+      writtenRunResult.artifacts.sealedOtelPath,
+      report.outcome.sealedOtelPath,
+    );
+    const otelLine = JSON.parse(
+      fs.readFileSync(report.outcome.otelFile, "utf8").trim(),
+    );
+    const span = otelLine.resourceSpans[0].scopeSpans[0].spans[0];
+    assert.ok(
+      BigInt(span.endTimeUnixNano) > BigInt(span.startTimeUnixNano),
+      "endTimeUnixNano must exceed startTimeUnixNano after execution",
+    );
+    const durAttr = span.attributes.find(
+      (a: { key: string }) => a.key === "automation.duration_ms",
+    );
+    const maxTurnsAttr = span.attributes.find(
+      (a: { key: string }) => a.key === "automation.max_turns",
+    );
+    assert.ok(durAttr, "expected automation.duration_ms attribute");
+    assert.equal(maxTurnsAttr?.value?.intValue, "5");
     const sealedEnvelope = JSON.parse(
       fs.readFileSync(report.outcome.sealedTranscriptPath, "utf8"),
     );

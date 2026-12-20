@@ -464,35 +464,33 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
   assert.equal(run.warnings.length, 1);
 });
 
-test("threads are closed in a job of their own that has no code and runs no agent", () => {
-  const { jobs } = parseWorkflow(
+test("threads are closed in the shared push-unblock control job using one unblock token", () => {
+  const wf = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/unblock-pull-request.yml"),
       "utf8",
     ),
   );
-  const job = jobs["close-threads"];
+  const { jobs } = wf;
+  assert.equal(jobs["close-threads"], undefined);
+  assert.equal(wf.concurrency?.queue, undefined);
+  const job = jobs["push-unblock"];
   const hasPatch = "needs.unblock-pr.outputs.patch-artifact != ''";
-  assert.deepEqual(job.needs, [
-    "resolve-unblock",
-    "unblock-pr",
-    "push-unblock",
-  ]);
-  assert.equal(
-    job.if,
-    `\${{ always() && !cancelled() && format('{0}:{1}:{2}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.outcome == 'success', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true:true' && (needs.unblock-pr.outputs.patch-artifact == '' || needs.push-unblock.outputs.pushed == 'true') }}`,
-  );
+  assert.deepEqual(job.needs, ["resolve-unblock", "unblock-pr"]);
   assert.deepEqual(job.permissions, { contents: "read", "id-token": "write" });
 
   assert.deepEqual(
     job.steps.map(({ id, uses }) => id ?? uses.split("@")[0]),
     [
+      "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "actions/download-artifact",
       "actions/download-artifact",
+      "actions/download-artifact",
       "validate-threads",
-      "standards",
       "mint",
+      "push",
+      "standards",
       "resolve-threads",
       "$/.github/actions/delete-lane-token",
     ],
@@ -501,23 +499,27 @@ test("threads are closed in a job of their own that has no code and runs no agen
     [job, ...job.steps].map((part) => part["continue-on-error"] ?? false),
     [...Array(job.steps.length).fill(false), true],
   );
-  for (const { with: inputs } of job.steps) {
-    assert.ok(!JSON.stringify(inputs ?? {}).includes("patch-artifact"));
-  }
 
   const step = (id) => job.steps.find((candidate) => candidate.id === id);
   const threads = "steps.validate-threads.outputs.validated-threads-json";
   const hasThreads = `${threads} != '' && ${threads} != '[]'`;
+  const patchPushedOrAbsent = `(needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true')`;
   assert.equal(
     step("mint").if,
-    `\${{ ${hasThreads} && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}`,
+    `\${{ format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (${hasThreads})) }}`,
   );
+  assert.equal(step("mint").with.lane, "unblock-pull-request");
+  assert.equal(step("mint").with.activity, "unblock");
   assert.equal(step("standards").uses, "$/.github/actions/download-standards");
   assert.equal(step("standards").with, undefined);
-  assert.equal(step("standards").if, `\${{ ${hasThreads} }}`);
-  const push = jobs["push-unblock"].steps.find(({ id }) => id === "mint");
-  assert.deepEqual(step("mint").with, push.with);
-  assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} }}`);
+  assert.equal(
+    step("standards").if,
+    `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`,
+  );
+  assert.equal(
+    step("resolve-threads").if,
+    `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`,
+  );
   assert.equal(
     job.steps.at(-1).if,
     `\${{ always() && steps.mint.outputs.token != '' }}`,
@@ -535,48 +537,40 @@ test("threads are closed in a job of their own that has no code and runs no agen
   );
   assert.equal(
     env.EXPECTED_HEAD_SHA,
-    `\${{ needs.push-unblock.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
+    `\${{ steps.push.outputs.head-sha || needs.resolve-unblock.outputs.head-sha }}`,
   );
 });
 
-test("the push job only pushes, and the comment hears from the closing job", () => {
+test("the combined push-unblock job passes thread-closing results to publish-unblock", () => {
   const { jobs } = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/unblock-pull-request.yml"),
       "utf8",
     ),
   );
-  const push = JSON.stringify(jobs["push-unblock"]);
-  assert.ok(!push.includes("threads"));
-  assert.ok(!push.includes("context-artifact"));
-
   const publishCaller = jobs["publish-unblock"];
-  assert.ok(publishCaller.needs.includes("close-threads"));
+  assert.deepEqual(publishCaller.needs, [
+    "resolve-unblock",
+    "unblock-pr",
+    "push-unblock",
+  ]);
   const callerText = JSON.stringify(publishCaller);
-  assert.ok(!/push-unblock\.outputs\.resolved/u.test(callerText));
-  const names = [
+  assert.ok(!callerText.includes("close-threads"));
+  for (const name of [
     "failed-thread-count",
     "resolved-thread-count",
     "resolved-threads-json",
-  ];
-  assert.deepEqual(
-    jobs["close-threads"].outputs,
-    Object.fromEntries(
-      names.map((name) => [
-        name,
-        `\${{ steps.resolve-threads.outputs.${name} }}`,
-      ]),
-    ),
-  );
-  const read = [
-    ...callerText.matchAll(/needs\.close-threads\.outputs\.([a-z-]+)/gu),
-  ];
-  assert.deepEqual([...new Set(read.map(([, name]) => name))].sort(), names);
+  ]) {
+    assert.equal(
+      jobs["push-unblock"].outputs[name],
+      `\${{ steps.resolve-threads.outputs.${name} }}`,
+    );
+  }
   assert.ok(
     publishCaller.steps
       .find(({ id }) => id === "publish")
       .with["options-json"].includes(
-        "needs.close-threads.result == 'failure' || needs.close-threads.result == 'cancelled' || (needs.close-threads.outputs.failed-thread-count != '0' && needs.close-threads.outputs.failed-thread-count != '')",
+        "needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))",
       ),
   );
   const publishSteps = parseWorkflow(

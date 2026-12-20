@@ -185,3 +185,17 @@ test("stops immediately on non-405 error and logs quietly without leaking target
   assert.ok(infos.some((m) => m.includes("Direct squash merge skipped")));
   assert.ok(infos.every((m) => !m.includes("secret target path details")));
 });
+
+test("stops polling after consecutive HTTP 405 responses reach the cap", async () => {
+  const notReady = Object.assign(new Error("Required status check failed"), {
+    status: 405,
+  });
+  const { mergeCalls, outputs, infos } = await runDirectMerge({
+    waitSeconds: 360,
+    states: Array.from({ length: 10 }, () => ({ mergeStateStatus: "BLOCKED" })),
+    mergeResults: Array.from({ length: 10 }, () => notReady),
+  });
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 3);
+  assert.ok(infos.some((m) => m.includes("returned HTTP 405 3 times")));
+});

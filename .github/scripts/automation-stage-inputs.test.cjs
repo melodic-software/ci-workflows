@@ -293,38 +293,29 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
     ),
   );
   assert.match(partWf.on.workflow_call.inputs.role.description, /`evals`/u);
-  const partOpts = partWf.jobs["resolve-options"].steps.find(
-    (s) => s.uses === "$/.github/actions/resolve-workflow-options",
-  );
-  const partDefaults = JSON.parse(partOpts.with["defaults-json"]);
-  for (const inputName of [
-    "sandbox",
-    "timeout-minutes",
-    "trusted-prompts-only",
-    "config-path",
-  ]) {
-    assert.ok(
-      inputName in partDefaults,
-      `_partitioned-agent-stage.yml defaults missing ${inputName}`,
-    );
-  }
   assert.equal(
-    partWf.jobs["resolve-options"].outputs["resolved-json"],
-    `\${{ steps.opts.outputs.resolved-json }}`,
+    partWf.jobs["resolve-options"],
+    undefined,
+    "_partitioned-agent-stage.yml must not boot a resolve-options VM hop",
+  );
+  assert.match(
+    String(partWf.jobs["select-fallback-partitions"].if ?? ""),
+    /!contains\(format\(';\{0\};', inputs\.stage-flags\), ';partitions=1;'\)/u,
+    "select-fallback-partitions must be bypassed when partition-count is 1",
+  );
+  assert.match(
+    String(partWf.jobs["run-fallback"].if ?? ""),
+    /needs\.run-primary\.result == 'failure'/u,
+    "run-fallback must trigger directly on single-partition failure",
   );
   for (const jobName of ["run-primary", "run-fallback"]) {
     const optsJson = String(partWf.jobs[jobName].with["options-json"] ?? "");
     assert.match(
       optsJson,
-      /"ctx":\{0\}[\s\S]*?needs\.resolve-options\.outputs\.resolved-json/u,
+      /"defaults":\{\{"allowed-tools":"Read\\nGrep\\nGlob","disallowed-tools":"Bash\\nEdit\\nWrite\\nWebFetch\\nWebSearch","max-turns":"25","trusted-prompts-only":true\}\},"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
       jobName,
     );
-    assert.ok(
-      optsJson.includes(
-        "toJSON(matrix.partition.max_turns || needs.resolve-options.outputs.max-turns)",
-      ),
-      jobName,
-    );
+    assert.ok(optsJson.includes("matrix.partition.max_turns ||"), jobName);
   }
 });
 

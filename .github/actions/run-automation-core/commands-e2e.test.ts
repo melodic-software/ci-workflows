@@ -467,7 +467,12 @@ test("derive-trace-context and emit-telemetry await NDJSON files and produce can
         rollupOutputFile,
       },
     });
-    assert.equal(emitRes.outputs.traceparent, traceRes.outputs.traceparent);
+    assert.equal(emitRes.outputs["trace-id"], traceRes.outputs["trace-id"]);
+    assert.notEqual(emitRes.outputs["span-id"], traceRes.outputs["span-id"]);
+    assert.equal(
+      emitRes.outputs["parent-span-id"],
+      traceRes.outputs["span-id"],
+    );
     const validateLifecycle = createDraft2020Validator(
       "lifecycle-event.schema.json",
     );

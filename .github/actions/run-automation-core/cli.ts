@@ -2,17 +2,14 @@
  * Thin CLI dispatcher for `.github/actions/run-automation-core/action.yml`.
  */
 
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import { writeStepSummary } from "#automation-core";
 import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
+import { writeStepSummary } from "#automation-core/runtime";
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
-import {
-  ADAPTER_ASYNC_COMMANDS,
-  ADAPTER_SYNC_COMMANDS,
-} from "./commands/adapters.ts";
 import {
   buildStepContext,
   type CommandExecutionContext,
@@ -20,78 +17,234 @@ import {
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
-import { CHECKS_COMMANDS } from "./commands/checks.ts";
-import { CONFIG_COMMANDS } from "./commands/config.ts";
-import { FINDINGS_COMMANDS } from "./commands/findings-proposals.ts";
-import { HARNESS_PROBLEM_COMMANDS } from "./commands/harness-problems.ts";
-import { INVESTIGATION_COMMANDS } from "./commands/investigation.ts";
-import { MUTATION_EXEC_COMMANDS } from "./commands/mutation-exec.ts";
-import { MUTATION_PLAN_COMMANDS } from "./commands/mutation-plan.ts";
-import { MUTATION_TRIAGE_COMMANDS } from "./commands/mutation-triage.ts";
-import { PR_DIFF_COMMANDS } from "./commands/pr-diff.ts";
-import { PR_PIPELINE_COMMANDS } from "./commands/pr-pipeline.ts";
-import {
-  PR_VERDICT_ASYNC_COMMANDS,
-  PR_VERDICT_COMMANDS,
-} from "./commands/pr-verdicts.ts";
-import { SCAN_ARCHITECTURE_COMMANDS } from "./commands/scan-architecture.ts";
-import { SCAN_ARCHITECTURE_CONTEXT_COMMANDS } from "./commands/scan-architecture-context.ts";
 import {
   BUNDLED_ROOT,
   loadWorkspaceConfig,
   resolvePromptOrSchemaFile,
   writeOutputs,
 } from "./commands/shared.ts";
-import { SIMPLIFY_COMMANDS } from "./commands/simplify-code.ts";
-import {
-  TELEMETRY_ASYNC_COMMANDS,
-  TELEMETRY_SYNC_COMMANDS,
-} from "./commands/telemetry.ts";
-import { TELEMETRY_ANALYSIS_COMMANDS } from "./commands/telemetry-analysis.ts";
-import { TIDY_COMMANDS } from "./commands/tidy-code.ts";
-import { TRIAGE_COMMANDS } from "./commands/triage.ts";
-import { UNBLOCK_COMMANDS } from "./commands/unblock.ts";
-import { ADMISSION_COMMANDS } from "./commands/work-admission.ts";
-import { WORK_SIMPLIFY_COMMANDS } from "./commands/work-simplify.ts";
 
 export { loadWorkspaceConfig, resolvePromptOrSchemaFile };
 
-const SYNC_COMMANDS = new Map<
-  string,
-  (ctx: CommandExecutionContext) => CommandResult
->([
-  ...CONFIG_COMMANDS,
-  ...PR_DIFF_COMMANDS,
-  ...PR_VERDICT_COMMANDS,
-  ...PR_PIPELINE_COMMANDS,
-  ...UNBLOCK_COMMANDS,
-  ...ADMISSION_COMMANDS,
-  ...SIMPLIFY_COMMANDS,
-  ...TIDY_COMMANDS,
-  ...WORK_SIMPLIFY_COMMANDS,
-  ...TRIAGE_COMMANDS,
-  ...FINDINGS_COMMANDS,
-  ...INVESTIGATION_COMMANDS,
-  ...CHECKS_COMMANDS,
-  ...HARNESS_PROBLEM_COMMANDS,
-  ...SCAN_ARCHITECTURE_CONTEXT_COMMANDS,
-  ...SCAN_ARCHITECTURE_COMMANDS,
-  ...MUTATION_PLAN_COMMANDS,
-  ...MUTATION_EXEC_COMMANDS,
-  ...MUTATION_TRIAGE_COMMANDS,
-  ...TELEMETRY_SYNC_COMMANDS,
-  ...TELEMETRY_ANALYSIS_COMMANDS,
-  ...ADAPTER_SYNC_COMMANDS,
+type SyncCommandHandler = (ctx: CommandExecutionContext) => CommandResult;
+type AsyncCommandHandler = (
+  ctx: CommandExecutionContext,
+) => Promise<CommandResult>;
+type CommandEntry = readonly [string, SyncCommandHandler | AsyncCommandHandler];
+
+interface LazyModuleSpec {
+  readonly specifier: string;
+  readonly exportName: string;
+}
+
+function buildModuleIndex(
+  groups: readonly (readonly [string, string, readonly string[]])[],
+): Readonly<Record<string, LazyModuleSpec>> {
+  const index: Record<string, LazyModuleSpec> = {};
+  for (const [specifier, exportName, commands] of groups) {
+    const spec = Object.freeze({ specifier, exportName });
+    for (const command of commands) {
+      index[command] = spec;
+    }
+  }
+  return Object.freeze(index);
+}
+
+const SYNC_MODULE_SPECS = buildModuleIndex([
+  [
+    "./commands/config.ts",
+    "CONFIG_COMMANDS",
+    ["resolve-config", "resolve-prompt", "plan-stage-dag"],
+  ],
+  [
+    "./commands/pr-diff.ts",
+    "PR_DIFF_COMMANDS",
+    ["select-diff-paths", "partition-pr-diff"],
+  ],
+  [
+    "./commands/pr-verdicts.ts",
+    "PR_VERDICT_COMMANDS",
+    [
+      "score-merge-risk",
+      "detect-open-pr-overlap",
+      "render-verdict-comment",
+      "reduce-pr-verdicts",
+    ],
+  ],
+  [
+    "./commands/pr-pipeline.ts",
+    "PR_PIPELINE_COMMANDS",
+    ["evaluate-auto-merge", "classify-dependabot-tier"],
+  ],
+  [
+    "./commands/unblock.ts",
+    "UNBLOCK_COMMANDS",
+    ["evaluate-unblock", "render-unblock-comment", "validate-resolved-threads"],
+  ],
+  ["./commands/work-admission.ts", "ADMISSION_COMMANDS", ["admit-work-items"]],
+  ["./commands/simplify-code.ts", "SIMPLIFY_COMMANDS", ["simplify-code"]],
+  ["./commands/tidy-code.ts", "TIDY_COMMANDS", ["tidy-code"]],
+  [
+    "./commands/work-simplify.ts",
+    "WORK_SIMPLIFY_COMMANDS",
+    [
+      "allocate-wip-slots",
+      "triage-bot-threads",
+      "evaluate-simplify-cadence",
+      "resolve-pr-template",
+      "normalize-pr-body",
+    ],
+  ],
+  [
+    "./commands/triage.ts",
+    "TRIAGE_COMMANDS",
+    [
+      "evaluate-work-triage-admission",
+      "evaluate-work-triage-dedup",
+      "render-triage-comment",
+      "preclassify-work-triage",
+      "evaluate-triage-investigation-chain",
+      "build-triage-investigation-handoff",
+    ],
+  ],
+  [
+    "./commands/findings-proposals.ts",
+    "FINDINGS_COMMANDS",
+    [
+      "evaluate-work-admission",
+      "aggregate-findings",
+      "render-findings-proposals",
+    ],
+  ],
+  [
+    "./commands/investigation.ts",
+    "INVESTIGATION_COMMANDS",
+    [
+      "evaluate-existing-fix-precheck",
+      "plan-exploration-scope",
+      "plan-investigation-phases",
+      "render-exploration-comment",
+      "render-investigation-comment",
+      "plan-investigation-compensation",
+    ],
+  ],
+  [
+    "./commands/checks.ts",
+    "CHECKS_COMMANDS",
+    ["render-summary", "evaluate-checks"],
+  ],
+  [
+    "./commands/harness-problems.ts",
+    "HARNESS_PROBLEM_COMMANDS",
+    ["report-harness-problems"],
+  ],
+  [
+    "./commands/scan-architecture-context.ts",
+    "SCAN_ARCHITECTURE_CONTEXT_COMMANDS",
+    ["prepare-architecture-context"],
+  ],
+  [
+    "./commands/scan-architecture.ts",
+    "SCAN_ARCHITECTURE_COMMANDS",
+    ["filter-architecture-disclosures"],
+  ],
+  [
+    "./commands/mutation-plan.ts",
+    "MUTATION_PLAN_COMMANDS",
+    ["resolve-mutation-config", "build-mutation-partitions"],
+  ],
+  [
+    "./commands/mutation-exec.ts",
+    "MUTATION_EXEC_COMMANDS",
+    ["execute-mutation-partition"],
+  ],
+  [
+    "./commands/mutation-triage.ts",
+    "MUTATION_TRIAGE_COMMANDS",
+    ["prepare-survivor-triage", "merge-verify-classify-mutations"],
+  ],
+  [
+    "./commands/telemetry.ts",
+    "TELEMETRY_SYNC_COMMANDS",
+    ["derive-trace-context"],
+  ],
+  [
+    "./commands/telemetry-analysis.ts",
+    "TELEMETRY_ANALYSIS_COMMANDS",
+    ["analyze-telemetry"],
+  ],
+  ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
 ]);
 
-const ASYNC_COMMANDS = new Map<
-  string,
-  (ctx: CommandExecutionContext) => Promise<CommandResult>
->([
-  ...TELEMETRY_ASYNC_COMMANDS,
-  ...ADAPTER_ASYNC_COMMANDS,
-  ...PR_VERDICT_ASYNC_COMMANDS,
+const ASYNC_MODULE_SPECS = buildModuleIndex([
+  ["./commands/telemetry.ts", "TELEMETRY_ASYNC_COMMANDS", ["emit-telemetry"]],
+  [
+    "./commands/adapters.ts",
+    "ADAPTER_ASYNC_COMMANDS",
+    ["invoke-agent-adapter"],
+  ],
+  [
+    "./commands/pr-verdicts.ts",
+    "PR_VERDICT_ASYNC_COMMANDS",
+    ["await-codex-fallback"],
+  ],
 ]);
+
+const syncCommandsCache = new Map<string, SyncCommandHandler>();
+const asyncCommandsCache = new Map<string, AsyncCommandHandler>();
+const localRequire = createRequire(import.meta.url);
+
+function loadSyncHandler(command: string): SyncCommandHandler | undefined {
+  const cached = syncCommandsCache.get(command);
+  if (cached) return cached;
+  const spec = SYNC_MODULE_SPECS[command];
+  if (!spec) return undefined;
+  const mod = localRequire(spec.specifier) as Record<
+    string,
+    readonly CommandEntry[]
+  >;
+  const entries = mod[spec.exportName] ?? [];
+  for (const [name, fn] of entries) {
+    syncCommandsCache.set(name, fn as SyncCommandHandler);
+  }
+  return syncCommandsCache.get(command);
+}
+
+async function loadAsyncHandler(
+  command: string,
+): Promise<AsyncCommandHandler | undefined> {
+  const cached = asyncCommandsCache.get(command);
+  if (cached) return cached;
+  const spec = ASYNC_MODULE_SPECS[command];
+  if (!spec) return undefined;
+  const mod = (await import(spec.specifier)) as Record<
+    string,
+    readonly CommandEntry[]
+  >;
+  const entries = mod[spec.exportName] ?? [];
+  for (const [name, fn] of entries) {
+    asyncCommandsCache.set(name, fn as AsyncCommandHandler);
+  }
+  return asyncCommandsCache.get(command);
+}
+
+async function loadSyncHandlerAsync(
+  command: string,
+): Promise<SyncCommandHandler | undefined> {
+  const cached = syncCommandsCache.get(command);
+  if (cached) return cached;
+  const spec = SYNC_MODULE_SPECS[command];
+  if (!spec) return undefined;
+  const mod = (await import(spec.specifier)) as Record<
+    string,
+    readonly CommandEntry[]
+  >;
+  const entries = mod[spec.exportName] ?? [];
+  for (const [name, fn] of entries) {
+    syncCommandsCache.set(name, fn as SyncCommandHandler);
+  }
+  return syncCommandsCache.get(command);
+}
 
 export type CommandParams = Partial<CommandExecutionContext> & {
   readonly command: string;
@@ -122,7 +275,7 @@ export function executeCommand(params: CommandParams): CommandResult {
     });
     return finalizeBatchResult(executed);
   }
-  const handler = SYNC_COMMANDS.get(ctx.command);
+  const handler = loadSyncHandler(ctx.command);
   if (!handler) {
     throw new Error(`unknown run-automation-core command: ${ctx.command}`);
   }
@@ -142,11 +295,15 @@ export async function executeCommandAsync(
     }
     return finalizeBatchResult(executed);
   }
-  const asyncHandler = ASYNC_COMMANDS.get(ctx.command);
+  const asyncHandler = await loadAsyncHandler(ctx.command);
   if (asyncHandler) {
     return asyncHandler(ctx);
   }
-  return executeCommand(ctx);
+  const syncHandler = await loadSyncHandlerAsync(ctx.command);
+  if (!syncHandler) {
+    throw new Error(`unknown run-automation-core command: ${ctx.command}`);
+  }
+  return syncHandler(ctx);
 }
 
 const AUTOMATION_CORE_OPTION_SPECS = [
@@ -198,6 +355,12 @@ if (
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   const env = resolveAutomationCoreEnv(process.env);
+  if (env.AUTOMATION_ENTITY_KIND) {
+    process.env.AUTOMATION_ENTITY_KIND = env.AUTOMATION_ENTITY_KIND;
+  }
+  if (env.AUTOMATION_ENTITY_ID) {
+    process.env.AUTOMATION_ENTITY_ID = env.AUTOMATION_ENTITY_ID;
+  }
   const rawPayloadJson = env.AUTOMATION_PAYLOAD_JSON ?? "";
   const inlinePayload =
     rawPayloadJson.trim() !== ""
@@ -214,6 +377,8 @@ if (
     promoteStaleVerifiers: env.AUTOMATION_PROMOTE_STALE_VERIFIERS === "true",
     payloadFile: env.AUTOMATION_PAYLOAD_FILE || "",
     traceparent: env.AUTOMATION_TRACEPARENT || "",
+    entityKind: env.AUTOMATION_ENTITY_KIND || "",
+    entityId: env.AUTOMATION_ENTITY_ID || "",
     ...(inlinePayload !== undefined ? { payload: inlinePayload } : {}),
   });
   writeOutputs(result.outputs, env.GITHUB_OUTPUT);

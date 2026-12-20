@@ -309,7 +309,7 @@ test("the work lane escapes the agent's pull request title", async () => {
   ]);
 });
 
-test("unblock runs for one pull request wait for each other", () => {
+test("unblock runs for one pull request coalesce without queue: max", () => {
   const { concurrency } = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/unblock-pull-request.yml"),
@@ -319,6 +319,5 @@ test("unblock runs for one pull request wait for each other", () => {
   assert.deepEqual(concurrency, {
     group: `pull-request-unblocking-\${{ inputs.pr-number }}`,
     "cancel-in-progress": false,
-    queue: "max",
   });
 });

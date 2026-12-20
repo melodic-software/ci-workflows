@@ -51,17 +51,14 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     `\${{ steps.opts.outputs.config-path }}`,
   );
   const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
+  assert.equal(stageDoc.jobs["resolve-options"], undefined);
   assert.match(
     String(stageDoc.jobs["run-primary"]?.with?.["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?needs\.resolve-options\.outputs\.resolved-json/u,
+    /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
   );
   assert.match(
     String(stageDoc.jobs["run-fallback"]?.with?.["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?needs\.resolve-options\.outputs\.resolved-json/u,
-  );
-  assert.equal(
-    stageDoc.jobs["resolve-options"]?.outputs?.["resolved-json"],
-    `\${{ steps.opts.outputs.resolved-json }}`,
+    /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
   );
 
   const readScript = (n) =>
@@ -92,7 +89,8 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
 
 test("_partitioned-agent-stage non-minting orchestration jobs run on inputs.agent-runner without id-token: write", () => {
   const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
-  for (const jobId of ["resolve-options", "select-fallback-partitions"]) {
+  assert.equal(stageDoc.jobs["resolve-options"], undefined);
+  for (const jobId of ["select-fallback-partitions"]) {
     const job = stageDoc.jobs[jobId];
     assert.ok(job, `_partitioned-agent-stage.yml missing job ${jobId}`);
     assert.equal(

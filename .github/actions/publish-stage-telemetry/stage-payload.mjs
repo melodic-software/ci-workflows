@@ -157,6 +157,7 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "turns", envVar: "TURNS", defaultValue: "" },
   { key: "max-turns", envVar: "MAX_TURNS", defaultValue: "" },
   { key: "effort", envVar: "EFFORT", defaultValue: "" },
+  { key: "start-time-ms", envVar: "START_TIME_MS", defaultValue: "" },
   { key: "duration-ms", envVar: "DURATION_MS", defaultValue: "" },
   { key: "input-tokens", envVar: "INPUT_TOKENS", defaultValue: "" },
   { key: "output-tokens", envVar: "OUTPUT_TOKENS", defaultValue: "" },
@@ -219,7 +220,15 @@ export function buildTelemetryPayload(rawEnv) {
     .filter(Boolean);
   const turns = Number.parseInt(env.TURNS || "", 10);
   const maxTurns = Number.parseInt(env.MAX_TURNS || "", 10);
-  const durationMs = parseNonNegInt(env.DURATION_MS);
+  const startTimeMs = parseNonNegInt(env.START_TIME_MS);
+  const explicitDurationMs = parseNonNegInt(env.DURATION_MS);
+  const nowMs = Date.now();
+  const durationMs =
+    explicitDurationMs !== null
+      ? explicitDurationMs
+      : startTimeMs !== null && startTimeMs <= nowMs
+        ? Math.max(1, nowMs - startTimeMs)
+        : null;
   const inputTokens = parseNonNegInt(env.INPUT_TOKENS);
   const outputTokens = parseNonNegInt(env.OUTPUT_TOKENS);
   const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
@@ -310,6 +319,9 @@ export function buildTelemetryPayload(rawEnv) {
   }
   if (env.EFFORT && env.EFFORT.trim() !== "") {
     payload.effort = env.EFFORT.trim();
+  }
+  if (startTimeMs !== null) {
+    payload.startTimeMs = startTimeMs;
   }
   if (durationMs !== null) {
     payload.durationMs = durationMs;

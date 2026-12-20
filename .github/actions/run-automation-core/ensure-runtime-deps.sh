@@ -53,7 +53,7 @@ while ! mkdir "$lock_dir" 2>/dev/null; do
     echo "Timed out waiting for runtime dependency provisioning lock: ${lock_dir}" >&2
     exit 1
   fi
-  if ((attempts % 100 == 0)) && find "$lock_dir" -maxdepth 0 -mmin +2 >/dev/null 2>&1; then
+  if ((attempts % 100 == 0)) && [[ -n "$(find "$lock_dir" -maxdepth 0 -mmin +2 2>/dev/null)" ]]; then
     rm -rf "$lock_dir" || true
   fi
   sleep 0.05

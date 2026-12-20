@@ -49,6 +49,10 @@ function runs(
       "startsWith(github.event_name, 'pull_request')",
       String(event.startsWith("pull_request")),
     )
+    .replace(
+      /contains\('([^']+)',\s*format\(',\{0\},',\s*github\.event_name\)\)/gu,
+      (_match, list) => String(list.includes(`,${event},`)),
+    )
     .replace(/inputs\.mode/gu, JSON.stringify(kind))
     .replace(/inputs\.cache-hit/gu, JSON.stringify(output))
     .replace(/steps\.[\w-]+\.outputs\.[\w-]+/gu, JSON.stringify(output))
@@ -112,7 +116,8 @@ test("every release cache runs on the default branch or a schedule after a miss"
   }
 });
 
-test("no release cache runs for a pull request or another ref", () => {
+test("release cache save never runs for a pull request or another ref, while read-only restore runs on PRs and merge_group", () => {
+  const restoreAllowedOnPr = new Set(["pull_request", "merge_group"]);
   const cases = [
     ["pull_request", "refs/pull/7/merge"],
     ["pull_request_target", "refs/heads/main"],
@@ -124,12 +129,19 @@ test("no release cache runs for a pull request or another ref", () => {
   ];
   for (const entry of steps) {
     const label = `${entry.dir}: ${entry.step.name}`;
+    const hasPriorHitGuard = /steps\.[\w-]+\.outputs\.[\w-]+/u.test(
+      String(entry.step.if ?? ""),
+    );
     for (const [event, ref] of cases) {
       for (const output of ["", "false", "true"]) {
+        const expected =
+          entry.kind === "restore" &&
+          restoreAllowedOnPr.has(event) &&
+          !(hasPriorHitGuard && output === "true");
         assert.equal(
           runs(entry, event, ref, "main", output),
-          false,
-          `${label} ${event} ${ref}`,
+          expected,
+          `${label} ${event} ${ref} output=${output}`,
         );
       }
     }

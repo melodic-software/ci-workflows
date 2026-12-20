@@ -161,6 +161,13 @@ if [[ "$record_pending" == true ]]; then
 fi
 
 alias_jobs_json="$(printf '%s' "${ALIAS_JOBS:-}" | jq -Rsc 'split("\n") | map(gsub("^[ \t\r]+|[ \t\r]+$"; "")) | map(select(length > 0))')"
+if [[ "${RERUN_SIBLINGS_ONLY:-false}" == true ]]; then
+  if [[ "$rerun_contract_only_siblings" == true ]]; then
+    # shellcheck disable=SC2310 # errexit is off inside on purpose: the success is recorded, and a body jq cannot parse must not turn it red.
+    rerun_failed_contract_only_siblings || true
+  fi
+  exit 0
+fi
 contract_started=""
 
 if [[ "$contract_only" == true && ("$yield_to_full_run" == true || "$CARRY_FORWARD_WAIT_SECONDS" -gt 0) ]]; then
@@ -234,6 +241,12 @@ if [[ "$lanes_state" == failure ]]; then
 fi
 
 if [[ "$rerun_contract_only_siblings" == true ]]; then
-  # shellcheck disable=SC2310 # errexit is off inside on purpose: the success is recorded, and a body jq cannot parse must not turn it red.
-  rerun_failed_contract_only_siblings || true
+  if [[ "${RERUN_SIBLINGS_DEFER:-false}" == true ]]; then
+    if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+      echo 'should-rerun=true' >>"$GITHUB_OUTPUT"
+    fi
+  else
+    # shellcheck disable=SC2310 # errexit is off inside on purpose: the success is recorded, and a body jq cannot parse must not turn it red.
+    rerun_failed_contract_only_siblings || true
+  fi
 fi

@@ -20,7 +20,7 @@ export const withTraceContext: ExecutionMiddleware = async (ctx, next) => {
     await next();
   } finally {
     const elapsedNs = process.hrtime.bigint() - startMonoNs;
-    const boundedElapsedNs = elapsedNs >= 0n ? elapsedNs : 0n;
+    const boundedElapsedNs = elapsedNs > 0n ? elapsedNs : 1n;
     ctx.endTimeUnixNano = startWallNs + boundedElapsedNs;
     ctx.durationMs = Number(boundedElapsedNs / 1_000_000n);
   }

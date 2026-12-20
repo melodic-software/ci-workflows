@@ -188,6 +188,8 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: architecture-scanning
       role: ${{ needs.resolve-scan-context.outputs.role }}
+      partition-matrix: ${{ startsWith(needs.resolve-scan-context.outputs.partition, '{') && needs.resolve-scan-context.outputs.partition || '' }}
+      stage-flags: primary=true;metered=${{ needs.resolve-scan-context.outputs.use-metered-api-keys || 'false' }};partitions=${{ needs.resolve-scan-context.outputs.partition-count || '1' }};provider=${{ needs.resolve-scan-context.outputs.provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"partition-count":{2},"prompt-file":"packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md","json-schema-file":"packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{3}}}', toJSON(needs.resolve-scan-context.outputs), toJSON(startsWith(needs.resolve-scan-context.outputs.partition, '{') && needs.resolve-scan-context.outputs.partition || ''), toJSON(needs.resolve-scan-context.outputs.partition-count || '1'), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

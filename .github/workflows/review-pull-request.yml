@@ -136,6 +136,8 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: code-review
       role: ${{ needs.resolve-pr-context.outputs.role }}
+      partition-matrix: ${{ needs.resolve-pr-context.outputs.partition-matrix }}
+      stage-flags: primary=${{ needs.resolve-pr-context.outputs.code-has-primary-key || 'true' }};metered=${{ needs.resolve-pr-context.outputs.use-metered-api-keys || 'false' }};partitions=${{ needs.resolve-pr-context.outputs.partition-count || '1' }};provider=${{ needs.resolve-pr-context.outputs.code-provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"has-primary-credential":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json","model":{3},"effort":{4},"max-turns":{5},"harness":{6},"provider":{7},"block-outside-reads":true,"checkout-ref":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.code-has-primary-key), toJSON(needs.resolve-pr-context.outputs.code-prompt), toJSON(needs.resolve-pr-context.outputs.code-model), toJSON(needs.resolve-pr-context.outputs.code-effort), toJSON(needs.resolve-pr-context.outputs.code-max-turns), toJSON(needs.resolve-pr-context.outputs.code-harness), toJSON(needs.resolve-pr-context.outputs.code-provider), toJSON(needs.resolve-pr-context.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
@@ -158,6 +160,8 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: security-review
       role: ${{ needs.resolve-pr-context.outputs.role }}
+      partition-matrix: ${{ needs.resolve-pr-context.outputs.partition-matrix }}
+      stage-flags: primary=${{ needs.resolve-pr-context.outputs.sec-has-primary-key || 'true' }};metered=${{ needs.resolve-pr-context.outputs.use-metered-api-keys || 'false' }};partitions=${{ needs.resolve-pr-context.outputs.partition-count || '1' }};provider=${{ needs.resolve-pr-context.outputs.sec-provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"has-primary-credential":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json","model":{3},"effort":{4},"max-turns":{5},"harness":{6},"provider":{7},"block-outside-reads":true,"checkout-ref":{8}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.sec-has-primary-key), toJSON(needs.resolve-pr-context.outputs.sec-prompt), toJSON(needs.resolve-pr-context.outputs.sec-model), toJSON(needs.resolve-pr-context.outputs.sec-effort), toJSON(needs.resolve-pr-context.outputs.sec-max-turns), toJSON(needs.resolve-pr-context.outputs.sec-harness), toJSON(needs.resolve-pr-context.outputs.sec-provider), toJSON(needs.resolve-pr-context.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

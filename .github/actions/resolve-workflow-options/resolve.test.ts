@@ -90,6 +90,38 @@ test("nested ctx object in options-json flattens with top-level keys taking prec
   assert.equal(resolved["ctx-result"], "success");
 });
 
+test("multi-level nested ctx and defaults objects flatten with outer > ctx > inner ctx > defaults precedence", () => {
+  const resolved = resolveWorkflowOptions({
+    optionsJson: JSON.stringify({
+      defaults: {
+        "allowed-tools": "Read\nGrep\nGlob",
+        "max-turns": "25",
+        "trusted-prompts-only": true,
+      },
+      ctx: {
+        ctx: {
+          "head-sha": "b".repeat(40),
+          "entity-kind": "pr",
+          "entity-id": "42",
+          "max-turns": "10",
+          "allowed-tools": "",
+        },
+        "max-turns": "15",
+        "trusted-prompts-only": false,
+      },
+      "credential-kind": "subscription",
+    }),
+  });
+
+  assert.equal(resolved["allowed-tools"], "Read\nGrep\nGlob");
+  assert.equal(resolved["head-sha"], "b".repeat(40));
+  assert.equal(resolved["entity-kind"], "pr");
+  assert.equal(resolved["entity-id"], "42");
+  assert.equal(resolved["max-turns"], "15");
+  assert.equal(resolved["trusted-prompts-only"], "false");
+  assert.equal(resolved["credential-kind"], "subscription");
+});
+
 test("check-tools aliases to tools-to-install unless tools-to-install is explicitly set", () => {
   const fromCtx = resolveWorkflowOptions({
     optionsJson: JSON.stringify({
@@ -280,18 +312,28 @@ test("all 15 agent workflows declare options-json and unpack via resolve-workflo
       `${name} must declare options-json in workflow_call.inputs`,
     );
     const delegatesToContextChild =
-      name === "review-pull-request.yml" &&
-      /uses:\s*\$\/\.github\/workflows\/_resolve-pr-context\.yml/u.test(text) &&
-      /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
-        fs.readFileSync(
-          path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
-          "utf8",
-        ),
-      );
+      (name === "review-pull-request.yml" &&
+        /uses:\s*\$\/\.github\/workflows\/_resolve-pr-context\.yml/u.test(
+          text,
+        ) &&
+        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
+          fs.readFileSync(
+            path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
+            "utf8",
+          ),
+        )) ||
+      (name === "_partitioned-agent-stage.yml" &&
+        /uses:\s*\$\/\.github\/workflows\/_execute-agent\.yml/u.test(text) &&
+        /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(
+          fs.readFileSync(
+            path.join(REPO_ROOT, ".github/workflows/_execute-agent.yml"),
+            "utf8",
+          ),
+        ));
     assert.ok(
       delegatesToContextChild ||
         /uses:\s*\$\/\.github\/actions\/resolve-workflow-options/u.test(text),
-      `${name} must invoke $/.github/actions/resolve-workflow-options (directly or via _resolve-pr-context.yml)`,
+      `${name} must invoke $/.github/actions/resolve-workflow-options (directly or via _resolve-pr-context.yml / _execute-agent.yml)`,
     );
   }
 });

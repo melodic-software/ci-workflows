@@ -4,105 +4,35 @@
  */
 
 import {
-  type CapabilityTier,
+  type AutomationSpanAttributeInput,
   FAILURE_CLASSES,
-  type FailureClass,
-  type HarnessId,
-  type ProviderId,
+  type OtlpKeyValue,
+  type OtlpSpanAttributes,
+  type OtlpSpanEntry,
+  type OtlpSpanRecord,
   ROUTING_ENFORCEMENTS,
-  type RoutingEnforcement,
   STOP_REASONS,
-  type StopReason,
+  type TelemetryPrimitive,
+  type TraceContext,
   WORK_TYPES,
-  type WorkType,
 } from "#shared/kernel/index.ts";
 import { sha256Hex } from "./sha256.ts";
+
+export type {
+  AutomationSpanAttributeInput,
+  OtlpKeyValue,
+  OtlpSpanAttributes,
+  OtlpSpanEntry,
+  OtlpSpanRecord,
+  TelemetryPrimitive,
+  TraceContext,
+};
 
 const TRACEPARENT_PATTERN =
   /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 const SECRET_LIKE_PATTERN =
   /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|AIza|AKIA|[0-9a-f]{64}$)/iu;
-
-export interface TraceContext {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly traceFlags: string;
-  readonly traceparent: string;
-}
-
-export interface AutomationSpanAttributeInput {
-  readonly capability?: string | undefined;
-  readonly stage: string;
-  readonly harness: HarnessId;
-  readonly provider: ProviderId | string;
-  readonly workType: WorkType;
-  readonly capabilityTier: CapabilityTier;
-  readonly routingEnforcement: RoutingEnforcement;
-  readonly stopReason: StopReason;
-  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
-  readonly failureClass?: FailureClass | undefined;
-  readonly credentialRef?: string | undefined;
-  readonly runId: string;
-  readonly model: string;
-  readonly genAiSystem?: string | undefined;
-  readonly turnsUsed: number;
-  readonly maxTurns?: number | undefined;
-  readonly durationMs: number;
-  readonly costUsd?: number | undefined;
-  readonly inputTokens: number;
-  readonly outputTokens: number;
-  readonly cacheReadTokens?: number | undefined;
-  readonly cacheWriteTokens?: number | undefined;
-  readonly reasoningTokens?: number | undefined;
-}
-
-export type TelemetryPrimitive = string | number | boolean;
-
-export type OtlpSpanAttributes = Readonly<Record<string, TelemetryPrimitive>>;
-
-export interface OtlpKeyValue {
-  readonly key: string;
-  readonly value:
-    | { readonly stringValue: string }
-    | { readonly intValue: string }
-    | { readonly doubleValue: number }
-    | { readonly boolValue: boolean };
-}
-
-export interface OtlpSpanEntry {
-  readonly traceId: string;
-  readonly spanId: string;
-  readonly parentSpanId?: string | undefined;
-  readonly name: string;
-  readonly kind: 0 | 1 | 2 | 3 | 4 | 5;
-  readonly startTimeUnixNano: string;
-  readonly endTimeUnixNano: string;
-  readonly attributes: readonly OtlpKeyValue[];
-  readonly status: {
-    readonly code: 0 | 1 | 2;
-    readonly message?: string | undefined;
-  };
-}
-
-export interface OtlpSpanRecord {
-  readonly resourceSpans: readonly [
-    {
-      readonly resource: {
-        readonly attributes: readonly OtlpKeyValue[];
-      };
-      readonly scopeSpans: readonly [
-        {
-          readonly scope: {
-            readonly name: "automation-core";
-            readonly version: string;
-          };
-          readonly spans: readonly [OtlpSpanEntry];
-        },
-      ];
-    },
-  ];
-}
 
 /** Parses a lowercase W3C `traceparent` header into components, returning `null` if invalid. */
 export function parseTraceparent(raw: unknown): TraceContext | null {
@@ -140,17 +70,44 @@ export function deriveTraceContext(seed?: {
   readonly runId?: string | undefined;
   readonly runAttempt?: number | undefined;
   readonly stage?: string | undefined;
+  readonly legId?: string | undefined;
+  readonly partitionId?: string | undefined;
+  readonly deriveChildSpan?: boolean | undefined;
 }): TraceContext {
   const existing = parseTraceparent(seed?.traceparent);
-  if (existing !== null) {
-    return existing;
-  }
   const runId = seed?.runId?.trim() || "automation-run";
   const attempt = String(seed?.runAttempt ?? 1);
   const stage = seed?.stage?.trim() || "execution";
-  const digest = sha256Hex(`${runId}:${attempt}:${stage}`);
-  const traceId = digest.slice(0, 32);
-  const spanId = digest.slice(32, 48);
+  const legKey = seed?.legId?.trim() || seed?.partitionId?.trim() || "";
+  if (existing !== null) {
+    if (!seed?.deriveChildSpan && legKey === "") {
+      return existing;
+    }
+    const childDigest = sha256Hex(
+      `${existing.traceId}:${existing.spanId}:${runId}:${attempt}:${stage}:${legKey}`,
+    );
+    const rawSpanId = childDigest.slice(0, 16);
+    const childSpanId = /^0{16}$/u.test(rawSpanId)
+      ? "0000000000000001"
+      : rawSpanId;
+    return Object.freeze({
+      traceId: existing.traceId,
+      spanId: childSpanId,
+      traceFlags: existing.traceFlags,
+      traceparent: `00-${existing.traceId}-${childSpanId}-${existing.traceFlags}`,
+    });
+  }
+  const digest = sha256Hex(
+    legKey !== ""
+      ? `${runId}:${attempt}:${stage}:${legKey}`
+      : `${runId}:${attempt}:${stage}`,
+  );
+  const rawTraceId = digest.slice(0, 32);
+  const rawSpanId = digest.slice(32, 48);
+  const traceId = /^0{32}$/u.test(rawTraceId)
+    ? "00000000000000000000000000000001"
+    : rawTraceId;
+  const spanId = /^0{16}$/u.test(rawSpanId) ? "0000000000000001" : rawSpanId;
   const traceFlags = "01";
   return Object.freeze({
     traceId,
@@ -293,6 +250,24 @@ export function buildAutomationSpanAttributes(
     attrs["gen_ai.usage.reasoning_tokens"] = Math.max(
       0,
       Math.trunc(input.reasoningTokens),
+    );
+  }
+  if (input.entityKind !== undefined && input.entityKind.trim() !== "") {
+    attrs["automation.entity.kind"] = sanitizeAttributeText(
+      input.entityKind,
+      "unknown",
+    );
+  }
+  if (input.entityId !== undefined && input.entityId.trim() !== "") {
+    attrs["automation.entity.id"] = sanitizeAttributeText(
+      input.entityId,
+      "unknown",
+    );
+  }
+  if (input.repository !== undefined && input.repository.trim() !== "") {
+    attrs["automation.repository"] = sanitizeAttributeText(
+      input.repository,
+      "unknown",
     );
   }
 

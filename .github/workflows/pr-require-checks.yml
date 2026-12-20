@@ -238,7 +238,7 @@ jobs:
   ci-status:
     name: CI Status
     if: ${{ always() }}
-    needs: [detect-changes, pr-run-checks, test-contracts, pr-run-checks-go, pr-audit-workflows]
+    needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go, pr-audit-workflows]
     runs-on: ubuntu-slim
     timeout-minutes: 12
     permissions:
@@ -252,8 +252,8 @@ jobs:
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
           step-name: Aggregate lane results
-          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
-          options-json: '{"exempt-authors":"dependabot[bot]","treat-skipped-as":"pass","yield-wait-seconds":"420"}'
+          results: ${{ needs.detect-changes.result }} ${{ needs.pr-run-checks.result }} ${{ needs.check-managed-files.result }} ${{ needs.test-contracts.result }} ${{ needs.pr-run-checks-go.result }} ${{ needs.pr-audit-workflows.result }}
+          options-json: '{"exempt-authors":"dependabot[bot]","treat-skipped-as":"pass"}'
       - name: Fail on the contract or draft policy
         if: ${{ !cancelled() && (steps.report.outputs.contract != 'success' || steps.report.outputs.draft != 'success') }}
         run: |

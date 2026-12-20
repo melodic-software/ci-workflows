@@ -211,6 +211,9 @@ outputs:
   parent-span-id:
     description: 16-hex W3C parent span identifier, or empty.
     value: ${{ steps.run.outputs.parent-span-id }}
+  start-time-ms:
+    description: Epoch millisecond timestamp recorded when deriving trace context.
+    value: ${{ steps.run.outputs.start-time-ms }}
   merge-risk-tier:
     description: Deterministic merge-risk tier (`low`, `medium`, `high`, or `critical`).
     value: ${{ steps.run.outputs.merge-risk-tier }}

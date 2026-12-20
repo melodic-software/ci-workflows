@@ -220,6 +220,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: code-tidying
       role: ${{ needs.select-tidy-targets.outputs.role }}
+      stage-flags: primary=true;metered=${{ needs.select-tidy-targets.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-tidy-targets.outputs.provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/code-tidying/tidy.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-tidy-targets.outputs), toJSON(needs.select-tidy-targets.outputs.head-sha || github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

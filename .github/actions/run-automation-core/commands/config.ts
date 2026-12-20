@@ -4,8 +4,8 @@
 
 import process from "node:process";
 
-import { planStageExecution, renderStageStepSummary } from "#automation-core";
 import { getProviderMetadata } from "#automation-core/agent-execution";
+import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
   activeBreaker,
   normalizeCapabilityTier,
@@ -14,6 +14,7 @@ import {
   resolveEffectiveSwitches,
   resolveTierForAdapter,
 } from "#automation-core/config";
+import { renderStageStepSummary } from "#automation-core/presentation";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   DEFAULT_STAGE_ROUTING,

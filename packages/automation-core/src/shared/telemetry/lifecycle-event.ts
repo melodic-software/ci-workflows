@@ -26,7 +26,7 @@ export interface BuildLifecycleEventInput {
   readonly repository: string;
   readonly stage: string;
   readonly status: LifecycleEventStatus;
-  readonly workItemRef: WorkItemRef;
+  readonly workItemRef?: WorkItemRef | undefined;
   readonly changeRef?: ChangeRef | undefined;
   readonly runRef: RunRef;
   readonly humanActionRequired?: HumanActionRequired | undefined;
@@ -61,7 +61,9 @@ export function buildLifecycleEvent(
     repository: input.repository,
     stage: input.stage,
     status: input.status,
-    workItemRef: input.workItemRef,
+    ...(input.workItemRef !== undefined
+      ? { workItemRef: input.workItemRef }
+      : {}),
     ...(input.changeRef !== undefined ? { changeRef: input.changeRef } : {}),
     runRef: input.runRef,
     ...(input.humanActionRequired !== undefined

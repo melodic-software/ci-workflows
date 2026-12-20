@@ -31,16 +31,29 @@ read_carried_state() {
 
 newest_entry=""
 read_newest_entry() {
+  local page=1 pages_file="$scratch/statuses-pages.json" link_header next_path
   newest_entry=""
-  # List endpoint carries .creator (https://docs.github.com/en/rest/commits/statuses#list-commit-statuses-for-a-reference) and --slurp combines pages (https://cli.github.com/manual/gh_api).
-  if ! gh_api GET "repos/${REPOSITORY}/commits/${SHA}/statuses?per_page=100" --paginate --slurp; then
-    return 1
-  fi
-  newest_entry="$(jq -r --arg context "$STATUS_CONTEXT" --arg creator "$STATUS_CREATOR" \
+  : >"$pages_file"
+  next_path="repos/${REPOSITORY}/commits/${SHA}/statuses?per_page=100"
+  while [[ -n "$next_path" ]]; do
+    if ! gh_api GET "$next_path"; then
+      return 1
+    fi
+    cat -- "$gh_stdout" >>"$pages_file"
+    printf '\n' >>"$pages_file"
+    # shellcheck disable=SC2311 # gh_header is one awk read; errexit has nothing to stop in it.
+    link_header="$(gh_header link)"
+    next_path=""
+    if [[ "$link_header" == *'rel="next"'* && "$page" -lt 20 ]]; then
+      page=$((page + 1))
+      next_path="repos/${REPOSITORY}/commits/${SHA}/statuses?per_page=100&page=${page}"
+    fi
+  done
+  newest_entry="$(jq -sr --arg context "$STATUS_CONTEXT" --arg creator "$STATUS_CREATOR" \
     --arg runs_prefix "${GITHUB_SERVER_URL:-https://github.com}/${REPOSITORY}/actions/runs/" \
     '[ .[][] | select(.context == $context and (.creator.login // "") == $creator and (.creator.type // "") == "Bot") ] | (max_by(.id) // {})
      | [(.state // ""), (.created_at // ""), ((.target_url // "") | if startswith($runs_prefix) and (ltrimstr($runs_prefix) | test("\\A[0-9]+\\z")) then ltrimstr($runs_prefix) else "" end), (.id // "" | tostring)] | join("|")' \
-    <"$gh_stdout")" || return 1
+    <"$pages_file")" || return 1
 }
 
 carried_writer_started_at=""

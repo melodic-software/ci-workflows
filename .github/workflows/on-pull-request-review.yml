@@ -3,8 +3,6 @@ name: On Pull Request Review
 on:
   pull_request:
     types: [opened, synchronize, ready_for_review, reopened, edited, unlabeled]
-  pull_request_target:
-    types: [opened, synchronize, ready_for_review, reopened, edited, unlabeled]
   workflow_dispatch:
     inputs:
       pr-number:
@@ -46,10 +44,11 @@ jobs:
     name: Resolve Dispatch Head
     needs: [verify-trigger]
     if: >-
-      ${{ !cancelled()
+      ${{ github.event_name == 'workflow_dispatch'
+      && !cancelled()
       && vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-slim
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -73,9 +72,22 @@ jobs:
     name: Review Pull Request
     needs: [verify-trigger, resolve-dispatch-head]
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+      group: ${{ github.workflow }}-${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
-    if: ${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}
+    if: >-
+      ${{ always() && !cancelled() && (needs.resolve-dispatch-head.outputs.proceed == 'true' ||
+      format('{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}:{10}',
+        github.event_name == 'pull_request',
+        vars.AUTOMATION_LANES_ENABLED == 'true',
+        vars.AUTOMATION_LANES_REPO_ENABLED == 'true',
+        github.event.pull_request.head.repo.full_name == github.repository,
+        format('{0}', github.event.pull_request.head.repo.id) == github.repository_id,
+        !github.event.pull_request.draft,
+        !contains(',edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)),
+        !contains(',unlabeled:false,', format(',{0}:{1},', github.event.action, github.event.label.name == 'do-not-merge')),
+        !contains(github.event.pull_request.labels.*.name, 'do-not-merge'),
+        format('{0}:{1}:{2}', github.event.sender.login, github.event.pull_request.user.login, startsWith(github.event.pull_request.head.ref, 'release/')) != 'melodic-release[bot]:melodic-release[bot]:true',
+        github.event.sender.login != 'dependabot[bot]') == 'true:true:true:true:true:true:true:true:true:true:true') }}
     cache-mode: none
     permissions:
       contents: read
@@ -86,8 +98,8 @@ jobs:
     with:
       agent-runner: ubuntu-24.04
       control-runner: ubuntu-24.04
-      pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number }}
-      head-sha: ${{ needs.resolve-dispatch-head.outputs.head-sha }}
+      pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}
+      head-sha: ${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}
       options-json: ${{ format('{{"stage":"{0}","role":"reviews","config-path":"automation.json","broker-url":"{1}","broker-audience":"{2}"}}', inputs.stage || 'all', vars.LANES_BROKER_URL, vars.LANES_BROKER_AUDIENCE) }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}

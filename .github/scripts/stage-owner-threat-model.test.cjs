@@ -340,4 +340,13 @@ test("review context job checks out the base commit the PR targets", () => {
     "$" +
       "{{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
   );
+  const payloadsSrc = fs.readFileSync(
+    path.join(__dirname, "stage-pr-payloads.mjs"),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    payloadsSrc,
+    /--unshallow/u,
+    "stage-pr-payloads.mjs must never unshallow the repository",
+  );
 });

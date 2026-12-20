@@ -23,7 +23,7 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "format('{0}:{1}:{2}:{3}', needs.resolve-unblock.outputs.eligible == 'true', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.structured-output-artifact != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true:true:true'",
+      "format('{0}:{1}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true' && (format('{0}:{1}', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true' || needs.unblock-pr.outputs.outcome == 'success')",
     pushOutputs: {
       "rejected-reason": "rejected-reason",
       "head-sha": "head-sha",
@@ -179,7 +179,7 @@ for (const split of SPLITS) {
   test(`${file} pushes when there is a patch and publishes either way`, () => {
     const { jobs } = loadWorkflow(file);
     assert.equal(
-      jobs[push].if,
+      String(jobs[push].if).replace(/\s+/gu, " ").trim(),
       `\${{ always() && !cancelled() && ${split.pushIf} }}`,
     );
     assert.match(jobs[publish].if, /^\$\{\{ always\(\) && !cancelled\(\)/u);
@@ -267,9 +267,13 @@ test("unblock hands each push result to the comment under its own name", () => {
   assert.equal(outputs["mint-outcome"], `\${{ steps.mint.outcome }}`);
 });
 
-test("unblock resolves threads with the closing job's token and passes them on", () => {
-  const { jobs } = loadWorkflow("unblock-pull-request.yml");
-  const step = jobs["close-threads"].steps.find(
+test("unblock resolves threads with the shared unblock job token and drops concurrency queue: max", () => {
+  const wf = loadWorkflow("unblock-pull-request.yml");
+  assert.equal(wf.concurrency?.queue, undefined);
+  assert.equal(wf.concurrency?.["cancel-in-progress"], false);
+  const { jobs } = wf;
+  assert.equal(jobs["close-threads"], undefined);
+  const step = jobs["push-unblock"].steps.find(
     ({ id }) => id === "resolve-threads",
   );
   assert.equal(step.with.script, "unblock:resolve-threads");

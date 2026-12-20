@@ -214,7 +214,7 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml uses job-level concurrency and delegates trigger gating to resolve-pr-review-trigger", async () => {
+test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and runs resolve-dispatch-head only on workflow_dispatch", async () => {
   const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
@@ -239,6 +239,10 @@ test("on-pull-request-review.yml uses job-level concurrency and delegates trigge
   const reviewJob = reviewWorkflow.jobs?.["review-pull-request"];
   assert.ok(reviewJob);
   assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
+  assert.match(
+    String(reviewJob.concurrency?.group ?? ""),
+    /needs\.resolve-dispatch-head\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
+  );
   assert.equal(
     reviewJob.uses,
     "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
@@ -252,24 +256,33 @@ test("on-pull-request-review.yml uses job-level concurrency and delegates trigge
     "melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main",
   );
   assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
-  assert.ok(reviewWorkflow.on?.pull_request_target?.types?.includes("edited"));
+  assert.equal(reviewWorkflow.on?.pull_request_target, undefined);
   assert.equal(
     reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
     false,
   );
   const resolveJob = reviewWorkflow.jobs?.["resolve-dispatch-head"];
   assert.ok(resolveJob);
+  assert.equal(resolveJob["runs-on"], "ubuntu-slim");
+  assert.match(
+    String(resolveJob.if ?? ""),
+    /github\.event_name == 'workflow_dispatch'/u,
+  );
   assert.equal(
     resolveJob.steps?.[0]?.uses,
     "$/" + ".github/actions/resolve-pr-review-trigger",
   );
   assert.equal(
-    reviewJob.with?.["head-sha"],
-    `\${{ needs.resolve-dispatch-head.outputs.head-sha }}`,
+    reviewJob.with?.["pr-number"],
+    `\${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}`,
   );
   assert.equal(
-    reviewJob.if,
-    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
+    reviewJob.with?.["head-sha"],
+    `\${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+  );
+  assert.match(
+    String(reviewJob.if ?? ""),
+    /always\(\) && !cancelled\(\) && \(needs\.resolve-dispatch-head\.outputs\.proceed == 'true'/u,
   );
 
   const prEdited = (changes) =>
@@ -495,18 +508,24 @@ test("the ci-status job runs the report-ci-status composite from this commit", (
     Number.isInteger(timeoutMinutes),
     "ci-status has no timeout-minutes",
   );
-  const holdSeconds = Number(
-    /"yield-wait-seconds":"(?<seconds>[1-9]\d*)"/u.exec(ciStatusJob)?.groups
-      ?.seconds,
+  assert.doesNotMatch(
+    ciStatusJob,
+    /"yield-wait-seconds"/u,
+    "ci-status must not hold runners with yield-wait-seconds: 420",
   );
   assert.ok(
-    Number.isInteger(holdSeconds),
-    "ci-status has no yield-wait-seconds",
+    ciStatusNeeds.includes("check-managed-files"),
+    "ci-status must wait on check-managed-files",
   );
-  assert.ok(
-    holdSeconds + 240 <= timeoutMinutes * 60,
-    `yield-wait-seconds ${holdSeconds} leaves too little of timeout-minutes ${timeoutMinutes}`,
+  assert.match(
+    ciStatusJob,
+    /needs\.check-managed-files\.result/u,
+    "ci-status results must include check-managed-files",
   );
+  const aggAction = parseWorkflow(ciStatusAction);
+  assert.equal(aggAction.runs.steps.length, 2);
+  assert.equal(aggAction.runs.steps[0].env.RERUN_SIBLINGS_DEFER, "true");
+  assert.equal(aggAction.runs.steps[1].env.RERUN_SIBLINGS_ONLY, "true");
 });
 
 test("the report-ci-status composite runs the contract, then the draft policy, then the aggregation", () => {
