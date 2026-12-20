@@ -19,8 +19,8 @@ export interface FunctionParamsFinding {
   readonly message: string;
 }
 
-const OPEN_BRACKETS = new Set(["(", "[", "{", "<"]);
-const CLOSE_BRACKETS = new Set([")", "]", "}", ">"]);
+const OPEN_NEST = new Set(["(", "[", "{"]);
+const CLOSE_NEST = new Set([")", "]", "}"]);
 
 function stepQuotedText(
   text: string,
@@ -43,7 +43,7 @@ function stepQuotedText(
 function stepParamTokenChar(
   trimmed: string,
   index: number,
-  state: { depth: number; current: string },
+  state: { nestDepth: number; angleDepth: number; current: string },
   parts: string[],
 ): number {
   const ch = trimmed[index] ?? "";
@@ -52,9 +52,16 @@ function stepParamTokenChar(
     state.current += lit.chunk;
     return lit.endIndex;
   }
-  if (OPEN_BRACKETS.has(ch)) state.depth += 1;
-  else if (CLOSE_BRACKETS.has(ch)) state.depth = Math.max(0, state.depth - 1);
-  else if (ch === "," && state.depth === 0) {
+  if (ch === "=" && trimmed[index + 1] === ">") {
+    state.current += "=>";
+    return index + 1;
+  }
+  if (OPEN_NEST.has(ch)) state.nestDepth += 1;
+  else if (CLOSE_NEST.has(ch))
+    state.nestDepth = Math.max(0, state.nestDepth - 1);
+  else if (ch === "<") state.angleDepth += 1;
+  else if (ch === ">" && state.angleDepth > 0) state.angleDepth -= 1;
+  else if (ch === "," && state.nestDepth === 0 && state.angleDepth === 0) {
     if (state.current.trim() !== "") parts.push(state.current.trim());
     state.current = "";
     return index;
@@ -65,7 +72,7 @@ function stepParamTokenChar(
 
 function splitTopLevelParams(trimmed: string): string[] {
   const parts: string[] = [];
-  const state = { depth: 0, current: "" };
+  const state = { nestDepth: 0, angleDepth: 0, current: "" };
   for (let i = 0; i < trimmed.length; i += 1) {
     i = stepParamTokenChar(trimmed, i, state, parts);
   }

@@ -205,6 +205,68 @@ function strictestMode(modes) {
 }
 
 /**
+ * Resolve explicit file filter paths relative to `rootDir` (null when unset).
+ * @param {string} rootDir
+ * @param {readonly string[] | undefined} explicitFiles
+ * @returns {string[] | null}
+ */
+function resolveExplicitFiles(rootDir, explicitFiles) {
+  if (!explicitFiles || explicitFiles.length === 0) return null;
+  const resolved = [];
+  for (const raw of explicitFiles) {
+    const abs = path.resolve(rootDir, raw);
+    const rel = path.relative(rootDir, abs).replaceAll("\\", "/");
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) {
+      throw new Error(`--files path escapes rootDir: ${raw}`);
+    }
+    resolved.push(rel);
+  }
+  return [...new Set(resolved)];
+}
+
+/**
+ * List changed tracked files against `HEAD` for fast local iteration.
+ * @param {string} rootDir
+ * @returns {string[]}
+ */
+function listChangedTrackedFiles(rootDir) {
+  const out = execFileSync("git", ["diff", "--name-only", "-z", "HEAD"], {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  return out
+    .toString("utf8")
+    .split("\0")
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.replaceAll("\\", "/"));
+}
+
+/**
+ * Parse optional CLI flags (`--files <p...>`, `--changed`) when invoked directly.
+ * @param {readonly string[]} argv
+ * @returns {{ readonly files: string[]; readonly changed: boolean }}
+ */
+function parseCliArgs(argv) {
+  const files = [];
+  let changed = false;
+  let collectingFiles = false;
+  for (const arg of argv) {
+    if (arg === "--changed") {
+      changed = true;
+      collectingFiles = false;
+    } else if (arg === "--files") {
+      collectingFiles = true;
+    } else if (arg.startsWith("--")) {
+      throw new Error(`Unknown check-policy-ratchets flag: ${arg}`);
+    } else if (collectingFiles) {
+      files.push(arg);
+    }
+  }
+  return { files, changed };
+}
+
+/**
  * Run policy ratchets against `rootDir`.
  * @param {{
  *   readonly rootDir?: string;
@@ -212,6 +274,8 @@ function strictestMode(modes) {
  *   readonly mode?: "auto" | "enforcing" | "advisory";
  *   readonly baseRef?: string;
  *   readonly mutationReportPath?: string;
+ *   readonly files?: readonly string[];
+ *   readonly changedOnly?: boolean;
  * }} [options]
  */
 export function runPolicyRatchets(options = {}) {
@@ -226,7 +290,12 @@ export function runPolicyRatchets(options = {}) {
     ? loadWorkingTreeConfig(rootDir, options.configPath)
     : null;
 
-  const trackedFiles = listTrackedFiles(rootDir);
+  const explicitFiles = resolveExplicitFiles(rootDir, options.files);
+  const trackedFiles =
+    explicitFiles ??
+    (options.changedOnly
+      ? listChangedTrackedFiles(rootDir)
+      : listTrackedFiles(rootDir));
   const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
   const files = collectPolicyScanFiles(rootDir, trackedFiles);
   const diffBaseRef = resolvedBaseRef
@@ -303,6 +372,7 @@ if (
   const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
   const mode =
     rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
+  const cli = parseCliArgs(process.argv.slice(2));
   let result;
   try {
     result = runPolicyRatchets({
@@ -311,6 +381,8 @@ if (
       mode,
       baseRef: process.env.BASE_REF || "",
       mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
+      ...(cli.files.length > 0 ? { files: cli.files } : {}),
+      ...(cli.changed ? { changedOnly: true } : {}),
     });
   } catch (error) {
     if (process.env.GITHUB_OUTPUT) {
