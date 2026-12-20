@@ -14,6 +14,7 @@ const { runQueue } = require(
 );
 
 const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
 const BRANCH = "dependabot/github_actions/actions/setup-dotnet-6.1.0";
 const COMMIT_MESSAGE = `build: bump actions/setup-dotnet from 6.0.0 to 6.1.0
 
@@ -37,7 +38,7 @@ const POLICY = JSON.stringify({
   },
 });
 
-async function runStaleRefreshCase(behindBy) {
+async function runStaleRefreshCase({ behindBy, existingComments = [] }) {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-refresh-"));
   const scPath = path.join(workspace, SOURCE_CONTROL_PATH);
   fs.mkdirSync(path.dirname(scPath), { recursive: true });
@@ -45,15 +46,16 @@ async function runStaleRefreshCase(behindBy) {
     scPath,
     "standards_repository: melodic-software/standards\n",
   );
-  const branchUpdates = [];
+  const commentsPosted = [];
   const github = {
     rest: {
       pulls: { list: Symbol("list"), listCommits: Symbol("listCommits") },
       checks: { listForRef: Symbol("listForRef") },
+      issues: { listComments: Symbol("listComments") },
       repos: {
         compareCommitsWithBasehead: async ({ basehead }) => {
           assert.equal(basehead, `main...${HEAD}`);
-          return { data: { behind_by: behindBy } };
+          return { data: { behind_by: behindBy, base_commit: { sha: BASE } } };
         },
       },
     },
@@ -88,14 +90,17 @@ async function runStaleRefreshCase(behindBy) {
       if (route === github.rest.checks.listForRef) {
         return [{ id: 3, status: "completed", conclusion: "failure" }];
       }
+      if (route === github.rest.issues.listComments) {
+        return existingComments;
+      }
       throw new Error("unexpected read");
     },
   };
   const app = {
     rest: {
-      pulls: {
-        updateBranch: async (params) => {
-          branchUpdates.push(params);
+      issues: {
+        createComment: async (params) => {
+          commentsPosted.push(params);
           return {};
         },
       },
@@ -116,17 +121,28 @@ async function runStaleRefreshCase(behindBy) {
     },
   });
   fs.rmSync(workspace, { recursive: true, force: true });
-  return { counts, branchUpdates };
+  return { counts, commentsPosted };
 }
 
-test("stale failed Dependabot PRs behind main are refreshed once, while up-to-date failed PRs are not", async () => {
-  const refreshed = await runStaleRefreshCase(2);
+test("stale failed Dependabot PRs request a Dependabot-native rebase once per (head, base) pair", async () => {
+  const refreshed = await runStaleRefreshCase({ behindBy: 2 });
   assert.deepEqual(refreshed.counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.equal(refreshed.branchUpdates.length, 1);
-  assert.equal(refreshed.branchUpdates[0].pull_number, 7);
-  assert.equal(refreshed.branchUpdates[0].expected_head_sha, HEAD);
+  assert.equal(refreshed.commentsPosted.length, 1);
+  assert.equal(refreshed.commentsPosted[0].issue_number, 7);
+  assert.match(refreshed.commentsPosted[0].body, /^@dependabot rebase/u);
+  assert.match(
+    refreshed.commentsPosted[0].body,
+    new RegExp(`head=${HEAD} base=${BASE}`, "u"),
+  );
 
-  const upToDate = await runStaleRefreshCase(0);
+  const deduped = await runStaleRefreshCase({
+    behindBy: 2,
+    existingComments: [{ body: refreshed.commentsPosted[0].body }],
+  });
+  assert.deepEqual(deduped.counts, { queued: 0, skipped: 1, failed: 0 });
+  assert.equal(deduped.commentsPosted.length, 0);
+
+  const upToDate = await runStaleRefreshCase({ behindBy: 0 });
   assert.deepEqual(upToDate.counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.equal(upToDate.branchUpdates.length, 0);
+  assert.equal(upToDate.commentsPosted.length, 0);
 });

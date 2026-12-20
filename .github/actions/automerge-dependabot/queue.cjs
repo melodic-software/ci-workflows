@@ -77,7 +77,9 @@ const isApp = (login, appSlug) =>
 async function tryRefreshStaleFailedPr({ github, app, repo, core, pr }) {
   if (
     typeof github?.rest?.repos?.compareCommitsWithBasehead !== "function" ||
-    typeof app?.rest?.pulls?.updateBranch !== "function" ||
+    !github?.rest?.issues?.listComments ||
+    typeof github?.paginate !== "function" ||
+    typeof app?.rest?.issues?.createComment !== "function" ||
     !pr.base?.ref
   ) {
     return false;
@@ -87,19 +89,33 @@ async function tryRefreshStaleFailedPr({ github, app, repo, core, pr }) {
       ...repo,
       basehead: `${pr.base.ref}...${pr.head.sha}`,
     });
-    if (!(cmp?.behind_by > 0)) return false;
-    await app.rest.pulls.updateBranch({
+    const baseSha = String(cmp?.base_commit?.sha ?? "");
+    if (!(cmp?.behind_by > 0) || !baseSha) return false;
+    const marker = `<!-- automerge-dependabot-rebase: head=${pr.head.sha} base=${baseSha} -->`;
+    const comments = await github.paginate(github.rest.issues.listComments, {
       ...repo,
-      pull_number: pr.number,
-      expected_head_sha: pr.head.sha,
+      issue_number: pr.number,
+      per_page: 100,
+    });
+    if (
+      comments.some(
+        (c) => typeof c?.body === "string" && c.body.includes(marker),
+      )
+    ) {
+      return false;
+    }
+    await app.rest.issues.createComment({
+      ...repo,
+      issue_number: pr.number,
+      body: `@dependabot rebase\n\n${marker}`,
     });
     core.info(
-      `Refreshed stale failed #${pr.number} (${cmp.behind_by} commit(s) behind ${pr.base.ref}).`,
+      `Requested Dependabot rebase on stale failed #${pr.number} (${cmp.behind_by} commit(s) behind ${pr.base.ref} at ${baseSha.slice(0, 7)}).`,
     );
     return true;
   } catch (error) {
     core.warning(
-      `Could not refresh stale failed #${pr.number}: ${error.message}`,
+      `Could not request Dependabot rebase for stale failed #${pr.number}: ${error.message}`,
     );
     return false;
   }
