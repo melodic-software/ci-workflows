@@ -1,0 +1,30 @@
+name: Maintenance Scan CodeQL Caller
+
+on:
+  schedule:
+    - cron: '15 7 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force CodeQL analysis even if main is unchanged within the freshness window.
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  maintenance-scan-codeql:
+    name: Maintenance Scan CodeQL
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: $/.github/workflows/maintenance-scan-codeql.yml
+    with:
+      runner: ubuntu-24.04
+      languages: '["actions","javascript-typescript","python"]'
+      force: ${{ inputs.force || false }}

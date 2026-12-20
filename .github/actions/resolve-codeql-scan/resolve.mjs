@@ -1,0 +1,397 @@
+import { appendFileSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+
+export const ALLOWED_LANGUAGES = Object.freeze([
+  "actions",
+  "csharp",
+  "go",
+  "javascript-typescript",
+  "python",
+]);
+
+const ALLOWED_LANGUAGE_SET = new Set(ALLOWED_LANGUAGES);
+const AUTOBUILD_LANGUAGES = new Set(["go"]);
+const REPOSITORY_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+const CATEGORY_LANGUAGE_RE = /(?:^|\/)language:([a-z0-9-]+)(?:$|\/)/iu;
+const MS_PER_DAY = 86_400_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
+
+const DEFAULT_MIN_RATE_LIMIT_REMAINING = 400;
+
+const KNOWN_RATE_LIMIT_RESOURCES = new Map([
+  ["core", "core"],
+  ["search", "search"],
+  ["graphql", "graphql"],
+  ["integration_manifest", "integration_manifest"],
+  ["source_import", "source_import"],
+  ["code_scanning_upload", "code_scanning_upload"],
+  ["code_scanning_autofix", "code_scanning_autofix"],
+  ["actions_runner_registration", "actions_runner_registration"],
+  ["scim", "scim"],
+  ["dependency_snapshots", "dependency_snapshots"],
+  ["dependency_sbom", "dependency_sbom"],
+  ["audit_log", "audit_log"],
+  ["audit_log_streaming", "audit_log_streaming"],
+  ["code_search", "code_search"],
+]);
+
+export function parseLanguages(raw) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(raw ?? ""));
+  } catch (error) {
+    throw new Error(
+      `languages must be a valid JSON array: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new Error("languages must be a non-empty JSON array");
+  }
+  const unique = [];
+  const seen = new Set();
+  for (const entry of parsed) {
+    if (typeof entry !== "string" || !ALLOWED_LANGUAGE_SET.has(entry)) {
+      throw new Error(
+        `unsupported CodeQL language ${JSON.stringify(entry)}; allowed: ${ALLOWED_LANGUAGES.join(", ")}`,
+      );
+    }
+    if (!seen.has(entry)) {
+      seen.add(entry);
+      unique.push(entry);
+    }
+  }
+  return unique;
+}
+
+export function buildMatrix(languages) {
+  return {
+    include: languages.map((language) => ({
+      language,
+      build_mode: AUTOBUILD_LANGUAGES.has(language) ? "autobuild" : "none",
+    })),
+  };
+}
+
+export function extractAnalysisLanguage(analysis) {
+  const category = String(analysis?.category ?? "").trim();
+  if (!category) return null;
+  const match = CATEGORY_LANGUAGE_RE.exec(category);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function readHeader(headers, name) {
+  if (!headers) return "";
+  if (typeof headers.get === "function") {
+    return String(headers.get(name) ?? "").trim();
+  }
+  const lower = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === lower) {
+      return String(value ?? "").trim();
+    }
+  }
+  return "";
+}
+
+function parseNumericHeader(headers, name) {
+  const raw = readHeader(headers, name);
+  if (!/^\d+$/u.test(raw)) return null;
+  return Number.parseInt(raw, 10);
+}
+
+function formatNumericHeader(headers, name) {
+  const parsed = parseNumericHeader(headers, name);
+  return parsed !== null && Number.isSafeInteger(parsed) && parsed >= 0
+    ? String(parsed)
+    : "na";
+}
+
+function formatResourceHeader(headers) {
+  const raw = readHeader(headers, "x-ratelimit-resource");
+  return KNOWN_RATE_LIMIT_RESOURCES.get(raw) ?? "na";
+}
+
+export function recordApiBudgetReading({
+  dir,
+  tokenName,
+  status,
+  headers,
+  route = ANALYSES_ROUTE,
+}) {
+  if (!dir || !/^[a-z][a-z0-9-]{0,39}$/u.test(tokenName ?? "")) return;
+  const parsedStatus = Number.parseInt(String(status), 10);
+  const safeStatus =
+    Number.isSafeInteger(parsedStatus) && parsedStatus >= 0
+      ? String(parsedStatus)
+      : "0";
+  const fields = [
+    safeStatus,
+    formatNumericHeader(headers, "x-ratelimit-limit"),
+    formatNumericHeader(headers, "x-ratelimit-remaining"),
+    formatNumericHeader(headers, "x-ratelimit-used"),
+    formatNumericHeader(headers, "x-ratelimit-reset"),
+    formatResourceHeader(headers),
+    route,
+  ];
+  try {
+    mkdirSync(path.join(dir, "api-budget"), { recursive: true });
+    appendFileSync(
+      path.join(dir, "api-budget", tokenName),
+      `${fields.join(" ")}\n`,
+      "utf8",
+    );
+  } catch {}
+}
+
+function parseNonNegativeInt(raw, label, fallback) {
+  const text = String(raw ?? "").trim();
+  if (text === "") return fallback;
+  if (!/^\d+$/u.test(text)) {
+    throw new Error(
+      `${label} must be a non-negative integer, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return Number.parseInt(text, 10);
+}
+
+function parsePositiveNumber(raw, label, fallback) {
+  const text = String(raw ?? "").trim();
+  if (text === "") return fallback;
+  const value = Number(text);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new Error(
+      `${label} must be a positive number, got ${JSON.stringify(raw)}`,
+    );
+  }
+  return value;
+}
+
+function latestAnalysesByLanguage(analyses) {
+  const latest = new Map();
+  for (const analysis of analyses) {
+    const language = extractAnalysisLanguage(analysis);
+    if (!language) continue;
+    const createdAtMs = Date.parse(String(analysis?.created_at ?? ""));
+    if (!Number.isFinite(createdAtMs)) continue;
+    const prior = latest.get(language);
+    if (!prior || createdAtMs > prior.createdAtMs) {
+      latest.set(language, {
+        commitSha: String(analysis?.commit_sha ?? ""),
+        createdAtMs,
+      });
+    }
+  }
+  return latest;
+}
+
+function evaluateAnalyses({ languages, analyses, headSha, maxAgeMs, nowMs }) {
+  if (analyses.length === 0) {
+    return { shouldRun: true, skipReason: "no-prior-analysis" };
+  }
+  const latest = latestAnalysesByLanguage(analyses);
+  let hasMissingLanguage = false;
+  let hasNewCommits = false;
+  let hasStaleAnalysis = false;
+
+  for (const language of languages) {
+    const entry = latest.get(language);
+    if (!entry) {
+      hasMissingLanguage = true;
+      continue;
+    }
+    if (entry.commitSha !== headSha) {
+      hasNewCommits = true;
+      continue;
+    }
+    if (nowMs - entry.createdAtMs >= maxAgeMs) {
+      hasStaleAnalysis = true;
+    }
+  }
+
+  if (hasMissingLanguage) {
+    return { shouldRun: true, skipReason: "missing-language" };
+  }
+  if (hasNewCommits) {
+    return { shouldRun: true, skipReason: "new-commits" };
+  }
+  if (hasStaleAnalysis) {
+    return { shouldRun: true, skipReason: "stale-analysis" };
+  }
+  return {
+    shouldRun: false,
+    skipReason: "unchanged-within-freshness-window",
+  };
+}
+
+export async function resolveCodeqlScan(options) {
+  const {
+    token,
+    repository,
+    headSha,
+    languages: rawLanguages,
+    minRateLimitRemaining: rawMinRemaining = String(
+      DEFAULT_MIN_RATE_LIMIT_REMAINING,
+    ),
+    maxAgeDays: rawMaxAgeDays = "7",
+    force: rawForce = "false",
+    apiBaseUrl = "https://api.github.com",
+    fetchImpl = fetch,
+    now = () => Date.now(),
+    budgetDir = "",
+    budgetTokenName = "github-token",
+  } = options;
+
+  if (!REPOSITORY_RE.test(String(repository ?? ""))) {
+    throw new Error("repository must be in owner/name form");
+  }
+  const normalizedHeadSha = String(headSha ?? "").trim();
+  if (!normalizedHeadSha) {
+    throw new Error("head-sha is required");
+  }
+  const languages = parseLanguages(rawLanguages);
+  const minRemaining = parseNonNegativeInt(
+    rawMinRemaining,
+    "min-rate-limit-remaining",
+    DEFAULT_MIN_RATE_LIMIT_REMAINING,
+  );
+  const maxAgeDays = parsePositiveNumber(rawMaxAgeDays, "max-age-days", 7);
+  const force =
+    String(rawForce ?? "")
+      .trim()
+      .toLowerCase() === "true";
+  const matrix = buildMatrix(languages);
+
+  if (force) {
+    return {
+      shouldRun: true,
+      skipReason: "forced",
+      matrix,
+      rateLimitRemaining: null,
+    };
+  }
+
+  if (!String(token ?? "").trim()) {
+    throw new Error("token is required");
+  }
+
+  let baseUrl = String(apiBaseUrl);
+  while (baseUrl.endsWith("/")) {
+    baseUrl = baseUrl.slice(0, -1);
+  }
+  const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/main&per_page=100`;
+  const response = await fetchImpl(url, {
+    method: "GET",
+    headers: {
+      Accept: "application/vnd.github+json",
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+
+  recordApiBudgetReading({
+    dir: budgetDir,
+    tokenName: budgetTokenName,
+    status: response.status,
+    headers: response.headers,
+  });
+
+  const rateLimitLimit = parseNumericHeader(
+    response.headers,
+    "x-ratelimit-limit",
+  );
+  const rateLimitRemaining = parseNumericHeader(
+    response.headers,
+    "x-ratelimit-remaining",
+  );
+  const effectiveFloor =
+    rateLimitLimit !== null && rateLimitLimit > 0
+      ? Math.min(minRemaining, Math.floor(rateLimitLimit * 0.5))
+      : minRemaining;
+  if (rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor) {
+    return {
+      shouldRun: false,
+      skipReason: "rate-limit-budget",
+      matrix,
+      rateLimitRemaining,
+    };
+  }
+
+  if (response.status === 404) {
+    return {
+      shouldRun: true,
+      skipReason: "no-prior-analysis",
+      matrix,
+      rateLimitRemaining,
+    };
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `GET /repos/${repository}/code-scanning/analyses failed with HTTP ${response.status}`,
+    );
+  }
+
+  const payload = await response.json();
+  if (!Array.isArray(payload)) {
+    throw new Error("code-scanning analyses response must be a JSON array");
+  }
+
+  const decision = evaluateAnalyses({
+    languages,
+    analyses: payload,
+    headSha: normalizedHeadSha,
+    maxAgeMs: maxAgeDays * MS_PER_DAY,
+    nowMs: now(),
+  });
+
+  return {
+    shouldRun: decision.shouldRun,
+    skipReason: decision.skipReason,
+    matrix,
+    rateLimitRemaining,
+  };
+}
+
+export async function main(env = process.env) {
+  const result = await resolveCodeqlScan({
+    token: env.GITHUB_TOKEN,
+    repository: env.REPOSITORY,
+    headSha: env.HEAD_SHA,
+    languages: env.LANGUAGES,
+    minRateLimitRemaining: env.MIN_RATE_LIMIT_REMAINING,
+    maxAgeDays: env.MAX_AGE_DAYS,
+    force: env.FORCE,
+    apiBaseUrl: env.GITHUB_API_URL || "https://api.github.com",
+    budgetDir: env.RUNNER_TEMP || "",
+    budgetTokenName: env.API_BUDGET_TOKEN || "github-token",
+  });
+
+  const matrixJson = JSON.stringify(result.matrix);
+  const shouldRun = result.shouldRun ? "true" : "false";
+  if (env.GITHUB_OUTPUT) {
+    appendFileSync(
+      env.GITHUB_OUTPUT,
+      `should-run=${shouldRun}\nskip-reason=${result.skipReason}\nmatrix=${matrixJson}\n`,
+      "utf8",
+    );
+  }
+  const summaryLine = `resolve-codeql-scan: should-run=${shouldRun} skip-reason=${result.skipReason} remaining=${result.rateLimitRemaining ?? "na"} languages=${result.matrix.include.map((item) => item.language).join(",")}`;
+  console.log(summaryLine);
+  if (env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(env.GITHUB_STEP_SUMMARY, `${summaryLine}\n`, "utf8");
+  }
+  return result;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((error) => {
+    console.log(
+      `::error::${error instanceof Error ? error.message : String(error)}`,
+    );
+    process.exitCode = 1;
+  });
+}
