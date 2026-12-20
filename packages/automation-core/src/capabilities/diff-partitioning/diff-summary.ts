@@ -6,12 +6,12 @@
 import { BYTES_PER_KB } from "#shared/kernel/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
 
-import type { DiffRiskTier } from "./diff-classify.ts";
 import type {
   ClassifiedDiffFile,
   DedupedSummary,
   DiffCoverageMode,
   DiffPiece,
+  DiffRiskTier,
   FinalizedPartition,
   FinalizePartitionParams,
   PackedPartition,

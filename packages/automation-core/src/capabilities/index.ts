@@ -2,8 +2,11 @@ export * from "./architecture-scanning/index.ts";
 export * from "./code-simplification/index.ts";
 export * from "./code-tidying/index.ts";
 export {
+  type CombinedDiffFile,
   classifyDiffFile,
   combineDiffNumstat,
+  deduplicateSyncedPluginCopies,
+  extractGeneratedBannerSource,
   MAX_PARTITIONS,
   PARTITION_MAX_BYTES,
   PARTITION_MAX_FILES,
@@ -17,6 +20,7 @@ export {
   TIER1_MAX_FILES,
   TIER2_MAX_BYTES,
   TIER2_MAX_FILES,
+  verifyBannerOnlyCopyPair,
 } from "./diff-partitioning/index.ts";
 export * from "./exploration/index.ts";
 export * from "./mutation-testing/index.ts";

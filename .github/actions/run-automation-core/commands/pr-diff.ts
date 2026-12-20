@@ -16,6 +16,7 @@ import {
   splitUnifiedDiffByFile,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface DiffPartitionEntry {
@@ -176,9 +177,17 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     ),
   });
 
+  const verifiedCopyMap = buildVerifiedBannerCopyMap({
+    files: merged,
+    patchesByPath,
+    cwd: ctx.workspaceDir,
+    explicitMap: payload.verifiedCopyMap,
+  });
+
   const plan = partitionPrDiff({
     files: merged,
     patchesByPath,
+    verifiedCopyMap,
     prNumber,
     headSha,
     baseRef,
