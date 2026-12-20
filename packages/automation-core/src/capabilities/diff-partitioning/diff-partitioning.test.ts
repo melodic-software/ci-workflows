@@ -9,6 +9,7 @@ import {
   parseGitDiffNumstat,
   parseGitDiffRaw,
   partitionPrDiff,
+  selectPathsForPatchFetch,
   splitPatchIntoLineBoundedChunks,
   splitUnifiedDiffByFile,
 } from "./index.ts";
@@ -107,4 +108,73 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
 
   const byFile = splitUnifiedDiffByFile(patches35["src/mod0.ts"] ?? "");
   assert.equal(byFile.size, 1);
+});
+
+test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical synced copies before >300 cutoff while keeping diverged copies reviewable", () => {
+  const oldOid = "1111111111111111111111111111111111111111";
+  const newOid = "2222222222222222222222222222222222222222";
+  const divergedOldOid = "3333333333333333333333333333333333333333";
+  const divergedNewOid = "4444444444444444444444444444444444444444";
+  const hunk = "@@ -1,2 +1,2 @@\n-export const v = 1;\n+export const v = 2;\n";
+  const patchFor = (filePath: string) =>
+    `diff --git a/${filePath} b/${filePath}\n--- a/${filePath}\n+++ b/${filePath}\n${hunk}`;
+
+  const syncedPaths = Array.from(
+    { length: 340 },
+    (_, i) => `plugins/p${i}/lib/shared.mjs`,
+  );
+  const rawRecords = [
+    `:100644 100644 ${oldOid} ${newOid} M\0lib/shared.mjs`,
+    ...syncedPaths.map((p) => `:100644 100644 ${oldOid} ${newOid} M\0${p}`),
+    `:100644 100644 ${divergedOldOid} ${divergedNewOid} M\0plugins/diverged-context/lib/shared.mjs`,
+    `:100644 100755 ${oldOid} ${newOid} M\0plugins/mode-changed/lib/shared.mjs`,
+    `:100644 100644 ${oldOid} ${newOid} M\0plugins/orphan/lib/only-plugin.mjs`,
+    "",
+  ].join("\0");
+  const numstatRecords = [
+    "1\t1\tlib/shared.mjs",
+    ...syncedPaths.map((p) => `1\t1\t${p}`),
+    "1\t1\tplugins/diverged-context/lib/shared.mjs",
+    "1\t1\tplugins/mode-changed/lib/shared.mjs",
+    "1\t1\tplugins/orphan/lib/only-plugin.mjs",
+    "",
+  ].join("\0");
+
+  const combined = combineDiffNumstat(
+    parseGitDiffRaw(rawRecords),
+    parseGitDiffNumstat(numstatRecords),
+  );
+  const selection = selectPathsForPatchFetch(combined);
+  assert.equal(selection.preclassifiedTier3, false);
+  assert.deepEqual([...selection.pathsToFetch].sort(), [
+    "lib/shared.mjs",
+    "plugins/diverged-context/lib/shared.mjs",
+    "plugins/mode-changed/lib/shared.mjs",
+    "plugins/orphan/lib/only-plugin.mjs",
+  ]);
+
+  const patchesByPath = Object.fromEntries(
+    selection.pathsToFetch.map((p) => [p, patchFor(p)]),
+  );
+  const result = partitionPrDiff({
+    files: combined,
+    patchesByPath,
+    requireFullPatches: true,
+  });
+  assert.equal(result.tier, 1);
+  assert.equal(result.coverageMode, "full");
+  assert.equal(result.summary.totalFiles, 344);
+  assert.equal(result.summary.reviewableFiles, 4);
+  assert.equal(result.dedupedSummary.copies_unchanged.length, 340);
+  assert.equal(
+    result.dedupedSummary.copies_unchanged[0]?.old_filename,
+    "lib/shared.mjs",
+  );
+  const reviewed = result.partitions[0]?.manifest.required_files_reviewed ?? [];
+  assert.deepEqual([...reviewed].sort(), [
+    "lib/shared.mjs",
+    "plugins/diverged-context/lib/shared.mjs",
+    "plugins/mode-changed/lib/shared.mjs",
+    "plugins/orphan/lib/only-plugin.mjs",
+  ]);
 });

@@ -23,6 +23,8 @@ export interface DiffFileInput {
   readonly status?: string | undefined;
   readonly oldMode?: string | undefined;
   readonly newMode?: string | undefined;
+  readonly oldBlob?: string | undefined;
+  readonly newBlob?: string | undefined;
   readonly additions?: number | undefined;
   readonly deletions?: number | undefined;
   readonly changes?: number | undefined;
@@ -42,6 +44,8 @@ export interface CombinedDiffFile {
   readonly status: string;
   readonly oldMode: string;
   readonly newMode: string;
+  readonly oldBlob: string;
+  readonly newBlob: string;
   readonly additions: number;
   readonly deletions: number;
   readonly changes: number;
@@ -132,6 +136,8 @@ function combineRawRecord(
     status: r.status || "M",
     oldMode: r.oldMode || "",
     newMode: r.newMode || "",
+    oldBlob: r.oldBlob || "",
+    newBlob: r.newBlob || "",
     additions,
     deletions,
     changes: additions + deletions,
@@ -147,6 +153,8 @@ function fromStandaloneNumstat(ns: GitNumstatEntry): CombinedDiffFile {
     status: ns.oldPath ? "R100" : "M",
     oldMode: "",
     newMode: "",
+    oldBlob: "",
+    newBlob: "",
     additions: ns.additions,
     deletions: ns.deletions,
     changes: ns.additions + ns.deletions,
@@ -178,15 +186,82 @@ export function combineDiffNumstat(
   return Object.freeze([...combined.values()]);
 }
 
+const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
+const GIT_BLOB_OID_RE = /^[0-9a-f]{7,64}$/u;
+const ZERO_BLOB_OID_RE = /^0+$/u;
+
+function hasVerifiableBlobPair(
+  oldBlob: string | undefined,
+  newBlob: string | undefined,
+): boolean {
+  if (!oldBlob || !newBlob) return false;
+  if (!GIT_BLOB_OID_RE.test(oldBlob) || !GIT_BLOB_OID_RE.test(newBlob)) {
+    return false;
+  }
+  return !ZERO_BLOB_OID_RE.test(oldBlob) || !ZERO_BLOB_OID_RE.test(newBlob);
+}
+
+/**
+ * Mark `plugins/<plugin>/<canonicalPath>` entries whose pre- and post-change
+ * Git blob OIDs and file metadata match `<canonicalPath>` in the same PR as
+ * `copy_unchanged`. Shared by `selectPathsForPatchFetch` and `partitionPrDiff`
+ * so patch selection and partitioning stay in lockstep.
+ */
+export function deduplicateSyncedPluginCopies<
+  T extends DiffFileInput & { readonly category: DiffFileCategory },
+>(entries: readonly T[]): readonly T[] {
+  const canonicalByPath = new Map<string, T>();
+  for (const entry of entries) {
+    if (
+      entry.category === "reviewable" &&
+      hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
+    ) {
+      canonicalByPath.set(entry.filename, entry);
+    }
+  }
+  if (canonicalByPath.size === 0) return entries;
+
+  return Object.freeze(
+    entries.map((entry) => {
+      if (
+        entry.category !== "reviewable" ||
+        !hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
+      ) {
+        return entry;
+      }
+      const match = PLUGIN_SHARED_COPY_RE.exec(entry.filename);
+      if (!match?.[1]) return entry;
+      const canonical = canonicalByPath.get(match[1]);
+      if (!canonical) return entry;
+      const sameIdentity =
+        entry.oldBlob === canonical.oldBlob &&
+        entry.newBlob === canonical.newBlob &&
+        (entry.status ?? "M") === (canonical.status ?? "M") &&
+        (entry.oldMode ?? "") === (canonical.oldMode ?? "") &&
+        (entry.newMode ?? "") === (canonical.newMode ?? "") &&
+        (entry.additions ?? 0) === (canonical.additions ?? 0) &&
+        (entry.deletions ?? 0) === (canonical.deletions ?? 0);
+      if (!sameIdentity) return entry;
+      return Object.freeze({
+        ...entry,
+        category: "copy_unchanged" as const,
+        oldFilename: canonical.filename,
+      });
+    }),
+  );
+}
+
 /** Choose which paths need `git diff` patch extraction before partitioning. */
 export function selectPathsForPatchFetch(entries: readonly DiffFileInput[]): {
   readonly pathsToFetch: readonly string[];
   readonly preclassifiedTier3: boolean;
 } {
-  const classified = entries.map((f) => ({
-    ...f,
-    ...classifyDiffFile(f),
-  }));
+  const classified = deduplicateSyncedPluginCopies(
+    entries.map((f) => ({
+      ...f,
+      ...classifyDiffFile(f),
+    })),
+  );
   const reviewable = classified.filter((f) => f.category === "reviewable");
   const preclassifiedTier3 = reviewable.length > TIER2_MAX_FILES_FOR_FETCH;
   if (!preclassifiedTier3) {

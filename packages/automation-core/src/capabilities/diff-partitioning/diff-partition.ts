@@ -7,7 +7,11 @@
 import { BYTES_PER_KB } from "#shared/kernel/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
 
-import { classifyDiffFile, type DiffFileInput } from "./diff-classify.ts";
+import {
+  classifyDiffFile,
+  type DiffFileInput,
+  deduplicateSyncedPluginCopies,
+} from "./diff-classify.ts";
 import {
   type ClassifiedDiffFile,
   type DedupedSummary,
@@ -83,7 +87,13 @@ function collectClassifiedFiles(
       ? (patchesByPath.get(p) ?? "")
       : ((patchesByPath as Readonly<Record<string, string>>)[p] ?? "");
 
-  const deduped = new Map<string, ClassifiedDiffFile>();
+  const deduped = new Map<
+    string,
+    ClassifiedDiffFile & {
+      readonly oldBlob?: string | undefined;
+      readonly newBlob?: string | undefined;
+    }
+  >();
   for (const raw of files) {
     if (!raw?.filename || deduped.has(raw.filename)) continue;
     const classified = classifyDiffFile(raw);
@@ -96,6 +106,8 @@ function collectClassifiedFiles(
       status: String(raw.status ?? "M"),
       oldMode: raw.oldMode ?? "",
       newMode: raw.newMode ?? "",
+      oldBlob: raw.oldBlob,
+      newBlob: raw.newBlob,
       additions,
       deletions,
       changes: raw.changes ?? additions + deletions,
@@ -106,7 +118,7 @@ function collectClassifiedFiles(
       patchBytes: patchText ? utf8ByteLength(patchText) : 0,
     });
   }
-  return Object.freeze([...deduped.values()]);
+  return deduplicateSyncedPluginCopies(Object.freeze([...deduped.values()]));
 }
 
 function buildDedupedSummary(
