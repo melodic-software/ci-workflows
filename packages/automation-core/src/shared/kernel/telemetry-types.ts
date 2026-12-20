@@ -149,10 +149,93 @@ export interface LifecycleEvent {
   readonly repository: string;
   readonly stage: string;
   readonly status: LifecycleEventStatus;
-  readonly workItemRef: WorkItemRef;
+  readonly workItemRef?: WorkItemRef | undefined;
   readonly changeRef?: ChangeRef | undefined;
   readonly runRef: RunRef;
   readonly humanActionRequired?: HumanActionRequired | undefined;
   readonly deepLinks: readonly DeepLink[];
   readonly dispatchMetadata: Readonly<Record<string, unknown>>;
+}
+
+export interface TraceContext {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly traceFlags: string;
+  readonly traceparent: string;
+}
+
+export interface AutomationSpanAttributeInput {
+  readonly capability?: string | undefined;
+  readonly stage: string;
+  readonly harness: HarnessId;
+  readonly provider: ProviderId | string;
+  readonly workType: WorkType;
+  readonly capabilityTier: CapabilityTier;
+  readonly routingEnforcement: RoutingEnforcement;
+  readonly stopReason: StopReason;
+  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+  readonly failureClass?: FailureClass | undefined;
+  readonly credentialRef?: string | undefined;
+  readonly runId: string;
+  readonly model: string;
+  readonly genAiSystem?: string | undefined;
+  readonly turnsUsed: number;
+  readonly maxTurns?: number | undefined;
+  readonly durationMs: number;
+  readonly costUsd?: number | undefined;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+  readonly cacheReadTokens?: number | undefined;
+  readonly cacheWriteTokens?: number | undefined;
+  readonly reasoningTokens?: number | undefined;
+  readonly entityKind?: string | undefined;
+  readonly entityId?: string | undefined;
+  readonly repository?: string | undefined;
+}
+
+export type TelemetryPrimitive = string | number | boolean;
+
+export type OtlpSpanAttributes = Readonly<Record<string, TelemetryPrimitive>>;
+
+export interface OtlpKeyValue {
+  readonly key: string;
+  readonly value:
+    | { readonly stringValue: string }
+    | { readonly intValue: string }
+    | { readonly doubleValue: number }
+    | { readonly boolValue: boolean };
+}
+
+export interface OtlpSpanEntry {
+  readonly traceId: string;
+  readonly spanId: string;
+  readonly parentSpanId?: string | undefined;
+  readonly name: string;
+  readonly kind: 0 | 1 | 2 | 3 | 4 | 5;
+  readonly startTimeUnixNano: string;
+  readonly endTimeUnixNano: string;
+  readonly attributes: readonly OtlpKeyValue[];
+  readonly status: {
+    readonly code: 0 | 1 | 2;
+    readonly message?: string | undefined;
+  };
+}
+
+export interface OtlpSpanRecord {
+  readonly resourceSpans: readonly [
+    {
+      readonly resource: {
+        readonly attributes: readonly OtlpKeyValue[];
+      };
+      readonly scopeSpans: readonly [
+        {
+          readonly scope: {
+            readonly name: "automation-core";
+            readonly version: string;
+          };
+          readonly spans: readonly [OtlpSpanEntry];
+        },
+      ];
+    },
+  ];
 }

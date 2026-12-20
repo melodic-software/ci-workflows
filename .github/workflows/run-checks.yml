@@ -249,7 +249,7 @@ jobs:
           task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
           entity-id: ${{ github.event.pull_request.number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-checks","stage":"checks","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"start-time-ms":{3},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.trace.outputs.start-time-ms)) }}
 
   run-repo-code-checks:
     name: Run Repository Code Checks
@@ -397,4 +397,4 @@ jobs:
           task-result: ${{ steps.outcome.outputs.outcome == 'success' && 'success' || 'failure' }}
           entity-kind: ${{ github.event.pull_request.number && 'pr' || 'run' }}
           entity-id: ${{ github.event.pull_request.number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-repo-code-checks","stage":"checks-repo-code","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-repo-code-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-repo-code-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"run-checks","task-name":"run-repo-code-checks","stage":"checks-repo-code","capability":"run-checks","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"start-time-ms":{3},"include-rollup":"true","write-summary":"true","retention-days":"7"}}', toJSON(steps.trace.outputs.traceparent), toJSON(format('automation-otel-checks-repo-code-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('checks-repo-code-{0}-{1}', github.run_id, github.run_attempt)), toJSON(steps.trace.outputs.start-time-ms)) }}

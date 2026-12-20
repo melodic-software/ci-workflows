@@ -43,7 +43,8 @@ if [[ ! "$merge_base" =~ ^[0-9a-f]{40}$ ]]; then
   exit 1
 fi
 
-git --literal-pathspecs -c core.quotePath=false diff --raw --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$RAW_FILE"
-git --literal-pathspecs -c core.quotePath=false diff --numstat -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$NUMSTAT_FILE"
+combined_file="$(mktemp)"
+trap 'rm -f "$combined_file"' EXIT
+git --literal-pathspecs -c core.quotePath=false diff --raw --numstat --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$combined_file"
 echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
-node "$script_dir/stage-workflow-payload.mjs" diff-select-paths
+COMBINED_DIFF_FILE="$combined_file" node "$script_dir/stage-workflow-payload.mjs" diff-select-paths

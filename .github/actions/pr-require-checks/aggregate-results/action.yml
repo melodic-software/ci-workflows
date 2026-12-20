@@ -56,6 +56,7 @@ runs:
   using: composite
   steps:
     - name: Aggregate lane results
+      id: aggregate
       shell: bash
       env:
         RESULTS: ${{ inputs.results }}
@@ -69,4 +70,23 @@ runs:
         GH_TOKEN: ${{ inputs.token }}
         REPOSITORY: ${{ github.repository }}
         SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        RERUN_SIBLINGS_DEFER: 'true'
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
+
+    - name: Re-run failed contract-only siblings
+      if: ${{ !cancelled() && steps.aggregate.outputs.should-rerun == 'true' }}
+      shell: bash
+      env:
+        RESULTS: ${{ inputs.results }}
+        TREAT_SKIPPED_AS: ${{ inputs.treat-skipped-as }}
+        CONTRACT_ONLY: ${{ inputs.contract-only }}
+        SAME_REPO: >-
+          ${{ !github.event.pull_request ||
+          github.event.pull_request.head.repo.full_name == github.repository }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        JOB_CHECK_RUN_ID: ${{ job.check_run_id }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+        RERUN_SIBLINGS_ONLY: 'true'
       run: bash "$GITHUB_ACTION_PATH/run.sh"

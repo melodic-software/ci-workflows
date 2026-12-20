@@ -78,13 +78,12 @@ function readDefaultBranchOwnerThreatModel(env) {
     return null;
   }
   const tracking = `refs/remotes/origin/${branch}`;
-  const shallow = text(git("rev-parse", "--is-shallow-repository")) === "true";
   const fetched = git(
     "fetch",
     "--quiet",
     "--no-tags",
+    "--depth=1",
     "--filter=blob:none",
-    ...(shallow ? ["--unshallow"] : []),
     "origin",
     `+refs/heads/${branch}:${tracking}`,
   );
@@ -95,11 +94,25 @@ function readDefaultBranchOwnerThreatModel(env) {
     return null;
   }
   const tip = text(git("rev-parse", "--verify", `${tracking}^{commit}`));
+  if (!SHA_PATTERN.test(tip)) {
+    return null;
+  }
   if (
-    !SHA_PATTERN.test(tip) ||
+    tip !== baseSha &&
     git("merge-base", "--is-ancestor", baseSha, tip).status !== 0
   ) {
-    return null;
+    git(
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      "--filter=blob:none",
+      "--deepen=50",
+      "origin",
+      `+refs/heads/${branch}:${tracking}`,
+    );
+    if (git("merge-base", "--is-ancestor", baseSha, tip).status !== 0) {
+      return null;
+    }
   }
   const entry = /^100644 blob ([0-9a-f]{40})\t/u.exec(
     text(git("ls-tree", tip, "--", OWNER_THREAT_MODEL_PATH)),
@@ -197,6 +210,27 @@ export function runPrPayloadAction(kind, env = process.env) {
   }
 
   if (kind === "diff-select-paths") {
+    if (env.COMBINED_DIFF_FILE && fs.existsSync(env.COMBINED_DIFF_FILE)) {
+      const combined = fs.readFileSync(env.COMBINED_DIFF_FILE);
+      let offset = 0;
+      while (offset < combined.length && combined[offset] === 0x3a) {
+        const metaEnd = combined.indexOf(0, offset);
+        if (metaEnd === -1) break;
+        const meta = combined.subarray(offset, metaEnd).toString("utf8");
+        const status = (meta.trim().split(/\s+/u).pop() || "").trim();
+        const path1End = combined.indexOf(0, metaEnd + 1);
+        if (path1End === -1) break;
+        if (status.startsWith("R") || status.startsWith("C")) {
+          const path2End = combined.indexOf(0, path1End + 1);
+          if (path2End === -1) break;
+          offset = path2End + 1;
+        } else {
+          offset = path1End + 1;
+        }
+      }
+      fs.writeFileSync(env.RAW_FILE, combined.subarray(0, offset));
+      fs.writeFileSync(env.NUMSTAT_FILE, combined.subarray(offset));
+    }
     fs.writeFileSync(
       env.SELECT_PAYLOAD,
       JSON.stringify({

@@ -96,8 +96,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-# Fixture keys ignore the query string, so `?per_page=100` does not need a
-# fixture of its own.
+query="${path#*\?}"
+[[ "$query" == "$path" ]] && query=""
+page=1
+[[ "$query" =~ (^|&)page=([0-9]+) ]] && page="${BASH_REMATCH[2]}"
 path="${path%%\?*}"
 key="${method}_${path//\//_}"
 if [[ -n "$input" && -f "$input" ]]; then
@@ -175,12 +177,17 @@ if [[ -f "$GH_FIXTURES/${key}.err" ]]; then
   exit 1
 fi
 
-# Pagination as `gh` does it: `<key>.pages.json` holds an array of pages, which
-# `--slurp` prints as one array and a bare `--paginate` prints one page after
-# another. A one-page fixture is wrapped the same way under `--slurp`.
 if [[ -f "$GH_FIXTURES/${key}.pages.json" ]]; then
   if [[ "$slurp" == true ]]; then
     cat "$GH_FIXTURES/${key}.pages.json"
+  elif [[ "$include" == true ]]; then
+    page_count="$(jq 'length' "$GH_FIXTURES/${key}.pages.json")"
+    if [[ "$page" -lt "$page_count" ]]; then
+      printf 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/%s?per_page=100&page=%d>; rel="next"\r\n\r\n' "$path" "$((page + 1))"
+    else
+      printf 'HTTP/2.0 200 OK\r\n\r\n'
+    fi
+    jq -c --argjson idx "$((page - 1))" '.[$idx]' "$GH_FIXTURES/${key}.pages.json"
   else
     jq -c '.[]' "$GH_FIXTURES/${key}.pages.json"
   fi

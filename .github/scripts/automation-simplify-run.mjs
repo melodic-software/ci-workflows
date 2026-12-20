@@ -114,24 +114,67 @@ async function prepareBatchSimplifyContext({
   const windowCommits = pending.contextCommits;
   const changedFiles = new Set();
   let changedFilesTruncated = pending.totalPendingCount > windowCommits.length;
-  for (const entry of windowCommits) {
-    for (let page = 1; page <= COMMIT_FILES_MAX_PAGES; page += 1) {
-      const detail = await withBoundedRetry(() =>
-        github.rest.repos.getCommit({
-          ...context.repo,
-          ref: entry.sha,
-          per_page: COMMIT_FILES_PER_PAGE,
-          page,
+  let collectedViaCompare = false;
+  if (
+    windowCommits.length > 0 &&
+    headSha &&
+    typeof github.rest?.repos?.compareCommitsWithBasehead === "function"
+  ) {
+    const compareBase = checkpoint?.commitSha || "";
+    if (compareBase && compareBase !== headSha) {
+      try {
+        const compared = await withBoundedRetry(() =>
+          github.rest.repos.compareCommitsWithBasehead({
+            ...context.repo,
+            basehead: `${compareBase}...${headSha}`,
+            per_page: 1,
+          }),
+        );
+        const files = Array.isArray(compared.data?.files)
+          ? compared.data.files
+          : [];
+        for (const file of files) {
+          if (typeof file?.filename === "string" && file.filename !== "") {
+            changedFiles.add(file.filename);
+          }
+        }
+        if (files.length >= 300) {
+          changedFilesTruncated = true;
+        }
+        collectedViaCompare = true;
+      } catch {
+        collectedViaCompare = false;
+      }
+    }
+  }
+  if (!collectedViaCompare && windowCommits.length > 0) {
+    const batchSize = 6;
+    for (let i = 0; i < windowCommits.length; i += batchSize) {
+      const batch = windowCommits.slice(i, i + batchSize);
+      await Promise.all(
+        batch.map(async (entry) => {
+          for (let page = 1; page <= COMMIT_FILES_MAX_PAGES; page += 1) {
+            const detail = await withBoundedRetry(() =>
+              github.rest.repos.getCommit({
+                ...context.repo,
+                ref: entry.sha,
+                per_page: COMMIT_FILES_PER_PAGE,
+                page,
+              }),
+            );
+            const files = Array.isArray(detail.data?.files)
+              ? detail.data.files
+              : [];
+            for (const file of files) {
+              if (typeof file?.filename === "string" && file.filename !== "") {
+                changedFiles.add(file.filename);
+              }
+            }
+            if (files.length < COMMIT_FILES_PER_PAGE) break;
+            if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
+          }
         }),
       );
-      const files = Array.isArray(detail.data?.files) ? detail.data.files : [];
-      for (const file of files) {
-        if (typeof file?.filename === "string" && file.filename !== "") {
-          changedFiles.add(file.filename);
-        }
-      }
-      if (files.length < COMMIT_FILES_PER_PAGE) break;
-      if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
     }
   }
   let hasOpenSimplifyPr = false;

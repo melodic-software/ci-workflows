@@ -71,25 +71,56 @@ function parseKeyList(
   return new Set(parsed);
 }
 
+const MAX_CTX_DEPTH = 8;
+
+function setOptionIfPresent(
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+): void {
+  if (!SAFE_KEY_PATTERN.test(key) || FORBIDDEN_KEYS.has(key)) {
+    return;
+  }
+  if (
+    value === undefined ||
+    value === null ||
+    stringifyOptionValue(value) === ""
+  ) {
+    if (!(key in target)) {
+      target[key] = value;
+    }
+    return;
+  }
+  target[key] = value;
+}
+
 function flattenOptionsObject(
   rawOptions: Record<string, unknown>,
+  depth = 0,
 ): Record<string, unknown> {
+  if (depth > MAX_CTX_DEPTH) {
+    throw new Error("options-json ctx nesting exceeds maximum depth");
+  }
   const flattened: Record<string, unknown> = Object.create(null);
+  const nestedDefaults = rawOptions.defaults;
+  if (isPlainRecord(nestedDefaults)) {
+    for (const [key, value] of Object.entries(nestedDefaults)) {
+      setOptionIfPresent(flattened, key, value);
+    }
+  }
   const nestedCtx = rawOptions.ctx;
   if (isPlainRecord(nestedCtx)) {
-    for (const [key, value] of Object.entries(nestedCtx)) {
-      if (SAFE_KEY_PATTERN.test(key) && !FORBIDDEN_KEYS.has(key)) {
-        flattened[key] = value;
-      }
+    for (const [key, value] of Object.entries(
+      flattenOptionsObject(nestedCtx, depth + 1),
+    )) {
+      setOptionIfPresent(flattened, key, value);
     }
   }
   for (const [key, value] of Object.entries(rawOptions)) {
-    if (key === "ctx") {
+    if (key === "ctx" || key === "defaults") {
       continue;
     }
-    if (SAFE_KEY_PATTERN.test(key) && !FORBIDDEN_KEYS.has(key)) {
-      flattened[key] = value;
-    }
+    setOptionIfPresent(flattened, key, value);
   }
   return flattened;
 }

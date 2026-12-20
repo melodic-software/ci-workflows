@@ -45,7 +45,13 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     model: ctx.invocation.model,
     genAiSystem,
     turnsUsed: ctx.outcome?.turnsUsed ?? 0,
-    durationMs: ctx.durationMs ?? 0,
+    ...(ctx.invocation.maxTurns !== undefined
+      ? { maxTurns: ctx.invocation.maxTurns }
+      : {}),
+    durationMs: ctx.durationMs ?? ctx.outcome?.durationMs ?? 0,
+    ...(ctx.outcome?.costUsd !== undefined && ctx.outcome.costUsd !== null
+      ? { costUsd: ctx.outcome.costUsd }
+      : {}),
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
     cacheReadTokens: usage.cacheReadTokens,
@@ -75,6 +81,21 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   ctx.otelPayload = payload;
   if (ctx.outcome !== undefined) {
     ctx.outcome = Object.freeze({ ...ctx.outcome, otelFile });
+  }
+  if (ctx.runResult !== undefined) {
+    ctx.runResult = Object.freeze({
+      ...ctx.runResult,
+      artifacts: Object.freeze({
+        ...ctx.runResult.artifacts,
+        otelPath: otelFile,
+      }),
+    });
+    writeIsolatedOutputFile(
+      ctx.outputDir,
+      path.join(ctx.outputDir, "run-result.v1.json"),
+      JSON.stringify(ctx.runResult, null, 2),
+      0o600,
+    );
   }
 
   if (ctx.otlpEndpoint !== undefined && ctx.otlpEndpoint.trim() !== "") {

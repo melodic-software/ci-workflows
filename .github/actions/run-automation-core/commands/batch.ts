@@ -4,7 +4,7 @@
 
 import { readFileSync } from "node:fs";
 
-import type { ProcessExecutor } from "#automation-core";
+import type { ProcessExecutor } from "#automation-core/types";
 
 export interface BatchStepSpec {
   readonly id: string;
@@ -41,6 +41,8 @@ export interface CommandExecutionContext {
   readonly payloadFile: string;
   readonly payload?: unknown;
   readonly traceparent?: string | undefined;
+  readonly entityKind?: string | undefined;
+  readonly entityId?: string | undefined;
   readonly runProcess?: ProcessExecutor | undefined;
   readonly fetchImpl?: typeof fetch | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;

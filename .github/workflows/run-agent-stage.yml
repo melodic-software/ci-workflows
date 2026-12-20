@@ -171,6 +171,8 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: ${{ inputs.stage }}
       role: ${{ needs.resolve-stage.outputs.role }}
+      partition-matrix: ${{ needs.resolve-stage.outputs.partition }}
+      stage-flags: primary=${{ needs.resolve-stage.outputs.has-primary-credential || 'true' }};metered=${{ needs.resolve-stage.outputs.use-metered-api-keys || 'false' }};partitions=${{ needs.resolve-stage.outputs.partition-count || '1' }};provider=${{ needs.resolve-stage.outputs.provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"checkout-ref":{2}}}', toJSON(needs.resolve-stage.outputs), toJSON(needs.resolve-stage.outputs.partition), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

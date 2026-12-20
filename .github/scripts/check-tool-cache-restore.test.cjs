@@ -31,6 +31,12 @@ function runs(stepName, context) {
     .replace(/inputs\.mode/gu, JSON.stringify(context.mode))
     .replace(/inputs\.cache-hit/gu, JSON.stringify(context.cacheHit ?? "false"))
     .replace(
+      "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))",
+      String(
+        ["pull_request", "merge_group", "schedule"].includes(context.event),
+      ),
+    )
+    .replace(
       "startsWith(github.event_name, 'pull_request')",
       String(context.event.startsWith("pull_request")),
     )
@@ -50,20 +56,36 @@ const restore = (event, ref, defaultBranch = "main") =>
 const save = (event, ref, defaultBranch = "main") =>
   runs(SAVE, { mode: "save", event, ref, defaultBranch });
 
-test("the shared tool cache is restored only on the default branch or a schedule", () => {
+test("the shared tool cache is restored on pull_request, merge_group, default branch, or schedule", () => {
   assert.equal(restore("push", "refs/heads/main"), true);
   assert.equal(restore("schedule", "refs/heads/main"), true);
   assert.equal(restore("schedule", "refs/heads/main", ""), true);
   assert.equal(restore("workflow_dispatch", "refs/heads/main"), true);
-  assert.equal(restore("pull_request", "refs/pull/7/merge"), false);
+  assert.equal(restore("pull_request", "refs/pull/7/merge"), true);
   assert.equal(restore("pull_request_target", "refs/heads/main"), false);
   assert.equal(restore("pull_request_review", "refs/heads/main"), false);
   assert.equal(
     restore("merge_group", "refs/heads/gh-readonly-queue/main/pr-7-abc"),
-    false,
+    true,
   );
   assert.equal(restore("push", "refs/heads/feature"), false);
   assert.equal(restore("workflow_dispatch", "refs/heads/feature"), false);
+});
+
+test("the shared tool cache caches only verified release archives, never ci-workflows/bin", () => {
+  for (const stepName of [RESTORE, SAVE]) {
+    const step = action.runs.steps.find((s) => s.name === stepName);
+    assert.equal(
+      step.with.path,
+      `\${{ runner.temp }}/ci-workflows-release-cache`,
+      `${stepName} must cache only ci-workflows-release-cache`,
+    );
+    assert.doesNotMatch(
+      String(step.with.path),
+      /ci-workflows\/bin/u,
+      `${stepName} must never cache ci-workflows/bin`,
+    );
+  }
 });
 
 test("the shared tool cache is saved only on the default branch or a schedule", () => {

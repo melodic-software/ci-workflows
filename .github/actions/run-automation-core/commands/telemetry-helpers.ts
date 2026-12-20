@@ -5,17 +5,25 @@
 import process from "node:process";
 
 import {
-  HARNESS_IDS,
-  type HarnessId,
-  type KpiRunSample,
+  getProviderMetadata,
   PROVIDER_GEN_AI_SYSTEM,
-  PROVIDER_IDS,
-  type ProviderId,
+} from "#automation-core/agent-execution";
+import type {
+  KpiRunSample,
+  TelemetrySampleExtended,
+} from "#automation-core/capabilities/telemetry-analysis";
+import {
+  deriveTraceContext,
+  parseTraceparent,
   sanitizeClosedToken,
   sanitizeCredentialName,
-  type TelemetrySampleExtended,
-} from "#automation-core";
-import { getProviderMetadata } from "#automation-core/agent-execution";
+} from "#automation-core/telemetry";
+import {
+  HARNESS_IDS,
+  type HarnessId,
+  PROVIDER_IDS,
+  type ProviderId,
+} from "#automation-core/types";
 import type { CommandExecutionContext } from "./batch.ts";
 
 export function stringField(value: unknown, fallback = ""): string {
@@ -310,4 +318,35 @@ export function normalizeExtendedTelemetrySample(
       ? { timestampIso: rec.timestampIso }
       : {}),
   };
+}
+
+/** Resolve W3C trace context with unique child span derivation per (stage, legId/partitionId). */
+export function resolveScopedTrace(
+  ctx: CommandExecutionContext,
+  payload: Readonly<Record<string, unknown>>,
+  alwaysDeriveChild: boolean,
+) {
+  const inputs = resolveTraceInputs(ctx, payload);
+  const legId = stringField(payload.legId).trim();
+  const partitionId = (
+    stringField(
+      payload.partitionId,
+      process.env.AUTOMATION_PARTITION_ID || "",
+    ) || legId
+  ).trim();
+  const trace = deriveTraceContext({
+    ...(inputs.parentTraceparent
+      ? { traceparent: inputs.parentTraceparent }
+      : {}),
+    runId: inputs.runId,
+    runAttempt: inputs.runAttempt,
+    stage: inputs.stage,
+    ...(legId ? { legId } : {}),
+    ...(partitionId ? { partitionId } : {}),
+    ...(inputs.parentTraceparent && (alwaysDeriveChild || legId || partitionId)
+      ? { deriveChildSpan: true }
+      : {}),
+  });
+  const parentSpanId = parseTraceparent(inputs.parentTraceparent)?.spanId ?? "";
+  return { ...inputs, legId, partitionId, trace, parentSpanId };
 }

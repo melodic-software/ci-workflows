@@ -305,6 +305,106 @@ test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJ
   }
 });
 
+test("deriveTraceContext derives distinct spanIds per (stage, legId/partition) while preserving shared traceId", () => {
+  const parent = deriveTraceContext({
+    runId: "50570376267",
+    runAttempt: 1,
+    stage: "pr-context",
+  });
+  const codeP01 = deriveTraceContext({
+    traceparent: parent.traceparent,
+    runId: "50570376267",
+    runAttempt: 1,
+    stage: "code-review",
+    legId: "p01-primary",
+    deriveChildSpan: true,
+  });
+  const codeP02 = deriveTraceContext({
+    traceparent: parent.traceparent,
+    runId: "50570376267",
+    runAttempt: 1,
+    stage: "code-review",
+    legId: "p02-primary",
+    deriveChildSpan: true,
+  });
+  const secP01 = deriveTraceContext({
+    traceparent: parent.traceparent,
+    runId: "50570376267",
+    runAttempt: 1,
+    stage: "security-review",
+    legId: "p01-primary",
+    deriveChildSpan: true,
+  });
+
+  assert.equal(codeP01.traceId, parent.traceId);
+  assert.equal(codeP02.traceId, parent.traceId);
+  assert.equal(secP01.traceId, parent.traceId);
+  assert.equal(
+    new Set([parent.spanId, codeP01.spanId, codeP02.spanId, secP01.spanId])
+      .size,
+    4,
+    "parent and every (stage, legId) must have a unique spanId",
+  );
+});
+
+test("buildAutomationSpanAttributes emits entity and repository attributes and buildLifecycleEvent omits workItemRef when absent", () => {
+  const attrs = buildAutomationSpanAttributes({
+    capability: "security-review",
+    stage: "security-review",
+    harness: "claude-code",
+    provider: "anthropic",
+    workType: "security",
+    capabilityTier: "frontier",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "50570376267",
+    model: "claude-opus-4-6",
+    turnsUsed: 2,
+    durationMs: 16000,
+    inputTokens: 100,
+    outputTokens: 50,
+    entityKind: "pr",
+    entityId: "22639",
+    repository: "melodic-software/claude-code-plugins",
+  });
+  assert.equal(attrs["automation.entity.kind"], "pr");
+  assert.equal(attrs["automation.entity.id"], "22639");
+  assert.equal(
+    attrs["automation.repository"],
+    "melodic-software/claude-code-plugins",
+  );
+
+  const trace = deriveTraceContext({
+    runId: "50570376267",
+    stage: "security-review",
+  });
+  const event = buildLifecycleEvent({
+    eventType: "stage.completed",
+    timestamp: "2026-12-20T03:00:00Z",
+    traceparent: trace.traceparent,
+    repository: "melodic-software/claude-code-plugins",
+    stage: "security-review",
+    status: "completed",
+    runRef: {
+      id: "50570376267",
+      url: "https://github.com/melodic-software/claude-code-plugins/actions/runs/50570376267",
+      runner: "ubuntu-24.04",
+      attempt: 1,
+    },
+    dispatchMetadata: { entityKind: "pr", entityId: "22639" },
+  });
+  assert.equal("workItemRef" in event, false);
+  const validateEvent = createValidator(
+    path.join(schemasDir, "lifecycle-event.schema.json"),
+  );
+  assert.equal(
+    validateEvent(event),
+    true,
+    JSON.stringify(validateEvent.errors),
+  );
+});
+
 test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when opted in", async () => {
   assert.throws(
     () => validateOtlpEndpoint("http://169.254.169.254/latest/meta-data"),

@@ -150,22 +150,37 @@ test("every shared-installer consumer caches its verified release asset", () => 
         `${dir}: save key`,
       );
       const localId = restore.id.replace(/-cache$/u, "-local");
-      const restoreGate =
+      const saveGate =
         "!startsWith(github.event_name, 'pull_request') && " +
         "(github.event_name == 'schedule' || " +
         "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
-      const localRestoreIf = `${restoreGate} && steps.${localId}.outputs.hit != 'true'`;
+      const restoreGate =
+        "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name)) || " +
+        "(!startsWith(github.event_name, 'pull_request') && " +
+        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
+      const localSaveGate = `${saveGate} && steps.${localId}.outputs.hit != 'true'`;
+      const localRestoreIf = `(${restoreGate}) && steps.${localId}.outputs.hit != 'true'`;
       const missed = `steps.${restore.id}.outputs.cache-hit != 'true'`;
-      const baseSaveIf = `${restoreGate} && ${missed}`;
-      const localSaveIf = `${localRestoreIf} && ${missed}`;
+      const baseSaveIf = `${saveGate} && ${missed}`;
+      const localSaveIf = `${localSaveGate} && ${missed}`;
+      assert.match(
+        cacheDir,
+        /^\$\{\{ runner\.temp \}\}\/ci-workflows-release-cache\/[a-z0-9-]+$/u,
+        `${dir}: cache path must be under ci-workflows-release-cache`,
+      );
+      assert.doesNotMatch(
+        cacheDir,
+        /ci-workflows\/bin/u,
+        `${dir}: must never cache ci-workflows/bin`,
+      );
       assert.ok(
         save.if === baseSaveIf || save.if === localSaveIf,
-        `${dir}: save only from the default branch, and only after a miss (got: ${save.if})`,
+        `${dir}: save must stay default-branch/schedule-only and only after a miss (got: ${save.if})`,
       );
       assert.equal(
         restore.if,
         save.if === localSaveIf ? localRestoreIf : restoreGate,
-        `${dir}: restore only on the default branch, and only without a local binary`,
+        `${dir}: restore on pull_request, merge_group, default branch, or schedule (and only without a local binary)`,
       );
     });
   }

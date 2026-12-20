@@ -23,6 +23,14 @@ on:
         description: JSON object of kebab-case partitioned stage options (`prompt-file`, `checkout-ref`, `partition-matrix`, `model`, etc.).
         type: string
         default: '{}'
+      partition-matrix:
+        description: Optional JSON partition matrix (`{"partition":[...]}`) precomputed by the caller control job.
+        type: string
+        default: ''
+      stage-flags:
+        description: Flat semicolon-delimited stage flags (`primary=<bool>;metered=<bool>;partitions=<n>;provider=<id>`).
+        type: string
+        default: 'primary=true;metered=false;partitions=1;provider=claude'
     secrets:
       AGENT_CREDENTIAL:
         description: Generic BYO or role-synthesized agent credential.
@@ -75,40 +83,13 @@ permissions:
   contents: read
 
 jobs:
-  resolve-options:
-    name: Resolve Options
-    runs-on: ${{ inputs.agent-runner }}
-    timeout-minutes: 5
-    cache-mode: none
-    permissions:
-      contents: read
-    outputs:
-      resolved-json: ${{ steps.opts.outputs.resolved-json }}
-      primary-credential-kind: ${{ steps.opts.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription' }}
-      partition-matrix: ${{ steps.opts.outputs.partition-matrix }}
-      partition-count: ${{ steps.opts.outputs.partition-count }}
-      has-primary-credential: ${{ steps.opts.outputs.has-primary-credential }}
-      use-metered-api-keys: ${{ steps.opts.outputs.use-metered-api-keys }}
-      max-turns: ${{ steps.opts.outputs.max-turns }}
-      provider: ${{ steps.opts.outputs.provider }}
-      context-artifact: ${{ steps.opts.outputs.context-artifact }}
-    steps:
-      - name: Resolve workflow options
-        id: opts
-        uses: $/.github/actions/resolve-workflow-options
-        with:
-          inputs-json: ${{ toJSON(inputs) }}
-          options-json: ${{ inputs.options-json }}
-          defaults-json: '{"partition-count":"1","has-primary-credential":true,"use-metered-api-keys":false,"max-turns":"25","permission-mode":"dontAsk","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","block-outside-reads":false,"sandbox":"true","timeout-minutes":"45","trusted-prompts-only":true,"export-patch":false,"cli-version":"latest","config-path":"automation.json"}'
-
   run-primary:
     name: Run Primary
-    needs: resolve-options
-    if: ${{ needs.resolve-options.outputs.has-primary-credential == 'true' }}
+    if: ${{ !contains(inputs.stage-flags, 'primary=false') }}
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJSON(needs.resolve-options.outputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.max-turns))) }}
+      matrix: ${{ fromJSON(inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
@@ -117,7 +98,7 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
-      options-json: ${{ format('{{"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', needs.resolve-options.outputs.resolved-json, toJSON(needs.resolve-options.outputs.primary-credential-kind), toJSON(matrix.partition.artifact || needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || needs.resolve-options.outputs.max-turns)) }}
+      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":{1},"fallback-ready":"next-credential","context-artifact":{2},"context-subdir":{3},"max-turns":{4}}}', inputs.options-json || '{}', toJSON(contains(inputs.stage-flags, 'metered=true') && 'api-key' || 'subscription'), toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -128,8 +109,8 @@ jobs:
 
   select-fallback-partitions:
     name: Select Fallback Partitions
-    needs: [resolve-options, run-primary]
-    if: ${{ always() && !cancelled() && contains(',,claude,anthropic,', format(',{0},', needs.resolve-options.outputs.provider)) && format('{0}:{1}:{2}', needs.resolve-options.outputs.has-primary-credential == 'true', needs.resolve-options.outputs.partition-count == '1', needs.run-primary.outputs.handoff == 'true') != 'true:true:false' }}
+    needs: run-primary
+    if: ${{ always() && !cancelled() && !contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && contains(format('{0}:{1}', contains(inputs.stage-flags, 'provider=claude'), contains(inputs.stage-flags, 'provider=anthropic')), 'true') }}
     runs-on: ${{ inputs.agent-runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -167,9 +148,9 @@ jobs:
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
-          USE_API_KEY: ${{ needs.resolve-options.outputs.use-metered-api-keys }}
-          HAS_PRIMARY_KEY: ${{ needs.resolve-options.outputs.has-primary-credential }}
-          PARTITION_MATRIX: ${{ needs.resolve-options.outputs.partition-matrix || format('{{"partition":[{{"id":"01","partition_id":"p01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.max-turns)) }}
+          USE_API_KEY: ${{ contains(inputs.stage-flags, 'metered=true') }}
+          HAS_PRIMARY_KEY: ${{ !contains(inputs.stage-flags, 'primary=false') }}
+          PARTITION_MATRIX: ${{ inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}' }}
           OUT_DIR: ${{ runner.temp }}/primary-outputs
           OTEL_DIR: ${{ runner.temp }}/primary-otel
           RUN_ATTEMPT: ${{ github.run_attempt }}
@@ -178,12 +159,16 @@ jobs:
 
   run-fallback:
     name: Run Fallback
-    needs: [resolve-options, run-primary, select-fallback-partitions]
-    if: ${{ always() && !cancelled() && needs.select-fallback-partitions.outputs.run == 'true' }}
+    needs: [run-primary, select-fallback-partitions]
+    if: >-
+      ${{ always() && !cancelled() && (needs.select-fallback-partitions.outputs.run == 'true' ||
+      format('{0}:{1}:{2}', contains(format(';{0};', inputs.stage-flags), ';partitions=1;'),
+      contains(format('{0}:{1}', contains(inputs.stage-flags, 'provider=claude'), contains(inputs.stage-flags, 'provider=anthropic')), 'true'),
+      contains(format('{0}:{1}:{2}', contains(inputs.stage-flags, 'primary=false'), needs.run-primary.outputs.handoff == 'true', needs.run-primary.result == 'failure'), 'true')) == 'true:true:true') }}
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":"25"}]}') }}
+      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix || inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
@@ -192,8 +177,8 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
-      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || (needs.run-primary.outputs.handoff == 'true' && (needs.run-primary.outputs.handoff-reason || 'limit-stop') || '') }}
-      options-json: ${{ format('{{"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', needs.resolve-options.outputs.resolved-json, toJSON(matrix.partition.artifact || needs.resolve-options.outputs.context-artifact), toJSON(needs.resolve-options.outputs.partition-count != '1' && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || needs.resolve-options.outputs.max-turns)) }}
+      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || (contains(inputs.stage-flags, 'primary=false') && 'no-key') || needs.run-primary.outputs.handoff-reason || 'limit-stop' }}
+      options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

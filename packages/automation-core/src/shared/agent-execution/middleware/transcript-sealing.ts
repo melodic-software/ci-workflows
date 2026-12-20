@@ -188,4 +188,23 @@ export const withTranscriptSealing: ExecutionMiddleware = async (ctx, next) => {
     ...(sealedTranscriptPath !== undefined ? { sealedTranscriptPath } : {}),
     ...(sealedOtelPath !== undefined ? { sealedOtelPath } : {}),
   });
+  if (
+    ctx.runResult !== undefined &&
+    (sealedTranscriptPath !== undefined || sealedOtelPath !== undefined)
+  ) {
+    ctx.runResult = Object.freeze({
+      ...ctx.runResult,
+      artifacts: Object.freeze({
+        ...ctx.runResult.artifacts,
+        ...(sealedTranscriptPath !== undefined ? { sealedTranscriptPath } : {}),
+        ...(sealedOtelPath !== undefined ? { sealedOtelPath } : {}),
+      }),
+    });
+    writeIsolatedOutputFile(
+      ctx.outputDir,
+      path.join(ctx.outputDir, "run-result.v1.json"),
+      JSON.stringify(ctx.runResult, null, 2),
+      0o600,
+    );
+  }
 };

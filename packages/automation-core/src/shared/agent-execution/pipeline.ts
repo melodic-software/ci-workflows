@@ -1,6 +1,6 @@
 /**
  * Zone 3 8-step agent execution pipeline composing:
- * withTraceContext -> withTranscriptSealing -> withOtelTelemetry -> withCanonicalOutcomeWriter ->
+ * withTranscriptSealing -> withOtelTelemetry -> withCanonicalOutcomeWriter -> withTraceContext ->
  * withWorkspacePatchValidator -> withStructuredOutputValidator -> withExternalSandbox -> withSecretScrub
  * wrapping clean `ExecutionTransport`.
  */
@@ -92,10 +92,10 @@ export interface PipelineExecutionReport {
 
 export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] =
   Object.freeze([
-    withTraceContext,
     withTranscriptSealing,
     withOtelTelemetry,
     withCanonicalOutcomeWriter,
+    withTraceContext,
     withWorkspacePatchValidator,
     withStructuredOutputValidator,
     withExternalSandbox,

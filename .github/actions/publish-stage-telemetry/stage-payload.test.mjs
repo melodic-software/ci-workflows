@@ -304,6 +304,15 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
     payload.entityUrl,
     "https://github.com/melodic-software/ci-workflows/pull/42",
   );
+  const startedAt = Date.now() - 2500;
+  const derivedDuration = buildTelemetryPayload({
+    STAGE: "checks",
+    TASK_RESULT: "success",
+    OPTIONS_JSON: JSON.stringify({ "start-time-ms": String(startedAt) }),
+  });
+  assert.equal(derivedDuration.startTimeMs, startedAt);
+  assert.equal(typeof derivedDuration.durationMs, "number");
+  assert.ok(derivedDuration.durationMs >= 2000);
   assert.equal(payload.runner, "Linux");
   assert.equal(payload.provider, "openai");
   assert.equal(payload.harness, "codex-cli");
@@ -360,8 +369,11 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
       .map((l) => JSON.parse(l));
     assert.equal(events.length, 1);
     assert.equal(validate(events[0]), true, JSON.stringify(validate.errors));
+    assert.equal(events[0].workItemRef, undefined);
+    assert.equal(events[0].dispatchMetadata.entityKind, "pr");
+    assert.equal(events[0].dispatchMetadata.entityId, "42");
     assert.equal(
-      events[0].workItemRef.url,
+      events[0].deepLinks[0].url,
       "https://github.com/melodic-software/ci-workflows/pull/42",
     );
     assert.equal(

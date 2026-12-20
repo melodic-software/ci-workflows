@@ -172,6 +172,10 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.broker-audience }}
       traceparent:
         value: ${{ jobs.resolve-pr-context.outputs.traceparent }}
+      entity-kind:
+        value: ${{ jobs.resolve-pr-context.outputs.entity-kind }}
+      entity-id:
+        value: ${{ jobs.resolve-pr-context.outputs.entity-id }}
 
 permissions:
   contents: read
@@ -192,6 +196,8 @@ jobs:
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
+      entity-kind: pr
+      entity-id: ${{ inputs.pr-number }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}

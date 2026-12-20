@@ -15,8 +15,26 @@
     "./types": "./src/shared/kernel/index.ts",
     "./agent-execution": "./src/shared/agent-execution/index.ts",
     "./execution-classifier": "./src/shared/agent-execution/execution-classifier.mts",
+    "./presentation": "./src/shared/presentation/index.ts",
+    "./runtime": "./src/shared/runtime/index.ts",
     "./secrets": "./src/shared/secrets/index.ts",
-    "./telemetry": "./src/shared/telemetry/index.ts"
+    "./telemetry": "./src/shared/telemetry/index.ts",
+    "./work-tracking": "./src/shared/work-tracking/index.ts",
+    "./capabilities/architecture-scanning": "./src/capabilities/architecture-scanning/index.ts",
+    "./capabilities/code-simplification": "./src/capabilities/code-simplification/index.ts",
+    "./capabilities/code-tidying": "./src/capabilities/code-tidying/index.ts",
+    "./capabilities/diff-partitioning": "./src/capabilities/diff-partitioning/index.ts",
+    "./capabilities/exploration": "./src/capabilities/exploration/index.ts",
+    "./capabilities/mutation-testing": "./src/capabilities/mutation-testing/index.ts",
+    "./capabilities/pull-request-merging": "./src/capabilities/pull-request-merging/index.ts",
+    "./capabilities/pull-request-review": "./src/capabilities/pull-request-review/index.ts",
+    "./capabilities/pull-request-unblocking": "./src/capabilities/pull-request-unblocking/index.ts",
+    "./capabilities/repository-checks": "./src/capabilities/repository-checks/index.ts",
+    "./capabilities/research": "./src/capabilities/research/index.ts",
+    "./capabilities/telemetry-analysis": "./src/capabilities/telemetry-analysis/index.ts",
+    "./capabilities/work-admission": "./src/capabilities/work-admission/index.ts",
+    "./capabilities/work-implementation": "./src/capabilities/work-implementation/index.ts",
+    "./capabilities/work-triage": "./src/capabilities/work-triage/index.ts"
   },
   "imports": {
     "#shared/*": "./src/shared/*"

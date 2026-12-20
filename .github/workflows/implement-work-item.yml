@@ -272,6 +272,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: work-implementation
       role: ${{ needs.select-work-slot.outputs.role }}
+      stage-flags: primary=true;metered=${{ needs.select-work-slot.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.select-work-slot.outputs.provider || 'claude' }}
       options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-implementation/implement.schema.json","export-patch":true,"permission-mode":"acceptEdits","tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","allowed-tools":"Read\nGrep\nGlob\nEdit\nWrite\nBash","disallowed-tools":"WebFetch\nWebSearch","checkout-ref":{1}}}', toJSON(needs.select-work-slot.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
