@@ -77,7 +77,7 @@ permissions:
 jobs:
   resolve-options:
     name: Resolve Options
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ inputs.agent-runner }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -130,7 +130,7 @@ jobs:
     name: Select Fallback Partitions
     needs: [resolve-options, run-primary]
     if: ${{ always() && !cancelled() && contains(',,claude,anthropic,', format(',{0},', needs.resolve-options.outputs.provider)) && format('{0}:{1}:{2}', needs.resolve-options.outputs.has-primary-credential == 'true', needs.resolve-options.outputs.partition-count == '1', needs.run-primary.outputs.handoff == 'true') != 'true:true:false' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ inputs.agent-runner }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
