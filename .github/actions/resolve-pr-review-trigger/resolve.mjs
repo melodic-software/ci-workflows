@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 
 const DEPENDABOT_LOGIN = "dependabot[bot]";
 const RELEASE_BOT_LOGIN = "melodic-release[bot]";
+const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
 const HOLD_LABEL = "do-not-merge";
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
@@ -125,6 +126,13 @@ export function evaluateReviewTrigger(options) {
     headRef.startsWith("release/")
   ) {
     return { proceed: false, reason: "release-bot-pr" };
+  }
+  if (
+    senderLogin === STANDARDS_SYNC_BOT_LOGIN &&
+    authorLogin === STANDARDS_SYNC_BOT_LOGIN &&
+    headRef === "chore/standards-sync"
+  ) {
+    return { proceed: false, reason: "standards-sync-bot-pr" };
   }
 
   const isDependabotSender = senderLogin === DEPENDABOT_LOGIN;

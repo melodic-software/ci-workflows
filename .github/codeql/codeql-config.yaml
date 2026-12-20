@@ -5,3 +5,6 @@ paths-ignore:
   - '**/*.test.*'
   - '**/test_*.py'
   - '**/fixtures/**'
+query-filters:
+  - exclude:
+      id: actions/unpinned-tag

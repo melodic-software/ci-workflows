@@ -180,6 +180,7 @@ const dependabotPull = (number, overrides = {}) => ({
   title: GROUP_TITLE,
   body: GROUP_BODY,
   head: { sha: HEAD, ref: GROUP_BRANCH },
+  base: { ref: "main" },
   auto_merge: null,
   ...overrides,
 });
@@ -213,6 +214,7 @@ async function runWithFakes({
   commits = {},
   checkRuns = {},
   inQueue = {},
+  behindBy = {},
   appErrors = {},
   listError = null,
   policy = DEFAULT_TIER_POLICY,
@@ -244,6 +246,7 @@ async function runWithFakes({
   }
   const reads = [];
   const appCalls = [];
+  const branchUpdates = [];
   const notices = [];
   const warnings = [];
   const failures = [];
@@ -251,6 +254,11 @@ async function runWithFakes({
     rest: {
       pulls: { list: Symbol("list"), listCommits: Symbol("listCommits") },
       checks: { listForRef: Symbol("listForRef") },
+      repos: {
+        compareCommitsWithBasehead: async ({ basehead }) => ({
+          data: { behind_by: behindBy[basehead] ?? 0 },
+        }),
+      },
     },
     paginate: async (route, params) => {
       reads.push({ route, params });
@@ -278,6 +286,14 @@ async function runWithFakes({
     },
   };
   const app = {
+    rest: {
+      pulls: {
+        updateBranch: async (params) => {
+          branchUpdates.push(params);
+          return {};
+        },
+      },
+    },
     graphql: async (query, variables) => {
       const mutation =
         /(enablePullRequestAutoMerge|enqueuePullRequest|disablePullRequestAutoMerge)/u.exec(
@@ -318,6 +334,7 @@ async function runWithFakes({
   return {
     counts,
     reads,
+    branchUpdates,
     appCalls,
     notices,
     warnings,
@@ -965,4 +982,23 @@ test("both tokens' API calls are logged", () => {
     "github-token",
     "release-app-token",
   ]);
+});
+
+test("stale failed Dependabot PRs behind main are refreshed once, while up-to-date failed PRs are not", async () => {
+  const failed = { id: 3, status: "completed", conclusion: "failure" };
+  const refreshed = await runWithFakes({
+    checkRuns: { [HEAD]: [failed] },
+    behindBy: { [`main...${HEAD}`]: 2 },
+  });
+  assert.deepEqual(refreshed.counts, { queued: 0, skipped: 1, failed: 0 });
+  assert.equal(refreshed.branchUpdates.length, 1);
+  assert.equal(refreshed.branchUpdates[0].pull_number, 7);
+  assert.equal(refreshed.branchUpdates[0].expected_head_sha, HEAD);
+
+  const upToDate = await runWithFakes({
+    checkRuns: { [HEAD]: [failed] },
+    behindBy: { [`main...${HEAD}`]: 0 },
+  });
+  assert.deepEqual(upToDate.counts, { queued: 0, skipped: 1, failed: 0 });
+  assert.equal(upToDate.branchUpdates.length, 0);
 });

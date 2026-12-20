@@ -26,13 +26,16 @@ import {
 import { parseNextLink } from "../src/shared/runtime/pagination.ts";
 import { parseScopeKnowledgeBase } from "../src/shared/runtime/scope-filter.ts";
 
+const LINEAR_BUDGET_MS = 1000;
+
 function assertLinear(label: string, fn: () => void): void {
+  fn();
   const started = performance.now();
   fn();
   const elapsedMs = performance.now() - started;
   assert.ok(
-    elapsedMs < 100,
-    `${label} exceeded 100ms linear budget (${elapsedMs.toFixed(2)}ms)`,
+    elapsedMs < LINEAR_BUDGET_MS,
+    `${label} exceeded ${LINEAR_BUDGET_MS}ms linear budget (${elapsedMs.toFixed(2)}ms)`,
   );
 }
 

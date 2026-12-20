@@ -48,6 +48,7 @@ function readLockedRuntime(workspace, lockfile) {
 }
 
 const CI_STATUS = "CI Status";
+const FAILED_CI_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled"]);
 const MISSING_WORKFLOWS = /without `?workflows`? permission/iu;
 const ALREADY_MERGEABLE = /is in (clean|unstable) status/iu;
 
@@ -72,6 +73,37 @@ const QUEUE_STATE = `query($owner: String!, $repo: String!, $number: Int!) {
 
 const isApp = (login, appSlug) =>
   String(login ?? "").replace(/\[bot\]$/u, "") === appSlug;
+
+async function tryRefreshStaleFailedPr({ github, app, repo, core, pr }) {
+  if (
+    typeof github?.rest?.repos?.compareCommitsWithBasehead !== "function" ||
+    typeof app?.rest?.pulls?.updateBranch !== "function" ||
+    !pr.base?.ref
+  ) {
+    return false;
+  }
+  try {
+    const { data: cmp } = await github.rest.repos.compareCommitsWithBasehead({
+      ...repo,
+      basehead: `${pr.base.ref}...${pr.head.sha}`,
+    });
+    if (!(cmp?.behind_by > 0)) return false;
+    await app.rest.pulls.updateBranch({
+      ...repo,
+      pull_number: pr.number,
+      expected_head_sha: pr.head.sha,
+    });
+    core.info(
+      `Refreshed stale failed #${pr.number} (${cmp.behind_by} commit(s) behind ${pr.base.ref}).`,
+    );
+    return true;
+  } catch (error) {
+    core.warning(
+      `Could not refresh stale failed #${pr.number}: ${error.message}`,
+    );
+    return false;
+  }
+}
 
 async function latestCiStatus(github, repo, sha) {
   const runs = await github.paginate(github.rest.checks.listForRef, {
@@ -160,6 +192,12 @@ async function queueOne({
   }
   const ci = await latestCiStatus(github, repo, pr.head.sha);
   if (ci?.status !== "completed" || ci.conclusion !== "success") {
+    if (
+      ci?.status === "completed" &&
+      FAILED_CI_CONCLUSIONS.has(ci.conclusion)
+    ) {
+      await tryRefreshStaleFailedPr({ github, app, repo, core, pr });
+    }
     core.notice(
       `#${pr.number} not queued yet: ${CI_STATUS} on ${pr.head.sha} is ${ci ? (ci.conclusion ?? ci.status) : "missing"}.`,
     );
