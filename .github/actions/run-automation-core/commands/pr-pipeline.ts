@@ -27,6 +27,44 @@ interface ReviewOnlyEntry {
   readonly dependency: string;
 }
 
+interface MergedDependabotPolicy {
+  readonly autoTierEnabled: boolean;
+  readonly reviewOnlyDependencies: readonly string[];
+  readonly protectedPathPrefixes: readonly string[];
+}
+
+interface ClassifyUpdateOptions {
+  readonly authorLogin: string;
+  readonly rawAuthorId: unknown;
+  readonly defaultDependencyType: string;
+  readonly defaultUpdateType: string;
+  readonly changedPaths: readonly string[];
+  readonly mergedPolicy: MergedDependabotPolicy;
+  readonly standardsPolicy: StandardsDependabotPolicy | undefined;
+  readonly ecosystem: string;
+}
+
+const TIER_SEVERITY: Readonly<
+  Record<DependabotClassificationResult["tier"], number>
+> = {
+  "auto-merge-candidate": 0,
+  "review-required": 1,
+  "manual-review": 2,
+  "not-dependabot": 3,
+};
+
+function asObjectRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function readStringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((v): v is string => typeof v === "string" && v !== "")
+    : [];
+}
+
 /** Read review-only dependencies and optional v3 trustTiers from the standards policy. */
 function readStandardsPolicy(
   payload: Record<string, unknown>,
@@ -59,31 +97,32 @@ function readStandardsPolicy(
   }
 }
 
-const TIER_SEVERITY: Readonly<
-  Record<DependabotClassificationResult["tier"], number>
-> = {
-  "auto-merge-candidate": 0,
-  "review-required": 1,
-  "manual-review": 2,
-  "not-dependabot": 3,
-};
+function extractFilePath(entry: unknown): string {
+  if (typeof entry === "string") return entry;
+  if (!entry || typeof entry !== "object") return "";
+  const rec = entry as {
+    readonly filename?: unknown;
+    readonly path?: unknown;
+  };
+  return String(rec.filename ?? rec.path ?? "");
+}
+
+function resolveChangedPaths(payload: Record<string, unknown>): string[] {
+  const fromFiles = Array.isArray(payload.files)
+    ? payload.files.map(extractFilePath).filter(Boolean)
+    : [];
+  if (fromFiles.length > 0) return fromFiles;
+  if (typeof payload.rawFile === "string" && existsSync(payload.rawFile)) {
+    return parseGitDiffRaw(readFileSync(payload.rawFile, "utf8")).map(
+      (entry) => entry.path,
+    );
+  }
+  return [];
+}
 
 function classifySingleUpdate(
   update: ParsedDependabotUpdate,
-  opts: {
-    readonly authorLogin: string;
-    readonly rawAuthorId: unknown;
-    readonly defaultDependencyType: string;
-    readonly defaultUpdateType: string;
-    readonly changedPaths: readonly string[];
-    readonly mergedPolicy: {
-      readonly autoTierEnabled: boolean;
-      readonly reviewOnlyDependencies: readonly string[];
-      readonly protectedPathPrefixes: readonly string[];
-    };
-    readonly standardsPolicy: StandardsDependabotPolicy | undefined;
-    readonly ecosystem: string;
-  },
+  opts: ClassifyUpdateOptions,
 ): DependabotClassificationResult {
   const resolvedUpdateType = update.updateType ?? opts.defaultUpdateType;
   const resolvedDependencyType =
@@ -112,28 +151,45 @@ function classifySingleUpdate(
       touchedProtectedPaths: [],
     };
   }
-  if (!opts.mergedPolicy.autoTierEnabled) return base;
   const depLower = update.dependencyName.trim().toLowerCase();
+  const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some(
+    (dep) => dep.trim().toLowerCase() === depLower,
+  );
   if (
-    opts.mergedPolicy.reviewOnlyDependencies.some(
-      (dep) => dep.trim().toLowerCase() === depLower,
-    )
+    !opts.mergedPolicy.autoTierEnabled ||
+    isReviewOnly ||
+    !opts.standardsPolicy
   ) {
     return base;
   }
-  if (!opts.standardsPolicy) return base;
   const v3 = evaluateV3TrustTier(
     opts.standardsPolicy,
     opts.ecosystem,
     update,
     resolvedUpdateType,
   );
-  if (!v3) return base;
-  return {
-    tier: v3.tier,
-    reason: v3.reason,
+  return v3
+    ? { tier: v3.tier, reason: v3.reason, touchedProtectedPaths: [] }
+    : base;
+}
+
+function selectStrictestDecision(
+  candidates: readonly DependabotClassificationResult[],
+  canTrustAuto: boolean,
+  policyError: unknown,
+): DependabotClassificationResult {
+  const fallback: DependabotClassificationResult = {
+    tier: "review-required",
+    reason: `Review-only dependencies can't be checked: ${String(policyError ?? "the standards policy or the commits can't be read")}`,
     touchedProtectedPaths: [],
   };
+  const first = candidates[0];
+  if (!first) return fallback;
+  const strictest = candidates.reduce((best, item) =>
+    TIER_SEVERITY[item.tier] > TIER_SEVERITY[best.tier] ? item : best,
+  );
+  if (strictest.tier !== "auto-merge-candidate") return strictest;
+  return canTrustAuto ? strictest : fallback;
 }
 
 function handleClassifyDependabotTier(
@@ -145,14 +201,9 @@ function handleClassifyDependabotTier(
       ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
     ),
   });
-  const rawOverrides =
-    payload.overrides &&
-    typeof payload.overrides === "object" &&
-    !Array.isArray(payload.overrides)
-      ? (payload.overrides as Record<string, unknown>)
-      : {};
+  const rawOverrides = asObjectRecord(payload.overrides);
   const standardsPolicy = readStandardsPolicy(payload);
-  const mergedPolicy = {
+  const mergedPolicy: MergedDependabotPolicy = {
     autoTierEnabled:
       typeof rawOverrides.autoTierEnabled === "boolean"
         ? rawOverrides.autoTierEnabled
@@ -160,85 +211,38 @@ function handleClassifyDependabotTier(
     reviewOnlyDependencies: [
       ...config.dependabot.reviewOnlyDependencies,
       ...(standardsPolicy?.reviewOnly ?? []),
-      ...(Array.isArray(rawOverrides.reviewOnlyDependencies)
-        ? rawOverrides.reviewOnlyDependencies.filter(
-            (v): v is string => typeof v === "string" && v !== "",
-          )
-        : []),
+      ...readStringArray(rawOverrides.reviewOnlyDependencies),
     ],
     protectedPathPrefixes: [
       ...config.dependabot.protectedPathPrefixes,
-      ...(Array.isArray(rawOverrides.protectedPathPrefixes)
-        ? rawOverrides.protectedPathPrefixes.filter(
-            (v): v is string => typeof v === "string" && v !== "",
-          )
-        : []),
+      ...readStringArray(rawOverrides.protectedPathPrefixes),
     ],
   };
 
-  let changedPaths: string[] = Array.isArray(payload.files)
-    ? payload.files
-        .map((f) =>
-          typeof f === "string"
-            ? f
-            : f && typeof f === "object"
-              ? String(
-                  (
-                    f as {
-                      readonly filename?: unknown;
-                      readonly path?: unknown;
-                    }
-                  ).filename ??
-                    (f as { readonly path?: unknown }).path ??
-                    "",
-                )
-              : "",
-        )
-        .filter(Boolean)
-    : [];
-  if (
-    changedPaths.length === 0 &&
-    typeof payload.rawFile === "string" &&
-    payload.rawFile !== "" &&
-    existsSync(payload.rawFile)
-  ) {
-    changedPaths = parseGitDiffRaw(readFileSync(payload.rawFile, "utf8")).map(
-      (entry) => entry.path,
-    );
-  }
-
-  const prRec =
-    payload.pr && typeof payload.pr === "object" && !Array.isArray(payload.pr)
-      ? (payload.pr as Record<string, unknown>)
-      : {};
-  const authorLogin = String(
-    prRec.authorLogin ??
-      payload.authorLogin ??
-      payload.dependabotLogin ??
-      DEPENDABOT_USER_LOGIN,
-  );
-  const rawAuthorId = prRec.authorId ?? payload.authorId;
-  const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");
-  const defaultDependencyType = String(
-    payload.dependencyType ?? "direct:production",
-  );
-  const defaultUpdateType = String(
-    payload.updateType ?? "version-update:semver-major",
-  );
-  const ecosystem = extractDependabotEcosystem(
-    prRec.headRef ?? payload.headRef ?? "",
-  );
-  const classifyOpts = {
-    authorLogin,
-    rawAuthorId,
-    defaultDependencyType,
-    defaultUpdateType,
-    changedPaths,
+  const prRec = asObjectRecord(payload.pr);
+  const classifyOpts: ClassifyUpdateOptions = {
+    authorLogin: String(
+      prRec.authorLogin ??
+        payload.authorLogin ??
+        payload.dependabotLogin ??
+        DEPENDABOT_USER_LOGIN,
+    ),
+    rawAuthorId: prRec.authorId ?? payload.authorId,
+    defaultDependencyType: String(
+      payload.dependencyType ?? "direct:production",
+    ),
+    defaultUpdateType: String(
+      payload.updateType ?? "version-update:semver-major",
+    ),
+    changedPaths: resolveChangedPaths(payload),
     mergedPolicy,
     standardsPolicy,
-    ecosystem,
+    ecosystem: extractDependabotEcosystem(
+      prRec.headRef ?? payload.headRef ?? "",
+    ),
   };
   const updates = readVerifiedCommitUpdates(payload, prRec.headSha);
+  const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");
   const candidates =
     updates.length > 0
       ? updates.map((update) => classifySingleUpdate(update, classifyOpts))
@@ -248,19 +252,11 @@ function handleClassifyDependabotTier(
             { ...classifyOpts, standardsPolicy: undefined },
           ),
         ];
-  const strictest = candidates.reduce((best, item) =>
-    TIER_SEVERITY[item.tier] > TIER_SEVERITY[best.tier] ? item : best,
+  const decision = selectStrictestDecision(
+    candidates,
+    Boolean(standardsPolicy && updates.length > 0),
+    payload.policyError,
   );
-  const decision: DependabotClassificationResult =
-    strictest.tier !== "auto-merge-candidate"
-      ? strictest
-      : standardsPolicy && updates.length > 0
-        ? strictest
-        : {
-            tier: "review-required",
-            reason: `Review-only dependencies can't be checked: ${String(payload.policyError ?? "the standards policy or the commits can't be read")}`,
-            touchedProtectedPaths: [],
-          };
   return {
     outputs: {
       "result-json": JSON.stringify(decision),

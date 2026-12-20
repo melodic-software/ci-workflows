@@ -4,7 +4,7 @@
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
 
-export interface DependabotCommit {
+interface DependabotCommit {
   readonly sha: string;
   readonly authorId?: number;
   readonly committerId?: number;
@@ -33,6 +33,17 @@ export interface StandardsDependabotPolicy {
   readonly ecosystems?: readonly string[];
 }
 
+interface VersionLink {
+  readonly prevVersion: string;
+  readonly newVersion: string;
+}
+
+interface V3TierEvaluation {
+  readonly eligible: boolean;
+  readonly tier: "auto-merge-candidate" | "review-required" | "manual-review";
+  readonly reason: string;
+}
+
 const TRUST_TIER_ORDER = ["own", "platform", "ecosystem"] as const;
 const VALID_UPDATE_TYPES = new Set([
   "version-update:semver-patch",
@@ -56,80 +67,104 @@ const ECOSYSTEM_ALIASES: Readonly<Record<string, string>> = {
 
 function stripMatchingQuotes(raw: string): string {
   const trimmed = raw.trim();
-  if (
-    trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'")))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
+  if (trimmed.length < 2) return trimmed;
+  const first = trimmed[0];
+  const last = trimmed.at(-1);
+  const quoted =
+    (first === '"' && last === '"') || (first === "'" && last === "'");
+  return quoted ? trimmed.slice(1, -1).trim() : trimmed;
 }
 
-function parseVersionLinks(
-  message: string,
-): Map<string, { prevVersion: string; newVersion: string }[]> {
-  const linked = new Map<
-    string,
-    { prevVersion: string; newVersion: string }[]
-  >();
+function parseVersionLinks(message: string): Map<string, VersionLink[]> {
+  const linked = new Map<string, VersionLink[]>();
   for (const match of message.matchAll(
     /^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu,
   )) {
-    const name = String(match[1]);
+    const name = match[1];
+    const newVersion = match[3];
+    if (!name || !newVersion) continue;
     const list = linked.get(name) ?? [];
-    list.push({ prevVersion: match[2] ?? "", newVersion: String(match[3]) });
+    list.push({ prevVersion: match[2] ?? "", newVersion });
     linked.set(name, list);
   }
   return linked;
 }
 
-function parseMessageEntries(message: string): ParsedDependabotUpdate[] {
+function parseYamlEntryLine(
+  entries: Record<string, string>[],
+  rawLine: string,
+): void {
+  const line = rawLine.replace(/\r$/u, "");
+  const itemMatch = /^- ([a-z-]+): *(.*)$/u.exec(line);
+  if (itemMatch?.[1] !== undefined && itemMatch[2] !== undefined) {
+    entries.push({ [itemMatch[1]]: stripMatchingQuotes(itemMatch[2]) });
+    return;
+  }
+  const fieldMatch = /^ {2}([a-z-]+): *(.*)$/u.exec(line);
+  const current = entries.at(-1);
+  if (
+    current &&
+    fieldMatch?.[1] !== undefined &&
+    fieldMatch[2] !== undefined &&
+    !(fieldMatch[1] in current)
+  ) {
+    current[fieldMatch[1]] = stripMatchingQuotes(fieldMatch[2]);
+  }
+}
+
+function parseYamlEntries(message: string): Record<string, string>[] {
   const block = /^-{3}\r?\n([\s\S]*?)\r?\n^\.{3}$/mu.exec(message);
-  const body = block ? block[1] : message;
+  const body = block?.[1] ?? message;
   const entries: Record<string, string>[] = [];
   for (const rawLine of body.split(/\r?\n/u)) {
-    const line = rawLine.replace(/\r$/u, "");
-    const itemMatch = /^- ([a-z-]+): *(.*)$/u.exec(line);
-    if (itemMatch) {
-      entries.push({ [itemMatch[1]]: stripMatchingQuotes(itemMatch[2]) });
-      continue;
-    }
-    const fieldMatch = /^ {2}([a-z-]+): *(.*)$/u.exec(line);
-    if (fieldMatch && entries.length > 0) {
-      const current = entries.at(-1);
-      if (current && !(fieldMatch[1] in current)) {
-        current[fieldMatch[1]] = stripMatchingQuotes(fieldMatch[2]);
-      }
-    }
+    parseYamlEntryLine(entries, rawLine);
   }
+  return entries;
+}
+
+function buildUpdateFromEntry(
+  entry: Record<string, string>,
+  link: VersionLink | undefined,
+  fallbackPrev: string,
+  fallbackNew: string,
+): ParsedDependabotUpdate | null {
+  const dependencyName = entry["dependency-name"] ?? "";
+  if (!dependencyName) return null;
+  const prevVersion = link?.prevVersion || fallbackPrev;
+  const newVersion =
+    entry["dependency-version"] || link?.newVersion || fallbackNew;
+  const dependencyType = entry["dependency-type"];
+  const rawUpdateType = entry["update-type"];
+  const updateType =
+    rawUpdateType && VALID_UPDATE_TYPES.has(rawUpdateType)
+      ? rawUpdateType
+      : undefined;
+  return {
+    dependencyName,
+    ...(dependencyType ? { dependencyType } : {}),
+    ...(updateType ? { updateType } : {}),
+    ...(prevVersion ? { prevVersion } : {}),
+    ...(newVersion ? { newVersion } : {}),
+  };
+}
+
+function parseMessageEntries(message: string): ParsedDependabotUpdate[] {
+  const entries = parseYamlEntries(message);
   const linked = parseVersionLinks(message);
   const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(message);
   const seen = new Map<string, number>();
   const parsed: ParsedDependabotUpdate[] = [];
   for (const [index, entry] of entries.entries()) {
-    const dependencyName = entry["dependency-name"] ?? "";
-    if (!dependencyName) continue;
-    const nth = seen.get(dependencyName) ?? 0;
-    seen.set(dependencyName, nth + 1);
-    const link = linked.get(dependencyName)?.[nth];
-    const prevVersion =
-      link?.prevVersion || (index === 0 ? (bump?.[1] ?? "") : "");
-    const newVersion =
-      entry["dependency-version"] ||
-      link?.newVersion ||
-      (index === 0 ? (bump?.[2] ?? "") : "");
-    parsed.push({
-      dependencyName,
-      ...(entry["dependency-type"]
-        ? { dependencyType: entry["dependency-type"] }
-        : {}),
-      ...(entry["update-type"] && VALID_UPDATE_TYPES.has(entry["update-type"])
-        ? { updateType: entry["update-type"] }
-        : {}),
-      ...(prevVersion ? { prevVersion } : {}),
-      ...(newVersion ? { newVersion } : {}),
-    });
+    const name = entry["dependency-name"] ?? "";
+    const nth = seen.get(name) ?? 0;
+    seen.set(name, nth + 1);
+    const update = buildUpdateFromEntry(
+      entry,
+      linked.get(name)?.[nth],
+      index === 0 ? (bump?.[1] ?? "") : "",
+      index === 0 ? (bump?.[2] ?? "") : "",
+    );
+    if (update) parsed.push(update);
   }
   return parsed;
 }
@@ -167,8 +202,9 @@ export function readVerifiedCommitUpdates(
 
 export function extractDependabotEcosystem(headRef: unknown): string {
   const ref = String(headRef ?? "");
-  if (!ref.startsWith("dependabot") || ref.length < 11) return "";
-  const raw = ref.split(ref[10])[1] ?? "";
+  const sep = ref[10];
+  if (!ref.startsWith("dependabot") || !sep) return "";
+  const raw = ref.split(sep)[1] ?? "";
   return ECOSYSTEM_ALIASES[raw.toLowerCase()] ?? "";
 }
 
@@ -202,15 +238,23 @@ function classifyVersionKind(
   return updateType === "version-update:semver-minor" ? "minor" : "patch";
 }
 
-export interface V3TierEvaluation {
-  readonly eligible: boolean;
-  readonly tier: "auto-merge-candidate" | "review-required" | "manual-review";
-  readonly reason: string;
+function resolveMatchedTrustTier(
+  trustTiers: Readonly<Record<string, PolicyTrustTier>>,
+  ecosystem: string,
+  dependencyName: string,
+): string {
+  for (const tierName of TRUST_TIER_ORDER) {
+    const patterns = trustTiers[tierName]?.ecosystems?.[ecosystem] ?? [];
+    if (patterns.some((glob) => globMatches(glob, dependencyName))) {
+      return tierName;
+    }
+  }
+  return "community";
 }
 
 /**
  * Evaluate a single Dependabot update against v3 trustTiers when present.
- * Returns null if the policy lacks v3 trustTiers or the branch has no ecosystem.
+ * Returns null if the policy lacks v3 trustTiers.
  */
 export function evaluateV3TrustTier(
   policy: StandardsDependabotPolicy,
@@ -250,14 +294,11 @@ export function evaluateV3TrustTier(
       reason: "Major or unrecognized semver bump requires manual human review",
     };
   }
-  let matchedTier = "community";
-  for (const tierName of TRUST_TIER_ORDER) {
-    const patterns = policy.trustTiers[tierName]?.ecosystems?.[ecosystem] ?? [];
-    if (patterns.some((glob) => globMatches(glob, update.dependencyName))) {
-      matchedTier = tierName;
-      break;
-    }
-  }
+  const matchedTier = resolveMatchedTrustTier(
+    policy.trustTiers,
+    ecosystem,
+    update.dependencyName,
+  );
   const tierConfig = policy.trustTiers[matchedTier];
   const allowedKinds = tierConfig?.autoMergeUpdates ?? [];
   if (tierConfig?.skipAiReview === true && allowedKinds.includes(kind)) {
