@@ -826,7 +826,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
     const res = await ops.applyWorkTriage({
       github,
       context: { repo: { owner: "melodic-software", repo: "test" } },
-      core: { warning: () => {} },
+      core: { warning: () => {}, setOutput: () => {} },
       env: {
         ISSUE_NUMBER: "42",
         TRIAGE_RESULT_FILE: triagePath,
@@ -873,7 +873,7 @@ test("org issue field write failure propagates before triage marks complete", as
       ops.applyWorkTriage({
         github,
         context: { repo: { owner: "melodic-software", repo: "test" } },
-        core: { warning: () => {} },
+        core: { warning: () => {}, setOutput: () => {} },
         env: {
           ISSUE_NUMBER: "43",
           TRIAGE_RESULT_FILE: triagePath,
