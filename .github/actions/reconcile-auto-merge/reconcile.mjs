@@ -292,20 +292,27 @@ export async function dequeue({ github, core, env: rawEnv = process.env }) {
 
 export async function disarm({ github, core, env: rawEnv = process.env }) {
   const env = resolveReconcileEnv(rawEnv);
+  let status = "disarmed";
+  let detail = clean(env.AUTO_MERGE_REASON);
   try {
     await github.graphql(
       DISABLE_AUTO_MERGE_MUTATION,
       JSON.parse(env.MUTATION_INPUT),
     );
   } catch (error) {
-    await writeFailureSummary(
-      core,
-      `Auto-Merge Disarm Failed: PR #${env.PR_NUMBER}`,
-      error.message,
-    );
-    throw error;
+    if (!/Resource not accessible by integration/iu.test(error.message)) {
+      await writeFailureSummary(
+        core,
+        `Auto-Merge Disarm Failed: PR #${env.PR_NUMBER}`,
+        error.message,
+      );
+      throw error;
+    }
+    status = "skipped";
+    detail = clean(error.message);
+    core.info(`Auto-merge disarm skipped on #${env.PR_NUMBER}: ${detail}`);
   }
-  core.setOutput("auto-merge-status", "disarmed");
+  core.setOutput("auto-merge-status", status);
   await core.summary
     .addHeading(`Auto-Merge Disarmed: PR #${env.PR_NUMBER}`, 4)
     .addTable([
@@ -313,9 +320,9 @@ export async function disarm({ github, core, env: rawEnv = process.env }) {
         { data: "Field", header: true },
         { data: "Value", header: true },
       ],
-      ["Status", "`disarmed`"],
+      ["Status", `\`${status}\``],
       ["Head SHA", `\`${env.HEAD_SHA}\``],
-      ["Reason", clean(env.AUTO_MERGE_REASON)],
+      ["Reason", detail],
     ])
     .write();
 }

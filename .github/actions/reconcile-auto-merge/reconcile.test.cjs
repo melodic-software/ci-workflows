@@ -258,6 +258,30 @@ test("arm downgrades clean/unstable status errors to skipped without throwing", 
   assert.deepEqual(summaries[0].table[1], ["Status", "`skipped`"]);
 });
 
+test("disarm downgrades integration permission errors to skipped without throwing", async () => {
+  const { core, outputs, infos, summaries } = createFakeCore();
+  const github = {
+    async graphql() {
+      throw new Error("Resource not accessible by integration\n|human-armed");
+    },
+  };
+  await reconcile.disarm({
+    github,
+    core,
+    env: {
+      PR_NUMBER: "10",
+      HEAD_SHA: "cafebabe",
+      AUTO_MERGE_REASON: "security review escalated",
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_10" }),
+    },
+  });
+  assert.equal(outputs["auto-merge-status"], "skipped");
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /Resource not accessible by integration human-armed/u);
+  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries[0].table[1], ["Status", "`skipped`"]);
+});
+
 test("arm writes sanitized failure summary and rethrows unexpected GraphQL errors", async () => {
   const { core, outputs, summaries } = createFakeCore();
   const github = {
