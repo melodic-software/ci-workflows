@@ -747,7 +747,8 @@ async function detectStaleEscalation({
       normalizedFailedHead !== liveHead);
   if (
     nonPrHeadCheckBlocker ||
-    pr.mergeable !== true ||
+    typeof pr.mergeable !== "boolean" ||
+    !pr.mergeable ||
     pr.mergeable_state === "dirty"
   ) {
     return null;
