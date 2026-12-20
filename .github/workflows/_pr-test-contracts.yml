@@ -313,6 +313,9 @@ jobs:
           - name: Test the pull-request contract runner
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: bash .github/actions/pr-require-checks/check-contract/run.test.sh
+          - name: Test the standalone check-pr-contract composite
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: bash .github/actions/pr-require-checks/check-pr-contract/run.test.sh
           - name: Test the ci-status aggregation and carry-forward runner
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: bash .github/actions/pr-require-checks/aggregate-results/run.test.sh
