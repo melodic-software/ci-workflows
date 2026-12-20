@@ -77,7 +77,7 @@ test("the release caches are found", () => {
       "check-yaml-format",
       "editorconfig-checker",
       "gitleaks",
-      "lychee-offline",
+      "install-lychee",
       "setup-check-tool-cache",
       "shellcheck",
       "shfmt",

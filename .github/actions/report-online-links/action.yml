@@ -8,7 +8,7 @@ inputs:
     description: Path to lychee's JSON report file.
     required: true
   lychee-exit:
-    description: Exit code returned by the lychee-action step.
+    description: Exit code returned by the lychee step.
     required: true
   max-rows:
     description: Maximum rows rendered per summary section to stay under the step summary limit.

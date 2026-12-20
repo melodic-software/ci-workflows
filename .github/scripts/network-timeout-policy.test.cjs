@@ -189,7 +189,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
     "check-yaml-format",
     "editorconfig-checker",
     "gitleaks",
-    "lychee-offline",
+    "install-lychee",
     "shellcheck",
     "shfmt",
     "typos",
