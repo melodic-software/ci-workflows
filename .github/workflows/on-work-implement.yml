@@ -13,7 +13,7 @@ on:
         description: Optional explicit issue number; blank allocates next eligible WIP slot.
         required: false
         type: string
-        default: ''
+        default: ""
 
 permissions: {}
 
@@ -21,11 +21,8 @@ jobs:
   verify-trigger:
     name: Verify Trigger
     if: >-
-      format('{0}:{1}', vars.AUTOMATION_LANES_ENABLED == 'true', vars.AUTOMATION_LANES_REPO_ENABLED == 'true') == 'true:true' &&
-      (format('{0}:{1}', github.event_name == 'workflow_dispatch', github.ref == 'refs/heads/main') == 'true:true' ||
-      format('{0}:{1}:{2}:{3}:{4}', github.event_name == 'workflow_run', github.event.workflow_run.repository.full_name == github.repository, github.event.workflow_run.head_repository.full_name == github.repository, github.event.workflow_run.head_branch == 'main', github.event.workflow_run.conclusion == 'success') == 'true:true:true:true:true' ||
-      format('{0}:{1}:{2}:{3}', github.event_name == 'issues', github.event.action == 'field_added', github.event.issue_field.name == 'Work status', github.event.issue_field_value.option.name == 'agent-ready') == 'true:true:true:true' ||
-      format('{0}:{1}:{2}', github.event_name == 'issues', github.event.action == 'labeled', github.event.label.name == 'agent-ready') == 'true:true:true')
+      vars.AUTOMATION_LANES_ENABLED == 'true' &&
+      vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
     cache-mode: none
     permissions:
       actions: read
@@ -33,23 +30,16 @@ jobs:
       issues: read
     uses: melodic-software/ci-workflows/.github/workflows/verify-trigger.yml@main
     with:
-      runner: ubuntu-24.04
+      runner: ubuntu-slim
       options-json: '{"app-label":"agent-ready","app-field-name":"Work status","app-field-option-name":"agent-ready","trusted-workflow-run-path":".github/workflows/pr-require-checks.yml","trusted-workflow-run-job":"CI Status","config-path":"automation.json"}'
 
   implement-work-item:
     name: Implement Work Item
     needs: [verify-trigger]
+    if: ${{ !cancelled() && needs.verify-trigger.outputs.proceed == 'true' }}
     concurrency:
-      group: >-
-        on-work-implement-${{
-          inputs['issue-number'] || github.event.issue.number || 'allocate'
-        }}
+      group: on-work-implement-${{ inputs['issue-number'] || github.event.issue.number || 'allocate' }}
       cancel-in-progress: false
-    if: >-
-      !cancelled() &&
-      needs.verify-trigger.outputs.proceed == 'true' &&
-      vars.AUTOMATION_LANES_ENABLED == 'true' &&
-      vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
     cache-mode: none
     permissions:
       contents: read
@@ -57,9 +47,9 @@ jobs:
     uses: melodic-software/ci-workflows/.github/workflows/implement-work-item.yml@main
     with:
       agent-runner: ubuntu-24.04
-      control-runner: ubuntu-24.04
+      control-runner: ubuntu-slim
       issue-number: ${{ inputs['issue-number'] || (github.event_name == 'issues' && format('{0}', github.event.issue.number) || '') }}
-      options-json: ${{ format('{{"role":"automations","config-path":"automation.json","broker-url":"{0}","broker-audience":"{1}","traceparent":"{2}"}}', vars.LANES_BROKER_URL, vars.LANES_BROKER_AUDIENCE, needs.verify-trigger.outputs.traceparent) }}
+      options-json: ${{ format('{{"role":"automations","config-path":"automation.json","broker-url":{0},"broker-audience":{1},"traceparent":{2}}}', toJSON(vars.LANES_BROKER_URL), toJSON(vars.LANES_BROKER_AUDIENCE), toJSON(needs.verify-trigger.outputs.traceparent)) }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
