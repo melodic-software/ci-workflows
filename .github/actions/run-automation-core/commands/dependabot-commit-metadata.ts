@@ -301,7 +301,7 @@ export function evaluateV3TrustTier(
   );
   const tierConfig = policy.trustTiers[matchedTier];
   const allowedKinds = tierConfig?.autoMergeUpdates ?? [];
-  if (tierConfig?.skipAiReview === true && allowedKinds.includes(kind)) {
+  if (tierConfig?.skipAiReview && allowedKinds.includes(kind)) {
     return {
       eligible: true,
       tier: "auto-merge-candidate",
