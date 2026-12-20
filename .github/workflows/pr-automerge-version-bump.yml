@@ -1,4 +1,4 @@
-name: PR Arm Version Bump
+name: PR Automerge Version Bump
 
 on:
   workflow_call:
@@ -23,8 +23,8 @@ on:
 permissions: {}
 
 jobs:
-  arm-version-bump:
-    name: Arm Version Bump
+  enable-auto-merge:
+    name: Enable Auto Merge
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:

@@ -1,4 +1,4 @@
-name: Automerge Dependabot After Review
+name: Automerge Dependabot Review
 description: >-
   Re-evaluates an open Dependabot pull request after AI review completes
   (workflow_run, issue_comment, or explicit pr-number) and arms squash

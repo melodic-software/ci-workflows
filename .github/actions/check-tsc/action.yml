@@ -1,4 +1,4 @@
-name: Check TypeScript
+name: Check Tsc
 description: >-
   Run `tsc --noEmit` against a TypeScript project config when present, using
   installed local TypeScript or lockfile install without lifecycle scripts.

@@ -69,8 +69,6 @@ workflows:
     '.github/workflows/on-work-implement.yml': []
     '.github/workflows/post-merge-detect-silent-revert.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
-    '.github/workflows/pr-arm-version-bump.yml':
-        - 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     '.github/workflows/pr-audit-workflows.yml':
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
@@ -82,6 +80,8 @@ workflows:
     '.github/workflows/pr-automerge-dependabot.yml':
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'
         - 'dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98'
+    '.github/workflows/pr-automerge-version-bump.yml':
+        - 'actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0'
     '.github/workflows/pr-require-checks.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3'

@@ -62,8 +62,8 @@ jobs:
           package-auto-merge: ${{ inputs.package-auto-merge }}
           review-only-dependencies: ${{ inputs.review-only-dependencies }}
 
-  arm-after-review:
-    name: Arm After AI Review
+  enable-auto-merge-after-review:
+    name: Enable Auto Merge After Review
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
