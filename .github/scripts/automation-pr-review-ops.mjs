@@ -454,7 +454,7 @@ function isFreshOpenHead(pr, normalizedHeadSha) {
     .toLowerCase();
   return (
     pr?.state === "open" &&
-    pr?.merged !== true &&
+    !pr?.merged &&
     SHA_HEX_RE.test(normalizedHeadSha) &&
     liveHeadSha === normalizedHeadSha
   );
