@@ -5,5 +5,5 @@ suppressions:
     sites:
       - surface: AGENTS.md
         "anchor/v1": "s:"
-    reason: "False positive: the repository records its test commands as test-cmd in docs/conventions/ecosystems/bash.yaml and typescript.yaml, which /toolchain:check reads, so restating them in AGENTS.md would duplicate them."
+    reason: "False positive: the repository records its test commands as test-cmd in docs/conventions/ecosystems/bash.yaml and typescript.yaml, which local check commands read, so restating them in AGENTS.md would duplicate them."
     date: "2026-12-02"
