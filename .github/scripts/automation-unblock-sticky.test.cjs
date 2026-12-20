@@ -432,15 +432,43 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   assert.deepEqual(secondFail.addedLabels, ["needs-session"]);
 });
 
-test("publishUnblockUpdate skips stale escalation labels when PR is merged, head moved, or CI Status is already green", async () => {
+test("publishUnblockUpdate skips stale escalation labels when PR is merged, head moved, or PR-head CI Status is green with no remaining blockers", async () => {
   const { publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
-  const runCase = async ({ pr, checkRuns = [] }) => {
+  const greenCheckRuns = [
+    {
+      status: "completed",
+      conclusion: "failure",
+      completed_at: "2026-12-20T10:00:00Z",
+    },
+    {
+      status: "completed",
+      conclusion: "success",
+      completed_at: "2026-12-20T10:05:00Z",
+    },
+  ];
+  const runCase = async ({
+    pr,
+    checkRuns = [],
+    threads = [],
+    hasNextPage = false,
+    extraEnv = {},
+  }) => {
     const addedLabels = [];
     const commentsPosted = [];
     const warnings = [];
     const outputs = {};
     await publishUnblockUpdate({
       github: {
+        graphql: async () => ({
+          repository: {
+            pullRequest: {
+              reviewThreads: {
+                pageInfo: { hasNextPage },
+                nodes: threads,
+              },
+            },
+          },
+        }),
         rest: {
           pulls: {
             get: async () => ({ data: pr }),
@@ -472,6 +500,7 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
         SHOULD_POST: "true",
         ESCALATION_LABEL: "needs-session",
         TARGET_HEAD_SHA: HEAD_1,
+        ...extraEnv,
       },
     });
     return { addedLabels, commentsPosted, warnings, outputs };
@@ -491,25 +520,27 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.equal(movedHead.outputs["unblock-status"], "skipped");
 
   const alreadyGreen = await runCase({
-    pr: { state: "open", merged: false, head: { sha: HEAD_1 } },
-    checkRuns: [
-      {
-        status: "completed",
-        conclusion: "failure",
-        completed_at: "2026-12-20T10:00:00Z",
-      },
-      {
-        status: "completed",
-        conclusion: "success",
-        completed_at: "2026-12-20T10:05:00Z",
-      },
-    ],
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: true,
+      mergeable_state: "clean",
+      head: { sha: HEAD_1 },
+    },
+    checkRuns: greenCheckRuns,
+    threads: [{ isResolved: true }],
   });
   assert.deepEqual(alreadyGreen.addedLabels, []);
   assert.equal(alreadyGreen.outputs["unblock-status"], "skipped");
 
   const stillBroken = await runCase({
-    pr: { state: "open", merged: false, head: { sha: HEAD_1 } },
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: true,
+      mergeable_state: "unstable",
+      head: { sha: HEAD_1 },
+    },
     checkRuns: [
       {
         status: "completed",
@@ -521,4 +552,59 @@ test("publishUnblockUpdate skips stale escalation labels when PR is merged, head
   assert.deepEqual(stillBroken.addedLabels, ["needs-session"]);
   assert.equal(stillBroken.commentsPosted.length, 1);
   assert.equal(stillBroken.outputs["unblock-status"], "needs-session");
+
+  const unresolvedThread = await runCase({
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: true,
+      mergeable_state: "blocked",
+      head: { sha: HEAD_1 },
+    },
+    checkRuns: greenCheckRuns,
+    threads: [{ isResolved: false }],
+  });
+  assert.deepEqual(unresolvedThread.addedLabels, ["needs-session"]);
+  assert.equal(unresolvedThread.outputs["unblock-status"], "needs-session");
+
+  const mergeConflict = await runCase({
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: false,
+      mergeable_state: "dirty",
+      head: { sha: HEAD_1 },
+    },
+    checkRuns: greenCheckRuns,
+  });
+  assert.deepEqual(mergeConflict.addedLabels, ["needs-session"]);
+  assert.equal(mergeConflict.outputs["unblock-status"], "needs-session");
+
+  const staleBaseConflict = await runCase({
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: true,
+      mergeable_state: "clean",
+      head: { sha: HEAD_1 },
+    },
+    checkRuns: greenCheckRuns,
+    extraEnv: { STALE_BASE_VERDICT: "escalate-conflict" },
+  });
+  assert.deepEqual(staleBaseConflict.addedLabels, ["needs-session"]);
+  assert.equal(staleBaseConflict.outputs["unblock-status"], "needs-session");
+
+  const mergeGroupFailure = await runCase({
+    pr: {
+      state: "open",
+      merged: false,
+      mergeable: true,
+      mergeable_state: "clean",
+      head: { sha: HEAD_1 },
+    },
+    checkRuns: greenCheckRuns,
+    extraEnv: { TRIGGER_EVENT: "merge_group", FAILED_HEAD_SHA: HEAD_2 },
+  });
+  assert.deepEqual(mergeGroupFailure.addedLabels, ["needs-session"]);
+  assert.equal(mergeGroupFailure.outputs["unblock-status"], "needs-session");
 });

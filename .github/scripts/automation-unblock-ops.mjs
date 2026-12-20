@@ -657,11 +657,61 @@ export async function stageUnblockPublish({
   core.setOutput("escalation-label", escalationLabel);
 }
 
+const PR_REVIEW_THREADS_QUERY = `query($owner: String!, $repo: String!, $prNumber: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $prNumber) {
+      reviewThreads(first: 100) {
+        pageInfo { hasNextPage }
+        nodes { isResolved }
+      }
+    }
+  }
+}`;
+
+async function hasUnresolvedReviewThreads({ github, context, prNumber }) {
+  if (typeof github?.graphql !== "function") {
+    return true;
+  }
+  const data = await github.graphql(PR_REVIEW_THREADS_QUERY, {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    prNumber,
+  });
+  const threads = data?.repository?.pullRequest?.reviewThreads;
+  if (!threads || threads.pageInfo?.hasNextPage) {
+    return true;
+  }
+  const nodes = threads.nodes ?? [];
+  return nodes.some((thread) => !thread?.isResolved);
+}
+
+async function isCiStatusGreen({ github, context, headSha }) {
+  if (!headSha || typeof github?.rest?.checks?.listForRef !== "function") {
+    return false;
+  }
+  const { data: checkData } = await github.rest.checks.listForRef({
+    ...context.repo,
+    ref: headSha,
+    check_name: "CI Status",
+    per_page: 20,
+  });
+  const completed = (checkData?.check_runs ?? []).filter(
+    (run) => run?.status === "completed",
+  );
+  completed.sort((a, b) =>
+    String(b?.completed_at || "").localeCompare(String(a?.completed_at || "")),
+  );
+  return completed[0]?.conclusion === "success";
+}
+
 async function detectStaleEscalation({
   github,
   context,
   prNumber,
   targetHeadSha,
+  staleBaseVerdict = "",
+  triggerEvent = "",
+  failedHeadSha = "",
 }) {
   if (typeof github?.rest?.pulls?.get !== "function") {
     return null;
@@ -670,7 +720,7 @@ async function detectStaleEscalation({
     ...context.repo,
     pull_number: prNumber,
   });
-  if (pr?.state !== "open" || Boolean(pr.merged)) {
+  if (pr?.state !== "open" || pr.merged) {
     return `PR #${prNumber} is no longer open (state=${pr?.state ?? "unknown"})`;
   }
   const liveHead = String(pr.head?.sha || "")
@@ -686,24 +736,27 @@ async function detectStaleEscalation({
   ) {
     return `PR #${prNumber} head moved from ${normalizedTarget.slice(0, 7)} to ${liveHead.slice(0, 7)}`;
   }
-  if (liveHead && typeof github?.rest?.checks?.listForRef === "function") {
-    const { data: checkData } = await github.rest.checks.listForRef({
-      ...context.repo,
-      ref: liveHead,
-      check_name: "CI Status",
-      per_page: 20,
-    });
-    const completed = (checkData?.check_runs ?? []).filter(
-      (run) => run?.status === "completed",
-    );
-    completed.sort((a, b) =>
-      String(b?.completed_at || "").localeCompare(
-        String(a?.completed_at || ""),
-      ),
-    );
-    if (completed[0]?.conclusion === "success") {
-      return `CI Status is already green on head ${liveHead.slice(0, 7)}`;
-    }
+  const normalizedFailedHead = String(failedHeadSha || "")
+    .trim()
+    .toLowerCase();
+  const nonPrHeadCheckBlocker =
+    staleBaseVerdict === "escalate-conflict" ||
+    triggerEvent === "merge_group" ||
+    (SHA_RE.test(normalizedFailedHead) &&
+      liveHead &&
+      normalizedFailedHead !== liveHead);
+  if (
+    nonPrHeadCheckBlocker ||
+    pr.mergeable !== true ||
+    pr.mergeable_state === "dirty"
+  ) {
+    return null;
+  }
+  if (await hasUnresolvedReviewThreads({ github, context, prNumber })) {
+    return null;
+  }
+  if (await isCiStatusGreen({ github, context, headSha: liveHead })) {
+    return `CI Status is already green with no conflicts or unresolved review threads on head ${liveHead.slice(0, 7)}`;
   }
   return null;
 }
@@ -731,6 +784,9 @@ export async function publishUnblockUpdate({
           context,
           prNumber,
           targetHeadSha: env.TARGET_HEAD_SHA || "",
+          staleBaseVerdict: String(env.STALE_BASE_VERDICT || "").trim(),
+          triggerEvent: String(env.TRIGGER_EVENT || "").trim(),
+          failedHeadSha: env.FAILED_HEAD_SHA || "",
         });
       } catch (error) {
         if (typeof core?.warning === "function") {
