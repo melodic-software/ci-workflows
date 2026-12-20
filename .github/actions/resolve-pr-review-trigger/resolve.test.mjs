@@ -139,3 +139,63 @@ test("validateDispatchedPullRequest rejects closed, draft, held, cross-repo, and
     "head-sha-mismatch",
   );
 });
+
+test("evaluateReviewTrigger skips melodic-standards-sync[bot] on chore/standards-sync only", () => {
+  const skipped = evaluateReviewTrigger({
+    eventName: "pull_request",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "synchronize",
+      sender: { login: "melodic-standards-sync[bot]" },
+      pull_request: openPr({
+        user: { login: "melodic-standards-sync[bot]" },
+        head: {
+          sha: SHA_A,
+          ref: "chore/standards-sync",
+          repo: { full_name: REPO, id: Number(REPO_ID) },
+        },
+      }),
+    },
+  });
+  assert.equal(skipped.proceed, false);
+  assert.equal(skipped.reason, "standards-sync-bot-pr");
+
+  const wrongBranch = evaluateReviewTrigger({
+    eventName: "pull_request",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "synchronize",
+      sender: { login: "melodic-standards-sync[bot]" },
+      pull_request: openPr({
+        user: { login: "melodic-standards-sync[bot]" },
+        head: {
+          sha: SHA_A,
+          ref: "feat/other",
+          repo: { full_name: REPO, id: Number(REPO_ID) },
+        },
+      }),
+    },
+  });
+  assert.equal(wrongBranch.proceed, true);
+
+  const humanSender = evaluateReviewTrigger({
+    eventName: "pull_request",
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "synchronize",
+      sender: { login: "kyle-sexton" },
+      pull_request: openPr({
+        user: { login: "melodic-standards-sync[bot]" },
+        head: {
+          sha: SHA_A,
+          ref: "chore/standards-sync",
+          repo: { full_name: REPO, id: Number(REPO_ID) },
+        },
+      }),
+    },
+  });
+  assert.equal(humanSender.proceed, true);
+});

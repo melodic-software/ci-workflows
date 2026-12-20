@@ -76,7 +76,7 @@ jobs:
       cancel-in-progress: true
     if: >-
       ${{ always() && !cancelled() && (needs.resolve-dispatch-head.outputs.proceed == 'true' ||
-      format('{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}:{10}',
+      format('{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}:{10}:{11}',
         github.event_name == 'pull_request',
         vars.AUTOMATION_LANES_ENABLED == 'true',
         vars.AUTOMATION_LANES_REPO_ENABLED == 'true',
@@ -87,7 +87,8 @@ jobs:
         !contains(',unlabeled:false,', format(',{0}:{1},', github.event.action, github.event.label.name == 'do-not-merge')),
         !contains(github.event.pull_request.labels.*.name, 'do-not-merge'),
         format('{0}:{1}:{2}', github.event.sender.login, github.event.pull_request.user.login, startsWith(github.event.pull_request.head.ref, 'release/')) != 'melodic-release[bot]:melodic-release[bot]:true',
-        github.event.sender.login != 'dependabot[bot]') == 'true:true:true:true:true:true:true:true:true:true:true') }}
+        format('{0}:{1}:{2}', github.event.sender.login, github.event.pull_request.user.login, github.event.pull_request.head.ref) != 'melodic-standards-sync[bot]:melodic-standards-sync[bot]:chore/standards-sync',
+        github.event.sender.login != 'dependabot[bot]') == 'true:true:true:true:true:true:true:true:true:true:true:true') }}
     cache-mode: none
     permissions:
       contents: read

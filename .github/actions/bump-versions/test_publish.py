@@ -655,6 +655,83 @@ class PublishPathTest(unittest.TestCase):
             self.assertEqual(saved["tools"][0]["outcome"], "pr-opened")
             self.assertEqual(saved["tools"][0]["pr"], 21)
 
+    def test_publish_bump_rebuilds_only_when_behind_base_with_failed_ci(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rows = [
+                {
+                    "tool": "jq",
+                    "class": "third-party",
+                    "trustTier": "ecosystem",
+                    "current": "1.7.0",
+                    "target": "1.7.1",
+                    "releaseUrl": "https://example.invalid/jq/1.7.1",
+                    "targetCooldown": 3,
+                    "edits": [{"path": ".packages.jq", "old": "1.7.0", "new": "1.7.1"}],
+                    "verification": "sha256 verified",
+                    "outcome": "ready",
+                }
+            ]
+            base_sha = "b" * 40
+            old_base = "a" * 40
+            tip_sha = "c" * 40
+            new_sha = "d" * 40
+
+            def run_case(parent_sha: str, ci_failed: bool) -> dict[str, Any]:
+                bump_doc: dict[str, Any] = {
+                    "name": "jq",
+                    "branch": "version-bump/jq",
+                    "targets": "jq=1.7.1",
+                    "paths": [".chezmoidata/packages.yaml"],
+                    "tools": ["jq"],
+                }
+                pr = {
+                    "number": 42,
+                    "mergeable": "MERGEABLE",
+                    "body": "<!-- version-bump-targets: jq=1.7.1 -->",
+                    "author": {"login": "app/melodic-ai"},
+                }
+                hooks = publish.PublishHooks(
+                    own_prs=lambda *_a: [pr],
+                    branch_tip=lambda *_a: {
+                        "sha": tip_sha,
+                        "date": "2026-12-20T00:00:00Z",
+                        "parent": parent_sha,
+                    },
+                    signed_commit=lambda *_a: {
+                        "sha": new_sha,
+                        "date": "2026-12-20T01:00:00Z",
+                    },
+                    update_ref=lambda *_a: None,
+                    arm_auto_merge=lambda *_a: None,
+                    ci_status_failed=lambda *_a: ci_failed,
+                )
+                ctx = publish.PublishContext(
+                    out=out,
+                    repo="o/r",
+                    base=base_sha,
+                    app_slug="melodic-ai",
+                    workflow_url="https://run",
+                    results={"policy": "policy.yaml", "prNotes": []},
+                    base_branch="main",
+                    hooks=hooks,
+                )
+                with (
+                    mock.patch.object(publish.github_pr, "disarm_auto_merge"),
+                    mock.patch.object(runtime, "run", return_value=""),
+                ):
+                    publish.publish_bump(bump_doc, rows, ctx)
+                return bump_doc
+
+            rebuilt = run_case(old_base, True)
+            self.assertEqual(rebuilt["outcome"], "pr-updated")
+
+            same_base_failed = run_case(base_sha, True)
+            self.assertEqual(same_base_failed["outcome"], "already-open")
+
+            behind_green = run_case(old_base, False)
+            self.assertEqual(behind_green["outcome"], "already-open")
+
 
 if __name__ == "__main__":
     unittest.main()

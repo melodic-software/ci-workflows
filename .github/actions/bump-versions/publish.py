@@ -41,6 +41,7 @@ class PublishHooks:
         Callable[[dict[str, Any], list[dict[str, Any]], str, dict[str, Any]], None]
         | None
     ) = None
+    ci_status_failed: Callable[[str, str], bool] | None = None
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,35 @@ def branch_tip(repo: str, branch: str, app_login: str) -> dict[str, Any] | None:
         raise BumpError(
             f"{branch} carries a commit not made by {app_login}; merge or delete it, then re-run"
         )
-    return {"sha": tip["sha"], "date": tip["commit"]["committer"]["date"]}
+    result: dict[str, Any] = {
+        "sha": tip["sha"],
+        "date": tip["commit"]["committer"]["date"],
+    }
+    parents = tip.get("parents") or []
+    if parents and isinstance(parents[0], dict) and parents[0].get("sha"):
+        result["parent"] = parents[0]["sha"]
+    return result
+
+
+def ci_status_failed(repo: str, sha: str) -> bool:
+    """True when the newest completed CI Status check run on sha ended in failure."""
+    proc = runtime.run_raw(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/commits/{sha}/check-runs?check_name=CI+Status&filter=latest&per_page=100",
+            "--jq",
+            ".check_runs",
+        ]
+    )
+    if proc.returncode != 0:
+        return False
+    runs: list[dict[str, Any]] = json.loads(proc.stdout or "[]")
+    completed = [r for r in runs if r.get("status") == "completed"]
+    if not completed:
+        return False
+    newest = max(completed, key=lambda r: int(r.get("id") or 0))
+    return newest.get("conclusion") in {"failure", "timed_out", "cancelled"}
 
 
 def signed_commit(bump: dict[str, Any], spec: CommitSpec) -> dict[str, Any]:
@@ -210,6 +239,7 @@ def publish_bump(
     commit_fn = hooks.signed_commit or signed_commit
     ref_fn = hooks.update_ref or update_ref
     arm_fn = hooks.arm_auto_merge or github_pr.arm_auto_merge
+    ci_failed_fn = hooks.ci_status_failed or ci_status_failed
 
     branch = bump["branch"]
     title = github_pr.pr_title(bump, rows)
@@ -217,12 +247,19 @@ def publish_bump(
     prs = own_fn(branch, pub.repo, pub.app_slug)
     tip = tip_fn(pub.repo, branch, f"{pub.app_slug}[bot]")
     marker = github_pr.TARGETS_MARKER.search(prs[0].get("body") or "") if prs else None
+    stale_failed = bool(
+        tip
+        and tip.get("parent")
+        and tip["parent"] != pub.base
+        and ci_failed_fn(pub.repo, tip["sha"])
+    )
     if (
         prs
         and tip
         and marker
         and marker.group(1) == bump["targets"]
         and prs[0]["mergeable"] != "CONFLICTING"
+        and not stale_failed
     ):
         bump["outcome"], bump["pr"] = "already-open", prs[0]["number"]
         arm_fn(bump, rows, pub.repo, tip)
