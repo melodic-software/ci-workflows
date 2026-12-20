@@ -884,6 +884,13 @@ test("pr-plan-stages skips review stages on pull_request when the caller workflo
   assert.match(renamed.out, /^workflow-modified-skip=true$/mu);
   assert.deepEqual(renamed.dag.enabledStages, []);
 
+  const copied = runCase(
+    "copied",
+    ":100644 100644 aaaa aaaa C100\0.github/workflows/pr-review.yml\0.github/workflows/pr-review-copy.yml\0",
+  );
+  assert.match(copied.out, /^workflow-modified-skip=false$/mu);
+  assert.match(copied.out, /^run-code-review=true$/mu);
+
   const dispatched = runCase(
     "dispatched",
     ":100644 100644 aaaa bbbb M\0.github/workflows/pr-review.yml\0",

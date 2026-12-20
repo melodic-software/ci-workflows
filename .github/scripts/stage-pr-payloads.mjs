@@ -223,7 +223,9 @@ function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
       const firstPath = tokens[i + 1] || "";
       if (status.startsWith("R") || status.startsWith("C")) {
         const newPath = tokens[i + 2] || "";
-        if (includeRenameSource && firstPath) changedFiles.push(firstPath);
+        if (includeRenameSource && status.startsWith("R") && firstPath) {
+          changedFiles.push(firstPath);
+        }
         if (newPath) changedFiles.push(newPath);
         i += 2;
       } else {
@@ -234,7 +236,13 @@ function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
   } else {
     for (const line of rawText.split(/\r?\n/u).filter(Boolean)) {
       const parts = line.split("\t");
-      if (includeRenameSource && parts.length >= 3 && parts[1]) {
+      const status = (parts[0]?.trim().split(/\s+/u).pop() || "").trim();
+      if (
+        includeRenameSource &&
+        status.startsWith("R") &&
+        parts.length >= 3 &&
+        parts[1]
+      ) {
         changedFiles.push(parts[1]);
       }
       const p = parts[parts.length - 1] || "";
