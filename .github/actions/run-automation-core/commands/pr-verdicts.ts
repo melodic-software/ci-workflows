@@ -27,6 +27,12 @@ import {
   loadPrVerdictArtifacts,
   readPartitionSummary,
 } from "./pr-verdict-artifacts.ts";
+import { renderVerdictCommentIfRequested } from "./pr-verdict-comment.ts";
+import {
+  mergeCachedCodePartitions,
+  readStagedIncrementalPlan,
+  writeReviewStateIfRequested,
+} from "./pr-verdict-incremental.ts";
 import {
   buildDegradationInput,
   normalizeCodexComments,
@@ -122,6 +128,7 @@ function handleDetectOpenPrOverlap(
   return {
     outputs: {
       "result-json": JSON.stringify(overlap),
+      "overlap-findings-json": JSON.stringify(overlap),
       "overlap-detected": String(overlap.hasOverlap),
       "overlap-count": String(overlap.matches.length),
     },
@@ -294,8 +301,18 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     : undefined;
 
   const degradation = buildDegradationInput(payload);
+  const incrementalPlan = readStagedIncrementalPlan(payload);
+  const expectedCoverageMode = toCoverageMode(partitionSummary.coverage_mode);
+  const headSha = String(payload.headSha ?? "");
+  const codeVerdictsByPartition = mergeCachedCodePartitions({
+    partitions,
+    baseVerdicts: artifacts.codeVerdictsByPartition,
+    plan: incrementalPlan,
+    headSha,
+    expectedCoverageMode,
+  });
   const reduced = reducePrPipelineVerdicts({
-    headSha: String(payload.headSha ?? ""),
+    headSha,
     ctxResult: String(payload.ctxResult ?? ""),
     stage: String(payload.stage ?? "all"),
     runCodeReview: Boolean(payload.runCodeReview),
@@ -309,8 +326,8 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
       typeof payload.securitySensitive !== "boolean" ||
       payload.securitySensitive,
     partitions,
-    expectedCoverageMode: toCoverageMode(partitionSummary.coverage_mode),
-    codeVerdictsByPartition: artifacts.codeVerdictsByPartition,
+    expectedCoverageMode,
+    codeVerdictsByPartition,
     securityVerdictsByPartition: artifacts.securityVerdictsByPartition,
     specResult: String(payload.specResult ?? "skipped"),
     specArtifactData: artifacts.specArtifactData,
@@ -320,7 +337,23 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     ...(artifacts.judgeProvenanceByStage !== undefined
       ? { judgeProvenanceByStage: artifacts.judgeProvenanceByStage }
       : {}),
+    ...(incrementalPlan?.codeCarriedForward
+      ? { codeCarriedForward: incrementalPlan.codeCarriedForward }
+      : {}),
+    ...(incrementalPlan?.securityCarriedForward
+      ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
+      : {}),
   });
+  writeReviewStateIfRequested({
+    payload,
+    partitionSummary,
+    partitions,
+    codeVerdicts: codeVerdictsByPartition,
+    securityVerdicts: artifacts.securityVerdictsByPartition,
+    reduced,
+    plan: incrementalPlan,
+  });
+  renderVerdictCommentIfRequested(payload, reduced, headSha);
 
   return {
     outputs: {

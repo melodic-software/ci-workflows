@@ -6,6 +6,7 @@ import {
 import {
   parseArchitectureStageConfig,
   parseMutationTestingConfig,
+  parseStageIncrementalConfig,
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import {
@@ -190,6 +191,12 @@ export function parseSingleExecutionStage(
   const prePushSimplify =
     readOptionalBoolean(rawStage, "prePushSimplify", path, rejections) ??
     base.prePushSimplify;
+  const incremental = parseStageIncrementalConfig(
+    rawStage.incremental,
+    path,
+    rejections,
+    base.incremental,
+  );
   const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, {
     ...(base.setupCommand === undefined
       ? {}
@@ -247,6 +254,7 @@ export function parseSingleExecutionStage(
     ...(mode === undefined ? {} : { mode }),
     ...(escalateOn === undefined ? {} : { escalateOn }),
     ...(skipPaths === undefined ? {} : { skipPaths }),
+    ...(incremental === undefined ? {} : { incremental }),
     ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
     ...mutationExt,
     ...archExt,

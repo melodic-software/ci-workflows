@@ -8,6 +8,7 @@ import { getProviderMetadata } from "#automation-core/agent-execution";
 import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
   activeBreaker,
+  DEFAULT_STAGE_INCREMENTAL_CONFIG,
   normalizeCapabilityTier,
   normalizeStageKey,
   resolveCatalogModel,
@@ -40,7 +41,7 @@ function resolveEffectiveEffort(
 ): string {
   if (!escalationEffort || escalateOn.length === 0) return baseEffort;
   const triggered =
-    payload.escalate === true ||
+    (typeof payload.escalate === "boolean" && payload.escalate) ||
     (typeof payload.failureReason === "string" &&
       escalateOn.includes(payload.failureReason)) ||
     (typeof payload.escalationReason === "string" &&
@@ -162,6 +163,25 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.command && stageExec.command.length > 0
       ? JSON.stringify(stageExec.command)
       : "";
+  const incrementalConfig =
+    stageExec?.incremental ??
+    stagePolicy?.incremental ??
+    DEFAULT_STAGE_INCREMENTAL_CONFIG;
+  const resolvedStageConfig = {
+    stage: canonicalStage,
+    enabled: Boolean(enabled),
+    mode: String(stageExec?.mode ?? stagePolicy?.mode ?? ""),
+    provider: String(rawProvider),
+    harness: String(harness),
+    adapterCommand,
+    model: String(model),
+    effort: String(effort),
+    escalationEffort: String(escalationEffort),
+    escalateOn,
+    maxTurns,
+    prompt: String(prompt),
+    incremental: incrementalConfig,
+  };
   const credentialEnv = providerMeta.defaultEnvVar;
 
   return {
@@ -179,6 +199,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "escalate-on": JSON.stringify(escalateOn),
       "max-turns": String(maxTurns),
       prompt: String(prompt),
+      "incremental-config": JSON.stringify(incrementalConfig),
+      "stage-config": JSON.stringify(resolvedStageConfig),
       "pre-push-simplify": String(Boolean(prePushSimplify)),
       "inline-refine-enabled": String(
         Boolean(config.implementation.inlineRefine.enabled),

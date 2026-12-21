@@ -695,3 +695,146 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
     /checks\.runChecks\.unknownKnob/u,
   );
 });
+
+test("incremental stage configuration parses on both stages and execution.stages and validates against automation.schema.json", async () => {
+  const { Ajv2020 } = await import("ajv/dist/2020.js");
+  const { default: addFormatsMod } = await import("ajv-formats");
+  const addFormats = addFormatsMod as unknown as (ajv: unknown) => void;
+  let repoRoot = import.meta.dirname;
+  while (
+    repoRoot !== path.dirname(repoRoot) &&
+    !existsSync(path.join(repoRoot, "schemas/v1/automation.schema.json"))
+  ) {
+    repoRoot = path.dirname(repoRoot);
+  }
+  const schema = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, "schemas/v1/automation.schema.json"),
+      "utf8",
+    ),
+  );
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  addFormats(ajv);
+  const validate = ajv.compile(schema);
+
+  const validDoc = {
+    schemaVersion: 1,
+    stages: {
+      "code-review": {
+        enabled: true,
+        incremental: {
+          enabled: true,
+          partitionCache: true,
+          followUpMode: "delta-focused",
+          convergeAfterRound: 2,
+        },
+      },
+      "security-review": {
+        enabled: true,
+        incremental: {
+          enabled: true,
+          carryForwardSecurityOnNonSensitiveDelta: true,
+          allowTestOnlyDelta: true,
+        },
+      },
+    },
+    execution: {
+      stages: {
+        "code-review": {
+          enabled: true,
+          incremental: {
+            enabled: true,
+            followUpMode: "blocking-only",
+            convergeAfterRound: 3,
+          },
+        },
+      },
+    },
+  };
+  assert.equal(validate(validDoc), true, JSON.stringify(validate.errors));
+
+  const parsed = loadConfigStrict(validDoc);
+  assert.deepEqual(parsed.stages["code-review"]?.incremental, {
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: false,
+    followUpMode: "delta-focused",
+    convergeAfterRound: 2,
+  });
+  assert.deepEqual(parsed.stages["security-review"]?.incremental, {
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: true,
+    followUpMode: "delta-focused",
+    convergeAfterRound: 2,
+  });
+  assert.equal(
+    parsed.execution.stages["code-review"]?.incremental?.followUpMode,
+    "delta-focused",
+  );
+
+  const execOnly = loadConfigStrict({
+    schemaVersion: 1,
+    execution: {
+      stages: {
+        "code-review": {
+          incremental: {
+            enabled: true,
+            followUpMode: "blocking-only",
+            convergeAfterRound: 3,
+          },
+        },
+      },
+    },
+  });
+  assert.equal(
+    execOnly.execution.stages["code-review"]?.incremental?.followUpMode,
+    "blocking-only",
+  );
+  assert.equal(
+    execOnly.execution.stages["code-review"]?.incremental?.convergeAfterRound,
+    3,
+  );
+  assert.equal(
+    execOnly.stages["code-review"]?.incremental?.followUpMode,
+    "blocking-only",
+  );
+
+  assert.equal(
+    validate({
+      schemaVersion: 1,
+      stages: {
+        "code-review": {
+          incremental: { enabled: true, bogusField: true },
+        },
+      },
+    }),
+    false,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        stages: {
+          "code-review": {
+            incremental: { enabled: true, followUpMode: "invalid" },
+          },
+        },
+      }),
+    /stages\.code-review\.incremental\.followUpMode/u,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        stages: {
+          "code-review": {
+            incremental: { enabled: true, unknownField: 1 },
+          },
+        },
+      }),
+    /stages\.code-review\.incremental\.unknownField/u,
+  );
+});

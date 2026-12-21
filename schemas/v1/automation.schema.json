@@ -479,6 +479,27 @@
       "minLength": 1,
       "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
     },
+    "stageIncrementalConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "partitionCache": { "type": "boolean", "default": true },
+        "carryForwardSecurityOnNonSensitiveDelta": { "type": "boolean", "default": true },
+        "allowTestOnlyDelta": { "type": "boolean", "default": false },
+        "followUpMode": {
+          "type": "string",
+          "enum": ["full", "delta-focused", "blocking-only"],
+          "default": "delta-focused"
+        },
+        "convergeAfterRound": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 2
+        }
+      }
+    },
     "stagePolicy": {
       "type": "object",
       "additionalProperties": false,
@@ -494,7 +515,8 @@
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
-        }
+        },
+        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" }
       }
     },
     "specVerifyStage": {
@@ -554,6 +576,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
+        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
         "prePushSimplify": { "type": "boolean" }
       }
     },

@@ -16,6 +16,9 @@ inputs:
   stage-owner-threat-model:
     description: "`true` to stage the owner threat model after partitioning."
     default: 'true'
+  owner-threat-model-prefetched:
+    description: "`true` when the default branch tip was already prefetched into origin/<default-branch>."
+    default: 'false'
 
 outputs:
   partition-count:
@@ -51,6 +54,7 @@ runs:
         EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ inputs.head-sha }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        OWNER_THREAT_MODEL_PREFETCHED: ${{ inputs.owner-threat-model-prefetched }}
         CONTEXT_DIR: ${{ runner.temp }}/pr-context
         PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions
         GH_TOKEN: ${{ github.token }}

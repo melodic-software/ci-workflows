@@ -82,6 +82,12 @@ outputs:
   prompt:
     description: Resolved repository-relative prompt path for the stage.
     value: ${{ steps.run.outputs.prompt }}
+  incremental-config:
+    description: Resolved JSON `StageIncrementalConfig` for the stage.
+    value: ${{ steps.run.outputs.incremental-config }}
+  stage-config:
+    description: Resolved JSON stage execution config (provider, harness, model, effort, maxTurns, prompt, incremental).
+    value: ${{ steps.run.outputs.stage-config }}
   pre-push-simplify:
     description: "`true` when pre-push simplification is enabled."
     value: ${{ steps.run.outputs.pre-push-simplify }}
@@ -241,6 +247,9 @@ outputs:
   overlap-detected:
     description: "`true` when another open PR touches overlapping paths."
     value: ${{ steps.run.outputs.overlap-detected }}
+  overlap-findings-json:
+    description: Compact JSON overlap findings emitted by `detect-open-pr-overlap`.
+    value: ${{ steps.run.outputs.overlap-findings-json }}
   overlap-count:
     description: Count of detected overlapping open PR file intersections.
     value: ${{ steps.run.outputs.overlap-count }}
@@ -622,6 +631,12 @@ outputs:
   code-prompt:
     description: Batch-prefixed `prompt` output for step id `code`.
     value: ${{ steps.run.outputs.code-prompt }}
+  code-incremental-config:
+    description: Batch-prefixed `incremental-config` output for step id `code`.
+    value: ${{ steps.run.outputs.code-incremental-config }}
+  code-stage-config:
+    description: Batch-prefixed `stage-config` output for step id `code`.
+    value: ${{ steps.run.outputs.code-stage-config }}
   sec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-stage-enabled }}
@@ -643,6 +658,12 @@ outputs:
   sec-prompt:
     description: Batch-prefixed `prompt` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-prompt }}
+  sec-incremental-config:
+    description: Batch-prefixed `incremental-config` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-incremental-config }}
+  sec-stage-config:
+    description: Batch-prefixed `stage-config` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-stage-config }}
   spec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-stage-enabled }}

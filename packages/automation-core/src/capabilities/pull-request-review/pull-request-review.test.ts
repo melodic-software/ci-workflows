@@ -151,31 +151,85 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   assert.equal(zeroOrDerivedChanges.totalChangedLines, 550);
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "AGENTS.md" }],
+      files: [{ filename: "AGENTS.md", oldMode: "100644", newMode: "100644" }],
       mergeRiskTier: "low",
     }).skip,
     false,
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
+      mergeRiskTier: "low",
+    }).skip,
+    true,
+  );
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [
+        {
+          filename: ".changes/guardrails/fix-note.md",
+          oldMode: "000000",
+          newMode: "100644",
+        },
+      ],
       mergeRiskTier: "low",
     }).skip,
     true,
   );
   for (const unsafeFile of [
-    { filename: "   " },
-    { filename: "docs\\guide.md" },
-    { filename: "docs/\0guide.md" },
-    { filename: "/docs/guide.md" },
-    { filename: "./docs/guide.md" },
-    { filename: "docs/sub/../guide.md" },
-    { filename: "src/app.ts" },
-    { filename: "docs/guide.md", isBinary: true },
-    { filename: "docs/guide.md", isSubmodule: true },
-    { filename: "docs/guide.md", oldMode: "120000" },
-    { filename: "docs/guide.md", newMode: "100755" },
-    { filename: "docs/guide.md", previousFilename: "src/app.ts" },
+    { filename: "docs/guide.md" },
+    { filename: "docs/guide.md", oldMode: "", newMode: "100644" },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "" },
+    { filename: "docs/guide.md", oldMode: "000000", newMode: "000000" },
+    { filename: "   ", oldMode: "100644", newMode: "100644" },
+    { filename: "docs\\guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/\0guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "/docs/guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "./docs/guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/sub/../guide.md", oldMode: "100644", newMode: "100644" },
+    {
+      filename: "docs/conventions/pr.md",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "docs/contracts/lane.md",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    { filename: "docs/review/rules.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/SECURITY.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/REVIEW.md", oldMode: "100644", newMode: "100644" },
+    { filename: "src/app.ts", oldMode: "100644", newMode: "100644" },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      isBinary: true,
+    },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      isSubmodule: true,
+    },
+    { filename: "docs/guide.md", oldMode: "120000", newMode: "100644" },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "100755" },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      previousFilename: "src/app.ts",
+    },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      oldFilename: "docs/old.md",
+      previousFilename: "src/secret.ts",
+    },
   ]) {
     assert.equal(
       shouldSkipSecurityReview({
@@ -183,6 +237,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
         mergeRiskTier: "low",
       }).skip,
       false,
+      JSON.stringify(unsafeFile),
     );
   }
   assert.equal(
@@ -194,7 +249,9 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
       mergeRiskTier: "low",
       filesTruncated: true,
     }).skip,
@@ -202,7 +259,9 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
       mergeRiskTier: "medium",
     }).skip,
     false,

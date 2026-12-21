@@ -350,3 +350,46 @@ test("review context job checks out the base commit the PR targets", () => {
     "stage-pr-payloads.mjs must never unshallow the repository",
   );
 });
+
+test("owner threat model staging reuses prefetched default-branch ref without duplicate git fetch", async () => {
+  const fixture = baseFixture({ tipModel: { kind: "file", text: REVISED } });
+  git(
+    fixture.workspace,
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "origin",
+    "+refs/heads/main:refs/remotes/origin/main",
+  );
+  git(
+    fixture.workspace,
+    "remote",
+    "set-url",
+    "origin",
+    "file:///nonexistent-origin-should-not-be-fetched",
+  );
+  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
+  const root = makeTemporaryDirectory("owner-threat-model-prefetched-");
+  const contextDir = path.join(root, "pr-context");
+  const partitionsDir = path.join(root, "pr-partitions");
+  fs.mkdirSync(contextDir, { recursive: true });
+  writeFile(path.join(partitionsDir, "01", "manifest.json"), "{}\n");
+  const metaFile = path.join(root, "pr-meta.json");
+  fs.writeFileSync(
+    metaFile,
+    JSON.stringify({ baseRef: "main", baseSha: fixture.base }),
+  );
+  stageWorkflowPayload("owner-threat-model", {
+    CONTEXT_DIR: contextDir,
+    PARTITIONS_OUT_DIR: partitionsDir,
+    GITHUB_WORKSPACE: fixture.workspace,
+    DEFAULT_BRANCH: "main",
+    HEAD_SHA,
+    META_FILE: metaFile,
+    OWNER_THREAT_MODEL_PREFETCHED: "true",
+  });
+  assert.deepEqual(
+    stagedTexts({ contextDir, partitionsDir }, ["01"]),
+    Array(3).fill(REVISED),
+  );
+});

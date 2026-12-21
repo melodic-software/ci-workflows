@@ -22,7 +22,16 @@ if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]]; then
   base_sha="$CHECKED_OUT_SHA"
 fi
 
-git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA"
+fetch_refs=("$HEAD_SHA")
+default_branch_prefetched="false"
+if [[ -n "${DEFAULT_BRANCH:-}" && "$DEFAULT_BRANCH" != -* ]] && git check-ref-format "refs/heads/$DEFAULT_BRANCH" >/dev/null 2>&1; then
+  fetch_refs+=("+refs/heads/$DEFAULT_BRANCH:refs/remotes/origin/$DEFAULT_BRANCH")
+  default_branch_prefetched="true"
+fi
+if ! git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "${fetch_refs[@]}"; then
+  default_branch_prefetched="false"
+  git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$HEAD_SHA"
+fi
 if ! git cat-file -e "$base_sha^{commit}" 2>/dev/null; then
   git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$base_sha"
 fi
@@ -47,4 +56,5 @@ combined_file="$(mktemp)"
 trap 'rm -f "$combined_file"' EXIT
 git --literal-pathspecs -c core.quotePath=false diff --raw --numstat --no-abbrev -z --find-renames --find-copies-harder "$merge_base" "$HEAD_SHA" >"$combined_file"
 echo "merge-base=$merge_base" >>"$GITHUB_OUTPUT"
+echo "default-branch-prefetched=$default_branch_prefetched" >>"$GITHUB_OUTPUT"
 COMBINED_DIFF_FILE="$combined_file" node "$script_dir/stage-workflow-payload.mjs" diff-select-paths

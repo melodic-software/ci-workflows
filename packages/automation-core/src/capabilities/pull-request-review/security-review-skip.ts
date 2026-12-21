@@ -1,6 +1,6 @@
 /**
- * Strictly fail-closed deterministic skip evaluator for low-risk docs-only `security-review`,
- * and the check for security-sensitive changes.
+ * Strictly fail-closed deterministic skip & carry-forward allowlist evaluator
+ * for `security-review`, plus the check for security-sensitive changes.
  * Zero I/O, zero external imports.
  */
 
@@ -15,24 +15,30 @@ export const DOCS_ONLY_LOW_RISK_REASON = "docs-only-low-risk";
 const DOC_ONLY_ALLOWLIST_PATTERNS = Object.freeze([
   /^docs\/(?:[^./][^/]*\/)*[^./][^/]*\.(?:md|mdx|txt)$/iu,
   /^(?:README|CHANGELOG)(?:[._-][A-Za-z0-9._-]+)?\.(?:md|mdx|txt)$/iu,
-  /^\.changes(?:et)?\/[^./][^/]*\.md$/iu,
+  /^\.changes(?:et)?\/(?:[^./][^/]*\/)*[^./][^/]*\.md$/iu,
 ]);
 
 const GITHUB_DIRECTORY_PATTERN = /^\.github\//iu;
 
-const NEVER_SKIP_SECURITY_PATTERNS = Object.freeze([
+export const NEVER_SKIP_SECURITY_PATTERNS = Object.freeze([
   ...NEVER_SKIP_SPEC_PATTERNS,
   GITHUB_DIRECTORY_PATTERN,
   /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
-  /^docs\/review\/owner-threat-model\.md$/iu,
-  /^docs\/conventions\//iu,
+  /^docs\/(?:conventions|contracts|review)\//iu,
 ]);
 
-const ALLOWED_DOC_FILE_MODES = new Set(["", "000000", "100644"]);
+const ALLOWED_DOC_FILE_MODES = new Set(["000000", "100644"]);
+const ALLOWED_TEST_ONLY_MODES = new Set(["100644", "100755"]);
+
+const TEST_ONLY_EXCLUDED_DIR_PATTERN =
+  /(?:^|\/)(?:fixtures|hooks|evals|\.github)\//iu;
+const TEST_ONLY_ALLOWLIST_PATTERN =
+  /^(?:scripts|lib|packages|plugins\/[^/]+)\/(?:[^./][^/]*\/)*[^./][^/]*\.(?:test|spec)\.(?:ts|tsx|js|mjs|cjs|py|sh)$/u;
 
 export interface SecurityReviewFileInput {
   readonly filename: string;
+  readonly status?: string | undefined;
   readonly oldFilename?: string | null | undefined;
   readonly previousFilename?: string | null | undefined;
   readonly oldMode?: string | undefined;
@@ -48,33 +54,101 @@ export interface ShouldSkipSecurityReviewParams {
   readonly commitsTruncated?: boolean;
 }
 
-function isAllowedDocPath(rawPath: string): boolean {
+function hasCleanRepoRelativePath(rawPath: string): boolean {
   if (typeof rawPath !== "string" || rawPath.trim() === "") return false;
   if (rawPath.includes("\0") || rawPath.includes("\\")) return false;
   if (rawPath.startsWith("/") || rawPath.startsWith("./")) return false;
   const segments = rawPath.split("/");
-  if (segments.some((seg) => seg === "" || seg === "." || seg === "..")) {
-    return false;
-  }
+  return !segments.some((seg) => seg === "" || seg === "." || seg === "..");
+}
+
+function hasRenameSource(file: SecurityReviewFileInput): boolean {
+  return (
+    (file.oldFilename ?? "") !== "" || (file.previousFilename ?? "") !== ""
+  );
+}
+
+function hasUnchangedTestMode(file: SecurityReviewFileInput): boolean {
+  const oldMode = String(file.oldMode ?? "").trim();
+  const newMode = String(file.newMode ?? "").trim();
+  return oldMode === newMode && ALLOWED_TEST_ONLY_MODES.has(oldMode);
+}
+
+/** Check whether a path satisfies the strict docs-only allowlist (never matching excluded security docs). */
+export function isAllowedDocPath(rawPath: string): boolean {
+  if (!hasCleanRepoRelativePath(rawPath)) return false;
   if (NEVER_SKIP_SECURITY_PATTERNS.some((re) => re.test(rawPath))) {
     return false;
   }
   return DOC_ONLY_ALLOWLIST_PATTERNS.some((re) => re.test(rawPath));
 }
 
-function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
+/** Check whether a changed file is strictly an allowed regular non-binary doc file with explicit safe git modes. */
+export function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
   if (!file || typeof file !== "object") return false;
   if (file.isBinary || file.isSubmodule) return false;
   const oldMode = String(file.oldMode ?? "").trim();
   const newMode = String(file.newMode ?? "").trim();
   if (!ALLOWED_DOC_FILE_MODES.has(oldMode)) return false;
   if (!ALLOWED_DOC_FILE_MODES.has(newMode)) return false;
+  if (oldMode === "000000" && newMode === "000000") return false;
   if (!isAllowedDocPath(file.filename)) return false;
-  const prev = file.oldFilename ?? file.previousFilename ?? null;
-  if (prev !== null && prev !== "" && !isAllowedDocPath(prev)) {
+  if (
+    file.oldFilename !== undefined &&
+    file.oldFilename !== null &&
+    file.oldFilename !== "" &&
+    !isAllowedDocPath(file.oldFilename)
+  ) {
+    return false;
+  }
+  if (
+    file.previousFilename !== undefined &&
+    file.previousFilename !== null &&
+    file.previousFilename !== "" &&
+    !isAllowedDocPath(file.previousFilename)
+  ) {
     return false;
   }
   return true;
+}
+
+/**
+ * Check whether a delta file qualifies under the optional opt-in `allowTestOnlyDelta` rule:
+ * strictly modified (`M`) existing unit test with unchanged regular/executable mode,
+ * non-binary, non-submodule, non-renamed, not matching `SECURITY_PATH_PATTERN` or
+ * `NEVER_SKIP_SECURITY_PATTERNS`, and outside `fixtures/`, `hooks/`, `evals/`, and `.github/`.
+ */
+export function isAllowedTestOnlyDeltaFile(
+  file: SecurityReviewFileInput,
+): boolean {
+  if (!file || typeof file !== "object") return false;
+  if (file.isBinary || file.isSubmodule) return false;
+  if (String(file.status ?? "").trim() !== "M") return false;
+  if (hasRenameSource(file) || !hasUnchangedTestMode(file)) return false;
+  const filename = file.filename;
+  if (!hasCleanRepoRelativePath(filename)) return false;
+  if (NEVER_SKIP_SECURITY_PATTERNS.some((re) => re.test(filename))) {
+    return false;
+  }
+  if (
+    SECURITY_PATH_PATTERN.test(filename) ||
+    TEST_ONLY_EXCLUDED_DIR_PATTERN.test(filename)
+  ) {
+    return false;
+  }
+  return TEST_ONLY_ALLOWLIST_PATTERN.test(filename);
+}
+
+/** Check whether a delta file is allowed for fail-closed `security-review` carry-forward. */
+export function isAllowedSecurityCarryForwardDeltaFile(
+  file: SecurityReviewFileInput,
+  options: { readonly allowTestOnlyDelta?: boolean | undefined } = {},
+): boolean {
+  if (isStrictlyDocOnlyFile(file)) return true;
+  if (options.allowTestOnlyDelta) {
+    return isAllowedTestOnlyDeltaFile(file);
+  }
+  return false;
 }
 
 /**

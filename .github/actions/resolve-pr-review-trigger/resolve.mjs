@@ -1,9 +1,36 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-const DEPENDABOT_LOGIN = "dependabot[bot]";
+const KERNEL_DOMAIN_VALUES_REL = path.join(
+  "packages",
+  "automation-core",
+  "src",
+  "shared",
+  "kernel",
+  "domain-values.ts",
+);
+
+function findDomainValuesModulePath(startDir) {
+  let cursor = path.resolve(startDir);
+  while (true) {
+    const candidate = path.join(cursor, KERNEL_DOMAIN_VALUES_REL);
+    if (existsSync(candidate)) return candidate;
+    const parent = path.dirname(cursor);
+    if (parent === cursor) {
+      throw new Error(`Unable to locate ${KERNEL_DOMAIN_VALUES_REL}`);
+    }
+    cursor = parent;
+  }
+}
+
+const { BOT_ACTORS, DEPENDABOT_USER_ID } = await import(
+  pathToFileURL(findDomainValuesModulePath(import.meta.dirname)).href
+);
+
+const DEPENDABOT_LOGIN = BOT_ACTORS.DEPENDABOT.login;
 const RELEASE_BOT_LOGIN = "melodic-release[bot]";
 const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
 const HOLD_LABEL = "do-not-merge";
@@ -137,14 +164,28 @@ export function evaluateReviewTrigger(options) {
 
   const isDependabotSender = senderLogin === DEPENDABOT_LOGIN;
   const isDependabotAuthor = authorLogin === DEPENDABOT_LOGIN;
+  const senderId = payload.sender?.id;
+  const authorId = pr.user?.id;
+  const hasTrustedDependabotIds =
+    senderId === DEPENDABOT_USER_ID && authorId === DEPENDABOT_USER_ID;
+  const defaultBranch = String(
+    payload.repository?.default_branch ?? pr.base?.repo?.default_branch ?? "",
+  ).trim();
+  const baseRef = String(pr.base?.ref ?? "").trim();
   if (eventName === "pull_request" && isDependabotSender) {
     return { proceed: false, reason: "dependabot-uses-pull-request-target" };
   }
   if (
     eventName === "pull_request_target" &&
-    (!isDependabotSender || !isDependabotAuthor)
+    (!isDependabotSender || !isDependabotAuthor || !hasTrustedDependabotIds)
   ) {
     return { proceed: false, reason: "pull-request-target-dependabot-only" };
+  }
+  if (
+    eventName === "pull_request_target" &&
+    (defaultBranch === "" || baseRef !== defaultBranch)
+  ) {
+    return { proceed: false, reason: "pull-request-target-non-default-base" };
   }
 
   const headSha = String(pr.head?.sha ?? "");

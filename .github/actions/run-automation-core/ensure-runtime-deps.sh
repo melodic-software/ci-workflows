@@ -4,30 +4,32 @@ set -euo pipefail
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 action_root="${AUTOMATION_CORE_ACTION_ROOT:-$(cd "${action_dir}/../../.." && pwd)}"
 
+lock_file="${action_root}/package-lock.json"
+root_pkg="${action_root}/package.json"
+cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automation-core-deps}"
+cache_dir=""
+
+if [[ -f "$lock_file" ]]; then
+  if command -v sha256sum >/dev/null 2>&1; then
+    lock_hash="$(sha256sum "$lock_file" | awk '{print $1}')"
+  else
+    lock_hash="$(shasum -a 256 "$lock_file" | awk '{print $1}')"
+  fi
+  cache_dir="${cache_root}/${lock_hash}"
+  if [[ -f "${cache_dir}/.ready" && -d "${cache_dir}/node_modules/ajv" && -d "${cache_dir}/node_modules/ajv-formats" ]]; then
+    printf '%s\n' "$cache_dir"
+    exit 0
+  fi
+fi
+
 if node -e 'import("node:module").then((m) => m.createRequire(process.argv[1]).resolve("ajv/dist/2020.js"))' \
   "${action_root}/packages/automation-core/package.json" >/dev/null 2>&1; then
   exit 0
 fi
 
-lock_file="${action_root}/package-lock.json"
-root_pkg="${action_root}/package.json"
 if [[ ! -f "$lock_file" || ! -f "$root_pkg" ]]; then
   echo "Missing package manifest or package-lock.json under ${action_root}" >&2
   exit 1
-fi
-
-if command -v sha256sum >/dev/null 2>&1; then
-  lock_hash="$(sha256sum "$lock_file" | awk '{print $1}')"
-else
-  lock_hash="$(shasum -a 256 "$lock_file" | awk '{print $1}')"
-fi
-
-cache_root="${AUTOMATION_RUNTIME_DEPS_CACHE_DIR:-${RUNNER_TEMP:-/tmp}/automation-core-deps}"
-cache_dir="${cache_root}/${lock_hash}"
-
-if [[ -f "${cache_dir}/.ready" && -d "${cache_dir}/node_modules/ajv" && -d "${cache_dir}/node_modules/ajv-formats" ]]; then
-  printf '%s\n' "$cache_dir"
-  exit 0
 fi
 
 mkdir -p "$cache_root"

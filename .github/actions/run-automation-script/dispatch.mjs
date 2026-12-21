@@ -17,6 +17,7 @@ import {
   fetchPrMetadataAndThreads,
   publishPrVerdict,
 } from "../../scripts/automation-pr-review-ops.mjs";
+import { resolveIncrementalReviewState } from "../../scripts/automation-pr-review-state.mjs";
 import { fetchPrecheckContext } from "../../scripts/automation-precheck-fetch.mjs";
 import {
   prepareSimplifyContext,
@@ -66,6 +67,7 @@ export const OPERATIONS = Object.freeze({
   "partitioned-stage:select-pending": selectPendingPartitions,
   "pr-review:fetch-metadata": fetchPrMetadataAndThreads,
   "pr-review:publish-verdict": publishPrVerdict,
+  "pr-review:resolve-incremental-state": resolveIncrementalReviewState,
   "simplify:prepare-context": prepareSimplifyContext,
   "simplify:publish-result": publishSimplifyResult,
   "telemetry:collect-runs": collectTelemetryRuns,

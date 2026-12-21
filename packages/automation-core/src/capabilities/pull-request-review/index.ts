@@ -43,6 +43,36 @@ export {
   type StageDegradationDecision,
 } from "./degradation.ts";
 export {
+  buildReviewStateArtifactName,
+  evaluateSecurityCarryForward,
+  formatCarriedForwardProvenance,
+  planIncrementalCodeReview,
+  validatePriorReviewState,
+  verifyPriorReviewRun,
+} from "./incremental-review.ts";
+export {
+  CANONICAL_REVIEW_WORKFLOW_REF,
+  CARRIED_FORWARD_PROVENANCE_PREFIX,
+  type CurrentCodePartitionInput,
+  type EvaluateSecurityCarryForwardParams,
+  type IncrementalCodePartitionPlan,
+  type IncrementalCodeReviewPlan,
+  type PlanIncrementalCodeReviewParams,
+  type PriorArtifactRecord,
+  type PriorCheckRunRecord,
+  type PriorReviewStateValidationResult,
+  type PriorRunVerificationResult,
+  type PriorWorkflowRunRecord,
+  REVIEW_STATE_SCHEMA_VERSION,
+  type ReferencedWorkflowRecord,
+  type ReviewStatePartition,
+  type ReviewStatePayload,
+  type ReviewStateStageSnapshot,
+  type SecurityCarryForwardDecision,
+  type ValidatePriorReviewStateParams,
+  type VerifyPriorRunParams,
+} from "./incremental-review-types.ts";
+export {
   NEVER_SKIP_SPEC_PATTERNS,
   type ScoreMergeRiskParams,
   type ShouldSkipSpecVerifyParams,
@@ -61,7 +91,12 @@ export {
 export { evaluatePrReadiness, evaluateStackFrontier } from "./pr-readiness.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
+  isAllowedDocPath,
+  isAllowedSecurityCarryForwardDeltaFile,
+  isAllowedTestOnlyDeltaFile,
   isSecuritySensitiveChange,
+  isStrictlyDocOnlyFile,
+  NEVER_SKIP_SECURITY_PATTERNS,
   type SecurityReviewFileInput,
   type ShouldSkipSecurityReviewParams,
   shouldSkipSecurityReview,
@@ -86,6 +121,7 @@ export {
   validatePartitionReviewOutput,
 } from "./verdict-reducer.ts";
 export type {
+  CarriedForwardStageInput,
   CoverageMode,
   DegradationContextInput,
   IndexedPartitionContract,

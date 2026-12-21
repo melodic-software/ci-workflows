@@ -81,6 +81,9 @@ outputs:
   merge-base:
     description: Resolved 40-hex git merge-base SHA for PR diff computation.
     value: ${{ steps.bash.outputs.merge-base }}
+  default-branch-prefetched:
+    description: "`true` when `automation-pr-diff-stage.sh` prefetched the default branch tip."
+    value: ${{ steps.bash.outputs.default-branch-prefetched }}
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
@@ -198,6 +201,33 @@ outputs:
   partitions-artifact:
     description: Combined diff partitions artifact name for PR review runs.
     value: ${{ steps.js.outputs.partitions-artifact }}
+  needs-codex-fallback:
+    description: "`true` when Codex fallback polling is required for any review stage."
+    value: ${{ steps.bash.outputs.needs-codex-fallback }}
+  policy-digest:
+    description: SHA-256 digest of trusted review policy, prompts, schemas, threat model, and merge-base.
+    value: ${{ steps.js.outputs.policy-digest }}
+  review-round:
+    description: 1-based incremental review round counter.
+    value: ${{ steps.js.outputs.review-round }}
+  code-partition-matrix:
+    description: Incremental filtered JSON partition matrix for `code-review`.
+    value: ${{ steps.js.outputs.code-partition-matrix }}
+  code-carried-forward:
+    description: "`true` when every `code-review` partition was cleanly reused from prior passing state."
+    value: ${{ steps.js.outputs.code-carried-forward }}
+  code-carried-forward-provenance:
+    description: Carried-forward provenance string for `code-review`, or empty.
+    value: ${{ steps.js.outputs.code-carried-forward-provenance }}
+  security-carried-forward:
+    description: "`true` when `security-review` was cleanly carried forward from prior passing state."
+    value: ${{ steps.js.outputs.security-carried-forward }}
+  security-carried-forward-provenance:
+    description: Carried-forward provenance string for `security-review`, or empty.
+    value: ${{ steps.js.outputs.security-carried-forward-provenance }}
+  origin-security-reviewed-sha:
+    description: 40-hex commit SHA where `security-review` last executed and passed, or empty.
+    value: ${{ steps.js.outputs.origin-security-reviewed-sha }}
   code-review-verdict:
     description: Reduced code review verdict (`pass`, `fail`, or `skip`).
     value: ${{ steps.js.outputs.code-review-verdict }}

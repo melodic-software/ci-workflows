@@ -320,3 +320,60 @@ test("ensure-runtime-deps.sh checks find -mmin +2 stdout rather than exit status
   );
   assert.doesNotMatch(src, /&& find "\$lock_dir" -maxdepth 0 -mmin \+2/u);
 });
+
+test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-path without invoking node", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-ready-fastpath-"));
+  try {
+    const cleanRoot = createCleanRunnerTree(tmp);
+    const depsCache = path.join(tmp, "deps-cache");
+    const fakeBin = path.join(tmp, "fake-bin");
+    mkdirSync(fakeBin, { recursive: true });
+
+    const lockHashRes = spawnSync(
+      "bash",
+      [
+        "-c",
+        `sha256sum "${path.join(cleanRoot, "package-lock.json")}" | awk '{print $1}'`,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(lockHashRes.status, 0, lockHashRes.stderr);
+    const lockHash = lockHashRes.stdout.trim();
+    const readyDir = path.join(depsCache, lockHash);
+    mkdirSync(path.join(readyDir, "node_modules", "ajv"), { recursive: true });
+    mkdirSync(path.join(readyDir, "node_modules", "ajv-formats"), {
+      recursive: true,
+    });
+    writeFileSync(path.join(readyDir, ".ready"), "", "utf8");
+
+    writeFileSync(
+      path.join(fakeBin, "node"),
+      "#!/usr/bin/env bash\necho 'node must not be spawned on .ready fast-path' >&2\nexit 99\n",
+      { mode: 0o755 },
+    );
+
+    const cleanActionDir = path.join(
+      cleanRoot,
+      ".github",
+      "actions",
+      "run-automation-core",
+    );
+    const res = spawnSync(
+      "bash",
+      [path.join(cleanActionDir, "ensure-runtime-deps.sh")],
+      {
+        cwd: cleanRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${fakeBin}:/usr/bin:/bin`,
+          AUTOMATION_RUNTIME_DEPS_CACHE_DIR: depsCache,
+        },
+      },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(res.stdout.trim(), readyDir);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

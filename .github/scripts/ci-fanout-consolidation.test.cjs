@@ -106,8 +106,11 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   const gated = [];
   for (const name of [...needs, "ci-status"]) {
     const cond = jobCondition(jobBlock(name));
-    if (cond && evaluate(cond, contexts) !== true) {
-      gated.push(name);
+    if (cond) {
+      const evaluated = evaluate(cond, contexts);
+      if (typeof evaluated !== "boolean" || !evaluated) {
+        gated.push(name);
+      }
     }
   }
   assert.deepEqual(gated, []);
@@ -270,6 +273,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     }).proceed,
     false,
   );
+  const { DEPENDABOT_USER_ID } = await import("#automation-core/types");
   assert.equal(
     evaluateReviewTrigger({
       eventName: "pull_request_target",
@@ -277,12 +281,14 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
       repositoryId: "1",
       payload: {
         action: "opened",
-        sender: { login: "dependabot[bot]" },
+        repository: { default_branch: "main" },
+        sender: { id: DEPENDABOT_USER_ID, login: "dependabot[bot]" },
         pull_request: {
           number: 43,
           draft: false,
           labels: [],
-          user: { login: "dependabot[bot]" },
+          user: { id: DEPENDABOT_USER_ID, login: "dependabot[bot]" },
+          base: { ref: "main", repo: { default_branch: "main" } },
           head: {
             ref: "dependabot/npm/a",
             sha: "b".repeat(40),
@@ -292,6 +298,56 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
       },
     }).proceed,
     true,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "pull_request_target",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        repository: { default_branch: "main" },
+        sender: { id: 12345, login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { id: 12345, login: "dependabot[bot]" },
+          base: { ref: "main", repo: { default_branch: "main" } },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
+    false,
+  );
+  assert.equal(
+    evaluateReviewTrigger({
+      eventName: "pull_request_target",
+      repository: "melodic-software/ci-workflows",
+      repositoryId: "1",
+      payload: {
+        action: "opened",
+        repository: { default_branch: "main" },
+        sender: { id: DEPENDABOT_USER_ID, login: "dependabot[bot]" },
+        pull_request: {
+          number: 43,
+          draft: false,
+          labels: [],
+          user: { id: DEPENDABOT_USER_ID, login: "dependabot[bot]" },
+          base: { ref: "release/v1", repo: { default_branch: "main" } },
+          head: {
+            ref: "dependabot/npm/a",
+            sha: "b".repeat(40),
+            repo: { full_name: "melodic-software/ci-workflows", id: 1 },
+          },
+        },
+      },
+    }).proceed,
+    false,
   );
   assert.equal(
     evaluateReviewTrigger({

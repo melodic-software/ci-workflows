@@ -214,6 +214,18 @@ export interface ComputeConfig {
   readonly harnessRunners: Readonly<Record<string, string>>;
 }
 
+export type IncrementalFollowUpMode =
+  "full" | "delta-focused" | "blocking-only";
+
+export interface StageIncrementalConfig {
+  readonly enabled: boolean;
+  readonly partitionCache: boolean;
+  readonly carryForwardSecurityOnNonSensitiveDelta: boolean;
+  readonly allowTestOnlyDelta: boolean;
+  readonly followUpMode: IncrementalFollowUpMode;
+  readonly convergeAfterRound: number;
+}
+
 export interface StageProfileConfig {
   readonly workType?: WorkType | undefined;
   readonly capabilityTier?: CapabilityTier | undefined;
@@ -240,6 +252,7 @@ export interface StageExecutionConfig {
     | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
+  readonly incremental?: StageIncrementalConfig | undefined;
   readonly prePushSimplify?: boolean | undefined;
   readonly setupCommand?: string | undefined;
   readonly coveringTestCommand?: string | undefined;
@@ -280,6 +293,7 @@ export interface StagePolicyEntry {
     | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
+  readonly incremental?: StageIncrementalConfig | undefined;
   readonly setupCommand?: string | undefined;
   readonly coveringTestCommand?: string | undefined;
   readonly mutateGlobs?: readonly string[] | undefined;
