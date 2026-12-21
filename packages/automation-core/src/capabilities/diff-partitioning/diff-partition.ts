@@ -55,6 +55,7 @@ export interface PartitionPrDiffParams {
 
 export interface DiffRiskInputFile {
   readonly filename: string;
+  readonly status?: string | undefined;
   readonly oldFilename?: string | null | undefined;
   readonly oldMode?: string | undefined;
   readonly newMode?: string | undefined;
@@ -176,6 +177,7 @@ function buildRiskInputFiles(
     allFiles.map((f) =>
       Object.freeze({
         filename: f.filename,
+        ...(f.status ? { status: f.status } : {}),
         ...(f.oldFilename ? { oldFilename: f.oldFilename } : {}),
         ...(f.oldMode ? { oldMode: f.oldMode } : {}),
         ...(f.newMode ? { newMode: f.newMode } : {}),

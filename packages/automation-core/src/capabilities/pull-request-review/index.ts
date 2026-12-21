@@ -61,7 +61,12 @@ export {
 export { evaluatePrReadiness, evaluateStackFrontier } from "./pr-readiness.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
+  isAllowedDocPath,
+  isAllowedSecurityCarryForwardDeltaFile,
+  isAllowedTestOnlyDeltaFile,
   isSecuritySensitiveChange,
+  isStrictlyDocOnlyFile,
+  NEVER_SKIP_SECURITY_PATTERNS,
   type SecurityReviewFileInput,
   type ShouldSkipSecurityReviewParams,
   shouldSkipSecurityReview,

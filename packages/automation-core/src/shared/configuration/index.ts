@@ -24,6 +24,7 @@ export {
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   DEFAULT_STAGE_ROUTING,
 } from "./defaults.ts";
+export { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "./extension-stage-parsers.ts";
 export { parseExecutionSeam } from "./execution-seam-parser.ts";
 export {
   resolveStageGrants,
@@ -77,6 +78,7 @@ export type {
   ConfigWarning,
   EffortLevel,
   HarnessId,
+  IncrementalFollowUpMode,
   McpServerConfig,
   MutationPartitionRule,
   MutationTestingConfig,
@@ -87,6 +89,7 @@ export type {
   ResolvedAutomationConfig,
   SecretProvider,
   StageExecutionConfig,
+  StageIncrementalConfig,
   StagePolicyEntry,
   StageProfileConfig,
   WorkType,

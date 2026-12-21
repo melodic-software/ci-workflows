@@ -38,6 +38,9 @@ export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
       typeof rec.changes === "number" ? rec.changes : additions + deletions;
     files.push({
       filename,
+      ...(typeof rec.status === "string" && rec.status.trim() !== ""
+        ? { status: rec.status.trim() }
+        : {}),
       additions,
       deletions,
       changes,

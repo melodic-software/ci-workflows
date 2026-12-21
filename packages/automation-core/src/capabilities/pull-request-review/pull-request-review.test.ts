@@ -11,6 +11,8 @@ import {
   detectOpenPrOverlap,
   evaluatePrReadiness,
   evaluateStackFrontier,
+  isAllowedSecurityCarryForwardDeltaFile,
+  isAllowedTestOnlyDeltaFile,
   isSecuritySensitiveChange,
   planStageExecution,
   reducePrPipelineVerdicts,
@@ -151,31 +153,85 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   assert.equal(zeroOrDerivedChanges.totalChangedLines, 550);
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "AGENTS.md" }],
+      files: [{ filename: "AGENTS.md", oldMode: "100644", newMode: "100644" }],
       mergeRiskTier: "low",
     }).skip,
     false,
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
+      mergeRiskTier: "low",
+    }).skip,
+    true,
+  );
+  assert.equal(
+    shouldSkipSecurityReview({
+      files: [
+        {
+          filename: ".changes/guardrails/fix-note.md",
+          oldMode: "000000",
+          newMode: "100644",
+        },
+      ],
       mergeRiskTier: "low",
     }).skip,
     true,
   );
   for (const unsafeFile of [
-    { filename: "   " },
-    { filename: "docs\\guide.md" },
-    { filename: "docs/\0guide.md" },
-    { filename: "/docs/guide.md" },
-    { filename: "./docs/guide.md" },
-    { filename: "docs/sub/../guide.md" },
-    { filename: "src/app.ts" },
-    { filename: "docs/guide.md", isBinary: true },
-    { filename: "docs/guide.md", isSubmodule: true },
-    { filename: "docs/guide.md", oldMode: "120000" },
-    { filename: "docs/guide.md", newMode: "100755" },
-    { filename: "docs/guide.md", previousFilename: "src/app.ts" },
+    { filename: "docs/guide.md" },
+    { filename: "docs/guide.md", oldMode: "", newMode: "100644" },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "" },
+    { filename: "docs/guide.md", oldMode: "000000", newMode: "000000" },
+    { filename: "   ", oldMode: "100644", newMode: "100644" },
+    { filename: "docs\\guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/\0guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "/docs/guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "./docs/guide.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/sub/../guide.md", oldMode: "100644", newMode: "100644" },
+    {
+      filename: "docs/conventions/pr.md",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "docs/contracts/lane.md",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    { filename: "docs/review/rules.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/SECURITY.md", oldMode: "100644", newMode: "100644" },
+    { filename: "docs/REVIEW.md", oldMode: "100644", newMode: "100644" },
+    { filename: "src/app.ts", oldMode: "100644", newMode: "100644" },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      isBinary: true,
+    },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      isSubmodule: true,
+    },
+    { filename: "docs/guide.md", oldMode: "120000", newMode: "100644" },
+    { filename: "docs/guide.md", oldMode: "100644", newMode: "100755" },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      previousFilename: "src/app.ts",
+    },
+    {
+      filename: "docs/guide.md",
+      oldMode: "100644",
+      newMode: "100644",
+      oldFilename: "docs/old.md",
+      previousFilename: "src/secret.ts",
+    },
   ]) {
     assert.equal(
       shouldSkipSecurityReview({
@@ -183,6 +239,7 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
         mergeRiskTier: "low",
       }).skip,
       false,
+      JSON.stringify(unsafeFile),
     );
   }
   assert.equal(
@@ -194,7 +251,9 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
       mergeRiskTier: "low",
       filesTruncated: true,
     }).skip,
@@ -202,11 +261,131 @@ test("scoreMergeRisk and shouldSkipSecurityReview remain strictly fail-closed", 
   );
   assert.equal(
     shouldSkipSecurityReview({
-      files: [{ filename: "docs/guide.md" }],
+      files: [
+        { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      ],
       mergeRiskTier: "medium",
     }).skip,
     false,
   );
+});
+
+test("isAllowedTestOnlyDeltaFile enforces strict opt-in unit-test carry-forward allowlist", () => {
+  for (const allowed of [
+    {
+      filename: "scripts/plan-lanes.test.sh",
+      status: "M",
+      oldMode: "100755",
+      newMode: "100755",
+    },
+    {
+      filename: "packages/core/src/math.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "plugins/planning/tests/board.spec.py",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "lib/format.spec.mjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+  ]) {
+    assert.equal(
+      isAllowedTestOnlyDeltaFile(allowed),
+      true,
+      JSON.stringify(allowed),
+    );
+    assert.equal(
+      isAllowedSecurityCarryForwardDeltaFile(allowed, {
+        allowTestOnlyDelta: false,
+      }),
+      false,
+    );
+    assert.equal(
+      isAllowedSecurityCarryForwardDeltaFile(allowed, {
+        allowTestOnlyDelta: true,
+      }),
+      true,
+    );
+  }
+
+  for (const rejected of [
+    {
+      filename: "scripts/plan-lanes.test.sh",
+      status: "A",
+      oldMode: "000000",
+      newMode: "100755",
+    },
+    {
+      filename: "scripts/plan-lanes.test.sh",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100755",
+    },
+    {
+      filename: "scripts/plan-lanes.test.sh",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      oldFilename: "scripts/old.test.sh",
+    },
+    {
+      filename: "scripts/auth-check.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "plugins/guardrails/hooks/block.test.sh",
+      status: "M",
+      oldMode: "100755",
+      newMode: "100755",
+    },
+    {
+      filename: "plugins/foo/fixtures/sample.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "plugins/foo/evals/score.test.py",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: ".github/scripts/ops.test.cjs",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "src/app.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+    {
+      filename: "packages/core/src/math.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+      isBinary: true,
+    },
+  ]) {
+    assert.equal(
+      isAllowedTestOnlyDeltaFile(rejected),
+      false,
+      JSON.stringify(rejected),
+    );
+  }
 });
 
 test("D6 detectOpenPrOverlap warns advisories on normal overlap and escalates only on restricted paths", () => {
