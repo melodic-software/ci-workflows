@@ -94,40 +94,38 @@ function resolvePartitionedReviewStage(params: {
   });
 }
 
-function evaluateReviewStages(params: {
-  readonly headSha: string;
-  readonly stage: string;
-  readonly runCodeReview: boolean;
-  readonly runSecurityReview: boolean;
-  readonly runSpecVerify: boolean;
-  readonly specEnabled: boolean;
-  readonly specSkip: boolean;
-  readonly specMode: string;
-  readonly partitions: readonly IndexedPartitionContract[];
-  readonly expectedCoverageMode: CoverageMode;
-  readonly codeVerdictsByPartition: Readonly<
-    Record<string, PartitionVerdictEntry | null>
-  >;
-  readonly securityVerdictsByPartition: Readonly<
-    Record<string, PartitionVerdictEntry | null>
-  >;
-  readonly specResult: string;
-  readonly specArtifactData: ReducePrPipelineVerdictsParams["specArtifactData"];
-  readonly codexFallback: ReducePrPipelineVerdictsParams["codexFallback"];
-  readonly degradation: ReducePrPipelineVerdictsParams["degradation"];
-  readonly effectiveIsSameRepo: boolean;
-  readonly securitySensitive: boolean;
-  readonly failureReasons: string[];
-  readonly holdReasons: string[];
-  readonly degradedReasons: string[];
-  readonly advisoryReasons: string[];
-  readonly codeFindings: ReviewFindingRecord[];
-  readonly securityFindings: ReviewFindingRecord[];
-}) {
-  let codeVerdict = "skip";
-  let codeProvenance = "";
-  let securityVerdict = "skip";
-  let securityProvenance = "";
+function initialStageOutcome(
+  carriedForward?: ReducePrPipelineVerdictsParams["codeCarriedForward"],
+): { verdict: string; provenance: string } {
+  return carriedForward
+    ? { verdict: "pass", provenance: carriedForward.provenance }
+    : { verdict: "skip", provenance: "" };
+}
+
+function evaluateReviewStages(
+  params: ReducePrPipelineVerdictsParams & {
+    readonly specMode: string;
+    readonly codeVerdictsByPartition: Readonly<
+      Record<string, PartitionVerdictEntry | null>
+    >;
+    readonly securityVerdictsByPartition: Readonly<
+      Record<string, PartitionVerdictEntry | null>
+    >;
+    readonly specResult: string;
+    readonly effectiveIsSameRepo: boolean;
+    readonly securitySensitive: boolean;
+    readonly failureReasons: string[];
+    readonly holdReasons: string[];
+    readonly degradedReasons: string[];
+    readonly advisoryReasons: string[];
+    readonly codeFindings: ReviewFindingRecord[];
+    readonly securityFindings: ReviewFindingRecord[];
+  },
+) {
+  let { verdict: codeVerdict, provenance: codeProvenance } =
+    initialStageOutcome(params.codeCarriedForward);
+  let { verdict: securityVerdict, provenance: securityProvenance } =
+    initialStageOutcome(params.securityCarriedForward);
   let specStatus = "skip";
   let specProvenance = "";
   let verifyHold = false;
@@ -232,6 +230,20 @@ function evaluateReviewStages(params: {
   };
 }
 
+function failedContextStageState(ctxResult: string, failureReasons: string[]) {
+  failureReasons.push(`resolve-pr-context ended with '${ctxResult}'`);
+  return {
+    codeVerdict: "skip",
+    codeProvenance: "",
+    securityVerdict: "skip",
+    securityProvenance: "",
+    specStatus: "hold",
+    specProvenance: "",
+    verifyHold: true,
+    specBlocking: true,
+  };
+}
+
 /** Reduce all partition and stage outputs into a fail-closed pipeline verdict. */
 export function reducePrPipelineVerdicts({
   headSha,
@@ -256,6 +268,8 @@ export function reducePrPipelineVerdicts({
   isSameRepo = false,
   degradation,
   judgeProvenanceByStage,
+  codeCarriedForward,
+  securityCarriedForward,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -268,6 +282,7 @@ export function reducePrPipelineVerdicts({
   const stageState =
     ctxResult === "success"
       ? evaluateReviewStages({
+          ctxResult,
           headSha,
           stage,
           runCodeReview,
@@ -292,20 +307,10 @@ export function reducePrPipelineVerdicts({
           advisoryReasons,
           codeFindings,
           securityFindings,
+          codeCarriedForward,
+          securityCarriedForward,
         })
-      : (() => {
-          failureReasons.push(`resolve-pr-context ended with '${ctxResult}'`);
-          return {
-            codeVerdict: "skip",
-            codeProvenance: "",
-            securityVerdict: "skip",
-            securityProvenance: "",
-            specStatus: "hold",
-            specProvenance: "",
-            verifyHold: true,
-            specBlocking: true,
-          };
-        })();
+      : failedContextStageState(ctxResult, failureReasons);
 
   let verifyHold = stageState.verifyHold;
   const isDependabotAutoSkip =

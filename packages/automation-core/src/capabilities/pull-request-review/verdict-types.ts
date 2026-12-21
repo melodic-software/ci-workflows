@@ -7,6 +7,11 @@ import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
 
+export interface CarriedForwardStageInput {
+  readonly originSha: string;
+  readonly provenance: string;
+}
+
 export type JudgedStageKey = "code-review" | "security-review" | "spec-verify";
 
 export interface StageLegOutcomeInput {
@@ -146,6 +151,8 @@ export interface ReducePrPipelineVerdictsParams {
   readonly judgeProvenanceByStage?:
     | Readonly<Partial<Record<JudgedStageKey, StickyJudgeProvenance>>>
     | undefined;
+  readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
+  readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
 }
 
 export interface ReducedFindingSummary {

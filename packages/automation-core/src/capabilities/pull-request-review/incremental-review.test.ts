@@ -1,0 +1,472 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  buildReviewStateArtifactName,
+  CANONICAL_REVIEW_WORKFLOW_REF,
+  evaluateSecurityCarryForward,
+  formatCarriedForwardProvenance,
+  planIncrementalCodeReview,
+  type ReviewStatePayload,
+  reducePrPipelineVerdicts,
+  validatePriorReviewState,
+  verifyPriorReviewRun,
+} from "./index.ts";
+
+const BASE_SHA = "1".repeat(40);
+const MERGE_BASE = "2".repeat(40);
+const ORIGIN_SHA = "a1b2c3d4e5f6".padEnd(40, "0");
+const PRIOR_HEAD_SHA = "b2c3d4e5f6a1".padEnd(40, "0");
+const CURRENT_HEAD_SHA = "c3d4e5f6a1b2".padEnd(40, "0");
+const POLICY_DIGEST = "f".repeat(64);
+const HASH_P1 = "1".repeat(64);
+const HASH_P2 = "2".repeat(64);
+const HASH_P2_MOD = "3".repeat(64);
+
+function makeState(
+  overrides: Partial<ReviewStatePayload> = {},
+): ReviewStatePayload {
+  return {
+    schema_version: 1,
+    repository: "melodic-software/claude-code-plugins",
+    pr_number: 42,
+    run_id: 9001,
+    run_attempt: 1,
+    round: 1,
+    base_ref: "main",
+    base_sha: BASE_SHA,
+    merge_base: MERGE_BASE,
+    head_sha: PRIOR_HEAD_SHA,
+    origin_security_reviewed_sha: ORIGIN_SHA,
+    merge_risk_tier: "medium",
+    policy_digest: POLICY_DIGEST,
+    code_review: {
+      verdict: "pass",
+      provenance: "",
+      findings_count: 0,
+      partitions: [
+        {
+          partition_id: "partition-01",
+          content_hash: HASH_P1,
+          files: ["packages/a.ts"],
+          verdict: "pass",
+          provenance: "",
+          findings: [],
+        },
+        {
+          partition_id: "partition-02",
+          content_hash: HASH_P2,
+          files: ["packages/b.ts"],
+          verdict: "pass",
+          provenance: "",
+          findings: [],
+        },
+      ],
+    },
+    security_review: {
+      verdict: "pass",
+      provenance: "",
+      findings_count: 0,
+      partitions: [
+        {
+          partition_id: "partition-01",
+          content_hash: HASH_P1,
+          files: ["packages/a.ts"],
+          verdict: "pass",
+          provenance: "",
+          findings: [],
+        },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run app, and artifact", () => {
+  const repo = "melodic-software/claude-code-plugins";
+  const artifactName = buildReviewStateArtifactName(42, 9001, 1);
+  const validParams = {
+    repository: repo,
+    prNumber: 42,
+    run: {
+      id: 9001,
+      run_attempt: 1,
+      status: "completed",
+      conclusion: "success",
+      head_sha: PRIOR_HEAD_SHA,
+      repository: { full_name: repo },
+      head_repository: { full_name: repo },
+      pull_requests: [{ number: 42 }],
+      referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+    },
+    checkRuns: [
+      {
+        status: "completed",
+        conclusion: "success",
+        head_sha: PRIOR_HEAD_SHA,
+        details_url: `https://github.com/${repo}/actions/runs/9001/job/123`,
+        app: { slug: "github-actions" },
+      },
+    ],
+    artifacts: [{ id: 555, name: artifactName, expired: false }],
+  };
+
+  const ok = verifyPriorReviewRun(validParams);
+  assert.equal(ok.valid, true);
+  assert.equal(ok.artifactName, artifactName);
+  assert.equal(ok.artifactId, 555);
+
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      run: { ...validParams.run, conclusion: "failure" },
+    }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      run: { ...validParams.run, head_repository: { full_name: "evil/fork" } },
+    }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      run: { ...validParams.run, pull_requests: [{ number: 99 }] },
+    }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      run: {
+        ...validParams.run,
+        referenced_workflows: [
+          { path: "attacker/ci-workflows/.github/workflows/review.yml@main" },
+        ],
+      },
+    }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      checkRuns: [
+        {
+          ...validParams.checkRuns[0],
+          app: { slug: "third-party-app" },
+        },
+      ],
+    }).valid,
+    false,
+  );
+  assert.equal(
+    verifyPriorReviewRun({
+      ...validParams,
+      artifacts: [{ id: 555, name: artifactName, expired: true }],
+    }).valid,
+    false,
+  );
+});
+
+test("validatePriorReviewState rejects merge_base, policy_digest, repo, or run mismatches", () => {
+  const baseParams = {
+    state: makeState(),
+    repository: "melodic-software/claude-code-plugins",
+    prNumber: 42,
+    expectedRunId: 9001,
+    expectedRunAttempt: 1,
+    baseRef: "main",
+    mergeBase: MERGE_BASE,
+    currentPolicyDigest: POLICY_DIGEST,
+  };
+  assert.equal(validatePriorReviewState(baseParams).valid, true);
+
+  assert.equal(
+    validatePriorReviewState({
+      ...baseParams,
+      currentPolicyDigest: "0".repeat(64),
+    }).valid,
+    false,
+  );
+  assert.equal(
+    validatePriorReviewState({ ...baseParams, mergeBase: "9".repeat(40) })
+      .valid,
+    false,
+  );
+  assert.equal(
+    validatePriorReviewState({ ...baseParams, expectedRunId: 9999 }).valid,
+    false,
+  );
+  assert.equal(
+    validatePriorReviewState({ ...baseParams, baseRef: "release/1.0" }).valid,
+    false,
+  );
+  assert.equal(
+    validatePriorReviewState({
+      ...baseParams,
+      state: makeState({ origin_security_reviewed_sha: "not-a-sha" }),
+    }).valid,
+    false,
+  );
+});
+
+test("evaluateSecurityCarryForward enforces fail-closed all-or-nothing allowlist and preconditions", () => {
+  const incremental = {
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: false,
+    followUpMode: "delta-focused" as const,
+    convergeAfterRound: 2,
+  };
+  const baseParams = {
+    incremental,
+    eventName: "pull_request",
+    dependabotTier: "not-dependabot",
+    priorState: makeState(),
+    originIsAncestor: true,
+    currentMergeRiskTier: "medium" as const,
+    deltaFiles: [
+      { filename: "docs/guide.md", oldMode: "100644", newMode: "100644" },
+      {
+        filename: ".changes/core/fix.md",
+        oldMode: "000000",
+        newMode: "100644",
+      },
+    ],
+    filesTruncated: false,
+    commitsTruncated: false,
+  };
+
+  const carried = evaluateSecurityCarryForward(baseParams);
+  assert.equal(carried.carryForward, true);
+  assert.equal(carried.originSha, ORIGIN_SHA);
+  assert.equal(carried.provenance, formatCarriedForwardProvenance(ORIGIN_SHA));
+
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      eventName: "workflow_dispatch",
+    }).carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      dependabotTier: "review",
+    }).carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      originIsAncestor: false,
+    }).carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      currentMergeRiskTier: "high",
+    }).carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      filesTruncated: true,
+    }).carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      priorState: makeState({
+        security_review: {
+          verdict: "pass",
+          provenance: "",
+          findings_count: 1,
+          partitions: [],
+        },
+      }),
+    }).carryForward,
+    false,
+  );
+
+  const testDelta = [
+    {
+      filename: "packages/core/src/calc.test.ts",
+      status: "M",
+      oldMode: "100644",
+      newMode: "100644",
+    },
+  ];
+  assert.equal(
+    evaluateSecurityCarryForward({ ...baseParams, deltaFiles: testDelta })
+      .carryForward,
+    false,
+  );
+  assert.equal(
+    evaluateSecurityCarryForward({
+      ...baseParams,
+      incremental: { ...incremental, allowTestOnlyDelta: true },
+      deltaFiles: testDelta,
+    }).carryForward,
+    true,
+  );
+
+  const mixedTainted = evaluateSecurityCarryForward({
+    ...baseParams,
+    incremental: { ...incremental, allowTestOnlyDelta: true },
+    deltaFiles: [
+      ...testDelta,
+      {
+        filename: "packages/core/src/calc.ts",
+        status: "M",
+        oldMode: "100644",
+        newMode: "100644",
+      },
+    ],
+  });
+  assert.equal(mixedTainted.carryForward, false);
+  assert.deepEqual(mixedTainted.unallowedPaths, ["packages/core/src/calc.ts"]);
+});
+
+test("planIncrementalCodeReview caches unchanged passing partitions and converges follow-up rounds", () => {
+  const prior = makeState({
+    round: 1,
+    code_review: {
+      verdict: "pass",
+      provenance: "",
+      findings_count: 1,
+      partitions: [
+        {
+          partition_id: "partition-01",
+          content_hash: HASH_P1,
+          files: ["packages/a.ts"],
+          verdict: "pass",
+          provenance: "",
+          findings: [],
+        },
+        {
+          partition_id: "partition-02",
+          content_hash: HASH_P2,
+          files: ["packages/b.ts"],
+          verdict: "pass",
+          provenance: "",
+          findings: [
+            {
+              severity: "warning",
+              path: "packages/b.ts",
+              line: 12,
+              message: "Prefer explicit null check",
+            },
+          ],
+        },
+      ],
+    },
+  });
+
+  const plan = planIncrementalCodeReview({
+    incremental: {
+      enabled: true,
+      partitionCache: true,
+      carryForwardSecurityOnNonSensitiveDelta: true,
+      allowTestOnlyDelta: false,
+      followUpMode: "delta-focused",
+      convergeAfterRound: 2,
+    },
+    priorState: prior,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        contentHash: HASH_P1,
+        files: ["packages/a.ts"],
+      },
+      {
+        id: "02",
+        partitionId: "partition-02",
+        contentHash: HASH_P2_MOD,
+        files: ["packages/b.ts"],
+      },
+    ],
+  });
+
+  assert.equal(plan.enabled, true);
+  assert.equal(plan.round, 2);
+  assert.equal(plan.effectiveFollowUpMode, "blocking-only");
+  assert.equal(plan.allPartitionsCached, false);
+  assert.deepEqual(plan.cachedPartitionIds, ["partition-01"]);
+  assert.deepEqual(plan.activePartitionIds, ["partition-02"]);
+  assert.equal(plan.partitions[1]?.priorFindings.length, 1);
+
+  const allCached = planIncrementalCodeReview({
+    incremental: {
+      enabled: true,
+      partitionCache: true,
+      carryForwardSecurityOnNonSensitiveDelta: true,
+      allowTestOnlyDelta: false,
+      followUpMode: "delta-focused",
+      convergeAfterRound: 3,
+    },
+    priorState: makeState({ round: 1 }),
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        contentHash: HASH_P1,
+        files: ["packages/a.ts"],
+      },
+    ],
+  });
+  assert.equal(allCached.allPartitionsCached, true);
+  assert.equal(allCached.effectiveFollowUpMode, "delta-focused");
+  assert.equal(
+    allCached.carriedForwardProvenance,
+    formatCarriedForwardProvenance(PRIOR_HEAD_SHA),
+  );
+});
+
+test("reducePrPipelineVerdicts emits verdict=pass, findings=0, and carried-forward provenance (never skip)", () => {
+  const secProvenance = formatCarriedForwardProvenance(ORIGIN_SHA);
+  const codeProvenance = formatCarriedForwardProvenance(PRIOR_HEAD_SHA);
+  const reduced = reducePrPipelineVerdicts({
+    headSha: CURRENT_HEAD_SHA,
+    ctxResult: "success",
+    stage: "all",
+    runCodeReview: false,
+    runSecurityReview: false,
+    runSpecVerify: false,
+    specEnabled: false,
+    specSkip: true,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        requiredFilesReviewed: ["docs/guide.md"],
+      },
+    ],
+    expectedCoverageMode: "full",
+    codeCarriedForward: {
+      originSha: PRIOR_HEAD_SHA,
+      provenance: codeProvenance,
+    },
+    securityCarriedForward: {
+      originSha: ORIGIN_SHA,
+      provenance: secProvenance,
+    },
+  });
+
+  assert.equal(reduced.pipelineOutcome, "pass");
+  assert.equal(reduced.shouldSetFailed, false);
+  assert.equal(reduced.securityVerdict, "pass");
+  assert.equal(reduced.securityFindingsCount, 0);
+  assert.equal(reduced.securityProvenance, secProvenance);
+  assert.equal(reduced.securitySkipReason, "");
+  assert.equal(reduced.codeVerdict, "pass");
+  assert.equal(reduced.codeFindingsCount, 0);
+  assert.equal(reduced.codeProvenance, codeProvenance);
+});
