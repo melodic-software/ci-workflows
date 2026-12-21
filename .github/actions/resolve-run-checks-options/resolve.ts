@@ -58,6 +58,7 @@ export const STANDARDS_READING_CHECKS = [
   "yamlfmt",
   "lychee-offline",
   "max-file-lines",
+  "policy-ratchets",
   "managed-files-guard",
   "zizmor",
   "biome",
@@ -132,6 +133,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "managed-files-guard-standards-ref": "main",
   "zizmor-paths": ".github/workflows .github/actions",
   "zizmor-fail-on-severity": "low",
+  "zizmor-require-lockfile": "false",
   traceparent: "",
 };
 

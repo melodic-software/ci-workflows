@@ -234,6 +234,9 @@ outputs:
   zizmor-fail-on-severity:
     description: Severity threshold forwarded to inline `zizmor`.
     value: ${{ steps.resolve.outputs.zizmor-fail-on-severity }}
+  zizmor-require-lockfile:
+    description: Lockfile presence policy forwarded to inline `verify-actions-lock` (`false`, `true`, or `when-eligible`).
+    value: ${{ steps.resolve.outputs.zizmor-require-lockfile }}
 
 runs:
   using: composite

@@ -362,6 +362,8 @@ test("run-checks runs its own checks after the parallel group and the policy che
       "managed_files_guard",
       "zizmor_config",
       "zizmor",
+      "actions_lock",
+      "hosted_runners",
     ],
   );
 });

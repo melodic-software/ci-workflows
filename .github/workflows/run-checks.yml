@@ -233,6 +233,22 @@ jobs:
         with:
           paths: ${{ steps.opts.outputs.zizmor-paths }}
           options-json: ${{ format('{{"fail-on-severity":{0},"config":{1},"degraded-fails":{2}}}', toJSON(steps.opts.outputs.zizmor-fail-on-severity), toJSON(steps.zizmor_config.outputs.config), toJSON(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) }}
+      - name: Verify actions.lock freshness
+        id: actions_lock
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/verify-actions-lock
+        with:
+          require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
+      - name: Check private repository runners
+        id: hosted_runners
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: $/.github/actions/check-hosted-runners
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -258,6 +274,8 @@ jobs:
           MANAGED_FILES_GUARD: ${{ steps.managed_files_guard.outcome }}
           ZIZMOR_CONFIG: ${{ steps.zizmor_config.outcome }}
           ZIZMOR: ${{ steps.zizmor.outcome }}
+          ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
+          HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
           YAMLFMT: ${{ steps.yamlfmt.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:

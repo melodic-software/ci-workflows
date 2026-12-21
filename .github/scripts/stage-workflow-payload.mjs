@@ -48,6 +48,12 @@ export function stageWorkflowPayload(kind, env = process.env) {
         ? { "zizmor-config": env.ZIZMOR_CONFIG || "skipped" }
         : {}),
       ...(env.ZIZMOR !== undefined ? { zizmor: env.ZIZMOR || "skipped" } : {}),
+      ...(env.ACTIONS_LOCK !== undefined
+        ? { "actions-lock": env.ACTIONS_LOCK || "skipped" }
+        : {}),
+      ...(env.HOSTED_RUNNERS !== undefined
+        ? { "hosted-runners": env.HOSTED_RUNNERS || "skipped" }
+        : {}),
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,
