@@ -124,14 +124,23 @@ test("resolvePolicyRatchetsEngine delegates to standards when CLI exists and fal
   }
 });
 
-test("standards delegation preserves ratchet-config anti-tampering, .github fixtures BiDi scanning, GITHUB_OUTPUT, and GITHUB_STEP_SUMMARY", async () => {
+test("standards delegation preserves ratchet-config anti-tampering, .github/{workflows,actions} fixtures BiDi scanning, GITHUB_OUTPUT, and GITHUB_STEP_SUMMARY", async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "policy-delegate-"));
   const repoDir = path.join(tmp, "repo");
   const standardsDir = path.join(tmp, "standards");
   const githubOutput = path.join(tmp, "github.out");
   const githubSummary = path.join(tmp, "github.summary");
   fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
-  fs.mkdirSync(path.join(repoDir, ".github", "fixtures"), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, ".github", "actions", "sample", "fixtures"), {
+    recursive: true,
+  });
+  fs.mkdirSync(path.join(repoDir, ".github", "workflows", "fixtures"), {
+    recursive: true,
+  });
+  fs.mkdirSync(
+    path.join(repoDir, ".github", "scripts", "pr-pipeline", "fixtures"),
+    { recursive: true },
+  );
   fs.writeFileSync(githubOutput, "", "utf8");
   fs.writeFileSync(githubSummary, "", "utf8");
   writeFakeStandards(standardsDir);
@@ -169,8 +178,25 @@ test("standards delegation preserves ratchet-config anti-tampering, .github fixt
       "utf8",
     );
     fs.writeFileSync(
-      path.join(repoDir, ".github", "fixtures", "bad.txt"),
+      path.join(repoDir, ".github", "actions", "sample", "fixtures", "bad.txt"),
       "bad \u202E fixture\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(repoDir, ".github", "workflows", "fixtures", "bad.txt"),
+      "bad \u202E workflow fixture\n",
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(
+        repoDir,
+        ".github",
+        "scripts",
+        "pr-pipeline",
+        "fixtures",
+        "captured.json",
+      ),
+      '{"body":"captured \u202E fixture"}\n',
       "utf8",
     );
     git(repoDir, ["add", "-A"]);
@@ -190,9 +216,25 @@ test("standards delegation preserves ratchet-config anti-tampering, .github fixt
     assert.ok(
       direct.blockingFindings.some(
         (f) =>
-          f.file === ".github/fixtures/bad.txt" && f.rule === "bidi-unicode",
+          f.file === ".github/actions/sample/fixtures/bad.txt" &&
+          f.rule === "bidi-unicode",
       ),
-      "standards engine receives .github/**/fixtures files for BiDi scanning",
+      "standards engine receives .github/actions/**/fixtures files for BiDi scanning",
+    );
+    assert.ok(
+      direct.blockingFindings.some(
+        (f) =>
+          f.file === ".github/workflows/fixtures/bad.txt" &&
+          f.rule === "bidi-unicode",
+      ),
+      "standards engine receives .github/workflows/**/fixtures files for BiDi scanning",
+    );
+    assert.equal(
+      direct.blockingFindings.some(
+        (f) => f.file === ".github/scripts/pr-pipeline/fixtures/captured.json",
+      ),
+      false,
+      "standards engine skips .github/scripts/**/fixtures files",
     );
     assert.ok(direct.summaryMarkdown.length > 0);
 

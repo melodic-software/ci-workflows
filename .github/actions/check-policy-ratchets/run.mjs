@@ -25,7 +25,8 @@ import {
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
-const GITHUB_FIXTURES_PATTERN = /^\.github\/(?:.+\/)?fixtures\//u;
+const GITHUB_FIXTURES_PATTERN =
+  /^\.github\/(?:workflows|actions)\/(?:.+\/)?fixtures\//u;
 const STANDARDS_POLICY_RATCHETS_REL = path.join(
   "components",
   "policy-ratchets",
@@ -120,7 +121,8 @@ function collectGitBinaryPaths(rootDir, candidates) {
 
 /**
  * Collect tracked repository files with decoded text and raw bytes for D5 parity.
- * Also returns `bidiFiles` including `.github/** /fixtures` for standards parity.
+ * Also returns `bidiFiles` including `.github/{workflows,actions}/** /fixtures`
+ * for standards parity (matching `gate_bidi_unicode` scope).
  * @param {string} rootDir
  * @param {readonly string[]} trackedFiles
  */
