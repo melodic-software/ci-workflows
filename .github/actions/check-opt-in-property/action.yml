@@ -8,6 +8,14 @@ inputs:
     description: Org custom property name that enables scheduled runs when set to true.
     required: false
     default: ''
+  fallback-variable:
+    description: Optional repository Actions variable name queried when org custom properties are unavailable.
+    required: false
+    default: ''
+  fallback-value:
+    description: Optional pre-resolved fallback value (for example from vars.*) used when org custom properties are unavailable.
+    required: false
+    default: ''
 
 outputs:
   run:
@@ -23,6 +31,8 @@ runs:
       env:
         ACTION_PATH: ${{ github.action_path }}
         OPT_IN_PROPERTY: ${{ inputs.opt-in-property }}
+        FALLBACK_VARIABLE: ${{ inputs.fallback-variable }}
+        FALLBACK_VALUE: ${{ inputs.fallback-value }}
       with:
         script: |
           const path = require("node:path");

@@ -239,6 +239,15 @@ jobs:
           - name: Test check-policy-ratchets action
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: node --test .github/actions/check-policy-ratchets/*.test.mjs
+          - name: Test automerge-dependabot queue capability fallbacks
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/automerge-dependabot/*.test.cjs
+          - name: Test check-opt-in-property action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/check-opt-in-property/*.test.cjs
+          - name: Test resolve-codeql-scan action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/resolve-codeql-scan/*.test.mjs
           - name: Test reconcile-auto-merge action
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: node --test .github/actions/reconcile-auto-merge/*.test.cjs

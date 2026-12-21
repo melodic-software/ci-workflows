@@ -432,3 +432,171 @@ test("main writes should-run, skip-reason, and matrix outputs for forced runs", 
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+for (const [status, message] of [
+  [
+    403,
+    "Advanced Security must be enabled for this repository to use code scanning.",
+  ],
+  [403, "Code scanning is not enabled for this repository."],
+  [
+    404,
+    "Advanced Security must be enabled for this repository to use code scanning.",
+  ],
+  [404, "Code scanning is not enabled for this repository."],
+  [404, "Code security is disabled for this repository."],
+]) {
+  test(`skips with code-security-unavailable on HTTP ${status} (${message})`, async () => {
+    const result = await resolveCodeqlScan({
+      token: "test-token",
+      repository: "example/private-repo",
+      headSha: HEAD_SHA,
+      languages: '["actions"]',
+      now: () => NOW_MS,
+      fetchImpl: async () =>
+        mockResponse({
+          status,
+          remaining: "4200",
+          body: { message },
+        }),
+    });
+    assert.equal(result.shouldRun, false);
+    assert.equal(result.skipReason, "code-security-unavailable");
+    assert.equal(result.rateLimitRemaining, 4200);
+  });
+}
+
+test("treats genuine 404 'no analysis found' as no-prior-analysis with shouldRun=true", async () => {
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    now: () => NOW_MS,
+    fetchImpl: async () =>
+      mockResponse({
+        status: 404,
+        remaining: "4200",
+        body: { message: "no analysis found" },
+      }),
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "no-prior-analysis");
+});
+
+test("throws on unrelated HTTP 403 permission error without leaking token", async () => {
+  await assert.rejects(
+    () =>
+      resolveCodeqlScan({
+        token: "secret-403-token",
+        repository: "melodic-software/ci-workflows",
+        headSha: HEAD_SHA,
+        languages: '["actions"]',
+        fetchImpl: async () =>
+          mockResponse({
+            status: 403,
+            remaining: "4000",
+            body: { message: "Resource not accessible by integration" },
+          }),
+      }),
+    (error) => {
+      assert.match(error.message, /HTTP 403/u);
+      assert.doesNotMatch(error.message, /secret-403-token/u);
+      return true;
+    },
+  );
+});
+
+test("uses custom defaultBranch in analyses query and defaults to main when omitted", async () => {
+  const seenUrls = [];
+  for (const [input, expectedRef] of [
+    [undefined, "refs/heads/main"],
+    ["", "refs/heads/main"],
+    ["master", "refs/heads/master"],
+    ["refs/heads/trunk", "refs/heads/trunk"],
+    ["release/v2", "refs/heads/release/v2"],
+  ]) {
+    await resolveCodeqlScan({
+      token: "test-token",
+      repository: "example/repo",
+      headSha: HEAD_SHA,
+      languages: '["actions"]',
+      defaultBranch: input,
+      now: () => NOW_MS,
+      fetchImpl: async (url) => {
+        seenUrls.push(url);
+        return mockResponse({ status: 200, body: [] });
+      },
+    });
+    assert.equal(
+      seenUrls.at(-1),
+      `https://api.github.com/repos/example/repo/code-scanning/analyses?ref=${expectedRef}&per_page=100`,
+    );
+  }
+});
+
+test("rejects unsafe defaultBranch values before calling fetch", async () => {
+  let fetchCalled = false;
+  for (const badBranch of ["main?extra=1", "../escape", "bad branch"]) {
+    await assert.rejects(
+      () =>
+        resolveCodeqlScan({
+          token: "test-token",
+          repository: "example/repo",
+          headSha: HEAD_SHA,
+          languages: '["actions"]',
+          defaultBranch: badBranch,
+          fetchImpl: async () => {
+            fetchCalled = true;
+            return mockResponse();
+          },
+        }),
+      /default-branch/u,
+    );
+  }
+  assert.equal(fetchCalled, false);
+});
+
+test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within maxActionInputs", async () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-opt-"));
+  const outputPath = path.join(tempDir, "github-output");
+  try {
+    const result = await main({
+      REPOSITORY: "example/repo",
+      HEAD_SHA: HEAD_SHA,
+      LANGUAGES: '["actions"]',
+      OPTIONS_JSON: JSON.stringify({
+        force: true,
+        "default-branch": "master",
+      }),
+      GITHUB_OUTPUT: outputPath,
+    });
+    assert.equal(result.shouldRun, true);
+    assert.equal(result.skipReason, "forced");
+
+    const actionYml = readFileSync(
+      path.join(import.meta.dirname, "action.yml"),
+      "utf8",
+    );
+    assert.match(actionYml, /^\s{2}default-branch:/mu);
+    const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];
+    const inputCount = [...inputsBlock.matchAll(/^ {2}[a-z0-9-]+:/gmu)].length;
+    assert.ok(
+      inputCount <= 7,
+      `expected <= 7 inputs in resolve-codeql-scan/action.yml, got ${inputCount}`,
+    );
+
+    await assert.rejects(
+      () =>
+        main({
+          REPOSITORY: "example/repo",
+          HEAD_SHA: HEAD_SHA,
+          LANGUAGES: '["actions"]',
+          OPTIONS_JSON: JSON.stringify({ token: "leaked-secret" }),
+        }),
+      /Secret input "token"/u,
+    );
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
