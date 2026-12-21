@@ -12,7 +12,10 @@ import {
   DEFAULT_STAGE_ROUTING,
   loadConfig,
   loadConfigStrict,
+  MODEL_CATALOG,
+  MODEL_CATALOG_UPDATED_AT,
   parseAutomationConfig,
+  requireCatalogModel,
   resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveStageGrants,
@@ -201,6 +204,14 @@ test("routing validation separates stage model and escalation checks cleanly", (
 });
 
 test("applyVerifierRoutingPolicy returns promotions and violations purely without callbacks", () => {
+  const balancedAnthropic = requireCatalogModel({
+    tier: "balanced",
+    provider: "anthropic",
+  });
+  const frontierAnthropic = requireCatalogModel({
+    tier: "frontier",
+    provider: "anthropic",
+  });
   const result = applyVerifierRoutingPolicy(
     {
       ...DEFAULT_AUTOMATION_CONFIG.execution.stages,
@@ -208,13 +219,13 @@ test("applyVerifierRoutingPolicy returns promotions and violations purely withou
         enabled: true,
         profile: { capabilityTier: "fast" },
         effort: "medium",
-        model: "claude-sonnet-5-5",
+        model: balancedAnthropic.id,
       },
     },
     {
       minimumTier: "balanced",
       requireDistinctVerifierProvider: true,
-      implementerModelId: "claude-opus-5-5",
+      implementerModelId: frontierAnthropic.id,
     },
   );
 
@@ -235,7 +246,43 @@ test("applyVerifierRoutingPolicy returns promotions and violations purely withou
   assert.ok(grants.allowedEffects.includes("pull-request-write"));
   assert.equal(
     resolveCatalogModel({ tier: "balanced", provider: "anthropic" })?.id,
-    "claude-sonnet-5-5",
+    balancedAnthropic.id,
+  );
+});
+
+test("MODEL_CATALOG wires synced catalog-data entries and requireCatalogModel fails closed", () => {
+  assert.match(MODEL_CATALOG_UPDATED_AT, /^\d{4}-\d{2}-\d{2}$/u);
+  assert.ok(MODEL_CATALOG.length > 0);
+
+  for (const tier of ["frontier", "balanced", "fast"] as const) {
+    const entry = requireCatalogModel({ tier, provider: "anthropic" });
+    assert.equal(entry.provider, "anthropic");
+    assert.equal(entry.tier, tier);
+    assert.equal(entry.defaultMaxContextTokens, 1_000_000);
+    assert.equal(entry.supportsEffort, true);
+    assert.equal(
+      resolveCatalogModel({ tier, harness: "claude-code" })?.id,
+      entry.id,
+    );
+    assert.equal(resolveCatalogModel({ tier })?.id, entry.id);
+  }
+
+  assert.throws(
+    () => requireCatalogModel({ tier: "balanced", harness: "claude-code" }, []),
+    /No catalog model matched/u,
+  );
+  assert.throws(
+    () =>
+      requireCatalogModel({ tier: "frontier", provider: "anthropic" }, [
+        {
+          id: "only-fast",
+          provider: "ollama",
+          tier: "fast",
+          supportsEffort: false,
+          defaultMaxContextTokens: 131_072,
+        },
+      ]),
+    /No catalog model matched/u,
   );
 });
 

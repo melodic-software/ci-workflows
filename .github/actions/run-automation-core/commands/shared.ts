@@ -13,7 +13,7 @@ import {
   type EffortLevel,
   loadConfig,
   type ResolvedAutomationConfig,
-  resolveCatalogModel,
+  requireCatalogModel,
 } from "#automation-core/config";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import type { CommandExecutionContext } from "./batch.ts";
@@ -43,12 +43,14 @@ export interface StageDefaultSpec {
   readonly inlineRefine?: boolean | undefined;
 }
 
-const BALANCED_CLAUDE_MODEL =
-  resolveCatalogModel({ tier: "balanced", harness: "claude-code" })?.id ??
-  "claude-sonnet-5-5";
-const FRONTIER_CLAUDE_MODEL =
-  resolveCatalogModel({ tier: "frontier", harness: "claude-code" })?.id ??
-  "claude-opus-5-5";
+export const BALANCED_CLAUDE_MODEL = requireCatalogModel({
+  tier: "balanced",
+  harness: "claude-code",
+}).id;
+export const FRONTIER_CLAUDE_MODEL = requireCatalogModel({
+  tier: "frontier",
+  harness: "claude-code",
+}).id;
 
 export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
   Object.freeze({

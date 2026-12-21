@@ -7,9 +7,12 @@ export {
   EFFORT_ESCALATION,
   HARNESS_PROVIDER_MAP,
   MODEL_CATALOG,
+  MODEL_CATALOG_UPDATED_AT,
   normalizeCapabilityTier,
   PROVIDER_CREDENTIAL_ENV,
   promoteCapabilityTier,
+  type ResolveCatalogModelOptions,
+  requireCatalogModel,
   resolveCatalogModel,
   resolveTierForAdapter,
 } from "./catalog.ts";

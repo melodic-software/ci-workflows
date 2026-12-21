@@ -1,3 +1,7 @@
+import {
+  MODEL_CATALOG_ENTRIES,
+  MODEL_CATALOG_UPDATED_AT,
+} from "./catalog-data.ts";
 import type {
   CapabilityTier,
   EffortLevel,
@@ -52,71 +56,10 @@ export const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>> = {
   "openai-compatible-http": "openai-compatible",
 };
 
-export const MODEL_CATALOG: readonly CatalogModelEntry[] = [
-  {
-    id: "claude-opus-5-5",
-    provider: "anthropic",
-    tier: "frontier",
-    supportsEffort: true,
-    defaultMaxContextTokens: 200_000,
-  },
-  {
-    id: "claude-sonnet-5-5",
-    provider: "anthropic",
-    tier: "balanced",
-    supportsEffort: true,
-    defaultMaxContextTokens: 200_000,
-  },
-  {
-    id: "claude-haiku-4-5",
-    provider: "anthropic",
-    tier: "fast",
-    supportsEffort: false,
-    defaultMaxContextTokens: 200_000,
-  },
-  {
-    id: "gpt-5-pro",
-    provider: "openai",
-    tier: "frontier",
-    supportsEffort: true,
-    defaultMaxContextTokens: 256_000,
-  },
-  {
-    id: "gpt-5",
-    provider: "openai",
-    tier: "balanced",
-    supportsEffort: true,
-    defaultMaxContextTokens: 256_000,
-  },
-  {
-    id: "gpt-5-mini",
-    provider: "openai",
-    tier: "fast",
-    supportsEffort: false,
-    defaultMaxContextTokens: 128_000,
-  },
-  {
-    id: "gemini-2.5-pro",
-    provider: "google",
-    tier: "balanced",
-    supportsEffort: true,
-    defaultMaxContextTokens: 1_000_000,
-  },
-  {
-    id: "gemini-2.5-flash",
-    provider: "google",
-    tier: "fast",
-    supportsEffort: false,
-    defaultMaxContextTokens: 1_000_000,
-  },
-  {
-    id: "local-default",
-    provider: "ollama",
-    tier: "fast",
-    supportsEffort: false,
-    defaultMaxContextTokens: 64_000,
-  },
-];
+export { MODEL_CATALOG_UPDATED_AT };
+
+export const MODEL_CATALOG: readonly CatalogModelEntry[] =
+  MODEL_CATALOG_ENTRIES;
 
 /**
  * Parse a capability tier token strictly against canonical `"frontier" | "balanced" | "fast"`,
@@ -158,15 +101,20 @@ export function resolveTierForAdapter(
   return requestedRank >= minRank ? requestedTier : minimumTier;
 }
 
-/** Find a catalog model matching an explicit model ID or `(tier, provider)` pair. */
-export function resolveCatalogModel(options: {
+export interface ResolveCatalogModelOptions {
   readonly modelId?: string;
   readonly tier?: CapabilityTier;
   readonly provider?: ProviderId;
   readonly harness?: HarnessId;
-}): CatalogModelEntry | undefined {
+}
+
+/** Find a catalog model matching an explicit model ID or `(tier, provider)` pair. */
+export function resolveCatalogModel(
+  options: ResolveCatalogModelOptions,
+  catalog: readonly CatalogModelEntry[] = MODEL_CATALOG,
+): CatalogModelEntry | undefined {
   if (options.modelId !== undefined && options.modelId.trim().length > 0) {
-    const exact = MODEL_CATALOG.find((entry) => entry.id === options.modelId);
+    const exact = catalog.find((entry) => entry.id === options.modelId);
     if (exact !== undefined) {
       return exact;
     }
@@ -178,7 +126,7 @@ export function resolveCatalogModel(options: {
       : HARNESS_PROVIDER_MAP[options.harness]);
   const tier = options.tier ?? DEFAULT_CAPABILITY_TIER;
   if (resolvedProvider !== undefined) {
-    const exactPair = MODEL_CATALOG.find(
+    const exactPair = catalog.find(
       (entry) => entry.provider === resolvedProvider && entry.tier === tier,
     );
     if (exactPair !== undefined) {
@@ -186,7 +134,19 @@ export function resolveCatalogModel(options: {
     }
   }
   return (
-    MODEL_CATALOG.find((entry) => entry.tier === tier) ??
-    MODEL_CATALOG.find((entry) => entry.tier === DEFAULT_CAPABILITY_TIER)
+    catalog.find((entry) => entry.tier === tier) ??
+    catalog.find((entry) => entry.tier === DEFAULT_CAPABILITY_TIER)
   );
+}
+
+/** Resolve a catalog model or throw when no catalog entry matches. */
+export function requireCatalogModel(
+  options: ResolveCatalogModelOptions,
+  catalog: readonly CatalogModelEntry[] = MODEL_CATALOG,
+): CatalogModelEntry {
+  const entry = resolveCatalogModel(options, catalog);
+  if (entry === undefined) {
+    throw new Error(`No catalog model matched ${JSON.stringify(options)}`);
+  }
+  return entry;
 }
