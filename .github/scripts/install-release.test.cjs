@@ -267,12 +267,100 @@ test("unsupported runners fail before network access", (t) => {
 
   const result = run({
     ...baseEnv(state, source),
-    RUNNER_OS: "Windows",
+    RUNNER_OS: "macOS",
   });
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /only GitHub Actions Linux X64 runners/u);
+  assert.match(
+    result.stderr,
+    /only GitHub Actions Linux X64 and Windows X64 runners/u,
+  );
   assert.ok(!fs.existsSync(state.curlLog));
+});
+
+test("Windows X64 raw installs convert bin_dir via cygpath -w into GITHUB_PATH", (t) => {
+  const state = fixture(t);
+  const source = path.join(state.root, "fixture-tool.exe");
+  writeExecutable(source, toolSource("win-raw"));
+  writeExecutable(
+    path.join(state.mocks, "cygpath"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "-w" ]]; then
+  printf 'C:\\\\win-path\\\\%s\\n' "$(basename "$2")"
+else
+  printf '%s\\n' "$1"
+fi
+`,
+  );
+
+  const result = run({
+    ...baseEnv(state, source),
+    RUNNER_OS: "Windows",
+    BIN: "fixture-tool.exe",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /win-raw --version/u);
+  assert.equal(
+    fs.readFileSync(state.githubPath, "utf8"),
+    "C:\\win-path\\bin\n",
+  );
+  assertOnlyBinDir(state);
+});
+
+test("checksummed .zip archive members extract safely on Windows X64", (t) => {
+  const state = fixture(t);
+  const memberFile = path.join(state.root, "fixture-tool.exe");
+  writeExecutable(memberFile, toolSource("zip"));
+  const archive = path.join(state.root, "tool.zip");
+  const packed = spawnSync(
+    "python3",
+    [
+      "-c",
+      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n  z.write(sys.argv[2], arcname="fixture-tool.exe")',
+      archive,
+      memberFile,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+
+  const result = run({
+    ...baseEnv(state, archive),
+    URL: "https://example.invalid/tool_windows_x64.zip",
+    RUNNER_OS: "Windows",
+    BIN: "fixture-tool.exe",
+    ARCHIVE_MEMBER: "fixture-tool.exe",
+    VERSION_CMD: "version",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /zip version/u);
+  assertOnlyBinDir(state);
+});
+
+test("shfmt and gitleaks actions wire Windows X64 SHA-256 parity and install-only", () => {
+  const actionsRoot = path.join(__dirname, "..", "actions");
+  const shfmtYml = fs.readFileSync(
+    path.join(actionsRoot, "shfmt", "action.yml"),
+    "utf8",
+  );
+  assert.match(
+    shfmtYml,
+    /13629ce28442ca80b6b5a819f7574ab39e1c28c6e26734ca816c9714e04851df/u,
+  );
+  assert.match(shfmtYml, /windows_amd64\.exe/u);
+
+  const gitleaksYml = fs.readFileSync(
+    path.join(actionsRoot, "gitleaks", "action.yml"),
+    "utf8",
+  );
+  assert.match(
+    gitleaksYml,
+    /d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e/u,
+  );
+  assert.match(gitleaksYml, /windows_x64\.zip/u);
+  assert.match(gitleaksYml, /^ {2}install-only:/mu);
+  assert.match(gitleaksYml, /inputs\.install-only != 'true'/u);
 });
 
 test("ASSET_CACHE_DIR reuses a verified download and skips curl on hit", (t) => {

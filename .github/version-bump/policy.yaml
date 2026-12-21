@@ -108,6 +108,8 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {asset: 'gitleaks_{version}_linux_x64.tar.gz'}
+      - path: .inputs.windows-sha256.default
+        digest: {asset: 'gitleaks_{version}_windows_x64.zip'}
 
   gitleaks-convention:
     class: third-party
@@ -169,6 +171,8 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'shfmt_v{version}_linux_amd64'}
+      - path: .inputs.windows-sha256.default
+        digest: {assetFile: 'shfmt_v{version}_windows_amd64.exe'}
 
   shfmt-bash-convention:
     class: third-party

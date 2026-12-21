@@ -135,7 +135,7 @@ test("every shared-installer consumer caches its verified release asset", () => 
       );
       assert.match(
         restore.with.key,
-        /^[a-z-]+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ inputs\.[a-z-]*version \}\}-\$\{\{ inputs\.[a-z-]*sha256 \}\}$/u,
+        /^[a-z-]+-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ inputs\.[a-z-]*version \}\}-\$\{\{ (?:runner\.os == 'Windows' && inputs\.windows-sha256 \|\| )?inputs\.[a-z-]*sha256 \}\}$/u,
         `${dir}: every cache key must pin os, arch, version, and sha256`,
       );
       const save = steps[index + 1];
