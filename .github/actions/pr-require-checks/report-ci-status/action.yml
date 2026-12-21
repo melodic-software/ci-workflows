@@ -1,10 +1,8 @@
 name: Report CI Status
 description: >-
-  The shared steps of a caller's `ci-status` job in one step: the pull-request
-  contract, the draft policy, and the lane aggregation with its `ci-lanes`
-  carry-forward. The step's conclusion follows the lanes alone; the contract
-  and draft results are the `contract` and `draft` outputs, and the caller
-  fails its job on them in a step of its own.
+  The shared steps of a caller's `ci-status` job in one step: the draft policy
+  and pure lane-result aggregation. Pull-request contract checks run in the
+  standalone `pr-check-contract.yml` workflow.
 
 inputs:
   results:
@@ -15,50 +13,40 @@ inputs:
     required: true
   draft:
     description: >-
-      `refuse` fails a draft pull request; `allow` passes it. A contract-only
-      run whose payload says draft but whose pull request is ready now (a
-      re-run started before `ready_for_review`) passes on the live state.
-      Any other value fails the step. A caller that refuses a draft lists
-      `ready_for_review` in its `pull_request` types, or a draft never gets a
-      passing run once it is marked ready.
+      `refuse` fails a draft pull request; `allow` passes it. Any other value
+      fails the step. A caller that refuses a draft lists `ready_for_review` in
+      its `pull_request` types.
     default: allow
   step-name:
     description: >-
-      The caller's `name:` for the step that runs this action, which is how
-      the jobs API lists it: a composite shows as one step. Passed to
-      `aggregate-results`, which finds this run's own step by it. Set it on
-      every caller: the jobs API has listed a running job's steps as `[]` for
-      minutes, and without the name such a run fails closed.
+      Deprecated compatibility input retained while callers migrate off legacy
+      carry-forward metadata.
     default: ''
   exempt-authors:
     description: >-
-      Optional top-level compatibility shim for `options-json.exempt-authors`
-      (comma-separated logins exempt from issue-linkage enforcement).
+      Deprecated compatibility input; issue-linkage exemptions now live in
+      `pr-check-contract.yml`.
     default: ''
   token:
     description: >-
-      Token for every API call. The calling job needs `pull-requests: write`
-      (the linkage comment and label), `statuses: write` (the `ci-lanes`
-      status) and `actions: write` (the run listing and sibling re-runs).
-    default: ${{ github.token }}
+      Deprecated compatibility input; pure lane aggregation makes no GitHub API
+      calls.
+    default: ''
   options-json:
     description: >-
-      Optional JSON object consolidating non-secret policy inputs
-      (`treat-skipped-as`, `draft`, `exempt-authors`, `enforce-hold-label`,
-      `rerun-contract-only-siblings`, `yield-wait-seconds`, `step-name`,
-      `alias-jobs`).
+      Optional JSON object consolidating policy inputs (`treat-skipped-as`,
+      `draft`, and deprecated compatibility keys).
     default: '{}'
 
 outputs:
   contract:
     description: >-
-      The contract step's outcome: `success` or `failure`. The caller fails
-      its job on `failure` in a step after this one.
-    value: ${{ steps.contract.outcome }}
+      Compatibility output retained while callers migrate to standalone
+      `pr-check-contract.yml`; always `success`.
+    value: success
   draft:
     description: >-
-      The draft step's outcome: `success` or `failure`. The caller fails its
-      job on `failure` in a step after this one.
+      The draft step's outcome: `success` or `failure`.
     value: ${{ steps.draft.outcome }}
 
 runs:
@@ -74,21 +62,6 @@ runs:
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
       run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
 
-    - name: Record the contract read time
-      id: contract-read
-      continue-on-error: true
-      shell: bash
-      run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >>"$GITHUB_OUTPUT"
-
-    - name: Check the pull-request contract
-      id: contract
-      continue-on-error: true
-      uses: $/.github/actions/pr-require-checks/check-contract
-      with:
-        token: ${{ inputs.token }}
-        exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
-        enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
-
     - name: Apply the draft policy
       id: draft
       continue-on-error: true
@@ -96,33 +69,12 @@ runs:
       env:
         DRAFT_POLICY: ${{ steps.resolve.outputs.draft }}
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
-        PR_URL: ${{ github.event.pull_request.url }}
-        GH_TOKEN: ${{ inputs.token }}
-        CONTRACT_ONLY: >-
-          ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
+        CONTRACT_ONLY: 'false'
       run: bash "$GITHUB_ACTION_PATH/draft.sh"
-
-    - name: Build aggregate options
-      id: aggregate-options
-      if: ${{ !cancelled() }}
-      shell: bash
-      env:
-        AGGREGATE_BASE_JSON: ${{ steps.resolve.outputs.aggregate-base-json }}
-        CONTRACT_ONLY: >-
-          ${{ github.event.pull_request.head.repo.full_name == github.repository &&
-          contains(',labeled:false,unlabeled:false,edited:false,', format(',{0}:{1},', github.event.action, github.event.changes.base != null)) }}
-        JOB_STATUS: ${{ job.status }}
-        CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
-        DRAFT_OUTCOME: ${{ steps.draft.outcome }}
-        CONTRACT_READ_AT: ${{ steps.contract-read.outputs.at }}
-      run: bash "$GITHUB_ACTION_PATH/build-aggregate-options.sh"
 
     - name: Aggregate lane results
       if: ${{ !cancelled() }}
       uses: $/.github/actions/pr-require-checks/aggregate-results
       with:
-        token: ${{ inputs.token }}
         results: ${{ inputs.results }}
         treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}
-        options-json: ${{ steps.aggregate-options.outputs.options-json }}
