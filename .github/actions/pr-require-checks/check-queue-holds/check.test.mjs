@@ -37,7 +37,7 @@ describe("check-queue-holds", () => {
   test("passes when own PR and upstream PR carry no hold labels", () => {
     const options = parseOptions("{}", "do-not-merge,human-gated");
     const gh = {
-      graphql() {
+      queryMergeQueue() {
         return makeQueue([
           makeNode(1, { number: 15 }),
           makeNode(2, { number: 20 }),
@@ -60,7 +60,7 @@ describe("check-queue-holds", () => {
   test("blocks merge group when an upstream PR carries a hold label", () => {
     const options = parseOptions("{}", "do-not-merge,human-gated");
     const gh = {
-      graphql() {
+      queryMergeQueue() {
         return makeQueue([
           makeNode(1, {
             number: 15,
@@ -87,7 +87,7 @@ describe("check-queue-holds", () => {
   test("fails closed when queue is truncated or own PR is missing", () => {
     const options = parseOptions("{}", "do-not-merge");
     const gh = {
-      graphql() {
+      queryMergeQueue() {
         return makeQueue([makeNode(1, { number: 20 })], 2);
       },
     };
@@ -115,7 +115,7 @@ describe("check-queue-holds", () => {
       "do-not-merge",
     );
     const gh = {
-      graphql() {
+      queryMergeQueue() {
         return makeQueue([
           makeNode(1, {
             number: 20,
@@ -169,7 +169,7 @@ describe("check-queue-holds", () => {
       "do-not-merge",
     );
     const gh = {
-      graphql() {
+      queryMergeQueue() {
         return makeQueue([
           makeNode(1, {
             number: 20,

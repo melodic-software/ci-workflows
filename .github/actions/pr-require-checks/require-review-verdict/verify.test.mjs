@@ -215,7 +215,7 @@ function makeMergeGroupGh(upstreamPasses) {
   ]);
 
   return {
-    graphql() {
+    queryMergeQueue() {
       return {
         data: {
           repository: {

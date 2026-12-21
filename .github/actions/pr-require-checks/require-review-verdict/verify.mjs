@@ -53,8 +53,8 @@ function createGhClient() {
       });
       return JSON.parse(out);
     },
-    graphql(query, vars) {
-      const args = ["api", "graphql", "-f", `query=${query}`];
+    queryMergeQueue(vars) {
+      const args = ["api", "graphql", "-f", `query=${MERGE_QUEUE_QUERY}`];
       for (const [key, val] of Object.entries(vars)) {
         args.push("-F", `${key}=${val}`);
       }
@@ -710,7 +710,7 @@ export function verifyReviewVerdict({
     );
   }
   const [owner, repo] = options.repository.split("/");
-  const queueRaw = gh.graphql(MERGE_QUEUE_QUERY, {
+  const queueRaw = gh.queryMergeQueue({
     o: owner,
     r: repo,
     b: parsedRef.branch,

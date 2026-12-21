@@ -486,7 +486,7 @@ export function checkQueueHolds({ gh, githubRef, repository, options }) {
     );
   }
   const [owner, repo] = repository.split("/");
-  const queueRaw = gh.graphql(QUEUE_HOLDS_QUERY, {
+  const queueRaw = gh.queryMergeQueue({
     o: owner,
     r: repo,
     b: parsedRef.branch,
@@ -526,8 +526,8 @@ function createGhClient() {
       });
       return JSON.parse(out);
     },
-    graphql(query, vars) {
-      const args = ["api", "graphql", "-f", `query=${query}`];
+    queryMergeQueue(vars) {
+      const args = ["api", "graphql", "-f", `query=${QUEUE_HOLDS_QUERY}`];
       for (const [key, val] of Object.entries(vars)) {
         args.push("-F", `${key}=${val}`);
       }
