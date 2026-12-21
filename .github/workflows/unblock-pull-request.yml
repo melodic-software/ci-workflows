@@ -416,7 +416,7 @@ jobs:
     steps:
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
+        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.push-unblock.outputs.skipped-in-merge-queue != 'true' && format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}

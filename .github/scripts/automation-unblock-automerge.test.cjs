@@ -626,4 +626,32 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
     rearmStep?.if || "",
     /steps\.push\.outputs\.pushed == 'true' && steps\.merge-queue-guard\.outputs\.auto-merge-enabled == 'true'/u,
   );
+
+  const publishActionRaw = fs.readFileSync(
+    path.join(__dirname, "../actions/publish-unblock-result/action.yml"),
+    "utf8",
+  );
+  const resolveOptsAction = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "../actions/resolve-workflow-options/action.yml"),
+      "utf8",
+    ),
+  );
+  const declaredResolveOutputs = new Set(
+    Object.keys(resolveOptsAction.outputs || {}),
+  );
+  const usedOptsKeys = [
+    ...new Set(
+      [
+        ...publishActionRaw.matchAll(/steps\.opts\.outputs\.([a-z0-9-]+)/gu),
+      ].map((m) => m[1]),
+    ),
+  ];
+  assert.ok(usedOptsKeys.includes("skipped-in-merge-queue"));
+  for (const key of usedOptsKeys) {
+    assert.ok(
+      declaredResolveOutputs.has(key),
+      `resolve-workflow-options/action.yml must declare output '${key}' used by publish-unblock-result`,
+    );
+  }
 });
