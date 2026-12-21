@@ -31,7 +31,6 @@ jobs:
     name: Check Linux
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    cache-mode: read
     permissions:
       contents: read
     env:
@@ -112,7 +111,6 @@ jobs:
     name: Check Windows
     runs-on: windows-2025
     timeout-minutes: 30
-    cache-mode: read
     permissions:
       contents: read
     env:

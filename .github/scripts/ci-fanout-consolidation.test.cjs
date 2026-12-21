@@ -98,16 +98,18 @@ test("pr-require-checks.yml drops redundant push on main and keeps pull_request,
   }
 });
 
-test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writer run-checks", () => {
+test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
   const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
   const expectedRead = new Set([
     "_pr-test-contracts.yml#test-contracts",
-    "pr-run-checks-go.yml#check-linux",
-    "pr-run-checks-go.yml#check-windows",
     "pr-run-checks-go.yml#govulncheck",
     "run-checks.yml#run-repo-code-checks",
   ]);
-  const expectedWrite = new Set(["run-checks.yml#run-checks"]);
+  const expectedWrite = new Set([
+    "pr-run-checks-go.yml#check-linux",
+    "pr-run-checks-go.yml#check-windows",
+    "run-checks.yml#run-checks",
+  ]);
   for (const file of fs
     .readdirSync(workflowsDir)
     .filter((entry) => entry.endsWith(".yml"))
