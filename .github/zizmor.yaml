@@ -1,9 +1,9 @@
 rules:
   dangerous-triggers:
     ignore:
-      - on-pull-request-review.yml:6
-      - on-work-implement.yml:6
-      - pr-automerge-dependabot-queue.yml:4
+      - on-pull-request-review.yml
+      - on-work-implement.yml
+      - pr-automerge-dependabot-queue.yml
   github-app:
     ignore:
       - sync-standards.yml:149
