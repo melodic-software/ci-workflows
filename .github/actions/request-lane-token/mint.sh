@@ -1,109 +1,367 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2310 # helper functions intentionally return non-zero inside conditionals
 set -euo pipefail
+shopt -s inherit_errexit
 umask 077
 
-if [[ -n "${EXISTING_TOKEN:-}" ]]; then
-  exit 0
-fi
+BROKER_URL="${BROKER_URL:-}"
+BROKER_AUDIENCE="${BROKER_AUDIENCE:-${AUDIENCE:-}}"
+LANE="${LANE:-}"
+ACTIVITY="${ACTIVITY:-}"
+PR_NUMBER="${PR_NUMBER:-}"
+EXISTING_TOKEN="${EXISTING_TOKEN:-}"
+ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-}"
+OPTIONS_JSON="${OPTIONS_JSON:-}"
+REQUIRE_BROKER="${REQUIRE_BROKER:-}"
+RELEASE="${RELEASE:-}"
+EFFECT="${EFFECT:-}"
+CONTENTS="${CONTENTS:-}"
+PULL_REQUESTS="${PULL_REQUESTS:-}"
+ISSUES="${ISSUES:-}"
+ACTIONS="${ACTIONS:-}"
+ACTIONS_VARIABLES="${ACTIONS_VARIABLES:-}"
+VERIFY_GRANT="${VERIFY_GRANT:-}"
+REQUIRE_MINT_ID="${REQUIRE_MINT_ID:-}"
+RUNNER_TEMP="${RUNNER_TEMP:-/tmp}"
+GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}"
+GITHUB_REPOSITORY_ID="${GITHUB_REPOSITORY_ID:-}"
+GITHUB_STEP_SUMMARY="${GITHUB_STEP_SUMMARY:-}"
+GITHUB_OUTPUT="${GITHUB_OUTPUT:-}"
 
-if [[ -z "${BROKER_URL:-}" || -z "${BROKER_AUDIENCE:-}" ]]; then
-  exit 0
-fi
+one_line() { tr -cd '[:print:]' | cut -c1-300; }
 
-[[ $BROKER_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] || {
-  echo "Invalid broker-url" >&2
+fail() {
+  local msg="$1" title="${2:-}"
+  echo "::error${title:+ title=$title}::${msg}" >&2
+  if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
+    printf -- '- %s\n' "$msg" >>"$GITHUB_STEP_SUMMARY"
+  fi
+  if [[ -n "$GITHUB_OUTPUT" ]]; then
+    printf 'failure-reason=%s\n' "$(one_line <<<"$msg")" >>"$GITHUB_OUTPUT"
+  fi
   exit 1
 }
-[[ $BROKER_AUDIENCE =~ ^[A-Za-z0-9._:-]+$ ]] || {
-  echo "Invalid broker-audience" >&2
-  exit 1
-}
-[[ ${LANE:-} =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]] || {
-  echo "Invalid lane" >&2
-  exit 1
-}
-[[ ${ACTIVITY:-} =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]] || {
-  echo "Invalid activity" >&2
-  exit 1
-}
-if [[ -n "${PR_NUMBER:-}" ]]; then
-  [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]] || {
-    echo "Invalid pr-number" >&2
-    exit 1
+
+if [[ -n "$OPTIONS_JSON" && "$OPTIONS_JSON" != "{}" ]]; then
+  jq -e 'type == "object"' >/dev/null 2>&1 <<<"$OPTIONS_JSON" || fail "options-json must be a JSON object"
+  unknown_keys="$(jq -r 'keys - ["require-broker","existing-token","release","effect","contents","pull-requests","issues","actions","actions-variables","kill-switch-ok","verify-grant","require-mint-id"] | join(", ")' <<<"$OPTIONS_JSON")"
+  [[ -z "$unknown_keys" ]] || fail "options-json contains unsupported key(s): ${unknown_keys}"
+  opt_of() {
+    jq -r --arg key "$1" 'if has($key) and (.[$key] | type) != "null" then (.[$key] | tostring) else "" end' <<<"$OPTIONS_JSON"
   }
+  [[ -n "$REQUIRE_BROKER" ]] || REQUIRE_BROKER="$(opt_of require-broker)"
+  [[ -n "$EXISTING_TOKEN" ]] || EXISTING_TOKEN="$(opt_of existing-token)"
+  [[ -n "$RELEASE" ]] || RELEASE="$(opt_of release)"
+  [[ -n "$EFFECT" ]] || EFFECT="$(opt_of effect)"
+  [[ -n "$CONTENTS" ]] || CONTENTS="$(opt_of contents)"
+  [[ -n "$PULL_REQUESTS" ]] || PULL_REQUESTS="$(opt_of pull-requests)"
+  [[ -n "$ISSUES" ]] || ISSUES="$(opt_of issues)"
+  [[ -n "$ACTIONS" ]] || ACTIONS="$(opt_of actions)"
+  [[ -n "$ACTIONS_VARIABLES" ]] || ACTIONS_VARIABLES="$(opt_of actions-variables)"
+  [[ -n "$VERIFY_GRANT" ]] || VERIFY_GRANT="$(opt_of verify-grant)"
+  [[ -n "$REQUIRE_MINT_ID" ]] || REQUIRE_MINT_ID="$(opt_of require-mint-id)"
+  opt_ks="$(opt_of kill-switch-ok)"
+  if [[ -n "$opt_ks" && (-z "$ALLOW_KILL_SWITCH_SKIP" || "$ALLOW_KILL_SWITCH_SKIP" == "false") ]]; then
+    ALLOW_KILL_SWITCH_SKIP="$opt_ks"
+  fi
 fi
-case "${ALLOW_KILL_SWITCH_SKIP:-false}" in
-  true | false | "") ;;
-  *)
-    echo "Invalid allow-kill-switch-skip" >&2
-    exit 1
-    ;;
+
+REQUIRE_BROKER="${REQUIRE_BROKER:-false}"
+ALLOW_KILL_SWITCH_SKIP="${ALLOW_KILL_SWITCH_SKIP:-false}"
+
+case "$REQUIRE_BROKER" in
+  true | false) ;;
+  *) fail "require-broker must be true or false" ;;
 esac
-[[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} && -n ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-} ]] || {
-  echo "Missing OIDC env" >&2
-  exit 1
+case "$ALLOW_KILL_SWITCH_SKIP" in
+  true | false) ;;
+  *) fail "Invalid allow-kill-switch-skip" ;;
+esac
+
+if [[ -n "$EXISTING_TOKEN" ]]; then
+  exit 0
+fi
+
+if [[ -z "$BROKER_URL" || -z "$BROKER_AUDIENCE" ]]; then
+  if [[ "$REQUIRE_BROKER" == "true" ]]; then
+    if [[ -z "$BROKER_URL" ]]; then
+      fail "lane-token-unconfigured: broker-url is empty"
+    fi
+    fail "lane-token-unconfigured: broker-audience is empty"
+  fi
+  exit 0
+fi
+
+[[ $BROKER_URL =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._/-]*)?$ ]] ||
+  fail "lane-token-unconfigured: Invalid broker-url"
+[[ $BROKER_AUDIENCE =~ ^[A-Za-z0-9._:-]+$ ]] ||
+  fail "lane-token-unconfigured: Invalid broker-audience"
+name_re='^[a-z][a-z0-9]*(-[a-z0-9]+)*$'
+[[ $LANE =~ $name_re ]] || fail "Invalid lane"
+[[ $ACTIVITY =~ $name_re ]] || fail "Invalid activity"
+if [[ -n "$PR_NUMBER" ]]; then
+  [[ $PR_NUMBER =~ ^[1-9][0-9]*$ ]] || fail "Invalid pr-number"
+fi
+if [[ -n "$RELEASE" ]]; then
+  [[ $RELEASE =~ ^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,5})$ ]] ||
+    fail "the release must be one MAJOR.MINOR.PATCH"
+fi
+
+grant_mode="false"
+if [[ "$VERIFY_GRANT" == "true" || -n "$EFFECT" || -n "$CONTENTS" || -n "$PULL_REQUESTS" || -n "$ISSUES" || -n "$ACTIONS" || -n "$ACTIONS_VARIABLES" ]]; then
+  grant_mode="true"
+  [[ $EFFECT =~ $name_re ]] || fail "the effect must be a kebab-case name"
+  for value in "$CONTENTS" "$PULL_REQUESTS" "$ISSUES"; do
+    [[ $value == read || $value == write ]] ||
+      fail "the resolved grant must be read or write for contents, pull-requests and issues"
+  done
+  [[ -z $ACTIONS || $ACTIONS == read ]] || fail "the resolved grant's actions must be read or empty"
+  [[ -z $ACTIONS_VARIABLES || $ACTIONS_VARIABLES == write ]] || fail "the resolved grant's actions-variables must be write or empty"
+  [[ $GITHUB_REPOSITORY_ID =~ ^[1-9][0-9]*$ ]] || fail "GITHUB_REPOSITORY_ID must be a positive integer for grant verification"
+fi
+if [[ "$REQUIRE_MINT_ID" == "true" ]]; then
+  require_mint_id="true"
+elif [[ "$REQUIRE_MINT_ID" == "false" ]]; then
+  require_mint_id="false"
+else
+  require_mint_id="$grant_mode"
+fi
+
+[[ -n ${ACTIONS_ID_TOKEN_REQUEST_URL:-} && -n ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-} ]] ||
+  fail "Missing OIDC env; job needs permissions id-token: write"
+
+resp="${RUNNER_TEMP}/lane-broker-response-$$.json"
+headers="${RUNNER_TEMP}/lane-broker-headers-$$.txt"
+oidc_headers="${RUNNER_TEMP}/lane-broker-oidc-headers-$$.txt"
+issued=""
+
+revoke() {
+  printf 'Authorization: Bearer %s\n' "$1" |
+    curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X DELETE -H @- \
+      -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' \
+      "${GITHUB_API_URL%/}/installation/token" || true
+}
+
+cleanup() {
+  local rc=$?
+  rm -f "$resp" "$headers" "$oidc_headers"
+  if [[ "$rc" -ne 0 && -n "$issued" ]]; then
+    echo "Revoke attempt returned $(revoke "$issued")" >&2
+  fi
+}
+trap cleanup EXIT
+
+body="$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --arg pr "$PR_NUMBER" --arg release "$RELEASE" \
+  '{lane: $lane, activity: $activity}
+    + (if $pr == "" then {} else {pr_number: ($pr | tonumber)} end)
+    + (if $release == "" then {} else {release: $release} end)')"
+
+field_of() { jq -r --arg key "$1" 'if type == "object" and (.[$key] | type) == "string" then .[$key] else "" end' "$resp"; }
+reason_of() { field_of reason 2>/dev/null || true; }
+detail_of() { field_of detail 2>/dev/null | one_line || true; }
+
+IFS=',' read -r -a backoff <<<"${RETRY_BACKOFF_CSV:-20,40}"
+budget="${RETRY_BUDGET_SECONDS:-60}"
+attempt=0
+waited=0
+retried=""
+rate_limit=""
+
+retry_after() {
+  [[ -f "$1" ]] || return 0
+  tr -d '\r' <"$1" |
+    awk -F': *' 'tolower($1) == "retry-after" && $2 ~ /^[0-9]+$/ && length($2) <= 6 { v = $2 + 0 } END { print v }'
+}
+
+backoff_delay() {
+  local cap="${backoff[attempt]}"
+  if [[ "$cap" -gt 0 ]]; then
+    delay=$((RANDOM % (cap + 1)))
+  else
+    delay=0
+  fi
+  [[ -z "${1:-}" || "$1" -le "$delay" ]] || delay="$1"
+  [[ $((waited + delay)) -le "$budget" ]]
 }
 
 oidc_sep="&"
 if [[ $ACTIONS_ID_TOKEN_REQUEST_URL != *\?* ]]; then
   oidc_sep="?"
 fi
-oidc_json=$(
-  printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
-    curl -fsS --connect-timeout 10 --max-time 30 -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL}${oidc_sep}audience=${BROKER_AUDIENCE}"
-)
-oidc=$(jq -r 'if type == "object" and (.value | type) == "string" then .value else "" end' <<<"$oidc_json")
-[[ -n "$oidc" ]] || {
-  echo "Empty OIDC token response" >&2
-  exit 1
-}
-echo "::add-mask::$oidc"
-
-resp="${RUNNER_TEMP:-/tmp}/lane-broker-response-$$.json"
-trap 'rm -f "$resp"' EXIT
-
-if [[ -n "${PR_NUMBER:-}" ]]; then
-  body=$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" --argjson pr "$PR_NUMBER" '{lane: $lane, activity: $activity, pr_number: $pr}')
-else
-  body=$(jq -cn --arg lane "$LANE" --arg activity "$ACTIVITY" '{lane: $lane, activity: $activity}')
-fi
 
 status=000
-if code=$(
-  printf 'Authorization: Bearer %s\n' "$oidc" |
-    curl -sS --proto '=https' --connect-timeout 10 --max-time 60 -o "$resp" -w '%{http_code}' \
-      -X POST -H @- -H 'Content-Type: application/json' --data-binary "$body" "$BROKER_URL"
-); then
-  status="$code"
+while :; do
+  rm -f "$oidc_headers" "$headers" "$resp"
+  rc=0
+  oidc_json="$(
+    printf 'Authorization: bearer %s\n' "$ACTIONS_ID_TOKEN_REQUEST_TOKEN" |
+      curl -fsS --connect-timeout 10 --max-time 30 -D "$oidc_headers" -H @- "${ACTIONS_ID_TOKEN_REQUEST_URL}${oidc_sep}audience=${BROKER_AUDIENCE}"
+  )" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    code=""
+    [[ ! -f "$oidc_headers" ]] ||
+      code="$(tr -d '\r' <"$oidc_headers" | awk '$1 ~ /^HTTP\// { c = $2 } END { print c }')" || code=""
+    title="GitHub server error"
+    case "$rc" in
+      22)
+        [[ $code =~ ^(5[0-9][0-9]|429)$ ]] || fail "the OIDC token request failed"
+        [[ "$code" != 429 ]] || title="GitHub rate limit"
+        why="HTTP $code"
+        ;;
+      6 | 7 | 16 | 18 | 28 | 35 | 52 | 55 | 56) why="curl exit $rc" ;;
+      *) fail "the OIDC token request failed" ;;
+    esac
+    final="the OIDC token request failed: $why on attempt $((attempt + 1)) of $((${#backoff[@]} + 1))"
+    [[ "$attempt" -lt ${#backoff[@]} ]] || fail "$final" "$title"
+    after="$(retry_after "$oidc_headers")" || after=""
+    backoff_delay "$after" || fail "$final; the next wait would pass the 1-minute retry budget" "$title"
+    retried="a failed OIDC token request ($why)"
+    attempt=$((attempt + 1))
+    waited=$((waited + delay))
+    echo "::warning::lane-token-retry: the OIDC token request failed: $why; retry $attempt of ${#backoff[@]} in ${delay}s"
+    [[ "$delay" -eq 0 ]] || sleep "$delay"
+    continue
+  fi
+
+  oidc="$(jq -r 'if type == "object" and (.value | type) == "string" then .value else "" end' <<<"$oidc_json")" ||
+    fail "the OIDC token request failed"
+  unset oidc_json
+  [[ -n "$oidc" ]] || fail "Empty OIDC token response"
+  echo "::add-mask::$oidc"
+
+  status=000
+  if code="$(
+    printf 'Authorization: Bearer %s\n' "$oidc" |
+      curl -sS --proto '=https' --connect-timeout 10 --max-time 60 -o "$resp" -D "$headers" -w '%{http_code}' \
+        -X POST -H @- -H 'Content-Type: application/json' --data-binary "$body" "$BROKER_URL"
+  )"; then
+    status="$code"
+  fi
+  unset oidc
+
+  reason="$(reason_of)"
+  [[ $status == 503 && $attempt -lt ${#backoff[@]} && $reason =~ ^github-(unavailable|rate-limited)$ ]] || break
+  after="$(retry_after "$headers")" || after=""
+  if [[ "$reason" == "github-rate-limited" ]]; then
+    delay="${after:-60}"
+    if [[ $((waited + delay)) -gt "$budget" ]]; then
+      limit="$(jq -r 'if (.limit | type) == "string" then .limit else "" end' "$resp" 2>/dev/null)" || limit=""
+      [[ $limit =~ ^(primary|secondary)$ ]] || limit=unknown
+      resource="$(jq -r 'if (.resource | type) == "string" then .resource else "" end' "$resp" 2>/dev/null)" || resource=""
+      [[ $resource =~ ^[a-z_]{1,40}$ ]] || resource=""
+      resets="$(jq -rn --argjson s "$delay" 'now + $s | ceil | todate')"
+      when="resets at"
+      [[ -n "$after" ]] || when="sent no Retry-After, so its earliest retry is"
+      rate_limit="; GitHub's ${limit} rate limit${resource:+ ($resource)} ${when} ${resets}, past the 1-minute retry budget"
+      break
+    fi
+    jitter=$((RANDOM % 21))
+    [[ "$jitter" -le $((budget - waited - delay)) ]] || jitter=$((budget - waited - delay))
+    if [[ "${RETRY_JITTER_MAX:-20}" == "0" ]]; then
+      jitter=0
+    fi
+    delay=$((delay + jitter))
+  else
+    backoff_delay "$after" || break
+  fi
+  detail="$(detail_of)"
+  retried="503 with reason ${reason}${detail:+: $detail}"
+  attempt=$((attempt + 1))
+  waited=$((waited + delay))
+  echo "::warning::lane-token-retry: the broker answered ${retried}; retry $attempt of ${#backoff[@]} in ${delay}s"
+  [[ "$delay" -eq 0 ]] || sleep "$delay"
+done
+
+if [[ "$status" == 000 ]]; then
+  fail "broker-unreachable: the lanes token broker gave no response${retried:+, after $retried}"
 fi
-unset oidc oidc_json
 
 if [[ "$status" != 200 ]]; then
-  raw_reason=$(jq -r 'if type == "object" and (.reason | type) == "string" then .reason else "" end' "$resp" 2>/dev/null || true)
-  reason=$(jq -r 'if type == "object" and .reason != null then (.reason | tostring | .[0:80]) else "unknown" end' "$resp" 2>/dev/null || echo "unknown")
+  raw_reason="$(reason_of)"
+  reason="$(jq -r 'if type == "object" and .reason != null then (.reason | tostring | .[0:80]) else "unknown" end' "$resp" 2>/dev/null || echo "unknown")"
   [[ -n "$reason" ]] || reason="unknown"
-  if [[ "$status" == "403" && "${ALLOW_KILL_SWITCH_SKIP:-false}" == "true" && "$raw_reason" == "kill-switch" ]]; then
-    if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  detail="$(detail_of)"
+  [[ $retried != "503 with reason $raw_reason" && $retried != "503 with reason $raw_reason: "* ]] || retried=""
+  [[ "$raw_reason" != "mint-unavailable" ]] ||
+    detail="${detail}; final: the broker had reserved this job's one mint, so no retry can mint it"
+  detail="${detail}${rate_limit}${retried:+, after $retried}"
+
+  if [[ "$status" == "403" && "$ALLOW_KILL_SWITCH_SKIP" == "true" && "$raw_reason" == "kill-switch" ]]; then
+    if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
       printf -- '- Lane OIDC token mint skipped for %s/%s (HTTP 403, reason: kill-switch)\n' "$LANE" "$ACTIVITY" >>"$GITHUB_STEP_SUMMARY"
     fi
-    echo "Broker kill-switch active for ${LANE}/${ACTIVITY} (HTTP 403, reason: kill-switch); skipping cleanly"
+    echo "::notice::Broker kill-switch active for ${LANE}/${ACTIVITY} (HTTP 403, reason: kill-switch); skipping cleanly"
     {
       echo "skip-status=skipped-kill-switch"
       echo "skip-reason=kill-switch"
     } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
     exit 0
   fi
-  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-    printf -- '- Lane OIDC token mint failed for %s/%s (HTTP %s, reason: %s)\n' "$LANE" "$ACTIVITY" "$status" "$reason" >>"$GITHUB_STEP_SUMMARY"
-  fi
-  echo "Broker refused ${LANE}/${ACTIVITY} token (HTTP ${status}, reason: ${reason})" >&2
-  exit 1
+  fail "lane-token-denied: Broker refused ${LANE}/${ACTIVITY} token (HTTP ${status}, reason: ${reason})${detail:+: $detail}"
 fi
 
-tok=$(jq -r 'if type == "object" and (.token | type) == "string" then .token else "" end' "$resp")
-[[ -n "$tok" ]] || {
-  echo "Broker returned 200 without token" >&2
-  exit 1
-}
+tok="$(field_of token)"
+[[ -n "$tok" && $tok =~ ^[A-Za-z0-9_.-]+$ ]] || fail "lane-token-denied: Broker returned 200 without usable token"
 echo "::add-mask::$tok"
-printf 'token=%s\n' "$tok" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+issued="$tok"
+
+if [[ "$grant_mode" == "true" ]]; then
+  got="$(jq -c '{effect, permissions, lane, activity, repository_ids}' "$resp")"
+  want="$(jq -cn --arg effect "$EFFECT" --arg c "$CONTENTS" --arg p "$PULL_REQUESTS" --arg i "$ISSUES" \
+    --arg a "$ACTIONS" --arg v "$ACTIONS_VARIABLES" --arg lane "$LANE" --arg activity "$ACTIVITY" --arg repo "$GITHUB_REPOSITORY_ID" \
+    '{effect: $effect, permissions: ({contents: $c, pull_requests: $p, issues: $i}
+      + (if $a == "" then {} else {actions: $a} end)
+      + (if $v == "" then {} else {actions_variables: $v} end)),
+      lane: $lane, activity: $activity, repository_ids: [($repo | tonumber)]}')"
+  if [[ "$(jq -n --argjson got "$got" --argjson want "$want" '$got == $want')" != "true" ]]; then
+    fail "effect-mismatch: the broker granted $(one_line <<<"$got"), this job resolved ${want}"
+  fi
+else
+  present_ok="$(jq -r --arg lane "$LANE" --arg activity "$ACTIVITY" --arg repo "$GITHUB_REPOSITORY_ID" '
+    (if has("lane") and .lane != null then .lane == $lane else true end)
+    and (if has("activity") and .activity != null then .activity == $activity else true end)
+    and (if has("repository_ids") and .repository_ids != null and ($repo | test("^[1-9][0-9]*$"))
+         then .repository_ids == [($repo | tonumber)] else true end)
+    | tostring
+  ' "$resp" 2>/dev/null || echo "false")"
+  if [[ "$present_ok" != "true" ]]; then
+    fail "effect-mismatch: broker response lane, activity, or repository_ids did not match caller request"
+  fi
+fi
+
+expires="$(jq -r 'if type == "object" and (.expires_at | type) == "string" then .expires_at else "" end' "$resp" | one_line)"
+mint_id="$(jq -r 'if type == "object" and (.mint_id | type) == "string" then .mint_id else "" end' "$resp" | one_line)"
+if [[ "$require_mint_id" == "true" && ! $mint_id =~ ^[0-9]+-[0-9]+$ ]]; then
+  fail "lane-token-denied: the broker's 200 carries no valid mint id"
+fi
+
+{
+  printf 'token=%s\n' "$tok"
+  [[ -z "$expires" ]] || printf 'expires-at=%s\n' "$expires"
+  [[ -z "$mint_id" ]] || printf 'mint-id=%s\n' "$mint_id"
+} >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
+
+if [[ -n "$GITHUB_STEP_SUMMARY" && (-n "$EFFECT" || -n "$mint_id" || -n "$expires") ]]; then
+  # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
+  printf -- '- Lane token minted: effect `%s`, mint `%s`, expires `%s`\n' "${EFFECT:-unspecified}" "${mint_id:-none}" "${expires:-unknown}" >>"$GITHUB_STEP_SUMMARY"
+fi
+
+issued=""
+
+quota="$(jq -r 'if type == "object" and has("rate_limit") then .rate_limit
+  | if type == "object" and ([.remaining, .limit, .reset] | all(type == "number" and . >= 0 and . == floor))
+    then "\(.remaining) \(.limit) \(.reset)" else "malformed" end
+  else "" end' "$resp" 2>/dev/null)" || quota=malformed
+if [[ $quota =~ ^([0-9]{1,9})\ ([0-9]{1,9})\ ([0-9]{1,12})$ ]] &&
+  [[ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[2]}" && "${BASH_REMATCH[2]}" -gt 0 ]]; then
+  remaining="${BASH_REMATCH[1]}"
+  limit="${BASH_REMATCH[2]}"
+  resets="$(jq -rn --argjson s "${BASH_REMATCH[3]}" '$s | todate')" || resets=unknown
+  echo "::notice title=api-budget::mint lanes-app core remaining=${remaining} used=$((limit - remaining)) limit=${limit} reset=${resets}"
+  if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
+    # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
+    printf -- '- Lanes App REST quota at mint: `%s` of `%s` remaining, resets `%s`\n' "$remaining" "$limit" "$resets" >>"$GITHUB_STEP_SUMMARY"
+  fi
+elif [[ -n "$quota" ]]; then
+  echo "::warning::lane-token-quota-unread: the broker's rate_limit is not remaining, limit and reset as whole numbers, remaining at most limit"
+fi

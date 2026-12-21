@@ -1,16 +1,17 @@
 name: Request Lane Token
 description: >-
   Mint a short-lived GitHub App installation token from the lanes token broker
-  via GitHub Actions OIDC when broker inputs are configured and no fallback
-  token is already provided.
+  via GitHub Actions OIDC with transient OIDC/503 retries, optional fail-closed
+  broker enforcement, grant verification with automatic token revocation on
+  mismatch, and API budget quota notices.
 
 inputs:
   broker-url:
-    description: Optional lanes token broker `/token` HTTPS URL.
+    description: Optional lanes token broker `/token` HTTPS URL (required when `require-broker` is `true` in `options-json`).
     required: false
     default: ''
   broker-audience:
-    description: Optional lanes token broker OIDC audience.
+    description: Optional lanes token broker OIDC audience (required when `require-broker` is `true` in `options-json`).
     required: false
     default: ''
   lane:
@@ -23,21 +24,25 @@ inputs:
     description: Optional positive integer pull request number bound to the mint request.
     required: false
     default: ''
-  existing-token:
-    description: Optional pre-supplied fallback token; when non-empty, OIDC minting is skipped.
-    required: false
-    default: ''
   allow-kill-switch-skip:
     description: >-
       When `'true'`, treat an HTTP 403 broker response with exact JSON reason
-      `"kill-switch"` as a clean skip (exit 0 with `skip-status=skipped-kill-switch`)
-      instead of failing closed. Defaults to `'false'`.
+      `"kill-switch"` as a clean skip (exit 0 with `skip-status=skipped-kill-switch`
+      and `skip-reason=kill-switch`) instead of failing closed. Defaults to `'false'`.
     required: false
     default: 'false'
+  options-json:
+    description: >-
+      Optional JSON object carrying security and mint options (`require-broker`,
+      `existing-token`, `release`, `effect`, `contents`, `pull-requests`,
+      `issues`, `actions`, `actions-variables`, `kill-switch-ok`,
+      `verify-grant`, `require-mint-id`).
+    required: false
+    default: '{}'
 
 outputs:
   token:
-    description: Short-lived minted GitHub App installation token, or empty when skipped.
+    description: Short-lived minted GitHub App installation token, masked, or empty when skipped.
     value: ${{ steps.mint.outputs.token }}
   skip-status:
     description: Machine-readable skip status (`skipped-kill-switch`) when token minting skipped cleanly, or empty otherwise.
@@ -45,6 +50,15 @@ outputs:
   skip-reason:
     description: Machine-readable skip reason (`kill-switch`) when token minting skipped cleanly, or empty otherwise.
     value: ${{ steps.mint.outputs.skip-reason }}
+  expires-at:
+    description: Token expiry timestamp returned by the broker, or empty when omitted.
+    value: ${{ steps.mint.outputs.expires-at }}
+  mint-id:
+    description: Broker audit identifier for this mint (`<check_run_id>-<run_attempt>`), or empty when omitted.
+    value: ${{ steps.mint.outputs.mint-id }}
+  failure-reason:
+    description: Single-line failure reason emitted when token minting fails closed, or empty on success.
+    value: ${{ steps.mint.outputs.failure-reason }}
 
 runs:
   using: composite
@@ -58,6 +72,8 @@ runs:
         LANE: ${{ inputs.lane }}
         ACTIVITY: ${{ inputs.activity }}
         PR_NUMBER: ${{ inputs.pr-number }}
-        EXISTING_TOKEN: ${{ inputs.existing-token }}
         ALLOW_KILL_SWITCH_SKIP: ${{ inputs.allow-kill-switch-skip }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        GITHUB_API_URL: ${{ github.api_url }}
+        GITHUB_REPOSITORY_ID: ${{ github.repository_id }}
       run: bash "$GITHUB_ACTION_PATH/mint.sh"
