@@ -297,6 +297,8 @@ const STALE_BASE_VERDICT_EVAL_STATUS = Object.freeze({
   "exit-no-work": "skipped",
 });
 
+export { applyDeterministicDependabotFix } from "./automation-unblock-deterministic.mjs";
+
 function normalizeResolutionField(value) {
   return String(value ?? "").trim();
 }
@@ -320,12 +322,19 @@ export function computeUnblockResolution({
   mintSkipStatus = "",
   staleBaseOutcome = "",
   staleBaseVerdict = "",
+  deterministicFixVerdict = "",
 } = {}) {
   const mintSkipped =
     normalizeResolutionField(mintSkipStatus) === "skipped-kill-switch";
   const staleBaseFailed =
     normalizeResolutionField(staleBaseOutcome) === "failure";
-  const verdict = normalizeResolutionField(staleBaseVerdict);
+  const deterministicVerdict = normalizeResolutionField(
+    deterministicFixVerdict,
+  );
+  const verdict =
+    deterministicVerdict === "exit-synced"
+      ? "exit-synced"
+      : normalizeResolutionField(staleBaseVerdict);
   const isTerminalVerdict = Object.hasOwn(
     STALE_BASE_VERDICT_EVAL_STATUS,
     verdict,
@@ -366,6 +375,8 @@ export async function finalizeUnblockResolution({ core, env = process.env }) {
     mintSkipStatus: payload.mintSkipStatus ?? env.MINT_SKIP_STATUS ?? "",
     staleBaseOutcome: payload.staleBaseOutcome ?? env.STALE_BASE_OUTCOME ?? "",
     staleBaseVerdict: payload.staleBaseVerdict ?? env.STALE_BASE_VERDICT ?? "",
+    deterministicFixVerdict:
+      payload.deterministicFixVerdict ?? env.DETERMINISTIC_FIX_VERDICT ?? "",
   });
   core.setOutput("eligible", String(resolution.eligible));
   core.setOutput("eval-status", resolution.evalStatus);
@@ -419,9 +430,11 @@ export async function stageUnblockPublish({
   if (staleBaseVerdict === "exit-synced") {
     status = "unblocked";
     const shortSha = staleBaseCommitSha.slice(0, 7);
-    summary = shortSha
-      ? `Merged base branch into PR branch (${shortSha}); awaiting fresh CI from synchronize.`
-      : "Merged base branch into PR branch; awaiting fresh CI from synchronize.";
+    summary = staleBaseMessage
+      ? sanitizeFallback(staleBaseMessage, 300)
+      : shortSha
+        ? `Merged base branch into PR branch (${shortSha}); awaiting fresh CI from synchronize.`
+        : "Merged base branch into PR branch; awaiting fresh CI from synchronize.";
   } else if (staleBaseVerdict === "exit-no-work") {
     status = "skipped";
     summary =

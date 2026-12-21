@@ -93,9 +93,9 @@ jobs:
       eligible: ${{ steps.finalize.outputs.eligible }}
       eval-status: ${{ steps.finalize.outputs.eval-status }}
       should-escalate: ${{ steps.finalize.outputs.should-escalate }}
-      stale-base-verdict: ${{ steps.stale-base-sync.outputs.stale-base-verdict }}
-      stale-base-commit-sha: ${{ steps.stale-base-sync.outputs.stale-base-commit-sha }}
-      stale-base-message: ${{ steps.stale-base-sync.outputs.stale-base-message }}
+      stale-base-verdict: ${{ steps.deterministic-fix.outputs.deterministic-fix-verdict == 'exit-synced' && 'exit-synced' || steps.stale-base-sync.outputs.stale-base-verdict }}
+      stale-base-commit-sha: ${{ steps.deterministic-fix.outputs.deterministic-fix-commit-sha || steps.stale-base-sync.outputs.stale-base-commit-sha }}
+      stale-base-message: ${{ steps.deterministic-fix.outputs.deterministic-fix-message || steps.stale-base-sync.outputs.stale-base-message }}
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
@@ -195,12 +195,21 @@ jobs:
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:sync-stale-base
+      - name: Apply deterministic Dependabot remediation
+        id: deterministic-fix
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: unblock:deterministic-fix
       - name: Finalize unblock resolution
         id: finalize
         if: ${{ !cancelled() && (success() || steps.stale-base-sync.outcome == 'failure') }}
         uses: $/.github/actions/run-automation-script
         env:
-          RESOLUTION_JSON: ${{ format('{{"unblockEligible":{0},"unblockStatus":{1},"unblockShouldEscalate":{2},"mintSkipStatus":{3},"staleBaseOutcome":{4},"staleBaseVerdict":{5}}}', toJSON(steps.evaluate.outputs.unblock-eligible), toJSON(steps.evaluate.outputs.unblock-status), toJSON(steps.evaluate.outputs.unblock-should-escalate), toJSON(steps.mint.outputs.skip-status), toJSON(steps.stale-base-sync.outcome), toJSON(steps.stale-base-sync.outputs.stale-base-verdict)) }}
+          RESOLUTION_JSON: ${{ format('{{"unblockEligible":{0},"unblockStatus":{1},"unblockShouldEscalate":{2},"mintSkipStatus":{3},"staleBaseOutcome":{4},"staleBaseVerdict":{5},"deterministicFixVerdict":{6}}}', toJSON(steps.evaluate.outputs.unblock-eligible), toJSON(steps.evaluate.outputs.unblock-status), toJSON(steps.evaluate.outputs.unblock-should-escalate), toJSON(steps.mint.outputs.skip-status), toJSON(steps.stale-base-sync.outcome), toJSON(steps.stale-base-sync.outputs.stale-base-verdict), toJSON(steps.deterministic-fix.outputs.deterministic-fix-verdict)) }}
         with:
           script: unblock:finalize-resolution
       - name: Stage unblock remediation context

@@ -213,6 +213,7 @@ const GATES = {
       STAGE_ON,
       "steps.evaluate.outputs.unblock-eligible == 'true'",
       "steps.evaluate.outputs.unblock-eligible == 'true'",
+      "steps.evaluate.outputs.unblock-eligible == 'true'",
     ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
   },
