@@ -153,13 +153,14 @@ function warnArmFailure(core, pr, error, appSlug) {
 function resolveMergeStrategy(state) {
   const repository = state?.repository;
   const pullRequest = repository?.pullRequest;
+  const autoMergeAllowed = repository?.autoMergeAllowed ?? true;
   if (pullRequest && Object.hasOwn(pullRequest, "mergeQueue")) {
     if (pullRequest.mergeQueue?.id) return MERGE_STRATEGIES.MERGE_QUEUE;
-    return repository?.autoMergeAllowed === false
-      ? MERGE_STRATEGIES.DIRECT_SQUASH
-      : MERGE_STRATEGIES.AUTO_MERGE;
+    return autoMergeAllowed
+      ? MERGE_STRATEGIES.AUTO_MERGE
+      : MERGE_STRATEGIES.DIRECT_SQUASH;
   }
-  if (repository?.autoMergeAllowed === false) {
+  if (!autoMergeAllowed) {
     return MERGE_STRATEGIES.DIRECT_SQUASH;
   }
   return MERGE_STRATEGIES.MERGE_QUEUE;
