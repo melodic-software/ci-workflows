@@ -64,16 +64,16 @@ test("options-json is an optional string and defaults to empty JSON object", () 
   assert.notEqual(optionsJsonInput.required, true);
 });
 
-const REPO_CODE_CHECKS = [
+const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
-  "static_analysis",
   "tsc",
   "pyright",
   "shfmt",
   "psscriptanalyzer",
   "dotnet_format",
 ];
+const REPO_CODE_CHECKS = [...REPO_CODE_PARALLEL_CHECKS, "static_analysis"];
 const job = (name) => {
   assert.ok(checks.jobs[name], `run-checks.yml has no ${name} job`);
   return checks.jobs[name];
@@ -83,24 +83,34 @@ const ids = (name) => flatten(job(name).steps).map((step) => step.id);
 test("checks that run repository code have their own job", () => {
   const repoCodeJob = job("run-repo-code-checks");
   assert.deepEqual(
-    repoCodeJob.steps.map((step) => step.id ?? step.uses?.split("@")[0]),
+    repoCodeJob.steps.map((step) =>
+      step.parallel ? "parallel" : (step.id ?? step.uses?.split("@")[0]),
+    ),
     [
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "opts",
       "trace",
       "detect",
+      "tool_cache",
       "$/.github/actions/download-standards",
-      ...REPO_CODE_CHECKS,
+      "parallel",
+      "static_analysis",
       "stage-outcome",
       "outcome",
       undefined,
       "emit-telemetry",
     ],
   );
+  const parallelStep = repoCodeJob.steps.find((step) => step.parallel);
+  assert.deepEqual(
+    parallelStep.parallel.map((step) => step.id),
+    REPO_CODE_PARALLEL_CHECKS,
+  );
   for (const id of REPO_CODE_CHECKS) {
     assert.equal(ids("run-checks").includes(id), false, id);
   }
+  assert.equal(repoCodeJob["cache-mode"], "read");
   assert.equal(repoCodeJob.needs, undefined, "the job doesn't wait");
   assert.equal(repoCodeJob.if, undefined, "the job always runs");
   assert.deepEqual(repoCodeJob.permissions, {
@@ -126,7 +136,9 @@ const ALLOWED_ACTIONS = {
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
     callers.join(" > ") ===
-    "job > $/.github/actions/lychee-offline > $/.github/actions/install-lychee",
+      "job > $/.github/actions/lychee-offline > $/.github/actions/install-lychee" ||
+    callers.join(" > ") ===
+      "job > $/.github/actions/setup-check-tool-cache[mode=restore]",
   "astral-sh/setup-uv": (step) =>
     String(step.with?.["enable-cache"]) === "false",
   "actions/setup-dotnet": (step) =>
@@ -140,8 +152,12 @@ function disallowedActions(steps, callers = ["job"]) {
       const action = parseWorkflow(
         readRepo(`${step.uses.slice(2)}/action.yml`),
       );
+      const callerTag =
+        step.uses === "$/.github/actions/setup-check-tool-cache"
+          ? `${step.uses}[mode=${step.with?.mode ?? "restore"}]`
+          : step.uses;
       return action.runs.using === "composite"
-        ? disallowedActions(action.runs.steps, [...callers, step.uses])
+        ? disallowedActions(action.runs.steps, [...callers, callerTag])
         : [`${step.uses}: ${action.runs.using} action`];
     }
     const name = step.uses.split("@")[0];
@@ -152,14 +168,13 @@ function disallowedActions(steps, callers = ["job"]) {
   });
 }
 
-test("the repository-code job saves only lychee's verified asset, before any repository code runs", () => {
+test("the repository-code job enforces read-only cache mode and restores shared tools before repository code runs", () => {
   const repoCodeJob = job("run-repo-code-checks");
   const { steps } = repoCodeJob;
+  assert.equal(repoCodeJob["cache-mode"], "read");
   assert.deepEqual(disallowedActions(steps), []);
-  const lychee = steps.findIndex(
-    (step) => step.uses === "$/.github/actions/lychee-offline",
-  );
-  assert.ok(lychee >= 0, "lychee runs as a top-level step of the job");
+  const parallelIndex = steps.findIndex((step) => step.parallel);
+  assert.ok(parallelIndex >= 0, "read-only repo-code checks run in parallel");
   assert.equal(
     flatten(steps).filter(
       (step) => step.uses === "$/.github/actions/lychee-offline",
@@ -167,6 +182,11 @@ test("the repository-code job saves only lychee's verified asset, before any rep
     1,
     "lychee runs once",
   );
+  const toolCacheSteps = flatten(steps).filter(
+    (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
+  );
+  assert.equal(toolCacheSteps.length, 1, "tool cache only restores once");
+  assert.equal(toolCacheSteps[0].with?.mode, "restore");
   assert.deepEqual(
     Object.keys(checks).sort(),
     ["jobs", "name", "on", "permissions"],
@@ -174,23 +194,42 @@ test("the repository-code job saves only lychee's verified asset, before any rep
   );
   assert.deepEqual(
     Object.keys(repoCodeJob).sort(),
-    ["name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"],
-    "the job has only a name, runner, timeout, permissions, outputs and steps",
+    [
+      "cache-mode",
+      "name",
+      "outputs",
+      "permissions",
+      "runs-on",
+      "steps",
+      "timeout-minutes",
+    ],
+    "the job has only a name, runner, cache-mode, timeout, permissions, outputs and steps",
   );
-  for (const step of steps.slice(0, lychee + 1)) {
+  for (const step of steps.slice(0, parallelIndex)) {
     assert.equal(step.env, undefined, `${step.uses} sets no environment`);
   }
   assert.deepEqual(
-    steps.slice(0, lychee).map((step) => step.uses?.split("@")[0]),
+    steps.slice(0, parallelIndex).map((step) => step.uses?.split("@")[0]),
     [
       "actions/checkout",
       "$/.github/actions/setup-pinned-node",
       "$/.github/actions/resolve-run-checks-options",
       "$/.github/actions/run-automation-core",
       "$/.github/actions/detect-changes",
+      "$/.github/actions/setup-check-tool-cache",
       "$/.github/actions/download-standards",
     ],
-    "only these actions, and no top-level run: step, come before lychee's save",
+    "only these trusted setup actions, and no top-level run: step, come before repo-code checks",
+  );
+  const saveToolCache = disallowedActions([
+    {
+      uses: "$/.github/actions/setup-check-tool-cache",
+      with: { mode: "save" },
+    },
+  ]);
+  assert.ok(
+    saveToolCache.length > 0,
+    "setup-check-tool-cache mode: save is disallowed in run-repo-code-checks",
   );
   const flagged = disallowedActions([{ uses: "$/.github/actions/actionlint" }]);
   assert.ok(

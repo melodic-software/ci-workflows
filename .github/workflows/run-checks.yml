@@ -295,6 +295,7 @@ jobs:
   run-repo-code-checks:
     name: Run Repository Code Checks
     runs-on: ${{ inputs.runner }}
+    cache-mode: read
     timeout-minutes: 15
     permissions:
       contents: read
@@ -332,25 +333,61 @@ jobs:
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
+      - name: Restore shared check tool cache
+        id: tool_cache
+        uses: $/.github/actions/setup-check-tool-cache
+        with:
+          mode: restore
       - name: Pre-warm standards checkout for linters
         if: ${{ steps.opts.outputs.repo-code-needs-standards == 'true' }}
         uses: $/.github/actions/download-standards
-      - name: Check links and anchors offline
-        id: lychee_offline
-        if: ${{ steps.opts.outputs.lychee-offline == 'true' && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/lychee-offline
-        with:
-          exclude: ${{ steps.opts.outputs.lychee-offline-exclude }}
-      - name: Lint markdown
-        id: markdown
-        if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/markdownlint
-        with:
-          globs: ${{ steps.opts.outputs.markdown-globs }}
+      - parallel:
+          - name: Check links and anchors offline
+            id: lychee_offline
+            if: ${{ steps.opts.outputs.lychee-offline == 'true' && !contains(steps.detect.outputs.skipped, ',lychee-offline,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/lychee-offline
+            with:
+              exclude: ${{ steps.opts.outputs.lychee-offline-exclude }}
+          - name: Lint markdown
+            id: markdown
+            if: ${{ steps.opts.outputs.markdown == 'true' && !contains(steps.detect.outputs.skipped, ',markdown,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/markdownlint
+            with:
+              globs: ${{ steps.opts.outputs.markdown-globs }}
+          - name: Type-check TypeScript
+            id: tsc
+            if: ${{ steps.opts.outputs.tsc == 'true' && !contains(steps.detect.outputs.skipped, ',tsc,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-tsc
+          - name: Type-check Python with Pyright
+            id: pyright
+            if: ${{ steps.opts.outputs.pyright == 'true' && !contains(steps.detect.outputs.skipped, ',pyright,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/pyright
+          - name: Check shell formatting with shfmt
+            id: shfmt
+            if: ${{ steps.opts.outputs.shfmt == 'true' && !contains(steps.detect.outputs.skipped, ',shfmt,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-shfmt
+          - name: Analyze PowerShell with PSScriptAnalyzer
+            id: psscriptanalyzer
+            if: ${{ steps.opts.outputs.psscriptanalyzer == 'true' && !contains(steps.detect.outputs.skipped, ',psscriptanalyzer,') }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/psscriptanalyzer
+          - name: Check .NET formatting
+            id: dotnet_format
+            if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}
+            continue-on-error: true
+            timeout-minutes: 10
+            uses: $/.github/actions/dotnet-format
       - name: Run static-analysis ratchets
         id: static_analysis
         if: ${{ !cancelled() }}
@@ -362,36 +399,6 @@ jobs:
           DETECT_RESULTS: ${{ steps.detect.outputs.results || '{}' }}
         with:
           options-json: ${{ steps.opts.outputs.repo-code-static-analysis-options-json }}
-      - name: Type-check TypeScript
-        id: tsc
-        if: ${{ steps.opts.outputs.tsc == 'true' && !contains(steps.detect.outputs.skipped, ',tsc,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-tsc
-      - name: Type-check Python with Pyright
-        id: pyright
-        if: ${{ steps.opts.outputs.pyright == 'true' && !contains(steps.detect.outputs.skipped, ',pyright,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/pyright
-      - name: Check shell formatting with shfmt
-        id: shfmt
-        if: ${{ steps.opts.outputs.shfmt == 'true' && !contains(steps.detect.outputs.skipped, ',shfmt,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-shfmt
-      - name: Analyze PowerShell with PSScriptAnalyzer
-        id: psscriptanalyzer
-        if: ${{ steps.opts.outputs.psscriptanalyzer == 'true' && !contains(steps.detect.outputs.skipped, ',psscriptanalyzer,') }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/psscriptanalyzer
-      - name: Check .NET formatting
-        id: dotnet_format
-        if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}
-        continue-on-error: true
-        timeout-minutes: 10
-        uses: $/.github/actions/dotnet-format
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
