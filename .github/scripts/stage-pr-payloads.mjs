@@ -252,6 +252,52 @@ function parseRawChangedFiles(rawFile, { includeRenameSource = false } = {}) {
   return changedFiles;
 }
 
+function copyDirRecursive(srcDir, destDir) {
+  fs.mkdirSync(destDir, { recursive: true });
+  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(destDir, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(src, dst);
+    } else if (entry.isFile()) {
+      fs.copyFileSync(src, dst);
+    }
+  }
+}
+
+function routeSplitArtifactDir(entryName, entryDir, targets) {
+  if (targets.contextArtifact && entryName === targets.contextArtifact) {
+    if (targets.contextDir) copyDirRecursive(entryDir, targets.contextDir);
+    return;
+  }
+  if (entryName.startsWith("automation-structured-output-")) {
+    if (targets.outputsDir) copyDirRecursive(entryDir, targets.outputsDir);
+    return;
+  }
+  if (entryName.startsWith("automation-otel-") && targets.otelDir) {
+    copyDirRecursive(entryDir, path.join(targets.otelDir, entryName));
+  }
+}
+
+function hydrateSplitArtifactDirs(env) {
+  const artifactsDir = String(env.ARTIFACTS_DIR || "").trim();
+  if (!artifactsDir || !fs.existsSync(artifactsDir)) return;
+  const targets = {
+    contextArtifact: String(env.CONTEXT_ARTIFACT || "").trim(),
+    contextDir: env.SUMMARY_FILE ? path.dirname(env.SUMMARY_FILE) : "",
+    outputsDir: env.OUTPUTS_DIR || "",
+    otelDir: env.OTEL_DIR || "",
+  };
+  for (const entry of fs.readdirSync(artifactsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    routeSplitArtifactDir(
+      entry.name,
+      path.join(artifactsDir, entry.name),
+      targets,
+    );
+  }
+}
+
 export function runPrPayloadAction(kind, env = process.env) {
   if (kind === "diff-meta-base-sha") {
     const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
@@ -399,14 +445,17 @@ export function runPrPayloadAction(kind, env = process.env) {
     let runCode =
       (stage === "all" || stage === "code-review") &&
       env.CODE_EN === "true" &&
-      !isAutoTier;
-    let secSkip = env.SEC_SKIP === "true";
-    let secSkipReason = env.SEC_SKIP_REASON || "";
+      !isAutoTier &&
+      env.CODE_CARRIED_FORWARD !== "true";
+    const secCarriedForward = env.SEC_CARRIED_FORWARD === "true";
+    let secSkip = !secCarriedForward && env.SEC_SKIP === "true";
+    let secSkipReason = secCarriedForward ? "" : env.SEC_SKIP_REASON || "";
     let runSec = false;
     if (
       (stage === "all" || stage === "security-review") &&
       env.SEC_EN === "true" &&
-      !isAutoTier
+      !isAutoTier &&
+      !secCarriedForward
     ) {
       if (secSkip) {
         runSec = false;
@@ -469,6 +518,7 @@ export function runPrPayloadAction(kind, env = process.env) {
   }
 
   if (kind === "pr-reduce-payload") {
+    hydrateSplitArtifactDirs(env);
     const sr = (env.SPEC_RESULTS || "").split(",");
     const specResult = sr.includes("success")
       ? "success"
@@ -497,12 +547,38 @@ export function runPrPayloadAction(kind, env = process.env) {
       otelDir: env.OTEL_DIR ?? "",
       runAttempt: env.RUN_ATTEMPT ?? "",
     });
+    const needCodeReview = needsCodexFallback({
+      run: runCode,
+      providerDisabled: Boolean(sw.codeProviderDisabled),
+      reviewDisabled: Boolean(sw.codeReviewDisabled),
+      legs: codeLegs,
+      verdicts: artifacts.codeVerdictsByPartition,
+      failureClasses: artifacts.codePartitionFailureClasses,
+      contextOk: ctxOk,
+      blocked,
+    });
+    const needSecurityReview = needsCodexFallback({
+      run: runSec,
+      providerDisabled: Boolean(sw.securityProviderDisabled),
+      reviewDisabled: Boolean(sw.securityReviewDisabled),
+      legs: secLegs,
+      verdicts: artifacts.securityVerdictsByPartition,
+      failureClasses: artifacts.securityPartitionFailureClasses,
+      contextOk: ctxOk,
+      blocked,
+    });
     fs.writeFileSync(
       env.REDUCE_PAYLOAD,
       JSON.stringify({
         repository: env.REPOSITORY,
         prNumber: Number(env.PR_NUMBER || "0"),
         headSha: env.HEAD_SHA,
+        baseRef: env.BASE_REF || "main",
+        baseSha: env.BASE_SHA || "",
+        mergeBase: env.MERGE_BASE || "",
+        runId: Number(env.RUN_ID || "0"),
+        mergeRiskTier: env.RISK_TIER || "medium",
+        policyDigest: env.POLICY_DIGEST || "",
         ctxResult: env.CTX_RESULT,
         stage: env.STAGE,
         runCodeReview: runCode,
@@ -517,6 +593,12 @@ export function runPrPayloadAction(kind, env = process.env) {
         dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
         runAttempt: env.RUN_ATTEMPT,
         ...summarySource,
+        ...(env.INCREMENTAL_PLAN_FILE
+          ? { incrementalPlanFile: env.INCREMENTAL_PLAN_FILE }
+          : {}),
+        ...(env.REVIEW_STATE_OUT_FILE
+          ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE }
+          : {}),
         structuredOutputsDir: env.OUTPUTS_DIR,
         otelOutputsDir: env.OTEL_DIR,
         commentsFile: env.COMMENTS_FILE,
@@ -531,30 +613,12 @@ export function runPrPayloadAction(kind, env = process.env) {
           isSameRepo: env.IS_SAME_REPO === "true",
           specLegOutcomes: specLegs,
         },
-        needCodeReview: needsCodexFallback({
-          run: runCode,
-          providerDisabled: Boolean(sw.codeProviderDisabled),
-          reviewDisabled: Boolean(sw.codeReviewDisabled),
-          legs: codeLegs,
-          verdicts: artifacts.codeVerdictsByPartition,
-          failureClasses: artifacts.codePartitionFailureClasses,
-          contextOk: ctxOk,
-          blocked,
-        }),
-        needSecurityReview: needsCodexFallback({
-          run: runSec,
-          providerDisabled: Boolean(sw.securityProviderDisabled),
-          reviewDisabled: Boolean(sw.securityReviewDisabled),
-          legs: secLegs,
-          verdicts: artifacts.securityVerdictsByPartition,
-          failureClasses: artifacts.securityPartitionFailureClasses,
-          contextOk: ctxOk,
-          blocked,
-        }),
+        needCodeReview,
+        needSecurityReview,
       }),
       "utf8",
     );
-    return "";
+    return `needs-codex-fallback=${String(needCodeReview || needSecurityReview)}\n`;
   }
 
   if (kind === "pr-verdict-comment-payload") {
@@ -576,7 +640,11 @@ export function runPrPayloadAction(kind, env = process.env) {
           ? "Pull Request Review On Hold"
           : "Pull Request Review Failed";
     const reviewer = (provenance) =>
-      provenance === CODEX_FALLBACK_PROVENANCE ? " (Codex)" : "";
+      provenance === CODEX_FALLBACK_PROVENANCE
+        ? " (Codex)"
+        : String(provenance || "").startsWith("carried-forward:")
+          ? " (carried-forward)"
+          : "";
     const summaryParts = [
       `code=${String(r.codeVerdict || "fail")}${reviewer(r.codeProvenance)}`,
       `security=${String(r.securityVerdict || "fail")}${reviewer(r.securityProvenance)}`,

@@ -84,6 +84,9 @@ outputs:
   code-claude-disabled:
     description: Resolved `code-claude-disabled` option.
     value: ${{ steps.resolve.outputs.code-claude-disabled }}
+  code-incremental-config:
+    description: Resolved `code-incremental-config` option.
+    value: ${{ steps.resolve.outputs.code-incremental-config }}
   code-legs:
     description: Resolved `code-legs` option.
     value: ${{ steps.resolve.outputs.code-legs }}
@@ -219,6 +222,9 @@ outputs:
   max-turns:
     description: Resolved `max-turns` option.
     value: ${{ steps.resolve.outputs.max-turns }}
+  merge-base:
+    description: Resolved `merge-base` option.
+    value: ${{ steps.resolve.outputs.merge-base }}
   merge-enabled:
     description: Resolved `merge-enabled` option.
     value: ${{ steps.resolve.outputs.merge-enabled }}
@@ -282,6 +288,9 @@ outputs:
   plugin-dirs:
     description: Resolved `plugin-dirs` option.
     value: ${{ steps.resolve.outputs.plugin-dirs }}
+  policy-digest:
+    description: Resolved `policy-digest` option.
+    value: ${{ steps.resolve.outputs.policy-digest }}
   pr-number:
     description: Resolved `pr-number` option.
     value: ${{ steps.resolve.outputs.pr-number }}
@@ -351,6 +360,9 @@ outputs:
   sec-claude-disabled:
     description: Resolved `sec-claude-disabled` option.
     value: ${{ steps.resolve.outputs.sec-claude-disabled }}
+  sec-incremental-config:
+    description: Resolved `sec-incremental-config` option.
+    value: ${{ steps.resolve.outputs.sec-incremental-config }}
   sec-legs:
     description: Resolved `sec-legs` option.
     value: ${{ steps.resolve.outputs.sec-legs }}

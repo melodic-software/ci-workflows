@@ -56,6 +56,8 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.head-sha }}
       base-ref:
         value: ${{ jobs.resolve-pr-context.outputs.base-ref }}
+      code-partition-matrix:
+        value: ${{ jobs.resolve-pr-context.outputs.code-partition-matrix }}
       dependabot-tier:
         value: ${{ jobs.resolve-pr-context.outputs.dependabot-tier }}
       dependabot-reasons:
@@ -202,6 +204,7 @@ jobs:
       entity-kind: pr
       entity-id: ${{ inputs.pr-number }}
       base-ref: ${{ steps.fetch.outputs.base-ref }}
+      code-partition-matrix: ${{ steps.incremental.outputs.code-partition-matrix || steps.partition.outputs.partition-matrix }}
       dependabot-tier: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
       dependabot-reasons: ${{ steps.dependabot.outputs.dependabot-reasons || '' }}
       merge-enabled: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
@@ -217,8 +220,8 @@ jobs:
       is-same-repo: ${{ steps.fetch.outputs.is-same-repo || 'false' }}
       high-risk-files: ${{ steps.risk.outputs.high-risk-files || '[]' }}
       security-sensitive: ${{ steps.risk.outputs.security-sensitive }}
-      overlap-detected: ${{ steps.overlap.outputs.overlap-detected || 'false' }}
-      overlap-findings-json: ${{ steps.overlap.outputs.result-json || '{}' }}
+      overlap-detected: ${{ steps.risk.outputs.overlap-detected || 'false' }}
+      overlap-findings-json: ${{ steps.risk.outputs.overlap-findings-json || '{}' }}
       execution-mode: ${{ steps.dag.outputs.pipeline-execution-mode || 'parallel' }}
       spec-verify-enabled: ${{ steps.stage-configs.outputs.spec-stage-enabled }}
       spec-verify-mode: ${{ steps.stage-configs.outputs.spec-stage-mode }}
@@ -260,7 +263,7 @@ jobs:
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
-      traceparent: ${{ steps.trace.outputs.traceparent }}
+      traceparent: ${{ steps.risk.outputs.traceparent }}
     steps:
       - name: Check out trusted base branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -427,29 +430,25 @@ jobs:
           head-sha: ${{ steps.validate.outputs.head-sha }}
           stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
 
-      - name: Score merge risk
+      - name: Score merge risk, trace context, and open PR overlap
         id: risk
         uses: $/.github/actions/run-automation-core
         with:
-          command: score-merge-risk
-          payload-file: ${{ runner.temp }}/merge-risk-input.json
-
-      - name: Derive trace context
-        id: trace
-        uses: $/.github/actions/run-automation-core
-        with:
-          command: derive-trace-context
+          command: batch
           stage: review-pull-request
           traceparent: ${{ steps.opts.outputs.traceparent }}
-          write-summary: 'false'
-          options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0}}}', toJSON(inputs.pr-number)) }}
+          options-json: ${{ format('{{"entity-kind":"pr","entity-id":{0},"payload-json":{1}}}', toJSON(inputs.pr-number), toJSON(format('[{{"id":"risk","command":"score-merge-risk","payloadFile":"{0}/merge-risk-input.json"}},{{"id":"trace","command":"derive-trace-context","stage":"review-pull-request"}},{{"id":"overlap","command":"detect-open-pr-overlap","payloadFile":"{0}/pr-overlap-payload.json"}}]', runner.temp))) }}
 
-      - name: Detect open PR file overlap
-        id: overlap
-        uses: $/.github/actions/run-automation-core
+      - name: Resolve incremental review state
+        id: incremental
+        if: ${{ steps.cred.outputs.all-ai-disabled != 'true' && (contains(steps.stage-configs.outputs.code-incremental-config, '"enabled":true') || contains(steps.stage-configs.outputs.sec-incremental-config, '"enabled":true')) }}
+        uses: $/.github/actions/resolve-incremental-review
         with:
-          command: detect-open-pr-overlap
-          payload-file: ${{ runner.temp }}/pr-overlap-payload.json
+          pr-number: ${{ inputs.pr-number }}
+          head-sha: ${{ steps.validate.outputs.head-sha }}
+          base-sha: ${{ steps.validate.outputs.base-sha }}
+          merge-base: ${{ steps.git-diff.outputs.merge-base }}
+          options-json: ${{ format('{{"base-ref":{0},"dependabot-tier":{1},"merge-risk-tier":{2},"code-incremental-config":{3},"sec-incremental-config":{4},"partition-matrix":{5}}}', toJSON(steps.fetch.outputs.base-ref), toJSON(steps.fetch.outputs.is-dependabot == 'true' && 'review' || 'not-dependabot'), toJSON(steps.risk.outputs.merge-risk-tier), toJSON(steps.stage-configs.outputs.code-incremental-config), toJSON(steps.stage-configs.outputs.sec-incremental-config), toJSON(steps.partition.outputs.partition-matrix)) }}
 
       - name: Collect standards, classify Dependabot, and upload context
         id: dependabot
@@ -473,6 +472,8 @@ jobs:
           MERGE_EN: ${{ steps.stage-configs.outputs.merge-stage-enabled }}
           SEC_SKIP: ${{ steps.risk.outputs.security-review-skip }}
           SEC_SKIP_REASON: ${{ steps.risk.outputs.security-review-skip-reason }}
+          CODE_CARRIED_FORWARD: ${{ steps.incremental.outputs.code-carried-forward || 'false' }}
+          SEC_CARRIED_FORWARD: ${{ steps.incremental.outputs.security-carried-forward || 'false' }}
           SPEC_SKIP: ${{ steps.risk.outputs.spec-verify-skip }}
           DEPENDABOT_TIER: ${{ steps.dependabot.outputs.dependabot-tier || 'not-dependabot' }}
           EVENT_NAME: ${{ github.event_name }}

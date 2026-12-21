@@ -1,0 +1,638 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+const { deflateRawSync } = require("node:zlib");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+
+async function loadEsm(relPath) {
+  return await import(pathToFileURL(path.join(REPO_ROOT, relPath)).href);
+}
+
+function makeSingleEntryZip(entryName, payloadBuffer, deflate = true) {
+  const nameBuf = Buffer.from(entryName, "utf8");
+  const compressed = deflate ? deflateRawSync(payloadBuffer) : payloadBuffer;
+  const method = deflate ? 8 : 0;
+
+  const localHeader = Buffer.alloc(30 + nameBuf.length);
+  localHeader.writeUInt32LE(0x04034b50, 0);
+  localHeader.writeUInt16LE(20, 4);
+  localHeader.writeUInt16LE(0, 6);
+  localHeader.writeUInt16LE(method, 8);
+  localHeader.writeUInt32LE(0, 14);
+  localHeader.writeUInt32LE(compressed.length, 18);
+  localHeader.writeUInt32LE(payloadBuffer.length, 22);
+  localHeader.writeUInt16LE(nameBuf.length, 26);
+  localHeader.writeUInt16LE(0, 28);
+  nameBuf.copy(localHeader, 30);
+
+  const cdOffset = localHeader.length + compressed.length;
+  const cdHeader = Buffer.alloc(46 + nameBuf.length);
+  cdHeader.writeUInt32LE(0x02014b50, 0);
+  cdHeader.writeUInt16LE(20, 4);
+  cdHeader.writeUInt16LE(20, 6);
+  cdHeader.writeUInt16LE(0, 8);
+  cdHeader.writeUInt16LE(method, 10);
+  cdHeader.writeUInt32LE(0, 16);
+  cdHeader.writeUInt32LE(compressed.length, 20);
+  cdHeader.writeUInt32LE(payloadBuffer.length, 24);
+  cdHeader.writeUInt16LE(nameBuf.length, 28);
+  cdHeader.writeUInt16LE(0, 30);
+  cdHeader.writeUInt16LE(0, 32);
+  cdHeader.writeUInt32LE(0, 42);
+  nameBuf.copy(cdHeader, 46);
+
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(1, 8);
+  eocd.writeUInt16LE(1, 10);
+  eocd.writeUInt32LE(cdHeader.length, 12);
+  eocd.writeUInt32LE(cdOffset, 16);
+  return Buffer.concat([localHeader, compressed, cdHeader, eocd]);
+}
+
+function git(cwd, ...args) {
+  const run = spawnSync(
+    "git",
+    [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "user.name=test",
+      "-c",
+      "user.email=test@example.com",
+      "-c",
+      "commit.gpgsign=false",
+      ...args,
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  assert.equal(run.status, 0, `git ${args.join(" ")}: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
+test("computeReviewPolicyDigest invalidates on any policy, prompt, schema, threat-model, workflow SHA, or merge_base change", async () => {
+  const { computeReviewPolicyDigest } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const base = {
+    codeStageConfig: { enabled: true },
+    securityStageConfig: { enabled: true },
+    codePrompt: "code prompt v1",
+    securityPrompt: "sec prompt v1",
+    codeSchema: '{"type":"object"}',
+    securitySchema: '{"type":"object"}',
+    ownerThreatModel: "threat model v1",
+    ciWorkflowsSha: "a".repeat(40),
+    mergeBase: "b".repeat(40),
+  };
+  const baseline = computeReviewPolicyDigest(base);
+  assert.match(baseline, /^[0-9a-f]{64}$/u);
+  assert.equal(computeReviewPolicyDigest({ ...base }), baseline);
+
+  for (const [key, val] of [
+    ["codeStageConfig", { enabled: false }],
+    ["securityStageConfig", { enabled: false }],
+    ["codePrompt", "code prompt v2"],
+    ["securityPrompt", "sec prompt v2"],
+    ["codeSchema", '{"type":"object","additionalProperties":false}'],
+    ["securitySchema", '{"type":"object","additionalProperties":false}'],
+    ["ownerThreatModel", "threat model v2"],
+    ["ciWorkflowsSha", "c".repeat(40)],
+    ["mergeBase", "d".repeat(40)],
+  ]) {
+    assert.notEqual(
+      computeReviewPolicyDigest({ ...base, [key]: val }),
+      baseline,
+      `changing ${key} must change policy_digest`,
+    );
+  }
+});
+
+test("extractReviewStateFromZipBuffer decodes valid zip entries and rejects corrupt archives", async () => {
+  const { extractReviewStateFromZipBuffer } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const payload = { schema_version: 1, pr_number: 42 };
+  const raw = Buffer.from(JSON.stringify(payload), "utf8");
+  assert.deepEqual(
+    extractReviewStateFromZipBuffer(
+      makeSingleEntryZip("review-state.json", raw, true),
+    ),
+    payload,
+  );
+  assert.deepEqual(
+    extractReviewStateFromZipBuffer(
+      makeSingleEntryZip("review-state.json", raw, false),
+    ),
+    payload,
+  );
+  assert.throws(
+    () =>
+      extractReviewStateFromZipBuffer(
+        makeSingleEntryZip("other.json", raw, true),
+      ),
+    /review-state\.json not found/u,
+  );
+  assert.throws(
+    () => extractReviewStateFromZipBuffer(Buffer.from("not-a-zip")),
+    /EOCD/u,
+  );
+});
+
+test("resolveIncrementalReviewState verifies prior run, carries forward security on doc delta, and caches unchanged code partitions", async () => {
+  const { resolveIncrementalReviewState } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const { executeCommand } = await loadEsm(
+    ".github/actions/run-automation-core/cli.ts",
+  );
+  const { CANONICAL_REVIEW_WORKFLOW_REF } = await loadEsm(
+    "packages/automation-core/src/index.ts",
+  );
+
+  const tmp = makeTemporaryDirectory("inc-review-e2e-");
+  const repoDir = path.join(tmp, "repo");
+  fs.mkdirSync(path.join(repoDir, "src"), { recursive: true });
+  fs.mkdirSync(path.join(repoDir, "docs"), { recursive: true });
+  git(repoDir, "init", "--quiet", "--initial-branch=main");
+  fs.writeFileSync(path.join(repoDir, "src/app.ts"), "export const x = 1;\n");
+  fs.writeFileSync(path.join(repoDir, "docs/guide.md"), "# Guide\n");
+  git(repoDir, "add", "-A");
+  git(repoDir, "commit", "--quiet", "-m", "base");
+  const baseSha = git(repoDir, "rev-parse", "HEAD");
+
+  git(repoDir, "checkout", "--quiet", "-b", "feat/demo");
+  fs.writeFileSync(path.join(repoDir, "src/app.ts"), "export const x = 2;\n");
+  git(repoDir, "add", "-A");
+  git(repoDir, "commit", "--quiet", "-m", "round 1 change");
+  const round1Head = git(repoDir, "rev-parse", "HEAD");
+
+  const ctxDir1 = path.join(tmp, "ctx-r1");
+  fs.mkdirSync(ctxDir1, { recursive: true });
+  const hashP1 = "1".repeat(64);
+  const hashP2 = "2".repeat(64);
+  const summaryR1 = {
+    schema_version: 1,
+    pr_number: 77,
+    head_sha: round1Head,
+    tier: 1,
+    coverage_mode: "full",
+    partition_count: 1,
+    partitions: [
+      {
+        id: "01",
+        partitionId: "partition-01",
+        contentHash: hashP1,
+        requiredFilesReviewed: ["src/app.ts"],
+      },
+    ],
+  };
+  fs.writeFileSync(
+    path.join(ctxDir1, "partition-summary.json"),
+    JSON.stringify(summaryR1),
+  );
+  fs.writeFileSync(
+    path.join(ctxDir1, "owner-threat-model.md"),
+    "Owner threat model\n",
+  );
+
+  const r1Outputs = {};
+  const incCfg = JSON.stringify({
+    enabled: true,
+    partitionCache: true,
+    carryForwardSecurityOnNonSensitiveDelta: true,
+    allowTestOnlyDelta: false,
+    followUpMode: "delta-focused",
+    convergeAfterRound: 2,
+  });
+  await resolveIncrementalReviewState({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: { workflow_runs: [] },
+          }),
+        },
+      },
+    },
+    context: {
+      eventName: "pull_request",
+      repo: { owner: "melodic-software", repo: "demo" },
+    },
+    core: {
+      setOutput: (k, v) => {
+        r1Outputs[k] = v;
+      },
+      info: () => {},
+    },
+    env: {
+      GITHUB_WORKSPACE: repoDir,
+      PR_NUMBER: "77",
+      HEAD_SHA: round1Head,
+      BASE_SHA: baseSha,
+      BASE_REF: "main",
+      MERGE_BASE: baseSha,
+      GITHUB_RUN_ID: "5001",
+      EVENT_NAME: "pull_request",
+      DEPENDABOT_TIER: "not-dependabot",
+      MERGE_RISK_TIER: "low",
+      CODE_INCREMENTAL_CONFIG: incCfg,
+      SEC_INCREMENTAL_CONFIG: incCfg,
+      PARTITION_MATRIX: JSON.stringify({
+        partition: [{ id: "01", partition_id: "partition-01", artifact: "a" }],
+      }),
+      CONTEXT_DIR: ctxDir1,
+      CI_WORKFLOWS_SHA: "e".repeat(40),
+    },
+  });
+  assert.equal(r1Outputs["review-round"], "1");
+  assert.equal(r1Outputs["security-carried-forward"], "false");
+
+  const r1StateFile = path.join(tmp, "r1-review-state.json");
+  const outDir1 = path.join(tmp, "r1-out");
+  fs.mkdirSync(outDir1, { recursive: true });
+  for (const stage of ["code-review", "security-review"]) {
+    fs.writeFileSync(
+      path.join(
+        outDir1,
+        `automation-structured-output-${stage}-p01-primary-1.json`,
+      ),
+      JSON.stringify({
+        head_sha: round1Head,
+        coverage_mode: "full",
+        files_reviewed: ["src/app.ts"],
+        verdict: "pass",
+        findings: [],
+        summary: "clean",
+      }),
+    );
+  }
+  const reducedR1 = executeCommand({
+    command: "reduce-pr-verdicts",
+    workspaceDir: REPO_ROOT,
+    payload: {
+      repository: "melodic-software/demo",
+      prNumber: 77,
+      headSha: round1Head,
+      baseRef: "main",
+      runId: 5001,
+      runAttempt: "1",
+      mergeRiskTier: "low",
+      ctxResult: "success",
+      stage: "all",
+      runCodeReview: true,
+      runSecurityReview: true,
+      runSpecVerify: false,
+      specEnabled: false,
+      specSkip: true,
+      partitionSummaryFile: path.join(ctxDir1, "partition-summary.json"),
+      incrementalPlanFile: path.join(ctxDir1, "incremental-plan.json"),
+      reviewStateOutFile: r1StateFile,
+      structuredOutputsDir: outDir1,
+    },
+  });
+  assert.equal(
+    JSON.parse(reducedR1.outputs["result-json"]).pipelineOutcome,
+    "pass",
+  );
+  const r1StateRaw = fs.readFileSync(r1StateFile);
+  const r1Zip = makeSingleEntryZip("review-state.json", r1StateRaw, true);
+
+  fs.writeFileSync(
+    path.join(repoDir, "docs/guide.md"),
+    "# Guide\nUpdated docs\n",
+  );
+  git(repoDir, "add", "-A");
+  git(repoDir, "commit", "--quiet", "-m", "docs follow-up");
+  const round2Head = git(repoDir, "rev-parse", "HEAD");
+
+  const ctxDir2 = path.join(tmp, "ctx-r2");
+  const partDir2 = path.join(tmp, "parts-r2");
+  fs.mkdirSync(path.join(partDir2, "01"), { recursive: true });
+  fs.mkdirSync(path.join(partDir2, "02"), { recursive: true });
+  fs.mkdirSync(ctxDir2, { recursive: true });
+  fs.writeFileSync(
+    path.join(ctxDir2, "owner-threat-model.md"),
+    "Owner threat model\n",
+  );
+  fs.writeFileSync(
+    path.join(ctxDir2, "partition-summary.json"),
+    JSON.stringify({
+      schema_version: 1,
+      pr_number: 77,
+      head_sha: round2Head,
+      tier: 2,
+      coverage_mode: "partitioned",
+      partition_count: 2,
+      partitions: [
+        {
+          id: "01",
+          partitionId: "partition-01",
+          contentHash: hashP1,
+          requiredFilesReviewed: ["src/app.ts"],
+        },
+        {
+          id: "02",
+          partitionId: "partition-02",
+          contentHash: hashP2,
+          requiredFilesReviewed: ["docs/guide.md"],
+        },
+      ],
+    }),
+  );
+
+  const r2Outputs = {};
+  await resolveIncrementalReviewState({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => ({
+            data: {
+              workflow_runs: [
+                {
+                  id: 5001,
+                  run_attempt: 1,
+                  status: "completed",
+                  conclusion: "success",
+                  head_sha: round1Head,
+                  repository: { full_name: "melodic-software/demo" },
+                  head_repository: { full_name: "melodic-software/demo" },
+                  pull_requests: [{ number: 77 }],
+                  referenced_workflows: [
+                    { path: CANONICAL_REVIEW_WORKFLOW_REF },
+                  ],
+                },
+              ],
+            },
+          }),
+          listWorkflowRunArtifacts: async () => ({
+            data: {
+              artifacts: [
+                {
+                  id: 888,
+                  name: "automation-review-state-77-5001-1",
+                  expired: false,
+                },
+              ],
+            },
+          }),
+          downloadArtifact: async () => ({ data: r1Zip }),
+        },
+        checks: {
+          listForRef: async () => ({
+            data: {
+              check_runs: [
+                {
+                  status: "completed",
+                  conclusion: "success",
+                  head_sha: round1Head,
+                  details_url:
+                    "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
+                  app: { slug: "github-actions" },
+                },
+              ],
+            },
+          }),
+        },
+      },
+    },
+    context: {
+      eventName: "pull_request",
+      repo: { owner: "melodic-software", repo: "demo" },
+    },
+    core: {
+      setOutput: (k, v) => {
+        r2Outputs[k] = v;
+      },
+      info: () => {},
+    },
+    env: {
+      GITHUB_WORKSPACE: repoDir,
+      PR_NUMBER: "77",
+      HEAD_SHA: round2Head,
+      BASE_SHA: baseSha,
+      BASE_REF: "main",
+      MERGE_BASE: baseSha,
+      GITHUB_RUN_ID: "5002",
+      EVENT_NAME: "pull_request",
+      DEPENDABOT_TIER: "not-dependabot",
+      MERGE_RISK_TIER: "low",
+      CODE_INCREMENTAL_CONFIG: incCfg,
+      SEC_INCREMENTAL_CONFIG: incCfg,
+      PARTITION_MATRIX: JSON.stringify({
+        partition: [
+          { id: "01", partition_id: "partition-01", artifact: "p" },
+          { id: "02", partition_id: "partition-02", artifact: "p" },
+        ],
+      }),
+      CONTEXT_DIR: ctxDir2,
+      PARTITIONS_OUT_DIR: partDir2,
+      CI_WORKFLOWS_SHA: "e".repeat(40),
+    },
+  });
+
+  assert.equal(r2Outputs["review-round"], "2");
+  assert.equal(r2Outputs["security-carried-forward"], "true");
+  assert.equal(
+    r2Outputs["security-carried-forward-provenance"],
+    `carried-forward:${round1Head.slice(0, 12)}`,
+  );
+  assert.equal(r2Outputs["code-carried-forward"], "false");
+  const filteredMatrix = JSON.parse(r2Outputs["code-partition-matrix"]);
+  assert.deepEqual(
+    filteredMatrix.partition.map((p) => p.partition_id),
+    ["partition-02"],
+  );
+  assert.equal(fs.existsSync(path.join(partDir2, "02", "delta.diff")), true);
+  assert.equal(
+    fs.existsSync(path.join(partDir2, "02", "prior-findings.json")),
+    true,
+  );
+  assert.equal(
+    JSON.parse(
+      fs.readFileSync(path.join(partDir2, "02", "prior-findings.json"), "utf8"),
+    ).follow_up_mode,
+    "blocking-only",
+  );
+
+  const outDir2 = path.join(tmp, "r2-out");
+  fs.mkdirSync(outDir2, { recursive: true });
+  fs.writeFileSync(
+    path.join(
+      outDir2,
+      "automation-structured-output-code-review-p02-primary-1.json",
+    ),
+    JSON.stringify({
+      head_sha: round2Head,
+      coverage_mode: "partitioned",
+      files_reviewed: ["docs/guide.md"],
+      verdict: "pass",
+      findings: [],
+      summary: "docs verified",
+    }),
+  );
+  const r2StateFile = path.join(tmp, "r2-review-state.json");
+  const reducedR2 = JSON.parse(
+    executeCommand({
+      command: "reduce-pr-verdicts",
+      workspaceDir: REPO_ROOT,
+      payload: {
+        repository: "melodic-software/demo",
+        prNumber: 77,
+        headSha: round2Head,
+        baseRef: "main",
+        runId: 5002,
+        runAttempt: "1",
+        mergeRiskTier: "low",
+        ctxResult: "success",
+        stage: "all",
+        runCodeReview: true,
+        runSecurityReview: false,
+        runSpecVerify: false,
+        specEnabled: false,
+        specSkip: true,
+        partitionSummaryFile: path.join(ctxDir2, "partition-summary.json"),
+        incrementalPlanFile: path.join(ctxDir2, "incremental-plan.json"),
+        reviewStateOutFile: r2StateFile,
+        structuredOutputsDir: outDir2,
+      },
+    }).outputs["result-json"],
+  );
+  assert.equal(reducedR2.pipelineOutcome, "pass");
+  assert.equal(reducedR2.codeVerdict, "pass");
+  assert.equal(reducedR2.securityVerdict, "pass");
+  assert.equal(reducedR2.securityFindingsCount, 0);
+  assert.equal(
+    reducedR2.securityProvenance,
+    `carried-forward:${round1Head.slice(0, 12)}`,
+  );
+  const savedR2 = JSON.parse(fs.readFileSync(r2StateFile, "utf8"));
+  assert.equal(savedR2.origin_security_reviewed_sha, round1Head);
+  assert.equal(savedR2.round, 2);
+});
+
+test("fetchPrMetadataAndThreads enforces zero-magic-ID Dependabot pull_request_target guard", async () => {
+  const { fetchPrMetadataAndThreads } = await loadEsm(
+    ".github/scripts/automation-pr-review-ops.mjs",
+  );
+  const { DEPENDABOT_USER_ID, BOT_ACTORS } = await loadEsm(
+    "packages/automation-core/src/shared/kernel/index.ts",
+  );
+  const tmp = makeTemporaryDirectory("prt-guard-");
+
+  const makeMock = (prData, eventName = "pull_request_target", sender = null) =>
+    fetchPrMetadataAndThreads({
+      github: {
+        rest: {
+          pulls: {
+            get: async () => ({ data: prData }),
+            listCommits: async () => ({ data: [] }),
+          },
+        },
+        paginate: async () => [],
+        graphql: async () => ({
+          repository: { pullRequest: {}, pullRequests: {} },
+        }),
+      },
+      context: {
+        eventName,
+        repo: { owner: "melodic-software", repo: "demo" },
+        payload: sender ? { sender } : {},
+      },
+      core: { setOutput: () => {}, info: () => {}, warning: () => {} },
+      env: {
+        PR_NUMBER: "5",
+        HEAD_SHA: "a".repeat(40),
+        RUN_ATTEMPT: "1",
+        GITHUB_REPOSITORY_ID: "42",
+        META_FILE: path.join(tmp, "meta.json"),
+        THREADS_FILE: path.join(tmp, "threads.json"),
+        DEPENDABOT_FILE: path.join(tmp, "dep.json"),
+      },
+    });
+
+  const validPr = {
+    user: { id: DEPENDABOT_USER_ID, login: BOT_ACTORS.DEPENDABOT.login },
+    base: {
+      ref: "main",
+      sha: "1".repeat(40),
+      repo: {
+        full_name: "melodic-software/demo",
+        id: 42,
+        default_branch: "main",
+      },
+    },
+    head: {
+      ref: "dependabot/npm/a",
+      repo: { full_name: "melodic-software/demo", id: 42 },
+    },
+    commits: 0,
+  };
+  await makeMock(validPr, "pull_request_target", {
+    id: DEPENDABOT_USER_ID,
+    login: BOT_ACTORS.DEPENDABOT.login,
+  });
+
+  await assert.rejects(
+    () =>
+      makeMock(
+        {
+          ...validPr,
+          user: { id: 999999, login: BOT_ACTORS.DEPENDABOT.login },
+        },
+        "pull_request_target",
+      ),
+    /DEPENDABOT_USER_ID/u,
+  );
+  await assert.rejects(
+    () =>
+      makeMock(
+        {
+          ...validPr,
+          base: { ...validPr.base, ref: "release/v1" },
+        },
+        "pull_request_target",
+      ),
+    /default_branch/u,
+  );
+});
+
+test("zero-trust review workflows enforce cache-mode: none and never use actions/cache", () => {
+  for (const rel of [
+    ".github/workflows/_resolve-pr-context.yml",
+    ".github/workflows/review-pull-request.yml",
+    ".github/workflows/_partitioned-agent-stage.yml",
+    ".github/actions/publish-pr-verdict/action.yml",
+    ".github/actions/resolve-incremental-review/action.yml",
+  ]) {
+    const raw = fs.readFileSync(path.join(REPO_ROOT, rel), "utf8");
+    assert.doesNotMatch(
+      raw,
+      /actions\/cache/u,
+      `${rel} must never use actions/cache`,
+    );
+    if (rel.startsWith(".github/workflows/")) {
+      const lines = raw.split(/\r?\n/u).length;
+      assert.ok(lines <= 500, `${rel} is ${lines} lines (max 500)`);
+      const doc = parseWorkflow(raw);
+      for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+        if (!job.uses) {
+          assert.equal(
+            job["cache-mode"],
+            "none",
+            `${rel}#${jobId} must keep cache-mode: none`,
+          );
+        }
+      }
+    }
+  }
+});

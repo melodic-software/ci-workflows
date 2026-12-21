@@ -7,6 +7,7 @@ import {
   upsertIssueComment,
 } from "#automation-core/code-hosting";
 import { listStickyMarkers } from "#automation-core/presentation";
+import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/types";
 
 const PR_REVIEW_THREADS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequest(number: $number) { reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { id isResolved isOutdated path comments(first: 1) { nodes { body author { __typename login } } } } } } } }";
@@ -226,6 +227,54 @@ function baseChange(pr, checkedBase, prNumber) {
   return `The base branch of #${prNumber} changed from '${checkedBase}' to '${pr.base?.ref ?? ""}' after this run read it. A rerun of this run stops again; a new run for the current base branch reviews it.`;
 }
 
+function isTrustedDependabotActor(actor) {
+  if (!actor || typeof actor !== "object") return false;
+  const loginMatches =
+    String(actor.login || "").toLowerCase() ===
+    BOT_ACTORS.DEPENDABOT.login.toLowerCase();
+  if (!loginMatches) return false;
+  if (actor.id !== undefined && actor.id !== null) {
+    return Number(actor.id) === DEPENDABOT_USER_ID;
+  }
+  return true;
+}
+
+function assertTrustedPullRequestTarget(pr, context, env, sameRepo) {
+  const eventName = String(
+    context?.eventName || env.GITHUB_EVENT_NAME || "",
+  ).trim();
+  if (eventName !== "pull_request_target") return;
+  const prUserOk =
+    Number(pr?.user?.id) === DEPENDABOT_USER_ID &&
+    String(pr?.user?.login || "").toLowerCase() ===
+      BOT_ACTORS.DEPENDABOT.login.toLowerCase();
+  const payloadSender = context?.payload?.sender;
+  const senderOk =
+    !payloadSender ||
+    (Number(payloadSender.id) === DEPENDABOT_USER_ID &&
+      String(payloadSender.login || "").toLowerCase() ===
+        BOT_ACTORS.DEPENDABOT.login.toLowerCase());
+  const defaultBranch = String(
+    pr?.base?.repo?.default_branch ||
+      context?.payload?.repository?.default_branch ||
+      "",
+  ).trim();
+  const baseRef = String(pr?.base?.ref || "").trim();
+  if (!prUserOk || !senderOk) {
+    throw new Error(
+      "pull_request_target review requires Dependabot actor verified by canonical DEPENDABOT_USER_ID",
+    );
+  }
+  if (defaultBranch === "" || baseRef !== defaultBranch) {
+    throw new Error(
+      `pull_request_target review requires base.ref ('${baseRef}') to match default_branch ('${defaultBranch}')`,
+    );
+  }
+  if (!sameRepo) {
+    throw new Error("pull_request_target review requires same-repository PR");
+  }
+}
+
 export async function fetchPrMetadataAndThreads({
   github,
   context,
@@ -242,12 +291,10 @@ export async function fetchPrMetadataAndThreads({
   }
   core.setOutput("base-ref", pr.base?.ref || "");
   const repoFull = `${context.repo.owner}/${context.repo.repo}`;
-  core.setOutput(
-    "is-same-repo",
-    String(checkSameRepoOrigin(pr, repoFull, env, context)),
-  );
-  const isDependabot =
-    String(pr.user?.login || "").toLowerCase() === "dependabot[bot]";
+  const sameRepo = checkSameRepoOrigin(pr, repoFull, env, context);
+  assertTrustedPullRequestTarget(pr, context, env, sameRepo);
+  core.setOutput("is-same-repo", String(sameRepo));
+  const isDependabot = isTrustedDependabotActor(pr.user);
   core.setOutput("is-dependabot", String(isDependabot));
   const closing = await fetchSameRepoClosingIssues(
     github,

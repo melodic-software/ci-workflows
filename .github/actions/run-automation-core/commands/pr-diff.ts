@@ -2,6 +2,7 @@
  * PR diff selection and partitioning subcommands for `run-automation-core`.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -136,6 +137,23 @@ function resolveHasLinkedIssueCriteria(
   );
 }
 
+function computePartitionContentHash(
+  coverageMode: string,
+  partition: DiffPartitionEntry,
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        coverage_mode: coverageMode,
+        partition_mode: partition.partitionMode ?? "full",
+        files: [...partition.requiredFilesReviewed].sort(),
+        diff_text: partition.diffText,
+      }),
+      "utf8",
+    )
+    .digest("hex");
+}
+
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const rawText =
@@ -236,6 +254,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       diffFile: p.diffFile,
       byteLength: p.byteLength,
       fileCount: p.fileCount,
+      contentHash: computePartitionContentHash(plan.coverageMode, p),
       requiredFilesReviewed: p.requiredFilesReviewed,
     })),
   };

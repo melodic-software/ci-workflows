@@ -102,6 +102,9 @@ runs:
         REPOSITORY: ${{ github.repository }}
         PR_NUMBER: ${{ inputs.pr-number }}
         HEAD_SHA: ${{ steps.opts.outputs.head-sha }}
+        BASE_REF: ${{ steps.opts.outputs.base-ref }}
+        RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
+        RUN_ID: ${{ github.run_id }}
         CTX_RESULT: ${{ steps.opts.outputs.ctx-result }}
         STAGE: ${{ steps.opts.outputs.stage }}
         RUN_CODE: ${{ steps.opts.outputs.run-code-review }}
@@ -116,6 +119,8 @@ runs:
         DEPENDABOT_TIER: ${{ steps.opts.outputs.dependabot-tier }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         SUMMARY_FILE: ${{ runner.temp }}/pr-context/partition-summary.json
+        INCREMENTAL_PLAN_FILE: ${{ runner.temp }}/pr-context/incremental-plan.json
+        REVIEW_STATE_OUT_FILE: ${{ runner.temp }}/review-state/review-state.json
         PARTITION_SUMMARY_JSON: ${{ steps.opts.outputs.partition-summary-json }}
         OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
         OTEL_DIR: ${{ runner.temp }}/otel-outputs
@@ -205,6 +210,17 @@ runs:
       with:
         github-token: ${{ inputs.github-token }}
         script: pr-review:publish-verdict
+
+    - name: Upload review state artifact
+      if: ${{ !cancelled() && steps.publish.outputs.pipeline-outcome == 'pass' }}
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: automation-review-state-${{ inputs.pr-number }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/review-state/review-state.json
+        retention-days: 14
+        if-no-files-found: ignore
+        overwrite: false
 
     - name: Publish additive PR review artifact
       if: ${{ !cancelled() && inputs.mint-skip-status == '' }}

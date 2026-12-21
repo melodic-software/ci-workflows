@@ -356,7 +356,11 @@ test("the workflow passes the classification from the scoring step to the verdic
   const reduce = publishVerdict.runs.steps.find(
     (step: { id?: string }) => step.id === "prepare-reduce",
   );
-  assert.equal(risk.with.command, "score-merge-risk");
+  assert.ok(
+    risk.with.command === "score-merge-risk" ||
+      (risk.with.command === "batch" &&
+        String(risk.with["options-json"] ?? "").includes("score-merge-risk")),
+  );
   assert.equal(
     action.outputs["security-sensitive"].value,
     `\${{ steps.run.outputs.security-sensitive }}`,

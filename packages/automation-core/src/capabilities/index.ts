@@ -51,6 +51,7 @@ export type {
   ReducedPipelineVerdicts,
   ReducePrPipelineVerdictsParams,
   ReferencedWorkflowRecord,
+  ReviewFindingRecord,
   ReviewStatePartition,
   ReviewStatePayload,
   ReviewStateStageSnapshot,

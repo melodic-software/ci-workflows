@@ -8,6 +8,7 @@ import { getProviderMetadata } from "#automation-core/agent-execution";
 import { planStageExecution } from "#automation-core/capabilities/pull-request-review";
 import {
   activeBreaker,
+  DEFAULT_STAGE_INCREMENTAL_CONFIG,
   normalizeCapabilityTier,
   normalizeStageKey,
   resolveCatalogModel,
@@ -162,6 +163,10 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.command && stageExec.command.length > 0
       ? JSON.stringify(stageExec.command)
       : "";
+  const incrementalConfig =
+    stageExec?.incremental ??
+    stagePolicy?.incremental ??
+    DEFAULT_STAGE_INCREMENTAL_CONFIG;
   const credentialEnv = providerMeta.defaultEnvVar;
 
   return {
@@ -179,6 +184,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "escalate-on": JSON.stringify(escalateOn),
       "max-turns": String(maxTurns),
       prompt: String(prompt),
+      "incremental-config": JSON.stringify(incrementalConfig),
       "pre-push-simplify": String(Boolean(prePushSimplify)),
       "inline-refine-enabled": String(
         Boolean(config.implementation.inlineRefine.enabled),
