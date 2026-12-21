@@ -1,8 +1,8 @@
 name: Resolve CodeQL Scan
 description: >-
   Decide whether a scheduled or dispatched CodeQL scan should run based on
-  forced dispatch, GitHub REST API rate-limit budget, and prior analysis
-  freshness on refs/heads/main, and emit the language/build-mode matrix.
+  forced dispatch, GitHub REST API rate-limit budget, Code Security availability,
+  and prior analysis freshness on the default branch, and emit the language/build-mode matrix.
 
 inputs:
   token:
@@ -17,18 +17,20 @@ inputs:
   languages:
     description: Non-empty JSON array of CodeQL languages to evaluate and scan.
     required: true
-  min-rate-limit-remaining:
-    description: Minimum remaining GitHub REST API core quota required to launch a scan.
-    required: false
-    default: '400'
-  max-age-days:
-    description: Maximum age in days before an unchanged commit is re-scanned.
-    required: false
-    default: '7'
   force:
     description: When 'true', bypass rate-limit and freshness checks and run all requested languages.
     required: false
     default: 'false'
+  default-branch:
+    description: Default branch name to query prior CodeQL analyses on.
+    required: false
+    default: 'main'
+  options-json:
+    description: >-
+      Optional JSON object carrying kebab-case scan options (min-rate-limit-remaining,
+      max-age-days, force, default-branch). Secrets such as token must be passed as dedicated inputs.
+    required: false
+    default: '{}'
 
 outputs:
   should-run:
@@ -52,8 +54,8 @@ runs:
         REPOSITORY: ${{ inputs.repository }}
         HEAD_SHA: ${{ inputs.head-sha }}
         LANGUAGES: ${{ inputs.languages }}
-        MIN_RATE_LIMIT_REMAINING: ${{ inputs.min-rate-limit-remaining }}
-        MAX_AGE_DAYS: ${{ inputs.max-age-days }}
         FORCE: ${{ inputs.force }}
+        DEFAULT_BRANCH: ${{ inputs.default-branch }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
         API_BUDGET_TOKEN: github-token
       run: node "$GITHUB_ACTION_PATH/resolve.mjs"

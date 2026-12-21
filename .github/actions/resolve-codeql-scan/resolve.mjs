@@ -3,6 +3,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
+
 export const ALLOWED_LANGUAGES = Object.freeze([
   "actions",
   "csharp",
@@ -14,12 +16,31 @@ export const ALLOWED_LANGUAGES = Object.freeze([
 const ALLOWED_LANGUAGE_SET = new Set(ALLOWED_LANGUAGES);
 const AUTOBUILD_LANGUAGES = new Set(["go"]);
 const REPOSITORY_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
+const FORBIDDEN_BRANCH_CHARS = new Set(["~", "^", ":", "?", "*", "[", "\\"]);
 const CATEGORY_LANGUAGE_RE = /(?:^|\/)language:([a-z0-9-]+)(?:$|\/)/iu;
+const CODE_SECURITY_UNAVAILABLE_RE =
+  /advanced security (?:must be enabled|is (?:not enabled|disabled|unavailable))|code (?:scanning|security) (?:is (?:not enabled|disabled|unavailable)|must be enabled)/iu;
 const MS_PER_DAY = 86_400_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
 
 const DEFAULT_MIN_RATE_LIMIT_REMAINING = 400;
+const DEFAULT_BRANCH = "main";
+
+const RESOLVE_OPTION_SPECS = [
+  {
+    key: "min-rate-limit-remaining",
+    envVar: "MIN_RATE_LIMIT_REMAINING",
+    defaultValue: String(DEFAULT_MIN_RATE_LIMIT_REMAINING),
+  },
+  { key: "max-age-days", envVar: "MAX_AGE_DAYS", defaultValue: "7" },
+  { key: "force", envVar: "FORCE", defaultValue: "false" },
+  {
+    key: "default-branch",
+    envVar: "DEFAULT_BRANCH",
+    defaultValue: DEFAULT_BRANCH,
+  },
+];
 
 const KNOWN_RATE_LIMIT_RESOURCES = new Map([
   ["core", "core"],
@@ -226,6 +247,91 @@ function evaluateAnalyses({ languages, analyses, headSha, maxAgeMs, nowMs }) {
   };
 }
 
+function hasForbiddenBranchChars(branch) {
+  for (const ch of branch) {
+    const code = ch.codePointAt(0);
+    if (code <= 0x20 || code === 0x7f || FORBIDDEN_BRANCH_CHARS.has(ch)) {
+      return true;
+    }
+  }
+  return /\s/u.test(branch);
+}
+
+function hasInvalidBranchSegment(branch) {
+  for (const segment of branch.split("/")) {
+    if (
+      !segment ||
+      segment.startsWith(".") ||
+      segment.endsWith(".") ||
+      segment.endsWith(".lock")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function normalizeDefaultBranch(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return DEFAULT_BRANCH;
+  const branch = trimmed.startsWith("refs/heads/")
+    ? trimmed.slice("refs/heads/".length)
+    : trimmed;
+  const invalid =
+    !branch || branch === "@" || branch.includes("..") || branch.includes("@{");
+  if (
+    invalid ||
+    hasForbiddenBranchChars(branch) ||
+    hasInvalidBranchSegment(branch)
+  ) {
+    throw new Error(`default-branch is invalid: ${JSON.stringify(raw)}`);
+  }
+  return branch;
+}
+
+function extractMessageFromPayload(payload) {
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    return String(payload.message ?? "").trim();
+  }
+  return "";
+}
+
+function parseMessageText(text) {
+  if (!text) return "";
+  try {
+    return extractMessageFromPayload(JSON.parse(text));
+  } catch {
+    return text;
+  }
+}
+
+async function readResponseMessage(response) {
+  try {
+    if (typeof response.text === "function") {
+      return parseMessageText(String(await response.text()).trim());
+    }
+    if (typeof response.json === "function") {
+      return extractMessageFromPayload(await response.json());
+    }
+  } catch {}
+  return "";
+}
+
+function classifyNonOkResponse(status, message, repository) {
+  if (
+    (status === 403 || status === 404) &&
+    CODE_SECURITY_UNAVAILABLE_RE.test(message)
+  ) {
+    return { shouldRun: false, skipReason: "code-security-unavailable" };
+  }
+  if (status === 404) {
+    return { shouldRun: true, skipReason: "no-prior-analysis" };
+  }
+  throw new Error(
+    `GET /repos/${repository}/code-scanning/analyses failed with HTTP ${status}`,
+  );
+}
+
 export async function resolveCodeqlScan(options) {
   const {
     token,
@@ -237,6 +343,7 @@ export async function resolveCodeqlScan(options) {
     ),
     maxAgeDays: rawMaxAgeDays = "7",
     force: rawForce = "false",
+    defaultBranch: rawDefaultBranch = DEFAULT_BRANCH,
     apiBaseUrl = "https://api.github.com",
     fetchImpl = fetch,
     now = () => Date.now(),
@@ -251,6 +358,7 @@ export async function resolveCodeqlScan(options) {
   if (!normalizedHeadSha) {
     throw new Error("head-sha is required");
   }
+  const defaultBranch = normalizeDefaultBranch(rawDefaultBranch);
   const languages = parseLanguages(rawLanguages);
   const minRemaining = parseNonNegativeInt(
     rawMinRemaining,
@@ -281,7 +389,11 @@ export async function resolveCodeqlScan(options) {
   while (baseUrl.endsWith("/")) {
     baseUrl = baseUrl.slice(0, -1);
   }
-  const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/main&per_page=100`;
+  const encodedBranch = defaultBranch
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+  const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`;
   const response = await fetchImpl(url, {
     method: "GET",
     headers: {
@@ -320,19 +432,19 @@ export async function resolveCodeqlScan(options) {
     };
   }
 
-  if (response.status === 404) {
+  if (!response.ok) {
+    const message = await readResponseMessage(response);
+    const decision = classifyNonOkResponse(
+      response.status,
+      message,
+      repository,
+    );
     return {
-      shouldRun: true,
-      skipReason: "no-prior-analysis",
+      shouldRun: decision.shouldRun,
+      skipReason: decision.skipReason,
       matrix,
       rateLimitRemaining,
     };
-  }
-
-  if (!response.ok) {
-    throw new Error(
-      `GET /repos/${repository}/code-scanning/analyses failed with HTTP ${response.status}`,
-    );
   }
 
   const payload = await response.json();
@@ -356,7 +468,12 @@ export async function resolveCodeqlScan(options) {
   };
 }
 
-export async function main(env = process.env) {
+export async function main(rawEnv = process.env) {
+  const env = mergeActionOptions({
+    env: rawEnv,
+    specs: RESOLVE_OPTION_SPECS,
+    forbiddenKeys: ["token"],
+  });
   const result = await resolveCodeqlScan({
     token: env.GITHUB_TOKEN,
     repository: env.REPOSITORY,
@@ -365,6 +482,7 @@ export async function main(env = process.env) {
     minRateLimitRemaining: env.MIN_RATE_LIMIT_REMAINING,
     maxAgeDays: env.MAX_AGE_DAYS,
     force: env.FORCE,
+    defaultBranch: env.DEFAULT_BRANCH,
     apiBaseUrl: env.GITHUB_API_URL || "https://api.github.com",
     budgetDir: env.RUNNER_TEMP || "",
     budgetTokenName: env.API_BUDGET_TOKEN || "github-token",

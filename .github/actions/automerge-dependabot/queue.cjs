@@ -52,8 +52,19 @@ const FAILED_CI_CONCLUSIONS = new Set(["failure", "timed_out", "cancelled"]);
 const MISSING_WORKFLOWS = /without `?workflows`? permission/iu;
 const ALREADY_MERGEABLE = /is in (clean|unstable) status/iu;
 
+const MERGE_STRATEGIES = Object.freeze({
+  MERGE_QUEUE: "merge-queue",
+  AUTO_MERGE: "auto-merge",
+  DIRECT_SQUASH: "direct-squash",
+});
+
 const ARM = `mutation($id: ID!, $head: GitObjectID!) {
   enablePullRequestAutoMerge(input: {pullRequestId: $id, expectedHeadOid: $head}) {
+    clientMutationId
+  }
+}`;
+const ARM_SQUASH = `mutation($id: ID!, $head: GitObjectID!) {
+  enablePullRequestAutoMerge(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) {
     clientMutationId
   }
 }`;
@@ -62,12 +73,21 @@ const ENQUEUE = `mutation($id: ID!, $head: GitObjectID!) {
     clientMutationId
   }
 }`;
+const MERGE_SQUASH = `mutation($id: ID!, $head: GitObjectID!) {
+  mergePullRequest(input: {pullRequestId: $id, mergeMethod: SQUASH, expectedHeadOid: $head}) {
+    clientMutationId
+  }
+}`;
 const DISARM = `mutation($id: ID!) {
   disablePullRequestAutoMerge(input: {pullRequestId: $id}) { clientMutationId }
 }`;
 const QUEUE_STATE = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) { isInMergeQueue }
+    autoMergeAllowed
+    pullRequest(number: $number) {
+      isInMergeQueue
+      mergeQueue { id }
+    }
   }
 }`;
 
@@ -119,14 +139,107 @@ async function latestCiStatus(github, repo, sha) {
   );
 }
 
-function warnArmFailure(core, pr, error) {
+function warnArmFailure(core, pr, error, appSlug) {
+  const appName = appSlug || "merge app";
   if (MISSING_WORKFLOWS.test(error.message)) {
     core.warning(
-      `melodic-release lacks workflows: write, so #${pr.number} was not queued: it changes a workflow file. Enable workflows: write on the melodic-release App and accept it on the installation. (${error.message})`,
+      `${appName} lacks workflows: write, so #${pr.number} was not queued: it changes a workflow file. Enable workflows: write on the ${appName} App and accept it on the installation. (${error.message})`,
     );
   } else {
     core.warning(`Could not queue #${pr.number}: ${error.message}`);
   }
+}
+
+function resolveMergeStrategy(state) {
+  const repository = state?.repository;
+  const pullRequest = repository?.pullRequest;
+  const autoMergeAllowed = repository?.autoMergeAllowed ?? true;
+  if (pullRequest && Object.hasOwn(pullRequest, "mergeQueue")) {
+    if (pullRequest.mergeQueue?.id) return MERGE_STRATEGIES.MERGE_QUEUE;
+    return autoMergeAllowed
+      ? MERGE_STRATEGIES.AUTO_MERGE
+      : MERGE_STRATEGIES.DIRECT_SQUASH;
+  }
+  if (!autoMergeAllowed) {
+    return MERGE_STRATEGIES.DIRECT_SQUASH;
+  }
+  return MERGE_STRATEGIES.MERGE_QUEUE;
+}
+
+function createMergeOps(app) {
+  return {
+    armQueue: (variables) => app.graphql(ARM, variables),
+    armSquash: (variables) => app.graphql(ARM_SQUASH, variables),
+    enqueue: (variables) => app.graphql(ENQUEUE, variables),
+    mergeSquash: (variables) => app.graphql(MERGE_SQUASH, variables),
+    disarm: (id) => app.graphql(DISARM, { id }),
+  };
+}
+
+async function applyMergeQueue({ ops, pr, appSlug, variables }) {
+  if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
+    await ops.enqueue(variables);
+    return "queued";
+  }
+  if (pr.auto_merge) await ops.disarm(pr.node_id);
+  try {
+    await ops.armQueue(variables);
+  } catch (error) {
+    if (!ALREADY_MERGEABLE.test(error.message)) throw error;
+    await ops.enqueue(variables);
+  }
+  return "queued";
+}
+
+async function applyAutoMerge({ ops, pr, appSlug, variables }) {
+  if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
+    await ops.mergeSquash(variables);
+    return "merged";
+  }
+  if (pr.auto_merge) await ops.disarm(pr.node_id);
+  try {
+    await ops.armSquash(variables);
+    return "armed";
+  } catch (armError) {
+    if (MISSING_WORKFLOWS.test(armError.message)) throw armError;
+    try {
+      await ops.mergeSquash(variables);
+      return "merged";
+    } catch {
+      throw armError;
+    }
+  }
+}
+
+async function applyDirectSquash({ ops, variables }) {
+  await ops.mergeSquash(variables);
+  return "merged";
+}
+
+const MERGE_STRATEGY_HANDLERS = Object.freeze({
+  [MERGE_STRATEGIES.MERGE_QUEUE]: applyMergeQueue,
+  [MERGE_STRATEGIES.AUTO_MERGE]: applyAutoMerge,
+  [MERGE_STRATEGIES.DIRECT_SQUASH]: applyDirectSquash,
+});
+
+function createMergeStrategy(name, ops) {
+  const apply = MERGE_STRATEGY_HANDLERS[name];
+  if (!apply) {
+    throw new Error(`Unsupported merge strategy: ${String(name)}`);
+  }
+  return {
+    name,
+    apply: (params) => apply({ ops, ...params }),
+  };
+}
+
+function logMergeSuccess(core, pr, strategyName, outcome) {
+  if (strategyName === MERGE_STRATEGIES.MERGE_QUEUE) {
+    core.info(`Queued #${pr.number} at ${pr.head.sha}.`);
+    return;
+  }
+  const verb = outcome === "merged" ? "Squash-merged" : "Armed auto-merge for";
+  core.info(`${verb} #${pr.number} at ${pr.head.sha} (${strategyName}).`);
 }
 
 async function queueOne({
@@ -139,8 +252,7 @@ async function queueOne({
   policyFailure,
   appSlug,
 }) {
-  const disarm = () => app.graphql(DISARM, { id: pr.node_id });
-  const enqueue = (variables) => app.graphql(ENQUEUE, variables);
+  const ops = createMergeOps(app);
   const commits = await github.paginate(github.rest.pulls.listCommits, {
     ...repo,
     pull_number: pr.number,
@@ -177,7 +289,7 @@ async function queueOne({
     // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
     if (pr.auto_merge) {
       try {
-        await disarm();
+        await ops.disarm(pr.node_id);
         core.notice(
           `Disarmed the auto-merge armed on an earlier head of #${pr.number}.`,
         );
@@ -211,24 +323,16 @@ async function queueOne({
     core.info(`#${pr.number} is already in the merge queue.`);
     return "skipped";
   }
+  const strategy = createMergeStrategy(resolveMergeStrategy(state), ops);
   const variables = { id: pr.node_id, head: pr.head.sha };
+  let outcome;
   try {
-    if (pr.auto_merge && isApp(pr.auto_merge.enabled_by?.login, appSlug)) {
-      await enqueue(variables);
-    } else {
-      if (pr.auto_merge) await disarm();
-      try {
-        await app.graphql(ARM, variables);
-      } catch (error) {
-        if (!ALREADY_MERGEABLE.test(error.message)) throw error;
-        await enqueue(variables);
-      }
-    }
+    outcome = await strategy.apply({ pr, appSlug, variables });
   } catch (error) {
-    warnArmFailure(core, pr, error);
+    warnArmFailure(core, pr, error, appSlug);
     return "failed";
   }
-  core.info(`Queued #${pr.number} at ${pr.head.sha}.`);
+  logMergeSuccess(core, pr, strategy.name, outcome);
   return "queued";
 }
 
@@ -331,4 +435,11 @@ async function runQueueWithBudget({
   return await runQueue({ github, app, context, core, env });
 }
 
-module.exports = { checkOpenDependabotPrs, runQueue, runQueueWithBudget };
+module.exports = {
+  MERGE_STRATEGIES,
+  checkOpenDependabotPrs,
+  createMergeStrategy,
+  resolveMergeStrategy,
+  runQueue,
+  runQueueWithBudget,
+};

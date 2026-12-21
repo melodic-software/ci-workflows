@@ -59,9 +59,9 @@ jobs:
           repository: ${{ github.repository }}
           head-sha: ${{ github.sha }}
           languages: ${{ inputs.languages }}
-          min-rate-limit-remaining: ${{ inputs.min-rate-limit-remaining }}
-          max-age-days: ${{ inputs.max-age-days }}
           force: ${{ inputs.force && 'true' || 'false' }}
+          default-branch: ${{ github.event.repository.default_branch || 'main' }}
+          options-json: ${{ format('{{"min-rate-limit-remaining":{0},"max-age-days":{1}}}', toJSON(inputs.min-rate-limit-remaining), toJSON(inputs.max-age-days)) }}
 
       - name: Report API budget
         if: ${{ always() }}
