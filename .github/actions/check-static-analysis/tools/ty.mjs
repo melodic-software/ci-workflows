@@ -12,7 +12,7 @@ import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
 
-const PINNED_TY_VERSION = "1.4.0";
+const PINNED_TY_VERSION = "1.5.0";
 
 /**
  * Build the `ty` environment so `standards/components/ty/ty.toml` is discovered
