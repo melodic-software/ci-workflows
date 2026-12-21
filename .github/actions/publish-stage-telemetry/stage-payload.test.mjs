@@ -385,6 +385,159 @@ test("buildTelemetryPayload derives URLs and forwards provider, harness, and wor
   }
 });
 
+test("publish-stage-telemetry lifecycle contract pins required fields for downstream PR verdict and issue consumers", async () => {
+  const schemaPath = path.join(
+    process.cwd(),
+    "schemas",
+    "v1",
+    "lifecycle-event.schema.json",
+  );
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  assert.deepEqual(
+    schema.required,
+    [
+      "schemaVersion",
+      "eventId",
+      "eventType",
+      "timestamp",
+      "traceparent",
+      "repository",
+      "stage",
+      "status",
+      "runRef",
+      "deepLinks",
+      "dispatchMetadata",
+    ],
+    "lifecycle-event.schema.json required top-level fields are a cross-repo consumer contract; changing them requires coordinated consumer migration",
+  );
+  assert.equal(
+    schema.required.includes("workItemRef"),
+    false,
+    "workItemRef is optional (present for issue entities, omitted for PR/run-only entities)",
+  );
+
+  const req = createRequire(import.meta.url);
+  const mod = req("ajv/dist/2020.js");
+  const Ajv2020 = typeof mod === "function" ? mod : mod.default;
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  ajv.addFormat("uri", /^https?:\/\/\S+$/u);
+  ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
+  const validate = ajv.compile(schema);
+
+  const tmpDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "stage-telemetry-contract-"),
+  );
+  try {
+    const prOtelFile = path.join(tmpDir, "pr-telemetry.jsonl");
+    const prLifecycleFile = path.join(tmpDir, "pr-lifecycle.v1.jsonl");
+    const prPayload = buildTelemetryPayload({
+      PIPELINE_NAME: "review-pull-request",
+      TASK_NAME: "publish-pipeline-verdict",
+      STAGE: "review",
+      CAPABILITY: "pull-request-review",
+      TASK_RESULT: "success",
+      ENTITY_KIND: "pr",
+      ENTITY_ID: "22706",
+      TELEMETRY_BASE_REF: "main",
+      GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+      GITHUB_SERVER_URL: "https://github.com",
+      RUN_ID: "50678727037",
+      RUN_ATTEMPT: "1",
+      RUNNER_OS: "Linux",
+      OTEL_FILE: prOtelFile,
+      LIFECYCLE_FILE: prLifecycleFile,
+    });
+    await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: process.cwd(),
+      stage: "review",
+      payload: prPayload,
+    });
+
+    const prLifecycleEvents = fs
+      .readFileSync(prLifecycleFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    assert.equal(prLifecycleEvents.length, 1);
+    const prEvent = prLifecycleEvents[0];
+    assert.equal(validate(prEvent), true, JSON.stringify(validate.errors));
+    assert.equal(prEvent.schemaVersion, 1);
+    assert.equal(prEvent.eventType, "stage.completed");
+    assert.equal(prEvent.stage, "review");
+    assert.equal(prEvent.status, "completed");
+    assert.equal(prEvent.repository, "melodic-software/claude-code-plugins");
+    assert.equal("workItemRef" in prEvent, false);
+    assert.equal(prEvent.runRef.id, "50678727037");
+    assert.equal(prEvent.runRef.attempt, 1);
+    assert.equal(prEvent.dispatchMetadata.capability, "pull-request-review");
+    assert.equal(prEvent.dispatchMetadata.outcome, "success");
+    assert.equal(prEvent.dispatchMetadata.entityKind, "pr");
+    assert.equal(prEvent.dispatchMetadata.entityId, "22706");
+    assert.equal(prEvent.dispatchMetadata.baseRef, "main");
+    assert.equal(prEvent.dispatchMetadata.runId, "50678727037");
+    assert.equal(prEvent.dispatchMetadata.runAttempt, 1);
+    assert.deepEqual(prEvent.deepLinks, [
+      {
+        label: "PR #22706",
+        url: "https://github.com/melodic-software/claude-code-plugins/pull/22706",
+      },
+    ]);
+
+    const prTelemetryLines = fs
+      .readFileSync(prOtelFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+    const embeddedLifecycle = prTelemetryLines.find(
+      (record) => record.schemaVersion === 1,
+    );
+    assert.deepEqual(
+      embeddedLifecycle,
+      prEvent,
+      "telemetry.jsonl must carry the exact same schema-validated lifecycle event as lifecycle-event.v1.jsonl",
+    );
+
+    const issueOtelFile = path.join(tmpDir, "issue-telemetry.jsonl");
+    const issueLifecycleFile = path.join(tmpDir, "issue-lifecycle.v1.jsonl");
+    const issuePayload = buildTelemetryPayload({
+      PIPELINE_NAME: "triage-work-item",
+      TASK_NAME: "triage",
+      STAGE: "triage",
+      CAPABILITY: "work-triage",
+      TASK_RESULT: "success",
+      ENTITY_KIND: "issue",
+      ENTITY_ID: "22648",
+      GITHUB_REPOSITORY: "melodic-software/claude-code-plugins",
+      GITHUB_SERVER_URL: "https://github.com",
+      RUN_ID: "50678727038",
+      RUN_ATTEMPT: "2",
+      RUNNER_OS: "Linux",
+      OTEL_FILE: issueOtelFile,
+      LIFECYCLE_FILE: issueLifecycleFile,
+    });
+    await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: process.cwd(),
+      stage: "triage",
+      payload: issuePayload,
+    });
+    const issueEvent = JSON.parse(
+      fs.readFileSync(issueLifecycleFile, "utf8").trim(),
+    );
+    assert.equal(validate(issueEvent), true, JSON.stringify(validate.errors));
+    assert.deepEqual(issueEvent.workItemRef, {
+      provider: "github",
+      id: "22648",
+      url: "https://github.com/melodic-software/claude-code-plugins/issues/22648",
+    });
+    assert.equal(issueEvent.dispatchMetadata.entityKind, "issue");
+    assert.equal(issueEvent.dispatchMetadata.entityId, "22648");
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 const RECORD_MARKER = "lane-outcome ";
 const recordOf = (line) =>
   JSON.parse(line.slice(line.indexOf(RECORD_MARKER) + RECORD_MARKER.length));

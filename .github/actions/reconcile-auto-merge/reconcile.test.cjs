@@ -258,6 +258,30 @@ test("arm downgrades clean/unstable status errors to skipped without throwing", 
   assert.deepEqual(summaries[0].table[1], ["Status", "`skipped`"]);
 });
 
+test("disarm downgrades integration permission errors to skipped without throwing", async () => {
+  const { core, outputs, infos, summaries } = createFakeCore();
+  const github = {
+    async graphql() {
+      throw new Error("Resource not accessible by integration\n|human-armed");
+    },
+  };
+  await reconcile.disarm({
+    github,
+    core,
+    env: {
+      PR_NUMBER: "10",
+      HEAD_SHA: "cafebabe",
+      AUTO_MERGE_REASON: "security review escalated",
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_10" }),
+    },
+  });
+  assert.equal(outputs["auto-merge-status"], "skipped");
+  assert.equal(infos.length, 1);
+  assert.match(infos[0], /Resource not accessible by integration human-armed/u);
+  assert.equal(summaries.length, 1);
+  assert.deepEqual(summaries[0].table[1], ["Status", "`skipped`"]);
+});
+
 test("arm writes sanitized failure summary and rethrows unexpected GraphQL errors", async () => {
   const { core, outputs, summaries } = createFakeCore();
   const github = {
@@ -586,5 +610,274 @@ test("resolve-status.sh selects the first non-empty status in precedence order",
   assert.equal(
     runResolve({ ARM_STATUS: "armed", MERGE_STATUS: "merged" }),
     "status=armed",
+  );
+});
+
+test("dequeue posts idempotent sticky diagnostic when needs-human unblock comment is on a superseded SHA and never removes the label", async () => {
+  const dir = makeTemporaryDirectory("reconcile-stale-hold-");
+  const payloadFile = path.join(dir, "payload.json");
+  fs.writeFileSync(
+    payloadFile,
+    JSON.stringify({
+      pullRequest: {
+        labels: { nodes: [{ name: "needs-human" }] },
+      },
+    }),
+    "utf8",
+  );
+
+  const headSha = "a6fad6fc8d5d2a44a3a4c8b0f399021a2e8299ba";
+  const staleSha = "c1c26319b3e2";
+  const unblockComment = {
+    id: 101,
+    user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+    body: [
+      "<!-- automation-unblock-pull-request -->",
+      `<!-- automation-unblock-pull-request:v1 status=needs-human round=1 sha=${staleSha} -->`,
+      `### PR Unblock: needs-human (round 1/3) (\`${staleSha.slice(0, 7)}\`)`,
+    ].join("\n"),
+  };
+
+  const created = [];
+  const updated = [];
+  let removeLabelCalls = 0;
+  const comments = [unblockComment];
+  const github = {
+    async graphql() {
+      return { dequeuePullRequest: { mergeQueueEntry: { id: "MQE_stale" } } };
+    },
+    async paginate(fn) {
+      return (await fn()).data;
+    },
+    rest: {
+      issues: {
+        async listComments() {
+          return { data: [...comments] };
+        },
+        async createComment(args) {
+          created.push(args);
+          const next = {
+            id: 202,
+            user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+            body: args.body,
+          };
+          comments.push(next);
+          return { data: next };
+        },
+        async updateComment(args) {
+          updated.push(args);
+          return { data: { id: args.comment_id, body: args.body } };
+        },
+        async removeLabel() {
+          removeLabelCalls += 1;
+        },
+      },
+    },
+  };
+
+  const first = createFakeCore();
+  await reconcile.dequeue({
+    github,
+    context: {
+      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+    },
+    core: first.core,
+    env: {
+      PR_NUMBER: "22672",
+      HEAD_SHA: headSha,
+      AUTO_MERGE_REASON: "Human-hold label present on pull request",
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_22672" }),
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+
+  assert.equal(first.outputs["auto-merge-status"], "dequeued");
+  assert.equal(removeLabelCalls, 0);
+  assert.equal(created.length, 1);
+  assert.equal(updated.length, 0);
+  assert.match(created[0].body, /<!-- automation-merge-stale-hold -->/u);
+  assert.match(
+    created[0].body,
+    /<!-- automation-merge-stale-hold:v1 label=needs-human stale_sha=c1c26319b3e2 head_sha=a6fad6fc8d5d -->/u,
+  );
+  assert.match(created[0].body, /needs-human/u);
+  assert.match(created[0].body, /c1c2631/u);
+  assert.match(created[0].body, /a6fad6f/u);
+
+  const second = createFakeCore();
+  await reconcile.dequeue({
+    github,
+    context: {
+      repo: { owner: "melodic-software", repo: "claude-code-plugins" },
+    },
+    core: second.core,
+    env: {
+      PR_NUMBER: "22672",
+      HEAD_SHA: headSha,
+      AUTO_MERGE_REASON: "Human-hold label present on pull request",
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_22672" }),
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+
+  assert.equal(created.length, 1);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].comment_id, 202);
+  assert.equal(removeLabelCalls, 0);
+});
+
+test("dequeue posts no stale-SHA diagnostic for current-SHA needs-human, untrusted comments, or non-needs-human holds", async () => {
+  const headSha = "a6fad6fc8d5d2a44a3a4c8b0f399021a2e8299ba";
+  const cases = [
+    {
+      name: "current-SHA needs-human",
+      labels: ["needs-human"],
+      comments: [
+        {
+          id: 1,
+          user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+          body: "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=needs-human round=1 sha=a6fad6fc8d5d -->",
+        },
+      ],
+    },
+    {
+      name: "untrusted user forged marker",
+      labels: ["needs-human"],
+      comments: [
+        {
+          id: 2,
+          user: { login: "outside-actor", type: "User" },
+          body: "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=needs-human round=1 sha=c1c26319b3e2 -->",
+        },
+      ],
+    },
+    {
+      name: "do-not-merge without needs-human",
+      labels: ["do-not-merge"],
+      comments: [
+        {
+          id: 3,
+          user: { login: "melodic-automation-lanes[bot]", type: "Bot" },
+          body: "<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 status=needs-human round=1 sha=c1c26319b3e2 -->",
+        },
+      ],
+    },
+    {
+      name: "human-applied needs-human with no unblock comment",
+      labels: ["needs-human"],
+      comments: [],
+    },
+  ];
+
+  for (const item of cases) {
+    const dir = makeTemporaryDirectory("reconcile-no-stale-");
+    const payloadFile = path.join(dir, "payload.json");
+    fs.writeFileSync(
+      payloadFile,
+      JSON.stringify({
+        pullRequest: {
+          labels: { nodes: item.labels.map((name) => ({ name })) },
+        },
+      }),
+      "utf8",
+    );
+    let commentWrites = 0;
+    const { core, outputs } = createFakeCore();
+    await reconcile.dequeue({
+      github: {
+        async graphql() {
+          return { dequeuePullRequest: { mergeQueueEntry: { id: "MQE_1" } } };
+        },
+        async paginate(fn) {
+          return (await fn()).data;
+        },
+        rest: {
+          issues: {
+            async listComments() {
+              return { data: item.comments };
+            },
+            async createComment() {
+              commentWrites += 1;
+            },
+            async updateComment() {
+              commentWrites += 1;
+            },
+          },
+        },
+      },
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      core,
+      env: {
+        PR_NUMBER: "42",
+        HEAD_SHA: headSha,
+        AUTO_MERGE_REASON: "Human-hold label present on pull request",
+        MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_42" }),
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+    assert.equal(outputs["auto-merge-status"], "dequeued", item.name);
+    assert.equal(commentWrites, 0, item.name);
+  }
+});
+
+test("dequeue keeps auto-merge-status dequeued when stale-hold comment upsert fails", async () => {
+  const dir = makeTemporaryDirectory("reconcile-stale-warn-");
+  const payloadFile = path.join(dir, "payload.json");
+  fs.writeFileSync(
+    payloadFile,
+    JSON.stringify({
+      pullRequest: { labels: { nodes: [{ name: "needs-human" }] } },
+    }),
+    "utf8",
+  );
+  const warnings = [];
+  const { core, outputs } = createFakeCore();
+  core.warning = (msg) => warnings.push(msg);
+
+  await reconcile.dequeue({
+    github: {
+      async graphql() {
+        return { dequeuePullRequest: { mergeQueueEntry: { id: "MQE_warn" } } };
+      },
+      async paginate() {
+        throw new Error("API 500");
+      },
+      rest: {
+        issues: {
+          async listComments() {
+            throw new Error("API 500");
+          },
+        },
+      },
+    },
+    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    core,
+    env: {
+      PR_NUMBER: "55",
+      HEAD_SHA: "a6fad6fc8d5d2a44a3a4c8b0f399021a2e8299ba",
+      AUTO_MERGE_REASON: "Human-hold label present on pull request",
+      MUTATION_INPUT: JSON.stringify({ pullRequestId: "PR_55" }),
+      PAYLOAD_FILE: payloadFile,
+    },
+  });
+
+  assert.equal(outputs["auto-merge-status"], "dequeued");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /API 500/u);
+});
+
+test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE", () => {
+  const action = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
+  const dequeueStep = action.slice(
+    action.indexOf("- name: Dequeue PR from merge queue"),
+    action.indexOf("- name: Disarm native squash auto-merge"),
+  );
+  assert.match(
+    dequeueStep,
+    /PAYLOAD_FILE:\s*\$\{\{\s*runner\.temp\s*\}\}\/auto-merge-payload\.json/u,
+  );
+  assert.match(
+    dequeueStep,
+    /\.dequeue\(\{\s*github,\s*context,\s*core,\s*env:\s*process\.env\s*\}\)/u,
   );
 });

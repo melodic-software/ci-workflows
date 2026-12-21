@@ -1,11 +1,20 @@
 export {
+  extractGeneratedBannerSource,
+  type VerifyBannerOnlyCopyPairParams,
+  verifyBannerOnlyCopyContent,
+  verifyBannerOnlyCopyPair,
+} from "./diff-banner.ts";
+export {
   type CombinedDiffFile,
   classifyDiffFile,
   combineDiffNumstat,
+  type DeduplicatePatchCopiesOptions,
   type DiffFileCategory,
   type DiffFileClassification,
   type DiffFileInput,
   type DiffRiskTier,
+  deduplicateIdenticalPatchCopies,
+  deduplicateSyncedPluginCopies,
   selectPathsForPatchFetch,
   TIER2_MAX_FILES_FOR_FETCH,
 } from "./diff-classify.ts";
