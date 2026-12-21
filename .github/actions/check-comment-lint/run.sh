@@ -42,6 +42,13 @@ if [[ $scope == diff ]]; then
     echo "::notice::check-comment-lint: no pull request head and base on a ${GITHUB_EVENT_NAME:-local} event; there is no change to lint."
     exit 0
   fi
+  if [[ $BASE_REF == refs/heads/* ]]; then
+    raw_base_ref="$BASE_REF"
+    BASE_REF="${BASE_REF#refs/heads/}"
+    [[ -n $BASE_REF ]] || fail "base-ref '$raw_base_ref' is not a branch name"
+  elif [[ $BASE_REF == refs/* ]]; then
+    fail "base-ref '$BASE_REF' is not a branch name"
+  fi
   [[ $HEAD_SHA =~ ^[0-9a-f]{40}$ ]] || fail "head-sha '$HEAD_SHA' is not a full commit SHA"
   git check-ref-format "refs/heads/$BASE_REF" || fail "base-ref '$BASE_REF' is not a branch name"
 fi

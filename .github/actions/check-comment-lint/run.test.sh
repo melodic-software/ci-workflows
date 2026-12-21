@@ -135,6 +135,19 @@ HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=report STUB_STATUS=0 run
 [[ $rc -eq 0 ]] || fail "report: exit $rc, want 0 ($(<"$tmp/out"))"
 grep -q '^lint ' "$LOG" || fail "report: the lint did not run"
 
+HEAD_SHA="$head_sha" BASE_REF=refs/heads/main GITHUB_EVENT_NAME=merge_group STUB_LEVEL=report STUB_STATUS=0 run
+[[ $rc -eq 0 ]] || fail "merge_group refs/heads/main: exit $rc, want 0 ($(<"$tmp/out"))"
+grep -q '^level '"$head_sha"' origin/main$' "$LOG" || fail "merge_group refs/heads/main: wrong level args ($(<"$LOG"))"
+grep -q '^lint '"$head_sha"' origin/main ' "$LOG" || fail "merge_group refs/heads/main: wrong lint args ($(<"$LOG"))"
+
+HEAD_SHA="$head_sha" BASE_REF=refs/tags/v1 run
+[[ $rc -eq 1 ]] || fail "non-branch refs/tags/v1: exit $rc, want 1"
+grep -qF "base-ref 'refs/tags/v1' is not a branch name" "$tmp/out" || fail "non-branch refs/tags/v1: not named"
+
+HEAD_SHA="$head_sha" BASE_REF=refs/heads/ run
+[[ $rc -eq 1 ]] || fail "empty refs/heads/: exit $rc, want 1"
+grep -qF "base-ref 'refs/heads/' is not a branch name" "$tmp/out" || fail "empty refs/heads/: not named"
+
 HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=loud run
 [[ $rc -eq 1 ]] || fail "an unknown level: exit $rc, want 1"
 grep -qF "printed 'loud', not off, report or block" "$tmp/out" || fail "an unknown level: not named"

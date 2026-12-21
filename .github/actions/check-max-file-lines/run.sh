@@ -3,9 +3,33 @@ set -euo pipefail
 
 subcommand="${1:-check}"
 
+normalize_base_ref() {
+  local raw="${1:-}"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ -z "$raw" ]]; then
+    printf ''
+    return 0
+  fi
+  if [[ "$raw" == refs/heads/* ]]; then
+    local stripped="${raw#refs/heads/}"
+    if [[ -z "$stripped" ]]; then
+      echo "check-max-file-lines: base-ref '$raw' is not a branch; pass a branch name or refs/heads/<branch>" >&2
+      return 1
+    fi
+    printf '%s' "$stripped"
+    return 0
+  fi
+  if [[ "$raw" == refs/* ]]; then
+    echo "check-max-file-lines: base-ref '$raw' is not a branch; pass a branch name or refs/heads/<branch>" >&2
+    return 1
+  fi
+  printf '%s' "$raw"
+}
+
 case "$subcommand" in
   fetch)
-    base_ref="${BASE_REF:-}"
+    base_ref="$(normalize_base_ref "${BASE_REF:-}")"
     if [[ -z "$base_ref" ]]; then
       exit 0
     fi
@@ -82,13 +106,14 @@ case "$subcommand" in
       exit 1
     fi
     mode="${MODE:-auto}"
+    base_ref="$(normalize_base_ref "${BASE_REF:-}")"
     has_base_ref=false
-    if [[ -n "${BASE_REF:-}" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${BASE_REF}" >/dev/null; then
+    if [[ -n "$base_ref" ]] && git rev-parse --verify --quiet "refs/remotes/origin/${base_ref}" >/dev/null; then
       has_base_ref=true
     fi
     case "$mode" in
       auto)
-        if [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${BASE_REF}:.github/max-file-lines.json" 2>/dev/null; then
+        if [[ "$has_base_ref" == "true" ]] && git cat-file -e "refs/remotes/origin/${base_ref}:.github/max-file-lines.json" 2>/dev/null; then
           effective_mode="enforcing"
         elif [[ -f ".github/max-file-lines.json" ]]; then
           effective_mode="enforcing"
@@ -109,7 +134,7 @@ case "$subcommand" in
       args+=(--repo "$REPO")
     fi
     if [[ "$has_base_ref" == "true" ]]; then
-      args+=(--base-ref "origin/${BASE_REF}")
+      args+=(--base-ref "origin/${base_ref}")
     fi
     if [[ "${STRICT_RATCHET:-false}" == "true" ]]; then
       args+=(--strict-ratchet)

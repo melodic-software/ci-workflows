@@ -133,7 +133,7 @@ test("the workflow delegates caller zizmor config resolution to the resolve-zizm
   assert.equal(step.uses, "$/.github/actions/resolve-zizmor-config");
   assert.equal(
     step.with["base-sha"],
-    `\${{ github.event.pull_request.base.sha }}`,
+    `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}`,
   );
   assert.equal(step.with.repository, `\${{ github.repository }}`);
   assert.equal(step.with.token, `\${{ github.token }}`);

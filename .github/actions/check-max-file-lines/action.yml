@@ -18,9 +18,12 @@ inputs:
     required: false
     default: auto
   base-ref:
-    description: PR base branch ref used for shrinking-ratchet monotonicity checks; empty skips base comparison.
+    description: >-
+      Base branch (branch name or `refs/heads/<branch>`, defaulting to the pull
+      request or merge group base) used for shrinking-ratchet monotonicity
+      checks; empty skips base comparison.
     required: false
-    default: ${{ github.base_ref }}
+    default: ${{ github.base_ref || github.event.merge_group.base_ref }}
   strict-ratchet:
     description: Fail when a ratcheted file shrinks without lowering its recorded ceiling (`true` or `false`).
     required: false

@@ -10,11 +10,45 @@ import {
 import {
   buildPrEvaluationContext,
   isExplicitTrue,
+  type ParsedEvalContext,
   READY_MERGE_STATE_STATUSES,
   toMergeMethod,
 } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
+
+interface IneligibleMutationSignals {
+  readonly parsed: ParsedEvalContext;
+  readonly holdPresent: boolean;
+  readonly verifyHold: boolean;
+  readonly failingCheckCount: number;
+  readonly missingCleanVerdict: boolean;
+}
+
+function hasExplicitDequeueReason(signals: IneligibleMutationSignals): boolean {
+  if (signals.parsed.headBindingFailed) return false;
+  return (
+    signals.holdPresent ||
+    signals.verifyHold ||
+    signals.failingCheckCount > 0 ||
+    signals.parsed.snapshot.mergeable === "CONFLICTING" ||
+    signals.parsed.snapshot.reviewDecision === "CHANGES_REQUESTED" ||
+    signals.parsed.snapshot.unresolvedThreads.length > 0
+  );
+}
+
+function hasExplicitDisarmReason(signals: IneligibleMutationSignals): boolean {
+  return (
+    signals.holdPresent ||
+    signals.verifyHold ||
+    signals.parsed.hasStructuralBlock ||
+    signals.parsed.snapshot.unresolvedThreads.length > 0 ||
+    signals.failingCheckCount > 0 ||
+    signals.missingCleanVerdict ||
+    signals.parsed.snapshot.mergeable === "CONFLICTING" ||
+    signals.parsed.snapshot.reviewDecision === "CHANGES_REQUESTED"
+  );
+}
 
 export function handleEvaluateAutoMerge(
   ctx: CommandExecutionContext,
@@ -50,6 +84,15 @@ export function handleEvaluateAutoMerge(
   const holdPresent = hasHumanHoldLabel(parsed.labels);
   const canMutate =
     parsed.snapshot.state === "OPEN" && parsed.pullRequestId !== "";
+  const signals: IneligibleMutationSignals = {
+    parsed,
+    holdPresent,
+    verifyHold,
+    failingCheckCount: eligibility.failingCheckNames.length,
+    missingCleanVerdict: requireCleanVerdict && !cleanVerdictOnHeadSha,
+  };
+  const allowDequeue =
+    canMutate && parsed.inMergeQueue && hasExplicitDequeueReason(signals);
 
   let status = "blocked";
   let shouldEnable = false;
@@ -59,13 +102,18 @@ export function handleEvaluateAutoMerge(
   let shouldMerge = false;
 
   if (!mergeEnabled) {
-    shouldDequeue = canMutate && parsed.inMergeQueue;
-    shouldDisable = canMutate && parsed.autoMergeEnabledOnPr;
+    shouldDequeue = allowDequeue;
+    shouldDisable =
+      canMutate &&
+      parsed.autoMergeEnabledOnPr &&
+      (!parsed.inMergeQueue || shouldDequeue);
     status = shouldDequeue
       ? "dequeue"
       : shouldDisable
         ? "disarm"
-        : "skipped-disabled";
+        : parsed.inMergeQueue
+          ? "already-queued"
+          : "skipped-disabled";
   } else if (isEligible) {
     if (parsed.inMergeQueue) {
       status = "already-queued";
@@ -87,25 +135,21 @@ export function handleEvaluateAutoMerge(
       shouldEnable = true;
     }
   } else {
-    shouldDequeue = canMutate && parsed.inMergeQueue;
+    shouldDequeue = allowDequeue;
     shouldDisable =
       canMutate &&
       parsed.autoMergeEnabledOnPr &&
-      (holdPresent ||
-        verifyHold ||
-        parsed.hasStructuralBlock ||
-        parsed.snapshot.unresolvedThreads.length > 0 ||
-        eligibility.failingCheckNames.length > 0 ||
-        (requireCleanVerdict && !cleanVerdictOnHeadSha) ||
-        parsed.snapshot.mergeable === "CONFLICTING" ||
-        parsed.snapshot.reviewDecision === "CHANGES_REQUESTED");
+      (!parsed.inMergeQueue || shouldDequeue) &&
+      hasExplicitDisarmReason(signals);
     status = shouldDequeue
       ? "dequeue"
       : shouldDisable
         ? "disarm"
-        : holdPresent
-          ? "held"
-          : "blocked";
+        : parsed.inMergeQueue
+          ? "already-queued"
+          : holdPresent
+            ? "held"
+            : "blocked";
   }
 
   const reason = !mergeEnabled

@@ -9,6 +9,7 @@ import { runStaticAnalysisBatch, runStaticAnalysisCheck } from "./run.mjs";
 import {
   createRepoSnapshot,
   resolveDiffBaseRef,
+  resolveGitBaseRef,
 } from "./tools/git-snapshots.mjs";
 import { knipConfigChange } from "./tools/knip.mjs";
 
@@ -287,6 +288,45 @@ test("knipConfigChange continues to validate against moving refs/remotes/origin/
     const snapshot = createRepoSnapshot(dir, "main");
     assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");
     assert.match(knipConfigChange(dir, snapshot) ?? "", /knip\.json/u);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("merge_group refs/heads/main base-ref normalizes to origin/main in detached checkouts and probe-tools.sh", () => {
+  const { dir, m0 } = createDivergedRepo();
+  const output = path.join(dir, "probe-output");
+  try {
+    git(dir, ["checkout", "-q", "--detach", "HEAD"]);
+    git(dir, ["branch", "-D", "main"]);
+    assert.equal(
+      resolveGitBaseRef(dir, "refs/heads/main"),
+      "refs/remotes/origin/main",
+    );
+    const snapshot = createRepoSnapshot(dir, "refs/heads/main");
+    assert.equal(snapshot.baseRef, "main");
+    assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");
+    assert.equal(snapshot.diffBaseRef, m0);
+
+    fs.writeFileSync(output, "", "utf8");
+    const probeScript = path.join(
+      path.dirname(new URL(import.meta.url).pathname),
+      "probe-tools.sh",
+    );
+    execFileSync("bash", [probeScript], {
+      cwd: dir,
+      env: {
+        ...gitEnv(),
+        GITHUB_OUTPUT: output,
+        TOOLS_LIST: "biome",
+        BASE_REF: "refs/heads/main",
+        OPT_DEFAULT_BASE_REF: "refs/heads/main",
+        OPTIONS_JSON: "{}",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    const probeOut = fs.readFileSync(output, "utf8");
+    assert.match(probeOut, /^base-ref=main$/mu);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

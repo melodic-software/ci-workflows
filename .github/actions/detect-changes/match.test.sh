@@ -177,6 +177,28 @@ printf '%s\n' 'docs/a.md' 'lib/a.cs' 'pkg/a.py' 'cmd/a.go' 'app/a.rs' >"$files_m
 run_case 0 pull_request false "$files_many" "$many_groups"
 expect_results '{"g0":"true","g1":"false","g2":"true","g3":"false","g4":"true","g5":"true","g6":"false","g7":"true"}'
 
+echo 'case: merge_group docs-only diff skips non-matching code groups'
+run_case 0 merge_group false "$files_markdown" "$two_groups"
+expect_results '{"markdown":"true","powershell":"false"}'
+if ! grep -qF -- 'skipped=,powershell,' "$output_file"; then
+  echo "FAIL: expected skipped=,powershell, for merge_group docs-only diff, got:"
+  cat "$output_file"
+  failures=$((failures + 1))
+fi
+
+echo 'case: merge_group mixed diff matches relevant groups independently'
+run_case 0 merge_group false "$files_mixed" "$two_groups"
+expect_results '{"markdown":"true","powershell":"true"}'
+
+echo 'case: merge_group failed file listing fails open to relevant everywhere'
+run_case 0 merge_group true '' "$two_groups"
+expect_results '{"markdown":"true","powershell":"true"}'
+expect_log 'Changed-file listing unavailable'
+
+echo 'case: merge_group missing file-listing path fails open to relevant everywhere'
+run_case 0 merge_group false "$temporary_directory/does-not-exist.txt" "$two_groups"
+expect_results '{"markdown":"true","powershell":"true"}'
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."
   exit 1

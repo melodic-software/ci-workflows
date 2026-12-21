@@ -86,8 +86,8 @@ emit_all_relevant() {
   emit_results
 }
 
-if [[ "$event_name" != pull_request ]]; then
-  echo "Not a pull_request event; every filter group is relevant."
+if [[ "$event_name" != pull_request && "$event_name" != merge_group ]]; then
+  echo "Not a pull_request or merge_group event; every filter group is relevant."
   emit_all_relevant
   exit 0
 fi
