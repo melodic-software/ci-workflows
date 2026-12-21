@@ -46,6 +46,7 @@ jobs:
     name: Silent-Revert Canary
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     env:
       API_BUDGET_TOKEN: github-token
     steps:

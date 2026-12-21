@@ -38,6 +38,7 @@ jobs:
     if: ${{ inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       actions: read
     outputs:
@@ -70,6 +71,7 @@ jobs:
     if: ${{ needs.download-dead-links.outputs.found == 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       issues: write
     concurrency:

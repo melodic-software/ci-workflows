@@ -45,6 +45,7 @@ jobs:
     name: Zizmor
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
     steps:

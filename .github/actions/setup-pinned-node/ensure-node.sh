@@ -54,8 +54,23 @@ if current=$(command -v node 2>/dev/null) && [[ $current != */mise/shims/node ]]
 fi
 
 declare -a candidate_dirs=()
-if [[ -n ${RUNNER_TOOL_CACHE:-} && -n $pinned && -f "$RUNNER_TOOL_CACHE/node/$pinned/x64.complete" ]]; then
-  candidate_dirs+=("$RUNNER_TOOL_CACHE/node/$pinned/x64/bin")
+node_arch=""
+case "${RUNNER_ARCH:-}" in
+  X64) node_arch=x64 ;;
+  ARM64) node_arch=arm64 ;;
+  "")
+    if command -v uname >/dev/null 2>&1; then
+      case "$(uname -m 2>/dev/null || true)" in
+        x86_64 | amd64) node_arch=x64 ;;
+        aarch64 | arm64) node_arch=arm64 ;;
+        *) ;;
+      esac
+    fi
+    ;;
+  *) ;;
+esac
+if [[ -n ${RUNNER_TOOL_CACHE:-} && -n $pinned && -n $node_arch && -f "$RUNNER_TOOL_CACHE/node/$pinned/$node_arch.complete" ]]; then
+  candidate_dirs+=("$RUNNER_TOOL_CACHE/node/$pinned/$node_arch/bin")
 fi
 
 declare -a mise_bases=()

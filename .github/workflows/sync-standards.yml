@@ -64,6 +64,7 @@ jobs:
     name: Build Sync Matrix
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
     outputs:
@@ -78,7 +79,6 @@ jobs:
           repository: melodic-software/standards
           ref: ${{ inputs.standards-ref }}
           persist-credentials: false
-
       - name: Detect the engine flavor
         id: engine
         run: |
@@ -95,7 +95,6 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix distribution --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
-
       - name: Resolve standards commit
         id: resolve
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -126,6 +125,7 @@ jobs:
       deployment: false
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
     outputs:
@@ -170,6 +170,7 @@ jobs:
       deployment: false
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
     strategy:

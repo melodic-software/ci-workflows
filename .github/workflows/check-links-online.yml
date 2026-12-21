@@ -57,6 +57,7 @@ jobs:
     name: Check Links
     runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
+    cache-mode: none
     permissions:
       contents: read
     outputs:

@@ -1,12 +1,13 @@
 name: PR Require Checks
 
 on:
-  push:
-    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened]
   merge_group:
     types: [checks_requested]
+  schedule:
+    - cron: '23 8 * * *'
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -20,6 +21,7 @@ jobs:
     name: Detect Changes
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       contents: read
       pull-requests: read
@@ -182,6 +184,7 @@ jobs:
     if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
       pull-requests: read
@@ -235,6 +238,7 @@ jobs:
     needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go, pr-audit-workflows]
     runs-on: ubuntu-slim
     timeout-minutes: 12
+    cache-mode: none
     permissions:
       contents: read
     steps:

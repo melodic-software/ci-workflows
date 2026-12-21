@@ -34,6 +34,7 @@ jobs:
     name: Scan
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     env:
       OSV_VERSION: 2.8.0
       OSV_ASSET: osv-scanner_linux_amd64

@@ -31,6 +31,7 @@ jobs:
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
       issues: write

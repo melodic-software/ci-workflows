@@ -38,7 +38,7 @@ jobs:
     cache-mode: none
     uses: $/.github/workflows/verify-trigger.yml
     with:
-      runner: ubuntu-24.04
+      runner: ubuntu-slim
 
   resolve-dispatch-head:
     name: Resolve Dispatch Head
@@ -98,7 +98,7 @@ jobs:
     uses: $/.github/workflows/review-pull-request.yml
     with:
       agent-runner: ubuntu-24.04
-      control-runner: ubuntu-24.04
+      control-runner: ubuntu-slim
       pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}
       head-sha: ${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}
       options-json: ${{ format('{{"stage":"{0}","role":"reviews","config-path":"automation.json","broker-url":"{1}","broker-audience":"{2}"}}', inputs.stage || 'all', vars.LANES_BROKER_URL, vars.LANES_BROKER_AUDIENCE) }}

@@ -80,6 +80,69 @@ const mergeGroupContext = {
   },
 };
 
+test("pr-require-checks.yml drops redundant push on main and keeps pull_request, merge_group, schedule, and workflow_dispatch", () => {
+  const parsed = parseWorkflow(ciWorkflow);
+  assert.equal(parsed.on?.push, undefined);
+  assert.ok(parsed.on?.pull_request);
+  assert.ok(parsed.on?.merge_group);
+  assert.ok(
+    Array.isArray(parsed.on?.schedule) && parsed.on.schedule.length > 0,
+  );
+  assert.ok("workflow_dispatch" in (parsed.on ?? {}));
+  for (const jobId of ["detect-changes", "check-managed-files", "ci-status"]) {
+    assert.equal(
+      parsed.jobs?.[jobId]?.["cache-mode"],
+      "none",
+      `pr-require-checks.yml#${jobId} must set cache-mode: none`,
+    );
+  }
+});
+
+test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
+  const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
+  const expectedRead = new Set([
+    "_pr-test-contracts.yml#test-contracts",
+    "pr-run-checks-go.yml#govulncheck",
+    "run-checks.yml#run-repo-code-checks",
+  ]);
+  const expectedWrite = new Set([
+    "pr-run-checks-go.yml#check-linux",
+    "pr-run-checks-go.yml#check-windows",
+    "run-checks.yml#run-checks",
+  ]);
+  for (const file of fs
+    .readdirSync(workflowsDir)
+    .filter((entry) => entry.endsWith(".yml"))
+    .sort()) {
+    const doc = parseWorkflow(
+      fs.readFileSync(path.join(workflowsDir, file), "utf8"),
+    );
+    for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
+      if (job.uses) continue;
+      const key = `${file}#${jobId}`;
+      if (expectedWrite.has(key)) {
+        assert.equal(
+          job["cache-mode"],
+          undefined,
+          `${key} writes shared tool cache`,
+        );
+      } else if (expectedRead.has(key)) {
+        assert.equal(
+          job["cache-mode"],
+          "read",
+          `${key} must set cache-mode: read`,
+        );
+      } else {
+        assert.equal(
+          job["cache-mode"],
+          "none",
+          `${key} must set cache-mode: none`,
+        );
+      }
+    }
+  }
+});
+
 test("pr-require-checks.yml runs on merge_group checks_requested only", () => {
   assert.match(
     ciWorkflow,
@@ -194,6 +257,11 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
     "$/.github/workflows/verify-trigger.yml",
   );
+  assert.equal(
+    reviewWorkflow.jobs?.["verify-trigger"]?.with?.runner,
+    "ubuntu-slim",
+  );
+  assert.equal(reviewJob.with?.["control-runner"], "ubuntu-slim");
   assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
   assert.equal(reviewWorkflow.on?.pull_request_target, undefined);
   assert.equal(

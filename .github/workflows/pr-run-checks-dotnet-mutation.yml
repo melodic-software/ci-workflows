@@ -42,6 +42,7 @@ jobs:
     name: Run .NET Mutation Tests
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
+    cache-mode: none
     permissions:
       contents: read
     steps:
