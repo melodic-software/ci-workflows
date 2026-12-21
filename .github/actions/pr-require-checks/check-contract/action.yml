@@ -2,7 +2,8 @@ name: Check Contract
 description: >-
   One step carrying the whole pull-request contract: Conventional Commits title,
   do-not-merge label, issue linkage, and an opt-in hold label. The title and
-  label checks gate; the
+  label checks gate (and on `merge_group`, evaluate every queued pull request at
+  or ahead of the queued PR in one GraphQL request); the
   linkage check is advisory by default (a marker comment plus a label) so a body
   edit never re-runs the file-lint lanes.
 

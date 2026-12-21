@@ -170,9 +170,9 @@ pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
 pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$PR_NUMBER")
 # 100 queue entries of 100 labels stays far inside GraphQL's 500,000-node limit per call:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
-if [[ "$ENFORCE_HOLD_LABEL" == true && "${EVENT_NAME:-}" == merge_group ]]; then
+if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {
@@ -240,68 +240,87 @@ else
 fi
 
 title_result=pass
-if [[ ! "$pr_title" =~ $title_regex ]]; then
-  title_result=fail
-  echo "::error::check-contract: the PR title does not follow Conventional Commits: \"$(escape_annotation "$pr_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
-fi
-
 do_not_merge_result=pass
-if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
-  do_not_merge_result=fail
-  echo "::error::check-contract: this PR carries the '${DO_NOT_MERGE_LABEL}' label; remove it to merge."
-fi
 
-# A merge group also merges every pull request ahead of it, so its hold is read for each of them:
+# A merge group also merges every pull request ahead of it, so title, do-not-merge, and hold are read for each of them:
 # https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
-if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
-  if [[ "${EVENT_NAME:-}" != merge_group ]]; then
-    hold_result=pass
-    if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
-      hold_result=fail
-      echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
-    fi
-  else
-    hold_verdict="$(jq -r --argjson number "$PR_NUMBER" --arg label "$HOLD_LABEL" '
-      .data.repository.mergeQueue.entries
-      | select(type == "object" and (.totalCount | type) == "number" and (.nodes | type) == "array"
-          and .totalCount == (.nodes | length)
-          and all(.nodes[]; (.position | type) == "number" and (.pullRequest | type) == "object"
-            and (.pullRequest.number | type) == "number"
-            and (.pullRequest.labels.totalCount | type) == "number" and (.pullRequest.labels.nodes | type) == "array"
-            and .pullRequest.labels.totalCount == (.pullRequest.labels.nodes | length)
-            and all(.pullRequest.labels.nodes[]; (.name | type) == "string")))
-      | .nodes as $entries
-      | [$entries[] | select(.pullRequest.number == $number)]
-      | select(length == 1)
-      | .[0].position as $own
-      | [$entries[] | select(.position <= $own and any(.pullRequest.labels.nodes[]; .name == $label)) | .pullRequest.number] | sort
-      | if length == 0 then "clear" else "held \(map(tostring) | join(" "))" end
-    ' <"$pr_response" 2>/dev/null || true)"
-    case "$hold_verdict" in
-      clear) hold_result=pass ;;
-      held\ *)
-        hold_result=fail
-        read -ra held_numbers <<<"${hold_verdict#held }"
-        for held_number in "${held_numbers[@]}"; do
-          echo "::error::check-contract: queued pull request #${held_number} carries the '$(escape_annotation "$HOLD_LABEL")' hold label and is in this merge group; a person removes it to release the hold."
-        done
-        ;;
-      *) hold_unreadable "the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)" ;;
-    esac
-  fi
-fi
-
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
+  queue_entries_json="$scratch/queue-entries.json"
+  if ! jq -e --argjson number "$PR_NUMBER" '
+    .data.repository.mergeQueue.entries
+    | select(type == "object" and (.totalCount | type) == "number" and (.nodes | type) == "array"
+        and .totalCount == (.nodes | length)
+        and all(.nodes[]; (.position | type) == "number" and (.position | floor == .) and .position >= 1
+          and (.pullRequest | type) == "object"
+          and (.pullRequest.number | type) == "number" and (.pullRequest.number | floor == .) and .pullRequest.number >= 1
+          and (.pullRequest.title | type) == "string"
+          and (.pullRequest.labels.totalCount | type) == "number" and (.pullRequest.labels.nodes | type) == "array"
+          and .pullRequest.labels.totalCount == (.pullRequest.labels.nodes | length)
+          and all(.pullRequest.labels.nodes[]; (.name | type) == "string")))
+    | .nodes as $entries
+    | [$entries[] | select(.pullRequest.number == $number)]
+    | select(length == 1)
+    | .[0].position as $own
+    | [$entries[] | select(.position <= $own)
+        | {position, number: .pullRequest.number, title: .pullRequest.title, labels: [.pullRequest.labels.nodes[].name]}]
+    | sort_by(.position, .number)
+  ' <"$pr_response" >"$queue_entries_json" 2>/dev/null; then
+    title_result=fail
+    do_not_merge_result=fail
+    echo "::error::check-contract: merge-queue-unreadable: cannot verify titles or '$(escape_annotation "$DO_NOT_MERGE_LABEL")' across the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries, titles, or labels incomplete); failing closed."
+    hold_unreadable "the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
+  else
+    while IFS= read -r -d '' entry_pos && IFS= read -r -d '' entry_number && IFS= read -r -d '' entry_title; do
+      if [[ ! "$entry_title" =~ $title_regex ]]; then
+        title_result=fail
+        echo "::error::check-contract: queued pull request #${entry_number} (position ${entry_pos}) title does not follow Conventional Commits: \"$(escape_annotation "$entry_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
+      fi
+    done < <(jq -j '.[] | "\(.position)\u0000\(.number)\u0000\(.title)\u0000"' <"$queue_entries_json")
+
+    while IFS=$'\t' read -r dnm_pos dnm_number; do
+      [[ -n "$dnm_number" ]] || continue
+      do_not_merge_result=fail
+      echo "::error::check-contract: queued pull request #${dnm_number} (position ${dnm_pos}) carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label and is in this merge group; remove it to merge."
+    done < <(jq -r --arg label "$DO_NOT_MERGE_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
+
+    if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
+      hold_result=pass
+      while IFS=$'\t' read -r held_pos held_number; do
+        [[ -n "$held_number" ]] || continue
+        hold_result=fail
+        echo "::error::check-contract: queued pull request #${held_number} carries the '$(escape_annotation "$HOLD_LABEL")' hold label and is in this merge group; a person removes it to release the hold. (position ${held_pos})"
+      done < <(jq -r --arg label "$HOLD_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
+    fi
+  fi
+
   emit_results "$title_result" "$do_not_merge_result" skipped "$hold_result"
   if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]]; then
     echo "::error::check-contract: queued pull request #${PR_NUMBER} fails the contract; the merge queue removes it. Fix it and re-queue to merge."
     exit 1
   fi
-  echo "check-contract: queued pull request #${PR_NUMBER} passes the title and '${DO_NOT_MERGE_LABEL}' checks."
+  echo "check-contract: queued pull request #${PR_NUMBER} and all pull requests ahead of it in this merge group pass the title and '${DO_NOT_MERGE_LABEL}' checks."
   if [[ "$hold_result" == pass ]]; then
     echo "check-contract: no pull request in this merge group carries the '${HOLD_LABEL}' hold label."
   fi
   exit 0
+fi
+
+if [[ ! "$pr_title" =~ $title_regex ]]; then
+  title_result=fail
+  echo "::error::check-contract: the PR title does not follow Conventional Commits: \"$(escape_annotation "$pr_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
+fi
+
+if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
+  do_not_merge_result=fail
+  echo "::error::check-contract: this PR carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label; remove it to merge."
+fi
+
+if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
+  hold_result=pass
+  if grep -qxF -- "$HOLD_LABEL" "$scratch/labels.txt"; then
+    hold_result=fail
+    echo "::error::check-contract: this PR carries the '$(escape_annotation "$HOLD_LABEL")' hold label; a person removes it to release the hold."
+  fi
 fi
 
 extract_template_sections() {
