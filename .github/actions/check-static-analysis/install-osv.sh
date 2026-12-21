@@ -14,22 +14,32 @@ if [[ ! -f "$pin_file" ]]; then
   exit 2
 fi
 
-if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
-  echo "check-osv-scanner: preinstalled osv-scanner not found and verified download requires Linux x86_64." >&2
+arch="$(uname -m)"
+if [[ "$(uname -s)" != Linux || ("$arch" != x86_64 && "$arch" != aarch64 && "$arch" != arm64) ]]; then
+  echo "check-osv-scanner: preinstalled osv-scanner not found and verified download requires Linux x86_64 or arm64." >&2
   exit 2
 fi
 
 osv_version="$(jq -er '.version' "$pin_file")"
-osv_asset="$(jq -er '.binary.asset' "$pin_file")"
-osv_sha256="$(jq -er '.binary.sha256' "$pin_file")"
+if [[ "$arch" == aarch64 || "$arch" == arm64 ]]; then
+  osv_asset="$(jq -er '.binaryArm64.asset' "$pin_file")"
+  osv_sha256="$(jq -er '.binaryArm64.sha256' "$pin_file")"
+  verifier_repo="$(jq -er '.verifierArm64.repository' "$pin_file")"
+  verifier_version="$(jq -er '.verifierArm64.version' "$pin_file")"
+  verifier_asset="$(jq -er '.verifierArm64.asset' "$pin_file")"
+  verifier_sha256="$(jq -er '.verifierArm64.sha256' "$pin_file")"
+else
+  osv_asset="$(jq -er '.binary.asset' "$pin_file")"
+  osv_sha256="$(jq -er '.binary.sha256' "$pin_file")"
+  verifier_repo="$(jq -er '.verifier.repository' "$pin_file")"
+  verifier_version="$(jq -er '.verifier.version' "$pin_file")"
+  verifier_asset="$(jq -er '.verifier.asset' "$pin_file")"
+  verifier_sha256="$(jq -er '.verifier.sha256' "$pin_file")"
+fi
 prov_asset="$(jq -er '.provenance.asset' "$pin_file")"
 prov_sha256="$(jq -er '.provenance.sha256' "$pin_file")"
 prov_source_uri="$(jq -er '.provenance.sourceUri' "$pin_file")"
 prov_source_tag="$(jq -er '.provenance.sourceTag' "$pin_file")"
-verifier_repo="$(jq -er '.verifier.repository' "$pin_file")"
-verifier_version="$(jq -er '.verifier.version' "$pin_file")"
-verifier_asset="$(jq -er '.verifier.asset' "$pin_file")"
-verifier_sha256="$(jq -er '.verifier.sha256' "$pin_file")"
 
 for hash in "$osv_sha256" "$prov_sha256" "$verifier_sha256"; do
   if [[ ! "$hash" =~ ^[0-9a-f]{64}$ ]]; then

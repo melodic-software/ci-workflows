@@ -22,8 +22,16 @@ ext_root="${GH_EXTENSIONS_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/gh/extension
 
 if [[ -z "${EXT_SOURCE_BIN:-}" ]]; then
   : "${RUNNER_TEMP:?install-gh-extension: RUNNER_TEMP is required}"
+  ext_url_arm64=""
+  ext_sha256_arm64=""
+  if [[ -n "${EXT_ASSET_ARM64:-}" && -n "${EXT_SHA256_ARM64:-}" && "$EXT_ASSET" == "linux-amd64" ]]; then
+    ext_url_arm64="https://github.com/${EXT_REPO}/releases/download/v${EXT_VERSION}/${EXT_ASSET_ARM64}"
+    ext_sha256_arm64="$EXT_SHA256_ARM64"
+  fi
   URL="https://github.com/${EXT_REPO}/releases/download/v${EXT_VERSION}/${EXT_ASSET}" \
     SHA256="$EXT_SHA256" \
+    URL_ARM64="$ext_url_arm64" \
+    SHA256_ARM64="$ext_sha256_arm64" \
     BIN="$name" \
     VERSION_CMD="${EXT_VERSION_CMD:---help}" \
     bash "$script_dir/../_shared/install-release.sh" >/dev/null

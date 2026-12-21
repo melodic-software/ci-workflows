@@ -58,6 +58,7 @@ runs:
       env:
         BIN: editorconfig-checker
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: abad76da8c9950fdc2a314bcd66969172aa823e9c595fa7e3a389a91e34d025e
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -77,6 +78,8 @@ runs:
       env:
         URL: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-amd64.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-arm64.tar.gz
+        SHA256_ARM64: abad76da8c9950fdc2a314bcd66969172aa823e9c595fa7e3a389a91e34d025e
         BIN: editorconfig-checker
         ARCHIVE_MEMBER: editorconfig-checker
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker

@@ -37,10 +37,15 @@ function runInstall(overrides = {}) {
     overrides.verifierBody ?? "#!/usr/bin/env bash\nexit 0\n";
 
   fs.writeFileSync(path.join(assetsDir, "osv-scanner_linux_amd64"), binaryBody);
+  fs.writeFileSync(path.join(assetsDir, "osv-scanner_linux_arm64"), binaryBody);
   const provenanceAsset = "multiple.intoto.jsonl"; // spellchecker:disable-line
   fs.writeFileSync(path.join(assetsDir, provenanceAsset), provenanceBody);
   fs.writeFileSync(
     path.join(assetsDir, "slsa-verifier-linux-amd64"),
+    verifierBody,
+  );
+  fs.writeFileSync(
+    path.join(assetsDir, "slsa-verifier-linux-arm64"),
     verifierBody,
   );
 
@@ -126,14 +131,51 @@ exit "${overrides.exitCode ?? 0}"
   };
 }
 
-test("install.sh rejects non-Linux-X64 runners and malformed SHA-256 pins", () => {
+test("install.sh rejects unsupported runners and malformed SHA-256 pins", () => {
   const wrongOs = runInstall({ env: { RUNNER_OS: "Windows" } });
   assert.equal(wrongOs.status, 2);
-  assert.match(wrongOs.log, /requires a Linux X64 runner/u);
+  assert.match(wrongOs.log, /requires a Linux X64 or ARM64 runner/u);
+
+  const wrongArch = runInstall({ env: { RUNNER_ARCH: "ARM" } });
+  assert.equal(wrongArch.status, 2);
+  assert.match(wrongArch.log, /requires a Linux X64 or ARM64 runner/u);
 
   const badSha = runInstall({ env: { OSV_SHA256: "NOT_HEX" } });
   assert.equal(badSha.status, 2);
   assert.match(badSha.log, /lowercase SHA-256 values/u);
+});
+
+test("install.sh verifies Linux ARM64 assets and SLSA verifier pins", () => {
+  const binaryBody = "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
+  const provenanceBody = '{"predicateType":"slsa"}\n';
+  const verifierBody = "#!/usr/bin/env bash\nexit 0\n";
+  const arm64 = runInstall({
+    binaryBody,
+    provenanceBody,
+    verifierBody,
+    env: {
+      RUNNER_ARCH: "ARM64",
+      OSV_VERSION: "",
+      OSV_ASSET: "",
+      OSV_SHA256: "",
+      OSV_PROVENANCE_SHA256: "",
+      SLSA_VERIFIER_VERSION: "",
+      SLSA_VERIFIER_SHA256: "",
+      OPTIONS_JSON: JSON.stringify({
+        "osv-version": "2.5.1",
+        "osv-asset": "osv-scanner_linux_amd64",
+        "osv-sha256": "0".repeat(64),
+        "osv-arm64-asset": "osv-scanner_linux_arm64",
+        "osv-arm64-sha256": sha256(binaryBody),
+        "osv-provenance-sha256": sha256(provenanceBody),
+        "slsa-verifier-version": "2.7.1",
+        "slsa-verifier-sha256": "1".repeat(64),
+        "slsa-verifier-arm64-sha256": sha256(verifierBody),
+      }),
+    },
+  });
+  assert.equal(arm64.status, 0, arm64.log);
+  assert.match(arm64.output, /^binary=.+\/osv-scanner_linux_arm64$/mu);
 });
 
 test("install.sh verifies checksums, provenance, and binary version before emitting outputs", () => {

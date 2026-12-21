@@ -1,5 +1,5 @@
 name: Install Lychee
-description: Download, SHA-256 verify, and cache the pinned Linux x86_64 lychee binary.
+description: Download, SHA-256 verify, and cache the pinned Linux x86_64 or aarch64 lychee binary.
 
 inputs:
   version:
@@ -25,6 +25,7 @@ runs:
       env:
         BIN: lychee
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 91a7bd65685da41b90ccb9bc867a3d649a7818042dae04ff405e55a25bddee4c
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/lychee
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -44,8 +45,11 @@ runs:
       env:
         URL: https://github.com/lycheeverse/lychee/releases/download/lychee-v${{ inputs.version }}/lychee-x86_64-unknown-linux-gnu.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/lycheeverse/lychee/releases/download/lychee-v${{ inputs.version }}/lychee-aarch64-unknown-linux-gnu.tar.gz
+        SHA256_ARM64: 91a7bd65685da41b90ccb9bc867a3d649a7818042dae04ff405e55a25bddee4c
         BIN: lychee
         ARCHIVE_MEMBER: lychee-x86_64-unknown-linux-gnu/lychee
+        ARCHIVE_MEMBER_ARM64: lychee-aarch64-unknown-linux-gnu/lychee
         STRIP_COMPONENTS: '1'
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/lychee
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"

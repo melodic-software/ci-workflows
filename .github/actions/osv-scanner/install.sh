@@ -6,7 +6,7 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
     echo '::error::options-json must be a JSON object.'
     exit 2
   fi
-  unknown_keys="$(jq -r 'keys - ["osv-version","osv-asset","osv-sha256","osv-provenance-sha256","slsa-verifier-version","slsa-verifier-sha256"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["osv-version","osv-asset","osv-sha256","osv-arm64-asset","osv-arm64-sha256","osv-provenance-sha256","slsa-verifier-version","slsa-verifier-sha256","slsa-verifier-arm64-sha256"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::options-json contains unsupported key(s): $unknown_keys"
     exit 2
@@ -21,9 +21,12 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
   read_pin_option osv-version OSV_VERSION
   read_pin_option osv-asset OSV_ASSET
   read_pin_option osv-sha256 OSV_SHA256
+  read_pin_option osv-arm64-asset OSV_ARM64_ASSET
+  read_pin_option osv-arm64-sha256 OSV_ARM64_SHA256
   read_pin_option osv-provenance-sha256 OSV_PROVENANCE_SHA256
   read_pin_option slsa-verifier-version SLSA_VERIFIER_VERSION
   read_pin_option slsa-verifier-sha256 SLSA_VERIFIER_SHA256
+  read_pin_option slsa-verifier-arm64-sha256 SLSA_VERIFIER_ARM64_SHA256
 fi
 
 : "${OSV_VERSION:?OSV_VERSION is required}"
@@ -34,9 +37,27 @@ fi
 : "${SLSA_VERIFIER_SHA256:?SLSA_VERIFIER_SHA256 is required}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
-if [[ "${RUNNER_OS:-}" != Linux || "${RUNNER_ARCH:-}" != X64 ]]; then
-  echo '::error::The native OSV-Scanner release requires a Linux X64 runner.'
+if [[ "${RUNNER_OS:-}" != Linux || ("${RUNNER_ARCH:-}" != X64 && "${RUNNER_ARCH:-}" != ARM64) ]]; then
+  echo '::error::The native OSV-Scanner release requires a Linux X64 or ARM64 runner.'
   exit 2
+fi
+slsa_verifier_asset="slsa-verifier-linux-amd64"
+if [[ "${RUNNER_ARCH:-}" == ARM64 ]]; then
+  slsa_verifier_asset="slsa-verifier-linux-arm64"
+  script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  pin_file="$script_dir/../../osv-scanner-pin.json"
+  if [[ -z "${OSV_ARM64_ASSET:-}" || -z "${OSV_ARM64_SHA256:-}" || -z "${SLSA_VERIFIER_ARM64_SHA256:-}" ]]; then
+    if [[ ! -f "$pin_file" ]] || [[ "$(jq -er '.version' "$pin_file")" != "$OSV_VERSION" ]] || [[ "$(jq -er '.verifierArm64.version' "$pin_file")" != "$SLSA_VERIFIER_VERSION" ]]; then
+      echo '::error::ARM64 OSV-Scanner pins are missing or do not match the requested version.'
+      exit 2
+    fi
+    OSV_ARM64_ASSET="${OSV_ARM64_ASSET:-$(jq -er '.binaryArm64.asset' "$pin_file")}"
+    OSV_ARM64_SHA256="${OSV_ARM64_SHA256:-$(jq -er '.binaryArm64.sha256' "$pin_file")}"
+    SLSA_VERIFIER_ARM64_SHA256="${SLSA_VERIFIER_ARM64_SHA256:-$(jq -er '.verifierArm64.sha256' "$pin_file")}"
+  fi
+  OSV_ASSET="$OSV_ARM64_ASSET"
+  OSV_SHA256="$OSV_ARM64_SHA256"
+  SLSA_VERIFIER_SHA256="$SLSA_VERIFIER_ARM64_SHA256"
 fi
 for value in "$OSV_SHA256" "$OSV_PROVENANCE_SHA256" "$SLSA_VERIFIER_SHA256"; do
   if [[ ! "$value" =~ ^[0-9a-f]{64}$ ]]; then
@@ -63,7 +84,7 @@ release="https://github.com/google/osv-scanner/releases/download/v${OSV_VERSION}
 download "$release/$OSV_ASSET" "$binary"
 download "$release/$provenance_asset" "$provenance"
 download \
-  "https://github.com/slsa-framework/slsa-verifier/releases/download/v${SLSA_VERIFIER_VERSION}/slsa-verifier-linux-amd64" \
+  "https://github.com/slsa-framework/slsa-verifier/releases/download/v${SLSA_VERIFIER_VERSION}/${slsa_verifier_asset}" \
   "$verifier"
 
 printf '%s  %s\n' "$OSV_SHA256" "$binary" | sha256sum --check --strict -

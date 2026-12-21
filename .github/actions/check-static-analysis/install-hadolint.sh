@@ -7,7 +7,12 @@ fi
 
 version="2.16.1"
 sha256="a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
+sha256_arm64="1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
 binary_name="hadolint-linux-x86_64"
+if [[ "${RUNNER_ARCH:-}" == "ARM64" || "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]; then
+  binary_name="hadolint-linux-arm64"
+  sha256="$sha256_arm64"
+fi
 url="https://github.com/hadolint/hadolint/releases/download/v${version}/${binary_name}"
 runtime_root="${RUNNER_TEMP:?}/ci-workflows/hadolint"
 destination="${runtime_root}/hadolint"

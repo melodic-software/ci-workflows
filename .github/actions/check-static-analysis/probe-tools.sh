@@ -67,7 +67,7 @@ if [[ "$tools" == *",tombi,"* ]] && ! command -v tombi >/dev/null 2>&1; then
   [[ -n "$toml_files" ]] && needs_uv="true"
 fi
 
-if [[ "${RUNNER_OS:-}" == "Linux" && "${RUNNER_ARCH:-}" == "X64" ]]; then
+if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
   if [[ "$tools" == *",golangci,"* ]] && ! command -v golangci-lint >/dev/null 2>&1; then
     go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
     [[ -n "$go_mods" ]] && needs_golangci="true"

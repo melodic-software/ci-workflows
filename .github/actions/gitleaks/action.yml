@@ -46,6 +46,7 @@ runs:
       env:
         BIN: ${{ runner.os == 'Windows' && 'gitleaks.exe' || 'gitleaks' }}
         SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
+        SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/gitleaks
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -65,6 +66,8 @@ runs:
       env:
         URL: https://github.com/gitleaks/gitleaks/releases/download/v${{ inputs.version }}/gitleaks_${{ inputs.version }}_${{ runner.os == 'Windows' && 'windows_x64.zip' || 'linux_x64.tar.gz' }}
         SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
+        URL_ARM64: https://github.com/gitleaks/gitleaks/releases/download/v${{ inputs.version }}/gitleaks_${{ inputs.version }}_linux_arm64.tar.gz
+        SHA256_ARM64: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
         BIN: ${{ runner.os == 'Windows' && 'gitleaks.exe' || 'gitleaks' }}
         ARCHIVE_MEMBER: ${{ runner.os == 'Windows' && 'gitleaks.exe' || 'gitleaks' }}
         VERSION_CMD: version

@@ -31,6 +31,7 @@ runs:
       env:
         BIN: shellcheck
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -50,6 +51,8 @@ runs:
       env:
         URL: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.version }}/shellcheck-v${{ inputs.version }}.linux.x86_64.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.version }}/shellcheck-v${{ inputs.version }}.linux.aarch64.tar.gz
+        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
         BIN: shellcheck
         ARCHIVE_MEMBER: shellcheck-v${{ inputs.version }}/shellcheck
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck

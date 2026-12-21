@@ -69,4 +69,5 @@ runs:
         RELOCK_MANAGED_WORKFLOWS: ${{ inputs.managed-workflows }}
         RELOCK_VERSION: ${{ inputs.version }}
         RELOCK_SHA256: ${{ inputs.sha256 }}
+        RELOCK_SHA256_ARM64: b51f0ba96784950bf945272c7e0d3f9fb4c53d378b37070f8eb6cdbe71b190a8
       run: bash "$GITHUB_ACTION_PATH/relock.sh"

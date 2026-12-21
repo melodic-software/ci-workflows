@@ -27,6 +27,7 @@ runs:
       env:
         BIN: typos
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/typos
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -46,6 +47,8 @@ runs:
       env:
         URL: https://github.com/crate-ci/typos/releases/download/v${{ inputs.version }}/typos-v${{ inputs.version }}-x86_64-unknown-linux-musl.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/crate-ci/typos/releases/download/v${{ inputs.version }}/typos-v${{ inputs.version }}-aarch64-unknown-linux-musl.tar.gz
+        SHA256_ARM64: 836dc050ba38f728ec8ed35ecb6d47d2959a8a6a9f22003c2dac0e08e605f7e6
         BIN: typos
         ARCHIVE_MEMBER: ./typos
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/typos

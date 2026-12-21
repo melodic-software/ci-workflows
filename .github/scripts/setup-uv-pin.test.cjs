@@ -45,11 +45,11 @@ test("the setup-uv composite pins the uv version and checksum", () => {
   assert.match(String(settings.version), /^\d+\.\d+\.\d+$/u);
   assert.match(
     String(settings.checksum),
-    /^\$\{\{ runner\.os == 'Linux' && runner\.arch == 'X64' && '[0-9a-f]{64}' \|\| '' \}\}$/u,
+    /^\$\{\{ format\('\{0\}\/\{1\}', runner\.os, runner\.arch\) == 'Linux\/X64' && '[0-9a-f]{64}' \|\| \(format\('\{0\}\/\{1\}', runner\.os, runner\.arch\) == 'Linux\/ARM64' && '[0-9a-f]{64}' \|\| ''\) \}\}$/u,
   );
   assert.equal(
     settings["require-checksums"],
-    `\${{ runner.os == 'Linux' && runner.arch == 'X64' }}`,
+    `\${{ contains(',Linux/X64,Linux/ARM64,', format(',{0}/{1},', runner.os, runner.arch)) }}`,
   );
   assert.equal(String(settings["enable-cache"]), "false");
   assert.equal(settings["python-version"], `\${{ inputs.python-version }}`);
@@ -73,6 +73,7 @@ test("the uv pin has one version-bump policy entry, which reads the composite's 
   for (const pattern of [
     tools.uv.version.regex,
     tools.uv.fields[0].path.regex,
+    tools.uv.fields[1].path.regex,
   ]) {
     assert.equal(
       lines.filter((line) => new RegExp(pattern, "u").test(line)).length,

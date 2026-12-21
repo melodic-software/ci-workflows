@@ -27,6 +27,7 @@ runs:
       env:
         BIN: yamlfmt
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 5b2689c963b177271330c5ce8ca7396751107e5a826be46f03d2cb9b6f0c7784
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -46,6 +47,8 @@ runs:
       env:
         URL: https://github.com/google/yamlfmt/releases/download/v${{ inputs.version }}/yamlfmt_${{ inputs.version }}_Linux_x86_64.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/google/yamlfmt/releases/download/v${{ inputs.version }}/yamlfmt_${{ inputs.version }}_Linux_arm64.tar.gz
+        SHA256_ARM64: 5b2689c963b177271330c5ce8ca7396751107e5a826be46f03d2cb9b6f0c7784
         BIN: yamlfmt
         ARCHIVE_MEMBER: yamlfmt
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
