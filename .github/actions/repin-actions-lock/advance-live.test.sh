@@ -116,6 +116,7 @@ advance() {
   env \
     RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
     RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
+    RELOCK_SHA256_ARM64="$(yq '.runs.steps[0].env.RELOCK_SHA256_ARM64' "$script_dir/action.yml")" \
     RELOCK_OFFICIAL_POLICY="$tmp/policy.json" \
     RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
     RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
