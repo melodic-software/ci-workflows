@@ -138,7 +138,7 @@ function normalizeAutoMergeRequest(
   if (raw === undefined) return undefined;
   if (raw === null) return null;
   if (!isRecord(raw)) return null;
-  if (raw.enabled === false) return null;
+  if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
   const methodRaw =
     typeof raw.mergeMethod === "string"
       ? raw.mergeMethod.trim().toUpperCase()

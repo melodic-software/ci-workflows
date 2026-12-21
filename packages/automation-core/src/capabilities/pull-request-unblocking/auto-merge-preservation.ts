@@ -122,10 +122,12 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   const pullRequestId = readPullRequestId(raw);
   const isInMergeQueue = Boolean(raw.isInMergeQueue);
   const rawAutoMerge = raw.autoMergeRequest;
-  const enabled =
-    (isRecord(rawAutoMerge) && rawAutoMerge.enabled !== false) ||
-    raw.autoMergeEnabled === true;
-  if (!enabled) {
+  const objectEnabled =
+    isRecord(rawAutoMerge) &&
+    (typeof rawAutoMerge.enabled !== "boolean" || rawAutoMerge.enabled);
+  const flagEnabled =
+    typeof raw.autoMergeEnabled === "boolean" && raw.autoMergeEnabled;
+  if (!objectEnabled && !flagEnabled) {
     return { pullRequestId, isInMergeQueue, autoMergeEnabled: false };
   }
   const rawMethod = isRecord(rawAutoMerge)
