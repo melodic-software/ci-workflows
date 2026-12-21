@@ -31,6 +31,10 @@ if [[ -f $dir.complete && -x $dir/bin/node ]]; then
 else
   name=node-v$version-linux-x64.tar.gz
   base=${NODE_DIST_URL:-https://nodejs.org/dist}/v$version
+  release_cache_dir=""
+  if [[ -n ${RUNNER_TEMP:-} ]]; then
+    release_cache_dir="${RUNNER_TEMP%/}/ci-workflows-release-cache/node/v$version"
+  fi
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   keyring=${NODE_RELEASE_KEYRING:-}
@@ -43,16 +47,48 @@ else
     curl -fsSL --proto-redir '=https' --connect-timeout 10 --max-time 120 \
       --retry 8 --retry-all-errors --retry-max-time 300 -o "$tmp/$1" "$base/$1"
   }
-  echo "Downloading $base/$name"
-  fetch SHASUMS256.txt
-  fetch SHASUMS256.txt.sig
-  gpgv --keyring="$keyring" "$tmp/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt" ||
-    fail "SHASUMS256.txt.sig does not verify against $keyring"
-  fetch "$name"
-  want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/SHASUMS256.txt")
-  [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "SHASUMS256.txt lists no checksum for $name"
-  got=$(sha256sum "$tmp/$name" | cut -d' ' -f1)
-  [[ $got == "$want" ]] || fail "$name has SHA-256 $got, SHASUMS256.txt says $want"
+  restored_from_cache=0
+  if [[ -n $release_cache_dir &&
+    -f $release_cache_dir/SHASUMS256.txt &&
+    -f $release_cache_dir/SHASUMS256.txt.sig &&
+    -f $release_cache_dir/$name ]]; then
+    cp -- "$release_cache_dir/SHASUMS256.txt" "$tmp/SHASUMS256.txt"
+    cp -- "$release_cache_dir/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt.sig"
+    cp -- "$release_cache_dir/$name" "$tmp/$name"
+    if gpgv --keyring="$keyring" "$tmp/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt"; then
+      want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/SHASUMS256.txt")
+      got=$(sha256sum "$tmp/$name" | cut -d' ' -f1)
+      if [[ $want =~ ^[0-9a-f]{64}$ && $got == "$want" ]]; then
+        restored_from_cache=1
+        echo "Verified cached $name (sha256 $got) from $release_cache_dir"
+      fi
+    fi
+    if ((restored_from_cache == 0)); then
+      echo "::warning::setup-pinned-node: cached release in $release_cache_dir failed verification; downloading fresh copy"
+      rm -f -- "$tmp/SHASUMS256.txt" "$tmp/SHASUMS256.txt.sig" "$tmp/$name"
+    fi
+  fi
+  if ((restored_from_cache == 0)); then
+    echo "Downloading $base/$name"
+    fetch SHASUMS256.txt
+    fetch SHASUMS256.txt.sig
+    gpgv --keyring="$keyring" "$tmp/SHASUMS256.txt.sig" "$tmp/SHASUMS256.txt" ||
+      fail "SHASUMS256.txt.sig does not verify against $keyring"
+    fetch "$name"
+    want=$(awk -v n="$name" '$2 == n { print $1 }' "$tmp/SHASUMS256.txt")
+    [[ $want =~ ^[0-9a-f]{64}$ ]] || fail "SHASUMS256.txt lists no checksum for $name"
+    got=$(sha256sum "$tmp/$name" | cut -d' ' -f1)
+    [[ $got == "$want" ]] || fail "$name has SHA-256 $got, SHASUMS256.txt says $want"
+    if [[ -n $release_cache_dir ]]; then
+      mkdir -p "$release_cache_dir"
+      cp -- "$tmp/SHASUMS256.txt" "$release_cache_dir/SHASUMS256.txt.tmp.$$"
+      cp -- "$tmp/SHASUMS256.txt.sig" "$release_cache_dir/SHASUMS256.txt.sig.tmp.$$"
+      cp -- "$tmp/$name" "$release_cache_dir/$name.tmp.$$"
+      mv -f -- "$release_cache_dir/SHASUMS256.txt.tmp.$$" "$release_cache_dir/SHASUMS256.txt"
+      mv -f -- "$release_cache_dir/SHASUMS256.txt.sig.tmp.$$" "$release_cache_dir/SHASUMS256.txt.sig"
+      mv -f -- "$release_cache_dir/$name.tmp.$$" "$release_cache_dir/$name"
+    fi
+  fi
   rm -rf "$dir" "$dir.complete"
   mkdir -p "$dir"
   tar -xzf "$tmp/$name" -C "$dir" --strip-components=1

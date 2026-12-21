@@ -45,4 +45,6 @@ runs:
         WARNINGS_AS_ERRORS: ${{ inputs.warnings-as-errors }}
         VERSION: ${{ inputs.version }}
         PYRIGHT_PYTHON_FORCE_VERSION: ${{ inputs.version }}
+        UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python
+        UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: bash "$GITHUB_ACTION_PATH/run.sh"

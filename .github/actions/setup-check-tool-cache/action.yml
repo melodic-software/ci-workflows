@@ -32,11 +32,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Ensure Node is available
-      if: ${{ inputs.mode == 'restore' }}
-      shell: bash
-      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
-
     - name: Compute tool cache key
       id: key
       if: ${{ inputs.mode == 'restore' }}
@@ -44,7 +39,7 @@ runs:
       env:
         RUNNER_OS: ${{ runner.os }}
         RUNNER_ARCH: ${{ runner.arch }}
-      run: node "$GITHUB_ACTION_PATH/compute-cache-key.mjs"
+      run: bash "$GITHUB_ACTION_PATH/compute-key.sh"
 
     - name: Restore shared check tool cache
       id: restore
