@@ -25,6 +25,11 @@ inputs:
       SHA-256 of the linux_amd64 release binary for `version`. Change together
       with `version`.
     default: 76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
+  windows-sha256:
+    description: >-
+      SHA-256 of the windows_amd64.exe release binary for `version`. Change
+      together with `version`.
+    default: 13629ce28442ca80b6b5a819f7574ab39e1c28c6e26734ca816c9714e04851df
   install-only:
     description: When `true`, install shfmt onto PATH without running formatting checks.
     default: 'false'
@@ -40,14 +45,14 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/shfmt
-        key: shfmt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ inputs.sha256 }}
+        key: shfmt-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}-${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
 
     - name: Install shfmt
       shell: bash
       env:
-        URL: https://github.com/mvdan/sh/releases/download/v${{ inputs.version }}/shfmt_v${{ inputs.version }}_linux_amd64
-        SHA256: ${{ inputs.sha256 }}
-        BIN: shfmt
+        URL: https://github.com/mvdan/sh/releases/download/v${{ inputs.version }}/shfmt_v${{ inputs.version }}_${{ runner.os == 'Windows' && 'windows_amd64.exe' || 'linux_amd64' }}
+        SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
+        BIN: ${{ runner.os == 'Windows' && 'shfmt.exe' || 'shfmt' }}
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shfmt
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 

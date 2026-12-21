@@ -238,6 +238,10 @@ test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () =
 });
 
 test("each job needs standards exactly when one of its standards-reading checks is on", () => {
+  assert.ok(
+    STANDARDS_READING_CHECKS.includes("policy-ratchets"),
+    "policy-ratchets must be tracked in STANDARDS_READING_CHECKS",
+  );
   withTempRepo({}, (dir) => {
     const allOff: Record<string, boolean> = {};
     for (const check of STANDARDS_READING_CHECKS) {

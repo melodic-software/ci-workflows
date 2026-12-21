@@ -803,6 +803,28 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
     fs.existsSync(path.join(path.dirname(ACTION_FILE), "index.cjs")),
     "verify-actions-lock entrypoint index.cjs must exist",
   );
+
+  const runChecks = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "workflows", "run-checks.yml"),
+      "utf8",
+    ),
+  );
+  const inlineVerify = runChecks.jobs["run-checks"].steps.find(
+    (step) => step?.uses === "$/.github/actions/verify-actions-lock",
+  );
+  assert.ok(
+    inlineVerify,
+    "run-checks.yml must invoke $/.github/actions/verify-actions-lock under run-zizmor",
+  );
+  assert.match(
+    String(inlineVerify.if ?? ""),
+    /steps\.opts\.outputs\.zizmor == 'true'/u,
+  );
+  assert.equal(
+    inlineVerify.with?.["require-lockfile"],
+    `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
+  );
 });
 
 test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", () => {

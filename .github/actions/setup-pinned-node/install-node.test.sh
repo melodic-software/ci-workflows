@@ -273,4 +273,69 @@ else
   bad "ensure-node locates ancestor .node-version dynamically" "rc=$rc path=$(cat "$T/dynamic-root/path") out=$out"
 fi
 
+mkdir -p "$T/rc-populate" "$T/rc-temp"
+printf '24.21.0\n' >"$T/rc-populate/.node-version"
+: >"$T/rc-populate/path"
+out=$(cd "$T/rc-populate" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/rc-cache-1" RUNNER_TEMP="$T/rc-temp" \
+  GITHUB_PATH="$T/rc-populate/path" NODE_DIST_URL="file://$T/dist-good" \
+  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-populate/.node-version" 2>&1)
+rc=$?
+rc_node_dir="$T/rc-temp/ci-workflows-release-cache/node/v24.21.0"
+if [[ $rc -eq 0 && -f "$rc_node_dir/SHASUMS256.txt" && -f "$rc_node_dir/SHASUMS256.txt.sig" &&
+  -f "$rc_node_dir/node-v24.21.0-linux-x64.tar.gz" ]]; then
+  ok "install-node populates RUNNER_TEMP/ci-workflows-release-cache/node with verified tarball, SHASUMS256.txt, and .sig"
+else
+  bad "install-node populates release-cache/node" "rc=$rc out=$out"
+fi
+
+mkdir -p "$T/rc-hit"
+printf '24.21.0\n' >"$T/rc-hit/.node-version"
+: >"$T/rc-hit/path"
+out=$(cd "$T/rc-hit" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/rc-cache-2" RUNNER_TEMP="$T/rc-temp" \
+  GITHUB_PATH="$T/rc-hit/path" NODE_DIST_URL="file://$T/no-such-dist" \
+  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-hit/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/rc-hit/path") == "$T/rc-cache-2/node/24.21.0/x64/bin" &&
+$out == *"Good signature from \"signer <signer@example.invalid>\""* &&
+$out == *"Verified cached node-v24.21.0-linux-x64.tar.gz"* ]]; then
+  ok "install-node re-verifies gpgv + sha256sum on release-cache hit without network download"
+else
+  bad "install-node re-verifies release-cache hit" "rc=$rc path=$(cat "$T/rc-hit/path") out=$out"
+fi
+
+mkdir -p "$T/rc-tamper" "$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0"
+cp "$rc_node_dir"/* "$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0/"
+printf 'corrupted' >>"$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0/node-v24.21.0-linux-x64.tar.gz"
+printf '24.21.0\n' >"$T/rc-tamper/.node-version"
+: >"$T/rc-tamper/path"
+out=$(cd "$T/rc-tamper" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/rc-cache-tamper" RUNNER_TEMP="$T/rc-temp-tamper" \
+  GITHUB_PATH="$T/rc-tamper/path" NODE_DIST_URL="file://$T/dist-bad" \
+  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-tamper/.node-version" 2>&1)
+rc=$?
+if [[ $rc -ne 0 && -z $(cat "$T/rc-tamper/path") && ! -e "$T/rc-cache-tamper/node/24.21.0/x64.complete" &&
+$out == *"failed verification"* ]]; then
+  ok "install-node refuses a tampered cached tarball in release-cache before extracting"
+else
+  bad "install-node refuses tampered cached tarball" "rc=$rc path=$(cat "$T/rc-tamper/path") out=$out"
+fi
+
+mkdir -p "$T/rc-recover"
+printf '24.21.0\n' >"$T/rc-recover/.node-version"
+: >"$T/rc-recover/path"
+out=$(cd "$T/rc-recover" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+  RUNNER_TOOL_CACHE="$T/rc-cache-recover" RUNNER_TEMP="$T/rc-temp-tamper" \
+  GITHUB_PATH="$T/rc-recover/path" NODE_DIST_URL="file://$T/dist-good" \
+  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-recover/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/rc-recover/path") == "$T/rc-cache-recover/node/24.21.0/x64/bin" &&
+$out == *"failed verification; downloading fresh copy"* &&
+$out == *"Installed node-v24.21.0-linux-x64.tar.gz"* ]]; then
+  ok "install-node recovers from corrupt release-cache by downloading and re-verifying a fresh copy"
+else
+  bad "install-node recovers from corrupt release-cache" "rc=$rc out=$out"
+fi
+
 report

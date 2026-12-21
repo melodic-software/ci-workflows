@@ -9,8 +9,8 @@ set -euo pipefail
 : "${RUNNER_OS:?install-release: RUNNER_OS is required}"
 : "${RUNNER_ARCH:?install-release: RUNNER_ARCH is required}"
 
-if [[ "$RUNNER_OS" != Linux || "$RUNNER_ARCH" != X64 ]]; then
-  echo "install-release: only GitHub Actions Linux X64 runners are supported" >&2
+if [[ ("$RUNNER_OS" != Linux && "$RUNNER_OS" != Windows) || "$RUNNER_ARCH" != X64 ]]; then
+  echo "install-release: only GitHub Actions Linux X64 and Windows X64 runners are supported" >&2
   exit 2
 fi
 
@@ -47,15 +47,23 @@ runtime_root="${RUNNER_TEMP%/}/ci-workflows"
 bin_dir="$runtime_root/bin"
 install -d -m 0755 -- "$bin_dir"
 
+append_github_path() {
+  local path_entry="$bin_dir"
+  if [[ "$RUNNER_OS" == Windows ]] && command -v cygpath >/dev/null 2>&1; then
+    path_entry="$(cygpath -w "$bin_dir")"
+  fi
+  if [[ ":${PATH:-}:" != *":${bin_dir}:"* && ":${PATH:-}:" != *":${path_entry}:"* ]] &&
+    { [[ ! -f "$GITHUB_PATH" ]] || ! grep -Fqx -- "$path_entry" "$GITHUB_PATH"; }; then
+    printf '%s\n' "$path_entry" >>"$GITHUB_PATH"
+  fi
+}
+
 cache_dir="${ASSET_CACHE_DIR:-}"
 destination="$bin_dir/$BIN"
 marker="$bin_dir/.${BIN}.sha256"
 if [[ -n "$cache_dir" && -x "$destination" && -f "$marker" ]] &&
   [[ "$(cat -- "$marker" 2>/dev/null || true)" == "$SHA256" ]]; then
-  if [[ ":${PATH:-}:" != *":${bin_dir}:"* ]] &&
-    { [[ ! -f "$GITHUB_PATH" ]] || ! grep -Fqx -- "$bin_dir" "$GITHUB_PATH"; }; then
-    printf '%s\n' "$bin_dir" >>"$GITHUB_PATH"
-  fi
+  append_github_path
   "$destination" "$version_cmd"
   exit 0
 fi
@@ -101,14 +109,44 @@ if [[ -z "$member" ]]; then
 else
   extract_root="$work/extract"
   mkdir -- "$extract_root"
-  tar -xzf "$asset" -C "$extract_root" \
-    --strip-components="$strip" -- "$member"
-  src_rel="$member"
-  for ((i = 0; i < strip; i++)); do
-    src_rel="${src_rel#*/}"
-  done
-  src="$extract_root/$src_rel"
-  if [[ ! -f "$src" ]]; then
+  if [[ "${ARCHIVE_FORMAT:-}" == zip || "$URL" == *.zip || "$URL" == *.zip\?* ]]; then
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q -o -- "$asset" "$member" -d "$extract_root"
+      src="$extract_root/$member"
+    elif py="$(command -v python3 2>/dev/null || command -v python 2>/dev/null)"; then
+      src="$extract_root/$BIN"
+      zip_in="$asset"
+      zip_out="$src"
+      if [[ "$RUNNER_OS" == Windows ]] && command -v cygpath >/dev/null 2>&1; then
+        zip_in="$(cygpath -w "$asset")"
+        zip_out="$(cygpath -w "$src")"
+      fi
+      "$py" -c 'import shutil, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+  info = z.getinfo(sys.argv[2])
+  if ((info.external_attr >> 16) & 0o170000) == 0o120000:
+    raise SystemExit("symlink member rejected")
+  with z.open(info) as s, open(sys.argv[3], "wb") as d:
+    shutil.copyfileobj(s, d)' "$zip_in" "$member" "$zip_out"
+    elif [[ "$RUNNER_OS" == Windows ]] && command -v powershell.exe >/dev/null 2>&1; then
+      zip_asset="$work/asset.zip"
+      cp -- "$asset" "$zip_asset"
+      powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$zip_asset")' -DestinationPath '$(cygpath -w "$extract_root")' -Force"
+      src="$extract_root/$member"
+    else
+      echo "install-release: unzip or python is required to extract .zip archives" >&2
+      exit 2
+    fi
+  else
+    tar -xzf "$asset" -C "$extract_root" \
+      --strip-components="$strip" -- "$member"
+    src_rel="$member"
+    for ((i = 0; i < strip; i++)); do
+      src_rel="${src_rel#*/}"
+    done
+    src="$extract_root/$src_rel"
+  fi
+  if [[ ! -f "$src" || -L "$src" ]]; then
     echo "install-release: archive member did not produce a regular file" >&2
     exit 2
   fi
@@ -119,9 +157,6 @@ if [[ -n "$cache_dir" ]]; then
   printf '%s\n' "$SHA256" >"$work/sha256"
   install -m 0644 -- "$work/sha256" "$marker"
 fi
-if [[ ":${PATH:-}:" != *":${bin_dir}:"* ]] &&
-  { [[ ! -f "$GITHUB_PATH" ]] || ! grep -Fqx -- "$bin_dir" "$GITHUB_PATH"; }; then
-  printf '%s\n' "$bin_dir" >>"$GITHUB_PATH"
-fi
+append_github_path
 
 "$destination" "$version_cmd"

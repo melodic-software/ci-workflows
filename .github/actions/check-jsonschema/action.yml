@@ -59,5 +59,6 @@ runs:
         DEFAULT_FILETYPE: ''
         VERSION: ${{ inputs.version }}
         OPTIONS_JSON: ${{ inputs.options-json }}
+        UV_PYTHON_INSTALL_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-python
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       run: bash "$GITHUB_ACTION_PATH/run.sh"

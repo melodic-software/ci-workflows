@@ -55,6 +55,22 @@ function readActionInputDefault(filePath, inputName) {
 }
 
 /**
+ * Extract a step input value from `action.yml` (e.g. `version:` or `checksum:` under `with:`).
+ * @param {string} filePath
+ * @param {RegExp} pattern
+ * @param {string} label
+ * @returns {string}
+ */
+function readActionRegexField(filePath, pattern, label) {
+  const content = fs.readFileSync(filePath, "utf8");
+  const match = pattern.exec(content);
+  if (!match?.[1]) {
+    throw new Error(`Missing ${label} in ${filePath}`);
+  }
+  return match[1].trim();
+}
+
+/**
  * Collect the sorted, deterministic tool pin manifest from `repoRoot`.
  * @param {string} [repoRoot]
  * @returns {Record<string, string>}
@@ -63,6 +79,12 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
   const actionsDir = path.join(repoRoot, ".github", "actions");
   const osvPinPath = path.join(repoRoot, ".github", "osv-scanner-pin.json");
   const osvPin = JSON.parse(fs.readFileSync(osvPinPath, "utf8"));
+  const nodeVersionPath = path.join(repoRoot, ".node-version");
+  const nodeVersion = fs
+    .readFileSync(nodeVersionPath, "utf8")
+    .trim()
+    .replace(/^v/u, "");
+  const setupUvPath = path.join(actionsDir, "setup-uv", "action.yml");
 
   /** @type {Record<string, string>} */
   const raw = {
@@ -110,11 +132,22 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       path.join(actionsDir, "gitleaks", "action.yml"),
       "sha256",
     ),
+    "node.version": nodeVersion,
     "osv-scanner.version": String(osvPin.version ?? ""),
     "osv-scanner.binary.sha256": String(osvPin.binary?.sha256 ?? ""),
     "osv-scanner.provenance.sha256": String(osvPin.provenance?.sha256 ?? ""),
     "osv-scanner.verifier.version": String(osvPin.verifier?.version ?? ""),
     "osv-scanner.verifier.sha256": String(osvPin.verifier?.sha256 ?? ""),
+    "setup-uv.version": readActionRegexField(
+      setupUvPath,
+      /^\s+version:\s*([0-9]+\.[0-9]+\.[0-9]+)\s*$/mu,
+      "setup-uv version",
+    ),
+    "setup-uv.checksum": readActionRegexField(
+      setupUvPath,
+      /([0-9a-f]{64})/u,
+      "setup-uv checksum",
+    ),
     "shellcheck.version": readActionInputDefault(
       path.join(actionsDir, "shellcheck", "action.yml"),
       "version",

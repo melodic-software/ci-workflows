@@ -423,4 +423,22 @@ test("pr-audit-workflows runs the check after checkout, fed the event's visibili
     action.inputs.visibility.default,
     `\${{ github.event.repository.visibility }}`,
   );
+
+  const runChecks = parseWorkflow(
+    fs.readFileSync(
+      path.join(REPO_ROOT, ".github", "workflows", "run-checks.yml"),
+      "utf8",
+    ),
+  );
+  const inlineStep = runChecks.jobs["run-checks"].steps.find(
+    (entry) => entry.uses === "$/.github/actions/check-hosted-runners",
+  );
+  assert.ok(
+    inlineStep,
+    "run-checks.yml runs check-hosted-runners under run-zizmor",
+  );
+  assert.match(
+    String(inlineStep.if ?? ""),
+    /steps\.opts\.outputs\.zizmor == 'true'/u,
+  );
 });

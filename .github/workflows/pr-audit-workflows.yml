@@ -30,6 +30,12 @@ on:
           (default), 'true', or 'when-eligible'.
         type: string
         default: 'false'
+      validate-workflow-schemas:
+        description: >-
+          When `'true'` (default), validate `.github/workflows/*.yml` against
+          the vendored GitHub Actions workflow JSON schema.
+        type: string
+        default: 'true'
 
 permissions:
   contents: read
@@ -82,7 +88,7 @@ jobs:
           require-lockfile: ${{ inputs.require-lockfile }}
 
       - name: Validate workflow schemas
-        if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' && inputs.validate-workflow-schemas != 'false' }}
         uses: $/.github/actions/check-jsonschema
         with:
           files: .github/workflows/*.yml

@@ -8,6 +8,12 @@ description: >-
   the working tree's, so a change can tighten its limits but not raise them.
 
 inputs:
+  standards-ref:
+    description: >-
+      Branch or full commit SHA of melodic-software/standards holding
+      components/policy-ratchets/.
+    required: false
+    default: main
   config-path:
     description: >-
       Repository-relative path to the config file. Empty, `automation.json`,
@@ -63,6 +69,12 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Resolve standards policy-ratchets engine
+      id: standards
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
     - name: Ensure Node is available
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
@@ -87,6 +99,7 @@ runs:
       id: run
       shell: bash
       env:
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         AUTOMATION_CONFIG_PATH: ${{ inputs.config-path }}
         POLICY_RATCHETS_MODE: ${{ inputs.mode }}
         BASE_REF: ${{ steps.base.outputs.branch }}
