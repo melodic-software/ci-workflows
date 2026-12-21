@@ -1,0 +1,49 @@
+name: Clean Merge Group Zombies
+description: >-
+  Cancel superseded queued or in-progress merge_group workflow runs whose head
+  commit is no longer in the target branch's active GitHub Merge Queue.
+
+inputs:
+  github-token:
+    description: "GitHub token with `actions: write` and `contents: read` permissions."
+    required: false
+    default: ${{ github.token }}
+  target-workflow:
+    description: Workflow filename (for example `pr-require-checks.yml`) whose superseded merge-group runs to cancel.
+    required: true
+  base-branch:
+    description: Merge-queue base branch name (with or without `refs/heads/` prefix).
+    required: false
+    default: ${{ github.event.merge_group.base_ref || github.event.repository.default_branch }}
+  current-head-sha:
+    description: Optional 40-character head SHA of the currently executing merge-group run to preserve.
+    required: false
+    default: ${{ github.event.merge_group.head_sha }}
+  min-age-seconds:
+    description: Minimum run age in whole seconds before a superseded run is eligible for cancellation.
+    required: false
+    default: '20'
+  repository:
+    description: Target `owner/repo` slug.
+    required: false
+    default: ${{ github.repository }}
+
+outputs:
+  reaped-count:
+    description: Number of superseded `merge_group` workflow runs cancelled.
+    value: ${{ steps.clean.outputs.reaped-count }}
+
+runs:
+  using: composite
+  steps:
+    - name: Cancel superseded merge-group runs
+      id: clean
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TARGET_WORKFLOW: ${{ inputs.target-workflow }}
+        BASE_BRANCH: ${{ inputs.base-branch }}
+        CURRENT_HEAD_SHA: ${{ inputs.current-head-sha }}
+        MIN_AGE_SECONDS: ${{ inputs.min-age-seconds }}
+        GITHUB_REPOSITORY: ${{ inputs.repository }}
+      run: bash "$GITHUB_ACTION_PATH/clean.sh"

@@ -1,16 +1,19 @@
 name: Report CI Status
 description: >-
-  The shared steps of a caller's `ci-status` job in one step: the draft policy
-  and pure lane-result aggregation. Pull-request contract checks run in the
-  standalone `pr-check-contract.yml` workflow.
+  The shared steps of a caller's `ci-status` job in one step: the draft policy,
+  optional scope-aware skip resolution, and pure lane-result aggregation.
+  Pull-request contract checks run in the standalone `pr-check-contract.yml`
+  workflow.
 
 inputs:
   results:
     description: >-
       Whitespace-separated job results, one per aggregated lane, built from
-      `needs.<lane>.result` (for example `join(needs.*.result, ' ')`). Passed to
-      `aggregate-results`; empty fails.
-    required: true
+      `needs.<lane>.result` (for example `join(needs.*.result, ' ')`). Optional
+      when `options-json` supplies `needs-status`; empty without `needs-status`
+      fails closed.
+    required: false
+    default: ''
   draft:
     description: >-
       `refuse` fails a draft pull request; `allow` passes it. Any other value
@@ -34,8 +37,10 @@ inputs:
     default: ''
   options-json:
     description: >-
-      Optional JSON object consolidating policy inputs (`treat-skipped-as`,
-      `draft`, and deprecated compatibility keys).
+      Optional compact JSON object (`<= 21,000` chars) consolidating policy and
+      scope-aware skip inputs (`treat-skipped-as`, `draft`, `needs-status`,
+      `scope-outputs`, `scope-job`, `scope-map`, `event-sanctioned-skips`,
+      `event-name`, and deprecated compatibility keys).
     default: '{}'
 
 outputs:
@@ -57,6 +62,8 @@ runs:
       shell: bash
       env:
         OPTIONS_JSON: ${{ inputs.options-json }}
+        RESULTS: ${{ inputs.results }}
+        EVENT_NAME: ${{ github.event_name }}
         DRAFT: ${{ inputs.draft }}
         STEP_NAME: ${{ inputs.step-name }}
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
@@ -76,5 +83,5 @@ runs:
       if: ${{ !cancelled() }}
       uses: $/.github/actions/pr-require-checks/aggregate-results
       with:
-        results: ${{ inputs.results }}
+        results: ${{ steps.resolve.outputs.results }}
         treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}

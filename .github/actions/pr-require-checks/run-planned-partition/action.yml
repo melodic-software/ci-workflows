@@ -1,0 +1,67 @@
+name: Run Planned Partition
+description: >-
+  Validate a semantic matrix partition contract (`{ id, runner, toolchains }`),
+  resolve its suite list from a plan artifact or compact plan JSON, guard
+  against empty partitions, and execute the configured test runner.
+
+inputs:
+  partition-id:
+    description: Semantic lowercase kebab-case partition slug (`[a-z0-9-]+`, `<= 32` chars).
+    required: true
+  plan-file:
+    description: Path to a JSON partition plan file (recommended via workflow artifact to stay well under GitHub's 21,000-char expression limit).
+    required: false
+    default: ''
+  plan-json:
+    description: Optional inline JSON partition plan (used when `plan-file` is omitted; rejected if larger than 21,000 characters).
+    required: false
+    default: ''
+  command:
+    description: Runner executable or script path invoked with the resolved suites file.
+    required: false
+    default: ''
+  suites-arg:
+    description: How to pass the generated suites file to `command` (`--suites-from`, `positional`, `stdin`, or `env`).
+    required: false
+    default: --suites-from
+  options-json:
+    description: >-
+      Optional JSON object (`partition-json`, `extra-args`, `working-directory`,
+      `allow-empty`, `suites-output-file`, `max-inline-chars`).
+    required: false
+    default: '{}'
+
+outputs:
+  partition-id:
+    description: Validated semantic partition slug.
+    value: ${{ steps.run.outputs.partition-id }}
+  suite-count:
+    description: Number of suites resolved for this partition.
+    value: ${{ steps.run.outputs.suite-count }}
+  suites-file:
+    description: Path to the newline-delimited suites file written for this partition.
+    value: ${{ steps.run.outputs.suites-file }}
+  toolchains:
+    description: Comma-separated toolchain identifiers declared for this partition.
+    value: ${{ steps.run.outputs.toolchains }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: 'true'
+
+    - name: Run planned test partition
+      id: run
+      shell: bash
+      env:
+        PARTITION_ID: ${{ inputs.partition-id }}
+        PLAN_FILE: ${{ inputs.plan-file }}
+        PLAN_JSON: ${{ inputs.plan-json }}
+        COMMAND: ${{ inputs.command }}
+        SUITES_ARG: ${{ inputs.suites-arg }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        RUNNER_TEMP: ${{ runner.temp }}
+      run: node "$GITHUB_ACTION_PATH/run.mjs"

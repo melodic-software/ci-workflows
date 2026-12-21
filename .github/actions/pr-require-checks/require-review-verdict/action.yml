@@ -1,0 +1,66 @@
+name: Require Review Verdict
+description: >-
+  Verify a trusted, SHA-bound pull-request review verdict (including
+  carried-forward provenance and parameterized bot exemptions) for a single pull
+  request or every upstream entry in a merge_group.
+
+inputs:
+  github-token:
+    description: "GitHub token with `actions: read`, `checks: read`, `contents: read`, and `pull-requests: read` permissions."
+    required: false
+    default: ${{ github.token }}
+  event-name:
+    description: Triggering GitHub Actions event name (`pull_request` or `merge_group`).
+    required: false
+    default: ${{ github.event_name }}
+  pr-number:
+    description: Pull request number (required for `pull_request`; resolved from the merge queue on `merge_group`).
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  head-sha:
+    description: Expected 40-character pull request head commit SHA.
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  options-json:
+    description: >-
+      JSON object configuring verdict verification (`repository`, `github-ref`,
+      `head-repo`, `base-ref`, `pr-author`, `changed-files`, `review-workflow`,
+      `referenced-review-workflow`, `referenced-verify-workflow`,
+      `verdict-check-name`, `verify-trigger-check-name`, `verdict-bot-login`,
+      `verdict-bot-id`, `trusted-actors-file`, `exempt`, `exempt-label`,
+      `exempt-bots`, `allow-carried-forward`, `poll-attempts`,
+      `poll-interval-seconds`).
+    required: false
+    default: '{}'
+
+outputs:
+  verdict:
+    description: Verified review outcome (`pass` or `exempt`).
+    value: ${{ steps.verify.outputs.verdict }}
+  provenance:
+    description: Verified verdict provenance (for example `fresh`, `carried-forward:<sha12>`, `workflow-dispatch`, or `exempt:<label>`).
+    value: ${{ steps.verify.outputs.provenance }}
+  run-url:
+    description: URL of the verified review workflow run, or empty when exempt without a run.
+    value: ${{ steps.verify.outputs.run-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: 'true'
+
+    - name: Verify review verdict
+      id: verify
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        EVENT_NAME: ${{ inputs.event-name }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        GITHUB_REF: ${{ github.ref }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: node "$GITHUB_ACTION_PATH/verify.mjs"

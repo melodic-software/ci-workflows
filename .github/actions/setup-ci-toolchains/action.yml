@@ -1,0 +1,161 @@
+name: Setup CI Toolchains
+description: >-
+  Compose pinned Node, Python, npm, pip, and Playwright browser caches with
+  default-branch-only cache saves and prefix restore-key refresh handling.
+
+inputs:
+  node-version-file:
+    description: Optional path to a `.node-version` file for pinned Node setup.
+    required: false
+    default: ''
+  python-version-file:
+    description: Optional path to a `.python-version` file for Python setup.
+    required: false
+    default: ''
+  toolchains:
+    description: Optional comma- or whitespace-separated toolchain list (for example `node,python,playwright`).
+    required: false
+    default: ''
+  options-json:
+    description: >-
+      Optional JSON object configuring cache paths, lockfiles, and installers
+      (`node`, `python`, `python-version`, `npm-cache`, `npm-cache-path`,
+      `npm-cache-key`, `npm-cache-restore-prefix`, `npm-lock-files`,
+      `npm-ci-dirs`, `pip-cache`, `pip-cache-path`, `pip-cache-key`,
+      `pip-cache-restore-prefix`, `pip-requirements`, `pip-require-hashes`,
+      `pip-only-binary`, `playwright`, `playwright-cache-path`,
+      `playwright-cache-key`, `playwright-cache-restore-prefix`,
+      `playwright-lock-files`, `playwright-browser`, `playwright-only-shell`,
+      `playwright-installer`, `add-local-bin`).
+    required: false
+    default: '{}'
+
+outputs:
+  npm-cache-hit:
+    description: "`true` when the exact npm cache primary key hit."
+    value: ${{ steps.npm-cache.outputs.cache-hit }}
+  pip-cache-hit:
+    description: "`true` when the exact pip cache primary key hit."
+    value: ${{ steps.pip-cache.outputs.cache-hit }}
+  playwright-cache-hit:
+    description: "`true` when the exact Playwright browser cache primary key hit."
+    value: ${{ steps.playwright-cache.outputs.cache-hit }}
+  playwright-downloaded:
+    description: "`true` when Playwright browser binaries were downloaded or refreshed during this step."
+    value: ${{ steps.install.outputs.playwright-downloaded }}
+  resolved-toolchains:
+    description: Comma-separated list of enabled toolchain identifiers.
+    value: ${{ steps.plan.outputs.resolved-toolchains }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up pinned Node
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        node-version-file: ${{ inputs.node-version-file }}
+        allow-preinstalled: ${{ inputs.node-version-file == '' && 'true' || 'false' }}
+
+    - name: Plan toolchain setup and cache keys
+      id: plan
+      shell: bash
+      env:
+        NODE_VERSION_FILE: ${{ inputs.node-version-file }}
+        PYTHON_VERSION_FILE: ${{ inputs.python-version-file }}
+        TOOLCHAINS: ${{ inputs.toolchains }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+        RUNNER_OS: ${{ runner.os }}
+        RUNNER_ARCH: ${{ runner.arch }}
+      run: node "$GITHUB_ACTION_PATH/plan.mjs"
+
+    - name: Set up Python
+      if: ${{ steps.plan.outputs.setup-python == 'true' }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ steps.plan.outputs.python-version }}
+        python-version-file: ${{ steps.plan.outputs.python-version-file }}
+
+    - name: Restore npm cache
+      id: npm-cache
+      if: >-
+        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
+        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+        && steps.plan.outputs.skip-npm-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.npm-cache-path }}
+        key: ${{ steps.plan.outputs.npm-cache-key }}
+        restore-keys: ${{ steps.plan.outputs.npm-restore-prefix }}
+
+    - name: Restore pip cache
+      id: pip-cache
+      if: >-
+        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
+        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+        && steps.plan.outputs.skip-pip-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.pip-cache-path }}
+        key: ${{ steps.plan.outputs.pip-cache-key }}
+        restore-keys: ${{ steps.plan.outputs.pip-restore-prefix }}
+
+    - name: Restore Playwright browser cache
+      id: playwright-cache
+      if: >-
+        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
+        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
+        && steps.plan.outputs.skip-playwright-cache != 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.playwright-cache-path }}
+        key: ${{ steps.plan.outputs.playwright-cache-key }}
+        restore-keys: ${{ steps.plan.outputs.playwright-restore-prefix }}
+
+    - name: Install requested CI toolchains
+      id: install
+      shell: bash
+      env:
+        INSTALL_PLAN_JSON: ${{ steps.plan.outputs.install-plan-json }}
+        NPM_CACHE_HIT: ${{ steps.npm-cache.outputs.cache-hit }}
+        NPM_MATCHED_KEY: ${{ steps.npm-cache.outputs.cache-matched-key }}
+        PIP_CACHE_HIT: ${{ steps.pip-cache.outputs.cache-hit }}
+        PIP_MATCHED_KEY: ${{ steps.pip-cache.outputs.cache-matched-key }}
+        PLAYWRIGHT_CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        PLAYWRIGHT_MATCHED_KEY: ${{ steps.playwright-cache.outputs.cache-matched-key }}
+      run: bash "$GITHUB_ACTION_PATH/install.sh"
+
+    - name: Save npm cache
+      if: >-
+        !startsWith(github.event_name, 'pull_request')
+        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.plan.outputs.skip-npm-cache != 'true'
+        && steps.npm-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.npm-cache-path }}
+        key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+
+    - name: Save pip cache
+      if: >-
+        !startsWith(github.event_name, 'pull_request')
+        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.plan.outputs.skip-pip-cache != 'true'
+        && steps.pip-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.pip-cache-path }}
+        key: ${{ steps.pip-cache.outputs.cache-primary-key }}
+
+    - name: Save Playwright browser cache
+      if: >-
+        !startsWith(github.event_name, 'pull_request')
+        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+        && steps.install.outputs.skip-playwright-save != 'true'
+        && steps.playwright-cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.plan.outputs.playwright-cache-path }}
+        key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
