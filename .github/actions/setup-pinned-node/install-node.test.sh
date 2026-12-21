@@ -30,13 +30,15 @@ for home in signer outsider; do
 done
 
 make_dist() {
-  local dist=$1 sums=$2 home=${3:-$T/signer} pkg=$T/pkg/node-v24.21.0-linux-x64
+  local dist=$1 sums=$2 home=${3:-$T/signer} arch=${4:-x64}
+  local pkg=$T/pkg/node-v24.21.0-linux-$arch
+  local tarball=node-v24.21.0-linux-$arch.tar.gz
   mkdir -p "$pkg/bin" "$dist/v24.21.0"
   printf '#!/bin/sh\necho v24.21.0\n' >"$pkg/bin/node"
   chmod +x "$pkg/bin/node"
-  tar -czf "$dist/v24.21.0/node-v24.21.0-linux-x64.tar.gz" -C "$T/pkg" node-v24.21.0-linux-x64
+  tar -czf "$dist/v24.21.0/$tarball" -C "$T/pkg" "node-v24.21.0-linux-$arch"
   if [[ $sums == good ]]; then
-    (cd "$dist/v24.21.0" && sha256sum node-v24.21.0-linux-x64.tar.gz >SHASUMS256.txt)
+    (cd "$dist/v24.21.0" && sha256sum "$tarball" >SHASUMS256.txt)
   else
     printf '%s\n' "$sums" >"$dist/v24.21.0/SHASUMS256.txt"
   fi
@@ -44,11 +46,11 @@ make_dist() {
 }
 
 run() {
-  local c=$1 pin=$2 dist=$3 os=${4:-Linux}
+  local c=$1 pin=$2 dist=$3 os=${4:-Linux} arch=${5:-X64}
   mkdir -p "$T/$c"
   printf '%s\n' "$pin" >"$T/$c/.node-version"
   : >"$T/$c/path"
-  out=$(cd "$T/$c" && env -i PATH="$PATH" RUNNER_OS="$os" RUNNER_ARCH=X64 RUNNER_TOOL_CACHE="$T/cache-${CACHE:-$c}" \
+  out=$(cd "$T/$c" && env -i PATH="$PATH" RUNNER_OS="$os" RUNNER_ARCH="$arch" RUNNER_TOOL_CACHE="$T/cache-${CACHE:-$c}" \
     GITHUB_PATH="$T/$c/path" GITHUB_ACTION_PATH="${ACTION_PATH:-}" NODE_DIST_URL="file://$dist" \
     NODE_RELEASE_KEYRING="${KEYRING-$T/signer/pubring.kbx}" bash "${ENTRY:-$SCRIPT}" "$T/$c/.node-version" 2>&1)
   rc=$?
@@ -153,10 +155,36 @@ else
 fi
 
 run windows 24.21.0 "$T/dist-good" Windows
-if [[ $rc -ne 0 && -z $path_line && $out == *"Linux X64 runners only, not Windows/X64"* ]]; then
+if [[ $rc -ne 0 && -z $path_line && $out == *"Linux X64 and ARM64 runners only, not Windows/X64"* ]]; then
   ok "a non-Linux runner is refused"
 else
   bad "a non-Linux runner is refused" "rc=$rc out=$out"
+fi
+
+run arm32 24.21.0 "$T/dist-good" Linux ARM
+if [[ $rc -ne 0 && -z $path_line && $out == *"Linux X64 and ARM64 runners only, not Linux/ARM"* ]]; then
+  ok "an unsupported Linux architecture is refused"
+else
+  bad "an unsupported Linux architecture is refused" "rc=$rc out=$out"
+fi
+
+make_dist "$T/dist-arm64" good "$T/signer" arm64
+CACHE=shared-arm64 run install-arm64 24.21.0 "$T/dist-arm64" Linux ARM64
+want_arm64_bin="$T/cache-shared-arm64/node/24.21.0/arm64/bin"
+if [[ $rc -eq 0 && $path_line == "$want_arm64_bin" && -f $T/cache-shared-arm64/node/24.21.0/arm64.complete &&
+  $out == *"Good signature from \"signer <signer@example.invalid>\""* &&
+  $out == *"Installed node-v24.21.0-linux-arm64.tar.gz"* &&
+  $("$want_arm64_bin/node" --version) == v24.21.0 ]]; then
+  ok "Linux ARM64 miss verifies signature and installs linux-arm64 tarball into arm64 tool cache"
+else
+  bad "Linux ARM64 miss installs linux-arm64 tarball" "rc=$rc path=$path_line out=$out"
+fi
+
+CACHE=shared-arm64 run hit-arm64 24.21.0 "$T/no-such-dist" Linux ARM64
+if [[ $rc -eq 0 && $path_line == "$want_arm64_bin" && $out == *"Found in cache @ $T/cache-shared-arm64/node/24.21.0/arm64"* ]]; then
+  ok "Linux ARM64 tool-cache hit downloads nothing"
+else
+  bad "Linux ARM64 tool-cache hit downloads nothing" "rc=$rc out=$out"
 fi
 
 ENSURE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/ensure-node.sh"
@@ -336,6 +364,21 @@ $out == *"Installed node-v24.21.0-linux-x64.tar.gz"* ]]; then
   ok "install-node recovers from corrupt release-cache by downloading and re-verifying a fresh copy"
 else
   bad "install-node recovers from corrupt release-cache" "rc=$rc out=$out"
+fi
+
+mkdir -p "$T/ensure-arm64/cache/node/24.21.0/arm64/bin"
+printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-arm64/cache/node/24.21.0/arm64/bin/node"
+chmod +x "$T/ensure-arm64/cache/node/24.21.0/arm64/bin/node"
+touch "$T/ensure-arm64/cache/node/24.21.0/arm64.complete"
+: >"$T/ensure-arm64/path"
+out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-arm64/empty" RUNNER_OS=Linux RUNNER_ARCH=ARM64 \
+  RUNNER_TOOL_CACHE="$T/ensure-arm64/cache" GITHUB_PATH="$T/ensure-arm64/path" \
+  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
+rc=$?
+if [[ $rc -eq 0 && $(cat "$T/ensure-arm64/path") == "$T/ensure-arm64/cache/node/24.21.0/arm64/bin" ]]; then
+  ok "ensure-node selects arm64 tool-cache node on Linux ARM64"
+else
+  bad "ensure-node selects arm64 tool-cache node on Linux ARM64" "rc=$rc path=$(cat "$T/ensure-arm64/path") out=$out"
 fi
 
 report

@@ -22,6 +22,7 @@ jobs:
       || (contains(',schedule,workflow_dispatch,', format(',{0},', github.event_name)) && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-slim
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       pull-requests: read
     outputs:
@@ -39,6 +40,7 @@ jobs:
     if: ${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}
     runs-on: ubuntu-slim
     timeout-minutes: 10
+    cache-mode: none
     environment:
       name: plugin-release
       deployment: false

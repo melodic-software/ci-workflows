@@ -36,6 +36,7 @@ jobs:
     if: ${{ vars.AUTOMATION_LANES_ENABLED == 'true' && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
+    cache-mode: none
     permissions:
       contents: read
       issues: read
@@ -89,6 +90,7 @@ jobs:
       && needs.select-stale-branches.outputs.planned != '0' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
+    cache-mode: none
     permissions:
       contents: write
       pull-requests: read

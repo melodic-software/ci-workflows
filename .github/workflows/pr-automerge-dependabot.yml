@@ -41,6 +41,7 @@ jobs:
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: write
       pull-requests: write
@@ -67,6 +68,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: write
       pull-requests: write

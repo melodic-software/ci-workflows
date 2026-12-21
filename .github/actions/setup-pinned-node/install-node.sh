@@ -22,14 +22,23 @@ fi
 version=$(tr -d '[:space:]' <"$file")
 version=${version#v}
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$file must pin an exact X.Y.Z version, not '$version'"
-[[ ${RUNNER_OS:-}/${RUNNER_ARCH:-} == Linux/X64 ]] ||
-  fail "supports Linux X64 runners only, not ${RUNNER_OS:-?}/${RUNNER_ARCH:-?}"
+case "${RUNNER_OS:-}/${RUNNER_ARCH:-}" in
+  Linux/X64)
+    node_arch=x64
+    ;;
+  Linux/ARM64)
+    node_arch=arm64
+    ;;
+  *)
+    fail "supports Linux X64 and ARM64 runners only, not ${RUNNER_OS:-?}/${RUNNER_ARCH:-?}"
+    ;;
+esac
 
-dir=${RUNNER_TOOL_CACHE:?}/node/$version/x64
+dir=${RUNNER_TOOL_CACHE:?}/node/$version/$node_arch
 if [[ -f $dir.complete && -x $dir/bin/node ]]; then
   echo "Found in cache @ $dir"
 else
-  name=node-v$version-linux-x64.tar.gz
+  name=node-v$version-linux-$node_arch.tar.gz
   base=${NODE_DIST_URL:-https://nodejs.org/dist}/v$version
   release_cache_dir=""
   if [[ -n ${RUNNER_TEMP:-} ]]; then

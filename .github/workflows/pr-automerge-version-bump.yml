@@ -27,6 +27,7 @@ jobs:
     name: Enable Auto Merge
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
+    cache-mode: none
     permissions:
       contents: write
       issues: read

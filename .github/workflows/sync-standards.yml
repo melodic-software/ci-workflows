@@ -64,6 +64,7 @@ jobs:
     name: Build Sync Matrix
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
     outputs:
@@ -126,6 +127,7 @@ jobs:
       deployment: false
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
+    cache-mode: none
     permissions:
       contents: read
     outputs:
@@ -170,6 +172,7 @@ jobs:
       deployment: false
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
+    cache-mode: none
     permissions:
       contents: read
     strategy:
