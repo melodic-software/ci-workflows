@@ -73,6 +73,12 @@ test("the release caches are found", () => {
     "actionlint:restore",
     "actionlint:save",
     "actionlint:save",
+    "setup-ci-toolchains:restore",
+    "setup-ci-toolchains:restore",
+    "setup-ci-toolchains:restore",
+    "setup-ci-toolchains:save",
+    "setup-ci-toolchains:save",
+    "setup-ci-toolchains:save",
     ...[
       "check-yaml-format",
       "editorconfig-checker",
