@@ -1,0 +1,44 @@
+name: Resolve Diff Base
+description: >-
+  Resolve a trusted git diff base for pull_request, merge_group, and scheduled
+  or manual runs, falling back cleanly to whole-tree testing when no ancestor
+  base commit is available.
+
+inputs:
+  event-name:
+    description: GitHub Actions event name (`pull_request`, `merge_group`, `schedule`, etc.).
+    required: false
+    default: ${{ github.event_name }}
+  base-ref:
+    description: Target base branch name for pull-request events.
+    required: false
+    default: ${{ github.base_ref }}
+  merge-group-base-sha:
+    description: Full 40-character base commit SHA for `merge_group` events.
+    required: false
+    default: ${{ github.event.merge_group.base_sha }}
+  remote:
+    description: Git remote name prepended to the validated `base-ref` on pull requests.
+    required: false
+    default: origin
+
+outputs:
+  ref:
+    description: Resolved git ref or commit SHA, or empty when the run should test the whole tree.
+    value: ${{ steps.resolve.outputs.ref }}
+  mode:
+    description: Resolution mode (`pull-request`, `merge-group`, or `whole-tree`).
+    value: ${{ steps.resolve.outputs.mode }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve diff base ref
+      id: resolve
+      shell: bash
+      env:
+        EVENT_NAME: ${{ inputs.event-name }}
+        BASE_REF: ${{ inputs.base-ref }}
+        MERGE_GROUP_BASE_SHA: ${{ inputs.merge-group-base-sha }}
+        REMOTE: ${{ inputs.remote }}
+      run: bash "$GITHUB_ACTION_PATH/resolve.sh"
