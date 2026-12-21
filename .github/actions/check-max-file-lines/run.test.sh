@@ -151,6 +151,34 @@ if [[ "$actual_mb_full" != "$m0_sha" ]]; then
   fail "expected full clone merge-base $m0_sha, got: ${actual_mb_full:-<none>}"
 fi
 
+echo 'case: merge_group refs/heads/main base-ref normalizes to main for fetch and check'
+ws_mg="$temporary_directory/ws-merge-group"
+init_repo "$ws_mg"
+git -C "$ws_mg" remote add origin "file://$origin_repo"
+git -C "$ws_mg" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
+git -C "$ws_mg" checkout -q --detach refs/remotes/pull/1/merge
+(
+  cd "$ws_mg"
+  env -u GITHUB_REF BASE_REF=refs/heads/main bash "$action_dir/run.sh" fetch
+)
+actual_mb_mg="$(git -C "$ws_mg" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_mg" != "$m0_sha" ]]; then
+  fail "expected merge_group refs/heads/main fetch merge-base $m0_sha, got: ${actual_mb_mg:-<none>}"
+fi
+run_check "$repo_del" auto refs/heads/main
+captured="$(<"$capture_file")"
+if [[ "$captured" != *'"--mode","enforcing"'* || "$captured" != *'"--base-ref","origin/main"'* ]]; then
+  fail "expected refs/heads/main check to enforce against origin/main, got: $captured"
+fi
+
+echo 'case: non-branch refs/* base-ref fails clearly'
+if (
+  cd "$ws_mg"
+  BASE_REF=refs/tags/v1 bash "$action_dir/run.sh" fetch
+) >/dev/null 2>&1; then
+  fail "expected refs/tags/v1 base-ref to fail"
+fi
+
 if [[ "$failures" -ne 0 ]]; then
   printf '%s check-max-file-lines test(s) failed\n' "$failures" >&2
   exit 1

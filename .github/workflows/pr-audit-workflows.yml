@@ -53,7 +53,7 @@ jobs:
         id: config
         uses: $/.github/actions/resolve-zizmor-config
         with:
-          base-sha: ${{ github.event.pull_request.base.sha }}
+          base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           repository: ${{ github.repository }}
           token: ${{ github.token }}
 

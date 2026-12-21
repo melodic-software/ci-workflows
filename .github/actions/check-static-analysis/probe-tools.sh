@@ -8,6 +8,9 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map "base-ref=BASE_REF=${OPT_DEFAULT_BASE_REF:-}")"
   eval "$_merged_opts"
 fi
+if [[ "${BASE_REF:-}" == refs/heads/* ]]; then
+  BASE_REF="${BASE_REF#refs/heads/}"
+fi
 effective="$(
   STATIC_ANALYSIS_TOOL="${STATIC_ANALYSIS_TOOL:-}" \
     STATIC_ANALYSIS_TOOLS="${STATIC_ANALYSIS_TOOLS:-${TOOLS_LIST:-}}" \

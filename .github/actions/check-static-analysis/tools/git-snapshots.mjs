@@ -58,8 +58,22 @@ export function listRepoFiles(rootDir) {
 }
 
 /**
+ * Strip a leading `refs/heads/` prefix (as passed by `merge_group.base_ref`) to
+ * recover the branch name; other refs and bare branch names pass through.
+ * @param {string} rawBaseRef
+ * @returns {string}
+ */
+export function normalizeBaseBranchName(rawBaseRef) {
+  const trimmed = String(rawBaseRef || "").trim();
+  if (!trimmed) return "";
+  return trimmed.startsWith("refs/heads/")
+    ? trimmed.slice("refs/heads/".length)
+    : trimmed;
+}
+
+/**
  * Resolve `rawBaseRef` preferring the fetched remote-tracking ref (`refs/remotes/origin/<ref>`)
- * before bare `<ref>` so detached PR checkouts compare against the fetched base branch.
+ * before bare `<ref>` so detached PR and merge_group checkouts compare against the fetched base branch.
  * @param {string} rootDir
  * @param {string} rawBaseRef
  * @returns {string}
@@ -67,9 +81,17 @@ export function listRepoFiles(rootDir) {
 export function resolveGitBaseRef(rootDir, rawBaseRef) {
   const trimmed = String(rawBaseRef || "").trim();
   if (!trimmed) return "";
-  const candidates = trimmed.startsWith("refs/")
-    ? [trimmed]
-    : [`refs/remotes/origin/${trimmed}`, `origin/${trimmed}`, trimmed];
+  const normalized = normalizeBaseBranchName(trimmed);
+  if (!normalized) return "";
+  const candidates =
+    trimmed.startsWith("refs/") && !trimmed.startsWith("refs/heads/")
+      ? [trimmed]
+      : [
+          `refs/remotes/origin/${normalized}`,
+          `origin/${normalized}`,
+          normalized,
+          ...(trimmed.startsWith("refs/heads/") ? [trimmed] : []),
+        ];
   for (const candidate of candidates) {
     const check = spawnSync(
       "git",
@@ -362,7 +384,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   };
 
   return {
-    baseRef: String(rawBaseRef || "").trim(),
+    baseRef: normalizeBaseBranchName(rawBaseRef),
     resolvedBaseRef,
     diffBaseRef,
     repoFiles,
