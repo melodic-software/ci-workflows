@@ -131,6 +131,13 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
   );
   assert.match(setupUv, /Linux\/ARM64/u);
 
+  const golangciInstall = fs.readFileSync(
+    path.join(ACTIONS_DIR, "install-golangci-lint", "install-linux.sh"),
+    "utf8",
+  );
+  assert.match(golangciInstall, /SHA256_ARM64="\$GOLANGCI_LINT_SHA256"/u);
+  assert.doesNotMatch(golangciInstall, /[0-9a-f]{64}/u);
+
   for (const rel of [
     "check-shfmt/run.sh",
     "install-gh-extension/install.sh",
