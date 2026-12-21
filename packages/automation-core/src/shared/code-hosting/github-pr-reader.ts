@@ -1,8 +1,10 @@
 import {
+  type AutoMergeSnapshot,
   BoundaryParseError,
   type ChangeRef,
   type CheckRunIR,
   type PrSnapshotIR,
+  type PullRequestMergeMethod,
   type ReviewThreadIR,
 } from "#shared/kernel/index.ts";
 import {
@@ -130,6 +132,27 @@ function normalizeReviewDecision(
   return null;
 }
 
+function normalizeAutoMergeRequest(
+  raw: unknown,
+): AutoMergeSnapshot | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (!isRecord(raw)) return null;
+  if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
+  const methodRaw =
+    typeof raw.mergeMethod === "string"
+      ? raw.mergeMethod.trim().toUpperCase()
+      : "";
+  const mergeMethod: PullRequestMergeMethod | undefined =
+    methodRaw === "SQUASH" || methodRaw === "MERGE" || methodRaw === "REBASE"
+      ? methodRaw
+      : undefined;
+  return {
+    enabled: true,
+    ...(mergeMethod === undefined ? {} : { mergeMethod }),
+  };
+}
+
 /** Build canonical `ChangeRef` from GitHub repository and pull request coordinates. */
 export function toChangeRef(input: {
   readonly owner: string;
@@ -182,6 +205,7 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
           ? raw.base.ref
           : "main";
 
+  const autoMergeRequest = normalizeAutoMergeRequest(raw.autoMergeRequest);
   return {
     number,
     headSha: headSha.trim(),
@@ -198,6 +222,10 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
     ),
     hadPreviousPassingCi: Boolean(raw.hadPreviousPassingCi),
     ownerGatePending: Boolean(raw.ownerGatePending),
+    ...(typeof raw.isInMergeQueue === "boolean"
+      ? { isInMergeQueue: raw.isInMergeQueue }
+      : {}),
+    ...(autoMergeRequest === undefined ? {} : { autoMergeRequest }),
   };
 }
 

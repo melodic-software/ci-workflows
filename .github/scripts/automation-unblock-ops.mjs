@@ -8,6 +8,10 @@ import {
   loadTrustedList,
   trustedListPath,
 } from "../actions/check-trusted-trigger/trusted-actors.mjs";
+import {
+  rearmPullRequestAutoMerge,
+  resolvePrePushAutoMergeState,
+} from "./automation-unblock-automerge.mjs";
 import { isTrustedBotComment } from "./automation-work-markers.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
@@ -269,6 +273,22 @@ export async function syncStaleBaseBranch({
   const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import(
     "#automation-core"
   );
+  const prePushAutoMerge = await resolvePrePushAutoMergeState({
+    github,
+    context,
+    core,
+    env,
+  });
+  if (prePushAutoMerge.isInMergeQueue) {
+    const skipMsg =
+      "Skipped stale-base merge because PR is already in the merge queue.";
+    core.setOutput("stale-base-outcome", "skipped");
+    core.setOutput("stale-base-verdict", "exit-no-work");
+    core.setOutput("stale-base-commit-sha", "");
+    core.setOutput("stale-base-message", skipMsg);
+    core.info(skipMsg);
+    return;
+  }
   const port = createOctokitBranchMergePort(github.rest.repos);
   const { result, verdict } = await executeStaleBaseMerge({
     plan,
@@ -276,6 +296,14 @@ export async function syncStaleBaseBranch({
     repo: context.repo.repo,
     port,
   });
+  if (result.outcome === "merged" && prePushAutoMerge.autoMergeEnabled) {
+    await rearmPullRequestAutoMerge({
+      github,
+      core,
+      state: prePushAutoMerge,
+      newHeadOid: result.commitSha,
+    });
+  }
   core.setOutput("stale-base-outcome", result.outcome);
   core.setOutput("stale-base-verdict", verdict.action);
   core.setOutput(
@@ -297,6 +325,10 @@ const STALE_BASE_VERDICT_EVAL_STATUS = Object.freeze({
   "exit-no-work": "skipped",
 });
 
+export {
+  rearmUnblockAutoMerge,
+  snapshotUnblockAutoMerge,
+} from "./automation-unblock-automerge.mjs";
 export { applyDeterministicDependabotFix } from "./automation-unblock-deterministic.mjs";
 
 function normalizeResolutionField(value) {
@@ -406,7 +438,9 @@ export async function stageUnblockPublish({
   const resolvedThreadCount =
     Number.parseInt(env.RESOLVED_THREAD_COUNT || "0", 10) || 0;
   const hasPatch = Boolean(env.PATCH_NAME);
-  const pushFailed = hasPatch && env.PUSHED !== "true";
+  const skippedInMergeQueue =
+    env.SKIPPED_IN_MERGE_QUEUE === "true" && env.PUSHED !== "true";
+  const pushFailed = hasPatch && env.PUSHED !== "true" && !skippedInMergeQueue;
   let closingFailed = false;
   const failureClass = String(env.FAILURE_CLASS || "")
     .trim()
@@ -427,7 +461,10 @@ export async function stageUnblockPublish({
   let verificationCommand = "";
   let escalationReason = "";
 
-  if (staleBaseVerdict === "exit-synced") {
+  if (skippedInMergeQueue) {
+    status = "skipped";
+    summary = "Skipped unblock push because PR is already in the merge queue.";
+  } else if (staleBaseVerdict === "exit-synced") {
     status = "unblocked";
     const shortSha = staleBaseCommitSha.slice(0, 7);
     summary = staleBaseMessage
@@ -437,8 +474,9 @@ export async function stageUnblockPublish({
         : "Merged base branch into PR branch; awaiting fresh CI from synchronize.";
   } else if (staleBaseVerdict === "exit-no-work") {
     status = "skipped";
-    summary =
-      "PR branch is already up to date with base and no failing checks or unresolved threads remain.";
+    summary = staleBaseMessage
+      ? sanitizeFallback(staleBaseMessage, 300)
+      : "PR branch is already up to date with base and no failing checks or unresolved threads remain.";
   } else if (staleBaseVerdict === "escalate-conflict") {
     status = "needs-session";
     escalationReason = sanitizeFallback(
@@ -515,7 +553,9 @@ export async function stageUnblockPublish({
   }
 
   const isStaleBaseSilentExit =
-    staleBaseVerdict === "exit-synced" || staleBaseVerdict === "exit-no-work";
+    skippedInMergeQueue ||
+    staleBaseVerdict === "exit-synced" ||
+    staleBaseVerdict === "exit-no-work";
   const isRoundPost =
     !isStaleBaseSilentExit && env.ELIGIBLE === "true" && Boolean(env.MARKER);
   const isEscalatePost =

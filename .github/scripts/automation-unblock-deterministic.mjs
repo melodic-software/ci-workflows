@@ -3,6 +3,7 @@ import process from "node:process";
 
 import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import { rearmPullRequestAutoMerge } from "./automation-unblock-automerge.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/u;
 
@@ -130,6 +131,7 @@ function isEligibleDependabotPayload(payload) {
   return (
     String(payload?.authorLogin || "").toLowerCase() === "dependabot[bot]" &&
     !payload.isCrossRepository &&
+    !payload.isInMergeQueue &&
     Number.isInteger(payload.prNumber) &&
     payload.prNumber > 0 &&
     Boolean(payload.headRef) &&
@@ -209,6 +211,15 @@ export async function applyDeterministicDependabotFix({
         verdict: "proceed-to-agent",
       });
       return;
+    }
+    const autoMergeState = corePkg.snapshotPrAutoMergeState(payload);
+    if (autoMergeState.autoMergeEnabled) {
+      await rearmPullRequestAutoMerge({
+        github,
+        core,
+        state: autoMergeState,
+        newHeadOid: newOid,
+      });
     }
     const shortSha = newOid.slice(0, 7);
     const message = sanitizeMessage(

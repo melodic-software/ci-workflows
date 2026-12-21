@@ -2,11 +2,16 @@ export const PR_METADATA_GRAPHQL_QUERY = `
 query AutomationPullRequestMetadata($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
+      id
       number
       url
       state
       isDraft
       mergeable
+      isInMergeQueue
+      autoMergeRequest {
+        mergeMethod
+      }
       reviewDecision
       baseRefName
       headRefOid
@@ -88,11 +93,15 @@ query AutomationPullRequestReviewThreads($owner: String!, $name: String!, $numbe
 `;
 
 export const ENABLE_PR_AUTO_MERGE_MUTATION = `
-mutation AutomationEnableAutoMerge($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) {
-  enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod }) {
+mutation AutomationEnableAutoMerge($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!, $expectedHeadOid: GitObjectID) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod, expectedHeadOid: $expectedHeadOid }) {
     pullRequest {
       id
       number
+      autoMergeRequest {
+        enabledAt
+        mergeMethod
+      }
     }
   }
 }

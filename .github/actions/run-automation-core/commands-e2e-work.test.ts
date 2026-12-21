@@ -552,6 +552,33 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
       assert.equal(depRes.outputs["unblock-status"], "skipped");
       assert.equal(depRes.outputs["stale-base-should-merge"], "false");
     }
+
+    const queuedRes = await executeCommandAsync({
+      command: "evaluate-unblock",
+      workspaceDir: tmp,
+      payload: {
+        unblockEnabled: true,
+        prNumber: 303,
+        prNodeId: "PR_kwDO303",
+        headSha,
+        headRef: "feat/in-queue",
+        baseRef: "main",
+        prState: "OPEN",
+        authorLogin: "kyle-sexton",
+        isInMergeQueue: true,
+        autoMergeRequest: { enabled: true, mergeMethod: "SQUASH" },
+        staleBaseSync: "merge",
+        pushedUnblockRounds: 5,
+        maxRounds: 3,
+        failingChecks: [{ name: "unit", conclusion: "failure" }],
+        comments: [],
+      },
+    });
+    assert.equal(queuedRes.outputs["unblock-eligible"], "false");
+    assert.equal(queuedRes.outputs["unblock-should-escalate"], "false");
+    assert.equal(queuedRes.outputs["unblock-status"], "skipped");
+    assert.equal(queuedRes.outputs["stale-base-should-merge"], "false");
+    assert.match(queuedRes.outputs["unblock-reason"] ?? "", /merge queue/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

@@ -17,8 +17,14 @@ export interface CheckRunIR {
 }
 
 export type MergeableState = "MERGEABLE" | "CONFLICTING" | "UNKNOWN";
+export type PullRequestMergeMethod = "SQUASH" | "MERGE" | "REBASE";
 export type ReviewDecision =
   "APPROVED" | "REVIEW_REQUIRED" | "CHANGES_REQUESTED" | null;
+
+export interface AutoMergeSnapshot {
+  readonly enabled: boolean;
+  readonly mergeMethod?: PullRequestMergeMethod | undefined;
+}
 
 export interface ReviewThreadIR {
   readonly id: string;
@@ -39,6 +45,8 @@ export interface PrSnapshotIR {
   readonly unresolvedThreads: readonly ReviewThreadIR[];
   readonly hadPreviousPassingCi: boolean;
   readonly ownerGatePending: boolean;
+  readonly isInMergeQueue?: boolean | undefined;
+  readonly autoMergeRequest?: AutoMergeSnapshot | null | undefined;
 }
 
 export interface CiClean {

@@ -366,6 +366,9 @@ outputs:
   should-escalate:
     description: Resolved `should-escalate` option.
     value: ${{ steps.resolve.outputs.should-escalate }}
+  skipped-in-merge-queue:
+    description: Resolved `skipped-in-merge-queue` option.
+    value: ${{ steps.resolve.outputs.skipped-in-merge-queue }}
   slot-id:
     description: Resolved `slot-id` option.
     value: ${{ steps.resolve.outputs.slot-id }}

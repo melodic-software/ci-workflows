@@ -192,12 +192,14 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           STALE_BASE_PLAN_JSON: ${{ steps.evaluate.outputs.stale-base-plan-json }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: unblock:sync-stale-base
       - name: Apply deterministic Dependabot remediation
         id: deterministic-fix
-        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ steps.evaluate.outputs.unblock-eligible == 'true' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-synced' && steps.stale-base-sync.outputs.stale-base-verdict != 'exit-no-work' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
           EVAL_PAYLOAD_FILE: ${{ runner.temp }}/unblock-eval-payload.json
@@ -282,6 +284,7 @@ jobs:
       mint-outcome: ${{ steps.mint.outcome }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       rejected-reason: ${{ steps.push.outputs.rejected-reason }}
+      skipped-in-merge-queue: ${{ steps.merge-queue-guard.outputs.in-merge-queue || 'false' }}
       head-sha: ${{ steps.push.outputs.head-sha }}
       closing-failed: ${{ steps.validate-threads.outcome == 'failure' || steps.standards.outcome == 'failure' || steps.resolve-threads.outcome == 'failure' || (steps.resolve-threads.outputs.failed-thread-count != '0' && steps.resolve-threads.outputs.failed-thread-count != '') }}
       failed-thread-count: ${{ steps.resolve-threads.outputs.failed-thread-count }}
@@ -337,15 +340,37 @@ jobs:
           lane: unblock-pull-request
           activity: unblock
           pr-number: ${{ inputs.pr-number }}
+      - name: Check merge queue and snapshot auto-merge
+        id: merge-queue-guard
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: unblock:snapshot-auto-merge
       - name: Apply exported patch and create verified commit
         id: push
-        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' }}
+        if: ${{ needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '' && steps.merge-queue-guard.outputs.in-merge-queue != 'true' }}
         uses: $/.github/actions/publish-verified-commit
         with:
           branch: ${{ needs.resolve-unblock.outputs.head-ref }}
           commit-headline: 'fix(unblock): remediate PR #${{ inputs.pr-number }} failures'
           token: ${{ steps.mint.outputs.token || github.token }}
           options-json: ${{ format('{{"expected-head-oid":{0},"create-branch":"false","patch-file":{1},"structured-output-file":{2},"enforce-restricted-paths":"true"}}', toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(format('{0}/unblock-patch/{1}', runner.temp, needs.unblock-pr.outputs.patch-artifact)), toJSON(format('{0}/unblock-out/{1}', runner.temp, needs.unblock-pr.outputs.structured-output-artifact))) }}
+      - name: Re-arm pull request auto-merge
+        id: rearm-auto-merge
+        if: ${{ steps.push.outputs.pushed == 'true' && steps.merge-queue-guard.outputs.auto-merge-enabled == 'true' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          PR_NUMBER: ${{ inputs.pr-number }}
+          PR_NODE_ID: ${{ steps.merge-queue-guard.outputs.pr-node-id }}
+          AUTO_MERGE_ENABLED: ${{ steps.merge-queue-guard.outputs.auto-merge-enabled }}
+          AUTO_MERGE_METHOD: ${{ steps.merge-queue-guard.outputs.auto-merge-method }}
+          NEW_HEAD_SHA: ${{ steps.push.outputs.head-sha }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: unblock:rearm-automerge
       - name: Download standards
         id: standards
         if: ${{ steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]' && (needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true') }}
@@ -391,7 +416,7 @@ jobs:
     steps:
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.resolve-unblock.outputs.broker-url != '' && needs.resolve-unblock.outputs.broker-audience != '' }}
+        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.push-unblock.outputs.skipped-in-merge-queue != 'true' && format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
@@ -406,7 +431,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           pr-number: ${{ inputs.pr-number }}
           traceparent: ${{ needs.resolve-unblock.outputs.traceparent }}
-          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json)) }}
+          options-json: ${{ format('{{"ctx":{0},"artifact-name":{1},"patch-name":{2},"failure-class":{3},"agent-outcome":{4},"mint-outcome":{5},"pushed":{6},"push-rejected-reason":{7},"closing-failed":{8},"new-head-sha":{9},"old-head-sha":{10},"resolved-thread-count":{11},"resolved-threads-json":{12},"skipped-in-merge-queue":{13}}}', toJSON(needs.resolve-unblock.outputs), toJSON(needs.unblock-pr.outputs.structured-output-artifact), toJSON(needs.unblock-pr.outputs.patch-artifact), toJSON(needs.unblock-pr.outputs.failure-class), toJSON(needs.unblock-pr.outputs.outcome), toJSON(needs.push-unblock.outputs.mint-outcome), toJSON(needs.push-unblock.outputs.pushed), toJSON(needs.push-unblock.outputs.rejected-reason), toJSON(needs.push-unblock.outputs.closing-failed == 'true' || (needs.unblock-pr.outputs.patch-artifact == '' && (needs.push-unblock.result == 'failure' || needs.push-unblock.result == 'cancelled'))), toJSON(needs.push-unblock.outputs.head-sha), toJSON(needs.resolve-unblock.outputs.head-sha), toJSON(needs.push-unblock.outputs.resolved-thread-count || '0'), toJSON(needs.push-unblock.outputs.resolved-threads-json), toJSON(needs.push-unblock.outputs.skipped-in-merge-queue || 'false')) }}
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

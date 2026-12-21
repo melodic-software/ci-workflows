@@ -1,11 +1,12 @@
 import type {
   CheckRunIR,
   PrSnapshotIR,
+  PullRequestMergeMethod,
   ResolvedAutomationConfig,
 } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
-export type PullRequestMergeMethod = "SQUASH" | "MERGE" | "REBASE";
+export type { PullRequestMergeMethod };
 
 export interface AutoMergeEligibilityInput {
   readonly snapshot: PrSnapshotIR;

@@ -56,6 +56,16 @@ test("evaluateStaleBaseSyncPlan handles disabled mode, forks, missing refs, and 
     false,
   );
 
+  const queuedPlan = evaluateStaleBaseSyncPlan({
+    syncMode: "merge",
+    conflictAction: "escalate",
+    headRef: "feat/x",
+    baseRef: "main",
+    isInMergeQueue: true,
+  });
+  assert.equal(queuedPlan.shouldMerge, false);
+  assert.match(queuedPlan.reason, /merge queue/u);
+
   assert.equal(
     evaluateStaleBaseSyncPlan({
       syncMode: "merge",

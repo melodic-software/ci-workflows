@@ -7,6 +7,7 @@ import {
   CODEX_BOT_USER_LOGIN,
   CREATE_COMMIT_ON_BRANCH_MUTATION,
   DEPENDABOT_USER_LOGIN,
+  ENABLE_PR_AUTO_MERGE_MUTATION,
   EXECUTABLE_MODE,
   findLatestStickyPrVerdictComment,
   GITLINK_MODE,
@@ -16,6 +17,7 @@ import {
   isKnownBotAccount,
   isWebFlowBotActor,
   PR_FILES_GRAPHQL_QUERY,
+  PR_METADATA_GRAPHQL_QUERY,
   paginatePullCommits,
   paginatePullFiles,
   parseGitHubPrSnapshot,
@@ -57,6 +59,34 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(snapshot.number, 88);
   assert.equal(snapshot.headSha, "deadbeef1234");
   assert.equal(snapshot.unresolvedThreads.length, 1);
+
+  assert.match(PR_METADATA_GRAPHQL_QUERY, /\bisInMergeQueue\b/u);
+  assert.match(
+    PR_METADATA_GRAPHQL_QUERY,
+    /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u,
+  );
+  assert.match(
+    ENABLE_PR_AUTO_MERGE_MUTATION,
+    /\$expectedHeadOid:\s*GitObjectID/u,
+  );
+
+  const queuedSnapshot = parseGitHubPrSnapshot({
+    number: 89,
+    headRefOid: "deadbeef5678",
+    baseRefName: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    isInMergeQueue: true,
+    autoMergeRequest: { mergeMethod: "REBASE" },
+    checks: [],
+    unresolvedThreads: [],
+  });
+  assert.equal(queuedSnapshot.isInMergeQueue, true);
+  assert.deepEqual(queuedSnapshot.autoMergeRequest, {
+    enabled: true,
+    mergeMethod: "REBASE",
+  });
 
   const changeRef = toChangeRef({
     owner: "example-org",

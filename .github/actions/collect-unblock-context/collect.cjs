@@ -21,8 +21,9 @@ const MIN_ANNOTATION_CHARS_TO_SKIP_LOG = 200;
 const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
-      state isDraft isCrossRepository headRefOid headRefName baseRefName
-      mergeable mergeStateStatus
+      id state isDraft isCrossRepository headRefOid headRefName baseRefName
+      mergeable mergeStateStatus isInMergeQueue
+      autoMergeRequest { mergeMethod }
       author { __typename login }
       headRepository { nameWithOwner }
       baseRepository { nameWithOwner }
@@ -464,6 +465,22 @@ async function collectUnblockContext({ github, context, core, env }) {
     number: prNumber,
   });
   const pr = gql.repository?.pullRequest;
+  const prNodeId = String(pr?.id || "").trim();
+  const isInMergeQueue = Boolean(pr?.isInMergeQueue);
+  const rawAutoMergeMethod = String(pr?.autoMergeRequest?.mergeMethod || "")
+    .trim()
+    .toUpperCase();
+  const autoMergeRequest = pr?.autoMergeRequest
+    ? {
+        enabled: true,
+        mergeMethod:
+          rawAutoMergeMethod === "SQUASH" ||
+          rawAutoMergeMethod === "MERGE" ||
+          rawAutoMergeMethod === "REBASE"
+            ? rawAutoMergeMethod
+            : "",
+      }
+    : null;
   const headSha = pr?.headRefOid || "";
   const headRef = pr?.headRefName || "";
   const baseRef = pr?.baseRefName || "";
@@ -548,11 +565,14 @@ async function collectUnblockContext({ github, context, core, env }) {
       maxRounds: Number.isInteger(maxRounds) ? maxRounds : 3,
       pushedUnblockRounds: countPushedRounds(pr?.commits?.nodes, prNumber),
       prNumber,
+      prNodeId,
       headSha,
       headRef,
       baseRef,
       mergeable: pr?.mergeable || "UNKNOWN",
       mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
+      isInMergeQueue,
+      autoMergeRequest,
       triggerEvent: effectiveEnv.TRIGGER_EVENT || "",
       failedRunId,
       failedHeadSha,
