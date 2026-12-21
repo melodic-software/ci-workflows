@@ -18,6 +18,7 @@ import {
 import { renderStageStepSummary } from "#automation-core/presentation";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  BALANCED_CLAUDE_MODEL,
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
   readOptionalPayload,
@@ -84,9 +85,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     : undefined;
   const fallbackDefaults: StageDefaultSpec = {
     tier: "balanced",
-    model:
-      resolveCatalogModel({ tier: "balanced", harness: "claude-code" })?.id ??
-      "claude-sonnet-5-5",
+    model: BALANCED_CLAUDE_MODEL,
     effort: "medium",
     maxTurns: 25,
     prompt: "",
