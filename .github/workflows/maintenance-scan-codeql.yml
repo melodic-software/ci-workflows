@@ -99,6 +99,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build_mode }}
           config-file: remote=melodic-software/ci-workflows@main:.github/codeql/codeql-config.yaml
+          trap-caching: false
 
       - name: Autobuild
         if: ${{ matrix.build_mode == 'autobuild' }}
