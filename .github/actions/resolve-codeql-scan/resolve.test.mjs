@@ -515,6 +515,8 @@ test("uses custom defaultBranch in analyses query and defaults to main when omit
     ["master", "refs/heads/master"],
     ["refs/heads/trunk", "refs/heads/trunk"],
     ["release/v2", "refs/heads/release/v2"],
+    ["release+stable", "refs/heads/release%2Bstable"],
+    ["développement", "refs/heads/d%C3%A9veloppement"],
   ]) {
     await resolveCodeqlScan({
       token: "test-token",
@@ -537,7 +539,25 @@ test("uses custom defaultBranch in analyses query and defaults to main when omit
 
 test("rejects unsafe defaultBranch values before calling fetch", async () => {
   let fetchCalled = false;
-  for (const badBranch of ["main?extra=1", "../escape", "bad branch"]) {
+  for (const badBranch of [
+    "main?extra=1",
+    "../escape",
+    "bad branch",
+    "a//b",
+    "/leading",
+    "trailing/",
+    ".hidden",
+    "main.lock",
+    "feature@{1}",
+    "@",
+    "bad~1",
+    "bad^2",
+    "bad:ref",
+    "bad*glob",
+    "bad[0]",
+    "bad\\slash",
+    "bad\x01ctrl",
+  ]) {
     await assert.rejects(
       () =>
         resolveCodeqlScan({

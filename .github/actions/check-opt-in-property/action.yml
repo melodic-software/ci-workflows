@@ -16,6 +16,10 @@ inputs:
     description: Optional pre-resolved fallback value (for example from vars.*) used when org custom properties are unavailable.
     required: false
     default: ''
+  token:
+    description: Optional GitHub token with repository Variables read permission when using fallback-variable (defaults to github.token).
+    required: false
+    default: ''
 
 outputs:
   run:
@@ -34,6 +38,7 @@ runs:
         FALLBACK_VARIABLE: ${{ inputs.fallback-variable }}
         FALLBACK_VALUE: ${{ inputs.fallback-value }}
       with:
+        github-token: ${{ inputs.token || github.token }}
         script: |
           const path = require("node:path");
           const { readOptInProperty } = require(path.join(process.env.ACTION_PATH, "read-property.cjs"));

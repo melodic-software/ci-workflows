@@ -192,10 +192,18 @@ test("unexpected HTTP 403 rate-limit/auth errors and HTTP 500 still reject", asy
   );
 });
 
-test("action.yml declares fallback inputs within maxActionInputs limit", () => {
+test("action.yml declares fallback and token inputs within maxActionInputs limit", () => {
   const actionYml = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
   assert.match(actionYml, /fallback-variable:/u);
   assert.match(actionYml, /fallback-value:/u);
+  assert.match(actionYml, /^\s{2}token:/mu);
+  assert.match(
+    actionYml,
+    /github-token:\s*\$\{\{\s*inputs\.token \|\| github\.token\s*\}\}/u,
+  );
   assert.match(actionYml, /FALLBACK_VARIABLE:/u);
   assert.match(actionYml, /FALLBACK_VALUE:/u);
+  const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];
+  const inputCount = [...inputsBlock.matchAll(/^ {2}[a-z0-9-]+:/gmu)].length;
+  assert.ok(inputCount <= 7, `expected <= 7 inputs, got ${inputCount}`);
 });

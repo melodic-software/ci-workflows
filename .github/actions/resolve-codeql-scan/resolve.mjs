@@ -16,7 +16,7 @@ export const ALLOWED_LANGUAGES = Object.freeze([
 const ALLOWED_LANGUAGE_SET = new Set(ALLOWED_LANGUAGES);
 const AUTOBUILD_LANGUAGES = new Set(["go"]);
 const REPOSITORY_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
-const DEFAULT_BRANCH_RE = /^[A-Za-z0-9._/-]+$/u;
+const FORBIDDEN_BRANCH_CHARS = new Set(["~", "^", ":", "?", "*", "[", "\\"]);
 const CATEGORY_LANGUAGE_RE = /(?:^|\/)language:([a-z0-9-]+)(?:$|\/)/iu;
 const CODE_SECURITY_UNAVAILABLE_RE =
   /advanced security (?:must be enabled|is (?:not enabled|disabled|unavailable))|code (?:scanning|security) (?:is (?:not enabled|disabled|unavailable)|must be enabled)/iu;
@@ -247,16 +247,43 @@ function evaluateAnalyses({ languages, analyses, headSha, maxAgeMs, nowMs }) {
   };
 }
 
+function hasForbiddenBranchChars(branch) {
+  for (const ch of branch) {
+    const code = ch.codePointAt(0);
+    if (code <= 0x20 || code === 0x7f || FORBIDDEN_BRANCH_CHARS.has(ch)) {
+      return true;
+    }
+  }
+  return /\s/u.test(branch);
+}
+
+function hasInvalidBranchSegment(branch) {
+  for (const segment of branch.split("/")) {
+    if (
+      !segment ||
+      segment.startsWith(".") ||
+      segment.endsWith(".") ||
+      segment.endsWith(".lock")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function normalizeDefaultBranch(raw) {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return DEFAULT_BRANCH;
   const branch = trimmed.startsWith("refs/heads/")
     ? trimmed.slice("refs/heads/".length)
     : trimmed;
-  if (!branch || !DEFAULT_BRANCH_RE.test(branch)) {
-    throw new Error(`default-branch is invalid: ${JSON.stringify(raw)}`);
-  }
-  if (branch.includes("..") || branch.startsWith("/") || branch.endsWith("/")) {
+  const invalid =
+    !branch || branch === "@" || branch.includes("..") || branch.includes("@{");
+  if (
+    invalid ||
+    hasForbiddenBranchChars(branch) ||
+    hasInvalidBranchSegment(branch)
+  ) {
     throw new Error(`default-branch is invalid: ${JSON.stringify(raw)}`);
   }
   return branch;
