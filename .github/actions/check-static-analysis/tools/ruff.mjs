@@ -17,7 +17,7 @@ import {
   hasCommand,
 } from "./npm-provisioner.mjs";
 
-const PINNED_RUFF_VERSION = "0.16.10";
+const PINNED_RUFF_VERSION = "0.17.8";
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
 const MIN_RUFF_PYTHON_MINOR = 7;
 const MAX_RUFF_PYTHON_MINOR = 15;

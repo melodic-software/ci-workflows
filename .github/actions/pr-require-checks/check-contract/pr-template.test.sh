@@ -293,6 +293,20 @@ if ! grep -qF 'mergeQueue(branch: $branch)' "$gh_log"; then
   fail_case 'expected merge_group query to include mergeQueue' "$gh_log"
 fi
 
+echo 'case: a bulleted Refs or Relates to marker satisfies linkage'
+for bullet_ref in '- Refs: #12' '* Relates to: #12' '+ Refs: melodic-software/github-iac#396' '  - Refs: #12'; do
+  set_pull_with_templates "${bullet_ref}"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' '[]'
+  run_case 0 "$empty_dir"
+  expect_output 'linkage=pass'
+done
+
+echo 'case: a bulleted Refs marker with trailing prose or missing bullet space does not satisfy linkage'
+for bad_bullet_ref in '- Refs: #12 trailing prose' '* Relates to: #12 and some prose' '-Refs: #12'; do
+  set_pull_with_templates "${bad_bullet_ref}"$'\n\n## Summary\n\ns\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' '[]'
+  run_case 0 "$empty_dir"
+  expect_output 'linkage=fail'
+done
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures pr-template test(s) failed."
   exit 1
