@@ -540,7 +540,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   );
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
-  assert.match(checksJob, /^ {6}runner: ubuntu-24\.04$/mu);
+  assert.match(checksJob, /^ {6}runner: ubuntu-24\.04-arm$/mu);
   const automationConfig = JSON.parse(
     fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
   );
@@ -606,6 +606,14 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.equal(
     parsedCiWorkflow.jobs?.["test-contracts"]?.uses,
     "$/" + ".github/workflows/_pr-test-contracts.yml",
+  );
+  assert.equal(
+    parsedTestContracts.jobs?.["test-contracts"]?.["runs-on"],
+    "ubuntu-24.04-arm",
+  );
+  assert.equal(
+    parsedCiWorkflow.jobs?.["pr-audit-workflows"]?.with?.runner,
+    "ubuntu-24.04-arm",
   );
   const allSteps = [
     ...Object.values(parsedCiWorkflow.jobs ?? {}),

@@ -19,6 +19,7 @@ fail() {
 
 version=$(awk '/^  version:/{f=1} f && /^    default:/{print $2; exit}' "$action_directory/action.yml")
 sha256=$(awk '/^  sha256:/{f=1} f && /^    default:/{print $2; exit}' "$action_directory/action.yml")
+sha256_arm64=$(awk '/^[[:space:]]+SHA256_ARM64:[[:space:]]*/{print $2; exit}' "$action_directory/action.yml")
 
 fake_bin="$temporary_directory/fake-bin"
 scenario="$temporary_directory/scenario"
@@ -322,9 +323,16 @@ got=$(flagged tools/action.yml)
 live="$temporary_directory/live"
 mkdir -p -- "$live/runner-temp"
 install_log="$live/install.log"
-if ! env RUNNER_TEMP="$live/runner-temp" GITHUB_PATH="$live/github-path" RUNNER_OS=Linux RUNNER_ARCH=X64 \
+host_arch="X64"
+case "$(uname -m)" in
+  aarch64 | arm64) host_arch="ARM64" ;;
+  *) ;;
+esac
+if ! env RUNNER_TEMP="$live/runner-temp" GITHUB_PATH="$live/github-path" RUNNER_OS=Linux RUNNER_ARCH="$host_arch" \
   URL="https://github.com/zizmorcore/zizmor/releases/download/v$version/zizmor-x86_64-unknown-linux-gnu.tar.gz" \
-  SHA256="$sha256" BIN=zizmor ARCHIVE_MEMBER=zizmor \
+  SHA256="$sha256" \
+  URL_ARM64="https://github.com/zizmorcore/zizmor/releases/download/v$version/zizmor-aarch64-unknown-linux-gnu.tar.gz" \
+  SHA256_ARM64="$sha256_arm64" BIN=zizmor ARCHIVE_MEMBER=zizmor \
   bash "$action_directory/../_shared/install-release.sh" >"$install_log" 2>&1; then
   cat -- "$install_log"
   fail "the pinned zizmor $version did not install"

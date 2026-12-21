@@ -134,7 +134,7 @@ jobs:
       pull-requests: read
     uses: $/.github/workflows/run-checks.yml
     with:
-      runner: ubuntu-24.04
+      runner: ubuntu-24.04-arm
       filters: |
         markdown:
           .github/**
@@ -219,6 +219,7 @@ jobs:
     with:
       paths: .github
       fail-on-severity: low
+      runner: ubuntu-24.04-arm
 
   pr-run-checks-go:
     name: PR Run Checks Go

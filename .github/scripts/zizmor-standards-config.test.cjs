@@ -23,10 +23,13 @@ const resolveScript = path.join(
   "resolve-zizmor-config",
   "resolve-effective-config.sh",
 );
-const { inputs } = parseWorkflow(
+const actionDoc = parseWorkflow(
   fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
 );
+const { inputs } = actionDoc;
 const version = String(inputs.version.default);
+const installStep = actionDoc.runs.steps.find((s) => s.id === "install");
+const sha256Arm64 = String(installStep?.env?.SHA256_ARM64 ?? "");
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-standards-"));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -68,9 +71,11 @@ execFileSync(
       RUNNER_TEMP: runnerTemp,
       GITHUB_PATH: path.join(root, "github-path"),
       RUNNER_OS: "Linux",
-      RUNNER_ARCH: "X64",
+      RUNNER_ARCH: process.arch === "arm64" ? "ARM64" : "X64",
       URL: `https://github.com/zizmorcore/zizmor/releases/download/v${version}/zizmor-x86_64-unknown-linux-gnu.tar.gz`,
       SHA256: inputs.sha256.default,
+      URL_ARM64: `https://github.com/zizmorcore/zizmor/releases/download/v${version}/zizmor-aarch64-unknown-linux-gnu.tar.gz`,
+      SHA256_ARM64: sha256Arm64,
       BIN: "zizmor",
       ARCHIVE_MEMBER: "zizmor",
     },
