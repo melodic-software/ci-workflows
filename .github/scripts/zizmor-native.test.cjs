@@ -465,7 +465,7 @@ test("resolve-zizmor-config resolves caller config and merges overlays onto stan
   assert.equal(standards.uses, "$/.github/actions/download-standards");
   assert.equal(
     find.with["base-sha"],
-    `\${{ github.event.pull_request.base.sha }}`,
+    `\${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}`,
   );
   const resolve = step("resolve");
   assert.equal(resolve.uses, "$/.github/actions/resolve-zizmor-config");
