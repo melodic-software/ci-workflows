@@ -3,6 +3,7 @@
 set -euo pipefail
 
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+aggregate_script="$script_directory/../aggregate-results/run.sh"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 
@@ -72,11 +73,12 @@ read_output() {
 : >"$gh_output"
 env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
   TREAT_SKIPPED_AS=fail DRAFT=allow EXEMPT_AUTHORS='dependabot[bot]' \
-  ENFORCE_HOLD_LABEL=false OPTIONS_JSON='{}' \
+  ENFORCE_HOLD_LABEL=false RESULTS="success success" OPTIONS_JSON='{}' \
   bash "$script_directory/resolve-options.sh"
 got_skipped="$(read_output treat-skipped-as)"
 got_exempt="$(read_output exempt-authors)"
-if [[ "$got_skipped" != fail || "$got_exempt" != 'dependabot[bot]' ]]; then
+got_results="$(read_output results)"
+if [[ "$got_skipped" != fail || "$got_exempt" != 'dependabot[bot]' || "$got_results" != "success success" ]]; then
   echo "FAIL legacy resolve-options failed"
   failures=$((failures + 1))
 else
@@ -116,6 +118,61 @@ if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" OPTIONS_JSON='{"unknown":1}' \
   failures=$((failures + 1))
 else
   echo "ok unknown options-json key fails closed"
+fi
+
+run_scope_case() {
+  local name="$1" expected_agg_rc="$2" options_json="$3" event_name="${4:-pull_request}"
+  : >"$gh_output"
+  if ! env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" EVENT_NAME="$event_name" \
+    OPTIONS_JSON="$options_json" bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+    echo "FAIL $name: resolve-options failed unexpectedly"
+    failures=$((failures + 1))
+    return
+  fi
+  local res treat rc=0
+  res="$(read_output results)"
+  treat="$(read_output treat-skipped-as)"
+  env -i PATH="$PATH" RESULTS="$res" TREAT_SKIPPED_AS="$treat" bash "$aggregate_script" >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" != "$expected_agg_rc" ]]; then
+    echo "FAIL $name: aggregate rc=$rc expected=$expected_agg_rc (results='$res', treat='$treat')"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+run_scope_case "authorized skip via scope-map and scope-outputs passes with treat-skipped-as=fail" 0 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","test-bash":"skipped","pr-audit-workflows":"skipped","lint-repo":"success"},"scope-outputs":{"run_bash":"false","run_workflows":"false"},"scope-map":{"test-bash":"run_bash","pr-audit-workflows":"run_workflows"}}'
+
+run_scope_case "authorized skip via direct run_<lane> convention passes" 0 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","lint-shell":"skipped","check-tests":"success"},"scope-outputs":{"run_lint_shell":"false"}}'
+
+run_scope_case "unauthorized skipped lane without scope-outputs entry fails closed" 1 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","test-bash":"skipped","lint-repo":"success"},"scope-outputs":{"run_python":"false"},"scope-map":{"test-bash":"run_bash"}}'
+
+run_scope_case "skipped lane whose scope-output is true fails closed" 1 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","test-bash":"skipped"},"scope-outputs":{"run_bash":"true"},"scope-map":{"test-bash":"run_bash"}}'
+
+run_scope_case "skipped lane fails closed when scope-job failed" 1 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"failure","test-bash":"skipped"},"scope-outputs":{"run_bash":"false"},"scope-map":{"test-bash":"run_bash"}}'
+
+run_scope_case "event-sanctioned skip passes on matching event" 0 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","mark-lanes":"skipped"},"event-sanctioned-skips":{"merge_group":["mark-lanes"]}}' \
+  "merge_group"
+
+run_scope_case "event-sanctioned skip fails closed on non-matching event" 1 \
+  '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","mark-lanes":"skipped"},"event-sanctioned-skips":{"merge_group":["mark-lanes"]}}' \
+  "pull_request"
+
+oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
+: >"$gh_output"
+if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+  OPTIONS_JSON="{\"step-name\":\"${oversized_pad}\"}" \
+  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+  echo "FAIL oversized options-json (>21000 chars) must fail closed"
+  failures=$((failures + 1))
+else
+  echo "ok oversized options-json (>21000 chars) fails closed"
 fi
 
 if [[ "$failures" -gt 0 ]]; then
