@@ -640,7 +640,7 @@ BEGIN {
   gsub(/\[:upper:\]/, "[:alpha:]", ref)
   ref = "(" ref ")"
   custom = (ENVIRON["ISSUE_REF_PATTERN"] != ENVIRON["DEFAULT_ISSUE_REF_PATTERN"])
-  non_closing_regex = "^(refs|relates[ \t]+to):[ \t]*" ref "[ \t]*$"
+  non_closing_regex = "^([-*+][ \t]+)?(refs|relates[ \t]+to):[ \t]*" ref "[ \t]*$"
   # A custom id can start with letters, so the keyword needs a real separator,
   # or "fixture-1" would read as the keyword "fix" followed by an id. `#N` cannot continue a word,
   # so the default keeps the original optional separator exactly.
