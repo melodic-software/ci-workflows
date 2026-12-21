@@ -8,7 +8,11 @@ const test = require("node:test");
 const {
   makeTemporaryDirectory,
 } = require("../../scripts/temporary-directories.cjs");
-const { MAX_API_FILES, listChangedFiles } = require("./detect.cjs");
+const {
+  MAX_API_FILES,
+  MAX_COMPARE_FILES,
+  listChangedFiles,
+} = require("./detect.cjs");
 
 function createFakeCore() {
   const outputs = {};
@@ -111,4 +115,189 @@ test("listChangedFiles fails open with warning when GitHub API throws", async ()
   assert.equal(outputs.path, undefined);
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not list PR files: secondary rate limit/u);
+});
+
+const MERGE_GROUP_BASE = "a".repeat(40);
+const MERGE_GROUP_HEAD = "b".repeat(40);
+const MERGE_GROUP_CONTEXT = {
+  eventName: "merge_group",
+  repo: { owner: "melodic-software", repo: "ci-workflows" },
+  payload: {
+    merge_group: {
+      base_sha: MERGE_GROUP_BASE,
+      head_sha: MERGE_GROUP_HEAD,
+    },
+  },
+};
+
+test("listChangedFiles uses compareCommitsWithBasehead on merge_group and includes previous_filename", async () => {
+  const tempDir = makeTemporaryDirectory("detect-changes-mg-");
+  const { core, outputs, warnings } = createFakeCore();
+  const seenCompareParams = [];
+  let paginateCalled = false;
+  const github = {
+    rest: {
+      pulls: { listFiles: Symbol("listFiles") },
+      repos: {
+        async compareCommitsWithBasehead(params) {
+          seenCompareParams.push(params);
+          return {
+            data: {
+              files: [
+                {
+                  filename: "src/new-name.js",
+                  previous_filename: "src/old-name.js",
+                },
+                { filename: "docs/guide.md" },
+              ],
+            },
+          };
+        },
+      },
+    },
+    async paginate() {
+      paginateCalled = true;
+      return [];
+    },
+  };
+  await listChangedFiles({
+    github,
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: tempDir },
+  });
+  assert.equal(paginateCalled, false);
+  assert.equal(warnings.length, 0);
+  assert.equal(outputs.failed, "false");
+  assert.equal(outputs.path, path.join(tempDir, "change-detection-files.txt"));
+  assert.equal(
+    fs.readFileSync(outputs.path, "utf8"),
+    "src/new-name.js\nsrc/old-name.js\ndocs/guide.md\n",
+  );
+  assert.deepEqual(seenCompareParams, [
+    {
+      owner: "melodic-software",
+      repo: "ci-workflows",
+      basehead: `${MERGE_GROUP_BASE}...${MERGE_GROUP_HEAD}`,
+    },
+  ]);
+});
+
+test("listChangedFiles lists only docs files on a docs-only merge_group diff", async () => {
+  const tempDir = makeTemporaryDirectory("detect-changes-mg-docs-");
+  const { core, outputs, warnings } = createFakeCore();
+  const github = {
+    rest: {
+      repos: {
+        async compareCommitsWithBasehead() {
+          return { data: { files: [{ filename: "README.md" }] } };
+        },
+      },
+    },
+  };
+  await listChangedFiles({
+    github,
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: tempDir },
+  });
+  assert.equal(warnings.length, 0);
+  assert.equal(outputs.failed, "false");
+  assert.equal(fs.readFileSync(outputs.path, "utf8"), "README.md\n");
+});
+
+test("listChangedFiles fails open on merge_group when compare API hits the 300-file truncation cap", async () => {
+  const tempDir = makeTemporaryDirectory("detect-changes-mg-cap-");
+  const { core, outputs, warnings } = createFakeCore();
+  assert.equal(MAX_COMPARE_FILES, 300);
+  const github = {
+    rest: {
+      repos: {
+        async compareCommitsWithBasehead() {
+          return {
+            data: {
+              files: Array.from({ length: MAX_COMPARE_FILES }, (_, index) => ({
+                filename: `file-${index}.txt`,
+              })),
+            },
+          };
+        },
+      },
+    },
+  };
+  await listChangedFiles({
+    github,
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: tempDir },
+  });
+  assert.equal(outputs.failed, "true");
+  assert.equal(outputs.path, undefined);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /300-file/u);
+  assert.equal(
+    fs.existsSync(path.join(tempDir, "change-detection-files.txt")),
+    false,
+  );
+});
+
+test("listChangedFiles fails open on merge_group when base_sha or head_sha is missing", async () => {
+  for (const mergeGroup of [
+    undefined,
+    { base_sha: "", head_sha: MERGE_GROUP_HEAD },
+    { base_sha: MERGE_GROUP_BASE, head_sha: "" },
+  ]) {
+    const tempDir = makeTemporaryDirectory("detect-changes-mg-missing-");
+    const { core, outputs, warnings } = createFakeCore();
+    let apiCalled = false;
+    const github = {
+      rest: {
+        repos: {
+          async compareCommitsWithBasehead() {
+            apiCalled = true;
+            return { data: { files: [] } };
+          },
+        },
+      },
+    };
+    await listChangedFiles({
+      github,
+      context: {
+        eventName: "merge_group",
+        repo: { owner: "melodic-software", repo: "ci-workflows" },
+        payload: { merge_group: mergeGroup },
+      },
+      core,
+      env: { RUNNER_TEMP: tempDir },
+    });
+    assert.equal(apiCalled, false);
+    assert.equal(outputs.failed, "true");
+    assert.equal(outputs.path, undefined);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /missing base_sha or head_sha/iu);
+  }
+});
+
+test("listChangedFiles fails open on merge_group when compareCommitsWithBasehead throws", async () => {
+  const tempDir = makeTemporaryDirectory("detect-changes-mg-err-");
+  const { core, outputs, warnings } = createFakeCore();
+  const github = {
+    rest: {
+      repos: {
+        async compareCommitsWithBasehead() {
+          throw new Error("API timeout");
+        },
+      },
+    },
+  };
+  await listChangedFiles({
+    github,
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: tempDir },
+  });
+  assert.equal(outputs.failed, "true");
+  assert.equal(outputs.path, undefined);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Could not list merge group files: API timeout/u);
 });

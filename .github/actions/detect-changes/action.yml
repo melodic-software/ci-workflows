@@ -1,14 +1,14 @@
 name: Detect Changes
 description: >-
-  Decide which CI lanes a pull request's changed files make relevant, so a
-  caller can skip lanes at JOB level while its single aggregated required
-  check still reports. Checkout-free: the PR file listing comes from the API,
-  and matching runs in a scratch repository. Every operational fault — a
-  non-pull_request event, an API failure, an oversized file listing — fails
-  OPEN to relevant: a run wasted on an out-of-scope PR beats a silently
-  skipped check. Never reach for workflow-level `on.<event>.paths` instead:
-  a path-skipped workflow leaves a required check Pending forever, while a
-  job-level skip reports `skipped`, which branch protection counts as
+  Decide which CI lanes a pull request's or merge group's changed files make
+  relevant, so a caller can skip lanes at JOB level while its single aggregated
+  required check still reports. Checkout-free: the file listing comes from the
+  API, and matching runs in a scratch repository. Every operational fault — a
+  non-pull_request/non-merge_group event, an API failure, an oversized file
+  listing — fails OPEN to relevant: a run wasted on an out-of-scope change beats
+  a silently skipped check. Never reach for workflow-level `on.<event>.paths`
+  instead: a path-skipped workflow leaves a required check Pending forever,
+  while a job-level skip reports `skipped`, which branch protection counts as
   success.
 
 inputs:
@@ -35,8 +35,8 @@ outputs:
     description: >-
       JSON object mapping each filter-group name to the string "true" (at
       least one changed file matched, or this run fell back to
-      run-everything) or "false" (a pull_request whose complete file
-      listing matched nothing).
+      run-everything) or "false" (a pull_request or merge_group whose complete
+      file listing matched nothing).
     value: ${{ steps.match.outputs.results }}
   skipped:
     description: >-
@@ -51,7 +51,7 @@ runs:
   steps:
     - name: List changed files
       id: changed-files
-      if: github.event_name == 'pull_request'
+      if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
       uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       env:
         ACTION_PATH: ${{ github.action_path }}
