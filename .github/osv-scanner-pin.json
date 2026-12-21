@@ -10,6 +10,11 @@
     "platform": "linux/amd64",
     "sha256": "8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494"
   },
+  "binaryArm64": {
+    "asset": "osv-scanner_linux_arm64",
+    "platform": "linux/arm64",
+    "sha256": "ec0fa80a543d7d932b9dbc2e8dab5ccf683a10ca236dde51070509bb04a43f63"
+  },
   "provenance": {
     "asset": "multiple.intoto.jsonl",
     "sha256": "3164b0bba7b5d277d1ad290a508f054acd2a7b34fec18e5c22b36082af915267",
@@ -21,6 +26,12 @@
     "version": "2.7.1",
     "asset": "slsa-verifier-linux-amd64",
     "sha256": "946dbec729094195e88ef78e1734324a27869f03e2c6bd2f61cbc06bd5350339"
+  },
+  "verifierArm64": {
+    "repository": "slsa-framework/slsa-verifier",
+    "version": "2.7.1",
+    "asset": "slsa-verifier-linux-arm64",
+    "sha256": "5d3b2349ede7bfec19e7a21569f18b9f7410145ad12e9584b175370669e14061"
   },
   "update": {
     "releaseApi": "https://api.github.com/repos/google/osv-scanner/releases/latest",

@@ -1,5 +1,5 @@
 name: Setup Uv
-description: Install the pinned uv release (checksum required on Linux X64) without setup-uv's cache.
+description: Install the pinned uv release (checksum required on Linux X64 and ARM64) without setup-uv's cache.
 
 inputs:
   python-version:
@@ -16,7 +16,7 @@ runs:
         UV_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/uv-cache
       with:
         version: 0.13.17
-        checksum: ${{ runner.os == 'Linux' && runner.arch == 'X64' && 'aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c' || '' }}
-        require-checksums: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
+        checksum: ${{ format('{0}/{1}', runner.os, runner.arch) == 'Linux/X64' && 'aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c' || (format('{0}/{1}', runner.os, runner.arch) == 'Linux/ARM64' && '2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4' || '') }}
+        require-checksums: ${{ contains(',Linux/X64,Linux/ARM64,', format(',{0}/{1},', runner.os, runner.arch)) }}
         enable-cache: false
         python-version: ${{ inputs.python-version }}

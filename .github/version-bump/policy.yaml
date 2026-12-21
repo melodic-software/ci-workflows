@@ -33,6 +33,10 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+      - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
   actionlint-shellcheck:
     class: third-party
@@ -46,6 +50,10 @@ tools:
     fields:
       - path: .inputs["shellcheck-sha256"].default
         digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
+      - path: .runs.steps[4].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+      - path: .runs.steps[6].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
   shellcheck-bash-convention:
     class: third-party
@@ -85,6 +93,10 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {asset: editorconfig-checker-linux-amd64.tar.gz}
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
+      - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {asset: editorconfig-checker-linux-arm64.tar.gz}
 
   editorconfig-checker-convention:
     class: third-party
@@ -110,6 +122,10 @@ tools:
         digest: {asset: 'gitleaks_{version}_linux_x64.tar.gz'}
       - path: .inputs.windows-sha256.default
         digest: {asset: 'gitleaks_{version}_windows_x64.zip'}
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {asset: 'gitleaks_{version}_linux_arm64.tar.gz'}
+      - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {asset: 'gitleaks_{version}_linux_arm64.tar.gz'}
 
   gitleaks-convention:
     class: third-party
@@ -133,6 +149,10 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-x86_64-unknown-linux-gnu.tar.gz.sha256'}
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256'}
+      - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {url: 'https://github.com/lycheeverse/lychee/releases/download/lychee-v{version}/lychee-aarch64-unknown-linux-gnu.tar.gz.sha256'}
 
   lychee-convention:
     class: third-party
@@ -154,10 +174,12 @@ tools:
       attestation:
         repo: zizmorcore/zizmor
         signerWorkflow: zizmorcore/zizmor/.github/workflows/release-binaries.yml
-        assets: [zizmor-x86_64-unknown-linux-gnu.tar.gz]
+        assets: [zizmor-x86_64-unknown-linux-gnu.tar.gz, zizmor-aarch64-unknown-linux-gnu.tar.gz]
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: zizmor-x86_64-unknown-linux-gnu.tar.gz}
+      - path: .runs.steps[1].env.SHA256_ARM64
+        digest: {assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz}
 
   shfmt:
     class: third-party
@@ -173,6 +195,8 @@ tools:
         digest: {assetFile: 'shfmt_v{version}_linux_amd64'}
       - path: .inputs.windows-sha256.default
         digest: {assetFile: 'shfmt_v{version}_windows_amd64.exe'}
+      - path: .runs.steps[1].env.SHA256_ARM64
+        digest: {assetFile: 'shfmt_v{version}_linux_arm64'}
 
   shfmt-bash-convention:
     class: third-party
@@ -203,6 +227,10 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'typos-v{version}-x86_64-unknown-linux-musl.tar.gz'}
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {assetFile: 'typos-v{version}-aarch64-unknown-linux-musl.tar.gz'}
+      - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {assetFile: 'typos-v{version}-aarch64-unknown-linux-musl.tar.gz'}
 
   typos-convention:
     class: third-party
@@ -264,10 +292,12 @@ tools:
       attestation:
         repo: github/gh-actions-lock
         signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
-        assets: [linux-amd64]
+        assets: [linux-amd64, linux-arm64]
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: linux-amd64}
+      - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
+        digest: {assetFile: linux-arm64}
 
   yq:
     class: third-party
@@ -281,6 +311,8 @@ tools:
     fields:
       - path: {regex: '^yq_sha256=([0-9a-f]{64})$'}
         digest: {assetFile: yq_linux_amd64}
+      - path: {regex: '^yq_sha256_arm64=([0-9a-f]{64})$'}
+        digest: {assetFile: yq_linux_arm64}
 
   yq-python-convention:
     class: third-party
@@ -467,8 +499,10 @@ tools:
     verify:
       checksums: {asset: sha256.sum, algo: sha256}
     fields:
-      - path: {regex: '^ {8}checksum: \$\{\{ runner\.os == ''Linux'' && runner\.arch == ''X64'' && ''([0-9a-f]{64})'' \|\| '''' \}\}$'}
+      - path: {regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''([0-9a-f]{64})'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''[0-9a-f]{64}'' \|\| ''''\) \}\}$'}
         digest: {asset: uv-x86_64-unknown-linux-gnu.tar.gz}
+      - path: {regex: '^ {8}checksum: \$\{\{ format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/X64'' && ''[0-9a-f]{64}'' \|\| \(format\(''\{0\}/\{1\}'', runner\.os, runner\.arch\) == ''Linux/ARM64'' && ''([0-9a-f]{64})'' \|\| ''''\) \}\}$'}
+        digest: {asset: uv-aarch64-unknown-linux-gnu.tar.gz}
 
   gh-pr-artifact:
     class: third-party
@@ -482,6 +516,8 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: linux-amd64}
+      - path: .runs.steps[0].env.EXT_SHA256_ARM64
+        digest: {assetFile: linux-arm64}
 
   ast-grep-static-analysis:
     class: third-party
@@ -562,6 +598,8 @@ tools:
     fields:
       - path: {regex: '^sha256="([0-9a-f]{64})"$'}
         digest: {asset: 'golangci-lint-{version}-linux-amd64.tar.gz'}
+      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
+        digest: {asset: 'golangci-lint-{version}-linux-arm64.tar.gz'}
 
   hadolint-static-analysis:
     class: third-party
@@ -575,6 +613,8 @@ tools:
     fields:
       - path: {regex: '^sha256="([0-9a-f]{64})"$'}
         digest: {url: 'https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-x86_64.sha256'}
+      - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
+        digest: {url: 'https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-arm64.sha256'}
 
   osv-scanner-pin:
     class: third-party
@@ -593,6 +633,8 @@ tools:
         template: 'v{version}'
       - path: .binary.sha256
         digest: {asset: osv-scanner_linux_amd64}
+      - path: .binaryArm64.sha256
+        digest: {asset: osv-scanner_linux_arm64}
       - path: .provenance.sha256
         # spellchecker:ignore-next-line
         digest: {assetFile: multiple.intoto.jsonl}

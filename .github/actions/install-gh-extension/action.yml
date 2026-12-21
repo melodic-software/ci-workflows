@@ -36,5 +36,7 @@ runs:
         EXT_VERSION: ${{ inputs.version }}
         EXT_ASSET: ${{ inputs.asset }}
         EXT_SHA256: ${{ inputs.sha256 }}
+        EXT_ASSET_ARM64: linux-arm64
+        EXT_SHA256_ARM64: f4baf31594981adeaeb0e0dabeb606382feb15697ee1dbe72c29ea3105227d21
         EXT_VERSION_CMD: ${{ inputs.version-cmd }}
       run: bash "$GITHUB_ACTION_PATH/install.sh"

@@ -52,6 +52,8 @@ runs:
       env:
         URL: https://github.com/mvdan/sh/releases/download/v${{ inputs.version }}/shfmt_v${{ inputs.version }}_${{ runner.os == 'Windows' && 'windows_amd64.exe' || 'linux_amd64' }}
         SHA256: ${{ runner.os == 'Windows' && inputs.windows-sha256 || inputs.sha256 }}
+        URL_ARM64: https://github.com/mvdan/sh/releases/download/v${{ inputs.version }}/shfmt_v${{ inputs.version }}_linux_arm64
+        SHA256_ARM64: 5f2db09dae91fca848f7adbdd014632e921a383863a2ad7e0450ad3aba0c6489
         BIN: ${{ runner.os == 'Windows' && 'shfmt.exe' || 'shfmt' }}
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shfmt
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"

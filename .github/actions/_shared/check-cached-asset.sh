@@ -7,6 +7,10 @@ set -euo pipefail
 : "${RUNNER_TEMP:?check-cached-asset: RUNNER_TEMP is required}"
 : "${GITHUB_OUTPUT:?check-cached-asset: GITHUB_OUTPUT is required}"
 
+if [[ "${RUNNER_OS:-}" == Linux && "${RUNNER_ARCH:-}" == ARM64 && -n "${SHA256_ARM64:-}" ]]; then
+  SHA256="$SHA256_ARM64"
+fi
+
 bin_dir="${RUNNER_TEMP%/}/ci-workflows/bin"
 marker="${bin_dir}/.${BIN}.sha256"
 cached_asset="${CACHE_DIR%/}/asset"

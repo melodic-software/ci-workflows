@@ -7,8 +7,14 @@ fi
 
 version="2.16.0"
 sha256="9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
-archive_name="golangci-lint-${version}-linux-amd64.tar.gz"
-member="golangci-lint-${version}-linux-amd64/golangci-lint"
+sha256_arm64="528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066"
+arch="amd64"
+if [[ "${RUNNER_ARCH:-}" == "ARM64" || "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]; then
+  arch="arm64"
+  sha256="$sha256_arm64"
+fi
+archive_name="golangci-lint-${version}-linux-${arch}.tar.gz"
+member="golangci-lint-${version}-linux-${arch}/golangci-lint"
 url="https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive_name}"
 runtime_root="${RUNNER_TEMP:?}/ci-workflows/golangci-lint"
 destination="${runtime_root}/golangci-lint"

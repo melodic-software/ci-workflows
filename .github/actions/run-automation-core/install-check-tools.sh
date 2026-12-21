@@ -138,23 +138,29 @@ append_github_path() {
 install_release_tool() {
   local tool="$1"
   local action_file="$actions_root/$tool/action.yml"
-  local version sha256 url archive_member=""
+  local version sha256 sha256_arm64 url url_arm64 archive_member=""
   version="$(read_action_default "$action_file" version)"
   sha256="$(read_action_default "$action_file" sha256)"
+  sha256_arm64="$(awk '/^[[:space:]]+SHA256_ARM64:[[:space:]]*/ { print $2; exit }' "$action_file")"
   if [[ -z "$version" || -z "$sha256" ]]; then return 1; fi
   case "$tool" in
-    shfmt) url="https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}_linux_amd64" ;;
+    shfmt)
+      url="https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}_linux_amd64"
+      url_arm64="https://github.com/mvdan/sh/releases/download/v${version}/shfmt_v${version}_linux_arm64"
+      ;;
     typos)
       url="https://github.com/crate-ci/typos/releases/download/v${version}/typos-v${version}-x86_64-unknown-linux-musl.tar.gz"
+      url_arm64="https://github.com/crate-ci/typos/releases/download/v${version}/typos-v${version}-aarch64-unknown-linux-musl.tar.gz"
       archive_member="./typos"
       ;;
     shellcheck)
       url="https://github.com/koalaman/shellcheck/releases/download/v${version}/shellcheck-v${version}.linux.x86_64.tar.gz"
+      url_arm64="https://github.com/koalaman/shellcheck/releases/download/v${version}/shellcheck-v${version}.linux.aarch64.tar.gz"
       archive_member="shellcheck-v${version}/shellcheck"
       ;;
     *) return 1 ;;
   esac
-  URL="$url" SHA256="$sha256" BIN="$tool" ARCHIVE_MEMBER="$archive_member" ASSET_CACHE_DIR="$cache_root/$tool" bash "$installer"
+  URL="$url" SHA256="$sha256" URL_ARM64="$url_arm64" SHA256_ARM64="$sha256_arm64" BIN="$tool" ARCHIVE_MEMBER="$archive_member" ASSET_CACHE_DIR="$cache_root/$tool" bash "$installer"
 }
 
 install_ruff_tool() {

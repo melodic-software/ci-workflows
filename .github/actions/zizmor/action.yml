@@ -59,6 +59,8 @@ runs:
       env:
         URL: https://github.com/zizmorcore/zizmor/releases/download/v${{ inputs.version }}/zizmor-x86_64-unknown-linux-gnu.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/zizmorcore/zizmor/releases/download/v${{ inputs.version }}/zizmor-aarch64-unknown-linux-gnu.tar.gz
+        SHA256_ARM64: aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35
         BIN: zizmor
         ARCHIVE_MEMBER: zizmor
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/zizmor

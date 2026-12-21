@@ -273,7 +273,79 @@ test("unsupported runners fail before network access", (t) => {
   assert.notEqual(result.status, 0);
   assert.match(
     result.stderr,
-    /only GitHub Actions Linux X64 and Windows X64 runners/u,
+    /only GitHub Actions Linux X64, Linux ARM64, and Windows X64 runners/u,
+  );
+  assert.ok(!fs.existsSync(state.curlLog));
+
+  const badArch = run({
+    ...baseEnv(state, source),
+    RUNNER_OS: "Linux",
+    RUNNER_ARCH: "ARM",
+  });
+  assert.notEqual(badArch.status, 0);
+  assert.match(
+    badArch.stderr,
+    /only GitHub Actions Linux X64, Linux ARM64, and Windows X64 runners/u,
+  );
+  assert.ok(!fs.existsSync(state.curlLog));
+});
+
+test("Linux ARM64 selects URL_ARM64, SHA256_ARM64, and ARCHIVE_MEMBER_ARM64 when provided", (t) => {
+  const state = fixture(t);
+  const tree = path.join(state.root, "arm64-tree");
+  fs.mkdirSync(path.join(tree, "tool-aarch64"), { recursive: true });
+  writeExecutable(
+    path.join(tree, "tool-aarch64", "fixture-tool"),
+    toolSource("arm64-tar"),
+  );
+  const archive = path.join(state.root, "tool-arm64.tar.gz");
+  const packed = spawnSync(
+    bashExecutable(),
+    [
+      "-c",
+      'tar -czf "$1" -C "$2" tool-aarch64/fixture-tool',
+      "--",
+      bashPath(archive),
+      bashPath(tree),
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+
+  const result = run({
+    ...baseEnv(state, archive),
+    RUNNER_OS: "Linux",
+    RUNNER_ARCH: "ARM64",
+    URL: "https://example.invalid/tool-x86_64.tar.gz",
+    SHA256: "a".repeat(64),
+    ARCHIVE_MEMBER: "tool-x86_64/fixture-tool",
+    URL_ARM64: "https://example.invalid/tool-aarch64.tar.gz",
+    SHA256_ARM64: sha256(archive),
+    ARCHIVE_MEMBER_ARM64: "tool-aarch64/fixture-tool",
+    STRIP_COMPONENTS: "1",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /arm64-tar --version/u);
+  assert.ok(
+    curlCalls(state).includes("https://example.invalid/tool-aarch64.tar.gz"),
+  );
+  assertOnlyBinDir(state);
+});
+
+test("Linux ARM64 rejects partial URL_ARM64/SHA256_ARM64 pair before network access", (t) => {
+  const state = fixture(t);
+  const source = path.join(state.root, "raw-tool");
+  writeExecutable(source, toolSource("raw"));
+  const result = run({
+    ...baseEnv(state, source),
+    RUNNER_OS: "Linux",
+    RUNNER_ARCH: "ARM64",
+    URL_ARM64: "https://example.invalid/tool-arm64",
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(
+    result.stderr,
+    /URL_ARM64 and SHA256_ARM64 must be set together/u,
   );
   assert.ok(!fs.existsSync(state.curlLog));
 });

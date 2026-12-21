@@ -11,11 +11,17 @@ version="$GOLANGCI_LINT_VERSION"
 archive_name="golangci-lint-${version}-linux-amd64.tar.gz"
 member="golangci-lint-${version}-linux-amd64/golangci-lint"
 url="https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive_name}"
+arm64_archive_name="golangci-lint-${version}-linux-arm64.tar.gz"
+arm64_member="golangci-lint-${version}-linux-arm64/golangci-lint"
+arm64_url="https://github.com/golangci/golangci-lint/releases/download/v${version}/${arm64_archive_name}"
 
 URL="$url" \
   SHA256="$GOLANGCI_LINT_SHA256" \
+  URL_ARM64="$arm64_url" \
+  SHA256_ARM64="${GOLANGCI_LINT_SHA256_ARM64:-528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066}" \
   BIN="golangci-lint" \
   ARCHIVE_MEMBER="$member" \
+  ARCHIVE_MEMBER_ARM64="$arm64_member" \
   bash "$here/../_shared/install-release.sh"
 
 binary="$RUNNER_TEMP/ci-workflows/bin/golangci-lint"

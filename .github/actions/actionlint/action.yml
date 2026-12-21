@@ -35,6 +35,7 @@ runs:
       env:
         BIN: actionlint
         SHA256: ${{ inputs.sha256 }}
+        SHA256_ARM64: 9be067d6b6e2f455fd0144850520b4b1114a0a792ca6e003302c939792589345
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -54,6 +55,8 @@ runs:
       env:
         URL: https://github.com/kjanat/actionlint/releases/download/v${{ inputs.version }}/actionlint_${{ inputs.version }}_linux_amd64.tar.gz
         SHA256: ${{ inputs.sha256 }}
+        URL_ARM64: https://github.com/kjanat/actionlint/releases/download/v${{ inputs.version }}/actionlint_${{ inputs.version }}_linux_arm64.tar.gz
+        SHA256_ARM64: 9be067d6b6e2f455fd0144850520b4b1114a0a792ca6e003302c939792589345
         BIN: actionlint
         ARCHIVE_MEMBER: actionlint
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/actionlint
@@ -76,6 +79,7 @@ runs:
       env:
         BIN: shellcheck
         SHA256: ${{ inputs.shellcheck-sha256 }}
+        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
@@ -95,6 +99,8 @@ runs:
       env:
         URL: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.shellcheck-version }}/shellcheck-v${{ inputs.shellcheck-version }}.linux.x86_64.tar.gz
         SHA256: ${{ inputs.shellcheck-sha256 }}
+        URL_ARM64: https://github.com/koalaman/shellcheck/releases/download/v${{ inputs.shellcheck-version }}/shellcheck-v${{ inputs.shellcheck-version }}.linux.aarch64.tar.gz
+        SHA256_ARM64: 68a8133197a50beb8803f8d42f9908d1af1c5540d4bb05fdfca8c1fa47decefc
         BIN: shellcheck
         ARCHIVE_MEMBER: shellcheck-v${{ inputs.shellcheck-version }}/shellcheck
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/shellcheck

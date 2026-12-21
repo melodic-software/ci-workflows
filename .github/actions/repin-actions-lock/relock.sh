@@ -24,7 +24,10 @@ emit_output() {
 install_actions_lock() {
   [[ -z "$lock_bin" ]] || return 0
   URL="https://github.com/github/gh-actions-lock/releases/download/v${RELOCK_VERSION:?}/linux-amd64" \
-    SHA256="${RELOCK_SHA256:?}" BIN=gh-actions-lock \
+    SHA256="${RELOCK_SHA256:?}" \
+    URL_ARM64="https://github.com/github/gh-actions-lock/releases/download/v${RELOCK_VERSION:?}/linux-arm64" \
+    SHA256_ARM64="${RELOCK_SHA256_ARM64:-}" \
+    BIN=gh-actions-lock \
     bash "$script_dir/../_shared/install-release.sh" ||
     die 1 "failed to install gh-actions-lock $RELOCK_VERSION"
   lock_bin="${RUNNER_TEMP%/}/ci-workflows/bin/gh-actions-lock"
