@@ -1,0 +1,59 @@
+name: Check Queue Holds
+description: >-
+  Enforce parameterized merge-queue hold rules (hold labels, kill switches,
+  automation issue linkage, and untrusted-provenance issue checks) across a
+  queued pull request and every upstream entry ahead of it.
+
+inputs:
+  github-token:
+    description: "GitHub token with `contents: read`, `pull-requests: read`, and `issues: read` permissions."
+    required: false
+    default: ${{ github.token }}
+  github-ref:
+    description: Merge-group ref (`refs/heads/gh-readonly-queue/<branch>/pr-<number>-<sha>`).
+    required: false
+    default: ${{ github.ref }}
+  repository:
+    description: Target `owner/repo` slug.
+    required: false
+    default: ${{ github.repository }}
+  hold-labels:
+    description: Comma- or newline-separated pull-request label names that hold merge-queue entry.
+    required: false
+    default: do-not-merge
+  options-json:
+    description: >-
+      JSON object configuring optional hold rules (`check-upstream-entries`,
+      `kill-switch-active`, `automation-app-id`, `require-linked-issue-for-app`,
+      `baseline-only-files`, `check-linked-issue-trust`,
+      `untrusted-label-pattern`, `block-bot-untrusted-removal`,
+      `trusted-human-ids`, `trusted-actors-file`).
+    required: false
+    default: '{}'
+
+outputs:
+  checked-prs:
+    description: Comma-separated pull request numbers evaluated in queue order.
+    value: ${{ steps.check.outputs.checked-prs }}
+  held:
+    description: "`true` when a hold blocked the merge group; `false` when all entries passed."
+    value: ${{ steps.check.outputs.held }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: $/.github/actions/setup-pinned-node
+      with:
+        allow-preinstalled: 'true'
+
+    - name: Check merge-queue holds
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        GITHUB_REF: ${{ inputs.github-ref }}
+        GITHUB_REPOSITORY: ${{ inputs.repository }}
+        HOLD_LABELS: ${{ inputs.hold-labels }}
+        OPTIONS_JSON: ${{ inputs.options-json }}
+      run: node "$GITHUB_ACTION_PATH/check.mjs"
