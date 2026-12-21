@@ -212,7 +212,10 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     mergeBase,
     title,
     body,
-    requireFullPatches: payload.requireFullPatches !== false,
+    requireFullPatches:
+      typeof payload.requireFullPatches === "boolean"
+        ? payload.requireFullPatches
+        : true,
   }) as PartitionPlanResult;
 
   const prContextPayload = {

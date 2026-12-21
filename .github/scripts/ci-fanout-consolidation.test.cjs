@@ -106,8 +106,11 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   const gated = [];
   for (const name of [...needs, "ci-status"]) {
     const cond = jobCondition(jobBlock(name));
-    if (cond && evaluate(cond, contexts) !== true) {
-      gated.push(name);
+    if (cond) {
+      const evaluated = evaluate(cond, contexts);
+      if (typeof evaluated !== "boolean" || !evaluated) {
+        gated.push(name);
+      }
     }
   }
   assert.deepEqual(gated, []);

@@ -154,7 +154,7 @@ export function verifyPriorReviewRun(
     run.run_attempt,
   );
   const artifact = artifacts.find(
-    (entry) => entry?.name === expectedName && entry?.expired !== true,
+    (entry) => entry?.name === expectedName && !entry?.expired,
   );
   if (!artifact || typeof artifact.id !== "number" || artifact.id <= 0) {
     return fail(`missing non-expired artifact ${expectedName}`);

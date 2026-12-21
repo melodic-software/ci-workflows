@@ -41,7 +41,7 @@ function resolveEffectiveEffort(
 ): string {
   if (!escalationEffort || escalateOn.length === 0) return baseEffort;
   const triggered =
-    payload.escalate === true ||
+    (typeof payload.escalate === "boolean" && payload.escalate) ||
     (typeof payload.failureReason === "string" &&
       escalateOn.includes(payload.failureReason)) ||
     (typeof payload.escalationReason === "string" &&

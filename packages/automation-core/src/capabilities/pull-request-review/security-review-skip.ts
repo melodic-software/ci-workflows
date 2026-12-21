@@ -145,7 +145,7 @@ export function isAllowedSecurityCarryForwardDeltaFile(
   options: { readonly allowTestOnlyDelta?: boolean | undefined } = {},
 ): boolean {
   if (isStrictlyDocOnlyFile(file)) return true;
-  if (options.allowTestOnlyDelta === true) {
+  if (options.allowTestOnlyDelta) {
     return isAllowedTestOnlyDeltaFile(file);
   }
   return false;
