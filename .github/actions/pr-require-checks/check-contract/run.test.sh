@@ -180,7 +180,7 @@ set_queue() {
   if [[ "$1" == null ]]; then
     printf 'null' >"$graphql_queue"
   else
-    printf '%s\n' "$@" | jq -R 'split(":") | {position: (.[0] | tonumber), pullRequest: {number: (.[1] | tonumber), labels: ((.[2] // "") | if . == "" then [] else split(",") end | {totalCount: length, nodes: map({name: .})})}}' |
+    printf '%s\n' "$@" | jq -R 'split(":") | {position: (.[0] | tonumber), pullRequest: {number: (.[1] | tonumber), title: (.[3:] | join(":") | if . == "" then "feat: queued change" else . end), labels: ((.[2] // "") | if . == "" then [] else split(",") end | {totalCount: length, nodes: map({name: .})})}}' |
       jq -s '{entries: {totalCount: length, nodes: .}}' >"$graphql_queue"
   fi
   compose_pull_read
@@ -350,25 +350,26 @@ queue_ref="refs/heads/gh-readonly-queue/main/pr-${pr_number}-0123456789abcdef012
 
 echo 'case: a merge group fails when the queued pull request carries do-not-merge'
 set_pull 'feat: add check-contract' "$conforming_body" someone 'do-not-merge'
+set_queue "1:${pr_number}:do-not-merge:feat: add check-contract"
 run_case 1 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$queue_ref"
 expect_output 'do-not-merge=fail'
 expect_output 'title=pass'
 expect_output 'linkage=skipped'
-expect_log "this PR carries the 'do-not-merge' label"
+expect_log "queued pull request #${pr_number} (position 1) carries the 'do-not-merge' label"
 expect_log "queued pull request #${pr_number} fails the contract"
-expect_gh_call "-F number=${pr_number} -i"
-
+expect_gh_call "-F number=${pr_number} -f branch=main -i"
 echo 'case: a merge group with a good title passes, skips linkage, and writes nothing'
 set_pull 'feat: add check-contract' 'no linkage' someone ''
+set_queue "1:${pr_number}::feat: add check-contract"
 run_case 0 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$queue_ref"
 expect_output 'title=pass'
 expect_output 'do-not-merge=pass'
 expect_output 'linkage=skipped'
 expect_no_gh_call '-X POST repos/'
 expect_no_gh_call '-X DELETE'
-
 echo 'case: a merge group with a non-conventional title fails and writes nothing'
 set_pull 'wip: no conventional title' 'no linkage' someone ''
+set_queue "1:${pr_number}::wip: no conventional title"
 run_case 1 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$queue_ref"
 expect_output 'title=fail'
 expect_output 'do-not-merge=pass'
@@ -376,6 +377,7 @@ expect_output 'linkage=skipped'
 expect_log 'does not follow Conventional Commits: "wip: no conventional title"'
 expect_no_gh_call '-X POST repos/'
 expect_no_gh_call '-X DELETE'
+clear_queue
 
 echo 'case: a merge group with an unparsable head ref fails closed'
 for bad_ref in '' refs/heads/main 'refs/heads/gh-readonly-queue/main/pr-x-0123456789abcdef0123456789abcdef01234567' 'gh-readonly-queue/main/pr-7-abc'; do
@@ -1144,12 +1146,12 @@ expect_log 'hold-label-unreadable'
 
 hold_queue_ref="refs/heads/gh-readonly-queue/main/pr-${pr_number}-0123456789abcdef0123456789abcdef01234567"
 
-echo 'case: a merge group with the hold off reads no merge queue'
+echo 'case: a merge group with the hold off still reads the merge queue while skipping hold'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 set_queue "1:5:needs-human" "2:${pr_number}:"
 run_case 0 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$hold_queue_ref"
 expect_output 'hold=skipped'
-expect_no_gh_call 'mergeQueue'
+expect_gh_call 'mergeQueue'
 
 echo 'case: a merge group fails when a pull request ahead in it carries the hold label'
 set_queue "1:4:" "2:5:needs-human" "3:${pr_number}:" "4:9:needs-human"
@@ -1268,6 +1270,7 @@ run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
 expect_log '::notice title=api-calls::github-token=1 not-modified=0 graphql=1'
 expect_no_log 'Is a directory'
 bash "$script_directory/pr-template.test.sh" || failures=$((failures + 1))
+bash "$script_directory/merge-group.test.sh" || failures=$((failures + 1))
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."
   exit 1

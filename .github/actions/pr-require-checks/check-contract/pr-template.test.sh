@@ -273,7 +273,7 @@ jq -n \
         mergeQueue: {
           entries: {
             totalCount: 1,
-            nodes: [{position: 1, pullRequest: {number: $number, labels: {totalCount: 0, nodes: []}}}]
+            nodes: [{position: 1, pullRequest: {number: $number, title: "feat: test merge group template query", labels: {totalCount: 0, nodes: []}}}]
           }
         }
       }
