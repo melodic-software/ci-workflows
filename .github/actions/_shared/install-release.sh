@@ -129,7 +129,9 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   with z.open(info) as s, open(sys.argv[3], "wb") as d:
     shutil.copyfileobj(s, d)' "$zip_in" "$member" "$zip_out"
     elif [[ "$RUNNER_OS" == Windows ]] && command -v powershell.exe >/dev/null 2>&1; then
-      powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$asset")' -DestinationPath '$(cygpath -w "$extract_root")' -Force"
+      zip_asset="$work/asset.zip"
+      cp -- "$asset" "$zip_asset"
+      powershell.exe -NoProfile -Command "Expand-Archive -LiteralPath '$(cygpath -w "$zip_asset")' -DestinationPath '$(cygpath -w "$extract_root")' -Force"
       src="$extract_root/$member"
     else
       echo "install-release: unzip or python is required to extract .zip archives" >&2

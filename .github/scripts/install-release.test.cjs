@@ -338,6 +338,100 @@ test("checksummed .zip archive members extract safely on Windows X64", (t) => {
   assertOnlyBinDir(state);
 });
 
+test("Windows PowerShell Expand-Archive fallback passes a .zip-suffixed archive path", (t) => {
+  const state = fixture(t);
+  const memberFile = path.join(state.root, "fixture-tool.exe");
+  writeExecutable(memberFile, toolSource("ps-zip"));
+  const archive = path.join(state.root, "tool.zip");
+  const packed = spawnSync(
+    "python3",
+    [
+      "-c",
+      'import sys, zipfile\nwith zipfile.ZipFile(sys.argv[1], "w") as z:\n  z.write(sys.argv[2], arcname="fixture-tool.exe")',
+      archive,
+      memberFile,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(packed.status, 0, packed.stderr);
+
+  const minimalBin = path.join(state.root, "minimal-bin");
+  fs.mkdirSync(minimalBin);
+  for (const tool of [
+    "bash",
+    "cat",
+    "cp",
+    "grep",
+    "install",
+    "mkdir",
+    "mktemp",
+    "rm",
+    "sha256sum",
+  ]) {
+    const resolved = spawnSync("bash", ["-c", `command -v "${tool}"`], {
+      encoding: "utf8",
+    }).stdout.trim();
+    assert.ok(resolved, `host tool ${tool} must exist`);
+    fs.symlinkSync(resolved, path.join(minimalBin, tool));
+  }
+
+  const psLog = path.join(state.root, "powershell.log");
+  writeExecutable(
+    path.join(state.mocks, "cygpath"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == "-w" ]]; then
+  printf '%s\\n' "$2"
+else
+  printf '%s\\n' "$1"
+fi
+`,
+  );
+  writeExecutable(
+    path.join(state.mocks, "powershell.exe"),
+    `#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >"$MOCK_PS_LOG"
+cmd="\${!#}"
+re="-LiteralPath '([^']+)' -DestinationPath '([^']+)'"
+if [[ "$cmd" =~ $re ]]; then
+  src_zip="\${BASH_REMATCH[1]}"
+  dest_dir="\${BASH_REMATCH[2]}"
+  if [[ "$src_zip" != *.zip ]]; then
+    echo "NotSupportedArchiveFileExtension: $src_zip" >&2
+    exit 1
+  fi
+  cp -- "$MOCK_ZIP_MEMBER" "$dest_dir/fixture-tool.exe"
+else
+  echo "unexpected powershell command: $cmd" >&2
+  exit 1
+fi
+`,
+  );
+
+  const result = spawnSync(bashExecutable(), [bashPath(installer)], {
+    encoding: "utf8",
+    env: {
+      ...baseEnv(state, archive),
+      PATH: `${bashPath(state.mocks)}:${bashPath(minimalBin)}`,
+      URL: "https://example.invalid/tool_windows_x64.zip",
+      RUNNER_OS: "Windows",
+      BIN: "fixture-tool.exe",
+      ARCHIVE_MEMBER: "fixture-tool.exe",
+      VERSION_CMD: "version",
+      MOCK_PS_LOG: bashPath(psLog),
+      MOCK_ZIP_MEMBER: bashPath(memberFile),
+    },
+  });
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(result.stdout, /ps-zip version/u);
+  assert.match(
+    fs.readFileSync(psLog, "utf8"),
+    /Expand-Archive -LiteralPath '[^']+\/asset\.zip' -DestinationPath '/u,
+  );
+  assertOnlyBinDir(state);
+});
+
 test("shfmt and gitleaks actions wire Windows X64 SHA-256 parity and install-only", () => {
   const actionsRoot = path.join(__dirname, "..", "actions");
   const shfmtYml = fs.readFileSync(
