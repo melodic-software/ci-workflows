@@ -31,10 +31,10 @@ done
 mapfile -t pip_reqs < <(jq -r '.pipRequirements // [] | .[]' <<<"$plan_json")
 if ((${#pip_reqs[@]} > 0)); then
   pip_args=(--user)
-  if [[ "$(jq -r '.pipOnlyBinary // true' <<<"$plan_json")" == "true" ]]; then
+  if [[ "$(jq -r 'if .pipOnlyBinary == null then true else .pipOnlyBinary end' <<<"$plan_json")" == "true" ]]; then
     pip_args+=(--only-binary=:all:)
   fi
-  if [[ "$(jq -r '.pipRequireHashes // true' <<<"$plan_json")" == "true" ]]; then
+  if [[ "$(jq -r 'if .pipRequireHashes == null then true else .pipRequireHashes end' <<<"$plan_json")" == "true" ]]; then
     pip_args+=(--require-hashes)
   fi
   for req in "${pip_reqs[@]}"; do
@@ -47,7 +47,7 @@ fi
 pw_enabled="$(jq -r '.playwrightEnabled // false' <<<"$plan_json")"
 pw_installer="$(jq -r '.playwrightInstaller // "none"' <<<"$plan_json")"
 pw_browser="$(jq -r '.playwrightBrowser // "chromium"' <<<"$plan_json")"
-pw_only_shell="$(jq -r '.playwrightOnlyShell // true' <<<"$plan_json")"
+pw_only_shell="$(jq -r 'if .playwrightOnlyShell == null then true else .playwrightOnlyShell end' <<<"$plan_json")"
 
 if [[ "$pw_enabled" == "true" && "$pw_installer" != "none" ]]; then
   if [[ "${PLAYWRIGHT_CACHE_HIT:-}" == "true" ]]; then
@@ -73,7 +73,7 @@ elif [[ "$pw_enabled" == "true" && "${PLAYWRIGHT_CACHE_HIT:-}" != "true" ]]; the
   skip_playwright_save="false"
 fi
 
-if [[ "$(jq -r '.addLocalBin // true' <<<"$plan_json")" == "true" && -n "${GITHUB_PATH:-}" ]]; then
+if [[ "$(jq -r 'if .addLocalBin == null then true else .addLocalBin end' <<<"$plan_json")" == "true" && -n "${GITHUB_PATH:-}" ]]; then
   workspace="${GITHUB_WORKSPACE:-$PWD}"
   if [[ -d "${workspace}/node_modules/.bin" ]]; then
     printf '%s\n' "${workspace}/node_modules/.bin" >>"$GITHUB_PATH"

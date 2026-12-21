@@ -154,4 +154,68 @@ printf 'node %s\\n' "$*" >> "${callsLog}"
       rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  test("install.sh preserves explicit false for pipOnlyBinary, pipRequireHashes, playwrightOnlyShell, and addLocalBin", () => {
+    const tmpDir = mkdtempSync(path.join(os.tmpdir(), "setup-tc-false-"));
+    try {
+      const binDir = path.join(tmpDir, "bin");
+      mkdirSync(binDir);
+      const callsLog = path.join(tmpDir, "calls.log");
+      for (const tool of ["python", "node"]) {
+        const shim = path.join(binDir, tool);
+        writeFileSync(
+          shim,
+          `#!/usr/bin/env bash
+printf '%s %s\\n' "${tool}" "$*" >> "${callsLog}"
+`,
+        );
+        chmodSync(shim, 0o755);
+      }
+
+      const ghOut = path.join(tmpDir, "out");
+      const ghPath = path.join(tmpDir, "gh-path");
+      writeFileSync(ghPath, "");
+
+      const installPlan = JSON.stringify({
+        npmCiDirs: [],
+        pipRequirements: ["requirements.txt"],
+        pipRequireHashes: false,
+        pipOnlyBinary: false,
+        playwrightEnabled: true,
+        playwrightBrowser: "chromium",
+        playwrightOnlyShell: false,
+        playwrightInstaller: "node",
+        addLocalBin: false,
+      });
+
+      const run = spawnSync("bash", [INSTALL_SH], {
+        encoding: "utf8",
+        env: {
+          PATH: `${binDir}:${process.env.PATH}`,
+          HOME: tmpDir,
+          INSTALL_PLAN_JSON: installPlan,
+          PLAYWRIGHT_CACHE_HIT: "false",
+          GITHUB_OUTPUT: ghOut,
+          GITHUB_PATH: ghPath,
+        },
+      });
+      assert.equal(run.status, 0, run.stderr);
+      const calls = readFileSync(callsLog, "utf8");
+      assert.match(
+        calls,
+        /^python -m pip install --user --requirement requirements\.txt$/mu,
+      );
+      assert.doesNotMatch(
+        calls,
+        /--only-binary|--require-hashes|--only-shell/u,
+      );
+      assert.match(
+        calls,
+        /^node node_modules\/playwright\/cli\.js install chromium$/mu,
+      );
+      assert.equal(readFileSync(ghPath, "utf8"), "");
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

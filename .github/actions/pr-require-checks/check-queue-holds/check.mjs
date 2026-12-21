@@ -367,7 +367,7 @@ function evaluateBotIssuePolicies({
   if (
     options.requireLinkedIssueForApp &&
     isAutomationApp &&
-    (totalClosing > 1 || issues.length === 0)
+    (totalClosing > 1 || issues.length !== 1)
   ) {
     const baselineOnly = checkBaselineOnly({
       gh,

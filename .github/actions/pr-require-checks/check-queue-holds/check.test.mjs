@@ -195,4 +195,36 @@ describe("check-queue-holds", () => {
     });
     assert.equal(res.held, false);
   });
+
+  test("rejects automation PR with multiple Refs fallback lines under require-linked-issue-for-app", () => {
+    const options = parseOptions(
+      JSON.stringify({
+        "automation-app-id": 777,
+        "require-linked-issue-for-app": true,
+      }),
+      "do-not-merge",
+    );
+    const gh = {
+      queryMergeQueue() {
+        return makeQueue([
+          makeNode(1, {
+            number: 20,
+            body: "Refs: #10\nRefs: #11\n",
+            author: { __typename: "Bot", databaseId: 777 },
+          }),
+        ]);
+      },
+      rest() {
+        return [];
+      },
+    };
+    const res = checkQueueHolds({
+      gh,
+      githubRef: MG_REF,
+      repository: "acme/app",
+      options,
+    });
+    assert.equal(res.held, true);
+    assert.match(res.findings[0], /must link exactly one issue/u);
+  });
 });
