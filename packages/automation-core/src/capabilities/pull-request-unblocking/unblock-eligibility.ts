@@ -24,6 +24,7 @@ export interface UnblockEligibilityInput {
   readonly holdLabels?: readonly string[];
   readonly mergeStateStatus?: string | undefined;
   readonly syncStaleBase?: boolean | undefined;
+  readonly isInMergeQueue?: boolean | undefined;
 }
 
 export interface UnblockEligibilityDecision {
@@ -95,6 +96,13 @@ export function evaluateUnblockEligibility(
   }
   if (input.snapshot.isDraft) {
     return { eligible: false, targetMode: "none", reason: "PR is draft" };
+  }
+  if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
+    return {
+      eligible: false,
+      targetMode: "none",
+      reason: "PR is already in the merge queue",
+    };
   }
   if (hasHumanHoldLabel(input.labels, input.holdLabels)) {
     return {

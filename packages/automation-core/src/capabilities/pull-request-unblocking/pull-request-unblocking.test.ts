@@ -51,6 +51,27 @@ test("unblock eligibility respects human holds, attempt caps, and mode routing",
   });
   assert.equal(sessionHeld.eligible, false);
 
+  const inMergeQueue = evaluateUnblockEligibility({
+    snapshot,
+    labels: [],
+    authorLogin: "github-actions[bot]",
+    attemptCount: 3,
+    maxAttempts: 3,
+    isInMergeQueue: true,
+  });
+  assert.equal(inMergeQueue.eligible, false);
+  assert.equal(inMergeQueue.targetMode, "none");
+  assert.match(inMergeQueue.reason, /merge queue/u);
+
+  const snapshotQueued = evaluateUnblockEligibility({
+    snapshot: { ...snapshot, isInMergeQueue: true },
+    labels: [],
+    authorLogin: "github-actions[bot]",
+    attemptCount: 0,
+  });
+  assert.equal(snapshotQueued.eligible, false);
+  assert.match(snapshotQueued.reason, /merge queue/u);
+
   for (const depInput of [
     { authorLogin: "dependabot[bot]" },
     { authorLogin: "dependabot", isBotAuthor: true },

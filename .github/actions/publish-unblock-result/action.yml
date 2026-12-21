@@ -94,6 +94,7 @@ runs:
         MINT_OUTCOME: ${{ steps.opts.outputs.mint-outcome }}
         PUSHED: ${{ steps.opts.outputs.pushed }}
         PUSH_REJECTED_REASON: ${{ steps.opts.outputs.push-rejected-reason }}
+        SKIPPED_IN_MERGE_QUEUE: ${{ steps.opts.outputs.skipped-in-merge-queue }}
         CLOSING_FAILED: ${{ steps.opts.outputs.closing-failed }}
         NEW_HEAD_SHA: ${{ steps.opts.outputs.new-head-sha }}
         OLD_HEAD_SHA: ${{ steps.opts.outputs.old-head-sha }}

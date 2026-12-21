@@ -124,6 +124,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   );
   const labels = toStringArray(payload.labels);
   const threads = normalizeReviewThreads(work.unresolvedThreads);
+  const isInMergeQueue = Boolean(payload.isInMergeQueue);
   const snapshot: PrSnapshotIR = {
     number: Number(payload.prNumber ?? 0),
     headSha,
@@ -136,6 +137,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     unresolvedThreads: threads.filter((t) => !t.resolved),
     hadPreviousPassingCi: Boolean(payload.hadPreviousPassingCi),
     ownerGatePending: Boolean(payload.ownerGatePending),
+    isInMergeQueue,
   };
 
   let eligible = false;
@@ -176,6 +178,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       trustedBots: toStringArray(payload.configuredReviewerBots),
       ...(mergeStateStatus ? { mergeStateStatus } : {}),
       syncStaleBase: staleBaseSyncMode === "merge",
+      isInMergeQueue,
     });
     eligible = decision.eligible;
     targetMode = decision.targetMode;
@@ -210,6 +213,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         baseRef: snapshot.baseRef,
         mergeGroupBaseSha,
         isCrossRepository: Boolean(payload.isCrossRepository || payload.isFork),
+        isInMergeQueue,
         prNumber: snapshot.number,
         hasAgentWork,
       })

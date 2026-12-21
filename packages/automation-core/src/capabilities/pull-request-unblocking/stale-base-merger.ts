@@ -13,6 +13,7 @@ export interface StaleBaseSyncPlanInput {
   readonly baseRef: string;
   readonly mergeGroupBaseSha?: string | undefined;
   readonly isCrossRepository?: boolean | undefined;
+  readonly isInMergeQueue?: boolean | undefined;
   readonly prNumber?: number | undefined;
   readonly hasAgentWork?: boolean | undefined;
 }
@@ -161,6 +162,12 @@ export function evaluateStaleBaseSyncPlan(
     return {
       shouldMerge: false,
       reason: "cannot merge base into a cross-repository fork branch",
+    };
+  }
+  if (input.isInMergeQueue) {
+    return {
+      shouldMerge: false,
+      reason: "PR is already in the merge queue",
     };
   }
   const targetBranch = input.headRef.trim();

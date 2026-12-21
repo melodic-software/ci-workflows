@@ -1,4 +1,17 @@
 export {
+  type AutoMergeRearmInput,
+  type AutoMergeRearmPlan,
+  type AutoMergeRearmPort,
+  type AutoMergeRearmResult,
+  type ExecuteAutoMergeRearmInput,
+  normalizePullRequestMergeMethod,
+  type PlanAutoMergeRearmInput,
+  type PrAutoMergeState,
+  planAutoMergeRearm,
+  rearmAutoMergeAfterPush,
+  snapshotPrAutoMergeState,
+} from "./auto-merge-preservation.ts";
+export {
   type NormalizedFailingCheck,
   normalizeFailingChecks,
 } from "./check-normalizer.ts";

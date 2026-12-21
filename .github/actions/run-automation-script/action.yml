@@ -282,6 +282,21 @@ outputs:
   deterministic-fix-message:
     description: Sanitized summary message for deterministic Dependabot fix, or empty.
     value: ${{ steps.js.outputs.deterministic-fix-message }}
+  in-merge-queue:
+    description: "`true` when the pull request is already in the merge queue."
+    value: ${{ steps.js.outputs.in-merge-queue }}
+  pr-node-id:
+    description: Pull request GraphQL node ID snapshotted before unblock push, or empty.
+    value: ${{ steps.js.outputs.pr-node-id }}
+  auto-merge-enabled:
+    description: "`true` when auto-merge was enabled on the pull request before unblock push."
+    value: ${{ steps.js.outputs.auto-merge-enabled }}
+  auto-merge-method:
+    description: Prior pull request auto-merge method (`SQUASH`, `MERGE`, or `REBASE`), or empty.
+    value: ${{ steps.js.outputs.auto-merge-method }}
+  auto-merge-rearmed:
+    description: "`true` when auto-merge was successfully re-armed after an unblock push."
+    value: ${{ steps.js.outputs.auto-merge-rearmed }}
   merges-since-sweep:
     description: Number of commits since the last simplify sweep commit.
     value: ${{ steps.js.outputs.merges-since-sweep }}

@@ -763,3 +763,89 @@ test("collectUnblockContext queries PR author and normalizes GraphQL bot logins 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mergeMethod and records them in eval payload", async () => {
+  const {
+    PR_UNBLOCK_CONTEXT_QUERY,
+  } = require("../actions/collect-unblock-context/collect.cjs");
+  assert.match(PR_UNBLOCK_CONTEXT_QUERY, /\bisInMergeQueue\b/u);
+  assert.match(
+    PR_UNBLOCK_CONTEXT_QUERY,
+    /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u,
+  );
+
+  const dir = makeTemporaryDirectory("unblock-automerge-ctx-");
+  try {
+    const runWithPr = async (prOverrides, filename) => {
+      const payloadFile = path.join(dir, filename);
+      await collectUnblockContext({
+        github: {
+          graphql: async () => ({
+            repository: {
+              pullRequest: {
+                id: "PR_kwDO900",
+                state: "OPEN",
+                isDraft: false,
+                isCrossRepository: false,
+                headRefOid: SHA_A,
+                headRefName: "feat/automerge",
+                baseRefName: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "UNSTABLE",
+                isInMergeQueue: false,
+                autoMergeRequest: null,
+                headRepository: { nameWithOwner: "acme/demo" },
+                baseRepository: { nameWithOwner: "acme/demo" },
+                labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+                commits: { nodes: [] },
+                reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
+                ...prOverrides,
+              },
+            },
+          }),
+          paginate: async () => [],
+          rest: {
+            issues: { listComments: async () => ({ data: [] }) },
+            checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
+            pulls: { listReviews: async () => ({ data: [] }) },
+          },
+        },
+        context: { repo: { owner: "acme", repo: "demo" } },
+        core: { info: () => {}, setOutput: () => {} },
+        env: {
+          PR_NUMBER: "90",
+          UNBLOCK_ENABLED: "true",
+          EVAL_PAYLOAD_FILE: payloadFile,
+        },
+      });
+      return JSON.parse(fs.readFileSync(payloadFile, "utf8"));
+    };
+
+    const enabledPayload = await runWithPr(
+      {
+        isInMergeQueue: true,
+        autoMergeRequest: { mergeMethod: "SQUASH" },
+      },
+      "enabled.json",
+    );
+    assert.equal(enabledPayload.prNodeId, "PR_kwDO900");
+    assert.equal(enabledPayload.isInMergeQueue, true);
+    assert.deepEqual(enabledPayload.autoMergeRequest, {
+      enabled: true,
+      mergeMethod: "SQUASH",
+    });
+
+    const disabledPayload = await runWithPr(
+      {
+        isInMergeQueue: false,
+        autoMergeRequest: null,
+      },
+      "disabled.json",
+    );
+    assert.equal(disabledPayload.prNodeId, "PR_kwDO900");
+    assert.equal(disabledPayload.isInMergeQueue, false);
+    assert.equal(disabledPayload.autoMergeRequest, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
