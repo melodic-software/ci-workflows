@@ -192,3 +192,151 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
   assert.equal(forkRes.outputs["should-enable"], "false");
   assert.match(forkRes.outputs["auto-merge-reason"] ?? "", /fork/u);
 });
+
+test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transient state, disabled merge, or stale head SHA", async () => {
+  const headSha = "e".repeat(40);
+  const newerSha = "f".repeat(40);
+  const makeQueuedPr = (overrides: Record<string, unknown> = {}) => ({
+    id: "PR_mq_1",
+    state: "OPEN",
+    isDraft: false,
+    isCrossRepository: false,
+    headRefOid: headSha,
+    mergeable: "MERGEABLE",
+    mergeStateStatus: "CLEAN",
+    isInMergeQueue: true,
+    mergeQueue: { id: "MQ_1" },
+    headRepository: { nameWithOwner: "melodic-software/ci-workflows" },
+    baseRepository: { nameWithOwner: "melodic-software/ci-workflows" },
+    autoMergeRequest: { enabledAt: "2026-12-21T00:00:00Z" },
+    labels: { pageInfo: { hasNextPage: false }, nodes: [] },
+    reviewThreads: {
+      totalCount: 0,
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: [],
+    },
+    ...overrides,
+  });
+
+  const keepQueuedCases: readonly {
+    readonly name: string;
+    readonly payload: Record<string, unknown>;
+  }[] = [
+    {
+      name: "transient UNKNOWN mergeability while queued",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr({
+          mergeable: "UNKNOWN",
+          mergeStateStatus: "UNKNOWN",
+        }),
+      },
+    },
+    {
+      name: "pending check while queued",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr({
+          checks: [{ name: "CI Status", state: "PENDING" }],
+        }),
+      },
+    },
+    {
+      name: "mergeEnabled false on clean queued PR without hold or failing check",
+      payload: {
+        mergeEnabled: false,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr(),
+      },
+    },
+    {
+      name: "pipelineOutcome fail without hold label, verifyHold, conflict, or failing check",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "fail",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr(),
+      },
+    },
+    {
+      name: "stale workflow run on superseded head SHA even with hold label or failed check",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "fail",
+        verifyHold: true,
+        headSha,
+        pullRequest: makeQueuedPr({
+          headRefOid: newerSha,
+          labels: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "needs-human" }],
+          },
+          checks: [{ name: "CI Status", state: "FAILURE" }],
+        }),
+      },
+    },
+  ];
+
+  for (const item of keepQueuedCases) {
+    const res = await executeCommandAsync({
+      command: "evaluate-auto-merge",
+      workspaceDir: process.cwd(),
+      payload: item.payload,
+    });
+    assert.equal(res.outputs["should-dequeue"], "false", item.name);
+    assert.equal(res.outputs["should-disable"], "false", item.name);
+    assert.equal(res.outputs["auto-merge-status"], "already-queued", item.name);
+  }
+
+  const dequeueCases: readonly {
+    readonly name: string;
+    readonly payload: Record<string, unknown>;
+  }[] = [
+    {
+      name: "active hold label on current head SHA",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr({
+          labels: {
+            pageInfo: { hasNextPage: false },
+            nodes: [{ name: "do-not-merge" }],
+          },
+        }),
+      },
+    },
+    {
+      name: "failed required check on current head SHA",
+      payload: {
+        mergeEnabled: true,
+        pipelineOutcome: "pass",
+        verifyHold: false,
+        headSha,
+        pullRequest: makeQueuedPr({
+          checks: [{ name: "CI Status", state: "FAILURE" }],
+        }),
+      },
+    },
+  ];
+
+  for (const item of dequeueCases) {
+    const res = await executeCommandAsync({
+      command: "evaluate-auto-merge",
+      workspaceDir: process.cwd(),
+      payload: item.payload,
+    });
+    assert.equal(res.outputs["should-dequeue"], "true", item.name);
+    assert.equal(res.outputs["auto-merge-status"], "dequeue", item.name);
+  }
+});

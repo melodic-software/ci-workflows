@@ -31,6 +31,7 @@ export interface ParsedEvalContext {
   readonly mergeQueueEnabled: boolean;
   readonly extraBlockingReasons: readonly string[];
   readonly hasStructuralBlock: boolean;
+  readonly headBindingFailed: boolean;
 }
 
 export function asRecord(
@@ -283,13 +284,14 @@ export function buildPrEvaluationContext(
   const headRefOid = String(prRec.headRefOid ?? "").trim();
 
   const extraBlockingReasons: string[] = [];
-  let hasStructuralBlock = validateHeadBinding(
+  const headBindingFailed = validateHeadBinding(
     isGraphQlPayload,
     missingPullRequest,
     normalizedHeadSha,
     headRefOid,
     extraBlockingReasons,
   );
+  let hasStructuralBlock = headBindingFailed;
   if (isForkPullRequest(prRec, payload)) {
     extraBlockingReasons.push("Pull request originates from a fork repository");
     hasStructuralBlock = true;
@@ -352,5 +354,6 @@ export function buildPrEvaluationContext(
     mergeQueueEnabled,
     extraBlockingReasons,
     hasStructuralBlock,
+    headBindingFailed,
   };
 }

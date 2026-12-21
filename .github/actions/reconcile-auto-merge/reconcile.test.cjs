@@ -881,3 +881,117 @@ test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE",
     /\.dequeue\(\{\s*github,\s*context,\s*core,\s*env:\s*process\.env\s*\}\)/u,
   );
 });
+
+test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merge queue on UNKNOWN mergeability or disabled merge", async () => {
+  const { executeCommand } = await import("../run-automation-core/cli.ts");
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const headSha = "d".repeat(40);
+
+  for (const scenario of [
+    {
+      name: "queued clean PR with UNKNOWN mergeability",
+      mergeEnabled: "true",
+      pipelineOutcome: "pass",
+      mergeable: "UNKNOWN",
+      mergeStateStatus: "UNKNOWN",
+      labels: [],
+      expectedDequeue: "false",
+      expectedDisable: "false",
+      expectedStatus: "already-queued",
+    },
+    {
+      name: "queued clean PR when mergeEnabled is false",
+      mergeEnabled: "false",
+      pipelineOutcome: "pass",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      labels: [],
+      expectedDequeue: "false",
+      expectedDisable: "false",
+      expectedStatus: "already-queued",
+    },
+    {
+      name: "queued PR with active do-not-merge hold label on current head SHA",
+      mergeEnabled: "true",
+      pipelineOutcome: "pass",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      labels: [{ name: "do-not-merge" }],
+      expectedDequeue: "true",
+      expectedDisable: "true",
+      expectedStatus: "dequeue",
+    },
+  ]) {
+    const dir = makeTemporaryDirectory("reconcile-single-owner-");
+    const payloadFile = path.join(dir, "payload.json");
+    await reconcile.fetchState({
+      github: {
+        async graphql() {
+          return {
+            repository: {
+              pullRequest: {
+                id: "PR_so",
+                state: "OPEN",
+                isDraft: false,
+                isCrossRepository: false,
+                headRefOid: headSha,
+                baseRefName: "main",
+                mergeable: scenario.mergeable,
+                mergeStateStatus: scenario.mergeStateStatus,
+                isInMergeQueue: true,
+                mergeQueue: { id: "MQ_so" },
+                headRepository: {
+                  nameWithOwner: "melodic-software/ci-workflows",
+                },
+                baseRepository: {
+                  nameWithOwner: "melodic-software/ci-workflows",
+                },
+                autoMergeRequest: { enabledAt: "2026-12-21T00:00:00Z" },
+                labels: {
+                  pageInfo: { hasNextPage: false },
+                  nodes: scenario.labels,
+                },
+                reviewThreads: {
+                  totalCount: 0,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+              },
+            },
+          };
+        },
+      },
+      context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+      env: {
+        PR_NUMBER: "77",
+        MERGE_ENABLED: scenario.mergeEnabled,
+        PIPELINE_OUTCOME: scenario.pipelineOutcome,
+        VERIFY_HOLD: "false",
+        HEAD_SHA: headSha,
+        BASE_REF: "main",
+        PAYLOAD_FILE: payloadFile,
+      },
+    });
+
+    const evalRes = executeCommand({
+      command: "evaluate-auto-merge",
+      workspaceDir: repoRoot,
+      payloadFile,
+    });
+    assert.equal(
+      evalRes.outputs["should-dequeue"],
+      scenario.expectedDequeue,
+      scenario.name,
+    );
+    assert.equal(
+      evalRes.outputs["should-disable"],
+      scenario.expectedDisable,
+      scenario.name,
+    );
+    assert.equal(
+      evalRes.outputs["auto-merge-status"],
+      scenario.expectedStatus,
+      scenario.name,
+    );
+  }
+});
