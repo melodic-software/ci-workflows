@@ -12,20 +12,21 @@ const STALE_HOLD_MARKER = "<!-- automation-merge-stale-hold -->";
 const SHA_HEX_RE = /^[0-9a-f]{7,40}$/iu;
 const HUMAN_HOLD_REASON_RE = /\b(?:Human-hold label present|needs-human)\b/iu;
 
-function readPayloadNeedsHumanLabel(payloadFile) {
-  if (!payloadFile || !fs.existsSync(payloadFile)) return null;
+function readPayloadNeedsHumanState(payloadFile) {
+  if (!payloadFile || !fs.existsSync(payloadFile)) return "unknown";
   try {
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
     const nodes = payload?.pullRequest?.labels?.nodes;
-    if (!Array.isArray(nodes)) return null;
-    return nodes.some(
+    if (!Array.isArray(nodes)) return "unknown";
+    const found = nodes.some(
       (node) =>
         String(node?.name ?? "")
           .trim()
           .toLowerCase() === NEEDS_HUMAN_LABEL,
     );
+    return found ? "present" : "absent";
   } catch {
-    return null;
+    return "unknown";
   }
 }
 
@@ -106,10 +107,10 @@ export async function maybePostStaleNeedsHumanDequeueDiagnostic({
     return;
   }
 
-  const payloadHasNeedsHuman = readPayloadNeedsHumanLabel(env.PAYLOAD_FILE);
-  if (payloadHasNeedsHuman === false) return;
+  const payloadNeedsHumanState = readPayloadNeedsHumanState(env.PAYLOAD_FILE);
+  if (payloadNeedsHumanState === "absent") return;
   if (
-    payloadHasNeedsHuman === null &&
+    payloadNeedsHumanState === "unknown" &&
     !HUMAN_HOLD_REASON_RE.test(String(env.AUTO_MERGE_REASON ?? ""))
   ) {
     return;
