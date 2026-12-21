@@ -356,6 +356,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_SERVER_URL: ${{ github.server_url }}
           REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           HEAD_SHA: ${{ steps.validate.outputs.head-sha }}
           CHECKED_OUT_SHA: ${{ steps.validate.outputs.base-sha }}
           META_FILE: ${{ runner.temp }}/pr-meta.json
@@ -429,6 +430,7 @@ jobs:
           config-path: ${{ steps.opts.outputs.config-path }}
           head-sha: ${{ steps.validate.outputs.head-sha }}
           stage-owner-threat-model: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
+          owner-threat-model-prefetched: ${{ steps.git-diff.outputs.default-branch-prefetched || 'false' }}
 
       - name: Score merge risk, trace context, and open PR overlap
         id: risk

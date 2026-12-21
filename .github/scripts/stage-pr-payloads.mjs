@@ -42,6 +42,34 @@ export function resolveTrustedPrBaseSha(env) {
   return trusted ? sha : "";
 }
 
+function resolveDefaultBranchTip(git, text, branch, prefetched) {
+  const tracking = `refs/remotes/origin/${branch}`;
+  if (prefetched) {
+    const existingTip = text(
+      git("rev-parse", "--verify", `${tracking}^{commit}`),
+    );
+    if (SHA_PATTERN.test(existingTip)) {
+      return existingTip;
+    }
+  }
+  const fetched = git(
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--depth=1",
+    "--filter=blob:none",
+    "origin",
+    `+refs/heads/${branch}:${tracking}`,
+  );
+  if (fetched.status !== 0) {
+    process.stderr.write(
+      `Could not fetch ${branch}; staging the owner threat model fallback.\n`,
+    );
+    return "";
+  }
+  return text(git("rev-parse", "--verify", `${tracking}^{commit}`));
+}
+
 /**
  * Read the owner threat model from the default branch's current tip, only when
  * the resolved PR base is trusted and an ancestor of that tip, and only when the
@@ -78,22 +106,12 @@ function readDefaultBranchOwnerThreatModel(env) {
     return null;
   }
   const tracking = `refs/remotes/origin/${branch}`;
-  const fetched = git(
-    "fetch",
-    "--quiet",
-    "--no-tags",
-    "--depth=1",
-    "--filter=blob:none",
-    "origin",
-    `+refs/heads/${branch}:${tracking}`,
+  const tip = resolveDefaultBranchTip(
+    git,
+    text,
+    branch,
+    env.OWNER_THREAT_MODEL_PREFETCHED === "true",
   );
-  if (fetched.status !== 0) {
-    process.stderr.write(
-      `Could not fetch ${branch}; staging the owner threat model fallback.\n`,
-    );
-    return null;
-  }
-  const tip = text(git("rev-parse", "--verify", `${tracking}^{commit}`));
   if (!SHA_PATTERN.test(tip)) {
     return null;
   }
@@ -598,6 +616,20 @@ export function runPrPayloadAction(kind, env = process.env) {
           : {}),
         ...(env.REVIEW_STATE_OUT_FILE
           ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE }
+          : {}),
+        ...(env.COMMENT_OUT
+          ? {
+              commentOutFile: env.COMMENT_OUT,
+              commentContext: {
+                highRiskFiles: JSON.parse(env.HIGH_RISK_FILES || "[]"),
+                overlapFindings: JSON.parse(env.OVERLAP_FINDINGS_JSON || "{}"),
+                coverageMode: env.COVERAGE_MODE || "full",
+                partitionCount: env.PARTITION_COUNT || "1",
+                riskTier: env.RISK_TIER || "unknown",
+                riskScore: env.RISK_SCORE || "0",
+                dependabotTier: env.DEPENDABOT_TIER || "not-dependabot",
+              },
+            }
           : {}),
         structuredOutputsDir: env.OUTPUTS_DIR,
         otelOutputsDir: env.OTEL_DIR,

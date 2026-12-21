@@ -27,6 +27,7 @@ import {
   loadPrVerdictArtifacts,
   readPartitionSummary,
 } from "./pr-verdict-artifacts.ts";
+import { renderVerdictCommentIfRequested } from "./pr-verdict-comment.ts";
 import {
   mergeCachedCodePartitions,
   readStagedIncrementalPlan,
@@ -352,6 +353,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     reduced,
     plan: incrementalPlan,
   });
+  renderVerdictCommentIfRequested(payload, reduced, headSha);
 
   return {
     outputs: {

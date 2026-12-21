@@ -552,7 +552,7 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
   }
 });
 
-test("the metadata and verdict steps compare the event's base branch, which the settings checkouts read", () => {
+test("the metadata and verdict steps compare the event's base branch, and publish-pr-verdict skips redundant checkout", () => {
   const resolveSteps = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
@@ -565,21 +565,46 @@ test("the metadata and verdict steps compare the event's base branch, which the 
       "utf8",
     ),
   ).runs.steps;
-  for (const [label, steps, stepId, field] of [
-    ["resolve-pr-context", resolveSteps, "fetch", "sha"],
-    ["publish-pr-verdict", verdictSteps, "publish", "ref"],
-  ]) {
-    const checkout = steps.find(
-      (s) => s.name === "Check out trusted base branch",
-    );
-    const step = steps.find((s) => s.id === stepId);
-    assert.equal(
-      checkout.with.ref,
-      `\${{ github.event.pull_request.base.${field} || github.event.repository.default_branch }}`,
-      label,
-    );
-    assert.equal(step.env.EVENT_BASE_REF, undefined, label);
-  }
+  const resolveCheckout = resolveSteps.find(
+    (s) => s.name === "Check out trusted base branch",
+  );
+  const fetchStep = resolveSteps.find((s) => s.id === "fetch");
+  assert.equal(
+    resolveCheckout.with.ref,
+    `\${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}`,
+  );
+  assert.equal(fetchStep.env.EVENT_BASE_REF, undefined);
+
+  assert.equal(
+    verdictSteps.some((s) =>
+      String(s.uses || "").startsWith("actions/checkout"),
+    ),
+    false,
+    "publish-pr-verdict should not run a redundant actions/checkout",
+  );
+  const publishStep = verdictSteps.find((s) => s.id === "publish");
+  assert.equal(publishStep.env.EVENT_BASE_REF, undefined);
+  assert.equal(publishStep.env.WRITE_STEP_SUMMARY, "true");
+
+  const downloadSteps = verdictSteps.filter((s) =>
+    String(s.uses || "").startsWith("actions/download-artifact"),
+  );
+  assert.equal(
+    downloadSteps.length,
+    1,
+    "publish-pr-verdict should download review artifacts in one parallel step",
+  );
+  assert.equal(
+    downloadSteps[0].with.pattern,
+    "automation-{pr-context,structured-output,otel}-*",
+  );
+  const codexWaitStep = verdictSteps.find(
+    (s) => s.with?.command === "await-codex-fallback",
+  );
+  assert.match(
+    String(codexWaitStep.if || ""),
+    /steps\.prepare-reduce\.outputs\.needs-codex-fallback == 'true'/u,
+  );
 });
 
 test("the review run records the base branch it checked and passes it to the merge job", () => {

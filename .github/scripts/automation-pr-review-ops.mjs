@@ -6,7 +6,10 @@ import {
   listIssueComments,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
-import { listStickyMarkers } from "#automation-core/presentation";
+import {
+  listStickyMarkers,
+  renderStageStepSummary,
+} from "#automation-core/presentation";
 import { BOT_ACTORS, DEPENDABOT_USER_ID } from "#automation-core/types";
 
 const PR_REVIEW_THREADS_QUERY =
@@ -296,14 +299,27 @@ export async function fetchPrMetadataAndThreads({
   core.setOutput("is-same-repo", String(sameRepo));
   const isDependabot = isTrustedDependabotActor(pr.user);
   core.setOutput("is-dependabot", String(isDependabot));
-  const closing = await fetchSameRepoClosingIssues(
-    github,
-    context.repo,
-    pullNumber,
-    // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
-    pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
-    core,
-  );
+  const [closing, commits, threads, openPrs] = await Promise.all([
+    fetchSameRepoClosingIssues(
+      github,
+      context.repo,
+      pullNumber,
+      // https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue
+      pr.base?.ref === pr.base?.repo?.default_branch ? pr.body : "",
+      core,
+    ),
+    isDependabot
+      ? github.paginate(github.rest.pulls.listCommits, {
+          ...context.repo,
+          pull_number: pullNumber,
+          per_page: 100,
+        })
+      : Promise.resolve(null),
+    fetchPaginatedReviewThreads(github, context.repo, pullNumber),
+    env.OVERLAP_OPEN_PRS_FILE
+      ? fetchOpenPullRequestFiles(github, context.repo, pullNumber)
+      : Promise.resolve(null),
+  ]);
   fs.writeFileSync(
     env.META_FILE,
     JSON.stringify({
@@ -318,12 +334,7 @@ export async function fetchPrMetadataAndThreads({
     }),
     "utf8",
   );
-  if (isDependabot) {
-    const commits = await github.paginate(github.rest.pulls.listCommits, {
-      ...context.repo,
-      pull_number: pullNumber,
-      per_page: 100,
-    });
+  if (isDependabot && commits) {
     fs.writeFileSync(
       env.DEPENDABOT_FILE,
       JSON.stringify({
@@ -361,19 +372,9 @@ export async function fetchPrMetadataAndThreads({
     `automation-pr-partitions-${pullNumber}-${env.RUN_ATTEMPT}`,
   );
 
-  const threads = await fetchPaginatedReviewThreads(
-    github,
-    context.repo,
-    pullNumber,
-  );
   fs.writeFileSync(env.THREADS_FILE, JSON.stringify({ threads }), "utf8");
 
-  if (env.OVERLAP_OPEN_PRS_FILE) {
-    const openPrs = await fetchOpenPullRequestFiles(
-      github,
-      context.repo,
-      pullNumber,
-    );
+  if (env.OVERLAP_OPEN_PRS_FILE && openPrs) {
     fs.writeFileSync(
       env.OVERLAP_OPEN_PRS_FILE,
       JSON.stringify({ openPullRequests: openPrs }),
@@ -814,35 +815,39 @@ export async function publishPrVerdict({
         ? `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s), provenance: ${secProvenance})`
         : `${secVerdict} (${reduced.securityFindingsCount ?? "unknown"} finding(s))`;
 
+  const summaryInput = {
+    stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
+    status: stageStatus,
+    summary:
+      reasons.length > 0
+        ? reasons.join("; ")
+        : holdReasons.length > 0
+          ? holdReasons.join("; ")
+          : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
+    metrics: {
+      headSha: (env.HEAD_SHA || "").slice(0, 7),
+      diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
+      mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
+      dependabotTier:
+        env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
+          ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
+          : "n/a",
+      codeReview: codeMetric,
+      securityReview: secMetric,
+      specVerify: specProvenance
+        ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
+        : `${specStatus} (verifyHold=${verifyHold})`,
+      botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || env.INVARIANT_PROTECTED || "0"})`,
+      pipelineOutcome: outcome,
+    },
+  };
   if (env.SUMMARY_PAYLOAD) {
-    fs.writeFileSync(
-      env.SUMMARY_PAYLOAD,
-      JSON.stringify({
-        stageId: `review-pull-request (PR #${env.PR_NUMBER})`,
-        status: stageStatus,
-        summary:
-          reasons.length > 0
-            ? reasons.join("; ")
-            : holdReasons.length > 0
-              ? holdReasons.join("; ")
-              : `Review ${outcome} at ${(env.HEAD_SHA || "").slice(0, 7)}`,
-        metrics: {
-          headSha: (env.HEAD_SHA || "").slice(0, 7),
-          diffCoverage: `${env.COVERAGE_MODE || "full"} (${env.PARTITION_COUNT || "1"} partition(s))`,
-          mergeRisk: `${env.RISK_TIER || "unknown"} (${env.RISK_SCORE || "0"}/100, escalated=${env.RISK_ESC || "false"})`,
-          dependabotTier:
-            env.DEPENDABOT_TIER && env.DEPENDABOT_TIER !== "not-dependabot"
-              ? `${env.DEPENDABOT_TIER}${env.DEPENDABOT_REASONS ? ` (${env.DEPENDABOT_REASONS})` : ""}`
-              : "n/a",
-          codeReview: codeMetric,
-          securityReview: secMetric,
-          specVerify: specProvenance
-            ? `${specStatus} (verifyHold=${verifyHold}, provenance: ${specProvenance})`
-            : `${specStatus} (verifyHold=${verifyHold})`,
-          botThreadsResolved: `${resolvedCount} (invariant-protected: ${env.INVARIANT_COUNT || env.INVARIANT_PROTECTED || "0"})`,
-          pipelineOutcome: outcome,
-        },
-      }),
+    fs.writeFileSync(env.SUMMARY_PAYLOAD, JSON.stringify(summaryInput), "utf8");
+  }
+  if (env.WRITE_STEP_SUMMARY === "true" && env.GITHUB_STEP_SUMMARY) {
+    fs.appendFileSync(
+      env.GITHUB_STEP_SUMMARY,
+      `${renderStageStepSummary(summaryInput)}\n`,
       "utf8",
     );
   }

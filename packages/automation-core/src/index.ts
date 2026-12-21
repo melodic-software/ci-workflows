@@ -166,6 +166,7 @@ export {
   type RetryOptions,
   type RetryOutcome,
   readJsonlRecords,
+  redactSensitiveTokens,
   type ScopeCandidate,
   type ScopeKnowledgeBase,
   type ScopeMatch,

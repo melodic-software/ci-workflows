@@ -81,6 +81,9 @@ outputs:
   merge-base:
     description: Resolved 40-hex git merge-base SHA for PR diff computation.
     value: ${{ steps.bash.outputs.merge-base }}
+  default-branch-prefetched:
+    description: "`true` when `automation-pr-diff-stage.sh` prefetched the default branch tip."
+    value: ${{ steps.bash.outputs.default-branch-prefetched }}
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}

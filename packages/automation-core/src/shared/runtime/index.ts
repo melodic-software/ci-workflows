@@ -57,6 +57,7 @@ export {
   trimChar,
   trimTrailingChar,
 } from "./string-scan.ts";
+export { redactSensitiveTokens } from "./token-redaction.ts";
 export {
   BYTES_PER_KB,
   BYTES_PER_MIB,
