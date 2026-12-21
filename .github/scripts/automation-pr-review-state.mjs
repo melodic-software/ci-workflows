@@ -52,6 +52,55 @@ function readFileOrEmpty(filePath) {
     : "";
 }
 
+function resolveContainedFile(rootDir, relativePath) {
+  if (!rootDir || !relativePath || path.isAbsolute(relativePath)) return "";
+  try {
+    const realRoot = fs.realpathSync(path.resolve(rootDir));
+    const candidate = path.resolve(realRoot, relativePath);
+    if (!fs.existsSync(candidate)) return "";
+    const realCandidate = fs.realpathSync(candidate);
+    const rel = path.relative(realRoot, realCandidate);
+    if (
+      path.isAbsolute(rel) ||
+      rel === ".." ||
+      rel.startsWith(`..${path.sep}`)
+    ) {
+      return "";
+    }
+    return realCandidate;
+  } catch {
+    return "";
+  }
+}
+
+function readResolvedPromptContent(promptPath, workspaceDir, fallbackPath) {
+  const configured = String(promptPath || "").trim();
+  if (!configured) {
+    return readFileOrEmpty(fallbackPath);
+  }
+  const resolved =
+    resolveContainedFile(workspaceDir, configured) ||
+    resolveContainedFile(REPO_ROOT, configured);
+  if (!resolved) {
+    return `MISSING_OR_UNTRUSTED_PROMPT:${configured}`;
+  }
+  return `${configured}\n${fs.readFileSync(resolved, "utf8")}`;
+}
+
+function buildEffectiveStageConfig(rawStageConfig, incrementalConfig, env) {
+  const base = parseJsonObject(rawStageConfig, {});
+  const overrides = {};
+  if (env.OVERRIDE_PROVIDER) overrides.provider = String(env.OVERRIDE_PROVIDER);
+  if (env.OVERRIDE_HARNESS) overrides.harness = String(env.OVERRIDE_HARNESS);
+  if (env.OVERRIDE_MODEL) overrides.model = String(env.OVERRIDE_MODEL);
+  if (env.OVERRIDE_EFFORT) overrides.effort = String(env.OVERRIDE_EFFORT);
+  return {
+    ...base,
+    ...overrides,
+    incremental: incrementalConfig,
+  };
+}
+
 function resolveCiWorkflowsCommitSha(env) {
   const fromEnv = String(
     env.CI_WORKFLOWS_SHA || env.GITHUB_ACTION_REF || "",
@@ -455,11 +504,24 @@ function writeStagedIncrementalPlan(params) {
   );
 }
 
+function isPermissionDeniedError(err) {
+  const status = Number(err?.status ?? err?.response?.status ?? 0);
+  if (status === 403) return true;
+  const msg = String(err?.message || "");
+  return /resource not accessible by integration|forbidden|\b403\b/iu.test(msg);
+}
+
 async function tryLoadPriorState(enabled, params) {
   if (!enabled) return null;
   try {
     return await loadVerifiedPriorState(params);
   } catch (err) {
+    if (isPermissionDeniedError(err)) {
+      params.core.warning?.(
+        `Incremental PR review requires actions: read and checks: read on github.token (HTTP 403: ${err.message}); falling back fail-closed to full review. Ensure the caller workflow and review-pull-request.yml grant actions: read and checks: read before enabling incremental review.`,
+      );
+      return null;
+    }
     params.core.info?.(
       `Could not load prior review state; falling back to full review: ${err.message}`,
     );
@@ -476,13 +538,32 @@ function readIncrementalInputs(env, context) {
     ...DEFAULT_STAGE_INCREMENTAL_CONFIG,
     ...parseJsonObject(env.SEC_INCREMENTAL_CONFIG, {}),
   };
+  const codeStageConfig = buildEffectiveStageConfig(
+    env.CODE_STAGE_CONFIG,
+    codeIncremental,
+    env,
+  );
+  const securityStageConfig = buildEffectiveStageConfig(
+    env.SEC_STAGE_CONFIG,
+    secIncremental,
+    env,
+  );
+  const workspaceDir = env.GITHUB_WORKSPACE || process.cwd();
   const contextDir = String(env.CONTEXT_DIR || "");
   const mergeBase = String(env.MERGE_BASE || "").trim();
   const policyDigest = computeReviewPolicyDigest({
-    codeStageConfig: parseJsonObject(env.CODE_STAGE_CONFIG, codeIncremental),
-    securityStageConfig: parseJsonObject(env.SEC_STAGE_CONFIG, secIncremental),
-    codePrompt: readFileOrEmpty(CODE_PROMPT_PATH),
-    securityPrompt: readFileOrEmpty(SEC_PROMPT_PATH),
+    codeStageConfig,
+    securityStageConfig,
+    codePrompt: readResolvedPromptContent(
+      codeStageConfig.prompt,
+      workspaceDir,
+      CODE_PROMPT_PATH,
+    ),
+    securityPrompt: readResolvedPromptContent(
+      securityStageConfig.prompt,
+      workspaceDir,
+      SEC_PROMPT_PATH,
+    ),
     codeSchema: readFileOrEmpty(CODE_SCHEMA_PATH),
     securitySchema: readFileOrEmpty(SEC_SCHEMA_PATH),
     ownerThreatModel: readFileOrEmpty(

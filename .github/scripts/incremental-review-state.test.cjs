@@ -636,3 +636,169 @@ test("zero-trust review workflows enforce cache-mode: none and never use actions
     }
   }
 });
+
+test("resolveIncrementalReviewState binds policy_digest to resolved stage configs, overrides, and selected prompt content", async () => {
+  const { resolveIncrementalReviewState } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const tmp = makeTemporaryDirectory("inc-policy-binding-");
+  const contextDir = path.join(tmp, "context");
+  const customPromptRel = "prompts/custom-code-review.md";
+  fs.mkdirSync(contextDir, { recursive: true });
+  fs.mkdirSync(path.join(tmp, "prompts"), { recursive: true });
+  fs.writeFileSync(
+    path.join(tmp, customPromptRel),
+    "Review prompt v1\n",
+    "utf8",
+  );
+  fs.writeFileSync(
+    path.join(contextDir, "partition-summary.json"),
+    JSON.stringify({ tier: 1, partitions: [] }),
+  );
+
+  const runDigest = async (extraEnv = {}) => {
+    const outputs = {};
+    await resolveIncrementalReviewState({
+      github: { rest: { actions: {} } },
+      context: {
+        repo: { owner: "acme", repo: "demo" },
+        eventName: "pull_request",
+      },
+      core: {
+        setOutput: (k, v) => {
+          outputs[k] = v;
+        },
+        info: () => {},
+        warning: () => {},
+      },
+      env: {
+        GITHUB_WORKSPACE: tmp,
+        CONTEXT_DIR: contextDir,
+        PR_NUMBER: "42",
+        HEAD_SHA: "b".repeat(40),
+        BASE_SHA: "a".repeat(40),
+        MERGE_BASE: "a".repeat(40),
+        BASE_REF: "main",
+        CI_WORKFLOWS_SHA: "9".repeat(40),
+        CODE_INCREMENTAL_CONFIG: JSON.stringify({ enabled: false }),
+        SEC_INCREMENTAL_CONFIG: JSON.stringify({ enabled: false }),
+        CODE_STAGE_CONFIG: JSON.stringify({
+          model: "claude-opus-5-5",
+          effort: "high",
+          maxTurns: 25,
+          prompt: customPromptRel,
+        }),
+        SEC_STAGE_CONFIG: JSON.stringify({
+          model: "claude-opus-5-5",
+          effort: "high",
+          maxTurns: 25,
+          prompt: "",
+        }),
+        PARTITION_MATRIX: JSON.stringify({ partition: [] }),
+        ...extraEnv,
+      },
+    });
+    return outputs["policy-digest"];
+  };
+
+  const baseline = await runDigest();
+  const changedModel = await runDigest({
+    CODE_STAGE_CONFIG: JSON.stringify({
+      model: "claude-sonnet-5-5",
+      effort: "high",
+      maxTurns: 25,
+      prompt: customPromptRel,
+    }),
+  });
+  const changedOverride = await runDigest({ OVERRIDE_EFFORT: "xhigh" });
+  fs.writeFileSync(
+    path.join(tmp, customPromptRel),
+    "Review prompt v2 with stricter rule\n",
+    "utf8",
+  );
+  const changedPromptBody = await runDigest();
+
+  assert.notEqual(baseline, changedModel);
+  assert.notEqual(baseline, changedOverride);
+  assert.notEqual(baseline, changedPromptBody);
+
+  const resolveWf = fs.readFileSync(
+    path.join(REPO_ROOT, ".github/workflows/_resolve-pr-context.yml"),
+    "utf8",
+  );
+  assert.match(resolveWf, /code-stage-config/u);
+  assert.match(resolveWf, /sec-stage-config/u);
+  const incAction = fs.readFileSync(
+    path.join(
+      REPO_ROOT,
+      ".github/actions/resolve-incremental-review/action.yml",
+    ),
+    "utf8",
+  );
+  assert.match(incAction, /CODE_STAGE_CONFIG:/u);
+  assert.match(incAction, /SEC_STAGE_CONFIG:/u);
+  assert.match(incAction, /OVERRIDE_MODEL:/u);
+});
+
+test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 missing actions:read or checks:read", async () => {
+  const { resolveIncrementalReviewState } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const tmp = makeTemporaryDirectory("inc-403-warning-");
+  const contextDir = path.join(tmp, "context");
+  fs.mkdirSync(contextDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(contextDir, "partition-summary.json"),
+    JSON.stringify({ tier: 1, partitions: [] }),
+  );
+  const warnings = [];
+  const outputs = {};
+  const err403 = Object.assign(
+    new Error("Resource not accessible by integration"),
+    { status: 403 },
+  );
+
+  await resolveIncrementalReviewState({
+    github: {
+      rest: {
+        actions: {
+          listWorkflowRunsForRepo: async () => {
+            throw err403;
+          },
+        },
+      },
+    },
+    context: {
+      repo: { owner: "acme", repo: "demo" },
+      eventName: "pull_request",
+    },
+    core: {
+      setOutput: (k, v) => {
+        outputs[k] = v;
+      },
+      info: () => {},
+      warning: (msg) => {
+        warnings.push(String(msg));
+      },
+    },
+    env: {
+      GITHUB_WORKSPACE: tmp,
+      CONTEXT_DIR: contextDir,
+      PR_NUMBER: "42",
+      HEAD_SHA: "b".repeat(40),
+      BASE_SHA: "a".repeat(40),
+      MERGE_BASE: "a".repeat(40),
+      BASE_REF: "main",
+      CI_WORKFLOWS_SHA: "9".repeat(40),
+      CODE_INCREMENTAL_CONFIG: JSON.stringify({ enabled: true }),
+      SEC_INCREMENTAL_CONFIG: JSON.stringify({ enabled: true }),
+      PARTITION_MATRIX: JSON.stringify({ partition: [] }),
+    },
+  });
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /actions: read/u);
+  assert.match(warnings[0], /checks: read/u);
+  assert.equal(outputs["code-carried-forward"], "false");
+  assert.equal(outputs["security-carried-forward"], "false");
+});

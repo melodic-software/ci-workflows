@@ -1,8 +1,11 @@
 name: Resolve Incremental Review
 description: >-
   Authenticate prior passing review workflow runs and artifacts, compute the
-  trusted policy digest, evaluate fail-closed security carry-forward, and stage
-  follow-up delta diffs and prior findings for convergent code review.
+  trusted policy digest from resolved stage configs and prompts, evaluate
+  fail-closed security carry-forward, and stage follow-up delta diffs and prior
+  findings for convergent code review. Requires `actions: read` and
+  `checks: read` on `github.token` to read prior runs/artifacts (emits a
+  warning and fails closed to full review on HTTP 403).
 
 inputs:
   pr-number:
@@ -60,6 +63,12 @@ runs:
         MERGE_RISK_TIER: ${{ steps.opts.outputs.merge-risk-tier }}
         CODE_INCREMENTAL_CONFIG: ${{ steps.opts.outputs.code-incremental-config }}
         SEC_INCREMENTAL_CONFIG: ${{ steps.opts.outputs.sec-incremental-config }}
+        CODE_STAGE_CONFIG: ${{ steps.opts.outputs.code-stage-config }}
+        SEC_STAGE_CONFIG: ${{ steps.opts.outputs.sec-stage-config }}
+        OVERRIDE_PROVIDER: ${{ steps.opts.outputs.provider }}
+        OVERRIDE_HARNESS: ${{ steps.opts.outputs.harness }}
+        OVERRIDE_MODEL: ${{ steps.opts.outputs.model }}
+        OVERRIDE_EFFORT: ${{ steps.opts.outputs.effort }}
         PARTITION_MATRIX: ${{ steps.opts.outputs.partition-matrix }}
         CONTEXT_DIR: ${{ runner.temp }}/pr-context
         PARTITIONS_OUT_DIR: ${{ runner.temp }}/pr-partitions

@@ -167,6 +167,21 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.incremental ??
     stagePolicy?.incremental ??
     DEFAULT_STAGE_INCREMENTAL_CONFIG;
+  const resolvedStageConfig = {
+    stage: canonicalStage,
+    enabled: Boolean(enabled),
+    mode: String(stageExec?.mode ?? stagePolicy?.mode ?? ""),
+    provider: String(rawProvider),
+    harness: String(harness),
+    adapterCommand,
+    model: String(model),
+    effort: String(effort),
+    escalationEffort: String(escalationEffort),
+    escalateOn,
+    maxTurns,
+    prompt: String(prompt),
+    incremental: incrementalConfig,
+  };
   const credentialEnv = providerMeta.defaultEnvVar;
 
   return {
@@ -185,6 +200,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "max-turns": String(maxTurns),
       prompt: String(prompt),
       "incremental-config": JSON.stringify(incrementalConfig),
+      "stage-config": JSON.stringify(resolvedStageConfig),
       "pre-push-simplify": String(Boolean(prePushSimplify)),
       "inline-refine-enabled": String(
         Boolean(config.implementation.inlineRefine.enabled),

@@ -85,6 +85,9 @@ outputs:
   incremental-config:
     description: Resolved JSON `StageIncrementalConfig` for the stage.
     value: ${{ steps.run.outputs.incremental-config }}
+  stage-config:
+    description: Resolved JSON stage execution config (provider, harness, model, effort, maxTurns, prompt, incremental).
+    value: ${{ steps.run.outputs.stage-config }}
   pre-push-simplify:
     description: "`true` when pre-push simplification is enabled."
     value: ${{ steps.run.outputs.pre-push-simplify }}
@@ -631,6 +634,9 @@ outputs:
   code-incremental-config:
     description: Batch-prefixed `incremental-config` output for step id `code`.
     value: ${{ steps.run.outputs.code-incremental-config }}
+  code-stage-config:
+    description: Batch-prefixed `stage-config` output for step id `code`.
+    value: ${{ steps.run.outputs.code-stage-config }}
   sec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-stage-enabled }}
@@ -655,6 +661,9 @@ outputs:
   sec-incremental-config:
     description: Batch-prefixed `incremental-config` output for step id `sec`.
     value: ${{ steps.run.outputs.sec-incremental-config }}
+  sec-stage-config:
+    description: Batch-prefixed `stage-config` output for step id `sec`.
+    value: ${{ steps.run.outputs.sec-stage-config }}
   spec-stage-enabled:
     description: Batch-prefixed `stage-enabled` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-stage-enabled }}

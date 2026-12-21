@@ -90,6 +90,9 @@ outputs:
   code-legs:
     description: Resolved `code-legs` option.
     value: ${{ steps.resolve.outputs.code-legs }}
+  code-stage-config:
+    description: Resolved `code-stage-config` option.
+    value: ${{ steps.resolve.outputs.code-stage-config }}
   codex-cli-version:
     description: Resolved `codex-cli-version` option.
     value: ${{ steps.resolve.outputs.codex-cli-version }}
@@ -366,6 +369,9 @@ outputs:
   sec-legs:
     description: Resolved `sec-legs` option.
     value: ${{ steps.resolve.outputs.sec-legs }}
+  sec-stage-config:
+    description: Resolved `sec-stage-config` option.
+    value: ${{ steps.resolve.outputs.sec-stage-config }}
   security-review-skip-reason:
     description: Resolved `security-review-skip-reason` option.
     value: ${{ steps.resolve.outputs.security-review-skip-reason }}
