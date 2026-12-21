@@ -25,6 +25,44 @@ import {
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const SKIP_PATH_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__)\//u;
+const GITHUB_FIXTURES_PATTERN = /^\.github\/(?:.+\/)?fixtures\//u;
+const STANDARDS_POLICY_RATCHETS_REL = path.join(
+  "components",
+  "policy-ratchets",
+  "check-policy-ratchets.mjs",
+);
+
+/**
+ * Resolve the policy-ratchets evaluation engine from `$STANDARDS_DIR` when
+ * present, falling back to `#automation-core/checks` during Expand phase.
+ * @param {string | undefined} standardsDir
+ */
+export async function resolvePolicyRatchetsEngine(standardsDir) {
+  const dir = String(standardsDir ?? "").trim();
+  if (dir) {
+    const standardsCli = path.join(dir, STANDARDS_POLICY_RATCHETS_REL);
+    if (existsSync(standardsCli)) {
+      const mod = await import(pathToFileURL(standardsCli).href);
+      if (typeof mod.evaluatePolicyRatchets === "function") {
+        return Object.freeze({
+          source: "standards",
+          cliPath: standardsCli,
+          evaluatePolicyRatchets: mod.evaluatePolicyRatchets,
+          collectGitBinaryPaths:
+            typeof mod.collectGitBinaryPaths === "function"
+              ? mod.collectGitBinaryPaths
+              : null,
+        });
+      }
+    }
+  }
+  return Object.freeze({
+    source: "automation-core",
+    cliPath: "",
+    evaluatePolicyRatchets,
+    collectGitBinaryPaths: null,
+  });
+}
 
 /**
  * List tracked git files in `rootDir` (null-delimited).
@@ -82,13 +120,20 @@ function collectGitBinaryPaths(rootDir, candidates) {
 
 /**
  * Collect tracked repository files with decoded text and raw bytes for D5 parity.
+ * Also returns `bidiFiles` including `.github/** /fixtures` for standards parity.
  * @param {string} rootDir
  * @param {readonly string[]} trackedFiles
  */
 function collectPolicyScanFiles(rootDir, trackedFiles) {
   const files = [];
+  const bidiFiles = [];
   for (const normalized of trackedFiles) {
-    if (SKIP_PATH_PATTERN.test(normalized) || isBinaryPath(normalized)) {
+    if (isBinaryPath(normalized)) {
+      continue;
+    }
+    const isGithubFixture = GITHUB_FIXTURES_PATTERN.test(normalized);
+    const isSkipped = SKIP_PATH_PATTERN.test(normalized);
+    if (isSkipped && !isGithubFixture) {
       continue;
     }
     const full = path.join(rootDir, normalized);
@@ -99,13 +144,17 @@ function collectPolicyScanFiles(rootDir, trackedFiles) {
     }
     const raw = readFileSync(full);
     const bytes = new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength);
-    files.push({
+    const entry = {
       path: normalized,
       content: decodeBidiCandidateBytes(bytes),
       bytes,
-    });
+    };
+    bidiFiles.push(entry);
+    if (!isSkipped) {
+      files.push(entry);
+    }
   }
-  return files;
+  return { files, bidiFiles };
 }
 
 /**
@@ -266,6 +315,50 @@ function parseCliArgs(argv) {
   return { files, changed };
 }
 
+function buildFinalEvaluation({
+  baseResult,
+  extraResults,
+  configFields,
+  configPath,
+  filesCount,
+}) {
+  if (extraResults.length === 0) {
+    if (baseResult.report && baseResult.summaryMarkdown) {
+      return Object.freeze({ ...baseResult, ...configFields });
+    }
+    const summary = summarizePolicyRatchets({
+      configPath,
+      filesCount,
+      mode: baseResult.mode,
+      buckets: baseResult,
+      mutationReport: baseResult.mutationReport,
+    });
+    return Object.freeze({
+      ...baseResult,
+      report: summary.report,
+      summaryMarkdown: summary.summaryMarkdown,
+      ...configFields,
+    });
+  }
+  const merged = {
+    ...extraResults.reduce(mergeEvaluations, baseResult),
+    mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
+  };
+  const summary = summarizePolicyRatchets({
+    configPath,
+    filesCount,
+    mode: merged.mode,
+    buckets: merged,
+    mutationReport: merged.mutationReport,
+  });
+  return Object.freeze({
+    ...merged,
+    report: summary.report,
+    summaryMarkdown: summary.summaryMarkdown,
+    ...configFields,
+  });
+}
+
 /**
  * Run policy ratchets against `rootDir`.
  * @param {{
@@ -276,6 +369,12 @@ function parseCliArgs(argv) {
  *   readonly mutationReportPath?: string;
  *   readonly files?: readonly string[];
  *   readonly changedOnly?: boolean;
+ *   readonly engine?: {
+ *     readonly source: string;
+ *     readonly cliPath: string;
+ *     readonly evaluatePolicyRatchets: typeof evaluatePolicyRatchets;
+ *     readonly collectGitBinaryPaths: ((rootDir: string, candidates: readonly string[], baseRef?: string) => Set<string>) | null;
+ *   };
  * }} [options]
  */
 export function runPolicyRatchets(options = {}) {
@@ -289,6 +388,12 @@ export function runPolicyRatchets(options = {}) {
   const headSettings = resolvedBaseRef
     ? loadWorkingTreeConfig(rootDir, options.configPath)
     : null;
+  const engine = options.engine ?? {
+    source: "automation-core",
+    cliPath: "",
+    evaluatePolicyRatchets,
+    collectGitBinaryPaths: null,
+  };
 
   const explicitFiles = resolveExplicitFiles(rootDir, options.files);
   const trackedFiles =
@@ -296,8 +401,10 @@ export function runPolicyRatchets(options = {}) {
     (options.changedOnly
       ? listChangedTrackedFiles(rootDir)
       : listTrackedFiles(rootDir));
-  const gitBinaryPaths = collectGitBinaryPaths(rootDir, trackedFiles);
-  const files = collectPolicyScanFiles(rootDir, trackedFiles);
+  const gitBinaryPaths = engine.collectGitBinaryPaths
+    ? engine.collectGitBinaryPaths(rootDir, trackedFiles, resolvedBaseRef)
+    : collectGitBinaryPaths(rootDir, trackedFiles);
+  const { files, bidiFiles } = collectPolicyScanFiles(rootDir, trackedFiles);
   const diffBaseRef = resolvedBaseRef
     ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
     : "";
@@ -314,8 +421,9 @@ export function runPolicyRatchets(options = {}) {
       : "auto";
 
   const evaluate = ({ config, source, mode: configMode }) =>
-    evaluatePolicyRatchets({
+    engine.evaluatePolicyRatchets({
       files,
+      ...(engine.source === "standards" ? { bidiFiles } : {}),
       gitBinaryPaths,
       ...(baseSnapshot === undefined
         ? {}
@@ -332,65 +440,40 @@ export function runPolicyRatchets(options = {}) {
       configPath: source,
     });
   const baseResult = evaluate(settings);
-  const configFields = {
-    configSource: settings.source,
-    configWarning: settings.warning,
-  };
   const extraSettings = [
     ...(headSettings ? [headSettings] : []),
     ...(settings.substituted || headSettings?.substituted
       ? [{ ...SHIPPED_DEFAULTS, mode: ratchetsWithMode(settings.config).mode }]
       : []),
   ];
-  if (extraSettings.length === 0) {
-    return Object.freeze({ ...baseResult, ...configFields });
-  }
-  const extraResults = extraSettings.map(evaluate);
-  const merged = {
-    ...extraResults.reduce(mergeEvaluations, baseResult),
-    mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
-  };
-  const summary = summarizePolicyRatchets({
+  return buildFinalEvaluation({
+    baseResult,
+    extraResults: extraSettings.map(evaluate),
+    configFields: {
+      configSource: settings.source,
+      configWarning: settings.warning,
+      engineSource: engine.source,
+    },
     configPath: settings.source,
     filesCount: files.length,
-    mode: merged.mode,
-    buckets: merged,
-    mutationReport: merged.mutationReport,
-  });
-  return Object.freeze({
-    ...merged,
-    report: summary.report,
-    summaryMarkdown: summary.summaryMarkdown,
-    ...configFields,
   });
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
-  const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
-  const mode =
-    rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
-  const cli = parseCliArgs(process.argv.slice(2));
-  let result;
-  try {
-    result = runPolicyRatchets({
-      rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
-      configPath: process.env.AUTOMATION_CONFIG_PATH || "",
-      mode,
-      baseRef: process.env.BASE_REF || "",
-      mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
-      ...(cli.files.length > 0 ? { files: cli.files } : {}),
-      ...(cli.changed ? { changedOnly: true } : {}),
-    });
-  } catch (error) {
-    if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, "outcome=failure\n", "utf8");
-    }
-    throw error;
-  }
+/**
+ * Resolve `$STANDARDS_DIR/components/policy-ratchets/check-policy-ratchets.mjs`
+ * (falling back to `#automation-core/checks`) and evaluate policy ratchets.
+ * @param {Parameters<typeof runPolicyRatchets>[0] & { readonly standardsDir?: string }} [options]
+ */
+export async function runPolicyRatchetsWithStandards(options = {}) {
+  const engine =
+    options.engine ??
+    (await resolvePolicyRatchetsEngine(
+      options.standardsDir ?? process.env.STANDARDS_DIR,
+    ));
+  return runPolicyRatchets({ ...options, engine });
+}
 
+function writeGithubActionsOutputs(result) {
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
@@ -405,31 +488,67 @@ if (
       "utf8",
     );
   }
+}
 
+function formatFindingLocation(item) {
+  return `${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`;
+}
+
+function writeCliReport(result) {
   for (const item of result.blockingFindings) {
-    process.stderr.write(
-      `[error] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`,
-    );
+    process.stderr.write(`[error] ${formatFindingLocation(item)}`);
   }
   for (const item of result.advisoryFindings) {
-    process.stdout.write(
-      `[advisory] ${item.file}${item.line ? `:${String(item.line)}` : ""}: [${item.rule}] ${item.message}\n`,
-    );
+    process.stdout.write(`[advisory] ${formatFindingLocation(item)}`);
   }
   if (result.configWarning) {
     process.stdout.write(
       `::warning::${result.configWarning.replaceAll(/[\r\n]/gu, " ")}\n`,
     );
   }
-  process.stdout.write(
-    process.env.BASE_REF
-      ? `policy-ratchets: ratchet settings from ${result.configSource}, blocking on findings under these or the head settings\n`
-      : `policy-ratchets: ratchet settings from ${result.configSource}\n`,
-  );
+  const sourceLine = process.env.BASE_REF
+    ? `policy-ratchets: ratchet settings from ${result.configSource}, blocking on findings under these or the head settings\n`
+    : `policy-ratchets: ratchet settings from ${result.configSource}\n`;
+  process.stdout.write(sourceLine);
   process.stdout.write(
     `policy-ratchets (${result.mode}): ${String(result.blockingFindings.length)} blocking, ${String(result.advisoryFindings.length)} advisory.\n`,
   );
+}
+
+async function main() {
+  const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
+  const mode =
+    rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
+  const cli = parseCliArgs(process.argv.slice(2));
+  let result;
+  try {
+    result = await runPolicyRatchetsWithStandards({
+      rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
+      configPath: process.env.AUTOMATION_CONFIG_PATH || "",
+      mode,
+      baseRef: process.env.BASE_REF || "",
+      mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
+      standardsDir: process.env.STANDARDS_DIR || "",
+      ...(cli.files.length > 0 ? { files: cli.files } : {}),
+      ...(cli.changed ? { changedOnly: true } : {}),
+    });
+  } catch (error) {
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, "outcome=failure\n", "utf8");
+    }
+    throw error;
+  }
+
+  writeGithubActionsOutputs(result);
+  writeCliReport(result);
   if (!result.ok) {
     process.exitCode = 1;
   }
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
+) {
+  await main();
 }
