@@ -25,17 +25,28 @@ run_resolve() {
   cat "$out"
 }
 
-out="$(run_resolve env DRAFT=refuse EXEMPT_AUTHORS='dependabot[bot]' ENFORCE_HOLD_LABEL=true OPTIONS_JSON='{"linkage-mode":"advisory"}')"
+out="$(run_resolve env DRAFT=refuse EXEMPT_AUTHORS='dependabot[bot]' ENFORCE_HOLD_LABEL=true ALLOW_FORKS=true OPTIONS_JSON='{"linkage-mode":"advisory"}')"
 assert_eq "resolves top-level draft" "draft=refuse" "$(grep '^draft=' <<<"$out")"
 assert_eq "resolves top-level exempt-authors" "exempt-authors=dependabot[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "resolves top-level enforce-hold-label" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "resolves top-level allow-forks" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
 assert_eq "forwards remaining contract options" 'contract-options-json={"linkage-mode":"advisory"}' "$(grep '^contract-options-json=' <<<"$out")"
 
-out="$(run_resolve env DRAFT=allow OPTIONS_JSON='{"draft":"refuse","exempt-authors":"dependabot[bot],melodic-standards-sync[bot]","enforce-hold-label":true}')"
+out="$(run_resolve env DRAFT=allow OPTIONS_JSON='{"draft":"refuse","exempt-authors":"dependabot[bot],melodic-standards-sync[bot]","enforce-hold-label":true,"allow-forks":true}')"
 assert_eq "options-json overrides draft" "draft=refuse" "$(grep '^draft=' <<<"$out")"
 assert_eq "options-json overrides exempt-authors" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "options-json overrides enforce-hold-label" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "options-json overrides allow-forks" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
 assert_eq "strips handled keys from contract-options-json" 'contract-options-json={}' "$(grep '^contract-options-json=' <<<"$out")"
+
+out="$(run_resolve env)"
+assert_eq "defaults allow-forks to false" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
+
+if GITHUB_OUTPUT="$scratch/out" ALLOW_FORKS=invalid bash "$RESOLVE" 2>/dev/null; then
+  echo "FAIL: invalid allow-forks should fail" >&2
+  exit 1
+fi
+echo "PASS: rejects invalid allow-forks value"
 
 if GITHUB_OUTPUT="$scratch/out" OPTIONS_JSON='{"bogus":true}' bash "$RESOLVE" 2>/dev/null; then
   echo "FAIL: unknown option should fail" >&2
@@ -110,6 +121,7 @@ case "${STUB_GH_MODE:-}" in
       "draft": "refuse",
       "exemptAuthors": ["dependabot[bot]", "melodic-standards-sync[bot]"],
       "enforceHoldLabel": true,
+      "allowForks": true,
       "holdLabel": "hold-me",
       "types": ["feat", "fix", "chore"],
       "requireScope": true,
@@ -189,13 +201,15 @@ out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE
 assert_eq "loads draft from base-branch automation.json" "draft=refuse" "$(grep '^draft=' <<<"$out")"
 assert_eq "loads exempt-authors from base-branch automation.json" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "loads enforce-hold-label from base-branch automation.json" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "loads allow-forks from base-branch automation.json" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
 expected_contract_json='{"hold-label":"hold-me","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-label":"missing-issue","linkage-mode":"enforce","issue-ref-pattern":"#[0-9]+","pr-template-path":".github/PULL_REQUEST_TEMPLATE.md","rate-limit-wait-seconds":120}'
 assert_eq "translates all checks.prContract keys into contract-options-json" "contract-options-json=${expected_contract_json}" "$(grep '^contract-options-json=' <<<"$out")"
 
-out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow ENFORCE_HOLD_LABEL=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
+out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow ENFORCE_HOLD_LABEL=false ALLOW_FORKS=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
 assert_eq "explicit env DRAFT overrides base-branch config" "draft=allow" "$(grep '^draft=' <<<"$out")"
 assert_eq "explicit env EXEMPT_AUTHORS overrides base-branch config" "exempt-authors=custom[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "explicit env ENFORCE_HOLD_LABEL overrides base-branch config" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "explicit env ALLOW_FORKS overrides base-branch config" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
 actual_contract_json="$(grep '^contract-options-json=' <<<"$out" | sed 's/^contract-options-json=//')"
 assert_eq "OPTIONS_JSON overrides checks.prContract linkage-mode" "advisory" "$(jq -r '.["linkage-mode"]' <<<"$actual_contract_json")"
 assert_eq "OPTIONS_JSON overrides checks.prContract hold-label" "override-hold" "$(jq -r '.["hold-label"]' <<<"$actual_contract_json")"
@@ -218,6 +232,7 @@ out="$(cd "$untrusted_dir" && run_remote_resolve not-found-both env REPOSITORY=m
 assert_eq "404 fallback defaults draft to allow and ignores working tree" "draft=allow" "$(grep '^draft=' <<<"$out")"
 assert_eq "404 fallback defaults exempt-authors to empty and ignores working tree" "exempt-authors=" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "404 fallback defaults enforce-hold-label to false" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "404 fallback defaults allow-forks to false" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
 assert_eq "404 fallback defaults contract-options-json to empty object" 'contract-options-json={}' "$(grep '^contract-options-json=' <<<"$out")"
 
 out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main SKIP_REMOTE_CONFIG=true)"
@@ -240,3 +255,20 @@ if run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF
 fi
 assert_eq "unsafe BASE_REF makes zero gh calls" "" "$(cat "$gh_log")"
 echo "PASS: unsafe BASE_REF fails closed before calling gh"
+
+action_yml="$SCRIPT_DIR/action.yml"
+grep -qE '^  allow-forks:' "$action_yml" || {
+  echo "FAIL: check-pr-contract/action.yml missing allow-forks input" >&2
+  exit 1
+}
+# shellcheck disable=SC2016 # Literal GitHub Actions expression under test.
+grep -qF 'ALLOW_FORKS: ${{ inputs.allow-forks }}' "$action_yml" || {
+  echo "FAIL: check-pr-contract/action.yml does not pass ALLOW_FORKS to resolve-options.sh" >&2
+  exit 1
+}
+# shellcheck disable=SC2016 # Literal GitHub Actions expression under test.
+grep -qF 'allow-forks: ${{ steps.resolve.outputs.allow-forks }}' "$action_yml" || {
+  echo "FAIL: check-pr-contract/action.yml does not wire allow-forks to check-contract" >&2
+  exit 1
+}
+echo "PASS: check-pr-contract/action.yml wires allow-forks end to end"

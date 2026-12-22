@@ -5,7 +5,6 @@ shopt -s inherit_errexit
 script_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
-
 failures=0
 log_file="$temporary_directory/log"
 output_file="$temporary_directory/github-output"
@@ -1203,17 +1202,17 @@ expect_gh_call '-f branch=release/v1'
 clear_queue
 echo 'case: action.yml still wires every consolidated input this harness exercises'
 action_metadata="$script_directory/action.yml"
-for input_name in token repository pr-number exempt-authors enforce-hold-label options-json; do
+for input_name in token repository pr-number exempt-authors enforce-hold-label allow-forks options-json; do
   if ! grep -qE "^  ${input_name}:" "$action_metadata"; then
     fail_case "action.yml declares no '${input_name}' input"
   fi
 done
-for environment_name in GH_TOKEN REPOSITORY PR_NUMBER ENFORCE_HOLD_LABEL EXEMPT_AUTHORS OPTIONS_JSON EVENT_NAME MERGE_GROUP_HEAD_REF; do
+for environment_name in GH_TOKEN REPOSITORY PR_NUMBER ENFORCE_HOLD_LABEL EXEMPT_AUTHORS ALLOW_FORKS OPTIONS_JSON EVENT_NAME MERGE_GROUP_HEAD_REF PR_HEAD_REPO_ID PR_HEAD_REPO_FULL_NAME PR_BASE_REPO_ID PR_BASE_REPO_FULL_NAME; do
   if ! grep -qF "        ${environment_name}: " "$action_metadata"; then
     fail_case "action.yml does not pass '${environment_name}' to run.sh"
   fi
 done
-for output_name in title do-not-merge linkage hold; do
+for output_name in title do-not-merge linkage hold fork; do
   if ! grep -qE "^  ${output_name}:" "$action_metadata"; then
     fail_case "action.yml declares no '${output_name}' output"
   fi
@@ -1268,8 +1267,9 @@ set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
 expect_log 'api-calls github-token=1 graphql=1'
 expect_no_log 'Is a directory'
-bash "$script_directory/pr-template.test.sh" || failures=$((failures + 1))
-bash "$script_directory/merge-group.test.sh" || failures=$((failures + 1))
+for subsuite in pr-template merge-group fork-guard; do
+  bash "$script_directory/${subsuite}.test.sh" || failures=$((failures + 1))
+done
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."
   exit 1

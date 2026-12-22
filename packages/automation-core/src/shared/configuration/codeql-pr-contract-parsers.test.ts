@@ -57,6 +57,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
       draft: "allow",
       exemptAuthors: [],
       enforceHoldLabel: false,
+      allowForks: true,
       holdLabel: "hold",
       types: ["feat", "fix"],
       requireScope: true,
@@ -71,6 +72,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
   );
   assert.equal(rejections.length, 0);
   assert.equal(valid?.rateLimitWaitSeconds, 0);
+  assert.equal(valid?.allowForks, true);
   assert.deepEqual(valid?.exemptAuthors, []);
 
   for (const [bad, pattern] of [
@@ -82,6 +84,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
     ],
     [{ exemptAuthors: [""] }, /checks\.prContract\.exemptAuthors\[0\]/u],
     [{ enforceHoldLabel: "true" }, /checks\.prContract\.enforceHoldLabel/u],
+    [{ allowForks: "true" }, /checks\.prContract\.allowForks/u],
     [{ holdLabel: "" }, /checks\.prContract\.holdLabel/u],
     [{ types: [""] }, /checks\.prContract\.types\[0\]/u],
     [{ requireScope: "false" }, /checks\.prContract\.requireScope/u],

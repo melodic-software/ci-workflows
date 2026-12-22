@@ -906,6 +906,7 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
         draft: "refuse",
         exemptAuthors: ["dependabot[bot]", "melodic-standards-sync[bot]"],
         enforceHoldLabel: true,
+        allowForks: true,
         holdLabel: "needs-human",
         types: ["feat", "fix", "chore"],
         requireScope: false,
