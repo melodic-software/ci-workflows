@@ -67,6 +67,9 @@
         "prompts": 3,
         "spokes": 5
       }
+    },
+    "prContract": {
+      "draft": "allow"
     }
   },
   "reviewers": {
@@ -150,10 +153,20 @@
       "mode": "enforcing",
       "escalateOn": ["findings"]
     },
-    "merge-risk": { "enabled": true },
+    "merge-risk": {
+      "enabled": true,
+      "mode": "tiered",
+      "escalateOn": ["security-path", "billing"],
+      "semanticClassifier": {
+        "enabled": true,
+        "mode": "advisory"
+      }
+    },
     "spec-verify": { "enabled": false },
-    "pull-request-unblocking": { "enabled": false },
-    "merge": { "enabled": true }
+    "pull-request-unblocking": { "enabled": true },
+    "pull-request-merging": { "enabled": true },
+    "merge": { "enabled": true },
+    "telemetry-analysis": { "enabled": true }
   },
   "capabilities": {
     "run-checks": {
@@ -187,7 +200,8 @@
         "comment": { "enabled": true, "effect": "comment" },
         "label": { "enabled": true, "effect": "label" },
         "code-review": { "enabled": true, "effect": "read-only" },
-        "security-review": { "enabled": true, "effect": "read-only" }
+        "security-review": { "enabled": true, "effect": "read-only" },
+        "merge-risk-classifier": { "enabled": true, "effect": "read-only" }
       }
     },
     "implement-work-item": {
@@ -208,12 +222,39 @@
         "label": { "enabled": true, "effect": "label" }
       }
     },
+    "unblock-pull-request": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"],
+      "activities": {
+        "unblock": { "enabled": true, "effect": "branch-push" },
+        "open-pr": { "enabled": true, "effect": "pull-request-write" },
+        "comment": { "enabled": true, "effect": "comment" }
+      }
+    },
     "merge-pull-request": {
       "enabled": true,
       "allowedEffects": ["read-only", "merge-queue"],
       "activities": {
         "merge": { "enabled": true, "effect": "merge-queue" }
       }
+    },
+    "analyze-telemetry": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "issue-write"],
+      "activities": {
+        "analyze-telemetry": { "enabled": true, "effect": "issue-write" }
+      }
+    },
+    "recover-red-main": {
+      "enabled": true,
+      "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push", "pull-request-write"],
+      "activities": {
+        "push-red-main-revert": { "enabled": true, "effect": "branch-push" },
+        "open-red-main-revert-pr": { "enabled": true, "effect": "pull-request-write" }
+      }
     }
+  },
+  "policyCascade": {
+    "enabled": true
   }
 }
