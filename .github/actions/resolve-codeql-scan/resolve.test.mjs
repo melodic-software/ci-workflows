@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import {
   buildMatrix,
+  deriveCodeqlLanguages,
   extractAnalysisLanguage,
   main,
   parseLanguages,
@@ -619,4 +620,281 @@ test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within max
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
+});
+
+function mockRawResponse({
+  status = 200,
+  text = "",
+  remaining = "4500",
+  limit = "5000",
+  used = "500",
+  reset = "1797800000",
+  resource = "core",
+} = {}) {
+  const headers = new Headers();
+  if (limit !== null) headers.set("x-ratelimit-limit", String(limit));
+  if (remaining !== null)
+    headers.set("x-ratelimit-remaining", String(remaining));
+  if (used !== null) headers.set("x-ratelimit-used", String(used));
+  if (reset !== null) headers.set("x-ratelimit-reset", String(reset));
+  if (resource !== null) headers.set("x-ratelimit-resource", String(resource));
+  return {
+    status,
+    ok: status >= 200 && status < 300,
+    headers,
+    async text() {
+      return text;
+    },
+    async json() {
+      return JSON.parse(text);
+    },
+  };
+}
+
+test("deriveCodeqlLanguages maps checks.languages deterministically and always includes actions", () => {
+  assert.deepEqual(deriveCodeqlLanguages([]), ["actions"]);
+  assert.deepEqual(deriveCodeqlLanguages(["shell", "markdown", "yaml"]), [
+    "actions",
+  ]);
+  assert.deepEqual(
+    deriveCodeqlLanguages([
+      "typescript",
+      "javascript",
+      "python",
+      "go",
+      "dotnet",
+      "shell",
+    ]),
+    ["actions", "csharp", "go", "javascript-typescript", "python"],
+  );
+});
+
+test("resolves checks.codeql languages and thresholds from automation.json when languages is omitted or auto", async () => {
+  const tempDir = mkdtempSync(path.join(os.tmpdir(), "resolve-codeql-cfg-"));
+  try {
+    for (const rawLang of ["", "auto"]) {
+      const seenRequests = [];
+      const result = await resolveCodeqlScan({
+        token: "test-token",
+        repository: "melodic-software/example",
+        headSha: HEAD_SHA,
+        languages: rawLang,
+        budgetDir: tempDir,
+        now: () => NOW_MS,
+        fetchImpl: async (url, init) => {
+          seenRequests.push({ url, headers: init.headers });
+          if (url.includes("/contents/automation.json")) {
+            return mockRawResponse({
+              status: 200,
+              text: JSON.stringify({
+                schemaVersion: 1,
+                checks: {
+                  languages: ["python"],
+                  codeql: {
+                    languages: ["actions", "go"],
+                    minRateLimitRemaining: 1200,
+                    maxAgeDays: 3,
+                  },
+                },
+              }),
+            });
+          }
+          return mockResponse({
+            status: 200,
+            remaining: "1100",
+            limit: "5000",
+            body: [],
+          });
+        },
+      });
+      assert.equal(seenRequests.length, 2);
+      assert.equal(
+        seenRequests[0].url,
+        "https://api.github.com/repos/melodic-software/example/contents/automation.json?ref=main",
+      );
+      assert.equal(
+        seenRequests[0].headers.Accept,
+        "application/vnd.github.raw+json",
+      );
+      assert.equal(result.shouldRun, false);
+      assert.equal(result.skipReason, "rate-limit-budget");
+      assert.deepEqual(result.matrix, {
+        include: [
+          { language: "actions", build_mode: "none" },
+          { language: "go", build_mode: "autobuild" },
+        ],
+      });
+    }
+    const budgetLog = readFileSync(
+      path.join(tempDir, "api-budget", "github-token"),
+      "utf8",
+    );
+    assert.match(budgetLog, /repos\/\{repo\}\/contents\/\{x\}/u);
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("explicit caller thresholds override checks.codeql values from automation.json", async () => {
+  const twoDaysAgo = new Date(NOW_MS - 2 * 86_400_000).toISOString();
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/example",
+    headSha: HEAD_SHA,
+    languages: "",
+    minRateLimitRemaining: "500",
+    maxAgeDays: "1",
+    now: () => NOW_MS,
+    fetchImpl: async (url) => {
+      if (url.includes("/contents/automation.json")) {
+        return mockRawResponse({
+          status: 200,
+          text: JSON.stringify({
+            schemaVersion: 1,
+            checks: {
+              codeql: {
+                languages: ["actions"],
+                minRateLimitRemaining: 2000,
+                maxAgeDays: 14,
+              },
+            },
+          }),
+        });
+      }
+      return mockResponse({
+        status: 200,
+        remaining: "800",
+        body: [
+          {
+            category: "/language:actions",
+            commit_sha: HEAD_SHA,
+            created_at: twoDaysAgo,
+          },
+        ],
+      });
+    },
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "stale-analysis");
+});
+
+test("derives CodeQL languages from checks.languages and falls back to .github/automation.json on 404", async () => {
+  const seenUrls = [];
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/example",
+    headSha: HEAD_SHA,
+    languages: "",
+    force: "true",
+    defaultBranch: "release/v1",
+    fetchImpl: async (url) => {
+      seenUrls.push(url);
+      if (url.includes("/contents/automation.json")) {
+        return mockRawResponse({
+          status: 404,
+          text: '{"message":"Not Found"}',
+        });
+      }
+      return mockRawResponse({
+        status: 200,
+        text: JSON.stringify({
+          schemaVersion: 1,
+          checks: {
+            languages: ["typescript", "dotnet", "python", "javascript"],
+          },
+        }),
+      });
+    },
+  });
+  assert.deepEqual(seenUrls, [
+    "https://api.github.com/repos/melodic-software/example/contents/automation.json?ref=release/v1",
+    "https://api.github.com/repos/melodic-software/example/contents/.github/automation.json?ref=release/v1",
+  ]);
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "forced");
+  assert.deepEqual(result.matrix, {
+    include: [
+      { language: "actions", build_mode: "none" },
+      { language: "csharp", build_mode: "none" },
+      { language: "javascript-typescript", build_mode: "none" },
+      { language: "python", build_mode: "none" },
+    ],
+  });
+});
+
+test("defaults to [actions] when neither automation.json nor .github/automation.json exists", async () => {
+  const result = await resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/no-config",
+    headSha: HEAD_SHA,
+    languages: "",
+    force: "true",
+    fetchImpl: async () => mockRawResponse({ status: 404, text: "{}" }),
+  });
+  assert.equal(result.shouldRun, true);
+  assert.equal(result.skipReason, "forced");
+  assert.deepEqual(result.matrix, {
+    include: [{ language: "actions", build_mode: "none" }],
+  });
+});
+
+test("rejects invalid JSON, unsupported checks.codeql languages, non-404 contents errors, and missing token on auto resolution", async () => {
+  await assert.rejects(
+    () =>
+      resolveCodeqlScan({
+        token: "test-token",
+        repository: "melodic-software/bad-json",
+        headSha: HEAD_SHA,
+        languages: "",
+        fetchImpl: async () =>
+          mockRawResponse({ status: 200, text: "{not valid json" }),
+      }),
+    /not valid JSON/u,
+  );
+
+  await assert.rejects(
+    () =>
+      resolveCodeqlScan({
+        token: "test-token",
+        repository: "melodic-software/bad-lang",
+        headSha: HEAD_SHA,
+        languages: "",
+        fetchImpl: async () =>
+          mockRawResponse({
+            status: 200,
+            text: JSON.stringify({
+              checks: { codeql: { languages: ["rust"] } },
+            }),
+          }),
+      }),
+    /unsupported CodeQL language/u,
+  );
+
+  await assert.rejects(
+    () =>
+      resolveCodeqlScan({
+        token: "super-secret-contents-token",
+        repository: "melodic-software/server-err",
+        headSha: HEAD_SHA,
+        languages: "",
+        fetchImpl: async () => mockRawResponse({ status: 500, text: "{}" }),
+      }),
+    (error) => {
+      assert.match(error.message, /HTTP 500/u);
+      assert.doesNotMatch(error.message, /super-secret-contents-token/u);
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    () =>
+      resolveCodeqlScan({
+        token: "",
+        repository: "melodic-software/no-token",
+        headSha: HEAD_SHA,
+        languages: "",
+        force: "true",
+      }),
+    /token is required/u,
+  );
 });

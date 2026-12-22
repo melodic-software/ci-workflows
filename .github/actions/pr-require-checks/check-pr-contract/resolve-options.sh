@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 options_json="${OPTIONS_JSON:-}"
 if [[ -z "$options_json" ]]; then
@@ -18,9 +19,216 @@ if [[ -n "$unknown_keys" ]]; then
   exit 1
 fi
 
-draft="${DRAFT:-allow}"
-exempt_authors="${EXEMPT_AUTHORS:-}"
-enforce_hold_label="${ENFORCE_HOLD_LABEL:-false}"
+escape_annotation() {
+  local text="$1"
+  text="${text//'%'/%25}"
+  text="${text//$'\r'/%0D}"
+  text="${text//$'\n'/%0A}"
+  printf '%s' "$text"
+}
+
+validate_base_ref() {
+  local raw="$1" branch segment
+  branch="${raw#refs/heads/}"
+  if [[ -z "$branch" || "$branch" == "@" || "$branch" == *".."* || "$branch" == *"@{"* ]]; then
+    return 1
+  fi
+  if [[ "$branch" =~ [[:space:][:cntrl:]~^:?*\[\\] ]]; then
+    return 1
+  fi
+  IFS='/' read -r -a segments <<<"$branch"
+  for segment in "${segments[@]}"; do
+    if [[ -z "$segment" || "$segment" == .* || "$segment" == *. || "$segment" == *.lock ]]; then
+      return 1
+    fi
+  done
+  printf '%s' "$branch"
+}
+
+validate_config_path() {
+  local raw="$1" segment
+  if [[ -z "$raw" || "$raw" == /* || "$raw" == */ || "$raw" =~ [[:cntrl:]] ]]; then
+    return 1
+  fi
+  IFS='/' read -r -a segments <<<"$raw"
+  for segment in "${segments[@]}"; do
+    if [[ -z "$segment" || "$segment" == "." || "$segment" == ".." ]]; then
+      return 1
+    fi
+  done
+  printf '%s' "$raw"
+}
+
+# shellcheck disable=SC2016 # Single-quoted jq filter references jq variables ($c, $k, $unknown).
+translate_pr_contract_jq='
+if (.checks != null) and (.checks | type != "object") then
+  error("checks must be a JSON object")
+elif (.checks.prContract == null) then
+  {}
+elif (.checks.prContract | type != "object") then
+  error("checks.prContract must be a JSON object")
+else
+  .checks.prContract as $c |
+  ($c | keys - [
+    "draft",
+    "exemptAuthors",
+    "enforceHoldLabel",
+    "holdLabel",
+    "types",
+    "requireScope",
+    "doNotMergeLabel",
+    "linkageLabel",
+    "linkageMode",
+    "issueRefPattern",
+    "prTemplatePath",
+    "rateLimitWaitSeconds"
+  ]) as $unknown |
+  if ($unknown | length) > 0 then
+    error("checks.prContract contains unsupported key(s): " + ($unknown | join(", ")))
+  else
+    def non_empty_str($k):
+      if ($c | has($k)) then
+        if ($c[$k] | type == "string") and ($c[$k] | length > 0) then $c[$k]
+        else error("checks.prContract." + $k + " must be a non-empty string")
+        end
+      else null end;
+    def bool_val($k):
+      if ($c | has($k)) then
+        if ($c[$k] | type == "boolean") then $c[$k]
+        else error("checks.prContract." + $k + " must be a boolean")
+        end
+      else null end;
+    def str_array_csv($k):
+      if ($c | has($k)) then
+        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then
+          ($c[$k] | join(","))
+        else error("checks.prContract." + $k + " must be an array of non-empty strings")
+        end
+      else null end;
+    def enum_val($k; $allowed):
+      if ($c | has($k)) then
+        if ($c[$k] | type == "string") and ($allowed | index($c[$k]) != null) then $c[$k]
+        else error("checks.prContract." + $k + " must be one of " + ($allowed | join(", ")))
+        end
+      else null end;
+    def rate_wait:
+      if ($c | has("rateLimitWaitSeconds")) then
+        if ($c.rateLimitWaitSeconds | type == "number") and (($c.rateLimitWaitSeconds | floor) == $c.rateLimitWaitSeconds) and ($c.rateLimitWaitSeconds >= 0) and ($c.rateLimitWaitSeconds <= 3600) then
+          $c.rateLimitWaitSeconds
+        else error("checks.prContract.rateLimitWaitSeconds must be an integer from 0 to 3600")
+        end
+      else null end;
+    {
+      "draft": enum_val("draft"; ["allow", "refuse"]),
+      "exempt-authors": str_array_csv("exemptAuthors"),
+      "enforce-hold-label": bool_val("enforceHoldLabel"),
+      "hold-label": non_empty_str("holdLabel"),
+      "types": str_array_csv("types"),
+      "require-scope": bool_val("requireScope"),
+      "do-not-merge-label": non_empty_str("doNotMergeLabel"),
+      "linkage-label": non_empty_str("linkageLabel"),
+      "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce"]),
+      "issue-ref-pattern": non_empty_str("issueRefPattern"),
+      "pr-template-path": non_empty_str("prTemplatePath"),
+      "rate-limit-wait-seconds": rate_wait
+    } | with_entries(select(.value != null))
+  end
+end
+'
+
+config_options_json='{}'
+skip_remote="${SKIP_REMOTE_CONFIG:-}"
+if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
+  [[ -n "${REPOSITORY:-}" && -n "${BASE_REF:-}" && -n "${GH_TOKEN:-}" ]]; then
+  if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    echo "::error::check-pr-contract: repository must be OWNER/REPO, got '$(escape_annotation "$REPOSITORY")'"
+    exit 1
+  fi
+  # shellcheck disable=SC2310 # validate_base_ref reports validation failure via its return code.
+  if ! normalized_base_ref="$(validate_base_ref "$BASE_REF")"; then
+    echo "::error::check-pr-contract: invalid base-ref '$(escape_annotation "$BASE_REF")'"
+    exit 1
+  fi
+  raw_config_path="${CONFIG_PATH:-automation.json}"
+  if [[ -z "$raw_config_path" ]]; then
+    raw_config_path="automation.json"
+  fi
+  # shellcheck disable=SC2310 # validate_config_path reports validation failure via its return code.
+  if ! normalized_config_path="$(validate_config_path "$raw_config_path")"; then
+    echo "::error::check-pr-contract: invalid config-path '$(escape_annotation "$raw_config_path")'"
+    exit 1
+  fi
+
+  scratch="$(mktemp -d)"
+  trap 'declare -F gh_api_calls_report >/dev/null && gh_api_calls_report; rm -rf -- "$scratch"' EXIT
+  gh_stdout="$scratch/gh-stdout"
+  # shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
+  gh_stderr="$scratch/gh-stderr"
+  # shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
+  gh_headers="$scratch/gh-headers"
+  # shellcheck source=../gh-api.sh
+  source "${BASH_SOURCE[0]%/*}/../gh-api.sh"
+
+  candidate_paths=("$normalized_config_path")
+  if [[ "$normalized_config_path" == "automation.json" ]]; then
+    candidate_paths+=(".github/automation.json")
+  fi
+
+  encoded_ref="$(jq -rn --arg ref "$normalized_base_ref" '$ref | @uri')"
+  found_config=false
+  found_path=""
+  for candidate in "${candidate_paths[@]}"; do
+    encoded_path="$(jq -rn --arg p "$candidate" '$p | split("/") | map(@uri) | join("/")')"
+    # shellcheck disable=SC2310 # gh_api handles its own errexit; caller inspects GH_HTTP_STATUS.
+    if gh_api GET "repos/${REPOSITORY}/contents/${encoded_path}?ref=${encoded_ref}" -H "Accept: application/vnd.github.raw+json"; then
+      found_config=true
+      found_path="$candidate"
+      break
+    elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
+      continue
+    else
+      echo "::error::check-pr-contract: failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): $(escape_annotation "$GH_MESSAGE")"
+      exit 1
+    fi
+  done
+
+  if [[ "$found_config" == true ]]; then
+    if ! jq -e 'type == "object"' <"$gh_stdout" >/dev/null 2>&1; then
+      echo "::error::check-pr-contract: ${found_path} at ${REPOSITORY}@${normalized_base_ref} must be a valid JSON object"
+      exit 1
+    fi
+    jq_err="$scratch/jq-err"
+    if ! config_options_json="$(jq -c "$translate_pr_contract_jq" <"$gh_stdout" 2>"$jq_err")"; then
+      err_msg="$(head -n1 "$jq_err" || true)"
+      echo "::error::check-pr-contract: invalid ${found_path} at ${REPOSITORY}@${normalized_base_ref}: $(escape_annotation "$err_msg")"
+      exit 1
+    fi
+  fi
+fi
+
+draft="allow"
+exempt_authors=""
+enforce_hold_label="false"
+
+if jq -e 'has("draft") and (.draft != null)' <<<"$config_options_json" >/dev/null 2>&1; then
+  draft="$(jq -r '.draft | tostring' <<<"$config_options_json")"
+fi
+if jq -e 'has("exempt-authors") and (.["exempt-authors"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
+  exempt_authors="$(jq -r '.["exempt-authors"] | tostring' <<<"$config_options_json")"
+fi
+if jq -e 'has("enforce-hold-label") and (.["enforce-hold-label"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
+  enforce_hold_label="$(jq -r '.["enforce-hold-label"] | tostring' <<<"$config_options_json")"
+fi
+
+if [[ -n "${DRAFT:-}" ]]; then
+  draft="$DRAFT"
+fi
+if [[ -n "${EXEMPT_AUTHORS:-}" ]]; then
+  exempt_authors="$EXEMPT_AUTHORS"
+fi
+if [[ -n "${ENFORCE_HOLD_LABEL:-}" ]]; then
+  enforce_hold_label="$ENFORCE_HOLD_LABEL"
+fi
 
 if jq -e 'has("draft") and (.draft != null)' <<<"$options_json" >/dev/null 2>&1; then
   draft="$(jq -r '.draft | tostring' <<<"$options_json")"
@@ -48,7 +256,7 @@ case "$enforce_hold_label" in
     ;;
 esac
 
-contract_options_json="$(jq -c 'del(.draft, .["exempt-authors"], .["enforce-hold-label"])' <<<"$options_json")"
+contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"])')"
 
 {
   printf 'draft=%s\n' "$draft"

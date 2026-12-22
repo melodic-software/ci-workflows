@@ -8,24 +8,25 @@ on:
         type: string
         required: true
       languages:
-        description: Non-empty JSON array of CodeQL languages to scan.
+        description: Optional JSON array of CodeQL languages to scan; when empty or auto, resolves from automation.json on the default branch.
         type: string
-        required: true
+        required: false
+        default: ''
       force:
         description: When true, run analysis even if main is unchanged within the freshness window.
         type: boolean
         required: false
         default: false
       min-rate-limit-remaining:
-        description: Minimum remaining GitHub REST API core quota required to launch a scan.
+        description: Minimum remaining GitHub REST API core quota required to launch a scan (defaults to checks.codeql.minRateLimitRemaining or 400).
         type: string
         required: false
-        default: '400'
+        default: ''
       max-age-days:
-        description: Maximum age in days before an unchanged commit is re-scanned.
+        description: Maximum age in days before an unchanged commit is re-scanned (defaults to checks.codeql.maxAgeDays or 7).
         type: string
         required: false
-        default: '7'
+        default: ''
 
 permissions: {}
 

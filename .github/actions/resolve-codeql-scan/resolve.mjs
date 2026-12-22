@@ -23,17 +23,30 @@ const CODE_SECURITY_UNAVAILABLE_RE =
 const MS_PER_DAY = 86_400_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
+const CONTENTS_ROUTE = "repos/{repo}/contents/{x}";
+const AUTOMATION_CONFIG_PATHS = Object.freeze([
+  "automation.json",
+  ".github/automation.json",
+]);
+const CHECKS_LANGUAGE_TO_CODEQL = new Map([
+  ["dotnet", "csharp"],
+  ["go", "go"],
+  ["python", "python"],
+  ["javascript", "javascript-typescript"],
+  ["typescript", "javascript-typescript"],
+]);
 
 const DEFAULT_MIN_RATE_LIMIT_REMAINING = 400;
+const DEFAULT_MAX_AGE_DAYS = 7;
 const DEFAULT_BRANCH = "main";
 
 const RESOLVE_OPTION_SPECS = [
   {
     key: "min-rate-limit-remaining",
     envVar: "MIN_RATE_LIMIT_REMAINING",
-    defaultValue: String(DEFAULT_MIN_RATE_LIMIT_REMAINING),
+    defaultValue: "",
   },
-  { key: "max-age-days", envVar: "MAX_AGE_DAYS", defaultValue: "7" },
+  { key: "max-age-days", envVar: "MAX_AGE_DAYS", defaultValue: "" },
   { key: "force", envVar: "FORCE", defaultValue: "false" },
   {
     key: "default-branch",
@@ -93,6 +106,149 @@ export function buildMatrix(languages) {
       language,
       build_mode: AUTOBUILD_LANGUAGES.has(language) ? "autobuild" : "none",
     })),
+  };
+}
+
+export function deriveCodeqlLanguages(checksLanguages) {
+  const derived = new Set(["actions"]);
+  if (Array.isArray(checksLanguages)) {
+    for (const entry of checksLanguages) {
+      if (typeof entry !== "string") continue;
+      const mapped = CHECKS_LANGUAGE_TO_CODEQL.get(entry);
+      if (mapped) derived.add(mapped);
+    }
+  }
+  return [...derived].sort();
+}
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function readRawConfigText(response) {
+  if (typeof response.text === "function") {
+    return String(await response.text());
+  }
+  if (typeof response.json === "function") {
+    return JSON.stringify(await response.json());
+  }
+  return "";
+}
+
+async function fetchAutomationConfig({
+  baseUrl,
+  repository,
+  encodedBranch,
+  token,
+  fetchImpl,
+  budgetDir,
+  budgetTokenName,
+}) {
+  for (const configPath of AUTOMATION_CONFIG_PATHS) {
+    const url = `${baseUrl}/repos/${repository}/contents/${configPath}?ref=${encodedBranch}`;
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/vnd.github.raw+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+
+    recordApiBudgetReading({
+      dir: budgetDir,
+      tokenName: budgetTokenName,
+      status: response.status,
+      headers: response.headers,
+      route: CONTENTS_ROUTE,
+    });
+
+    if (response.status === 404) {
+      continue;
+    }
+    if (!response.ok) {
+      throw new Error(
+        `GET /repos/${repository}/contents/${configPath} failed with HTTP ${response.status}`,
+      );
+    }
+    const rawText = await readRawConfigText(response);
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (error) {
+      throw new Error(
+        `${configPath} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    if (!isPlainObject(parsed)) {
+      throw new Error(`${configPath} must contain a JSON object`);
+    }
+    return parsed;
+  }
+  return null;
+}
+
+function parseConfigMinRateLimit(value) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new Error(
+      `checks.codeql.minRateLimitRemaining must be a non-negative integer, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+function parseConfigMaxAgeDays(value) {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    throw new Error(
+      `checks.codeql.maxAgeDays must be a positive number, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value;
+}
+
+function resolveLanguagesFromChecks(checks, codeql) {
+  if (codeql.languages !== undefined) {
+    if (!Array.isArray(codeql.languages)) {
+      throw new Error("checks.codeql.languages must be a JSON array");
+    }
+    if (codeql.languages.length > 0) {
+      return parseLanguages(JSON.stringify(codeql.languages));
+    }
+  }
+  if (checks.languages === undefined) {
+    return ["actions"];
+  }
+  if (!Array.isArray(checks.languages)) {
+    throw new Error("checks.languages must be a JSON array");
+  }
+  return deriveCodeqlLanguages(checks.languages);
+}
+
+function resolveFromAutomationConfig(config) {
+  if (config === null) {
+    return {
+      languages: ["actions"],
+      minRateLimitRemaining: undefined,
+      maxAgeDays: undefined,
+    };
+  }
+  if (config.checks !== undefined && !isPlainObject(config.checks)) {
+    throw new Error("automation.json checks must be a JSON object");
+  }
+  const checks = config.checks ?? {};
+  if (checks.codeql !== undefined && !isPlainObject(checks.codeql)) {
+    throw new Error("automation.json checks.codeql must be a JSON object");
+  }
+  const codeql = checks.codeql ?? {};
+  return {
+    languages: resolveLanguagesFromChecks(checks, codeql),
+    minRateLimitRemaining: parseConfigMinRateLimit(
+      codeql.minRateLimitRemaining,
+    ),
+    maxAgeDays: parseConfigMaxAgeDays(codeql.maxAgeDays),
   };
 }
 
@@ -332,16 +488,81 @@ function classifyNonOkResponse(status, message, repository) {
   );
 }
 
+function normalizeApiBaseUrl(rawUrl) {
+  let baseUrl = String(rawUrl);
+  while (baseUrl.endsWith("/")) {
+    baseUrl = baseUrl.slice(0, -1);
+  }
+  return baseUrl;
+}
+
+function encodeBranchPath(branch) {
+  return branch
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+async function resolveScanInputs({
+  rawLanguages,
+  token,
+  baseUrl,
+  repository,
+  encodedBranch,
+  fetchImpl,
+  budgetDir,
+  budgetTokenName,
+}) {
+  const trimmedLanguages = String(rawLanguages ?? "").trim();
+  const needsConfigResolution =
+    trimmedLanguages === "" || trimmedLanguages.toLowerCase() === "auto";
+  if (!needsConfigResolution) {
+    return {
+      languages: parseLanguages(trimmedLanguages),
+      minRateLimitRemaining: undefined,
+      maxAgeDays: undefined,
+    };
+  }
+  if (!String(token ?? "").trim()) {
+    throw new Error("token is required");
+  }
+  const config = await fetchAutomationConfig({
+    baseUrl,
+    repository,
+    encodedBranch,
+    token,
+    fetchImpl,
+    budgetDir,
+    budgetTokenName,
+  });
+  return resolveFromAutomationConfig(config);
+}
+
+function evaluateRateLimitBudget(headers, minRemaining) {
+  const rateLimitLimit = parseNumericHeader(headers, "x-ratelimit-limit");
+  const rateLimitRemaining = parseNumericHeader(
+    headers,
+    "x-ratelimit-remaining",
+  );
+  const effectiveFloor =
+    rateLimitLimit !== null && rateLimitLimit > 0
+      ? Math.min(minRemaining, Math.floor(rateLimitLimit * 0.5))
+      : minRemaining;
+  return {
+    rateLimitRemaining,
+    belowBudget:
+      rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor,
+  };
+}
+
 export async function resolveCodeqlScan(options) {
   const {
     token,
     repository,
     headSha,
-    languages: rawLanguages,
-    minRateLimitRemaining: rawMinRemaining = String(
-      DEFAULT_MIN_RATE_LIMIT_REMAINING,
-    ),
-    maxAgeDays: rawMaxAgeDays = "7",
+    languages: rawLanguages = "",
+    minRateLimitRemaining: rawMinRemaining = "",
+    maxAgeDays: rawMaxAgeDays = "",
     force: rawForce = "false",
     defaultBranch: rawDefaultBranch = DEFAULT_BRANCH,
     apiBaseUrl = "https://api.github.com",
@@ -359,17 +580,34 @@ export async function resolveCodeqlScan(options) {
     throw new Error("head-sha is required");
   }
   const defaultBranch = normalizeDefaultBranch(rawDefaultBranch);
-  const languages = parseLanguages(rawLanguages);
-  const minRemaining = parseNonNegativeInt(
-    rawMinRemaining,
-    "min-rate-limit-remaining",
-    DEFAULT_MIN_RATE_LIMIT_REMAINING,
-  );
-  const maxAgeDays = parsePositiveNumber(rawMaxAgeDays, "max-age-days", 7);
   const force =
     String(rawForce ?? "")
       .trim()
       .toLowerCase() === "true";
+  const baseUrl = normalizeApiBaseUrl(apiBaseUrl);
+  const encodedBranch = encodeBranchPath(defaultBranch);
+
+  const resolved = await resolveScanInputs({
+    rawLanguages,
+    token,
+    baseUrl,
+    repository,
+    encodedBranch,
+    fetchImpl,
+    budgetDir,
+    budgetTokenName,
+  });
+  const languages = resolved.languages;
+  const minRemaining = parseNonNegativeInt(
+    rawMinRemaining,
+    "min-rate-limit-remaining",
+    resolved.minRateLimitRemaining ?? DEFAULT_MIN_RATE_LIMIT_REMAINING,
+  );
+  const maxAgeDays = parsePositiveNumber(
+    rawMaxAgeDays,
+    "max-age-days",
+    resolved.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS,
+  );
   const matrix = buildMatrix(languages);
 
   if (force) {
@@ -385,14 +623,6 @@ export async function resolveCodeqlScan(options) {
     throw new Error("token is required");
   }
 
-  let baseUrl = String(apiBaseUrl);
-  while (baseUrl.endsWith("/")) {
-    baseUrl = baseUrl.slice(0, -1);
-  }
-  const encodedBranch = defaultBranch
-    .split("/")
-    .map((segment) => encodeURIComponent(segment))
-    .join("/");
   const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`;
   const response = await fetchImpl(url, {
     method: "GET",
@@ -411,19 +641,11 @@ export async function resolveCodeqlScan(options) {
     headers: response.headers,
   });
 
-  const rateLimitLimit = parseNumericHeader(
+  const { rateLimitRemaining, belowBudget } = evaluateRateLimitBudget(
     response.headers,
-    "x-ratelimit-limit",
+    minRemaining,
   );
-  const rateLimitRemaining = parseNumericHeader(
-    response.headers,
-    "x-ratelimit-remaining",
-  );
-  const effectiveFloor =
-    rateLimitLimit !== null && rateLimitLimit > 0
-      ? Math.min(minRemaining, Math.floor(rateLimitLimit * 0.5))
-      : minRemaining;
-  if (rateLimitRemaining !== null && rateLimitRemaining < effectiveFloor) {
+  if (belowBudget) {
     return {
       shouldRun: false,
       skipReason: "rate-limit-budget",
