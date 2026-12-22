@@ -42,12 +42,12 @@ inputs:
     default: ''
   version:
     description: Exact editorconfig-checker version to install.
-    default: 4.0.2
+    default: 4.1.0
   sha256:
     description: >-
       SHA-256 of the editorconfig-checker-linux-amd64.tar.gz release asset for
       `version`. Change together with `version`.
-    default: 44efaef3ed14c6ab52eb87481d78e5e5c204796dccf26e2f4598a61ba17f8003
+    default: 2f83e123eaa339172d06548ed726a969d774965b4ddc76cad314959080c2337e
 
 runs:
   using: composite
@@ -58,7 +58,7 @@ runs:
       env:
         BIN: editorconfig-checker
         SHA256: ${{ inputs.sha256 }}
-        SHA256_ARM64: abad76da8c9950fdc2a314bcd66969172aa823e9c595fa7e3a389a91e34d025e
+        SHA256_ARM64: ed84e86445d4880cc6098626b70c70e74348a9ce6831842fdc56f0cf16cd28e9
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker
         EVENT_NAME: ${{ github.event_name }}
         GITHUB_REF: ${{ github.ref }}
@@ -79,7 +79,7 @@ runs:
         URL: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-amd64.tar.gz
         SHA256: ${{ inputs.sha256 }}
         URL_ARM64: https://github.com/editorconfig-checker/editorconfig-checker/releases/download/v${{ inputs.version }}/editorconfig-checker-linux-arm64.tar.gz
-        SHA256_ARM64: abad76da8c9950fdc2a314bcd66969172aa823e9c595fa7e3a389a91e34d025e
+        SHA256_ARM64: ed84e86445d4880cc6098626b70c70e74348a9ce6831842fdc56f0cf16cd28e9
         BIN: editorconfig-checker
         ARCHIVE_MEMBER: editorconfig-checker
         ASSET_CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/editorconfig-checker

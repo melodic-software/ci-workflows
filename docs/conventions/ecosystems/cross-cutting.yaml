@@ -29,7 +29,7 @@ install-hint: |
 tool-pin:
   typos: "1.53.0"
   gitleaks: "8.30.1"
-  editorconfig-checker: "4.0.2"
+  editorconfig-checker: "4.1.0"
   lychee: "0.24.2"
 gates: []
 notes: "Lint-only: run via local lint commands. Pins: .github/actions/typos/action.yml, gitleaks/action.yml, editorconfig-checker/action.yml, install-lychee/action.yml. The EXTENSIONS values are those two actions' input defaults (check-machine-paths/action.yml, check-comment-markers/action.yml), which their scripts do not default themselves. .editorconfig-checker.json is written for editorconfig-checker 4.x. Left out: the eol-renormalize composite (run-checks.yml, check-line-endings/action.yml), because it runs git add --renormalize and then git reset, which would unstage local work; check-managed-files (pr-require-checks.yml), which needs a melodic-software/standards checkout and the pull request; OSV-Scanner (pr-require-checks.yml), whose scan runs inline in .github/workflows/pr-scan-dependencies.yml behind a SLSA-verified scanner install and queries the osv.dev service, with no repository script a local command could call."
