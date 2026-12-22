@@ -46,6 +46,8 @@ export {
   buildReviewStateArtifactName,
   evaluateSecurityCarryForward,
   formatCarriedForwardProvenance,
+  isPriorReviewRunCandidate,
+  POLICY_DIGEST_MISMATCH,
   planIncrementalCodeReview,
   validatePriorReviewState,
   verifyPriorReviewRun,

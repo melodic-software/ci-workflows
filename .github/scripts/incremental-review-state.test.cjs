@@ -804,3 +804,197 @@ test("resolveIncrementalReviewState warns loudly and fails closed on HTTP 403 mi
   assert.equal(outputs["code-carried-forward"], "false");
   assert.equal(outputs["security-carried-forward"], "false");
 });
+
+test("resolveIncrementalReviewState finds the prior review among newer unrelated runs, and after a policy change keeps only its round", async () => {
+  const { resolveIncrementalReviewState } = await loadEsm(
+    ".github/scripts/automation-pr-review-state.mjs",
+  );
+  const { CANONICAL_REVIEW_WORKFLOW_REF } = await loadEsm(
+    "packages/automation-core/src/index.ts",
+  );
+  const tmp = makeTemporaryDirectory("inc-review-lookup-");
+  const repoDir = path.join(tmp, "repo");
+  fs.mkdirSync(path.join(repoDir, "docs"), { recursive: true });
+  const commit = (text) => {
+    fs.writeFileSync(path.join(repoDir, "docs/guide.md"), text);
+    git(repoDir, "add", "-A");
+    git(repoDir, "commit", "--quiet", "-m", "change");
+    return git(repoDir, "rev-parse", "HEAD");
+  };
+  git(repoDir, "init", "--quiet", "--initial-branch=main");
+  const baseSha = commit("base\n");
+  const priorHead = commit("round 1\n");
+  const headSha = commit("round 2\n");
+  const contentHash = "a".repeat(64);
+  const partition = {
+    id: "01",
+    partitionId: "partition-01",
+    contentHash,
+    requiredFilesReviewed: ["docs/guide.md"],
+  };
+  const repository = { full_name: "melodic-software/demo" };
+  const reviewRun = (id, prNumber) => ({
+    id,
+    run_attempt: 1,
+    status: "completed",
+    conclusion: "success",
+    head_sha: priorHead,
+    repository,
+    head_repository: repository,
+    pull_requests: [{ number: prNumber }],
+    referenced_workflows: [{ path: CANONICAL_REVIEW_WORKFLOW_REF }],
+  });
+  const newerRuns = Array.from({ length: 28 }, (_, i) => ({
+    ...reviewRun(6000 + i, 77),
+    referenced_workflows: [],
+  }));
+
+  async function resolve({ state, ciWorkflowsSha }) {
+    const contextDir = fs.mkdtempSync(path.join(tmp, "ctx-"));
+    fs.writeFileSync(
+      path.join(contextDir, "partition-summary.json"),
+      JSON.stringify({ tier: 1, partitions: [partition] }),
+    );
+    const outputs = {};
+    const queries = [];
+    await resolveIncrementalReviewState({
+      github: {
+        rest: {
+          actions: {
+            listWorkflowRunsForRepo: async (query) => {
+              queries.push(query);
+              return {
+                data: {
+                  workflow_runs: state
+                    ? [...newerRuns, reviewRun(5999, 78), reviewRun(5001, 77)]
+                    : [],
+                },
+              };
+            },
+            listWorkflowRunArtifacts: async () => ({
+              data: {
+                artifacts: [
+                  {
+                    id: 888,
+                    name: "automation-review-state-77-5001-1",
+                    expired: false,
+                  },
+                ],
+              },
+            }),
+            downloadArtifact: async () => ({
+              data: makeSingleEntryZip(
+                "review-state.json",
+                Buffer.from(JSON.stringify(state)),
+              ),
+            }),
+          },
+          checks: {
+            listForRef: async () => ({
+              data: {
+                check_runs: [
+                  {
+                    conclusion: "success",
+                    head_sha: priorHead,
+                    details_url:
+                      "https://github.com/melodic-software/demo/actions/runs/5001/job/1",
+                    app: { slug: "github-actions" },
+                  },
+                ],
+              },
+            }),
+          },
+        },
+      },
+      context: {
+        eventName: "pull_request",
+        repo: { owner: "melodic-software", repo: "demo" },
+      },
+      core: { setOutput: (k, v) => (outputs[k] = v), info: () => {} },
+      env: {
+        GITHUB_WORKSPACE: repoDir,
+        GITHUB_HEAD_REF: "feat/demo",
+        GITHUB_RUN_ID: "7000",
+        PR_NUMBER: "77",
+        HEAD_SHA: headSha,
+        BASE_SHA: baseSha,
+        BASE_REF: "main",
+        MERGE_BASE: baseSha,
+        EVENT_NAME: "pull_request",
+        MERGE_RISK_TIER: "low",
+        PARTITION_MATRIX: JSON.stringify({
+          partition: [{ id: "01", partition_id: "partition-01" }],
+        }),
+        CONTEXT_DIR: contextDir,
+        CI_WORKFLOWS_SHA: ciWorkflowsSha,
+      },
+    });
+    const findings = path.join(contextDir, "prior-findings.json");
+    return {
+      outputs,
+      query: queries[0],
+      mode: fs.existsSync(findings)
+        ? JSON.parse(fs.readFileSync(findings, "utf8")).follow_up_mode
+        : null,
+    };
+  }
+
+  const policyA = "e".repeat(40);
+  const first = await resolve({ state: null, ciWorkflowsSha: policyA });
+  assert.equal(first.outputs["review-round"], "1");
+  assert.equal(first.query.branch, "feat/demo");
+
+  const snapshot = {
+    verdict: "pass",
+    provenance: "none",
+    findings_count: 0,
+    partitions: [
+      {
+        partition_id: "partition-01",
+        content_hash: contentHash,
+        files: ["docs/guide.md"],
+        verdict: "pass",
+        provenance: "none",
+        findings: [],
+      },
+    ],
+  };
+  const { REVIEW_STATE_SCHEMA_VERSION } = await loadEsm(
+    "packages/automation-core/src/capabilities/pull-request-review/incremental-review-types.ts",
+  );
+  const state = {
+    schema_version: REVIEW_STATE_SCHEMA_VERSION,
+    repository: repository.full_name,
+    pr_number: 77,
+    run_id: 5001,
+    run_attempt: 1,
+    base_ref: "main",
+    base_sha: baseSha,
+    merge_base: baseSha,
+    head_sha: priorHead,
+    origin_security_reviewed_sha: priorHead,
+    policy_digest: first.outputs["policy-digest"],
+    round: 3,
+    merge_risk_tier: "low",
+    code_review: snapshot,
+    security_review: snapshot,
+  };
+
+  const samePolicy = await resolve({ state, ciWorkflowsSha: policyA });
+  assert.equal(samePolicy.outputs["review-round"], "4");
+  assert.equal(samePolicy.outputs["code-carried-forward"], "true");
+  assert.equal(samePolicy.outputs["security-carried-forward"], "true");
+
+  const newPolicy = await resolve({ state, ciWorkflowsSha: "f".repeat(40) });
+  assert.equal(newPolicy.outputs["review-round"], "4");
+  assert.equal(newPolicy.mode, "blocking-only");
+  assert.equal(newPolicy.outputs["code-carried-forward"], "false");
+  assert.equal(newPolicy.outputs["security-carried-forward"], "false");
+  assert.equal(newPolicy.outputs["origin-security-reviewed-sha"], "");
+
+  const rebased = await resolve({
+    state: { ...state, merge_base: "9".repeat(40) },
+    ciWorkflowsSha: policyA,
+  });
+  assert.equal(rebased.outputs["review-round"], "1");
+});
