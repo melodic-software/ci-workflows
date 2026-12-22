@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   ALLOWED_EFFECTS,
   AUTH_MODES,
@@ -37,11 +37,6 @@ interface JsonObject {
   readonly [key: string]: unknown;
 }
 
-interface SchemaValidator {
-  (data: unknown): boolean;
-  errors?: readonly JsonObject[] | null | undefined;
-}
-
 function findRepoRoot(startDir: string): string {
   let current = startDir;
   for (let depth = 0; depth < 12; depth += 1) {
@@ -62,58 +57,6 @@ function findRepoRoot(startDir: string): string {
 
 function readJson(filePath: string): JsonObject {
   return JSON.parse(fs.readFileSync(filePath, "utf8")) as JsonObject;
-}
-
-function createAjv2020(): {
-  readonly compile: (schema: JsonObject) => SchemaValidator;
-} {
-  const require = createRequire(import.meta.url);
-  const mod = require("ajv/dist/2020.js") as
-    | {
-        default?: new (
-          opts: JsonObject,
-        ) => {
-          addFormat?: (name: string, validator: RegExp) => void;
-          compile: (schema: JsonObject) => SchemaValidator;
-        };
-      }
-    | (new (
-        opts: JsonObject,
-      ) => {
-        addFormat?: (name: string, validator: RegExp) => void;
-        compile: (schema: JsonObject) => SchemaValidator;
-      });
-  const AjvConstructor = typeof mod === "function" ? mod : mod?.default;
-  if (AjvConstructor === undefined) {
-    throw new Error("Ajv 2020 constructor is required for schema tests");
-  }
-  const ajv = new AjvConstructor({ allErrors: true, strict: false });
-  attachFormats(require, ajv);
-  return { compile: (schema) => ajv.compile(schema) };
-}
-
-function attachFormats(
-  require: NodeRequire,
-  ajv: { addFormat?: (name: string, validator: RegExp) => void },
-): void {
-  let loadedAjvFormats = false;
-  try {
-    const mod = require("ajv-formats") as
-      | ((instance: unknown) => void)
-      | { default?: (instance: unknown) => void };
-    const addFormats = typeof mod === "function" ? mod : mod.default;
-    if (addFormats !== undefined) {
-      addFormats(ajv);
-      loadedAjvFormats = true;
-      return;
-    }
-  } catch {
-    loadedAjvFormats = false;
-  }
-  if (!loadedAjvFormats && ajv.addFormat !== undefined) {
-    ajv.addFormat("uri", /^https?:\/\/\S+$/u);
-    ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  }
 }
 
 const repoRoot = findRepoRoot(import.meta.dirname);
@@ -267,10 +210,8 @@ test("bot actors preserve exact verified GitHub App IDs", () => {
 });
 
 test("agent-execution-result schema rejects a missing judgeProvenance", () => {
-  const ajv = createAjv2020();
-
-  const runResultValidator = ajv.compile(
-    readJson(path.join(schemasDir, "agent-execution-result.schema.json")),
+  const runResultValidator = compileSchemaFromFile(
+    path.join(schemasDir, "agent-execution-result.schema.json"),
   );
   const baseResult = {
     schemaVersion: 1,
@@ -314,8 +255,8 @@ test("agent-execution-result schema rejects a missing judgeProvenance", () => {
 });
 
 test("automation schema accepts integer per-file workflow input limits and rejects others", () => {
-  const validate = createAjv2020().compile(
-    readJson(path.join(schemasDir, "automation.schema.json")),
+  const validate = compileSchemaFromFile(
+    path.join(schemasDir, "automation.schema.json"),
   );
   const withLimit = (limit: unknown): JsonObject => ({
     schemaVersion: 1,

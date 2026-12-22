@@ -14,8 +14,21 @@ import type {
   WorkType,
 } from "./domain-values.ts";
 
+import type {
+  ChecksRatchetsConfig,
+  ExactContextBudget,
+  RatchetMode,
+  StaticAnalysisMode,
+} from "./ratchet-types.ts";
+
+export type {
+  ChecksRatchetsConfig,
+  ExactContextBudget,
+  RatchetMode,
+  StaticAnalysisMode,
+};
+
 export type PipelineExecutionMode = "parallel" | "sync";
-export type RatchetMode = "off" | "warn" | "error";
 export type SimplifyTrigger =
   "pre-review" | "post-merge-count" | "post-merge-interval";
 export type SimplifyCadenceKind =
@@ -43,30 +56,6 @@ export interface StatefulVerificationConfig {
   readonly command: string;
   readonly mode: "tui" | "web" | "api";
   readonly seedFlag?: string | undefined;
-}
-
-export interface ChecksRatchetsConfig {
-  readonly mode?: StaticAnalysisMode | undefined;
-  readonly maxInlineRunLines: number;
-  readonly maxInlineScriptLines: number;
-  readonly maxParams: number;
-  readonly bidiUnicode: RatchetMode;
-  readonly bidiUnicodeExclude: readonly string[];
-  readonly noDeepParentTraversal: RatchetMode;
-  readonly cantFailTests: RatchetMode;
-  readonly banEnvScripts?: RatchetMode;
-  readonly maxIfOperators?: number;
-  readonly banIfFormatPacking?: RatchetMode;
-  readonly maxWorkflowInputs?: number;
-  readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
-  readonly maxActionInputs?: number;
-  readonly zeroWorkflowComments?: RatchetMode;
-  readonly maxWorkflowLines?: number;
-  readonly requireJobTimeout?: RatchetMode;
-  readonly requireShaPins?: RatchetMode;
-  readonly requireShaPinsStrict?: boolean;
-  readonly banLegacyGithubJs?: RatchetMode;
-  readonly contextBudgetsKb: Readonly<Record<string, number>>;
 }
 
 export interface MutationPartitionRule {
@@ -98,8 +87,6 @@ export interface ArchitectureScanningConfig {
   readonly telemetrySummaryPath?: string | undefined;
   readonly sealPublicKey?: string | undefined;
 }
-
-export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 
 export interface StaticAnalysisToolConfig {
   readonly enabled?: boolean | undefined;

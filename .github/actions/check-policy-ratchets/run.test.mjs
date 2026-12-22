@@ -338,3 +338,60 @@ test("check-policy-ratchets honors explicit files filter and changedOnly for fas
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("check-policy-ratchets includes explicitly budgeted paths in auto-mode baseline snapshots", () => {
+  const dir = fs.mkdtempSync(
+    path.join(os.tmpdir(), "policy-ratchets-exact-budget-"),
+  );
+  try {
+    git(dir, ["init", "-q", "-b", "main"]);
+    fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "automation.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          ratchets: {
+            contextBudgets: {
+              "docs/guide.md": { maxLines: 1 },
+            },
+          },
+        },
+      }),
+    );
+    fs.writeFileSync(
+      path.join(dir, "docs", "guide.md"),
+      "line one\nline two\n",
+      "utf8",
+    );
+    git(dir, ["add", "-A"]);
+    git(dir, ["commit", "-q", "-m", "base"]);
+    git(dir, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    const unchanged = runPolicyRatchets({
+      rootDir: dir,
+      baseRef: "main",
+      mode: "auto",
+    });
+    assert.equal(unchanged.ok, true);
+    assert.equal(unchanged.blockingFindings.length, 0);
+    assert.equal(unchanged.advisoryFindings.length, 1);
+    assert.equal(unchanged.advisoryFindings[0]?.file, "docs/guide.md");
+
+    fs.writeFileSync(
+      path.join(dir, "docs", "guide.md"),
+      "line one\nline two\nline three\n",
+      "utf8",
+    );
+    const grew = runPolicyRatchets({
+      rootDir: dir,
+      baseRef: "main",
+      mode: "auto",
+    });
+    assert.equal(grew.ok, false);
+    assert.equal(grew.blockingFindings.length, 1);
+    assert.equal(grew.blockingFindings[0]?.file, "docs/guide.md");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -180,12 +180,38 @@ function readBaseFile(rootDir, baseRef, filePath) {
 }
 
 /**
+ * Collect explicit target paths from `contextBudgets` and `contextBudgetsKb`
+ * across active base/head ratchet configs so baseline snapshots include them.
+ * @param {readonly ({ checks?: { ratchets?: { contextBudgets?: Record<string, unknown>; contextBudgetsKb?: Record<string, unknown> } } } | null | undefined)[]} configs
+ * @returns {Set<string>}
+ */
+function collectExplicitBudgetPaths(configs) {
+  const paths = new Set();
+  for (const config of configs) {
+    const ratchets = config?.checks?.ratchets;
+    for (const map of [ratchets?.contextBudgets, ratchets?.contextBudgetsKb]) {
+      if (!map || typeof map !== "object") continue;
+      for (const key of Object.keys(map)) {
+        paths.add(key.replaceAll("\\", "/").replace(/^\.\//u, ""));
+      }
+    }
+  }
+  return paths;
+}
+
+/**
  * Collect base-ref snapshots for changed tracked files.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
+ * @param {ReadonlySet<string>} explicitBudgetPaths
  */
-function collectBaseSnapshot(rootDir, baseRef, headFiles) {
+function collectBaseSnapshot(
+  rootDir,
+  baseRef,
+  headFiles,
+  explicitBudgetPaths = new Set(),
+) {
   const diffOut = execFileSync("git", ["diff", "--name-only", "-z", baseRef], {
     cwd: rootDir,
     encoding: "buffer",
@@ -200,6 +226,7 @@ function collectBaseSnapshot(rootDir, baseRef, headFiles) {
   const baseFiles = [];
   for (const file of headFiles) {
     const isContextBudgetPath =
+      explicitBudgetPaths.has(file.path) ||
       file.path === "AGENTS.md" ||
       file.path === "CLAUDE.md" ||
       file.path.endsWith("/AGENTS.md") ||
@@ -410,8 +437,12 @@ export function runPolicyRatchets(options = {}) {
   const diffBaseRef = resolvedBaseRef
     ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
     : "";
+  const explicitBudgetPaths = collectExplicitBudgetPaths([
+    settings.config,
+    headSettings?.config,
+  ]);
   const baseSnapshot = diffBaseRef
-    ? collectBaseSnapshot(rootDir, diffBaseRef, files)
+    ? collectBaseSnapshot(rootDir, diffBaseRef, files, explicitBudgetPaths)
     : undefined;
   const mutationReport = loadMutationReport(
     rootDir,

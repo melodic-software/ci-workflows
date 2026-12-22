@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   applyVerifierRoutingPolicy,
   CAPABILITY_TIERS,
@@ -743,10 +744,7 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
   );
 });
 
-test("incremental stage configuration parses on both stages and execution.stages and validates against automation.schema.json", async () => {
-  const { Ajv2020 } = await import("ajv/dist/2020.js");
-  const { default: addFormatsMod } = await import("ajv-formats");
-  const addFormats = addFormatsMod as unknown as (ajv: unknown) => void;
+test("incremental stage configuration parses on both stages and execution.stages and validates against automation.schema.json", () => {
   let repoRoot = import.meta.dirname;
   while (
     repoRoot !== path.dirname(repoRoot) &&
@@ -754,15 +752,9 @@ test("incremental stage configuration parses on both stages and execution.stages
   ) {
     repoRoot = path.dirname(repoRoot);
   }
-  const schema = JSON.parse(
-    readFileSync(
-      path.join(repoRoot, "schemas/v1/automation.schema.json"),
-      "utf8",
-    ),
+  const validate = compileSchemaFromFile(
+    path.join(repoRoot, "schemas/v1/automation.schema.json"),
   );
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  addFormats(ajv);
-  const validate = ajv.compile(schema);
 
   const validDoc = {
     schemaVersion: 1,

@@ -4,7 +4,11 @@
  * Zero filesystem, process, or network imports.
  */
 
-import { BYTES_PER_KB, CHECK_SEVERITIES } from "#shared/kernel/index.ts";
+import {
+  BYTES_PER_KB,
+  CHECK_SEVERITIES,
+  type ExactContextBudget,
+} from "#shared/kernel/index.ts";
 import { utf8ByteLength } from "#shared/runtime/index.ts";
 
 import { type BidiFinding, evaluateBidiUnicode } from "./bidi-unicode.ts";
@@ -49,6 +53,9 @@ export const DEFAULT_RATCHETS = Object.freeze({
     prompts: 3,
     spokes: 5,
   }),
+  contextBudgets: Object.freeze(
+    {} as Readonly<Record<string, ExactContextBudget>>,
+  ),
 });
 
 export interface ContextBudgetFinding {
@@ -56,7 +63,9 @@ export interface ContextBudgetFinding {
   readonly severity: "error";
   readonly file: string;
   readonly actualBytes: number;
-  readonly maxBytes: number;
+  readonly maxBytes?: number;
+  readonly actualLines?: number;
+  readonly maxLines?: number;
   readonly message: string;
 }
 
@@ -76,6 +85,12 @@ const CAPABILITY_SPOKE_RE =
 const CAPABILITY_DOC_RE =
   /^packages\/automation-core\/src\/capabilities\/[^/]+\/[^/]+\.md$/u;
 
+function countPhysicalLines(text: string): number {
+  if (text.length === 0) return 0;
+  const normalized = text.replace(/\r\n/gu, "\n").replace(/\n$/u, "");
+  return normalized.length === 0 ? 0 : normalized.split("\n").length;
+}
+
 function resolveBudgetTarget(
   normalizedPath: string,
   budgetsKb: Readonly<Record<string, number>>,
@@ -85,7 +100,11 @@ function resolveBudgetTarget(
     normalizedPath === "CLAUDE.md" ||
     normalizedPath.endsWith("/AGENTS.md")
   ) {
-    return { limitKb: budgetsKb["AGENTS.md"], category: "AGENTS.md" };
+    const exact = budgetsKb[normalizedPath];
+    return {
+      limitKb: exact ?? budgetsKb["AGENTS.md"],
+      category: exact === undefined ? "AGENTS.md" : normalizedPath,
+    };
   }
   if (CAPABILITY_SPOKE_RE.test(normalizedPath)) {
     return { limitKb: budgetsKb.spokes, category: "spokes" };
@@ -97,25 +116,93 @@ function resolveBudgetTarget(
   ) {
     return { limitKb: budgetsKb.prompts, category: "prompts" };
   }
+  if (typeof budgetsKb[normalizedPath] === "number") {
+    return { limitKb: budgetsKb[normalizedPath], category: normalizedPath };
+  }
   return { limitKb: undefined, category: "" };
 }
 
+function resolveExactBudget(
+  normalizedPath: string,
+  contextBudgets: Readonly<Record<string, ExactContextBudget>>,
+): { readonly category: string; readonly rule: ExactContextBudget } | null {
+  const direct = contextBudgets[normalizedPath];
+  if (direct !== undefined) {
+    return { category: normalizedPath, rule: direct };
+  }
+  const agentsRule = contextBudgets["AGENTS.md"];
+  if (normalizedPath.endsWith("/AGENTS.md") && agentsRule !== undefined) {
+    return { category: "AGENTS.md", rule: agentsRule };
+  }
+  return null;
+}
+
+function evaluateExactBudget(
+  normalized: string,
+  content: string,
+  actualBytes: number,
+  exact: { readonly category: string; readonly rule: ExactContextBudget },
+): readonly ContextBudgetFinding[] {
+  const hits: ContextBudgetFinding[] = [];
+  const { maxBytes, maxLines } = exact.rule;
+  if (typeof maxBytes === "number" && maxBytes >= 1 && actualBytes > maxBytes) {
+    hits.push(
+      Object.freeze({
+        rule: "context-budget" as const,
+        severity: CHECK_SEVERITIES.ERROR,
+        file: normalized,
+        actualBytes,
+        maxBytes,
+        message: `${exact.category} budget exceeded: ${String(actualBytes)} bytes > ${String(maxBytes)} bytes`,
+      }),
+    );
+  }
+  if (typeof maxLines === "number" && maxLines >= 1) {
+    const actualLines = countPhysicalLines(content);
+    if (actualLines > maxLines) {
+      hits.push(
+        Object.freeze({
+          rule: "context-budget" as const,
+          severity: CHECK_SEVERITIES.ERROR,
+          file: normalized,
+          actualBytes,
+          actualLines,
+          maxLines,
+          message: `${exact.category} line budget exceeded: ${String(actualLines)} lines > ${String(maxLines)} lines`,
+        }),
+      );
+    }
+  }
+  return hits;
+}
+
 /**
- * Enforce KB byte budgets on `AGENTS.md` / `CLAUDE.md`, prompts, and capability `README.md` spokes.
+ * Enforce KB and exact byte/line budgets on `AGENTS.md` / `CLAUDE.md`, prompts,
+ * capability `README.md` spokes, and explicitly targeted files.
  */
 export function evaluateContextBudgets(
   files: readonly FileContentInput[],
   budgetsKb: Readonly<
     Record<string, number>
   > = DEFAULT_RATCHETS.contextBudgetsKb,
+  contextBudgets: Readonly<
+    Record<string, ExactContextBudget>
+  > = DEFAULT_RATCHETS.contextBudgets,
 ): readonly ContextBudgetFinding[] {
   const findings: ContextBudgetFinding[] = [];
   for (const file of files) {
-    const normalized = file.path.replaceAll("\\", "/");
+    const normalized = file.path.replaceAll("\\", "/").replace(/^\.\//u, "");
+    const actualBytes = utf8ByteLength(file.content);
+    const exact = resolveExactBudget(normalized, contextBudgets);
+    if (exact !== null) {
+      findings.push(
+        ...evaluateExactBudget(normalized, file.content, actualBytes, exact),
+      );
+      continue;
+    }
     const target = resolveBudgetTarget(normalized, budgetsKb);
     if (typeof target.limitKb !== "number" || target.limitKb < 1) continue;
     const maxBytes = target.limitKb * BYTES_PER_KB;
-    const actualBytes = utf8ByteLength(file.content);
     if (actualBytes > maxBytes) {
       findings.push(
         Object.freeze({

@@ -1,3 +1,4 @@
+import { parseContextBudgets } from "./context-budget-parser.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type {
   RatchetMode,
@@ -324,6 +325,7 @@ export function parseRatchetConfig(
     raw.contextBudgetsKb,
     rejections,
   );
+  const contextBudgets = parseContextBudgets(raw.contextBudgets, rejections);
 
   return {
     ...(mode === undefined ? {} : { mode }),
@@ -347,5 +349,6 @@ export function parseRatchetConfig(
     requireShaPinsStrict,
     banLegacyGithubJs,
     contextBudgetsKb,
+    contextBudgets,
   };
 }

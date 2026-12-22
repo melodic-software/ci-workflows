@@ -3,7 +3,10 @@
  * merge onto `DEFAULT_RATCHETS`. Zero filesystem, process, or network imports.
  */
 
-import type { ResolvedAutomationConfig } from "#shared/kernel/index.ts";
+import type {
+  ExactContextBudget,
+  ResolvedAutomationConfig,
+} from "#shared/kernel/index.ts";
 
 import { DEFAULT_RATCHETS } from "./ratchet-scanners.ts";
 
@@ -29,6 +32,7 @@ export interface PolicyRatchetConfigInput {
   readonly requireShaPinsStrict?: boolean;
   readonly banLegacyGithubJs?: "off" | "warn" | "error";
   readonly contextBudgetsKb?: Readonly<Record<string, number>>;
+  readonly contextBudgets?: Readonly<Record<string, ExactContextBudget>>;
 }
 
 export interface ResolvedPolicyRatchetSettings {
@@ -53,6 +57,7 @@ export interface ResolvedPolicyRatchetSettings {
   readonly requireShaPinsStrict: boolean;
   readonly banLegacyGithubJs: "off" | "warn" | "error";
   readonly contextBudgetsKb: Readonly<Record<string, number>>;
+  readonly contextBudgets: Readonly<Record<string, ExactContextBudget>>;
 }
 
 export type PolicyRatchetOverrides =
@@ -103,5 +108,7 @@ export function resolvePolicyRatchetSettings(
       overrides?.banLegacyGithubJs ?? DEFAULT_RATCHETS.banLegacyGithubJs,
     contextBudgetsKb:
       overrides?.contextBudgetsKb ?? DEFAULT_RATCHETS.contextBudgetsKb,
+    contextBudgets:
+      overrides?.contextBudgets ?? DEFAULT_RATCHETS.contextBudgets,
   };
 }

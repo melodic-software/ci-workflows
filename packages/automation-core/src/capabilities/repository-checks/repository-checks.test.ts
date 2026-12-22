@@ -597,3 +597,42 @@ test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs",
     message: "/repo/pyproject.toml:3:5: expected ']'",
   });
 });
+
+test("evaluatePolicyRatchets enforces exact contextBudgets byte and line limits", () => {
+  const ratchets = {
+    contextBudgets: {
+      "AGENTS.md": { maxBytes: 20, maxLines: 2 },
+    },
+  };
+  const enforcing = evaluatePolicyRatchets({
+    files: [{ path: "AGENTS.md", content: "line one\nline two\nline three\n" }],
+    ratchets,
+    mode: "enforcing",
+  });
+  assert.equal(enforcing.ok, false);
+  assert.equal(enforcing.blockingFindings.length, 2);
+  assert.ok(
+    enforcing.blockingFindings.some((f) => f.message.includes("bytes > 20")),
+  );
+  assert.ok(
+    enforcing.blockingFindings.some((f) => f.message.includes("lines > 2")),
+  );
+
+  const unchanged = evaluatePolicyRatchets({
+    files: [{ path: "AGENTS.md", content: "a\nb\nc\n" }],
+    baseFiles: [{ path: "AGENTS.md", content: "a\nb\nc\n" }],
+    ratchets,
+    mode: "auto",
+  });
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.advisoryFindings.length, 1);
+
+  const grewLines = evaluatePolicyRatchets({
+    files: [{ path: "AGENTS.md", content: "a\nb\nc\nd\n" }],
+    baseFiles: [{ path: "AGENTS.md", content: "a\nb\nc\n" }],
+    ratchets,
+    mode: "auto",
+  });
+  assert.equal(grewLines.ok, false);
+  assert.equal(grewLines.blockingFindings.length, 1);
+});

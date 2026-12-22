@@ -67,6 +67,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
         promptMarkdown: 64,
         readmeMarkdown: 5,
       },
+      contextBudgets: {},
     },
     customChecks: [],
   },

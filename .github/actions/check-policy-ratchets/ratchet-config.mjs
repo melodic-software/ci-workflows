@@ -206,7 +206,10 @@ export function ratchetsWithMode(config) {
  * @param {{ rule: string; file: string; line?: number; column?: number; message: string }} f
  */
 function findingKey(f) {
-  const message = f.message.replace(/\(max \d+\)|> \d+ bytes \(\d+ KB\)/gu, "");
+  const message = f.message.replace(
+    /\(max \d+\)|> \d+ bytes(?: \(\d+ KB\))?|> \d+ lines/gu,
+    "",
+  );
   return [f.rule, f.file, f.line ?? "", f.column ?? "", message].join("\0");
 }
 

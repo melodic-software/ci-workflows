@@ -25,12 +25,14 @@ import {
   type MutationReportInput,
 } from "./quality-ratchets.ts";
 import {
+  type BaseBudgetUsage,
   classifyDirectFindings,
   classifyMonotonicFindings,
   type RatchetBucket,
   type RatchetViolationFinding,
 } from "./ratchet-classifier.ts";
 import {
+  type ContextBudgetFinding,
   DEFAULT_RATCHETS,
   evaluateBidiUnicode,
   evaluateContextBudgets,
@@ -260,6 +262,23 @@ export function summarizePolicyRatchets(
   });
 }
 
+function buildBaseBudgetByFile(
+  baseFindings: readonly ContextBudgetFinding[],
+): Map<string, BaseBudgetUsage> {
+  const byFile = new Map<string, { bytes: number; lines: number }>();
+  for (const item of baseFindings) {
+    const prev = byFile.get(item.file) ?? { bytes: 0, lines: 0 };
+    if (typeof item.maxBytes === "number") {
+      prev.bytes = Math.max(prev.bytes, item.actualBytes);
+    }
+    if (typeof item.maxLines === "number") {
+      prev.lines = Math.max(prev.lines, item.actualLines ?? 0);
+    }
+    byFile.set(item.file, prev);
+  }
+  return byFile;
+}
+
 /**
  * Evaluate all `automation.json` `checks.ratchets` rules with monotonic baseline comparison.
  */
@@ -283,10 +302,12 @@ export function evaluatePolicyRatchets(
 
   const buckets: RatchetBucket = { blockingFindings: [], advisoryFindings: [] };
   const baseFiles = Array.isArray(input.baseFiles) ? input.baseFiles : null;
-  const baseBudgetBytesByFile = baseFiles
-    ? new Map(
-        evaluateContextBudgets(baseFiles, ratchets.contextBudgetsKb).map(
-          (item) => [item.file, item.actualBytes],
+  const baseBudgetByFile = baseFiles
+    ? buildBaseBudgetByFile(
+        evaluateContextBudgets(
+          baseFiles,
+          ratchets.contextBudgetsKb,
+          ratchets.contextBudgets,
         ),
       )
     : null;
@@ -301,8 +322,9 @@ export function evaluatePolicyRatchets(
     budgetFindings: evaluateContextBudgets(
       input.files,
       ratchets.contextBudgetsKb,
+      ratchets.contextBudgets,
     ),
-    baseBudgetBytesByFile,
+    baseBudgetByFile,
     mode,
     buckets,
   });
