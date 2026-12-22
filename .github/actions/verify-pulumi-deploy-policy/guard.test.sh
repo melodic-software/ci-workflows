@@ -256,6 +256,8 @@ expect_invalid_contract "a '*' in the job_workflow_ref file stem fails" \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/azure-iac/.github/workflows/*.yml@refs/heads/main\""
 expect_invalid_contract 'a job_workflow_ref naming another repository fails' \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/github-iac/.github/workflows/release-deploy.yml@refs/heads/main\""
+expect_invalid_contract 'an environment-only sub without job_workflow_ref fails' \
+  '.rules.sub = "repo:melodic-software@58273638/azure-iac@1404939524:environment:azure-iac-production"'
 expect_invalid_contract 'a job_workflow_ref at another ref fails' \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/azure-iac/.github/workflows/release-deploy.yml@refs/heads/dev\""
 expect_invalid_contract 'an environment other than <repository>-production fails' \
@@ -269,7 +271,10 @@ expect_invalid_contract 'a workflow name ending in a newline fails' '.rules.work
 old_names_filter='.rules |= if .repository == "melodic-software/azure-iac" then
     .workflow = "azure-iac-production-deploy-v1" |
     .sub |= sub("/release-deploy[.]yml@"; "/azure-iac-production-deploy.yml@")
-  else .workflow = "release-deploy" end'
+  else
+    .workflow = "release-deploy" |
+    .sub |= sub("/release-deploy[.]yml@"; "/github-iac-deploy.yml@")
+  end'
 old_names_action_path="$temporary_directory/old-names-action"
 old_names_contract="$old_names_action_path/contracts/old-workflow-names.json"
 mkdir -p "$old_names_action_path/contracts"

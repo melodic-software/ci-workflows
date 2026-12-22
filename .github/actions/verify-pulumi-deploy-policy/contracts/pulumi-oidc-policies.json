@@ -10,7 +10,7 @@
       "authorizedPermissions": [],
       "rules": {
         "aud": "urn:pulumi:org:kyle-sexton",
-        "sub": "repo:melodic-software@58273638/github-iac@1277417810:environment:github-iac-production",
+        "sub": "repo:melodic-software@58273638/github-iac@1277417810:environment:github-iac-production:job_workflow_ref:melodic-software/github-iac/.github/workflows/release-deploy.yml@refs/heads/main",
         "repository": "melodic-software/github-iac",
         "repository_id": "1277417810",
         "repository_owner_id": "58273638",
