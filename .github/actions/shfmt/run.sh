@@ -4,8 +4,11 @@ set -euo pipefail
 
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+# shellcheck source=../_shared/shell-files.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
 
 paths="${PATHS:-}"
+extra_globs="${EXTRA_GLOBS:-}"
 exclude="${EXCLUDE:-}"
 batch_size="${SHFMT_BATCH_SIZE:-40}"
 jobs="${SHFMT_JOBS:-4}"
@@ -15,26 +18,24 @@ if [[ ! "$batch_size" =~ ^[1-9][0-9]*$ || ! "$jobs" =~ ^[1-9][0-9]*$ ]]; then
   exit 2
 fi
 
-discovered="$(mktemp)"
+files=()
 if [[ -z "${paths// /}" ]]; then
-  git ls-files -z -- '*.sh' '*.bash' >"$discovered" || {
-    rm -f -- "$discovered"
-    echo '::error::shfmt: Git-tracked file discovery failed.'
-    exit 2
-  }
+  list_tracked_shell_files 'shfmt: Git-tracked file discovery' files
 else
   path_roots=()
   # read hits EOF without the '' (NUL) delimiter and returns nonzero, hence `|| true`
   # (https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read).
   read -r -d '' -a path_roots <<<"$paths" || true
-  find "${path_roots[@]}" -type f \( -name '*.sh' -o -name '*.bash' \) -not -path '*/.git/*' -print0 | sort -z >"$discovered" || {
-    rm -f -- "$discovered"
-    echo '::error::shfmt: path discovery failed.'
-    exit 2
-  }
+  walk_shell_files 'shfmt: path discovery' files "${path_roots[@]}"
 fi
-mapfile -d '' -t files <"$discovered"
-rm -f -- "$discovered"
+
+extra_pathspecs=()
+read_pathspecs extra_pathspecs "$extra_globs"
+if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
+  extra_files=()
+  list_tracked_files 'shfmt: Git-tracked extra discovery' extra_files "${extra_pathspecs[@]}"
+  mapfile -d '' -t files < <(printf '%s\0' "${files[@]}" "${extra_files[@]}" | sort -zu)
+fi
 
 kept=()
 for file in "${files[@]}"; do

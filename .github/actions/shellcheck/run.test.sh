@@ -51,9 +51,28 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$repository/raw/untracked.sh"
 printf 'ignored*\nraw/\n' >"$repository/.gitignore"
 printf 'source ignored\n' >"$repository/ignored_extensionless"
 
+mkdir -p -- "$repository/.config/bin" "$repository/raw/bin"
+declare -A extensionless_contents=(
+  ['.config/bin/env-bash']='#!/usr/bin/env bash'
+  ['.config/bin/env-split']='#!/usr/bin/env -S bash -eu'
+  ['.config/bin/posix']='#!/bin/sh'
+  ['.config/bin/crlf']=$'#!/bin/sh\r'
+  ['.config/bin/dash']='#! /bin/dash -e'
+  ['.config/bin/node-tool']='#!/usr/bin/env node'
+  ['.config/bin/zsh-tool']='#!/usr/bin/env zsh'
+  ['.config/bin/late-shebang']=$'\n#!/bin/sh'
+  ['.config/bin/empty']=''
+  ['.config/bin/template.tmpl']='#!/bin/sh'
+  ['raw/bin/untracked-command']='#!/bin/sh'
+)
+for path in "${!extensionless_contents[@]}"; do
+  printf '%s\n' "${extensionless_contents[$path]}" >"$repository/$path"
+done
+ln -s env-bash "$repository/.config/bin/linked"
+
 git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add \
-  .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore
+  .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore .config
 
 reset_captures() {
   rm -f -- "${captures:?}"/*
@@ -140,8 +159,34 @@ load_args 1
 [[ ! -e "$captures/2.args" ]]
 assert_contains 'default discovery keeps tracked .sh' script.sh "${captured_args[@]}"
 assert_contains 'default discovery keeps tracked .bash' nested/tool.bash "${captured_args[@]}"
-assert_not_contains 'default discovery skips extensionless files' dot_bashrc "${captured_args[@]}"
+assert_not_contains 'default discovery skips an extensionless file without a shebang' dot_bashrc "${captured_args[@]}"
 assert_not_contains 'default discovery skips raw untracked files' raw/untracked.sh "${captured_args[@]}"
+
+shell_commands=(env-bash env-split posix crlf dash)
+other_commands=(node-tool zsh-tool late-shebang empty template.tmpl linked)
+for name in "${shell_commands[@]}"; do
+  assert_contains "default discovery finds the extensionless $name" ".config/bin/$name" "${captured_args[@]}"
+done
+for name in "${other_commands[@]}"; do
+  assert_not_contains "default discovery skips $name" ".config/bin/$name" "${captured_args[@]}"
+done
+assert_not_contains 'default discovery skips an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+run_action 0 FILES=$'.config/bin/posix\n.config/bin/node-tool\n.config/bin/gone'
+load_args 1
+assert_contains 'explicit list checks a listed extensionless script' .config/bin/posix "${captured_args[@]}"
+assert_not_contains 'explicit list skips a listed node script' .config/bin/node-tool "${captured_args[@]}"
+assert_not_contains 'explicit list skips a deleted extensionless path' .config/bin/gone "${captured_args[@]}"
+
+run_action 0 EXTRA_GLOBS=$'dot_bash*\n.config/bin/posix' EXTRA_EXCLUDE_CODES=SC1090
+load_args 1
+assert_contains 'a shebang file named by extra-globs stays in the strict lane' .config/bin/posix "${captured_args[@]}"
+load_args 2
+assert_not_contains 'a shebang file named by extra-globs leaves the extra lane' .config/bin/posix "${captured_args[@]}"
+
+run_action 0 EXCLUDE=.config
+load_args 1
+assert_not_contains 'path exclusion drops a discovered command' .config/bin/posix "${captured_args[@]}"
 
 run_action 0 \
   EXTRA_GLOBS=$'dot_bash*\ndot bash*' \
@@ -194,6 +239,7 @@ assert_not_contains 'extra discovery does not include ignored untracked files' i
 run_action 0 PATHS=raw
 load_args 1
 assert_contains 'explicit roots preserve raw untracked discovery' raw/untracked.sh "${captured_args[@]}"
+assert_contains 'explicit roots find an untracked command' raw/bin/untracked-command "${captured_args[@]}"
 
 run_action 0 \
   EXCLUDE=profile \
@@ -329,7 +375,7 @@ run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/mi
 grep -F "across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: unset jobs follow the cgroup CPU quota, capped at 4\n'
 
-run_action 0 SHELLCHECK_BATCH_SIZE=1 SHELLCHECK_JOBS=2 EXTRA_GLOBS=dot_bashrc
+run_action 0 SHELLCHECK_BATCH_SIZE=1 SHELLCHECK_JOBS=2 EXCLUDE=.config EXTRA_GLOBS=dot_bashrc
 [[ -e "$captures/3.args" && ! -e "$captures/4.args" ]]
 batch_files=()
 for invocation in 1 2; do
@@ -343,6 +389,7 @@ assert_contains 'single-file batches cover nested/tool.bash' nested/tool.bash "$
 load_args 3
 assert_contains 'extra lane starts only after the standard batches finish' dot_bashrc "${captured_args[@]}"
 
+git -C "$repository" rm -rq --cached .config
 mkdir -p -- "$repository/fanout"
 for i in $(seq -w 1 85); do
   printf '#!/usr/bin/env bash\ntrue\n' >"$repository/fanout/f$i.sh"
