@@ -4,9 +4,7 @@
  */
 
 import { FAILURE_CLASSES, type FailureClass } from "./domain-values.ts";
-import type { FailureDetail, Result } from "./types.ts";
-
-export { FAILURE_CLASSES };
+import type { FailureDetail } from "./types.ts";
 
 export const FAILURE_CLASS_SET: ReadonlySet<FailureClass> = Object.freeze(
   new Set<FailureClass>(FAILURE_CLASSES),
@@ -72,5 +70,3 @@ export class SecurityGuardError extends Error {
     this.code = code;
   }
 }
-
-export type { FailureClass, FailureDetail, Result };

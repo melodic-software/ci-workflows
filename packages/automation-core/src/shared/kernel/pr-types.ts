@@ -3,6 +3,9 @@
  * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
  */
 
+import type { SemanticClassifierMode } from "./config-types.ts";
+import type { PullRequestState } from "./domain-values.ts";
+
 export type CheckKind = "check" | "code-review-gate";
 export type CheckSource = "pr" | "merge_group";
 export type CheckState =
@@ -37,7 +40,7 @@ export interface PrSnapshotIR {
   readonly number: number;
   readonly headSha: string;
   readonly baseRef: string;
-  readonly state: "OPEN" | "CLOSED" | "MERGED";
+  readonly state: PullRequestState;
   readonly isDraft: boolean;
   readonly mergeable: MergeableState;
   readonly reviewDecision: ReviewDecision;
@@ -173,7 +176,7 @@ export interface SemanticClassifierVerdictRecord {
 }
 
 export interface SemanticClassifierOutcome {
-  readonly mode: "off" | "advisory" | "enforcing";
+  readonly mode: SemanticClassifierMode;
   readonly status: "skip" | "pass" | "advisory-hold" | "hold";
   readonly humanReviewRequired: boolean;
   readonly axis: SemanticRiskAxis;

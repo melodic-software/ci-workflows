@@ -31,6 +31,10 @@ const NON_SECRET_METADATA_KEYS: ReadonlySet<string> = new Set([
 
 const AUTH_PREFIX_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/iu;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function addTokenVariants(
   target: Set<string>,
   raw: string,
@@ -96,15 +100,9 @@ export function collectSecretValues(
   if (typeof record.value === "string") {
     addTokenVariants(collected, record.value, 1);
   }
-  if (record.extraEnv !== undefined) {
-    walkSecretValue(record.extraEnv, seen, collected, 1);
-  }
-  if (record.headers !== undefined) {
-    walkSecretValue(record.headers, seen, collected, 1);
-  }
-  if (record.metadata !== undefined) {
-    walkSecretValue(record.metadata, seen, collected, 4);
-  }
+  walkSecretValue(record.extraEnv, seen, collected, 1);
+  walkSecretValue(record.headers, seen, collected, 1);
+  walkSecretValue(record.metadata, seen, collected, 4);
 
   return Object.freeze(
     [...collected].sort((left, right) => right.length - left.length),
@@ -114,7 +112,7 @@ export function collectSecretValues(
 function toStringRecord(
   input: unknown,
 ): Readonly<Record<string, string>> | undefined {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+  if (!isRecord(input)) {
     return undefined;
   }
   const output: Record<string, string> = {};
@@ -140,29 +138,16 @@ function extractRecordString(
 }
 
 function unwrapVaultPayload(parsed: unknown): Record<string, unknown> {
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  if (!isRecord(parsed)) {
     throw new SecurityGuardError(
       "SECRET_INVALID",
       "secret payload must be a string or JSON object",
     );
   }
-  const top = parsed as Record<string, unknown>;
-  if (
-    typeof top.data === "object" &&
-    top.data !== null &&
-    !Array.isArray(top.data)
-  ) {
-    const inner = top.data as Record<string, unknown>;
-    if (
-      typeof inner.data === "object" &&
-      inner.data !== null &&
-      !Array.isArray(inner.data)
-    ) {
-      return inner.data as Record<string, unknown>;
-    }
-    return inner;
+  if (!isRecord(parsed.data)) {
+    return parsed;
   }
-  return top;
+  return isRecord(parsed.data.data) ? parsed.data.data : parsed.data;
 }
 
 /**
@@ -227,12 +212,9 @@ export function parseStructuredAgentCredential(
   const envVar = extractRecordString(obj, ["envVar"]) || defaults.envVar;
   const secretName =
     extractRecordString(obj, ["secretName"]) || defaults.secretName;
-  const metadata =
-    typeof obj.metadata === "object" &&
-    obj.metadata !== null &&
-    !Array.isArray(obj.metadata)
-      ? Object.freeze({ ...(obj.metadata as Record<string, unknown>) })
-      : undefined;
+  const metadata = isRecord(obj.metadata)
+    ? Object.freeze({ ...obj.metadata })
+    : undefined;
 
   return Object.freeze({
     provider: defaults.provider,

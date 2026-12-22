@@ -4,6 +4,10 @@
  */
 
 import type {
+  CommandLifecycleState,
+  HandoffReason,
+} from "./command-lifecycle.ts";
+import type {
   CapabilityTier,
   CostSource,
   EffortLevel,
@@ -107,7 +111,7 @@ export interface AgentExecutionResult {
   readonly maxTurns?: number | undefined;
   readonly resetsAt?: string | null | undefined;
   readonly handoff?: boolean | undefined;
-  readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" | undefined;
+  readonly handoffReason?: HandoffReason | undefined;
   readonly harnessProblems?: readonly string[] | undefined;
   readonly discloseLimits?: DiscloseLimitsConfig | undefined;
   readonly remediationKind?: RemediationKind | undefined;
@@ -129,16 +133,7 @@ export interface HumanActionRequired {
   readonly deepLinks: readonly DeepLink[];
 }
 
-export type LifecycleEventStatus =
-  | "queued"
-  | "preparing"
-  | "running"
-  | "validating"
-  | "completed"
-  | "failed"
-  | "handed-off"
-  | "cancelled"
-  | "waiting-human";
+export type LifecycleEventStatus = CommandLifecycleState | "waiting-human";
 
 export interface LifecycleEvent {
   readonly schemaVersion: 1;
@@ -173,7 +168,7 @@ export interface AutomationSpanAttributeInput {
   readonly capabilityTier: CapabilityTier;
   readonly routingEnforcement: RoutingEnforcement;
   readonly stopReason: StopReason;
-  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+  readonly status: AgentExecutionResult["status"];
   readonly failureClass?: FailureClass | undefined;
   readonly credentialRef?: string | undefined;
   readonly runId: string;

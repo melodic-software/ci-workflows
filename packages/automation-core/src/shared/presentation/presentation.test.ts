@@ -100,6 +100,47 @@ test("stripHtmlComments and stripCodeFences operate independently", () => {
   assert.ok(withoutFences.includes("Visible text"));
 });
 
+test("stripBiDiControlChars removes exactly the listed ranges", () => {
+  for (const [first, last] of [
+    [0x0000, 0x0000],
+    [0x061c, 0x061c],
+    [0x200b, 0x200f],
+    [0x202a, 0x202e],
+    [0x2060, 0x2064],
+    [0x2066, 0x2069],
+    [0xfe00, 0xfe0f],
+    [0xfeff, 0xfeff],
+    [0xe0000, 0xe007f],
+    [0xe0100, 0xe01ef],
+  ] as const) {
+    const removed = String.fromCodePoint(first, last);
+    assert.equal(
+      stripBiDiControlChars(`a${removed}b`),
+      "ab",
+      first.toString(16),
+    );
+    const after = String.fromCodePoint(last + 1);
+    assert.equal(stripBiDiControlChars(after), after, last.toString(16));
+    const before = String.fromCodePoint(Math.max(first - 1, 1));
+    assert.equal(stripBiDiControlChars(before), before, first.toString(16));
+  }
+  assert.equal(
+    stripBiDiControlChars("\uD800x\uDC00\u{1F600}"),
+    "\uD800x\uDC00\u{1F600}",
+  );
+});
+
+test("stripCodeFences keeps text after a fence that never closes", () => {
+  for (const text of ["", "a ```", "a ```ts\nb", "a ```\nb\n``` c ```\nd"]) {
+    assert.equal(
+      stripCodeFences(text),
+      text.replace("```\nb\n```", ""),
+      JSON.stringify(text),
+    );
+  }
+  assert.equal(stripCodeFences("a\n~~~\nb\n~~~"), "a\n");
+});
+
 test("sticky card uses automation marker, partition vocabulary, short SHA, provenance, and failure-only <details open>", () => {
   assert.equal(formatShortSha("abcdef1234567890"), "abcdef1");
   assert.equal(shouldExpandStickyDetails("pass"), false);

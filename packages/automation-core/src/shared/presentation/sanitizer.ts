@@ -4,34 +4,12 @@ import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 const ZERO_WIDTH_SPACE = "\u200B";
 const EM_DASH = "\u2014";
 
-function isDisallowedBiDiOrInvisibleCodePoint(codePoint: number): boolean {
-  return (
-    codePoint === 0x0000 ||
-    codePoint === 0x061c ||
-    (codePoint >= 0x200b && codePoint <= 0x200f) ||
-    (codePoint >= 0x202a && codePoint <= 0x202e) ||
-    (codePoint >= 0x2060 && codePoint <= 0x2064) ||
-    (codePoint >= 0x2066 && codePoint <= 0x2069) ||
-    (codePoint >= 0xfe00 && codePoint <= 0xfe0f) ||
-    codePoint === 0xfeff ||
-    (codePoint >= 0xe0000 && codePoint <= 0xe007f) ||
-    (codePoint >= 0xe0100 && codePoint <= 0xe01ef)
-  );
-}
+const DISALLOWED_CHARS =
+  /(?:[\0\u{61c}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{feff}\u{e0000}-\u{e007f}]|[\u{fe00}-\u{fe0f}]|[\u{e0100}-\u{e01ef}])/gu;
 
 /** Remove BiDi override, zero-width, and invisible tag characters from untrusted input. */
 export function stripBiDiControlChars(text: string): string {
-  let result = "";
-  for (const scalar of text) {
-    const codePoint = scalar.codePointAt(0);
-    if (
-      codePoint !== undefined &&
-      !isDisallowedBiDiOrInvisibleCodePoint(codePoint)
-    ) {
-      result += scalar;
-    }
-  }
-  return result;
+  return text.replaceAll(DISALLOWED_CHARS, "");
 }
 
 /** Normalize Unicode em dashes to ASCII hyphens. */
@@ -71,26 +49,17 @@ export function escapePlainText(text: string): string {
 function stripFencedBlocks(text: string, fence: string): string {
   let cursor = 0;
   let out = "";
-  while (cursor < text.length) {
+  while (true) {
     const start = text.indexOf(fence, cursor);
-    if (start < 0) {
-      out += text.slice(cursor);
-      break;
-    }
+    if (start < 0) break;
     const nlIdx = text.indexOf("\n", start + fence.length);
-    if (nlIdx < 0) {
-      out += text.slice(cursor);
-      break;
-    }
+    if (nlIdx < 0) break;
     const closeIdx = text.indexOf(fence, nlIdx + 1);
-    if (closeIdx < 0) {
-      out += text.slice(cursor);
-      break;
-    }
+    if (closeIdx < 0) break;
     out += text.slice(cursor, start);
     cursor = closeIdx + fence.length;
   }
-  return out;
+  return out + text.slice(cursor);
 }
 
 /** Remove HTML comments from markdown text before section/header parsing. */

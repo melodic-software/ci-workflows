@@ -218,5 +218,3 @@ export interface StageHandler {
   readonly requiredEffect: AllowedEffect;
   execute(ctx: StageContext): Promise<Result<StageReport>>;
 }
-
-export type * from "./pr-types.ts";

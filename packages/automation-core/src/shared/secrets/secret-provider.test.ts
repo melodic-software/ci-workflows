@@ -132,6 +132,23 @@ test("resolveSecretCredential supports vault-exec and custom-command without she
   );
 });
 
+test("command providers pass only the defined environment values", async () => {
+  let seenEnv: Readonly<Record<string, string>> = {};
+  await resolveSecretCredential({
+    provider: "custom-command",
+    authMode: "metered-api-key",
+    envVar: "API_KEY",
+    secretName: "API_KEY",
+    env: { KEPT: "yes", DROPPED: undefined },
+    command: ["print-secret"],
+    executor: async (_binary, _args, options) => {
+      seenEnv = options.env;
+      return { stdout: "secret-value", stderr: "" };
+    },
+  });
+  assert.deepEqual(seenEnv, { KEPT: "yes" });
+});
+
 test("resolveSecretCredential exchanges OIDC token with broker endpoint and rejects insecure non-local HTTP", async () => {
   await assert.rejects(
     () =>

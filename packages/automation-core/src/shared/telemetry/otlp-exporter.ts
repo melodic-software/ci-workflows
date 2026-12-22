@@ -3,7 +3,7 @@
  */
 
 import { lookup as dnsLookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
 const BLOCKED_METADATA_HOSTS: ReadonlySet<string> = new Set([
@@ -13,6 +13,40 @@ const BLOCKED_METADATA_HOSTS: ReadonlySet<string> = new Set([
   "metadata",
   "fd00:ec2::254",
 ]);
+
+function buildBlockList(
+  family: "ipv4" | "ipv6",
+  subnets: readonly (readonly [network: string, prefix: number])[],
+): BlockList {
+  const list = new BlockList();
+  for (const [network, prefix] of subnets) {
+    list.addSubnet(network, prefix, family);
+  }
+  return list;
+}
+
+const BLOCKED_IPV4 = buildBlockList("ipv4", [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["224.0.0.0", 3],
+]);
+const BLOCKED_IPV6 = buildBlockList("ipv6", [
+  ["::", 96],
+  ["::ffff:0:0", 96],
+  ["64:ff9b::", 47],
+  ["100::", 64],
+  ["fc00::", 7],
+  ["fe80::", 10],
+  ["ff00::", 8],
+]);
+const LOOPBACK_IPV6 = buildBlockList("ipv6", [["::1", 128]]);
 
 export class OtlpEndpointError extends Error {
   readonly code: string;
@@ -71,146 +105,6 @@ function isExplicitLocalLoopbackHost(bareHost: string): boolean {
   );
 }
 
-function parseIpv4Octets(
-  address: string,
-): readonly [number, number, number, number] | null {
-  const parts = address.split(".");
-  if (parts.length !== 4) {
-    return null;
-  }
-  const octets: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/u.test(part)) {
-      return null;
-    }
-    const value = Number(part);
-    if (!Number.isInteger(value) || value < 0 || value > 255) {
-      return null;
-    }
-    octets.push(value);
-  }
-  return [octets[0] ?? 0, octets[1] ?? 0, octets[2] ?? 0, octets[3] ?? 0];
-}
-
-function parseIpv6Hextets(address: string): readonly number[] | null {
-  const withoutZone = address.split("%")[0] ?? "";
-  const doubleColonParts = withoutZone.split("::");
-  if (doubleColonParts.length > 2) {
-    return null;
-  }
-  const parseSide = (side: string): number[] | null => {
-    if (side === "") {
-      return [];
-    }
-    const rawGroups = side.split(":");
-    const groups: number[] = [];
-    for (let index = 0; index < rawGroups.length; index += 1) {
-      const group = rawGroups[index] ?? "";
-      if (group.includes(".")) {
-        if (index !== rawGroups.length - 1) {
-          return null;
-        }
-        const octets = parseIpv4Octets(group);
-        if (octets === null) {
-          return null;
-        }
-        groups.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
-      } else {
-        if (!/^[0-9a-f]{1,4}$/iu.test(group)) {
-          return null;
-        }
-        groups.push(Number.parseInt(group, 16));
-      }
-    }
-    return groups;
-  };
-
-  const head = parseSide(doubleColonParts[0] ?? "");
-  if (head === null) {
-    return null;
-  }
-  if (doubleColonParts.length === 1) {
-    return head.length === 8 ? head : null;
-  }
-  const tail = parseSide(doubleColonParts[1] ?? "");
-  if (tail === null || head.length + tail.length >= 8) {
-    return null;
-  }
-  const missingZeros = 8 - head.length - tail.length;
-  return [...head, ...Array.from({ length: missingZeros }, () => 0), ...tail];
-}
-
-function isBlockedIpv4(
-  octets: readonly [number, number, number, number],
-  allowExplicitLoopback: boolean,
-): boolean {
-  const [a, b, c, d] = octets;
-  if (allowExplicitLoopback && a === 127 && b === 0 && c === 0 && d === 1) {
-    return false;
-  }
-  if (a === 0 || a === 10 || a === 127) {
-    return true;
-  }
-  if (a === 100 && b >= 64 && b <= 127) {
-    return true;
-  }
-  if (a === 169 && b === 254) {
-    return true;
-  }
-  if (a === 172 && b >= 16 && b <= 31) {
-    return true;
-  }
-  if (a === 192 && b === 0 && c === 0) {
-    return true;
-  }
-  if (a === 192 && b === 168) {
-    return true;
-  }
-  if (a === 198 && (b === 18 || b === 19)) {
-    return true;
-  }
-  return a >= 224;
-}
-
-function isBlockedIpv6(
-  hextets: readonly number[],
-  allowExplicitLoopback: boolean,
-): boolean {
-  const h0 = hextets[0] ?? 0;
-  const h1 = hextets[1] ?? 0;
-  const h2 = hextets[2] ?? 0;
-  const h3 = hextets[3] ?? 0;
-  const h4 = hextets[4] ?? 0;
-  const h5 = hextets[5] ?? 0;
-  const h6 = hextets[6] ?? 0;
-  const h7 = hextets[7] ?? 0;
-
-  const isAllZeroPrefix =
-    h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0;
-  if (isAllZeroPrefix && h5 === 0 && h6 === 0 && h7 === 0) {
-    return true;
-  }
-  if (isAllZeroPrefix && h5 === 0 && h6 === 0 && h7 === 1) {
-    return !allowExplicitLoopback;
-  }
-  if (isAllZeroPrefix && (h5 === 0xffff || h5 === 0)) {
-    return true;
-  }
-  if (h0 === 0x0064 && h1 === 0xff9b && (h2 === 0 || h2 === 1)) {
-    return true;
-  }
-  if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) {
-    return true;
-  }
-  if ((h0 & 0xfe00) === 0xfc00) {
-    return true;
-  }
-  if ((h0 & 0xffc0) === 0xfe80) {
-    return true;
-  }
-  return (h0 & 0xff00) === 0xff00;
-}
-
 function isBlockedIpAddress(
   rawIp: string,
   allowExplicitLoopback: boolean,
@@ -218,16 +112,17 @@ function isBlockedIpAddress(
   const bare = normalizeHost(rawIp);
   const ipVersion = isIP(bare);
   if (ipVersion === 4) {
-    const octets = parseIpv4Octets(bare);
-    return octets === null
-      ? true
-      : isBlockedIpv4(octets, allowExplicitLoopback);
+    return (
+      !(allowExplicitLoopback && bare === "127.0.0.1") &&
+      BLOCKED_IPV4.check(bare, "ipv4")
+    );
   }
   if (ipVersion === 6) {
-    const hextets = parseIpv6Hextets(bare);
-    return hextets === null
-      ? true
-      : isBlockedIpv6(hextets, allowExplicitLoopback);
+    const address = bare.replace(/%.*$/u, "");
+    return (
+      !(allowExplicitLoopback && LOOPBACK_IPV6.check(address, "ipv6")) &&
+      BLOCKED_IPV6.check(address, "ipv6")
+    );
   }
   return true;
 }
