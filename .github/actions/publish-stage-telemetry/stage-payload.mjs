@@ -21,61 +21,9 @@ import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
  * @param {string | undefined} raw
  * @returns {number | null}
  */
-const MAX_HARNESS_PROBLEMS = 10;
-const MAX_HARNESS_PROBLEM_CHARS = 300;
 const HEX_SHA_RE = /^[0-9a-f]{7,64}$/iu;
 const SENSITIVE_MODEL_TOKEN_RE =
   /\b(?:gh[pousr]_[A-Za-z0-9_]{8,}|github_pat_[A-Za-z0-9_]{12,}|sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|Bearer\s+[A-Za-z0-9._-]{8,})\b/gu;
-
-function sanitizeHarnessProblemsList(rawList) {
-  if (!Array.isArray(rawList)) return [];
-  const seen = new Set();
-  const problems = [];
-  for (const item of rawList) {
-    if (typeof item !== "string") continue;
-    const cleaned = item
-      .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-      .replace(SENSITIVE_MODEL_TOKEN_RE, "[REDACTED]")
-      .replace(/\s+/gu, " ")
-      .trim()
-      .slice(0, MAX_HARNESS_PROBLEM_CHARS);
-    if (cleaned !== "" && !seen.has(cleaned)) {
-      seen.add(cleaned);
-      problems.push(cleaned);
-      if (problems.length >= MAX_HARNESS_PROBLEMS) break;
-    }
-  }
-  return problems;
-}
-
-function readHarnessProblemsFromRunResult(env) {
-  const filePath = String(
-    env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "",
-  ).trim();
-  if (filePath === "") return [];
-  try {
-    const parsed = JSON.parse(readFileSync(filePath, "utf8"));
-    return sanitizeHarnessProblemsList(
-      Array.isArray(parsed?.harnessProblems)
-        ? parsed.harnessProblems
-        : parsed?.harness_problems,
-    );
-  } catch {
-    return [];
-  }
-}
-
-function resolveHarnessProblemsList(env) {
-  const rawJson = String(env.HARNESS_PROBLEMS_JSON || "").trim();
-  if (rawJson !== "") {
-    try {
-      const parsed = JSON.parse(rawJson);
-      const list = sanitizeHarnessProblemsList(parsed);
-      if (list.length > 0) return list;
-    } catch {}
-  }
-  return readHarnessProblemsFromRunResult(env);
-}
 
 /**
  * Read validated `judgeProvenance` from `run-result.v1.json` when present.
@@ -222,11 +170,6 @@ const TELEMETRY_OPTION_SPECS = [
   { key: "cost-usd", envVar: "COST_USD", defaultValue: "" },
   { key: "verify-hold", envVar: "VERIFY_HOLD", defaultValue: "" },
   { key: "harness-problems", envVar: "HARNESS_PROBLEMS", defaultValue: "" },
-  {
-    key: "harness-problems-json",
-    envVar: "HARNESS_PROBLEMS_JSON",
-    defaultValue: "",
-  },
   { key: "artifact-name", envVar: "ARTIFACT_NAME", defaultValue: "" },
   { key: "file-stem", envVar: "FILE_STEM", defaultValue: "" },
   { key: "include-rollup", envVar: "INCLUDE_ROLLUP", defaultValue: "false" },
@@ -292,7 +235,6 @@ export function buildTelemetryPayload(rawEnv) {
   const cacheCreationTokens = parseNonNegInt(env.CACHE_CREATION_TOKENS);
   const costUsd = parseNonNegNumber(env.COST_USD);
   const harnessProblemsCount = parseNonNegInt(env.HARNESS_PROBLEMS);
-  const harnessProblemsList = resolveHarnessProblemsList(env);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
     rawResult === "success" ||
@@ -399,15 +341,8 @@ export function buildTelemetryPayload(rawEnv) {
   if (costUsd !== null) {
     payload.costUsd = costUsd;
   }
-  const effectiveHarnessProblemsCount =
-    harnessProblemsCount !== null || harnessProblemsList.length > 0
-      ? Math.max(harnessProblemsCount ?? 0, harnessProblemsList.length)
-      : null;
-  if (effectiveHarnessProblemsCount !== null) {
-    payload.harnessProblemsCount = effectiveHarnessProblemsCount;
-  }
-  if (harnessProblemsList.length > 0) {
-    payload.harnessProblems = harnessProblemsList;
+  if (harnessProblemsCount !== null) {
+    payload.harnessProblemsCount = harnessProblemsCount;
   }
   if (
     env.ENTITY_KIND === "pr" ||

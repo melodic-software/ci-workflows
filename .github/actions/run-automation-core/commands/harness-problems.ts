@@ -54,14 +54,6 @@ export function readHarnessProblems(
   return problems;
 }
 
-export function sanitizeTelemetryHarnessProblems(
-  raw: unknown,
-): readonly string[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
-  const problems = readHarnessProblems({ harnessProblems: raw });
-  return problems.length > 0 ? problems : undefined;
-}
-
 function readSupplementaryRunResultProblems(
   primaryFile: string,
 ): readonly string[] {
@@ -121,7 +113,6 @@ function handleReportHarnessProblems(
     outputs: {
       "result-json": JSON.stringify({ harnessProblems: problems }),
       "harness-problems": String(problems.length),
-      "harness-problems-json": JSON.stringify(problems),
     },
     summaryMarkdown: problems.length === 0 ? "" : summaryLines.join("\n"),
   };

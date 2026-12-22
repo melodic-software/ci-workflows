@@ -6,7 +6,6 @@ import test, { type TestContext } from "node:test";
 
 import { DEFAULT_STAGE_ROUTING as CORE_STAGE_ROUTING } from "#automation-core/config";
 import { executeCommandAsync } from "./cli.ts";
-import { computePartitionMaxTurns } from "./commands/pr-diff.ts";
 import {
   loadWorkspaceConfig,
   DEFAULT_STAGE_ROUTING as SHARED_STAGE_ROUTING,
@@ -51,13 +50,13 @@ function writeTurnCaps(
   );
 }
 
-for (const [files, partitions, expectScaled] of [
-  [1, 1, false],
-  [30, 1, true],
-  [400, 12, true],
-  [900, 12, true],
+for (const [files, partitions] of [
+  [1, 1],
+  [30, 1],
+  [400, 12],
+  [900, 12],
 ] as const) {
-  test(`partition-pr-diff scales max_turns only for large partitions (${files} files)`, async () => {
+  test(`partition-pr-diff puts no turn cap in the shared matrix for ${files} files`, async () => {
     const tmp = makeTempDir("automation-turn-caps-");
     try {
       writeTurnCaps(tmp, {});
@@ -87,49 +86,21 @@ for (const [files, partitions, expectScaled] of [
         },
       });
       const { partition } = JSON.parse(outputs["partition-matrix"] ?? "") as {
-        readonly partition: readonly Record<string, unknown>[];
+        readonly partition: readonly object[];
       };
       assert.equal(partition.length, partitions);
       for (const entry of partition) {
-        if (expectScaled) {
-          assert.ok(
-            typeof entry.max_turns === "string" &&
-              Number(entry.max_turns) > 40 &&
-              Number(entry.max_turns) <= 80,
-            JSON.stringify(entry),
-          );
-        } else {
-          assert.deepEqual(Object.keys(entry), [
-            "id",
-            "partition_id",
-            "artifact",
-          ]);
-        }
+        assert.deepEqual(Object.keys(entry), [
+          "id",
+          "partition_id",
+          "artifact",
+        ]);
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 }
-
-test("computePartitionMaxTurns scales proportionally to fileCount and byteLength without lowering stageFloor", () => {
-  assert.equal(
-    computePartitionMaxTurns({ fileCount: 3, byteLength: 5_000 }, 40),
-    undefined,
-  );
-  assert.equal(
-    computePartitionMaxTurns({ fileCount: 15, byteLength: 10_000 }, 40),
-    "45",
-  );
-  assert.equal(
-    computePartitionMaxTurns({ fileCount: 25, byteLength: 150_000 }, 40),
-    "80",
-  );
-  assert.equal(
-    computePartitionMaxTurns({ fileCount: 20, byteLength: 0 }, 60),
-    undefined,
-  );
-});
 
 for (const [name, caps, code, security] of [
   ["no caps", {}, "35", "40"],

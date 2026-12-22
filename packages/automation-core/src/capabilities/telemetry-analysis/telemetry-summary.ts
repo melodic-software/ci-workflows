@@ -55,58 +55,6 @@ function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   };
 }
 
-const MAX_STAGE_HARNESS_PROBLEMS = 10;
-const MAX_STAGE_HARNESS_PROBLEM_CHARS = 300;
-
-function sanitizeSummaryProblem(raw: string): string {
-  return raw
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .slice(0, MAX_STAGE_HARNESS_PROBLEM_CHARS);
-}
-
-function extractSampleHarnessProblems(sample: TelemetrySampleExtended): {
-  readonly count: number;
-  readonly list: readonly string[];
-} {
-  const list = Array.isArray(sample.harnessProblems)
-    ? sample.harnessProblems
-        .filter((item): item is string => typeof item === "string")
-        .map(sanitizeSummaryProblem)
-        .filter((item) => item !== "")
-    : [];
-  const rawCount =
-    typeof sample.harnessProblemsCount === "number" &&
-    Number.isFinite(sample.harnessProblemsCount) &&
-    sample.harnessProblemsCount >= 0
-      ? Math.trunc(sample.harnessProblemsCount)
-      : 0;
-  return { count: Math.max(rawCount, list.length), list };
-}
-
-function collectStageHarnessProblems(
-  entries: readonly TelemetrySampleExtended[],
-): {
-  readonly total: number;
-  readonly unique: readonly string[];
-} {
-  let total = 0;
-  const unique: string[] = [];
-  const seen = new Set<string>();
-  for (const sample of entries) {
-    const { count, list } = extractSampleHarnessProblems(sample);
-    total += count;
-    for (const problem of list) {
-      if (!seen.has(problem) && unique.length < MAX_STAGE_HARNESS_PROBLEMS) {
-        seen.add(problem);
-        unique.push(problem);
-      }
-    }
-  }
-  return { total, unique };
-}
-
 function summarizeStageSamples(
   stageId: string,
   entries: readonly TelemetrySampleExtended[],
@@ -123,7 +71,6 @@ function summarizeStageSamples(
     if (stops.maxTurns) maxTurnsStops += 1;
     if (stops.timeout) timeoutStops += 1;
   }
-  const problems = collectStageHarnessProblems(entries);
   const executed = rollup.runsTotal - rollup.skipCount;
   const failureRate =
     executed <= 0 ? 0 : Number((rollup.failCount / executed).toFixed(4));
@@ -144,8 +91,6 @@ function summarizeStageSamples(
     authStops,
     maxTurnsStops,
     timeoutStops,
-    harnessProblemsTotal: problems.total,
-    ...(problems.unique.length > 0 ? { harnessProblems: problems.unique } : {}),
   };
 }
 
@@ -202,19 +147,6 @@ function buildSingleStageRemediations(
       observedValue: stage.maxTurnsStops,
       thresholdValue: 2,
       summary: `Stage ${stage.stageId} hit max-turns ${stage.maxTurnsStops} time(s); audit whether maxTurns is undersized for the task/model or whether partition chunking is needed.`,
-    });
-  }
-  const stageHarnessProblems = stage.harnessProblemsTotal ?? 0;
-  if (stageHarnessProblems >= 2) {
-    items.push({
-      id: `rem-harness-problems-${stage.stageId}`,
-      stageId: stage.stageId,
-      remediationKind: "harness-fix",
-      severity: stageHarnessProblems >= 5 ? "high" : "medium",
-      triggerMetric: "harnessProblemsTotal",
-      observedValue: stageHarnessProblems,
-      thresholdValue: 2,
-      summary: `Stage ${stage.stageId} reported ${stageHarnessProblems} harness problem(s); audit runner tools, credentials, and staged context.`,
     });
   }
   if (stage.runsTotal >= 3 && stage.failureRate >= 0.25) {
@@ -295,10 +227,6 @@ export function buildTelemetrySummaryV1(
   const stages = computePerStageKpis(input.samples);
   const quotaEventsTotal = stages.reduce((acc, s) => acc + s.quotaStops, 0);
   const rateLimitStopsTotal = quotaEventsTotal;
-  const harnessProblemsTotal = stages.reduce(
-    (acc, s) => acc + (s.harnessProblemsTotal ?? 0),
-    0,
-  );
   const totalInputTokens = baseRollup.totalInputTokens;
   const totalCacheReadTokens = baseRollup.totalCacheReadTokens;
   const denomTokens = totalInputTokens + totalCacheReadTokens;
@@ -346,7 +274,6 @@ export function buildTelemetrySummaryV1(
       cacheHitRatio,
       quotaEventsTotal,
       rateLimitStopsTotal,
-      harnessProblemsTotal,
     },
     dora,
     rework: baseRollup.rework,
