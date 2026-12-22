@@ -3,16 +3,15 @@
 The lane-outcome record is the public contract for how a Claude lane reports
 the outcome of one credential attempt, and the one lane record for every lane,
 the claude-code-plugins hub lanes included. ci-workflows owns it. Readers outside
-this repository, such as claude-code-plugins' pr-unblock `limit-stop.mjs` and
-babysit merge gate, build to this page and to the JSON Schema
+this repository, such as claude-code-plugins' babysit merge gate, build to
+this page and to the JSON Schema
 [`schemas/lane-outcome.v1.schema.json`](../schemas/lane-outcome.v1.schema.json).
 
 Every lane workflow emits one record per credential attempt. Each handoff
 adds one: the attempt that handed off writes its record with
-`handoff: true`, and the next attempt writes its own. An attempt's record is
-written only when its credential is named; otherwise that attempt writes its
-sentence and a warning. Which leg hands off to which, and on what stop, is
-owned by the `run-claude-cli` and `select-model-credential` actions
+`handoff: true`, and the next attempt writes its own. Which leg
+hands off to which, and on what stop, is owned by the `run-claude-cli` and
+`select-model-credential` actions
 ([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). There are two
 emitters, and a job uses one per attempt:
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml),
@@ -72,16 +71,14 @@ a warning.
 A record is at most 1,024 characters. The runner cuts a workflow-command
 annotation message at 4,096 characters
 ([actions/runner `ExecutionContext.cs`](https://github.com/actions/runner/blob/main/src/Runner.Worker/ExecutionContext.cs)).
-The record comes before the free text, and the sentence before it is short,
-so the cut does not reach the record. The record's `models` list names at
-most 8 models; the run's other models are left out. An emitter whose record
+The sentence before the record is short, so the cut does not reach the record.
+The record's `models` list names at most 8 models; the run's other models are left out. An emitter whose record
 would pass 1,024 characters drops `models`, then `usage`, then `windows`,
 then `githubCalls`, until it fits.
 
 ## Examples
 
-A key leg that hit a credit stop and handed off to the subscription leg. A
-key leg that hands off writes its own record with `handoff: true`:
+A key leg that hit a credit stop and handed off to the subscription leg:
 
 ```json
 {
@@ -123,6 +120,8 @@ AI review skipped: usage limit reached; re-run after it resets (Claude review ex
 Each field's pattern and numeric limit is in the
 [schema](../schemas/lane-outcome.v1.schema.json); this table names the fields,
 their closed values and where `report-lane-outcome` takes them from.
+`outcome`, `execution-file`, `lane-id` and `credential` are action inputs; every
+other input named in the table is a key of the action's `options-json` input.
 
 | Field | Required | Type and values | Source in `report-lane-outcome` |
 |---|---|---|---|
@@ -219,9 +218,9 @@ pipeline's trace, so any
 span or event the CLI exports for the leg joins the run attempt's trace. The
 parent id is the leg's own, the first 16 hex digits of SHA-256 over
 `run-claude-cli:<traceId>:<github.job>:<lane>:<credential.secret>` with
-run-claude-cli's `lane` input, and is not the record's `spanId`. With no valid
+run-claude-cli's `lane` option, and is not the record's `spanId`. With no valid
 `traceId` the leg gets no `TRACEPARENT`; an inherited one is always replaced.
-The action exports telemetry only when its `otel-receiver` input is `true`.
+The action exports telemetry only when its `otel-receiver` option is `true`.
 
 `githubCalls` counts the job's own GitHub API requests made before the
 report step, from the readings
@@ -252,9 +251,8 @@ each is read in camelCase (`rateLimitType`, `resetsAt`) or snake_case
 
 ## Limit classes
 
-`rate-limit` (a subscription usage limit) and `credit-stop` (an API key's
-organization out of credit or at a spend limit) are the limit classes. A
-reader that warns about limit stops counts both.
+`rate-limit` and `credit-stop` are the limit classes. A reader that warns about
+limit stops counts both.
 
 ## Emitter rule
 
@@ -270,9 +268,11 @@ writes nothing, and no warning. It takes `lane` from `capability`, else
 `lane`, else `stage`; the record `outcome` from `task-result` by the
 [Outcome](#outcome) table; `class` from `failure-class`, or `other` for a
 non-success with none; `handoff`, `fallback.reason`, `turns`, `maxTurns`,
-`durationMs`, `costUsd` and `models` from the inputs of those names; `usage`
-from its token inputs; and the [run context](#run-context) from the job and
+`durationMs`, `costUsd` and `models` from the matching options; `usage`
+from its token options; and the [run context](#run-context) from the job and
 `parent-traceparent`. It writes no `resets`, `error` or `windows`.
+Of these sources, `stage` and `task-result` are action inputs; the others the
+caller passes are keys of the action's `options-json` input.
 
 `report-lane-outcome` reads the CLI's messages from `execution-file`, a JSON
 array, or from the job's `LANE_MESSAGES_FILE`, the CLI's stream-json stdout,
@@ -305,8 +305,7 @@ record to its run attempt by `runId` and `runAttempt`. Records written before th
 still validate: the classifier and every `known-failure-class` its callers
 pass produce only enum values, and the emitter wrote a record only for a
 secret name that maps to a kind, which is what `credential.secret` now
-admits. A reader still ignores a class it does not know, since a later v1 may
-add one.
+admits.
 
 ## Retiring the other failure-class spellings
 
@@ -319,8 +318,5 @@ They are retired over a deprecation window, one row at a time.
 | `class=<token>` and the other legacy `key=value` tokens | the sentence before the record | retired: `report-lane-outcome` no longer writes them; readers read the record |
 | `failure-class` output, `failure_class` step output | `report-lane-outcome` | kept as the action's interface; readers of annotations read `class` |
 | `failure-class=` | hub annotation and log text | readers move to `class` |
-| hub `CLASSES` and `lane=... activity=... class=` summary line | claude-code-plugins `.github/actions/report-check-run/lane-record.mjs` | retired: the hub lanes carry this record |
-| `known-failure-class` mapped from `credit-stop` to `rate-limit` | hub lane workflows | done: hub lanes pass `credit-stop` through |
-| `outcome=` | the hub work-resolve-issue lane | replaced by this record |
 
 The window closes when no reader in the org reads a retired spelling.
