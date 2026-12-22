@@ -40,6 +40,15 @@ jobs:
     steps:
       - uses: actions/setup-node@v7
 YAML
+cat >"$target/.github/workflows/synced.yml" <<'YAML'
+on: push
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: melodic-software/ci-workflows/.github/actions/install-lychee@main
+YAML
 cat >"$target/.github/actions/check/action.yml" <<'YAML'
 name: Check
 description: A composite whose dependency the calling workflow locks.
@@ -118,6 +127,7 @@ advance() {
     RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
     RELOCK_SHA256_ARM64="$(yq '.runs.steps[0].env.RELOCK_SHA256_ARM64' "$script_dir/action.yml")" \
     RELOCK_OFFICIAL_POLICY="$tmp/policy.json" \
+    RELOCK_MANAGED_WORKFLOWS="${1:-}" \
     RUNNER_TEMP="$tmp" GITHUB_PATH="$tmp/path" GITHUB_OUTPUT="$tmp/output" \
     RUNNER_OS="${RUNNER_OS:-Linux}" RUNNER_ARCH="${RUNNER_ARCH:-X64}" \
     bash "$script_dir/relock.sh"
@@ -126,23 +136,52 @@ expect_output() {
   diff <(printf '%s\n' "$@") "$tmp/output" || fail "unexpected outputs"
 }
 
-! advance 2>"$tmp/errors" || fail "an official action no push run dates must fail the step"
+locked_ci_workflows() {
+  yq '.dependencies["melodic-software/ci-workflows@main"].commit | sub("^sha1-", "")' "$lock"
+}
+expect_synced_workflow_added_to() {
+  local commit nested
+  commit="$(locked_ci_workflows)"
+  nested="$(gh api -H 'Accept: application/vnd.github.raw' \
+    "repos/melodic-software/ci-workflows/contents/.github/actions/install-lychee/action.yml?ref=$commit" |
+    sed -nE 's|^ *uses: (actions/cache)/restore@([0-9a-f]{40}).*|\1@\2|p')"
+  [[ -n "$nested" ]] || fail "install-lychee must use a pinned actions/cache/restore at $commit"
+  diff <(printf 'actions/checkout@v7\nmelodic-software/ci-workflows@main\n%s\nsha1-%s\n' "$nested" "${nested#*@}") \
+    <(nested="$nested" yq '.workflows[".github/workflows/synced.yml"][],
+      .dependencies["melodic-software/ci-workflows@main"].uses[],
+      .dependencies[strenv(nested)].commit' "$lock") ||
+    fail "the synced workflow and what its action uses were not registered"
+  diff <(yq . "$1") <(nested="$nested" yq 'del(.workflows[".github/workflows/synced.yml"],
+      .dependencies["melodic-software/ci-workflows@main"].uses,
+      .dependencies[strenv(nested)])' "$lock") ||
+    fail "more changed than the advanced commits and the synced workflow"
+}
+synced=.github/workflows/synced.yml
+
+! advance "$synced" 2>"$tmp/errors" || fail "an official action no push run dates must fail the step"
 grep -q "^::error::An official action stays as committed" "$tmp/errors" ||
   fail "the official action no push run dates was not reported"
 expect_output changed=true ci-workflows-advanced=true official-advanced=true
-! grep -q "$old_ci_workflows" "$lock" || fail "melodic-software/ci-workflows@main did not advance"
-new_ci_workflows="$(sed -n "/^    'melodic-software\/ci-workflows@main':/,/commit:/s/.*sha1-\(.*\)'/\1/p" "$lock")"
-diff <(sed -e "s/$old_ci_workflows/$new_ci_workflows/" -e "s/$old_checkout/$live_checkout/" "$tmp/before") "$lock" ||
-  fail "advance changed more than the ci-workflows and actions/checkout commits"
+new_ci_workflows="$(locked_ci_workflows)"
+[[ "$new_ci_workflows" != "$old_ci_workflows" ]] || fail "melodic-software/ci-workflows@main did not advance"
+sed -e "s/$old_ci_workflows/$new_ci_workflows/" -e "s/$old_checkout/$live_checkout/" "$tmp/before" >"$tmp/current"
+expect_synced_workflow_added_to "$tmp/current"
 echo "ci-workflows advanced to $new_ci_workflows and actions/checkout@v7 to $live_checkout; actions/cache@v4 stayed at $old_cache, as no push run dates $live_cache, and dependabot/fetch-metadata@v2 at $old_fetch_metadata"
 
+cp -- "$tmp/current" "$lock"
+! advance "$synced" 2>"$tmp/errors" || fail "an official action no push run dates must fail the step"
+grep -qx changed=true "$tmp/output" || fail "the synced workflow was not added to a current lock"
+sed "s/$new_ci_workflows/$(locked_ci_workflows)/" "$tmp/current" >"$tmp/still-current"
+expect_synced_workflow_added_to "$tmp/still-current"
+echo "the synced workflow was also added to a lock already at $new_ci_workflows"
+
 other_branch="$(moved_tag actions/checkout v6.1.0 "$live_checkout")"
-sed -e "s/$live_checkout/$other_branch/" -e "s/$new_ci_workflows/$old_ci_workflows/" "$lock" >"$tmp/off-tag"
+sed "s/$old_checkout/$other_branch/" "$tmp/before" >"$tmp/off-tag"
 cp -- "$tmp/off-tag" "$lock"
 ! advance 2>"$tmp/errors" || fail "a locked commit off its tag must fail the step"
 grep -q "^::error::An official action's locked commit is not what its tag names" "$tmp/errors" ||
   fail "the locked commit off its tag was not reported"
 expect_output changed=true ci-workflows-advanced=true
-diff <(sed "s/$old_ci_workflows/$new_ci_workflows/" "$tmp/off-tag") "$lock" ||
+diff <(sed "s/$old_ci_workflows/$(locked_ci_workflows)/" "$tmp/off-tag") "$lock" ||
   fail "only ci-workflows may move while actions/checkout's locked commit is off its tag"
 echo "actions/checkout@v7 stayed at $other_branch, outside the tag's history, while ci-workflows advanced"

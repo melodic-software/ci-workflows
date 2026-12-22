@@ -27,7 +27,7 @@ inputs:
     description: >-
       Newline-separated list of sync-managed .github/workflows/*.yml paths for
       the target repository. Any path not yet listed in actions.lock is added
-      before advancing entries.
+      once the entries of `repository` have moved.
     required: false
     default: ''
   version:

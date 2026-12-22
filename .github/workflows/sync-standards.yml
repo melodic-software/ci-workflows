@@ -351,5 +351,7 @@ jobs:
       - name: Fail when the lock could not be advanced
         if: steps.advance-lock.outcome == 'failure'
         run: |
-          echo "::error::At least one entry of this target's lock, melodic-software/ci-workflows or an official action, was left as committed; see the step that advances it. This log is public, so the names stay out of it: run repin-actions-lock/relock.sh in the target with RELOCK_SHOW_DETAILS=true, RELOCK_LOCK_BIN set to the gh-actions-lock binary and RELOCK_OFFICIAL_POLICY set to the policy.json of components/dependabot-policy in standards. Its components synced as usual."
+          cat <<'MESSAGE'
+          ::error::This target's .github/workflows/actions.lock could not be brought up to date: an entry could not advance, or a newly synced workflow could not be added. The rest of the sync went on as usual. The log of the step that advances the lock says which. This log is public, so it names no entry. To see the cause, copy the components into a clone of the target and run repin-actions-lock/relock.sh there with RELOCK_SHOW_DETAILS=true, RELOCK_LOCK_BIN set to the gh-actions-lock binary, RELOCK_OFFICIAL_POLICY set to components/dependabot-policy/policy.json in standards, and RELOCK_MANAGED_WORKFLOWS set to the .github/workflows paths that distribution/sync-manifest.sh dest-paths in standards prints for the target. Fix that cause, then run the sync again. Editing actions.lock by hand, or merging the sync PR without the missing entries, is not a fix.
+          MESSAGE
           exit 1

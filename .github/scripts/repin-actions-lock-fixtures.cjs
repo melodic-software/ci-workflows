@@ -62,6 +62,7 @@ function simulateGhActionsLock() {
     driftOn,
     rewritten,
     incomplete = [],
+    nestedUses,
     log,
   } = JSON.parse(process.env.SIMULATION);
   const render = new Function(`return (${renderLock})`)();
@@ -85,12 +86,16 @@ function simulateGhActionsLock() {
   if (!args.some((arg) => arg.startsWith("--json"))) {
     console.log(scanned.join("\n"));
   }
-  const used = (file) =>
+  const usesIn = (file) =>
     [
       ...fs
         .readFileSync(file, "utf8")
-        .matchAll(/^\s*(?:- )?uses:\s+([^/\s]+\/[^/@\s]+)[^@\s]*@(\S+)/gmu),
-    ].map(([, repo, ref]) => `${repo}@${ref}`);
+        .matchAll(/^\s*(?:- )?uses:\s+(([^/\s]+\/[^/@\s]+)[^@\s]*)@(\S+)/gmu),
+    ].map(([, action, repo, ref]) => ({
+      key: `${repo}@${ref}`,
+      nested: nestedUses[action] ?? [],
+    }));
+  const used = (file) => usesIn(file).map(({ key }) => key);
   const reached = new Set(scanned.flatMap(used));
   for (const key of reached) {
     for (const use of dependencies[key]?.uses ?? []) reached.add(use);
@@ -140,14 +145,44 @@ function simulateGhActionsLock() {
     );
     process.exit(failed ? 1 : 0);
   }
-  const workflows = { ...lock.workflows };
-  for (const file of scanned) workflows[file] = [...new Set(used(file))].sort();
+  const pinnedKeys = new Set(Object.values(lock.workflows).flat());
+  const discovered = [];
+  for (const file of scanned) {
+    const pinnedByFile = lock.workflows[file] ?? [];
+    for (const { key, nested } of usesIn(file)) {
+      const recorded = dependencies[key]?.uses ?? [];
+      const unrecorded = nested.filter((use) => !recorded.includes(use));
+      if (!pinnedByFile.includes(key)) {
+        discovered.push([key, unrecorded]);
+        if (!pinnedKeys.has(key) || !dependencies[key]) continue;
+        if (dependencies[key].commit === upstream[key].commit) continue;
+        console.error(`conflicting planned target ${key}`);
+        process.exit(1);
+      }
+      if (dependencies[key] && unrecorded.length > 0) {
+        console.error(`incomplete-lockfile ${key}`);
+        process.exit(1);
+      }
+    }
+  }
+  const pinned = scanned.map((file) => [file, [...new Set(used(file))].sort()]);
+  const workflows = Object.fromEntries(
+    Object.entries({
+      ...lock.workflows,
+      ...Object.fromEntries(pinned),
+    }).sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
   const kept = {};
   const keep = (key) => {
     if (kept[key]) return;
     const live = args.includes("--relock") || key === driftOn;
-    kept[key] = live ? upstream[key] : (dependencies[key] ?? upstream[key]);
-    for (const use of kept[key].uses ?? []) keep(use);
+    const entry = live ? upstream[key] : (dependencies[key] ?? upstream[key]);
+    const found = discovered.flatMap(([user, uses]) =>
+      user === key ? uses : [],
+    );
+    const uses = [...new Set([...(entry.uses ?? []), ...found])];
+    kept[key] = { ...entry, uses };
+    for (const use of uses) keep(use);
   };
   for (const key of Object.values(workflows).flat()) keep(key);
   fs.writeFileSync(
@@ -357,6 +392,7 @@ function advance(
     policy,
     rewritten = {},
     incomplete = [],
+    nestedUses = {},
     releases = {},
     repositories = {},
     runs = {},
@@ -439,6 +475,12 @@ function advance(
           ...(Object.values(files).some((text) => text.includes(`uses: ${CI}`))
             ? { [`${CI_REPOSITORY}/`]: actionFile(upstream[CI]?.uses ?? []) }
             : {}),
+          ...Object.fromEntries(
+            Object.entries(nestedUses).map(([action, uses]) => [
+              action,
+              actionFile(uses),
+            ]),
+          ),
           ...actionFiles,
         },
         branches,
@@ -458,6 +500,7 @@ function advance(
         driftOn,
         rewritten,
         incomplete,
+        nestedUses,
         log,
       }),
       SIMULATION_PARSER: path.join(__dirname, "workflow-yaml.cjs"),
