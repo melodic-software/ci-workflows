@@ -19,19 +19,13 @@ import {
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { legPriority } from "./pr-verdict-artifacts.ts";
 import {
   collectJsonFiles,
   loadWorkspaceConfig,
   readOptionalPayload,
   writePrettyJsonFile,
 } from "./shared.ts";
-
-const LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
-  fallback: 3,
-  primary: 2,
-  subscription: 2,
-  "api-key": 1,
-});
 
 const STRUCTURED_PARTITION_FILE_RE =
   /^automation-structured-output-.+?-(p[^-]+)-(fallback|primary|subscription|api-key)-(\d+)\.json$/u;
@@ -52,7 +46,7 @@ function selectWinningPartitionFiles(files: readonly string[]): string[] {
     const partId = match[1] ?? "";
     const leg = match[2] ?? "api-key";
     const attempt = Number.parseInt(match[3] ?? "0", 10);
-    const prio = LEG_PRIORITY[leg] ?? 0;
+    const prio = legPriority(leg);
     const prev = byPartition.get(partId);
     if (
       prev === undefined ||

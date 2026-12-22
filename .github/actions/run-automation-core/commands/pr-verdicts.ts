@@ -2,8 +2,7 @@
  * PR merge-risk scoring, D6 overlap detection, verdict reduction, and comment subcommands.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
 import {
   CODEX_BOT_USER_ID,
@@ -20,15 +19,20 @@ import {
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
+import { nonBlankString } from "./payload.ts";
 import {
   listPartitions,
   loadPrVerdictArtifacts,
   readPartitionSummary,
   resolveSemanticClassifierOutcomeFromPayload,
 } from "./pr-verdict-artifacts.ts";
-import { renderVerdictCommentIfRequested } from "./pr-verdict-comment.ts";
+import {
+  renderVerdictCommentIfRequested,
+  verdictCommentMeta,
+} from "./pr-verdict-comment.ts";
 import {
   mergeCachedCodePartitions,
   readStagedIncrementalPlan,
@@ -44,7 +48,7 @@ import {
   toFailureClassMap,
   toStringArray,
 } from "./pr-verdict-normalize.ts";
-import { readPayload } from "./shared.ts";
+import { readPayload, writeRequestedOutputFile } from "./shared.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
 
@@ -137,33 +141,13 @@ function handleDetectOpenPrOverlap(
   };
 }
 
-/** The hidden line that `bump-versions` reads; a missing commit, verdict or count never reads as clean. */
-function verdictCommentMeta(
-  payload: Readonly<Record<string, unknown>>,
-  sha: string,
-  outcome: string,
-): Readonly<Record<string, string>> {
-  return {
-    sha: sha || "unknown",
-    outcome,
-    code: String(payload.codeVerdict || "unknown"),
-    code_findings: String(payload.codeFindingsCount ?? "unknown"),
-    code_provenance: String(payload.codeProvenance || "none"),
-    security: String(payload.securityVerdict || "unknown"),
-    security_findings: String(payload.securityFindingsCount ?? "unknown"),
-    security_provenance: String(payload.securityProvenance || "none"),
-  };
-}
-
 function handleRenderVerdictComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const outcome = String(payload.outcome ?? "info");
   const heading =
-    typeof payload.heading === "string" && payload.heading.trim() !== ""
-      ? payload.heading.trim()
-      : `PR Review Verdict (${outcome})`;
+    nonBlankString(payload.heading)?.trim() ?? `PR Review Verdict (${outcome})`;
   const sha =
     typeof (payload.sha ?? payload.headSha) === "string"
       ? String(payload.sha ?? payload.headSha)
@@ -194,13 +178,7 @@ function handleRenderVerdictComment(
       ? { detailsBody: payload.detailsBody }
       : {}),
   });
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
+  writeRequestedOutputFile(payload, body);
   return {
     outputs: {
       "result-json": JSON.stringify({ length: body.length }),
@@ -244,12 +222,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     typeof payload.expectedCodexBotId === "number" ||
     Boolean(payload.commentsFile) ||
     Array.isArray(payload.comments);
-  const rawCodex =
-    payload.codexFallback &&
-    typeof payload.codexFallback === "object" &&
-    !Array.isArray(payload.codexFallback)
-      ? (payload.codexFallback as Record<string, unknown>)
-      : {};
+  const rawCodex = asRecord(payload.codexFallback) ?? {};
   const codexFallback = hasCodexConfig
     ? {
         comments: Array.isArray(rawCodex.comments)
@@ -338,20 +311,16 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specResult: String(payload.specResult ?? "skipped"),
     specArtifactData: artifacts.specArtifactData,
     dependabotTier: String(payload.dependabotTier ?? "not-dependabot"),
-    ...(codexFallback ? { codexFallback } : {}),
+    codexFallback,
     ...(degradation ? { isSameRepo: degradation.isSameRepo, degradation } : {}),
-    ...(artifacts.judgeProvenanceByStage !== undefined
-      ? { judgeProvenanceByStage: artifacts.judgeProvenanceByStage }
-      : {}),
+    judgeProvenanceByStage: artifacts.judgeProvenanceByStage,
     ...(incrementalPlan?.codeCarriedForward
       ? { codeCarriedForward: incrementalPlan.codeCarriedForward }
       : {}),
     ...(incrementalPlan?.securityCarriedForward
       ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
       : {}),
-    ...(semanticClassifierOutcome !== undefined
-      ? { semanticClassifierOutcome }
-      : {}),
+    semanticClassifierOutcome,
   });
   writeReviewStateIfRequested({
     payload,

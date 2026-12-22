@@ -2,11 +2,11 @@
  * PR diff selection and partitioning subcommands for `run-automation-core`.
  */
 
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  type CombinedDiffFile,
   combineDiffNumstat,
   MAX_PARTITIONS,
   parseGitDiffNumstat,
@@ -14,61 +14,40 @@ import {
   partitionPrDiff,
   renderStageStepSummary,
   selectPathsForPatchFetch,
+  sha256Hex,
   splitUnifiedDiffByFile,
 } from "#automation-core";
+import type { FinalizedPartition } from "#automation-core/capabilities/diff-partitioning";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { writeTextFile } from "./payload.ts";
 import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
-import { loadWorkspaceConfig, readPayload } from "./shared.ts";
+import { loadPromotableWorkspaceConfig, readPayload } from "./shared.ts";
 
-interface DiffPartitionEntry {
-  readonly id: string;
-  readonly partitionId?: string | undefined;
-  readonly partitionMode?: string | undefined;
-  readonly diffFile: string;
-  readonly diffText: string;
-  readonly byteLength: number;
-  readonly fileCount: number;
-  readonly requiredFilesReviewed: readonly string[];
-  readonly manifest: unknown;
+function readTextIfPresent(file: unknown): string {
+  return file && existsSync(String(file))
+    ? readFileSync(String(file), "utf8")
+    : "";
 }
 
-interface PartitionPlanResult {
-  readonly tier: number;
-  readonly coverageMode: string;
-  readonly partitions: readonly DiffPartitionEntry[];
-  readonly riskInputFiles: readonly unknown[];
-  readonly dedupedSummary: unknown;
-  readonly summary: {
-    readonly reviewableFiles: number;
-    readonly totalFiles: number;
-    readonly totalReviewableBytes: number;
-  };
+function readMergedDiff(
+  payload: Readonly<Record<string, unknown>>,
+): readonly CombinedDiffFile[] {
+  return combineDiffNumstat(
+    parseGitDiffRaw(readTextIfPresent(payload.rawFile)),
+    parseGitDiffNumstat(readTextIfPresent(payload.numstatFile)),
+  );
 }
 
 function handleSelectDiffPaths(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const rawText =
-    payload.rawFile && existsSync(String(payload.rawFile))
-      ? readFileSync(String(payload.rawFile), "utf8")
-      : "";
-  const numstatText =
-    payload.numstatFile && existsSync(String(payload.numstatFile))
-      ? readFileSync(String(payload.numstatFile), "utf8")
-      : "";
-  const merged = combineDiffNumstat(
-    parseGitDiffRaw(rawText),
-    parseGitDiffNumstat(numstatText),
-  );
+  const merged = readMergedDiff(payload);
   const selection = selectPathsForPatchFetch(merged);
   if (payload.pathsOutputFile) {
-    const outPath = String(payload.pathsOutputFile);
-    mkdirSync(path.dirname(outPath), { recursive: true });
-    writeFileSync(
-      outPath,
+    writeTextFile(
+      String(payload.pathsOutputFile),
       selection.pathsToFetch.length > 0
         ? `${selection.pathsToFetch.join("\0")}\0`
         : "",
-      "utf8",
     );
   }
   return {
@@ -139,40 +118,24 @@ function resolveHasLinkedIssueCriteria(
 
 function computePartitionContentHash(
   coverageMode: string,
-  partition: DiffPartitionEntry,
+  partition: FinalizedPartition,
 ): string {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        coverage_mode: coverageMode,
-        partition_mode: partition.partitionMode ?? "full",
-        files: [...partition.requiredFilesReviewed].sort(),
-        diff_text: partition.diffText,
-      }),
-      "utf8",
-    )
-    .digest("hex");
+  return sha256Hex(
+    JSON.stringify({
+      coverage_mode: coverageMode,
+      partition_mode: partition.partitionMode,
+      files: [...partition.requiredFilesReviewed].sort(),
+      diff_text: partition.diffText,
+    }),
+  );
 }
 
 function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const rawText =
-    payload.rawFile && existsSync(String(payload.rawFile))
-      ? readFileSync(String(payload.rawFile), "utf8")
-      : "";
-  const numstatText =
-    payload.numstatFile && existsSync(String(payload.numstatFile))
-      ? readFileSync(String(payload.numstatFile), "utf8")
-      : "";
-  const patchText =
-    payload.patchFile && existsSync(String(payload.patchFile))
-      ? readFileSync(String(payload.patchFile), "utf8")
-      : "";
-  const merged = combineDiffNumstat(
-    parseGitDiffRaw(rawText),
-    parseGitDiffNumstat(numstatText),
+  const merged = readMergedDiff(payload);
+  const patchesByPath = splitUnifiedDiffByFile(
+    readTextIfPresent(payload.patchFile),
   );
-  const patchesByPath = splitUnifiedDiffByFile(patchText);
   const prNumber = Number(payload.prNumber ?? 0);
   const headSha = String(payload.headSha ?? "");
   const baseRef = String(payload.baseRef ?? "main");
@@ -189,11 +152,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     payload.partitionsArtifactName ?? `automation-pr-partitions-${prNumber}`,
   );
 
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
 
   const verifiedCopyMap = buildVerifiedBannerCopyMap({
     files: merged,
@@ -216,7 +175,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
       typeof payload.requireFullPatches === "boolean"
         ? payload.requireFullPatches
         : true,
-  }) as PartitionPlanResult;
+  });
 
   const prContextPayload = {
     kind: "review-pull-request",
@@ -235,10 +194,11 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     commits_truncated: commitsTruncated,
     linked_issues: linkedIssues,
   };
+  const prContextJson = JSON.stringify(prContextPayload, null, 2);
 
   const matrixPartitions = plan.partitions.map((p) => ({
     id: p.id,
-    partition_id: p.partitionId ?? `p${p.id}`,
+    partition_id: p.partitionId,
     artifact: plan.tier === 1 ? contextArtifactName : partitionsArtifactName,
   }));
 
@@ -252,7 +212,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     deduped_summary: plan.dedupedSummary,
     partitions: plan.partitions.map((p) => ({
       id: p.id,
-      partitionId: p.partitionId ?? `p${p.id}`,
+      partitionId: p.partitionId,
       partitionMode: p.partitionMode,
       diffFile: p.diffFile,
       byteLength: p.byteLength,
@@ -263,56 +223,35 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
   };
 
   if (payload.riskInputOutFile) {
-    const outPath = String(payload.riskInputOutFile);
-    mkdirSync(path.dirname(outPath), { recursive: true });
-    const stages = (
-      config as {
-        readonly stages?: Readonly<
-          Record<
-            string,
-            {
-              readonly skipPaths?: readonly string[];
-              readonly escalateOn?: readonly string[];
-            }
-          >
-        >;
-      }
-    ).stages;
-    const specSkipPaths =
-      stages?.["spec-verify"]?.skipPaths ?? stages?.specVerify?.skipPaths;
-    const mergeRiskEscalateOn = stages?.["merge-risk"]?.escalateOn;
+    const specSkipPaths = config.stages["spec-verify"]?.skipPaths;
+    const mergeRiskEscalateOn = config.stages["merge-risk"]?.escalateOn;
     const hasLinkedIssueCriteria = resolveHasLinkedIssueCriteria(
       payload,
       body,
       linkedIssues,
     );
-    writeFileSync(
-      outPath,
+    writeTextFile(
+      String(payload.riskInputOutFile),
       JSON.stringify({
         files: plan.riskInputFiles,
         commitsCount,
         filesTruncated: false,
         commitsTruncated,
-        ...(Array.isArray(specSkipPaths) && specSkipPaths.length > 0
+        ...(specSkipPaths && specSkipPaths.length > 0
           ? { skipPaths: specSkipPaths }
           : {}),
-        ...(Array.isArray(mergeRiskEscalateOn) && mergeRiskEscalateOn.length > 0
+        ...(mergeRiskEscalateOn && mergeRiskEscalateOn.length > 0
           ? { escalateOn: mergeRiskEscalateOn }
           : {}),
         hasLinkedIssueCriteria,
       }),
-      "utf8",
     );
   }
 
   if (payload.contextOutDir) {
     const ctxDir = String(payload.contextOutDir);
     mkdirSync(ctxDir, { recursive: true });
-    writeFileSync(
-      path.join(ctxDir, "pr-context.json"),
-      JSON.stringify(prContextPayload, null, 2),
-      "utf8",
-    );
+    writeFileSync(path.join(ctxDir, "pr-context.json"), prContextJson, "utf8");
     writeFileSync(
       path.join(ctxDir, "partition-summary.json"),
       JSON.stringify(partitionSummary, null, 2),
@@ -343,11 +282,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
         JSON.stringify(p.manifest, null, 2),
         "utf8",
       );
-      writeFileSync(
-        path.join(pDir, "pr-context.json"),
-        JSON.stringify(prContextPayload, null, 2),
-        "utf8",
-      );
+      writeFileSync(path.join(pDir, "pr-context.json"), prContextJson, "utf8");
     }
   }
 
@@ -355,7 +290,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     coverage_mode: plan.coverageMode,
     partitions: plan.partitions.map((p) => ({
       id: p.id,
-      partitionId: p.partitionId ?? `p${p.id}`,
+      partitionId: p.partitionId,
       requiredFilesReviewed: [],
     })),
   };

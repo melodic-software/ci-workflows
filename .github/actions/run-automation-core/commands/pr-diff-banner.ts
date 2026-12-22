@@ -98,6 +98,7 @@ export function buildVerifiedBannerCopyMap(params: {
     }
   }
   if (canonicalByPath.size === 0) return verified;
+  const canonicals = [...canonicalByPath.values()];
 
   const readBlob = createGitBlobReader(params.cwd);
   for (const copy of reviewable) {
@@ -105,6 +106,9 @@ export function buildVerifiedBannerCopyMap(params: {
       continue;
     }
     if (!params.patchesByPath.get(copy.filename)) continue;
+    if (!canonicals.some((canonical) => metadataMatches(canonical, copy))) {
+      continue;
+    }
     const isAdded = ZERO_GIT_OID_RE.test(copy.oldBlob);
     const isDeleted = ZERO_GIT_OID_RE.test(copy.newBlob);
     if (isAdded && isDeleted) continue;
@@ -124,10 +128,10 @@ export function buildVerifiedBannerCopyMap(params: {
     const canonicalDeleted = ZERO_GIT_OID_RE.test(canonical.newBlob);
     if (canonicalAdded !== isAdded || canonicalDeleted !== isDeleted) continue;
 
-    const copyOldText = isAdded ? "" : readBlob(copy.oldBlob);
-    const copyNewText = isDeleted ? "" : readBlob(copy.newBlob);
-    const canonicalOldText = isAdded ? "" : readBlob(canonical.oldBlob);
-    const canonicalNewText = isDeleted ? "" : readBlob(canonical.newBlob);
+    const copyOldText = readBlob(copy.oldBlob);
+    const copyNewText = readBlob(copy.newBlob);
+    const canonicalOldText = readBlob(canonical.oldBlob);
+    const canonicalNewText = readBlob(canonical.newBlob);
     if (
       copyOldText === null ||
       copyNewText === null ||

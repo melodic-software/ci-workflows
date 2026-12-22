@@ -20,7 +20,7 @@ import {
   readVerifiedCommitUpdates,
   type StandardsDependabotPolicy,
 } from "./dependabot-commit-metadata.ts";
-import { loadWorkspaceConfig, readPayload } from "./shared.ts";
+import { loadPromotableWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface ReviewOnlyEntry {
   readonly repository: string;
@@ -196,11 +196,7 @@ function handleClassifyDependabotTier(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
   const rawOverrides = asObjectRecord(payload.overrides);
   const standardsPolicy = readStandardsPolicy(payload);
   const mergedPolicy: MergedDependabotPolicy = {

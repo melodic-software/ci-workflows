@@ -179,6 +179,18 @@ export function loadWorkspaceConfig(
   };
 }
 
+/** `loadWorkspaceConfig`, promoting stale verifiers when the step or its payload asks for it. */
+export function loadPromotableWorkspaceConfig(
+  ctx: CommandExecutionContext,
+  payload: Readonly<Record<string, unknown>>,
+): WorkspaceConfigResult {
+  return loadWorkspaceConfig(ctx, {
+    promoteStaleVerifiers: Boolean(
+      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
+    ),
+  });
+}
+
 export {
   collectJsonFiles,
   readOptionalPayload,
