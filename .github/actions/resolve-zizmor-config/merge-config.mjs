@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
 const FORBIDDEN_OVERLAY_KEYS = new Set(["disable", "config"]);
+const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
 
 function stripComment(line) {
   let inSingle = false;
@@ -127,6 +128,11 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
             `overlay.rules.github-app.ignore entry "${entry}" must be line-pinned (<workflow>.yml:<line>).`,
           );
         }
+        if (!WORKFLOW_LOCATION.test(entry)) {
+          throw new Error(
+            `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
+          );
+        }
         const list = ignoresByRule.get(currentRule) ?? [];
         list.push(entry);
         ignoresByRule.set(currentRule, list);
@@ -196,33 +202,151 @@ function resolveEffectiveOverlay(overlayText, options) {
   }
 }
 
-export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
-  const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
-  const ignoresByRule = resolveEffectiveOverlay(overlayText, options);
-  if (ignoresByRule.size === 0) {
-    return normalizedBase;
-  }
-
-  const blocks = [];
-  for (const [rule, ignores] of ignoresByRule.entries()) {
-    if (ignores.length === 0) {
+function findKey(lines, key, indent, from) {
+  for (let index = from; index < lines.length; index += 1) {
+    const content = stripComment(lines[index]).trimEnd();
+    if (content.length === 0) {
       continue;
     }
-    const rulePattern = new RegExp(`^ {2}${rule}:`, "m");
-    if (rulePattern.test(normalizedBase)) {
-      throw new Error(`base zizmor config already defines "${rule}".`);
+    const lineIndent = content.length - content.trimStart().length;
+    if (lineIndent < indent) {
+      return null;
     }
-    blocks.push(
-      [
-        `  ${rule}:`,
-        "    ignore:",
-        ...ignores.map((entry) => `      - ${entry}`),
-        "",
-      ].join("\n"),
+    const colon = content.indexOf(":");
+    if (
+      lineIndent === indent &&
+      colon !== -1 &&
+      unquote(content.slice(0, colon)) === key
+    ) {
+      return { index, inlineValue: content.slice(colon + 1).trim() };
+    }
+  }
+  return null;
+}
+
+function readBlockSequence(lines, from, minIndent) {
+  const items = [];
+  for (let index = from; index < lines.length; index += 1) {
+    const content = stripComment(lines[index]).trimEnd();
+    if (content.length === 0) {
+      continue;
+    }
+    const item = /^( *)- +(.+)$/u.exec(content);
+    if (item === null || item[1].length < minIndent) {
+      break;
+    }
+    items.push({ index, indent: item[1], entry: unquote(item[2]) });
+  }
+  return items;
+}
+
+function baseLayoutError(baseName, index, rule) {
+  return new Error(
+    `${baseName}:${index + 1}: base rule "${rule}" must use block style so overlay ignores can be joined to it. Fix: in the base config, indent "${rule}:" by 2 spaces under "rules:" and "ignore:" by 4, each on its own line, then one "- <workflow>.yml" per line. Dropping the base ignores or disabling the rule is not a fix.`,
+  );
+}
+
+function indentOf(line) {
+  return line.length - line.trimStart().length;
+}
+
+function hasContent(line) {
+  return stripComment(line).trim().length > 0;
+}
+
+function locateBaseIgnores(lines, rule, baseName) {
+  const itemIndent = " ".repeat(6);
+  const rulesKey = findKey(lines, "rules", 0, 0);
+  if (rulesKey === null || rulesKey.inlineValue) {
+    throw baseLayoutError(baseName, rulesKey?.index ?? 0, rule);
+  }
+  const ruleKey = findKey(lines, rule, 2, rulesKey.index + 1);
+  if (ruleKey === null) {
+    const misplaced = lines.findIndex((line) =>
+      new RegExp(`^\\s*["']?${rule}["']?\\s*:`, "u").test(line),
     );
+    if (misplaced !== -1) {
+      throw baseLayoutError(baseName, misplaced, rule);
+    }
+    return {
+      existing: [],
+      isNewRule: true,
+      insertAt: lines.length - 1,
+      header: [`  ${rule}:`, "    ignore:"],
+      itemIndent,
+    };
   }
 
-  return `${normalizedBase}${blocks.join("")}`;
+  const firstChild = lines.findIndex(
+    (line, index) => index > ruleKey.index && hasContent(line),
+  );
+  const childIndent = firstChild === -1 ? 0 : indentOf(lines[firstChild]);
+  if (ruleKey.inlineValue || (childIndent > 2 && childIndent !== 4)) {
+    throw baseLayoutError(baseName, ruleKey.index, rule);
+  }
+  const ignoreKey = findKey(lines, "ignore", 4, ruleKey.index + 1);
+  if (ignoreKey?.inlineValue) {
+    throw baseLayoutError(baseName, ignoreKey.index, rule);
+  }
+  if (ignoreKey === null) {
+    return {
+      existing: [],
+      isNewRule: false,
+      insertAt: ruleKey.index + 1,
+      header: ["    ignore:"],
+      itemIndent,
+    };
+  }
+
+  const items = readBlockSequence(lines, ignoreKey.index + 1, 4);
+  return {
+    existing: items.map(({ entry }) => entry),
+    isNewRule: false,
+    insertAt: (items.at(-1)?.index ?? ignoreKey.index) + 1,
+    header: [],
+    itemIndent: items[0]?.indent ?? itemIndent,
+  };
+}
+
+export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
+  const { baseName = "base zizmor config" } = options;
+  const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
+  const lines = normalizedBase.split("\n");
+  const joins = [...resolveEffectiveOverlay(overlayText, options)].map(
+    ([rule, entries]) => ({
+      rule,
+      entries,
+      base: locateBaseIgnores(lines, rule, baseName),
+    }),
+  );
+
+  const lastFirst = joins
+    .toReversed()
+    .toSorted(
+      (a, b) =>
+        b.base.insertAt - a.base.insertAt ||
+        Number(b.base.isNewRule) - Number(a.base.isNewRule),
+    );
+  for (const { entries, base } of lastFirst) {
+    const added = entries.filter((entry) => !base.existing.includes(entry));
+    if (added.length > 0) {
+      lines.splice(
+        base.insertAt,
+        0,
+        ...base.header,
+        ...added.map((entry) => `${base.itemIndent}- ${entry}`),
+      );
+    }
+  }
+
+  const overlayIgnores = joins.flatMap(({ rule, entries, base }) =>
+    entries.map((entry) => ({
+      rule,
+      entry,
+      inBase: base.existing.includes(entry),
+    })),
+  );
+  return { config: lines.join("\n"), overlayIgnores };
 }
 
 async function main(argv) {
@@ -255,11 +379,18 @@ async function main(argv) {
       ? await readFile(path.resolve(values["head-overlay"]), "utf8")
       : null;
 
-  const rendered = mergeZizmorConfigs(baseText, overlayText, {
+  const { config, overlayIgnores } = mergeZizmorConfigs(baseText, overlayText, {
     strictRules: !values["allow-full-config"],
     headOverlayText,
+    baseName: values.base,
   });
-  await writeFile(path.resolve(values.output), rendered, "utf8");
+  await writeFile(path.resolve(values.output), config, "utf8");
+  for (const { rule, entry, inBase } of overlayIgnores) {
+    const origin = inBase
+      ? "already in the base config, so the overlay line is redundant"
+      : "from the overlay";
+    process.stdout.write(`zizmor ignore ${rule} ${entry}: ${origin}\n`);
+  }
 }
 
 if (
