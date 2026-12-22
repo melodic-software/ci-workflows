@@ -39,6 +39,32 @@ Repository behavior is configured through a validated JSON document (`schemas/v1
 
 When an explicit `config-path` names a file that does not exist, the first probed file that exists is used and enforced on top of the shipped defaults, in the working tree and at the base branch alike. With no `config-path`, or the default `automation.json`, the probed file alone applies, as in `resolve-run-checks-options`.
 
+### A change cannot loosen its own checks
+
+On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `automation.json` from the tip of the base branch and applies the stricter side of each setting:
+
+- A check runs if either side enables it, and the stricter of the two modes applies.
+- An exclusion counts only when both sides list it. A file glob can be added but not removed.
+- The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
+- A check the base leaves off takes all its settings from the change that turns it on.
+- A check found from repository files, such as `tsc`, runs only while the change still has those files, unless the base enables it by name.
+
+A base with no config file, or with an invalid one, counts as the shipped defaults; an invalid one also prints a warning. The run fails when the base branch cannot be fetched or its config is not a regular file. Without a base branch (push or schedule runs) the working-tree config applies alone. The run prints a notice naming each setting it kept.
+
+The comment lint, line cap and policy ratchets also ignore the caller's `filters`, since each picks its own files.
+
+The limits in section 2 apply here too: `options-json` in the calling workflow still overrides both sides, and a change can edit that workflow.
+
+To loosen a setting on purpose, merge that edit alone: it is judged by the old setting and applies from the next change. To narrow an exclusion, add the narrow entry beside the broad one first, then remove the broad one in a second change.
+
+### When a check itself is broken
+
+1. Fix the check where it lives: this repository for an action, `melodic-software/standards` for its rules. Callers on `@main` use the fix on their next run.
+2. If the fix must wait, merge an `automation.json` edit that turns the check off, alone. This works while the check still passes on that edit.
+3. If the check fails on every change, that edit included, ask an organization owner to merge the fix or the edit past `ci-status`. Only an owner may do this, and each use needs a break-glass issue within 24 hours (github-iac ADR 0018).
+
+Turn the check back on once it is fixed. Loosening the caller workflow, raising a limit or adding an exclusion does not repair a check.
+
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.

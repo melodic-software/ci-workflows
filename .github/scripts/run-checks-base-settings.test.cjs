@@ -1,0 +1,655 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync, spawnSync } = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const REPO_ROOT = path.join(__dirname, "..", "..");
+const ACTION_DIR = path.join(
+  REPO_ROOT,
+  ".github/actions/resolve-run-checks-options",
+);
+const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
+const resolver = import(
+  pathToFileURL(path.join(ACTION_DIR, "resolve.ts")).href
+);
+
+const GIT_ENV = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.invalid",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.invalid",
+};
+const git = (cwd, ...args) =>
+  execFileSync("git", args, { cwd, env: GIT_ENV, encoding: "utf8" }).trim();
+
+const settings = (checks) => JSON.stringify({ schemaVersion: 1, checks });
+const runChecks = (options) => ({
+  "automation.json": settings({ runChecks: options }),
+});
+
+function writeFiles(dir, files) {
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(dir, name);
+    fs.rmSync(file, { force: true });
+    if (content === null) continue;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (typeof content === "string") fs.writeFileSync(file, content);
+    else fs.symlinkSync(content.symlink, file);
+  }
+}
+
+function commit(dir, files) {
+  writeFiles(dir, files);
+  git(dir, "add", "-A");
+  git(dir, "commit", "--quiet", "--allow-empty", "-m", "change");
+}
+
+function newRepository(files) {
+  const dir = makeTemporaryDirectory("run-checks-base-");
+  git(dir, "init", "--quiet", "-b", "main");
+  commit(dir, files);
+  return dir;
+}
+
+async function resolveChange(baseFiles, headFiles, params = {}) {
+  const dir = newRepository(baseFiles);
+  git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFiles(dir, headFiles);
+  const { resolveRunChecks } = await resolver;
+  return resolveRunChecks({ rootDir: dir, baseRef: "main", ...params });
+}
+
+async function changedOutput(key, baseFiles, headFiles) {
+  const { outputs } = await resolveChange(baseFiles, headFiles);
+  return outputs[key];
+}
+
+const staticAnalysis = (outputs) =>
+  JSON.parse(outputs["repo-code-static-analysis-options-json"]);
+
+for (const [spelling, checks] of [
+  ["runChecks", { runChecks: { gitleaks: false } }],
+  ["tools", { tools: { gitleaks: false } }],
+  [
+    "staticAnalysis.tools",
+    { staticAnalysis: { tools: { gitleaks: { enabled: false } } } },
+  ],
+]) {
+  test(`a check switched off in the change through ${spelling} still runs`, async () => {
+    const { outputs, keptFromBase } = await resolveChange(runChecks({}), {
+      "automation.json": settings(checks),
+    });
+    assert.equal(outputs.gitleaks, "true");
+    assert.deepEqual(keptFromBase, ['gitleaks is "true", not "false"']);
+  });
+}
+
+test("the comment lint, line cap and ratchets cannot be switched off in the change", async () => {
+  const { outputs } = await resolveChange(
+    runChecks({}),
+    runChecks({
+      commentLint: false,
+      maxFileLines: false,
+      policyRatchets: false,
+    }),
+  );
+  assert.equal(outputs["comment-lint"], "true");
+  assert.equal(outputs["max-file-lines"], "true");
+  assert.equal(outputs["policy-ratchets"], "true");
+});
+
+test("a static-analysis tool switched off in the change reaches its runner switched on", async () => {
+  const { outputs } = await resolveChange(
+    runChecks({}),
+    runChecks({ knip: false, ruff: false }),
+  );
+  assert.equal(staticAnalysis(outputs)["knip-enabled"], "true");
+  assert.equal(staticAnalysis(outputs)["ruff-enabled"], "true");
+  assert.equal(outputs["repo-code-needs-standards"], "true");
+});
+
+test("a change that deletes automation.json is judged by the base settings", async () => {
+  const { outputs } = await resolveChange(
+    runChecks({ yamlfmt: true, ruffMode: "enforcing" }),
+    { "automation.json": null },
+  );
+  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["ruff-mode"], "enforcing");
+});
+
+test("the stricter mode of the two sides applies", async () => {
+  const modes = ["advisory", "auto", "enforcing"];
+  for (const [baseRank, base] of modes.entries()) {
+    for (const [headRank, head] of modes.entries()) {
+      const { outputs } = await resolveChange(
+        { "automation.json": settings({ staticAnalysis: { mode: base } }) },
+        { "automation.json": settings({ staticAnalysis: { mode: head } }) },
+      );
+      const stricter = modes[Math.max(baseRank, headRank)];
+      assert.equal(outputs["ruff-mode"], stricter, `${base} -> ${head}`);
+      assert.equal(staticAnalysis(outputs)["ruff-mode"], stricter);
+    }
+  }
+});
+
+test("an exclusion added in the change does not apply, and one it removes is gone", async () => {
+  for (const [option, key, first, second] of [
+    [
+      "machineSpecificPathsExclude",
+      "machine-specific-paths-exclude",
+      ":(exclude)a/",
+      ":(exclude)b/",
+    ],
+    [
+      "commentHygieneExclude",
+      "comment-hygiene-exclude",
+      ":(exclude)a/",
+      ":(exclude)b/",
+    ],
+    ["lycheeOfflineExclude", "lychee-offline-exclude", "^a/", "^b/"],
+  ]) {
+    const both = runChecks({ [option]: `${first} ${second}` });
+    const one = runChecks({ [option]: first });
+    assert.equal(await changedOutput(key, one, both), first, option);
+    assert.equal(await changedOutput(key, both, one), first, option);
+    assert.equal(await changedOutput(key, runChecks({}), one), "", option);
+  }
+});
+
+test("Markdown globs can gain files but not lose them", async () => {
+  const extra = (globs) => runChecks({ markdownExtraGlobs: globs });
+  for (const [base, head, expected] of [
+    ["", "docs/a.tmpl", "**/*.md docs/a.tmpl"],
+    ["docs/a.tmpl", "", "**/*.md docs/a.tmpl"],
+    ["", "!docs/**", "**/*.md"],
+    ["", "#docs/**", "**/*.md"],
+    ["", "{!docs/**,x.md}", "**/*.md"],
+    ["", "--config lax.jsonc", "**/*.md lax.jsonc"],
+    ["!a/** !b/**", "!a/**", "**/*.md !a/**"],
+    ["!a/**", "a/keep.md", "**/*.md a/keep.md"],
+  ]) {
+    assert.equal(
+      await changedOutput("markdown-globs", extra(base), extra(head)),
+      expected,
+      `${base} -> ${head}`,
+    );
+  }
+  assert.equal(
+    await changedOutput(
+      "markdown-globs",
+      runChecks({}),
+      runChecks({ markdownGlobs: "docs/*.md" }),
+    ),
+    "**/*.md docs/*.md",
+  );
+});
+
+test("extra shell files can gain files but not lose them or gain excluded codes", async () => {
+  const shellcheckOptions = async (base, head) =>
+    JSON.parse(
+      await changedOutput(
+        "shellcheck-options-json",
+        runChecks(base),
+        runChecks(head),
+      ),
+    );
+  assert.deepEqual(
+    await shellcheckOptions(
+      { shellGlobs: ["dot_profile"], shellExtraExcludeCodes: "SC1090" },
+      {
+        shellGlobs: ["dot_bashrc", ":(exclude)dot_profile", ":!x"],
+        shellExtraExcludeCodes: "SC1090,SC2034",
+      },
+    ),
+    {
+      "extra-globs": "dot_profile\ndot_bashrc",
+      "extra-exclude-codes": "SC1090",
+    },
+  );
+  const firstUse = {
+    shellGlobs: [":(glob)home/**"],
+    shellExtraExcludeCodes: "SC1090",
+  };
+  assert.deepEqual(await shellcheckOptions({}, firstUse), {
+    "extra-globs": ":(glob)home/**",
+    "extra-exclude-codes": "SC1090",
+  });
+});
+
+test("the comment ceiling can only fall, and the scan scope stays the base's", async () => {
+  const repoScope = (ceiling) =>
+    runChecks({ commentLintScope: "repo", commentLintMaxFindings: ceiling });
+  const key = "comment-lint-max-findings";
+  assert.equal(await changedOutput(key, repoScope(10), repoScope(50)), "10");
+  assert.equal(await changedOutput(key, repoScope(10), repoScope(3)), "3");
+  assert.equal(await changedOutput(key, repoScope(10), repoScope("")), "10");
+  assert.equal(await changedOutput(key, repoScope(""), repoScope(50)), "");
+  for (const [base, head, expected] of [
+    [runChecks({}), repoScope(9999), "diff"],
+    [repoScope(10), runChecks({}), "repo"],
+  ]) {
+    assert.equal(
+      await changedOutput("comment-lint-scope", base, head),
+      expected,
+    );
+  }
+});
+
+test("the zizmor threshold and lockfile rule can tighten but not loosen", async () => {
+  const zizmor = (options) => runChecks({ zizmor: true, ...options });
+  for (const [option, key, looser, stricter] of [
+    ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
+    ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "high", "low"],
+    [
+      "zizmorRequireLockfile",
+      "zizmor-require-lockfile",
+      "false",
+      "when-eligible",
+    ],
+    [
+      "zizmorRequireLockfile",
+      "zizmor-require-lockfile",
+      "when-eligible",
+      "true",
+    ],
+  ]) {
+    const loose = zizmor({ [option]: looser });
+    const strict = zizmor({ [option]: stricter });
+    assert.equal(await changedOutput(key, loose, strict), stricter);
+    assert.equal(await changedOutput(key, strict, loose), stricter);
+  }
+});
+
+test("options that have no stricter side come from the base", async () => {
+  const { outputs } = await resolveChange(
+    runChecks({ zizmor: true, managedFilesGuard: true }),
+    runChecks({
+      zizmor: true,
+      zizmorPaths: "docs",
+      managedFilesGuard: true,
+      managedFilesGuardStandardsRef: "old-branch",
+    }),
+  );
+  assert.equal(outputs["zizmor-paths"], ".github/workflows .github/actions");
+  assert.equal(outputs["managed-files-guard-standards-ref"], "main");
+});
+
+test("a check the base leaves off starts with the change's own settings", async () => {
+  const { outputs, keptFromBase } = await resolveChange(
+    {
+      "automation.json": settings({
+        staticAnalysis: {
+          mode: "enforcing",
+          tools: { ty: { enabled: false } },
+        },
+        runChecks: { commentHygiene: false },
+      }),
+    },
+    {
+      "automation.json": settings({
+        staticAnalysis: {
+          mode: "enforcing",
+          tools: { ty: { enabled: true, mode: "auto" } },
+        },
+        runChecks: {
+          commentHygiene: true,
+          commentHygieneExclude: ":(exclude)vendor/",
+        },
+      }),
+    },
+  );
+  assert.equal(outputs.ty, "true");
+  assert.equal(outputs["ty-mode"], "auto");
+  assert.equal(outputs["comment-hygiene-exclude"], ":(exclude)vendor/");
+  assert.deepEqual(keptFromBase, []);
+});
+
+test("a check found from repository files follows the files in the change", async () => {
+  const typescript = { "tsconfig.json": "{}", ...runChecks({}) };
+  const optOut = runChecks({ tsc: false });
+  assert.equal(await changedOutput("tsc", typescript, optOut), "true");
+  assert.equal(
+    await changedOutput("tsc", typescript, {
+      ...optOut,
+      "tsconfig.json": null,
+    }),
+    "false",
+  );
+  assert.equal(
+    await changedOutput("tsc", runChecks({ tsc: true }), optOut),
+    "true",
+    "a check the base names explicitly does not depend on file detection",
+  );
+});
+
+test("the JSON schema check keeps its files while one of them is left", async () => {
+  const dependabot = {
+    checkJsonschema: true,
+    checkJsonschemaFiles: ".github/dependabot.yml",
+    checkJsonschemaBuiltinSchema: "vendor.dependabot",
+  };
+  const base = { ".github/dependabot.yml": "{}", ...runChecks(dependabot) };
+  const files = "check-jsonschema-files";
+  assert.equal(
+    await changedOutput("check-jsonschema", base, runChecks({})),
+    "true",
+  );
+  assert.equal(
+    await changedOutput("check-jsonschema", base, {
+      ...runChecks({}),
+      ".github/dependabot.yml": null,
+    }),
+    "false",
+  );
+  assert.equal(
+    await changedOutput(
+      files,
+      base,
+      runChecks({ ...dependabot, checkJsonschemaFiles: "other.yml" }),
+    ),
+    ".github/dependabot.yml other.yml",
+  );
+  const { outputs } = await resolveChange(
+    base,
+    runChecks({
+      checkJsonschema: true,
+      checkJsonschemaFiles: ".github/workflows/*.yml",
+      checkJsonschemaBuiltinSchema: "vendor.github-workflows",
+    }),
+  );
+  assert.equal(outputs[files], ".github/dependabot.yml");
+  assert.equal(outputs["check-jsonschema-builtin-schema"], "vendor.dependabot");
+});
+
+test("a base without automation.json holds the change to the shipped defaults", async () => {
+  const { outputs, baseSource } = await resolveChange(
+    { "README.md": "" },
+    runChecks({ gitleaks: false, yamlfmt: true, ruffMode: "advisory" }),
+  );
+  assert.equal(outputs.gitleaks, "true");
+  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["ruff-mode"], "auto");
+  assert.match(baseSource, /^the shipped defaults, .* no automation\.json$/u);
+});
+
+test("the base file is found at its second path and at an explicit path", async () => {
+  const loose = settings({ runChecks: { typos: false, yamlfmt: false } });
+  const strict = settings({ runChecks: { yamlfmt: true } });
+  for (const [name, configPath] of [
+    [".github/automation.json", "automation.json"],
+    ["ci/checks.json", "./ci/checks.json"],
+  ]) {
+    const { outputs } = await resolveChange(
+      { [name]: strict },
+      { [name]: loose },
+      { configPath },
+    );
+    assert.equal(outputs.typos, "true", name);
+    assert.equal(outputs.yamlfmt, "true", name);
+  }
+});
+
+test("options-json from the caller still decides over both sides", async () => {
+  const { outputs, keptFromBase } = await resolveChange(
+    runChecks({ typos: true }),
+    runChecks({ typos: false }),
+    { optionsJson: JSON.stringify({ typos: false, "ruff-mode": "advisory" }) },
+  );
+  assert.equal(outputs.typos, "false");
+  assert.equal(outputs["ruff-mode"], "advisory");
+  assert.deepEqual(keptFromBase, []);
+});
+
+test("an invalid base file yields to the shipped defaults with a warning, so a change can repair it", async () => {
+  for (const broken of ["{", settings({ runChecks: { typos: "sometimes" } })]) {
+    const { outputs, baseWarning } = await resolveChange(
+      { "automation.json": broken },
+      runChecks({ gitleaks: false }),
+    );
+    assert.equal(outputs.gitleaks, "true");
+    assert.match(baseWarning, /^automation\.json on main is invalid/u);
+  }
+});
+
+test("a base file that cannot be read stops the run until the base itself is fixed", async () => {
+  const linked = {
+    "real.json": settings({}),
+    "automation.json": { symlink: "real.json" },
+  };
+  await assert.rejects(
+    resolveChange(linked, runChecks({})),
+    /cannot read automation\.json as a regular file at refs\/remotes\/origin\/main.*Fix: .*Not a fix: /su,
+  );
+  await assert.rejects(
+    resolveChange({}, {}, { baseRef: "never-fetched" }),
+    /cannot read automation\.json as a regular file at refs\/remotes\/origin\/never-fetched/u,
+  );
+  const { outputs } = await resolveChange(runChecks({}), runChecks({}));
+  assert.equal(outputs.gitleaks, "true");
+});
+
+test("every resolved setting has a rule for merging the two sides", async () => {
+  const { outputs } = await resolveChange(runChecks({}), runChecks({}));
+  const { strictestSettings } = await import(
+    pathToFileURL(path.join(ACTION_DIR, "strictest-settings.ts")).href
+  );
+  assert.ok(Object.keys(outputs).length > 60);
+  assert.throws(
+    () => strictestSettings({ "new-paths": "a" }, { "new-paths": "b" }),
+    /"new-paths" has no merge rule\. Fix: /u,
+  );
+});
+
+function checkOut(origin, ref) {
+  const workspace = makeTemporaryDirectory("run-checks-workspace-");
+  const tracking = ref
+    .replace("refs/pull/", "refs/remotes/pull/")
+    .replace("refs/heads/", "refs/remotes/origin/");
+  git(workspace, "init", "--quiet", "-b", "main");
+  git(workspace, "remote", "add", "origin", pathToFileURL(origin).href);
+  git(
+    workspace,
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--depth=1",
+    "origin",
+    `+${ref}:${tracking}`,
+  );
+  git(workspace, "checkout", "--quiet", "--force", tracking);
+  return workspace;
+}
+
+function evaluate(expression, contexts) {
+  for (const operand of expression.split("||")) {
+    const value = operand
+      .trim()
+      .split(".")
+      .reduce((node, key) => node?.[key], contexts);
+    if (value) return value;
+  }
+  return "";
+}
+
+const interpolate = (text, contexts) =>
+  String(text).replace(/\$\{\{(.*?)\}\}/gu, (_, expression) =>
+    evaluate(expression, contexts),
+  );
+
+function runResolverAction(workspace, event) {
+  const action = readYaml(path.join(ACTION_DIR, "action.yml"));
+  const github = { server_url: "https://github.com", token: "", ...event };
+  const inputs = Object.fromEntries(
+    Object.entries(action.inputs).map(([name, input]) => [
+      name,
+      interpolate(input.default, { github }),
+    ]),
+  );
+  const outputFile = path.join(
+    makeTemporaryDirectory("run-checks-output-"),
+    "output",
+  );
+  fs.writeFileSync(outputFile, "");
+  let log = "";
+  for (const step of action.runs.steps) {
+    if (step.if) {
+      assert.equal(step.if, `\${{ inputs.base-ref != '' }}`);
+      if (inputs["base-ref"] === "") continue;
+    }
+    const env = Object.fromEntries(
+      Object.entries(step.env ?? {}).map(([name, value]) => [
+        name,
+        interpolate(value, { github, inputs }),
+      ]),
+    );
+    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", step.run], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: {
+        ...GIT_ENV,
+        ...env,
+        GITHUB_ACTION_PATH: ACTION_DIR,
+        GITHUB_WORKSPACE: workspace,
+        GITHUB_OUTPUT: outputFile,
+      },
+    });
+    log += result.stdout + result.stderr;
+    if (result.status !== 0) return { ok: false, log };
+  }
+  const outputs = Object.fromEntries(
+    fs
+      .readFileSync(outputFile, "utf8")
+      .split("\n")
+      .filter((line) => line.includes("="))
+      .map((line) => [
+        line.slice(0, line.indexOf("=")),
+        line.slice(line.indexOf("=") + 1),
+      ]),
+  );
+  return { ok: true, log, outputs };
+}
+
+const LOOSENED = runChecks({
+  gitleaks: false,
+  maxFileLinesMode: "advisory",
+  lycheeOfflineExclude: ".*",
+});
+
+function assertHeldToMain({ ok, log, outputs }) {
+  assert.equal(ok, true, log);
+  assert.equal(outputs.gitleaks, "true");
+  assert.equal(outputs["max-file-lines-mode"], "enforcing");
+  assert.equal(outputs["lychee-offline-exclude"], "");
+  assert.match(
+    log,
+    /::notice::.*settings from automation\.json on main\. Until it merges, these apply: .*gitleaks is "true", not "false"/u,
+  );
+}
+
+function openPullRequest(origin, source) {
+  git(origin, "checkout", "--quiet", "-b", "merge-commit", "main");
+  git(origin, "fetch", "--quiet", source.repository, source.branch);
+  git(origin, "merge", "--quiet", "--no-ff", "-m", "merge", "FETCH_HEAD");
+  git(origin, "update-ref", "refs/pull/7/merge", "HEAD");
+  git(origin, "checkout", "--quiet", "main");
+  git(origin, "branch", "--quiet", "-D", "merge-commit");
+}
+
+test("on pull_request the action fetches the base branch and holds the change to it", () => {
+  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  git(origin, "checkout", "--quiet", "-b", "change");
+  commit(origin, LOOSENED);
+  git(origin, "checkout", "--quiet", "main");
+  openPullRequest(origin, { repository: origin, branch: "change" });
+  const workspace = checkOut(origin, "refs/pull/7/merge");
+  assertHeldToMain(runResolverAction(workspace, { base_ref: "main" }));
+});
+
+test("a fork's own main branch does not stand in for the base", () => {
+  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  const fork = makeTemporaryDirectory("run-checks-fork-");
+  git(fork, "clone", "--quiet", origin, ".");
+  commit(fork, LOOSENED);
+  openPullRequest(origin, { repository: fork, branch: "main" });
+  const workspace = checkOut(origin, "refs/pull/7/merge");
+  assertHeldToMain(runResolverAction(workspace, { base_ref: "main" }));
+});
+
+test("on merge_group the action reads the queue's target branch", () => {
+  const origin = newRepository(runChecks({ maxFileLinesMode: "enforcing" }));
+  const queued = "gh-readonly-queue/main/pr-7-abc";
+  git(origin, "checkout", "--quiet", "-b", queued);
+  commit(origin, LOOSENED);
+  git(origin, "checkout", "--quiet", "main");
+  const workspace = checkOut(origin, `refs/heads/${queued}`);
+  assertHeldToMain(
+    runResolverAction(workspace, {
+      event: { merge_group: { base_ref: "refs/heads/main" } },
+    }),
+  );
+});
+
+test("the settings a change sets apply once it is merged", () => {
+  const origin = newRepository(LOOSENED);
+  const workspace = checkOut(origin, "refs/heads/main");
+  const { outputs, log } = runResolverAction(workspace, { event: {} });
+  assert.equal(outputs.gitleaks, "false");
+  assert.equal(outputs["max-file-lines-mode"], "advisory");
+  assert.equal(log.includes("::notice::"), false);
+});
+
+test("the action fails when the base branch cannot be fetched", () => {
+  const origin = newRepository(runChecks({}));
+  const workspace = checkOut(origin, "refs/heads/main");
+  const { ok, log } = runResolverAction(workspace, { base_ref: "deleted" });
+  assert.equal(ok, false);
+  assert.match(
+    log,
+    /::error::.*cannot fetch the base branch deleted\..*Fix: .*Not a fix: /u,
+  );
+});
+
+const workflow = readYaml(
+  path.join(REPO_ROOT, ".github/workflows/run-checks.yml"),
+);
+const jobSteps = (job) =>
+  workflow.jobs[job].steps.flatMap((step) => step.parallel ?? [step]);
+
+test("the comment lint, line cap and policy ratchets ignore the caller's path filter", () => {
+  const conditions = Object.fromEntries(
+    jobSteps("run-checks").map((step) => [step.id, step.if]),
+  );
+  for (const [id, option] of [
+    ["comment_lint", "comment-lint"],
+    ["max_file_lines", "max-file-lines"],
+    ["policy_ratchets", "policy-ratchets"],
+  ]) {
+    assert.equal(
+      conditions[id],
+      `\${{ steps.opts.outputs.${option} == 'true' }}`,
+    );
+  }
+  assert.match(conditions.gitleaks, /steps\.detect\.outputs\.skipped/u);
+});
+
+test("both jobs report a failure when their settings cannot be resolved", () => {
+  for (const job of ["run-checks", "run-repo-code-checks"]) {
+    const { env } = jobSteps(job).find((step) => step.id === "stage-outcome");
+    assert.match(
+      env.CONFIGURATION,
+      /^\$\{\{ steps\.opts\.outcome == 'success' && .* \|\| 'failure' \}\}$/u,
+      job,
+    );
+  }
+});

@@ -187,6 +187,28 @@ fi
 entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 [[ -f $entry ]] || fail "the comment lint at $lint_sha has no plugins/code-tidying/git-hooks/comment-lint-ci.sh"
 
+if [[ $scope == diff ]]; then
+  git diff -z --name-only --no-renames --diff-filter=d "refs/remotes/origin/$BASE_REF...$HEAD_SHA" >"$root/changed-files"
+  extensions="${entry%/*}/code-extensions.txt"
+  [[ -f $extensions ]] || extensions="${entry%/*}/../scripts/code-extensions.txt"
+  judged_file=""
+  if [[ -f $extensions ]]; then
+    judged_extensions=" $(tr -s '[:space:]' ' ' <"$extensions") "
+    while IFS= read -r -d '' file; do
+      extension="${file##*.}"
+      if [[ ${file##*/} != *.* || ${judged_extensions,,} == *" ${extension,,} "* ]]; then
+        judged_file="$file"
+        break
+      fi
+    done <"$root/changed-files"
+    if [[ -z $judged_file ]]; then
+      echo "check-comment-lint: no changed file is of a type the comment lint reads; nothing to lint." >&2
+      summary "Comment lint: no changed file is of a type it reads."
+      exit 0
+    fi
+  fi
+fi
+
 status=0
 if [[ $scope == repo ]]; then
   level="$(bash "$entry" --level HEAD HEAD)" || status=$?

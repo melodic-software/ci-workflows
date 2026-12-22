@@ -224,6 +224,43 @@ HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=-1 run
 [[ $rc -eq 1 ]] || fail "invalid max-findings: exit $rc, want 1"
 grep -q "max-findings '-1' must be a non-negative integer" "$tmp/out" || fail "invalid max-findings: not named"
 
+change_adding() {
+  git -C "$origin" checkout -q --detach main
+  printf 'content\n' >"$origin/$1"
+  commit_in "$origin" "add $1"
+  git -C "$origin" rev-parse HEAD
+  git -C "$origin" checkout -q main
+}
+
+run_on_change_adding() {
+  head_sha="$(change_adding "$1")"
+  HEAD_SHA="$head_sha" BASE_REF=main STUB_LEVEL=block STUB_STATUS=1 run
+}
+
+mkdir "$lint/plugins/code-tidying/scripts"
+printf 'py\r\nyaml\r\n' >"$lint/plugins/code-tidying/scripts/code-extensions.txt"
+commit_in "$lint" 'list the judged extensions'
+
+run_on_change_adding notes.md
+[[ $rc -eq 0 ]] || fail "a Markdown-only change: exit $rc, want 0 ($(<"$tmp/out"))"
+[[ ! -s $GITHUB_OUTPUT && ! -s $LOG ]] || fail "a Markdown-only change: the lint was prepared ($(<"$LOG"))"
+grep -qF 'no changed file is of a type' "$GITHUB_STEP_SUMMARY" || fail "a Markdown-only change: the summary does not say why"
+
+for judged in app.py settings.YAML run-me; do
+  run_on_change_adding "$judged"
+  grep -q "^lint $head_sha " "$LOG" || fail "a change adding $judged: the lint did not run ($(<"$tmp/out"))"
+done
+
+git -C "$lint" mv plugins/code-tidying/scripts/code-extensions.txt plugins/code-tidying/git-hooks/code-extensions.txt
+commit_in "$lint" 'keep the list beside the entry point'
+run_on_change_adding notes.md
+[[ $rc -eq 0 && ! -s $LOG ]] || fail "a list beside the entry point: exit $rc ($(<"$tmp/out"))"
+
+git -C "$lint" rm -q plugins/code-tidying/git-hooks/code-extensions.txt
+commit_in "$lint" 'drop the list'
+run_on_change_adding notes.md
+grep -q "^lint $head_sha " "$LOG" || fail "no list of judged extensions: the lint did not run ($(<"$tmp/out"))"
+
 if ((failures > 0)); then
   printf '%d check(s) failed\n' "$failures"
   exit 1
