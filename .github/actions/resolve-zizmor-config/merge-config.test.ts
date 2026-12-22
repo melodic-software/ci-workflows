@@ -350,6 +350,21 @@ test("adds an ignore only to its own rule when a later rule also has ignores", (
   }
 });
 
+test("keeps a last rule's ignores together when another rule is new, in either overlay order", () => {
+  const triggers = "  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
+  const app = "  github-app:\n    ignore:\n      - r.yml:2\n";
+  for (const overlay of [triggers + app, app + triggers]) {
+    const { config } = mergeZizmorConfigs(
+      "rules:\n  github-app:\n    ignore:\n      - r.yml:1\n",
+      `rules:\n${overlay}`,
+    );
+    assert.equal(
+      config,
+      `rules:\n  github-app:\n    ignore:\n      - r.yml:1\n      - r.yml:2\n${triggers}`,
+    );
+  }
+});
+
 test("names the original base line when several rules are joined", () => {
   assert.throws(
     () =>

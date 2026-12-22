@@ -270,6 +270,7 @@ function locateBaseIgnores(lines, rule, baseName) {
     }
     return {
       existing: [],
+      isNewRule: true,
       insertAt: lines.length - 1,
       header: [`  ${rule}:`, "    ignore:"],
       itemIndent,
@@ -290,6 +291,7 @@ function locateBaseIgnores(lines, rule, baseName) {
   if (ignoreKey === null) {
     return {
       existing: [],
+      isNewRule: false,
       insertAt: ruleKey.index + 1,
       header: ["    ignore:"],
       itemIndent,
@@ -299,6 +301,7 @@ function locateBaseIgnores(lines, rule, baseName) {
   const items = readBlockSequence(lines, ignoreKey.index + 1, 4);
   return {
     existing: items.map(({ entry }) => entry),
+    isNewRule: false,
     insertAt: (items.at(-1)?.index ?? ignoreKey.index) + 1,
     header: [],
     itemIndent: items[0]?.indent ?? itemIndent,
@@ -319,7 +322,11 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
 
   const lastFirst = joins
     .toReversed()
-    .toSorted((a, b) => b.base.insertAt - a.base.insertAt);
+    .toSorted(
+      (a, b) =>
+        b.base.insertAt - a.base.insertAt ||
+        Number(b.base.isNewRule) - Number(a.base.isNewRule),
+    );
   for (const { entries, base } of lastFirst) {
     const added = entries.filter((entry) => !base.existing.includes(entry));
     if (added.length > 0) {
