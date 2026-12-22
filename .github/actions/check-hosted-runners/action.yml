@@ -4,7 +4,9 @@ description: >-
   GitHub-hosted runner, since those minutes bill. Offline and read-only over
   `.github/workflows` under `root`; skips a public repository. A job keyed
   `<workflow path>#<job id>` under `exceptions` in `.github/runner-policy.json`
-  with a non-empty `reason` and `justification` is exempt.
+  with a non-empty `reason` and `justification` is exempt. The three exact
+  `PRIVATE_CI_*RUNNER` expressions in `docs/automation-policy.md` count as
+  their self-hosted fallback label, whatever the variable holds.
 
 inputs:
   root:

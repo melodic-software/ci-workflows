@@ -277,6 +277,72 @@ test("an unresolved expression inside a runs-on list or labels object fails clos
   ]);
 });
 
+const SWITCHES = [
+  `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+  `\${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+  `\${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`,
+];
+
+test("the three exact private runner switches pass as runs-on, a matrix value and a reusable workflow input", () => {
+  const callee = `name: Build\non:\n  workflow_call:\n    inputs:\n      runner:\n        type: string\n        required: true\njobs:\n  build:\n    runs-on: \${{ inputs.runner }}\n    steps: []\n`;
+  const root = makeRepository({
+    ".github/workflows/build.yml": callee,
+    ".github/workflows/ci.yml": workflow(
+      SWITCHES.flatMap((runner, index) => [
+        `  direct-${index}:\n    runs-on: ${runner}\n    steps: []`,
+        `  matrix-${index}:\n    strategy:\n      matrix:\n        os:\n          - ${runner}\n    runs-on: \${{ matrix.os }}\n    steps: []`,
+        `  local-${index}:\n    uses: ./.github/workflows/build.yml\n    with:\n      runner: ${runner}`,
+        `  other-${index}:\n    uses: someone/else/.github/workflows/build.yml@main\n    with:\n      runner: ${runner}`,
+      ]),
+    ),
+  });
+  assert.deepEqual(messages(root), []);
+});
+
+test("any other spelling of a private runner switch still fails closed", () => {
+  const variants = [
+    `\${{ vars.PRIVATE_CI_RUNNER }}`,
+    `\${{ vars.PRIVATE_CI_RUNNER || 'ubuntu-24.04' }}`,
+    `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`,
+    `\${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+    `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' || 'ubuntu-24.04' }}`,
+    `\${{ vars.PRIVATE_CI_OTHER_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+    `\${{ vars.private_ci_runner || 'melodic-ubuntu-24.04-x64' }}`,
+    `\${{vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64'}}`,
+  ];
+  const root = makeRepository({
+    ".github/workflows/ci.yml": workflow([
+      ...variants.map(
+        (runner, index) =>
+          `  job-${index}:\n    runs-on: ${runner}\n    steps: []`,
+      ),
+      `  list:\n    runs-on:\n      - ubuntu-24.04\n      - ${SWITCHES[0]}\n    steps: []`,
+    ]),
+  });
+  const found = strip(messages(root));
+  assert.deepEqual(
+    found.slice(0, -1),
+    variants.map(
+      (runner, index) =>
+        `job 'job-${index}' runs-on '${runner}' cannot be resolved offline, so it cannot be shown to avoid GitHub-hosted runners`,
+    ),
+  );
+  assert.equal(
+    found.at(-1),
+    "job 'list' runs on GitHub-hosted runner 'ubuntu-24.04'",
+    "a hosted label beside a switch is still a finding",
+  );
+});
+
+test("the automation policy lists the three switches the check accepts", () => {
+  const policy = fs.readFileSync(
+    path.join(REPO_ROOT, "docs/automation-policy.md"),
+    "utf8",
+  );
+  for (const runner of SWITCHES)
+    assert.ok(policy.includes(`\`${runner}\``), runner);
+});
+
 function runMain(env, gh) {
   const calls = [];
   const lines = [];

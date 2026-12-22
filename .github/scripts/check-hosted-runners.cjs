@@ -10,6 +10,20 @@ const RULE = "private-hosted-runner";
 // https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 // https://docs.github.com/en/actions/reference/runners/larger-runners
 const HOSTED_LABEL = /^(?:ubuntu|windows|macos|xcode)-/iu;
+const PRIVATE_RUNNER_SWITCHES = new Map([
+  [
+    `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+    "melodic-ubuntu-24.04-x64",
+  ],
+  [
+    `\${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+    "melodic-ubuntu-24.04-x64",
+  ],
+  [
+    `\${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`,
+    "melodic-review-ubuntu-24.04-x64",
+  ],
+]);
 const EXPRESSION = /^\$\{\{\s*(.*?)\s*\}\}$/u;
 const WORKFLOWS_DIRECTORY = ".github/workflows";
 const EXCEPTIONS_FILE = ".github/runner-policy.json";
@@ -123,6 +137,7 @@ function makeScope({ document, job, supplied, parent }) {
  * Resolve a `runs-on`-shaped value (string, list or `group`/`labels` object)
  * to the label sets it can select. A null label set is a runner group with no
  * labels; an `unresolved` entry is text this offline audit cannot evaluate.
+ * An exact private runner switch counts as its self-hosted fallback label.
  */
 function resolveTargets(value, scope, depth = 0) {
   if (Array.isArray(value)) {
@@ -142,7 +157,7 @@ function resolveTargets(value, scope, depth = 0) {
       return { labelSets: [null], unresolved: [] };
     return resolveTargets([value.labels].flat(), scope, depth);
   }
-  const text = String(value);
+  const text = PRIVATE_RUNNER_SWITCHES.get(value) ?? String(value);
   if (!text.includes("${{")) return { labelSets: [[text]], unresolved: [] };
   const match = EXPRESSION.exec(text.trim());
   const candidates =
@@ -339,7 +354,7 @@ function checkHostedRunners({ root, selfRoot = SELF_ROOT, policyText }) {
         findings.push({
           file,
           line: jobLine(source, jobId),
-          message: `job '${jobId}' ${problem}. A private repository pays for GitHub-hosted minutes: route the job to a self-hosted runner, or record a reviewed exception for '${key}' in ${EXCEPTIONS_FILE}.`,
+          message: `job '${jobId}' ${problem}. A private repository pays for GitHub-hosted minutes: route the job to a self-hosted runner, use one of the runner switches in docs/automation-policy.md, or record a reviewed exception for '${key}' in ${EXCEPTIONS_FILE}.`,
         });
       }
     }
@@ -453,7 +468,7 @@ function main(env = process.env, { run = defaultRun, log = console.log } = {}) {
     return 1;
   }
   log(
-    `${RULE}: ${checkedWorkflows} workflow(s) run no job on a GitHub-hosted runner.`,
+    `${RULE}: ${checkedWorkflows} workflow(s) route every audited job to a self-hosted label or an approved runner switch.`,
   );
   return 0;
 }

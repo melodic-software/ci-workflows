@@ -48,7 +48,10 @@ When an explicit `config-path` names a file that does not exist, the first probe
 All lane execution obeys single-source switch precedence in `standards/components/configuration-switches/switches.json` and caller contracts in `standards/components/runner-policy/policy.json`:
 
 - **Kill Switches**: `AUTOMATION_LANES_ENABLED` (org) and `AUTOMATION_LANES_REPO_ENABLED` (repo) fail closed when disabled. Per-lane opt-out variables halt execution cleanly without failing checks (`request-lane-token` treats HTTP 403 `kill-switch` as a clean skip).
-- **Split Runners & $0 Extra Spend**: Private-repo self-hosted `agent-runner` pools remain mandatory for agent execution (`check-hosted-runners`), paired with hosted or caller-selected `control-runner` jobs for coordination and publishing.
+- **Split Runners & $0 Extra Spend**: Private-repo jobs name a self-hosted label or one of three organization-variable switches, written exactly as below (`check-hosted-runners`). A set variable moves the jobs to GitHub-hosted runners within the included compute; clearing it returns them to the self-hosted label. Agent execution stays split from the `control-runner` jobs that coordinate and publish. Jobs that mint through `request-lane-token` still need a GitHub-hosted runner.
+  - Normal jobs: `${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
+  - Short control jobs: `${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`
+  - Agent jobs: `${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
 - **Subscription First**: Agent stages consume subscription OAuth credentials (`CLAUDE_CODE_OAUTH_TOKEN`) or BYO `AGENT_CREDENTIAL` first; metered API keys of every provider (Claude, OpenAI, Gemini) activate only when `METERED_API_KEYS_ENABLED` is `true`. A metered Claude run without an active API key uses the subscription token it was passed.
 
