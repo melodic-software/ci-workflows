@@ -1,4 +1,6 @@
 name: Melodic Software Default CodeQL Config
+# No `queries:` entry on purpose: the extended suite raised too many low-value alerts
+# (https://docs.github.com/en/code-security/concepts/code-scanning/codeql/codeql-query-suites).
 paths-ignore:
   - '**/tests/**'
   - '**/test/**'
@@ -6,6 +8,8 @@ paths-ignore:
   - '**/test_*.py'
   - '**/fixtures/**'
   - 'plugins/*/lib/**'
+# zizmor enforces pinning and allows first-party @main refs, which this rule flags. It is not in
+# the default suite (https://codeql.github.com/codeql-query-help/actions/actions-unpinned-tag/).
 query-filters:
   - exclude:
       id: actions/unpinned-tag

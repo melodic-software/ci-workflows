@@ -360,7 +360,9 @@ def arm_auto_merge(
     check_lanes: Callable[[int, str, str], list[str]] | None = None,
 ) -> None:
     """Arm auto-merge immediately for verified own/platform/ecosystem non-major bumps,
-    or once AI review passes for community, >=1.0 major, or unverified bumps."""
+    or once AI review passes for community, >=1.0 major, or unverified bumps. A bump with
+    manifestChanges is never armed, even after a clean AI review: someone must merge it on
+    purpose (docs/adr says why)."""
     lanes_fn = check_lanes or unreviewed_lanes
     changed = sorted({c["field"] for r in rows for c in r.get("manifestChanges", [])})
     failed = bump.get("failedTools", [])

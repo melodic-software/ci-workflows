@@ -42,6 +42,11 @@ the schema, or a count. In particular:
 
 A reader MAY treat a record that breaks this rule as unreadable.
 
+The record stays on the check run, where agents already read it. Two other homes
+for it were rejected: Application Insights bills by volume, and a daily cap and
+sampling drop records; a private telemetry repository would need a new write
+permission on the lanes App to hold data that is already safe to publish.
+
 ## Format
 
 The record is in a check-run annotation message:
@@ -318,6 +323,4 @@ They are retired over a deprecation window, one row at a time.
 | `known-failure-class` mapped from `credit-stop` to `rate-limit` | hub lane workflows | done: hub lanes pass `credit-stop` through |
 | `outcome=` | the hub work-resolve-issue lane | replaced by this record |
 
-The window closes when no reader in the org reads a retired spelling; the
-claude-code-plugins decision record for one public-safe lane record sets the
-order.
+The window closes when no reader in the org reads a retired spelling.

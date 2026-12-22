@@ -4,6 +4,12 @@
  */
 
 export type StaleBaseSyncMode = "merge" | "none";
+/**
+ * `resolve` hands the conflict to the agent, whose patch is published as a commit
+ * with one parent, so GitHub still merges the pull request from the old base. A
+ * resolution that differs from the base's text in the conflicting lines conflicts
+ * again; only a commit that also has the base as a parent settles it.
+ */
 export type ConflictAction = "escalate" | "resolve";
 
 export interface StaleBaseSyncPlanInput {

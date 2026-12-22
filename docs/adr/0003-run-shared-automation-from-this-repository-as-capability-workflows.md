@@ -1,0 +1,13 @@
+# Run shared automation from this repository, one workflow per capability
+
+Issue and pull request automation grew up inside [`claude-code-plugins`](https://github.com/melodic-software/claude-code-plugins), a public plugin marketplace. Automation in other repositories then depended on workflow and policy files on that marketplace's `main` branch. The shared automation now lives here: each capability, such as reviewing or unblocking a pull request, is one reusable workflow backed by `packages/automation-core`. A repository adds thin callers and its own `automation.json`, so it no longer depends on the marketplace.
+
+## Considered options
+
+- **Keep the workflows and grant files in `claude-code-plugins`.** The earlier home. It tied every caller to a repository whose job is publishing plugins.
+- **Give every small activity its own workflow, with a model job and a report job.** The earlier shape. Unblocking a pull request alone took eleven workflows, and each new activity added more to maintain.
+
+## Consequences
+
+- Callers depend on workflow paths and inputs here, so renaming or removing one needs a coordinated change in every calling repository.
+- `claude-code-plugins` keeps the lanes that work on its own plugins, such as plugin evals and applying Claude Code changelogs.

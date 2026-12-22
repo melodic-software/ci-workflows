@@ -144,6 +144,8 @@ export async function stageWorkTriageContext({
       const parsed = JSON.parse(env.SCOPE_MEMORY_PATHS || "[]");
       if (Array.isArray(parsed)) scopeMemoryPaths = parsed;
     } catch {}
+    // Never pass trustedBots: github-actions[bot] is any GITHUB_TOKEN workflow, which can copy an
+    // outsider's text into an issue (https://docs.github.com/en/actions/concepts/security/github_token).
     writeJson(env.ADMISSION_INPUT_FILE, {
       title,
       body,
