@@ -130,11 +130,26 @@ export function classifyMonotonicFindings(params: {
   }
 }
 
+export interface BaseBudgetUsage {
+  readonly bytes: number;
+  readonly lines: number;
+}
+
+function budgetFindingGrew(
+  item: ContextBudgetFinding,
+  base: BaseBudgetUsage | undefined,
+): boolean {
+  if (typeof item.maxLines === "number") {
+    return (item.actualLines ?? 0) > (base?.lines ?? 0);
+  }
+  return item.actualBytes > (base?.bytes ?? 0);
+}
+
 /** Partition BiDi/UTF-8 and context budget findings into blocking or advisory buckets. */
 export function classifyDirectFindings(params: {
   readonly bidiFindings: readonly BidiFinding[];
   readonly budgetFindings: readonly ContextBudgetFinding[];
-  readonly baseBudgetBytesByFile: ReadonlyMap<string, number> | null;
+  readonly baseBudgetByFile: ReadonlyMap<string, BaseBudgetUsage> | null;
   readonly mode: "auto" | "enforcing" | "advisory";
   readonly buckets: RatchetBucket;
 }): void {
@@ -148,12 +163,12 @@ export function classifyDirectFindings(params: {
     );
   }
   for (const item of params.budgetFindings) {
-    const baseBytes = params.baseBudgetBytesByFile?.get(item.file) ?? 0;
+    const base = params.baseBudgetByFile?.get(item.file);
     const isBlocking =
       params.mode === "enforcing" ||
       (params.mode === "auto" &&
-        params.baseBudgetBytesByFile !== null &&
-        item.actualBytes > baseBytes);
+        params.baseBudgetByFile !== null &&
+        budgetFindingGrew(item, base));
     if (isBlocking) {
       params.buckets.blockingFindings.push(item);
       continue;

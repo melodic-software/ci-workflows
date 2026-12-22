@@ -180,3 +180,43 @@ test("automation.schema.json resolves ./ratchet-overrides.schema.json with addit
   };
   assert.equal(validate(unknownRatchetKey), false);
 });
+
+test("checks.ratchets.contextBudgets preserves exact byte/line limits and rejects invalid entries", () => {
+  const validate = compileAutomationSchema();
+  const defaulted = loadConfigStrict({ schemaVersion: 1 });
+  assert.deepEqual(defaulted.checks.ratchets.contextBudgets, {});
+
+  const valid = {
+    schemaVersion: 1,
+    checks: {
+      ratchets: {
+        contextBudgets: {
+          "AGENTS.md": { maxBytes: 1024, maxLines: 40 },
+          "docs/guide.md": { maxLines: 120 },
+        },
+      },
+    },
+  };
+  assert.equal(validate(valid), true, JSON.stringify(validate.errors));
+  assert.deepEqual(loadConfigStrict(valid).checks.ratchets.contextBudgets, {
+    "AGENTS.md": { maxBytes: 1024, maxLines: 40 },
+    "docs/guide.md": { maxLines: 120 },
+  });
+
+  for (const invalidEntry of [
+    { "AGENTS.md": {} },
+    { "AGENTS.md": { maxBytes: 0 } },
+    { "AGENTS.md": { maxLines: 1.5 } },
+    { "AGENTS.md": { maxBytes: 10, extra: 1 } },
+  ]) {
+    const doc = {
+      schemaVersion: 1,
+      checks: { ratchets: { contextBudgets: invalidEntry } },
+    };
+    assert.equal(validate(doc), false, JSON.stringify(invalidEntry));
+    assert.throws(
+      () => loadConfigStrict(doc),
+      /checks\.ratchets\.contextBudgets/u,
+    );
+  }
+});
