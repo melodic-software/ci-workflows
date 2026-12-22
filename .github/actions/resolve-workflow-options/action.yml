@@ -390,6 +390,9 @@ outputs:
   slot-id:
     description: Resolved `slot-id` option.
     value: ${{ steps.resolve.outputs.slot-id }}
+  soft-fail:
+    description: Resolved `soft-fail` option.
+    value: ${{ steps.resolve.outputs.soft-fail }}
   spec-legs:
     description: Resolved `spec-legs` option.
     value: ${{ steps.resolve.outputs.spec-legs }}

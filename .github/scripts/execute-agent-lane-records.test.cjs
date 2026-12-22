@@ -165,3 +165,72 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
     order.indexOf("normalize") < order.indexOf("Upload sealed transcript"),
   );
 });
+
+test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true, and exits 1 with ::error:: otherwise", () => {
+  const workflow = parseWorkflow(
+    fs.readFileSync(
+      path.join(__dirname, "..", "workflows", "_execute-agent.yml"),
+      "utf8",
+    ),
+  );
+  const optsStep = steps.find((s) => s.id === "opts");
+  assert.ok(optsStep, "opts step exists");
+  const defaults = JSON.parse(optsStep.with["defaults-json"]);
+  assert.equal(defaults["soft-fail"], "false");
+
+  assert.equal(
+    workflow.jobs["run-agent"].outputs.outcome,
+    expr("steps.normalize.outputs.outcome"),
+  );
+  assert.equal(
+    workflow.jobs["run-agent"].outputs["failure-class"],
+    expr(
+      "steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class",
+    ),
+  );
+
+  const failStep = stepNamed("Fail job when execution failed without handoff");
+  assert.ok(failStep, "fail step exists");
+  assert.equal(
+    failStep.if,
+    expr(
+      "!cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true'",
+    ),
+  );
+  assert.equal(failStep.shell, "bash");
+  assert.equal(failStep.env.SOFT_FAIL, expr("steps.opts.outputs.soft-fail"));
+
+  const runFailStep = (softFail) =>
+    spawnSync("bash", ["-euo", "pipefail", "-c", failStep.run], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        STAGE: "spec-verify",
+        LEG_ID: "spec-verify-primary",
+        FAILURE_CLASS: "policy-denied",
+        ...(softFail === undefined ? {} : { SOFT_FAIL: softFail }),
+      },
+    });
+
+  const advisory = runFailStep("true");
+  assert.equal(advisory.status, 0, advisory.stderr);
+  assert.equal(
+    advisory.stdout.trim(),
+    "::warning::stage=spec-verify class=policy-denied (unit=spec-verify-primary, advisory soft-fail)",
+  );
+  assert.doesNotMatch(advisory.stdout + advisory.stderr, /::error::/u);
+
+  for (const nonSoftValue of ["false", "", "yes", undefined]) {
+    const enforcing = runFailStep(nonSoftValue);
+    assert.equal(
+      enforcing.status,
+      1,
+      `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`,
+    );
+    assert.equal(
+      enforcing.stdout.trim(),
+      "::error::stage=spec-verify class=policy-denied (unit=spec-verify-primary)",
+    );
+    assert.doesNotMatch(enforcing.stdout + enforcing.stderr, /::warning::/u);
+  }
+});
