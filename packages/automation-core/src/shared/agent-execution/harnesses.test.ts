@@ -212,6 +212,16 @@ test("claude-code driver enforces --restricted, --strict-mcp-config, --mcp-confi
   }
 });
 
+test("claude-code driver writes the main conversation's prompt cache for 5 minutes, whatever the job environment asks for", () => {
+  const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
+    invocation: makeInvocation(),
+    promptText: "Review.",
+    baseEnv: { PATH: "/usr/bin:/bin", CLAUDE_CODE_PROMPT_CACHE_TTL: "1h" },
+  });
+  prepared.cleanup();
+  assert.equal(prepared.env.CLAUDE_CODE_PROMPT_CACHE_TTL, "5m");
+});
+
 test("claude-code driver refuses an allowed Bash that --restricted would remove, and loads it through --tools", () => {
   const driver = HARNESS_DRIVERS["claude-code"];
   for (const allowedTools of [
