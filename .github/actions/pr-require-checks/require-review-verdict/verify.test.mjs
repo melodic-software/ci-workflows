@@ -777,4 +777,217 @@ describe("require-review-verdict", () => {
     assert.deepEqual(harness.deletedSubs, ["sub_review_1"]);
     assert.equal(harness.sleepCalls.length, 0);
   });
+
+  const makeReviewRun = (id, overrides = {}) => ({
+    ...completedPassRun,
+    id,
+    check_suite_id: id + 100,
+    html_url: `https://example.test/runs/${id}`,
+    ...overrides,
+  });
+
+  const makeVerdictCheck = (id, overrides = {}) => ({
+    id,
+    app: { slug: "github-actions" },
+    name: "Review Pull Request / Publish Pipeline Verdict",
+    status: "completed",
+    conclusion: "success",
+    started_at: "2026-12-21T10:00:00Z",
+    completed_at: "2026-12-21T10:00:10Z",
+    ...overrides,
+  });
+
+  function runWalkback(runs, checksBySuite, extraOptions = {}) {
+    const gh = {
+      rest(endpoint) {
+        if (endpoint.includes(`head_sha=${SHA_A}`)) {
+          return { workflow_runs: runs };
+        }
+        const suiteMatch = /check-suites\/(\d+)\//u.exec(endpoint);
+        if (suiteMatch) {
+          return { check_runs: checksBySuite[Number(suiteMatch[1])] ?? [] };
+        }
+        const artMatch = /runs\/(\d+)\/artifacts/u.exec(endpoint);
+        if (artMatch) {
+          const runId = Number(artMatch[1]);
+          return {
+            artifacts: [
+              {
+                id: runId + 300,
+                name: `automation-otel-review-9-${runId}-1`,
+                expired: false,
+                workflow_run: { id: runId },
+              },
+            ],
+          };
+        }
+        if (endpoint.includes("issues/9/comments")) {
+          return [
+            {
+              id: 500,
+              user: { type: "Bot", login: "review-bot[bot]", id: 42 },
+              updated_at: "2026-12-21T10:00:05Z",
+              body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass -->`,
+            },
+          ];
+        }
+        return { workflow_runs: [] };
+      },
+      readArtifactFile: (_repo, artifactId, member) =>
+        member === "telemetry.jsonl"
+          ? makeTelemetry({
+              runId: artifactId - 300,
+              attempt: 1,
+              pr: 9,
+              repo: "acme/app",
+            })
+          : "",
+      sleep() {},
+    };
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "base-ref": "main",
+        "verdict-bot-login": "review-bot[bot]",
+        "verdict-bot-id": 42,
+        "wait-budget-seconds": 0,
+        ...extraOptions,
+      }),
+      {},
+    );
+    return verifyReviewVerdict({
+      gh,
+      eventName: "pull_request",
+      prNumber: 9,
+      headSha: SHA_A,
+      options,
+    });
+  }
+
+  test("walks past newer verdictless unrelated-label success run to older passing verdict run", () => {
+    const res = runWalkback([makeReviewRun(100), makeReviewRun(101)], {
+      200: [makeVerdictCheck(300)],
+      201: [],
+    });
+    assert.equal(res.verdict, "pass");
+    assert.equal(res.provenance, "fresh");
+    assert.equal(res.runUrl, "https://example.test/runs/100");
+  });
+
+  test("walks past newer verdictless cancelled run, but never past cancelled run with verdict", () => {
+    const res = runWalkback(
+      [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })],
+      { 200: [makeVerdictCheck(300)], 201: [] },
+    );
+    assert.equal(res.verdict, "pass");
+    assert.equal(res.runUrl, "https://example.test/runs/100");
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })],
+          {
+            200: [makeVerdictCheck(300)],
+            201: [makeVerdictCheck(301, { conclusion: "cancelled" })],
+          },
+        ),
+      /runs\/101.*conclusion=cancelled/u,
+    );
+  });
+
+  test("never bypasses newer failed/timed_out/startup_failure/action_required or sandwiched failure/active runs", () => {
+    for (const conclusion of [
+      "failure",
+      "timed_out",
+      "startup_failure",
+      "action_required",
+    ]) {
+      assert.throws(
+        () =>
+          runWalkback(
+            [makeReviewRun(100), makeReviewRun(101, { conclusion })],
+            {
+              200: [makeVerdictCheck(300)],
+              201: [],
+            },
+          ),
+        new RegExp(`runs/101.*conclusion=${conclusion}`, "u"),
+      );
+    }
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [
+            makeReviewRun(100),
+            makeReviewRun(101, { conclusion: "failure" }),
+            makeReviewRun(102),
+          ],
+          { 200: [makeVerdictCheck(300)], 201: [], 202: [] },
+        ),
+      /runs\/101.*conclusion=failure/u,
+    );
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [
+            makeReviewRun(100),
+            makeReviewRun(101, { status: "in_progress", conclusion: null }),
+            makeReviewRun(102),
+          ],
+          { 200: [makeVerdictCheck(300)], 202: [] },
+        ),
+      /runs\/101.*status=in_progress/u,
+    );
+  });
+
+  test("fails closed when a newer run has a failing Publish Pipeline Verdict (directly or under a verdictless run)", () => {
+    assert.throws(
+      () =>
+        runWalkback([makeReviewRun(100), makeReviewRun(101)], {
+          200: [makeVerdictCheck(300)],
+          201: [makeVerdictCheck(301, { conclusion: "failure" })],
+        }),
+      /runs\/101.*Publish Pipeline Verdict.*conclusion=failure/u,
+    );
+
+    assert.throws(
+      () =>
+        runWalkback(
+          [makeReviewRun(100), makeReviewRun(101), makeReviewRun(102)],
+          {
+            200: [makeVerdictCheck(300)],
+            201: [makeVerdictCheck(301, { conclusion: "failure" })],
+            202: [],
+          },
+        ),
+      /runs\/101.*Publish Pipeline Verdict.*conclusion=failure/u,
+    );
+  });
+
+  test("fails closed when only verdictless no-op runs exist or walkback limit is exceeded", () => {
+    assert.throws(
+      () =>
+        runWalkback([makeReviewRun(100), makeReviewRun(101)], {
+          200: [],
+          201: [],
+        }),
+      /did not execute 'Review Pull Request \/ Publish Pipeline Verdict'/u,
+    );
+
+    const exemptRes = runWalkback(
+      [makeReviewRun(100), makeReviewRun(101)],
+      { 200: [], 201: [] },
+      { exempt: true, "exempt-label": "test-exempt" },
+    );
+    assert.equal(exemptRes.verdict, "exempt");
+
+    const manyRuns = [makeReviewRun(100)];
+    for (let id = 101; id <= 122; id += 1) manyRuns.push(makeReviewRun(id));
+    assert.throws(
+      () => runWalkback(manyRuns, { 200: [makeVerdictCheck(300)] }),
+      /exceeded verdict walkback limit/u,
+    );
+  });
 });

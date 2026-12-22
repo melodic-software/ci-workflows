@@ -86,7 +86,6 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     "resolve-config",
     "resolve-prompt",
   ];
-  const callerConfigSteps = ["run-agent-stage.yml:config"];
   const otherCommands = [
     "derive-trace-context",
     "ensure-check-tools",
@@ -110,22 +109,8 @@ test("in workflows declaring trusted-prompts-only, automation-core steps that re
     ),
     [],
   );
-  const gated = steps.filter(
-    ([where, inputs]) =>
-      gatedCommands.includes(inputs.command) &&
-      !callerConfigSteps.includes(where),
-  );
-  assert.deepEqual(
-    steps
-      .filter(([where]) => callerConfigSteps.includes(where))
-      .map(([, inputs]) => inputs.command),
-    ["resolve-config"],
-  );
-  assert.equal(
-    workflows.find(([name]) => name === "run-agent-stage.yml")[1].jobs[
-      "resolve-stage"
-    ].outputs["adapter-command"],
-    `\${{ steps.opts.outputs.trusted-prompts-only != 'true' && steps.config.outputs.adapter-command || '' }}`,
+  const gated = steps.filter(([, inputs]) =>
+    gatedCommands.includes(inputs.command),
   );
   assert.ok(gated.length > 0);
   const gatedInner = `steps.opts.outputs.trusted-prompts-only == 'true' && 'false' || 'true'`;
@@ -224,7 +209,7 @@ test("agent calls take adapter-command only from caller inputs or a job output g
   );
 });
 
-test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward bespoke stage inputs and evals role", () => {
+test("_partitioned-agent-stage and _execute-agent forward bespoke stage inputs and evals role", () => {
   const executeWf = parseWorkflow(
     fs.readFileSync(
       path.join(__dirname, "../workflows/_execute-agent.yml"),
@@ -240,51 +225,6 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
     `\${{ steps.opts.outputs.plugin-dirs }}`,
   );
   assert.match(executeWf.on.workflow_call.inputs.role.description, /`evals`/u);
-
-  const stageWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/run-agent-stage.yml"),
-      "utf8",
-    ),
-  );
-  assert.match(stageWf.on.workflow_call.inputs.role.description, /`evals`/u);
-  const stageOpts = stageWf.jobs["resolve-stage"].steps.find(
-    (s) => s.uses === "$/.github/actions/resolve-workflow-options",
-  );
-  const stageDefaults = JSON.parse(stageOpts.with["defaults-json"]);
-  for (const inputName of [
-    "allowed-tools",
-    "disallowed-tools",
-    "permission-mode",
-    "sandbox",
-    "timeout-minutes",
-    "cli-version",
-    "trusted-prompts-only",
-  ]) {
-    assert.ok(
-      inputName in stageDefaults,
-      `run-agent-stage.yml resolve-workflow-options defaults missing ${inputName}`,
-    );
-  }
-  for (const inputName of [
-    "tools",
-    "allowed-tools",
-    "disallowed-tools",
-    "permission-mode",
-    "sandbox",
-    "timeout-minutes",
-    "cli-version",
-    "trusted-prompts-only",
-  ]) {
-    assert.ok(
-      stageWf.jobs["resolve-stage"].outputs[inputName],
-      `run-agent-stage.yml resolve-stage missing output ${inputName}`,
-    );
-  }
-  assert.match(
-    String(stageWf.jobs["run-stage"].with["options-json"] ?? ""),
-    /"ctx":\{0\}[\s\S]*?toJSON\(needs\.resolve-stage\.outputs\)/u,
-  );
 
   const partWf = parseWorkflow(
     fs.readFileSync(

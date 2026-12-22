@@ -10,6 +10,10 @@ import {
   waitForActiveReviewRun,
 } from "./review-wait.mjs";
 import {
+  formatReviewFailure,
+  resolveVerdictCandidate,
+} from "./review-walkback.mjs";
+import {
   evaluateExemptBot,
   evaluateVerdictComment,
   extractMergeQueuePrs,
@@ -477,7 +481,7 @@ function tryWorkflowDispatchVerdict(params) {
   return null;
 }
 
-function findLatestReviewRun({ gh, options, prNumber, headSha, exempt }) {
+function findReviewRunSnapshot({ gh, options, prNumber, headSha, exempt }) {
   const wfName = path.basename(options.reviewWorkflow);
   const runsPayload = gh.rest(
     `repos/${options.repository}/actions/workflows/${wfName}/runs?head_sha=${headSha}&per_page=100`,
@@ -499,7 +503,8 @@ function findLatestReviewRun({ gh, options, prNumber, headSha, exempt }) {
   const completed = exempt
     ? nonSkipped.filter((r) => r.status === "completed").at(-1)
     : null;
-  return completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
+  const latest = completed ?? nonSkipped.at(-1) ?? matched.at(-1) ?? null;
+  return { latest, nonSkipped };
 }
 
 function verifyPassingCommentIfConfigured({
@@ -538,40 +543,26 @@ function verifyPassingCommentIfConfigured({
   return commentEval.provenance;
 }
 
-function evaluateSucceededRun({
+function evaluateVerdictRun({
   gh,
   options,
-  latest,
+  run,
+  verdictCheck,
   prNumber,
   headSha,
   exemption,
 }) {
-  const runUrl = String(latest.html_url ?? latest.id);
-  if (!isPositiveInt(latest.check_suite_id)) {
-    throw new Error(`review run (${runUrl}) has no valid check_suite_id`);
-  }
-  const verdictCheck = latestCheckRun(
-    gh,
-    options.repository,
-    latest.check_suite_id,
-    options.verdictCheckName,
-  );
   if (
-    verdictCheck?.status !== "completed" ||
-    verdictCheck?.conclusion !== "success"
+    verdictCheck.status !== "completed" ||
+    verdictCheck.conclusion !== "success"
   ) {
-    return exemption.exempt
-      ? {
-          verdict: "exempt",
-          provenance: `exempt:${exemption.label}`,
-          runUrl: String(latest.html_url ?? ""),
-        }
-      : null;
+    return null;
   }
+  const runUrl = String(run.html_url ?? run.id);
   const tel = verifyArtifactTelemetry({
     gh,
     options,
-    run: latest,
+    run,
     prNumber,
     exempt: exemption.exempt,
   });
@@ -579,7 +570,7 @@ function evaluateSucceededRun({
     return {
       verdict: "exempt",
       provenance: `exempt:${exemption.label}`,
-      runUrl: String(latest.html_url ?? ""),
+      runUrl: String(run.html_url ?? ""),
     };
   }
   if (tel.status !== "valid") {
@@ -604,33 +595,57 @@ function evaluateSucceededRun({
   return {
     verdict: "pass",
     provenance,
-    runUrl: String(latest.html_url ?? ""),
+    runUrl: String(run.html_url ?? ""),
   };
+}
+
+function isExemptWithoutVerdict(exemption, resolved, latest) {
+  return (
+    exemption.exempt &&
+    resolved.kind === "verdictless" &&
+    !resolved.sawCancelled &&
+    latest.conclusion === "success"
+  );
 }
 
 function evaluateMatchedRun({
   gh,
   options,
   latest,
+  nonSkipped,
   prNumber,
   headSha,
   exemption,
 }) {
-  if (latest.status === "completed" && latest.conclusion === "success") {
-    const res = evaluateSucceededRun({
+  if (
+    exemption.exempt &&
+    (latest.conclusion === "skipped" || latest.status !== "completed")
+  ) {
+    return {
+      verdict: "exempt",
+      provenance: `exempt:${exemption.label}`,
+      runUrl: String(latest.html_url ?? ""),
+    };
+  }
+  const resolved = resolveVerdictCandidate({
+    latestCheckRun: (suiteId) =>
+      latestCheckRun(gh, options.repository, suiteId, options.verdictCheckName),
+    latest,
+    nonSkipped,
+  });
+  if (resolved.kind === "verdict") {
+    const res = evaluateVerdictRun({
       gh,
       options,
-      latest,
+      run: resolved.run,
+      verdictCheck: resolved.verdictCheck,
       prNumber,
       headSha,
       exemption,
     });
     if (res) return res;
   }
-  if (
-    exemption.exempt &&
-    (latest.conclusion === "skipped" || latest.status !== "completed")
-  ) {
+  if (isExemptWithoutVerdict(exemption, resolved, latest)) {
     return {
       verdict: "exempt",
       provenance: `exempt:${exemption.label}`,
@@ -642,12 +657,16 @@ function evaluateMatchedRun({
     options,
     prNumber,
     headSha,
-    minId: latest.id ?? 0,
+    minId: resolved.blockingPrId,
     exempt: exemption.exempt,
   });
   if (dispatchResult) return dispatchResult;
   throw new Error(
-    `${headSha}: review workflow (${latest.html_url ?? latest.id}) did not pass (status=${latest.status}, conclusion=${latest.conclusion})`,
+    formatReviewFailure({
+      headSha,
+      verdictCheckName: options.verdictCheckName,
+      resolved,
+    }),
   );
 }
 
@@ -655,32 +674,35 @@ function settleAndEvaluateRun({
   gh,
   options,
   eventName,
-  latest,
+  snapshot,
   prNumber,
   headSha,
   exemption,
 }) {
+  let currentSnapshot = snapshot;
   const settled = isEventWaitEligible({
     eventName,
     exempt: exemption.exempt,
     waitBudgetSeconds: options.waitBudgetSeconds,
-    run: latest,
+    run: snapshot.latest,
   })
     ? waitForActiveReviewRun({
         gh,
         options,
         prNumber,
-        initialRun: latest,
-        findLatest: () =>
-          findLatestReviewRun({
+        initialRun: snapshot.latest,
+        findLatest: () => {
+          currentSnapshot = findReviewRunSnapshot({
             gh,
             options,
             prNumber,
             headSha,
             exempt: exemption.exempt,
-          }),
+          });
+          return currentSnapshot.latest;
+        },
       })
-    : latest;
+    : snapshot.latest;
   if (!settled) {
     throw new Error(
       `${headSha}: no passing trusted review run found for PR #${prNumber}`,
@@ -690,6 +712,7 @@ function settleAndEvaluateRun({
     gh,
     options,
     latest: settled,
+    nonSkipped: currentSnapshot.nonSkipped,
     prNumber,
     headSha,
     exemption,
@@ -735,19 +758,19 @@ export function verifySinglePr(params) {
       : 1;
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const latest = findLatestReviewRun({
+    const snapshot = findReviewRunSnapshot({
       gh,
       options,
       prNumber,
       headSha,
       exempt: exemption.exempt,
     });
-    if (latest) {
+    if (snapshot.latest) {
       return settleAndEvaluateRun({
         gh,
         options,
         eventName,
-        latest,
+        snapshot,
         prNumber,
         headSha,
         exemption,

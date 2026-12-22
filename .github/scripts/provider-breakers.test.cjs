@@ -66,7 +66,7 @@ function runCore(command, env, stage = "", config = undefined) {
 }
 
 test("every lane that runs an agent passes the three breakers to its configuration", () => {
-  assert.equal(LANES.length, 10);
+  assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
     for (const name of BREAKERS) {
@@ -180,7 +180,6 @@ const GATES = {
       "publish-investigation": ENABLED,
     },
   },
-  "run-agent-stage.yml": { steps: [], jobs: { "run-stage": ENABLED } },
   "run-mutation-tests.yml": {
     steps: [STAGE_ON],
     jobs: {
