@@ -10,7 +10,7 @@ import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { TOML_PATTERN } from "./git-snapshots.mjs";
 import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
 
-const PINNED_TOMBI_VERSION = "1.12.0";
+const PINNED_TOMBI_VERSION = "1.12.1";
 
 /**
  * Execute `tombi lint --offline --diagnostics-format github` over `targets` in `cwd`.
