@@ -842,16 +842,16 @@ for query in 'mutation { addLabelsToLabelable { clientMutationId } }' 'query { v
   rm -f -- "$fixtures/${pull_key}.fail-times"
 done
 
-echo 'case: a linkage pass removes the label and rewrites the marker comment'
+echo 'case: a linkage pass removes the label and deletes the marker comment'
 set_comments "[$(bot_comment 1001 '<!-- check-contract:linkage -->\nstale failure text')]"
 set_pull 'feat: add check-contract' "$conforming_body" someone 'needs-issue-linkage'
 run_case 0
 expect_output 'linkage=pass'
-expect_gh_call "PATCH repos/${repository}/issues/comments/1001"
-expect_comment_body 'PATCH_repos_melodic-software_ci-workflows_issues_comments_1001' 'conforms to the issue-linkage contract'
+expect_gh_call "DELETE repos/${repository}/issues/comments/1001"
+expect_no_gh_call "PATCH repos/${repository}/issues/comments/1001"
 expect_gh_call "DELETE repos/${repository}/issues/${pr_number}/labels/needs-issue-linkage"
-
-echo 'case: a linkage pass with no label present issues no label delete'
+echo 'case: a linkage pass with no label or marker comment issues no delete'
+set_comments '[]'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0
 expect_no_gh_call 'DELETE'
@@ -1016,7 +1016,7 @@ echo 'case: a conforming pull request makes no REST read'
 set_comments "[$(bot_comment 1001 '<!-- check-contract:linkage -->\nstale failure text')]"
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0
-expect_gh_call "PATCH repos/${repository}/issues/comments/1001"
+expect_gh_call "DELETE repos/${repository}/issues/comments/1001"
 if [[ "$(grep -c -- '-X GET ' "$gh_log" || true)" -ne 0 || "$(grep -c -- '-X POST graphql ' "$gh_log" || true)" -ne 1 ]]; then
   fail_case 'expected no REST read and one GraphQL read, got:' "$gh_log"
 fi
@@ -1231,28 +1231,27 @@ expect_log '::error::check-contract: options-json must be a JSON object'
 run_case 1 'OPTIONS_JSON={"unknown-key":"value"}'
 expect_log '::error::check-contract: options-json contains unsupported key(s): unknown-key'
 summary_file="$temporary_directory/step-summary"
-echo 'case: a passing run reports its one GraphQL read as the api-calls notice and summary line'
+echo 'case: a passing run writes the contract summary table and plain api-calls log line'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 : >"$summary_file"
 run_case 0 GITHUB_STEP_SUMMARY="$summary_file"
-expect_log '::notice title=api-calls::github-token=1 not-modified=0 graphql=1'
-if ! grep -qxF 'API calls: github-token=1 not-modified=0 graphql=1' "$summary_file"; then
-  fail_case 'expected the api-calls line in the step summary, got:' "$summary_file"
-fi
-if [[ "$(tail -n1 "$log_file")" != '::notice title=api-calls::github-token=1 not-modified=0 graphql=1' ]]; then
-  fail_case 'expected the api-calls notice as the last log line' "$log_file"
-fi
+expect_log 'api-calls github-token=1 graphql=1'
+expect_no_log '::notice title=api-calls::'
+for expected_summary in '### Pull Request Contract (PR #7)' "| Conventional Title | \`pass\` |" "| Issue Linkage (advisory) | \`pass\` |" 'API calls: github-token=1 graphql=1'; do
+  grep -qxF -- "$expected_summary" "$summary_file" || fail_case "missing summary line '${expected_summary}':" "$summary_file"
+done
+[[ "$(tail -n1 "$log_file")" == 'api-calls github-token=1 graphql=1' ]] || fail_case 'expected the plain api-calls line as the last log line' "$log_file"
 echo 'case: a run that fails on three 500s still reports all three reads'
 printf '3\n' >"$fixtures/${pull_key}.fail-times"
 run_case 1
-expect_log '::notice title=api-calls::github-token=3 not-modified=0 graphql=3'
+expect_log 'api-calls github-token=3 graphql=3'
 rm -f -- "$fixtures/${pull_key}.fail-times"
 echo 'case: a 304 answer counts as not-modified, not as a request'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
 printf 'HTTP/2.0 304 Not Modified\r\n' >"$fixtures/POST_${labels_key}.headers"
 run_case 0
 expect_gh_call "-X POST repos/${repository}/issues/${pr_number}/labels"
-expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1)) not-modified=1 graphql=1"
+expect_log "api-calls github-token=$(($(wc -l <"$gh_log") - 1)) not-modified=1 graphql=1"
 rm -f -- "$fixtures/POST_${labels_key}.headers"
 echo 'case: a paginated listing counts one request per page'
 set_pull 'feat: add check-contract' 'no linkage here' someone ''
@@ -1261,13 +1260,13 @@ comments_beyond_one_page
 printf '[[%s],[%s],[%s]]' "$(user_comment 1 a)" "$(user_comment 2 b)" "$(user_comment 3 c)" >"$fixtures/GET_${comments_key}.pages.json"
 run_case 0
 expect_gh_call "-X GET repos/${repository}/issues/${pr_number}/comments"
-expect_log "::notice title=api-calls::github-token=$(($(wc -l <"$gh_log") - 1 + 3)) not-modified=0 graphql=1"
+expect_log "api-calls github-token=$(($(wc -l <"$gh_log") - 1 + 3)) graphql=1"
 rm -f -- "$fixtures/GET_${comments_key}.pages.json"
 set_comments '[]'
-echo 'case: an unwritable step summary changes neither the exit status nor the notice'
+echo 'case: an unwritable step summary changes neither the exit status nor the api-calls log'
 set_pull 'feat: add check-contract' "$conforming_body" someone ''
 run_case 0 GITHUB_STEP_SUMMARY="$temporary_directory"
-expect_log '::notice title=api-calls::github-token=1 not-modified=0 graphql=1'
+expect_log 'api-calls github-token=1 graphql=1'
 expect_no_log 'Is a directory'
 bash "$script_directory/pr-template.test.sh" || failures=$((failures + 1))
 bash "$script_directory/merge-group.test.sh" || failures=$((failures + 1))

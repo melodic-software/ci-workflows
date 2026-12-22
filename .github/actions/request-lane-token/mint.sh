@@ -357,7 +357,7 @@ if [[ $quota =~ ^([0-9]{1,9})\ ([0-9]{1,9})\ ([0-9]{1,12})$ ]] &&
   remaining="${BASH_REMATCH[1]}"
   limit="${BASH_REMATCH[2]}"
   resets="$(jq -rn --argjson s "${BASH_REMATCH[3]}" '$s | todate')" || resets=unknown
-  echo "::notice title=api-budget::mint lanes-app core remaining=${remaining} used=$((limit - remaining)) limit=${limit} reset=${resets}"
+  echo "api-budget: mint lanes-app core remaining=${remaining} used=$((limit - remaining)) limit=${limit} reset=${resets}"
   if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     # shellcheck disable=SC2016 # backticks are Markdown, not command substitution
     printf -- '- Lanes App REST quota at mint: `%s` of `%s` remaining, resets `%s`\n' "$remaining" "$limit" "$resets" >>"$GITHUB_STEP_SUMMARY"

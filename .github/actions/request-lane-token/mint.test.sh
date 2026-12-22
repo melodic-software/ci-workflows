@@ -199,7 +199,8 @@ assert_eq '{"lane":"upstream-apply-changelog","activity":"apply","release":"1.2.
 assert_contains "$(cat "$OUT")" "token=ghs_grant_ok" "outputs token on matching grant"
 assert_contains "$(cat "$OUT")" "expires-at=2026-12-21T21:00:00Z" "outputs expires-at"
 assert_contains "$(cat "$OUT")" "mint-id=999-1" "outputs mint-id"
-assert_contains "$stdout" "::notice title=api-budget::mint lanes-app core remaining=4900 used=100 limit=5000" "emits api-budget mint notice"
+assert_contains "$stdout" "api-budget: mint lanes-app core remaining=4900 used=100 limit=5000" "emits plain api-budget mint log line"
+assert_eq "0" "$(grep -c '::notice title=api-budget::' <<<"$stdout" || true)" "does not emit api-budget notice annotation"
 assert_eq "" "$(cat "$FAKE_REVOKE_LOG")" "does not revoke on matching grant"
 
 reset_logs

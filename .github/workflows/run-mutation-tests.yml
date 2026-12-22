@@ -167,7 +167,7 @@ jobs:
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
           path: ${{ runner.temp }}/mutation-gen-context/context.json
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 
@@ -264,7 +264,7 @@ jobs:
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
           path: ${{ steps.stage-payload.outputs.receipt-dir }}
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 
@@ -325,7 +325,7 @@ jobs:
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
           path: ${{ runner.temp }}/mutation-triage-context/context.json
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 

@@ -39,7 +39,7 @@ export function runWave1cPayloadAction(kind, env) {
     const reportOutputFile = path.join(
       runnerTemp,
       "arch-report",
-      "architecture-scan-report.v1.json",
+      `arch-scan-report-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}.v1.json`,
     );
     const proposalsOutputFile = path.join(runnerTemp, "arch-proposals.json");
     const summaryOutputFile = path.join(runnerTemp, "arch-summary.md");
@@ -151,7 +151,7 @@ export function runWave1cPayloadAction(kind, env) {
     const reportOutputFile = path.join(
       runnerTemp,
       "mutation-report",
-      "mutation-report.v1.json",
+      `mutation-report-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}.v1.json`,
     );
     const summaryOutputFile = path.join(runnerTemp, "mutation-summary.md");
     const payload = {

@@ -104,9 +104,10 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
       for (const step of job.steps ?? []) {
         if (String(step.uses ?? "").startsWith("actions/upload-artifact@")) {
           assert.ok(
-            step.with?.["retention-days"] === 7 ||
+            step.with?.["retention-days"] === 1 ||
+              step.with?.["retention-days"] === 7 ||
               step.with?.["retention-days"] === 30,
-            `${label}#${jobId} upload-artifact must specify explicit retention-days (7 or 30)`,
+            `${label}#${jobId} upload-artifact must specify explicit retention-days (1, 7, or 30)`,
           );
         }
       }

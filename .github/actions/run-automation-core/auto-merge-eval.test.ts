@@ -295,6 +295,7 @@ test("evaluate-auto-merge never dequeues or disarms queued clean PRs on transien
     assert.equal(res.outputs["should-dequeue"], "false", item.name);
     assert.equal(res.outputs["should-disable"], "false", item.name);
     assert.equal(res.outputs["auto-merge-status"], "already-queued", item.name);
+    assert.match(res.summaryMarkdown, /^### auto-merge - PASS$/mu, item.name);
   }
 
   const dequeueCases: readonly {

@@ -49,3 +49,17 @@ fi
 
 printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\ntrigger-trusted=%s\n' \
   "$proceed" "$reason" "$switch_ok" "$trigger_trusted" >>"$GITHUB_OUTPUT"
+
+if [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]]; then
+  {
+    printf '### Verify Trigger\n\n'
+    printf '| Field | Value |\n| --- | --- |\n'
+    printf "| Proceed | \`%s\` |\n" "$proceed"
+    printf "| Reason | \`%s\` |\n" "$reason"
+    printf "| Trigger trusted | \`%s\` |\n" "$trigger_trusted"
+    printf "| Switches enabled | \`%s\` |\n" "$switch_ok"
+    if [[ -n "$SWITCH_NAME" ]]; then
+      printf "| Switch | \`%s\` |\n" "$SWITCH_NAME"
+    fi
+  } >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+fi

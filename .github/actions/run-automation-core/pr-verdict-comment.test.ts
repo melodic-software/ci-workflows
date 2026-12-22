@@ -1,0 +1,201 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import type { ReducedPipelineVerdicts } from "#automation-core";
+import {
+  headingForOutcome,
+  inlineText,
+  renderVerdictCommentIfRequested,
+} from "./commands/pr-verdict-comment.ts";
+
+const BASE_REDUCED: ReducedPipelineVerdicts = {
+  pipelineOutcome: "pass",
+  codeVerdict: "pass",
+  codeProvenance: "",
+  codeFindingsCount: 0,
+  securityVerdict: "pass",
+  securityProvenance: "",
+  securitySkipReason: "",
+  securityFindingsCount: 0,
+  specStatus: "skip",
+  specProvenance: "",
+  verifyHold: false,
+  shouldSetFailed: false,
+  partitionsEvaluated: 1,
+  failureReasons: [],
+  holdReasons: [],
+  degradedReasons: [],
+  advisoryReasons: [],
+  findingsSummary: [],
+};
+
+test("headingForOutcome reflects spec hold, advisory warnings, and findings accurately", () => {
+  assert.equal(headingForOutcome(BASE_REDUCED), "Pull Request Review Passed");
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, specStatus: "hold" }),
+    "Pull Request Review Passed (Spec Hold)",
+  );
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, verifyHold: true }),
+    "Pull Request Review Passed (Spec Hold)",
+  );
+  assert.equal(
+    headingForOutcome({
+      ...BASE_REDUCED,
+      advisoryReasons: ["spec-verify failed (advisory)"],
+    }),
+    "Pull Request Review Passed with Warnings",
+  );
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, codeFindingsCount: 1 }),
+    "Pull Request Review Passed with Warnings",
+  );
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, specStatus: "fail" }),
+    "Pull Request Review Passed with Warnings",
+  );
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, pipelineOutcome: "hold" }),
+    "Pull Request Review On Hold",
+  );
+  assert.equal(
+    headingForOutcome({ ...BASE_REDUCED, pipelineOutcome: "fail" }),
+    "Pull Request Review Failed",
+  );
+});
+
+test("inlineText escapes # to prevent issue auto-linking without corrupting bracket entities", () => {
+  assert.equal(inlineText("AC #6"), "AC &#35;6");
+  assert.equal(
+    inlineText("[AC #6](https://example.com) *bold*"),
+    "&#91;AC &#35;6&#93;(https://example.com) \\*bold\\*",
+  );
+  assert.equal(
+    inlineText("<script>#1</script>"),
+    "&lt;script>&#35;1&lt;/script>",
+  );
+});
+
+test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full marker-free report to artifact", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-separation-"));
+  const headSha = "a1b2c3d4e5f6789012345678901234567890abcd";
+  const commentOutFile = path.join(tmp, "pr-verdict-comment.md");
+  const artifactOutFile = path.join(tmp, "pr-verdict-artifact.md");
+  try {
+    const reduced: ReducedPipelineVerdicts = {
+      ...BASE_REDUCED,
+      pipelineOutcome: "pass",
+      specStatus: "hold",
+      codeFindingsCount: 2,
+      advisoryReasons: ["AC #6 remained partial (advisory: does not block)"],
+      judgeProvenance: {
+        catalogSha: "1111111222222222222222222222222222222222",
+        resolvedModelId: "claude-opus-4-6",
+        rubricHash: "abcdef1234567890abcdef1234567890abcdef12",
+      },
+      findingsSummary: [
+        {
+          lane: "code",
+          severity: "high",
+          path: "src/auth.ts",
+          line: 42,
+          message: "Check AC #6 guard",
+          action: "Enforce token check",
+        },
+        {
+          lane: "code",
+          severity: "info",
+          path: "src/notes.ts",
+          line: 10,
+          message: "Consider simplifying helper for AC #7",
+          action: "Inline small wrapper",
+        },
+      ],
+    };
+
+    renderVerdictCommentIfRequested(
+      {
+        commentOutFile,
+        artifactOutFile,
+        commentContext: {
+          highRiskFiles: [".github/workflows/deploy.yml"],
+          overlapFindings: {
+            matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
+          },
+          partitionCount: "2",
+          coverageMode: "full",
+          riskTier: "high",
+          riskScore: "80",
+        },
+      },
+      reduced,
+      headSha,
+    );
+
+    const comment = readFileSync(commentOutFile, "utf8");
+    const artifact = readFileSync(artifactOutFile, "utf8");
+
+    assert.match(comment, /^<!-- automation-review-pull-request -->/u);
+    assert.match(comment, /<!-- automation-review-pull-request:v1 /u);
+    assert.match(
+      comment,
+      /### Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u,
+    );
+    assert.match(comment, /AC &#35;6 remained partial/u);
+    assert.match(comment, /- \[high\] src\/auth\.ts:42 Check AC &#35;6 guard/u);
+    assert.doesNotMatch(comment, /Consider simplifying helper/u);
+    assert.doesNotMatch(comment, /High-risk file:/u);
+    assert.doesNotMatch(comment, /Overlap with PR #88/u);
+    assert.match(
+      comment,
+      /Full report in the `pr-review-verdict` PR artifact \(1 non-blocking finding\(s\), 1 high-risk file\(s\), 1 overlap\(s\)\)\./u,
+    );
+
+    assert.equal(artifact.includes("<!--"), false);
+    assert.equal(artifact.includes("automation-review-pull-request"), false);
+    assert.match(
+      artifact,
+      /^## Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u,
+    );
+    assert.match(artifact, /### Judge Provenance/u);
+    assert.match(artifact, /- Model: `claude-opus-4-6`/u);
+    assert.match(artifact, /### High-Risk Files/u);
+    assert.match(artifact, /- \.github\/workflows\/deploy\.yml/u);
+    assert.match(artifact, /### Open PR Overlaps/u);
+    assert.match(artifact, /- Overlap with PR #88: src\/auth\.ts/u);
+    assert.match(artifact, /### Findings/u);
+    assert.match(
+      artifact,
+      /- \[info\] src\/notes\.ts:10 Consider simplifying helper for AC &#35;7/u,
+    );
+
+    const cleanCommentFile = path.join(tmp, "clean-comment.md");
+    const cleanArtifactFile = path.join(tmp, "clean-artifact.md");
+    renderVerdictCommentIfRequested(
+      {
+        commentOutFile: cleanCommentFile,
+        artifactOutFile: cleanArtifactFile,
+        commentContext: {
+          highRiskFiles: [],
+          overlapFindings: {},
+          partitionCount: "1",
+          coverageMode: "full",
+          riskTier: "low",
+          riskScore: "5",
+        },
+      },
+      BASE_REDUCED,
+      headSha,
+    );
+    const cleanComment = readFileSync(cleanCommentFile, "utf8");
+    const cleanArtifact = readFileSync(cleanArtifactFile, "utf8");
+    assert.match(cleanComment, /### Pull Request Review Passed \(`a1b2c3d`\)/u);
+    assert.doesNotMatch(cleanComment, /<details/u);
+    assert.equal(cleanArtifact.includes("<!--"), false);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});

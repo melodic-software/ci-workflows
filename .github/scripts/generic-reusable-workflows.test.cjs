@@ -242,3 +242,33 @@ test("delete-stale-branches rules exclude protected prefixes and parse linked is
     [12, 34],
   );
 });
+
+test("detect-silent-revert write-summary.sh writes a concise domain outcome table", () => {
+  const dir = makeTemporaryDirectory("silent-revert-summary-");
+  const summaryPath = path.join(dir, "summary.md");
+  fs.writeFileSync(summaryPath, "");
+  execFileSync(
+    "bash",
+    [
+      path.join(
+        REPO_ROOT,
+        ".github/actions/detect-silent-revert/write-summary.sh",
+      ),
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_STEP_SUMMARY: summaryPath,
+        SCAN_MODE: "range",
+        SCAN_TARGET: "aaaaaaa..bbbbbbb",
+        SCAN_OUTCOME: "success",
+        RESTORATION_OUTCOME: "success",
+      },
+    },
+  );
+  const summary = fs.readFileSync(summaryPath, "utf8");
+  assert.match(summary, /^### Silent-Revert Canary$/mu);
+  assert.match(summary, /\| Scope \| `range: aaaaaaa\.\.bbbbbbb` \|/u);
+  assert.match(summary, /\| Silent-revert scan \| `success` \|/u);
+  assert.match(summary, /\| Incident restoration \| `success` \|/u);
+});

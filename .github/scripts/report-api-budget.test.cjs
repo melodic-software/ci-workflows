@@ -40,9 +40,9 @@ const RUNNER = {
 };
 const WHERE =
   "workflow=.github/workflows/review-pull-request.yml job=publish-pipeline-verdict run=39931677333 attempt=2";
-const NOTICE = "::notice title=api-budget::";
-const CALLS = "::notice title=api-calls::";
-const ROUTES = "::notice title=api-routes::";
+const NOTICE = "api-budget: ";
+const CALLS = "api-calls ";
+const ROUTES = "api-routes ";
 const RESET = 1792748042;
 
 const head = ({ status = 200, used, reset = RESET, resource = "core" }) =>
@@ -282,16 +282,16 @@ test("the action reads the named gh api -i files, then emits each token with the
   });
   const graphql = `token=github-token ${WHERE} limit=1000 remaining=993 used=7 reset=${RESET} resource=graphql cost=na`;
   const core = `token=github-token ${WHERE} limit=1000 remaining=958 used=42 reset=${RESET} resource=core cost=29`;
-  const lanes = "lanes-app=0 not-modified=0 graphql=0";
-  const job = "github-token=4 not-modified=0 graphql=1";
-  const routes = ["lanes-app rest=0", "github-token other=4 rest=0"];
+  const job = "github-token=4 graphql=1";
+  const route = "github-token other=4";
+  assert.doesNotMatch(out, /::notice title=api-/u);
   assert.equal(
     out,
-    `${CALLS}${lanes}\n${CALLS}${job}\n${ROUTES}${routes[0]}\n${ROUTES}${routes[1]}\n${NOTICE}${graphql}\n${NOTICE}${core}\n`,
+    `${CALLS}${job}\n${ROUTES}${route}\n${NOTICE}${graphql}\n${NOTICE}${core}\n`,
   );
   assert.equal(
     summary,
-    `api-calls ${lanes}\napi-calls ${job}\napi-routes ${routes[0]}\napi-routes ${routes[1]}\napi-budget: ${graphql}\napi-budget: ${core}\ngithub-token-cost=29\n`,
+    `api-calls ${job}\napi-routes ${route}\napi-budget: ${graphql}\napi-budget: ${core}\ngithub-token-cost=29\n`,
   );
   assert.equal(output, "costs=github-token-cost=29\n");
 });
@@ -299,15 +299,14 @@ test("the action reads the named gh api -i files, then emits each token with the
 test("the action counts a 304 as not-modified, not as a request", () => {
   const dir = makeTemporaryDirectory("api-budget-304-");
   record(dir, { used: 5 }, { status: 304, used: 5 }, { used: 6 });
-  assert.match(
-    runAction(dir).out,
-    /^::notice title=api-calls::github-token=2 not-modified=1 graphql=0$/mu,
-  );
+  const { out } = runAction(dir);
+  assert.match(out, /^api-calls github-token=2 not-modified=1$/mu);
+  assert.doesNotMatch(out, /::notice|graphql=0|rest=0/u);
 });
 
 // GitHub does not count a conditional request answered 304 against the rate limit:
 // https://docs.github.com/en/rest/using-the-rest-api/best-practices-for-using-the-rest-api
-test("api_budget_emit_calls counts each reading as a request, a 304 as not-modified and a graphql one as graphql", () => {
+test("api_budget_emit_calls counts each reading as a request, a 304 as not-modified and a graphql one as graphql, and suppresses zero-call tokens", () => {
   const dir = makeTemporaryDirectory("api-budget-calls-");
   record(
     dir,
@@ -318,8 +317,8 @@ test("api_budget_emit_calls counts each reading as a request, a 304 as not-modif
   );
   assert.equal(
     bash(dir, "api_budget_emit_calls github-token lanes-app 'Bad Name'").stdout,
-    `${CALLS}github-token=3 not-modified=1 graphql=1\n${CALLS}lanes-app=0 not-modified=0 graphql=0\n`,
-    "a bad token name is skipped and a token with no reading counts 0",
+    `${CALLS}github-token=3 not-modified=1 graphql=1\n`,
+    "a bad token name is skipped and a token with no reading is suppressed",
   );
   assert.equal(
     bash(dir, "api_budget_emit_calls github-token", {
@@ -330,26 +329,21 @@ test("api_budget_emit_calls counts each reading as a request, a 304 as not-modif
   );
 });
 
-test("the action writes only zero api-calls and api-routes lines for a job that made no request, and never fails", () => {
+test("the action suppresses output for a job that made no request, and never fails", () => {
   const dir = makeTemporaryDirectory("api-budget-none-");
   const { out, summary, output } = runAction(dir, {
     responses: path.join(dir, "missing.http"),
   });
-  const zero = "github-token=0 not-modified=0 graphql=0";
-  assert.deepEqual(
-    [out, summary, output],
-    [
-      `${CALLS}${zero}\n${ROUTES}github-token rest=0\n`,
-      `api-calls ${zero}\napi-routes github-token rest=0\n`,
-      "",
-    ],
-  );
+  assert.deepEqual([out, summary, output], ["", "", ""]);
 });
 
 test("nothing in the action or the workflow reads GET /rate_limit", () => {
   const sources = [
     ACTION_TEXT,
-    fs.readFileSync(path.join(ACTION_DIR, "report.sh"), "utf8"),
+    fs.readFileSync(
+      path.join(ROOT, ".github", "actions", "_shared", "report-api-budget.sh"),
+      "utf8",
+    ),
     fs.readFileSync(LIB, "utf8"),
     fs.readFileSync(path.join(ACTION_DIR, "api-budget.cjs"), "utf8"),
     WORKFLOW_TEXT,
@@ -448,16 +442,13 @@ test("api_budget_emit_routes counts N by route, most first, 304s left out, a lin
   ]);
   assert.equal(
     bash(dir, "api_budget_emit_routes github-token").stdout,
-    `${ROUTES}github-token other=3 repos/{repo}/issues/{n}/comments=3 graphql=2 repos/{repo}/pulls/{n}=2 rest=0\n`,
+    `${ROUTES}github-token other=3 repos/{repo}/issues/{n}/comments=3 graphql=2 repos/{repo}/pulls/{n}=2\n`,
   );
   assert.match(
     bash(dir, "api_budget_emit_calls github-token").stdout,
     /github-token=10 not-modified=1 /u,
   );
-  assert.equal(
-    bash(dir, "api_budget_emit_routes lanes-app").stdout,
-    `${ROUTES}lanes-app rest=0\n`,
-  );
+  assert.equal(bash(dir, "api_budget_emit_routes lanes-app").stdout, "");
 });
 
 test("api_budget_emit_routes names at most 15 routes in at most 1000 bytes and sums the rest", () => {

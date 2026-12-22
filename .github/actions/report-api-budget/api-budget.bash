@@ -87,9 +87,15 @@ api_budget_emit_calls() {
   local token file
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ ]] || continue
-    [[ -s $file ]] || file=/dev/null
-    awk '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++ } END { printf "::notice title=api-calls::%s=%d not-modified=%d graphql=%d\n", token, n, m, g }' token="$token" "$file"
+    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
+    awk '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++ }
+      END {
+        if (n + m + g == 0) exit
+        printf "api-calls %s=%d", token, n
+        if (m > 0) printf " not-modified=%d", m
+        if (g > 0) printf " graphql=%d", g
+        printf "\n"
+      }' token="$token" "$file"
   done
   return 0
 }
@@ -98,19 +104,22 @@ api_budget_emit_routes() {
   local token file
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ ]] || continue
-    [[ -s $file ]] || file=/dev/null
+    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
     awk "$API_BUDGET_ROUTE"' $1 == 304 { next }
       { r = "other" }
       $1 == "request" && NF >= 2 { r = $NF }
       $1 != "request" && NF == 7 { r = $7 }
       { if (!api_route_ok(r)) r = "other"; n[r]++ }
       END { for (r in n) print n[r], r }' "$file" | LC_ALL=C sort -k1,1nr -k2,2 |
-      awk -v head="::notice title=api-routes::$token" '
+      awk -v head="api-routes $token" '
         { add = " " $2 "=" $1 }
         !full && NR <= 15 && length(head line add) + 16 <= 1000 { line = line add; next }
         { full = 1; rest += $1 }
-        END { printf "%s%s rest=%d\n", head, line, rest }'
+        END {
+          if (!NR) exit
+          if (rest > 0) printf "%s%s rest=%d\n", head, line, rest
+          else printf "%s%s\n", head, line
+        }'
   done
   return 0
 }
@@ -131,7 +140,7 @@ api_budget_emit() {
           for (j = 1; j < i; j++) if (t[j] == t[i] && res[j] == res[i] && u[j] != "na") break
           if (j < i && u[i] + 0 >= u[j] + 0) cost = u[i] - u[j]
         }
-        printf "::notice title=api-budget::token=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
+        printf "api-budget: token=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
           token, where, l[i], r[i], u[i], t[i], res[i], cost
       }
       END {

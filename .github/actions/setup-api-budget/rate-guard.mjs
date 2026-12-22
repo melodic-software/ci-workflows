@@ -161,10 +161,18 @@ export function createScriptCalls() {
       }
       graphql += fields[5] === "graphql" ? 1 : 0;
     },
-    line: (name) =>
-      `::notice title=api-calls::script=${name} ${Object.entries(tokens)
-        .map(([token, n]) => `${token}=${n}`)
-        .join(" ")} not-modified=${notModified} graphql=${graphql}\n`,
+    line(name) {
+      const tokenParts = Object.entries(tokens)
+        .filter(([, n]) => n > 0)
+        .map(([token, n]) => `${token}=${n}`);
+      if (tokenParts.length === 0 && notModified === 0 && graphql === 0) {
+        return "";
+      }
+      const parts = [`script=${name}`, ...tokenParts];
+      if (notModified > 0) parts.push(`not-modified=${notModified}`);
+      if (graphql > 0) parts.push(`graphql=${graphql}`);
+      return `api-calls ${parts.join(" ")}\n`;
+    },
   };
 }
 export const scriptCalls = createScriptCalls();
@@ -172,7 +180,10 @@ const SCRIPT = process.env.API_BUDGET_SCRIPT ?? "";
 if (/^[a-z][a-z0-9-]{0,39}$/.test(SCRIPT)) {
   process.on("exit", () => {
     try {
-      writeSync(1, scriptCalls.line(SCRIPT));
+      const output = scriptCalls.line(SCRIPT);
+      if (output) {
+        writeSync(1, output);
+      }
     } catch {}
   });
 }

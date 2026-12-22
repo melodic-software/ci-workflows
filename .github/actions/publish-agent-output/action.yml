@@ -15,7 +15,7 @@ inputs:
     required: false
     default: ""
   patch-artifact-name:
-    description: Exported workspace patch artifact name, or empty.
+    description: Exported workspace patch artifact name (preserved for caller compatibility; upload uses the file basename when archive is false), or empty.
     required: false
     default: ""
   patch-artifact-path:
@@ -52,9 +52,9 @@ runs:
       if: ${{ steps.structured.outputs.artifact-path != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ steps.structured.outputs.artifact-name }}
         path: ${{ steps.structured.outputs.artifact-path }}
-        retention-days: 7
+        archive: false
+        retention-days: 1
         if-no-files-found: error
         overwrite: false
 
@@ -72,8 +72,8 @@ runs:
       if: ${{ inputs.patch-artifact-path != '' }}
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: ${{ inputs.patch-artifact-name }}
         path: ${{ inputs.patch-artifact-path }}
-        retention-days: 7
+        archive: false
+        retention-days: 1
         if-no-files-found: error
         overwrite: false

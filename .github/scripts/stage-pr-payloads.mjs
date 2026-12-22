@@ -3,14 +3,16 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
 import {
   listPartitions,
   loadPrVerdictArtifacts,
   readPartitionSummary,
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
+import {
+  headingForOutcome,
+  inlineText,
+} from "../actions/run-automation-core/commands/pr-verdict-comment.ts";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
@@ -138,21 +140,6 @@ function readDefaultBranchOwnerThreatModel(env) {
   if (!entry) return null;
   const blob = git("cat-file", "blob", entry[1]);
   return blob.status === 0 ? blob.stdout : null;
-}
-
-/**
- * Keep untrusted text on one line, with no HTML, link, image or token. Escape
- * single characters: a pair such as `](` could otherwise be rejoined later.
- */
-function inlineText(value) {
-  return redactSensitiveTokens(
-    stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "),
-  )
-    .replaceAll("`", "'")
-    .replaceAll("<", "&lt;")
-    .replaceAll("[", "&#91;")
-    .replaceAll("]", "&#93;")
-    .replaceAll(/[\\*_]/gu, "\\$&");
 }
 
 const MAX_REASONS = 20;
@@ -297,6 +284,16 @@ function routeSplitArtifactDir(entryName, entryDir, targets) {
   }
 }
 
+function routeSplitArtifactFile(entryName, entryPath, targets) {
+  if (
+    entryName.startsWith("automation-structured-output-") &&
+    targets.outputsDir
+  ) {
+    fs.mkdirSync(targets.outputsDir, { recursive: true });
+    fs.copyFileSync(entryPath, path.join(targets.outputsDir, entryName));
+  }
+}
+
 function hydrateSplitArtifactDirs(env) {
   const artifactsDir = String(env.ARTIFACTS_DIR || "").trim();
   if (!artifactsDir || !fs.existsSync(artifactsDir)) return;
@@ -307,12 +304,12 @@ function hydrateSplitArtifactDirs(env) {
     otelDir: env.OTEL_DIR || "",
   };
   for (const entry of fs.readdirSync(artifactsDir, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue;
-    routeSplitArtifactDir(
-      entry.name,
-      path.join(artifactsDir, entry.name),
-      targets,
-    );
+    const entryPath = path.join(artifactsDir, entry.name);
+    if (entry.isDirectory()) {
+      routeSplitArtifactDir(entry.name, entryPath, targets);
+    } else if (entry.isFile()) {
+      routeSplitArtifactFile(entry.name, entryPath, targets);
+    }
   }
 }
 
@@ -617,9 +614,12 @@ export function runPrPayloadAction(kind, env = process.env) {
         ...(env.REVIEW_STATE_OUT_FILE
           ? { reviewStateOutFile: env.REVIEW_STATE_OUT_FILE }
           : {}),
-        ...(env.COMMENT_OUT
+        ...(env.COMMENT_OUT || env.ARTIFACT_OUT
           ? {
-              commentOutFile: env.COMMENT_OUT,
+              ...(env.COMMENT_OUT ? { commentOutFile: env.COMMENT_OUT } : {}),
+              ...(env.ARTIFACT_OUT
+                ? { artifactOutFile: env.ARTIFACT_OUT }
+                : {}),
               commentContext: {
                 highRiskFiles: JSON.parse(env.HIGH_RISK_FILES || "[]"),
                 overlapFindings: JSON.parse(env.OVERLAP_FINDINGS_JSON || "{}"),
@@ -665,12 +665,7 @@ export function runPrPayloadAction(kind, env = process.env) {
     const arr = (v) => (Array.isArray(v) ? v : []);
     const partCount = env.PARTITION_COUNT || "1";
     const outcome = String(r.pipelineOutcome || "fail");
-    const heading =
-      outcome === "pass"
-        ? "Pull Request Review Passed"
-        : outcome === "hold"
-          ? "Pull Request Review On Hold"
-          : "Pull Request Review Failed";
+    const heading = headingForOutcome(r);
     const reviewer = (provenance) =>
       provenance === CODEX_FALLBACK_PROVENANCE
         ? " (Codex)"

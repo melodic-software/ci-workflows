@@ -237,7 +237,7 @@ jobs:
         with:
           name: ${{ steps.stage-context.outputs.artifact-name }}
           path: ${{ runner.temp }}/unblock-context/
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
       - name: Revoke unblock read lane token

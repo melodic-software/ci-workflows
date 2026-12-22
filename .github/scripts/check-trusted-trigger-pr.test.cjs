@@ -345,7 +345,15 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
 
     const reportOut = spawnSync(
       "bash",
-      [path.join(REPORT_ACTION, "report.sh")],
+      [
+        path.join(
+          REPO_ROOT,
+          ".github",
+          "actions",
+          "_shared",
+          "report-api-budget.sh",
+        ),
+      ],
       {
         encoding: "utf8",
         env: {
@@ -364,10 +372,8 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       },
     );
     assert.equal(reportOut.status, 0, reportOut.stderr);
-    assert.match(
-      reportOut.stdout,
-      /::notice title=api-calls::github-token=2 not-modified=0 graphql=1/u,
-    );
+    assert.match(reportOut.stdout, /^api-calls github-token=2 graphql=1$/mu);
+    assert.doesNotMatch(reportOut.stdout, /::notice title=api-/u);
 
     const cliOutPath = path.join(dir, "sub-out");
     fs.writeFileSync(cliOutPath, "");

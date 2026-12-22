@@ -106,6 +106,7 @@ runs:
         INCREMENTAL_PLAN_FILE: ${{ runner.temp }}/pr-context/incremental-plan.json
         REVIEW_STATE_OUT_FILE: ${{ runner.temp }}/review-state/review-state.json
         COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
+        ARTIFACT_OUT: ${{ runner.temp }}/pr-verdict-artifact.md
         PARTITION_SUMMARY_JSON: ${{ steps.opts.outputs.partition-summary-json }}
         OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
         OTEL_DIR: ${{ runner.temp }}/otel-outputs
@@ -190,7 +191,7 @@ runs:
         target: ${{ inputs.pr-number }}
         name: pr-review-verdict
         commit: ${{ steps.opts.outputs.head-sha }}
-        body-file: ${{ runner.temp }}/pr-verdict-comment.md
+        body-file: ${{ runner.temp }}/pr-verdict-artifact.md
         github-token: ${{ inputs.github-token }}
 
     - name: Publish review trace telemetry

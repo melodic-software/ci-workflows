@@ -108,6 +108,7 @@ test("pr-verdict-comment-payload lists advisory spec reasons in the comment deta
     });
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
     assert.equal(payload.outcome, "pass");
+    assert.equal(payload.heading, "Pull Request Review Passed with Warnings");
     assert.match(payload.summary, /spec=fail/u);
     assert.deepEqual(payload.advisoryReasons, [
       "spec-verify failed criteria check (advisory: does not block)",
@@ -154,4 +155,80 @@ test("the verdict comment names Codex for each stage that passed on its review",
     "code=pass",
     "security=pass",
   ]);
+});
+
+test("pr-reduce-payload hydrates unarchived archive:false structured output files alongside directories and forwards ARTIFACT_OUT", async () => {
+  const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
+  const dir = makeTemporaryDirectory("hydrate-unarchived-");
+  try {
+    const artifactsDir = path.join(dir, "review-artifacts");
+    const outputsDir = path.join(dir, "structured-outputs");
+    const otelDir = path.join(dir, "otel-outputs");
+    const contextDir = path.join(dir, "pr-context");
+    const reducePayload = path.join(dir, "reduce.json");
+    const artifactOut = path.join(dir, "pr-verdict-artifact.md");
+    const commentOut = path.join(dir, "pr-verdict-comment.md");
+    const summaryFile = path.join(contextDir, "partition-summary.json");
+
+    fs.mkdirSync(path.join(artifactsDir, "automation-pr-context-7-1"), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(
+        artifactsDir,
+        "automation-pr-context-7-1",
+        "partition-summary.json",
+      ),
+      JSON.stringify({
+        coverage_mode: "full",
+        partitions: [{ id: "01", partitionId: "p01" }],
+      }),
+    );
+    const flatOutputName =
+      "automation-structured-output-code-review-p01-primary-1.json";
+    fs.writeFileSync(
+      path.join(artifactsDir, flatOutputName),
+      JSON.stringify({ verdict: "pass", findings: [] }),
+    );
+
+    runPrPayloadAction("pr-reduce-payload", {
+      REPOSITORY: "acme/demo",
+      PR_NUMBER: "7",
+      HEAD_SHA: "a".repeat(40),
+      CTX_RESULT: "success",
+      STAGE: "all",
+      RUN_CODE: "true",
+      RUN_SEC: "false",
+      RUN_SPEC: "false",
+      SPEC_SKIP: "true",
+      RUN_ATTEMPT: "1",
+      ARTIFACTS_DIR: artifactsDir,
+      CONTEXT_ARTIFACT: "automation-pr-context-7-1",
+      SUMMARY_FILE: summaryFile,
+      OUTPUTS_DIR: outputsDir,
+      OTEL_DIR: otelDir,
+      COMMENT_OUT: commentOut,
+      ARTIFACT_OUT: artifactOut,
+      REDUCE_PAYLOAD: reducePayload,
+    });
+
+    assert.equal(fs.existsSync(path.join(outputsDir, flatOutputName)), true);
+    const staged = JSON.parse(fs.readFileSync(reducePayload, "utf8"));
+    assert.equal(staged.commentOutFile, commentOut);
+    assert.equal(staged.artifactOutFile, artifactOut);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("run-checks.yml disables telemetry KPI rollup summaries on both check jobs", () => {
+  const wf = fs.readFileSync(
+    path.join(__dirname, "../workflows/run-checks.yml"),
+    "utf8",
+  );
+  const matches = wf.match(
+    /"include-rollup":"false","write-summary":"false"/gu,
+  );
+  assert.equal(matches?.length, 2);
+  assert.doesNotMatch(wf, /"include-rollup":"true"/u);
 });

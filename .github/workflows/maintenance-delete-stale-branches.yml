@@ -43,7 +43,7 @@ jobs:
       pull-requests: read
     outputs:
       planned: ${{ steps.plan.outputs.planned }}
-      candidates: branch-cleanup-candidates-${{ github.run_id }}-${{ github.run_attempt }}
+      candidates: branch-cleanup-candidates-${{ github.run_id }}-${{ github.run_attempt }}.json
     env:
       API_BUDGET_TOKEN: github-token
     steps:
@@ -61,15 +61,15 @@ jobs:
           dry-run: ${{ inputs.dry-run && 'true' || 'false' }}
           call-budget: ${{ inputs.call-budget }}
           max-deletes-per-run: ${{ inputs.max-deletes-per-run }}
-          candidates-path: ${{ runner.temp }}/branch-cleanup-candidates.json
+          candidates-path: ${{ runner.temp }}/branch-cleanup-candidates-${{ github.run_id }}-${{ github.run_attempt }}.json
           token: ${{ github.token }}
 
       - name: Upload candidate list
         if: ${{ steps.plan.outputs.planned != '' && steps.plan.outputs.planned != '0' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: branch-cleanup-candidates-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/branch-cleanup-candidates.json
+          path: ${{ runner.temp }}/branch-cleanup-candidates-${{ github.run_id }}-${{ github.run_attempt }}.json
+          archive: false
           if-no-files-found: error
           retention-days: 1
 
@@ -115,16 +115,16 @@ jobs:
           stage: delete
           dry-run: 'false'
           max-deletes-per-run: ${{ inputs.max-deletes-per-run }}
-          candidates-path: ${{ runner.temp }}/branch-cleanup-candidates/branch-cleanup-candidates.json
-          ledger-path: ${{ runner.temp }}/branch-cleanup-ledger.jsonl
+          candidates-path: ${{ runner.temp }}/branch-cleanup-candidates/${{ needs.select-stale-branches.outputs.candidates }}
+          ledger-path: ${{ runner.temp }}/branch-cleanup-ledger-${{ github.run_id }}-${{ github.run_attempt }}.jsonl
           token: ${{ github.token }}
 
       - name: Upload deletion ledger
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: branch-cleanup-ledger-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/branch-cleanup-ledger.jsonl
+          path: ${{ runner.temp }}/branch-cleanup-ledger-${{ github.run_id }}-${{ github.run_attempt }}.jsonl
+          archive: false
           if-no-files-found: ignore
           retention-days: ${{ inputs.ledger-retention-days }}
 

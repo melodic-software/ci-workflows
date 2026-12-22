@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { createVerifiedCommit } from "./run.mjs";
+import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
 
 function createGitRepo(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-test-"));
@@ -591,4 +591,27 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
     await mock.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("formatCommitSummary renders domain status, branch, short SHA, and rejection reason", () => {
+  const pushed = formatCommitSummary({
+    pushed: true,
+    branch: "automation/issue-42",
+    headSha: "abcdef1234567890abcdef1234567890abcdef12",
+    rejectedReason: "",
+  });
+  assert.match(pushed, /^### Verified Commit$/mu);
+  assert.match(pushed, /\| Status \| `pushed` \|/u);
+  assert.match(pushed, /\| Branch \| `automation\/issue-42` \|/u);
+  assert.match(pushed, /\| Head SHA \| `abcdef1` \|/u);
+  assert.doesNotMatch(pushed, /\| Reason \|/u);
+
+  const rejected = formatCommitSummary({
+    pushed: false,
+    branch: "automation/issue-42",
+    headSha: "1234567890abcdef",
+    rejectedReason: "restricted path | automation.json",
+  });
+  assert.match(rejected, /\| Status \| `skipped` \|/u);
+  assert.match(rejected, /\| Reason \| restricted path automation\.json \|/u);
 });

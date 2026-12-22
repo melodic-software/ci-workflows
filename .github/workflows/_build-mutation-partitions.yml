@@ -93,6 +93,6 @@ jobs:
         with:
           name: ${{ steps.stage-payload.outputs.artifact-name }}
           path: ${{ steps.stage-payload.outputs.partitions-dir }}
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
