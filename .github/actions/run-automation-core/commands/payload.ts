@@ -34,6 +34,17 @@ export function writePrettyJsonFile(filePath: string, value: unknown): void {
   writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+/** Write `body` to the payload's `outputFile`, when it names one. */
+export function writeRequestedOutputFile(
+  payload: Readonly<Record<string, unknown>>,
+  body: string,
+): void {
+  const { outputFile } = payload;
+  if (typeof outputFile !== "string" || outputFile.trim() === "") return;
+  mkdirSync(path.dirname(outputFile), { recursive: true });
+  writeFileSync(outputFile, body, "utf8");
+}
+
 export function readPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,

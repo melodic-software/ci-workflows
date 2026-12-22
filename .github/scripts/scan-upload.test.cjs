@@ -413,3 +413,20 @@ test("fetchGate pins an immutable 40-hex commit SHA and verifies the publish-gat
     /commit|pin/iu,
   );
 });
+
+test("a listed path that is absent is skipped, and a listed link is withheld even when it dangles", () => {
+  const dir = makeTemporaryDirectory("scan-listed-paths-");
+  const gate = gateFile(dir);
+  fs.writeFileSync(path.join(dir, "reply.txt"), "a clean reply\n");
+  const absent = run(
+    dir,
+    `${path.join(dir, "absent.txt")}\n${path.join(dir, "reply.txt")}`,
+    { SCAN_GATE: gate },
+  );
+  assert.equal(absent.status, 0, absent.stdout + absent.stderr);
+  assert.match(absent.stdout, /scan-upload: 1 file\(s\) clean/u);
+  fs.symlinkSync("absent.txt", path.join(dir, "dangling"));
+  fs.symlinkSync("reply.txt", path.join(dir, "link"));
+  withheld(run(dir, path.join(dir, "dangling"), { SCAN_GATE: gate }), "a link");
+  withheld(run(dir, path.join(dir, "link"), { SCAN_GATE: gate }), "a link");
+});

@@ -2,18 +2,10 @@
  * Work slot allocation, bot-thread triage, and PR template subcommands.
  */
 
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import path from "node:path";
+import { existsSync, readFileSync, statSync } from "node:fs";
 
 import {
   allocateWipSlots,
-  type BotReviewThread,
   containsNegatedClosingKeyword,
   extractClosingIssueNumbers,
   normalizePrBody,
@@ -27,7 +19,9 @@ import {
   readOptionalPayload,
   readPayload,
   safeResolveWithin,
+  writeRequestedOutputFile,
 } from "./shared.ts";
+import { normalizeReviewThreads } from "./unblock-validate.ts";
 import {
   normalizeActiveWork,
   normalizeClaimedWorkIds,
@@ -99,23 +93,8 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
 
 function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const rawThreads = Array.isArray(payload.threads) ? payload.threads : [];
-  const threads: BotReviewThread[] = [];
-  for (const item of rawThreads) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
-    threads.push({
-      id: String(rec.id ?? ""),
-      resolved: Boolean(rec.resolved ?? rec.isResolved),
-      outdated: Boolean(rec.outdated ?? rec.isOutdated),
-      ...(typeof rec.path === "string" ? { path: rec.path } : {}),
-      ...(typeof rec.authorLogin === "string"
-        ? { authorLogin: rec.authorLogin }
-        : {}),
-    });
-  }
   const summary = triageBotThreads(
-    threads,
+    normalizeReviewThreads(payload.threads),
     toStringArray(payload.extraTrustedBots),
   );
   const totalTriaged =
@@ -165,18 +144,15 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
       : readLocalPrTemplate(ctx.workspaceDir, explicitPath);
   const orgTemplate =
     typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
-  const source =
-    typeof repoTemplate === "string" && repoTemplate.trim() !== ""
-      ? "repo"
-      : typeof orgTemplate === "string" && orgTemplate.trim() !== ""
-        ? "org"
-        : "default";
-  const rawTemplate =
-    source === "repo"
-      ? String(repoTemplate ?? "")
-      : source === "org"
-        ? String(orgTemplate ?? "")
-        : "";
+  let source = "default";
+  let rawTemplate = "";
+  if (repoTemplate?.trim()) {
+    source = "repo";
+    rawTemplate = repoTemplate;
+  } else if (orgTemplate?.trim()) {
+    source = "org";
+    rawTemplate = orgTemplate;
+  }
   const markdown = rawTemplate
     ? rawTemplate
     : resolvePrTemplateMarkdown(undefined, {
@@ -241,13 +217,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
     }
   }
   const body = normalizePrBody(raw);
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
+  writeRequestedOutputFile(payload, body);
   return {
     outputs: {
       "result-json": JSON.stringify({ body }),

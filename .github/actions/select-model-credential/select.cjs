@@ -46,7 +46,7 @@ const {
 } = require("../../scripts/merge-action-options.mts");
 const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
-const { FALLBACK_SECRET } = require("../run-claude-cli/lane.cjs");
+const { secretName } = require("../run-claude-cli/lane-shared.cjs");
 
 const NEXT = { key: "subscription", subscription: "fallback", fallback: "" };
 const HANDOFF_REASONS = {
@@ -55,12 +55,6 @@ const HANDOFF_REASONS = {
   fallback: [],
 };
 const ROLE = /^[a-z][a-z0-9-]{0,39}$/u;
-
-function secretName(role, leg) {
-  if (leg === "fallback") return FALLBACK_SECRET;
-  const prefix = role.toUpperCase().replaceAll("-", "_");
-  return `${prefix}_${leg === "key" ? "CLAUDE_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"}`;
-}
 
 const isTrue = (value) => String(value ?? "") === "true";
 

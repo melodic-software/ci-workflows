@@ -12,6 +12,7 @@ const {
 } = require("../report-lane-outcome/classify.cjs");
 const {
   apiErrorStatus,
+  finalResult,
   handoffReason,
   judgeLeg,
   legRecord,
@@ -56,7 +57,7 @@ async function openReceiver(start) {
   }
 }
 
-async function keepTelemetry(receiver, config, secretValues) {
+async function keepTelemetry(receiver, resultsDir, secretValues) {
   if (receiver === null) return { file: "", warning: OTEL_WARNINGS.start };
   try {
     const { text, dropped } = await receiver.stop();
@@ -66,7 +67,7 @@ async function keepTelemetry(receiver, config, secretValues) {
     const capped = dropped > 0 ? OTEL_WARNINGS.capped : "";
     if (text === "")
       return { file: "", warning: capped || OTEL_WARNINGS.empty };
-    const file = path.join(config.resultsDir || config.workDir, OTEL_FILE);
+    const file = path.join(resultsDir, OTEL_FILE);
     fs.writeFileSync(file, text, { flag: "wx", mode: 0o600 });
     return { file, warning: capped };
   } catch {
@@ -85,10 +86,8 @@ async function runLeg(config, options = {}) {
   } = options;
   const prompt = promptText(config);
   const { leg } = config;
-  const executionFile = path.join(
-    config.resultsDir || config.workDir,
-    "leg-1-execution.json",
-  );
+  const resultsDir = config.resultsDir || config.workDir;
+  const executionFile = path.join(resultsDir, "leg-1-execution.json");
   const snapshots = snapshotFiles(baseEnv);
   const modes = [];
   let record;
@@ -156,10 +155,7 @@ async function runLeg(config, options = {}) {
     }
     const { exitCode, stdout, stopped } = child;
     const endedAt = now().toISOString();
-    fs.writeFileSync(
-      path.join(config.resultsDir || config.workDir, "leg-1.jsonl"),
-      stdout,
-    );
+    fs.writeFileSync(path.join(resultsDir, "leg-1.jsonl"), stdout);
     fs.writeFileSync(
       executionFile,
       JSON.stringify(linesToMessages(stdout.toString("utf8"))),
@@ -223,7 +219,7 @@ async function runLeg(config, options = {}) {
   } finally {
     try {
       if (telemetryOn) {
-        telemetry = await keepTelemetry(receiver, config, [leg.value]);
+        telemetry = await keepTelemetry(receiver, resultsDir, [leg.value]);
       }
     } finally {
       try {
@@ -238,6 +234,7 @@ async function runLeg(config, options = {}) {
   const cacheCreationTokens = record.usage.cache_creation_input_tokens;
   return {
     records: [record],
+    structuredOutput: finalResult(judged.messages)?.structured_output,
     ...(telemetryOn ? { telemetryWarning: telemetry.warning } : {}),
     outputs: {
       "lane-class": judged.failureClass,

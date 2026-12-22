@@ -2,8 +2,7 @@
  * PR unblock subcommands for `run-automation-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { writeFileSync } from "node:fs";
 
 import {
   type BaseBranchHealth,
@@ -24,7 +23,7 @@ import {
   resolveStaleBaseSyncMode,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./shared.ts";
+import { readPayload, writeRequestedOutputFile } from "./shared.ts";
 import {
   buildMergeGroupExtraContext,
   buildUnblockChecks,
@@ -357,13 +356,7 @@ function handleRenderUnblockComment(
   });
   const body = markerNote ? `${rendered}\n${markerNote}` : rendered;
 
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
+  writeRequestedOutputFile(payload, body);
   return {
     outputs: {
       "result-json": JSON.stringify({ length: body.length }),

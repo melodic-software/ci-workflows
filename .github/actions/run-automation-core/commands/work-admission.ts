@@ -11,6 +11,7 @@ import {
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
+  candidateWorkItemId,
   normalizeActiveWork,
   normalizeClaimedWorkIds,
   normalizeOpenWorkPrs,
@@ -27,11 +28,8 @@ function enrichCandidates(
   for (const entry of rawCandidates) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
-    const rawId = rec.workItemId ?? rec.number ?? rec.id;
-    if (rawId === undefined || rawId === null || String(rawId).trim() === "") {
-      continue;
-    }
-    rawById.set(String(asWorkItemId(String(rawId))), rec);
+    const workItemId = candidateWorkItemId(rec);
+    if (workItemId !== undefined) rawById.set(workItemId, rec);
   }
   return baseList.map((base) => {
     const raw = rawById.get(base.workItemId);

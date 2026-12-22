@@ -77,11 +77,7 @@ function fetchGate(
     childProcess.execFileSync(
       "/usr/bin/git",
       ["-c", "core.hooksPath=/dev/null", ...args],
-      {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-        env,
-      },
+      { stdio: ["ignore", "pipe", "pipe"], env },
     );
   git("init", "--quiet", clone);
   git(
@@ -94,39 +90,31 @@ function fetchGate(
     source,
     commit,
   );
-  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD").trim();
+  const fetched = git("-C", clone, "rev-parse", "FETCH_HEAD")
+    .toString("utf8")
+    .trim();
   if (fetched !== commit) {
     throw new Error("the fetched commit does not match the pinned commit SHA");
   }
-  const bytes = childProcess.execFileSync(
-    "/usr/bin/git",
-    [
-      "-c",
-      "core.hooksPath=/dev/null",
-      "-C",
-      clone,
-      "show",
-      `${commit}:lib/publish-gate.mjs`,
-    ],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-      env,
-    },
-  );
+  const bytes = git("-C", clone, "show", `${commit}:lib/publish-gate.mjs`);
   const actualSha256 = crypto.createHash("sha256").update(bytes).digest("hex");
   if (actualSha256 !== expectedSha256) {
     throw new Error(
       "the fetched gate sha256 digest does not match the pinned digest",
     );
   }
-  const text = bytes.toString("utf8");
-  checkImports(text);
-  const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
-  const gate = path.join(directory, "publish-gate.mjs");
-  fs.writeFileSync(gate, bytes, { flag: "wx", mode: 0o444 });
+  checkImports(bytes.toString("utf8"));
+  const gate = writeGate(bytes, temp);
   process.stdout.write(
     `scan-upload: publish gate from claude-code-plugins@${commit}\n`,
   );
+  return gate;
+}
+
+function writeGate(content, temp) {
+  const directory = fs.mkdtempSync(path.join(temp, "publish-gate-"));
+  const gate = path.join(directory, "publish-gate.mjs");
+  fs.writeFileSync(gate, content, { flag: "wx", mode: 0o444 });
   return gate;
 }
 
@@ -146,12 +134,7 @@ function checkImports(text) {
 function callerGate(gatePath, temp) {
   const text = fs.readFileSync(path.resolve(gatePath), "utf8");
   checkImports(text);
-  const gate = path.join(
-    fs.mkdtempSync(path.join(temp, "publish-gate-")),
-    "publish-gate.mjs",
-  );
-  fs.writeFileSync(gate, text, { flag: "wx", mode: 0o444 });
-  return gate;
+  return writeGate(text, temp);
 }
 
 /**
@@ -225,12 +208,9 @@ function scanPaths(
         files,
       };
     }
-    if (!fs.existsSync(entry) && !lstatOrNull(entry)?.isSymbolicLink())
-      continue;
-    const hit = walk(
-      entry,
-      lstatOrNull(entry)?.isDirectory() ? "" : path.basename(entry),
-    );
+    const stat = lstatOrNull(entry);
+    if (stat === null) continue;
+    const hit = walk(entry, stat.isDirectory() ? "" : path.basename(entry));
     if (hit) return { withheld: hit, warned, files };
   }
   return { withheld: null, warned, files };

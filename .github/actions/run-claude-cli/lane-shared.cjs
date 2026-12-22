@@ -25,6 +25,13 @@ const FILE_COMMAND_VARIABLES = [
   "GITHUB_STEP_SUMMARY",
 ];
 
+/** The secret name of a role's `key` or `subscription` leg, or the shared `fallback` one. */
+function secretName(role, leg) {
+  if (leg === "fallback") return FALLBACK_SECRET;
+  const prefix = role.toUpperCase().replaceAll("-", "_");
+  return `${prefix}_${leg === "key" ? "CLAUDE_API_KEY" : "CLAUDE_CODE_OAUTH_TOKEN"}`;
+}
+
 class LaneError extends Error {
   constructor(message) {
     super(message);
@@ -32,14 +39,18 @@ class LaneError extends Error {
   }
 }
 
-function switchedOn(env, name, label) {
+function switchValue(env, name, label) {
   const value = (env[name] ?? "").trim();
   if (!["", "true", "false"].includes(value)) {
     throw new LaneError(
       `${label} ${JSON.stringify(value)} is not true, false or empty`,
     );
   }
-  return value !== "false";
+  return value;
+}
+
+function switchedOn(env, name, label) {
+  return switchValue(env, name, label) !== "false";
 }
 
 function sandboxEnabled(env) {
@@ -47,13 +58,7 @@ function sandboxEnabled(env) {
 }
 
 function optedIn(env, name, label) {
-  const value = (env[name] ?? "").trim();
-  if (!["", "true", "false"].includes(value)) {
-    throw new LaneError(
-      `${label} ${JSON.stringify(value)} is not true, false or empty`,
-    );
-  }
-  return value === "true";
+  return switchValue(env, name, label) === "true";
 }
 
 function holdsCredential(text, secretValues) {
@@ -92,6 +97,7 @@ module.exports = {
   holdsCredential,
   optedIn,
   sandboxEnabled,
+  secretName,
   switchedOn,
   writeOutputs,
 };

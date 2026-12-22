@@ -172,6 +172,17 @@ function resolveVerifiedBinary({
       `the signed ${version} manifest specifies an invalid ${platform} binary name`,
     );
   }
+  const verifyChecksum = (file) => {
+    const checksum = sha256File(file);
+    process.stdout.write(
+      `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
+    );
+    if (checksum !== entry.checksum) {
+      throw new LaneError(
+        `the installed ${platform} binary does not match the signed ${version} manifest`,
+      );
+    }
+  };
   const platformDir = path.join(prefix, "node_modules", platformPackage);
   const nativeCandidate = path.join(platformDir, binaryName);
   if (fs.existsSync(nativeCandidate)) {
@@ -182,30 +193,14 @@ function resolveVerifiedBinary({
         `the ${platform} binary resolves outside ${platformPackage}`,
       );
     }
-    const checksum = sha256File(nativeReal);
-    process.stdout.write(
-      `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
-    );
-    if (checksum !== entry.checksum) {
-      throw new LaneError(
-        `the installed ${platform} binary does not match the signed ${version} manifest`,
-      );
-    }
+    verifyChecksum(nativeReal);
     fs.chmodSync(nativeReal, 0o755);
     fs.mkdirSync(path.dirname(cliPath), { recursive: true });
     fs.rmSync(cliPath, { force: true });
     fs.symlinkSync(path.relative(path.dirname(cliPath), nativeReal), cliPath);
     return;
   }
-  const checksum = sha256File(fs.realpathSync(cliPath));
-  process.stdout.write(
-    `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
-  );
-  if (checksum !== entry.checksum) {
-    throw new LaneError(
-      `the installed ${platform} binary does not match the signed ${version} manifest`,
-    );
-  }
+  verifyChecksum(fs.realpathSync(cliPath));
 }
 
 function install(

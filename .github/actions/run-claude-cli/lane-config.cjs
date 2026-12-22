@@ -10,11 +10,15 @@ const {
   resolveNpmToolVersion,
 } = require("../../scripts/resolve-npm-tool-version.cjs");
 const {
+  CREDENTIAL_PATTERN,
+  MODEL_PATTERN,
+} = require("../report-lane-outcome/classify.cjs");
+const {
   CLI_PACKAGE,
-  FALLBACK_SECRET,
   LaneError,
   optedIn,
   sandboxEnabled,
+  secretName,
   switchedOn,
 } = require("./lane-shared.cjs");
 const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
@@ -28,9 +32,7 @@ const {
   underReadBlockedRoot,
 } = require("./runner-root.cjs");
 
-const NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const KEBAB_PATTERN = /^[a-z][a-z0-9-]{0,39}$/u;
-const MODEL_PATTERN = /^[\w.:@[\]-]{1,100}$/u;
 const EFFORT_PATTERN = /^[a-z]{1,20}$/u;
 const PERMISSION_MODES = new Set([
   "default",
@@ -39,6 +41,8 @@ const PERMISSION_MODES = new Set([
   "auto",
   "dontAsk",
 ]);
+
+const isBashRule = (rule) => /^Bash(?:\(|$)/u.test(rule);
 
 function otelReceiverOn(env) {
   return optedIn(env, "LANE_OTEL_RECEIVER", "otel-receiver");
@@ -86,6 +90,12 @@ function required(env, name, pattern, label) {
     throw new LaneError(`${label} ${JSON.stringify(value)} is not valid`);
   }
   return value;
+}
+
+function optional(env, name, pattern, label) {
+  return (env[name] ?? "").trim() === ""
+    ? ""
+    : required(env, name, pattern, label);
 }
 
 function absoluteOr(value, fallback, label) {
@@ -250,25 +260,18 @@ function readConfig(rawEnv, options = {}) {
   const env = resolveLaneOptionsEnv(rawEnv);
   const role = required(env, "LANE_ROLE", KEBAB_PATTERN, "role");
   const supplied = [
-    ["api-key", env.LANE_API_KEY ?? "", "CLAUDE_API_KEY"],
-    [
-      "subscription",
-      env.LANE_SUBSCRIPTION_TOKEN ?? "",
-      "CLAUDE_CODE_OAUTH_TOKEN",
-    ],
-    ["fallback", env.LANE_FALLBACK_TOKEN ?? "", null],
+    ["api-key", env.LANE_API_KEY ?? ""],
+    ["subscription", env.LANE_SUBSCRIPTION_TOKEN ?? ""],
+    ["fallback", env.LANE_FALLBACK_TOKEN ?? ""],
   ].filter(([, value]) => value !== "");
   if (supplied.length !== 1) {
     throw new LaneError(
       `${supplied.length === 0 ? "no credential" : `${supplied.length} credentials`}: set exactly one of api-key, subscription-token and fallback-token, and run each leg as its own job`,
     );
   }
-  const [[legName, value, suffix]] = supplied;
-  const name =
-    suffix === null
-      ? FALLBACK_SECRET
-      : `${role.toUpperCase().replaceAll("-", "_")}_${suffix}`;
-  if (!NAME_PATTERN.test(name)) {
+  const [[legName, value]] = supplied;
+  const name = secretName(role, legName === "api-key" ? "key" : legName);
+  if (!CREDENTIAL_PATTERN.test(name)) {
     throw new LaneError(
       `${legName} secret name ${JSON.stringify(name)} is not an upper-case secret name`,
     );
@@ -352,9 +355,8 @@ function readConfig(rawEnv, options = {}) {
     }
   }
   const bashDisallowed =
-    disallowedTools.some((rule) => /^Bash(?:\(|$)/u.test(rule)) ||
-    (allowedTools.length > 0 &&
-      !allowedTools.some((rule) => /^Bash(?:\(|$)/u.test(rule)));
+    disallowedTools.some(isBashRule) ||
+    (allowedTools.length > 0 && !allowedTools.some(isBashRule));
   const rawPreamble = env.LANE_PREAMBLE ?? "";
   const preamble =
     rawPreamble === DEFAULT_LANE_PREAMBLE &&
@@ -368,14 +370,8 @@ function readConfig(rawEnv, options = {}) {
     handoffOnly: fallbackReady === "handoff-only",
     lane: required(env, "LANE_NAME", KEBAB_PATTERN, "lane"),
     role,
-    model:
-      (env.LANE_MODEL ?? "").trim() === ""
-        ? ""
-        : required(env, "LANE_MODEL", MODEL_PATTERN, "model"),
-    effort:
-      (env.LANE_EFFORT ?? "").trim() === ""
-        ? ""
-        : required(env, "LANE_EFFORT", EFFORT_PATTERN, "effort"),
+    model: optional(env, "LANE_MODEL", MODEL_PATTERN, "model"),
+    effort: optional(env, "LANE_EFFORT", EFFORT_PATTERN, "effort"),
     maxTurns: required(env, "LANE_MAX_TURNS", /^[1-9]\d{0,5}$/u, "max-turns"),
     permissionMode,
     sandbox: sandboxEnabled(env),
@@ -415,11 +411,9 @@ function readConfig(rawEnv, options = {}) {
       (env.LANE_WORK_DIR ?? "").trim(),
       "results dir",
     ),
-    readOnlyExtra: (env.LANE_READ_ONLY_PATHS ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "")
-      .map((line) => absoluteOr(line, "", "read-only path")),
+    readOnlyExtra: inputLines(env.LANE_READ_ONLY_PATHS).map((line) =>
+      absoluteOr(line, "", "read-only path"),
+    ),
     runId: (env.GITHUB_RUN_ID ?? "").trim(),
   };
 }
