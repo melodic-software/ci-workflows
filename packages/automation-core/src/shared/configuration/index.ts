@@ -51,6 +51,12 @@ export {
   parseReviewersConfig,
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
+export {
+  DEFAULT_POLICY_CASCADE_CONFIG,
+  DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
+  parsePolicyCascadeConfig,
+  parseSemanticClassifierConfig,
+} from "./policy-cascade-parsers.ts";
 export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
   activeBreaker,
@@ -92,6 +98,7 @@ export type {
   MutationPartitionRule,
   MutationTestingConfig,
   PipelineExecutionMode,
+  PolicyCascadeConfig,
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
@@ -100,6 +107,8 @@ export type {
   Rejection,
   ResolvedAutomationConfig,
   SecretProvider,
+  SemanticClassifierConfig,
+  SemanticClassifierMode,
   StageExecutionConfig,
   StageIncrementalConfig,
   StagePolicyEntry,

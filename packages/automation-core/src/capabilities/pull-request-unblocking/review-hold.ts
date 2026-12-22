@@ -8,6 +8,7 @@ const REVIEW_STAGE_PREFIXES = [
   "Review Code / ",
   "Review Security / ",
   "Verify Spec / ",
+  "Assess Merge Risk / ",
 ] as const;
 
 function lastLineBreakIndex(value: string): number {

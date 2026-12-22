@@ -118,7 +118,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
     });
 
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    assert.deepEqual(listForRefCalls, [SHA_A, failedHeadSha]);
+    assert.deepEqual(listForRefCalls, [SHA_A, failedHeadSha, "main"]);
     assert.equal(listJobsCalled, false);
     assert.equal(payload.mergeable, "MERGEABLE");
     assert.equal(payload.mergeStateStatus, "BEHIND");
@@ -268,7 +268,7 @@ test("collectUnblockContext skips merge_group fallback when PR-head checks alrea
     });
 
     const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    assert.deepEqual(listForRefCalls, [SHA_A]);
+    assert.deepEqual(listForRefCalls, [SHA_A, "main"]);
     assert.equal(payload.failingChecks.length, 1);
     assert.equal(payload.failingChecks[0].name, "PR Unit Test");
     assert.equal(payload.failingChecks[0].source, undefined);

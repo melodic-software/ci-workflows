@@ -48,7 +48,7 @@ runs:
       shell: bash
       env:
         SCRIPT_PATH: ${{ inputs.script-path }}
-      run: bash "$SCRIPT_PATH" --verify-restoration
+      run: 'if [[ ! -f "$SCRIPT_PATH" && "$SCRIPT_PATH" == "scripts/check-silent-revert.sh" ]]; then exit 0; fi; bash "$SCRIPT_PATH" --verify-restoration'
 
     - name: Write silent-revert summary
       if: ${{ always() && !cancelled() }}

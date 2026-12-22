@@ -10,6 +10,8 @@ const STAGE_KEY_ALIASES: Readonly<Record<string, string>> = Object.freeze({
   specVerify: "spec-verify",
   mutationTesting: "mutation-testing",
   scanArchitecture: "architecture-scanning",
+  mergeRisk: "merge-risk",
+  mergeRiskClassifier: "merge-risk-classifier",
 });
 
 /** Normalize camelCase legacy/schema stage aliases to canonical kebab-case stage keys. */

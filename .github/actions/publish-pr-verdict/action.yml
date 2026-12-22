@@ -119,6 +119,7 @@ runs:
         SPEC_LEGS: ${{ steps.opts.outputs.spec-legs }}
         SWITCH_FLAGS: ${{ steps.opts.outputs.switch-flags }}
         IS_SAME_REPO: ${{ steps.opts.outputs.is-same-repo }}
+        SEMANTIC_CLASSIFIER_JSON: ${{ steps.opts.outputs.semantic-classifier-json }}
         REDUCE_PAYLOAD: ${{ runner.temp }}/reduce-verdicts-payload.json
       with:
         runner: bash

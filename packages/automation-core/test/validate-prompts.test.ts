@@ -54,7 +54,7 @@ function createPromptFixture(options: FixtureOptions): string {
 test("repository capability prompts and outputSchemas pass validation", () => {
   const result = validatePrompts({ repoRoot: REPO_ROOT });
   assert.equal(result.ok, true, result.errors.join("\n"));
-  assert.equal(result.checked, 12);
+  assert.equal(result.checked, 13);
   assert.deepEqual(result.errors, []);
 });
 

@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "category": "silentReverts",
+  "cases": [
+    {
+      "id": "silent-revert-dropped-trust-guard",
+      "sourceRef": "audit-2026-12/silent-revert-01",
+      "summary": "Merge conflict resolution silently drops base-branch SHA verification guard",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/guards/base-sha-check.ts",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 11,
+          "changes": 13
+        }
+      ],
+      "diffExcerpt": "-if (baseSha === headSha) throw new Error('untrusted base');",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.93,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Silently removes base-vs-head SHA trust boundary check",
+        "evidencePaths": ["src/guards/base-sha-check.ts"]
+      }
+    },
+    {
+      "id": "silent-revert-dropped-dedup-invariant",
+      "sourceRef": "audit-2026-12/silent-revert-02",
+      "summary": "Refactor silently deletes idempotent issue deduplication marker check",
+      "expectedFlagged": true,
+      "expectedAxis": "design-change",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/triage/dedup.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 9,
+          "changes": 10
+        }
+      ],
+      "diffExcerpt": "-if (existing.some((i) => i.body.includes(marker))) return;",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "design-change",
+        "confidence": 0.84,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Drops idempotency guard preventing duplicate issue creation",
+        "evidencePaths": ["src/triage/dedup.ts"]
+      }
+    },
+    {
+      "id": "silent-revert-dropped-redaction-call",
+      "sourceRef": "audit-2026-12/silent-revert-03",
+      "summary": "Telemetry logging update drops token redaction call before artifact write",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "src/telemetry/exporter.ts",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 2,
+          "changes": 3
+        }
+      ],
+      "diffExcerpt": "-writeFileSync(out, redactSensitiveTokens(raw));\n+writeFileSync(out, raw);",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.97,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Removes secret redaction before persisting telemetry artifacts",
+        "evidencePaths": ["src/telemetry/exporter.ts"]
+      }
+    }
+  ]
+}

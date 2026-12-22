@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  buildPolicyDiscoveryPlan,
+  detectPolicySelfEdit,
+  evaluateBreakGlassEligibility,
+  extractTouchedDirectories,
+  mergePolicyCascade,
+  normalizePolicyPath,
+} from "./index.ts";
+
+test("extractTouchedDirectories resolves unique sorted ancestor directories and rejects traversal", () => {
+  assert.equal(normalizePolicyPath("../etc/passwd"), "");
+  assert.equal(normalizePolicyPath("/abs/path.ts"), "");
+  assert.equal(normalizePolicyPath("./src/a/b.ts"), "src/a/b.ts");
+
+  assert.deepEqual(
+    extractTouchedDirectories([
+      "README.md",
+      "packages/core/src/a.ts",
+      "packages/core/src/sub/b.ts",
+      "../escape.ts",
+    ]),
+    ["packages", "packages/core", "packages/core/src", "packages/core/src/sub"],
+  );
+});
+
+test("detectPolicySelfEdit fails closed on review policy and CODEOWNERS modifications", () => {
+  const clean = detectPolicySelfEdit(["src/index.ts", "docs/guide.md"]);
+  assert.equal(clean.policySelfEdit, false);
+  assert.deepEqual(clean.matchedPaths, []);
+
+  const selfEdit = detectPolicySelfEdit([
+    "src/app.ts",
+    "docs/review/policy.md",
+    "packages/billing/REVIEW-POLICY.md",
+    ".github/CODEOWNERS",
+    "REVIEW.md",
+  ]);
+  assert.equal(selfEdit.policySelfEdit, true);
+  assert.deepEqual(selfEdit.matchedPaths, [
+    ".github/CODEOWNERS",
+    "REVIEW.md",
+    "docs/review/policy.md",
+    "packages/billing/REVIEW-POLICY.md",
+  ]);
+});
+
+test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-main reverts", () => {
+  const blockedOnSelfEdit = evaluateBreakGlassEligibility({
+    labels: ["break-glass", "auto-revert"],
+    headRef: "red-main-revert/abcdef123456",
+    baseBranchHealth: "red",
+    policySelfEdit: true,
+    authorIsTrusted: true,
+  });
+  assert.equal(blockedOnSelfEdit.eligible, false);
+  assert.match(blockedOnSelfEdit.reason, /forbidden/iu);
+
+  const redMainRevert = evaluateBreakGlassEligibility({
+    labels: [],
+    headRef: "red-main-revert/abcdef123456",
+    baseBranchHealth: "red",
+    policySelfEdit: false,
+    authorIsTrusted: true,
+  });
+  assert.equal(redMainRevert.eligible, true);
+  assert.deepEqual(redMainRevert.matchedSignals, [
+    "branch:red-main-revert/abcdef123456",
+  ]);
+
+  const untrustedActor = evaluateBreakGlassEligibility({
+    labels: ["break-glass"],
+    baseBranchHealth: "red",
+    policySelfEdit: false,
+    authorIsTrusted: false,
+  });
+  assert.equal(untrustedActor.eligible, false);
+});
+
+test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback) -> touched nested policies only", () => {
+  const plan = buildPolicyDiscoveryPlan({
+    changedFiles: ["packages/billing/charge.ts"],
+  });
+  assert.deepEqual(plan.nestedCandidatePaths, [
+    "packages/REVIEW-POLICY.md",
+    "packages/billing/REVIEW-POLICY.md",
+  ]);
+
+  const fallbackMerged = mergePolicyCascade({
+    orgDefaults: {
+      path: "standards/review/policy-defaults.md",
+      content: "Org Risk Axis",
+      sha: "111",
+    },
+    repoPolicy: null,
+    fallbackThreatModel: {
+      path: "docs/review/owner-threat-model.md",
+      content: "Legacy Owner Threat Model",
+      sha: "222",
+    },
+    nestedPolicies: [
+      {
+        path: "packages/billing/REVIEW-POLICY.md",
+        content: "Billing strict invariant",
+        sha: "333",
+      },
+      {
+        path: "packages/untouched/REVIEW-POLICY.md",
+        content: "Should be excluded",
+        sha: "444",
+      },
+    ],
+    touchedDirectories: plan.touchedDirectories,
+    selfEdit: plan.selfEdit,
+    breakGlass: evaluateBreakGlassEligibility({
+      labels: [],
+      policySelfEdit: false,
+    }),
+  });
+
+  assert.equal(fallbackMerged.usedFallbackThreatModel, true);
+  assert.deepEqual(fallbackMerged.nestedPathsIncluded, [
+    "packages/billing/REVIEW-POLICY.md",
+  ]);
+  assert.match(fallbackMerged.markdown, /Org Risk Axis/u);
+  assert.match(fallbackMerged.markdown, /Legacy Owner Threat Model/u);
+  assert.match(fallbackMerged.markdown, /Billing strict invariant/u);
+  assert.doesNotMatch(fallbackMerged.markdown, /Should be excluded/u);
+
+  const repoPreferred = mergePolicyCascade({
+    orgDefaults: {
+      path: "standards/review/policy-defaults.md",
+      content: "Org Risk Axis",
+    },
+    repoPolicy: {
+      path: "docs/review/policy.md",
+      content: "Canonical 4-Axis Repo Policy",
+    },
+    fallbackThreatModel: {
+      path: "docs/review/owner-threat-model.md",
+      content: "Legacy Owner Threat Model",
+    },
+    selfEdit: detectPolicySelfEdit(["docs/review/policy.md"]),
+    breakGlass: evaluateBreakGlassEligibility({
+      labels: ["break-glass"],
+      policySelfEdit: true,
+    }),
+  });
+
+  assert.equal(repoPreferred.usedFallbackThreatModel, false);
+  assert.equal(repoPreferred.policySelfEdit, true);
+  assert.equal(repoPreferred.breakGlassEligible, false);
+  assert.match(repoPreferred.markdown, /Canonical 4-Axis Repo Policy/u);
+  assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
+  assert.match(repoPreferred.markdown, /FAIL-CLOSED POLICY SELF-EDIT/u);
+});

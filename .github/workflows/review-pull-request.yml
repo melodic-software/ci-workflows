@@ -195,9 +195,31 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
+  assess-merge-risk:
+    name: Assess Merge Risk
+    needs: resolve-pr-context
+    if: ${{ needs.resolve-pr-context.outputs.run-semantic-classifier == 'true' }}
+    permissions:
+      contents: read
+    uses: $/.github/workflows/_execute-agent.yml
+    with:
+      runner: ${{ inputs.agent-runner }}
+      stage: merge-risk-classifier
+      role: ${{ needs.resolve-pr-context.outputs.role }}
+      leg-id: merge-risk-classifier-primary
+      options-json: ${{ format('{{"ctx":{0},"credential-kind":{1},"prompt-file":{2},"json-schema-file":"packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json","trusted-prompts-only":true,"model":{3},"effort":{4},"max-turns":{5},"permission-mode":"dontAsk","tools":"Read\nGrep\nGlob","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Edit\nWrite\nBash\nWebFetch\nWebSearch","block-outside-reads":true,"checkout-ref":{6},"provider":{7},"harness":{8},"soft-fail":{9}}}', toJSON(needs.resolve-pr-context.outputs), toJSON(needs.resolve-pr-context.outputs.use-metered-api-keys == 'true' && 'api-key' || 'subscription'), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').prompt), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').model), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').effort), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').maxTurns), toJSON(needs.resolve-pr-context.outputs.head-sha), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').provider), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').harness), toJSON(fromJSON(needs.resolve-pr-context.outputs.semantic-classifier-json || '{}').mode != 'enforcing' && 'true' || 'false')) }}
+    secrets:
+      AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
+      CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
+
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
-    needs: [resolve-pr-context, review-code, review-security, verify-spec]
+    needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
     if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10

@@ -377,7 +377,8 @@
           }
         }
       }
-    }
+    },
+    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" }
   },
   "$defs": {
     "kebabCase": {
@@ -448,7 +449,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": { "type": "boolean", "default": false },
+        "enabled": { "type": "boolean", "default": true },
         "partitionCache": { "type": "boolean", "default": true },
         "carryForwardSecurityOnNonSensitiveDelta": { "type": "boolean", "default": true },
         "allowTestOnlyDelta": { "type": "boolean", "default": false },
@@ -463,6 +464,42 @@
           "maximum": 20,
           "default": 2
         }
+      }
+    },
+    "policyCascadeConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "orgDefaultsPath": { "type": "string", "minLength": 1, "default": "standards/review/policy-defaults.md" },
+        "repoPolicyPath": { "type": "string", "minLength": 1, "default": "docs/review/policy.md" },
+        "fallbackThreatModelPath": { "type": "string", "minLength": 1, "default": "docs/review/owner-threat-model.md" },
+        "nestedFilename": { "type": "string", "minLength": 1, "default": "REVIEW-POLICY.md" },
+        "failClosedOnSelfEdit": { "type": "boolean", "default": true },
+        "breakGlassLabels": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "semanticClassifierConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "mode": {
+          "type": "string",
+          "enum": ["off", "advisory", "enforcing"],
+          "default": "advisory"
+        },
+        "confidenceThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.7
+        },
+        "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
       }
     },
     "stagePolicy": {
@@ -481,7 +518,8 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
-        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" }
+        "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" }
       }
     },
     "specVerifyStage": {
@@ -542,6 +580,7 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "incremental": { "$ref": "#/$defs/stageIncrementalConfig" },
+        "semanticClassifier": { "$ref": "#/$defs/semanticClassifierConfig" },
         "prePushSimplify": { "type": "boolean" }
       }
     },

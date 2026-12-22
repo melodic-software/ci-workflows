@@ -300,3 +300,62 @@ test("evaluateUnblockEligibility admits BEHIND PRs only when syncStaleBase is en
   });
   assert.match(prompt.promptText, /Queue Check \(source: merge_group\)/u);
 });
+
+test("evaluateUnblockEligibility pauses non-break-glass PRs when baseBranchHealth is red and permits deterministic-only Dependabot fixes", () => {
+  const failingSnapshot = parseGitHubPrSnapshot({
+    number: 305,
+    headSha: "223344556677",
+    baseRef: "main",
+    state: "OPEN",
+    isDraft: false,
+    mergeable: "MERGEABLE",
+    reviewDecision: null,
+    checks: [{ name: "unit-tests", kind: "check", state: "FAILURE" }],
+    unresolvedThreads: [],
+  });
+
+  const pausedOnRedMain = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    baseBranchHealth: "red",
+    isBreakGlassPr: false,
+  });
+  assert.equal(pausedOnRedMain.eligible, false);
+  assert.equal(pausedOnRedMain.targetMode, "none");
+  assert.match(pausedOnRedMain.reason, /Base branch is red/u);
+
+  const breakGlassAllowed = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: ["break-glass"],
+    authorLogin: "maintainer",
+    attemptCount: 0,
+    baseBranchHealth: "red",
+    isBreakGlassPr: true,
+  });
+  assert.equal(breakGlassAllowed.eligible, true);
+  assert.equal(breakGlassAllowed.targetMode, "fix-checks");
+
+  const dependabotDeterministic = evaluateUnblockEligibility({
+    snapshot: failingSnapshot,
+    labels: [],
+    authorLogin: "dependabot[bot]",
+    attemptCount: 0,
+    baseBranchHealth: "green",
+    allowDeterministicDependabotFix: true,
+  });
+  assert.equal(dependabotDeterministic.eligible, true);
+  assert.equal(dependabotDeterministic.targetMode, "fix-checks");
+  assert.equal(dependabotDeterministic.deterministicOnly, true);
+
+  const dependabotConflicting = evaluateUnblockEligibility({
+    snapshot: { ...failingSnapshot, mergeable: "CONFLICTING" },
+    labels: [],
+    authorLogin: "dependabot[bot]",
+    attemptCount: 0,
+    baseBranchHealth: "green",
+    allowDeterministicDependabotFix: true,
+  });
+  assert.equal(dependabotConflicting.eligible, false);
+});

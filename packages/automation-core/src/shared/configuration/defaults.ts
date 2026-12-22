@@ -5,6 +5,7 @@ import {
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   DEFAULT_STAGE_ROUTING,
 } from "./defaults-routing.ts";
+import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
 import type { RatchetMode, ResolvedAutomationConfig } from "./types.ts";
 
 function parseDefaultRatchetMode(value: string): RatchetMode {
@@ -180,5 +181,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       "chatgpt-codex-connector[bot]",
     ],
   },
+  policyCascade: DEFAULT_POLICY_CASCADE_CONFIG,
   extensions: {},
 };

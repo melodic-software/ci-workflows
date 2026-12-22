@@ -10,8 +10,10 @@ const FAILING_CONCLUSIONS = new Set([
   "action_required",
 ]);
 const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
+const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
+const BREAK_GLASS_LABELS = new Set(["break-glass", "auto-revert"]);
 const REVIEW_CHECK_NAME_RE =
-  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec) \/ .+)$/u;
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;
 const MAX_CHECK_PAGES = 10;
 const MAX_ENRICHED_CHECKS = 5;
@@ -441,6 +443,52 @@ function resolveCollectEnv(env) {
   return merged;
 }
 
+async function collectBaseBranchHealth({ github, repo, core, baseRef }) {
+  const ref = String(baseRef || "").trim();
+  if (!ref || typeof github?.rest?.checks?.listForRef !== "function") {
+    return "unknown";
+  }
+  try {
+    const { data } = await github.rest.checks.listForRef({
+      ...repo,
+      ref,
+      check_name: "CI Status",
+      per_page: 5,
+    });
+    const completed = (data?.check_runs || [])
+      .filter((run) => run?.status === "completed")
+      .sort((a, b) =>
+        String(b?.completed_at || "").localeCompare(
+          String(a?.completed_at || ""),
+        ),
+      );
+    const latest = completed[0];
+    if (!latest) return "unknown";
+    const conclusion = String(latest.conclusion || "").toLowerCase();
+    if (conclusion === "success") return "green";
+    if (FAILING_CONCLUSIONS.has(conclusion)) return "red";
+    return "unknown";
+  } catch (err) {
+    core.info(
+      `Base branch CI Status check skipped for ${ref}: ${err.message || err}`,
+    );
+    return "unknown";
+  }
+}
+
+function isBreakGlassPullRequest({ labels, headRef }) {
+  const hasLabel = (labels || []).some((label) =>
+    BREAK_GLASS_LABELS.has(
+      String(label || "")
+        .trim()
+        .toLowerCase(),
+    ),
+  );
+  return (
+    hasLabel || RED_MAIN_REVERT_BRANCH_RE.test(String(headRef || "").trim())
+  );
+}
+
 async function collectUnblockContext({ github, context, core, env }) {
   const effectiveEnv = resolveCollectEnv(env);
   const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
@@ -558,6 +606,17 @@ async function collectUnblockContext({ github, context, core, env }) {
     reviewFindings,
   });
 
+  const labels = (pr?.labels?.nodes || [])
+    .map((label) => label?.name || "")
+    .filter(Boolean);
+  const baseBranchHealth = await collectBaseBranchHealth({
+    github,
+    repo: context.repo,
+    core,
+    baseRef,
+  });
+  const isBreakGlassPr = isBreakGlassPullRequest({ labels, headRef });
+
   fs.writeFileSync(
     payloadFile,
     JSON.stringify({
@@ -569,6 +628,8 @@ async function collectUnblockContext({ github, context, core, env }) {
       headSha,
       headRef,
       baseRef,
+      baseBranchHealth,
+      isBreakGlassPr,
       mergeable: pr?.mergeable || "UNKNOWN",
       mergeStateStatus: pr?.mergeStateStatus || "UNKNOWN",
       isInMergeQueue,
@@ -586,9 +647,7 @@ async function collectUnblockContext({ github, context, core, env }) {
       isCrossRepository: Boolean(pr?.isCrossRepository),
       headRepoFullName: pr?.headRepository?.nameWithOwner || "",
       baseRepoFullName: pr?.baseRepository?.nameWithOwner || "",
-      labels: (pr?.labels?.nodes || [])
-        .map((label) => label?.name || "")
-        .filter(Boolean),
+      labels,
       labelsTruncated: Boolean(pr?.labels?.pageInfo?.hasNextPage),
       ciStatusFailed: failingChecks.length > 0,
       pipelineOutcome,
@@ -606,6 +665,7 @@ async function collectUnblockContext({ github, context, core, env }) {
 module.exports = Object.freeze({
   PR_UNBLOCK_CONTEXT_QUERY,
   baseBotLogin,
+  collectBaseBranchHealth,
   collectFailingChecks,
   collectMergeGroupFailingChecks,
   collectUnblockContext,
@@ -613,6 +673,7 @@ module.exports = Object.freeze({
   decodeLogPayload,
   filterUnresolvedThreads,
   inferPipelineOutcome,
+  isBreakGlassPullRequest,
   isTrustedFeedback,
   isTrustedMarker,
   parseConfiguredBots,

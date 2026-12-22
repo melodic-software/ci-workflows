@@ -1,0 +1,222 @@
+name: Recover Red Main
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Runner label for deterministic red-main recovery jobs. Required with no default.
+        type: string
+        required: true
+      run-id:
+        description: Optional failing workflow run ID on the default branch.
+        type: string
+        default: ''
+      head-sha:
+        description: Optional 40-hex commit SHA of the failing default-branch run.
+        type: string
+        default: ''
+      workflow-name:
+        description: Name of the default-branch check workflow being evaluated.
+        type: string
+        default: PR Require Checks
+      close-cleared:
+        description: When true, only closes open red-main demotion issues cleared by a newer green commit.
+        type: boolean
+        default: false
+      options-json:
+        description: Optional JSON object carrying `config-path`, `broker-url`, `broker-audience`, `traceparent`, `auto-revert`, and `branch`.
+        type: string
+        default: '{}'
+    outputs:
+      decision:
+        description: Recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
+        value: ${{ jobs.assess-red-main.outputs.decision || 'none' }}
+      culprit-sha:
+        description: Attributed culprit commit SHA, or empty when unattributed.
+        value: ${{ jobs.assess-red-main.outputs.culprit-sha }}
+      revert-pr-number:
+        description: Opened or reused signed auto-revert PR number, or empty when none opened.
+        value: ${{ jobs.open-revert-pr.outputs.revert-pr-number }}
+      closed-count:
+        description: Count of cleared demotion issues closed when `close-cleared` ran.
+        value: ${{ jobs.assess-red-main.outputs.closed-count || '0' }}
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+  id-token: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: red-main-recovery-${{ inputs.close-cleared && 'close-cleared' || inputs.head-sha || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  assess-red-main:
+    name: Assess Red Main
+    if: >-
+      ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
+      && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 15
+    cache-mode: none
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      should-revert: ${{ steps.assess.outputs.should-revert || 'false' }}
+      decision: ${{ steps.assess.outputs.decision || 'none' }}
+      culprit-sha: ${{ steps.assess.outputs.culprit-sha }}
+      culprit-pr-number: ${{ steps.assess.outputs.culprit-pr-number }}
+      revert-plan-json: ${{ steps.assess.outputs.revert-plan-json }}
+      closed-count: ${{ steps.close-cleared.outputs.closed-count || '0' }}
+      base-branch: ${{ steps.opts.outputs.branch }}
+      broker-url: ${{ steps.opts.outputs.broker-url }}
+      broker-audience: ${{ steps.opts.outputs.broker-audience }}
+    steps:
+      - name: Check out default branch history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 100
+          persist-credentials: false
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+      - name: Resolve recovery options
+        id: opts
+        uses: $/.github/actions/resolve-workflow-options
+        with:
+          inputs-json: ${{ toJSON(inputs) }}
+          options-json: ${{ inputs.options-json }}
+          defaults-json: '{"config-path":"automation.json","branch":"main","auto-revert":true}'
+      - name: Close cleared red-main demotion issues
+        id: close-cleared
+        if: ${{ inputs.close-cleared }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          BASE_BRANCH: ${{ steps.opts.outputs.branch }}
+        with:
+          github-token: ${{ github.token }}
+          script: red-main:close-cleared
+      - name: Assess red-main culprit and recovery plan
+        id: assess
+        if: ${{ !inputs.close-cleared }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          BASE_BRANCH: ${{ steps.opts.outputs.branch }}
+          WORKFLOW_NAME: ${{ inputs.workflow-name }}
+          RUN_ID: ${{ inputs.run-id }}
+          HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          OPTIONS_JSON: ${{ inputs.options-json }}
+        with:
+          github-token: ${{ github.token }}
+          script: red-main:assess
+
+  push-revert-branch:
+    name: Push Revert Branch
+    needs: [assess-red-main]
+    if: ${{ !cancelled() && needs.assess-red-main.outputs.should-revert == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      push-status: ${{ steps.push.outputs.push-status }}
+      head-sha: ${{ steps.push.outputs.head-sha }}
+    steps:
+      - name: Check out default branch history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.assess-red-main.outputs.base-branch }}
+          fetch-depth: 100
+          persist-credentials: false
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+      - name: Mint OIDC revert push token
+        id: mint
+        if: ${{ needs.assess-red-main.outputs.broker-url != '' && needs.assess-red-main.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.assess-red-main.outputs.broker-url }}
+          broker-audience: ${{ needs.assess-red-main.outputs.broker-audience }}
+          lane: recover-red-main
+          activity: push-red-main-revert
+          allow-kill-switch-skip: 'true'
+      - name: Push signed revert commit branch
+        id: push
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          REVERT_PLAN_JSON: ${{ needs.assess-red-main.outputs.revert-plan-json }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: red-main:push-revert
+      - name: Revoke revert push token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}
+
+  open-revert-pr:
+    name: Open Revert PR
+    needs: [assess-red-main, push-revert-branch]
+    if: ${{ !cancelled() && needs.push-revert-branch.outputs.head-sha != '' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
+    outputs:
+      revert-pr-number: ${{ steps.publish.outputs.revert-pr-number }}
+    steps:
+      - name: Set up Node
+        if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
+        uses: $/.github/actions/setup-pinned-node
+        with:
+          allow-preinstalled: 'true'
+      - name: Mint OIDC revert PR token
+        id: mint
+        if: ${{ needs.assess-red-main.outputs.broker-url != '' && needs.assess-red-main.outputs.broker-audience != '' }}
+        uses: $/.github/actions/request-lane-token
+        with:
+          broker-url: ${{ needs.assess-red-main.outputs.broker-url }}
+          broker-audience: ${{ needs.assess-red-main.outputs.broker-audience }}
+          lane: recover-red-main
+          activity: open-red-main-revert-pr
+          allow-kill-switch-skip: 'true'
+      - name: Open revert PR and label culprit
+        id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        uses: $/.github/actions/run-automation-script
+        env:
+          BASE_BRANCH: ${{ needs.assess-red-main.outputs.base-branch }}
+          CULPRIT_PR_NUMBER: ${{ needs.assess-red-main.outputs.culprit-pr-number }}
+          REVERT_PLAN_JSON: ${{ needs.assess-red-main.outputs.revert-plan-json }}
+        with:
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+          script: red-main:publish-revert
+      - name: Revoke revert PR token
+        if: ${{ always() && steps.mint.outputs.token != '' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: $/.github/actions/delete-lane-token
+        with:
+          token: ${{ steps.mint.outputs.token }}

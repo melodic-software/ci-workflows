@@ -351,6 +351,7 @@ export function computeUnblockResolution({
   unblockEligible = "",
   unblockStatus = "",
   unblockShouldEscalate = "",
+  unblockDeterministicOnly = "",
   mintSkipStatus = "",
   staleBaseOutcome = "",
   staleBaseVerdict = "",
@@ -360,6 +361,8 @@ export function computeUnblockResolution({
     normalizeResolutionField(mintSkipStatus) === "skipped-kill-switch";
   const staleBaseFailed =
     normalizeResolutionField(staleBaseOutcome) === "failure";
+  const deterministicOnly =
+    normalizeResolutionField(unblockDeterministicOnly) === "true";
   const deterministicVerdict = normalizeResolutionField(
     deterministicFixVerdict,
   );
@@ -376,7 +379,8 @@ export function computeUnblockResolution({
     normalizeResolutionField(unblockEligible) === "true" &&
     !mintSkipped &&
     !staleBaseFailed &&
-    !isTerminalVerdict;
+    !isTerminalVerdict &&
+    !deterministicOnly;
 
   let evalStatus = normalizeResolutionField(unblockStatus);
   if (mintSkipped) {
@@ -385,6 +389,8 @@ export function computeUnblockResolution({
     evalStatus = "push-failed";
   } else if (isTerminalVerdict) {
     evalStatus = STALE_BASE_VERDICT_EVAL_STATUS[verdict];
+  } else if (deterministicOnly) {
+    evalStatus = "skipped";
   }
 
   const shouldEscalate =
@@ -404,6 +410,8 @@ export async function finalizeUnblockResolution({ core, env = process.env }) {
     unblockStatus: payload.unblockStatus ?? env.UNBLOCK_STATUS ?? "",
     unblockShouldEscalate:
       payload.unblockShouldEscalate ?? env.UNBLOCK_SHOULD_ESCALATE ?? "",
+    unblockDeterministicOnly:
+      payload.unblockDeterministicOnly ?? env.UNBLOCK_DETERMINISTIC_ONLY ?? "",
     mintSkipStatus: payload.mintSkipStatus ?? env.MINT_SKIP_STATUS ?? "",
     staleBaseOutcome: payload.staleBaseOutcome ?? env.STALE_BASE_OUTCOME ?? "",
     staleBaseVerdict: payload.staleBaseVerdict ?? env.STALE_BASE_VERDICT ?? "",

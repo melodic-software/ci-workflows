@@ -22,6 +22,11 @@ import {
   SECURITY_VERDICT_PRIORITY,
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
+import {
+  hasBlockingSecurityFinding,
+  routeSemanticClassifierOutcome,
+  SECURITY_HOLD_REASON,
+} from "./semantic-classifier-routing.ts";
 import { reduceSpecVerifyStage } from "./spec-verify-degradation.ts";
 import { routeSpecVerifyOutcome } from "./spec-verify-mode.ts";
 import type {
@@ -32,23 +37,6 @@ import type {
   ReducePrPipelineVerdictsParams,
   ReviewFindingRecord,
 } from "./verdict-types.ts";
-
-const SECURITY_HOLD_REASON =
-  "security-review held: this change counts as security-sensitive, the review stopped at a usage or credit limit, and Codex gave no clean security review of this commit or may have made a security finding on it. Re-run all jobs of this run once the limit has reset or credit is available.";
-
-const BLOCKING_SECURITY_SEVERITIES = new Set(["error", "critical"]);
-
-function hasBlockingSecurityFinding(
-  findings: readonly ReviewFindingRecord[],
-): boolean {
-  return findings.some((finding) =>
-    BLOCKING_SECURITY_SEVERITIES.has(
-      String(finding?.severity ?? "")
-        .trim()
-        .toLowerCase(),
-    ),
-  );
-}
 
 export type * from "./verdict-types.ts";
 export { normalizeReviewedPath, validatePartitionReviewOutput };
@@ -270,6 +258,7 @@ export function reducePrPipelineVerdicts({
   judgeProvenanceByStage,
   codeCarriedForward,
   securityCarriedForward,
+  semanticClassifierOutcome,
 }: ReducePrPipelineVerdictsParams): ReducedPipelineVerdicts {
   const failureReasons: string[] = [];
   const holdReasons: string[] = [];
@@ -322,6 +311,15 @@ export function reducePrPipelineVerdicts({
     holdReasons.push(
       "risk-prioritized coverage mode inspected bulk files via stat/sampled hunks",
     );
+  }
+  if (
+    routeSemanticClassifierOutcome({
+      outcome: semanticClassifierOutcome,
+      holdReasons,
+      advisoryReasons,
+    }).verifyHold
+  ) {
+    verifyHold = true;
   }
 
   const hasFail =
@@ -387,6 +385,9 @@ export function reducePrPipelineVerdicts({
           ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),
     partitionsEvaluated: partitions.length,
+    ...(semanticClassifierOutcome !== undefined
+      ? { semanticClassifierOutcome }
+      : {}),
     ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
   });
 }

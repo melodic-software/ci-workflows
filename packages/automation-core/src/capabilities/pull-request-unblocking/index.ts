@@ -56,6 +56,7 @@ export {
 } from "./thread-resolution.ts";
 export {
   type AttemptKeyInput,
+  type BaseBranchHealth,
   computeAttemptKey,
   evaluateUnblockEligibility,
   type UnblockEligibilityDecision,

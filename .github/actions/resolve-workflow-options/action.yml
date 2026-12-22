@@ -381,6 +381,9 @@ outputs:
   selected-issue:
     description: Resolved `selected-issue` option.
     value: ${{ steps.resolve.outputs.selected-issue }}
+  semantic-classifier-json:
+    description: Resolved `semantic-classifier-json` option.
+    value: ${{ steps.resolve.outputs.semantic-classifier-json }}
   should-escalate:
     description: Resolved `should-escalate` option.
     value: ${{ steps.resolve.outputs.should-escalate }}

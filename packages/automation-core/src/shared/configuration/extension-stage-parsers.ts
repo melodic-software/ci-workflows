@@ -219,7 +219,7 @@ const INCREMENTAL_KNOWN_KEYS = new Set([
 
 export const DEFAULT_STAGE_INCREMENTAL_CONFIG: StageIncrementalConfig =
   Object.freeze({
-    enabled: false,
+    enabled: true,
     partitionCache: true,
     carryForwardSecurityOnNonSensitiveDelta: true,
     allowTestOnlyDelta: false,
@@ -336,6 +336,8 @@ export function pickStageExtensionPolicyFields(
   prevPolicy: StagePolicyEntry,
 ): Partial<StagePolicyEntry> {
   const incremental = execConfig.incremental ?? prevPolicy.incremental;
+  const semanticClassifier =
+    execConfig.semanticClassifier ?? prevPolicy.semanticClassifier;
   const setupCommand = execConfig.setupCommand ?? prevPolicy.setupCommand;
   const coveringTestCommand =
     execConfig.coveringTestCommand ?? prevPolicy.coveringTestCommand;
@@ -359,6 +361,7 @@ export function pickStageExtensionPolicyFields(
 
   return {
     ...(incremental === undefined ? {} : { incremental }),
+    ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
     ...(setupCommand === undefined ? {} : { setupCommand }),
     ...(coveringTestCommand === undefined ? {} : { coveringTestCommand }),
     ...(mutateGlobs === undefined ? {} : { mutateGlobs }),

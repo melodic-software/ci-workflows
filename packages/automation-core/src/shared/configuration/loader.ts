@@ -11,6 +11,7 @@ import {
   parseReviewersConfig,
   parseTelemetryConfig,
 } from "./pipeline-parsers.ts";
+import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
 import {
   parseComputeSeam,
   parseDependabotSection,
@@ -53,6 +54,7 @@ const KNOWN_TOP_LEVEL_KEYS = new Set([
   "telemetry",
   "dependabot",
   "reviewers",
+  "policyCascade",
 ]);
 
 export type ConfigSourceFormat = "automation";
@@ -186,6 +188,10 @@ export function parseAutomationConfig(
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
   const dependabot = parseDependabotSection(root.dependabot, rejections);
+  const policyCascade = parsePolicyCascadeConfig(
+    root.policyCascade,
+    rejections,
+  );
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
     switches,
@@ -224,6 +230,7 @@ export function parseAutomationConfig(
       telemetry,
       dependabot,
       reviewers,
+      policyCascade,
       extensions,
     },
     warnings,

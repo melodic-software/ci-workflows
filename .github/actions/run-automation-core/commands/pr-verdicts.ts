@@ -26,6 +26,7 @@ import {
   listPartitions,
   loadPrVerdictArtifacts,
   readPartitionSummary,
+  resolveSemanticClassifierOutcomeFromPayload,
 } from "./pr-verdict-artifacts.ts";
 import { renderVerdictCommentIfRequested } from "./pr-verdict-comment.ts";
 import {
@@ -311,6 +312,11 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     headSha,
     expectedCoverageMode,
   });
+  const semanticClassifierOutcome = resolveSemanticClassifierOutcomeFromPayload(
+    payload,
+    headSha,
+    artifacts.classifierArtifactData,
+  );
   const reduced = reducePrPipelineVerdicts({
     headSha,
     ctxResult: String(payload.ctxResult ?? ""),
@@ -342,6 +348,9 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
       : {}),
     ...(incrementalPlan?.securityCarriedForward
       ? { securityCarriedForward: incrementalPlan.securityCarriedForward }
+      : {}),
+    ...(semanticClassifierOutcome !== undefined
+      ? { semanticClassifierOutcome }
       : {}),
   });
   writeReviewStateIfRequested({

@@ -96,6 +96,17 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   }),
   "spec-verify": DEFAULT_SPEC_VERIFY_EXECUTION,
   specVerify: DEFAULT_SPEC_VERIFY_EXECUTION,
+  "merge-risk-classifier": Object.freeze({
+    enabled: true,
+    profile: Object.freeze({ capabilityTier: "frontier" }),
+    effort: "medium",
+    maxTurns: 12,
+    mode: "advisory",
+    prompt:
+      "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.md",
+    schema:
+      "packages/automation-core/src/capabilities/merge-risk-classifier/merge-risk-classifier.schema.json",
+  }),
   "pull-request-unblocking": Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),

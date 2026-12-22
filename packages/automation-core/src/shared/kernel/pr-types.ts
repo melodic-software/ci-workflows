@@ -153,3 +153,33 @@ export interface SecurityReviewSkipDecision {
   readonly reason: string;
   readonly unskippedPaths: readonly string[];
 }
+
+export type SemanticRiskAxis =
+  | "intent-change"
+  | "design-change"
+  | "security-critical"
+  | "cost-risk"
+  | "none";
+
+export interface SemanticClassifierVerdictRecord {
+  readonly head_sha: string;
+  readonly humanReviewRequired: boolean;
+  readonly axis: SemanticRiskAxis;
+  readonly confidence: number;
+  readonly scopeDeltaChanged: boolean;
+  readonly breakGlassApproved: boolean;
+  readonly rationale: string;
+  readonly evidencePaths?: readonly string[] | undefined;
+}
+
+export interface SemanticClassifierOutcome {
+  readonly mode: "off" | "advisory" | "enforcing";
+  readonly status: "skip" | "pass" | "advisory-hold" | "hold";
+  readonly humanReviewRequired: boolean;
+  readonly axis: SemanticRiskAxis;
+  readonly confidence: number;
+  readonly scopeDeltaChanged: boolean;
+  readonly policySelfEdit: boolean;
+  readonly breakGlassApplied: boolean;
+  readonly reason: string;
+}
