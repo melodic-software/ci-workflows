@@ -88,9 +88,9 @@ def release_url(_source: dict[str, Any], rel: Release) -> str:
 
 def _sdk_entries(doc: dict[str, Any]) -> Iterator[dict[str, Any]]:
     for item in doc.get("releases", []):
-        for sdk in (item.get("sdk"), *item.get("sdks", [])):
-            if isinstance(sdk, dict):
-                yield sdk
+        sdks = [item.get("sdk")]
+        sdks += item.get("sdks", [])
+        yield from (sdk for sdk in sdks if isinstance(sdk, dict))
 
 
 def _sha512_count(sdk: dict[str, Any]) -> int:

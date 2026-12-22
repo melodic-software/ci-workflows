@@ -171,6 +171,20 @@ class DotnetChannelTest(unittest.TestCase):
             )
             v.registry()
 
+    def test_null_sdks_fails_with_the_iteration_error(self) -> None:
+        rel = dotnet_channel.parse_releases(self.INDEX)[0]
+        sdk = self.CHANNEL_12_DOC["releases"][1]["sdk"]
+        doc = {"releases": [{"sdk": sdk, "sdks": None}]}
+        with (
+            mock.patch.object(runtime, "http_json", return_value=doc),
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaisesRegex(TypeError, "^'NoneType' object is not iterable$"),
+        ):
+            v = bump.Verifier(
+                {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
+            )
+            v.registry()
+
 
 class DotnetSdkTest(unittest.TestCase):
     DOC: ClassVar[dict[str, Any]] = {
