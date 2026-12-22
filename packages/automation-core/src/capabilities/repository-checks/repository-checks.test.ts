@@ -1,21 +1,31 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import {
   CODEPOINT_RULES,
   DEFAULT_PARALLEL_CHECK_IDS,
   DEFAULT_RATCHETS,
+  evaluateActionShaPins,
   evaluateBidiUnicode,
   evaluateCantFailTests,
   evaluateChecksOutcome,
   evaluateContextBudgets,
   evaluateDeepParentTraversals,
   evaluateDiffMutationReport,
+  evaluateEnvScripts,
   evaluateFunctionParams,
+  evaluateIfFormatPacking,
   evaluateInlineRunLines,
   evaluateInlineScriptLines,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
   evaluatePolicyRatchets,
   evaluateStaticAnalysisRatchet,
+  evaluateWorkflowAndActionInputs,
+  evaluateWorkflowComments,
+  evaluateWorkflowIfComplexity,
+  evaluateWorkflowLineCount,
   parseAstGrepJsonFindings,
   parseGolangciJsonFindings,
   parseHadolintJsonFindings,
@@ -649,5 +659,66 @@ test("resolvePolicyRatchetSettings defaults banIfFormatPacking to error and resp
     resolvePolicyRatchetSettings({ banIfFormatPacking: "off" })
       .banIfFormatPacking,
     "off",
+  );
+});
+
+test("DEFAULT_AUTOMATION_CONFIG.checks.ratchets stays 100% in sync with standards policy.json DEFAULT_RATCHETS", () => {
+  const {
+    $schema: _schema,
+    schemaVersion: _sv,
+    mode: _mode,
+    ...standardsDefaults
+  } = DEFAULT_RATCHETS as typeof DEFAULT_RATCHETS & {
+    readonly $schema?: string;
+    readonly schemaVersion?: number;
+  };
+  assert.deepEqual(
+    DEFAULT_AUTOMATION_CONFIG.checks.ratchets,
+    standardsDefaults,
+  );
+  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.checks.ratchets.contextBudgetsKb, {
+    "AGENTS.md": 8,
+    prompts: 3,
+    spokes: 5,
+  });
+});
+
+test("workflow structural scanners delegate through #automation-core/checks to the standards engine", () => {
+  const workflowFile = {
+    path: ".github/workflows/sample.yml",
+    content: [
+      "name: Sample",
+      "# top comment",
+      "on:",
+      "  workflow_call:",
+      "    inputs:",
+      "      a: { type: string }",
+      "      b: { type: string }",
+      "jobs:",
+      "  build:",
+      "    runs-on: ubuntu-latest",
+      "    if: format('{0}:{1}', inputs.a, inputs.b) == 'x:y' && inputs.a != '' && inputs.b != ''",
+      "    env:",
+      "      SCRIPT: |",
+      "        set -euo pipefail",
+      '        if [ -n "$A" ]; then echo hi; fi',
+      "    steps:",
+      "      - uses: some-org/custom-action@v1",
+      "      - run: node .github/scripts/legacy.js",
+    ].join("\n"),
+  };
+  assert.ok(evaluateEnvScripts([workflowFile], "error").length > 0);
+  assert.ok(evaluateWorkflowIfComplexity([workflowFile], 1).length > 0);
+  assert.ok(evaluateIfFormatPacking([workflowFile], "error").length > 0);
+  assert.ok(evaluateWorkflowAndActionInputs([workflowFile], 1, 7).length > 0);
+  assert.ok(evaluateWorkflowComments([workflowFile], "error").length > 0);
+  assert.ok(evaluateWorkflowLineCount([workflowFile], 5).length > 0);
+  assert.ok(evaluateJobTimeouts([workflowFile], "error").length > 0);
+  assert.ok(evaluateActionShaPins([workflowFile], "error").length > 0);
+  assert.ok(
+    evaluateLegacyGithubJs(
+      [{ path: ".github/scripts/legacy.js", content: "console.log(1);\n" }],
+      "error",
+    ).length > 0,
   );
 });

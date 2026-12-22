@@ -410,7 +410,7 @@ test("enqueue, merge, dequeue, and disarm write failure summary and rethrow on e
 });
 
 test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue, and merge mutations", async () => {
-  const { executeCommand } = await import("../run-automation-core/cli.ts");
+  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
   const repoRoot = path.resolve(__dirname, "../../..");
   const headSha = "c".repeat(40);
 
@@ -503,7 +503,7 @@ test("fetchState output round-trips through evaluate-auto-merge to arm, enqueue,
       },
     });
 
-    const evalRes = executeCommand({
+    const evalRes = await executeCommandAsync({
       command: "evaluate-auto-merge",
       workspaceDir: repoRoot,
       payloadFile,
@@ -883,7 +883,7 @@ test("reconcile-auto-merge action dequeue step passes context and PAYLOAD_FILE",
 });
 
 test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merge queue on UNKNOWN mergeability or disabled merge", async () => {
-  const { executeCommand } = await import("../run-automation-core/cli.ts");
+  const { executeCommandAsync } = await import("../run-automation-core/cli.ts");
   const repoRoot = path.resolve(__dirname, "../../..");
   const headSha = "d".repeat(40);
 
@@ -973,7 +973,7 @@ test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merg
       },
     });
 
-    const evalRes = executeCommand({
+    const evalRes = await executeCommandAsync({
       command: "evaluate-auto-merge",
       workspaceDir: repoRoot,
       payloadFile,

@@ -152,7 +152,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   const { resolveIncrementalReviewState } = await loadEsm(
     ".github/scripts/automation-pr-review-state.mjs",
   );
-  const { executeCommand } = await loadEsm(
+  const { executeCommandAsync } = await loadEsm(
     ".github/actions/run-automation-core/cli.ts",
   );
   const { CANONICAL_REVIEW_WORKFLOW_REF } = await loadEsm(
@@ -276,7 +276,7 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
       }),
     );
   }
-  const reducedR1 = executeCommand({
+  const reducedR1 = await executeCommandAsync({
     command: "reduce-pr-verdicts",
     workspaceDir: REPO_ROOT,
     payload: {
@@ -482,30 +482,32 @@ test("resolveIncrementalReviewState verifies prior run, carries forward security
   );
   const r2StateFile = path.join(tmp, "r2-review-state.json");
   const reducedR2 = JSON.parse(
-    executeCommand({
-      command: "reduce-pr-verdicts",
-      workspaceDir: REPO_ROOT,
-      payload: {
-        repository: "melodic-software/demo",
-        prNumber: 77,
-        headSha: round2Head,
-        baseRef: "main",
-        runId: 5002,
-        runAttempt: "1",
-        mergeRiskTier: "low",
-        ctxResult: "success",
-        stage: "all",
-        runCodeReview: true,
-        runSecurityReview: false,
-        runSpecVerify: false,
-        specEnabled: false,
-        specSkip: true,
-        partitionSummaryFile: path.join(ctxDir2, "partition-summary.json"),
-        incrementalPlanFile: path.join(ctxDir2, "incremental-plan.json"),
-        reviewStateOutFile: r2StateFile,
-        structuredOutputsDir: outDir2,
-      },
-    }).outputs["result-json"],
+    (
+      await executeCommandAsync({
+        command: "reduce-pr-verdicts",
+        workspaceDir: REPO_ROOT,
+        payload: {
+          repository: "melodic-software/demo",
+          prNumber: 77,
+          headSha: round2Head,
+          baseRef: "main",
+          runId: 5002,
+          runAttempt: "1",
+          mergeRiskTier: "low",
+          ctxResult: "success",
+          stage: "all",
+          runCodeReview: true,
+          runSecurityReview: false,
+          runSpecVerify: false,
+          specEnabled: false,
+          specSkip: true,
+          partitionSummaryFile: path.join(ctxDir2, "partition-summary.json"),
+          incrementalPlanFile: path.join(ctxDir2, "incremental-plan.json"),
+          reviewStateOutFile: r2StateFile,
+          structuredOutputsDir: outDir2,
+        },
+      })
+    ).outputs["result-json"],
   );
   assert.equal(reducedR2.pipelineOutcome, "pass");
   assert.equal(reducedR2.codeVerdict, "pass");

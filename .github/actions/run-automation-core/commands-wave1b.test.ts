@@ -10,16 +10,16 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { executeCommand } from "./cli.ts";
+import { executeCommandAsync } from "./cli.ts";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CONWIP caps", () => {
+test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CONWIP caps", async () => {
   const tmp = makeTempDir("cli-admit-");
   try {
-    const res = executeCommand({
+    const res = await executeCommandAsync({
       command: "admit-work-items",
       workspaceDir: tmp,
       payload: {
@@ -60,11 +60,11 @@ test("admit-work-items CLI evaluates FSM priorities, dependencies, holds, and CO
   }
 });
 
-test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky report without LLMs", () => {
+test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky report without LLMs", async () => {
   const tmp = makeTempDir("cli-telemetry-");
   try {
     const outFile = path.join(tmp, "telemetry-summary.v1.json");
-    const res = executeCommand({
+    const res = await executeCommandAsync({
       command: "analyze-telemetry",
       workspaceDir: tmp,
       payload: {
@@ -106,10 +106,10 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
   }
 });
 
-test("simplify-code and tidy-code CLI subcommands plan targets, run D8 clone sensor, and validate outputs", () => {
+test("simplify-code and tidy-code CLI subcommands plan targets, run D8 clone sensor, and validate outputs", async () => {
   const tmp = makeTempDir("cli-simplify-tidy-");
   try {
-    const cfg = executeCommand({
+    const cfg = await executeCommandAsync({
       command: "resolve-config",
       workspaceDir: tmp,
       stage: "code-tidying",
@@ -141,7 +141,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     writeFileSync(path.join(srcDir, "two.ts"), sharedBody("retryTwo"), "utf8");
     const contextFile = path.join(tmp, "tidy-context.json");
 
-    const tidyPlan = executeCommand({
+    const tidyPlan = await executeCommandAsync({
       command: "tidy-code",
       workspaceDir: tmp,
       payload: {
@@ -154,7 +154,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     assert.equal(tidyPlan.outputs["tidy-mode"], "periodic-area");
     assert.equal(tidyPlan.outputs["advisory-clones-count"], "1");
 
-    const intervalSimplify = executeCommand({
+    const intervalSimplify = await executeCommandAsync({
       command: "simplify-code",
       workspaceDir: tmp,
       payload: {
@@ -180,7 +180,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
       }),
       "utf8",
     );
-    const preservedInterval = executeCommand({
+    const preservedInterval = await executeCommandAsync({
       command: "simplify-code",
       workspaceDir: cfgCadenceDir,
       payload: {
@@ -205,7 +205,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
 
     const prBodyFile = path.join(tmp, "pr-body.md");
     const stickyFile = path.join(tmp, "sticky.md");
-    const evalSimplify = executeCommand({
+    const evalSimplify = await executeCommandAsync({
       command: "simplify-code",
       workspaceDir: tmp,
       payload: {
@@ -232,7 +232,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
       /<!-- automation-simplify-code -->/,
     );
 
-    const evalTidy = executeCommand({
+    const evalTidy = await executeCommandAsync({
       command: "tidy-code",
       workspaceDir: tmp,
       payload: {

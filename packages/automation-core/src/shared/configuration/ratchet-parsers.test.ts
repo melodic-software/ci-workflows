@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
-import { loadConfigStrict } from "./index.ts";
+import { DEFAULT_AUTOMATION_CONFIG, loadConfigStrict } from "./index.ts";
 
 const MERGE_WORKFLOW = ".github/workflows/merge-pull-request.yml";
 
@@ -190,6 +190,16 @@ test("checks.ratchets.contextBudgets preserves exact byte/line limits and reject
   const validate = compileAutomationSchema();
   const defaulted = loadConfigStrict({ schemaVersion: 1 });
   assert.deepEqual(defaulted.checks.ratchets.contextBudgets, {});
+  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.checks.ratchets.contextBudgetsKb, {
+    "AGENTS.md": 8,
+    prompts: 3,
+    spokes: 5,
+  });
+  assert.deepEqual(defaulted.checks.ratchets.contextBudgetsKb, {
+    "AGENTS.md": 8,
+    prompts: 3,
+    spokes: 5,
+  });
 
   const valid = {
     schemaVersion: 1,

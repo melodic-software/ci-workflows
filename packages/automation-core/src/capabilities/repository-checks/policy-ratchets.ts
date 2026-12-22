@@ -1,62 +1,74 @@
+/// <reference path="./standards-policy-ratchets.d.ts" />
 /**
- * Pure-TS facade and evaluator for policy ratchets (`checks.ratchets`).
- * Enforces monotonic context budgets, inline run/script limits, parameter ceilings,
- * deep parent traversal limits, can't-fail test guards, BiDi/UTF-8 validation, and
- * diff-scoped surviving-mutant reporting (with zero numeric percentage kill-rate gate).
- * Zero filesystem, process, or network imports.
+ * Thin typed TypeScript adapter delegating policy-ratchet evaluation to the
+ * synced read-only `melodic-software/standards` policy-ratchets engine SSOT
+ * and rendering automation-core `StageReport` / step-summary output.
  */
 
 import { DEFAULT_CONFIG_PATH } from "#shared/configuration/index.ts";
 import type { StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
-import { evaluateCantFailTests } from "./cant-fail-scanner.ts";
+import type {
+  DiffMutationReport,
+  EvaluatePolicyRatchetsInput,
+  PolicyRatchetConfigInput,
+  PolicyRatchetsResult,
+  RatchetViolationFinding,
+  ResolvedPolicyRatchetSettings,
+  WorkflowStructuralFinding,
+} from "./policy-ratchet-types.ts";
 import {
-  type PolicyRatchetConfigInput,
-  type PolicyRatchetOverrides,
-  type ResolvedPolicyRatchetSettings,
-  resolvePolicyRatchetSettings,
-} from "./policy-ratchet-settings.ts";
-import {
-  type DiffMutationReport,
+  BIDI_UNICODE_REGEX,
+  BINARY_EXTENSIONS,
+  CODEPOINT_RULES,
+  classifyCodePoint,
+  decodeBidiCandidateBytes,
+  evaluateBidiUnicode,
+  evaluateCantFailTests,
+  evaluateContextBudgets,
   evaluateDeepParentTraversals,
   evaluateDiffMutationReport,
-  evaluateInlineScriptLines,
-  type MutationReportInput,
-} from "./quality-ratchets.ts";
-import {
-  type BaseBudgetUsage,
-  classifyDirectFindings,
-  classifyMonotonicFindings,
-  type RatchetBucket,
-  type RatchetViolationFinding,
-} from "./ratchet-classifier.ts";
-import {
-  type ContextBudgetFinding,
-  DEFAULT_RATCHETS,
-  evaluateBidiUnicode,
-  evaluateContextBudgets,
   evaluateFunctionParams,
   evaluateInlineRunLines,
-  type FileContentInput,
-} from "./ratchet-scanners.ts";
+  evaluateInlineScriptLines,
+  formatCodePoint,
+  hasUtf16Bom,
+  isBinaryPath,
+  isKnownTextPath,
+  isValidUtf8,
+  maskJsLiterals,
+  scanBytesForBidiUnicode,
+  scanRepositoryEntriesForBidiUnicode,
+  scanTextForBidiUnicode,
+  TEXT_BASENAMES,
+  TEXT_EXTENSIONS,
+} from "./standards/components/policy-ratchets/lib/code-scanners.mjs";
 import {
+  DEFAULT_RATCHETS,
+  evaluatePolicyRatchets as evaluateStandardsPolicyRatchets,
+  resolvePolicyRatchetSettings,
+} from "./standards/components/policy-ratchets/lib/evaluator.mjs";
+import {
+  evaluateActionShaPins,
   evaluateEnvScripts,
   evaluateIfFormatPacking,
+  evaluateJobTimeouts,
+  evaluateLegacyGithubJs,
+  evaluateWorkflowAndActionInputs,
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,
-  type WorkflowStructuralFinding,
-} from "./workflow-ast-scanner.ts";
-import { evaluateWorkflowAndActionInputs } from "./workflow-input-scanner.ts";
-import {
-  evaluateActionShaPins,
-  evaluateJobTimeouts,
-  evaluateLegacyGithubJs,
-} from "./workflow-policy-scanners.ts";
+} from "./standards/components/policy-ratchets/lib/workflow-scanners.mjs";
 
 export {
+  BIDI_UNICODE_REGEX,
+  BINARY_EXTENSIONS,
+  CODEPOINT_RULES,
+  classifyCodePoint,
   DEFAULT_RATCHETS,
+  decodeBidiCandidateBytes,
+  type EvaluatePolicyRatchetsInput,
   evaluateActionShaPins,
   evaluateBidiUnicode,
   evaluateCantFailTests,
@@ -74,141 +86,24 @@ export {
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,
+  formatCodePoint,
+  hasUtf16Bom,
+  isBinaryPath,
+  isKnownTextPath,
+  isValidUtf8,
+  maskJsLiterals,
   type PolicyRatchetConfigInput,
+  type PolicyRatchetsResult,
   type RatchetViolationFinding,
   type ResolvedPolicyRatchetSettings,
   resolvePolicyRatchetSettings,
+  scanBytesForBidiUnicode,
+  scanRepositoryEntriesForBidiUnicode,
+  scanTextForBidiUnicode,
+  TEXT_BASENAMES,
+  TEXT_EXTENSIONS,
   type WorkflowStructuralFinding,
 };
-
-export interface EvaluatePolicyRatchetsInput {
-  readonly files: readonly FileContentInput[];
-  readonly baseFiles?: readonly FileContentInput[];
-  readonly changedFiles?: readonly string[];
-  readonly gitBinaryPaths?: ReadonlySet<string>;
-  readonly mutationReport?: MutationReportInput | null;
-  readonly ratchets?: PolicyRatchetOverrides;
-  readonly mode?: "auto" | "enforcing" | "advisory";
-  readonly configPath?: string;
-}
-
-export interface PolicyRatchetsResult {
-  readonly ok: boolean;
-  readonly mode: "auto" | "enforcing" | "advisory";
-  readonly blockingFindings: readonly RatchetViolationFinding[];
-  readonly advisoryFindings: readonly (RatchetViolationFinding & {
-    readonly severity: "warning";
-  })[];
-  readonly mutationReport: DiffMutationReport;
-  readonly report: StageReport;
-  readonly summaryMarkdown: string;
-}
-
-function collectMonotonicEvaluationPairs(
-  files: readonly FileContentInput[],
-  baseFiles: readonly FileContentInput[] | null,
-  ratchets: ResolvedPolicyRatchetSettings,
-) {
-  return [
-    [
-      evaluateInlineRunLines(files, ratchets.maxInlineRunLines),
-      baseFiles
-        ? evaluateInlineRunLines(baseFiles, ratchets.maxInlineRunLines)
-        : null,
-    ],
-    [
-      evaluateInlineScriptLines(files, ratchets.maxInlineScriptLines),
-      baseFiles
-        ? evaluateInlineScriptLines(baseFiles, ratchets.maxInlineScriptLines)
-        : null,
-    ],
-    [
-      evaluateFunctionParams(files, ratchets.maxParams),
-      baseFiles ? evaluateFunctionParams(baseFiles, ratchets.maxParams) : null,
-    ],
-    [
-      evaluateDeepParentTraversals(files, ratchets.noDeepParentTraversal),
-      baseFiles
-        ? evaluateDeepParentTraversals(
-            baseFiles,
-            ratchets.noDeepParentTraversal,
-          )
-        : null,
-    ],
-    [
-      evaluateCantFailTests(files, ratchets.cantFailTests),
-      baseFiles
-        ? evaluateCantFailTests(baseFiles, ratchets.cantFailTests)
-        : null,
-    ],
-    [
-      evaluateEnvScripts(files, ratchets.banEnvScripts),
-      baseFiles ? evaluateEnvScripts(baseFiles, ratchets.banEnvScripts) : null,
-    ],
-    [
-      evaluateWorkflowIfComplexity(files, ratchets.maxIfOperators),
-      baseFiles
-        ? evaluateWorkflowIfComplexity(baseFiles, ratchets.maxIfOperators)
-        : null,
-    ],
-    [
-      evaluateIfFormatPacking(files, ratchets.banIfFormatPacking),
-      baseFiles
-        ? evaluateIfFormatPacking(baseFiles, ratchets.banIfFormatPacking)
-        : null,
-    ],
-    [
-      evaluateWorkflowAndActionInputs(
-        files,
-        ratchets.maxWorkflowInputs,
-        ratchets.maxActionInputs,
-        ratchets.maxWorkflowInputsByFile,
-      ),
-      baseFiles
-        ? evaluateWorkflowAndActionInputs(
-            baseFiles,
-            ratchets.maxWorkflowInputs,
-            ratchets.maxActionInputs,
-            ratchets.maxWorkflowInputsByFile,
-          )
-        : null,
-    ],
-    [
-      evaluateWorkflowComments(files, ratchets.zeroWorkflowComments),
-      baseFiles
-        ? evaluateWorkflowComments(baseFiles, ratchets.zeroWorkflowComments)
-        : null,
-    ],
-    [
-      evaluateWorkflowLineCount(files, ratchets.maxWorkflowLines),
-      baseFiles
-        ? evaluateWorkflowLineCount(baseFiles, ratchets.maxWorkflowLines)
-        : null,
-    ],
-    [
-      evaluateJobTimeouts(files, ratchets.requireJobTimeout),
-      baseFiles
-        ? evaluateJobTimeouts(baseFiles, ratchets.requireJobTimeout)
-        : null,
-    ],
-    [
-      evaluateActionShaPins(files, ratchets.requireShaPins, {
-        strict: ratchets.requireShaPinsStrict,
-      }),
-      baseFiles
-        ? evaluateActionShaPins(baseFiles, ratchets.requireShaPins, {
-            strict: ratchets.requireShaPinsStrict,
-          })
-        : null,
-    ],
-    [
-      evaluateLegacyGithubJs(files, ratchets.banLegacyGithubJs),
-      baseFiles
-        ? evaluateLegacyGithubJs(baseFiles, ratchets.banLegacyGithubJs)
-        : null,
-    ],
-  ] as const;
-}
 
 function buildPolicyRatchetsReport(params: {
   readonly configPath: string;
@@ -262,96 +157,28 @@ export function summarizePolicyRatchets(
   });
 }
 
-function buildBaseBudgetByFile(
-  baseFindings: readonly ContextBudgetFinding[],
-): Map<string, BaseBudgetUsage> {
-  const byFile = new Map<string, { bytes: number; lines: number }>();
-  for (const item of baseFindings) {
-    const prev = byFile.get(item.file) ?? { bytes: 0, lines: 0 };
-    if (typeof item.maxBytes === "number") {
-      prev.bytes = Math.max(prev.bytes, item.actualBytes);
-    }
-    if (typeof item.maxLines === "number") {
-      prev.lines = Math.max(prev.lines, item.actualLines ?? 0);
-    }
-    byFile.set(item.file, prev);
-  }
-  return byFile;
-}
-
 /**
  * Evaluate all `automation.json` `checks.ratchets` rules with monotonic baseline comparison.
  */
 export function evaluatePolicyRatchets(
   input: EvaluatePolicyRatchetsInput,
 ): PolicyRatchetsResult {
-  const ratchets = resolvePolicyRatchetSettings(input.ratchets);
-  const mode: "auto" | "enforcing" | "advisory" =
-    input.mode === "enforcing" || input.mode === "advisory"
-      ? input.mode
-      : (ratchets.mode ?? "auto");
   const configPath = input.configPath ?? DEFAULT_CONFIG_PATH;
-  const mutationReport = evaluateDiffMutationReport({
-    ...(input.mutationReport === undefined
-      ? {}
-      : { mutationReport: input.mutationReport }),
-    ...(input.changedFiles === undefined
-      ? {}
-      : { changedFiles: input.changedFiles }),
-  });
-
-  const buckets: RatchetBucket = { blockingFindings: [], advisoryFindings: [] };
-  const baseFiles = Array.isArray(input.baseFiles) ? input.baseFiles : null;
-  const baseBudgetByFile = baseFiles
-    ? buildBaseBudgetByFile(
-        evaluateContextBudgets(
-          baseFiles,
-          ratchets.contextBudgetsKb,
-          ratchets.contextBudgets,
-        ),
-      )
-    : null;
-
-  classifyDirectFindings({
-    bidiFindings: evaluateBidiUnicode(
-      input.files,
-      ratchets.bidiUnicode,
-      input.gitBinaryPaths,
-      ratchets.bidiUnicodeExclude,
-    ),
-    budgetFindings: evaluateContextBudgets(
-      input.files,
-      ratchets.contextBudgetsKb,
-      ratchets.contextBudgets,
-    ),
-    baseBudgetByFile,
-    mode,
-    buckets,
-  });
-
-  for (const [headItems, baseItems] of collectMonotonicEvaluationPairs(
-    input.files,
-    baseFiles,
-    ratchets,
-  )) {
-    classifyMonotonicFindings({ items: headItems, baseItems, mode, buckets });
-  }
-  buckets.advisoryFindings.push(...mutationReport.findings);
-
-  const report = buildPolicyRatchetsReport({
+  const coreResult = evaluateStandardsPolicyRatchets(input);
+  const { report, summaryMarkdown } = summarizePolicyRatchets({
     configPath,
     filesCount: input.files.length,
-    mode,
-    buckets,
-    mutationReport,
+    mode: coreResult.mode,
+    buckets: coreResult,
+    mutationReport: coreResult.mutationReport,
   });
   return Object.freeze({
-    ok: buckets.blockingFindings.length === 0,
-    mode,
-    blockingFindings: Object.freeze(buckets.blockingFindings),
-    advisoryFindings: Object.freeze(buckets.advisoryFindings),
-    mutationReport,
+    ok: coreResult.ok,
+    mode: coreResult.mode,
+    blockingFindings: Object.freeze(coreResult.blockingFindings),
+    advisoryFindings: Object.freeze(coreResult.advisoryFindings),
+    mutationReport: coreResult.mutationReport,
     report,
-    summaryMarkdown: renderStageStepSummary(report),
+    summaryMarkdown,
   });
 }
