@@ -66,6 +66,9 @@ runs:
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUNNER_OS: ${{ runner.os }}
         RUNNER_ARCH: ${{ runner.arch }}
+        EVENT_NAME: ${{ github.event_name }}
+        GITHUB_REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: node "$GITHUB_ACTION_PATH/plan.mjs"
 
     - name: Set up Python
@@ -77,10 +80,7 @@ runs:
 
     - name: Restore npm cache
       id: npm-cache
-      if: >-
-        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
-        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
-        && steps.plan.outputs.skip-npm-cache != 'true'
+      if: ${{ steps.plan.outputs.should-restore-npm-cache == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.plan.outputs.npm-cache-path }}
@@ -89,10 +89,7 @@ runs:
 
     - name: Restore pip cache
       id: pip-cache
-      if: >-
-        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
-        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
-        && steps.plan.outputs.skip-pip-cache != 'true'
+      if: ${{ steps.plan.outputs.should-restore-pip-cache == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.plan.outputs.pip-cache-path }}
@@ -101,10 +98,7 @@ runs:
 
     - name: Restore Playwright browser cache
       id: playwright-cache
-      if: >-
-        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
-        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
-        && steps.plan.outputs.skip-playwright-cache != 'true'
+      if: ${{ steps.plan.outputs.should-restore-playwright-cache == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.plan.outputs.playwright-cache-path }}
@@ -125,11 +119,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/install.sh"
 
     - name: Save npm cache
-      if: >-
-        !startsWith(github.event_name, 'pull_request')
-        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        && steps.plan.outputs.skip-npm-cache != 'true'
-        && steps.npm-cache.outputs.cache-hit != 'true'
+      if: ${{ steps.plan.outputs.should-save-npm-cache == 'true' && steps.npm-cache.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -137,11 +127,7 @@ runs:
         key: ${{ steps.npm-cache.outputs.cache-primary-key }}
 
     - name: Save pip cache
-      if: >-
-        !startsWith(github.event_name, 'pull_request')
-        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        && steps.plan.outputs.skip-pip-cache != 'true'
-        && steps.pip-cache.outputs.cache-hit != 'true'
+      if: ${{ steps.plan.outputs.should-save-pip-cache == 'true' && steps.pip-cache.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
@@ -149,11 +135,7 @@ runs:
         key: ${{ steps.pip-cache.outputs.cache-primary-key }}
 
     - name: Save Playwright browser cache
-      if: >-
-        !startsWith(github.event_name, 'pull_request')
-        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        && steps.install.outputs.skip-playwright-save != 'true'
-        && steps.playwright-cache.outputs.cache-hit != 'true'
+      if: ${{ steps.plan.outputs.should-save-playwright-cache == 'true' && steps.install.outputs.skip-playwright-save != 'true' && steps.playwright-cache.outputs.cache-hit != 'true' }}
       continue-on-error: true
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:

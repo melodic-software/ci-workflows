@@ -301,12 +301,17 @@ test("run-agent-stage, _partitioned-agent-stage, and _execute-agent forward besp
   assert.match(
     String(partWf.jobs["select-fallback-partitions"].if ?? ""),
     /!contains\(format\(';\{0\};', inputs\.stage-flags\), ';partitions=1;'\)/u,
-    "select-fallback-partitions must be bypassed when partition-count is 1",
+    "select-fallback-partitions must be bypassed on single-partition happy paths",
   );
   assert.match(
-    String(partWf.jobs["run-fallback"].if ?? ""),
-    /needs\.run-primary\.result == 'failure'/u,
-    "run-fallback must trigger directly on single-partition failure",
+    String(partWf.jobs["select-fallback-partitions"].if ?? ""),
+    /needs\.run-primary\.result != 'success'/u,
+    "select-fallback-partitions must evaluate single-partition non-success fallback",
+  );
+  assert.equal(
+    String(partWf.jobs["run-fallback"].if ?? "").trim(),
+    `\${{ !cancelled() && needs.select-fallback-partitions.outputs.run == 'true' }}`,
+    "run-fallback must gate cleanly on select-fallback-partitions.outputs.run",
   );
   for (const jobName of ["run-primary", "run-fallback"]) {
     const optsJson = String(partWf.jobs[jobName].with["options-json"] ?? "");

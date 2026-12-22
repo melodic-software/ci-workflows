@@ -507,8 +507,12 @@ test("threads are closed in the shared push-unblock control job using one unbloc
   const hasThreads = `${threads} != '' && ${threads} != '[]'`;
   const patchPushedOrAbsent = `(needs.unblock-pr.outputs.patch-artifact == '' || steps.push.outputs.pushed == 'true')`;
   assert.equal(
+    jobs["resolve-unblock"].outputs["has-broker"],
+    `\${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}`,
+  );
+  assert.equal(
     step("mint").if,
-    `\${{ format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (${hasThreads})) }}`,
+    `\${{ needs.resolve-unblock.outputs.has-broker == 'true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (${hasThreads})) }}`,
   );
   assert.equal(step("mint").with.lane, "unblock-pull-request");
   assert.equal(step("mint").with.activity, "unblock");

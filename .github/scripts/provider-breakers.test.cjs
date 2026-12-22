@@ -198,11 +198,25 @@ const GATES = {
   },
   "simplify-code.yml": {
     steps: Array(3).fill(STAGE_ON),
-    jobs: { "simplify-code": SHOULD_RUN, "publish-simplification": SHOULD_RUN },
+    jobs: {
+      "simplify-code": SHOULD_RUN,
+      "push-simplification": ".outputs.can-publish == 'true'",
+      "publish-simplification": SHOULD_RUN,
+    },
+    derivedOutputs: {
+      "can-publish": "steps.plan.outputs.simplify-should-run == 'true'",
+    },
   },
   "tidy-code.yml": {
     steps: Array(3).fill(STAGE_ON),
-    jobs: { "tidy-code": SHOULD_RUN, "publish-tidying": SHOULD_RUN },
+    jobs: {
+      "tidy-code": SHOULD_RUN,
+      "push-tidying": ".outputs.can-publish == 'true'",
+      "publish-tidying": SHOULD_RUN,
+    },
+    derivedOutputs: {
+      "can-publish": "steps.plan.outputs.tidy-should-run == 'true'",
+    },
   },
   "triage-work-item.yml": {
     steps: [STAGE_ON],
@@ -216,6 +230,12 @@ const GATES = {
       "steps.evaluate.outputs.unblock-eligible == 'true'",
     ],
     jobs: { "unblock-pr": ".outputs.eligible == 'true'" },
+    agentGatedJobs: {
+      "push-unblock": [
+        "needs.unblock-pr.outputs.has-structured-success == 'true'",
+        "needs.unblock-pr.outputs.has-structured-patch == 'true'",
+      ],
+    },
   },
 };
 const PLANS_ONLY = "automation-investigation-plan-phases.sh";
@@ -252,9 +272,27 @@ for (const [file, gates] of Object.entries(GATES)) {
     for (const [job, gate] of Object.entries(gates.jobs)) {
       assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
     }
+    for (const [outputName, requiredTerm] of Object.entries(
+      gates.derivedOutputs ?? {},
+    )) {
+      const expr = String(first.outputs?.[outputName] ?? "");
+      assert.ok(
+        isRequired(expr, requiredTerm),
+        `${file} output ${outputName}: ${expr}`,
+      );
+    }
+    for (const [job, requiredOutputs] of Object.entries(
+      gates.agentGatedJobs ?? {},
+    )) {
+      const expr = String(jobs[job].if ?? "");
+      for (const outputTerm of requiredOutputs) {
+        assert.ok(expr.includes(outputTerm), `${job}: ${expr}`);
+      }
+    }
+    const agentGatedJobNames = new Set(Object.keys(gates.agentGatedJobs ?? {}));
     const ungated = Object.keys(jobs)
       .slice(1)
-      .filter((job) => job !== ALWAYS_RUNS)
+      .filter((job) => job !== ALWAYS_RUNS && !agentGatedJobNames.has(job))
       .filter(
         (job) =>
           !Object.values(gates.jobs).some((gate) =>

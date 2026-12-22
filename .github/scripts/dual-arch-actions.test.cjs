@@ -103,11 +103,17 @@ test("check-cached-asset.sh selects SHA256_ARM64 on Linux ARM64", () => {
         GITHUB_OUTPUT: out,
       },
     });
-    return fs.readFileSync(out, "utf8").trim();
+    return Object.fromEntries(
+      fs
+        .readFileSync(out, "utf8")
+        .trim()
+        .split(/\r?\n/u)
+        .map((line) => line.split("=")),
+    );
   };
 
-  assert.equal(runCheck("ARM64"), "hit=true");
-  assert.equal(runCheck("X64"), "hit=false");
+  assert.equal(runCheck("ARM64").hit, "true");
+  assert.equal(runCheck("X64").hit, "false");
 });
 
 test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with distinct verified digests", () => {

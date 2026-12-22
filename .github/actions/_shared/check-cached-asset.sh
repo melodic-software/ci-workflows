@@ -24,4 +24,38 @@ elif [[ -f "$cached_asset" ]] &&
   hit="true"
 fi
 
-printf 'hit=%s\n' "$hit" >>"$GITHUB_OUTPUT"
+event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
+github_ref="${GITHUB_REF:-}"
+default_branch="${DEFAULT_BRANCH:-}"
+
+is_default_branch="false"
+if [[ -n "$default_branch" && "$github_ref" == "refs/heads/${default_branch}" ]]; then
+  is_default_branch="true"
+fi
+
+is_pr_event="false"
+if [[ "$event_name" == pull_request* ]]; then
+  is_pr_event="true"
+fi
+
+should_restore="false"
+should_save="false"
+if [[ "$hit" != "true" ]]; then
+  case "$event_name" in
+    pull_request | merge_group | schedule)
+      should_restore="true"
+      ;;
+    *)
+      if [[ "$is_pr_event" != "true" && "$is_default_branch" == "true" ]]; then
+        should_restore="true"
+      fi
+      ;;
+  esac
+
+  if [[ "$is_pr_event" != "true" ]] &&
+    [[ "$event_name" == "schedule" || "$is_default_branch" == "true" ]]; then
+    should_save="true"
+  fi
+fi
+
+printf 'hit=%s\nshould-restore=%s\nshould-save=%s\n' "$hit" "$should_restore" "$should_save" >>"$GITHUB_OUTPUT"

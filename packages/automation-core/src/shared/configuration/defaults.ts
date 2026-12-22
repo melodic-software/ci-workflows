@@ -53,6 +53,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       cantFailTests: "error",
       banEnvScripts: "error",
       maxIfOperators: 0,
+      banIfFormatPacking: "off",
       maxWorkflowInputs: 0,
       maxWorkflowInputsByFile: {},
       maxActionInputs: 0,

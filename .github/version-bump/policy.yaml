@@ -178,7 +178,9 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: zizmor-x86_64-unknown-linux-gnu.tar.gz}
-      - path: .runs.steps[1].env.SHA256_ARM64
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz}
+      - path: .runs.steps[2].env.SHA256_ARM64
         digest: {assetFile: zizmor-aarch64-unknown-linux-gnu.tar.gz}
 
   shfmt:
@@ -195,7 +197,9 @@ tools:
         digest: {assetFile: 'shfmt_v{version}_linux_amd64'}
       - path: .inputs.windows-sha256.default
         digest: {assetFile: 'shfmt_v{version}_windows_amd64.exe'}
-      - path: .runs.steps[1].env.SHA256_ARM64
+      - path: .runs.steps[0].env.SHA256_ARM64
+        digest: {assetFile: 'shfmt_v{version}_linux_arm64'}
+      - path: .runs.steps[2].env.SHA256_ARM64
         digest: {assetFile: 'shfmt_v{version}_linux_arm64'}
 
   shfmt-bash-convention:

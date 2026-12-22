@@ -23,7 +23,7 @@ const SPLITS = [
     publish: "publish-unblock",
     pushActivity: "unblock",
     pushIf:
-      "format('{0}:{1}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true' && (format('{0}:{1}', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true' || needs.unblock-pr.outputs.outcome == 'success')",
+      "(needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true'))",
     pushOutputs: {
       "rejected-reason": "rejected-reason",
       "head-sha": "head-sha",
@@ -42,7 +42,7 @@ const SPLITS = [
     publish: "publish-tidying",
     pushActivity: "tidy-code",
     pushIf:
-      "format('{0}:{1}:{2}:{3}', needs.select-tidy-targets.outputs.should-run == 'true', needs.tidy-code.outputs.patch-artifact != '', needs.select-tidy-targets.outputs.broker-url != '', needs.select-tidy-targets.outputs.broker-audience != '') == 'true:true:true:true'",
+      "needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != ''",
     pushOutputs: { branch: "branch" },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
@@ -54,7 +54,7 @@ const SPLITS = [
     publish: "publish-simplification",
     pushActivity: "simplify-code",
     pushIf:
-      "format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', needs.select-simplify-targets.outputs.broker-url != '', needs.select-simplify-targets.outputs.broker-audience != '') == 'true:true:true:true'",
+      "needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != ''",
     pushOutputs: { branch: "branch" },
     expectedHead: `\${{ needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || '' }}`,
     publishScripts: ["simplify:publish-result"],

@@ -9,6 +9,7 @@ import {
 } from "./policy-ratchets.ts";
 import {
   evaluateEnvScripts,
+  evaluateIfFormatPacking,
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,
@@ -561,6 +562,99 @@ test("evaluateActionShaPins flags unpinned external workflows, mutable docker://
       { name: "docker://alpine:latest", line: 13 },
       { name: "docker://ghcr.io/evil/image:v1", line: 14 },
       { name: "evil/no-ref-action", line: 16 },
+    ],
+  );
+});
+
+test("evaluateIfFormatPacking flags multi-placeholder format() in if: while allowing single-placeholder and non-if keys", () => {
+  const yaml = [
+    "name: Format Packing",
+    "jobs:",
+    "  bad-job:",
+    `    if: \${{ format('{0}:{1}', a == '1', b == '2') == 'true:true' }}`,
+    "    steps:",
+    "      - name: Nested packing",
+    "        if: >-",
+    `          \${{ always() && contains(format('{0}:{1}:{2}', x, y, z), 'true') }}`,
+    "        run: echo bad",
+    "      - name: Allowed single placeholder",
+    `        if: \${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}`,
+    "        run: echo ok",
+    "      - name: Allowed escaped braces and repeated placeholder",
+    `        if: \${{ format('{{0}}:{0}:{0}', x) == '{0}:a:a' }}`,
+    "        run: echo ok",
+    "      - name: Allowed non-if options-json",
+    "        uses: $/.github/actions/demo",
+    "        with:",
+    `          options-json: \${{ format('{{"a":{0},"b":{1}}}', toJSON(x), toJSON(y)) }}`,
+  ].join("\n");
+
+  const files = [{ path: ".github/workflows/packing.yml", content: yaml }];
+  assert.deepEqual(evaluateIfFormatPacking(files, "off"), []);
+
+  const errFindings = evaluateIfFormatPacking(files, "error");
+  assert.deepEqual(
+    errFindings.map((f) => ({
+      rule: f.rule,
+      severity: f.severity,
+      line: f.line,
+      actual: f.actual,
+    })),
+    [
+      { rule: "ban-if-format-packing", severity: "error", line: 4, actual: 2 },
+      { rule: "ban-if-format-packing", severity: "error", line: 7, actual: 3 },
+    ],
+  );
+
+  const warnFindings = evaluateIfFormatPacking(files, "warn");
+  assert.equal(warnFindings.length, 2);
+  assert.ok(warnFindings.every((f) => f.severity === "warning"));
+
+  const ratchetResult = evaluatePolicyRatchets({
+    mode: "enforcing",
+    files,
+    ratchets: { banIfFormatPacking: "error" },
+  });
+  assert.equal(ratchetResult.ok, false);
+  assert.equal(
+    ratchetResult.blockingFindings.filter(
+      (f) => f.rule === "ban-if-format-packing",
+    ).length,
+    2,
+  );
+});
+
+test("evaluateIfFormatPacking decodes quoted YAML if: scalars, strips trailing comments, and skips non-if block scalars", () => {
+  const yaml = [
+    "name: Quoted And Heredocs",
+    "jobs:",
+    "  checks:",
+    "    steps:",
+    "      - name: Single-quoted YAML if",
+    `        if: '\${{ format(''{0}:{1}'', true, false) == ''true:false'' }}'`,
+    "        run: echo bad-single",
+    "      - name: Double-quoted YAML if",
+    `        if: "\${{ format('{0}:{1}', a, b) == 'x:y' }}"`,
+    "        run: echo bad-double",
+    "      - name: Inline comment mentioning format packing",
+    `        if: \${{ a == '1' }} # previously format('{0}:{1}', a, b)`,
+    "        run: echo ok-comment",
+    "      - name: Embedded if line inside run block scalar",
+    "        run: |",
+    "          cat <<'YAML'",
+    `          if: format('{0}:{1}', true, false)`,
+    "          YAML",
+  ].join("\n");
+
+  const findings = evaluateIfFormatPacking(
+    [{ path: ".github/workflows/quoted.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, line: f.line, actual: f.actual })),
+    [
+      { rule: "ban-if-format-packing", line: 6, actual: 2 },
+      { rule: "ban-if-format-packing", line: 9, actual: 2 },
     ],
   );
 });

@@ -3,6 +3,7 @@ export interface WorkflowStructuralFinding {
     | "ban-env-scripts"
     | "max-if-operators"
     | "ban-if-fromjson"
+    | "ban-if-format-packing"
     | "max-workflow-inputs"
     | "max-action-inputs"
     | "zero-workflow-comments"

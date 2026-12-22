@@ -150,19 +150,34 @@ test("every shared-installer consumer caches its verified release asset", () => 
         `${dir}: save key`,
       );
       const localId = restore.id.replace(/-cache$/u, "-local");
-      const saveGate =
-        "!startsWith(github.event_name, 'pull_request') && " +
-        "(github.event_name == 'schedule' || " +
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
-      const restoreGate =
-        "contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name)) || " +
-        "(!startsWith(github.event_name, 'pull_request') && " +
-        "github.ref == format('refs/heads/{0}', github.event.repository.default_branch))";
-      const localSaveGate = `${saveGate} && steps.${localId}.outputs.hit != 'true'`;
-      const localRestoreIf = `(${restoreGate}) && steps.${localId}.outputs.hit != 'true'`;
-      const missed = `steps.${restore.id}.outputs.cache-hit != 'true'`;
-      const baseSaveIf = `${saveGate} && ${missed}`;
-      const localSaveIf = `${localSaveGate} && ${missed}`;
+      const localStep = steps
+        .slice(0, index)
+        .find(
+          (step) =>
+            step.id === localId &&
+            /_shared\/check-cached-asset\.sh/u.test(String(step.run ?? "")),
+        );
+      assert.ok(
+        localStep,
+        `${dir}: restore step ${restore.id} must be preceded by ${localId} running _shared/check-cached-asset.sh`,
+      );
+      assert.equal(
+        localStep.env?.EVENT_NAME,
+        `\${{ github.event_name }}`,
+        `${dir}: ${localId} must pass EVENT_NAME`,
+      );
+      assert.equal(
+        localStep.env?.GITHUB_REF,
+        `\${{ github.ref }}`,
+        `${dir}: ${localId} must pass GITHUB_REF`,
+      );
+      assert.equal(
+        localStep.env?.DEFAULT_BRANCH,
+        `\${{ github.event.repository.default_branch }}`,
+        `${dir}: ${localId} must pass DEFAULT_BRANCH`,
+      );
+      const expectedRestoreIf = `\${{ steps.${localId}.outputs.should-restore == 'true' }}`;
+      const expectedSaveIf = `\${{ steps.${localId}.outputs.should-save == 'true' && steps.${restore.id}.outputs.cache-hit != 'true' }}`;
       assert.match(
         cacheDir,
         /^\$\{\{ runner\.temp \}\}\/ci-workflows-release-cache\/[a-z0-9-]+$/u,
@@ -173,14 +188,15 @@ test("every shared-installer consumer caches its verified release asset", () => 
         /ci-workflows\/bin/u,
         `${dir}: must never cache ci-workflows/bin`,
       );
-      assert.ok(
-        save.if === baseSaveIf || save.if === localSaveIf,
-        `${dir}: save must stay default-branch/schedule-only and only after a miss (got: ${save.if})`,
+      assert.equal(
+        save.if,
+        expectedSaveIf,
+        `${dir}: save must delegate cache policy to ${localId}.outputs.should-save and skip on cache hit (got: ${save.if})`,
       );
       assert.equal(
         restore.if,
-        save.if === localSaveIf ? localRestoreIf : restoreGate,
-        `${dir}: restore on pull_request, merge_group, default branch, or schedule (and only without a local binary)`,
+        expectedRestoreIf,
+        `${dir}: restore must delegate cache policy to ${localId}.outputs.should-restore (got: ${restore.if})`,
       );
     });
   }

@@ -12,7 +12,11 @@ import os from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildToolchainPlan, hashFilesDigest } from "./plan.mjs";
+import {
+  buildToolchainPlan,
+  hashFilesDigest,
+  resolveCacheEventPolicy,
+} from "./plan.mjs";
 
 const ACTION_DIR = path.dirname(fileURLToPath(import.meta.url));
 const INSTALL_SH = path.join(ACTION_DIR, "install.sh");
@@ -217,5 +221,64 @@ printf '%s %s\\n' "${tool}" "$*" >> "${callsLog}"
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test("resolves cache restore/save policy across events and default-branch refs", () => {
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "pull_request",
+        githubRef: "refs/pull/7/merge",
+        defaultBranch: "main",
+      }),
+      { allowRestore: true, allowSave: false },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "pull_request_target",
+        githubRef: "refs/heads/main",
+        defaultBranch: "main",
+      }),
+      { allowRestore: false, allowSave: false },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "merge_group",
+        githubRef: "refs/heads/gh-readonly-queue/main/pr-7",
+        defaultBranch: "main",
+      }),
+      { allowRestore: true, allowSave: false },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "schedule",
+        githubRef: "refs/heads/main",
+        defaultBranch: "",
+      }),
+      { allowRestore: true, allowSave: true },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "push",
+        githubRef: "refs/heads/main",
+        defaultBranch: "main",
+      }),
+      { allowRestore: true, allowSave: true },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "push",
+        githubRef: "refs/heads/feature",
+        defaultBranch: "main",
+      }),
+      { allowRestore: false, allowSave: false },
+    );
+    assert.deepEqual(
+      resolveCacheEventPolicy({
+        eventName: "workflow_dispatch",
+        githubRef: "refs/heads/main",
+        defaultBranch: "main",
+      }),
+      { allowRestore: true, allowSave: true },
+    );
   });
 });

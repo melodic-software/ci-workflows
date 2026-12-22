@@ -18,6 +18,7 @@ export interface PolicyRatchetConfigInput {
   readonly cantFailTests?: "off" | "warn" | "error";
   readonly banEnvScripts?: "off" | "warn" | "error";
   readonly maxIfOperators?: number;
+  readonly banIfFormatPacking?: "off" | "warn" | "error";
   readonly maxWorkflowInputs?: number;
   readonly maxWorkflowInputsByFile?: Readonly<Record<string, number>>;
   readonly maxActionInputs?: number;
@@ -41,6 +42,7 @@ export interface ResolvedPolicyRatchetSettings {
   readonly cantFailTests: "off" | "warn" | "error";
   readonly banEnvScripts: "off" | "warn" | "error";
   readonly maxIfOperators: number;
+  readonly banIfFormatPacking: "off" | "warn" | "error";
   readonly maxWorkflowInputs: number;
   readonly maxWorkflowInputsByFile: Readonly<Record<string, number>>;
   readonly maxActionInputs: number;
@@ -78,6 +80,8 @@ export function resolvePolicyRatchetSettings(
     banEnvScripts: overrides?.banEnvScripts ?? DEFAULT_RATCHETS.banEnvScripts,
     maxIfOperators:
       overrides?.maxIfOperators ?? DEFAULT_RATCHETS.maxIfOperators,
+    banIfFormatPacking:
+      overrides?.banIfFormatPacking ?? DEFAULT_RATCHETS.banIfFormatPacking,
     maxWorkflowInputs:
       overrides?.maxWorkflowInputs ?? DEFAULT_RATCHETS.maxWorkflowInputs,
     maxWorkflowInputsByFile:

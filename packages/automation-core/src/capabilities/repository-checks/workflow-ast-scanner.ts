@@ -7,8 +7,10 @@ import {
   evaluateWorkflowLineCount,
 } from "./workflow-comment-scanner.ts";
 import type { WorkflowStructuralFinding } from "./workflow-finding.ts";
+import { evaluateIfFormatPacking } from "./workflow-format-packing-scanner.ts";
 
 export {
+  evaluateIfFormatPacking,
   evaluateWorkflowComments,
   evaluateWorkflowLineCount,
   type WorkflowStructuralFinding,

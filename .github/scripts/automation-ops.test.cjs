@@ -548,6 +548,65 @@ test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-tel
   assert.equal(plan.fallbackReason, "credit-stop");
 });
 
+test("partitioned-leg-ops honors stageFlags provider and single-partition fallback semantics", async () => {
+  const { selectPendingPartitionsPlan } = await loadEsm(
+    "partitioned-leg-ops.mjs",
+  );
+  const singleMatrix = JSON.stringify({ partition: [{ id: "01" }] });
+
+  const openaiFail = selectPendingPartitionsPlan({
+    stage: "code-review",
+    stageFlags: "primary=true;metered=false;partitions=1;provider=openai",
+    priorLeg: "primary",
+    priorResult: "failure",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(openaiFail.run, false);
+
+  const claudeSuccess = selectPendingPartitionsPlan({
+    stage: "code-review",
+    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
+    priorLeg: "primary",
+    priorResult: "success",
+    priorHandoff: "false",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(claudeSuccess.run, false);
+
+  const claudeFail = selectPendingPartitionsPlan({
+    stage: "code-review",
+    stageFlags: "primary=true;metered=false;partitions=1;provider=claude",
+    priorLeg: "primary",
+    priorResult: "failure",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(claudeFail.run, true);
+  assert.equal(claudeFail.fallbackReason, "limit-stop");
+
+  const anthropicHandoff = selectPendingPartitionsPlan({
+    stage: "code-review",
+    stageFlags: "primary=true;metered=false;partitions=1;provider=anthropic",
+    priorLeg: "primary",
+    priorResult: "success",
+    priorHandoff: "true",
+    priorHandoffReason: "credit-stop",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(anthropicHandoff.run, true);
+  assert.equal(anthropicHandoff.fallbackReason, "credit-stop");
+
+  const noPrimaryKey = selectPendingPartitionsPlan({
+    stage: "code-review",
+    stageFlags: "primary=false;metered=false;partitions=1;provider=claude",
+    priorLeg: "primary",
+    priorResult: "skipped",
+    hasPrimaryKey: "false",
+    partitionMatrixJson: singleMatrix,
+  });
+  assert.equal(noPrimaryKey.run, true);
+  assert.equal(noPrimaryKey.fallbackReason, "no-key");
+});
+
 test("automation-unblock-ops omits roundMarker on first agent-failed retry (#1457) and renders sticky comment", async () => {
   const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
   const { executeCommandAsync } = await import(

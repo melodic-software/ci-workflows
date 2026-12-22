@@ -69,6 +69,12 @@ on:
       patch-artifact:
         description: Exported patch artifact name from the winning unit when `export-patch` is true.
         value: ${{ jobs.run-fallback.outputs.patch-artifact || jobs.run-primary.outputs.patch-artifact }}
+      has-structured-success:
+        description: "`true` when a structured output artifact was produced with a successful outcome."
+        value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.outcome || jobs.run-primary.outputs.outcome) == 'success' }}
+      has-structured-patch:
+        description: "`true` when both structured output and exported patch artifacts were produced."
+        value: ${{ (jobs.run-fallback.outputs.structured-output-artifact || jobs.run-primary.outputs.structured-output-artifact) != '' && (jobs.run-fallback.outputs.patch-artifact || jobs.run-primary.outputs.patch-artifact) != '' }}
       partition-outcomes:
         description: Semicolon-separated leg outcome rows (`leg,result,failureClass,laneClass,handoff`) for verdict reduction.
         value: >-
@@ -110,7 +116,11 @@ jobs:
   select-fallback-partitions:
     name: Select Fallback Partitions
     needs: run-primary
-    if: ${{ always() && !cancelled() && !contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && contains(format('{0}:{1}', contains(inputs.stage-flags, 'provider=claude'), contains(inputs.stage-flags, 'provider=anthropic')), 'true') }}
+    if: >-
+      ${{ !cancelled()
+      && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
+        || needs.run-primary.result != 'success'
+        || needs.run-primary.outputs.handoff == 'true') }}
     runs-on: ${{ inputs.agent-runner }}
     timeout-minutes: 5
     cache-mode: none
@@ -122,7 +132,7 @@ jobs:
       fallback-reason: ${{ steps.plan.outputs.fallback-reason }}
     steps:
       - name: Download completed primary outputs
-        if: ${{ needs.run-primary.result == 'success' || needs.run-primary.result == 'failure' }}
+        if: ${{ !contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && (needs.run-primary.result == 'success' || needs.run-primary.result == 'failure') }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -131,7 +141,7 @@ jobs:
           merge-multiple: true
 
       - name: Download primary telemetry
-        if: ${{ needs.run-primary.result == 'success' || needs.run-primary.result == 'failure' }}
+        if: ${{ !contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && (needs.run-primary.result == 'success' || needs.run-primary.result == 'failure') }}
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -144,6 +154,7 @@ jobs:
         uses: $/.github/actions/run-automation-script
         env:
           STAGE: ${{ inputs.stage }}
+          STAGE_FLAGS: ${{ inputs.stage-flags }}
           PRIOR_LEG: primary
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
@@ -160,11 +171,7 @@ jobs:
   run-fallback:
     name: Run Fallback
     needs: [run-primary, select-fallback-partitions]
-    if: >-
-      ${{ always() && !cancelled() && (needs.select-fallback-partitions.outputs.run == 'true' ||
-      format('{0}:{1}:{2}', contains(format(';{0};', inputs.stage-flags), ';partitions=1;'),
-      contains(format('{0}:{1}', contains(inputs.stage-flags, 'provider=claude'), contains(inputs.stage-flags, 'provider=anthropic')), 'true'),
-      contains(format('{0}:{1}:{2}', contains(inputs.stage-flags, 'primary=false'), needs.run-primary.outputs.handoff == 'true', needs.run-primary.result == 'failure'), 'true')) == 'true:true:true') }}
+    if: ${{ !cancelled() && needs.select-fallback-partitions.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -177,7 +184,7 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
-      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || (contains(inputs.stage-flags, 'primary=false') && 'no-key') || needs.run-primary.outputs.handoff-reason || 'limit-stop' }}
+      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || 'limit-stop' }}
       options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
