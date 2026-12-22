@@ -13,6 +13,8 @@ import { inflateRawSync } from "node:zlib";
 import {
   combineDiffNumstat,
   evaluateSecurityCarryForward,
+  isPriorReviewRunCandidate,
+  POLICY_DIGEST_MISMATCH,
   parseGitDiffNumstat,
   parseGitDiffRaw,
   planIncrementalCodeReview,
@@ -357,11 +359,31 @@ function stageFollowUpPartitionArtifacts(params) {
   }
 }
 
+/**
+ * Accept a prior state for reuse, or for its round and findings only when the
+ * review policy changed since: a new policy must not reuse an old verdict.
+ */
+function acceptPriorState(params) {
+  const checked = validatePriorReviewState(params);
+  if (checked.valid) return { state: checked.state, reusable: true };
+  if (checked.reason === POLICY_DIGEST_MISMATCH) {
+    const underPriorPolicy = validatePriorReviewState({
+      ...params,
+      currentPolicyDigest: params.state.policy_digest,
+    });
+    if (underPriorPolicy.valid) {
+      return { state: underPriorPolicy.state, reusable: false };
+    }
+  }
+  return { state: null, reusable: false, reason: checked.reason };
+}
+
 async function loadVerifiedPriorState({
   github,
   repo,
   repository,
   prNumber,
+  headRef,
   currentRunId,
   baseRef,
   mergeBase,
@@ -374,17 +396,15 @@ async function loadVerifiedPriorState({
   const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
     ...repo,
     status: "completed",
-    per_page: 30,
+    per_page: 100,
+    ...(headRef ? { branch: headRef } : {}),
   });
   const candidates = (runsRes?.data?.workflow_runs || [])
     .filter(
       (run) =>
         run &&
         Number(run.id) !== currentRunId &&
-        run.conclusion === "success" &&
-        (!Array.isArray(run.pull_requests) ||
-          run.pull_requests.length === 0 ||
-          run.pull_requests.some((p) => Number(p?.number) === prNumber)),
+        isPriorReviewRunCandidate(run, repository, prNumber),
     )
     .slice(0, MAX_CANDIDATE_RUNS);
 
@@ -416,7 +436,7 @@ async function loadVerifiedPriorState({
       archive_format: "zip",
     });
     const parsedState = extractReviewStateFromZipBuffer(Buffer.from(dl.data));
-    const checked = validatePriorReviewState({
+    const accepted = acceptPriorState({
       state: parsedState,
       repository,
       prNumber,
@@ -426,11 +446,9 @@ async function loadVerifiedPriorState({
       mergeBase,
       currentPolicyDigest: policyDigest,
     });
-    if (checked.valid && checked.state) {
-      return checked.state;
-    }
+    if (accepted.state) return accepted;
     core.info?.(
-      `Ignored prior review state from run ${run.id}: ${checked.reason}`,
+      `Ignored prior review state from run ${run.id}: ${accepted.reason}`,
     );
   }
   return null;
@@ -639,13 +657,14 @@ export async function resolveIncrementalReviewState({
   env = process.env,
 }) {
   const inputs = readIncrementalInputs(env, context);
-  const priorState = await tryLoadPriorState(
+  const prior = await tryLoadPriorState(
     inputs.codeIncremental.enabled || inputs.secIncremental.enabled,
     {
       github,
       repo: context.repo,
       repository: inputs.repository,
       prNumber: inputs.prNumber,
+      headRef: String(env.GITHUB_HEAD_REF || "").trim(),
       currentRunId: Number(env.GITHUB_RUN_ID || "0"),
       baseRef: inputs.baseRef,
       mergeBase: inputs.mergeBase,
@@ -654,19 +673,22 @@ export async function resolveIncrementalReviewState({
     },
   );
 
+  const priorState = prior?.state ?? null;
+  const reusableState = prior?.reusable ? priorState : null;
+
   const cwd = env.GITHUB_WORKSPACE || process.cwd();
   const gitEnv = buildGitEnv(env);
   const { originIsAncestor, deltaFiles } = resolveOriginDelta(
     cwd,
     gitEnv,
-    priorState,
+    reusableState,
     inputs.headSha,
   );
   const secDecision = evaluateSecurityCarryForward({
     incremental: inputs.secIncremental,
     eventName: String(env.EVENT_NAME || context.eventName || ""),
     dependabotTier: String(env.DEPENDABOT_TIER || "not-dependabot"),
-    priorState,
+    priorState: reusableState,
     originIsAncestor,
     currentMergeRiskTier: String(env.MERGE_RISK_TIER || "medium"),
     deltaFiles,
@@ -674,7 +696,11 @@ export async function resolveIncrementalReviewState({
     commitsTruncated: env.COMMITS_TRUNCATED === "true",
   });
   const codePlan = planIncrementalCodeReview({
-    incremental: inputs.codeIncremental,
+    incremental: {
+      ...inputs.codeIncremental,
+      partitionCache:
+        inputs.codeIncremental.partitionCache && reusableState !== null,
+    },
     priorState,
     partitions: inputs.summaryPartitions.map((p) => ({
       id: String(p.id || ""),
@@ -708,7 +734,7 @@ export async function resolveIncrementalReviewState({
     contextDir: inputs.contextDir,
     codePlan,
     secDecision,
-    priorState,
+    priorState: reusableState,
     policyDigest: inputs.policyDigest,
     baseSha: inputs.baseSha,
     mergeBase: inputs.mergeBase,

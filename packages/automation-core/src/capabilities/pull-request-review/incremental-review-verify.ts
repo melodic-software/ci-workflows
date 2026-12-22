@@ -19,6 +19,9 @@ import {
   type VerifyPriorRunParams,
 } from "./incremental-review-types.ts";
 
+/** Rejection reason when only the review policy changed since the prior review. */
+export const POLICY_DIGEST_MISMATCH = "review state policy_digest mismatch";
+
 const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/iu;
 export const RISK_TIER_RANK: Readonly<Record<MergeRiskTier, number>> =
   Object.freeze({
@@ -133,6 +136,15 @@ function checkPriorRunIdentity(
   return "";
 }
 
+/** Whether a listed run can be a prior review of this pull request, before any per-run API call. */
+export function isPriorReviewRunCandidate(
+  run: PriorWorkflowRunRecord,
+  repository: string,
+  prNumber: number,
+): boolean {
+  return checkPriorRunIdentity(run, repository, prNumber) === "";
+}
+
 /** Verify that a candidate prior workflow run and its review-state artifact are authentic. */
 export function verifyPriorReviewRun(
   params: VerifyPriorRunParams,
@@ -221,7 +233,7 @@ function validateStateIdentityBindings(
     return "review state merge_base changed (branch rebased or base moved)";
   }
   if (rec.policy_digest !== params.currentPolicyDigest) {
-    return "review state policy_digest mismatch";
+    return POLICY_DIGEST_MISMATCH;
   }
   return "";
 }

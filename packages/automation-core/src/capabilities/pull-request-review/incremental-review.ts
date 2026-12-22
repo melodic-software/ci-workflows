@@ -16,6 +16,8 @@ import type {
 import {
   buildReviewStateArtifactName,
   formatCarriedForwardProvenance,
+  isPriorReviewRunCandidate,
+  POLICY_DIGEST_MISMATCH,
   RISK_TIER_RANK,
   validatePriorReviewState,
   verifyPriorReviewRun,
@@ -26,6 +28,8 @@ import type { ReviewFindingRecord } from "./verdict-types.ts";
 export {
   buildReviewStateArtifactName,
   formatCarriedForwardProvenance,
+  isPriorReviewRunCandidate,
+  POLICY_DIGEST_MISMATCH,
   validatePriorReviewState,
   verifyPriorReviewRun,
 };
