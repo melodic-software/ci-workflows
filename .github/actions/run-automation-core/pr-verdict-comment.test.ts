@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -195,6 +195,52 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
     assert.match(cleanComment, /### Pull Request Review Passed \(`a1b2c3d`\)/u);
     assert.doesNotMatch(cleanComment, /<details/u);
     assert.equal(cleanArtifact.includes("<!--"), false);
+
+    const disabledCommentFile = path.join(tmp, "disabled-comment.md");
+    const disabledArtifactFile = path.join(tmp, "disabled-artifact.md");
+    const prevDisabled = process.env.GH_ARTIFACTS_DISABLED;
+    process.env.GH_ARTIFACTS_DISABLED = "true";
+    try {
+      renderVerdictCommentIfRequested(
+        {
+          commentOutFile: disabledCommentFile,
+          artifactOutFile: disabledArtifactFile,
+          commentContext: {
+            highRiskFiles: [".github/workflows/deploy.yml"],
+            overlapFindings: {
+              matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
+            },
+            partitionCount: "2",
+            coverageMode: "full",
+            riskTier: "high",
+            riskScore: "80",
+          },
+        },
+        reduced,
+        headSha,
+      );
+    } finally {
+      if (prevDisabled === undefined) {
+        delete process.env.GH_ARTIFACTS_DISABLED;
+      } else {
+        process.env.GH_ARTIFACTS_DISABLED = prevDisabled;
+      }
+    }
+    const disabledComment = readFileSync(disabledCommentFile, "utf8");
+    assert.equal(existsSync(disabledArtifactFile), false);
+    assert.doesNotMatch(
+      disabledComment,
+      /Full report in the `pr-review-verdict` PR artifact/u,
+    );
+    assert.match(
+      disabledComment,
+      /- High-risk file: \.github\/workflows\/deploy\.yml/u,
+    );
+    assert.match(disabledComment, /- Overlap with PR #88: src\/auth\.ts/u);
+    assert.match(
+      disabledComment,
+      /- \[info\] src\/notes\.ts:10 Consider simplifying helper for AC &#35;7/u,
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

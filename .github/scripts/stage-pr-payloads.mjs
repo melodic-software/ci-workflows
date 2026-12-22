@@ -617,8 +617,11 @@ export function runPrPayloadAction(kind, env = process.env) {
         ...(env.COMMENT_OUT || env.ARTIFACT_OUT
           ? {
               ...(env.COMMENT_OUT ? { commentOutFile: env.COMMENT_OUT } : {}),
-              ...(env.ARTIFACT_OUT
+              ...(env.ARTIFACT_OUT && env.GH_ARTIFACTS_DISABLED !== "true"
                 ? { artifactOutFile: env.ARTIFACT_OUT }
+                : {}),
+              ...(env.GH_ARTIFACTS_DISABLED === "true"
+                ? { artifactsDisabled: true }
                 : {}),
               commentContext: {
                 highRiskFiles: JSON.parse(env.HIGH_RISK_FILES || "[]"),
