@@ -109,7 +109,6 @@ runs:
         COST_USD: ''
         VERIFY_HOLD: ''
         HARNESS_PROBLEMS: ''
-        HARNESS_PROBLEMS_JSON: ''
         ARTIFACT_NAME: ''
         FILE_STEM: ''
         INCLUDE_ROLLUP: 'false'

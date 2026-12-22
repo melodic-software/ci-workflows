@@ -12,8 +12,6 @@ export interface TelemetrySampleExtended extends KpiRunSample {
   readonly handoffReason?: string | undefined;
   readonly fallbackReason?: string | undefined;
   readonly timestampIso?: string | undefined;
-  readonly harnessProblemsCount?: number | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
 }
 
 export interface TelemetryStageKpi {
@@ -33,8 +31,6 @@ export interface TelemetryStageKpi {
   readonly authStops: number;
   readonly maxTurnsStops: number;
   readonly timeoutStops: number;
-  readonly harnessProblemsTotal?: number | undefined;
-  readonly harnessProblems?: readonly string[] | undefined;
 }
 
 export interface TelemetryRemediationRecommendation {
@@ -69,7 +65,6 @@ export interface TelemetrySummaryTotals {
   readonly cacheHitRatio: number;
   readonly quotaEventsTotal: number;
   readonly rateLimitStopsTotal: number;
-  readonly harnessProblemsTotal?: number | undefined;
 }
 
 export interface TelemetrySummaryDora {

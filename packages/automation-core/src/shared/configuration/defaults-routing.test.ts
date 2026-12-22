@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./index.ts";
 
-test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in cleanup/spec-verify defaults, and omits zero-LLM telemetry-analysis", () => {
+test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push cleanup, opt-in spec-verify, and omits zero-LLM telemetry-analysis", () => {
   assert.deepEqual(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalateOn, [
     "deterministic-failure",
   ]);
@@ -14,7 +14,7 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in cleanup/spec-v
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
   assert.equal(
     DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify,
-    false,
+    true,
   );
   assert.deepEqual(
     DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn,

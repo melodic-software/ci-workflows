@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import process from "node:process";
-import zlib from "node:zlib";
 import {
   isPrivateRepoWithoutReadToken,
   withBoundedRetry,
@@ -8,14 +7,7 @@ import {
 
 const MAX_RUN_PAGES = 5;
 const MAX_PR_PAGES = 5;
-const MAX_ARTIFACT_PAGES = 3;
-const MAX_OTEL_ARTIFACTS = 25;
-const MAX_OTEL_ENTRY_BYTES = 256 * 1024;
 const PAGE_SIZE = 100;
-const ZIP_EOCD_SIG = 0x06054b50;
-const ZIP_CD_SIG = 0x02014b50;
-const ZIP_LOCAL_SIG = 0x04034b50;
-const OTEL_ARTIFACT_PREFIX = "automation-otel-";
 
 const REVERT_OR_HOTFIX_TITLE_PATTERN = /^(?:revert|hotfix)\b/iu;
 const FIXUP_TITLE_PATTERN = /^(?:fixup!|squash!)\s/iu;
@@ -263,259 +255,6 @@ function buildMergedPullSamples({ mergedPulls, failedDefaultShas }) {
   return samples;
 }
 
-function toBuffer(raw) {
-  if (Buffer.isBuffer(raw)) return raw;
-  if (raw instanceof ArrayBuffer) return Buffer.from(raw);
-  if (ArrayBuffer.isView(raw)) {
-    return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
-  }
-  if (typeof raw === "string") return Buffer.from(raw, "utf8");
-  return null;
-}
-
-function parseLifecycleJsonl(text) {
-  const events = [];
-  for (const line of text.split(/\r?\n/u)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) continue;
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (
-        parsed?.schemaVersion === 1 &&
-        parsed.dispatchMetadata &&
-        typeof parsed.dispatchMetadata === "object"
-      ) {
-        events.push(parsed);
-      }
-    } catch {}
-  }
-  return events;
-}
-
-function findZipEocdOffset(buf) {
-  const minOffset = Math.max(0, buf.length - 65557);
-  for (let i = buf.length - 22; i >= minOffset; i -= 1) {
-    if (buf.readUInt32LE(i) === ZIP_EOCD_SIG) return i;
-  }
-  return -1;
-}
-
-function findZipLifecycleEntry(buf, eocdOffset) {
-  const cdEntries = buf.readUInt16LE(eocdOffset + 10);
-  let pos = buf.readUInt32LE(eocdOffset + 16);
-  let fallback = null;
-  for (let idx = 0; idx < cdEntries && pos + 46 <= buf.length; idx += 1) {
-    if (buf.readUInt32LE(pos) !== ZIP_CD_SIG) break;
-    const entry = {
-      method: buf.readUInt16LE(pos + 10),
-      compressedSize: buf.readUInt32LE(pos + 20),
-      uncompressedSize: buf.readUInt32LE(pos + 24),
-      localOffset: buf.readUInt32LE(pos + 42),
-    };
-    const nameLen = buf.readUInt16LE(pos + 28);
-    const extraLen = buf.readUInt16LE(pos + 30);
-    const commentLen = buf.readUInt16LE(pos + 32);
-    const name = buf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
-    pos += 46 + nameLen + extraLen + commentLen;
-    if (name.endsWith("lifecycle-event.v1.jsonl")) return entry;
-    if (!fallback && name.endsWith(".jsonl")) fallback = entry;
-  }
-  return fallback;
-}
-
-function inflateZipEntry(buf, chosen) {
-  if (
-    !chosen ||
-    chosen.compressedSize > MAX_OTEL_ENTRY_BYTES ||
-    chosen.uncompressedSize > MAX_OTEL_ENTRY_BYTES ||
-    chosen.localOffset + 30 > buf.length ||
-    buf.readUInt32LE(chosen.localOffset) !== ZIP_LOCAL_SIG
-  ) {
-    return null;
-  }
-  const localNameLen = buf.readUInt16LE(chosen.localOffset + 26);
-  const localExtraLen = buf.readUInt16LE(chosen.localOffset + 28);
-  const dataStart = chosen.localOffset + 30 + localNameLen + localExtraLen;
-  const dataEnd = dataStart + chosen.compressedSize;
-  if (dataEnd > buf.length) return null;
-  const slice = buf.subarray(dataStart, dataEnd);
-  try {
-    if (chosen.method === 0) return slice;
-    if (chosen.method === 8) {
-      return zlib.inflateRawSync(slice, {
-        maxOutputLength: MAX_OTEL_ENTRY_BYTES,
-      });
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-export function extractLifecycleEventsFromZip(raw) {
-  const buf = toBuffer(raw);
-  if (!buf || buf.length === 0) return [];
-  if (buf[0] === 0x7b) return parseLifecycleJsonl(buf.toString("utf8"));
-  const eocdOffset = findZipEocdOffset(buf);
-  if (eocdOffset < 0) return [];
-  const decoded = inflateZipEntry(buf, findZipLifecycleEntry(buf, eocdOffset));
-  return decoded ? parseLifecycleJsonl(decoded.toString("utf8")) : [];
-}
-
-function isEligibleOtelArtifact(art) {
-  return (
-    Boolean(art) &&
-    !art.expired &&
-    typeof art.name === "string" &&
-    art.name.startsWith(OTEL_ARTIFACT_PREFIX)
-  );
-}
-
-function collectEligibleArtifactPage(batch, windowStartMs, out) {
-  let reachedOlder = false;
-  for (const art of batch) {
-    const createdMs = Date.parse(art?.created_at || "");
-    if (Number.isFinite(createdMs) && createdMs < windowStartMs) {
-      reachedOlder = true;
-      continue;
-    }
-    if (isEligibleOtelArtifact(art)) out.push(art);
-    if (out.length >= MAX_OTEL_ARTIFACTS) return true;
-  }
-  return reachedOlder || batch.length < PAGE_SIZE;
-}
-
-async function listRecentOtelArtifacts({
-  github,
-  context,
-  core,
-  windowStartMs,
-}) {
-  const artifacts = [];
-  let complete = true;
-  try {
-    for (let page = 1; page <= MAX_ARTIFACT_PAGES; page += 1) {
-      const res = await withBoundedRetry(() =>
-        github.rest.actions.listArtifactsForRepo({
-          ...context.repo,
-          per_page: PAGE_SIZE,
-          page,
-        }),
-      );
-      const batch = res?.data?.artifacts || [];
-      if (collectEligibleArtifactPage(batch, windowStartMs, artifacts)) break;
-    }
-  } catch (err) {
-    complete = false;
-    core?.info?.(
-      `Could not list OTel artifacts for harness problem aggregation: ${err?.message || err}`,
-    );
-  }
-  return { artifacts, complete };
-}
-
-async function fetchLifecycleEventsInWindow({
-  github,
-  context,
-  core,
-  windowStartMs,
-}) {
-  if (
-    typeof github?.rest?.actions?.listArtifactsForRepo !== "function" ||
-    typeof github?.rest?.actions?.downloadArtifact !== "function"
-  ) {
-    return { events: [], complete: false };
-  }
-  const { artifacts, complete: listComplete } = await listRecentOtelArtifacts({
-    github,
-    context,
-    core,
-    windowStartMs,
-  });
-  const events = [];
-  let complete = listComplete;
-  for (const art of artifacts) {
-    if (!art?.id) continue;
-    try {
-      const dl = await withBoundedRetry(() =>
-        github.rest.actions.downloadArtifact({
-          ...context.repo,
-          artifact_id: art.id,
-          archive_format: "zip",
-        }),
-      );
-      events.push(...extractLifecycleEventsFromZip(dl?.data));
-    } catch (err) {
-      complete = false;
-      core?.info?.(
-        `Could not download OTel artifact ${art.name}: ${err?.message || err}`,
-      );
-    }
-  }
-  return { events, complete };
-}
-
-function readFiniteNumber(value) {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-function resolveLifecycleSampleStatus(outcome, eventStatus) {
-  if (outcome === "success") return "pass";
-  if (outcome === "skip") return "skip";
-  return eventStatus === "completed" ? "pass" : "fail";
-}
-
-function extractMetaHarnessProblems(meta) {
-  const problems = Array.isArray(meta.harnessProblems)
-    ? meta.harnessProblems.filter(
-        (item) => typeof item === "string" && item.trim() !== "",
-      )
-    : [];
-  const rawCount =
-    typeof meta.harnessProblemsCount === "number" &&
-    Number.isFinite(meta.harnessProblemsCount) &&
-    meta.harnessProblemsCount >= 0
-      ? Math.trunc(meta.harnessProblemsCount)
-      : 0;
-  return { count: Math.max(rawCount, problems.length), problems };
-}
-
-function buildSingleLifecycleSample(ev, windowEndIso) {
-  const meta = ev.dispatchMetadata || {};
-  const { count, problems } = extractMetaHarnessProblems(meta);
-  const failureClass =
-    typeof meta.failureClass === "string" ? meta.failureClass.trim() : "";
-  const stopReason =
-    typeof meta.stopReason === "string" ? meta.stopReason.trim() : "";
-  if (count === 0 && failureClass === "" && stopReason === "") {
-    return null;
-  }
-  return {
-    runId: String(ev.runRef?.id || meta.runId || "lifecycle"),
-    stageId: String(ev.stage || meta.capability || "unknown").trim(),
-    status: resolveLifecycleSampleStatus(
-      String(meta.outcome || "").trim(),
-      ev.status,
-    ),
-    durationMs: 0,
-    costUsd: readFiniteNumber(meta.costUsd),
-    inputTokens: readFiniteNumber(meta.usage?.inputTokens),
-    outputTokens: readFiniteNumber(meta.usage?.outputTokens),
-    cacheReadTokens: readFiniteNumber(meta.usage?.cacheReadTokens),
-    ...(failureClass ? { failureClass } : {}),
-    ...(stopReason ? { stopReason } : {}),
-    ...(count > 0 ? { harnessProblemsCount: count } : {}),
-    ...(problems.length > 0 ? { harnessProblems: problems } : {}),
-    timestampIso: String(ev.timestamp || windowEndIso),
-  };
-}
-
-function buildLifecycleProblemSamples(events, windowEndIso) {
-  return events
-    .map((ev) => buildSingleLifecycleSample(ev, windowEndIso))
-    .filter((sample) => sample !== null);
-}
-
 /** Collect bounded workflow run and merged PR history within `LOOKBACK_DAYS` (zero LLM calls). */
 export async function collectTelemetryRuns({
   github,
@@ -570,18 +309,7 @@ export async function collectTelemetryRuns({
     windowEndIso,
   });
   const prSamples = buildMergedPullSamples({ mergedPulls, failedDefaultShas });
-  const { events: lifecycleEvents, complete: lifecycleCollectionComplete } =
-    await fetchLifecycleEventsInWindow({
-      github,
-      context,
-      core,
-      windowStartMs,
-    });
-  const lifecycleSamples = buildLifecycleProblemSamples(
-    lifecycleEvents,
-    windowEndIso,
-  );
-  const samples = [...runSamples, ...prSamples, ...lifecycleSamples];
+  const samples = [...runSamples, ...prSamples];
 
   const outputFile = String(env.SUMMARY_OUTPUT_FILE || "").trim();
   const payload = {
@@ -600,9 +328,5 @@ export async function collectTelemetryRuns({
   core?.setOutput?.(
     "artifact-name",
     `telemetry-summary-${env.RUN_ID}-${env.RUN_ATTEMPT}`,
-  );
-  core?.setOutput?.(
-    "harness-problems-collection-complete",
-    String(lifecycleCollectionComplete),
   );
 }

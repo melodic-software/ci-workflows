@@ -236,7 +236,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
   }
 });
 
-test("emit-telemetry persists harnessProblemsCount and redacted harnessProblems[]; report-harness-problems reads run-result.v1.json; analyze-telemetry flags recurring problems", async () => {
+test("report-harness-problems reads run-result.v1.json and publishes only a count; emit-telemetry keeps the count and drops problem text", async () => {
   const tmp = makeTempDir("telemetry-harness-problems-");
   try {
     const otelOutputFile = path.join(tmp, "telemetry.jsonl");
@@ -261,13 +261,7 @@ test("emit-telemetry persists harnessProblemsCount and redacted harnessProblems[
       payloadFile: runResultFile,
     });
     assert.equal(reported.outputs["harness-problems"], "2");
-    const reportedList = JSON.parse(
-      reported.outputs["harness-problems-json"] ?? "[]",
-    ) as string[];
-    assert.deepEqual(reportedList, [
-      "curl failed with [REDACTED]",
-      "bwrap denied /tmp",
-    ]);
+    assert.equal("harness-problems-json" in reported.outputs, false);
     assert.equal(JSON.stringify(reported).includes(leakedToken), false);
 
     await executeCommandAsync({
@@ -325,47 +319,10 @@ test("emit-telemetry persists harnessProblemsCount and redacted harnessProblems[
 
     const meta = lifecycleRecord?.dispatchMetadata as Record<string, unknown>;
     assert.equal(meta.harnessProblemsCount, 2);
-    assert.deepEqual(meta.harnessProblems, [
-      "curl failed with [REDACTED]",
-      "bwrap denied /tmp",
-    ]);
-    assert.equal(
-      readFileSync(lifecycleOutputFile, "utf8").includes(leakedToken),
-      false,
-    );
-
-    const analyzed = await executeCommandAsync({
-      command: "analyze-telemetry",
-      workspaceDir: tmp,
-      payload: {
-        repository: "melodic-software/ci-workflows",
-        lookbackDays: 14,
-        samples: [
-          {
-            runId: "101",
-            stageId: "work-implementation",
-            status: "fail",
-            harnessProblemsCount: 2,
-            harnessProblems: [
-              `curl failed with ${leakedToken}`,
-              "bwrap denied /tmp",
-            ],
-          },
-        ],
-      },
-    });
-    assert.equal(analyzed.outputs["harness-problems-total"], "2");
-    assert.equal(analyzed.outputs["recurring-harness-problems-failed"], "true");
-    assert.match(
-      analyzed.outputs["recurring-harness-problems-body"] ?? "",
-      /work-implementation/u,
-    );
-    assert.equal(
-      (analyzed.outputs["recurring-harness-problems-body"] ?? "").includes(
-        leakedToken,
-      ),
-      false,
-    );
+    assert.equal("harnessProblems" in meta, false);
+    for (const file of [otelOutputFile, lifecycleOutputFile]) {
+      assert.doesNotMatch(readFileSync(file, "utf8"), /curl failed|bwrap/u);
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

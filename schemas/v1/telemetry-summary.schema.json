@@ -67,8 +67,7 @@
         "totalCacheReadTokens": { "type": "integer", "minimum": 0 },
         "cacheHitRatio": { "type": "number", "minimum": 0, "maximum": 1 },
         "quotaEventsTotal": { "type": "integer", "minimum": 0 },
-        "rateLimitStopsTotal": { "type": "integer", "minimum": 0 },
-        "harnessProblemsTotal": { "type": "integer", "minimum": 0 }
+        "rateLimitStopsTotal": { "type": "integer", "minimum": 0 }
       }
     },
     "dora": {
@@ -156,13 +155,7 @@
         "quotaStops": { "type": "integer", "minimum": 0 },
         "authStops": { "type": "integer", "minimum": 0 },
         "maxTurnsStops": { "type": "integer", "minimum": 0 },
-        "timeoutStops": { "type": "integer", "minimum": 0 },
-        "harnessProblemsTotal": { "type": "integer", "minimum": 0 },
-        "harnessProblems": {
-          "type": "array",
-          "maxItems": 10,
-          "items": { "type": "string", "minLength": 1, "maxLength": 300 }
-        }
+        "timeoutStops": { "type": "integer", "minimum": 0 }
       }
     },
     "remediationRecommendation": {

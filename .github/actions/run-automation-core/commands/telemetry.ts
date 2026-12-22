@@ -296,10 +296,6 @@ async function handleEmitTelemetry(
       ...(metrics.harnessProblemsCount !== undefined
         ? { harnessProblemsCount: metrics.harnessProblemsCount }
         : {}),
-      ...(metrics.harnessProblems !== undefined &&
-      metrics.harnessProblems.length > 0
-        ? { harnessProblems: metrics.harnessProblems }
-        : {}),
       runId,
       runAttempt,
     },

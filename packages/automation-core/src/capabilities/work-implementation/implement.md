@@ -11,7 +11,7 @@ Implement one agent-ready work item inside the isolated sandbox with behavior-co
 ## Rules
 
 1. Ensure every behavior change is covered by unit tests that fail without the fix and pass with it so regressions are caught deterministically, without fitting branches to test cases; record the command and outcomes in `tdd_proof` (set `applicable: false` for non-logic edits).
-2. Only when `pre_push_simplify` is `true` in `.automation-context/context.json`, run an inline `tidy-diff` pass scoped strictly to your changed hunks before finalizing.
+2. Unless `pre_push_simplify` is `false` in `.automation-context/context.json`, run an inline `tidy-diff` pass scoped strictly to your changed hunks before finalizing.
 3. Run the repository's configured affected tests and linters and record exact command outputs.
 4. Draft `pr_title` using Conventional Commits and `pr_body` filling every required `##` section from the staged PR template (`required_sections` / `pr_template` in `.automation-context/context.json`) with a closing keyword (`Closes #<issue_number>`) and without placing a bare `#<n>` issue number at column 0 of any line (never render an issue number as a Markdown H1).
 5. If `.automation-context/context.json` sets `existing_fix_pivot: true` (`existing_fix_mode: "verify-existing-fix"`), switch to verification mode: verify the referenced open PR or commit against the work item acceptance criteria instead of authoring a competing patch, and return `status: "already-fixed"` with verification evidence when confirmed.

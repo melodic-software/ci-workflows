@@ -68,22 +68,6 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
     mkdirSync(path.dirname(outputFile), { recursive: true });
     writeFileSync(outputFile, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
   }
-  const recurringHarnessStages = summary.stages.filter(
-    (s) => (s.harnessProblemsTotal ?? 0) >= 2,
-  );
-  const recurringHarnessBody =
-    recurringHarnessStages.length === 0
-      ? ""
-      : [
-          `Recurring harness problems detected across ${recurringHarnessStages.length} stage(s) over the past ${summary.window.lookbackDays} day(s):`,
-          "",
-          ...recurringHarnessStages.flatMap((s) => [
-            `- \`${s.stageId}\`: ${s.harnessProblemsTotal ?? 0} problem(s)`,
-            ...(s.harnessProblems ?? [])
-              .slice(0, 5)
-              .map((problem) => `  - ${problem}`),
-          ]),
-        ].join("\n");
   return {
     outputs: {
       "result-json": JSON.stringify(summary),
@@ -92,13 +76,6 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
       "deployment-frequency": String(summary.dora.deploymentFrequencyPerDay),
       "change-failure-rate": String(summary.dora.changeFailureRate),
       "rework-rate": String(summary.rework.reworkRate),
-      "harness-problems-total": String(
-        summary.totals.harnessProblemsTotal ?? 0,
-      ),
-      "recurring-harness-problems-failed": String(
-        recurringHarnessStages.length > 0,
-      ),
-      "recurring-harness-problems-body": recurringHarnessBody,
     },
     summaryMarkdown: renderTelemetrySummaryReport(summary),
   };
