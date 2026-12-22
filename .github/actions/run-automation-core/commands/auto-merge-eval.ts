@@ -173,6 +173,15 @@ export function handleEvaluateAutoMerge(
     shouldEnqueue ||
     shouldMerge;
 
+  const summaryStatus =
+    status === "already-armed" || status === "already-queued"
+      ? "pass"
+      : status === "held"
+        ? "hold"
+        : status === "blocked"
+          ? "blocked"
+          : "skip";
+
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -203,7 +212,7 @@ export function handleEvaluateAutoMerge(
       ? ""
       : renderStageStepSummary({
           stageId: "auto-merge",
-          status: "skip",
+          status: summaryStatus,
           summary: `${status}: ${reason}`,
           detailsBody: `unresolvedThreads=${parsed.snapshot.unresolvedThreads.length}, pendingChecks=${eligibility.pendingCheckNames.length}, failingChecks=${eligibility.failingCheckNames.length}`,
         }),

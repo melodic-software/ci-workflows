@@ -1,51 +1,38 @@
 /**
- * Inline sticky verdict comment builder used by `reduce-pr-verdicts` when
- * `commentOutFile` is configured, avoiding separate payload/render cold starts.
+ * Sticky PR verdict comment and full `pr-review-verdict` PR artifact writer
+ * used by `reduce-pr-verdicts`, avoiding separate payload/render cold starts.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import type { ReducedPipelineVerdicts } from "#automation-core";
 import {
-  CODEX_FALLBACK_PROVENANCE,
-  type ReducedPipelineVerdicts,
   renderPrVerdictComment,
+  type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
-  stripBiDiControlChars,
-} from "#automation-core";
-import { redactSensitiveTokens } from "#automation-core/runtime";
+} from "#automation-core/presentation";
+import {
+  buildPolicyReasonLines,
+  formatFindingLine,
+  formatOverlapLine,
+  headingForOutcome,
+  inlineText,
+  type NormalizedCommentContext,
+  type OverlapItem,
+  renderVerdictArtifact,
+  reviewerBadge,
+  type VerdictHeadingInput,
+} from "./pr-verdict-report.ts";
 
-const MAX_REASONS = 20;
+export {
+  headingForOutcome,
+  inlineText,
+  renderVerdictArtifact,
+  type VerdictHeadingInput,
+};
 
-interface OverlapItem {
-  readonly prNumber?: unknown;
-  readonly overlappingFiles?: readonly unknown[];
-}
-
-function inlineText(value: unknown): string {
-  return redactSensitiveTokens(
-    stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "),
-  )
-    .replaceAll("`", "'")
-    .replaceAll("<", "&lt;")
-    .replaceAll("[", "&#91;")
-    .replaceAll("]", "&#93;")
-    .replaceAll(/[\\*_]/gu, "\\$&");
-}
-
-function reasonLines(label: string, reasons: readonly string[]): string[] {
-  const lines = reasons
-    .slice(0, MAX_REASONS)
-    .map((reason) => `- ${label}: ${inlineText(reason)}`);
-  const omitted = reasons.length - lines.length;
-  return omitted > 0 ? [...lines, `- (cut) ${omitted} more not shown.`] : lines;
-}
-
-function reviewerBadge(provenance: string): string {
-  if (provenance === CODEX_FALLBACK_PROVENANCE) return " (Codex)";
-  if (provenance.startsWith("carried-forward:")) return " (carried-forward)";
-  return "";
-}
+const BLOCKING_SEVERITIES = new Set(["error", "critical", "high"]);
 
 function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   if (Array.isArray(raw)) return raw as readonly OverlapItem[];
@@ -56,16 +43,9 @@ function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   return [];
 }
 
-function headingForOutcome(outcome: string): string {
-  if (outcome === "pass") return "Pull Request Review Passed";
-  if (outcome === "hold") return "Pull Request Review On Hold";
-  return "Pull Request Review Failed";
-}
-
 function buildDetailLines(
   reduced: ReducedPipelineVerdicts,
-  highRiskFiles: readonly string[],
-  overlaps: readonly OverlapItem[],
+  ctx: NormalizedCommentContext,
 ): readonly string[] {
   const findings = reduced.findingsSummary;
   const omittedFindings =
@@ -73,30 +53,68 @@ function buildDetailLines(
     Number(reduced.securityFindingsCount ?? 0) -
     findings.length;
   return [
-    ...reasonLines("Failure", reduced.failureReasons),
-    ...reasonLines("Hold", reduced.holdReasons),
-    ...reasonLines("Degraded", reduced.degradedReasons),
-    ...reasonLines("Advisory", reduced.advisoryReasons),
-    ...highRiskFiles.map(
+    ...buildPolicyReasonLines(reduced),
+    ...ctx.highRiskFiles.map(
       (filePath) => `- High-risk file: ${inlineText(filePath)}`,
     ),
-    ...overlaps.map((match) => {
-      const files = Array.isArray(match?.overlappingFiles)
-        ? match.overlappingFiles.map(String).join(", ")
-        : "";
-      return `- Overlap with PR #${String(match?.prNumber ?? "?")}: ${inlineText(files)}`;
-    }),
-    ...findings.map(
-      (f) =>
-        `- [${inlineText(f.severity)}] ${inlineText(f.path)}:${String(f.line)} ${inlineText(f.message)}${f.action ? `; *Fix:* ${inlineText(f.action)}` : ""}`,
-    ),
+    ...ctx.overlaps.map(formatOverlapLine),
+    ...findings.map(formatFindingLine),
     ...(omittedFindings > 0
       ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
       : []),
   ];
 }
 
-function normalizeCommentContext(payload: Readonly<Record<string, unknown>>) {
+function buildArtifactPointerParts(
+  reduced: ReducedPipelineVerdicts,
+  ctx: NormalizedCommentContext,
+  blockingCount: number,
+): string[] {
+  const totalFindings = Math.max(
+    reduced.findingsSummary.length,
+    Number(reduced.codeFindingsCount ?? 0) +
+      Number(reduced.securityFindingsCount ?? 0),
+  );
+  const nonBlockingFindings = Math.max(0, totalFindings - blockingCount);
+  const parts: string[] = [];
+  if (nonBlockingFindings > 0) {
+    parts.push(`${nonBlockingFindings} non-blocking finding(s)`);
+  }
+  if (ctx.highRiskFiles.length > 0) {
+    parts.push(`${ctx.highRiskFiles.length} high-risk file(s)`);
+  }
+  if (ctx.overlaps.length > 0) {
+    parts.push(`${ctx.overlaps.length} overlap(s)`);
+  }
+  return parts;
+}
+
+function buildStickyDetailLines(
+  reduced: ReducedPipelineVerdicts,
+  ctx: NormalizedCommentContext,
+): readonly string[] {
+  const blockingFindings = reduced.findingsSummary.filter((f) =>
+    BLOCKING_SEVERITIES.has(String(f.severity ?? "").toLowerCase()),
+  );
+  const pointerParts = buildArtifactPointerParts(
+    reduced,
+    ctx,
+    blockingFindings.length,
+  );
+  return [
+    ...buildPolicyReasonLines(reduced),
+    ...blockingFindings.map(formatFindingLine),
+    ...(pointerParts.length > 0
+      ? [
+          `- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`,
+        ]
+      : []),
+  ];
+}
+
+function normalizeCommentContext(
+  payload: Readonly<Record<string, unknown>>,
+): NormalizedCommentContext {
   const ctx =
     payload.commentContext &&
     typeof payload.commentContext === "object" &&
@@ -131,20 +149,23 @@ function buildVerdictMeta(
   };
 }
 
-/** Render and write the sticky verdict comment when `payload.commentOutFile` is set. */
-export function renderVerdictCommentIfRequested(
-  payload: Readonly<Record<string, unknown>>,
-  reduced: ReducedPipelineVerdicts,
-  headSha: string,
-): void {
-  const outFile =
-    typeof payload.commentOutFile === "string"
-      ? payload.commentOutFile.trim()
-      : "";
-  if (outFile === "") return;
+function readTrimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
 
-  const ctx = normalizeCommentContext(payload);
-  const outcome = reduced.pipelineOutcome;
+function writeUtf8File(filePath: string, content: string): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, content, "utf8");
+}
+
+function renderStickyCommentBody(options: {
+  reduced: ReducedPipelineVerdicts;
+  headSha: string;
+  ctx: NormalizedCommentContext;
+  judgeProvenance: StickyJudgeProvenance | undefined;
+  hasArtifactOutput: boolean;
+}): string {
+  const { reduced, headSha, ctx, judgeProvenance, hasArtifactOutput } = options;
   const summary = [
     `code=${reduced.codeVerdict}${reviewerBadge(reduced.codeProvenance)}`,
     `security=${reduced.securityVerdict}${reviewerBadge(reduced.securityProvenance)}`,
@@ -152,15 +173,12 @@ export function renderVerdictCommentIfRequested(
     `risk=${ctx.riskTier}(${ctx.riskScore})`,
     `partitions=${ctx.partitionCount}(${ctx.coverageMode})`,
   ].join(" | ");
-  const detailLines = buildDetailLines(
-    reduced,
-    ctx.highRiskFiles,
-    ctx.overlaps,
-  );
-  const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
-  const body = renderPrVerdictComment({
-    heading: headingForOutcome(outcome),
-    outcome,
+  const detailLines = hasArtifactOutput
+    ? buildStickyDetailLines(reduced, ctx)
+    : buildDetailLines(reduced, ctx);
+  return renderPrVerdictComment({
+    heading: headingForOutcome(reduced),
+    outcome: reduced.pipelineOutcome,
     meta: buildVerdictMeta(reduced, headSha),
     ...(headSha !== "" ? { sha: headSha } : {}),
     summary,
@@ -169,7 +187,52 @@ export function renderVerdictCommentIfRequested(
       ? { detailsSummary: "Details", detailsBody: detailLines.join("\n") }
       : {}),
   });
+}
 
-  mkdirSync(path.dirname(outFile), { recursive: true });
-  writeFileSync(outFile, body, "utf8");
+/**
+ * Render and write the sticky PR verdict comment (`payload.commentOutFile`) and
+ * full PR artifact report (`payload.artifactOutFile`) when configured and
+ * PR artifact publication is enabled (`GH_ARTIFACTS_DISABLED !== "true"`).
+ */
+export function renderVerdictCommentIfRequested(
+  payload: Readonly<Record<string, unknown>>,
+  reduced: ReducedPipelineVerdicts,
+  headSha: string,
+): void {
+  const commentOutFile = readTrimmedString(payload.commentOutFile);
+  const artifactsDisabled =
+    Boolean(payload.artifactsDisabled) ||
+    process.env.GH_ARTIFACTS_DISABLED === "true";
+  const artifactOutFile = artifactsDisabled
+    ? ""
+    : readTrimmedString(payload.artifactOutFile);
+  if (commentOutFile === "" && artifactOutFile === "") return;
+
+  const ctx = normalizeCommentContext(payload);
+  const judgeProvenance = sanitizeJudgeProvenance(reduced.judgeProvenance);
+
+  if (commentOutFile !== "") {
+    writeUtf8File(
+      commentOutFile,
+      renderStickyCommentBody({
+        reduced,
+        headSha,
+        ctx,
+        judgeProvenance,
+        hasArtifactOutput: artifactOutFile !== "",
+      }),
+    );
+  }
+
+  if (artifactOutFile !== "") {
+    writeUtf8File(
+      artifactOutFile,
+      renderVerdictArtifact({
+        reduced,
+        headSha,
+        ctx,
+        ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+      }),
+    );
+  }
 }

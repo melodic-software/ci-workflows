@@ -738,7 +738,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   const bumpOutDir = path.join(dir, "bump-out");
   fs.mkdirSync(bumpOutDir);
   fs.writeFileSync(
-    path.join(shimDir, "python"),
+    path.join(shimDir, "python3"),
     `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${bumpArgsFile}"\nprintf '{"bumps":[]}\\n' >"${bumpOutDir}/results.json"\n`,
     { mode: 0o755 },
   );
@@ -781,4 +781,57 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   const policyIdx = bumpArgs.indexOf("--policy");
   assert.notEqual(policyIdx, -1);
   assert.equal(bumpArgs[policyIdx + 1], "custom/policy.yaml");
+
+  const armBinDir = path.join(dir, "arm-bin");
+  fs.mkdirSync(armBinDir);
+  const armArgsFile = path.join(dir, "arm-args.txt");
+  fs.writeFileSync(
+    path.join(armBinDir, "python3"),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$@" >"${armArgsFile}"\n`,
+    { mode: 0o755 },
+  );
+  fs.symlinkSync(process.execPath, path.join(armBinDir, "node"));
+  for (const tool of ["bash", "dirname"]) {
+    const toolPath = execFileSync("which", [tool], { encoding: "utf8" }).trim();
+    fs.symlinkSync(toolPath, path.join(armBinDir, tool));
+  }
+  const armRun = spawnSync(
+    "bash",
+    [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")],
+    {
+      env: {
+        PATH: armBinDir,
+        HOME: dir,
+        GITHUB_ACTION_PATH: path.join(
+          REPO_ROOT,
+          ".github/actions/bump-versions",
+        ),
+        GITHUB_OUTPUT: bumpGhOut,
+        BUMP_COMMAND: "arm",
+        BUMP_OUT: ".work/version-bump",
+        OPTIONS_JSON: JSON.stringify({
+          "pr-number": 2534,
+          "app-slug": "melodic-version-bumps",
+        }),
+      },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(armRun.status, 0, armRun.stderr);
+  const armArgs = fs.readFileSync(armArgsFile, "utf8").trim().split("\n");
+  assert.deepEqual(armArgs.slice(-5), [
+    "arm",
+    "--pr",
+    "2534",
+    "--app-slug",
+    "melodic-version-bumps",
+  ]);
+  const bumpActionYml = fs.readFileSync(
+    path.join(REPO_ROOT, ".github/actions/bump-versions/action.yml"),
+    "utf8",
+  );
+  assert.match(
+    bumpActionYml,
+    /name: Set up Python\n\s+if: \$\{\{ inputs\.command == 'prepare' \|\| inputs\.command == 'arm' \}\}/u,
+  );
 });

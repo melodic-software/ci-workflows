@@ -104,9 +104,10 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
       for (const step of job.steps ?? []) {
         if (String(step.uses ?? "").startsWith("actions/upload-artifact@")) {
           assert.ok(
-            step.with?.["retention-days"] === 7 ||
+            step.with?.["retention-days"] === 1 ||
+              step.with?.["retention-days"] === 7 ||
               step.with?.["retention-days"] === 30,
-            `${label}#${jobId} upload-artifact must specify explicit retention-days (7 or 30)`,
+            `${label}#${jobId} upload-artifact must specify explicit retention-days (1, 7, or 30)`,
           );
         }
       }
@@ -293,6 +294,44 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
       },
     });
     assert.equal(updatedComments.length, 3);
+
+    const summaryPath = path.join(tmpDir, "mutation-step-summary.md");
+    const closedOnlyGithub = {
+      ...mockGithub,
+      rest: {
+        ...mockGithub.rest,
+        repos: {
+          listPullRequestsAssociatedWithCommit: async () => ({
+            data: [
+              {
+                number: 22905,
+                state: "closed",
+                merged_at: "2026-12-22T00:00:00Z",
+              },
+            ],
+          }),
+        },
+      },
+    };
+    await publishMutationReport({
+      github: closedOnlyGithub,
+      context: { repo: context.repo, sha: context.sha },
+      core,
+      env: {
+        HEAD_SHA: context.sha,
+        GITHUB_STEP_SUMMARY: summaryPath,
+        COMMENT_BODY:
+          "<!-- automation-run-mutation-tests -->\nScheduled main report",
+      },
+    });
+    assert.equal(outputs["target-number"], "");
+    assert.equal(outputs["published-comment-id"], "");
+    assert.equal(updatedComments.length, 3);
+    assert.equal(createdComments.length, 0);
+    assert.match(
+      fs.readFileSync(summaryPath, "utf8"),
+      /Scheduled main report/u,
+    );
 
     const payloadPath = path.join(tmpDir, "resolve-payload.json");
     const ghOutputPath = path.join(tmpDir, "github-output.txt");

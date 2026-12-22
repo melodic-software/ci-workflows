@@ -1,12 +1,12 @@
 name: Setup API Budget
 description: >-
   Expose api-budget.bash and rate-guard.mjs without a repository checkout
-  (mode: setup) or emit per-token api-stop, api-calls, api-routes, and
-  api-budget notices and step-summary outputs at job end (mode: report).
+  (mode: setup) or emit per-token api-stop alerts, non-zero api-calls/api-routes/api-budget
+  step logs, and step-summary outputs at job end (mode: report).
 
 inputs:
   mode:
-    description: Operation mode (`setup` exports script paths and API_BUDGET_SCRIPT; `report` emits end-of-job notices).
+    description: Operation mode (`setup` exports script paths and API_BUDGET_SCRIPT; `report` emits end-of-job API budget logs and outputs).
     required: false
     default: setup
   tokens:
@@ -51,7 +51,8 @@ runs:
       env:
         TOKENS: ${{ inputs.tokens }}
         OUTSIDE: ${{ inputs.outside }}
-      run: bash "$GITHUB_ACTION_PATH/log-api-budget.sh"
+        EMIT_CALLS_OUTPUT: "true"
+      run: bash "$GITHUB_ACTION_PATH/../_shared/report-api-budget.sh"
 
     - name: Reject unknown mode
       if: ${{ inputs.mode != 'setup' && inputs.mode != 'report' }}

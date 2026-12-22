@@ -34,6 +34,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/resolve-range.sh"
 
     - name: Run silent-revert scan
+      id: scan
       shell: bash
       env:
         SCAN_MODE: ${{ steps.range.outputs.mode }}
@@ -42,8 +43,19 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/run-scan.sh"
 
     - name: Verify recorded incident restoration
+      id: restoration
       if: ${{ (success() || failure()) && inputs.verify-restoration == 'true' }}
       shell: bash
       env:
         SCRIPT_PATH: ${{ inputs.script-path }}
       run: bash "$SCRIPT_PATH" --verify-restoration
+
+    - name: Write silent-revert summary
+      if: ${{ always() && !cancelled() }}
+      shell: bash
+      env:
+        SCAN_MODE: ${{ steps.range.outputs.mode }}
+        SCAN_TARGET: ${{ steps.range.outputs.target }}
+        SCAN_OUTCOME: ${{ steps.scan.outcome }}
+        RESTORATION_OUTCOME: ${{ steps.restoration.outcome }}
+      run: bash "$GITHUB_ACTION_PATH/write-summary.sh"

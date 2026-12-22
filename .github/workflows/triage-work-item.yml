@@ -220,7 +220,7 @@ jobs:
         with:
           name: ${{ steps.stage.outputs.artifact-name }}
           path: ${{ runner.temp }}/triage-context/context.json
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 
@@ -360,7 +360,7 @@ jobs:
         with:
           name: ${{ steps.handoff.outputs.handoff-artifact-name }}
           path: ${{ runner.temp }}/automation-triage-handoff/
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 

@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "ratchets": {
     ".github/actions/pr-require-checks/check-contract/run.test.sh": {
-      "maxLines": 1278,
+      "maxLines": 1277,
       "reason": "Legacy check-contract test suite pending split"
     },
     ".github/actions/report-lane-outcome/classify.test.cjs": {

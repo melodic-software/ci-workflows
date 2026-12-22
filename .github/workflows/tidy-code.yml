@@ -197,7 +197,7 @@ jobs:
         with:
           name: ${{ steps.prepare.outputs.artifact-name }}
           path: ${{ runner.temp }}/tidy-context/context.json
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: error
           overwrite: false
 

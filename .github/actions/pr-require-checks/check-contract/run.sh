@@ -76,6 +76,19 @@ emit_results() {
   emit_output hold "$4"
 }
 
+write_contract_summary() {
+  local scope="$1" title="$2" dnm="$3" linkage="$4" hold="$5"
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" && ! -d "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
+  {
+    printf '### Pull Request Contract (%s)\n\n' "$scope"
+    printf '| Check | Result |\n| --- | --- |\n'
+    printf "| Conventional Title | \`%s\` |\n" "$title"
+    printf "| Do-Not-Merge Label | \`%s\` |\n" "$dnm"
+    printf "| Hold Label | \`%s\` |\n" "$hold"
+    printf "| Issue Linkage (%s) | \`%s\` |\n" "$LINKAGE_MODE" "$linkage"
+  } >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+}
+
 escape_annotation() {
   local text="$1"
   text="${text//'%'/%25}"
@@ -137,6 +150,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
       hold_result=fail
     fi
     emit_results skipped fail skipped "$hold_result"
+    write_contract_summary "merge_group" skipped fail skipped "$hold_result"
     exit 1
   fi
   merge_group_branch="${BASH_REMATCH[2]}"
@@ -144,6 +158,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
 elif [[ -z "${PR_NUMBER//[[:space:]]/}" ]]; then
   echo '::notice::check-contract: no pull request in this event; nothing to check'
   emit_results skipped skipped skipped skipped
+  write_contract_summary "no pull request" skipped skipped skipped skipped
   exit 0
 fi
 
@@ -294,6 +309,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   fi
 
   emit_results "$title_result" "$do_not_merge_result" skipped "$hold_result"
+  write_contract_summary "merge_group PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" skipped "$hold_result"
   if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]]; then
     echo "::error::check-contract: queued pull request #${PR_NUMBER} fails the contract; the merge queue removes it. Fix it and re-queue to merge."
     exit 1
@@ -887,6 +903,11 @@ upsert_marker_comment() {
   fi
 }
 
+delete_marker_comment() {
+  [[ -n "$marker_comment_id" ]] || return 0
+  gh_api DELETE "repos/${REPOSITORY}/issues/comments/${marker_comment_id}"
+}
+
 add_linkage_label() {
   jq -n --arg label "$LINKAGE_LABEL" '{labels: [$label]}' >"$scratch/label-payload.json"
   gh_api POST "repos/${REPOSITORY}/issues/${PR_NUMBER}/labels" --input "$scratch/label-payload.json"
@@ -915,9 +936,9 @@ else
   if [[ "$linkage_result" == pass ]]; then
     echo 'check-contract: the PR body satisfies the issue-linkage contract.'
   fi
-  # shellcheck disable=SC2310 # a failed read simply means there is no comment to update.
+  # shellcheck disable=SC2310 # a failed read simply means there is no comment to delete.
   if find_marker_comment 2>/dev/null && [[ -n "$marker_comment_id" ]]; then
-    best_effort 'updating the linkage comment' upsert_marker_comment "${comment_heading}This PR body conforms to the issue-linkage contract. Nothing to do."
+    best_effort 'deleting the linkage comment' delete_marker_comment
   fi
   if grep -qxF -- "$LINKAGE_LABEL" "$scratch/labels.txt"; then
     best_effort 'removing the linkage label' remove_linkage_label
@@ -925,6 +946,7 @@ else
 fi
 
 emit_results "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
+write_contract_summary "PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
 
 if [[ "$linkage_result" == fail && "$LINKAGE_MODE" == advisory ]]; then
   echo '::notice::check-contract: issue linkage is advisory in this repository; the step does not fail on it.'

@@ -57,6 +57,7 @@ jobs:
           fetch-depth: 0
 
       - name: Test silent-revert detector
+        id: test-detector
         if: ${{ inputs.test-script-path != '' }}
         shell: bash
         env:
@@ -64,6 +65,7 @@ jobs:
         run: bash "$TEST_SCRIPT"
 
       - name: Replay recorded incidents
+        id: replay-incidents
         if: ${{ inputs.verify-known-incidents }}
         shell: bash
         env:
@@ -71,12 +73,25 @@ jobs:
         run: bash "$SCRIPT_PATH" --verify-known-incidents
 
       - name: Scan merged commits for silent reverts
+        id: scan
         uses: $/.github/actions/detect-silent-revert
         with:
           event-before: ${{ inputs.event-before }}
           event-after: ${{ inputs.event-after }}
           script-path: ${{ inputs.script-path }}
           verify-restoration: ${{ inputs.verify-restoration && 'true' || 'false' }}
+
+      - name: Summarize pre-scan canary failure
+        if: ${{ failure() && steps.scan.outcome == 'skipped' }}
+        shell: bash
+        env:
+          TEST_OUTCOME: ${{ steps.test-detector.outcome }}
+          REPLAY_OUTCOME: ${{ steps.replay-incidents.outcome }}
+        run: |
+          {
+            printf '### Silent-Revert Canary\n\n| Check | Result |\n| --- | --- |\n'
+            printf "| Detector self-test | \`%s\` |\n| Recorded incident replay | \`%s\` |\n" "$TEST_OUTCOME" "$REPLAY_OUTCOME"
+          } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Report API budget
         if: ${{ always() }}

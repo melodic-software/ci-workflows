@@ -486,7 +486,7 @@ api_budget_emit_content() {
   workflow=${workflow#*/*/}
   where="workflow=${workflow:-na} job=${GITHUB_JOB:-na} run=${GITHUB_RUN_ID:-na} attempt=${GITHUB_RUN_ATTEMPT:-na}"
   sort -n "$file" | awk -v where="$where" '/^[0-9]+$/ { t[++n] = $1; while (t[n] - t[j + 1] >= 60) j++; if (n - j > max) max = n - j }
-    END { if (n) printf "::notice title=api-budget::content-creation %s count=%d max-per-minute=%d\n", where, n, max }'
+    END { if (n) printf "api-budget: content-creation %s count=%d max-per-minute=%d\n", where, n, max }'
   return 0
 }
 
@@ -494,18 +494,20 @@ api_budget_emit_calls() {
   local token file
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ ]] || continue
-    [[ -s $file ]] || file=/dev/null
+    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
     awk '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++; next }
       $1 == 304 { next }
       (NF == 6 || NF == 7) && $6 == "core" && $5 ~ /^[0-9]+$/ { c[$5]++; next }
       { u++ }
       END {
-        printf "::notice title=api-calls::%s=%d not-modified=%d graphql=%d", token, n, m, g
+        if (n + m + g == 0) exit
+        printf "api-calls %s=%d", token, n
+        if (m > 0) printf " not-modified=%d", m
+        if (g > 0) printf " graphql=%d", g
         for (t in c) { for (i = k++; i > 0 && e[i] + 0 > t + 0; i--) e[i + 1] = e[i]; e[i + 1] = t }
         for (i = 1; i <= k; i++) by = by (i > 1 ? "," : "") e[i] ":" c[e[i]]
         if (by != "") printf " core-by-reset=%s", by
-        if (NR) printf " core-unread=%d", u
+        if (u > 0) printf " core-unread=%d", u
         printf "\n"
       }' token="$token" "$file"
   done
@@ -516,19 +518,22 @@ api_budget_emit_routes() {
   local token file
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ ]] || continue
-    [[ -s $file ]] || file=/dev/null
+    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
     awk "$API_BUDGET_ROUTE"' $1 == 304 { next }
       { r = "other" }
       $1 == "request" && NF >= 2 { r = $NF }
       $1 != "request" && NF == 7 { r = $7 }
       { if (!api_route_ok(r)) r = "other"; n[r]++ }
       END { for (r in n) print n[r], r }' "$file" | LC_ALL=C sort -k1,1nr -k2,2 |
-      awk -v head="::notice title=api-routes::$token" '
+      awk -v head="api-routes $token" '
         { add = " " $2 "=" $1 }
         !full && NR <= 15 && length(head line add) + 16 <= 1000 { line = line add; next }
         { full = 1; rest += $1 }
-        END { printf "%s%s rest=%d\n", head, line, rest }'
+        END {
+          if (!NR) exit
+          if (rest > 0) printf "%s%s rest=%d\n", head, line, rest
+          else printf "%s%s\n", head, line
+        }'
   done
   return 0
 }
@@ -549,7 +554,7 @@ api_budget_emit() {
           for (j = 1; j < i; j++) if (t[j] == t[i] && res[j] == res[i] && u[j] != "na") break
           if (j < i && u[i] + 0 >= u[j] + 0) cost = u[i] - u[j]
         }
-        printf "::notice title=api-budget::token=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
+        printf "api-budget: token=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
           token, where, l[i], r[i], u[i], t[i], res[i], cost
       }
       END {

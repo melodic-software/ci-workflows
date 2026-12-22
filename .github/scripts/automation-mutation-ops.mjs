@@ -32,7 +32,7 @@ async function resolveTargetNumber({ github, owner, repo, context, env }) {
           per_page: 5,
         });
       const prs = Array.isArray(data) ? data : [];
-      const preferred = prs.find((pr) => pr?.state === "open") ?? prs[0];
+      const preferred = prs.find((pr) => pr?.state === "open");
       if (
         preferred &&
         Number.isInteger(preferred.number) &&

@@ -29,7 +29,7 @@ case "$BUMP_COMMAND" in
     args=(--policy "$BUMP_POLICY")
     args+=(--out "$BUMP_OUT" --only "${BUMP_ONLY:-}")
     if [[ "${BUMP_DRY_RUN:-false}" == true ]]; then args+=(--dry-run); fi
-    python -B "$engine" prepare "${args[@]}"
+    python3 -B "$engine" prepare "${args[@]}"
     count=$(jq '[.bumps[] | select(.outcome == "prepared" or .outcome == "stale-pr")] | length' \
       "$BUMP_OUT/results.json")
     echo "prepared-count=$count" >>"$GITHUB_OUTPUT"
@@ -43,15 +43,15 @@ case "$BUMP_COMMAND" in
     if [[ -n "${BUMP_PR_DELAY_SECONDS:-}" ]]; then
       args+=(--pr-delay-seconds "$BUMP_PR_DELAY_SECONDS")
     fi
-    python -B "$engine" publish "${args[@]}"
+    python3 -B "$engine" publish "${args[@]}"
     ;;
   summary)
-    python -B "$engine" summary --out "$BUMP_OUT"
+    python3 -B "$engine" summary --out "$BUMP_OUT"
     ;;
   arm)
     : "${BUMP_PR_NUMBER:?arm needs pr-number}"
     : "${BUMP_APP_SLUG:?arm needs app-slug}"
-    python -B "$engine" arm --pr "$BUMP_PR_NUMBER" --app-slug "$BUMP_APP_SLUG"
+    python3 -B "$engine" arm --pr "$BUMP_PR_NUMBER" --app-slug "$BUMP_APP_SLUG"
     ;;
   *)
     echo "::error::unknown command: $BUMP_COMMAND" >&2

@@ -6,7 +6,12 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { apiLimits, classify, isContentWrite } from "./rate-guard.mjs";
+import {
+  apiLimits,
+  classify,
+  createScriptCalls,
+  isContentWrite,
+} from "./rate-guard.mjs";
 
 const ACTION_DIR = dirname(fileURLToPath(import.meta.url));
 const VECTORS = JSON.parse(
@@ -46,8 +51,14 @@ test("setup.sh exports script paths to GITHUB_OUTPUT and API_BUDGET_SCRIPT to GI
     assert.match(envOut, /^API_BUDGET_SCRIPT=.*api-budget\.bash$/mu);
   }));
 
-test("log-api-budget.sh emits api-calls, api-routes, api-budget, and outputs from readings", () =>
+test("shared report-api-budget.sh emits plain api-calls, api-routes, api-budget, and suppresses zero-call noise", () =>
   withTempDir((dir) => {
+    const sharedReport = join(
+      ACTION_DIR,
+      "..",
+      "_shared",
+      "report-api-budget.sh",
+    );
     const ghOut = join(dir, "output");
     const ghSummary = join(dir, "summary");
     writeFileSync(ghOut, "");
@@ -83,30 +94,55 @@ test("log-api-budget.sh emits api-calls, api-routes, api-budget, and outputs fro
     assert.equal(record.status, 0, record.stderr);
     assert.equal(record.stdout.trim(), '{"ok":true}');
 
-    const report = spawnSync("bash", [join(ACTION_DIR, "log-api-budget.sh")], {
+    const report = spawnSync("bash", [sharedReport], {
       env: {
         PATH: process.env.PATH,
         RUNNER_TEMP: dir,
         GITHUB_ACTION_PATH: ACTION_DIR,
         GITHUB_OUTPUT: ghOut,
         GITHUB_STEP_SUMMARY: ghSummary,
-        TOKENS: "github-token",
+        TOKENS: "github-token lanes-app",
         OUTSIDE: "actions/checkout",
+        EMIT_CALLS_OUTPUT: "true",
       },
       encoding: "utf8",
     });
     assert.equal(report.status, 0, report.stderr);
-    assert.match(report.stdout, /::notice title=api-calls::github-token=1/);
-    assert.match(
+    assert.doesNotMatch(
       report.stdout,
-      /::notice title=api-uncounted::github-token actions\/checkout/,
+      /::notice title=api-(calls|routes|budget|uncounted)::/u,
     );
     assert.match(
       report.stdout,
-      /::notice title=api-routes::github-token pulls=1/,
+      /^api-calls github-token=1 core-by-reset=1800000000:1$/mu,
     );
-    assert.match(readFileSync(ghOut, "utf8"), /calls=github-token-calls=1/);
+    assert.doesNotMatch(report.stdout, /lanes-app/u);
+    assert.doesNotMatch(
+      report.stdout,
+      /not-modified=0|graphql=0|rest=0|core-unread=0/u,
+    );
+    assert.match(
+      report.stdout,
+      /^api-uncounted github-token actions\/checkout$/mu,
+    );
+    assert.match(report.stdout, /^api-routes github-token pulls=1$/mu);
+    assert.match(
+      readFileSync(ghOut, "utf8"),
+      /calls=github-token-calls=1 lanes-app-calls=0/,
+    );
   }));
+
+test("createScriptCalls suppresses zero-call output and omits zero counters without notice annotations", () => {
+  const empty = createScriptCalls();
+  assert.equal(empty.line("demo"), "");
+
+  const used = createScriptCalls();
+  used.count("github-token", "200 5000 4999 1 1800000000 core pulls\n");
+  used.count("github-token", "304 5000 4999 1 1800000000 core pulls\n");
+  const line = used.line("demo");
+  assert.equal(line, "api-calls script=demo github-token=1 not-modified=1\n");
+  assert.doesNotMatch(line, /::notice|lanes-app=0|graphql=0/u);
+});
 
 test("rate-guard classify matches all shipped rate-guard.vectors.json cases", () => {
   const now = VECTORS.vector_now * 1000;

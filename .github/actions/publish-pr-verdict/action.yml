@@ -106,6 +106,8 @@ runs:
         INCREMENTAL_PLAN_FILE: ${{ runner.temp }}/pr-context/incremental-plan.json
         REVIEW_STATE_OUT_FILE: ${{ runner.temp }}/review-state/review-state.json
         COMMENT_OUT: ${{ runner.temp }}/pr-verdict-comment.md
+        ARTIFACT_OUT: ${{ runner.temp }}/pr-verdict-artifact.md
+        GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
         PARTITION_SUMMARY_JSON: ${{ steps.opts.outputs.partition-summary-json }}
         OUTPUTS_DIR: ${{ runner.temp }}/structured-outputs
         OTEL_DIR: ${{ runner.temp }}/otel-outputs
@@ -137,6 +139,8 @@ runs:
       id: reduce
       if: ${{ !cancelled() }}
       uses: $/.github/actions/run-automation-core
+      env:
+        GH_ARTIFACTS_DISABLED: ${{ env.GH_ARTIFACTS_DISABLED }}
       with:
         command: reduce-pr-verdicts
         payload-file: ${{ runner.temp }}/reduce-verdicts-payload.json
@@ -190,7 +194,7 @@ runs:
         target: ${{ inputs.pr-number }}
         name: pr-review-verdict
         commit: ${{ steps.opts.outputs.head-sha }}
-        body-file: ${{ runner.temp }}/pr-verdict-comment.md
+        body-file: ${{ runner.temp }}/pr-verdict-artifact.md
         github-token: ${{ inputs.github-token }}
 
     - name: Publish review trace telemetry

@@ -80,7 +80,7 @@ runs:
       with:
         name: ${{ inputs.context-artifact }}
         path: ${{ runner.temp }}/pr-context/
-        retention-days: 7
+        retention-days: 1
         if-no-files-found: error
         overwrite: false
 
@@ -90,6 +90,6 @@ runs:
       with:
         name: ${{ inputs.partitions-artifact }}
         path: ${{ runner.temp }}/pr-partitions/
-        retention-days: 7
+        retention-days: 1
         if-no-files-found: error
         overwrite: false

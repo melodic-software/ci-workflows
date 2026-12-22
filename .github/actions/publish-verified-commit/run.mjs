@@ -6,6 +6,7 @@
  */
 
 import { execFileSync } from "node:child_process";
+import { appendFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -268,6 +269,42 @@ function writeGithubOutputs(outputs) {
   writeCoreGithubOutputs(normalized);
 }
 
+function sanitizeSummaryCell(value) {
+  return String(value ?? "")
+    .replaceAll(/[\r\n|]+/gu, " ")
+    .replaceAll(/\s+/gu, " ")
+    .trim();
+}
+
+export function formatCommitSummary(result) {
+  const status = result.pushed ? "pushed" : "skipped";
+  const shortSha = result.headSha ? result.headSha.slice(0, 7) : "none";
+  const rows = [
+    ["Status", `\`${status}\``],
+    ["Branch", `\`${sanitizeSummaryCell(result.branch) || "unknown"}\``],
+    ["Head SHA", `\`${sanitizeSummaryCell(shortSha)}\``],
+  ];
+  if (result.rejectedReason) {
+    rows.push(["Reason", sanitizeSummaryCell(result.rejectedReason)]);
+  }
+  return [
+    "### Verified Commit",
+    "",
+    "| Field | Value |",
+    "| --- | --- |",
+    ...rows.map(([field, value]) => `| ${field} | ${value} |`),
+    "",
+  ].join("\n");
+}
+
+function writeCommitSummary(result, summaryPath) {
+  if (!summaryPath) return;
+  try {
+    if (statSync(summaryPath, { throwIfNoEntry: false })?.isDirectory()) return;
+    appendFileSync(summaryPath, formatCommitSummary(result), "utf8");
+  } catch {}
+}
+
 const PUBLISH_COMMIT_OPTION_SPECS = [
   { key: "branch", envVar: "BRANCH", defaultValue: "" },
   { key: "commit-headline", envVar: "COMMIT_HEADLINE", defaultValue: "" },
@@ -336,6 +373,7 @@ async function main() {
       ? { "rejected-reason": result.rejectedReason }
       : {}),
   });
+  writeCommitSummary(result, env.GITHUB_STEP_SUMMARY || "");
 }
 
 if (

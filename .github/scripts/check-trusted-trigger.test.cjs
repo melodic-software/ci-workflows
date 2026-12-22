@@ -823,11 +823,14 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
 
   function evalSwitches(extraEnv) {
     const outPath = path.join(dir, `out-${Math.random()}`);
+    const sumPath = path.join(dir, `sum-${Math.random()}`);
     fs.writeFileSync(outPath, "");
+    fs.writeFileSync(sumPath, "");
     execFileSync("bash", [scriptPath], {
       env: {
         PATH: process.env.PATH,
         GITHUB_OUTPUT: outPath,
+        GITHUB_STEP_SUMMARY: sumPath,
         GATE_PROCEED: "true",
         GATE_REASON: "ok",
         ORG_ON: "true",
@@ -839,6 +842,8 @@ test("verify-trigger.yml switch script handles expected values, opt-ins, and opt
         ...extraEnv,
       },
     });
+    const summary = fs.readFileSync(sumPath, "utf8");
+    assert.match(summary, /^### Verify Trigger$/mu);
     return Object.fromEntries(
       fs
         .readFileSync(outPath, "utf8")
