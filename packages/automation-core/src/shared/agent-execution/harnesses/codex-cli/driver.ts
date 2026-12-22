@@ -9,16 +9,13 @@ import {
   assertOutsideReadRestrictionSupported,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
-import {
-  buildStageDiscloseLimits,
-  formatLimitsNotice,
-} from "../../limits-notice.ts";
+import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
-import { formatCodexMcpToml, selectMcpServersForStage } from "../mcp-config.ts";
+import { formatCodexMcpToml } from "../mcp-config.ts";
 import type {
   HarnessDriver,
   PreparedHarnessInvocation,
@@ -64,12 +61,7 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
       JSON.stringify(subset, null, 2),
     );
 
-    const mcpEntries = selectMcpServersForStage({
-      servers: input.mcpServers,
-      stage,
-      mcpSecrets: input.mcpSecrets,
-      allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-    });
+    const mcpEntries = selectStageMcpServers(input, stage);
     const isWriteAllowed = allowedEffects.some(
       (effect) => effect !== "read-only",
     );
@@ -117,15 +109,10 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
       },
     });
 
-    const discloseLimits = buildStageDiscloseLimits({
-      stage,
+    const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
       maxTurns: false,
-      timeoutMs: input.timeoutMs,
-      startedAtMs: input.startedAtMs,
     });
-    const stdinText =
-      input.promptText +
-      formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
+    const stdinText = input.promptText + limitsNotice;
 
     return Object.freeze({
       harness: "codex-cli" as const,

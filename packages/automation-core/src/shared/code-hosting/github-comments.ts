@@ -166,22 +166,12 @@ export async function listIssueComments(
 export function findLatestTrustedStickyComment(
   params: FindLatestStickyCommentParams,
 ): GitHubCommentRecord | undefined {
-  const { comments, markers, requireBotType, extraBaseLogins } = params;
-  const botOpts = {
-    ...(requireBotType !== undefined ? { requireBotType } : {}),
-    ...(extraBaseLogins !== undefined ? { extraBaseLogins } : {}),
-  };
-  for (let i = comments.length - 1; i >= 0; i -= 1) {
-    const comment = comments[i];
-    if (
-      isTrustedAutomationBotComment(comment, botOpts) &&
+  return params.comments.findLast(
+    (comment) =>
+      isTrustedAutomationBotComment(comment, params) &&
       typeof comment?.body === "string" &&
-      markers.some((marker) => comment.body?.includes(marker))
-    ) {
-      return comment;
-    }
-  }
-  return undefined;
+      params.markers.some((marker) => comment.body?.includes(marker)),
+  );
 }
 
 export async function upsertIssueComment(
@@ -222,41 +212,13 @@ export async function upsertIssueComment(
 export async function upsertStickyComment(
   params: UpsertStickyCommentParams,
 ): Promise<UpsertCommentResult> {
-  const comments =
-    params.comments ??
-    (await listIssueComments({
-      github: params.github,
-      repo: params.repo,
-      issueNumber: params.issueNumber,
-      ...(params.maxPages !== undefined ? { maxPages: params.maxPages } : {}),
-    }));
-  const existing = findLatestTrustedStickyComment({
-    comments,
-    markers: params.markers,
-    ...(params.requireBotType !== undefined
-      ? { requireBotType: params.requireBotType }
-      : {}),
-    ...(params.extraBaseLogins !== undefined
-      ? { extraBaseLogins: params.extraBaseLogins }
-      : {}),
-  });
+  const comments = params.comments ?? (await listIssueComments(params));
+  const existing = findLatestTrustedStickyComment({ ...params, comments });
   const existingId =
     typeof existing?.id === "number" && Number.isInteger(existing.id)
       ? existing.id
       : null;
-  return upsertIssueComment({
-    github: params.github,
-    repo: params.repo,
-    issueNumber: params.issueNumber,
-    body: params.body,
-    existingCommentId: existingId,
-    ...(params.tolerateNotFound !== undefined
-      ? { tolerateNotFound: params.tolerateNotFound }
-      : {}),
-    ...(params.tolerateForbidden !== undefined
-      ? { tolerateForbidden: params.tolerateForbidden }
-      : {}),
-  });
+  return upsertIssueComment({ ...params, existingCommentId: existingId });
 }
 
 export async function ensureOpenPullRequest(

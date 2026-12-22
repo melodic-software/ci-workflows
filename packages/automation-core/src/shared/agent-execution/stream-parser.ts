@@ -3,7 +3,6 @@
  * OpenCode, and OpenAI-compatible HTTP normalizers.
  */
 
-import { buildCanonicalEvent } from "./canonical-transcript.ts";
 import { handleClaudeEvent, handleCodexEvent } from "./stream-claude-codex.ts";
 import {
   handleGeminiEvent,
@@ -17,9 +16,18 @@ import {
   normalizeHarnessAlias,
   type ParsedStreamResult,
   parseJsonFromMarkdownText,
+  pushEvent,
 } from "./stream-state.ts";
 
 export type { ParsedStreamResult };
+
+function parseJsonRecord(text: string): Record<string, unknown> | null {
+  try {
+    return asRecord(JSON.parse(text));
+  } catch {
+    return null;
+  }
+}
 
 function dispatchParsedObject(
   state: MutableParseState,
@@ -79,53 +87,29 @@ export function parseAgentStream(
     stopReasonHint: undefined,
   };
 
-  const trimmedWhole = stdout.trim();
-  let parsedWholeDocument = false;
-  if (harness === "openai-compatible-http" && trimmedWhole !== "") {
-    let wholeRecord: Readonly<Record<string, unknown>> | null = null;
-    try {
-      wholeRecord = asRecord(JSON.parse(trimmedWhole));
-    } catch {
-      wholeRecord = null;
-    }
-    if (wholeRecord !== null) {
-      dispatchParsedObject(state, wholeRecord);
-      parsedWholeDocument = true;
-    }
-  }
-
-  if (!parsedWholeDocument) {
+  const wholeRecord =
+    harness === "openai-compatible-http"
+      ? parseJsonRecord(stdout.trim())
+      : null;
+  if (wholeRecord !== null) {
+    dispatchParsedObject(state, wholeRecord);
+  } else {
     for (const rawLine of stdout.split(/\r?\n/u)) {
       const trimmed = rawLine.trim();
       if (trimmed === "") {
         continue;
       }
-      let record: Readonly<Record<string, unknown>> | null = null;
-      try {
-        record = asRecord(JSON.parse(trimmed));
-      } catch {
-        record = null;
-      }
+      const record = parseJsonRecord(trimmed);
       if (record !== null) {
         dispatchParsedObject(state, record);
         continue;
       }
-      state.events.push(
-        buildCanonicalEvent({
-          sequence: state.events.length,
-          harness,
-          kind: "log",
-          text: trimmed,
-        }),
-      );
+      pushEvent(state, { kind: "log", text: trimmed });
     }
   }
 
   const finalText = state.textChunks.join("\n").trim();
-  const lastChunk =
-    state.textChunks.length > 0
-      ? (state.textChunks[state.textChunks.length - 1] ?? "").trim()
-      : "";
+  const lastChunk = state.textChunks.at(-1) ?? "";
   const structuredOutput =
     state.structuredOutput !== undefined || state.documentRefused || stdoutCut
       ? state.structuredOutput

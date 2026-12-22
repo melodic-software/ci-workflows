@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  parseIssueBodySections,
+  parsePrTemplateSections,
+  resolvePrTemplateMarkdown,
+} from "./index.ts";
+
+const BODY = [
+  "intro",
+  "## Summary",
+  " first ",
+  "### Detail",
+  "nested",
+  "```",
+  "## Fenced",
+  "```",
+  "<!-- ## Hidden -->",
+  "## __proto__",
+  "ignored",
+  "## Fix",
+  "## Summary",
+  "last",
+].join("\n");
+
+test("PR template sections split at level 2 and the last duplicate wins", () => {
+  const sections = [...parsePrTemplateSections(BODY)];
+  assert.deepEqual(
+    sections.map(([heading]) => heading),
+    ["Summary", "__proto__", "Fix"],
+  );
+  assert.deepEqual(sections[0], ["Summary", "last"]);
+  assert.deepEqual(sections[2], ["Fix", ""]);
+});
+
+test("issue body sections split at levels 2 and 3 into a plain record", () => {
+  const sections = parseIssueBodySections(BODY);
+  assert.equal(
+    JSON.stringify(sections),
+    JSON.stringify({ Summary: "last", Detail: "nested", Fix: "" }),
+  );
+  assert.equal(Object.getPrototypeOf(sections), Object.prototype);
+});
+
+test("every PR template section takes its bullets from the briefing", () => {
+  assert.equal(
+    resolvePrTemplateMarkdown(
+      "## Summary\n\n## Changes\n\n## Verification\n\n## Related\n\n## Other\nkept",
+      {
+        summaryLines: ["s1", "s2"],
+        fixLines: ["f"],
+        verificationLines: ["v"],
+        closingRefs: ["#1", "#2"],
+        relatedNotes: ["n1", "n2"],
+      },
+    ),
+    [
+      "## Summary\n- s1\n- s2",
+      "## Changes\n- f",
+      "## Verification\n- v",
+      "## Related\nCloses #1, Closes #2\n- n1\n- n2",
+      "## Other\nkept",
+    ].join("\n\n"),
+  );
+});

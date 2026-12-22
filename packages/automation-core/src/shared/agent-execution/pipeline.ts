@@ -50,7 +50,7 @@ export interface RunAgentPipelineInput {
   readonly runAttempt?: number | undefined;
   readonly capability?: string | undefined;
   readonly stage: string;
-  readonly harness?: AgentInvocation["stage"] | string | undefined;
+  readonly harness?: string | undefined;
   readonly provider?: string | undefined;
   readonly routing: ExecutionRoutingInput;
   readonly invocation: AgentInvocation;
@@ -146,10 +146,6 @@ function composeMiddlewares(
         throw new Error("Middleware called next() multiple times");
       }
       index = step;
-      if (step === middlewares.length) {
-        await terminal(ctx);
-        return;
-      }
       const mw = middlewares[step];
       if (mw === undefined) {
         await terminal(ctx);

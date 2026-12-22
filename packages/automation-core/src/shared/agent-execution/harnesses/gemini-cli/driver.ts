@@ -8,19 +8,13 @@ import {
   assertOutsideReadRestrictionSupported,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
-import {
-  buildStageDiscloseLimits,
-  formatLimitsNotice,
-} from "../../limits-notice.ts";
+import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
-import {
-  selectMcpServersForStage,
-  writeMcpConfigForHarness,
-} from "../mcp-config.ts";
+import { writeMcpConfigForHarness } from "../mcp-config.ts";
 import type {
   HarnessDriver,
   PreparedHarnessInvocation,
@@ -65,12 +59,7 @@ export const geminiCliDriver: HarnessDriver = Object.freeze({
       JSON.stringify(subset, null, 2),
     );
 
-    const mcpEntries = selectMcpServersForStage({
-      servers: input.mcpServers,
-      stage,
-      mcpSecrets: input.mcpSecrets,
-      allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-    });
+    const mcpEntries = selectStageMcpServers(input, stage);
     const mcpResult = writeMcpConfigForHarness({
       harness: "gemini-cli",
       layout,
@@ -123,17 +112,9 @@ export const geminiCliDriver: HarnessDriver = Object.freeze({
       },
     });
 
-    const discloseLimits = buildStageDiscloseLimits({
-      stage,
+    const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
       maxTurns: false,
-      timeoutMs: input.timeoutMs,
-      startedAtMs: input.startedAtMs,
     });
-    const limitsNotice = formatLimitsNotice(
-      discloseLimits,
-      invocation.maxTurns,
-      { stage },
-    );
 
     return Object.freeze({
       harness: "gemini-cli" as const,

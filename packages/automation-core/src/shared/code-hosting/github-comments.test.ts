@@ -246,3 +246,64 @@ test("ensureOpenPullRequest reuses existing open PR or creates a new one", async
   });
   assert.deepEqual(created, { number: 77, created: true });
 });
+
+test("upsertStickyComment passes its page cap, trust and tolerance options on", async () => {
+  const calls: string[] = [];
+  const release = {
+    id: 7,
+    user: { login: "melodic-release[bot]", type: "User" },
+    body: "<!-- m -->",
+  };
+  const params = {
+    github: {
+      rest: {
+        issues: {
+          listComments: async ({ page }: { readonly page?: number }) => {
+            calls.push(`list:${page}`);
+            return { data: Array.from({ length: 100 }, () => release) };
+          },
+          updateComment: async () => {
+            calls.push("update");
+            throw Object.assign(new Error("Forbidden"), { status: 403 });
+          },
+          createComment: async () => {
+            calls.push("create");
+            return { data: { id: 8 } };
+          },
+        },
+      },
+    },
+    repo: { owner: "o", repo: "r" },
+    issueNumber: 1,
+    body: "<!-- m -->",
+    markers: ["<!-- m -->"],
+    maxPages: 2,
+  };
+  const trusted = {
+    requireBotType: false,
+    extraBaseLogins: ["melodic-release"],
+  };
+
+  assert.deepEqual(await upsertStickyComment(params), {
+    id: 8,
+    action: "created",
+  });
+  assert.deepEqual(calls.splice(0), ["list:1", "list:2", "create"]);
+
+  assert.deepEqual(
+    await upsertStickyComment({ ...params, ...trusted, comments: [release] }),
+    { id: 8, action: "created" },
+  );
+  assert.deepEqual(calls.splice(0), ["update", "create"]);
+
+  await assert.rejects(
+    upsertStickyComment({
+      ...params,
+      ...trusted,
+      comments: [release],
+      tolerateForbidden: false,
+    }),
+    /Forbidden/u,
+  );
+  assert.deepEqual(calls, ["update"]);
+});

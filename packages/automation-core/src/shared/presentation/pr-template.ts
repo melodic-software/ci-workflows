@@ -1,4 +1,4 @@
-import { extractMarkdownHeading } from "../runtime/string-scan.ts";
+import { parseMarkdownSections } from "./markdown-sections.ts";
 import {
   MAX_PR_BRIEFING_LINES,
   type PrBriefingInput,
@@ -49,29 +49,7 @@ export function extractClosingIssueNumbers(body: string): readonly string[] {
 export function parsePrTemplateSections(
   markdown: string,
 ): ReadonlyMap<string, string> {
-  const stripped = stripCodeFences(stripHtmlComments(markdown));
-  const sections = new Map<string, string>();
-  let currentHeading: string | undefined;
-  let buffer: string[] = [];
-
-  for (const line of stripped.split(/\r?\n/)) {
-    const heading = extractMarkdownHeading(line.trim(), 2, 2);
-    if (heading !== null) {
-      if (currentHeading !== undefined) {
-        sections.set(currentHeading, buffer.join("\n").trim());
-      }
-      currentHeading = sanitizeInlineText(heading);
-      buffer = [];
-      continue;
-    }
-    if (currentHeading !== undefined) {
-      buffer.push(line);
-    }
-  }
-  if (currentHeading !== undefined) {
-    sections.set(currentHeading, buffer.join("\n").trim());
-  }
-  return sections;
+  return parseMarkdownSections(markdown, 2);
 }
 
 /** Normalize an arbitrary PR body safely for mentions, em dashes, comments, and line cap. */
@@ -91,6 +69,10 @@ export function normalizePrBody(
   return [...lines.slice(0, maxLines - 1), "..."].join("\n");
 }
 
+function toBullets(lines: readonly string[]): readonly string[] {
+  return lines.map((line) => `- ${sanitizeInlineText(line)}`);
+}
+
 function fillTemplateSection(
   heading: string,
   templateBody: string,
@@ -98,27 +80,19 @@ function fillTemplateSection(
 ): string {
   const lower = heading.toLowerCase();
   if (lower.includes("summary")) {
-    return briefing.summaryLines
-      .map((line) => `- ${sanitizeInlineText(line)}`)
-      .join("\n");
+    return toBullets(briefing.summaryLines).join("\n");
   }
   if (lower === "fix" || lower.includes("change")) {
-    return briefing.fixLines
-      .map((line) => `- ${sanitizeInlineText(line)}`)
-      .join("\n");
+    return toBullets(briefing.fixLines).join("\n");
   }
   if (lower.includes("verif") || lower.includes("test")) {
-    return briefing.verificationLines
-      .map((line) => `- ${sanitizeInlineText(line)}`)
-      .join("\n");
+    return toBullets(briefing.verificationLines).join("\n");
   }
   if (lower.includes("related") || lower.includes("issue")) {
     const closers = (briefing.closingRefs ?? [])
       .map((ref) => `Closes ${sanitizeInlineText(ref)}`)
       .join(", ");
-    const notes = (briefing.relatedNotes ?? []).map(
-      (line) => `- ${sanitizeInlineText(line)}`,
-    );
+    const notes = toBullets(briefing.relatedNotes ?? []);
     return [closers, ...notes].filter((line) => line.length > 0).join("\n");
   }
   return sanitizeMultilineText(templateBody);
