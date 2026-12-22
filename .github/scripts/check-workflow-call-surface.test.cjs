@@ -45,6 +45,16 @@ const withMode = (required) =>
     `      mode:\n        type: string\n        required: ${required}\n    secrets:`,
   );
 
+/** BASE_REUSABLE whose job declares `permissions`, given as `scope: access` lines. */
+const withPermissions = (...permissions) =>
+  BASE_REUSABLE.replace(
+    "    steps:",
+    `    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    steps:`,
+  );
+/** A workflow whose one job calls `uses`, with `permissions` as `scope: access` lines. */
+const callerOf = (uses, ...permissions) =>
+  `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n`;
+
 function policy(contract) {
   return JSON.stringify({
     schemaVersion: 5,
@@ -111,7 +121,7 @@ function standards(policyText) {
  * Commit `base`, then `head` on top, and run the check from the head against
  * a standards repository holding `policyText`.
  */
-function check({ base, head, policyText = policy() }) {
+function check({ base, head, policyText = policy(), env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
   git(root, ["init", "-q", "-b", "main"]);
@@ -132,7 +142,7 @@ function check({ base, head, policyText = policy() }) {
   const result = spawnSync(process.execPath, [SCRIPT, "base", REPOSITORY], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...upstream.env },
+    env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...upstream.env, ...env },
   });
   return {
     status: result.status,
@@ -506,4 +516,245 @@ test("a policy without approvedReusableWorkflowContracts fails with a named erro
     errors(output)[0],
     /has no approvedReusableWorkflowContracts object/u,
   );
+});
+
+test("adding a permission the contract does not list fails, naming it and the changeover", () => {
+  const { status, output } = check({
+    policyText: policy({
+      allowedCallerPermissions: { contents: "write" },
+    }),
+    base: { [REUSABLE]: withPermissions("contents: write") },
+    head: { [REUSABLE]: withPermissions("contents: write", "issues: read") },
+  });
+  assert.equal(status, 1);
+  const [error, ...rest] = errors(output);
+  assert.deepEqual(rest, []);
+  assert.match(error, new RegExp(KEY.replaceAll(".", "\\."), "u"));
+  assert.match(error, /permission 'issues: read' was added or raised/u);
+  assert.match(error, /components\/runner-policy\/policy\.json/u);
+  assert.match(
+    error,
+    /beside the old allowedCallerPermissions map and set allowedCallerPermissionsUntil/u,
+  );
+  assert.match(error, /"Contract revision lockstep", step 3/u);
+});
+
+test("raising a permission from read to write fails until the contract lists write", () => {
+  const raise = (contents) =>
+    check({
+      policyText: policy({
+        allowedCallerPermissions: { contents, issues: "write" },
+      }),
+      base: { [REUSABLE]: withPermissions("contents: read") },
+      head: { [REUSABLE]: withPermissions("contents: write") },
+    });
+  const blocked = raise("read");
+  assert.equal(blocked.status, 1);
+  assert.match(
+    errors(blocked.output)[0],
+    /permission 'contents: write' was added or raised/u,
+  );
+  const allowed = raise("write");
+  assert.equal(allowed.status, 0, allowed.output);
+});
+
+test("a new permission must be in every caller permission map", () => {
+  const add = (...maps) =>
+    check({
+      policyText: policy({ allowedCallerPermissions: maps }),
+      base: { [REUSABLE]: withPermissions("contents: read") },
+      head: {
+        [REUSABLE]: withPermissions("contents: read", "id-token: write"),
+      },
+    });
+  const updated = { contents: "read", "id-token": "write" };
+  const partial = add({ contents: "read", issues: "write" }, updated);
+  assert.equal(partial.status, 1);
+  assert.match(
+    errors(partial.output)[0],
+    /permission 'id-token: write' was added or raised, but the standards runner-policy contract does not list it in every allowedCallerPermissions map/u,
+  );
+  const full = add(updated, { ...updated, issues: "write" });
+  assert.equal(full.status, 0, full.output);
+});
+
+test("minimumCallerPermissions grants a new read, and the message names the missing field", () => {
+  const add = (permission, minimumCallerPermissions) =>
+    check({
+      policyText: policy({ minimumCallerPermissions }),
+      base: { [REUSABLE]: withPermissions("contents: read") },
+      head: { [REUSABLE]: withPermissions("contents: read", permission) },
+    });
+  const listed = add("issues: read", { contents: "read", issues: "read" });
+  assert.equal(listed.status, 0, listed.output);
+  const read = add("issues: read", { contents: "read" });
+  assert.equal(read.status, 1);
+  assert.match(
+    errors(read.output)[0],
+    /Callers first: grant 'issues: read' in every caller, add it to minimumCallerPermissions/u,
+  );
+  const write = add("issues: write", { contents: "read", issues: "read" });
+  assert.equal(write.status, 1);
+  assert.match(
+    errors(write.output)[0],
+    /add an allowedCallerPermissions map with 'issues: write'/u,
+  );
+});
+
+test("a permission only the workflow level requests is checked", () => {
+  const { status, output } = check({
+    policyText: policy({ minimumCallerPermissions: { contents: "read" } }),
+    base: { [REUSABLE]: withPermissions("contents: read") },
+    head: {
+      [REUSABLE]: withPermissions("contents: read").replace(
+        "\njobs:",
+        "\npermissions:\n  issues: read\n\njobs:",
+      ),
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(errors(output)[0], /permission 'issues: read' was added/u);
+});
+
+test("a permissions shorthand is not compared scope by scope and fails", () => {
+  const { status, output } = check({
+    policyText: policy({ allowedCallerPermissions: { contents: "write" } }),
+    base: { [REUSABLE]: withPermissions("contents: write") },
+    head: {
+      [REUSABLE]: BASE_REUSABLE.replace(
+        "    steps:",
+        "    permissions: read-all\n    steps:",
+      ),
+    },
+  });
+  assert.equal(status, 1);
+  assert.match(errors(output)[0], /'read-all: write'/u);
+});
+
+test("an unlisted permission that is unchanged or lowered passes", () => {
+  const { status, output } = check({
+    policyText: policy({ minimumCallerPermissions: { contents: "read" } }),
+    base: { [REUSABLE]: withPermissions("issues: write", "checks: read") },
+    head: { [REUSABLE]: withPermissions("issues: read", "checks: read") },
+  });
+  assert.equal(status, 0, output);
+  assert.deepEqual(errors(output), []);
+});
+
+test("a contract that lists no permissions blocks an existing reusable, not a new one", () => {
+  const add = (base) =>
+    check({
+      base: { [REUSABLE]: base },
+      head: { [REUSABLE]: withPermissions("contents: read") },
+    });
+  const existing = add(BASE_REUSABLE);
+  assert.equal(existing.status, 1);
+  assert.match(
+    errors(existing.output)[0],
+    /permission 'contents: read' was added or raised/u,
+  );
+  const added = add(null);
+  assert.equal(added.status, 0, added.output);
+});
+
+test("a new reusable requesting more than its contract lists fails", () => {
+  const { status, output } = check({
+    policyText: policy({ allowedCallerPermissions: { contents: "write" } }),
+    base: { [REUSABLE]: null },
+    head: { [REUSABLE]: withPermissions("contents: write", "checks: read") },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(
+    found[0],
+    /add 'checks: read' to every allowedCallerPermissions map in this path's contract .*step 4/u,
+  );
+});
+
+test("a new reusable with no contract entry fails only when a call here grants too little", () => {
+  const added = ".github/workflows/_new.yml";
+  const caller = ".github/workflows/on-push.yml";
+  const add = (files) =>
+    check({
+      base: { "README.md": "one\n" },
+      head: { [added]: withPermissions("issues: read"), ...files },
+    });
+  const uncalled = add({});
+  assert.equal(uncalled.status, 0, uncalled.output);
+  assert.match(uncalled.output, /_new\.yml: no runner-policy contract entry/u);
+  for (const uses of [`$/${added}`, `${REPOSITORY}/${added}@main`]) {
+    const short = add({ [caller]: callerOf(uses, "contents: read") });
+    assert.equal(short.status, 1, short.output);
+    const [error, ...rest] = errors(short.output);
+    assert.deepEqual(rest, []);
+    assert.match(
+      error,
+      /job 'call' in \.github\/workflows\/on-push\.yml calls this workflow without granting it/u,
+    );
+    assert.match(error, /Add 'issues: read' to that job's permissions/u);
+    const enough = add({ [caller]: callerOf(uses, "issues: write") });
+    assert.equal(enough.status, 0, enough.output);
+  }
+  const workflowLevel = callerOf(`$/${added}`, "issues: read")
+    .replace("permissions: {}", "permissions:\n  issues: read")
+    .replace("    permissions:\n      issues: read\n", "");
+  const inherited = add({ [caller]: workflowLevel });
+  assert.equal(inherited.status, 0, inherited.output);
+});
+
+test("a contracted reusable still fails when an untouched call here grants too little", () => {
+  const caller = ".github/workflows/on-push.yml";
+  const { status, output } = check({
+    policyText: policy({
+      minimumCallerPermissions: { contents: "read", issues: "read" },
+    }),
+    base: {
+      [REUSABLE]: withPermissions("contents: read"),
+      [caller]: callerOf(`$/${REUSABLE}`, "contents: read"),
+    },
+    head: { [REUSABLE]: withPermissions("contents: read", "issues: read") },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(found[0], /refuse to start \.github\/workflows\/on-push\.yml/u);
+});
+
+test("a caller's read-all or write-all grants every scope at that access", () => {
+  const add = (shorthand, permission) =>
+    check({
+      policyText: policy({
+        allowedCallerPermissions: { contents: "read", issues: "write" },
+      }),
+      base: { [REUSABLE]: withPermissions("contents: read") },
+      head: {
+        [REUSABLE]: withPermissions("contents: read", permission),
+        ".github/workflows/caller.yml": `name: Caller\non: push\npermissions: ${shorthand}\njobs:\n  call:\n    uses: $/${REUSABLE}\n`,
+      },
+    });
+  const write = add("write-all", "issues: write");
+  assert.equal(write.status, 0, write.output);
+  const read = add("read-all", "issues: read");
+  assert.equal(read.status, 0, read.output);
+  const short = add("read-all", "issues: write");
+  assert.equal(short.status, 1);
+  assert.match(
+    errors(short.output)[0],
+    /job 'call' in .* without granting it/u,
+  );
+});
+
+test("when standards cannot be read, the check fails and says to rerun", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: WITHOUT_LABEL },
+    env: { STANDARDS_REF: "no-such-branch" },
+  });
+  assert.equal(status, 1);
+  assert.match(
+    output,
+    /::error::runner-policy contract missing: melodic-software\/standards could not be checked out, so nothing was compared; rerun this job/u,
+  );
+  assert.doesNotMatch(output, /was removed or renamed/u);
 });
