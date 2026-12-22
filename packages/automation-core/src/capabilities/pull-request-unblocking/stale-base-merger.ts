@@ -4,6 +4,10 @@
  */
 
 export type StaleBaseSyncMode = "merge" | "none";
+/**
+ * `resolve` publishes the agent's patch as a one-parent commit, so GitHub still merges from the old
+ * base, and a resolution that differs from the base in the conflicting lines conflicts again.
+ */
 export type ConflictAction = "escalate" | "resolve";
 
 export interface StaleBaseSyncPlanInput {

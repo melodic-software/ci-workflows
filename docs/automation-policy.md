@@ -12,7 +12,9 @@ Every reusable workflow operates strictly within one of three bounded effect tie
 | Tier 1 | Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
 | Tier 2 | Isolated-Patch Scoped Writes | Patch export in sandbox; control-plane verified commit | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
 
-Agent execution jobs run without write repository tokens. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards).
+Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
+
+The job that posts an unblock escalation takes the hold status and reason from the agent's output, which may have been steered by untrusted text. A false reason can only hold the pull request. The text is sanitized before it is posted (HTML comments and mentions are neutralized), and the hidden markers later runs read are added separately from the job's own values, so agent text cannot forge one.
 
 ## 2. Monotonic Policy Ratchets
 

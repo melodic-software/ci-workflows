@@ -404,6 +404,10 @@ def winget_changes(
 ) -> list[dict[str, str]]:
     """Each installer fact that differs between the pinned and the chosen version.
 
+    Any difference sends the bump to review instead of auto-merge: a new installer type,
+    switch or scope can set the package up differently, and a new download host or publisher
+    can mean a hijacked package.
+
     Facts are compared installer by installer for the installers both versions list; an
     installer added or dropped shows in Installers and Installer count. A pinned version
     the source index no longer holds cannot be compared, so it counts as changed.
