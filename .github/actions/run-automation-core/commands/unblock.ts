@@ -190,7 +190,9 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       baseBranchHealth,
       isBreakGlassPr,
       allowDeterministicDependabotFix:
-        payload.allowDeterministicDependabotFix !== false,
+        typeof payload.allowDeterministicDependabotFix === "boolean"
+          ? payload.allowDeterministicDependabotFix
+          : true,
     });
     eligible = decision.eligible;
     targetMode = decision.targetMode;

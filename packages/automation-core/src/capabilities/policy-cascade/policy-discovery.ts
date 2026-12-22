@@ -225,7 +225,7 @@ export function evaluateBreakGlassEligibility(
     });
   }
 
-  if (input.authorIsTrusted === false) {
+  if (typeof input.authorIsTrusted === "boolean" && !input.authorIsTrusted) {
     return Object.freeze({
       eligible: false,
       reason: "Untrusted author cannot invoke break-glass relaxation",

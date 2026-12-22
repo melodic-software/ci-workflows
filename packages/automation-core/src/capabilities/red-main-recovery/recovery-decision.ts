@@ -119,11 +119,11 @@ function checkCulpritAge(input: RecoveryDecisionInput): string | null {
 function checkCleanApplicability(
   revertAppliesCleanly: boolean | null | undefined,
 ): string | null {
-  if (revertAppliesCleanly === false) {
-    return "revert does not apply cleanly to base branch tip";
-  }
   if (revertAppliesCleanly === null) {
     return "clean revert applicability could not be verified";
+  }
+  if (typeof revertAppliesCleanly === "boolean" && !revertAppliesCleanly) {
+    return "revert does not apply cleanly to base branch tip";
   }
   return null;
 }

@@ -537,7 +537,7 @@ function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
   const run =
     !workflowModifiedSkip &&
     env.ALL_AI_DISABLED !== "true" &&
-    cfg.enabled === true &&
+    Boolean(cfg.enabled) &&
     mode !== "off" &&
     (!isAutoTier || policyPlan.selfEdit.policySelfEdit) &&
     (stage === "all" || stage === "merge-risk-classifier");
