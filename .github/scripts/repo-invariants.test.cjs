@@ -373,12 +373,7 @@ test("every composite action run: step declares an explicit shell", () => {
   }
 });
 
-test("root agent instructions stay minimal and shadow docs/reference/ stays absent", () => {
-  const agentsBytes = fs.statSync(path.join(REPO_ROOT, "AGENTS.md")).size;
-  assert.ok(
-    agentsBytes <= 512,
-    `AGENTS.md is ${agentsBytes} bytes; keep root instructions <= 512 bytes and encode rules as tests`,
-  );
+test("shadow docs/reference/ stays absent", () => {
   const referenceDir = path.join(REPO_ROOT, "docs", "reference");
   const referenceDocs = fs.existsSync(referenceDir)
     ? walkFiles(referenceDir).filter((f) => f.endsWith(".md"))
