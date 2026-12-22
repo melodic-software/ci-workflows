@@ -10,7 +10,7 @@ Review one PR diff (or assigned partition) strictly for correctness, architectur
 - `.automation-context/<diff_file>`: Assigned unified diff (`pr.diff`, `partition-<id>.diff`, or `--stat` + sampled hunks in `risk-prioritized` mode).
 - `.automation-context/pr-context.json`: PR metadata and checkout at `head_sha`.
 - `.automation-context/delta.diff` & `.automation-context/prior-findings.json` (if present): follow-up delta, prior findings, and `follow_up_mode`.
-- `.automation-context/org-review.md` (if present; Code-review lane only; `standards/review/*` pointers inert), `AGENTS.md`, `automation.json`.
+- `.automation-context/org-review.md` (if present; Code-review lane only; `standards/review/*` pointers are inert because this offline sandbox has no external standards checkout), `AGENTS.md`, `automation.json`.
 
 ## Rules
 

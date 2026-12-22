@@ -153,6 +153,18 @@ jobs:
           if-no-files-found: error
           overwrite: false
 
+      - name: Report recurring harness problems
+        if: ${{ steps.analyze.outcome == 'success' && steps.analyze.outputs.runs-analyzed != '0' }}
+        continue-on-error: true
+        uses: $/.github/actions/report-failure-issue
+        with:
+          key: Recurring automation harness problems
+          marker: harness-problems-telemetry
+          failed: ${{ steps.analyze.outputs.recurring-harness-problems-failed }}
+          body: ${{ steps.analyze.outputs.recurring-harness-problems-body }}
+          labels: automation
+          github-token: ${{ steps.mint.outputs.token || github.token }}
+
       - name: Publish telemetry analysis stage trace
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

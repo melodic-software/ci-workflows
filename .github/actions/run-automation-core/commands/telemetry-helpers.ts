@@ -25,6 +25,33 @@ import {
   type ProviderId,
 } from "#automation-core/types";
 import type { CommandExecutionContext } from "./batch.ts";
+import { sanitizeTelemetryHarnessProblems } from "./harness-problems.ts";
+
+export { sanitizeTelemetryHarnessProblems };
+
+function extractHarnessProblems(rec: Readonly<Record<string, unknown>>): {
+  readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
+} {
+  const harnessProblems = sanitizeTelemetryHarnessProblems(
+    Array.isArray(rec.harnessProblems)
+      ? rec.harnessProblems
+      : rec.harness_problems,
+  );
+  const explicitCount =
+    optionalNonNegInt(rec.harnessProblemsCount) ??
+    (typeof rec.harnessProblems === "number"
+      ? optionalNonNegInt(rec.harnessProblems)
+      : undefined);
+  const harnessProblemsCount =
+    explicitCount !== undefined || harnessProblems !== undefined
+      ? Math.max(explicitCount ?? 0, harnessProblems?.length ?? 0)
+      : undefined;
+  return {
+    ...(harnessProblemsCount !== undefined ? { harnessProblemsCount } : {}),
+    ...(harnessProblems !== undefined ? { harnessProblems } : {}),
+  };
+}
 
 export function stringField(value: unknown, fallback = ""): string {
   if (typeof value === "string") return value;
@@ -56,6 +83,8 @@ export interface NormalizedTelemetryMetrics {
   readonly primaryModel: string;
   readonly effectiveModels: readonly string[];
   readonly sanitizedCredential: string;
+  readonly harnessProblemsCount?: number | undefined;
+  readonly harnessProblems?: readonly string[] | undefined;
 }
 
 export function normalizeTelemetryMetrics(
@@ -99,6 +128,7 @@ export function normalizeTelemetryMetrics(
     sanitizedCredential: credentialSecretName
       ? sanitizeCredentialName(credentialSecretName)
       : "",
+    ...extractHarnessProblems(payload),
   };
 }
 
@@ -317,6 +347,7 @@ export function normalizeExtendedTelemetrySample(
     ...(typeof rec.timestampIso === "string" && rec.timestampIso !== ""
       ? { timestampIso: rec.timestampIso }
       : {}),
+    ...extractHarnessProblems(rec),
   };
 }
 

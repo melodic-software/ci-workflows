@@ -85,8 +85,7 @@
           "workType": "triage",
           "capabilityTier": "balanced"
         },
-        "effort": "medium",
-        "maxTurns": 20
+        "effort": "medium"
       },
       "exploration": {
         "enabled": true,
@@ -113,9 +112,7 @@
           "capabilityTier": "frontier"
         },
         "effort": "medium",
-        "escalateOn": ["deterministic-failure"],
-        "maxTurns": 60,
-        "prePushSimplify": true
+        "escalateOn": ["deterministic-failure"]
       },
       "code-review": {
         "enabled": true,
@@ -125,8 +122,7 @@
         },
         "effort": "medium",
         "mode": "enforcing",
-        "escalateOn": ["findings"],
-        "maxTurns": 25
+        "escalateOn": ["findings"]
       },
       "security-review": {
         "enabled": true,
@@ -136,8 +132,7 @@
         },
         "effort": "high",
         "mode": "enforcing",
-        "escalateOn": ["findings"],
-        "maxTurns": 25
+        "escalateOn": ["findings"]
       }
     }
   },

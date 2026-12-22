@@ -87,6 +87,9 @@ on:
       structured-output-artifact:
         description: Artifact name holding credential-scanned structured output JSON, or empty.
         value: ${{ jobs.run-agent.outputs.structured-output-artifact }}
+      run-result-artifact:
+        description: Artifact name holding scrubbed `run-result.v1.json`, or empty.
+        value: ${{ jobs.run-agent.outputs.run-result-artifact }}
       patch-artifact:
         description: Artifact name holding exported git patch, or empty.
         value: ${{ jobs.run-agent.outputs.patch-artifact }}
@@ -121,6 +124,7 @@ jobs:
       credential: ${{ steps.normalize.outputs.credential }}
       execution-file-clean: ${{ steps.normalize.outputs.execution-file-clean }}
       structured-output-artifact: ${{ steps.publish-output.outputs.artifact-name }}
+      run-result-artifact: ${{ steps.publish-output.outputs.run-result-artifact-name }}
       patch-artifact: ${{ steps.export-patch.outputs.artifact-name }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.prepare.outputs.traceparent }}
       otel-artifact: ${{ steps.emit-telemetry.outputs.artifact-name }}
@@ -287,6 +291,7 @@ jobs:
           ADAPTER_OTEL_FILE: ${{ steps.adapter.outputs.otel-file }}
           ADAPTER_LOG_FILE: ${{ steps.adapter.outputs.log-file }}
           ADAPTER_STRUCTURED: ${{ steps.adapter.outputs.structured-output-file }}
+          ADAPTER_RUN_RESULT: ${{ steps.adapter.outputs.run-result-file }}
           JSON_SCHEMA_FILE: ${{ steps.prepare.outputs.resolved-schema-file || steps.opts.outputs.json-schema-file }}
           LANE_MESSAGES_FILE: ${{ (steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || '' }}
           LANE_LEG_JOB_ID: ${{ inputs.stage }}-${{ inputs.leg-id }}
@@ -309,7 +314,7 @@ jobs:
 
       - name: Publish structured output and patch artifacts
         id: publish-output
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         uses: $/.github/actions/publish-agent-output
         with:
           stage: ${{ inputs.stage }}
@@ -317,6 +322,7 @@ jobs:
           structured-output-file: ${{ steps.normalize.outputs.structured-output-file }}
           patch-artifact-name: ${{ steps.export-patch.outputs.artifact-name }}
           patch-artifact-path: ${{ steps.export-patch.outputs.artifact-path }}
+          run-result-file: ${{ steps.normalize.outputs.run-result-file }}
 
       - name: Upload sealed transcript
         if: ${{ always() && vars.LANE_TRANSCRIPT_PUBLIC_KEY != '' && steps.normalize.outputs.execution-file-clean == 'true' && env.LANE_MESSAGES_FILE != '' }}
@@ -338,7 +344,7 @@ jobs:
           lane: ${{ inputs.stage }}
           lane-id: ${{ inputs.stage }}
           credential: ${{ steps.normalize.outputs.credential }}
-          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent)) }}
+          options-json: ${{ format('{{"log-file":{0},"fallback-reason":{1},"max-turns":{2},"handoff":{3},"known-failure-class":{4},"parent-traceparent":{5},"detect-failed-shell":{6}}}', toJSON(steps.normalize.outputs.log-file), toJSON(steps.opts.outputs.fallback-reason), toJSON(steps.opts.outputs.max-turns), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.failure-class), toJSON(steps.prepare.outputs.traceparent), toJSON(contains(steps.opts.outputs.allowed-tools, 'Bash') && 'true' || 'false')) }}
 
       - name: Publish stage trace telemetry
         id: emit-telemetry
@@ -349,7 +355,7 @@ jobs:
           pipeline-name: run-agent-stage
           stage: ${{ inputs.stage }}
           leg-id: ${{ inputs.leg-id }}
-          payload-json: ${{ format('{{"task-name":{0},"capability":{0},"provider":{1},"harness":{2},"task-result":{3},"failure-class":{4},"handoff":{5},"handoff-reason":{6},"fallback-reason":{7},"stop-reason":{8},"parent-traceparent":{9},"credential":{10},"models":{11},"turns":{12},"max-turns":{13},"effort":{14},"duration-ms":{15},"input-tokens":{16},"output-tokens":{17},"cache-read-tokens":{18},"cache-creation-tokens":{19},"cost-usd":{20},"harness-problems":{21},"artifact-name":{22},"file-stem":{23},"entity-kind":{24},"entity-id":{25},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.opts.outputs.capability || inputs.stage), toJSON(steps.prepare.outputs.provider || steps.opts.outputs.provider), toJSON(steps.prepare.outputs.harness || steps.opts.outputs.harness), toJSON(steps.normalize.outputs.outcome == 'success' && 'success' || 'failure'), toJSON(steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.handoff-reason), toJSON(steps.review-outcome.outputs.fallback-reason || steps.opts.outputs.fallback-reason), toJSON(steps.review-outcome.outputs.stop-reason), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.normalize.outputs.credential), toJSON(steps.normalize.outputs.models-used), toJSON(steps.normalize.outputs.turns-used), toJSON(steps.opts.outputs.max-turns), toJSON(steps.opts.outputs.effort), toJSON(steps.review-outcome.outputs.duration-ms), toJSON(steps.review-outcome.outputs.input-tokens), toJSON(steps.review-outcome.outputs.output-tokens), toJSON(steps.review-outcome.outputs.cache-read-tokens), toJSON(steps.review-outcome.outputs.cache-creation-tokens), toJSON(steps.review-outcome.outputs.cost-usd), toJSON(steps.publish-output.outputs.harness-problems), toJSON(format('automation-otel-{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(format('{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(steps.opts.outputs.entity-kind), toJSON(steps.opts.outputs.entity-id)) }}
+          payload-json: ${{ format('{{"task-name":{0},"capability":{0},"provider":{1},"harness":{2},"task-result":{3},"failure-class":{4},"handoff":{5},"handoff-reason":{6},"fallback-reason":{7},"stop-reason":{8},"parent-traceparent":{9},"credential":{10},"models":{11},"turns":{12},"max-turns":{13},"effort":{14},"duration-ms":{15},"input-tokens":{16},"output-tokens":{17},"cache-read-tokens":{18},"cache-creation-tokens":{19},"cost-usd":{20},"harness-problems":{21},"harness-problems-json":{26},"artifact-name":{22},"file-stem":{23},"entity-kind":{24},"entity-id":{25},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.opts.outputs.capability || inputs.stage), toJSON(steps.prepare.outputs.provider || steps.opts.outputs.provider), toJSON(steps.prepare.outputs.harness || steps.opts.outputs.harness), toJSON(steps.normalize.outputs.outcome == 'success' && 'success' || 'failure'), toJSON(steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class), toJSON(steps.normalize.outputs.handoff), toJSON(steps.normalize.outputs.handoff-reason), toJSON(steps.review-outcome.outputs.fallback-reason || steps.opts.outputs.fallback-reason), toJSON(steps.review-outcome.outputs.stop-reason), toJSON(steps.prepare.outputs.traceparent), toJSON(steps.normalize.outputs.credential), toJSON(steps.normalize.outputs.models-used), toJSON(steps.normalize.outputs.turns-used), toJSON(steps.opts.outputs.max-turns), toJSON(steps.opts.outputs.effort), toJSON(steps.review-outcome.outputs.duration-ms), toJSON(steps.review-outcome.outputs.input-tokens), toJSON(steps.review-outcome.outputs.output-tokens), toJSON(steps.review-outcome.outputs.cache-read-tokens), toJSON(steps.review-outcome.outputs.cache-creation-tokens), toJSON(steps.review-outcome.outputs.cost-usd), toJSON(steps.publish-output.outputs.harness-problems), toJSON(format('automation-otel-{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(format('{0}-{1}-{2}', inputs.stage, inputs.leg-id, github.run_attempt)), toJSON(steps.opts.outputs.entity-kind), toJSON(steps.opts.outputs.entity-id), toJSON(steps.publish-output.outputs.harness-problems-json)) }}
 
       - name: Fail job when execution failed without handoff
         if: ${{ !cancelled() && steps.normalize.outputs.outcome != 'success' && steps.normalize.outputs.handoff != 'true' }}

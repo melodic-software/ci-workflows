@@ -8,6 +8,10 @@ import {
   resolveToolsForHarness,
 } from "../../capabilities.ts";
 import {
+  buildStageDiscloseLimits,
+  formatLimitsNotice,
+} from "../../limits-notice.ts";
+import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
@@ -101,17 +105,29 @@ export const opencodeDriver: HarnessDriver = Object.freeze({
         : undefined,
     });
 
+    const discloseLimits = buildStageDiscloseLimits({
+      stage,
+      timeoutMs: input.timeoutMs,
+      startedAtMs: input.startedAtMs,
+    });
+    const limitsNotice = formatLimitsNotice(
+      discloseLimits,
+      invocation.maxTurns,
+      { stage },
+    );
+
     return Object.freeze({
       harness: "opencode" as const,
       transportKind: "process" as const,
       command: "opencode",
       args: Object.freeze(args),
-      stdinText: input.promptText + schemaPromptSuffix,
+      stdinText: input.promptText + limitsNotice + schemaPromptSuffix,
       cwd: invocation.workingDir,
       env,
       isolatedHomeDir: layout.homeDir,
       settingsFiles: Object.freeze([...layout.createdFiles]),
       supportsNativeOutputSchema: false,
+      discloseLimits,
       cleanup: () => layout.cleanup(),
     });
   },

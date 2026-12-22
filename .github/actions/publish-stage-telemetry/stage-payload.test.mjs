@@ -756,3 +756,43 @@ test("buildTelemetryPayload forwards sanitized judgeProvenance from AUTOMATION_R
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("buildTelemetryPayload forwards redacted harnessProblemsCount and harnessProblems from HARNESS_PROBLEMS_JSON or AUTOMATION_RUN_RESULT_FILE", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stage-payload-hp-"));
+  try {
+    const secret = ["ghp", "99887766554433221100abcd"].join("_");
+    const fromJson = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      STAGE: "code-review",
+      TASK_RESULT: "failure",
+      HARNESS_PROBLEMS: "1",
+      HARNESS_PROBLEMS_JSON: JSON.stringify([
+        `broken tool ${secret}`,
+        "missing diff artifact",
+      ]),
+    });
+    assert.equal(fromJson.harnessProblemsCount, 2);
+    assert.deepEqual(fromJson.harnessProblems, [
+      "broken tool [REDACTED]",
+      "missing diff artifact",
+    ]);
+
+    const runResultFile = path.join(dir, "run-result.v1.json");
+    fs.writeFileSync(
+      runResultFile,
+      JSON.stringify({
+        harnessProblems: [`stderr leak ${secret}`],
+      }),
+    );
+    const fromRunResult = buildTelemetryPayload({
+      PIPELINE_NAME: "run-agent-stage",
+      STAGE: "work-implementation",
+      TASK_RESULT: "failure",
+      AUTOMATION_RUN_RESULT_FILE: runResultFile,
+    });
+    assert.equal(fromRunResult.harnessProblemsCount, 1);
+    assert.deepEqual(fromRunResult.harnessProblems, ["stderr leak [REDACTED]"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

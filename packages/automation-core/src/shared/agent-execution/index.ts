@@ -17,6 +17,7 @@ export {
   DEFAULT_COMMAND_TIMEOUT_MS,
   DEFAULT_MAX_TURNS,
   DEFAULT_OUTPUT_MAX_BYTES,
+  DEFAULT_TIMEOUT_MINUTES,
   OWNED_CLI_FLAGS_TO_REJECT,
   SAFE_BASE_ENV_KEYS,
   SAFE_STAGE_NAME_PATTERN,
@@ -80,8 +81,16 @@ export type {
   PreparedHarnessInvocation,
   PrepareHarnessInput,
 } from "./harnesses/types.ts";
-export { formatLimitsNotice } from "./limits-notice.ts";
-export { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
+export {
+  buildStageDiscloseLimits,
+  formatLimitsNotice,
+  getStagePacingNotice,
+} from "./limits-notice.ts";
+export {
+  HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+  readMidRunHarnessProblems,
+  withCanonicalOutcomeWriter,
+} from "./middleware/canonical-outcome-writer.ts";
 export { withExternalSandbox } from "./middleware/external-sandbox.ts";
 export { withOtelTelemetry } from "./middleware/otel-telemetry.ts";
 export {

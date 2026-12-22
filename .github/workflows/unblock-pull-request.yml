@@ -110,7 +110,7 @@ jobs:
       provider: ${{ steps.config.outputs.provider || 'claude' }}
       harness: ${{ steps.config.outputs.harness || 'claude-code' }}
       model: ${{ steps.opts.outputs.model || steps.config.outputs.model }}
-      effort: ${{ steps.config.outputs.effort }}
+      effort: ${{ steps.evaluate.outputs.unblock-round != '' && steps.evaluate.outputs.unblock-round != '1' && steps.config.outputs.escalation-effort || steps.config.outputs.effort }}
       max-turns: ${{ steps.config.outputs.max-turns }}
       prompt-file: ${{ steps.config.outputs.prompt }}
       check-tools: ${{ steps.config.outputs.check-tools }}

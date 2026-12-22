@@ -1,15 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { DEFAULT_STAGE_ROUTING } from "./index.ts";
+import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_STAGE_ROUTING } from "./index.ts";
 
-test("DEFAULT_STAGE_ROUTING is canonical across all stages including deterministic-failure escalation and telemetry-analysis", () => {
+test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, opt-in cleanup/spec-verify defaults, and omits zero-LLM telemetry-analysis", () => {
   assert.deepEqual(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalateOn, [
     "deterministic-failure",
   ]);
   assert.equal(
     DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort,
     "xhigh",
+  );
+  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
+  assert.equal(
+    DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify,
+    false,
   );
   assert.deepEqual(
     DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn,
@@ -19,22 +24,30 @@ test("DEFAULT_STAGE_ROUTING is canonical across all stages including determinist
     DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort,
     "xhigh",
   );
+  assert.equal(DEFAULT_STAGE_ROUTING["work-triage"]?.maxTurns, 25);
+  assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.maxTurns, 35);
+  assert.equal(DEFAULT_STAGE_ROUTING["security-review"]?.maxTurns, 40);
+  assert.equal(DEFAULT_STAGE_ROUTING["code-simplification"]?.maxTurns, 45);
+  assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
   assert.equal(
     DEFAULT_STAGE_ROUTING["spec-verify"]?.profile?.capabilityTier,
     "balanced",
   );
-  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.maxTurns, 20);
+  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.enabled, false);
+  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.mode, "enforcing");
   assert.equal(
     DEFAULT_STAGE_ROUTING["spec-verify"]?.prompt,
     "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   );
+  assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"], undefined);
   assert.equal(
-    DEFAULT_STAGE_ROUTING["telemetry-analysis"]?.profile?.capabilityTier,
-    "balanced",
+    DEFAULT_AUTOMATION_CONFIG.stages["telemetry-analysis"]?.enabled,
+    true,
   );
-  assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"]?.effort, "low");
-  assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"]?.maxTurns, 10);
-  assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"]?.prompt, "");
-  assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"]?.schema, "");
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.stages["spec-verify"]?.enabled, false);
+  assert.equal(
+    DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled,
+    false,
+  );
 });

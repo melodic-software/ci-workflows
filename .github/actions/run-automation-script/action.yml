@@ -57,6 +57,9 @@ outputs:
   structured-output-file:
     description: Normalized path to structured output JSON file, or empty.
     value: ${{ steps.bash.outputs.structured-output-file }}
+  run-result-file:
+    description: Normalized path to scrubbed `run-result.v1.json`, or empty.
+    value: ${{ steps.bash.outputs.run-result-file }}
   enabled:
     description: "`true` when the stage or investigation phase is enabled."
     value: ${{ steps.js.outputs.enabled || steps.bash.outputs.enabled }}

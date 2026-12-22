@@ -16,11 +16,11 @@ function buildStageTableMarkdown(summary: TelemetrySummaryV1): string {
   }
   const rows = summary.stages.map(
     (s) =>
-      `| ${escapeMarkdownTableCell(s.stageId)} | ${s.runsTotal} | ${(s.failureRate * 100).toFixed(1)}% | ${s.p95DurationMs} ms | ${s.quotaStops}/${s.maxTurnsStops}/${s.timeoutStops} |`,
+      `| ${escapeMarkdownTableCell(s.stageId)} | ${s.runsTotal} | ${(s.failureRate * 100).toFixed(1)}% | ${s.p95DurationMs} ms | ${s.quotaStops}/${s.maxTurnsStops}/${s.timeoutStops} | ${s.harnessProblemsTotal ?? 0} |`,
   );
   return [
-    "| Stage | Runs | Fail Rate | P95 Duration | Quota / MaxTurns / Timeout |",
-    "| --- | ---: | ---: | ---: | ---: |",
+    "| Stage | Runs | Fail Rate | P95 Duration | Quota / MaxTurns / Timeout | Harness Problems |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |",
     ...rows,
   ].join("\n");
 }

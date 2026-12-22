@@ -4,109 +4,31 @@
  * Zero I/O.
  */
 
-import {
-  REMEDIATION_KINDS,
-  type RemediationKind,
-} from "#shared/kernel/index.ts";
-import { computeKpiRollup, type KpiRunSample } from "./kpi-metrics.ts";
+import { REMEDIATION_KINDS } from "#shared/kernel/index.ts";
+import { computeKpiRollup } from "./kpi-metrics.ts";
+import type {
+  BuildTelemetrySummaryInput,
+  TelemetryRemediationRecommendation,
+  TelemetrySampleExtended,
+  TelemetryStageKpi,
+  TelemetrySummaryDora,
+  TelemetrySummaryRework,
+  TelemetrySummaryTotals,
+  TelemetrySummaryV1,
+  TelemetrySummaryWindow,
+} from "./telemetry-summary-types.ts";
 
-export interface TelemetrySampleExtended extends KpiRunSample {
-  readonly failureClass?: string | undefined;
-  readonly stopReason?: string | undefined;
-  readonly handoffReason?: string | undefined;
-  readonly fallbackReason?: string | undefined;
-  readonly timestampIso?: string | undefined;
-}
-
-export interface TelemetryStageKpi {
-  readonly stageId: string;
-  readonly runsTotal: number;
-  readonly passCount: number;
-  readonly failCount: number;
-  readonly skipCount: number;
-  readonly holdCount: number;
-  readonly failureRate: number;
-  readonly p95DurationMs: number;
-  readonly totalCostUsd: number;
-  readonly totalInputTokens: number;
-  readonly totalOutputTokens: number;
-  readonly totalCacheReadTokens: number;
-  readonly quotaStops: number;
-  readonly authStops: number;
-  readonly maxTurnsStops: number;
-  readonly timeoutStops: number;
-}
-
-export interface TelemetryRemediationRecommendation {
-  readonly id: string;
-  readonly stageId: string;
-  readonly remediationKind: RemediationKind;
-  readonly severity: "critical" | "high" | "medium" | "low";
-  readonly triggerMetric: string;
-  readonly observedValue: number;
-  readonly thresholdValue: number;
-  readonly summary: string;
-}
-
-export interface TelemetrySummaryWindow {
-  readonly startIso: string;
-  readonly endIso: string;
-  readonly lookbackDays: number;
-  readonly runsAnalyzed: number;
-}
-
-export interface TelemetrySummaryTotals {
-  readonly runsTotal: number;
-  readonly passCount: number;
-  readonly failCount: number;
-  readonly skipCount: number;
-  readonly holdCount: number;
-  readonly p95DurationMs: number;
-  readonly totalCostUsd: number;
-  readonly totalInputTokens: number;
-  readonly totalOutputTokens: number;
-  readonly totalCacheReadTokens: number;
-  readonly cacheHitRatio: number;
-  readonly quotaEventsTotal: number;
-  readonly rateLimitStopsTotal: number;
-}
-
-export interface TelemetrySummaryDora {
-  readonly mergedDeployments: number;
-  readonly deploymentFrequencyPerDay: number;
-  readonly leadTimeMedianMs: number;
-  readonly changeFailureRate: number;
-  readonly mttrMedianMs: number;
-}
-
-export interface TelemetrySummaryRework {
-  readonly reworkRate: number;
-  readonly unblockAttemptsTotal: number;
-  readonly fixupCommitsTotal: number;
-}
-
-export interface TelemetrySummaryV1 {
-  readonly schemaVersion: 1;
-  readonly generatedAt: string;
-  readonly repository: string;
-  readonly traceparent?: string | undefined;
-  readonly window: TelemetrySummaryWindow;
-  readonly totals: TelemetrySummaryTotals;
-  readonly dora: TelemetrySummaryDora;
-  readonly rework: TelemetrySummaryRework;
-  readonly stages: readonly TelemetryStageKpi[];
-  readonly remediations: readonly TelemetryRemediationRecommendation[];
-}
-
-export interface BuildTelemetrySummaryInput {
-  readonly samples: readonly TelemetrySampleExtended[];
-  readonly repository: string;
-  readonly generatedAt: string;
-  readonly windowStartIso: string;
-  readonly windowEndIso: string;
-  readonly lookbackDays: number;
-  readonly traceparent?: string | undefined;
-}
+export type {
+  BuildTelemetrySummaryInput,
+  TelemetryRemediationRecommendation,
+  TelemetrySampleExtended,
+  TelemetryStageKpi,
+  TelemetrySummaryDora,
+  TelemetrySummaryRework,
+  TelemetrySummaryTotals,
+  TelemetrySummaryV1,
+  TelemetrySummaryWindow,
+};
 
 function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   readonly quota: boolean;
@@ -133,6 +55,58 @@ function classifyStopBreakdown(sample: TelemetrySampleExtended): {
   };
 }
 
+const MAX_STAGE_HARNESS_PROBLEMS = 10;
+const MAX_STAGE_HARNESS_PROBLEM_CHARS = 300;
+
+function sanitizeSummaryProblem(raw: string): string {
+  return raw
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, MAX_STAGE_HARNESS_PROBLEM_CHARS);
+}
+
+function extractSampleHarnessProblems(sample: TelemetrySampleExtended): {
+  readonly count: number;
+  readonly list: readonly string[];
+} {
+  const list = Array.isArray(sample.harnessProblems)
+    ? sample.harnessProblems
+        .filter((item): item is string => typeof item === "string")
+        .map(sanitizeSummaryProblem)
+        .filter((item) => item !== "")
+    : [];
+  const rawCount =
+    typeof sample.harnessProblemsCount === "number" &&
+    Number.isFinite(sample.harnessProblemsCount) &&
+    sample.harnessProblemsCount >= 0
+      ? Math.trunc(sample.harnessProblemsCount)
+      : 0;
+  return { count: Math.max(rawCount, list.length), list };
+}
+
+function collectStageHarnessProblems(
+  entries: readonly TelemetrySampleExtended[],
+): {
+  readonly total: number;
+  readonly unique: readonly string[];
+} {
+  let total = 0;
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const sample of entries) {
+    const { count, list } = extractSampleHarnessProblems(sample);
+    total += count;
+    for (const problem of list) {
+      if (!seen.has(problem) && unique.length < MAX_STAGE_HARNESS_PROBLEMS) {
+        seen.add(problem);
+        unique.push(problem);
+      }
+    }
+  }
+  return { total, unique };
+}
+
 function summarizeStageSamples(
   stageId: string,
   entries: readonly TelemetrySampleExtended[],
@@ -149,6 +123,7 @@ function summarizeStageSamples(
     if (stops.maxTurns) maxTurnsStops += 1;
     if (stops.timeout) timeoutStops += 1;
   }
+  const problems = collectStageHarnessProblems(entries);
   const executed = rollup.runsTotal - rollup.skipCount;
   const failureRate =
     executed <= 0 ? 0 : Number((rollup.failCount / executed).toFixed(4));
@@ -169,6 +144,8 @@ function summarizeStageSamples(
     authStops,
     maxTurnsStops,
     timeoutStops,
+    harnessProblemsTotal: problems.total,
+    ...(problems.unique.length > 0 ? { harnessProblems: problems.unique } : {}),
   };
 }
 
@@ -194,54 +171,71 @@ export function computePerStageKpis(
   );
 }
 
+function buildSingleStageRemediations(
+  stage: TelemetryStageKpi,
+): TelemetryRemediationRecommendation[] {
+  const items: TelemetryRemediationRecommendation[] = [];
+  if (
+    stage.authStops >= 1 ||
+    stage.quotaStops >= 2 ||
+    stage.timeoutStops >= 2
+  ) {
+    const value = stage.authStops + stage.quotaStops + stage.timeoutStops;
+    items.push({
+      id: `rem-harness-${stage.stageId}`,
+      stageId: stage.stageId,
+      remediationKind: "harness-fix",
+      severity: stage.authStops > 0 ? "critical" : "high",
+      triggerMetric: "infraStops",
+      observedValue: value,
+      thresholdValue: 1,
+      summary: `Stage ${stage.stageId} recorded ${value} auth/quota/timeout stop(s); audit credential routing and runner timeouts.`,
+    });
+  }
+  if (stage.maxTurnsStops >= 2) {
+    items.push({
+      id: `rem-maxturns-${stage.stageId}`,
+      stageId: stage.stageId,
+      remediationKind: "harness-fix",
+      severity: "medium",
+      triggerMetric: "maxTurnsStops",
+      observedValue: stage.maxTurnsStops,
+      thresholdValue: 2,
+      summary: `Stage ${stage.stageId} hit max-turns ${stage.maxTurnsStops} time(s); audit whether maxTurns is undersized for the task/model or whether partition chunking is needed.`,
+    });
+  }
+  const stageHarnessProblems = stage.harnessProblemsTotal ?? 0;
+  if (stageHarnessProblems >= 2) {
+    items.push({
+      id: `rem-harness-problems-${stage.stageId}`,
+      stageId: stage.stageId,
+      remediationKind: "harness-fix",
+      severity: stageHarnessProblems >= 5 ? "high" : "medium",
+      triggerMetric: "harnessProblemsTotal",
+      observedValue: stageHarnessProblems,
+      thresholdValue: 2,
+      summary: `Stage ${stage.stageId} reported ${stageHarnessProblems} harness problem(s); audit runner tools, credentials, and staged context.`,
+    });
+  }
+  if (stage.runsTotal >= 3 && stage.failureRate >= 0.25) {
+    items.push({
+      id: `rem-regtest-${stage.stageId}`,
+      stageId: stage.stageId,
+      remediationKind: "regression-test",
+      severity: stage.failureRate >= 0.5 ? "high" : "medium",
+      triggerMetric: "failureRate",
+      observedValue: stage.failureRate,
+      thresholdValue: 0.25,
+      summary: `Stage ${stage.stageId} failed ${(stage.failureRate * 100).toFixed(1)}% of executed runs; add regression test coverage.`,
+    });
+  }
+  return items;
+}
+
 function classifyStageRemediations(
   stages: readonly TelemetryStageKpi[],
 ): TelemetryRemediationRecommendation[] {
-  const recommendations: TelemetryRemediationRecommendation[] = [];
-  for (const stage of stages) {
-    if (
-      stage.authStops >= 1 ||
-      stage.quotaStops >= 2 ||
-      stage.timeoutStops >= 2
-    ) {
-      const value = stage.authStops + stage.quotaStops + stage.timeoutStops;
-      recommendations.push({
-        id: `rem-harness-${stage.stageId}`,
-        stageId: stage.stageId,
-        remediationKind: "harness-fix",
-        severity: stage.authStops > 0 ? "critical" : "high",
-        triggerMetric: "infraStops",
-        observedValue: value,
-        thresholdValue: 1,
-        summary: `Stage ${stage.stageId} recorded ${value} auth/quota/timeout stop(s); audit credential routing and runner timeouts.`,
-      });
-    }
-    if (stage.maxTurnsStops >= 2) {
-      recommendations.push({
-        id: `rem-skill-${stage.stageId}`,
-        stageId: stage.stageId,
-        remediationKind: "skill-edit",
-        severity: "medium",
-        triggerMetric: "maxTurnsStops",
-        observedValue: stage.maxTurnsStops,
-        thresholdValue: 2,
-        summary: `Stage ${stage.stageId} hit max-turns ${stage.maxTurnsStops} time(s); tighten prompt/skill scoping or chunking.`,
-      });
-    }
-    if (stage.runsTotal >= 3 && stage.failureRate >= 0.25) {
-      recommendations.push({
-        id: `rem-regtest-${stage.stageId}`,
-        stageId: stage.stageId,
-        remediationKind: "regression-test",
-        severity: stage.failureRate >= 0.5 ? "high" : "medium",
-        triggerMetric: "failureRate",
-        observedValue: stage.failureRate,
-        thresholdValue: 0.25,
-        summary: `Stage ${stage.stageId} failed ${(stage.failureRate * 100).toFixed(1)}% of executed runs; add regression test coverage.`,
-      });
-    }
-  }
-  return recommendations;
+  return stages.flatMap(buildSingleStageRemediations);
 }
 
 /** Deterministically classify telemetry anomalies into canonical `remediationKind` recommendations. */
@@ -301,6 +295,10 @@ export function buildTelemetrySummaryV1(
   const stages = computePerStageKpis(input.samples);
   const quotaEventsTotal = stages.reduce((acc, s) => acc + s.quotaStops, 0);
   const rateLimitStopsTotal = quotaEventsTotal;
+  const harnessProblemsTotal = stages.reduce(
+    (acc, s) => acc + (s.harnessProblemsTotal ?? 0),
+    0,
+  );
   const totalInputTokens = baseRollup.totalInputTokens;
   const totalCacheReadTokens = baseRollup.totalCacheReadTokens;
   const denomTokens = totalInputTokens + totalCacheReadTokens;
@@ -348,6 +346,7 @@ export function buildTelemetrySummaryV1(
       cacheHitRatio,
       quotaEventsTotal,
       rateLimitStopsTotal,
+      harnessProblemsTotal,
     },
     dora,
     rework: baseRollup.rework,
