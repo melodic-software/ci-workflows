@@ -13,7 +13,8 @@ inputs:
     description: >-
       What to scan: `dir` (the working tree, the default) or `git` (commit
       history, scoped by `log-opts`). Git mode requires a valid, non-shallow
-      local worktree or repository; check out with fetch-depth: 0.
+      local worktree or repository; check out with fetch-depth: 0, or run
+      download-full-history, with full-blobs `true` to scan all history.
     default: dir
   version:
     description: Exact gitleaks version to install.
@@ -100,5 +101,6 @@ runs:
         REPORT_FORMAT: ''
         REPORT_PATH: ''
         REDACT: 'true'
+        TIME_LIMIT: 5m
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: bash "$GITHUB_ACTION_PATH/scan.sh"

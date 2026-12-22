@@ -3,6 +3,7 @@
 set -euo pipefail
 
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export TIME_LIMIT=60s
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 mkdir -- "$temporary_directory/bin"
@@ -15,6 +16,7 @@ case "$FAKE_MODE" in
 clean) exit 0 ;;
 finding) exit 1 ;;
 error) exit 7 ;;
+slow) exec sleep 60 ;;
 missing-report) exit 0 ;;
 invalid-json) printf '{not json}\n' >"$REPORT_PATH"; exit 0 ;;
 valid-json) printf '[]\n' >"$REPORT_PATH"; exit 0 ;;
@@ -187,6 +189,62 @@ run_case 'Git operational error fails closed' 7 error '' '' true git "$full_repo
 run_git_preflight_rejection 'shallow Git repository fails closed' "$shallow_repository"
 run_git_preflight_rejection 'non-repository fails closed' "$temporary_directory"
 
+run_slow_case() {
+  local name="$1" scan_mode="$2" scan_path="$3" remedy="$4" output status=0
+  output="$(
+    CAPTURED_ARGS="$temporary_directory/args" \
+      CONFIG="$temporary_directory/config.toml" \
+      FAKE_MODE=slow \
+      GITHUB_WORKSPACE="$temporary_directory" \
+      PATH="$temporary_directory/bin:$PATH" \
+      PATH_TO_SCAN="$scan_path" \
+      REDACT=true \
+      SCAN_MODE="$scan_mode" \
+      TIME_LIMIT=1s \
+      bash "$action_dir/scan.sh" 2>&1
+  )" || status=$?
+  if [[ "$status" != 124 || "$output" != *"stopped after 1s"*"$remedy"*"Not a fix: raising the limit"* ]]; then
+    echo "$name: expected exit 124 naming '$remedy', got $status" >&2
+    echo "$output" >&2
+    return 1
+  fi
+  echo "ok: $name"
+}
+
+deepen_clone() {
+  (cd "$1" && FULL_BLOBS="$2" REPO_VISIBILITY=public \
+    bash "$action_dir/../download-full-history/deepen.sh" >/dev/null 2>&1)
+}
+
+assert_missing_blobs() {
+  local clone="$1" wanted="$2" missing
+  missing="$(git -C "$clone" rev-list --objects --all --missing=print | awk '/^[?]/ { n++ } END { print n + 0 }')"
+  if [[ "$missing" != "$wanted" || "$(git -C "$clone" rev-parse --is-shallow-repository)" != false ]]; then
+    echo "$clone: expected full history missing $wanted blobs, got $missing" >&2
+    return 1
+  fi
+}
+
+run_slow_case 'slow directory scan names its cause' dir "$temporary_directory" 'take large generated files'
+run_slow_case 'slow scan of a complete clone names its cause' git "$full_repository" 'take large generated files'
+
+git -C "$full_repository" config uploadpack.allowFilter true
+partial_clone="$temporary_directory/partial-clone"
+git clone -q --depth 1 "file://$full_repository" "$partial_clone"
+deepen_clone "$partial_clone" false
+assert_missing_blobs "$partial_clone" 1
+run_slow_case 'slow scan of a partial clone names the missing blobs' git "$partial_clone" "with full-blobs: 'true'"
+deepen_clone "$partial_clone" true
+assert_missing_blobs "$partial_clone" 0
+run_slow_case 'full-blobs completes a partial clone' git "$partial_clone" 'take large generated files'
+for clone_filter in '--no-filter' '--filter=blob:none'; do
+  clone="$temporary_directory/clone$clone_filter"
+  git clone -q --depth 1 --no-checkout "$clone_filter" "file://$full_repository" "$clone"
+  deepen_clone "$clone" true
+  assert_missing_blobs "$clone" 0
+  echo "ok: full-blobs completes a shallow clone made with $clone_filter"
+done
+
 mkdir -- "$temporary_directory/git-bin"
 cat >"$temporary_directory/git-bin/git" <<'FAKE_GIT'
 #!/usr/bin/env bash
@@ -308,4 +366,5 @@ scan_default_config
 assert_captured_args 'in-tree config wins' dir . --config .gitleaks.toml --no-banner --redact
 
 grep -F "REDACT: 'true'" "$action_dir/action.yml" >/dev/null
+grep -E '^ +TIME_LIMIT: [0-9]+m$' "$action_dir/action.yml" >/dev/null
 grep -F "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_dir/action.yml" >/dev/null
