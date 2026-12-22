@@ -592,6 +592,10 @@ test("evaluateIfFormatPacking flags multi-placeholder format() in if: while allo
   const files = [{ path: ".github/workflows/packing.yml", content: yaml }];
   assert.deepEqual(evaluateIfFormatPacking(files, "off"), []);
 
+  const defaultFindings = evaluateIfFormatPacking(files);
+  assert.equal(defaultFindings.length, 2);
+  assert.ok(defaultFindings.every((f) => f.severity === "error"));
+
   const errFindings = evaluateIfFormatPacking(files, "error");
   assert.deepEqual(
     errFindings.map((f) => ({
@@ -610,17 +614,29 @@ test("evaluateIfFormatPacking flags multi-placeholder format() in if: while allo
   assert.equal(warnFindings.length, 2);
   assert.ok(warnFindings.every((f) => f.severity === "warning"));
 
-  const ratchetResult = evaluatePolicyRatchets({
+  const defaultRatchetResult = evaluatePolicyRatchets({
     mode: "enforcing",
     files,
-    ratchets: { banIfFormatPacking: "error" },
   });
-  assert.equal(ratchetResult.ok, false);
+  assert.equal(defaultRatchetResult.ok, false);
   assert.equal(
-    ratchetResult.blockingFindings.filter(
+    defaultRatchetResult.blockingFindings.filter(
       (f) => f.rule === "ban-if-format-packing",
     ).length,
     2,
+  );
+
+  const offRatchetResult = evaluatePolicyRatchets({
+    mode: "enforcing",
+    files,
+    ratchets: { banIfFormatPacking: "off" },
+  });
+  assert.equal(offRatchetResult.ok, true);
+  assert.equal(
+    offRatchetResult.blockingFindings.filter(
+      (f) => f.rule === "ban-if-format-packing",
+    ).length,
+    0,
   );
 });
 

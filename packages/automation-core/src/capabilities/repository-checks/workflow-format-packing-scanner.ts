@@ -315,7 +315,7 @@ function scanWorkflowFileForFormatPacking(
 
 export function evaluateIfFormatPacking(
   files: readonly FileContentInput[],
-  mode: RatchetMode = "off",
+  mode: RatchetMode = "error",
 ): readonly WorkflowStructuralFinding[] {
   if (mode === "off") return [];
   const severity: "error" | "warning" = mode === "warn" ? "warning" : "error";
