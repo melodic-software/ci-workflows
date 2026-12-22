@@ -336,16 +336,6 @@ jobs:
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}
           repo: ${{ matrix.repo_name }}
 
-      - name: Merge blocked sync PR via ruleset bypass
-        if: steps.arm.outputs.armed == 'true'
-        id: direct-merge
-        uses: $/.github/actions/merge-sync-pr-on-bypass
-        with:
-          token: ${{ steps.token.outputs.token }}
-          owner: ${{ matrix.repo_owner }}
-          pr-number: ${{ steps.cpr.outputs.pull-request-number }}
-          repo: ${{ matrix.repo_name }}
-
       - name: Record non-blocking sync handoff
         id: handoff
         if: steps.merge-queue.outputs.queued != 'true' && steps.cpr.outputs.pull-request-number != ''
@@ -353,7 +343,6 @@ jobs:
         with:
           armed: ${{ steps.arm.outputs.armed }}
           automerge: ${{ matrix.automerge }}
-          merged: ${{ steps.direct-merge.outputs.merged }}
           operation: ${{ steps.cpr.outputs.pull-request-operation }}
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}
           pr-url: ${{ steps.cpr.outputs.pull-request-url }}

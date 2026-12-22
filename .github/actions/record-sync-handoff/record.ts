@@ -4,16 +4,13 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 export type MergeQueueState =
-  "manual-review" | "direct-merged" | "async-auto-merge" | "auto-merge-unarmed";
+  "manual-review" | "async-auto-merge" | "auto-merge-unarmed";
 
 export function classifySyncQueueState(
   env: NodeJS.ProcessEnv,
 ): MergeQueueState {
   if (env.AUTOMERGE !== "true") {
     return "manual-review";
-  }
-  if ((env.MERGED || "false") === "true") {
-    return "direct-merged";
   }
   if (env.ARMED === "true") {
     return "async-auto-merge";

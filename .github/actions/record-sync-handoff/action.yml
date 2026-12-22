@@ -11,10 +11,6 @@ inputs:
   automerge:
     description: "`true` when the manifest target opts into auto-merge."
     required: true
-  merged:
-    description: "`true` when direct ruleset-bypass merge completed."
-    required: false
-    default: ''
   operation:
     description: Sync PR publication operation (`created`, `updated`, or `none`).
     required: true
@@ -39,7 +35,7 @@ outputs:
     description: Sync PR publication operation (`created`, `updated`, or `none`).
     value: ${{ steps.record.outputs.operation }}
   merge-queue-state:
-    description: Classified merge-queue state (`manual-review`, `direct-merged`, `async-auto-merge`, or `auto-merge-unarmed`).
+    description: Classified merge-queue state (`manual-review`, `async-auto-merge`, or `auto-merge-unarmed`).
     value: ${{ steps.record.outputs.merge-queue-state }}
 
 runs:
@@ -55,7 +51,6 @@ runs:
       env:
         ARMED: ${{ inputs.armed }}
         AUTOMERGE: ${{ inputs.automerge }}
-        MERGED: ${{ inputs.merged }}
         OPERATION: ${{ inputs.operation }}
         PR_NUMBER: ${{ inputs.pr-number }}
         PR_URL: ${{ inputs.pr-url }}
