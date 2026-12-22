@@ -868,6 +868,15 @@ test("sticky markers are listed in body order with their own metadata", () => {
   assert.deepEqual(readStickyMarker("no marker"), none);
 });
 
+test("a capability that is not a valid pattern fails the listing but not the read", () => {
+  assert.throws(() => listStickyMarkers("plain text", "a("), SyntaxError);
+  assert.equal(readStickyMarker("plain text", "a(").found, false);
+  assert.throws(
+    () => readStickyMarker("<!-- automation-a( -->", "a("),
+    SyntaxError,
+  );
+});
+
 test("step summary and sticky card render the same judge, links, and table lines", () => {
   const provenance = {
     catalogSha: "112233445566",

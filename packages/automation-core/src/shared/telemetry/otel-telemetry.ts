@@ -16,7 +16,7 @@ import {
   type TraceContext,
   WORK_TYPES,
 } from "#shared/kernel/index.ts";
-import { sha256Hex } from "#shared/runtime/index.ts";
+import { sha256Hex } from "./sha256.ts";
 
 export type {
   AutomationSpanAttributeInput,

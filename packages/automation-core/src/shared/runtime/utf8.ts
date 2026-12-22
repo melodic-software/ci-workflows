@@ -13,7 +13,7 @@ export function kbToBytes(kilobytes: number): number {
 
 /** Measure exact UTF-8 encoded byte length of a string. */
 export function utf8ByteLength(text: string): number {
-  return Buffer.byteLength(text, "utf8");
+  return encoder.encode(text).byteLength;
 }
 
 function fitTextPrefixToBytes(text: string, budgetBytes: number): string {

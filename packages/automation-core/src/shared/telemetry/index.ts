@@ -1,4 +1,4 @@
-export { appendJsonlRecord, sha256Hex } from "#shared/runtime/index.ts";
+export { appendJsonlRecord } from "#shared/runtime/index.ts";
 export {
   appendLifecycleEventJsonl,
   type BuildLifecycleEventInput,
@@ -39,3 +39,4 @@ export {
   resolveCostAttribution,
   sanitizeHarnessProblems,
 } from "./run-result.ts";
+export { sha256Hex } from "./sha256.ts";

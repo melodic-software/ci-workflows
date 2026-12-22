@@ -130,12 +130,23 @@ function noMarker(): StickyMarkerMatch {
   return { found: false, source: "none", meta: {} };
 }
 
+function buildCanonicalTag(capability?: string): string | undefined {
+  if (capability === undefined || capability.length === 0) {
+    return undefined;
+  }
+  return `automation-${capability}`;
+}
+
+function buildMetaRegex(tag: string): RegExp {
+  return new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
+}
+
 function markerMatchAt(
   lines: readonly string[],
   index: number,
   tag: string,
+  metaRegex = buildMetaRegex(tag),
 ): StickyMarkerMatch {
-  const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
   const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
   return {
     found: true,
@@ -162,14 +173,17 @@ export function listStickyMarkers(
   body: string,
   capability: string,
 ): readonly StickyMarkerMatch[] {
-  if (capability.length === 0) {
+  const tag = buildCanonicalTag(capability);
+  if (tag === undefined) {
     return [];
   }
-  const tag = `automation-${capability}`;
   const lines = body.split(/\r?\n/);
   const markerLine = `<!-- ${tag} -->`;
+  const metaRegex = buildMetaRegex(tag);
   return lines.flatMap((line, index) =>
-    line.trim() === markerLine ? [markerMatchAt(lines, index, tag)] : [],
+    line.trim() === markerLine
+      ? [markerMatchAt(lines, index, tag, metaRegex)]
+      : [],
   );
 }
 
@@ -178,10 +192,14 @@ export function readStickyMarker(
   body: string,
   capability?: string,
 ): StickyMarkerMatch {
-  if (capability === undefined || capability.length === 0) {
-    return scanArbitraryMarker(body.split(/\r?\n/));
+  const lines = body.split(/\r?\n/);
+  const tag = buildCanonicalTag(capability);
+  if (tag === undefined) {
+    return scanArbitraryMarker(lines);
   }
-  return listStickyMarkers(body, capability)[0] ?? noMarker();
+  const markerLine = `<!-- ${tag} -->`;
+  const index = lines.findIndex((line) => line.trim() === markerLine);
+  return index < 0 ? noMarker() : markerMatchAt(lines, index, tag);
 }
 
 /** Extract parsed `:v1` metadata pairs from a sticky comment body. */
