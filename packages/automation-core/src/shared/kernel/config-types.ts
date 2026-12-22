@@ -174,8 +174,10 @@ export interface StageExecutionConfig {
   readonly command?: readonly string[] | undefined;
   readonly model?: string | undefined;
   readonly effort?: EffortLevel | undefined;
+  readonly escalationEffort?: EffortLevel | undefined;
   readonly maxTurns?: number | undefined;
   readonly prompt?: string | undefined;
+  readonly schema?: string | undefined;
   readonly mode?:
     | "off"
     | "advisory"

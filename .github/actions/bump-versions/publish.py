@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -16,6 +18,13 @@ import runtime
 from runtime import BumpError, failure_text
 
 SIGNER_EMAIL = runtime.GITHUB_COMMITTER
+UPDATE_RULE_ERROR_MARKERS = (
+    "repository rule",
+    "rule violation",
+    "cannot update this",
+    "branch protection",
+)
+PUBLISHED_PR_OUTCOMES = frozenset({"pr-opened", "pr-updated"})
 
 
 @dataclass(frozen=True)
@@ -37,11 +46,14 @@ class PublishHooks:
     branch_tip: Callable[[str, str, str], dict[str, Any] | None] | None = None
     signed_commit: Callable[[dict[str, Any], CommitSpec], dict[str, Any]] | None = None
     update_ref: Callable[[str, str, str, str], None] | None = None
+    delete_ref: Callable[[str, str, str], None] | None = None
+    branch_restricts_updates: Callable[[str, str], bool] | None = None
     arm_auto_merge: (
         Callable[[dict[str, Any], list[dict[str, Any]], str, dict[str, Any]], None]
         | None
     ) = None
     ci_status_failed: Callable[[str, str], bool] | None = None
+    sleep: Callable[[float], None] | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +186,50 @@ def update_ref(repo: str, branch: str, before: str, after: str) -> None:
     )
 
 
+def branch_restricts_updates(repo: str, branch: str) -> bool:
+    """True when GitHub reports an active `update` branch rule on branch."""
+    encoded = urllib.parse.quote(branch, safe="")
+    proc = runtime.run_raw(["gh", "api", f"repos/{repo}/rules/branches/{encoded}"])
+    if proc.returncode != 0:
+        return False
+    rules: Any = json.loads(proc.stdout or "[]")
+    return isinstance(rules, list) and any(
+        isinstance(rule, dict) and rule.get("type") == "update" for rule in rules
+    )
+
+
+def _is_update_rule_error(exc: BaseException) -> bool:
+    lowered = str(exc).lower()
+    return any(marker in lowered for marker in UPDATE_RULE_ERROR_MARKERS)
+
+
+def delete_ref(repo: str, branch: str, before: str) -> None:
+    """Atomically delete refs/heads/<branch> only when it still points at before."""
+    update_ref(repo, branch, before, "0" * 40)
+
+
+def _confirm_prs_closed(prs: list[dict[str, Any]], repo: str) -> None:
+    """Ensure any prior bot PRs closed cleanly after branch deletion."""
+    for pr in prs:
+        number = str(pr["number"])
+        proc = runtime.run_raw(
+            [
+                "gh",
+                "pr",
+                "view",
+                number,
+                "-R",
+                repo,
+                "--json",
+                "state",
+                "--jq",
+                ".state",
+            ]
+        )
+        if proc.returncode == 0 and proc.stdout.strip() == "OPEN":
+            runtime.run(["gh", "pr", "close", number, "-R", repo])
+
+
 def close_stale(
     bump: dict[str, Any],
     repo: str,
@@ -228,6 +284,42 @@ def checked_out_default_branch(repo: str, head: str) -> str:
     return branch
 
 
+def _update_or_recreate_branch(
+    bump: dict[str, Any],
+    prs: list[dict[str, Any]],
+    tip: dict[str, Any] | None,
+    commit: dict[str, Any],
+    pub: PublishContext,
+) -> bool:
+    hooks = pub.hooks
+    branch = bump["branch"]
+    ref_fn = hooks.update_ref or update_ref
+    if not tip:
+        ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
+        return False
+    try:
+        ref_fn(pub.repo, branch, tip["sha"], commit["sha"])
+        return False
+    except BumpError as exc:
+        restricts_fn = hooks.branch_restricts_updates or branch_restricts_updates
+        if not (_is_update_rule_error(exc) and restricts_fn(pub.repo, branch)):
+            raise
+    tip_fn = hooks.branch_tip or branch_tip
+    current_tip = tip_fn(pub.repo, branch, f"{pub.app_slug}[bot]")
+    if current_tip is not None:
+        if current_tip["sha"] != tip["sha"]:
+            raise BumpError(
+                f"{branch} moved from {tip['sha']} to {current_tip['sha']} before restricted-branch recovery"
+            )
+        delete_fn = hooks.delete_ref or delete_ref
+        delete_fn(pub.repo, branch, tip["sha"])
+    if prs:
+        _confirm_prs_closed(prs, pub.repo)
+        bump["replacedPr"] = prs[0]["number"]
+    ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
+    return True
+
+
 def publish_bump(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -237,7 +329,6 @@ def publish_bump(
     own_fn = hooks.own_prs or github_pr.own_prs
     tip_fn = hooks.branch_tip or branch_tip
     commit_fn = hooks.signed_commit or signed_commit
-    ref_fn = hooks.update_ref or update_ref
     arm_fn = hooks.arm_auto_merge or github_pr.arm_auto_merge
     ci_failed_fn = hooks.ci_status_failed or ci_status_failed
 
@@ -277,14 +368,14 @@ def publish_bump(
     commit = commit_fn(bump, spec)
     if prs:
         github_pr.disarm_auto_merge(prs[0]["number"], pub.repo)
-    ref_fn(pub.repo, branch, tip["sha"] if tip else "0" * 40, commit["sha"])
+    recreated = _update_or_recreate_branch(bump, prs, tip, commit, pub)
     body = pub.out / "bumps" / bump["name"] / "body.md"
     body.parent.mkdir(parents=True, exist_ok=True)
     text = github_pr.pr_body(
         bump, rows, pub.workflow_url, pub.results["policy"], pub.results["prNotes"]
     )
     body.write_text(text, encoding="utf-8")
-    if prs:
+    if prs and not recreated:
         number = prs[0]["number"]
         runtime.run(
             [
@@ -322,6 +413,61 @@ def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
     )
 
 
+def _parse_publish_throttle(args: argparse.Namespace) -> tuple[int, float]:
+    max_prs = int(getattr(args, "max_prs_per_run", 0) or 0)
+    pr_delay = float(getattr(args, "pr_delay_seconds", 0.0) or 0.0)
+    if max_prs < 0:
+        raise SystemExit(f"--max-prs-per-run must be >= 0 (got {max_prs})")
+    if pr_delay < 0:
+        raise SystemExit(f"--pr-delay-seconds must be >= 0 (got {pr_delay})")
+    return max_prs, pr_delay
+
+
+def _propagate_bump_outcome(bump: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        row["outcome"], row["pr"] = bump["outcome"], bump.get("pr")
+        if bump.get("detail"):
+            row["detail"] = bump["detail"]
+    print(
+        json.dumps(
+            {k: bump.get(k) for k in ("name", "targets", "outcome", "pr", "detail")}
+        ),
+        flush=True,
+    )
+
+
+@dataclass
+class _PublishRunner:
+    pub: PublishContext
+    do_close: Callable[[dict[str, Any], str, str], None]
+    do_publish: Callable[[dict[str, Any], list[dict[str, Any]], PublishContext], None]
+    sleep_fn: Callable[[float], None]
+    max_prs: int
+    pr_delay: float
+    published_prs: int = 0
+    need_delay: bool = False
+
+    def run_one(self, bump: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+        try:
+            if bump["outcome"] == "stale-pr":
+                self.do_close(bump, self.pub.repo, self.pub.app_slug)
+            elif self.max_prs > 0 and self.published_prs >= self.max_prs:
+                bump["outcome"] = "rate-capped"
+                bump["detail"] = (
+                    f"deferred to next run (max-prs-per-run={self.max_prs})"
+                )
+            else:
+                if self.need_delay and self.pr_delay > 0:
+                    self.sleep_fn(self.pr_delay)
+                    self.need_delay = False
+                self.do_publish(bump, rows, self.pub)
+                if bump.get("outcome") in PUBLISHED_PR_OUTCOMES:
+                    self.published_prs += 1
+                    self.need_delay = True
+        except prepare_mod.TOOL_ERRORS as exc:
+            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
+
+
 def run_publish(
     args: argparse.Namespace,
     *,
@@ -336,6 +482,8 @@ def run_publish(
     base = runtime.run(["git", "rev-parse", "HEAD"]).strip()
     base_branch = checked_out_default_branch(repo, base)
     workflow_url = os.environ.get("RUN_URL", "the version-bump workflow")
+    active_hooks = hooks or PublishHooks()
+    max_prs, pr_delay = _parse_publish_throttle(args)
     pub = PublishContext(
         out=out,
         repo=repo,
@@ -344,10 +492,16 @@ def run_publish(
         workflow_url=workflow_url,
         results=results,
         base_branch=base_branch,
-        hooks=hooks or PublishHooks(),
+        hooks=active_hooks,
     )
-    do_close = close_fn or close_stale
-    do_publish = publish_fn or publish_bump
+    runner = _PublishRunner(
+        pub=pub,
+        do_close=close_fn or close_stale,
+        do_publish=publish_fn or publish_bump,
+        sleep_fn=active_hooks.sleep or time.sleep,
+        max_prs=max_prs,
+        pr_delay=pr_delay,
+    )
     for bump in results["bumps"]:
         if bump.get("outcome") not in {"prepared", "stale-pr"}:
             continue
@@ -357,22 +511,7 @@ def run_publish(
             if r.get("bump") == bump["name"] and r.get("outcome") == "prepared"
         ]
         bump["failedTools"] = failed_in_group(results, bump["name"])
-        try:
-            if bump["outcome"] == "stale-pr":
-                do_close(bump, repo, args.app_slug)
-            else:
-                do_publish(bump, rows, pub)
-        except prepare_mod.TOOL_ERRORS as exc:
-            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
-        for r in rows:
-            r["outcome"], r["pr"] = bump["outcome"], bump.get("pr")
-            if bump.get("detail"):
-                r["detail"] = bump["detail"]
-        print(
-            json.dumps(
-                {k: bump.get(k) for k in ("name", "targets", "outcome", "pr", "detail")}
-            ),
-            flush=True,
-        )
+        runner.run_one(bump, rows)
+        _propagate_bump_outcome(bump, rows)
     prepare_mod.write_results(out, results)
     return 0

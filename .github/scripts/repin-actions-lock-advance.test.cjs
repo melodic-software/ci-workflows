@@ -341,3 +341,70 @@ test("a newly synced managed workflow is registered in the lock and advances cle
   );
   assert.match(result.output, /^changed=true$/mu);
 });
+
+test("an already-drifted ci-workflows entry with incomplete-lockfile recovers and advances cleanly", (t) => {
+  const missingPin = `actions/setup-dotnet@${"d".repeat(40)}`;
+  const driftedCommitted = {
+    ...COMMITTED,
+    dependencies: {
+      "actions/checkout@v7": { commit: OLD },
+      [CI]: { commit: OLD, uses: [SETUP] },
+      [SETUP]: { commit: "a".repeat(40) },
+    },
+  };
+  const nextUpstream = {
+    ...UPSTREAM,
+    [CI]: { commit: NEW, uses: [SETUP, missingPin] },
+    [missingPin]: { commit: "d".repeat(40) },
+  };
+  const result = advance(t, {
+    committed: driftedCommitted,
+    upstream: nextUpstream,
+    incomplete: [{ dependency: missingPin, required_by: CI }],
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\n");
+  assert.equal(
+    result.after,
+    renderLock({
+      ...COMMITTED,
+      dependencies: {
+        "actions/checkout@v7": { commit: OLD },
+        [CI]: { commit: NEW, uses: [SETUP, missingPin] },
+        [SETUP]: { commit: "a".repeat(40) },
+        [missingPin]: { commit: "d".repeat(40) },
+      },
+    }),
+  );
+});
+
+test("an incomplete-lockfile error on a third-party or SHA-pinned entry still blocks the change", (t) => {
+  const missingPin = `actions/setup-dotnet@${"d".repeat(40)}`;
+  const thirdParty = "some/action@v1";
+  const thirdPartyResult = advance(t, {
+    committed: {
+      workflows: { [WORKFLOW]: [thirdParty, CI] },
+      dependencies: {
+        [thirdParty]: { commit: OLD },
+        [CI]: { commit: OLD, uses: [SETUP] },
+        [SETUP]: { commit: "a".repeat(40) },
+      },
+    },
+    steps: [thirdParty],
+    incomplete: [{ dependency: missingPin, required_by: thirdParty }],
+  });
+  assertBlocked(thirdPartyResult, /the committed lock does not verify/u);
+
+  const pinnedOwn = `melodic-software/ci-workflows@${OLD}`;
+  const pinnedOwnResult = advance(t, {
+    committed: {
+      workflows: { [WORKFLOW]: [pinnedOwn] },
+      dependencies: { [pinnedOwn]: { commit: OLD } },
+    },
+    files: {
+      [WORKFLOW]: `jobs:\n  bump:\n    steps:\n      - uses: melodic-software/ci-workflows/.github/actions/bump-versions@${OLD}\n`,
+    },
+    incomplete: [{ dependency: missingPin, required_by: pinnedOwn }],
+  });
+  assertBlocked(pinnedOwnResult, /the committed lock does not verify/u);
+});

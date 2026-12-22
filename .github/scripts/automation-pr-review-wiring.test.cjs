@@ -247,6 +247,7 @@ const VISITOR = { __typename: "User", login: "visitor" };
 function trustedIssue(number, overrides = {}) {
   return {
     number,
+    state: "OPEN",
     body: `## Acceptance criteria\n- [ ] issue ${number}`,
     authorAssociation: "OWNER",
     author: MAINTAINER,

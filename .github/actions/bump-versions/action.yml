@@ -21,8 +21,9 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,
-      standards-ref, out, only, dry-run, app-slug, osslsigncode). Secrets such
-      as token must be passed as dedicated inputs.
+      standards-ref, out, only, dry-run, app-slug, osslsigncode,
+      max-prs-per-run, pr-delay-seconds). Secrets such as token must be passed
+      as dedicated inputs.
     required: false
     default: '{}'
 
@@ -62,6 +63,8 @@ runs:
         BUMP_ONLY: ''
         BUMP_DRY_RUN: 'false'
         BUMP_APP_SLUG: ''
+        BUMP_MAX_PRS_PER_RUN: '0'
+        BUMP_PR_DELAY_SECONDS: '0'
         OPTIONS_JSON: ${{ inputs.options-json }}
         RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

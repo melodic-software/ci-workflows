@@ -1,111 +1,158 @@
 import type { StageExecutionConfig } from "./types.ts";
 
-export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = [
-  "code-review",
-  "security-review",
-  "spec-verify",
-  "external-reviewers",
-];
+export const DEFAULT_PR_PIPELINE_STAGE_ORDER: readonly string[] = Object.freeze(
+  ["code-review", "security-review", "spec-verify", "external-reviewers"],
+);
 
-const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = {
+const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
   enabled: true,
-  profile: { capabilityTier: "balanced" },
+  profile: Object.freeze({ capabilityTier: "balanced" }),
   effort: "low",
   maxTurns: 12,
-  escalateOn: ["uncertain"],
-};
+  escalateOn: Object.freeze(["uncertain"]),
+  prompt:
+    "packages/automation-core/src/capabilities/work-triage/work-triage.md",
+  schema:
+    "packages/automation-core/src/capabilities/work-triage/work-triage.schema.json",
+});
 
-const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = {
+const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
   enabled: true,
-  profile: { capabilityTier: "balanced" },
+  profile: Object.freeze({ capabilityTier: "balanced" }),
   effort: "medium",
   mode: "enforcing",
-  skipPaths: ["docs/**", "**/*.md"],
+  skipPaths: Object.freeze(["docs/**", "**/*.md"]),
   maxTurns: 20,
-};
+  prompt:
+    "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
+  schema:
+    "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",
+});
 
 /**
- * Default per-stage routing profiles (ZERO `"fast"` defaults; triage explicitly `"balanced"`).
+ * Canonical per-stage default routing table (SSOT across core config and action commands).
+ * ZERO `"fast"` defaults; triage explicitly `"balanced"`.
  */
 export const DEFAULT_STAGE_ROUTING: Readonly<
   Record<string, StageExecutionConfig>
-> = {
+> = Object.freeze({
   "work-triage": DEFAULT_TRIAGE_EXECUTION,
   "triage-work-item": DEFAULT_TRIAGE_EXECUTION,
   triage: DEFAULT_TRIAGE_EXECUTION,
-  exploration: {
+  exploration: Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
     maxTurns: 25,
-  },
-  research: {
+    prompt: "packages/automation-core/src/capabilities/exploration/explore.md",
+    schema:
+      "packages/automation-core/src/capabilities/exploration/explore.schema.json",
+  }),
+  research: Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
+    profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "high",
     maxTurns: 35,
-  },
-  "work-implementation": {
+    prompt: "packages/automation-core/src/capabilities/research/research.md",
+    schema:
+      "packages/automation-core/src/capabilities/research/research.schema.json",
+  }),
+  "work-implementation": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
+    profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "high",
+    escalationEffort: "xhigh",
+    escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 50,
-    escalateOn: ["findings"],
     prePushSimplify: true,
-  },
-  "code-review": {
+    prompt:
+      "packages/automation-core/src/capabilities/work-implementation/implement.md",
+    schema:
+      "packages/automation-core/src/capabilities/work-implementation/implement.schema.json",
+  }),
+  "code-review": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
     maxTurns: 20,
     mode: "enforcing",
-    escalateOn: ["findings"],
-  },
-  "security-review": {
+    escalateOn: Object.freeze(["findings"]),
+    prompt:
+      "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
+    schema:
+      "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
+  }),
+  "security-review": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
+    profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "high",
     maxTurns: 25,
     mode: "enforcing",
-    escalateOn: ["findings"],
-  },
+    escalateOn: Object.freeze(["findings"]),
+    prompt:
+      "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
+    schema:
+      "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json",
+  }),
   "spec-verify": DEFAULT_SPEC_VERIFY_EXECUTION,
   specVerify: DEFAULT_SPEC_VERIFY_EXECUTION,
-  "pull-request-unblocking": {
+  "pull-request-unblocking": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
+    escalationEffort: "xhigh",
+    escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 60,
-    escalateOn: ["findings"],
-  },
-  "code-simplification": {
+    prompt:
+      "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.md",
+    schema:
+      "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json",
+  }),
+  "code-simplification": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
     maxTurns: 25,
-  },
-  "code-tidying": {
+    prompt:
+      "packages/automation-core/src/capabilities/code-simplification/simplify.md",
+    schema:
+      "packages/automation-core/src/capabilities/code-simplification/simplify.schema.json",
+  }),
+  "code-tidying": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "low",
     maxTurns: 20,
-  },
-  "architecture-scanning": {
+    prompt: "packages/automation-core/src/capabilities/code-tidying/tidy.md",
+    schema:
+      "packages/automation-core/src/capabilities/code-tidying/tidy.schema.json",
+  }),
+  "architecture-scanning": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "frontier" },
+    profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "high",
     maxTurns: 30,
-  },
-  "mutation-testing": {
+    prompt:
+      "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md",
+    schema:
+      "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
+  }),
+  "mutation-testing": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
     maxTurns: 20,
-  },
-  "telemetry-analysis": {
+    prompt:
+      "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
+    schema:
+      "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
+  }),
+  "telemetry-analysis": Object.freeze({
     enabled: true,
-    profile: { capabilityTier: "balanced" },
+    profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "low",
     maxTurns: 10,
-  },
-};
+    prompt: "",
+    schema: "",
+  }),
+});

@@ -11,7 +11,9 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map 'only=BUMP_ONLY=' \
     --map 'dry-run=BUMP_DRY_RUN=false' \
     --map 'app-slug=BUMP_APP_SLUG=' \
-    --map 'pr-number=BUMP_PR_NUMBER=')"
+    --map 'pr-number=BUMP_PR_NUMBER=' \
+    --map 'max-prs-per-run=BUMP_MAX_PRS_PER_RUN=0' \
+    --map 'pr-delay-seconds=BUMP_PR_DELAY_SECONDS=0')"
   eval "$_merged_opts"
 fi
 
@@ -34,7 +36,14 @@ case "$BUMP_COMMAND" in
     ;;
   publish)
     : "${BUMP_APP_SLUG:?publish needs app-slug}"
-    python -B "$engine" publish --out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG"
+    args=(--out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG")
+    if [[ -n "${BUMP_MAX_PRS_PER_RUN:-}" ]]; then
+      args+=(--max-prs-per-run "$BUMP_MAX_PRS_PER_RUN")
+    fi
+    if [[ -n "${BUMP_PR_DELAY_SECONDS:-}" ]]; then
+      args+=(--pr-delay-seconds "$BUMP_PR_DELAY_SECONDS")
+    fi
+    python -B "$engine" publish "${args[@]}"
     ;;
   summary)
     python -B "$engine" summary --out "$BUMP_OUT"

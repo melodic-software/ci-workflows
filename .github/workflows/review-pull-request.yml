@@ -108,6 +108,7 @@ jobs:
     name: Resolve PR Context
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     uses: $/.github/workflows/_resolve-pr-context.yml
     with:

@@ -601,7 +601,7 @@ function advancedKinds(policy, beforeFile, afterFile, repository) {
   const own = `${repository.toLowerCase()}@`;
   const kinds = new Set();
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (before[key]?.commit === after[key]?.commit) continue;
+    if (isDeepStrictEqual(before[key], after[key])) continue;
     if (key.toLowerCase().startsWith(own)) kinds.add("ci-workflows");
     if (parseOfficial(key, policy)) kinds.add("official");
   }

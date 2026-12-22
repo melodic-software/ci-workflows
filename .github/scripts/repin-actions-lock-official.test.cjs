@@ -394,3 +394,42 @@ test("an official tag that ci-workflows uses may advance with it after its own s
     ),
   );
 });
+
+test("drifted ci-workflows incomplete-lockfile recovers cleanly even alongside a rewritten official tag", (t) => {
+  const missingPin = `actions/setup-dotnet@${"d".repeat(40)}`;
+  const result = advanceOfficial(
+    t,
+    { [CODEQL]: OLD },
+    {
+      rewritten: { [CHECKOUT]: "unreachable-pin" },
+      incomplete: [{ dependency: missingPin, required_by: CI }],
+      upstream: {
+        ...MOVED,
+        [CI]: { commit: NEW, uses: [missingPin] },
+        [missingPin]: { commit: "d".repeat(40) },
+      },
+    },
+  );
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(
+    result.stderr,
+    /^::error::An official action's locked commit is not what its tag names/mu,
+  );
+  assert.equal(
+    result.after,
+    renderLock(
+      officialLock(
+        {
+          [CI]: NEW,
+          [CODEQL]: commits["github/codeql-action"],
+          [missingPin]: "d".repeat(40),
+        },
+        { [CI]: [missingPin] },
+      ),
+    ),
+  );
+  assert.equal(
+    result.output,
+    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
+  );
+});

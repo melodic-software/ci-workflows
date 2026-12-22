@@ -29,7 +29,7 @@ const RESOLVE_REVIEW_THREAD_MUTATION = `
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
 const MAX_CLOSING_ISSUES = 10;
-const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
+const CLOSING_ISSUES_QUERY = `query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){closingIssuesReferences(first:${MAX_CLOSING_ISSUES}){totalCount nodes{number state body authorAssociation author{__typename login} editor{__typename login} lastEditedAt userContentEdits(first:20){totalCount nodes{editor{__typename login}}} repository{nameWithOwner}}}}}}`;
 const NON_CLOSING_MARKDOWN =
   /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
 const CLOSING_REFERENCE =
@@ -161,21 +161,31 @@ async function fetchSameRepoClosingIssues(
         `#${pullNumber} closes ${references.totalCount} issues; spec-verify reads the first ${MAX_CLOSING_ISSUES}`,
       );
     }
-    const nodes = (references?.nodes || []).filter(
+    const sameRepoNodes = (references?.nodes || []).filter(
       (n) =>
         String(n?.repository?.nameWithOwner || "").toLowerCase() === repoFull,
     );
     const named =
-      nodes.length === 0 ? closingKeywordIssues(pullBody, repoFull) : [];
+      sameRepoNodes.length === 0
+        ? closingKeywordIssues(pullBody, repoFull)
+        : [];
     if (named.length > 0) {
       core.warning(
         `The body of #${pullNumber} closes ${named.map((n) => `#${n}`).join(", ")}, but GitHub listed no linked issue in this repository; the token may not be able to read issues, or the number may not be an issue. spec-verify falls back to the pull request body's acceptance criteria`,
       );
     }
-    const trusted = nodes.filter((n) => isTrustedIssueBody(n));
-    if (trusted.length < nodes.length) {
+    const openNodes = sameRepoNodes.filter(
+      (n) => String(n?.state || "").toUpperCase() === "OPEN",
+    );
+    if (openNodes.length < sameRepoNodes.length) {
       core.info(
-        `Ignored ${nodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account`,
+        `Ignored ${sameRepoNodes.length - openNodes.length} closed closing issue(s) for #${pullNumber}`,
+      );
+    }
+    const trusted = openNodes.filter((n) => isTrustedIssueBody(n));
+    if (trusted.length < openNodes.length) {
+      core.info(
+        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account`,
       );
     }
     return {
@@ -896,6 +906,8 @@ export async function publishPrVerdict({
           issueNumber: prNum,
           body,
           existingCommentId: existing?.id ?? null,
+          tolerateNotFound: true,
+          tolerateForbidden: true,
         });
       }
     } catch (err) {

@@ -10,6 +10,11 @@ inputs:
       SHA-256 of the linux x86_64 .tar.gz release asset for `version`. Change
       together with `version`.
     default: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+  save-cache:
+    description: >-
+      When `'false'`, skip saving the downloaded lychee release asset to
+      Actions cache (required in jobs running under `cache-mode: read`).
+    default: 'true'
 
 outputs:
   version:
@@ -30,6 +35,7 @@ runs:
         EVENT_NAME: ${{ github.event_name }}
         GITHUB_REF: ${{ github.ref }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        SAVE_CACHE: ${{ inputs.save-cache }}
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
     - name: Restore lychee release asset

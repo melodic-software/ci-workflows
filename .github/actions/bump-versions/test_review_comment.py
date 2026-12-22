@@ -104,14 +104,20 @@ class ReviewCommentGateTest(unittest.TestCase):
         return bump, [c for c in calls if "--auto" in c]
 
     def test_arms_on_a_clean_review_of_the_current_commit(self) -> None:
-        cases: list[dict[str, Any]] = [{}, {"codeProvenance": "codex-fallback"}]
+        cases: list[dict[str, Any]] = [
+            {},
+            {"codeProvenance": "codex-fallback"},
+            {"codeFindingsCount": 1},
+            {"securityFindingsCount": 1},
+        ]
         bodies = render_comments([(changes, SHA) for changes in cases])
-        for changes, body in zip(cases, bodies, strict=True):
-            with self.subTest(changes):
-                bump, armed = self.arm(body)
-                self.assertEqual(len(armed), 1)
-                self.assertEqual(armed[0][-2:], ["--match-head-commit", SHA])
-                self.assertTrue(bump["autoMerge"])
+        for login in ("github-actions[bot]", "melodic-automation-lanes[bot]"):
+            for changes, body in zip(cases, bodies, strict=True):
+                with self.subTest(login=login, changes=changes):
+                    bump, armed = self.arm(body, login=login)
+                    self.assertEqual(len(armed), 1)
+                    self.assertEqual(armed[0][-2:], ["--match-head-commit", SHA])
+                    self.assertTrue(bump["autoMerge"])
 
     def test_waits_for_anything_else(self) -> None:
         code, security = "claude-review", "claude-security-review"
@@ -124,7 +130,6 @@ class ReviewCommentGateTest(unittest.TestCase):
             "security review failed": ({"securityVerdict": "fail"}, SHA, security),
             "code review skipped": ({"codeVerdict": "skip"}, SHA, code),
             "security review skipped": ({"securityVerdict": "skip"}, SHA, security),
-            "one code finding": ({"codeFindingsCount": 1}, SHA, code),
             "code finding count missing": ({"codeFindingsCount": None}, SHA, code),
             "code finding count empty": ({"codeFindingsCount": ""}, SHA, code),
             "security finding count missing": (
@@ -137,7 +142,6 @@ class ReviewCommentGateTest(unittest.TestCase):
                 SHA,
                 security,
             ),
-            "one security finding": ({"securityFindingsCount": 1}, SHA, security),
             "agents off": (
                 {"codeProvenance": "automation-off-deterministic"},
                 SHA,
@@ -159,25 +163,25 @@ class ReviewCommentGateTest(unittest.TestCase):
                 self.assertFalse(bump["autoMerge"])
                 self.assertEqual(bump["detail"], f"waits for {waiting} on {SHA[:12]}")
 
-    def test_waits_while_any_review_of_the_current_commit_has_findings(self) -> None:
+    def test_waits_while_any_review_of_the_current_commit_is_not_passing(self) -> None:
         cases: list[tuple[dict[str, Any], str]] = [
             ({}, SHA),
-            ({"codeFindingsCount": 1}, SHA),
-            ({"codeFindingsCount": 1}, OLD_SHA),
+            ({"codeVerdict": "fail"}, SHA),
+            ({"codeVerdict": "fail"}, OLD_SHA),
         ]
-        clean, finding, old_finding = render_comments(cases)
-        for bodies in ((clean, finding), (finding, clean)):
+        clean, failing, old_failing = render_comments(cases)
+        for bodies in ((clean, failing), (failing, clean)):
             bump, armed = self.arm(*bodies)
             self.assertEqual(armed, [])
             self.assertEqual(bump["detail"], f"waits for claude-review on {SHA[:12]}")
-        self.assertEqual(len(self.arm(clean, old_finding)[1]), 1)
+        self.assertEqual(len(self.arm(clean, old_failing)[1]), 1)
         lanes = [
             f"<!-- claude-lane-reviewed-head lane={lane} sha={SHA} -->\n"
             f"**{lane}** reviewed `{SHA}`: pass; 0 finding(s), none"
             for lane in github_pr.REVIEW_LANES
         ]
         self.assertEqual(len(self.arm(*lanes)[1]), 1)
-        self.assertEqual(self.arm(finding, *lanes)[1], [])
+        self.assertEqual(self.arm(failing, *lanes)[1], [])
 
     def test_waits_when_another_account_posted_the_comment(self) -> None:
         [body] = render_comments([({}, SHA)])

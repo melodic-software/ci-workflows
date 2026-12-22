@@ -92,6 +92,8 @@ async function runArming({
   pullRequest = {},
   missingPullRequest = false,
   graphqlError,
+  readErrors = [],
+  disarmErrors = [],
   armErrors = [],
 } = {}) {
   const keys = [
@@ -114,55 +116,69 @@ async function runArming({
     HEAD_RETRY_SECONDS: "0",
   });
   let reads = 0;
+  let readAttempts = 0;
+  let disarmAttempts = 0;
   let arms = 0;
   const graphqlCalls = [];
+  const sleepCalls = [];
   const warnings = [];
   const infos = [];
   const failures = [];
   const outputs = {};
+  const handleDisable = () => {
+    const disarmError = disarmErrors[disarmAttempts];
+    disarmAttempts += 1;
+    if (disarmError) throw disarmError;
+    return {
+      disablePullRequestAutoMerge: { pullRequest: { id: nodeId } },
+    };
+  };
+  const handleEnable = () => {
+    const armError = armErrors[arms];
+    arms += 1;
+    if (armError) throw armError;
+    if (graphqlError) throw graphqlError;
+    return {
+      enablePullRequestAutoMerge: {
+        pullRequest: {
+          autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" },
+        },
+      },
+    };
+  };
+  const handleRead = (variables) => {
+    assert.equal(variables.owner, owner);
+    assert.equal(variables.repo, repo);
+    assert.equal(variables.number, prNumber);
+    const readError = readErrors[readAttempts];
+    readAttempts += 1;
+    if (readError) throw readError;
+    if (missingPullRequest) return { repository: { pullRequest: null } };
+    const headRefOid = headRefOids[Math.min(reads, headRefOids.length - 1)];
+    reads += 1;
+    return {
+      repository: {
+        pullRequest: {
+          id: nodeId,
+          headRefOid,
+          autoMergeRequest: pullRequest.autoMergeRequest ?? null,
+          timelineItems: {
+            totalCount: 4,
+            nodes: pullRequest.wasEverArmed
+              ? [{ __typename: "AutoSquashEnabledEvent" }]
+              : [],
+          },
+        },
+      },
+    };
+  };
   try {
     const github = {
       graphql: async (query, variables) => {
         graphqlCalls.push({ query, variables });
-        if (/disablePullRequestAutoMerge/u.test(query)) {
-          return {
-            disablePullRequestAutoMerge: { pullRequest: { id: nodeId } },
-          };
-        }
-        if (/enablePullRequestAutoMerge/u.test(query)) {
-          const armError = armErrors[arms];
-          arms += 1;
-          if (armError) throw armError;
-          if (graphqlError) throw graphqlError;
-          return {
-            enablePullRequestAutoMerge: {
-              pullRequest: {
-                autoMergeRequest: { enabledAt: "2026-07-22T00:00:00Z" },
-              },
-            },
-          };
-        }
-        assert.equal(variables.owner, owner);
-        assert.equal(variables.repo, repo);
-        assert.equal(variables.number, prNumber);
-        if (missingPullRequest) return { repository: { pullRequest: null } };
-        const headRefOid = headRefOids[Math.min(reads, headRefOids.length - 1)];
-        reads += 1;
-        return {
-          repository: {
-            pullRequest: {
-              id: nodeId,
-              headRefOid,
-              autoMergeRequest: pullRequest.autoMergeRequest ?? null,
-              timelineItems: {
-                totalCount: 4,
-                nodes: pullRequest.wasEverArmed
-                  ? [{ __typename: "AutoSquashEnabledEvent" }]
-                  : [],
-              },
-            },
-          },
-        };
+        if (/disablePullRequestAutoMerge/u.test(query)) return handleDisable();
+        if (/enablePullRequestAutoMerge/u.test(query)) return handleEnable();
+        return handleRead(variables);
       },
     };
     const core = {
@@ -173,8 +189,15 @@ async function runArming({
         outputs[name] = value;
       },
     };
-    await enableSyncAutomerge({ github, core, env: process.env });
-    return { graphqlCalls, warnings, infos, failures, outputs };
+    await enableSyncAutomerge({
+      github,
+      core,
+      env: process.env,
+      sleep: async (ms) => {
+        sleepCalls.push(ms);
+      },
+    });
+    return { graphqlCalls, sleepCalls, warnings, infos, failures, outputs };
   } finally {
     for (const key of keys) {
       if (originalValues[key] === undefined) delete process.env[key];
@@ -443,4 +466,49 @@ test("an unrelated mutation failure is also swallowed rather than failing the ru
   });
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not arm auto-merge/u);
+});
+
+const httpError = (status, message = `HTTP ${status} internal failure`) =>
+  Object.assign(new Error(message), { status, response: { status } });
+
+test("transient GraphQL HTTP 500 on read, disarm, and arm is retried with bounded backoff without leaking error text", async () => {
+  const { graphqlCalls, sleepCalls, infos, warnings, failures, outputs } =
+    await runArming({
+      operation: "updated",
+      headSha: newHead,
+      pullRequest: armed,
+      readErrors: [httpError(500, "secret-target-payload-read")],
+      disarmErrors: [httpError(502, "secret-target-payload-disarm")],
+      armErrors: [
+        httpError(500, "secret-target-payload-arm-1"),
+        httpError(503, "secret-target-payload-arm-2"),
+      ],
+    });
+  assert.equal(failures.length, 0);
+  assert.equal(warnings.length, 0);
+  assert.equal(outputs.armed, "true");
+  assert.equal(disarmCalls(graphqlCalls).length, 2);
+  assert.equal(mutationCalls(graphqlCalls).length, 3);
+  assert.deepEqual(sleepCalls, [2000, 2000, 2000, 4000]);
+  assert.doesNotMatch(infos.join("\n"), /secret-target-payload/u);
+});
+
+test("transient GraphQL HTTP 500 stops after 3 attempts and fails closed on read", async () => {
+  const { graphqlCalls, sleepCalls, failures, outputs } = await runArming({
+    readErrors: [httpError(500), httpError(500), httpError(500)],
+  });
+  assert.equal(graphqlCalls.length, 3);
+  assert.deepEqual(sleepCalls, [2000, 4000]);
+  assert.equal(failures.length, 1);
+  assert.equal(outputs.armed, "false");
+  assert.match(failures[0], /HTTP 500/u);
+});
+
+test("non-transient HTTP 422 on arm is not retried", async () => {
+  const { graphqlCalls, sleepCalls, warnings } = await runArming({
+    armErrors: [httpError(422, "Unprocessable Entity")],
+  });
+  assert.equal(mutationCalls(graphqlCalls).length, 1);
+  assert.deepEqual(sleepCalls, []);
+  assert.equal(warnings.length, 1);
 });

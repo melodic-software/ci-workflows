@@ -13,6 +13,7 @@ import {
   type MutantCandidate,
   type MutantExecutionStatus,
   type MutantOutcomeRecord,
+  redactSensitiveTokens,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
@@ -47,11 +48,52 @@ function isGitDiffQuiet(workspaceDir: string, filePath?: string): boolean {
   return true;
 }
 
+interface ShellCommandResult {
+  readonly status: number | null;
+  readonly timedOut: boolean;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly errorMessage: string;
+}
+
+const MAX_SETUP_DIAGNOSTIC_CHARS = 2000;
+
+function trimDiagnosticOutput(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length <= MAX_SETUP_DIAGNOSTIC_CHARS) {
+    return trimmed;
+  }
+  return `...[truncated]...\n${trimmed.slice(-MAX_SETUP_DIAGNOSTIC_CHARS)}`;
+}
+
+function formatSetupCommandFailure(
+  partitionId: string,
+  result: ShellCommandResult,
+): string {
+  const detailParts: string[] = [];
+  if (result.timedOut) {
+    detailParts.push("timedOut=true");
+  }
+  if (result.errorMessage !== "") {
+    detailParts.push(`error=${redactSensitiveTokens(result.errorMessage)}`);
+  }
+  const stderr = trimDiagnosticOutput(result.stderr);
+  if (stderr !== "") {
+    detailParts.push(`stderr:\n${redactSensitiveTokens(stderr)}`);
+  }
+  const stdout = trimDiagnosticOutput(result.stdout);
+  if (stdout !== "") {
+    detailParts.push(`stdout:\n${redactSensitiveTokens(stdout)}`);
+  }
+  const suffix = detailParts.length > 0 ? `\n${detailParts.join("\n")}` : "";
+  return `Partition "${partitionId}" setupCommand failed with status ${String(result.status)}${suffix}`;
+}
+
 function runShellCommand(
   command: string,
   cwd: string,
   timeoutMs: number,
-): { readonly status: number | null; readonly timedOut: boolean } {
+): ShellCommandResult {
   const { NODE_TEST_CONTEXT: _omitNodeTestContext, ...childEnv } = process.env;
   const res = spawnSync("sh", ["-c", command], {
     cwd,
@@ -66,6 +108,9 @@ function runShellCommand(
       res.error !== undefined &&
       "code" in res.error &&
       res.error.code === "ETIMEDOUT",
+    stdout: typeof res.stdout === "string" ? res.stdout : "",
+    stderr: typeof res.stderr === "string" ? res.stderr : "",
+    errorMessage: res.error instanceof Error ? res.error.message : "",
   };
 }
 
@@ -187,9 +232,12 @@ function handleExecuteMutationPartition(
       timeoutMs,
     );
     if (setupRes.status !== 0 || setupRes.timedOut) {
-      throw new Error(
-        `Partition "${spec.partitionId}" setupCommand failed with status ${String(setupRes.status)}`,
+      const failureMessage = formatSetupCommandFailure(
+        spec.partitionId,
+        setupRes,
       );
+      process.stderr.write(`${failureMessage}\n`);
+      throw new Error(failureMessage);
     }
   }
   const nowFn = ctx.now ?? (() => Date.now());

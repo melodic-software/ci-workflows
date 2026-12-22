@@ -132,6 +132,71 @@ test("upsertStickyComment ignores untrusted markers, updates latest trusted comm
   });
   assert.deepEqual(resFallback, { id: 42, action: "created" });
   assert.deepEqual(fallbackCalls, ["update-404", "create"]);
+
+  const forbiddenCalls: string[] = [];
+  const resForbiddenFallback = await upsertStickyComment({
+    github: {
+      paginate: async () => [
+        {
+          id: 11,
+          user: { login: "github-actions[bot]", type: "Bot" },
+          body: "<!-- marker --> authored by old bot",
+        },
+      ],
+      rest: {
+        issues: {
+          listComments: async () => ({ data: [] }),
+          updateComment: async () => {
+            forbiddenCalls.push("update-403");
+            const err = new Error(
+              "Resource not accessible by integration",
+            ) as Error & { status?: number };
+            err.status = 403;
+            throw err;
+          },
+          createComment: async () => {
+            forbiddenCalls.push("create");
+            return { data: { id: 55 } };
+          },
+        },
+      },
+    },
+    repo: { owner: "melodic-software", repo: "ci-workflows" },
+    issueNumber: 10,
+    body: "<!-- marker --> fresh from new bot",
+    markers: ["<!-- marker -->"],
+  });
+  assert.deepEqual(resForbiddenFallback, { id: 55, action: "created" });
+  assert.deepEqual(forbiddenCalls, ["update-403", "create"]);
+
+  await assert.rejects(
+    () =>
+      upsertIssueComment({
+        github: {
+          rest: {
+            issues: {
+              listComments: async () => ({ data: [] }),
+              updateComment: async () => {
+                const err = new Error("Forbidden") as Error & {
+                  status?: number;
+                };
+                err.status = 403;
+                throw err;
+              },
+              createComment: async () => {
+                throw new Error("should not create when opt-out");
+              },
+            },
+          },
+        },
+        repo: { owner: "melodic-software", repo: "ci-workflows" },
+        issueNumber: 10,
+        body: "fresh",
+        existingCommentId: 11,
+        tolerateForbidden: false,
+      }),
+    /Forbidden/u,
+  );
 });
 
 test("ensureOpenPullRequest reuses existing open PR or creates a new one", async () => {

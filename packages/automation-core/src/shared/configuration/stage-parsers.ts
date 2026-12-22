@@ -157,6 +157,24 @@ export function parseSingleExecutionStage(
       });
     }
   }
+  const escalationEffortRaw = readOptionalString(
+    rawStage,
+    "escalationEffort",
+    path,
+    rejections,
+  );
+  let escalationEffort = base.escalationEffort;
+  if (escalationEffortRaw !== undefined) {
+    if (EFFORT_ESCALATION.includes(escalationEffortRaw as EffortLevel)) {
+      escalationEffort = escalationEffortRaw as EffortLevel;
+    } else {
+      rejections.push({
+        path: `${path}.escalationEffort`,
+        message: "Invalid escalationEffort",
+        code: "invalid-enum",
+      });
+    }
+  }
   const provider =
     readOptionalString(rawStage, "provider", path, rejections) ?? base.provider;
   const command =
@@ -249,8 +267,10 @@ export function parseSingleExecutionStage(
     ...(command === undefined ? {} : { command }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
+    ...(escalationEffort === undefined ? {} : { escalationEffort }),
     ...(maxTurns === undefined ? {} : { maxTurns }),
     ...(prompt === undefined ? {} : { prompt }),
+    ...(base.schema === undefined ? {} : { schema: base.schema }),
     ...(mode === undefined ? {} : { mode }),
     ...(escalateOn === undefined ? {} : { escalateOn }),
     ...(skipPaths === undefined ? {} : { skipPaths }),

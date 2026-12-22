@@ -100,16 +100,67 @@ test("pr-require-checks.yml drops redundant push on main and keeps pull_request,
 
 test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
   const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
-  const expectedRead = new Set([
-    "_pr-test-contracts.yml#test-contracts",
-    "pr-run-checks-go.yml#govulncheck",
-    "run-checks.yml#run-repo-code-checks",
-  ]);
+  const expectedRead = new Set(["run-checks.yml#run-repo-code-checks"]);
   const expectedWrite = new Set([
+    "_pr-test-contracts.yml#test-contracts",
+    "check-links-online.yml#check-links",
+    "pr-audit-workflows.yml#zizmor",
     "pr-run-checks-go.yml#check-linux",
     "pr-run-checks-go.yml#check-windows",
+    "pr-run-checks-go.yml#govulncheck",
     "run-checks.yml#run-checks",
   ]);
+  const flatten = (steps) =>
+    (Array.isArray(steps) ? steps : []).flatMap((step) =>
+      Array.isArray(step?.parallel) ? flatten(step.parallel) : [step],
+    );
+  const directStepCacheOps = (step, saveEnabled) => {
+    const uses = String(step?.uses ?? "");
+    if (uses.startsWith("actions/cache/restore@")) return ["restore"];
+    if (uses.startsWith("actions/cache/save@")) {
+      return saveEnabled ? ["save"] : [];
+    }
+    if (uses.startsWith("actions/cache@")) return ["restore", "save"];
+    if (
+      uses.startsWith("actions/setup-go@") &&
+      String(step.with?.cache ?? "true") !== "false"
+    ) {
+      return ["restore", "save"];
+    }
+    return [];
+  };
+  const childSavesAllowed = (step, saveEnabled) =>
+    saveEnabled &&
+    String(step.with?.["save-cache"] ?? "true") !== "false" &&
+    !(
+      step.uses === "$/.github/actions/setup-check-tool-cache" &&
+      String(step.with?.mode ?? "restore") === "restore"
+    );
+  const collectLocalActionOps = (step, saveEnabled, seen) => {
+    const uses = String(step?.uses ?? "");
+    if (!uses.startsWith("$/.github/actions/")) return [];
+    const actionPath = path.join(repositoryRoot, uses.slice(2), "action.yml");
+    const childSaveEnabled = childSavesAllowed(step, saveEnabled);
+    const key = `${actionPath}:${String(childSaveEnabled)}`;
+    if (seen.has(key) || !fs.existsSync(actionPath)) return [];
+    const nextSeen = new Set(seen);
+    nextSeen.add(key);
+    const action = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+    return action.runs?.using === "composite"
+      ? collectCacheOps(action.runs.steps, {
+          saveEnabled: childSaveEnabled,
+          seen: nextSeen,
+        })
+      : [];
+  };
+  const collectCacheOps = (
+    steps,
+    { saveEnabled = true, seen = new Set() } = {},
+  ) =>
+    flatten(steps).flatMap((step) => [
+      ...directStepCacheOps(step, saveEnabled),
+      ...collectLocalActionOps(step, saveEnabled, seen),
+    ]);
   for (const file of fs
     .readdirSync(workflowsDir)
     .filter((entry) => entry.endsWith(".yml"))
@@ -120,6 +171,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (job.uses) continue;
       const key = `${file}#${jobId}`;
+      const ops = new Set(collectCacheOps(job.steps));
       if (expectedWrite.has(key)) {
         assert.equal(
           job["cache-mode"],
@@ -132,11 +184,21 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
           "read",
           `${key} must set cache-mode: read`,
         );
+        assert.equal(
+          ops.has("save"),
+          false,
+          `${key} sets cache-mode: read so it must not invoke cache saves`,
+        );
       } else {
         assert.equal(
           job["cache-mode"],
           "none",
           `${key} must set cache-mode: none`,
+        );
+        assert.equal(
+          ops.size,
+          0,
+          `${key} sets cache-mode: none so it must not invoke cache ops (${[...ops].join(",")})`,
         );
       }
     }

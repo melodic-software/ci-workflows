@@ -11,19 +11,19 @@ import {
   DEFAULT_STAGE_INCREMENTAL_CONFIG,
   normalizeCapabilityTier,
   normalizeStageKey,
+  requireCatalogModel,
   resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveTierForAdapter,
+  type StageExecutionConfig,
 } from "#automation-core/config";
 import { renderStageStepSummary } from "#automation-core/presentation";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
-  BALANCED_CLAUDE_MODEL,
   DEFAULT_STAGE_ROUTING,
   loadWorkspaceConfig,
   readOptionalPayload,
   resolvePromptOrSchemaFile,
-  type StageDefaultSpec,
 } from "./shared.ts";
 
 const EFFORT_RANK: Readonly<Record<string, number>> = Object.freeze({
@@ -83,9 +83,9 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const stageExec = canonicalStage
     ? config.execution.stages[canonicalStage]
     : undefined;
-  const fallbackDefaults: StageDefaultSpec = {
-    tier: "balanced",
-    model: BALANCED_CLAUDE_MODEL,
+  const fallbackDefaults: StageExecutionConfig = {
+    enabled: true,
+    profile: { capabilityTier: "balanced" },
     effort: "medium",
     maxTurns: 25,
     prompt: "",
@@ -95,6 +95,14 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     canonicalStage && Object.hasOwn(DEFAULT_STAGE_ROUTING, canonicalStage)
       ? (DEFAULT_STAGE_ROUTING[canonicalStage] ?? fallbackDefaults)
       : fallbackDefaults;
+  const defaultTier = defaults.profile?.capabilityTier ?? "balanced";
+  const defaultModel = requireCatalogModel({
+    tier: defaultTier,
+    harness: "claude-code",
+  }).id;
+  const defaultEffort = defaults.effort ?? "medium";
+  const defaultMaxTurns = defaults.maxTurns ?? 25;
+  const defaultPrompt = defaults.prompt ?? "";
 
   const configured =
     stageExec?.enabled ?? stagePolicy?.enabled ?? canonicalStage === "";
@@ -126,8 +134,8 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
         : (stageExec?.harness ?? config.execution.defaultHarness);
   const requestedTier =
     normalizeCapabilityTier(stageExec?.profile?.capabilityTier ?? "") ??
-    defaults.tier;
-  const effectiveTier = resolveTierForAdapter(requestedTier, defaults.tier);
+    defaultTier;
+  const effectiveTier = resolveTierForAdapter(requestedTier, defaultTier);
   const preserveStageModel =
     !overrideProvider && !overrideHarness && stageExec?.model !== undefined;
   const catalogEntry = resolveCatalogModel({
@@ -139,20 +147,22 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const model =
     (preserveStageModel ? stageExec.model : undefined) ??
     catalogEntry?.id ??
-    defaults.model;
+    defaultModel;
   const escalateOn = stageExec?.escalateOn ?? defaults.escalateOn ?? [];
+  const configuredEscalationEffort =
+    stageExec?.escalationEffort ?? defaults.escalationEffort;
   const escalationEffort =
-    (catalogEntry?.supportsEffort ?? true) && defaults.escalationEffort
-      ? defaults.escalationEffort
+    (catalogEntry?.supportsEffort ?? true) && configuredEscalationEffort
+      ? configuredEscalationEffort
       : "";
   const effort = resolveEffectiveEffort(
-    stageExec?.effort ?? defaults.effort,
+    stageExec?.effort ?? defaultEffort,
     escalationEffort,
     escalateOn,
     payload,
   );
-  const maxTurns = stageExec?.maxTurns ?? defaults.maxTurns;
-  const prompt = stageExec?.prompt ?? defaults.prompt;
+  const maxTurns = stageExec?.maxTurns ?? defaultMaxTurns;
+  const prompt = stageExec?.prompt ?? defaultPrompt;
   const simplifyTrigger = config.simplification.trigger;
   const prePushSimplify =
     stageExec?.prePushSimplify ??

@@ -75,6 +75,61 @@ class ReviewVerdictReadingTest(unittest.TestCase):
             github_pr._pipeline_verdict_lane_clean("claude-review", sha, mismatched)
         )
 
+    def test_accepts_non_blocking_warning_or_info_findings_on_pass(self) -> None:
+        sha = "abc1234"
+        warning_body = (
+            "<!-- automation-review-pull-request -->\n"
+            f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
+            "code=pass code_findings=1 code_provenance=none "
+            "security=pass security_findings=0 security_provenance=none -->\n"
+            "### Review PR - pass\n"
+            "- [info] .chezmoidata/uv-tools.yaml:17 minor advisory note\n"
+        )
+        self.assertTrue(
+            github_pr._pipeline_verdict_lane_clean("claude-review", sha, warning_body)
+        )
+        self.assertTrue(
+            github_pr._pipeline_verdict_lane_clean(
+                "claude-security-review", sha, warning_body
+            )
+        )
+
+    def test_rejects_blocking_error_or_critical_finding_even_when_outcome_pass(
+        self,
+    ) -> None:
+        sha = "abc1234"
+        for severity in ("error", "critical"):
+            with self.subTest(severity=severity):
+                blocking_body = (
+                    "<!-- automation-review-pull-request -->\n"
+                    f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
+                    "code=pass code_findings=1 code_provenance=none "
+                    "security=pass security_findings=0 security_provenance=none -->\n"
+                    f"- [{severity}] app.py:12 must fix\n"
+                )
+                self.assertFalse(
+                    github_pr._pipeline_verdict_lane_clean(
+                        "claude-review", sha, blocking_body
+                    )
+                )
+
+    def test_rejects_unknown_or_missing_findings_count(self) -> None:
+        sha = "abc1234"
+        unknown_body = (
+            "<!-- automation-review-pull-request -->\n"
+            f"<!-- automation-review-pull-request:v1 sha={sha} outcome=pass "
+            "code=pass code_findings=unknown code_provenance=codex-fallback "
+            "security=pass security_findings=0 security_provenance=none -->\n"
+        )
+        self.assertFalse(
+            github_pr._pipeline_verdict_lane_clean("claude-review", sha, unknown_body)
+        )
+        self.assertTrue(
+            github_pr._pipeline_verdict_lane_clean(
+                "claude-security-review", sha, unknown_body
+            )
+        )
+
 
 class TrustTierFastTrackTest(unittest.TestCase):
     def test_validate_trust_tiers_accepts_four_tiers_and_rejects_invalid(self) -> None:

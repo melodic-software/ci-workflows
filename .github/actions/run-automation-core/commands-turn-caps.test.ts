@@ -4,8 +4,12 @@ import os from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 
+import { DEFAULT_STAGE_ROUTING as CORE_STAGE_ROUTING } from "#automation-core/config";
 import { executeCommandAsync } from "./cli.ts";
-import { loadWorkspaceConfig } from "./commands/shared.ts";
+import {
+  loadWorkspaceConfig,
+  DEFAULT_STAGE_ROUTING as SHARED_STAGE_ROUTING,
+} from "./commands/shared.ts";
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -254,6 +258,71 @@ test("resolve-config sizes default pull-request-unblocking cap at 60 while keepi
     assert.equal(await resolveCap("work-implementation", false), "50");
     assert.equal(await resolveCap("code-review", false), "20");
     assert.equal(await resolveCap("security-review", false), "25");
+    assert.equal(await resolveCap("spec-verify", false), "20");
+    assert.equal(await resolveCap("telemetry-analysis", false), "10");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation and pull-request-unblocking on deterministic-failure", async (t) => {
+  clearProviderEnv(t);
+  assert.equal(
+    SHARED_STAGE_ROUTING,
+    CORE_STAGE_ROUTING,
+    "commands/shared.ts must re-export the canonical DEFAULT_STAGE_ROUTING table",
+  );
+  const tmp = makeTempDir("automation-routing-ssot-");
+  try {
+    writeStages(tmp, {});
+    for (const [stage, baseEffort] of [
+      ["work-implementation", "high"],
+      ["pull-request-unblocking", "medium"],
+    ] as const) {
+      const normal = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: tmp,
+        stage,
+      });
+      assert.equal(normal.outputs.effort, baseEffort, stage);
+      assert.equal(normal.outputs["escalation-effort"], "xhigh", stage);
+      assert.deepEqual(
+        JSON.parse(normal.outputs["escalate-on"] ?? "[]"),
+        ["deterministic-failure"],
+        stage,
+      );
+
+      const escalated = await executeCommandAsync({
+        command: "resolve-config",
+        workspaceDir: tmp,
+        stage,
+        payload: { failureReason: "deterministic-failure" },
+      });
+      assert.equal(escalated.outputs.effort, "xhigh", `${stage} escalated`);
+    }
+
+    const telemetry = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: tmp,
+      stage: "telemetry-analysis",
+    });
+    assert.equal(telemetry.outputs["stage-enabled"], "true");
+    assert.equal(telemetry.outputs.effort, "low");
+    assert.equal(telemetry.outputs["max-turns"], "10");
+    assert.equal(telemetry.outputs.prompt, "");
+
+    const spec = await executeCommandAsync({
+      command: "resolve-config",
+      workspaceDir: tmp,
+      stage: "spec-verify",
+    });
+    assert.equal(spec.outputs["stage-mode"], "enforcing");
+    assert.equal(spec.outputs.effort, "medium");
+    assert.equal(spec.outputs["max-turns"], "20");
+    assert.equal(
+      spec.outputs.prompt,
+      "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
+    );
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

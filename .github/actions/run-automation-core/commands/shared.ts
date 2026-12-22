@@ -7,16 +7,17 @@ import path from "node:path";
 
 import {
   applyVerifierRoutingPolicy,
-  type CapabilityTier,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
-  type EffortLevel,
+  DEFAULT_STAGE_ROUTING,
   loadConfig,
   type ResolvedAutomationConfig,
   requireCatalogModel,
 } from "#automation-core/config";
 import { writeGithubOutputs } from "#automation-core/runtime";
 import type { CommandExecutionContext } from "./batch.ts";
+
+export { DEFAULT_STAGE_ROUTING };
 
 export const BUNDLED_ROOT = path.resolve(
   import.meta.dirname,
@@ -31,18 +32,6 @@ export const CONFIG_PROBE_CANDIDATES = Object.freeze([
   ".github/automation.json",
 ]);
 
-export interface StageDefaultSpec {
-  readonly tier: CapabilityTier;
-  readonly model: string;
-  readonly effort: EffortLevel;
-  readonly escalationEffort?: EffortLevel | undefined;
-  readonly escalateOn?: readonly string[] | undefined;
-  readonly maxTurns: number;
-  readonly prompt: string;
-  readonly schema: string;
-  readonly inlineRefine?: boolean | undefined;
-}
-
 export const BALANCED_CLAUDE_MODEL = requireCatalogModel({
   tier: "balanced",
   harness: "claude-code",
@@ -51,133 +40,6 @@ export const FRONTIER_CLAUDE_MODEL = requireCatalogModel({
   tier: "frontier",
   harness: "claude-code",
 }).id;
-
-export const DEFAULT_STAGE_ROUTING: Readonly<Record<string, StageDefaultSpec>> =
-  Object.freeze({
-    "work-triage": Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "medium",
-      maxTurns: 20,
-      prompt:
-        "packages/automation-core/src/capabilities/work-triage/work-triage.md",
-      schema:
-        "packages/automation-core/src/capabilities/work-triage/work-triage.schema.json",
-    }),
-    exploration: Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "medium",
-      maxTurns: 25,
-      prompt:
-        "packages/automation-core/src/capabilities/exploration/explore.md",
-      schema:
-        "packages/automation-core/src/capabilities/exploration/explore.schema.json",
-    }),
-    research: Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "high",
-      maxTurns: 25,
-      prompt: "packages/automation-core/src/capabilities/research/research.md",
-      schema:
-        "packages/automation-core/src/capabilities/research/research.schema.json",
-    }),
-    "work-implementation": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      escalationEffort: "xhigh",
-      escalateOn: Object.freeze(["deterministic-failure"]),
-      maxTurns: 60,
-      prompt:
-        "packages/automation-core/src/capabilities/work-implementation/implement.md",
-      schema:
-        "packages/automation-core/src/capabilities/work-implementation/implement.schema.json",
-      inlineRefine: true,
-    }),
-    "code-review": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      maxTurns: 25,
-      prompt:
-        "packages/automation-core/src/capabilities/pull-request-review/code-review.md",
-      schema:
-        "packages/automation-core/src/capabilities/pull-request-review/code-review.schema.json",
-    }),
-    "security-review": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      maxTurns: 25,
-      prompt:
-        "packages/automation-core/src/capabilities/pull-request-review/security-review.md",
-      schema:
-        "packages/automation-core/src/capabilities/pull-request-review/security-review.schema.json",
-    }),
-    "spec-verify": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      maxTurns: 30,
-      prompt:
-        "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
-      schema:
-        "packages/automation-core/src/capabilities/pull-request-review/spec-verify.schema.json",
-    }),
-    "pull-request-unblocking": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      escalationEffort: "xhigh",
-      escalateOn: Object.freeze(["deterministic-failure"]),
-      maxTurns: 60,
-      prompt:
-        "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.md",
-      schema:
-        "packages/automation-core/src/capabilities/pull-request-unblocking/unblock-fix.schema.json",
-    }),
-    "code-simplification": Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "medium",
-      maxTurns: 40,
-      prompt:
-        "packages/automation-core/src/capabilities/code-simplification/simplify.md",
-      schema:
-        "packages/automation-core/src/capabilities/code-simplification/simplify.schema.json",
-    }),
-    "architecture-scanning": Object.freeze({
-      tier: "frontier",
-      model: FRONTIER_CLAUDE_MODEL,
-      effort: "high",
-      maxTurns: 30,
-      prompt:
-        "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.md",
-      schema:
-        "packages/automation-core/src/capabilities/architecture-scanning/architecture-scan.schema.json",
-    }),
-    "mutation-testing": Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "medium",
-      maxTurns: 20,
-      prompt:
-        "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
-      schema:
-        "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
-    }),
-    "code-tidying": Object.freeze({
-      tier: "balanced",
-      model: BALANCED_CLAUDE_MODEL,
-      effort: "low",
-      maxTurns: 30,
-      prompt: "packages/automation-core/src/capabilities/code-tidying/tidy.md",
-      schema:
-        "packages/automation-core/src/capabilities/code-tidying/tidy.schema.json",
-    }),
-  });
 
 export function writeOutputs(
   outputs: Readonly<Record<string, string>>,
@@ -286,7 +148,7 @@ export function loadWorkspaceConfig(
   }
   const raw = readFileSync(resolvedPath, "utf8");
   const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });
-  if (options.promoteStaleVerifiers !== true) {
+  if (!options.promoteStaleVerifiers) {
     return {
       config: baseConfig,
       source: chosenSource,

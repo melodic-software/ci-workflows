@@ -259,10 +259,12 @@ function verify({
 
 function assertRejected(result, problem) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
-  assert.ok(
-    result.stderr.split("\n").includes(`::error::  - ${LOCK}: ${problem}`),
-    result.stderr,
-  );
+  const errorLines = result.stderr
+    .split("\n")
+    .filter((line) => line.startsWith("::error::"));
+  assert.equal(errorLines.length, 1, result.stderr);
+  const decoded = errorLines[0].slice("::error::".length).split("%0A");
+  assert.ok(decoded.includes(`  - ${LOCK}: ${problem}`), result.stderr);
 }
 
 const SETUP_B = `actions/setup-python@${"b".repeat(40)}`;
