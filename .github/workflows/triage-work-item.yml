@@ -236,7 +236,7 @@ jobs:
       control-runner: ${{ inputs.control-runner }}
       stage: work-triage
       role: ${{ needs.resolve-config.outputs.role }}
-      stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-config.outputs.provider || 'claude' }}
+      stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-config.outputs.provider }}
       options-json: ${{ format('{{"ctx":{0},"json-schema-file":"packages/automation-core/src/capabilities/work-triage/work-triage.schema.json","checkout-ref":{1}}}', toJSON(needs.resolve-config.outputs), toJSON(github.sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
@@ -334,7 +334,7 @@ jobs:
           write-summary: 'false'
 
       - name: Post or update sticky triage comment
-        if: ${{ steps.mint.outputs.skip-status == '' && steps.apply.outputs.should-comment == 'true' }}
+        if: ${{ steps.apply.outputs.should-comment == 'true' }}
         uses: $/.github/actions/run-automation-script
         env:
           ISSUE_NUMBER: ${{ needs.resolve-config.outputs.issue-number }}
@@ -355,7 +355,7 @@ jobs:
           write-summary: 'false'
 
       - name: Upload triage investigation handoff artifact
-        if: ${{ steps.apply.outputs.investigation-chain-allowed == 'true' && steps.handoff.outputs.handoff-artifact-name != '' }}
+        if: ${{ steps.handoff.outputs.handoff-artifact-name != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.handoff.outputs.handoff-artifact-name }}

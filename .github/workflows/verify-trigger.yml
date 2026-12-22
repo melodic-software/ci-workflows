@@ -76,7 +76,7 @@ jobs:
         with:
           standards-path: ${{ steps.standards.outputs.path }}
           lanes-app-id: ${{ vars.AUTOMATION_LANES_APP_SENDER_ID }}
-          allow-schedule: ${{ inputs.allow-schedule && 'true' || 'false' }}
+          allow-schedule: ${{ inputs.allow-schedule }}
           options-json: ${{ inputs.options-json }}
 
       - name: Evaluate automation switches
