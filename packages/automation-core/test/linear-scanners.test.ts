@@ -4,19 +4,17 @@ import test from "node:test";
 import { tokenizeSourceForClones } from "../src/capabilities/code-tidying/clone-tokenizer.ts";
 import { splitUnifiedDiffByFile } from "../src/capabilities/diff-partitioning/diff-parser.ts";
 import { parseCodexReviewStateFromBody } from "../src/capabilities/pull-request-review/codex-comment-parser.ts";
-import { evaluateFunctionParams } from "../src/capabilities/repository-checks/param-scanner.ts";
-import { parseVultureTextFindings } from "../src/capabilities/repository-checks/static-analysis-parsers.ts";
-import {
-  parseTombiGithubFindings,
-  parseTyConciseFindings,
-  parseYamllintParsableFindings,
-} from "../src/capabilities/repository-checks/static-analysis-parsers-extra.ts";
 import {
   evaluateEnvScripts,
+  evaluateFunctionParams,
   evaluateIfFormatPacking,
+  evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
-} from "../src/capabilities/repository-checks/workflow-ast-scanner.ts";
-import { evaluateWorkflowComments } from "../src/capabilities/repository-checks/workflow-comment-scanner.ts";
+  parseTombiGithubFindings,
+  parseTyConciseFindings,
+  parseVultureTextFindings,
+  parseYamllintParsableFindings,
+} from "../src/capabilities/repository-checks/index.ts";
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
 import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
 import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";

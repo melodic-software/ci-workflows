@@ -1,14 +1,12 @@
 # `repository-checks` Capability
 
-Pure-TypeScript repository quality, static-analysis parsing, and policy-ratchet evaluation with zero filesystem, network, or process I/O.
+Typed TypeScript facade over the synced `melodic-software/standards` policy-ratchets engine plus static-analysis output parsers and parallel check outcome aggregation.
 
 ## Modules
 
-- `bidi-unicode.ts` & `bidi-unicode-tables.ts`: 1:1 parity with `standards/components/bidi-unicode/check-bidi-unicode.mjs` covering all 10 hidden/BiDi codepoint rules (`U+0000`, `U+061C`, `U+200B..200F`, `U+202A..202E`, `U+2060..2064`, `U+2066..2069`, `U+FE00..FE0F`, `U+FEFF`, `U+E0000..E007F`, `U+E0100..E01EF`), `BINARY_EXTENSIONS`, `TEXT_EXTENSIONS`, `TEXT_BASENAMES`, UTF-16 LE/BE decoding, binary skip logic, and fatal UTF-8 validation.
-- `cant-fail-scanner.ts`, `cant-fail-patterns.ts`, `cant-fail-python.ts`, `cant-fail-csharp.ts`, `cant-fail-csharp-mask.ts`, `cant-fail-csharp-scope.ts`, `cant-fail-configs.ts`: Cross-language test audit across JS/TS, Python, C#, Go, Bash, PowerShell, and runner configs (`zero-assertion`, `recomputed-expectation`, `conditional-assertion`, `inert-assertion`, `mock-only-oracle`, `flaky-passes-suite`, `only-not-forbidden`).
-- `quality-ratchets.ts`: Inline `github-script` line limits, deep parent traversal checks (`3+` levels), and diff-scoped surviving-mutant advisory reporting (`evaluateDiffMutationReport`) with no percentage threshold gate.
-- `ratchet-scanners.ts`, `policy-ratchets.ts`, `policy-ratchet-settings.ts` & `ratchets.ts`: Monotonic policy-ratchet facade (`evaluatePolicyRatchets`, `resolvePolicyRatchetSettings`) across `AGENTS.md` / spoke / prompt context budgets, inline `run:` lines, parameter ceilings, deep traversals, BiDi/UTF-8, and can't-fail tests.
-- `static-analysis-parsers.ts` & `static-analysis.ts`: Normalized JSON/text parsers and shrinking-ratchet evaluation for `osv-scanner`, `biome`, `ruff`, `knip`, `vulture`, `ast-grep`, and `golangci`.
+- `standards/`: Read-only sync-managed mirror of `melodic-software/standards` (`components/policy-ratchets/` and `components/bidi-unicode/`). Single source of truth for policy-ratchet defaults (`policy.json`), BiDi/UTF-8 scanning, cross-language can't-fail test audits, context budgets, parameter ceilings, deep parent traversal checks, workflow structural ratchets, and diff-scoped surviving-mutant reporting. Never edit directly; update via `melodic-software/standards` sync.
+- `policy-ratchets.ts`, `policy-ratchet-types.ts`, & `standards-policy-ratchets.d.ts`: Thin typed TypeScript adapter delegating to `standards/components/policy-ratchets/lib/{evaluator,code-scanners,workflow-scanners}.mjs` and rendering `StageReport` / step-summary markdown (`evaluatePolicyRatchets`, `summarizePolicyRatchets`, `resolvePolicyRatchetSettings`).
+- `static-analysis.ts`, `static-analysis-parsers.ts`, & `static-analysis-parsers-extra.ts`: Normalized JSON/text parsers and shrinking-ratchet evaluation for `osv-scanner`, `biome`, `ruff`, `knip`, `vulture`, `ast-grep`, `golangci`, `ty`, `hadolint`, `yamllint`, and `tombi`.
 - `checks-summary.ts`: Parallel check step aggregation for `run-checks` (`DEFAULT_PARALLEL_CHECK_IDS`, `evaluateChecksOutcome`).
 
 ## Contracts
