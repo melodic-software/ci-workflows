@@ -13,7 +13,7 @@ const JOB_URL_RE = /\/job\/(\d+)(?:[/?#]|$)/u;
 const RED_MAIN_REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const BREAK_GLASS_LABELS = new Set(["break-glass", "auto-revert"]);
 const REVIEW_CHECK_NAME_RE =
-  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Classify Merge Risk) \/ .+)$/u;
+  /(?:^| \/ )(?:Publish Pipeline Verdict|CI Status|(?:Review Code|Review Security|Verify Spec|Assess Merge Risk) \/ .+)$/u;
 const CHECKS_PER_PAGE = 100;
 const MAX_CHECK_PAGES = 10;
 const MAX_ENRICHED_CHECKS = 5;

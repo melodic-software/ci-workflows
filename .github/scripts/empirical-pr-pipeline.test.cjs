@@ -198,11 +198,11 @@ test("new Wave 1A workflows satisfy input caps, zero comments, line limits, and 
   );
   const evalPath = path.join(
     REPO_ROOT,
-    ".github/workflows/eval-review-pipeline.yml",
+    ".github/workflows/maintenance-run-review-evals.yml",
   );
   const promotePath = path.join(
     REPO_ROOT,
-    ".github/workflows/promote-stable-channel.yml",
+    ".github/workflows/release-promote-stable-channel.yml",
   );
 
   for (const wfPath of [recoverPath, evalPath, promotePath]) {
@@ -229,6 +229,10 @@ test("new Wave 1A workflows satisfy input caps, zero comments, line limits, and 
     "close-cleared",
     "options-json",
   ]);
+  assert.equal(
+    recoverDoc.on.workflow_call.inputs["close-cleared"].type,
+    "boolean",
+  );
 });
 
 test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifier, evaluate-semantic-classifier, and evaluate-red-main-recovery", async () => {

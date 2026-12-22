@@ -1,4 +1,4 @@
-name: Eval Review Pipeline
+name: Maintenance Run Review Evals
 
 on:
   schedule:
@@ -9,7 +9,7 @@ on:
       - 'packages/automation-core/src/capabilities/pull-request-review/**'
       - 'packages/automation-core/src/capabilities/policy-cascade/**'
       - 'packages/automation-core/src/capabilities/merge-risk-classifier/**'
-      - '.github/workflows/eval-review-pipeline.yml'
+      - '.github/workflows/maintenance-run-review-evals.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -23,12 +23,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: eval-review-pipeline-${{ github.ref }}
+  group: maintenance-run-review-evals-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  eval-pr-review:
-    name: Evaluate PR Review Baseline
+  run-pr-review-evals:
+    name: Run PR Review Evals
     runs-on: ubuntu-slim
     timeout-minutes: 15
     cache-mode: none

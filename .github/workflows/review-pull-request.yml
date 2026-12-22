@@ -195,8 +195,8 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
-  classify-merge-risk:
-    name: Classify Merge Risk
+  assess-merge-risk:
+    name: Assess Merge Risk
     needs: resolve-pr-context
     if: ${{ needs.resolve-pr-context.outputs.run-semantic-classifier == 'true' }}
     permissions:
@@ -219,7 +219,7 @@ jobs:
 
   publish-pipeline-verdict:
     name: Publish Pipeline Verdict
-    needs: [resolve-pr-context, review-code, review-security, verify-spec, classify-merge-risk]
+    needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
     if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10

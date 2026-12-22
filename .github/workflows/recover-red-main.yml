@@ -20,9 +20,9 @@ on:
         type: string
         default: PR Require Checks
       close-cleared:
-        description: When `'true'`, only closes open red-main demotion issues cleared by a newer green commit.
-        type: string
-        default: ''
+        description: When true, only closes open red-main demotion issues cleared by a newer green commit.
+        type: boolean
+        default: false
       options-json:
         description: Optional JSON object carrying `config-path`, `broker-url`, `broker-audience`, `traceparent`, `auto-revert`, and `branch`.
         type: string
@@ -50,7 +50,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: red-main-recovery-${{ inputs.close-cleared == 'true' && 'close-cleared' || inputs.head-sha || github.sha }}
+  group: red-main-recovery-${{ inputs.close-cleared && 'close-cleared' || inputs.head-sha || github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -99,7 +99,7 @@ jobs:
           defaults-json: '{"config-path":"automation.json","branch":"main","auto-revert":true}'
       - name: Close cleared red-main demotion issues
         id: close-cleared
-        if: ${{ inputs.close-cleared == 'true' }}
+        if: ${{ inputs.close-cleared }}
         uses: $/.github/actions/run-automation-script
         env:
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
@@ -108,7 +108,7 @@ jobs:
           script: red-main:close-cleared
       - name: Assess red-main culprit and recovery plan
         id: assess
-        if: ${{ inputs.close-cleared != 'true' }}
+        if: ${{ !inputs.close-cleared }}
         uses: $/.github/actions/run-automation-script
         env:
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
