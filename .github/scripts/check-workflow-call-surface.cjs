@@ -17,6 +17,7 @@ const DOWNLOAD_STANDARDS = join(
 const WORKFLOW_PATH = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ORDER_SOURCE =
   'standards components/runner-policy/README.md, "Contract revision lockstep"';
+const ACCESS_RANK = { none: 0, read: 1, write: 2 };
 
 class SurfaceCheckError extends Error {
   constructor(message) {
@@ -38,7 +39,7 @@ function readPolicy() {
     }).trim();
   } catch (error) {
     throw new SurfaceCheckError(
-      `runner-policy contract missing: melodic-software/standards could not be checked out: ${error.message}`,
+      `runner-policy contract missing: melodic-software/standards could not be checked out, so nothing was compared; rerun this job: ${error.message}`,
     );
   }
   const file = join(checkout, STANDARDS_POLICY_PATH);
@@ -106,7 +107,31 @@ function workflowCallSurface(document) {
   return {
     inputs: entries(call?.inputs, true),
     secrets: entries(call?.secrets),
+    permissions: requestedPermissions(document),
   };
+}
+
+const grants = (permissions, scope, access) =>
+  (ACCESS_RANK[permissions?.[scope]] ?? 0) >= ACCESS_RANK[access];
+
+/**
+ * The highest access per scope in any `permissions` block of the workflow.
+ * GitHub refuses the run when any block, the workflow's own included, exceeds
+ * the caller's grant:
+ * https://github.com/actions/runner/blob/main/src/Sdk/WorkflowParser/Conversion/PermissionsHelper.cs
+ * `read-all` and `write-all` stay one scope that no contract lists, so they fail.
+ */
+function requestedPermissions(document) {
+  const requested = {};
+  for (const node of [document, ...Object.values(document.jobs ?? {})]) {
+    const declared = node?.permissions ?? {};
+    const block =
+      typeof declared === "string" ? { [declared]: "write" } : declared;
+    for (const [scope, access] of Object.entries(block)) {
+      if (!grants(requested, scope, access)) requested[scope] = access;
+    }
+  }
+  return requested;
 }
 
 /**
@@ -174,6 +199,70 @@ function compareSurface({ key, base, head, contract }) {
   return { findings, warnings };
 }
 
+/** Findings for each permission the change adds or raises that a caller may not grant. */
+function comparePermissions({ key, path, base, head, contract }) {
+  const raised = Object.entries(head?.permissions ?? {}).filter(
+    ([scope, access]) => !grants(base?.permissions, scope, access),
+  );
+  if (raised.length === 0) return [];
+  const isNew = base === null;
+  const calls = callsTo(path, key);
+  return raised.flatMap(([scope, access]) => {
+    const grant = `'${scope}: ${access}'`;
+    return [
+      contractGap({ contract, scope, access, grant, isNew }),
+      ...calls
+        .filter(({ permissions }) => !grants(permissions, scope, access))
+        .map(
+          (call) =>
+            `job '${call.job}' in ${call.path} calls this workflow without granting it, so GitHub would refuse to start ${call.path}. Add ${grant} to that job's permissions; if standards syncs ${call.path}, change it there and let the sync merge first.`,
+        ),
+    ]
+      .filter((reason) => reason !== null)
+      .map(
+        (reason) =>
+          `${key}: permission ${grant} was added or raised, but ${reason}`,
+      );
+  });
+}
+
+/**
+ * Why the contract does not bind every caller to grant the permission, or null.
+ * A caller may follow any one of its maps, so all of them must list it. A new
+ * reusable whose contract lists no permissions has no caller on main to break.
+ */
+function contractGap({ contract, scope, access, grant, isNew }) {
+  const { allowedCallerPermissions: allowed, minimumCallerPermissions: floor } =
+    contract ?? {};
+  if (!contract || (isNew && !allowed && !floor)) return null;
+  if (
+    grants(floor, scope, access) ||
+    [allowed ?? {}].flat().every((map) => grants(map, scope, access))
+  ) {
+    return null;
+  }
+  return `the standards runner-policy contract does not list it${allowed ? " in every allowedCallerPermissions map" : ""}, so GitHub would refuse to start any caller that does not grant it. ${contractRemedy({ grant, access, allowed, isNew })}`;
+}
+
+function contractRemedy({ grant, access, allowed, isNew }) {
+  const contract =
+    "this path's contract in standards components/runner-policy/policy.json";
+  const merge = "let that standards change merge";
+  const field =
+    allowed || access === "write"
+      ? "allowedCallerPermissions"
+      : "minimumCallerPermissions";
+  if (isNew) {
+    return `Contract first: add ${grant} to ${allowed ? `every ${field} map` : field} in ${contract}, ${merge}, then rerun this check (${ORDER_SOURCE}, step 4).`;
+  }
+  if (allowed) {
+    return `Contract first: in ${contract}, list a map with ${grant} beside the old ${field} map and set ${field}Until, ${merge}, grant ${grant} in every caller, remove the old map and the date, then rerun this check (${ORDER_SOURCE}, step 3).`;
+  }
+  return access === "read"
+    ? `Callers first: grant ${grant} in every caller, add it to ${field} in ${contract}, ${merge}, then rerun this check (${ORDER_SOURCE}).`
+    : `Contract first: add an ${field} map with ${grant} to ${contract}, ${merge}, grant exactly that map in every caller, then rerun this check and merge (${ORDER_SOURCE}, step 3).`;
+}
+
 function git(args) {
   return execFileSync("git", args, {
     encoding: "utf8",
@@ -189,15 +278,34 @@ function readAt(revision, path) {
   }
 }
 
-function surfaceOf(source, label) {
+function parseAt(revision, path, label) {
+  const source = readAt(revision, path);
   if (source === null) return null;
   try {
-    return workflowCallSurface(parseWorkflow(source));
+    return parseWorkflow(source);
   } catch (error) {
     throw new SurfaceCheckError(
-      `${label} could not be parsed: ${error.message}`,
+      `${path} at the ${label} could not be parsed: ${error.message}`,
     );
   }
+}
+
+/** Every job at the head that calls the reusable, with the permissions it grants. */
+function callsTo(path, key) {
+  const references = [`$/${path}`, `./${path}`, `${key}@main`];
+  return git(["ls-tree", "--name-only", "HEAD", ".github/workflows/"])
+    .split("\n")
+    .filter((file) => WORKFLOW_PATH.test(file))
+    .flatMap((file) => {
+      const document = parseAt("HEAD", file, "head");
+      return Object.entries(document?.jobs ?? {})
+        .filter(([, job]) => references.includes(job?.uses))
+        .map(([job, { permissions }]) => ({
+          path: file,
+          job,
+          permissions: permissions ?? document.permissions,
+        }));
+    });
 }
 
 function run({ baseRef, repository }) {
@@ -219,11 +327,12 @@ function run({ baseRef, repository }) {
   const warnings = [];
   const notices = [];
   for (const path of changed) {
-    const base = surfaceOf(readAt(mergeBase, path), `${path} at the base`);
-    const head = surfaceOf(readAt("HEAD", path), `${path} at the head`);
+    const base = workflowCallSurface(parseAt(mergeBase, path, "base"));
+    const head = workflowCallSurface(parseAt("HEAD", path, "head"));
     if (base === null && head === null) continue;
     const key = `${repository}/${path}`;
     const contract = contracts[key];
+    findings.push(...comparePermissions({ key, path, base, head, contract }));
     if (!contract) {
       notices.push(
         `${key}: no runner-policy contract entry, so no governed caller depends on its surface.`,
