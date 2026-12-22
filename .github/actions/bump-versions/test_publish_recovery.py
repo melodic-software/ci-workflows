@@ -189,11 +189,36 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
         delete_mock.assert_not_called()
 
     def test_delete_ref_uses_atomic_cas_update_refs_with_zero_after_oid(self) -> None:
-        with mock.patch.object(publish, "update_ref") as update_mock:
+        refs: dict[str, str] = {"refs/heads/version-bump/jq": "e" * 40}
+
+        def fake_run(argv: list[str]) -> str:
+            if argv[:3] == ["gh", "api", "repos/o/r"]:
+                return "R_kgDO12345\n"
+            fields: dict[str, str] = {}
+            for i, arg in enumerate(argv):
+                if arg == "-f" and i + 1 < len(argv) and "=" in argv[i + 1]:
+                    key, val = argv[i + 1].split("=", 1)
+                    fields[key] = val
+            self.assertIn("updateRefs", fields["query"])
+            self.assertEqual(fields["repo"], "R_kgDO12345")
+            ref_name = fields["name"]
+            if refs.get(ref_name) != fields["before"]:
+                raise runtime.BumpError(
+                    f"is at {refs.get(ref_name)}, but expected {fields['before']}"
+                )
+            if fields["after"] == "0" * 40:
+                refs.pop(ref_name, None)
+            else:
+                refs[ref_name] = fields["after"]
+            return '{"data":{"updateRefs":{"clientMutationId":null}}}\n'
+
+        with mock.patch.object(runtime, "run", side_effect=fake_run):
+            with self.assertRaisesRegex(runtime.BumpError, "but expected"):
+                publish.delete_ref("o/r", "version-bump/jq", "f" * 40)
+            self.assertEqual(refs.get("refs/heads/version-bump/jq"), "e" * 40)
+
             publish.delete_ref("o/r", "version-bump/jq", "e" * 40)
-        update_mock.assert_called_once_with(
-            "o/r", "version-bump/jq", "e" * 40, "0" * 40
-        )
+            self.assertNotIn("refs/heads/version-bump/jq", refs)
 
     def test_run_publish_enforces_max_prs_per_run_and_pr_delay_seconds(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
