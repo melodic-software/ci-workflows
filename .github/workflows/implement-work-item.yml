@@ -295,7 +295,6 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      artifact: ${{ needs.implement-issue.outputs.structured-output-artifact }}
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch || '' }}
       rejected-reason: ${{ steps.push.outputs.rejected-reason }}
@@ -380,7 +379,7 @@ jobs:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           selected-issue: ${{ needs.select-work-slot.outputs.selected-issue }}
           traceparent: ${{ needs.select-work-slot.outputs.traceparent }}
-          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.push-work.outputs.artifact || needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason)) }}
+          options-json: ${{ format('{{"slot-id":{0},"required-sections":{1},"artifact-name":{2},"pushed":{3},"branch":{4},"resolve-outcome":{5},"resolve-failure-class":{6},"push-work-result":{7},"push-rejected-reason":{8}}}', toJSON(needs.select-work-slot.outputs.slot-id), toJSON(needs.select-work-slot.outputs.required-sections), toJSON(needs.implement-issue.outputs.structured-output-artifact), toJSON(needs.push-work.outputs.pushed), toJSON(needs.push-work.outputs.branch), toJSON(needs.implement-issue.outputs.outcome || needs.implement-issue.result), toJSON(needs.implement-issue.outputs.failure-class), toJSON(needs.push-work.result), toJSON(needs.push-work.outputs.rejected-reason)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

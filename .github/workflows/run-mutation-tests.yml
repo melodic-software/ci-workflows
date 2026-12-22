@@ -184,7 +184,7 @@ jobs:
       stage: mutation-testing
       role: ${{ needs.resolve-mutation-plan.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-mutation-plan.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{1}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","checkout-ref":{1}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
@@ -343,7 +343,7 @@ jobs:
       role: ${{ needs.resolve-mutation-plan.outputs.role }}
       partition-matrix: ${{ format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns)) }}
       stage-flags: primary=true;metered=${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-mutation-plan.outputs.provider || 'claude' }}
-      options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"partition-count":"1","prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","context-artifact":{2},"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","export-patch":false,"checkout-ref":{3}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns))), toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
+      options-json: ${{ format('{{"ctx":{0},"partition-matrix":{1},"prompt-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.md","json-schema-file":"packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json","checkout-ref":{2}}}', toJSON(needs.resolve-mutation-plan.outputs), toJSON(format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns))), toJSON(needs.resolve-mutation-plan.outputs.head-sha)) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}

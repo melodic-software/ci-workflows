@@ -131,7 +131,6 @@ jobs:
       contents: read
       id-token: write
     outputs:
-      push-status: ${{ steps.push.outputs.push-status }}
       head-sha: ${{ steps.push.outputs.head-sha }}
     steps:
       - name: Check out default branch history
