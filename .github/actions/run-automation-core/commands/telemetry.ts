@@ -180,6 +180,9 @@ async function handleEmitTelemetry(
     ...(entityKind ? { entityKind } : {}),
     ...(entityId ? { entityId } : {}),
     ...(repository !== "unknown/repo" ? { repository } : {}),
+    ...(metrics.harnessProblemsCount !== undefined
+      ? { harnessProblemsCount: metrics.harnessProblemsCount }
+      : {}),
   });
 
   const spanRecord = buildOtlpSpanRecord({
@@ -289,6 +292,13 @@ async function handleEmitTelemetry(
         : {}),
       ...(metrics.sanitizedCredential
         ? { credential: metrics.sanitizedCredential }
+        : {}),
+      ...(metrics.harnessProblemsCount !== undefined
+        ? { harnessProblemsCount: metrics.harnessProblemsCount }
+        : {}),
+      ...(metrics.harnessProblems !== undefined &&
+      metrics.harnessProblems.length > 0
+        ? { harnessProblems: metrics.harnessProblems }
         : {}),
       runId,
       runAttempt,

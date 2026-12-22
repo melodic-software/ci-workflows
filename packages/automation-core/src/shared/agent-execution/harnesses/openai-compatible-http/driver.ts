@@ -9,6 +9,10 @@ import {
   assertOutsideReadRestrictionSupported,
 } from "../../capabilities.ts";
 import {
+  buildStageDiscloseLimits,
+  formatLimitsNotice,
+} from "../../limits-notice.ts";
+import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
@@ -71,9 +75,18 @@ export const openaiCompatibleHttpDriver: HarnessDriver = Object.freeze({
       }
     }
 
+    const discloseLimits = buildStageDiscloseLimits({
+      stage,
+      timeoutMs: input.timeoutMs,
+      startedAtMs: input.startedAtMs,
+    });
+    const promptWithLimits =
+      input.promptText +
+      formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
+
     const requestBody: Record<string, unknown> = {
       model: invocation.model,
-      messages: [{ role: "user", content: input.promptText }],
+      messages: [{ role: "user", content: promptWithLimits }],
       ...(input.jsonSchema !== undefined
         ? {
             response_format: {
@@ -106,6 +119,7 @@ export const openaiCompatibleHttpDriver: HarnessDriver = Object.freeze({
       isolatedHomeDir: layout.homeDir,
       settingsFiles: Object.freeze([...layout.createdFiles]),
       supportsNativeOutputSchema: true,
+      discloseLimits,
       cleanup: () => layout.cleanup(),
     });
   },

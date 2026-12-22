@@ -29,7 +29,6 @@ const FORBIDDEN_PREFIXES = [
 const INVESTIGATION_COMMAND_LABELS = new Set([
   "needs-exploration",
   "needs-research",
-  "needs-prototype",
 ]);
 
 export function isForbiddenLabel(label) {

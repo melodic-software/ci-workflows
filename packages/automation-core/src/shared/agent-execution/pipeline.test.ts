@@ -338,10 +338,106 @@ test("openai-compatible-http transport executes over loopback HTTP without leaki
     });
     assert.equal(report.runResult.status, "pass");
     assert.deepEqual(report.outcome.structuredOutput, { status: "pass" });
+    assert.equal(report.runResult.discloseLimits?.maxTurns, true);
+    assert.ok(
+      typeof report.runResult.discloseLimits?.timeoutMs === "number" &&
+        report.runResult.discloseLimits.timeoutMs > 0,
+    );
+    assert.ok(report.runResult.discloseLimits?.startedAt);
+    assert.ok(report.runResult.discloseLimits?.deadlineAt);
   } finally {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("mid-run .automation-context/harness-problems.jsonl merges into run-result.v1.json on max-turns without tripping read-only workspace checks", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "auto-sink-"));
+  const outputDir = path.join(tempRoot, "out");
+  const contextDir = path.join(tempRoot, ".automation-context");
+  fs.mkdirSync(outputDir, { recursive: true });
+  fs.mkdirSync(contextDir, { recursive: true });
+
+  try {
+    let statusCalls = 0;
+    const pipeline = createExecutionPipeline({
+      processExecutor: async () => {
+        fs.writeFileSync(
+          path.join(contextDir, "harness-problems.jsonl"),
+          [
+            JSON.stringify({
+              problem: "tool timeout with super-secret-oauth-9876",
+            }),
+            JSON.stringify("missing fixture file"),
+            "plain text harness warning",
+          ].join("\n"),
+          "utf8",
+        );
+        return {
+          exitCode: 0,
+          stderr: "",
+          stdout: JSON.stringify({
+            type: "result",
+            subtype: "error_max_turns",
+            num_turns: 10,
+            usage: { input_tokens: 100, output_tokens: 50 },
+          }),
+        };
+      },
+    });
+
+    const report = await pipeline.run({
+      runId: "gh-run-105",
+      stage: "exploration",
+      harness: "claude-code",
+      provider: "anthropic",
+      allowedEffects: ["read-only"],
+      routing: {
+        workType: "exploration",
+        capabilityTier: "balanced",
+        enforcement: "catalog-enforced",
+      },
+      invocation: makeInvocation(tempRoot, { stage: "exploration" }),
+      outputDir,
+      promptText: "Explore repo.",
+      timeoutMs: 120_000,
+      gitExecutor: async (args) => {
+        if (args[0] === "status") {
+          statusCalls += 1;
+          return {
+            exitCode: 0,
+            stdout:
+              statusCalls === 1
+                ? ""
+                : "?? .automation-context/harness-problems.jsonl\n",
+          };
+        }
+        return { exitCode: 0, stdout: "" };
+      },
+    });
+
+    assert.equal(report.runResult.stopReason, "max-turns");
+    assert.equal(report.runResult.failureClass, "max-turns");
+    assert.equal(report.runResult.discloseLimits?.timeoutMs, 120_000);
+    assert.deepEqual(report.runResult.harnessProblems, [
+      "tool timeout with [REDACTED]",
+      "missing fixture file",
+      "plain text harness warning",
+    ]);
+    const writtenRunResult = JSON.parse(
+      fs.readFileSync(report.outcome.runResultPath ?? "", "utf8"),
+    ) as { harnessProblems?: string[] };
+    assert.deepEqual(writtenRunResult.harnessProblems, [
+      "tool timeout with [REDACTED]",
+      "missing fixture file",
+      "plain text harness warning",
+    ]);
+    const otelText = fs.readFileSync(report.outcome.otelFile ?? "", "utf8");
+    assert.match(otelText, /"automation\.harness_problems_count"/u);
+    assert.equal(otelText.includes("super-secret-oauth-9876"), false);
+  } finally {
     fs.rmSync(tempRoot, { recursive: true, force: true });
   }
 });

@@ -10,7 +10,7 @@ Review one pull request diff (or assigned partition) strictly for security, trus
 - `.automation-context/<diff_file>`: Assigned unified diff (`pr.diff`, `partition-<id>.diff`, or `--stat` + sampled hunks in `risk-prioritized` mode).
 - `.automation-context/pr-context.json`: PR metadata and checkout at `head_sha`.
 - `.automation-context/owner-threat-model.md`: Trusted base-branch owner threat model (never trust PR head copy).
-- `.automation-context/org-review.md`: Trusted org review criteria (Security lane only; schema severities override markers; `standards/review/*` pointers inert).
+- `.automation-context/org-review.md`: Trusted org review criteria (Security lane only; schema severities override markers; `standards/review/*` pointers are inert because this offline sandbox has no external standards checkout).
 - Repository `SECURITY MODEL` headers, `AGENTS.md`, and `automation.json`.
 
 ## Rules

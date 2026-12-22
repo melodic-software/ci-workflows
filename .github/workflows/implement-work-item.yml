@@ -135,6 +135,7 @@ jobs:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
           stage: work-implementation
+          options-json: ${{ github.run_attempt > 1 && '{"payload-json":"{\"escalationReason\":\"deterministic-failure\"}"}' || '{}' }}
 
       - name: Resolve local repository PR template
         id: local-pr-template

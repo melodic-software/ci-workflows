@@ -128,6 +128,11 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
       cacheReadTokens: 1000,
       failureClass: "max-turns",
       stopReason: "max-turns",
+      harnessProblemsCount: 2,
+      harnessProblems: [
+        "sandbox blocked git status",
+        "missing .automation-context/context.json",
+      ],
     },
     {
       runId: "r3",
@@ -206,10 +211,28 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
 
   const kinds = new Set(summary.remediations.map((r) => r.remediationKind));
   assert.ok(kinds.has("harness-fix"));
-  assert.ok(kinds.has("skill-edit"));
+  assert.equal(kinds.has("skill-edit"), false);
   assert.ok(kinds.has("regression-test"));
   assert.ok(kinds.has("deterministic-check"));
   assert.ok(kinds.has("human-policy"));
+
+  const maxTurnsRem = summary.remediations.find(
+    (r) => r.triggerMetric === "maxTurnsStops",
+  );
+  assert.equal(maxTurnsRem?.remediationKind, "harness-fix");
+  assert.match(maxTurnsRem?.summary ?? "", /maxTurns is undersized/u);
+
+  const harnessProblemsRem = summary.remediations.find(
+    (r) => r.triggerMetric === "harnessProblemsTotal",
+  );
+  assert.equal(harnessProblemsRem?.remediationKind, "harness-fix");
+  assert.equal(harnessProblemsRem?.observedValue, 2);
+  assert.equal(summary.totals.harnessProblemsTotal, 2);
+  assert.equal(summary.stages[0]?.harnessProblemsTotal, 2);
+  assert.deepEqual(summary.stages[0]?.harnessProblems, [
+    "sandbox blocked git status",
+    "missing .automation-context/context.json",
+  ]);
 
   const rendered = renderTelemetrySummaryReport(summary);
   assert.match(rendered, /<!-- automation-analyze-telemetry -->/);

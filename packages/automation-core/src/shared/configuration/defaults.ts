@@ -126,11 +126,12 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
       escalateOn: ["findings"],
     },
     "spec-verify": {
-      enabled: true,
+      enabled: false,
       mode: "enforcing",
       skipPaths: ["docs/**", "**/*.md"],
     },
     "pull-request-unblocking": { enabled: true },
+    "telemetry-analysis": { enabled: true },
   },
   pipeline: {
     executionMode: "parallel",
@@ -150,7 +151,7 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   },
   implementation: {
     inlineRefine: {
-      enabled: true,
+      enabled: false,
     },
   },
   simplification: {

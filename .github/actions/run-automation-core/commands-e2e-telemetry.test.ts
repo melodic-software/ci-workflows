@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -230,6 +230,141 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     assert.equal(
       (secretEvent.dispatchMetadata as Record<string, unknown>).credential,
       "redacted",
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("emit-telemetry persists harnessProblemsCount and redacted harnessProblems[]; report-harness-problems reads run-result.v1.json; analyze-telemetry flags recurring problems", async () => {
+  const tmp = makeTempDir("telemetry-harness-problems-");
+  try {
+    const otelOutputFile = path.join(tmp, "telemetry.jsonl");
+    const lifecycleOutputFile = path.join(tmp, "lifecycle-event.v1.jsonl");
+    const runResultFile = path.join(tmp, "run-result.v1.json");
+    const leakedToken = ["ghp", "1234567890abcdefghijklmn"].join("_");
+    writeFileSync(
+      runResultFile,
+      JSON.stringify({
+        harnessProblems: [
+          `curl failed with ${leakedToken}`,
+          "bwrap denied /tmp",
+        ],
+      }),
+      "utf8",
+    );
+
+    const reported = await executeCommandAsync({
+      command: "report-harness-problems",
+      workspaceDir: tmp,
+      stage: "work-implementation",
+      payloadFile: runResultFile,
+    });
+    assert.equal(reported.outputs["harness-problems"], "2");
+    const reportedList = JSON.parse(
+      reported.outputs["harness-problems-json"] ?? "[]",
+    ) as string[];
+    assert.deepEqual(reportedList, [
+      "curl failed with [REDACTED]",
+      "bwrap denied /tmp",
+    ]);
+    assert.equal(JSON.stringify(reported).includes(leakedToken), false);
+
+    await executeCommandAsync({
+      command: "emit-telemetry",
+      workspaceDir: tmp,
+      stage: "work-implementation",
+      payload: {
+        stage: "work-implementation",
+        capability: "work-implementation",
+        repository: "melodic-software/ci-workflows",
+        taskResult: "failure",
+        failureClass: "max-turns",
+        stopReason: "max-turns",
+        harnessProblemsCount: 2,
+        harnessProblems: [
+          `curl failed with ${leakedToken}`,
+          "bwrap denied /tmp",
+        ],
+        otelOutputFile,
+        lifecycleOutputFile,
+      },
+    });
+
+    const validateSpan = createSchemaValidator("otel-span.schema.json");
+    const validateLifecycle = createSchemaValidator(
+      "lifecycle-event.schema.json",
+    );
+    const [spanRecord, lifecycleRecord] = readFileSync(otelOutputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    assert.equal(validateSpan(spanRecord), true);
+    assert.equal(validateLifecycle(lifecycleRecord), true);
+
+    const resourceSpans = spanRecord?.resourceSpans as Array<
+      Record<string, unknown>
+    >;
+    const scopeSpans = (resourceSpans[0]?.scopeSpans ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const spans = (scopeSpans[0]?.spans ?? []) as Array<
+      Record<string, unknown>
+    >;
+    const spanAttrs = new Map(
+      (
+        (spans[0]?.attributes as Array<{
+          key: string;
+          value: Record<string, unknown>;
+        }>) ?? []
+      ).map((attr) => [attr.key, attr.value]),
+    );
+    assert.deepEqual(spanAttrs.get("automation.harness_problems_count"), {
+      intValue: "2",
+    });
+
+    const meta = lifecycleRecord?.dispatchMetadata as Record<string, unknown>;
+    assert.equal(meta.harnessProblemsCount, 2);
+    assert.deepEqual(meta.harnessProblems, [
+      "curl failed with [REDACTED]",
+      "bwrap denied /tmp",
+    ]);
+    assert.equal(
+      readFileSync(lifecycleOutputFile, "utf8").includes(leakedToken),
+      false,
+    );
+
+    const analyzed = await executeCommandAsync({
+      command: "analyze-telemetry",
+      workspaceDir: tmp,
+      payload: {
+        repository: "melodic-software/ci-workflows",
+        lookbackDays: 14,
+        samples: [
+          {
+            runId: "101",
+            stageId: "work-implementation",
+            status: "fail",
+            harnessProblemsCount: 2,
+            harnessProblems: [
+              `curl failed with ${leakedToken}`,
+              "bwrap denied /tmp",
+            ],
+          },
+        ],
+      },
+    });
+    assert.equal(analyzed.outputs["harness-problems-total"], "2");
+    assert.equal(analyzed.outputs["recurring-harness-problems-failed"], "true");
+    assert.match(
+      analyzed.outputs["recurring-harness-problems-body"] ?? "",
+      /work-implementation/u,
+    );
+    assert.equal(
+      (analyzed.outputs["recurring-harness-problems-body"] ?? "").includes(
+        leakedToken,
+      ),
+      false,
     );
   } finally {
     rmSync(tmp, { recursive: true, force: true });

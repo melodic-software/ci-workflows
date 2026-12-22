@@ -383,6 +383,7 @@ async function handleInvokeAgentAdapter(
     otelFile: report.outcome.otelFile ?? "",
     logFile: report.outcome.logFile ?? "",
     structuredOutputFile: report.outcome.structuredOutputPath ?? "",
+    runResultFile: report.outcome.runResultPath ?? "",
   });
 }
 

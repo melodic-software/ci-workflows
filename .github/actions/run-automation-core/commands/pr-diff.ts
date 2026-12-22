@@ -18,7 +18,10 @@ import {
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
+import { computePartitionMaxTurns } from "./pr-diff-turns.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
+
+export { computePartitionMaxTurns };
 
 interface DiffPartitionEntry {
   readonly id: string;
@@ -236,11 +239,20 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     linked_issues: linkedIssues,
   };
 
-  const matrixPartitions = plan.partitions.map((p) => ({
-    id: p.id,
-    partition_id: p.partitionId ?? `p${p.id}`,
-    artifact: plan.tier === 1 ? contextArtifactName : partitionsArtifactName,
-  }));
+  const stageFloor = Math.max(
+    config.execution.stages["code-review"]?.maxTurns ?? 35,
+    config.execution.stages["security-review"]?.maxTurns ?? 40,
+  );
+
+  const matrixPartitions = plan.partitions.map((p) => {
+    const scaledMaxTurns = computePartitionMaxTurns(p, stageFloor);
+    return {
+      id: p.id,
+      partition_id: p.partitionId ?? `p${p.id}`,
+      artifact: plan.tier === 1 ? contextArtifactName : partitionsArtifactName,
+      ...(scaledMaxTurns !== undefined ? { max_turns: scaledMaxTurns } : {}),
+    };
+  });
 
   const partitionSummary = {
     schema_version: 1,

@@ -30,11 +30,22 @@ async function defaultGitExecutor(
   }
 }
 
+function isAutomationContextPath(filePath: string): boolean {
+  const normalized = filePath.replaceAll("\\", "/").replace(/^\.\//u, "");
+  return (
+    normalized === ".automation-context" ||
+    normalized.startsWith(".automation-context/")
+  );
+}
+
 function parsePorcelainPaths(statusOutput: string): Set<string> {
   const paths = new Set<string>();
   for (const line of statusOutput.split(/\r?\n/u)) {
     if (line.length > 3) {
-      paths.add(line.slice(3).trim());
+      const entry = line.slice(3).trim();
+      if (!isAutomationContextPath(entry)) {
+        paths.add(entry);
+      }
     }
   }
   return paths;
