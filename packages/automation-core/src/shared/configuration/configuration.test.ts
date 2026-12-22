@@ -65,6 +65,10 @@ test("canonical defaults use automation.json and never default any stage to fast
     DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner,
     "ubuntu-slim",
   );
+  assert.equal(
+    DEFAULT_AUTOMATION_CONFIG.checks.ratchets.banIfFormatPacking,
+    "error",
+  );
 });
 
 test("switches honor canonical exact true matching and fail-closed defaults", () => {

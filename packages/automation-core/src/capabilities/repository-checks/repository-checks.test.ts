@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   CODEPOINT_RULES,
   DEFAULT_PARALLEL_CHECK_IDS,
+  DEFAULT_RATCHETS,
   evaluateBidiUnicode,
   evaluateCantFailTests,
   evaluateChecksOutcome,
@@ -21,6 +22,7 @@ import {
   parseTombiGithubFindings,
   parseTyConciseFindings,
   parseYamllintParsableFindings,
+  resolvePolicyRatchetSettings,
   scanBytesForBidiUnicode,
   scanRepositoryEntriesForBidiUnicode,
 } from "./index.ts";
@@ -635,4 +637,17 @@ test("evaluatePolicyRatchets enforces exact contextBudgets byte and line limits"
   });
   assert.equal(grewLines.ok, false);
   assert.equal(grewLines.blockingFindings.length, 1);
+});
+
+test("resolvePolicyRatchetSettings defaults banIfFormatPacking to error and respects explicit off override", () => {
+  assert.equal(DEFAULT_RATCHETS.banIfFormatPacking, "error");
+  assert.equal(
+    resolvePolicyRatchetSettings(undefined).banIfFormatPacking,
+    "error",
+  );
+  assert.equal(
+    resolvePolicyRatchetSettings({ banIfFormatPacking: "off" })
+      .banIfFormatPacking,
+    "off",
+  );
 });
