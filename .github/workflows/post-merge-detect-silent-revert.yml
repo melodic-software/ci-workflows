@@ -70,7 +70,7 @@ jobs:
         shell: bash
         env:
           SCRIPT_PATH: ${{ inputs.script-path }}
-        run: bash "$SCRIPT_PATH" --verify-known-incidents
+        run: '[[ ! -f "$SCRIPT_PATH" && "$SCRIPT_PATH" == "scripts/check-silent-revert.sh" ]] && exit 0 || bash "$SCRIPT_PATH" --verify-known-incidents'
 
       - name: Scan merged commits for silent reverts
         id: scan

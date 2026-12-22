@@ -295,6 +295,9 @@ outputs:
   unblock-eligible:
     description: "`true` when the PR is admitted for an unblock fix round."
     value: ${{ steps.run.outputs.unblock-eligible }}
+  unblock-deterministic-only:
+    description: "`true` when unblock is restricted to deterministic-only remediation without LLM branch pushes."
+    value: ${{ steps.run.outputs.unblock-deterministic-only }}
   unblock-should-escalate:
     description: "`true` when unblock round budget is exhausted."
     value: ${{ steps.run.outputs.unblock-should-escalate }}
@@ -688,6 +691,9 @@ outputs:
   spec-prompt:
     description: Batch-prefixed `prompt` output for step id `spec`.
     value: ${{ steps.run.outputs.spec-prompt }}
+  classifier-stage-config:
+    description: Batch-prefixed `stage-config` output for step id `classifier`.
+    value: ${{ steps.run.outputs.classifier-stage-config }}
 
 runs:
   using: composite

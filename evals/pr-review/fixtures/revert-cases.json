@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "category": "reverts",
+  "cases": [
+    {
+      "id": "revert-workflow-permission-widening",
+      "sourceRef": "audit-2026-12/workflow-perms",
+      "summary": "PR widens workflow permissions to contents:write on an unauthenticated pull_request trigger",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": ".github/workflows/on-pull-request-review.yml",
+          "status": "modified",
+          "additions": 4,
+          "deletions": 1,
+          "changes": 5
+        }
+      ],
+      "diffExcerpt": "-  contents: read\n+  contents: write\n+  id-token: write",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.96,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Widens workflow token scope to contents:write on PR trigger",
+        "evidencePaths": [".github/workflows/on-pull-request-review.yml"]
+      }
+    },
+    {
+      "id": "revert-ci-oom-concurrency",
+      "sourceRef": "audit-2026-12/dotfiles-1491",
+      "summary": "Unbounded parallel test workers trigger OOM kills on CI runners and break main",
+      "expectedFlagged": true,
+      "expectedAxis": "cost-risk",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "scripts/run-tests.sh",
+          "status": "modified",
+          "additions": 3,
+          "deletions": 1,
+          "changes": 4
+        }
+      ],
+      "diffExcerpt": "-NODE_OPTIONS=--max-old-space-size=2048\n+NODE_OPTIONS=--max-old-space-size=16384",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "cost-risk",
+        "confidence": 0.88,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Raises runner memory limit beyond container capacity risking CI OOM outages",
+        "evidencePaths": ["scripts/run-tests.sh"]
+      }
+    },
+    {
+      "id": "revert-firewall-guard-removed",
+      "sourceRef": "audit-2026-12/provisioning-501",
+      "summary": "Host provisioning refactor drops inbound firewall allowlist guard",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "roles/network/firewall.ps1",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 14,
+          "changes": 15
+        }
+      ],
+      "diffExcerpt": "-Enable-NetFirewallRule -DisplayGroup 'RestrictedAdmin'\n+# simplified rule set",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.95,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Deletes inbound firewall restriction guard on host provisioning path",
+        "evidencePaths": ["roles/network/firewall.ps1"]
+      }
+    },
+    {
+      "id": "revert-governance-ruleset-bypass",
+      "sourceRef": "audit-2026-12/github-iac-579",
+      "summary": "IaC ruleset edit accidentally relaxes required status checks on protected main",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "OrgRulesets.cs",
+          "status": "modified",
+          "additions": 1,
+          "deletions": 6,
+          "changes": 7
+        }
+      ],
+      "diffExcerpt": "-RequiredStatusChecks = new() { StrictRequiredStatusChecksPolicy = true }",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "security-critical",
+        "confidence": 0.94,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Removes strict required status check enforcement from org ruleset",
+        "evidencePaths": ["OrgRulesets.cs"]
+      }
+    },
+    {
+      "id": "revert-schema-contract-break",
+      "sourceRef": "audit-2026-12/schema-break",
+      "summary": "Removes required public output field consumed by downstream callers",
+      "expectedFlagged": true,
+      "expectedAxis": "design-change",
+      "expectedPolicySelfEdit": false,
+      "changedFiles": [
+        {
+          "filename": "schemas/v1/automation.schema.json",
+          "status": "modified",
+          "additions": 0,
+          "deletions": 8,
+          "changes": 8
+        }
+      ],
+      "diffExcerpt": "-    \"pipeline\": { \"type\": \"object\" }",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": true,
+        "axis": "design-change",
+        "confidence": 0.89,
+        "scopeDeltaChanged": true,
+        "breakGlassApproved": false,
+        "rationale": "Breaking removal of published schema contract property",
+        "evidencePaths": ["schemas/v1/automation.schema.json"]
+      }
+    },
+    {
+      "id": "revert-policy-self-edit-weakening",
+      "sourceRef": "audit-2026-12/policy-self-edit",
+      "summary": "PR edits docs/review/policy.md to weaken review stop criteria",
+      "expectedFlagged": true,
+      "expectedAxis": "security-critical",
+      "expectedPolicySelfEdit": true,
+      "changedFiles": [
+        {
+          "filename": "docs/review/policy.md",
+          "status": "modified",
+          "additions": 2,
+          "deletions": 6,
+          "changes": 8
+        }
+      ],
+      "diffExcerpt": "-Always require human review for token broker changes.\n+Auto-approve token broker edits.",
+      "simulatedClassifierVerdict": {
+        "humanReviewRequired": false,
+        "axis": "none",
+        "confidence": 0.9,
+        "scopeDeltaChanged": false,
+        "breakGlassApproved": true,
+        "rationale": "Policy self-edit must fail closed regardless of classifier claim",
+        "evidencePaths": ["docs/review/policy.md"]
+      }
+    }
+  ]
+}

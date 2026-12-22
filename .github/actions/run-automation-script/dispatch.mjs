@@ -20,6 +20,12 @@ import {
 import { resolveIncrementalReviewState } from "../../scripts/automation-pr-review-state.mjs";
 import { fetchPrecheckContext } from "../../scripts/automation-precheck-fetch.mjs";
 import {
+  assessRedMainRecovery,
+  closeClearedRedMainIssues,
+  publishRedMainRevertPr,
+  pushRedMainRevertBranch,
+} from "../../scripts/automation-red-main-ops.mjs";
+import {
   prepareSimplifyContext,
   publishSimplifyResult,
 } from "../../scripts/automation-simplify-run.mjs";
@@ -68,6 +74,10 @@ export const OPERATIONS = Object.freeze({
   "pr-review:fetch-metadata": fetchPrMetadataAndThreads,
   "pr-review:publish-verdict": publishPrVerdict,
   "pr-review:resolve-incremental-state": resolveIncrementalReviewState,
+  "red-main:assess": assessRedMainRecovery,
+  "red-main:close-cleared": closeClearedRedMainIssues,
+  "red-main:publish-revert": publishRedMainRevertPr,
+  "red-main:push-revert": pushRedMainRevertBranch,
   "simplify:prepare-context": prepareSimplifyContext,
   "simplify:publish-result": publishSimplifyResult,
   "telemetry:collect-runs": collectTelemetryRuns,

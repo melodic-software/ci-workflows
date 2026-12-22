@@ -6,6 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  type BaseBranchHealth,
   buildUnblockPrompt,
   computeAttemptKey,
   evaluateStaleBaseSyncPlan,
@@ -145,6 +146,13 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   let status = "skipped";
   let reason = "";
   let shouldEscalate = false;
+  let deterministicOnly = false;
+  const rawHealth = String(payload.baseBranchHealth ?? "")
+    .trim()
+    .toLowerCase();
+  const baseBranchHealth: BaseBranchHealth =
+    rawHealth === "green" || rawHealth === "red" ? rawHealth : "unknown";
+  const isBreakGlassPr = Boolean(payload.isBreakGlassPr);
 
   if (!payload.unblockEnabled) {
     status = "skipped";
@@ -179,10 +187,15 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       ...(mergeStateStatus ? { mergeStateStatus } : {}),
       syncStaleBase: staleBaseSyncMode === "merge",
       isInMergeQueue,
+      baseBranchHealth,
+      isBreakGlassPr,
+      allowDeterministicDependabotFix:
+        payload.allowDeterministicDependabotFix !== false,
     });
     eligible = decision.eligible;
     targetMode = decision.targetMode;
     reason = decision.reason;
+    deterministicOnly = Boolean(decision.deterministicOnly);
     const alreadyHeld = hasHumanHoldLabel(labels);
     shouldEscalate =
       !eligible &&
@@ -258,6 +271,8 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
         maxRounds,
         priorRounds,
         targetMode,
+        deterministicOnly,
+        baseBranchHealth,
         reason,
         attemptKey,
         marker,
@@ -266,6 +281,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       }),
       "unblock-status": status,
       "unblock-eligible": String(eligible),
+      "unblock-deterministic-only": String(deterministicOnly),
       "unblock-should-escalate": String(shouldEscalate),
       "unblock-round": String(nextRound),
       "unblock-max-rounds": String(maxRounds),

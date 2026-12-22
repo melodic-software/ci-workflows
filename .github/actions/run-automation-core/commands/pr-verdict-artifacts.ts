@@ -7,9 +7,11 @@ import path from "node:path";
 
 import {
   CODEX_ELIGIBLE_FAILURE_CLASSES,
+  evaluateSemanticClassifierGate,
   type JudgedStageKey,
   type PartitionReviewData,
   type PartitionVerdictEntry,
+  type SemanticClassifierOutcome,
   type SpecArtifactData,
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
@@ -29,6 +31,15 @@ const SPEC_LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze({
   "spec-verify-subscription": 2,
   "spec-verify": 1,
 });
+
+const CLASSIFIER_LEG_PRIORITY: Readonly<Record<string, number>> = Object.freeze(
+  {
+    "merge-risk-classifier-fallback": 3,
+    "merge-risk-classifier-primary": 2,
+    "merge-risk-classifier-subscription": 2,
+    "merge-risk-classifier": 1,
+  },
+);
 
 interface LegRecord {
   readonly attempt: number;
@@ -212,6 +223,7 @@ export interface LoadedPrVerdictArtifacts {
   readonly codePartitionFailureClasses: Record<string, string | null>;
   readonly securityPartitionFailureClasses: Record<string, string | null>;
   readonly specArtifactData: SpecArtifactData | null;
+  readonly classifierArtifactData?: unknown;
   readonly judgeProvenanceByStage?:
     | Partial<Record<JudgedStageKey, StickyJudgeProvenance>>
     | undefined;
@@ -312,14 +324,48 @@ export function loadPrVerdictArtifacts(params: {
     if (specJp !== undefined) judgeProvenanceByStage["spec-verify"] = specJp;
   }
 
+  const classifierPicked = readWinningStructuredOutput<unknown>(
+    outputFiles,
+    outputsDir,
+    maxAttempt,
+    /^automation-structured-output-merge-risk-classifier-(merge-risk-classifier-fallback|merge-risk-classifier-primary|merge-risk-classifier-subscription|merge-risk-classifier)-(\d+)\.json$/u,
+    CLASSIFIER_LEG_PRIORITY,
+  );
+
   return {
     codeVerdictsByPartition: code.verdicts,
     securityVerdictsByPartition: security.verdicts,
     codePartitionFailureClasses: code.failureClasses,
     securityPartitionFailureClasses: security.failureClasses,
     specArtifactData,
+    classifierArtifactData: classifierPicked?.data ?? null,
     ...(Object.keys(judgeProvenanceByStage).length > 0
       ? { judgeProvenanceByStage }
       : {}),
   };
+}
+
+export function resolveSemanticClassifierOutcomeFromPayload(
+  payload: Readonly<Record<string, unknown>>,
+  headSha: string,
+  classifierArtifactData: unknown,
+): SemanticClassifierOutcome | undefined {
+  if (payload.semanticClassifierOutcome !== undefined) {
+    return payload.semanticClassifierOutcome as SemanticClassifierOutcome;
+  }
+  const raw =
+    payload.semanticClassifier &&
+    typeof payload.semanticClassifier === "object" &&
+    !Array.isArray(payload.semanticClassifier)
+      ? (payload.semanticClassifier as Record<string, unknown>)
+      : null;
+  if (!raw?.run) return undefined;
+  return evaluateSemanticClassifierGate({
+    mode:
+      raw.mode === "off" || raw.mode === "enforcing" ? raw.mode : "advisory",
+    expectedHeadSha: headSha,
+    rawOutput: classifierArtifactData,
+    policySelfEdit: Boolean(raw.policySelfEdit),
+    breakGlassEligible: Boolean(raw.breakGlassEligible),
+  });
 }

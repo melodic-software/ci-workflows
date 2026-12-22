@@ -3,6 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
+import type { SemanticClassifierOutcome } from "#shared/kernel/index.ts";
 import type { StickyJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { CodexCommentInput } from "./codex-comment-parser.ts";
@@ -153,6 +154,7 @@ export interface ReducePrPipelineVerdictsParams {
     | undefined;
   readonly codeCarriedForward?: CarriedForwardStageInput | undefined;
   readonly securityCarriedForward?: CarriedForwardStageInput | undefined;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
 }
 
 export interface ReducedFindingSummary {
@@ -184,5 +186,6 @@ export interface ReducedPipelineVerdicts {
   readonly securityFindingsCount: number | null;
   readonly findingsSummary: readonly ReducedFindingSummary[];
   readonly partitionsEvaluated: number;
+  readonly semanticClassifierOutcome?: SemanticClassifierOutcome | undefined;
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
 }

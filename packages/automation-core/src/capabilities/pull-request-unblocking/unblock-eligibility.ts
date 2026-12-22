@@ -7,6 +7,8 @@ import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 export type UnblockTargetMode =
   "fix-checks" | "resolve-threads" | "rebase" | "none";
 
+export type BaseBranchHealth = "green" | "red" | "unknown";
+
 export interface AttemptKeyInput {
   readonly headSha: string;
   readonly failedHeadSha?: string | undefined;
@@ -25,12 +27,16 @@ export interface UnblockEligibilityInput {
   readonly mergeStateStatus?: string | undefined;
   readonly syncStaleBase?: boolean | undefined;
   readonly isInMergeQueue?: boolean | undefined;
+  readonly baseBranchHealth?: BaseBranchHealth | undefined;
+  readonly isBreakGlassPr?: boolean | undefined;
+  readonly allowDeterministicDependabotFix?: boolean | undefined;
 }
 
 export interface UnblockEligibilityDecision {
   readonly eligible: boolean;
   readonly targetMode: UnblockTargetMode;
   readonly reason: string;
+  readonly deterministicOnly?: boolean | undefined;
 }
 
 const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
@@ -80,6 +86,66 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
   return head;
 }
 
+function rejectUnblock(reason: string): UnblockEligibilityDecision {
+  return { eligible: false, targetMode: "none", reason };
+}
+
+function checkPreconditionBlockers(
+  input: UnblockEligibilityInput,
+): UnblockEligibilityDecision | null {
+  if (input.snapshot.state !== "OPEN") {
+    return rejectUnblock("PR is not open");
+  }
+  if (input.snapshot.isDraft) {
+    return rejectUnblock("PR is draft");
+  }
+  if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
+    return rejectUnblock("PR is already in the merge queue");
+  }
+  if (hasHumanHoldLabel(input.labels, input.holdLabels)) {
+    return rejectUnblock("PR carries human-hold label");
+  }
+  if (input.snapshot.ownerGatePending) {
+    return rejectUnblock("Owner gate approval pending");
+  }
+  if (input.baseBranchHealth === "red" && !input.isBreakGlassPr) {
+    return rejectUnblock(
+      "Base branch is red; pausing non-break-glass PR unblock until main recovers",
+    );
+  }
+  return null;
+}
+
+function evaluateDependabotEligibility(params: {
+  readonly input: UnblockEligibilityInput;
+  readonly maxAttempts: number;
+  readonly hasFailingCheck: boolean;
+  readonly isConflicting: boolean;
+  readonly isStaleBehind: boolean;
+}): UnblockEligibilityDecision {
+  const { input, maxAttempts, hasFailingCheck, isConflicting, isStaleBehind } =
+    params;
+  const canRunDeterministicOnly =
+    Boolean(input.allowDeterministicDependabotFix) &&
+    input.attemptCount < maxAttempts &&
+    !isConflicting &&
+    input.snapshot.unresolvedThreads.length === 0 &&
+    (hasFailingCheck || isStaleBehind);
+
+  if (canRunDeterministicOnly) {
+    return {
+      eligible: true,
+      targetMode: hasFailingCheck ? "fix-checks" : "rebase",
+      deterministicOnly: true,
+      reason:
+        "Dependabot pull request eligible for deterministic-only remediation (LLM branch push disabled)",
+    };
+  }
+  return rejectUnblock(
+    "Dependabot pull requests are not auto-unblocked to preserve Dependabot commit provenance",
+  );
+}
+
 /**
  * Deterministically evaluate whether an open PR is eligible for automated unblocking
  * (`fix-checks`, `resolve-threads`, or `rebase`) while respecting human holds and attempt caps.
@@ -87,56 +153,36 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
 export function evaluateUnblockEligibility(
   input: UnblockEligibilityInput,
 ): UnblockEligibilityDecision {
+  const blocker = checkPreconditionBlockers(input);
+  if (blocker) {
+    return blocker;
+  }
+
   const maxAttempts = Math.max(
     1,
     Math.trunc(input.maxAttempts ?? DEFAULT_MAX_UNBLOCK_ATTEMPTS),
   );
-  if (input.snapshot.state !== "OPEN") {
-    return { eligible: false, targetMode: "none", reason: "PR is not open" };
-  }
-  if (input.snapshot.isDraft) {
-    return { eligible: false, targetMode: "none", reason: "PR is draft" };
-  }
-  if (input.isInMergeQueue || input.snapshot.isInMergeQueue) {
-    return {
-      eligible: false,
-      targetMode: "none",
-      reason: "PR is already in the merge queue",
-    };
-  }
-  if (hasHumanHoldLabel(input.labels, input.holdLabels)) {
-    return {
-      eligible: false,
-      targetMode: "none",
-      reason: "PR carries human-hold label",
-    };
-  }
-  if (input.snapshot.ownerGatePending) {
-    return {
-      eligible: false,
-      targetMode: "none",
-      reason: "Owner gate approval pending",
-    };
-  }
-  if (isDependabotAuthor(input.authorLogin, input.isBotAuthor)) {
-    return {
-      eligible: false,
-      targetMode: "none",
-      reason:
-        "Dependabot pull requests are not auto-unblocked to preserve Dependabot commit provenance",
-    };
-  }
-  if (input.attemptCount >= maxAttempts) {
-    return {
-      eligible: false,
-      targetMode: "none",
-      reason: `Unblock attempt cap (${maxAttempts}) reached`,
-    };
-  }
-
   const hasFailingCheck = input.snapshot.checks.some(
     (check) => check.state === "FAILURE",
   );
+  const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
+  const isConflicting =
+    input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";
+  const isStaleBehind =
+    Boolean(input.syncStaleBase) && mergeStateUpper === "BEHIND";
+
+  if (isDependabotAuthor(input.authorLogin, input.isBotAuthor)) {
+    return evaluateDependabotEligibility({
+      input,
+      maxAttempts,
+      hasFailingCheck,
+      isConflicting,
+      isStaleBehind,
+    });
+  }
+  if (input.attemptCount >= maxAttempts) {
+    return rejectUnblock(`Unblock attempt cap (${maxAttempts}) reached`);
+  }
   if (hasFailingCheck) {
     return {
       eligible: true,
@@ -158,19 +204,14 @@ export function evaluateUnblockEligibility(
       reason: "Unresolved review threads require remediation",
     };
   }
-  if (
-    input.syncStaleBase &&
-    (input.mergeStateStatus ?? "").trim().toUpperCase() === "BEHIND"
-  ) {
+  if (isStaleBehind) {
     return {
       eligible: true,
       targetMode: "rebase",
       reason: "PR branch is behind base branch and stale-base sync is enabled",
     };
   }
-  return {
-    eligible: false,
-    targetMode: "none",
-    reason: "No blocking checks, conflicts, or unresolved threads remain",
-  };
+  return rejectUnblock(
+    "No blocking checks, conflicts, or unresolved threads remain",
+  );
 }

@@ -23,7 +23,9 @@ export {
   verifyBannerOnlyCopyPair,
 } from "./diff-partitioning/index.ts";
 export * from "./exploration/index.ts";
+export * from "./merge-risk-classifier/index.ts";
 export * from "./mutation-testing/index.ts";
+export * from "./policy-cascade/index.ts";
 export * from "./pull-request-merging/index.ts";
 export type {
   CarriedForwardStageInput,
@@ -116,6 +118,7 @@ export {
   verifyPriorReviewRun,
 } from "./pull-request-review/index.ts";
 export * from "./pull-request-unblocking/index.ts";
+export * from "./red-main-recovery/index.ts";
 export {
   BIDI_UNICODE_REGEX,
   BINARY_EXTENSIONS,

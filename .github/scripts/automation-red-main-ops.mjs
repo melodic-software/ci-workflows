@@ -1,0 +1,695 @@
+/**
+ * Thin GitHub Actions I/O adapter for `.github/workflows/recover-red-main.yml`.
+ * Delegates all attribution, recovery decision, revert planning, and clearance
+ * rules to the pure `@melodic-software/automation-core` `red-main-recovery` slice.
+ */
+
+import { execFileSync } from "node:child_process";
+import process from "node:process";
+
+import {
+  attributeRedMainCulprit,
+  buildFirstParentRange,
+  classifyCommitStatus,
+  confirmPersistentFailure,
+  decideRedMainRecovery,
+  evaluateClearedDemotionIssues,
+  extractFailingCheckNames,
+  extractRedMainRevertCulprit,
+  POST_MERGE_REVERTED_LABEL,
+  planSignedRevert,
+  resolveRedMainRecoveryConfig,
+} from "#automation-core";
+
+const SHA40_RE = /^[0-9a-f]{40}$/u;
+const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
+const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
+const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
+const MAX_BLOB_BYTES = 32 * 1024 * 1024;
+
+function gitText(cwd, args) {
+  return execFileSync("git", ["-C", cwd, ...args], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: MAX_BLOB_BYTES,
+  });
+}
+
+function parseRawDiffZ(raw) {
+  if (!raw) return [];
+  const parts = raw.split("\0");
+  const changes = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const meta = parts[i];
+    const filePath = parts[i + 1];
+    if (!meta || !filePath) continue;
+    const [srcMode, dstMode, , dstSha] = meta.slice(1).split(" ");
+    if (!ALLOWED_MODES.has(srcMode) || !ALLOWED_MODES.has(dstMode)) {
+      throw new Error(
+        `revert touches unsupported git mode (${srcMode} -> ${dstMode}) at ${filePath}`,
+      );
+    }
+    changes.push({ path: filePath, srcMode, dstMode, dstSha });
+  }
+  return changes;
+}
+
+export function computeCleanRevertTree(repoDir, culpritSha) {
+  if (!SHA40_RE.test(String(culpritSha || ""))) {
+    throw new Error("culpritSha must be a 40-hex commit SHA");
+  }
+  const baseSha = gitText(repoDir, ["rev-parse", "HEAD"]).trim();
+  const baseTree = gitText(repoDir, ["rev-parse", "HEAD^{tree}"]).trim();
+  let mergeOut;
+  try {
+    mergeOut = gitText(repoDir, [
+      "merge-tree",
+      "--write-tree",
+      `--merge-base=${culpritSha}`,
+      "HEAD",
+      `${culpritSha}^`,
+    ]);
+  } catch (error) {
+    if (error?.status === 1) {
+      return { ok: false, reason: "revert conflicts with base branch tip" };
+    }
+    throw error;
+  }
+  const revertTree = mergeOut.split("\n")[0].trim();
+  if (!SHA40_RE.test(revertTree)) {
+    return {
+      ok: false,
+      reason: "git merge-tree did not emit a valid tree SHA",
+    };
+  }
+  const raw = gitText(repoDir, [
+    "diff-tree",
+    "-r",
+    "--no-renames",
+    "--raw",
+    "--no-abbrev",
+    "-z",
+    "HEAD",
+    revertTree,
+  ]);
+  const changes = parseRawDiffZ(raw).map(
+    ({ path, srcMode, dstMode, dstSha }) => {
+      if (dstMode === "000000") return { path, mode: srcMode, content: null };
+      const content = execFileSync(
+        "git",
+        ["-C", repoDir, "cat-file", "blob", dstSha],
+        { maxBuffer: MAX_BLOB_BYTES },
+      );
+      return { path, mode: dstMode, content };
+    },
+  );
+  return { ok: true, baseSha, baseTree, revertTree, changes };
+}
+
+function listFirstParentCommits(repoDir, limit = 50) {
+  const raw = gitText(repoDir, [
+    "log",
+    "--first-parent",
+    `-${limit}`,
+    "--format=%H%x09%P%x09%s%x09%cI",
+  ]);
+  return raw
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [sha, parents, subject, committedAt] = line.split("\t");
+      const parentSha = (parents || "").split(" ")[0] || null;
+      return {
+        sha,
+        parentSha,
+        subject: subject || "",
+        committedAt: committedAt || "",
+      };
+    });
+}
+
+function parseDemotionSha(body) {
+  const match = /<!--\s*red-main-demotion\s+sha=([0-9a-f]{40})\s*-->/iu.exec(
+    String(body || ""),
+  );
+  return match?.[1]?.toLowerCase() ?? "";
+}
+
+async function listJobsEvidence(github, repo, runId) {
+  const { data } = await github.rest.actions.listJobsForWorkflowRun({
+    ...repo,
+    run_id: runId,
+    per_page: 100,
+  });
+  return (data.jobs || []).map((job) => ({
+    id: job.id,
+    name: job.name || "",
+    conclusion: job.conclusion || "",
+    failedSteps: (job.steps || [])
+      .filter((s) => s.conclusion === "failure")
+      .map((s) => s.name || "")
+      .filter(Boolean),
+  }));
+}
+
+async function ensureDemotionIssue({
+  github,
+  repo,
+  headSha,
+  workflowName,
+  runUrl,
+  failingChecks,
+  culpritSha,
+  decision,
+  reasons,
+}) {
+  const marker = `${DEMOTION_MARKER_PREFIX}${headSha} -->`;
+  const existing = await github.rest.issues.listForRepo({
+    ...repo,
+    state: "open",
+    labels: "red-main",
+    per_page: 50,
+  });
+  const match = (existing.data || []).find((issue) =>
+    String(issue.body || "").includes(marker),
+  );
+  if (match) return match.number;
+
+  const body = [
+    marker,
+    "",
+    `Default branch check \`${workflowName || "PR Require Checks"}\` failed on \`${headSha.slice(0, 12)}\`.`,
+    "",
+    `- Failing run: ${runUrl || "n/a"}`,
+    `- Failing checks: ${failingChecks.length > 0 ? failingChecks.join(", ") : "unknown"}`,
+    `- Attributed culprit: ${culpritSha ? `\`${culpritSha.slice(0, 12)}\`` : "unattributed"}`,
+    `- Recovery decision: \`${decision}\`${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
+  ].join("\n");
+
+  const created = await github.rest.issues.create({
+    ...repo,
+    title: `chore(red-main): ${workflowName || "CI"} failed on ${headSha.slice(0, 12)}`,
+    body,
+    labels: ["red-main"],
+  });
+  return created.data.number;
+}
+
+function buildStatusesBySha({
+  range,
+  matchingRuns,
+  headChecks,
+  requireConfirmedRerun,
+}) {
+  const statusesBySha = {};
+  for (const sha of range ?? []) {
+    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
+    const attempt = Number(run?.run_attempt || 1);
+    const failed = run?.conclusion === "failure";
+    statusesBySha[sha] = classifyCommitStatus({
+      conclusion: run?.conclusion ?? null,
+      firstAttempt: failed
+        ? { attempt: 1, conclusion: "failure", failingChecks: headChecks }
+        : null,
+      latestAttempt:
+        failed && attempt >= 2
+          ? { attempt, conclusion: "failure", failingChecks: headChecks }
+          : null,
+      headFailingChecks: headChecks,
+      requireConfirmedRerun,
+    });
+  }
+  return statusesBySha;
+}
+
+function buildFailureConfirmation(targetRun, headChecks) {
+  const runAttempt = Number(targetRun?.run_attempt || 1);
+  if (runAttempt < 2) {
+    return {
+      confirmed: true,
+      reason: "single-attempt assessment",
+      overlappingChecks: headChecks,
+    };
+  }
+  return confirmPersistentFailure(
+    { attempt: 1, conclusion: "failure", failingChecks: headChecks },
+    {
+      attempt: runAttempt,
+      conclusion: String(targetRun?.conclusion || "failure"),
+      failingChecks: headChecks,
+    },
+  );
+}
+
+async function evaluateCulpritPlan({
+  github,
+  repo,
+  repoDir,
+  branch,
+  commits,
+  culpritSha,
+  config,
+  targetRun,
+  headChecks,
+}) {
+  const culpritCommit = commits.find((c) => c.sha === culpritSha);
+  const prMatch = /\(#(\d+)\)$/u.exec(culpritCommit?.subject || "");
+  const culpritPrNumber = prMatch ? Number.parseInt(prMatch[1], 10) : 0;
+  const revertTree = computeCleanRevertTree(repoDir, culpritSha);
+  const openPulls = await github.rest.pulls.list({
+    ...repo,
+    state: "all",
+    per_page: 50,
+  });
+  const pulls = openPulls.data || [];
+  const cutoffMs = Date.now() - 24 * 3_600_000;
+  const revertsInLast24h = pulls.filter(
+    (pr) =>
+      Date.parse(pr.created_at) > cutoffMs &&
+      Boolean(extractRedMainRevertCulprit(pr.body || "")),
+  ).length;
+  const alreadyDecided = pulls.some(
+    (pr) => extractRedMainRevertCulprit(pr.body || "") === culpritSha,
+  );
+  const culprit = {
+    sha: culpritSha,
+    message: culpritCommit?.subject || culpritSha,
+    mergedAt: culpritCommit?.committedAt || new Date().toISOString(),
+    ...(culpritPrNumber > 0 ? { prNumber: culpritPrNumber } : {}),
+  };
+  const decisionResult = decideRedMainRecovery({
+    culprit,
+    trustedEnqueuers: [],
+    config,
+    nowIso: new Date().toISOString(),
+    revertsInLast24h,
+    alreadyDecided,
+    revertAppliesCleanly: revertTree.ok,
+  });
+  const plan =
+    decisionResult.decision === "auto-revert"
+      ? planSignedRevert({
+          culprit,
+          failingRunUrl: String(targetRun?.html_url || ""),
+          failingChecks: headChecks,
+          baseBranch: branch,
+        })
+      : null;
+  return { decisionResult, plan, culpritPrNumber };
+}
+
+function parseAssessInputs(env) {
+  const options = JSON.parse(String(env.OPTIONS_JSON || "{}") || "{}");
+  const config = resolveRedMainRecoveryConfig({
+    dryRun: options["auto-revert"] === false,
+    ...(options.config && typeof options.config === "object"
+      ? options.config
+      : {}),
+  });
+  return {
+    repoDir: env.REPO_DIR || process.cwd(),
+    branch: String(env.BASE_BRANCH || "main").trim() || "main",
+    workflowName: String(env.WORKFLOW_NAME || "PR Require Checks").trim(),
+    runId: Number.parseInt(String(env.RUN_ID || "0"), 10),
+    headSha: String(env.HEAD_SHA || "")
+      .trim()
+      .toLowerCase(),
+    config,
+  };
+}
+
+async function fetchTargetRunContext({
+  github,
+  repo,
+  branch,
+  workflowName,
+  runId,
+  headSha,
+}) {
+  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
+    ...repo,
+    branch,
+    event: "push",
+    per_page: 30,
+  });
+  const matchingRuns = (runsRes.data?.workflow_runs || []).filter(
+    (r) => !workflowName || r.name === workflowName,
+  );
+  const latestGreen = matchingRuns.find((r) => r.conclusion === "success");
+  const targetRun =
+    (runId > 0 ? matchingRuns.find((r) => r.id === runId) : null) ||
+    matchingRuns.find((r) => r.head_sha?.toLowerCase() === headSha);
+  const failingJobs =
+    targetRun?.id > 0 ? await listJobsEvidence(github, repo, targetRun.id) : [];
+  return {
+    matchingRuns,
+    latestGreen,
+    targetRun,
+    headChecks: extractFailingCheckNames(failingJobs),
+  };
+}
+
+function resolveRedMainAttribution({
+  repoDir,
+  headSha,
+  latestGreen,
+  matchingRuns,
+  targetRun,
+  headChecks,
+  config,
+}) {
+  const commits = listFirstParentCommits(repoDir, 50);
+  const baseGreenSha = latestGreen?.head_sha?.toLowerCase() || "";
+  const range = baseGreenSha
+    ? buildFirstParentRange({
+        baseGreenSha,
+        headRedSha: headSha,
+        commits: commits.map((c) => ({ sha: c.sha, parentSha: c.parentSha })),
+      })
+    : null;
+  const statusesBySha = buildStatusesBySha({
+    range,
+    matchingRuns,
+    headChecks,
+    requireConfirmedRerun:
+      config.requireConfirmedRerun && Number(targetRun?.run_attempt || 1) >= 2,
+  });
+  const attribution = range
+    ? attributeRedMainCulprit({ baseGreenSha, range, statusesBySha })
+    : {
+        culpritSha: null,
+        transitions: [],
+        untested: [],
+        reason: "no recent green baseline commit found on base branch",
+      };
+  return {
+    commits,
+    attribution,
+    confirmation: buildFailureConfirmation(targetRun, headChecks),
+  };
+}
+
+function writeAssessmentOutputs({
+  core,
+  plan,
+  config,
+  decisionResult,
+  culpritSha,
+  culpritPrNumber,
+  issueNumber,
+}) {
+  const shouldRevert = Boolean(plan) && !config.dryRun;
+  core.setOutput("should-revert", String(shouldRevert));
+  core.setOutput("decision", decisionResult.decision);
+  core.setOutput("culprit-sha", culpritSha || "");
+  core.setOutput(
+    "culprit-pr-number",
+    culpritPrNumber > 0 ? String(culpritPrNumber) : "",
+  );
+  core.setOutput("demotion-issue-number", String(issueNumber));
+  core.setOutput("revert-branch", plan?.branchName || "");
+  core.setOutput("revert-title", plan?.prTitle || "");
+  core.setOutput("revert-plan-json", plan ? JSON.stringify(plan) : "");
+}
+
+export async function assessRedMainRecovery({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const { repoDir, branch, workflowName, runId, headSha, config } =
+    parseAssessInputs(env);
+  if (!SHA40_RE.test(headSha)) {
+    core.setOutput("should-revert", "false");
+    core.setOutput("decision", "none");
+    core.setOutput("reason", "head-sha is missing or invalid");
+    return;
+  }
+
+  const { matchingRuns, latestGreen, targetRun, headChecks } =
+    await fetchTargetRunContext({
+      github,
+      repo: context.repo,
+      branch,
+      workflowName,
+      runId,
+      headSha,
+    });
+  const { commits, attribution, confirmation } = resolveRedMainAttribution({
+    repoDir,
+    headSha,
+    latestGreen,
+    matchingRuns,
+    targetRun,
+    headChecks,
+    config,
+  });
+
+  const evaluated = attribution.culpritSha
+    ? await evaluateCulpritPlan({
+        github,
+        repo: context.repo,
+        repoDir,
+        branch,
+        commits,
+        culpritSha: attribution.culpritSha,
+        config,
+        targetRun,
+        headChecks,
+      })
+    : {
+        decisionResult: {
+          decision: "fix-forward",
+          reasons: [attribution.reason || confirmation.reason],
+        },
+        plan: null,
+        culpritPrNumber: 0,
+      };
+  const { decisionResult, plan, culpritPrNumber } = evaluated;
+
+  const issueNumber = await ensureDemotionIssue({
+    github,
+    repo: context.repo,
+    headSha,
+    workflowName,
+    runUrl: String(targetRun?.html_url || ""),
+    failingChecks: headChecks,
+    culpritSha: attribution.culpritSha,
+    decision: decisionResult.decision,
+    reasons: decisionResult.reasons,
+  });
+
+  writeAssessmentOutputs({
+    core,
+    plan,
+    config,
+    decisionResult,
+    culpritSha: attribution.culpritSha,
+    culpritPrNumber,
+    issueNumber,
+  });
+}
+
+async function findExistingRevertBranchSha(github, repo, branch) {
+  try {
+    const existing = await github.rest.git.getRef({
+      ...repo,
+      ref: `heads/${branch}`,
+    });
+    const existingSha = String(existing.data?.object?.sha || "");
+    return SHA40_RE.test(existingSha) ? existingSha : "";
+  } catch (error) {
+    if (error?.status !== 404) throw error;
+    return "";
+  }
+}
+
+async function createRevertTreeEntries(github, repo, changes) {
+  const treeEntries = [];
+  for (const change of changes) {
+    if (change.content === null) {
+      treeEntries.push({
+        path: change.path,
+        mode: change.mode,
+        type: "blob",
+        sha: null,
+      });
+      continue;
+    }
+    const blob = await github.rest.git.createBlob({
+      ...repo,
+      content: Buffer.from(change.content).toString("base64"),
+      encoding: "base64",
+    });
+    treeEntries.push({
+      path: change.path,
+      mode: change.mode,
+      type: "blob",
+      sha: blob.data.sha,
+    });
+  }
+  return treeEntries;
+}
+
+export async function pushRedMainRevertBranch({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const repoDir = env.REPO_DIR || process.cwd();
+  const plan = JSON.parse(String(env.REVERT_PLAN_JSON || "{}"));
+  const branch = String(plan.branchName || "");
+  const culpritSha = String(plan.culpritSha || "");
+  if (!REVERT_BRANCH_RE.test(branch) || !SHA40_RE.test(culpritSha)) {
+    throw new Error("Invalid revert branch or culprit SHA");
+  }
+  const computed = computeCleanRevertTree(repoDir, culpritSha);
+  if (!computed.ok || computed.changes.length === 0) {
+    core.setOutput("push-status", "conflict");
+    core.setOutput("head-sha", "");
+    return;
+  }
+
+  const existingSha = await findExistingRevertBranchSha(
+    github,
+    context.repo,
+    branch,
+  );
+  if (existingSha) {
+    core.setOutput("push-status", "reused");
+    core.setOutput("head-sha", existingSha);
+    return;
+  }
+
+  const treeEntries = await createRevertTreeEntries(
+    github,
+    context.repo,
+    computed.changes,
+  );
+  const createdTree = await github.rest.git.createTree({
+    ...context.repo,
+    base_tree: computed.baseTree,
+    tree: treeEntries,
+  });
+  const createdCommit = await github.rest.git.createCommit({
+    ...context.repo,
+    message: plan.commitMessage,
+    tree: createdTree.data.sha,
+    parents: [computed.baseSha],
+  });
+  await github.rest.git.createRef({
+    ...context.repo,
+    ref: `refs/heads/${branch}`,
+    sha: createdCommit.data.sha,
+  });
+  core.setOutput("push-status", "pushed");
+  core.setOutput("head-sha", createdCommit.data.sha);
+}
+
+export async function publishRedMainRevertPr({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const plan = JSON.parse(String(env.REVERT_PLAN_JSON || "{}"));
+  const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
+  const culpritPrNumber = Number.parseInt(
+    String(env.CULPRIT_PR_NUMBER || "0"),
+    10,
+  );
+  const existing = await github.rest.pulls.list({
+    ...context.repo,
+    head: `${context.repo.owner}:${plan.branchName}`,
+    state: "all",
+    per_page: 10,
+  });
+  let prNumber = existing.data?.[0]?.number ?? 0;
+  let prUrl = existing.data?.[0]?.html_url ?? "";
+  if (prNumber === 0) {
+    const created = await github.rest.pulls.create({
+      ...context.repo,
+      title: plan.prTitle,
+      head: plan.branchName,
+      base: baseBranch,
+      body: plan.prBody,
+    });
+    prNumber = created.data.number;
+    prUrl = created.data.html_url;
+  }
+  await github.rest.issues.addLabels({
+    ...context.repo,
+    issue_number: prNumber,
+    labels: [...(plan.revertPrLabels || ["auto-revert", "break-glass"])],
+  });
+  if (culpritPrNumber > 0) {
+    await github.rest.issues.addLabels({
+      ...context.repo,
+      issue_number: culpritPrNumber,
+      labels: [plan.culpritPrLabel || POST_MERGE_REVERTED_LABEL],
+    });
+  }
+  core.setOutput("revert-pr-number", String(prNumber));
+  core.setOutput("revert-pr-url", prUrl);
+}
+
+export async function closeClearedRedMainIssues({
+  github,
+  context,
+  core,
+  env = process.env,
+}) {
+  const repoDir = env.REPO_DIR || process.cwd();
+  const branch = String(env.BASE_BRANCH || "main").trim() || "main";
+  const runsRes = await github.rest.actions.listWorkflowRunsForRepo({
+    ...context.repo,
+    branch,
+    event: "push",
+    per_page: 20,
+  });
+  const latestGreen = (runsRes.data?.workflow_runs || []).find(
+    (r) => r.conclusion === "success",
+  );
+  if (!latestGreen?.head_sha) {
+    core.setOutput("closed-count", "0");
+    return;
+  }
+  const commits = listFirstParentCommits(repoDir, 100);
+  const openIssuesRes = await github.rest.issues.listForRepo({
+    ...context.repo,
+    state: "open",
+    labels: "red-main",
+    per_page: 50,
+  });
+  const refs = (openIssuesRes.data || [])
+    .map((issue) => ({
+      number: issue.number,
+      title: issue.title || "",
+      failingSha: parseDemotionSha(issue.body),
+      createdAt: issue.created_at || "",
+    }))
+    .filter((ref) => ref.failingSha !== "");
+
+  const cleared = evaluateClearedDemotionIssues({
+    openDemotionIssues: refs,
+    latestGreenSha: latestGreen.head_sha,
+    latestGreenAt: latestGreen.updated_at || latestGreen.created_at || "",
+    greenAncestorShas: commits.map((c) => c.sha),
+  });
+  for (const num of cleared.clearedIssueNumbers) {
+    await github.rest.issues.createComment({
+      ...context.repo,
+      issue_number: num,
+      body: `Cleared by green default-branch commit \`${latestGreen.head_sha.slice(0, 12)}\`.`,
+    });
+    await github.rest.issues.update({
+      ...context.repo,
+      issue_number: num,
+      state: "closed",
+      state_reason: "completed",
+    });
+  }
+  core.setOutput("closed-count", String(cleared.clearedIssueNumbers.length));
+}

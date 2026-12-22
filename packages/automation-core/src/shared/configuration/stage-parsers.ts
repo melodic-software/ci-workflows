@@ -10,6 +10,11 @@ import {
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import {
+  extractArchitectureBase,
+  extractMutationBase,
+  parseSemanticClassifierConfig,
+} from "./policy-cascade-parsers.ts";
+import {
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
@@ -215,49 +220,24 @@ export function parseSingleExecutionStage(
     rejections,
     base.incremental,
   );
-  const mutationExt = parseMutationTestingConfig(rawStage, path, rejections, {
-    ...(base.setupCommand === undefined
-      ? {}
-      : { setupCommand: base.setupCommand }),
-    ...(base.coveringTestCommand === undefined
-      ? {}
-      : { coveringTestCommand: base.coveringTestCommand }),
-    ...(base.mutateGlobs === undefined
-      ? {}
-      : { mutateGlobs: base.mutateGlobs }),
-    ...(base.excludePaths === undefined
-      ? {}
-      : { excludePaths: base.excludePaths }),
-    ...(base.partitionRules === undefined
-      ? {}
-      : { partitionRules: base.partitionRules }),
-    ...(base.maxMutants === undefined ? {} : { maxMutants: base.maxMutants }),
-    ...(base.maxMutantsPerPartition === undefined
-      ? {}
-      : { maxMutantsPerPartition: base.maxMutantsPerPartition }),
-    ...(base.timeoutMs === undefined ? {} : { timeoutMs: base.timeoutMs }),
-  });
-  const archExt = parseArchitectureStageConfig(rawStage, path, rejections, {
-    ...(base.maxOpenIssues === undefined
-      ? {}
-      : { maxOpenIssues: base.maxOpenIssues }),
-    ...(base.maxProposalsPerRun === undefined
-      ? {}
-      : { maxProposalsPerRun: base.maxProposalsPerRun }),
-    ...(base.cadenceDays === undefined
-      ? {}
-      : { cadenceDays: base.cadenceDays }),
-    ...(base.labels === undefined ? {} : { labels: base.labels }),
-    ...(base.telemetrySummaryEnabled === undefined
-      ? {}
-      : { telemetrySummaryEnabled: base.telemetrySummaryEnabled }),
-    ...(base.telemetrySummaryPath === undefined
-      ? {}
-      : { telemetrySummaryPath: base.telemetrySummaryPath }),
-    ...(base.sealPublicKey === undefined
-      ? {}
-      : { sealPublicKey: base.sealPublicKey }),
-  });
+  const semanticClassifier = parseSemanticClassifierConfig(
+    rawStage.semanticClassifier,
+    path,
+    rejections,
+    base.semanticClassifier,
+  );
+  const mutationExt = parseMutationTestingConfig(
+    rawStage,
+    path,
+    rejections,
+    extractMutationBase(base),
+  );
+  const archExt = parseArchitectureStageConfig(
+    rawStage,
+    path,
+    rejections,
+    extractArchitectureBase(base),
+  );
 
   return {
     ...(enabled === undefined ? {} : { enabled }),
@@ -275,6 +255,7 @@ export function parseSingleExecutionStage(
     ...(escalateOn === undefined ? {} : { escalateOn }),
     ...(skipPaths === undefined ? {} : { skipPaths }),
     ...(incremental === undefined ? {} : { incremental }),
+    ...(semanticClassifier === undefined ? {} : { semanticClassifier }),
     ...(prePushSimplify === undefined ? {} : { prePushSimplify }),
     ...mutationExt,
     ...archExt,

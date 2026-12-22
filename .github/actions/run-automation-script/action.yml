@@ -147,6 +147,12 @@ outputs:
   workflow-modified-skip:
     description: "`true` when a pull_request diff modifies the caller workflow and broker-backed review stages skip early."
     value: ${{ steps.bash.outputs.workflow-modified-skip }}
+  run-semantic-classifier:
+    description: "`true` when the semantic merge-risk classifier stage should execute."
+    value: ${{ steps.bash.outputs.run-semantic-classifier }}
+  semantic-classifier-json:
+    description: Serialized JSON configuration and routing metadata for the semantic merge-risk classifier stage.
+    value: ${{ steps.bash.outputs.semantic-classifier-json }}
   should-normalize:
     description: "`true` when push-work body normalization should run."
     value: ${{ steps.bash.outputs.should-normalize }}
@@ -417,6 +423,30 @@ outputs:
   report-dir:
     description: Directory holding final mutation report artifact.
     value: ${{ steps.bash.outputs.report-dir }}
+  should-revert:
+    description: "`true` when red-main recovery decided to open a signed auto-revert PR."
+    value: ${{ steps.js.outputs.should-revert }}
+  decision:
+    description: Red-main recovery decision (`auto-revert`, `fix-forward`, `escalate-human`, or `none`).
+    value: ${{ steps.js.outputs.decision }}
+  culprit-sha:
+    description: Attributed red-main culprit commit SHA, or empty.
+    value: ${{ steps.js.outputs.culprit-sha }}
+  culprit-pr-number:
+    description: Attributed red-main culprit pull request number, or empty.
+    value: ${{ steps.js.outputs.culprit-pr-number }}
+  revert-plan-json:
+    description: Serialized JSON revert plan for red-main auto-revert execution, or empty.
+    value: ${{ steps.js.outputs.revert-plan-json }}
+  closed-count:
+    description: Count of cleared red-main demotion issues closed.
+    value: ${{ steps.js.outputs.closed-count }}
+  push-status:
+    description: Outcome of pushing a signed red-main revert branch (`pushed`, `reused`, or `conflict`).
+    value: ${{ steps.js.outputs.push-status }}
+  revert-pr-number:
+    description: Opened or reused red-main auto-revert pull request number, or empty.
+    value: ${{ steps.js.outputs.revert-pr-number }}
 
 runs:
   using: composite

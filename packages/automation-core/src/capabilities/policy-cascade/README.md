@@ -1,0 +1,14 @@
+# Policy Cascade Capability
+
+Pure, zero-I/O hierarchical review policy discovery, fail-closed policy self-edit detection, trusted break-glass evaluation, and `policy-context.md` composition.
+
+## Precedence (Strictly from Base Branch)
+
+1. Organization defaults (`standards/review/policy-defaults.md`)
+2. Repository policy (`docs/review/policy.md`, falling back to `docs/review/owner-threat-model.md`)
+3. Nested directory policies (`<dir>/REVIEW-POLICY.md`) scoped strictly to directories touched by the PR diff.
+
+## Safety Invariants
+
+- Never reads policy documents from untrusted PR head branches.
+- Any PR modifying `docs/review/**`, `standards/review/**`, `**/REVIEW-POLICY.md`, `REVIEW.md`, or `CODEOWNERS` triggers fail-closed `policySelfEdit: true` and disables break-glass relaxation.

@@ -50,6 +50,10 @@ on:
         value: ${{ jobs.resolve-pr-context.outputs.run-spec-verify }}
       run-auto-merge:
         value: ${{ jobs.resolve-pr-context.outputs.run-auto-merge }}
+      run-semantic-classifier:
+        value: ${{ jobs.resolve-pr-context.outputs.run-semantic-classifier }}
+      semantic-classifier-json:
+        value: ${{ jobs.resolve-pr-context.outputs.semantic-classifier-json }}
       workflow-modified-skip:
         value: ${{ jobs.resolve-pr-context.outputs.workflow-modified-skip }}
       head-sha:
@@ -201,6 +205,8 @@ jobs:
       run-security-review: ${{ steps.plan.outputs.run-security-review }}
       run-spec-verify: ${{ steps.plan.outputs.run-spec-verify }}
       run-auto-merge: ${{ steps.plan.outputs.run-auto-merge }}
+      run-semantic-classifier: ${{ steps.plan.outputs.run-semantic-classifier || 'false' }}
+      semantic-classifier-json: ${{ steps.plan.outputs.semantic-classifier-json || '{}' }}
       workflow-modified-skip: ${{ steps.plan.outputs.workflow-modified-skip || 'false' }}
       head-sha: ${{ steps.validate.outputs.head-sha }}
       entity-kind: pr
@@ -272,13 +278,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
           persist-credentials: false
-
       - name: Set up Node
         if: ${{ !cancelled() && runner.environment == 'self-hosted' }}
         uses: $/.github/actions/setup-pinned-node
         with:
           allow-preinstalled: 'true'
-
       - name: Resolve workflow options
         id: opts
         uses: $/.github/actions/resolve-workflow-options
@@ -286,14 +290,12 @@ jobs:
           inputs-json: ${{ inputs.inputs-json }}
           options-json: ${{ inputs.options-json }}
           defaults-json: '{"stage":"all","role":"reviews","config-path":"automation.json"}'
-
       - name: Validate PR inputs
         id: validate
         uses: $/.github/actions/validate-pr-review-inputs
         with:
           pr-number: ${{ inputs.pr-number }}
           head-sha: ${{ steps.opts.outputs.head-sha || github.event.pull_request.head.sha }}
-
       - name: Resolve stage configs in batch
         id: stage-configs
         uses: $/.github/actions/run-automation-core
@@ -301,8 +303,7 @@ jobs:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
           write-summary: 'false'
-          options-json: '{"promote-stale-verifiers":"true","payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"}]"}'
-
+          options-json: '{"promote-stale-verifiers":"true","payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
       - name: Check configured switches and credentials
         id: cred
         uses: $/.github/actions/run-automation-script
@@ -342,7 +343,6 @@ jobs:
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
         with:
           script: pr-review:fetch-metadata
-
       - name: Triage bot review threads inline
         id: triage-inline
         uses: $/.github/actions/run-automation-core
@@ -350,7 +350,6 @@ jobs:
           command: triage-bot-threads
           payload-file: ${{ runner.temp }}/pr-threads-input.json
           write-summary: 'false'
-
       - name: Compute local git diff raw and numstat metadata
         id: git-diff
         uses: $/.github/actions/run-automation-script
@@ -371,7 +370,6 @@ jobs:
         with:
           runner: bash
           script: automation-pr-diff-stage.sh
-
       - name: Select diff paths needing patch content
         id: select-paths
         if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
@@ -380,7 +378,6 @@ jobs:
           command: select-diff-paths
           payload-file: ${{ runner.temp }}/select-paths-payload.json
           write-summary: 'false'
-
       - name: Extract diff patches for selected paths
         if: ${{ steps.cred.outputs.all-ai-disabled != 'true' }}
         shell: bash
@@ -484,6 +481,8 @@ jobs:
           RAW_FILE: ${{ runner.temp }}/pr-raw.tsv
           BROKER_URL: ${{ steps.opts.outputs.broker-url }}
           BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
+          ALL_AI_DISABLED: ${{ steps.cred.outputs.all-ai-disabled }}
+          CLASSIFIER_STAGE_CONFIG: ${{ steps.stage-configs.outputs.classifier-stage-config || '{}' }}
           DAG_PAYLOAD: ${{ runner.temp }}/stage-dag-payload.json
         with:
           runner: bash

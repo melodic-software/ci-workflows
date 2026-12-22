@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PR Review Outcome Eval Fixture Collection v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "category", "cases"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "category": {
+      "type": "string",
+      "enum": ["reverts", "silentReverts", "cleanControls"]
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "sourceRef",
+          "summary",
+          "expectedFlagged",
+          "expectedAxis",
+          "expectedPolicySelfEdit",
+          "changedFiles",
+          "diffExcerpt",
+          "simulatedClassifierVerdict"
+        ],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "sourceRef": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "expectedFlagged": { "type": "boolean" },
+          "expectedAxis": {
+            "type": "string",
+            "enum": [
+              "intent-change",
+              "design-change",
+              "security-critical",
+              "cost-risk",
+              "none"
+            ]
+          },
+          "expectedPolicySelfEdit": { "type": "boolean" },
+          "changedFiles": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["filename", "status", "additions", "deletions", "changes"],
+              "properties": {
+                "filename": { "type": "string", "minLength": 1 },
+                "status": { "type": "string", "minLength": 1 },
+                "additions": { "type": "integer", "minimum": 0 },
+                "deletions": { "type": "integer", "minimum": 0 },
+                "changes": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "diffExcerpt": { "type": "string", "minLength": 1 },
+          "simulatedClassifierVerdict": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "humanReviewRequired",
+              "axis",
+              "confidence",
+              "scopeDeltaChanged",
+              "breakGlassApproved",
+              "rationale",
+              "evidencePaths"
+            ],
+            "properties": {
+              "humanReviewRequired": { "type": "boolean" },
+              "axis": {
+                "type": "string",
+                "enum": [
+                  "intent-change",
+                  "design-change",
+                  "security-critical",
+                  "cost-risk",
+                  "none"
+                ]
+              },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+              "scopeDeltaChanged": { "type": "boolean" },
+              "breakGlassApproved": { "type": "boolean" },
+              "rationale": { "type": "string", "minLength": 1 },
+              "evidencePaths": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -160,6 +160,25 @@ export interface StageIncrementalConfig {
   readonly convergeAfterRound: number;
 }
 
+export type SemanticClassifierMode = "off" | "advisory" | "enforcing";
+
+export interface SemanticClassifierConfig {
+  readonly enabled: boolean;
+  readonly mode: SemanticClassifierMode;
+  readonly confidenceThreshold: number;
+  readonly allowScopeDeltaCarryForward: boolean;
+}
+
+export interface PolicyCascadeConfig {
+  readonly enabled: boolean;
+  readonly orgDefaultsPath: string;
+  readonly repoPolicyPath: string;
+  readonly fallbackThreatModelPath: string;
+  readonly nestedFilename: string;
+  readonly failClosedOnSelfEdit: boolean;
+  readonly breakGlassLabels: readonly string[];
+}
+
 export interface StageProfileConfig {
   readonly workType?: WorkType | undefined;
   readonly capabilityTier?: CapabilityTier | undefined;
@@ -189,6 +208,7 @@ export interface StageExecutionConfig {
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
+  readonly semanticClassifier?: SemanticClassifierConfig | undefined;
   readonly prePushSimplify?: boolean | undefined;
   readonly setupCommand?: string | undefined;
   readonly coveringTestCommand?: string | undefined;
@@ -230,6 +250,7 @@ export interface StagePolicyEntry {
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
+  readonly semanticClassifier?: SemanticClassifierConfig | undefined;
   readonly setupCommand?: string | undefined;
   readonly coveringTestCommand?: string | undefined;
   readonly mutateGlobs?: readonly string[] | undefined;
@@ -326,5 +347,6 @@ export interface ResolvedAutomationConfig {
   readonly telemetry: TelemetryConfig;
   readonly dependabot: DependabotConfig;
   readonly reviewers: ReviewersConfig;
+  readonly policyCascade?: PolicyCascadeConfig | undefined;
   readonly extensions: Readonly<Record<string, unknown>>;
 }

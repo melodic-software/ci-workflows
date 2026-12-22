@@ -159,6 +159,16 @@ const SYNC_MODULE_SPECS = buildModuleIndex([
     "TELEMETRY_ANALYSIS_COMMANDS",
     ["analyze-telemetry"],
   ],
+  [
+    "./commands/policy-classifier.ts",
+    "POLICY_CLASSIFIER_COMMANDS",
+    [
+      "resolve-policy-cascade",
+      "plan-semantic-classifier",
+      "evaluate-semantic-classifier",
+      "evaluate-red-main-recovery",
+    ],
+  ],
   ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
 ]);
 
