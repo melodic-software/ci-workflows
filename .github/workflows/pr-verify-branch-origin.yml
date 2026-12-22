@@ -1,0 +1,32 @@
+name: PR Verify Branch Origin
+
+on:
+  pull_request:
+  merge_group:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  verify-branch-origin:
+    name: Verify Branch Origin
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    cache-mode: none
+    permissions: {}
+    steps:
+      - name: Reject reserved merge-queue head branches on pull requests
+        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+        shell: bash
+        env:
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          normalized="${PR_HEAD_REF#refs/heads/}"
+          lowered="${normalized,,}"
+          if [[ -z "$lowered" || "$lowered" == gh-readonly-queue || "$lowered" == gh-readonly-queue/* ]]; then
+            echo "::error::pull requests from reserved merge-queue branch namespace 'gh-readonly-queue/' (or missing head ref) are disallowed."
+            exit 1
+          fi
