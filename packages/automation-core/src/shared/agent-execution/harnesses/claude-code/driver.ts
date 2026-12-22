@@ -343,6 +343,9 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         driverVars: {
           AUTOMATION_HARNESS_MANIFEST: manifestPath,
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1",
+          // A leg's requests follow each other within 5 minutes, and 1-hour cache writes cost more:
+          // https://code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself
+          CLAUDE_CODE_PROMPT_CACHE_TTL: "5m",
         },
       });
 
