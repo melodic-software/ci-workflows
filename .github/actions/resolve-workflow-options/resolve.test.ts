@@ -148,6 +148,42 @@ test("check-tools aliases to tools-to-install unless tools-to-install is explici
   assert.equal(explicitEmptyArrayWins["tools-to-install"], "[]");
 });
 
+test("soft-fail resolves from options-json with false default and is declared in action.yml", () => {
+  const defaultsJson = JSON.stringify({ "soft-fail": "false" });
+  assert.equal(resolveWorkflowOptions({ defaultsJson })["soft-fail"], "false");
+  assert.equal(
+    resolveWorkflowOptions({
+      defaultsJson,
+      optionsJson: JSON.stringify({ "soft-fail": "true" }),
+    })["soft-fail"],
+    "true",
+  );
+  assert.equal(
+    resolveWorkflowOptions({
+      defaultsJson,
+      optionsJson: JSON.stringify({ "soft-fail": true }),
+    })["soft-fail"],
+    "true",
+  );
+  assert.equal(
+    resolveWorkflowOptions({
+      defaultsJson,
+      optionsJson: JSON.stringify({ "soft-fail": "false" }),
+    })["soft-fail"],
+    "false",
+  );
+
+  const actionText = fs.readFileSync(
+    path.join(REPO_ROOT, ".github/actions/resolve-workflow-options/action.yml"),
+    "utf8",
+  );
+  assert.match(
+    actionText,
+    /^ {2}soft-fail:\r?\n {4}description: Resolved `soft-fail` option\.\r?\n {4}value: \$\{\{ steps\.resolve\.outputs\.soft-fail \}\}$/mu,
+    "resolve-workflow-options/action.yml must declare output 'soft-fail'",
+  );
+});
+
 test("unblock-pull-request.yml and implement-work-item.yml export check-tools from config resolution", () => {
   for (const [workflowFile, jobKey] of [
     ["unblock-pull-request.yml", "resolve-unblock"],
