@@ -154,6 +154,8 @@
           }
         },
         "runChecks": { "$ref": "#/$defs/runChecksConfig" },
+        "codeql": { "$ref": "#/$defs/codeqlConfig" },
+        "prContract": { "$ref": "#/$defs/prContractConfig" },
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
@@ -807,6 +809,62 @@
         "shfmt": { "type": "boolean" },
         "psscriptanalyzer": { "type": "boolean" },
         "dotnetFormat": { "type": "boolean" }
+      }
+    },
+    "codeqlConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "languages": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "actions",
+              "csharp",
+              "go",
+              "javascript-typescript",
+              "python"
+            ]
+          }
+        },
+        "minRateLimitRemaining": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxAgeDays": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
+    "prContractConfig": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": { "enum": ["allow", "refuse"] },
+        "exemptAuthors": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "enforceHoldLabel": { "type": "boolean" },
+        "holdLabel": { "type": "string", "minLength": 1 },
+        "types": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "requireScope": { "type": "boolean" },
+        "doNotMergeLabel": { "type": "string", "minLength": 1 },
+        "linkageLabel": { "type": "string", "minLength": 1 },
+        "linkageMode": { "enum": ["advisory", "enforce"] },
+        "issueRefPattern": { "type": "string", "minLength": 1 },
+        "prTemplatePath": { "type": "string", "minLength": 1 },
+        "rateLimitWaitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        }
       }
     }
   }

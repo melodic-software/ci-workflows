@@ -17,6 +17,10 @@ export {
   resolveTierForAdapter,
 } from "./catalog.ts";
 export {
+  parseCodeqlChecksConfig,
+  parsePrContractChecksConfig,
+} from "./codeql-pr-contract-parsers.ts";
+export {
   parseConwipWatermarks,
   parseInvestigationConfig,
 } from "./conwip-parsers.ts";
@@ -78,6 +82,8 @@ export type {
   AuthMode,
   CapabilityGrantPolicy,
   CapabilityTier,
+  CodeqlChecksConfig,
+  CodeqlLanguage,
   ConfigWarning,
   EffortLevel,
   HarnessId,
@@ -86,6 +92,9 @@ export type {
   MutationPartitionRule,
   MutationTestingConfig,
   PipelineExecutionMode,
+  PrContractChecksConfig,
+  PrContractDraftPolicy,
+  PrContractLinkageMode,
   ProviderId,
   RatchetMode,
   Rejection,

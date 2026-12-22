@@ -9,21 +9,24 @@ inputs:
   draft:
     description: >-
       `refuse` fails a draft pull request; `allow` passes it. Ignored on
-      `merge_group` events.
+      `merge_group` events. When empty, falls back to base-branch
+      `automation.json` (`checks.prContract.draft`), then `allow`.
     required: false
-    default: allow
+    default: ''
   exempt-authors:
     description: >-
       Comma-separated exact PR-author logins exempt from issue-linkage
-      enforcement (e.g. `dependabot[bot]`).
+      enforcement (e.g. `dependabot[bot]`). When empty, falls back to
+      base-branch `automation.json` (`checks.prContract.exemptAuthors`).
     required: false
     default: ''
   enforce-hold-label:
     description: >-
       `true` to fail while the pull request carries the configured hold label
-      (default `needs-human`).
+      (default `needs-human`). When empty, falls back to base-branch
+      `automation.json` (`checks.prContract.enforceHoldLabel`), then `false`.
     required: false
-    default: 'false'
+    default: ''
   options-json:
     description: >-
       Optional JSON object carrying contract options (`draft`,
@@ -32,6 +35,12 @@ inputs:
       `issue-ref-pattern`, `pr-template-path`, `rate-limit-wait-seconds`).
     required: false
     default: '{}'
+  config-path:
+    description: >-
+      Path to automation.json on the base branch (falls back to
+      `.github/automation.json` when using default `automation.json`).
+    required: false
+    default: automation.json
   token:
     description: >-
       Token for GitHub API reads and advisory linkage comments/labels
@@ -58,6 +67,10 @@ runs:
         DRAFT: ${{ inputs.draft }}
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
         ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref || github.event.repository.default_branch }}
+        CONFIG_PATH: ${{ inputs.config-path }}
       run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
 
     - name: Check the pull-request contract

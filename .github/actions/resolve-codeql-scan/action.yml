@@ -15,8 +15,12 @@ inputs:
     description: Commit SHA currently at the default branch head.
     required: true
   languages:
-    description: Non-empty JSON array of CodeQL languages to evaluate and scan.
-    required: true
+    description: >-
+      Optional JSON array of CodeQL languages to evaluate and scan. When empty
+      or 'auto', resolves from checks.codeql.languages or checks.languages in
+      automation.json (falling back to .github/automation.json or ["actions"]).
+    required: false
+    default: ''
   force:
     description: When 'true', bypass rate-limit and freshness checks and run all requested languages.
     required: false

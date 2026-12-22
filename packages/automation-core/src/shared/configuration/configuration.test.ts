@@ -881,3 +881,102 @@ test("incremental stage configuration parses on both stages and execution.stages
     /stages\.code-review\.incremental\.unknownField/u,
   );
 });
+
+test("checks.codeql and checks.prContract parse, validate against schema, and reject invalid fields", () => {
+  let repoRoot = import.meta.dirname;
+  while (
+    repoRoot !== path.dirname(repoRoot) &&
+    !existsSync(path.join(repoRoot, "schemas/v1/automation.schema.json"))
+  ) {
+    repoRoot = path.dirname(repoRoot);
+  }
+  const validate = compileSchemaFromFile(
+    path.join(repoRoot, "schemas/v1/automation.schema.json"),
+  );
+
+  const validDoc = {
+    schemaVersion: 1,
+    checks: {
+      codeql: {
+        languages: ["actions", "go", "javascript-typescript"],
+        minRateLimitRemaining: 500,
+        maxAgeDays: 3.5,
+      },
+      prContract: {
+        draft: "refuse",
+        exemptAuthors: ["dependabot[bot]", "melodic-standards-sync[bot]"],
+        enforceHoldLabel: true,
+        holdLabel: "needs-human",
+        types: ["feat", "fix", "chore"],
+        requireScope: false,
+        doNotMergeLabel: "do-not-merge",
+        linkageLabel: "needs-issue-linkage",
+        linkageMode: "enforce",
+        issueRefPattern: "#[0-9]+",
+        prTemplatePath: ".github/PULL_REQUEST_TEMPLATE.md",
+        rateLimitWaitSeconds: 120,
+      },
+    },
+  };
+  assert.equal(validate(validDoc), true, JSON.stringify(validate.errors));
+
+  const parsed = loadConfigStrict(validDoc);
+  assert.deepEqual(parsed.checks.codeql, validDoc.checks.codeql);
+  assert.deepEqual(parsed.checks.prContract, validDoc.checks.prContract);
+  assert.equal(loadConfig().checks.codeql, undefined);
+  assert.equal(loadConfig().checks.prContract, undefined);
+
+  assert.equal(
+    validate({
+      schemaVersion: 1,
+      checks: { codeql: { languages: ["rust"] } },
+    }),
+    false,
+  );
+  assert.equal(
+    validate({
+      schemaVersion: 1,
+      checks: { codeql: { languages: [] } },
+    }),
+    false,
+  );
+  assert.equal(
+    validate({
+      schemaVersion: 1,
+      checks: { prContract: { rateLimitWaitSeconds: 3601 } },
+    }),
+    false,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { codeql: { languages: ["actions", "actions"] } },
+      }),
+    /checks\.codeql\.languages\[1\]/u,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { codeql: { maxAgeDays: 0 } },
+      }),
+    /checks\.codeql\.maxAgeDays/u,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { prContract: { draft: "maybe" } },
+      }),
+    /checks\.prContract\.draft/u,
+  );
+  assert.throws(
+    () =>
+      loadConfigStrict({
+        schemaVersion: 1,
+        checks: { prContract: { unknownKey: true } },
+      }),
+    /checks\.prContract\.unknownKey/u,
+  );
+});

@@ -1,3 +1,7 @@
+import {
+  parseCodeqlChecksConfig,
+  parsePrContractChecksConfig,
+} from "./codeql-pr-contract-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRatchetConfig } from "./ratchet-parsers.ts";
@@ -164,6 +168,8 @@ export function parseChecksConfig(
     rejections,
   );
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
+  const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
+  const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
   const affectedTestCommand = readOptionalString(
     raw,
     "affectedTestCommand",
@@ -193,6 +199,8 @@ export function parseChecksConfig(
     tools,
     ...(staticAnalysis === undefined ? {} : { staticAnalysis }),
     ...(runChecks === undefined ? {} : { runChecks }),
+    ...(codeql === undefined ? {} : { codeql }),
+    ...(prContract === undefined ? {} : { prContract }),
     ...(affectedTestCommand === undefined ? {} : { affectedTestCommand }),
     ...(mutation === undefined ? {} : { mutation }),
     ...(mutationTesting === undefined ? {} : { mutationTesting }),
