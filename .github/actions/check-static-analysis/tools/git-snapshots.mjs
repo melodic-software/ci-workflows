@@ -13,7 +13,7 @@ import { normalizeFindingPath } from "#automation-core/checks";
 export const SKIP_DIRS_PATTERN =
   /(?:^|\/)(?:node_modules|vendor|fixtures|testdata|__snapshots__|__pycache__|\.venv|\.git)\//u;
 export const LOCKFILE_PATTERN =
-  /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt|packages\.lock\.json|Cargo\.lock|Gemfile\.lock|composer\.lock|pom\.xml|build\.gradle(?:\.kts)?)$/u;
+  /(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|go\.mod|go\.sum|uv\.lock|poetry\.lock|requirements[^/]*\.txt|packages\.lock\.json|Cargo\.lock|Gemfile\.lock|composer\.lock|pom\.xml|build\.gradle(?:\.kts)?)$/u;
 export const JS_TS_PATTERN = /\.(?:[cm]?js|[cm]?ts|jsx|tsx)$/u;
 export const AST_GREP_PATTERN = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 export const PY_PATTERN = /\.py$/u;
@@ -235,6 +235,33 @@ export function stageBaseSnapshots(rootDir, resolvedBaseRef, files) {
     staged.push(rel);
   }
   return { tmpDir, staged };
+}
+
+export function withBaseTree(rootDir, baseRef, scan) {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-base-"));
+  const treeDir = path.join(tmpDir, "tree");
+  const env = {
+    ...process.env,
+    GIT_INDEX_FILE: path.join(tmpDir, "index"),
+    GIT_LFS_SKIP_SMUDGE: "1",
+  };
+  const git = (...args) => {
+    const res = spawnSync("git", args, { cwd: rootDir, env, encoding: "utf8" });
+    if (res.status !== 0) {
+      throw new Error(
+        `git ${args[0]} could not copy the base revision ${baseRef}: ${res.error?.message ?? res.stderr.trim()}`,
+      );
+    }
+    return res.stdout;
+  };
+  try {
+    const rootPrefix = git("rev-parse", "--show-prefix").replace(/\n$/u, "");
+    git("read-tree", baseRef);
+    git("checkout-index", "--all", `--prefix=${treeDir}/`);
+    return scan(path.join(treeDir, rootPrefix));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 const DEFERRED_SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM", "SIGHUP"]);

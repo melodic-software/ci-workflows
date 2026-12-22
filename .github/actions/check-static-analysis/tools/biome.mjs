@@ -2,7 +2,6 @@
  * Biome JS/TS static-analysis adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -14,9 +13,9 @@ import {
 } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
-  assertProcessSucceeded,
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
+  runScanner,
 } from "./npm-provisioner.mjs";
 import {
   installTouchedPackageDependencies,
@@ -106,7 +105,7 @@ function biomeErrorDetail(stderr) {
  */
 function runBiome(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
-  const args = [...inv.cmd.slice(1), "check", "--reporter=json"];
+  const command = [...inv.cmd, "check", "--reporter=json"];
   let tempConfigDir = "";
   try {
     if (inv.complexityPath) {
@@ -120,25 +119,27 @@ function runBiome(cwd, targets, inv, env) {
         JSON.stringify({ root: false, extends: extendsList }),
         "utf8",
       );
-      args.push(`--config-path=${tempConfigPath}`);
+      command.push(`--config-path=${tempConfigPath}`);
     } else if (inv.configPath) {
-      args.push(`--config-path=${inv.configPath}`);
+      command.push(`--config-path=${inv.configPath}`);
     }
-    args.push(...targets);
-    const res = spawnSync(inv.cmd[0], args, {
+    command.push(...targets);
+    const findings = runScanner({
+      tool: "biome",
+      command,
       cwd,
       env,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
+      findingsExitCodes: [1],
+      parse: ({ stdout, stderr }) => {
+        assertValidJsonPayload(
+          "biome",
+          stdout,
+          "object",
+          biomeErrorDetail(stderr),
+        );
+        return parseBiomeJsonFindings(stdout, cwd);
+      },
     });
-    assertProcessSucceeded("biome", res, [0, 1]);
-    assertValidJsonPayload(
-      "biome",
-      res.stdout || "",
-      "object",
-      biomeErrorDetail(res.stderr || ""),
-    );
-    const findings = parseBiomeJsonFindings(res.stdout || "", cwd);
     if (!tempConfigDir) return findings;
     const tempConfigPrefix = `${path.basename(tempConfigDir)}/`;
     return findings.filter((f) => !f.file.startsWith(tempConfigPrefix));

@@ -26,6 +26,13 @@ function safeJsonParse(text: string): unknown {
   }
 }
 
+const GOLANGCI_RULE_PREFIX = /^[A-Za-z][\w-]*(?=: )/u;
+
+function golangciRuleCode(linter: string, text: string): string {
+  const rule = GOLANGCI_RULE_PREFIX.exec(text)?.[0];
+  return rule === undefined ? linter : `${linter}/${rule}`;
+}
+
 function toGolangciFinding(
   issue: unknown,
   rootDir: string,
@@ -38,12 +45,14 @@ function toGolangciFinding(
   };
   const rawLine = row.Pos?.Line;
   const line = typeof rawLine === "number" && rawLine > 0 ? rawLine : undefined;
+  const linter = String(row.FromLinter || "golangci");
+  const message = String(row.Text || `${linter} diagnostic`);
   return Object.freeze({
     tool: "golangci" as const,
     file: normalizeFindingPath(String(row.Pos?.Filename || "unknown"), rootDir),
     ...(line === undefined ? {} : { line }),
-    code: String(row.FromLinter || "golangci"),
-    message: String(row.Text || row.FromLinter || "golangci diagnostic"),
+    code: golangciRuleCode(linter, message),
+    message,
   });
 }
 

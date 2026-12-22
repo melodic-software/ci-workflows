@@ -2,7 +2,7 @@
  * OSV-Scanner static-analysis adapter for `check-static-analysis`.
  */
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,10 +17,7 @@ import {
   SKIP_DIRS_PATTERN,
   stageBaseSnapshots,
 } from "./git-snapshots.mjs";
-import {
-  assertProcessSucceeded,
-  assertValidJsonPayload,
-} from "./npm-provisioner.mjs";
+import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 
 /**
  * Resolve preinstalled or checksum+SLSA-verified `osv-scanner` binary path once per run.
@@ -48,9 +45,10 @@ function runOsvScanner(cwd, env, binary) {
     `sa-osv-${String(process.pid)}-${String(process.hrtime.bigint())}.json`,
   );
   try {
-    const res = spawnSync(
-      binary,
-      [
+    return runScanner({
+      tool: "osv-scanner",
+      command: [
+        binary,
         "scan",
         "source",
         "--format=json",
@@ -58,21 +56,18 @@ function runOsvScanner(cwd, env, binary) {
         "-r",
         ".",
       ],
-      { cwd, env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-    );
-    assertProcessSucceeded("osv-scanner", res, [0, 1, 128]);
-    if (res.status === 128) return [];
-    const jsonText = fs.existsSync(outFile)
-      ? fs.readFileSync(outFile, "utf8")
-      : "";
-    assertValidJsonPayload("osv-scanner", jsonText, "object");
-    const findings = parseOsvJsonFindings(jsonText, cwd);
-    if (res.status === 1 && findings.length === 0) {
-      throw new Error(
-        "osv-scanner exited 1 without parseable vulnerability findings",
-      );
-    }
-    return findings;
+      cwd,
+      env,
+      findingsExitCodes: [1],
+      nothingToScanExitCodes: [128],
+      parse: () => {
+        const jsonText = fs.existsSync(outFile)
+          ? fs.readFileSync(outFile, "utf8")
+          : "";
+        assertValidJsonPayload("osv-scanner", jsonText, "object");
+        return parseOsvJsonFindings(jsonText, cwd);
+      },
+    });
   } finally {
     fs.rmSync(outFile, { force: true });
   }

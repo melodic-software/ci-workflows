@@ -191,52 +191,40 @@ export function parseRuffJsonFindings(
   return Object.freeze(findings);
 }
 
-const KNIP_ISSUE_CATEGORIES = Object.freeze([
-  "files",
-  "dependencies",
-  "devDependencies",
-  "optionalPeerDependencies",
-  "unlisted",
-  "binaries",
-  "unresolved",
-  "exports",
-  "types",
-  "nsExports",
-  "nsTypes",
-  "duplicates",
-  "enumMembers",
-  "namespaceMembers",
-]);
+interface KnipSymbol {
+  readonly name?: string;
+  readonly line?: number;
+}
 
 function toKnipItemFinding(
   file: string,
   category: string,
   item: unknown,
 ): StaticAnalysisFinding {
-  const itemObj =
-    item && typeof item === "object"
-      ? (item as { name?: string; line?: number })
-      : null;
-  const name =
-    typeof item === "string" ? item : String(itemObj?.name || category);
-  const line = typeof itemObj?.line === "number" ? itemObj.line : undefined;
+  const symbols = (Array.isArray(item) ? item : [item]).map(
+    (symbol): KnipSymbol =>
+      symbol && typeof symbol === "object"
+        ? (symbol as KnipSymbol)
+        : { name: String(symbol) },
+  );
+  const names = symbols.map((symbol) => symbol.name || category).join(", ");
+  const line = symbols[0]?.line;
   return Object.freeze({
     tool: "knip" as const,
     file,
-    ...(line === undefined ? {} : { line }),
-    code: category === "files" ? "unused-file" : `unused-${category}`,
-    message: `${category}: ${name}`,
+    ...(typeof line === "number" ? { line } : {}),
+    code: category,
+    message: `${category}: ${names}`,
   });
 }
 
 function collectKnipCategoryFindings(params: {
   readonly file: string;
   readonly category: string;
-  readonly list: unknown;
+  readonly list: readonly unknown[];
   readonly seenFiles: Set<string>;
   readonly findings: StaticAnalysisFinding[];
 }): void {
-  if (!Array.isArray(params.list)) return;
   for (const item of params.list) {
     if (params.category === "files") {
       if (params.seenFiles.has(params.file)) continue;
@@ -261,10 +249,27 @@ function collectKnipUnusedFiles(
       Object.freeze({
         tool: "knip" as const,
         file: norm,
-        code: "unused-file",
+        code: "files",
         message: "unused file reported by knip",
       }),
     );
+  }
+}
+
+const KNIP_CODEOWNERS_FIELD = "owners";
+
+function collectKnipRowFindings(
+  row: unknown,
+  rootDir: string,
+  seenFiles: Set<string>,
+  findings: StaticAnalysisFinding[],
+): void {
+  if (!row || typeof row !== "object") return;
+  const { file: rawFile, ...fields } = row as Record<string, unknown>;
+  const file = normalizeFindingPath(String(rawFile || "unknown"), rootDir);
+  for (const [category, list] of Object.entries(fields)) {
+    if (!Array.isArray(list) || category === KNIP_CODEOWNERS_FIELD) continue;
+    collectKnipCategoryFindings({ file, category, list, seenFiles, findings });
   }
 }
 
@@ -283,19 +288,8 @@ export function parseKnipJsonFindings(
   collectKnipUnusedFiles(doc.files, rootDir, seenFiles, findings);
 
   if (Array.isArray(doc.issues)) {
-    for (const entry of doc.issues) {
-      if (!entry || typeof entry !== "object") continue;
-      const rec = entry as Record<string, unknown>;
-      const file = normalizeFindingPath(String(rec.file || "unknown"), rootDir);
-      for (const category of KNIP_ISSUE_CATEGORIES) {
-        collectKnipCategoryFindings({
-          file,
-          category,
-          list: rec[category],
-          seenFiles,
-          findings,
-        });
-      }
+    for (const row of doc.issues) {
+      collectKnipRowFindings(row, rootDir, seenFiles, findings);
     }
   }
   return Object.freeze(findings);

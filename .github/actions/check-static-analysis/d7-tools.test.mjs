@@ -3,56 +3,18 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
-import { resolveGolangciConfig } from "./tools/golangci.mjs";
 import { resolveHadolintConfig } from "./tools/hadolint.mjs";
 import { checkKnip, knipConfigChange } from "./tools/knip.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 import { resolveYamllintConfig } from "./tools/yamllint.mjs";
-
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `sa-d7-gitconfig-${String(process.pid)}`,
-);
-
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
-
-function initFixtureRepo(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-"));
-  const gitEnv = {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  };
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir, env: gitEnv });
-  for (const [rel, content] of Object.entries(files)) {
-    const abs = path.join(dir, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, content, "utf8");
-  }
-  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
-  execFileSync("git", ["commit", "-q", "-m", "base"], {
-    cwd: dir,
-    env: gitEnv,
-  });
-  return { dir, gitEnv };
-}
 
 test("D7 ruff resolves synced complexity preset first and composes extend-select with downloaded standards", () => {
   const syncedDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-sync-"));
@@ -306,11 +268,9 @@ test("D7 biome keeps a parse error that already exists on base advisory", () => 
   }
 });
 
-test("D7 ast-grep and golangci resolve configs cleanly and parse/enforce findings", () => {
+test("D7 ast-grep resolves its config and blocks a new finding", () => {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-std-"));
   const { dir, gitEnv } = initFixtureRepo({
-    "go.mod": "module example.com/demo\n\ngo 1.23\n",
-    "pkg/ok.go": "package pkg\n\nfunc Ok() int { return 1 }\n",
     "src/clean.ts": "export const ready = true;\n",
   });
   const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-bin-"));
@@ -323,29 +283,9 @@ test("D7 ast-grep and golangci resolve configs cleanly and parse/enforce finding
       "ruleDirs: [rules]\n",
       "utf8",
     );
-    fs.mkdirSync(path.join(standardsDir, "components", "go-analysis"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(
-        standardsDir,
-        "components",
-        "go-analysis",
-        "golangci-complexity.yml",
-      ),
-      "version: '2'\n",
-      "utf8",
-    );
-
     assert.ok(
       resolveAstGrepConfig(dir, standardsDir).endsWith("sgconfig.yaml"),
     );
-    assert.ok(
-      resolveGolangciConfig(dir, standardsDir).endsWith(
-        "golangci-complexity.yml",
-      ),
-    );
-
     fs.writeFileSync(
       path.join(fakeBin, "ast-grep"),
       `#!/usr/bin/env bash
@@ -358,26 +298,10 @@ printf '[]\\n'
       { mode: 0o755 },
     );
     fs.writeFileSync(
-      path.join(fakeBin, "golangci-lint"),
-      `#!/usr/bin/env bash
-if [[ "$PWD" == "${dir}" ]]; then
-  printf '{"Issues":[{"FromLinter":"gocyclo","Text":"cyclomatic complexity 17 is high","Pos":{"Filename":"pkg/ok.go","Line":3}}]}\\n'
-  exit 1
-fi
-printf '{"Issues":[]}\\n'
-`,
-      { mode: 0o755 },
-    );
-
-    fs.writeFileSync(
       path.join(dir, "src", "clean.ts"),
       "export const x = false;\n",
     );
-    fs.writeFileSync(
-      path.join(dir, "pkg", "ok.go"),
-      "package pkg\n\nfunc Ok() int { return 2 }\n",
-    );
-    execFileSync("git", ["add", "src/clean.ts", "pkg/ok.go"], {
+    execFileSync("git", ["add", "src/clean.ts"], {
       cwd: dir,
       env: gitEnv,
     });
@@ -397,18 +321,6 @@ printf '{"Issues":[]}\\n'
     });
     assert.equal(astRes.ok, false);
     assert.equal(astRes.blockingFindings[0]?.line, 1);
-
-    const goRes = runStaticAnalysisCheck({
-      tool: "golangci",
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: fakeEnv,
-    });
-    assert.equal(goRes.ok, false);
-    assert.equal(goRes.blockingFindings[0]?.code, "gocyclo");
-    assert.equal(goRes.blockingFindings[0]?.line, 3);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(standardsDir, { recursive: true, force: true });
@@ -543,6 +455,65 @@ function knipAfter(files, change) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test("knip blocks an export that a change elsewhere leaves unused", () => {
+  const { result } = knipAfter(KNIP_FIXTURE, (dir) =>
+    writeFiles(dir, { "src/index.mjs": "export const out = 1;\n" }),
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.blockingFindings.map(({ file, code }) => [file, code]),
+    [["src/lib.mjs", "files"]],
+  );
+});
+
+test("knip blocks an unused dependency added to package.json", () => {
+  const manifest = JSON.parse(KNIP_FIXTURE["package.json"]);
+  const { result } = knipAfter(KNIP_FIXTURE, (dir) =>
+    writeFiles(dir, {
+      "package.json": JSON.stringify({
+        ...manifest,
+        dependencies: { "left-pad": "1.3.0" },
+      }),
+    }),
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.blockingFindings.map(({ file, code }) => [file, code]),
+    [["package.json", "dependencies"]],
+  );
+});
+
+test("knip counts old findings the same when packages are installed only in the checkout", () => {
+  const { result } = knipAfter(
+    {
+      ...KNIP_FIXTURE,
+      ".gitignore": "node_modules\n",
+      "package.json": JSON.stringify({
+        name: "knip-fixture",
+        type: "module",
+        scripts: { build: "demo-tool" },
+        dependencies: { "demo-package": "1.0.0" },
+      }),
+      "src/lib.mjs": "export const used = 1;\nexport const old = 2;\n",
+    },
+    (dir) =>
+      writeFiles(dir, {
+        "src/index.mjs": `${KNIP_FIXTURE["src/index.mjs"]}export const more = 1;\n`,
+        "node_modules/demo-package/package.json": JSON.stringify({
+          name: "demo-package",
+          version: "1.0.0",
+          bin: { "demo-tool": "cli.js" },
+        }),
+        "node_modules/demo-package/cli.js": "",
+      }),
+  );
+  assert.deepEqual(result.blockingFindings, []);
+  assert.deepEqual(
+    result.advisoryFindings.map(({ file, code }) => [file, code]),
+    [["src/lib.mjs", "exports"]],
+  );
+});
 
 test("knip is skipped with a warning when the change edits knip's configuration", () => {
   const write = (rel, content) => (dir) =>

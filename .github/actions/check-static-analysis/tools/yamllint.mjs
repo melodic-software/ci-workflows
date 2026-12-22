@@ -2,7 +2,6 @@
  * yamllint YAML static-analysis adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,7 +9,7 @@ import { parseYamllintParsableFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { YAML_PATTERN } from "./git-snapshots.mjs";
-import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
+import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_YAMLLINT_VERSION = "1.38.0";
 
@@ -46,27 +45,20 @@ function runYamllint(cwd, targets, standardsDir, env) {
     ? ["yamllint"]
     : ["uvx", `yamllint@${PINNED_YAMLLINT_VERSION}`];
   const configPath = resolveYamllintConfig(cwd, standardsDir);
-  const args = [
-    ...cmd.slice(1),
-    "-f",
-    "parsable",
-    ...(configPath ? ["-c", configPath] : []),
-    ...targets,
-  ];
-  const res = spawnSync(cmd[0], args, {
+  return runScanner({
+    tool: "yamllint",
+    command: [
+      ...cmd,
+      "-f",
+      "parsable",
+      ...(configPath ? ["-c", configPath] : []),
+      ...targets,
+    ],
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1, 2],
+    parse: ({ stdout }) => parseYamllintParsableFindings(stdout, cwd),
   });
-  assertProcessSucceeded("yamllint", res, [0, 1, 2]);
-  const findings = parseYamllintParsableFindings(res.stdout || "", cwd);
-  if ((res.status === 1 || res.status === 2) && findings.length === 0) {
-    throw new Error(
-      `yamllint exited ${String(res.status)} without parseable findings`,
-    );
-  }
-  return findings;
 }
 
 /**

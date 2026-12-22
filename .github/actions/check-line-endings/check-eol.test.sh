@@ -169,6 +169,9 @@ PATHS='keep' run_case 'PATHS excludes an out-of-scope stale blob' 0 "$scoped"
 expect_contains 'scoped scan is clean' "$clean_message"
 PATHS='skip' run_case 'PATHS still fails an in-scope stale blob' 1 "$scoped"
 expect_contains 'scoped scan lists skip/stale.txt' 'skip/stale.txt (index=crlf, expected=lf)'
+PATHS="$temporary_directory" run_case 'a path outside the repository is an error, not a clean result' 2 "$scoped"
+expect_contains 'git failure says nothing was checked' 'so nothing was checked'
+expect_not_contains 'git failure does not report a clean index' "$clean_message"
 unset PATHS
 
 if [[ "$failures" -ne 0 ]]; then

@@ -2,7 +2,6 @@
  * Astral `ty` 1.0 Python type-checking adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,7 +9,7 @@ import { parseTyConciseFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
-import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
+import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
 
@@ -49,30 +48,23 @@ function runTy(cwd, targets, standardsDir, env) {
   const cmd = hasCommand("ty", env)
     ? ["ty"]
     : ["uvx", `ty@${PINNED_TY_VERSION}`];
-  const args = [
-    ...cmd.slice(1),
-    "check",
-    "--force-exclude",
-    "--output-format",
-    "concise",
-    "--no-progress",
-    ...targets,
-  ];
-  const res = spawnSync(cmd[0], args, {
+  return runScanner({
+    tool: "ty",
+    command: [
+      ...cmd,
+      "check",
+      "--force-exclude",
+      "--output-format",
+      "concise",
+      "--no-progress",
+      ...targets,
+    ],
     cwd,
     env: buildTyEnv(standardsDir, env),
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1],
+    parse: ({ stdout, stderr }) =>
+      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd),
   });
-  assertProcessSucceeded("ty", res, [0, 1]);
-  const findings = parseTyConciseFindings(
-    `${res.stdout || ""}\n${res.stderr || ""}`,
-    cwd,
-  );
-  if (res.status === 1 && findings.length === 0) {
-    throw new Error("ty exited 1 without parseable findings");
-  }
-  return findings;
 }
 
 /**

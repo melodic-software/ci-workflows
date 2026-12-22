@@ -22,7 +22,7 @@ after(() => {
 
 /**
  * Create a fake `osv-scanner` binary that logs every invocation and reports
- * synthetic OSV advisories for any `requirements*.txt` lines starting with `vuln-`.
+ * synthetic OSV advisories for any `requirements*.txt` or `go.mod` lines starting with `vuln-`.
  * @param {string} logFile
  */
 function createFakeOsvBin(logFile) {
@@ -47,7 +47,7 @@ function walk(dir) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walk(full);
-    } else if (/^requirements[^/]*\\.txt$/u.test(entry.name)) {
+    } else if (/^(?:requirements[^/]*\\.txt|go\\.mod)$/u.test(entry.name)) {
       const lines = fs
         .readFileSync(full, "utf8")
         .split(/\\r?\\n/u)
@@ -208,12 +208,17 @@ test("osv-scanner auto mode blocks new CVEs on changed lockfiles and keeps uncha
       env: fixture.env,
     });
     assert.equal(regressed.ok, false);
-    assert.equal(regressed.blockingFindings.length, 2);
-    assert.ok(
-      regressed.blockingFindings.every((f) => f.file === "requirements.txt"),
+    assert.deepEqual(
+      regressed.blockingFindings.map(({ file, code }) => [file, code]),
+      [["requirements.txt", "GHSA-4444-5555-6666"]],
     );
-    assert.equal(regressed.advisoryFindings.length, 1);
-    assert.equal(regressed.advisoryFindings[0]?.file, "sub/requirements.txt");
+    assert.deepEqual(
+      regressed.advisoryFindings.map(({ file, code }) => [file, code]),
+      [
+        ["requirements.txt", "GHSA-1111-2222-3333"],
+        ["sub/requirements.txt", "GHSA-9999-8888-7777"],
+      ],
+    );
     assert.equal(fixture.readInvocations().length, 2);
   } finally {
     fixture.cleanup();
@@ -330,5 +335,28 @@ test("osv-scanner enforcing mode blocks all findings with or without baseRef and
     assert.equal(fixture.readInvocations().length, 1);
   } finally {
     fixture.cleanup();
+  }
+});
+
+test("osv-scanner auto mode blocks a new finding on a go.mod with no other lockfile", () => {
+  const { dir, env, cleanup } = createGitFixture({
+    "go.mod": "module example.com/demo\n",
+  });
+  try {
+    fs.appendFileSync(path.join(dir, "go.mod"), "vuln-go#GO-2026-0001\n");
+    const result = runStaticAnalysisCheck({
+      tool: "osv-scanner",
+      rootDir: dir,
+      mode: "auto",
+      baseRef: "HEAD",
+      env,
+    });
+    assert.equal(result.skipped, false);
+    assert.deepEqual(
+      result.blockingFindings.map(({ file, code }) => [file, code]),
+      [["go.mod", "GO-2026-0001"]],
+    );
+  } finally {
+    cleanup();
   }
 });

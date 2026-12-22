@@ -2,7 +2,6 @@
  * ast-grep structural pattern adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -14,9 +13,9 @@ import {
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { AST_GREP_PATTERN } from "./git-snapshots.mjs";
 import {
-  assertProcessSucceeded,
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
+  runScanner,
 } from "./npm-provisioner.mjs";
 
 const PINNED_AST_GREP_VERSION = "0.51.4";
@@ -48,23 +47,24 @@ export function resolveAstGrepConfig(rootDir, standardsDir) {
  */
 function runAstGrep(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
-  const args = [
-    ...inv.cmd.slice(1),
-    "scan",
-    "--config",
-    inv.configPath,
-    "--json=compact",
-    ...targets,
-  ];
-  const res = spawnSync(inv.cmd[0], args, {
+  return runScanner({
+    tool: "ast-grep",
+    command: [
+      ...inv.cmd,
+      "scan",
+      "--config",
+      inv.configPath,
+      "--json=compact",
+      ...targets,
+    ],
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1],
+    parse: ({ stdout }) => {
+      assertValidJsonPayload("ast-grep", stdout, "array");
+      return parseAstGrepJsonFindings(stdout, cwd);
+    },
   });
-  assertProcessSucceeded("ast-grep", res, [0, 1]);
-  assertValidJsonPayload("ast-grep", res.stdout || "", "array");
-  return parseAstGrepJsonFindings(res.stdout || "", cwd);
 }
 
 /**

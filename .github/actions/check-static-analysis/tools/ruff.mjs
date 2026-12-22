@@ -2,7 +2,6 @@
  * 22-family Ruff Python static-analysis adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,9 +11,9 @@ import { parseRuffJsonFindings } from "#automation-core/checks";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
-  assertProcessSucceeded,
   assertValidJsonPayload,
   hasCommand,
+  runScanner,
 } from "./npm-provisioner.mjs";
 
 const PINNED_RUFF_VERSION = "0.17.8";
@@ -413,22 +412,24 @@ export function resolveRuffInvocation(rootDir, standardsDir, env) {
  */
 function runRuff(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
-  const args = [...inv.cmd.slice(1), "check", "--output-format=json"];
-  if (inv.configPath) args.push("--config", inv.configPath);
-  if (inv.targetVersion) args.push("--target-version", inv.targetVersion);
+  const command = [...inv.cmd, "check", "--output-format=json"];
+  if (inv.configPath) command.push("--config", inv.configPath);
+  if (inv.targetVersion) command.push("--target-version", inv.targetVersion);
   if (inv.extendSelect.length > 0) {
-    args.push("--extend-select", inv.extendSelect.join(","));
+    command.push("--extend-select", inv.extendSelect.join(","));
   }
-  args.push(...targets);
-  const res = spawnSync(inv.cmd[0], args, {
+  command.push(...targets);
+  return runScanner({
+    tool: "ruff",
+    command,
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1],
+    parse: ({ stdout }) => {
+      assertValidJsonPayload("ruff", stdout, "array");
+      return parseRuffJsonFindings(stdout, cwd);
+    },
   });
-  assertProcessSucceeded("ruff", res, [0, 1]);
-  assertValidJsonPayload("ruff", res.stdout || "", "array");
-  return parseRuffJsonFindings(res.stdout || "", cwd);
 }
 
 /**
