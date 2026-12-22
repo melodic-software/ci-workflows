@@ -12,6 +12,7 @@ import {
 } from "./pull-checks.mjs";
 
 const ACTIONS_BOT_ID = 41898282; // magic-id: allow GitHub platform github-actions[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
+const MERGE_QUEUE_BOT_ID = 118344674; // magic-id: allow GitHub platform github-merge-queue[bot] user ID (https://github.com/melodic-software/standards/blob/main/components/no-magic-ids/check-no-magic-ids.mjs)
 const MAX_JOB_PAGES = 50;
 const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
   "success",
@@ -78,7 +79,9 @@ async function verifyRunActor({
   const pool = requireKind === "human" ? list.humans : list.ids;
   const firstAttemptTrusted =
     String(runAttempt) === "1" &&
-    (list.ids.has(rerunnerId) || rerunnerId === ACTIONS_BOT_ID) &&
+    (list.ids.has(rerunnerId) ||
+      rerunnerId === ACTIONS_BOT_ID ||
+      rerunnerId === MERGE_QUEUE_BOT_ID) &&
     !deniedIds.has(rerunnerId);
   const rerunTrusted =
     (pool.has(rerunnerId) ||
