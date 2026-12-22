@@ -2,6 +2,9 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+# shellcheck source=../_shared/prepend-ci-bin.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+
 paths="${PATHS:-}"
 exclude="${EXCLUDE:-}"
 batch_size="${SHFMT_BATCH_SIZE:-40}"

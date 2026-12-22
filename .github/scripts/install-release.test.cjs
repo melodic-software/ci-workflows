@@ -5,7 +5,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { spawnSync } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
 const installer = path.join(
@@ -14,6 +14,13 @@ const installer = path.join(
   "actions",
   "_shared",
   "install-release.sh",
+);
+const prependCiBin = path.join(
+  __dirname,
+  "..",
+  "actions",
+  "_shared",
+  "prepend-ci-bin.sh",
 );
 
 function bashPath(value) {
@@ -432,11 +439,13 @@ test("Windows PowerShell Expand-Archive fallback passes a .zip-suffixed archive 
   for (const tool of [
     "bash",
     "cat",
+    "chmod",
     "cp",
     "grep",
     "install",
     "mkdir",
     "mktemp",
+    "mv",
     "rm",
     "sha256sum",
   ]) {
@@ -529,6 +538,86 @@ test("shfmt and gitleaks actions wire Windows X64 SHA-256 parity and install-onl
   assert.match(gitleaksYml, /inputs\.install-only != 'true'/u);
 });
 
+function runAsync(command, args, env) {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { env: { ...process.env, ...env } });
+    let stdout = "";
+    let stderr = "";
+    let spawnError = null;
+    child.stdout.on("data", (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on("data", (chunk) => {
+      stderr += chunk;
+    });
+    child.on("error", (error) => {
+      spawnError = error;
+      resolve({ status: null, stdout, stderr, error });
+    });
+    child.on("close", (status) => {
+      if (!spawnError) resolve({ status, stdout, stderr, error: null });
+    });
+  });
+}
+
+function runInstallerAsync(env) {
+  return runAsync(
+    bashExecutable(),
+    [
+      "-c",
+      'export PATH="$1:$2$' + '{3:+:$3}:$PATH"; exec bash "$4"',
+      "--",
+      env.TEST_MOCK_PATH,
+      env.TEST_SHADOW_PATH,
+      env.TEST_RUNTIME_PATH,
+      bashPath(installer),
+    ],
+    env,
+  );
+}
+
+function paddedToolSource(label, paddingLines = 8192) {
+  const padding = "# ".concat("x".repeat(60), "\n").repeat(paddingLines);
+  return `${toolSource(label)}${padding}`;
+}
+
+function findLeftoverTempFiles(dir) {
+  return fs.readdirSync(dir).filter((entry) => entry.includes(".tmp."));
+}
+
+async function runWriterLoop(env, iterations) {
+  const failures = [];
+  for (let index = 0; index < iterations; index += 1) {
+    const result = await runInstallerAsync(env);
+    if (result.status !== 0) {
+      failures.push(
+        `writer iteration ${index} exited ${result.status}: ${result.stderr}`,
+      );
+    }
+  }
+  return failures;
+}
+
+async function runReaderLoop(readerEnv, shouldStop) {
+  const failures = [];
+  let executions = 0;
+  while (!shouldStop()) {
+    const result = await runAsync("fixture-tool", ["--version"], readerEnv);
+    executions += 1;
+    const ok =
+      result.error === null &&
+      result.status === 0 &&
+      /^pinned --version\r?\n$/u.test(result.stdout);
+    if (!ok) {
+      failures.push(
+        `exec #${executions} failed (code=${result.status}, err=${result.error?.code ?? "none"}): stdout=${JSON.stringify(result.stdout)} stderr=${JSON.stringify(result.stderr)}`,
+      );
+      if (failures.length >= 5) break;
+    }
+  }
+  return { executions, failures };
+}
+
 test("ASSET_CACHE_DIR reuses a verified download and skips curl on hit", (t) => {
   const state = fixture(t);
   const source = path.join(state.root, "raw-tool");
@@ -561,5 +650,135 @@ test("ASSET_CACHE_DIR reuses a verified download and skips curl on hit", (t) => 
     fs.readFileSync(state.curlLog, "utf8"),
     "",
     "cache hit must not invoke curl",
+  );
+});
+
+test("parallel installs never expose ENOENT, ETXTBSY, or decoy PATH fallthrough", async (t) => {
+  const state = fixture(t);
+  const source = path.join(state.root, "pinned-tool");
+  writeExecutable(source, paddedToolSource("pinned"));
+  const env = baseEnv(state, source);
+  const binDir = path.join(state.runnerTemp, "ci-workflows", "bin");
+
+  const seed = run(env);
+  assert.equal(seed.status, 0, seed.stderr);
+
+  let writersDone = false;
+  const readerEnv = {
+    VERSION_LOG: env.VERSION_LOG,
+    PATH: `${binDir}${path.delimiter}${state.shadow}${path.delimiter}${process.env.PATH}`,
+  };
+  const writerPromises = Array.from({ length: 4 }, () =>
+    runWriterLoop(env, 12),
+  );
+  const readerPromises = Array.from({ length: 2 }, () =>
+    runReaderLoop(readerEnv, () => writersDone),
+  );
+
+  const writerResults = await Promise.all(writerPromises);
+  writersDone = true;
+  const readerResults = await Promise.all(readerPromises);
+
+  const writerFailures = writerResults.flat();
+  const readerFailures = readerResults.flatMap((entry) => entry.failures);
+  const totalReads = readerResults.reduce(
+    (sum, entry) => sum + entry.executions,
+    0,
+  );
+
+  assert.ok(
+    totalReads > 0,
+    "reader must execute installed binary concurrently",
+  );
+  assert.deepEqual(writerFailures, []);
+  assert.deepEqual(readerFailures, []);
+  assert.deepEqual(findLeftoverTempFiles(binDir), []);
+  assertOnlyBinDir(state);
+});
+
+test("parallel cold-cache installs atomically populate ASSET_CACHE_DIR and marker", async (t) => {
+  const state = fixture(t);
+  const source = path.join(state.root, "cached-tool");
+  writeExecutable(source, paddedToolSource("cached"));
+  const cacheDir = path.join(state.root, "asset-cache");
+  const env = {
+    ...baseEnv(state, source),
+    ASSET_CACHE_DIR: bashPath(cacheDir),
+  };
+
+  const results = await Promise.all(
+    Array.from({ length: 6 }, () => runInstallerAsync(env)),
+  );
+  for (const result of results) {
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /cached --version/u);
+  }
+
+  const binDir = path.join(state.runnerTemp, "ci-workflows", "bin");
+  const marker = path.join(binDir, ".fixture-tool.sha256");
+  assert.equal(fs.readFileSync(marker, "utf8").trim(), env.SHA256);
+  assert.equal(sha256(path.join(cacheDir, "asset")), env.SHA256);
+  assert.deepEqual(findLeftoverTempFiles(binDir), []);
+  assert.deepEqual(findLeftoverTempFiles(cacheDir), []);
+  assertOnlyBinDir(state);
+});
+
+test("prepend-ci-bin.sh prepends ci-workflows/bin only when present and absent from PATH", (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "prepend-ci-bin-test-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const runnerTemp = path.join(root, "runner-temp");
+  const ciBin = path.join(runnerTemp, "ci-workflows", "bin");
+  const fakeBin = path.join(root, "fake-bin");
+  const sysBin = path.join(root, "sys-bin");
+  fs.mkdirSync(fakeBin, { recursive: true });
+  fs.mkdirSync(sysBin, { recursive: true });
+
+  const runHelper = (testPath, extraEnv) =>
+    spawnSync(
+      bashExecutable(),
+      [
+        "-c",
+        'export PATH="$2"; source "$1"; printf "%s" "$PATH"',
+        "--",
+        bashPath(prependCiBin),
+        testPath,
+      ],
+      { encoding: "utf8", env: { ...process.env, ...extraEnv } },
+    );
+
+  const missingDir = runHelper(`${bashPath(fakeBin)}:${bashPath(sysBin)}`, {
+    RUNNER_TEMP: bashPath(runnerTemp),
+  });
+  assert.equal(missingDir.status, 0, missingDir.stderr);
+  assert.equal(missingDir.stdout, `${bashPath(fakeBin)}:${bashPath(sysBin)}`);
+
+  fs.mkdirSync(ciBin, { recursive: true });
+  const prepended = runHelper(`${bashPath(fakeBin)}:${bashPath(sysBin)}`, {
+    RUNNER_TEMP: bashPath(runnerTemp),
+  });
+  assert.equal(prepended.status, 0, prepended.stderr);
+  assert.equal(
+    prepended.stdout,
+    `${bashPath(ciBin)}:${bashPath(fakeBin)}:${bashPath(sysBin)}`,
+  );
+
+  const alreadyPresent = runHelper(
+    `${bashPath(fakeBin)}:${bashPath(ciBin)}:${bashPath(sysBin)}`,
+    { RUNNER_TEMP: bashPath(runnerTemp) },
+  );
+  assert.equal(alreadyPresent.status, 0, alreadyPresent.stderr);
+  assert.equal(
+    alreadyPresent.stdout,
+    `${bashPath(fakeBin)}:${bashPath(ciBin)}:${bashPath(sysBin)}`,
+  );
+
+  const unsetRunnerTemp = runHelper(
+    `${bashPath(fakeBin)}:${bashPath(sysBin)}`,
+    { RUNNER_TEMP: "" },
+  );
+  assert.equal(unsetRunnerTemp.status, 0, unsetRunnerTemp.stderr);
+  assert.equal(
+    unsetRunnerTemp.stdout,
+    `${bashPath(fakeBin)}:${bashPath(sysBin)}`,
   );
 });

@@ -6,6 +6,8 @@ CONFIG_FILE="${CONFIG_FILE:-}"
 STANDARDS_REF="${STANDARDS_REF:-main}"
 PATHS="${PATHS:-}"
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../_shared/prepend-ci-bin.sh
+source "$here/../_shared/prepend-ci-bin.sh"
 
 if [[ -z "${CONFIG_FILE// /}" ]]; then
   for candidate in .yamlfmt.yaml .yamlfmt.yml .yamlfmt; do

@@ -88,9 +88,11 @@ fi
 
 umask 077
 work="$(mktemp -d "$runtime_root/install-${BIN}.XXXXXXXX")"
+active_tmp=""
 cleanup() {
   local status=$?
   trap - EXIT
+  [[ -z "$active_tmp" ]] || rm -f -- "$active_tmp" || true
   rm -rf -- "$work" || true
   exit "$status"
 }
@@ -98,6 +100,24 @@ trap cleanup EXIT
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+
+atomic_install_file() {
+  local mode="$1" src="$2" dest="$3"
+  local dest_dir="." dest_base="${dest##*/}" tmp
+  if [[ "$dest" == */* ]]; then
+    dest_dir="${dest%/*}"
+  fi
+  tmp="$(mktemp "${dest_dir}/.${dest_base}.tmp.XXXXXXXX")"
+  active_tmp="$tmp"
+  if ! cp -- "$src" "$tmp" ||
+    ! chmod "$mode" -- "$tmp" ||
+    ! mv -f -- "$tmp" "$dest"; then
+    rm -f -- "$tmp"
+    active_tmp=""
+    return 1
+  fi
+  active_tmp=""
+}
 
 asset="$work/asset"
 cached_asset=""
@@ -117,7 +137,7 @@ else
     --output "$asset" -- "$URL"
   printf '%s  %s\n' "$SHA256" "$asset" | sha256sum -c -
   if [[ -n "$cached_asset" ]]; then
-    cp -- "$asset" "$cached_asset"
+    atomic_install_file 0644 "$asset" "$cached_asset"
   fi
 fi
 printf '%s  %s\n' "$SHA256" "$asset" | sha256sum -c -
@@ -170,10 +190,10 @@ with zipfile.ZipFile(sys.argv[1]) as z:
   fi
 fi
 
-install -m 0755 -- "$src" "$destination"
+atomic_install_file 0755 "$src" "$destination"
 if [[ -n "$cache_dir" ]]; then
   printf '%s\n' "$SHA256" >"$work/sha256"
-  install -m 0644 -- "$work/sha256" "$marker"
+  atomic_install_file 0644 "$work/sha256" "$marker"
 fi
 append_github_path
 
