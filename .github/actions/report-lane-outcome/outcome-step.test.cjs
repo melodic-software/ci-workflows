@@ -463,9 +463,14 @@ test("a success writes a notice with turn headroom and models, and no class", as
   assert.doesNotMatch(notices[0], LEGACY_TOKEN);
 });
 
-test("a run that finished past its turn cap reads as max-turns with its turns and cap", async () => {
+test("a run stopped at its turn cap reads as max-turns with its turns and cap", async () => {
   const file = writeExecutionFile([
-    { type: "result", subtype: "success", is_error: false, num_turns: 16 },
+    {
+      type: "result",
+      subtype: "error_max_turns",
+      is_error: true,
+      num_turns: 16,
+    },
   ]);
   const { outputs, errors } = await runOutcome({
     outcome: "failure",

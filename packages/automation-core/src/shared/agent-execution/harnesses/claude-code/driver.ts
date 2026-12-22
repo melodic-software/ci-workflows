@@ -317,6 +317,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
         settingsPath,
         "--strict-mcp-config",
         "--restricted",
+        "--permission-prompts",
+        "none",
       ];
       if (mcpResult.configPath !== undefined) {
         args.push("--mcp-config", mcpResult.configPath);

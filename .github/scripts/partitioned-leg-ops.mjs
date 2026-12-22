@@ -261,6 +261,7 @@ export function selectPendingPartitionsPlan({
   priorResult,
   priorHandoff = "",
   priorHandoffReason = "",
+  priorFailureClass = "",
   hasPrimaryKey = "true",
   partitionMatrixJson = '{"partition":[]}',
   outputsDir = "",
@@ -305,7 +306,10 @@ export function selectPendingPartitionsPlan({
   }
 
   if (flags.partitions === "1") {
-    if (priorHandoff === "true" || priorResult === "failure") {
+    if (
+      priorHandoff === "true" ||
+      (priorResult === "failure" && priorFailureClass !== "max-turns")
+    ) {
       const pending = [...candidatePartitions];
       const trimmedReason = String(priorHandoffReason || "").trim();
       const reason = VALID_FALLBACK_REASONS.has(trimmedReason)
@@ -403,6 +407,7 @@ export function selectPendingPartitions({ core, env = process.env }) {
     priorResult: env.PRIOR_RESULT || "",
     priorHandoff: env.PRIOR_HANDOFF || "",
     priorHandoffReason: env.PRIOR_HANDOFF_REASON || "",
+    priorFailureClass: env.PRIOR_FAILURE_CLASS || "",
     hasPrimaryKey: env.HAS_PRIMARY_KEY ?? "true",
     partitionMatrixJson: env.PARTITION_MATRIX || '{"partition":[]}',
     outputsDir: env.OUT_DIR || "",

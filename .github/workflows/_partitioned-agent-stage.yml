@@ -159,6 +159,7 @@ jobs:
           PRIOR_RESULT: ${{ needs.run-primary.result }}
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
+          PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}
           USE_API_KEY: ${{ contains(inputs.stage-flags, 'metered=true') }}
           HAS_PRIMARY_KEY: ${{ !contains(inputs.stage-flags, 'primary=false') }}
           PARTITION_MATRIX: ${{ inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}' }}

@@ -33,6 +33,10 @@ test("workflows uphold Wave 2 harness problem privacy, detect-failed-shell, and 
     "utf8",
   );
   assert.doesNotMatch(publishOutput, /automation-run-result-/u);
+  assert.match(
+    publishOutput,
+    /run: echo "::warning title=Harness problems::\$STAGE reported \$COUNT problem/u,
+  );
 
   const analyzeTelemetry = fs.readFileSync(
     path.join(REPO_ROOT, ".github/workflows/analyze-telemetry.yml"),

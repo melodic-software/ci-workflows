@@ -741,8 +741,28 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
         issueNumber: 88,
         branchName: "investigation/item-88",
         outcome: "ready",
+        files: [
+          {
+            fileName: "explore.md",
+            content: `# Exploration\n${"x".repeat(200)}`,
+          },
+          { fileName: "research.md", content: "# Research" },
+        ],
+        summaries: {
+          "explore.md": {
+            summary: "The parser drops the last row.",
+            affectedFiles: ["src/parse.ts", "src/parse.test.ts"],
+          },
+        },
       },
     });
+    const invBody = invComment.outputs["comment-body"] ?? "";
+    assert.match(invBody, /explore\.md: The parser drops the last row\./u);
+    assert.match(
+      invBody,
+      /affected files: src\/parse\.ts, src\/parse\.test\.ts/u,
+    );
+    assert.match(invBody, /research\.md: # Research/u);
     assert.match(
       invComment.outputs["comment-body"] ?? "",
       /<!-- automation-research -->/,

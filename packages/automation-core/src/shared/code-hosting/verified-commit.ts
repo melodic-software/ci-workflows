@@ -16,6 +16,15 @@ export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
   new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),
 );
 
+/** The publisher refuses a patch that touches this file, or anything under this folder. */
+export function isRestrictedPath(path: string): boolean {
+  const normalized = path.replaceAll("\\", "/").replace(/^\.\//u, "");
+  return (
+    RESTRICTED_PATH_PREFIX_REGEX.test(`${normalized}/`) ||
+    RESTRICTED_EXACT_PATHS.has(normalized.toLowerCase())
+  );
+}
+
 export const CREATE_COMMIT_ON_BRANCH_MUTATION = `mutation CreateVerifiedCommit($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) {
     commit {
@@ -127,10 +136,7 @@ function isBlockedEntryPath(
     normalized.startsWith("/") ||
     normalized.includes("\\") ||
     segments.includes("..");
-  const restrictedPath =
-    enforceRestricted &&
-    (RESTRICTED_PATH_PREFIX_REGEX.test(normalized) ||
-      RESTRICTED_EXACT_PATHS.has(normalized.toLowerCase()));
+  const restrictedPath = enforceRestricted && isRestrictedPath(normalized);
   return unsafePath || restrictedPath;
 }
 

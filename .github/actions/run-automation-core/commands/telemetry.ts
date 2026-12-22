@@ -24,6 +24,7 @@ import {
   asWorkItemId,
   CAPABILITY_TIERS,
   type CapabilityTier,
+  EFFORT_LEVELS,
   FAILURE_CLASSES,
   type FailureClass,
   inferWorkTypeForStage,
@@ -144,6 +145,8 @@ async function handleEmitTelemetry(
   const failureClass: FailureClass | undefined = rawFailureClass
     ? sanitizeClosedToken(rawFailureClass, FAILURE_CLASSES, "other")
     : undefined;
+
+  const effort = EFFORT_LEVELS.find((level) => level === payload.effort);
 
   const repository =
     stringField(payload.repository).trim() ||
@@ -287,6 +290,7 @@ async function handleEmitTelemetry(
       ...(metrics.costUsd !== undefined ? { costUsd: metrics.costUsd } : {}),
       ...(metrics.hasTurns ? { turns: metrics.turnsUsed } : {}),
       ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),
+      ...(effort ? { effort } : {}),
       ...(metrics.effectiveModels.length > 0
         ? { models: metrics.effectiveModels }
         : {}),

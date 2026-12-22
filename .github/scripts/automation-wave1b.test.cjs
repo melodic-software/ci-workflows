@@ -125,7 +125,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
 
   const ctxFile = path.join(tmpDir, "ctx.json");
   const planFile = path.join(tmpDir, "plan.json");
-  await simplifyRun.prepareSimplifyContext({
+  const simplifyInput = {
     github: {
       rest: {
         pulls: {
@@ -144,7 +144,11 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
             },
           }),
           listFiles: async () => ({
-            data: [{ filename: "packages/automation-core/src/index.ts" }],
+            data: [
+              { filename: ".github/workflows/ci.yml" },
+              { filename: "automation.json" },
+              { filename: "packages/automation-core/src/index.ts" },
+            ],
           }),
         },
       },
@@ -158,12 +162,22 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
       CONTEXT_FILE: ctxFile,
       PLAN_PAYLOAD_FILE: planFile,
     },
-  });
+  };
+  await simplifyRun.prepareSimplifyContext(simplifyInput);
   const simplifyCtx = JSON.parse(fs.readFileSync(ctxFile, "utf8"));
   assert.equal(simplifyCtx.pr_number, 99);
   assert.deepEqual(simplifyCtx.changed_files, [
     "packages/automation-core/src/index.ts",
   ]);
+  assert.equal(simplifyCtx.restricted_files_omitted, 2);
+
+  await simplifyRun.prepareSimplifyContext({
+    ...simplifyInput,
+    env: { ...simplifyInput.env, TARGETS: ".github,.claude/" },
+  });
+  const restrictedPlan = JSON.parse(fs.readFileSync(planFile, "utf8"));
+  assert.deepEqual(restrictedPlan.changedFiles, []);
+  assert.deepEqual(restrictedPlan.targets, []);
 
   const tidyPlan = path.join(tmpDir, "tidy-plan.json");
   await tidyOps.prepareTidyContext({

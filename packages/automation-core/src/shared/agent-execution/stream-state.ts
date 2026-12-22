@@ -17,6 +17,7 @@ export interface ParsedStreamResult {
   /** The last result for a document the agent submitted was a refusal. */
   readonly documentRefused?: boolean | undefined;
   readonly usage: AgentUsage;
+  /** For Claude Code, the turns `--max-turns` counts, which is fewer than its `num_turns`. */
   readonly turnsUsed: number;
   readonly modelsUsed: readonly string[];
   readonly costUsd: number | null;
@@ -37,6 +38,7 @@ export interface MutableParseState {
   readonly modelsUsed: Set<string>;
   readonly problems: string[];
   readonly documentCallIds: Set<unknown>;
+  readonly mainMessageIds: Set<string>;
   documentRefused: boolean;
   limitRejected: boolean;
   apiErrorStatus: number | undefined;

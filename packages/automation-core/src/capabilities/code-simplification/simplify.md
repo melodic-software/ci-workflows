@@ -11,7 +11,7 @@ Run a lifecycle-agnostic, behavior-preserving simplification pass across the sco
 
 ## Rules
 
-1. Inspect only files within `changed_files` / `targets` / `scope` plus their direct callers and unit tests.
+1. Inspect only files within `changed_files` / `targets` / `scope` plus their direct callers and unit tests. Leave `.github/`, `.claude/`, `.githooks/`, `.gitmodules`, `automation.json`, and `lefthook.yml` unchanged: the publisher rejects the whole patch if it touches any of them.
 2. Keep every edit strictly behavior-preserving: flatten deep nesting with early returns and simplify overly complex control flow in recently changed code (leaving repository-wide dead-code and clone sweeps to `code-tidying`).
 3. Never weaken security checks, widen workflow permissions, alter public schemas, or change external behavior.
 4. Run the repository's build/test verification checks after all edits and record exact `verification_command` and `verification_passed` values.

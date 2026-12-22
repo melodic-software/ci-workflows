@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import {
   ensureOpenPullRequest,
+  isRestrictedPath,
   upsertStickyComment,
 } from "#automation-core/code-hosting";
 import {
@@ -214,6 +215,22 @@ async function prepareBatchSimplifyContext({
   };
 }
 
+/** Drop the files the publisher refuses, without widening a request that named only those. */
+function selectPublishableFiles({ requestedTargets, targets, changedFiles }) {
+  const publishable =
+    requestedTargets.length > 0 && targets.length === 0
+      ? []
+      : changedFiles.filter((file) => !isRestrictedPath(file));
+  return {
+    changedFiles: publishable.length === 0 ? targets : publishable,
+    restrictedOmitted:
+      requestedTargets.length +
+      changedFiles.length -
+      targets.length -
+      publishable.length,
+  };
+}
+
 /** Collect lifecycle-agnostic simplification targets and change window. */
 export async function prepareSimplifyContext({
   github,
@@ -226,7 +243,10 @@ export async function prepareSimplifyContext({
   const prNumber = /^[1-9][0-9]*$/u.test(prRaw) ? Number(prRaw) : 0;
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
   const explicitHeadSha = String(env.HEAD_SHA || "").trim();
-  const targets = splitTargets(env.TARGETS);
+  const requestedTargets = splitTargets(env.TARGETS);
+  const targets = requestedTargets.filter(
+    (target) => !isRestrictedPath(target),
+  );
   const scope = String(env.SCOPE || "").trim();
   const privateBrokerless = await isPrivateRepoWithoutReadToken({
     github,
@@ -255,10 +275,14 @@ export async function prepareSimplifyContext({
           privateBrokerless,
           now,
         });
-  const effectiveChangedFiles =
-    targets.length > 0 && state.changedFiles.length === 0
-      ? targets
-      : state.changedFiles;
+  const { changedFiles, restrictedOmitted } = selectPublishableFiles({
+    requestedTargets,
+    targets,
+    changedFiles: state.changedFiles,
+  });
+  core?.info?.(
+    `Left out ${restrictedOmitted} target or changed file(s) the publisher refuses to change.`,
+  );
   const artifactName = `automation-simplify-context-${env.RUN_ID}-${env.RUN_ATTEMPT}`;
   writeJson(env.CONTEXT_FILE, {
     kind: "code-simplification",
@@ -268,8 +292,9 @@ export async function prepareSimplifyContext({
     scope: scope || null,
     targets,
     commits: state.commits,
-    changed_files: effectiveChangedFiles,
+    changed_files: changedFiles,
     changed_files_truncated: state.changedFilesTruncated,
+    restricted_files_omitted: restrictedOmitted,
   });
   writeJson(env.PLAN_PAYLOAD_FILE, {
     mode: "plan",
@@ -283,7 +308,7 @@ export async function prepareSimplifyContext({
     hoursSinceLastRun: state.hoursSinceLastRun,
     hasPriorRun: state.hasPriorRun,
     hasOpenSimplifyPr: state.hasOpenSimplifyPr,
-    changedFiles: effectiveChangedFiles,
+    changedFiles,
   });
   core.setOutput("head-sha", state.headSha);
   core.setOutput("base-branch", state.baseBranch);

@@ -87,6 +87,7 @@ export async function runLeg(
       processExecutor: async () => {
         if (changesWorkspace) {
           fs.writeFileSync(path.join(tempRoot, "changed.txt"), "");
+          execFileSync("git", ["-C", tempRoot, "add", "changed.txt"]);
         }
         return {
           exitCode,

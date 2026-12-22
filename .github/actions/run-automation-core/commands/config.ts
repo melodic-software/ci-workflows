@@ -230,9 +230,6 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
       "incremental-config": JSON.stringify(incrementalConfig),
       "stage-config": JSON.stringify(resolvedStageConfig),
       "pre-push-simplify": String(Boolean(prePushSimplify)),
-      "inline-refine-enabled": String(
-        Boolean(config.implementation.inlineRefine.enabled),
-      ),
       "pipeline-execution-mode": String(config.pipeline.executionMode),
       "pipeline-stage-order": JSON.stringify(config.pipeline.stageOrder),
       "investigation-enabled": String(

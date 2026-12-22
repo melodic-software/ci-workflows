@@ -155,6 +155,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
         commandLabel: env.COMMAND_LABEL || "",
         events: (env.EVENTS || "").split(",").filter(Boolean),
         pivot: env.PIVOT === "true",
+        summaries: JSON.parse(env.SUMMARIES || "{}"),
         stageDir: env.STAGE_DIR || "",
         outputFile: env.COMMENT_OUT,
       }),
