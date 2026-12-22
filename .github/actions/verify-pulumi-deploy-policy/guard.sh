@@ -102,13 +102,12 @@ jq -e '
     ])) and
     (.rules | all(.[]; type == "string" and length > 0)) and
     (.rules | del(.sub) | all(.[]; test("[*?.]") | not)) and
-    ($job_workflow_sub or (.rules.sub | test("[*?.]") | not)) and
+    $job_workflow_sub and
     ($repository_parts | length == 2) and
     (.rules.repository_id | test("^[0-9]+$")) and
     (.rules.repository_owner_id | test("^[0-9]+$")) and
     (.rules.actor_id | test("^[0-9]+$")) and
     .rules.aud == ("urn:pulumi:org:" + $org) and
-    (.rules.sub == $environment_sub or $job_workflow_sub) and
     .rules.ref == "refs/heads/main" and
     .rules.ref_type == "branch" and
     .rules.environment == ($repository_parts[1] + "-production") and

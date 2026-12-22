@@ -2,6 +2,7 @@ rules:
   dangerous-triggers:
     ignore:
       - on-pull-request-review.yml
+      - on-pull-request-unblock.yml
       - on-work-implement.yml
       - pr-automerge-dependabot-queue.yml
   github-app:

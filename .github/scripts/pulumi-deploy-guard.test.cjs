@@ -120,7 +120,8 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
     "melodic-software/github-iac": {
       ownerId: "58273638",
       repositoryId: "1277417810",
-      jobWorkflowRef: "",
+      jobWorkflowRef:
+        ":job_workflow_ref:melodic-software/github-iac/.github/workflows/release-deploy.yml@refs/heads/main",
     },
     "melodic-software/azure-iac": {
       ownerId: "58273638",
@@ -158,7 +159,7 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
     );
     assert.equal(policy.rules.workflow, "Release Deploy");
     for (const [name, ruleValue] of Object.entries(policy.rules)) {
-      if (name !== "sub" || identity.jobWorkflowRef === "") {
+      if (name !== "sub") {
         assert.doesNotMatch(ruleValue, /[*?.]/u);
       }
     }
