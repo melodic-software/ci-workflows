@@ -1,5 +1,7 @@
 name: PSScriptAnalyzer
-description: Analyze PowerShell exactly once per file with fail-closed PSScriptAnalyzer handling.
+description: >-
+  Analyze PowerShell exactly once per file with fail-closed PSScriptAnalyzer
+  handling, using the caller's settings, or standards' when the caller has none.
 
 inputs:
   paths:
@@ -12,8 +14,18 @@ inputs:
       a raw filesystem walk that does NOT consult .gitignore.
     default: ''
   settings:
-    description: Path to the PSScriptAnalyzerSettings.psd1 ruleset in the caller repo.
+    description: >-
+      Path to the PSScriptAnalyzerSettings.psd1 ruleset in the caller repo. When
+      the default path is absent, melodic-software/standards' own
+      PSScriptAnalyzerSettings.psd1 at `standards-ref` is used instead. Any
+      other path must exist.
     default: PSScriptAnalyzerSettings.psd1
+  standards-ref:
+    description: >-
+      Branch or full commit SHA of melodic-software/standards the settings
+      fall back to (see the download-standards action). Pass the run's
+      resolved SHA so every job reads one commit.
+    default: main
   exclude:
     description: >-
       Path substrings to skip, space-separated (e.g. intentionally-bad
@@ -42,10 +54,18 @@ runs:
         & "$env:ACTION_PATH/Ensure-Pssa.ps1" -AnalyzerVersion $env:REQUIRED
         exit $LASTEXITCODE
 
+    - name: Download the standards settings when the repository has none
+      id: standards
+      if: ${{ inputs.settings == 'PSScriptAnalyzerSettings.psd1' && hashFiles(inputs.settings) == '' }}
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
     - name: Analyze
       shell: pwsh
       env:
         PATHS: ${{ inputs.paths }}
+        STANDARDS: ${{ steps.standards.outputs.path }}
         SETTINGS: ${{ inputs.settings }}
         EXCLUDE: ${{ inputs.exclude }}
         FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
