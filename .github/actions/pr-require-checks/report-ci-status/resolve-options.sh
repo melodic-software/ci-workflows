@@ -108,6 +108,19 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
   fi
 fi
 
+normalize_results_whitespace() {
+  local raw="$1"
+  local collapsed="${raw//[[:space:]]/ }"
+  local -a tokens=()
+  IFS=' ' read -r -a tokens <<<"$collapsed"
+  if ((${#tokens[@]} > 0)); then
+    local IFS=' '
+    printf '%s' "${tokens[*]}"
+  fi
+}
+
+resolved_results="$(normalize_results_whitespace "$resolved_results")"
+
 for single_line in "$treat_skipped_as" "$draft" "$exempt_authors" "$enforce_hold_label" "$resolved_results"; do
   if [[ "$single_line" == *$'\n'* || "$single_line" == *$'\r'* ]]; then
     echo '::error::report-ci-status: scalar options must be single-line strings'

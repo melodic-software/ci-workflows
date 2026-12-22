@@ -175,6 +175,107 @@ else
   echo "ok oversized options-json (>21000 chars) fails closed"
 fi
 
+run_results_normalization_case() {
+  local name="$1" raw_results="$2" expected_results="$3" treat_skipped="${4:-pass}" expected_agg_rc="${5:-0}"
+  : >"$gh_output"
+  if ! env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
+    TREAT_SKIPPED_AS="$treat_skipped" DRAFT=allow EXEMPT_AUTHORS='' \
+    ENFORCE_HOLD_LABEL=false RESULTS="$raw_results" OPTIONS_JSON='{}' \
+    bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+    echo "FAIL $name: resolve-options failed unexpectedly"
+    failures=$((failures + 1))
+    return
+  fi
+  local got_results output_lines agg_rc=0
+  got_results="$(read_output results)"
+  output_lines="$(wc -l <"$gh_output" | tr -d ' ')"
+  env -i PATH="$PATH" RESULTS="$got_results" TREAT_SKIPPED_AS="$treat_skipped" \
+    bash "$aggregate_script" >/dev/null 2>&1 || agg_rc=$?
+  if [[ "$got_results" != "$expected_results" ]]; then
+    echo "FAIL $name: got results='$got_results', expected '$expected_results'"
+    failures=$((failures + 1))
+  elif [[ "$output_lines" != 5 ]]; then
+    echo "FAIL $name: expected 5 GITHUB_OUTPUT lines, got $output_lines"
+    failures=$((failures + 1))
+  elif [[ "$agg_rc" != "$expected_agg_rc" ]]; then
+    echo "FAIL $name: aggregate rc=$agg_rc expected=$expected_agg_rc (results='$got_results')"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+run_results_normalization_case \
+  "multiline RESULTS (YAML literal block) normalizes to single spaces" \
+  $'success\nsuccess\nskipped\n' \
+  "success success skipped" \
+  "pass" 0
+
+run_results_normalization_case \
+  "multiline RESULTS without trailing newline normalizes to single spaces" \
+  $'success\nsuccess\nskipped' \
+  "success success skipped" \
+  "fail" 1
+
+run_results_normalization_case \
+  "mixed CRLF, tabs, repeated spaces, and outer whitespace normalize cleanly" \
+  $'  \t success \r\n\t failure  \n  skipped \r\n ' \
+  "success failure skipped" \
+  "pass" 1
+
+run_results_normalization_case \
+  "whitespace-only multiline RESULTS normalizes to empty and fails aggregation" \
+  $'  \n\t \r\n ' \
+  "" \
+  "pass" 1
+
+run_results_normalization_case \
+  "multiline RESULTS does not expand globs or inject GITHUB_OUTPUT lines" \
+  $'success\n*\nevil=injected' \
+  "success * evil=injected" \
+  "pass" 1
+
+run_multiline_scalar_rejection_case() {
+  local name="$1"
+  shift
+  : >"$gh_output"
+  if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" "$@" \
+    bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+    echo "FAIL $name: multiline scalar must fail closed"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+run_multiline_scalar_rejection_case \
+  "multiline TREAT_SKIPPED_AS fails closed" \
+  TREAT_SKIPPED_AS=$'fail\nevil=1' RESULTS="success"
+run_multiline_scalar_rejection_case \
+  "multiline DRAFT fails closed" \
+  DRAFT=$'allow\nevil=1' RESULTS="success"
+run_multiline_scalar_rejection_case \
+  "carriage-return DRAFT fails closed" \
+  DRAFT=$'allow\revil=1' RESULTS="success"
+run_multiline_scalar_rejection_case \
+  "multiline EXEMPT_AUTHORS fails closed" \
+  EXEMPT_AUTHORS=$'bot[bot]\nevil=1' RESULTS="success"
+run_multiline_scalar_rejection_case \
+  "multiline ENFORCE_HOLD_LABEL fails closed" \
+  ENFORCE_HOLD_LABEL=$'false\nevil=1' RESULTS="success"
+run_multiline_scalar_rejection_case \
+  "multiline options-json treat-skipped-as fails closed" \
+  RESULTS="success" OPTIONS_JSON='{"treat-skipped-as":"pass\nevil=1"}'
+run_multiline_scalar_rejection_case \
+  "multiline options-json draft fails closed" \
+  RESULTS="success" OPTIONS_JSON='{"draft":"allow\nevil=1"}'
+run_multiline_scalar_rejection_case \
+  "multiline options-json exempt-authors fails closed" \
+  RESULTS="success" OPTIONS_JSON='{"exempt-authors":"bot[bot]\nevil=1"}'
+run_multiline_scalar_rejection_case \
+  "multiline options-json enforce-hold-label fails closed" \
+  RESULTS="success" OPTIONS_JSON='{"enforce-hold-label":"false\nevil=1"}'
+
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures case(s) failed"
   exit 1
