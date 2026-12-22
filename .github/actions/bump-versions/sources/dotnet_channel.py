@@ -4,26 +4,25 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from typing import Any
 
 import runtime
 from runtime import UNDATED, BumpError, RunContext, parse_version
 
-from sources.base import RegistryVerifier, Release, SourceType
-
-DOTNET_RELEASES_INDEX = (
-    "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+from sources._dotnet import (
+    DotnetChannel,
+    read_index,
+    release_notes_url,
+    supported_channels,
 )
+from sources.base import RegistryVerifier, Release, SourceType
 
 
 @dataclass(frozen=True)
 class _DotnetChannelMeta:
-    channel: str
-    latest_sdk: str
-    latest_release_date: str
-    release_type: str
-    releases_json: str
+    index: DotnetChannel
     releases_doc: dict[str, Any] | None = None
 
 
@@ -41,31 +40,15 @@ def parse_releases(doc: dict[str, Any]) -> list[Release]:
     Undated until date_tags reads each newer channel's GA release date from releases.json,
     because latest-release-date in releases-index.json advances on every monthly servicing patch.
     """
-    out: list[Release] = []
-    for entry in doc.get("releases-index", []):
-        if entry.get("support-phase") not in {"active", "maintenance"}:
-            continue
-        channel = str(entry.get("channel-version") or "")
-        match = re.fullmatch(r"(\d+)\.0", channel)
-        latest_sdk = str(entry.get("latest-sdk") or "")
-        release_date = str(entry.get("latest-release-date") or "")
-        releases_json = str(entry.get("releases.json") or "")
-        if (
-            not match
-            or parse_version(latest_sdk) is None
-            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date)
-            or not releases_json.startswith("https://")
-        ):
-            continue
-        meta = _DotnetChannelMeta(
-            channel=channel,
-            latest_sdk=latest_sdk,
-            latest_release_date=release_date,
-            release_type=str(entry.get("release-type") or ""),
-            releases_json=releases_json,
+    return [
+        Release(
+            entry.channel.removesuffix(".0"),
+            entry.channel,
+            UNDATED,
+            _DotnetChannelMeta(entry),
         )
-        out.append(Release(match.group(1), channel, UNDATED, meta))
-    return out
+        for entry in supported_channels(doc)
+    ]
 
 
 def ga_date(doc: dict[str, Any], channel: str) -> dt.datetime:
@@ -89,50 +72,51 @@ def list_releases(
     _now: dt.datetime,
     _ctx: RunContext,
 ) -> list[Release]:
-    return parse_releases(runtime.http_json(DOTNET_RELEASES_INDEX))
+    return parse_releases(read_index())
 
 
 def date_release(_source: dict[str, Any], rel: Release, _ctx: RunContext) -> Release:
     meta = _meta(rel)
-    doc = runtime.http_json(meta.releases_json)
-    date = ga_date(doc, meta.channel)
-    return Release(rel.version, rel.tag, date, replace(meta, releases_doc=doc))
+    doc = runtime.http_json(meta.index.releases_json)
+    date = ga_date(doc, meta.index.channel)
+    return replace(rel, date=date, meta=replace(meta, releases_doc=doc))
 
 
 def release_url(_source: dict[str, Any], rel: Release) -> str:
-    return (
-        "https://github.com/dotnet/core/blob/main/release-notes/"
-        f"{_meta(rel).channel}/README.md"
+    return release_notes_url(_meta(rel).index.channel)
+
+
+def _sdk_entries(doc: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for item in doc.get("releases", []):
+        for sdk in (item.get("sdk"), *item.get("sdks", [])):
+            if isinstance(sdk, dict):
+                yield sdk
+
+
+def _sha512_count(sdk: dict[str, Any]) -> int:
+    return sum(
+        1
+        for f in sdk.get("files", [])
+        if re.fullmatch(r"[0-9a-fA-F]{128}", str(f.get("hash") or ""))
     )
 
 
 def verify(_verifier: RegistryVerifier, _source: dict[str, Any], rel: Release) -> str:
     meta = _meta(rel)
-    doc = meta.releases_doc or runtime.http_json(meta.releases_json)
-    target = meta.latest_sdk
-    hashed = 0
-    for item in doc.get("releases", []):
-        sdks = [item["sdk"]] if isinstance(item.get("sdk"), dict) else []
-        sdks += [s for s in item.get("sdks", []) if isinstance(s, dict)]
-        for sdk in sdks:
-            if sdk.get("version") != target:
-                continue
-            hashed = sum(
-                1
-                for f in sdk.get("files", [])
-                if re.fullmatch(r"[0-9a-fA-F]{128}", str(f.get("hash") or ""))
-            )
-            if hashed:
-                break
-        if hashed:
-            break
+    index = meta.index
+    doc = meta.releases_doc or runtime.http_json(index.releases_json)
+    target = index.latest_sdk
+    counts = (
+        _sha512_count(sdk) for sdk in _sdk_entries(doc) if sdk.get("version") == target
+    )
+    hashed = next((count for count in counts if count), 0)
     if not hashed:
         raise BumpError(
-            f"dotnet channel {meta.channel} releases.json has no SHA-512 digests for SDK {target}"
+            f"dotnet channel {index.channel} releases.json has no SHA-512 digests for SDK {target}"
         )
-    kind = f" ({meta.release_type})" if meta.release_type else ""
+    kind = f" ({index.release_type})" if index.release_type else ""
     return (
-        f"builds.dotnet.microsoft.com {meta.channel}{kind}: SDK {target} "
+        f"builds.dotnet.microsoft.com {index.channel}{kind}: SDK {target} "
         f"listed in releases.json with {hashed} SHA-512 file digests"
     )
 

@@ -6,9 +6,9 @@ import datetime as dt
 from typing import Any
 
 import runtime
-from runtime import UNDATED, RunContext, parse_date, parse_version
+from runtime import UNDATED, RunContext, parse_version
 
-from sources.base import Release, SourceType
+from sources.base import Release, SourceType, date_by_tag_commit
 
 GO_RELEASES = "https://go.dev/dl/?mode=json&include=all"
 
@@ -34,10 +34,7 @@ def list_releases(
 
 
 def date_release(_source: dict[str, Any], rel: Release, ctx: RunContext) -> Release:
-    commit = runtime.gh_json(f"repos/golang/go/commits/{rel.tag}", ctx=ctx)["commit"]
-    return Release(
-        rel.version, rel.tag, parse_date(commit["committer"]["date"]), rel.meta
-    )
+    return date_by_tag_commit("golang/go", rel, ctx)
 
 
 def release_url(_source: dict[str, Any], rel: Release) -> str:

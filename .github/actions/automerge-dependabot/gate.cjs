@@ -147,17 +147,6 @@ const isGlobList = (value) =>
 const isStringList = (value) =>
   Array.isArray(value) && value.every((entry) => typeof entry === "string");
 
-const METADATA_ECOSYSTEM = {
-  "github-actions": ACTIONS_ECOSYSTEM,
-  npm: "npm_and_yarn",
-  pip: "pip",
-  uv: "uv",
-  nuget: "nuget",
-  "dotnet-sdk": "dotnet_sdk",
-  gomod: "gomod",
-  docker: "docker",
-};
-
 const POLICY_ECOSYSTEM_BY_METADATA = {
   github_actions: "github-actions",
   "github-actions": "github-actions",
@@ -352,7 +341,7 @@ function evaluateV3Update({
   update,
   inputs,
   reviewOnly,
-  overrideAllowlist,
+  allowlist,
   packageAutoMerge,
   aiReviewReasons,
 }) {
@@ -363,10 +352,7 @@ function evaluateV3Update({
     return `${name} is a ${ecosystem} update, which the policy's autoMerge.ecosystems leaves out`;
   }
   if (canonicalEco === "github-actions") {
-    if (
-      overrideAllowlist &&
-      !overrideAllowlist.some((pattern) => pattern.test(name))
-    ) {
+    if (allowlist && !allowlist.some((pattern) => pattern.test(name))) {
       return `${name} is not an allowlisted publisher`;
     }
   } else if (!PACKAGE_ECOSYSTEMS.has(ecosystem)) {
@@ -445,24 +431,12 @@ async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
   if (!Array.isArray(updates) || updates.length === 0)
     return "no updated dependencies";
   const reviewOnly = parseJson(inputs.reviewOnly);
-  if (
-    !Array.isArray(reviewOnly) ||
-    !reviewOnly.every((entry) => typeof entry === "string")
-  ) {
+  if (!isStringList(reviewOnly)) {
     return "the review-only-dependencies input is not a JSON array of names";
   }
   const hasTrustTiers = isObject(inputs.trustTiers);
-  let allowlist = [];
-  let overrideAllowlist = null;
-  if (hasTrustTiers) {
-    if (inputs.publisherAllowlistOverride) {
-      const publishers = parseJson(inputs.publisherAllowlist);
-      if (!isGlobList(publishers)) {
-        return "the publisher-allowlist input is not a JSON array of non-empty globs";
-      }
-      overrideAllowlist = publishers.map(globToRegExp);
-    }
-  } else {
+  let allowlist = null;
+  if (!hasTrustTiers || inputs.publisherAllowlistOverride) {
     const publishers = parseJson(inputs.publisherAllowlist);
     if (!isGlobList(publishers)) {
       return "the publisher-allowlist input is not a JSON array of non-empty globs";
@@ -479,7 +453,7 @@ async function gateFailure({ pr, updates, listCommits, listComments, inputs }) {
           update,
           inputs,
           reviewOnly,
-          overrideAllowlist,
+          allowlist,
           packageAutoMerge,
           aiReviewReasons,
         })
@@ -665,6 +639,52 @@ function listPrComments({ github, context, pullNumber }) {
     });
 }
 
+function listPrCommits({ github, context, pullNumber }) {
+  return github.paginate(github.rest.pulls.listCommits, {
+    ...context.repo,
+    pull_number: pullNumber,
+    per_page: 100,
+  });
+}
+
+const callerInputs = (env) => ({
+  publisherAllowlist: env.PUBLISHER_ALLOWLIST,
+  packageAutoMerge: env.PACKAGE_AUTO_MERGE,
+  reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
+});
+
+async function gateAtBase({
+  github,
+  context,
+  pr,
+  env,
+  readStandards,
+  updates,
+  listCommits,
+}) {
+  const policy = await readBasePolicy({
+    github,
+    context,
+    pr,
+    env,
+    readStandards,
+  });
+  if (policy.failure) return policy.failure;
+  const resolved = resolvePolicyInputs(
+    callerInputs(env),
+    policy.text,
+    `${context.repo.owner}/${context.repo.repo}`,
+  );
+  if (resolved.failure) return resolved.failure;
+  return gateFailure({
+    pr,
+    updates,
+    listCommits,
+    listComments: listPrComments({ github, context, pullNumber: pr.number }),
+    inputs: resolved.inputs,
+  });
+}
+
 // An armed skip is disarmed: only a push by someone without write access turns auto-merge off:
 // https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/automatically-merging-a-pull-request#about-auto-merge
 async function runEvent({
@@ -684,35 +704,15 @@ async function runEvent({
     const updates = parseJson(env.UPDATED_DEPENDENCIES_JSON || "");
     if (updates === undefined)
       return "the Dependabot metadata is not valid JSON";
-    const policy = await readBasePolicy({
+    return gateAtBase({
       github,
       context,
       pr,
       env,
       readStandards,
-    });
-    if (policy.failure) return policy.failure;
-    const resolved = resolvePolicyInputs(
-      {
-        publisherAllowlist: env.PUBLISHER_ALLOWLIST,
-        packageAutoMerge: env.PACKAGE_AUTO_MERGE,
-        reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
-      },
-      policy.text,
-      `${context.repo.owner}/${context.repo.repo}`,
-    );
-    if (resolved.failure) return resolved.failure;
-    return gateFailure({
-      pr,
       updates,
       listCommits: () =>
-        github.paginate(github.rest.pulls.listCommits, {
-          ...context.repo,
-          pull_number: pr.number,
-          per_page: 100,
-        }),
-      listComments: listPrComments({ github, context, pullNumber: pr.number }),
-      inputs: resolved.inputs,
+        listPrCommits({ github, context, pullNumber: pr.number }),
     });
   }
 
@@ -721,37 +721,32 @@ async function runEvent({
 }
 
 async function resolveTargetPullRequest({ github, context, env }) {
+  const getPull = async (pullNumber) => {
+    const { data } = await github.rest.pulls.get({
+      ...context.repo,
+      pull_number: pullNumber,
+    });
+    return data;
+  };
   const explicitNumber = Number.parseInt(
     String(env.PR_NUMBER ?? "").trim(),
     10,
   );
   if (Number.isInteger(explicitNumber) && explicitNumber > 0) {
-    const { data } = await github.rest.pulls.get({
-      ...context.repo,
-      pull_number: explicitNumber,
-    });
-    return data;
+    return getPull(explicitNumber);
   }
   const issue = context.payload?.issue;
   if (issue?.pull_request && Number.isInteger(issue.number)) {
     const commentAuthor = context.payload?.comment?.user?.login;
     if (commentAuthor && commentAuthor !== LANE_AUTHOR) return null;
-    const { data } = await github.rest.pulls.get({
-      ...context.repo,
-      pull_number: issue.number,
-    });
-    return data;
+    return getPull(issue.number);
   }
   const workflowRun = context.payload?.workflow_run;
   if (workflowRun) {
     if (workflowRun.conclusion !== "success") return null;
     const listedPr = workflowRun.pull_requests?.[0]?.number;
     if (Number.isInteger(listedPr)) {
-      const { data } = await github.rest.pulls.get({
-        ...context.repo,
-        pull_number: listedPr,
-      });
-      return data;
+      return getPull(listedPr);
     }
     const pulls = await github.paginate(github.rest.pulls.list, {
       ...context.repo,
@@ -784,67 +779,43 @@ async function runReviewEvent({
     );
     return;
   }
-  const commits = await github.paginate(github.rest.pulls.listCommits, {
-    ...context.repo,
-    pull_number: pr.number,
-    per_page: 100,
+  const commits = await listPrCommits({
+    github,
+    context,
+    pullNumber: pr.number,
   });
   const updates = parseCommitMetadata(
     commits.at(-1)?.commit?.message,
     pr.head?.ref,
   );
-  let reason = "";
-  if (updates === null) {
-    reason = "its head commit carries no readable Dependabot metadata";
-  } else {
-    const policy = await readBasePolicy({
-      github,
-      context,
-      pr,
-      env,
-      readStandards,
-    });
-    if (policy.failure) {
-      reason = policy.failure;
-    } else {
-      const resolved = resolvePolicyInputs(
-        {
-          publisherAllowlist: env.PUBLISHER_ALLOWLIST,
-          packageAutoMerge: env.PACKAGE_AUTO_MERGE,
-          reviewOnly: env.REVIEW_ONLY_DEPENDENCIES,
-        },
-        policy.text,
-        `${context.repo.owner}/${context.repo.repo}`,
-      );
-      reason = resolved.failure
-        ? resolved.failure
-        : await gateFailure({
-            pr,
-            updates,
-            listCommits: async () => commits,
-            listComments: listPrComments({
-              github,
-              context,
-              pullNumber: pr.number,
-            }),
-            inputs: resolved.inputs,
-          });
-    }
-  }
+  const reason =
+    updates === null
+      ? "its head commit carries no readable Dependabot metadata"
+      : await gateAtBase({
+          github,
+          context,
+          pr,
+          env,
+          readStandards,
+          updates,
+          listCommits: async () => commits,
+        });
   await applyGateOutcome({ github, context, core, pr, reason });
 }
 
 module.exports = {
   DEFAULT_PUBLISHER_ALLOWLIST,
   DEPENDABOT_ID,
-  METADATA_ECOSYSTEM,
   PACKAGE_ECOSYSTEMS,
   SOURCE_CONTROL_PATH,
   STANDARDS_POLICY_PATH,
   WEB_FLOW_ID,
+  callerInputs,
   classifyUpdateKind,
   gateFailure,
   hasCleanAiVerdict,
+  listPrComments,
+  listPrCommits,
   normalizePolicyEcosystem,
   parseCommitMetadata,
   readStandardsPolicy,

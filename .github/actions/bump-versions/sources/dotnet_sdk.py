@@ -10,11 +10,8 @@ from typing import Any, cast
 import runtime
 from runtime import BumpError, RunContext, parse_version
 
+from sources._dotnet import read_index, release_notes_url, supported_channels
 from sources.base import Release, SourceType
-
-DOTNET_RELEASES_INDEX = (
-    "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
-)
 
 
 @dataclass(frozen=True)
@@ -28,26 +25,6 @@ def _meta(rel: Release) -> _DotnetSdkMeta:
             f"dotnet-sdk release {rel.version} is missing its channel metadata"
         )
     return rel.meta
-
-
-def _supported_channels(doc: dict[str, Any]) -> list[tuple[str, str]]:
-    out: list[tuple[str, str]] = []
-    for entry in doc.get("releases-index", []):
-        if entry.get("support-phase") not in {"active", "maintenance"}:
-            continue
-        channel = str(entry.get("channel-version") or "")
-        latest_sdk = str(entry.get("latest-sdk") or "")
-        release_date = str(entry.get("latest-release-date") or "")
-        releases_json = str(entry.get("releases.json") or "")
-        if (
-            not re.fullmatch(r"\d+\.0", channel)
-            or parse_version(latest_sdk) is None
-            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", release_date)
-            or not releases_json.startswith("https://")
-        ):
-            continue
-        out.append((channel, releases_json))
-    return out
 
 
 def parse_releases(doc: dict[str, Any], channel: str) -> list[Release]:
@@ -78,19 +55,14 @@ def list_releases(
 ) -> list[Release]:
     """Every stable SDK of each supported channel, from each channel's releases.json."""
     out: list[Release] = []
-    for channel, releases_json in _supported_channels(
-        runtime.http_json(DOTNET_RELEASES_INDEX)
-    ):
-        doc = runtime.http_json(releases_json)
-        out += parse_releases(doc, channel)
+    for entry in supported_channels(read_index()):
+        doc = runtime.http_json(entry.releases_json)
+        out += parse_releases(doc, entry.channel)
     return out
 
 
 def release_url(_source: dict[str, Any], rel: Release) -> str:
-    return (
-        "https://github.com/dotnet/core/blob/main/release-notes/"
-        f"{_meta(rel).channel}/README.md"
-    )
+    return release_notes_url(_meta(rel).channel)
 
 
 SOURCE = SourceType(

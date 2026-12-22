@@ -5,7 +5,10 @@ const path = require("node:path");
 const {
   DEPENDABOT_ID,
   SOURCE_CONTROL_PATH,
+  callerInputs,
   gateFailure,
+  listPrComments,
+  listPrCommits,
   parseCommitMetadata,
   readStandardsPolicy,
   resolvePolicyInputs,
@@ -222,17 +225,6 @@ const MERGE_STRATEGY_HANDLERS = Object.freeze({
   [MERGE_STRATEGIES.DIRECT_SQUASH]: applyDirectSquash,
 });
 
-function createMergeStrategy(name, ops) {
-  const apply = MERGE_STRATEGY_HANDLERS[name];
-  if (!apply) {
-    throw new Error(`Unsupported merge strategy: ${String(name)}`);
-  }
-  return {
-    name,
-    apply: (params) => apply({ ops, ...params }),
-  };
-}
-
 function logMergeSuccess(core, pr, strategyName, outcome) {
   if (strategyName === MERGE_STRATEGIES.MERGE_QUEUE) {
     core.info(`Queued #${pr.number} at ${pr.head.sha}.`);
@@ -253,25 +245,14 @@ async function queueOne({
   appSlug,
 }) {
   const ops = createMergeOps(app);
-  const commits = await github.paginate(github.rest.pulls.listCommits, {
-    ...repo,
-    pull_number: pr.number,
-    per_page: 100,
-  });
+  const prQuery = { github, context: { repo }, pullNumber: pr.number };
+  const commits = await listPrCommits(prQuery);
   const updates = parseCommitMetadata(
     commits.at(-1)?.commit?.message,
     pr.head.ref,
   );
   let reason = policyFailure;
   if (!reason) {
-    const listComments = github?.rest?.issues?.listComments
-      ? () =>
-          github.paginate(github.rest.issues.listComments, {
-            ...repo,
-            issue_number: pr.number,
-            per_page: 100,
-          })
-      : async () => [];
     reason =
       updates === null
         ? "its head commit carries no readable Dependabot metadata"
@@ -279,7 +260,7 @@ async function queueOne({
             pr,
             updates,
             listCommits: async () => commits,
-            listComments,
+            listComments: listPrComments(prQuery),
             inputs,
           });
   }
@@ -323,16 +304,21 @@ async function queueOne({
     core.info(`#${pr.number} is already in the merge queue.`);
     return "skipped";
   }
-  const strategy = createMergeStrategy(resolveMergeStrategy(state), ops);
+  const strategy = resolveMergeStrategy(state);
   const variables = { id: pr.node_id, head: pr.head.sha };
   let outcome;
   try {
-    outcome = await strategy.apply({ pr, appSlug, variables });
+    outcome = await MERGE_STRATEGY_HANDLERS[strategy]({
+      ops,
+      pr,
+      appSlug,
+      variables,
+    });
   } catch (error) {
     warnArmFailure(core, pr, error, appSlug);
     return "failed";
   }
-  logMergeSuccess(core, pr, strategy.name, outcome);
+  logMergeSuccess(core, pr, strategy, outcome);
   return "queued";
 }
 
@@ -350,23 +336,14 @@ async function runQueue({
     env.GITHUB_WORKSPACE,
     env.REVIEW_ONLY_LOCKFILE,
   );
-  const callerInputs = {
-    publisherAllowlist: env.PUBLISHER_ALLOWLIST,
-    packageAutoMerge: env.PACKAGE_AUTO_MERGE,
-    reviewOnly: locked.names
-      ? JSON.stringify(locked.names)
-      : env.REVIEW_ONLY_DEPENDENCIES,
-  };
+  const rawInputs = callerInputs(env);
+  if (locked.names) rawInputs.reviewOnly = JSON.stringify(locked.names);
   const readFailure = policy.failure ?? locked.failure;
   const resolved = readFailure
     ? { failure: readFailure }
-    : resolvePolicyInputs(
-        callerInputs,
-        policy.text,
-        `${repo.owner}/${repo.repo}`,
-      );
+    : resolvePolicyInputs(rawInputs, policy.text, `${repo.owner}/${repo.repo}`);
   const policyFailure = resolved.failure ?? "";
-  const inputs = resolved.inputs ?? callerInputs;
+  const inputs = resolved.inputs ?? rawInputs;
   const counts = { queued: 0, skipped: 0, failed: 0 };
   let pulls;
   try {
@@ -438,7 +415,6 @@ async function runQueueWithBudget({
 module.exports = {
   MERGE_STRATEGIES,
   checkOpenDependabotPrs,
-  createMergeStrategy,
   resolveMergeStrategy,
   runQueue,
   runQueueWithBudget,

@@ -42,10 +42,21 @@ function defaultSpawn(
   });
 }
 
+function resolveDeps(deps: ApplyDeps): Required<ApplyDeps> {
+  return {
+    spawn: deps.spawn ?? defaultSpawn,
+    writeStdout:
+      deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk)),
+    writeStderr:
+      deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk)),
+    actionDir: deps.actionDir ?? ACTION_DIR,
+    nodePath: deps.nodePath ?? process.execPath,
+  };
+}
+
 function requireSudo(
   env: NodeJS.ProcessEnv,
-  spawn: NonNullable<ApplyDeps["spawn"]>,
-  writeStdout: (chunk: string) => void,
+  { spawn, writeStdout }: Required<ApplyDeps>,
 ): boolean {
   const probe = spawn("sudo", ["-n", "true"], { env, encoding: "utf8" });
   if (probe.status !== 0) {
@@ -58,8 +69,7 @@ function requireSudo(
 function runSudoOrFail(
   args: readonly string[],
   env: NodeJS.ProcessEnv,
-  spawn: NonNullable<ApplyDeps["spawn"]>,
-  writeStderr: (chunk: string) => void,
+  { spawn, writeStderr }: Required<ApplyDeps>,
   input?: string,
 ): number {
   const result = spawn("sudo", args, {
@@ -74,72 +84,61 @@ function runSudoOrFail(
   return 0;
 }
 
+interface RootFile {
+  readonly directories: readonly string[];
+  readonly target: string;
+  readonly content: string;
+}
+
+function installRootFile(
+  { directories, target, content }: RootFile,
+  env: NodeJS.ProcessEnv,
+  io: Required<ApplyDeps>,
+): number {
+  if (!requireSudo(env, io)) return 1;
+
+  const mkdirRc = runSudoOrFail(
+    ["install", "-d", "-o", "root", "-g", "root", "-m", "755", ...directories],
+    env,
+    io,
+  );
+  if (mkdirRc !== 0) return mkdirRc;
+
+  const teeRc = runSudoOrFail(["tee", target], env, io, content);
+  if (teeRc !== 0) return teeRc;
+
+  const chownRc = runSudoOrFail(["chown", "root:root", target], env, io);
+  if (chownRc !== 0) return chownRc;
+
+  return runSudoOrFail(["chmod", "644", target], env, io);
+}
+
 export function applyManagedSettings(
   env: NodeJS.ProcessEnv,
   deps: ApplyDeps = {},
 ): number {
-  const spawn = deps.spawn ?? defaultSpawn;
-  const writeStdout =
-    deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
-  const writeStderr =
-    deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
-  const actionDir = deps.actionDir ?? ACTION_DIR;
-  const nodePath = deps.nodePath ?? process.execPath;
+  const io = resolveDeps(deps);
+  const { writeStdout, writeStderr } = io;
 
   const validator = path.join(
-    actionDir,
+    io.actionDir,
     "..",
     "run-claude-cli",
     "managed-settings.cjs",
   );
-  const check = spawn(nodePath, [validator], { env, encoding: "utf8" });
+  const check = io.spawn(io.nodePath, [validator], { env, encoding: "utf8" });
   if (check.stdout) writeStdout(check.stdout);
   if (check.stderr) writeStderr(check.stderr);
   if (check.status !== 0) return check.status ?? 1;
 
-  if (!requireSudo(env, spawn, writeStdout)) return 1;
-
-  const mkdirRc = runSudoOrFail(
-    [
-      "install",
-      "-d",
-      "-o",
-      "root",
-      "-g",
-      "root",
-      "-m",
-      "755",
-      MANAGED_SETTINGS_DIR,
-    ],
+  return installRootFile(
+    {
+      directories: [MANAGED_SETTINGS_DIR],
+      target: MANAGED_SETTINGS_FILE,
+      content: `${env.SETTINGS ?? ""}\n`,
+    },
     env,
-    spawn,
-    writeStderr,
-  );
-  if (mkdirRc !== 0) return mkdirRc;
-
-  const settings = `${env.SETTINGS ?? ""}\n`;
-  const teeRc = runSudoOrFail(
-    ["tee", MANAGED_SETTINGS_FILE],
-    env,
-    spawn,
-    writeStderr,
-    settings,
-  );
-  if (teeRc !== 0) return teeRc;
-
-  const chownRc = runSudoOrFail(
-    ["chown", "root:root", MANAGED_SETTINGS_FILE],
-    env,
-    spawn,
-    writeStderr,
-  );
-  if (chownRc !== 0) return chownRc;
-
-  return runSudoOrFail(
-    ["chmod", "644", MANAGED_SETTINGS_FILE],
-    env,
-    spawn,
-    writeStderr,
+    io,
   );
 }
 
@@ -147,63 +146,29 @@ export function applyDropIn(
   env: NodeJS.ProcessEnv,
   deps: ApplyDeps = {},
 ): number {
-  const spawn = deps.spawn ?? defaultSpawn;
-  const writeStdout =
-    deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
-  const writeStderr =
-    deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
-  const actionDir = deps.actionDir ?? ACTION_DIR;
-  const nodePath = deps.nodePath ?? process.execPath;
+  const io = resolveDeps(deps);
+  const { writeStdout, writeStderr } = io;
 
-  const dropInScript = path.join(actionDir, "drop-in.cjs");
-  const check = spawn(nodePath, [dropInScript], { env, encoding: "utf8" });
+  const dropInScript = path.join(io.actionDir, "drop-in.cjs");
+  const check = io.spawn(io.nodePath, [dropInScript], {
+    env,
+    encoding: "utf8",
+  });
   if (check.status !== 0) {
     if (check.stdout) writeStdout(check.stdout);
     if (check.stderr) writeStderr(check.stderr);
     return check.status ?? 1;
   }
 
-  if (!requireSudo(env, spawn, writeStdout)) return 1;
-
-  const dropInName = env.DROP_IN_NAME ?? "";
-  const target = `${DROP_IN_DIR}/${dropInName}.json`;
-  const mkdirRc = runSudoOrFail(
-    [
-      "install",
-      "-d",
-      "-o",
-      "root",
-      "-g",
-      "root",
-      "-m",
-      "755",
-      MANAGED_SETTINGS_DIR,
-      DROP_IN_DIR,
-    ],
+  return installRootFile(
+    {
+      directories: [MANAGED_SETTINGS_DIR, DROP_IN_DIR],
+      target: `${DROP_IN_DIR}/${env.DROP_IN_NAME ?? ""}.json`,
+      content: check.stdout ?? "",
+    },
     env,
-    spawn,
-    writeStderr,
+    io,
   );
-  if (mkdirRc !== 0) return mkdirRc;
-
-  const teeRc = runSudoOrFail(
-    ["tee", target],
-    env,
-    spawn,
-    writeStderr,
-    check.stdout ?? "",
-  );
-  if (teeRc !== 0) return teeRc;
-
-  const chownRc = runSudoOrFail(
-    ["chown", "root:root", target],
-    env,
-    spawn,
-    writeStderr,
-  );
-  if (chownRc !== 0) return chownRc;
-
-  return runSudoOrFail(["chmod", "644", target], env, spawn, writeStderr);
 }
 
 export function main(
@@ -214,9 +179,7 @@ export function main(
   const mode = argv[0];
   if (mode === "settings") return applyManagedSettings(env, deps);
   if (mode === "drop-in") return applyDropIn(env, deps);
-  const writeStderr =
-    deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
-  writeStderr(
+  resolveDeps(deps).writeStderr(
     `apply-claude-managed-settings: expected mode 'settings' or 'drop-in', got ${JSON.stringify(mode ?? "")}\n`,
   );
   return 1;

@@ -94,7 +94,10 @@ def select(
     )
     line = tool.get("line")
     newer = [r for r in above if in_line(cur, parse_version(r.version) or (), line)]
-    beyond = next((r for r in above if r not in newer), None)
+    beyond = next(
+        (r for r in above if not in_line(cur, parse_version(r.version) or (), line)),
+        None,
+    )
     if not newer:
         return Selection(None, None, None, 0, beyond)
     latest = newer[0]
