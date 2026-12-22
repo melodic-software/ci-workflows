@@ -4,33 +4,27 @@ const {
   apiErrorFacts,
   classifyExecutionFile,
   creditStopResetsAt,
+  limitStopFrom,
   rateLimitWindows,
   readMessages,
-  readRunRecord,
 } = require("../report-lane-outcome/classify.cjs");
 
 const TOOL_NAME_PATTERN = /^[\w.:-]{1,100}$/u;
 const USAGE_WARNING_UTILIZATION = 0.7;
 const LIMIT_MASKED_CLASSES = new Set(["timeout", "other"]);
 
+const REFUSED_STATUSES = [401, 402];
+
 const NEXT_STEPS = {
-  "": { note: "" },
-  "credit-stop": {
-    note: "credits used up: the subscription job runs; the owner rotates a key by hand when needed",
-  },
-  auth: {
-    statuses: [401, 402],
-    note: "credential unusable: 401 or 402 hands off to the subscription job, 403 (permission) stops the run; the owner fixes the key by hand",
-  },
-  "rate-limit": { note: "limit stop: rerun after the reset" },
-  overloaded: { note: "API overloaded: rerun later" },
-  "max-turns": {
-    note: "turn cap: raise max-turns or narrow the task",
-  },
-  timeout: {
-    note: "leg timeout: raise leg-timeout-minutes or narrow the task",
-  },
-  other: { note: "see the step log" },
+  "": "",
+  "credit-stop":
+    "credits used up: the subscription job runs; the owner rotates a key by hand when needed",
+  auth: "credential unusable: 401 or 402 hands off to the subscription job, 403 (permission) stops the run; the owner fixes the key by hand",
+  "rate-limit": "limit stop: rerun after the reset",
+  overloaded: "API overloaded: rerun later",
+  "max-turns": "turn cap: raise max-turns or narrow the task",
+  timeout: "leg timeout: raise leg-timeout-minutes or narrow the task",
+  other: "see the step log",
 };
 
 const FALLBACK_NOTES = {
@@ -45,12 +39,6 @@ const LAST_LEG_NOTES = {
   "limit-stop": "limit stop: handed off, no further leg runs",
 };
 
-function nextStep(failureClass) {
-  return Object.hasOwn(NEXT_STEPS, failureClass)
-    ? NEXT_STEPS[failureClass]
-    : NEXT_STEPS.other;
-}
-
 function handoffReason(
   leg,
   failureClass,
@@ -58,7 +46,7 @@ function handoffReason(
   { fallbackReady = false, limitStop = false, creditStop = false } = {},
 ) {
   const refused =
-    failureClass === "auth" && NEXT_STEPS.auth.statuses.includes(errorStatus);
+    failureClass === "auth" && REFUSED_STATUSES.includes(errorStatus);
   if (leg.leg === "api-key") {
     if (failureClass === "credit-stop") return "credit-stop";
     return refused ? "auth" : "";
@@ -257,7 +245,7 @@ function judgeLeg({
   if (failureClass === "credit-stop") {
     return { failureClass, resets: creditStopResetsAt(messages), messages };
   }
-  const { resetsAt } = readRunRecord(executionFile);
+  const { resetsAt } = limitStopFrom(messages);
   if (
     leg.leg !== "api-key" &&
     resetsAt !== null &&
@@ -292,9 +280,10 @@ function stopNote(record, reason) {
       : record.next === null
         ? LAST_LEG_NOTES
         : {};
-  return Object.hasOwn(notes, reason)
-    ? notes[reason]
-    : nextStep(record.class).note;
+  if (Object.hasOwn(notes, reason)) return notes[reason];
+  return Object.hasOwn(NEXT_STEPS, record.class)
+    ? NEXT_STEPS[record.class]
+    : NEXT_STEPS.other;
 }
 
 function summaryTable(records, reason = "") {
@@ -313,11 +302,8 @@ function summaryTable(records, reason = "") {
   ].join("\n");
 }
 
-function structuredOutputText(config, laneClass, executionFile) {
+function structuredOutputText(config, laneClass, value) {
   if (config.jsonSchema === "" || laneClass !== "") return null;
-  const value = finalResult(
-    readMessages(executionFile) ?? [],
-  )?.structured_output;
   return value !== null && typeof value === "object"
     ? JSON.stringify(value)
     : null;
@@ -326,6 +312,7 @@ function structuredOutputText(config, laneClass, executionFile) {
 module.exports = {
   apiErrorStatus,
   errorTokens,
+  finalResult,
   handoffReason,
   judgeLeg,
   legRecord,

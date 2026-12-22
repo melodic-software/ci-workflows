@@ -11,6 +11,18 @@ export function toStringArray(raw: unknown): readonly string[] {
   return raw.filter((v): v is string => typeof v === "string" && v !== "");
 }
 
+/** The work item id in a raw payload value; undefined when the value is missing or blank. */
+function toWorkItemId(raw: unknown): WorkItemId | undefined {
+  const text = String(raw ?? "");
+  return text.trim() === "" ? undefined : asWorkItemId(text);
+}
+
+export function candidateWorkItemId(
+  rec: Readonly<Record<string, unknown>>,
+): WorkItemId | undefined {
+  return toWorkItemId(rec.workItemId ?? rec.number ?? rec.id);
+}
+
 function normalizePriority(
   raw: unknown,
 ): WipCandidateWorkItem["priority"] | undefined {
@@ -36,13 +48,11 @@ export function normalizeWipCandidates(
   for (const entry of raw) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
-    const rawId = rec.workItemId ?? rec.number ?? rec.id;
-    if (rawId === undefined || rawId === null || String(rawId).trim() === "") {
-      continue;
-    }
+    const workItemId = candidateWorkItemId(rec);
+    if (workItemId === undefined) continue;
     const priority = normalizePriority(rec.priority);
     list.push({
-      workItemId: asWorkItemId(String(rawId)),
+      workItemId,
       state:
         String(rec.state ?? "open").toLowerCase() === "closed"
           ? "closed"
@@ -75,7 +85,7 @@ export function normalizeOpenWorkPrs(
   for (const entry of raw) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
-    const rawWorkId = rec.workItemId ?? rec.issueNumber;
+    const workItemId = toWorkItemId(rec.workItemId ?? rec.issueNumber);
     list.push({
       number: Number(rec.number ?? 0),
       headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
@@ -89,11 +99,7 @@ export function normalizeOpenWorkPrs(
       ...(typeof rec.slotId === "string" && rec.slotId
         ? { slotId: rec.slotId }
         : {}),
-      ...(rawWorkId !== undefined &&
-      rawWorkId !== null &&
-      String(rawWorkId).trim() !== ""
-        ? { workItemId: asWorkItemId(String(rawWorkId)) }
-        : {}),
+      ...(workItemId !== undefined ? { workItemId } : {}),
       isDraft: Boolean(rec.isDraft),
     });
   }
@@ -108,7 +114,7 @@ export function normalizeActiveWork(
   for (const entry of raw) {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
     const rec = entry as Record<string, unknown>;
-    const rawWorkId = rec.workItemId;
+    const workItemId = toWorkItemId(rec.workItemId);
     const issueNum =
       typeof rec.issueNumber === "number" && Number.isInteger(rec.issueNumber)
         ? rec.issueNumber
@@ -118,11 +124,7 @@ export function normalizeActiveWork(
         ? rec.slotId.trim()
         : undefined;
     list.push({
-      ...(rawWorkId !== undefined &&
-      rawWorkId !== null &&
-      String(rawWorkId).trim() !== ""
-        ? { workItemId: asWorkItemId(String(rawWorkId)) }
-        : {}),
+      ...(workItemId !== undefined ? { workItemId } : {}),
       ...(issueNum !== undefined ? { issueNumber: issueNum } : {}),
       ...(slotId !== undefined ? { slotId } : {}),
     });

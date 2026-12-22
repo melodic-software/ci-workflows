@@ -60,10 +60,7 @@ async function run(env) {
   } finally {
     process.stdout.write(`::${token}::\n`);
   }
-  const logFile = path.join(
-    config.resultsDir || config.workDir,
-    "run-claude-cli-log.jsonl",
-  );
+  const logFile = path.join(config.resultsDir, "run-claude-cli-log.jsonl");
   const secrets = [config.leg.value];
   const logText = `${outcome.records.map((r) => JSON.stringify(r)).join("\n")}\n`;
   const clean = !holdsCredential(logText, secrets);
@@ -71,14 +68,11 @@ async function run(env) {
   const structuredText = structuredOutputText(
     config,
     outcome.outputs["lane-class"],
-    outcome.outputs["execution-file"],
+    outcome.structuredOutput,
   );
   const structuredClean =
     structuredText === null || !holdsCredential(structuredText, secrets);
-  const structuredFile = path.join(
-    config.resultsDir || config.workDir,
-    "structured-output.json",
-  );
+  const structuredFile = path.join(config.resultsDir, "structured-output.json");
   const structuredWritten = structuredText !== null && structuredClean;
   if (structuredWritten) fs.writeFileSync(structuredFile, structuredText);
   const laneClass =

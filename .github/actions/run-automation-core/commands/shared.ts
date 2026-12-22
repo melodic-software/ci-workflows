@@ -184,6 +184,7 @@ export {
   readOptionalPayload,
   readPayload,
   writePrettyJsonFile,
+  writeRequestedOutputFile,
 } from "./payload.ts";
 
 export function liesInside(directory: string, candidate: string): boolean {

@@ -97,11 +97,16 @@ export function normalizeReviewThreads(
   return threads;
 }
 
+interface ThreadReply {
+  readonly id: string;
+  readonly reply: string;
+}
+
 function normalizeRequestedThreadEntries(
   rawList: unknown,
-): readonly { readonly id: string; readonly reply: string }[] {
+): readonly ThreadReply[] {
   if (!Array.isArray(rawList)) return [];
-  const entries: { id: string; reply: string }[] = [];
+  const entries: ThreadReply[] = [];
   for (const item of rawList) {
     if (typeof item === "string" && item.trim() !== "") {
       entries.push({
@@ -128,24 +133,52 @@ function normalizeRequestedThreadEntries(
   return entries;
 }
 
+interface ThreadValidation {
+  readonly accepted: readonly ThreadReply[];
+  readonly rejected: readonly string[];
+  readonly skippedReason: string;
+}
+
+function skippedValidation(skippedReason: string): ThreadValidation {
+  return { accepted: [], rejected: [], skippedReason };
+}
+
+function threadResult(
+  result: object,
+  threads: readonly ThreadReply[],
+  rejectedCount: number,
+  skippedReason = "",
+): CommandResult {
+  return {
+    outputs: {
+      "result-json": JSON.stringify(result),
+      "validated-threads-json": JSON.stringify(threads),
+      "rejected-thread-count": String(rejectedCount),
+      "skipped-reason": skippedReason,
+    },
+    summaryMarkdown: "",
+  };
+}
+
+function validationResult(validation: ThreadValidation): CommandResult {
+  return threadResult(
+    validation,
+    validation.accepted,
+    validation.rejected.length,
+    validation.skippedReason,
+  );
+}
+
 function validateThreadOutputAgainstContext(params: {
   readonly outputObj: Readonly<Record<string, unknown>>;
   readonly unresolvedThreads: readonly AnnotatedReviewThread[];
   readonly hasPatch: boolean;
-}): {
-  readonly accepted: readonly { readonly id: string; readonly reply: string }[];
-  readonly rejected: readonly string[];
-  readonly skippedReason: string;
-} {
+}): ThreadValidation {
   if (
     params.outputObj.status === "needs-human" ||
     params.outputObj.status === "needs-session"
   ) {
-    return {
-      accepted: [],
-      rejected: [],
-      skippedReason: params.outputObj.status,
-    };
+    return skippedValidation(params.outputObj.status);
   }
   const changedFiles = params.outputObj.changed_files;
   if (
@@ -153,18 +186,10 @@ function validateThreadOutputAgainstContext(params: {
     Array.isArray(changedFiles) &&
     changedFiles.length > 0
   ) {
-    return {
-      accepted: [],
-      rejected: [],
-      skippedReason: "changes-without-patch",
-    };
+    return skippedValidation("changes-without-patch");
   }
   if (!isExplicitTrue(params.outputObj.verification_passed)) {
-    return {
-      accepted: [],
-      rejected: [],
-      skippedReason: "verification-not-passed",
-    };
+    return skippedValidation("verification-not-passed");
   }
   const allowlist = evaluateAutoResolvableThreads(params.unresolvedThreads);
   const allowedSet = new Set(allowlist.autoResolvableThreadIds);
@@ -201,19 +226,7 @@ export function handleValidateResolvedThreads(
       !existsSync(outputFile) ||
       !existsSync(contextFile)
     ) {
-      return {
-        outputs: {
-          "result-json": JSON.stringify({
-            accepted: [],
-            rejected: [],
-            skippedReason: "missing-artifact-file",
-          }),
-          "validated-threads-json": "[]",
-          "rejected-thread-count": "0",
-          "skipped-reason": "missing-artifact-file",
-        },
-        summaryMarkdown: "",
-      };
+      return validationResult(skippedValidation("missing-artifact-file"));
     }
     const outputObj = JSON.parse(readFileSync(outputFile, "utf8")) as Record<
       string,
@@ -223,23 +236,16 @@ export function handleValidateResolvedThreads(
       string,
       unknown
     >;
-    const result = validateThreadOutputAgainstContext({
-      outputObj,
-      unresolvedThreads: normalizeReviewThreads(context.unresolvedThreads),
-      hasPatch:
-        typeof payload.hasPatch === "boolean"
-          ? payload.hasPatch
-          : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true",
-    });
-    return {
-      outputs: {
-        "result-json": JSON.stringify(result),
-        "validated-threads-json": JSON.stringify(result.accepted),
-        "rejected-thread-count": String(result.rejected.length),
-        "skipped-reason": result.skippedReason,
-      },
-      summaryMarkdown: "",
-    };
+    return validationResult(
+      validateThreadOutputAgainstContext({
+        outputObj,
+        unresolvedThreads: normalizeReviewThreads(context.unresolvedThreads),
+        hasPatch:
+          typeof payload.hasPatch === "boolean"
+            ? payload.hasPatch
+            : process.env.AUTOMATION_UNBLOCK_HAS_PATCH === "true",
+      }),
+    );
   }
 
   if (
@@ -247,20 +253,13 @@ export function handleValidateResolvedThreads(
     typeof payload.output === "object" &&
     !Array.isArray(payload.output)
   ) {
-    const result = validateThreadOutputAgainstContext({
-      outputObj: payload.output as Record<string, unknown>,
-      unresolvedThreads: normalizeReviewThreads(payload.unresolvedThreads),
-      hasPatch: Boolean(payload.hasPatch),
-    });
-    return {
-      outputs: {
-        "result-json": JSON.stringify(result),
-        "validated-threads-json": JSON.stringify(result.accepted),
-        "rejected-thread-count": String(result.rejected.length),
-        "skipped-reason": result.skippedReason,
-      },
-      summaryMarkdown: "",
-    };
+    return validationResult(
+      validateThreadOutputAgainstContext({
+        outputObj: payload.output as Record<string, unknown>,
+        unresolvedThreads: normalizeReviewThreads(payload.unresolvedThreads),
+        hasPatch: Boolean(payload.hasPatch),
+      }),
+    );
   }
 
   const trustedSet = new Set(toStringArray(payload.trustedThreadIds));
@@ -274,21 +273,13 @@ export function handleValidateResolvedThreads(
       afterThreads,
       trustedSet,
     );
-    return {
-      outputs: {
-        "result-json": JSON.stringify(validation),
-        "validated-threads-json": JSON.stringify(
-          beforeThreads
-            .filter((t) => !t.resolved && trustedSet.has(t.id))
-            .map((t) => ({ id: t.id, reply: "Resolved" })),
-        ),
-        "rejected-thread-count": String(
-          validation.improperlyResolvedIds.length,
-        ),
-        "skipped-reason": "",
-      },
-      summaryMarkdown: "",
-    };
+    return threadResult(
+      validation,
+      beforeThreads
+        .filter((t) => !t.resolved && trustedSet.has(t.id))
+        .map((t) => ({ id: t.id, reply: "Resolved" })),
+      validation.improperlyResolvedIds.length,
+    );
   }
 
   const requested = normalizeRequestedThreadEntries(payload.requested);
@@ -296,13 +287,5 @@ export function handleValidateResolvedThreads(
   const rejected = requested
     .filter((entry) => !trustedSet.has(entry.id))
     .map((entry) => entry.id);
-  return {
-    outputs: {
-      "result-json": JSON.stringify({ accepted, rejected }),
-      "validated-threads-json": JSON.stringify(accepted),
-      "rejected-thread-count": String(rejected.length),
-      "skipped-reason": "",
-    },
-    summaryMarkdown: "",
-  };
+  return threadResult({ accepted, rejected }, accepted, rejected.length);
 }
