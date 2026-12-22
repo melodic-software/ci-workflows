@@ -46,7 +46,7 @@ class PublishHooks:
     branch_tip: Callable[[str, str, str], dict[str, Any] | None] | None = None
     signed_commit: Callable[[dict[str, Any], CommitSpec], dict[str, Any]] | None = None
     update_ref: Callable[[str, str, str, str], None] | None = None
-    delete_ref: Callable[[str, str], None] | None = None
+    delete_ref: Callable[[str, str, str], None] | None = None
     branch_restricts_updates: Callable[[str, str], bool] | None = None
     arm_auto_merge: (
         Callable[[dict[str, Any], list[dict[str, Any]], str, dict[str, Any]], None]
@@ -203,14 +203,9 @@ def _is_update_rule_error(exc: BaseException) -> bool:
     return any(marker in lowered for marker in UPDATE_RULE_ERROR_MARKERS)
 
 
-def delete_ref(repo: str, branch: str) -> None:
-    """Delete refs/heads/<branch>; succeeds cleanly when already absent (HTTP 404)."""
-    proc = runtime.run_raw(
-        ["gh", "api", "-X", "DELETE", f"repos/{repo}/git/refs/heads/{branch}"]
-    )
-    if proc.returncode == 0 or "HTTP 404" in proc.stderr:
-        return
-    raise BumpError(f"could not delete branch {branch}: {proc.stderr.strip()[-400:]}")
+def delete_ref(repo: str, branch: str, before: str) -> None:
+    """Atomically delete refs/heads/<branch> only when it still points at before."""
+    update_ref(repo, branch, before, "0" * 40)
 
 
 def _confirm_prs_closed(prs: list[dict[str, Any]], repo: str) -> None:
@@ -289,6 +284,42 @@ def checked_out_default_branch(repo: str, head: str) -> str:
     return branch
 
 
+def _update_or_recreate_branch(
+    bump: dict[str, Any],
+    prs: list[dict[str, Any]],
+    tip: dict[str, Any] | None,
+    commit: dict[str, Any],
+    pub: PublishContext,
+) -> bool:
+    hooks = pub.hooks
+    branch = bump["branch"]
+    ref_fn = hooks.update_ref or update_ref
+    if not tip:
+        ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
+        return False
+    try:
+        ref_fn(pub.repo, branch, tip["sha"], commit["sha"])
+        return False
+    except BumpError as exc:
+        restricts_fn = hooks.branch_restricts_updates or branch_restricts_updates
+        if not (_is_update_rule_error(exc) and restricts_fn(pub.repo, branch)):
+            raise
+    tip_fn = hooks.branch_tip or branch_tip
+    current_tip = tip_fn(pub.repo, branch, f"{pub.app_slug}[bot]")
+    if current_tip is not None:
+        if current_tip["sha"] != tip["sha"]:
+            raise BumpError(
+                f"{branch} moved from {tip['sha']} to {current_tip['sha']} before restricted-branch recovery"
+            )
+        delete_fn = hooks.delete_ref or delete_ref
+        delete_fn(pub.repo, branch, tip["sha"])
+    if prs:
+        _confirm_prs_closed(prs, pub.repo)
+        bump["replacedPr"] = prs[0]["number"]
+    ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
+    return True
+
+
 def publish_bump(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -298,9 +329,6 @@ def publish_bump(
     own_fn = hooks.own_prs or github_pr.own_prs
     tip_fn = hooks.branch_tip or branch_tip
     commit_fn = hooks.signed_commit or signed_commit
-    ref_fn = hooks.update_ref or update_ref
-    delete_fn = hooks.delete_ref or delete_ref
-    restricts_fn = hooks.branch_restricts_updates or branch_restricts_updates
     arm_fn = hooks.arm_auto_merge or github_pr.arm_auto_merge
     ci_failed_fn = hooks.ci_status_failed or ci_status_failed
 
@@ -340,21 +368,7 @@ def publish_bump(
     commit = commit_fn(bump, spec)
     if prs:
         github_pr.disarm_auto_merge(prs[0]["number"], pub.repo)
-    recreated = False
-    if tip:
-        try:
-            ref_fn(pub.repo, branch, tip["sha"], commit["sha"])
-        except BumpError as exc:
-            if not (_is_update_rule_error(exc) or restricts_fn(pub.repo, branch)):
-                raise
-            delete_fn(pub.repo, branch)
-            if prs:
-                _confirm_prs_closed(prs, pub.repo)
-                bump["replacedPr"] = prs[0]["number"]
-            ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
-            recreated = True
-    else:
-        ref_fn(pub.repo, branch, "0" * 40, commit["sha"])
+    recreated = _update_or_recreate_branch(bump, prs, tip, commit, pub)
     body = pub.out / "bumps" / bump["name"] / "body.md"
     body.parent.mkdir(parents=True, exist_ok=True)
     text = github_pr.pr_body(
