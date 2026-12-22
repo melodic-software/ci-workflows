@@ -38,8 +38,7 @@ async function resolveFallback({
       `Custom properties unavailable (HTTP ${status}, reason=custom-properties-unavailable); ` +
         `using fallback-value=${JSON.stringify(fallbackValue)} for '${property}' (run=${enabled}).`,
     );
-    core.setOutput("run", enabled ? "true" : "false");
-    return;
+    return enabled;
   }
 
   const fallbackVariable = String(env.FALLBACK_VARIABLE ?? "").trim();
@@ -55,8 +54,7 @@ async function resolveFallback({
         `Custom properties unavailable (HTTP ${status}, reason=custom-properties-unavailable); ` +
           `repository variable '${fallbackVariable}' is ${JSON.stringify(value || null)} (run=${enabled}).`,
       );
-      core.setOutput("run", enabled ? "true" : "false");
-      return;
+      return enabled;
     } catch (varError) {
       if (!isVariableUnavailable(varError)) throw varError;
       const varStatus = errorStatus(varError);
@@ -64,8 +62,7 @@ async function resolveFallback({
         `Custom properties unavailable (HTTP ${status}, reason=custom-properties-unavailable) ` +
           `and fallback variable '${fallbackVariable}' unavailable (HTTP ${varStatus}); skipping scheduled run.`,
       );
-      core.setOutput("run", "false");
-      return;
+      return false;
     }
   }
 
@@ -73,7 +70,7 @@ async function resolveFallback({
     `Custom properties unavailable for ${context.repo.owner}/${context.repo.repo} ` +
       `(HTTP ${status}, reason=custom-properties-unavailable); skipping scheduled run for '${property}'.`,
   );
-  core.setOutput("run", "false");
+  return false;
 }
 
 async function readOptInProperty({ github, context, core, env = process.env }) {
@@ -95,7 +92,7 @@ async function readOptInProperty({ github, context, core, env = process.env }) {
     ));
   } catch (error) {
     if (!isCustomPropertiesUnavailable(error)) throw error;
-    await resolveFallback({
+    const enabled = await resolveFallback({
       github,
       context,
       core,
@@ -103,6 +100,7 @@ async function readOptInProperty({ github, context, core, env = process.env }) {
       status: errorStatus(error),
       env,
     });
+    core.setOutput("run", String(enabled));
     return;
   }
   const value = data.find((entry) => entry.property_name === property)?.value;

@@ -8,7 +8,6 @@ bundled_patterns="$action_dir/comment-hygiene-patterns.sh"
 # shellcheck source=comment-hygiene-patterns.sh
 source "$bundled_patterns"
 
-use_declarative_json=false
 strip_regexes=()
 strip_case_flags=()
 rule_kinds=()
@@ -43,22 +42,28 @@ load_declarative_patterns() {
     rule_case_flags+=("$cs")
   done < <(jq -j '.rules[] | .kind, "\u0000", .detail, "\u0000", .regex, "\u0000", ((.caseSensitive // false) | tostring), "\u0000"' "$json_file")
 
-  use_declarative_json=true
+  # shellcheck disable=SC2329 # invoked from chp::scan_text.
+  chp::_scan_comment_line() {
+    scan_declarative_comment_line "$1"
+  }
+}
+
+set_case_sensitivity() {
+  if [[ "$1" == "true" ]]; then
+    shopt -u nocasematch
+  else
+    shopt -s nocasematch
+  fi
 }
 
 scan_declarative_comment_line() {
   local lineno="${1%%:*}"
   local line="${1#*:}"
-  local idx regex cs
+  local idx regex
 
   for ((idx = 0; idx < ${#strip_regexes[@]}; idx += 1)); do
     regex="${strip_regexes[$idx]}"
-    cs="${strip_case_flags[$idx]}"
-    if [[ "$cs" == "true" ]]; then
-      shopt -u nocasematch
-    else
-      shopt -s nocasematch
-    fi
+    set_case_sensitivity "${strip_case_flags[$idx]}"
     while [[ "$line" =~ $regex ]]; do
       line="${line/"${BASH_REMATCH[0]}"/"${BASH_REMATCH[1]:-} "}"
     done
@@ -66,47 +71,12 @@ scan_declarative_comment_line() {
 
   for ((idx = 0; idx < ${#rule_regexes[@]}; idx += 1)); do
     regex="${rule_regexes[$idx]}"
-    cs="${rule_case_flags[$idx]}"
-    if [[ "$cs" == "true" ]]; then
-      shopt -u nocasematch
-    else
-      shopt -s nocasematch
-    fi
+    set_case_sensitivity "${rule_case_flags[$idx]}"
     if [[ "$line" =~ $regex ]]; then
       chp::_record_violation "$lineno" "${rule_kinds[$idx]}" "${rule_details[$idx]}"
       return
     fi
   done
-}
-
-scan_declarative_text() {
-  local content="$1"
-  local entry violations=0
-  local nocase_was=0
-  if shopt -q nocasematch; then
-    nocase_was=1
-  fi
-
-  local comment_re='^[[:space:]]*(//|#|/\*|\*|<!--)'
-  if [[ "$content" != *$'\n'* ]]; then
-    if [[ "$content" =~ $comment_re ]]; then
-      scan_declarative_comment_line "1:$content"
-    fi
-  else
-    while IFS= read -r entry; do
-      scan_declarative_comment_line "$entry"
-    done < <(awk '/^[[:space:]]*(\/\/|#|\/\*|\*|<!--)/ { print NR ":" $0 }' <<<"$content")
-  fi
-
-  if [[ $nocase_was -eq 0 ]]; then
-    shopt -u nocasematch
-  else
-    shopt -s nocasematch
-  fi
-  if [[ $violations -gt 0 ]]; then
-    return 1
-  fi
-  return 0
 }
 
 if [[ -n "${PATTERNS_FILE:-}" && -n "${PATTERNS_FILE// /}" ]]; then
@@ -128,10 +98,7 @@ fi
 
 # shellcheck disable=SC2329 # invoked from chp::scan_text and scan_declarative_comment_line.
 chp::_record_violation() {
-  local rec
-  printf -v rec '%s:%s:%s' "$1" "$2" "$3"
-  local -n _chp_sink="$chp_violation_sink"
-  _chp_sink+=("$rec")
+  scan_hits+=("$2:$3")
   violations=$((violations + 1))
 }
 
@@ -144,8 +111,7 @@ coarse_re="$(chp::coarse_re)"
 
 matches=$(mktemp)
 errfile=$(mktemp)
-scan_stdout=$(mktemp)
-trap 'rm -f "$matches" "$errfile" "$scan_stdout"' EXIT
+trap 'rm -f "$matches" "$errfile"' EXIT
 grep_rc=0
 git grep -niE "$coarse_re" -- "${scan_globs[@]}" "${excludes[@]}" >"$matches" 2>"$errfile" || grep_rc=$?
 if [[ "$grep_rc" -ne 0 && "$grep_rc" -ne 1 ]]; then
@@ -154,7 +120,6 @@ if [[ "$grep_rc" -ne 0 && "$grep_rc" -ne 1 ]]; then
   exit 2
 fi
 
-violations=0
 reported=0
 while IFS= read -r match; do
   [[ -z "$match" ]] && continue
@@ -163,32 +128,11 @@ while IFS= read -r match; do
   lineno="${rest%%:*}"
   content="${rest#*:}"
 
-  scan_rc=0
-  chp_violation_sink=__chp_scan_hits
-  __chp_scan_hits=()
-  {
-    set +e
-    if [[ "$use_declarative_json" == "true" ]]; then
-      scan_declarative_text "$content"
-    else
-      chp::scan_text "$content"
-    fi
-    scan_rc=$?
-    set -e
-  } >"$scan_stdout"
-  if [[ "$scan_rc" -eq 0 ]]; then
-    continue
-  fi
-
-  if ((${#__chp_scan_hits[@]} > 0)); then
-    detail_lines=("${__chp_scan_hits[@]}")
-  else
-    mapfile -t detail_lines <"$scan_stdout"
-  fi
-
-  for detail_line in "${detail_lines[@]}"; do
-    [[ -z "$detail_line" ]] && continue
-    detail="${detail_line#*:}"
+  scan_hits=()
+  set +e
+  chp::scan_text "$content"
+  set -e
+  for detail in "${scan_hits[@]}"; do
     printf '%s:%s:%s\n' "$file" "$lineno" "$detail"
     reported=$((reported + 1))
   done

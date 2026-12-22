@@ -121,6 +121,18 @@ run_case 'empty PATTERNS_FILE defaults to bundled policy' 1 "$dirty" '   '
 expect_stdout 'defaulted policy emits rewritten path:lineno:kind:detail' 'app.sh:1:warning-marker:TODO'
 expect_stderr 'defaulted policy counts the hit' 'comment-hygiene: 1 violation(s)'
 
+cased="$temporary_directory/cased"
+init_repo "$cased"
+printf '# todo lower\n# TODO(#12) tracked\ntodo_in_code=1\n# TODO(#12) and TODO later\n' >"$cased/app.sh"
+commit_all "$cased"
+run_case 'declarative JSON strips, ignores case per rule, and skips code lines' 1 "$cased" "$declarative_json"
+if [[ "$CASE_STDOUT" == $'app.sh:1:warning-marker:TODO\napp.sh:4:warning-marker:TODO' ]]; then
+  printf 'PASS: declarative JSON reports exactly the untracked markers\n'
+else
+  printf 'FAIL: declarative JSON reported:\n%s\n' "$CASE_STDOUT" >&2
+  failures=$((failures + 1))
+fi
+
 clean="$temporary_directory/clean"
 init_repo "$clean"
 printf '# nothing deferred\necho ok\n' >"$clean/app.sh"

@@ -6,6 +6,9 @@ set -euo pipefail
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 
+# shellcheck source=lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+
 engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 [[ -x "$engine" || -f "$engine" ]] || {
   echo "::error::sync-manifest.sh missing under $STANDARDS_ROOT"
@@ -25,9 +28,7 @@ if [[ -z "${dest_paths//[$'\t\r\n ']/}" ]]; then
 fi
 
 declare -A managed_set=()
-while IFS= read -r path; do
-  [[ -n "$path" ]] && managed_set["$path"]=1
-done <<<"$dest_paths"
+read_path_set managed_set "$dest_paths"
 
 subject="${SUBJECT:-This PR}"
 
@@ -38,7 +39,7 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
 else
-  if [[ -n "$BASE_REF" && "$BASE_REF" != "$HEAD_REF" ]]; then
+  if [[ "$BASE_REF" != "$HEAD_REF" ]]; then
     # Triple-dot against the merge base, as a PR's changed files are:
     # https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons
     diff_range="$BASE_REF...$HEAD_REF"
@@ -65,12 +66,6 @@ if ((${#hits[@]} == 0)); then
   exit 0
 fi
 
-escape_annotation() {
-  local value="${1//'%'/%25}"
-  value="${value//$'\r'/%0D}"
-  printf '%s' "${value//$'\n'/%0A}"
-}
-
 declare -A source_of=()
 if mappings="$(
   bash "$engine" mappings --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
@@ -89,10 +84,5 @@ lines=(
 for path in "${hits[@]}"; do
   lines+=("  - $path (source: ${source_of[$path]:-see distribution/sync-manifest.yml} in melodic-software/standards)")
 done
-message=""
-for line in "${lines[@]}"; do
-  escaped="$(escape_annotation "$line")"
-  message+="${message:+%0A}${escaped}"
-done
-printf '::error::%s\n' "$message" >&2
+print_error_annotation "${lines[@]}"
 exit 1

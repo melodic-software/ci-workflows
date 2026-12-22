@@ -3,11 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-import {
-  loadOptionsOverlay,
-  mergeActionOptions,
-  stringifyOptionValue,
-} from "../../scripts/merge-action-options.mts";
+import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
 import {
   evaluateActors,
@@ -44,27 +40,14 @@ export async function evaluateTrigger({
   list,
   deniedIds = new Set(),
   prNumber,
-  lanesAppId = null,
   requirePr = "true",
   requireKind = "",
-  appLabel = "",
-  appField = null,
-  appFieldName = null,
-  appFieldConfig = "",
-  botSenderIds = new Set(),
-  trustedWorkflowRunPath = "",
-  trustedWorkflowRunJob = "",
-  trustedWorkflowRunConclusions = "success",
-  trustedWorkflowRunEvents = "",
-  allowSchedule = false,
-  ref = "",
-  sha = "",
-  issueAuthor = false,
   runId = "",
   runAttempt = "",
   github,
   sleep = defaultSleep,
   attemptTimeoutMs,
+  ...actorOptions
 }) {
   const { ids } = list;
   if (
@@ -83,22 +66,9 @@ export async function evaluateTrigger({
       list,
       deniedIds,
       requireKind,
-      lanesAppId,
-      appLabel,
-      appField,
-      appFieldName,
-      appFieldConfig,
-      botSenderIds,
-      trustedWorkflowRunPath,
-      trustedWorkflowRunJob,
-      trustedWorkflowRunConclusions,
-      trustedWorkflowRunEvents,
-      allowSchedule,
-      ref,
-      sha,
-      issueAuthor,
       runId,
       runAttempt,
+      ...actorOptions,
     });
   }
   if (requirePr !== "true") {
@@ -136,11 +106,7 @@ export async function evaluateTrigger({
   if (baseSha === "") {
     throw new Stop("untrusted-base");
   }
-  if (
-    actors.some(
-      (actor) => Number.isInteger(actor?.id) && deniedIds.has(actor.id),
-    )
-  ) {
+  if (actors.some((actor) => isListed(deniedIds, actor))) {
     throw new Stop("bot-actor");
   }
   if (!actors.every((actor) => isListed(ids, actor))) {
@@ -260,7 +226,7 @@ function extractAutomationTriggerDefaults(doc) {
     doc?.triggers ??
     doc?.verifyTrigger ??
     doc?.capabilities?.["verify-trigger"]?.options;
-  if (!section || typeof section !== "object" || Array.isArray(section)) {
+  if (!isPlainObject(section)) {
     return {};
   }
   const out = {};
@@ -354,50 +320,6 @@ async function loadRemoteAutomationTriggerDefaults(env, event, github) {
   }
 }
 
-function readPublicOption(explicitValue, key, overlay, fallback) {
-  const explicit = (explicitValue ?? "").trim();
-  if (explicit !== "") return explicit;
-  if (
-    Object.hasOwn(overlay, key) &&
-    overlay[key] !== undefined &&
-    overlay[key] !== null
-  ) {
-    return stringifyOptionValue(overlay[key]).trim();
-  }
-  if (
-    fallback !== undefined &&
-    Object.hasOwn(fallback, key) &&
-    fallback[key] !== undefined &&
-    fallback[key] !== null
-  ) {
-    return stringifyOptionValue(fallback[key]).trim();
-  }
-  return "";
-}
-
-function resolveAppFieldName(rawEnv, fallbackOptions = {}) {
-  const overlay = loadOptionsOverlay({
-    env: {
-      OPTIONS_JSON: rawEnv.OPTIONS_JSON,
-      OPTIONS_PAYLOAD_FILE: rawEnv.OPTIONS_PAYLOAD_FILE,
-    },
-    forbiddenKeys: ["github-token"],
-  });
-  const name = readPublicOption(
-    rawEnv.APP_FIELD_NAME,
-    "app-field-name",
-    overlay,
-    fallbackOptions,
-  );
-  const option = readPublicOption(
-    rawEnv.APP_FIELD_OPTION_NAME,
-    "app-field-option-name",
-    overlay,
-    fallbackOptions,
-  );
-  return name !== "" && option !== "" ? { name, option } : null;
-}
-
 export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
   const localFallback = loadAutomationTriggerDefaults(rawEnv);
   const fallbackOptions =
@@ -406,7 +328,7 @@ export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
     env: rawEnv,
     specs: TRIGGER_OPTION_SPECS,
     forbiddenKeys: ["github-token"],
-    ...(Object.keys(fallbackOptions).length > 0 ? { fallbackOptions } : {}),
+    fallbackOptions,
   });
 }
 
@@ -419,13 +341,11 @@ export async function main({
   let env = rawEnv;
   let result;
   try {
-    let initialEnv;
     try {
-      initialEnv = resolveTrustedTriggerEnv(rawEnv);
+      env = resolveTrustedTriggerEnv(rawEnv);
     } catch {
       throw new Stop("list-unreadable");
     }
-    env = initialEnv;
     let event;
     try {
       event = JSON.parse(readFileSync(env.EVENT_PATH, "utf8"));
@@ -438,13 +358,8 @@ export async function main({
         token: env.GITHUB_TOKEN,
         apiUrl: env.GITHUB_API_URL || undefined,
       });
-    const localDefaults = loadAutomationTriggerDefaults(rawEnv);
-    let remoteDefaults = {};
-    if (
-      resolveConfigPathFromEnv(env) !== "" &&
-      Object.keys(localDefaults).length === 0
-    ) {
-      remoteDefaults = await loadRemoteAutomationTriggerDefaults(
+    if (Object.keys(loadAutomationTriggerDefaults(rawEnv)).length === 0) {
+      const remoteDefaults = await loadRemoteAutomationTriggerDefaults(
         env,
         event,
         client,
@@ -453,9 +368,8 @@ export async function main({
         env = resolveTrustedTriggerEnv(rawEnv, remoteDefaults);
       }
     }
-    const effectiveDefaults =
-      Object.keys(localDefaults).length > 0 ? localDefaults : remoteDefaults;
-    const appFieldName = resolveAppFieldName(rawEnv, effectiveDefaults);
+    const fieldName = (env.APP_FIELD_NAME ?? "").trim();
+    const fieldOption = (env.APP_FIELD_OPTION_NAME ?? "").trim();
     let list;
     let deniedIds;
     let botSenderIds;
@@ -484,7 +398,10 @@ export async function main({
         ENV_ID.test(env.APP_FIELD_OPTION ?? "")
           ? { id: env.APP_FIELD_ID, option: env.APP_FIELD_OPTION }
           : null,
-      appFieldName,
+      appFieldName:
+        fieldName !== "" && fieldOption !== ""
+          ? { name: fieldName, option: fieldOption }
+          : null,
       appFieldConfig: (env.APP_FIELD_CONFIG ?? "").trim(),
       botSenderIds,
       trustedWorkflowRunPath: (env.TRUSTED_WORKFLOW_RUN_PATH ?? "").trim(),

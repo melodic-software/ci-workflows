@@ -12,27 +12,19 @@ STANDARDS_SHA="$(git -C "$STANDARDS_ROOT" rev-parse HEAD 2>/dev/null)" || STANDA
 actions="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=../download-standards/lib.sh
 source "$actions/download-standards/lib.sh"
-
-escape() {
-  local value="${1//'%'/%25}"
-  value="${value//$'\r'/%0D}"
-  printf '%s' "${value//$'\n'/%0A}"
-}
+# shellcheck source=lib.sh
+source "$actions/check-managed-files/lib.sh"
 
 fail() {
   local -a lines=(
     "Standards-sync PR does not match standards main, resolved to ${STANDARDS_SHA:-unknown}."
   )
-  local line message="" escaped
+  local line
   for line in "$@"; do
     lines+=("  - $line")
   done
   lines+=("Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.")
-  for line in "${lines[@]}"; do
-    escaped="$(escape "$line")"
-    message+="${message:+%0A}${escaped}"
-  done
-  printf '::error::%s\n' "$message" >&2
+  print_error_annotation "${lines[@]}"
   exit 1
 }
 
@@ -49,9 +41,7 @@ if ! dest_paths="$(
   fail "could not resolve managed destination paths for $REPOSITORY"
 fi
 declare -A managed_set=()
-while IFS= read -r path; do
-  [[ -n "$path" ]] && managed_set["$path"]=1
-done <<<"$dest_paths"
+read_path_set managed_set "$dest_paths"
 ((${#managed_set[@]} > 0)) || fail "$REPOSITORY is not a sync-manifest target at this SHA"
 
 if ! retired_paths="$(
@@ -60,9 +50,7 @@ if ! retired_paths="$(
   fail "could not resolve retired destination paths for $REPOSITORY"
 fi
 declare -A retired_set=()
-while IFS= read -r path; do
-  [[ -n "$path" ]] && retired_set["$path"]=1
-done <<<"$retired_paths"
+read_path_set retired_set "$retired_paths"
 
 scratch="$(mktemp -d)"
 worktree="$scratch/head"
@@ -87,7 +75,7 @@ check_lock_only_advances() {
   while IFS=$'\t' read -r -d '' meta file; do
     read -r mode type object <<<"$meta"
     [[ "$mode" =~ ^1006[0-9]{2}$ && "$type" == blob && "$file" =~ \.ya?ml$ ]] || continue
-    if ! mkdir -p "$sources/$(dirname -- "$file")" ||
+    if ! mkdir -p "$sources/${file%/*}" ||
       ! git cat-file blob "$object" >"$sources/$file"; then
       fail "could not read $file at the head"
     fi

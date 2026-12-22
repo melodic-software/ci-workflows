@@ -29,6 +29,12 @@ async function pullFiles({ github, owner, repo, withRetry }, number) {
   };
 }
 
+function writePathList(dir, number, paths) {
+  const file = path.join(dir, `pr-${number}`);
+  fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
+  return file;
+}
+
 async function writePullPaths(input) {
   const { core, pullNumber, dir } = input;
   const withRetry = createRetry({
@@ -50,9 +56,7 @@ async function writePullPaths(input) {
     );
     return "";
   }
-  const file = path.join(dir, `pr-${pullNumber}`);
-  fs.writeFileSync(file, listed.paths.map((p) => `${p}\0`).join(""));
-  return file;
+  return writePathList(dir, pullNumber, listed.paths);
 }
 
-module.exports = { FILE_LIST_CAP, pullFiles, writePullPaths };
+module.exports = { FILE_LIST_CAP, pullFiles, writePathList, writePullPaths };

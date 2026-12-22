@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   decodeBidiCandidateBytes,
@@ -14,6 +15,7 @@ import {
 
 import { resolveDiffBaseRef } from "../check-static-analysis/tools/git-snapshots.mjs";
 import {
+  gitOutput,
   loadRatchetConfig,
   loadWorkingTreeConfig,
   mergeEvaluations,
@@ -32,6 +34,13 @@ const STANDARDS_POLICY_RATCHETS_REL = path.join(
   "policy-ratchets",
   "check-policy-ratchets.mjs",
 );
+
+const AUTOMATION_CORE_ENGINE = Object.freeze({
+  source: "automation-core",
+  cliPath: "",
+  evaluatePolicyRatchets,
+  collectGitBinaryPaths: null,
+});
 
 /**
  * Resolve the policy-ratchets evaluation engine from `$STANDARDS_DIR` when
@@ -57,12 +66,27 @@ export async function resolvePolicyRatchetsEngine(standardsDir) {
       }
     }
   }
-  return Object.freeze({
-    source: "automation-core",
-    cliPath: "",
-    evaluatePolicyRatchets,
-    collectGitBinaryPaths: null,
-  });
+  return AUTOMATION_CORE_ENGINE;
+}
+
+/**
+ * Run a git command that prints NUL-delimited paths and return them with `/`
+ * separators.
+ * @param {string} rootDir
+ * @param {readonly string[]} args
+ * @param {number} maxBuffer
+ * @returns {string[]}
+ */
+function gitPathList(rootDir, args, maxBuffer) {
+  return execFileSync("git", args, {
+    cwd: rootDir,
+    encoding: "buffer",
+    maxBuffer,
+  })
+    .toString("utf8")
+    .split("\0")
+    .filter((entry) => entry.length > 0)
+    .map((entry) => entry.replaceAll("\\", "/"));
 }
 
 /**
@@ -71,16 +95,7 @@ export async function resolvePolicyRatchetsEngine(standardsDir) {
  * @returns {string[]}
  */
 function listTrackedFiles(rootDir) {
-  const out = execFileSync("git", ["ls-files", "-z"], {
-    cwd: rootDir,
-    encoding: "buffer",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return out
-    .toString("utf8")
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .map((entry) => entry.replaceAll("\\", "/"));
+  return gitPathList(rootDir, ["ls-files", "-z"], 64 * 1024 * 1024);
 }
 
 /**
@@ -160,26 +175,6 @@ function collectPolicyScanFiles(rootDir, trackedFiles) {
 }
 
 /**
- * Read file text at `baseRef` from git, or return `null` when absent at base.
- * @param {string} rootDir
- * @param {string} baseRef
- * @param {string} filePath
- * @returns {string | null}
- */
-function readBaseFile(rootDir, baseRef, filePath) {
-  try {
-    return execFileSync("git", ["show", `${baseRef}:${filePath}`], {
-      cwd: rootDir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      maxBuffer: 4 * 1024 * 1024,
-    });
-  } catch {
-    return null;
-  }
-}
-
-/**
  * Collect explicit target paths from `contextBudgets` and `contextBudgetsKb`
  * across active base/head ratchet configs so baseline snapshots include them.
  * @param {readonly ({ checks?: { ratchets?: { contextBudgets?: Record<string, unknown>; contextBudgetsKb?: Record<string, unknown> } } } | null | undefined)[]} configs
@@ -206,22 +201,8 @@ function collectExplicitBudgetPaths(configs) {
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
  * @param {ReadonlySet<string>} explicitBudgetPaths
  */
-function collectBaseSnapshot(
-  rootDir,
-  baseRef,
-  headFiles,
-  explicitBudgetPaths = new Set(),
-) {
-  const diffOut = execFileSync("git", ["diff", "--name-only", "-z", baseRef], {
-    cwd: rootDir,
-    encoding: "buffer",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  const changedFiles = diffOut
-    .toString("utf8")
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .map((entry) => entry.replaceAll("\\", "/"));
+function collectBaseSnapshot(rootDir, baseRef, headFiles, explicitBudgetPaths) {
+  const changedFiles = listChangedTrackedFiles(rootDir, baseRef);
   const changedSet = new Set(changedFiles);
   const baseFiles = [];
   for (const file of headFiles) {
@@ -236,8 +217,6 @@ function collectBaseSnapshot(
       );
     if (
       !isContextBudgetPath &&
-      !/^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file.path) &&
-      !/^\.github\/actions\/.+\/action\.ya?ml$/u.test(file.path) &&
       !/\.(?:[cm]?[jt]s|[jt]sx|py|go|cs|sh|bash|bats|ps1|ya?ml|json|toml|ini|cfg)$/iu.test(
         file.path,
       )
@@ -248,7 +227,7 @@ function collectBaseSnapshot(
       baseFiles.push({ path: file.path, content: file.content });
       continue;
     }
-    const content = readBaseFile(rootDir, baseRef, file.path);
+    const content = gitOutput(rootDir, ["show", `${baseRef}:${file.path}`]);
     if (content !== null) {
       baseFiles.push({ path: file.path, content });
     }
@@ -303,21 +282,17 @@ function resolveExplicitFiles(rootDir, explicitFiles) {
 }
 
 /**
- * List changed tracked files against `HEAD` for fast local iteration.
+ * List tracked files that differ between `ref` and the working tree.
  * @param {string} rootDir
+ * @param {string} [ref]
  * @returns {string[]}
  */
-function listChangedTrackedFiles(rootDir) {
-  const out = execFileSync("git", ["diff", "--name-only", "-z", "HEAD"], {
-    cwd: rootDir,
-    encoding: "buffer",
-    maxBuffer: 16 * 1024 * 1024,
-  });
-  return out
-    .toString("utf8")
-    .split("\0")
-    .filter((entry) => entry.length > 0)
-    .map((entry) => entry.replaceAll("\\", "/"));
+function listChangedTrackedFiles(rootDir, ref = "HEAD") {
+  return gitPathList(
+    rootDir,
+    ["diff", "--name-only", "-z", ref],
+    16 * 1024 * 1024,
+  );
 }
 
 /**
@@ -351,41 +326,24 @@ function buildFinalEvaluation({
   configPath,
   filesCount,
 }) {
-  if (extraResults.length === 0) {
-    if (baseResult.report && baseResult.summaryMarkdown) {
-      return Object.freeze({ ...baseResult, ...configFields });
-    }
-    const summary = summarizePolicyRatchets({
-      configPath,
-      filesCount,
-      mode: baseResult.mode,
-      buckets: baseResult,
-      mutationReport: baseResult.mutationReport,
-    });
-    return Object.freeze({
-      ...baseResult,
-      report: summary.report,
-      summaryMarkdown: summary.summaryMarkdown,
-      ...configFields,
-    });
-  }
-  const merged = {
-    ...extraResults.reduce(mergeEvaluations, baseResult),
-    mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
-  };
-  const summary = summarizePolicyRatchets({
-    configPath,
-    filesCount,
-    mode: merged.mode,
-    buckets: merged,
-    mutationReport: merged.mutationReport,
-  });
-  return Object.freeze({
-    ...merged,
-    report: summary.report,
-    summaryMarkdown: summary.summaryMarkdown,
-    ...configFields,
-  });
+  const result =
+    extraResults.length === 0
+      ? baseResult
+      : {
+          ...extraResults.reduce(mergeEvaluations, baseResult),
+          mode: strictestMode([baseResult, ...extraResults].map((r) => r.mode)),
+        };
+  const { report, summaryMarkdown } =
+    result.report && result.summaryMarkdown
+      ? result
+      : summarizePolicyRatchets({
+          configPath,
+          filesCount,
+          mode: result.mode,
+          buckets: result,
+          mutationReport: result.mutationReport,
+        });
+  return Object.freeze({ ...result, report, summaryMarkdown, ...configFields });
 }
 
 /**
@@ -417,12 +375,7 @@ export function runPolicyRatchets(options = {}) {
   const headSettings = resolvedBaseRef
     ? loadWorkingTreeConfig(rootDir, options.configPath)
     : null;
-  const engine = options.engine ?? {
-    source: "automation-core",
-    cliPath: "",
-    evaluatePolicyRatchets,
-    collectGitBinaryPaths: null,
-  };
+  const engine = options.engine ?? AUTOMATION_CORE_ENGINE;
 
   const explicitFiles = resolveExplicitFiles(rootDir, options.files);
   const trackedFiles =
@@ -453,7 +406,11 @@ export function runPolicyRatchets(options = {}) {
       ? options.mode
       : "auto";
 
-  const evaluate = ({ config, source, mode: configMode }) =>
+  const ratchetsOf = ({ config, mode: configMode }) =>
+    configMode === undefined
+      ? ratchetsWithMode(config)
+      : { ...ratchetsWithMode(config), mode: configMode };
+  const evaluate = (source, ratchets) =>
     engine.evaluatePolicyRatchets({
       files,
       ...(engine.source === "standards" ? { bidiFiles } : {}),
@@ -465,14 +422,12 @@ export function runPolicyRatchets(options = {}) {
             changedFiles: baseSnapshot.changedFiles,
           }),
       ...(mutationReport === undefined ? {} : { mutationReport }),
-      ratchets:
-        configMode === undefined
-          ? ratchetsWithMode(config)
-          : { ...ratchetsWithMode(config), mode: configMode },
+      ratchets,
       mode,
       configPath: source,
     });
-  const baseResult = evaluate(settings);
+  const baseRatchets = ratchetsOf(settings);
+  const baseResult = evaluate(settings.source, baseRatchets);
   const extraSettings = [
     ...(headSettings ? [headSettings] : []),
     ...(settings.substituted || headSettings?.substituted
@@ -481,7 +436,12 @@ export function runPolicyRatchets(options = {}) {
   ];
   return buildFinalEvaluation({
     baseResult,
-    extraResults: extraSettings.map(evaluate),
+    extraResults: extraSettings.map((extra) => {
+      const ratchets = ratchetsOf(extra);
+      return isDeepStrictEqual(ratchets, baseRatchets)
+        ? baseResult
+        : evaluate(extra.source, ratchets);
+    }),
     configFields: {
       configSource: settings.source,
       configWarning: settings.warning,
@@ -549,16 +509,13 @@ function writeCliReport(result) {
 }
 
 async function main() {
-  const rawMode = process.env.POLICY_RATCHETS_MODE || "auto";
-  const mode =
-    rawMode === "enforcing" || rawMode === "advisory" ? rawMode : "auto";
   const cli = parseCliArgs(process.argv.slice(2));
   let result;
   try {
     result = await runPolicyRatchetsWithStandards({
       rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
       configPath: process.env.AUTOMATION_CONFIG_PATH || "",
-      mode,
+      mode: process.env.POLICY_RATCHETS_MODE,
       baseRef: process.env.BASE_REF || "",
       mutationReportPath: process.env.MUTATION_REPORT_PATH || "",
       standardsDir: process.env.STANDARDS_DIR || "",
