@@ -3,7 +3,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { escapeData, escapeProperty } = require("./workflow-commands.cjs");
+const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const LOCKFILE_VERSION = "v0.0.3";
 const DEFAULT_LOCKFILE_PATH = ".github/workflows/actions.lock";
@@ -17,32 +18,8 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * Strip a single leading YAML document-start marker (`---`, with optional
- * trailing comment/whitespace) before calling `parseWorkflow`, which rejects
- * document markers by design. Any later `---` or `...` stays in place so
- * multi-document files still fail closed, and blanking the line preserves line
- * numbers for diagnostics.
- */
-function stripLeadingDocumentStart(source) {
-  const normalized = source.replace(/^\uFEFF/u, "");
-  const lines = normalized.split(/\r?\n/u);
-  for (let index = 0; index < lines.length; index += 1) {
-    const trimmed = lines[index].trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    if (/^---(?:\s*(?:#.*)?)?$/u.test(lines[index])) {
-      lines[index] = "";
-      return lines.join("\n");
-    }
-    break;
-  }
-  return source;
-}
-
 function parseYamlFile(filePath) {
-  return parseWorkflow(
-    stripLeadingDocumentStart(fs.readFileSync(filePath, "utf8")),
-  );
+  return parseWorkflowDocument(fs.readFileSync(filePath, "utf8"));
 }
 
 /** Normalize `owner/repo/subpath@ref` to `owner/repo@ref` as `gh actions-lock` keys it. */
@@ -192,6 +169,18 @@ function collectExternalActions(
   return refs;
 }
 
+/** Collect the external actions every step-running job of one workflow references. */
+function collectWorkflowActions(workflow, options) {
+  const refs = new Set();
+  const visitedComposites = new Set();
+  for (const job of Object.values(workflow?.jobs ?? {})) {
+    if (!isPlainObject(job)) continue;
+    if (typeof job.uses === "string") continue;
+    collectExternalActions(job.steps, { ...options, refs, visitedComposites });
+  }
+  return refs;
+}
+
 /** List `.github/workflows/*.yml` and `*.yaml` relative to `repoRoot`. */
 function listWorkflowFiles(repoRoot) {
   const workflowsDir = path.join(repoRoot, ".github", "workflows");
@@ -221,21 +210,13 @@ function listEligibleWorkflows(
       });
       continue;
     }
-    const refs = new Set();
-    const visitedComposites = new Set();
-    for (const job of Object.values(workflow?.jobs ?? {})) {
-      if (!isPlainObject(job)) continue;
-      if (typeof job.uses === "string") continue;
-      collectExternalActions(job.steps, {
-        repoRoot: resolvedRoot,
-        sourceFile: workflowPath,
-        allowLocalActions,
-        allowActionYaml: true,
-        refs,
-        visitedComposites,
-        findings: [],
-      });
-    }
+    const refs = collectWorkflowActions(workflow, {
+      repoRoot: resolvedRoot,
+      sourceFile: workflowPath,
+      allowLocalActions,
+      allowActionYaml: true,
+      findings: [],
+    });
     if (refs.size > 0) eligible.push(workflowPath);
   }
   return eligible;
@@ -267,17 +248,18 @@ function verifyActionsLock({
   const resolvedRoot = path.resolve(repoRoot);
   const fullLockfilePath = path.resolve(resolvedRoot, lockfilePath);
   const findings = [];
+  const uncheckedResult = (status, lockfile = null) => ({
+    status,
+    lockfilePath,
+    checkedWorkflows: 0,
+    checkedDependencies: 0,
+    findings,
+    lockfile,
+  });
 
   if (!fs.existsSync(fullLockfilePath)) {
     if (!requireLockfile) {
-      return {
-        status: "skipped",
-        lockfilePath,
-        checkedWorkflows: 0,
-        checkedDependencies: 0,
-        findings,
-        lockfile: null,
-      };
+      return uncheckedResult("skipped");
     }
     if (requireLockfile === "when-eligible") {
       const eligible = listEligibleWorkflows(resolvedRoot, {
@@ -285,14 +267,7 @@ function verifyActionsLock({
         findings,
       });
       if (eligible.length === 0 && findings.length === 0) {
-        return {
-          status: "skipped",
-          lockfilePath,
-          checkedWorkflows: 0,
-          checkedDependencies: 0,
-          findings,
-          lockfile: null,
-        };
+        return uncheckedResult("skipped");
       }
       if (eligible.length > 0) {
         findings.push({
@@ -300,27 +275,13 @@ function verifyActionsLock({
           message: `${lockfilePath} is missing despite ${eligible.length} eligible workflow(s) (${eligible.join(", ")}); run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
         });
       }
-      return {
-        status: "failed",
-        lockfilePath,
-        checkedWorkflows: 0,
-        checkedDependencies: 0,
-        findings,
-        lockfile: null,
-      };
+      return uncheckedResult("failed");
     }
     findings.push({
       file: lockfilePath,
       message: `${lockfilePath} is missing; run 'gh actions-lock --no-narrow --no-interactive' to generate it.`,
     });
-    return {
-      status: "failed",
-      lockfilePath,
-      checkedWorkflows: 0,
-      checkedDependencies: 0,
-      findings,
-      lockfile: null,
-    };
+    return uncheckedResult("failed");
   }
 
   let lockfile;
@@ -331,14 +292,7 @@ function verifyActionsLock({
       file: lockfilePath,
       message: `actions.lock could not be parsed: ${error.message} (${YAML_SUBSET_HINT})`,
     });
-    return {
-      status: "failed",
-      lockfilePath,
-      checkedWorkflows: 0,
-      checkedDependencies: 0,
-      findings,
-      lockfile: null,
-    };
+    return uncheckedResult("failed");
   }
 
   if (!isPlainObject(lockfile)) {
@@ -346,14 +300,7 @@ function verifyActionsLock({
       file: lockfilePath,
       message: "actions.lock top level must be a YAML mapping.",
     });
-    return {
-      status: "failed",
-      lockfilePath,
-      checkedWorkflows: 0,
-      checkedDependencies: 0,
-      findings,
-      lockfile: null,
-    };
+    return uncheckedResult("failed");
   }
 
   if (lockfile.version !== LOCKFILE_VERSION) {
@@ -376,14 +323,7 @@ function verifyActionsLock({
   }
 
   if (findings.length > 0) {
-    return {
-      status: "failed",
-      lockfilePath,
-      checkedWorkflows: 0,
-      checkedDependencies: 0,
-      findings,
-      lockfile,
-    };
+    return uncheckedResult("failed", lockfile);
   }
 
   const diskWorkflows = listWorkflowFiles(resolvedRoot);
@@ -435,21 +375,13 @@ function verifyActionsLock({
 
     checkedWorkflows += 1;
 
-    const expected = new Set();
-    const visitedComposites = new Set();
-    for (const job of Object.values(workflow?.jobs ?? {})) {
-      if (!isPlainObject(job)) continue;
-      if (typeof job.uses === "string") continue;
-      collectExternalActions(job.steps, {
-        repoRoot: resolvedRoot,
-        sourceFile: workflowPath,
-        allowLocalActions,
-        allowActionYaml: !requireAllWorkflows,
-        refs: expected,
-        visitedComposites,
-        findings,
-      });
-    }
+    const expected = collectWorkflowActions(workflow, {
+      repoRoot: resolvedRoot,
+      sourceFile: workflowPath,
+      allowLocalActions,
+      allowActionYaml: !requireAllWorkflows,
+      findings,
+    });
 
     const actualList = lockfile.workflows[workflowPath];
     if (!Array.isArray(actualList)) {
@@ -602,17 +534,6 @@ function verifyActionsLock({
     findings,
     lockfile,
   };
-}
-
-function escapeData(text) {
-  return String(text)
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
-}
-
-function escapeProperty(text) {
-  return escapeData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
 }
 
 function formatErrorAnnotation({ file, message }) {

@@ -37,6 +37,13 @@ function parseAttempt(value) {
   return null;
 }
 
+function failureClassOf(record) {
+  if (typeof record.failureClass === "string") {
+    return record.failureClass.trim();
+  }
+  return typeof record.class === "string" ? record.class.trim() : "";
+}
+
 export function isHandoffRecord(record) {
   if (!record || typeof record !== "object" || Array.isArray(record)) {
     return false;
@@ -47,13 +54,7 @@ export function isHandoffRecord(record) {
   if (record.outcome === "success") {
     return false;
   }
-  const failureClass =
-    typeof record.failureClass === "string"
-      ? record.failureClass.trim()
-      : typeof record.class === "string"
-        ? record.class.trim()
-        : "";
-  return HANDOFF_FAILURE_CLASSES.has(failureClass);
+  return HANDOFF_FAILURE_CLASSES.has(failureClassOf(record));
 }
 
 export function resolveFallbackReason(record) {
@@ -61,19 +62,9 @@ export function resolveFallbackReason(record) {
   const explicit =
     typeof record.handoffReason === "string" ? record.handoffReason.trim() : "";
   if (VALID_FALLBACK_REASONS.has(explicit)) return explicit;
-  const failureClass =
-    typeof record.failureClass === "string"
-      ? record.failureClass.trim()
-      : typeof record.class === "string"
-        ? record.class.trim()
-        : "";
-  if (failureClass === "credit-stop") return "credit-stop";
-  if (failureClass === "auth") return "auth";
-  if (failureClass === "rate-limit" || failureClass === "limit-stop") {
-    return "limit-stop";
-  }
-  if (failureClass === "api-keys-disabled") return "api-keys-disabled";
-  return "";
+  const failureClass = failureClassOf(record);
+  if (failureClass === "rate-limit") return "limit-stop";
+  return HANDOFF_FAILURE_CLASSES.has(failureClass) ? failureClass : "";
 }
 
 function collectJsonlFiles(otelDir) {
@@ -273,9 +264,21 @@ export function selectPendingPartitionsPlan({
     ? parsed.partition
     : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
-  const defaultMatrix = (pending) => ({
-    partition: pending.length > 0 ? pending : candidatePartitions.slice(0, 1),
-  });
+  const plan = (pending, reason = "") => {
+    const run = pending.length > 0;
+    return {
+      run,
+      pending,
+      pendingMatrix: {
+        partition: run ? pending : candidatePartitions.slice(0, 1),
+      },
+      fallbackReason: run ? reason : "",
+    };
+  };
+  const trimmedPriorReason = String(priorHandoffReason || "").trim();
+  const priorReason = VALID_FALLBACK_REASONS.has(trimmedPriorReason)
+    ? trimmedPriorReason
+    : "limit-stop";
 
   const flags = parseStageFlags(stageFlags);
   if (
@@ -283,26 +286,14 @@ export function selectPendingPartitionsPlan({
     flags.provider !== "claude" &&
     flags.provider !== "anthropic"
   ) {
-    return {
-      run: false,
-      pending: [],
-      pendingMatrix: defaultMatrix([]),
-      fallbackReason: "",
-    };
+    return plan([]);
   }
 
   const primaryKeyMissing =
-    hasPrimaryKey === false ||
     String(hasPrimaryKey).trim().toLowerCase() === "false" ||
     flags.primary === "false";
   if (priorResult === "skipped" && primaryKeyMissing) {
-    const pending = [...candidatePartitions];
-    return {
-      run: pending.length > 0,
-      pending,
-      pendingMatrix: defaultMatrix(pending),
-      fallbackReason: pending.length > 0 ? "no-key" : "",
-    };
+    return plan([...candidatePartitions], "no-key");
   }
 
   if (flags.partitions === "1") {
@@ -310,33 +301,13 @@ export function selectPendingPartitionsPlan({
       priorHandoff === "true" ||
       (priorResult === "failure" && priorFailureClass !== "max-turns")
     ) {
-      const pending = [...candidatePartitions];
-      const trimmedReason = String(priorHandoffReason || "").trim();
-      const reason = VALID_FALLBACK_REASONS.has(trimmedReason)
-        ? trimmedReason
-        : "limit-stop";
-      return {
-        run: pending.length > 0,
-        pending,
-        pendingMatrix: defaultMatrix(pending),
-        fallbackReason: pending.length > 0 ? reason : "",
-      };
+      return plan([...candidatePartitions], priorReason);
     }
-    return {
-      run: false,
-      pending: [],
-      pendingMatrix: defaultMatrix([]),
-      fallbackReason: "",
-    };
+    return plan([]);
   }
 
   if (priorResult !== "success" && priorResult !== "failure") {
-    return {
-      run: false,
-      pending: [],
-      pendingMatrix: defaultMatrix([]),
-      fallbackReason: "",
-    };
+    return plan([]);
   }
 
   const outputFiles =
@@ -374,29 +345,13 @@ export function selectPendingPartitionsPlan({
     }
 
     const entry = telemetryByPartition.get(partitionId);
-    if (entry) {
-      if (isHandoffRecord(entry.record)) {
-        pending.push(item);
-        if (!fallbackReason) {
-          fallbackReason = resolveFallbackReason(entry.record);
-        }
-      }
+    if (entry && isHandoffRecord(entry.record)) {
+      pending.push(item);
+      fallbackReason ||= resolveFallbackReason(entry.record);
     }
   }
 
-  if (pending.length > 0 && !fallbackReason) {
-    const trimmedReason = String(priorHandoffReason || "").trim();
-    fallbackReason = VALID_FALLBACK_REASONS.has(trimmedReason)
-      ? trimmedReason
-      : "limit-stop";
-  }
-
-  return {
-    run: pending.length > 0,
-    pending,
-    pendingMatrix: defaultMatrix(pending),
-    fallbackReason: pending.length > 0 ? fallbackReason : "",
-  };
+  return plan(pending, fallbackReason || priorReason);
 }
 
 export function selectPendingPartitions({ core, env = process.env }) {
