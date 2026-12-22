@@ -36,6 +36,11 @@ const ZERO_IO_SHARED_DIRS = new Set([
 ]);
 
 const IO_ALLOWED_CAPABILITIES = new Set(["telemetry-analysis"]);
+const SYNCED_STANDARDS_DIR_REL = path.join(
+  "capabilities",
+  "repository-checks",
+  "standards",
+);
 
 const CONJUNCTION_FILENAME_PATTERN = /(?:^|[-_.])(?:and|or)(?:[-_.]|$)/iu;
 const RETIRED_MONIKER = ["fac", "tory"].join("");
@@ -53,14 +58,21 @@ const RETIRED_SYMBOL_PATTERN = new RegExp(
 
 function walkFiles(
   dir: string,
-  { includeTests = false }: { readonly includeTests?: boolean } = {},
+  {
+    includeTests = false,
+    skipDirs = [],
+  }: {
+    readonly includeTests?: boolean;
+    readonly skipDirs?: readonly string[];
+  } = {},
 ): string[] {
   if (!existsSync(dir)) return [];
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      out.push(...walkFiles(full, { includeTests }));
+      if (skipDirs.includes(full)) continue;
+      out.push(...walkFiles(full, { includeTests, skipDirs }));
     } else if (/\.(?:mjs|mts|ts)$/u.test(entry.name)) {
       if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name))
         continue;
@@ -139,8 +151,10 @@ function auditModuleBoundaries(
   sharedRoot: string,
   capsRoot: string,
 ): string[] {
+  const syncedStandardsRoot = path.join(srcRoot, SYNCED_STANDARDS_DIR_REL);
+  const skipDirs = [syncedStandardsRoot];
   const violations: string[] = [];
-  for (const file of walkFiles(sharedRoot)) {
+  for (const file of walkFiles(sharedRoot, { skipDirs })) {
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     const sharedDir = rel.split("/")[1] ?? "";
     for (const spec of extractImports(readFileSync(file, "utf8"))) {
@@ -148,7 +162,14 @@ function auditModuleBoundaries(
         violations.push(`${rel} must stay zero-I/O (imported ${spec})`);
       }
       const resolved = resolveModuleImport(file, spec, sharedRoot);
-      if (resolved?.startsWith(`${capsRoot}${path.sep}`)) {
+      const isSyncedStandardsJson = Boolean(
+        resolved?.endsWith(".json") &&
+          resolved.startsWith(`${syncedStandardsRoot}${path.sep}`),
+      );
+      if (
+        resolved?.startsWith(`${capsRoot}${path.sep}`) &&
+        !isSyncedStandardsJson
+      ) {
         violations.push(`${rel} imported capability module ${spec}`);
       }
     }
@@ -162,6 +183,7 @@ function auditModuleBoundaries(
   for (const capName of capDirs) {
     for (const file of walkFiles(path.join(capsRoot, capName), {
       includeTests: true,
+      skipDirs,
     })) {
       const isTestFile = /\.test\.(?:mjs|ts)$/u.test(file);
       const relFile = path.relative(srcRoot, file).replaceAll("\\", "/");
@@ -206,7 +228,8 @@ function auditModuleBoundaries(
 }
 
 function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
-  const files = walkFiles(srcRoot);
+  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
+  const files = walkFiles(srcRoot, { skipDirs });
   const graph = new Map<string, string[]>();
   for (const file of files) {
     const deps: string[] = [];
@@ -250,8 +273,9 @@ function auditCodeHygiene(
   srcRoot: string,
   actionScriptsRoot: string,
 ): string[] {
+  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot)) {
+  for (const file of walkFiles(srcRoot, { skipDirs })) {
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     const text = readFileSync(file, "utf8");
     const lines = text.split("\n").length;
@@ -323,8 +347,9 @@ function auditCapabilities(capsRoot: string): string[] {
 }
 
 function auditReadonlyInterfaces(srcRoot: string): string[] {
+  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot, { includeTests: false })) {
+  for (const file of walkFiles(srcRoot, { includeTests: false, skipDirs })) {
     if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     if (rel.startsWith("shared/agent-execution/")) continue;
