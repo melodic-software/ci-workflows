@@ -116,6 +116,21 @@ test("verifyPriorReviewRun authenticates passing runs, workflow ref, check-run a
   assert.equal(ok.artifactName, artifactName);
   assert.equal(ok.artifactId, 555);
 
+  for (const stableRef of [
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@stable",
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/tags/stable",
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/heads/main",
+  ]) {
+    const channelOk = verifyPriorReviewRun({
+      ...validParams,
+      run: {
+        ...validParams.run,
+        referenced_workflows: [{ path: stableRef }],
+      },
+    });
+    assert.equal(channelOk.valid, true, `expected ${stableRef} to verify`);
+  }
+
   assert.equal(
     verifyPriorReviewRun({
       ...validParams,
