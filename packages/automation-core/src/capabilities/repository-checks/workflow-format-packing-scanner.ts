@@ -6,6 +6,8 @@ import type { WorkflowStructuralFinding } from "./workflow-finding.ts";
 const WORKFLOW_FILE_RE = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const ACTION_FILE_RE = /^\.github\/actions\/.+\/action\.ya?ml$/u;
 const IF_LINE_RE = /^([ \t]*(?:-[ \t]+)?)if[ \t]*:([^\r\n]*)$/u;
+const KEY_VALUE_LINE_RE =
+  /^([ \t]*(?:-[ \t]+)?)([A-Za-z0-9_.-]+)[ \t]*:([^\r\n]*)$/u;
 const BLOCK_SCALAR_TAIL_RE = /^[|>][-+]?(?:\s+#.*)?$/u;
 const IDENT_CHAR_RE = /^[A-Za-z0-9_]$/u;
 
@@ -115,6 +117,67 @@ function skipSingleQuotedString(
   return expression.length;
 }
 
+function skipDoubleQuotedString(text: string, openQuoteIndex: number): number {
+  let cursor = openQuoteIndex + 1;
+  while (cursor < text.length) {
+    const ch = text[cursor] ?? "";
+    if (ch === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (ch === '"') return cursor + 1;
+    cursor += 1;
+  }
+  return text.length;
+}
+
+function stripYamlTrailingComment(raw: string): string {
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const ch = raw[cursor] ?? "";
+    if (ch === "'") {
+      cursor = skipSingleQuotedString(raw, cursor);
+      continue;
+    }
+    if (ch === '"') {
+      cursor = skipDoubleQuotedString(raw, cursor);
+      continue;
+    }
+    if (ch === "#" && (cursor === 0 || /\s/u.test(raw[cursor - 1] ?? ""))) {
+      return raw.slice(0, cursor).trimEnd();
+    }
+    cursor += 1;
+  }
+  return raw;
+}
+
+function decodeYamlSingleQuoted(raw: string): string | null {
+  const end = skipSingleQuotedString(raw, 0);
+  if (end <= 1 || raw[end - 1] !== "'") return null;
+  const trailing = raw.slice(end).trim();
+  if (trailing.length > 0 && !trailing.startsWith("#")) return null;
+  return raw.slice(1, end - 1).replaceAll("''", "'");
+}
+
+function decodeYamlDoubleQuoted(raw: string): string | null {
+  const end = skipDoubleQuotedString(raw, 0);
+  if (end <= 1 || raw[end - 1] !== '"') return null;
+  const trailing = raw.slice(end).trim();
+  if (trailing.length > 0 && !trailing.startsWith("#")) return null;
+  return raw.slice(1, end - 1).replace(/\\(["\\])/gu, "$1");
+}
+
+function decodeYamlScalar(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("'")) {
+    return decodeYamlSingleQuoted(trimmed) ?? stripYamlTrailingComment(trimmed);
+  }
+  if (trimmed.startsWith('"')) {
+    return decodeYamlDoubleQuoted(trimmed) ?? stripYamlTrailingComment(trimmed);
+  }
+  return stripYamlTrailingComment(trimmed);
+}
+
 function skipSpaces(
   expression: string,
   start: number,
@@ -136,8 +199,9 @@ function skipSpaces(
 function matchFormatCallOpenParen(expression: string, cursor: number): number {
   const prev = cursor > 0 ? (expression[cursor - 1] ?? "") : "";
   if (IDENT_CHAR_RE.test(prev)) return -1;
-  if (expression.slice(cursor, cursor + 6).toLowerCase() !== "format")
+  if (expression.slice(cursor, cursor + 6).toLowerCase() !== "format") {
     return -1;
+  }
   if (IDENT_CHAR_RE.test(expression[cursor + 6] ?? "")) return -1;
   const openParen = skipSpaces(expression, cursor + 6, false);
   return expression[openParen] === "(" ? openParen : -1;
@@ -184,12 +248,27 @@ function readIfExpression(
     };
   }
   if (collected.blockLines.length > 0) {
+    const joined = `${tail} ${collected.blockLines.join(" ")}`.trim();
     return {
-      expression: `${tail} ${collected.blockLines.join(" ")}`.trim(),
+      expression: decodeYamlScalar(joined),
       nextIndex: collected.nextIndex,
     };
   }
-  return { expression: tail, nextIndex: lineIndex + 1 };
+  return { expression: decodeYamlScalar(tail), nextIndex: lineIndex + 1 };
+}
+
+function skipNonIfBlockScalar(
+  lines: readonly string[],
+  lineIndex: number,
+  line: string,
+): number {
+  const kvMatch = KEY_VALUE_LINE_RE.exec(line);
+  if (!kvMatch) return lineIndex;
+  const tail = (kvMatch[3] ?? "").trim();
+  if (!BLOCK_SCALAR_TAIL_RE.test(tail)) return lineIndex;
+  const keyIndent = kvMatch[1]?.length ?? 0;
+  const skipped = collectBlockScalar(lines, lineIndex + 1, keyIndent);
+  return skipped.nextIndex - 1;
 }
 
 function scanWorkflowFileForFormatPacking(
@@ -204,7 +283,10 @@ function scanWorkflowFileForFormatPacking(
     const trimmed = line.trim();
     if (trimmed.length === 0 || trimmed.startsWith("#")) continue;
     const ifMatch = IF_LINE_RE.exec(line);
-    if (!ifMatch) continue;
+    if (!ifMatch) {
+      i = skipNonIfBlockScalar(lines, i, line);
+      continue;
+    }
     const { expression, nextIndex } = readIfExpression(
       lines,
       i,

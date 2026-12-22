@@ -623,3 +623,38 @@ test("evaluateIfFormatPacking flags multi-placeholder format() in if: while allo
     2,
   );
 });
+
+test("evaluateIfFormatPacking decodes quoted YAML if: scalars, strips trailing comments, and skips non-if block scalars", () => {
+  const yaml = [
+    "name: Quoted And Heredocs",
+    "jobs:",
+    "  checks:",
+    "    steps:",
+    "      - name: Single-quoted YAML if",
+    `        if: '\${{ format(''{0}:{1}'', true, false) == ''true:false'' }}'`,
+    "        run: echo bad-single",
+    "      - name: Double-quoted YAML if",
+    `        if: "\${{ format('{0}:{1}', a, b) == 'x:y' }}"`,
+    "        run: echo bad-double",
+    "      - name: Inline comment mentioning format packing",
+    `        if: \${{ a == '1' }} # previously format('{0}:{1}', a, b)`,
+    "        run: echo ok-comment",
+    "      - name: Embedded if line inside run block scalar",
+    "        run: |",
+    "          cat <<'YAML'",
+    `          if: format('{0}:{1}', true, false)`,
+    "          YAML",
+  ].join("\n");
+
+  const findings = evaluateIfFormatPacking(
+    [{ path: ".github/workflows/quoted.yml", content: yaml }],
+    "error",
+  );
+  assert.deepEqual(
+    findings.map((f) => ({ rule: f.rule, line: f.line, actual: f.actual })),
+    [
+      { rule: "ban-if-format-packing", line: 6, actual: 2 },
+      { rule: "ban-if-format-packing", line: 9, actual: 2 },
+    ],
+  );
+});
