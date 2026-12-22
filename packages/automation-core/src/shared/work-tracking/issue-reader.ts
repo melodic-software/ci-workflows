@@ -54,10 +54,10 @@ function readLabelNames(rawLabels: unknown): readonly string[] {
   }
   const names: string[] = [];
   for (const label of rawLabels) {
-    if (typeof label === "string" && label.trim().length > 0) {
-      names.push(label.trim());
-    } else if (isRecord(label) && typeof label.name === "string") {
-      names.push(label.name.trim());
+    const rawName = isRecord(label) ? label.name : label;
+    const name = typeof rawName === "string" ? rawName.trim() : "";
+    if (name.length > 0) {
+      names.push(name);
     }
   }
   return names;

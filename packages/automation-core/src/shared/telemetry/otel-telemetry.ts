@@ -5,6 +5,7 @@
 
 import {
   type AutomationSpanAttributeInput,
+  BoundaryParseError,
   FAILURE_CLASSES,
   type OtlpKeyValue,
   type OtlpSpanAttributes,
@@ -340,7 +341,14 @@ export function buildOtlpSpanRecord(params: {
   readonly serviceName?: string | undefined;
   readonly version?: string | undefined;
 }): OtlpSpanRecord {
-  const ctx = deriveTraceContext({ traceparent: params.traceparent });
+  const ctx = parseTraceparent(params.traceparent);
+  if (ctx === null) {
+    throw new BoundaryParseError(
+      "otel-span",
+      "traceparent",
+      `invalid W3C traceparent "${params.traceparent}"`,
+    );
+  }
   const span: OtlpSpanEntry = Object.freeze({
     traceId: ctx.traceId,
     spanId: ctx.spanId,

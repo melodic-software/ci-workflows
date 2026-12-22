@@ -7,6 +7,7 @@ import path from "node:path";
 import {
   buildAutomationSpanAttributes,
   buildOtlpSpanRecord,
+  deriveTraceContext,
   exportOtlpPayload,
 } from "#shared/telemetry/index.ts";
 import { PROVIDER_GEN_AI_SYSTEM } from "../provider-catalog.ts";
@@ -17,8 +18,14 @@ import type { ExecutionMiddleware } from "./types.ts";
 export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
   await next();
 
-  const traceparent =
-    ctx.traceContext?.traceparent ?? ctx.invocation.traceparent;
+  const { traceparent } =
+    ctx.traceContext ??
+    deriveTraceContext({
+      traceparent: ctx.invocation.traceparent,
+      runId: ctx.runId,
+      runAttempt: ctx.runAttempt,
+      stage: ctx.stage,
+    });
   const usage =
     ctx.outcome?.usage ?? ctx.parsedStream?.usage ?? emptyAgentUsage();
   const status = ctx.runResult?.status ?? "pass";

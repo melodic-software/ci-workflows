@@ -151,3 +151,12 @@ test("issue and comment normalizers read REST and GraphQL author and link fields
     ],
   );
 });
+
+test("issue reader skips blank labels in string and object form", () => {
+  const issue = normalizeGitHubIssueSnapshot({
+    number: 1,
+    title: "T",
+    labels: [{ name: "  " }, "  ", { name: " bug " }, " docs ", { name: 1 }, 2],
+  });
+  assert.deepEqual(issue.labels, ["bug", "docs"]);
+});
