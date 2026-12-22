@@ -1,11 +1,12 @@
 name: Check Contract
 description: >-
-  One step carrying the whole pull-request contract: Conventional Commits title,
-  do-not-merge label, issue linkage, and an opt-in hold label. The title and
-  label checks gate (and on `merge_group`, evaluate every queued pull request at
-  or ahead of the queued PR in one GraphQL request); the
-  linkage check is advisory by default (a marker comment plus a label) so a body
-  edit never re-runs the file-lint lanes.
+  One step carrying the whole pull-request contract: fail-closed cross-repo
+  fork-PR guard, Conventional Commits title, do-not-merge label, issue linkage,
+  and an opt-in hold label. The fork guard, title, and label checks gate (and
+  on `merge_group`, title and label checks evaluate every queued pull request at
+  or ahead of the queued PR in one GraphQL request); the linkage check is
+  advisory by default (a marker comment plus a label) so a body edit never
+  re-runs the file-lint lanes.
 
 inputs:
   token:
@@ -46,6 +47,13 @@ inputs:
       step with `hold-label-unreadable`; a re-run reads it again, which clears
       a transient failure. Off by default.
     default: 'false'
+  allow-forks:
+    description: >-
+      `true` to allow cross-repo fork pull requests. Fail-closed: `'false'`
+      (default) rejects `pull_request` events whose head repository differs
+      from the base repository (`head.repo.id` or `head.repo.full_name`) or has
+      a missing/deleted `head.repo`. Ignored on `merge_group` events.
+    default: 'false'
   options-json:
     description: >-
       Optional JSON object of policy overrides: `types` (comma-separated
@@ -54,8 +62,8 @@ inputs:
       `needs-human`), `linkage-label` (default `needs-issue-linkage`),
       `linkage-mode` (`advisory` or `enforce`), `issue-ref-pattern` (POSIX ERE),
       `pr-template-path`, and `rate-limit-wait-seconds` (`0`-`3600`, default
-      `60`). Also accepts `exempt-authors`, `enforce-hold-label`, `repository`,
-      and `pr-number`.
+      `60`). Also accepts `exempt-authors`, `enforce-hold-label`, `allow-forks`,
+      `repository`, and `pr-number`.
     default: '{}'
 
 outputs:
@@ -76,6 +84,11 @@ outputs:
       `pass`, `fail`, or `skipped` (`enforce-hold-label` off, or no pull
       request in this event).
     value: ${{ steps.contract.outputs.hold }}
+  fork:
+    description: >-
+      `pass`, `fail`, or `skipped` (`allow-forks` enabled, `merge_group`, or no
+      pull request in this event).
+    value: ${{ steps.contract.outputs.fork }}
 
 runs:
   using: composite
@@ -89,7 +102,12 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
+        ALLOW_FORKS: ${{ inputs.allow-forks }}
         OPTIONS_JSON: ${{ inputs.options-json }}
         EVENT_NAME: ${{ github.event_name }}
         MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
+        PR_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
+        PR_BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
+        PR_BASE_REPO_FULL_NAME: ${{ github.event.pull_request.base.repo.full_name }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

@@ -849,6 +849,7 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "enforceHoldLabel": { "type": "boolean" },
+        "allowForks": { "type": "boolean" },
         "holdLabel": { "type": "string", "minLength": 1 },
         "types": {
           "type": "array",

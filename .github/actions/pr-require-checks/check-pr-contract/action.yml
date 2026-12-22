@@ -1,9 +1,9 @@
 name: Check PR Contract
 description: >-
   Standalone composite action for the peer `PR Contract` required check:
-  runs `check-contract` (Conventional Commits title, do-not-merge label,
-  issue linkage, optional hold label) and the draft policy (`allow` or
-  `refuse`) without running code-CI lanes or carry-forward scripts.
+  runs `check-contract` (fail-closed fork-PR guard, Conventional Commits title,
+  do-not-merge label, issue linkage, optional hold label) and the draft policy
+  (`allow` or `refuse`) without running code-CI lanes or carry-forward scripts.
 
 inputs:
   draft:
@@ -27,12 +27,21 @@ inputs:
       `automation.json` (`checks.prContract.enforceHoldLabel`), then `false`.
     required: false
     default: ''
+  allow-forks:
+    description: >-
+      `true` to allow cross-repo fork pull requests; `false` fails closed on
+      cross-repo fork or deleted-head pull requests (`pull_request` events
+      only; `merge_group` is unaffected). When empty, falls back to base-branch
+      `automation.json` (`checks.prContract.allowForks`), then `false`.
+    required: false
+    default: ''
   options-json:
     description: >-
       Optional JSON object carrying contract options (`draft`,
-      `exempt-authors`, `enforce-hold-label`, `hold-label`, `types`,
-      `require-scope`, `do-not-merge-label`, `linkage-label`, `linkage-mode`,
-      `issue-ref-pattern`, `pr-template-path`, `rate-limit-wait-seconds`).
+      `exempt-authors`, `enforce-hold-label`, `allow-forks`, `hold-label`,
+      `types`, `require-scope`, `do-not-merge-label`, `linkage-label`,
+      `linkage-mode`, `issue-ref-pattern`, `pr-template-path`,
+      `rate-limit-wait-seconds`).
     required: false
     default: '{}'
   config-path:
@@ -67,6 +76,7 @@ runs:
         DRAFT: ${{ inputs.draft }}
         EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
         ENFORCE_HOLD_LABEL: ${{ inputs.enforce-hold-label }}
+        ALLOW_FORKS: ${{ inputs.allow-forks }}
         GH_TOKEN: ${{ inputs.token }}
         REPOSITORY: ${{ github.repository }}
         BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref || github.event.repository.default_branch }}
@@ -81,6 +91,7 @@ runs:
         token: ${{ inputs.token }}
         exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
         enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
+        allow-forks: ${{ steps.resolve.outputs.allow-forks }}
         options-json: ${{ steps.resolve.outputs.contract-options-json }}
 
     - name: Apply the draft policy

@@ -97,6 +97,7 @@ export interface PrContractChecksConfig {
   readonly draft?: PrContractDraftPolicy | undefined;
   readonly exemptAuthors?: readonly string[] | undefined;
   readonly enforceHoldLabel?: boolean | undefined;
+  readonly allowForks?: boolean | undefined;
   readonly holdLabel?: string | undefined;
   readonly types?: readonly string[] | undefined;
   readonly requireScope?: boolean | undefined;

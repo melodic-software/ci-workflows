@@ -13,7 +13,7 @@ if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
   exit 1
 fi
 
-unknown_keys="$(jq -r 'keys - ["draft","exempt-authors","enforce-hold-label","hold-label","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$options_json")"
+unknown_keys="$(jq -r 'keys - ["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$options_json")"
 if [[ -n "$unknown_keys" ]]; then
   echo "::error::check-pr-contract: options-json contains unsupported key(s): ${unknown_keys}"
   exit 1
@@ -73,6 +73,7 @@ else
     "draft",
     "exemptAuthors",
     "enforceHoldLabel",
+    "allowForks",
     "holdLabel",
     "types",
     "requireScope",
@@ -122,6 +123,7 @@ else
       "draft": enum_val("draft"; ["allow", "refuse"]),
       "exempt-authors": str_array_csv("exemptAuthors"),
       "enforce-hold-label": bool_val("enforceHoldLabel"),
+      "allow-forks": bool_val("allowForks"),
       "hold-label": non_empty_str("holdLabel"),
       "types": str_array_csv("types"),
       "require-scope": bool_val("requireScope"),
@@ -209,6 +211,7 @@ fi
 draft="allow"
 exempt_authors=""
 enforce_hold_label="false"
+allow_forks="false"
 
 if jq -e 'has("draft") and (.draft != null)' <<<"$config_options_json" >/dev/null 2>&1; then
   draft="$(jq -r '.draft | tostring' <<<"$config_options_json")"
@@ -218,6 +221,9 @@ if jq -e 'has("exempt-authors") and (.["exempt-authors"] != null)' <<<"$config_o
 fi
 if jq -e 'has("enforce-hold-label") and (.["enforce-hold-label"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
   enforce_hold_label="$(jq -r '.["enforce-hold-label"] | tostring' <<<"$config_options_json")"
+fi
+if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$config_options_json" >/dev/null 2>&1; then
+  allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$config_options_json")"
 fi
 
 if [[ -n "${DRAFT:-}" ]]; then
@@ -229,6 +235,9 @@ fi
 if [[ -n "${ENFORCE_HOLD_LABEL:-}" ]]; then
   enforce_hold_label="$ENFORCE_HOLD_LABEL"
 fi
+if [[ -n "${ALLOW_FORKS:-}" ]]; then
+  allow_forks="$ALLOW_FORKS"
+fi
 
 if jq -e 'has("draft") and (.draft != null)' <<<"$options_json" >/dev/null 2>&1; then
   draft="$(jq -r '.draft | tostring' <<<"$options_json")"
@@ -238,6 +247,9 @@ if jq -e 'has("exempt-authors") and (.["exempt-authors"] != null)' <<<"$options_
 fi
 if jq -e 'has("enforce-hold-label") and (.["enforce-hold-label"] != null)' <<<"$options_json" >/dev/null 2>&1; then
   enforce_hold_label="$(jq -r '.["enforce-hold-label"] | tostring' <<<"$options_json")"
+fi
+if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$options_json" >/dev/null 2>&1; then
+  allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$options_json")"
 fi
 
 case "$draft" in
@@ -256,11 +268,20 @@ case "$enforce_hold_label" in
     ;;
 esac
 
-contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"])')"
+case "$allow_forks" in
+  true | false) ;;
+  *)
+    echo "::error::check-pr-contract: allow-forks must be true or false, got '$(escape_annotation "$allow_forks")'"
+    exit 1
+    ;;
+esac
+
+contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
 
 {
   printf 'draft=%s\n' "$draft"
   printf 'exempt-authors=%s\n' "$exempt_authors"
   printf 'enforce-hold-label=%s\n' "$enforce_hold_label"
+  printf 'allow-forks=%s\n' "$allow_forks"
   printf 'contract-options-json=%s\n' "$contract_options_json"
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"

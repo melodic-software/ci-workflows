@@ -7,7 +7,7 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["repository","pr-number","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
@@ -27,6 +27,7 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
   read_contract_option enforce-hold-label ENFORCE_HOLD_LABEL
   read_contract_option hold-label HOLD_LABEL
   read_contract_option exempt-authors EXEMPT_AUTHORS
+  read_contract_option allow-forks ALLOW_FORKS
   read_contract_option linkage-label LINKAGE_LABEL
   read_contract_option linkage-mode LINKAGE_MODE
   read_contract_option issue-ref-pattern ISSUE_REF_PATTERN
@@ -46,6 +47,7 @@ LINKAGE_LABEL="${LINKAGE_LABEL:-needs-issue-linkage}"
 LINKAGE_MODE="${LINKAGE_MODE:-advisory}"
 ENFORCE_HOLD_LABEL="${ENFORCE_HOLD_LABEL:-false}"
 HOLD_LABEL="${HOLD_LABEL:-needs-human}"
+ALLOW_FORKS="${ALLOW_FORKS:-false}"
 DEFAULT_ISSUE_REF_PATTERN='([a-z0-9_.-]+/[a-z0-9_.-]+)?#[0-9]+'
 ISSUE_REF_PATTERN="${ISSUE_REF_PATTERN:-$DEFAULT_ISSUE_REF_PATTERN}"
 PR_TEMPLATE_PATH="${PR_TEMPLATE_PATH:-}"
@@ -61,6 +63,8 @@ gh_stderr="$scratch/gh-stderr"
 gh_headers="$scratch/gh-headers"
 # shellcheck source=../gh-api.sh
 source "${BASH_SOURCE[0]%/*}/../gh-api.sh"
+# shellcheck source=fork-guard.sh
+source "${BASH_SOURCE[0]%/*}/fork-guard.sh"
 
 emit_output() {
   local name="$1" value="$2"
@@ -74,6 +78,7 @@ emit_results() {
   emit_output do-not-merge "$2"
   emit_output linkage "$3"
   emit_output hold "$4"
+  emit_output fork "$fork_result"
 }
 
 write_contract_summary() {
@@ -82,6 +87,7 @@ write_contract_summary() {
   {
     printf '### Pull Request Contract (%s)\n\n' "$scope"
     printf '| Check | Result |\n| --- | --- |\n'
+    printf "| Fork PR Guard | \`%s\` |\n" "$fork_result"
     printf "| Conventional Title | \`%s\` |\n" "$title"
     printf "| Do-Not-Merge Label | \`%s\` |\n" "$dnm"
     printf "| Hold Label | \`%s\` |\n" "$hold"
@@ -112,8 +118,10 @@ url_encode() {
 require_pattern linkage-mode "$LINKAGE_MODE" '^(advisory|enforce)$' "'advisory' or 'enforce'"
 require_pattern require-scope "$REQUIRE_SCOPE" '^(true|false)$' "'true' or 'false'"
 require_pattern enforce-hold-label "$ENFORCE_HOLD_LABEL" '^(true|false)$' "'true' or 'false'"
+require_pattern allow-forks "$ALLOW_FORKS" '^(true|false)$' "'true' or 'false'"
 
 hold_result=skipped
+fork_result=skipped
 
 if [[ "$ISSUE_REF_PATTERN" == *$'\n'* || "$ISSUE_REF_PATTERN" == *$'\r'* ]]; then
   echo '::error::check-contract: issue-ref-pattern must be a single line'
@@ -168,6 +176,13 @@ require_pattern pr-number "$PR_NUMBER" '^[0-9]+$' 'a positive integer'
 # At most an hour, the life of a GitHub App installation token:
 # https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
 require_pattern rate-limit-wait-seconds "${RATE_LIMIT_WAIT_SECONDS:-60}" '^(0|[1-9][0-9]{0,2}|[1-2][0-9]{3}|3[0-5][0-9]{2}|3600)$' 'an integer number of seconds from 0 to 3600'
+
+check_fork_pr_guard
+if [[ "$fork_result" == fail ]]; then
+  emit_results skipped skipped skipped skipped
+  write_contract_summary "PR #${PR_NUMBER}" skipped skipped skipped skipped
+  exit 1
+fi
 
 best_effort() {
   local description="$1"

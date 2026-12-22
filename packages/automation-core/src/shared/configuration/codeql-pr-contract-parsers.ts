@@ -26,7 +26,11 @@ const VALID_LINKAGE_MODES = new Set<PrContractLinkageMode>([
   "enforce",
 ]);
 
-const PR_CONTRACT_BOOLEAN_KEYS = new Set(["enforceHoldLabel", "requireScope"]);
+const PR_CONTRACT_BOOLEAN_KEYS = new Set([
+  "enforceHoldLabel",
+  "allowForks",
+  "requireScope",
+]);
 
 const PR_CONTRACT_STRING_KEYS = new Set([
   "holdLabel",
