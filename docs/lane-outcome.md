@@ -310,7 +310,8 @@ admits.
 ## Retiring the other failure-class spellings
 
 The same failure class is written in several places under different names.
-Each maps to the record's `class` with no change of value, except where noted.
+Each maps to the record's `class` with no change of value, except that a class
+outside the enum becomes `other`.
 They are retired over a deprecation window, one row at a time.
 
 | Spelling | Where | Plan |

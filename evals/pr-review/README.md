@@ -1,6 +1,6 @@
 # PR Review & Merge-Risk Outcome Eval Suite
 
-Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit check and the `merge-risk-classifier` gate against recorded classifier verdicts. It does not run the review prompts.
+Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit check and the `merge-risk-classifier` gate against simulated classifier verdicts. It does not run the review prompts.
 
 ## Corpus Categories
 
