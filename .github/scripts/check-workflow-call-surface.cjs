@@ -111,8 +111,12 @@ function workflowCallSurface(document) {
   };
 }
 
+/** `permissions` is a scope map, or `read-all` / `write-all`, which grant every scope. */
 const grants = (permissions, scope, access) =>
-  (ACCESS_RANK[permissions?.[scope]] ?? 0) >= ACCESS_RANK[access];
+  (ACCESS_RANK[
+    { "read-all": "read", "write-all": "write" }[permissions] ??
+      permissions?.[scope]
+  ] ?? 0) >= ACCESS_RANK[access];
 
 /**
  * The highest access per scope in any `permissions` block of the workflow.

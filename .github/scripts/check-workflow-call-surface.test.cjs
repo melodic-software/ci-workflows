@@ -721,6 +721,30 @@ test("a contracted reusable still fails when an untouched call here grants too l
   assert.match(found[0], /refuse to start \.github\/workflows\/on-push\.yml/u);
 });
 
+test("a caller's read-all or write-all grants every scope at that access", () => {
+  const add = (shorthand, permission) =>
+    check({
+      policyText: policy({
+        allowedCallerPermissions: { contents: "read", issues: "write" },
+      }),
+      base: { [REUSABLE]: withPermissions("contents: read") },
+      head: {
+        [REUSABLE]: withPermissions("contents: read", permission),
+        ".github/workflows/caller.yml": `name: Caller\non: push\npermissions: ${shorthand}\njobs:\n  call:\n    uses: $/${REUSABLE}\n`,
+      },
+    });
+  const write = add("write-all", "issues: write");
+  assert.equal(write.status, 0, write.output);
+  const read = add("read-all", "issues: read");
+  assert.equal(read.status, 0, read.output);
+  const short = add("read-all", "issues: write");
+  assert.equal(short.status, 1);
+  assert.match(
+    errors(short.output)[0],
+    /job 'call' in .* without granting it/u,
+  );
+});
+
 test("when standards cannot be read, the check fails and says to rerun", () => {
   const { status, output } = check({
     base: { [REUSABLE]: BASE_REUSABLE },
