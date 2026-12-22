@@ -301,3 +301,20 @@ test("listChangedFiles fails open on merge_group when compareCommitsWithBasehead
   assert.equal(warnings.length, 1);
   assert.match(warnings[0], /Could not list merge group files: API timeout/u);
 });
+
+test("listChangedFiles fails open on merge_group when the comparison has no file listing", async () => {
+  const tempDir = makeTemporaryDirectory("detect-changes-mg-none-");
+  const { core, outputs, warnings } = createFakeCore();
+  await listChangedFiles({
+    github: {
+      rest: { repos: { compareCommitsWithBasehead: async () => ({}) } },
+    },
+    context: MERGE_GROUP_CONTEXT,
+    core,
+    env: { RUNNER_TEMP: tempDir },
+  });
+  assert.deepEqual(outputs, { failed: "true" });
+  assert.deepEqual(warnings, [
+    "Merge group comparison returned no file listing; treating every filter group as relevant.",
+  ]);
+});

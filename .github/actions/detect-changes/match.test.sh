@@ -125,6 +125,12 @@ expect_log "contains '?' or '+'"
 run_case 1 pull_request false "$files_markdown" $'markdown:\n  v[0-9]+/**'
 expect_log "contains '?' or '+'"
 
+echo 'case: the first group with an unsupported pattern names the error'
+run_case 1 pull_request false "$files_markdown" $'ok:\n  **/*.md\nplus:\n  a+\nnegated:\n  !docs/**'
+expect_log "contains '?' or '+'"
+run_case 1 pull_request false "$files_markdown" $'ok:\n  **/*.md\nnegated:\n  a+\n  !docs/**'
+expect_log "uses '!' negation"
+
 echo 'case: a config error fails even on the run-everything fallback path'
 run_case 1 push false '' $'markdown:\n  !docs/**'
 

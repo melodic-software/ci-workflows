@@ -103,14 +103,7 @@ export function extractDeadLinksFromReport(
       const unique: DeadLinkLocation[] = [];
       for (const loc of sorted) {
         const prev = unique.at(-1);
-        if (
-          !prev ||
-          prev.path !== loc.path ||
-          prev.line !== loc.line ||
-          prev.column !== loc.column
-        ) {
-          unique.push(loc);
-        }
+        if (!prev || compareLocations(prev, loc) !== 0) unique.push(loc);
       }
       return {
         url,
@@ -121,44 +114,30 @@ export function extractDeadLinksFromReport(
     });
 }
 
+function readReport(reportPath: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(reportPath, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function main(env: NodeJS.ProcessEnv = process.env): number {
-  const reportPath = env.REPORT ?? "";
+  const report = readReport(env.REPORT ?? "");
   const deadLinksPath = env.DEAD_LINKS ?? "";
   const artifact = env.ARTIFACT ?? "link-check-online-dead-links";
 
-  let parsed: unknown;
-  try {
-    if (!reportPath || !fs.existsSync(reportPath)) {
-      process.stdout.write(
-        "No readable lychee report: no dead-links artifact.\n",
-      );
-      return 0;
-    }
-    const raw = fs.readFileSync(reportPath, "utf8");
-    if (raw.trim().length === 0) {
-      process.stdout.write(
-        "No readable lychee report: no dead-links artifact.\n",
-      );
-      return 0;
-    }
-    parsed = JSON.parse(raw);
-  } catch {
+  if (!report) {
     process.stdout.write(
       "No readable lychee report: no dead-links artifact.\n",
     );
     return 0;
   }
 
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    process.stdout.write(
-      "No readable lychee report: no dead-links artifact.\n",
-    );
-    return 0;
-  }
-
-  const deadLinks = extractDeadLinksFromReport(
-    parsed as Record<string, unknown>,
-  );
+  const deadLinks = extractDeadLinksFromReport(report);
   fs.mkdirSync(path.dirname(deadLinksPath), { recursive: true });
   fs.writeFileSync(deadLinksPath, `${JSON.stringify(deadLinks)}\n`, "utf8");
   const outputPath = env.GITHUB_OUTPUT;

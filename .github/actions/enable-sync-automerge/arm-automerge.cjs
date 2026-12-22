@@ -116,23 +116,18 @@ async function armAutomerge({ github, core, env, sleep }) {
     );
     return;
   }
-  if (pushedHeadOid && pull.headRefOid !== pushedHeadOid) {
+  const refuseForeignHead = (headOid) => {
+    if (!pushedHeadOid || headOid === pushedHeadOid) return false;
     core.setOutput("armed", "false");
     core.setFailed(
-      `${owner}/${repo}#${pullNumber} reports head ${pull.headRefOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
+      `${owner}/${repo}#${pullNumber} reports head ${headOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
     );
-    return;
-  }
+    return true;
+  };
+  if (refuseForeignHead(pull.headRefOid)) return;
 
-  const arm = (expectedHeadOid) => {
-    if (pushedHeadOid && expectedHeadOid !== pushedHeadOid) {
-      const mismatch = new Error(
-        `${owner}/${repo}#${pullNumber} reports head ${expectedHeadOid}, not the ${pushedHeadOid} this run pushed; refusing to arm auto-merge on a foreign commit.`,
-      );
-      mismatch.foreignHead = true;
-      throw mismatch;
-    }
-    return retryTransient(() =>
+  const arm = (expectedHeadOid) =>
+    retryTransient(() =>
       github.graphql(
         `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
         enablePullRequestAutoMerge(input: {
@@ -146,7 +141,6 @@ async function armAutomerge({ github, core, env, sleep }) {
         { pullRequestId: pull.id, expectedHeadOid },
       ),
     );
-  };
 
   let disarmed = false;
   try {
@@ -174,6 +168,7 @@ async function armAutomerge({ github, core, env, sleep }) {
       await sleep(retrySeconds * 1000);
       armedHeadOid = (await readPull())?.headRefOid;
       if (!armedHeadOid) throw error;
+      if (refuseForeignHead(armedHeadOid)) return;
       await arm(armedHeadOid);
     }
     core.info(
@@ -182,10 +177,6 @@ async function armAutomerge({ github, core, env, sleep }) {
     core.setOutput("armed", "true");
   } catch (error) {
     core.setOutput("armed", "false");
-    if (error?.foreignHead) {
-      core.setFailed(error.message);
-      return;
-    }
     if (disarmed) {
       core.setFailed(
         `Disarmed auto-merge on ${owner}/${repo}#${pullNumber} but could not re-arm it: ${describeApiFailure("arm auto-merge", error)}.`,

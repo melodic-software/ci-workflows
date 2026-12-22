@@ -12,36 +12,14 @@ import {
   poolOf,
   RateLimitStop,
   RESEND,
-  readingLine,
-  recordReading,
   refusedForLimit,
   resetLabel,
-  routeOf,
-  routeOk,
   SERVER_RETRY_BUDGET_MS,
   SIGNALS,
   waitBudgetMs,
 } from "./rate-guard-classify.mjs";
 
-export {
-  apiLimits,
-  classify,
-  countRequests,
-  countsRequests,
-  entryOf,
-  poolOf,
-  RateLimitStop,
-  RESEND,
-  readingLine,
-  recordReading,
-  refusedForLimit,
-  resetLabel,
-  routeOf,
-  routeOk,
-  SERVER_RETRY_BUDGET_MS,
-  SIGNALS,
-  waitBudgetMs,
-};
+export { RESEND, refusedForLimit, SERVER_RETRY_BUDGET_MS };
 
 function readStops(stopPath, log) {
   const stops = new Map();
@@ -80,7 +58,6 @@ export function createRateLimitLatch(options = {}) {
   const budgetMs = options.budgetMs ?? waitBudgetMs();
   const patient = budgetMs > SERVER_RETRY_BUDGET_MS;
   const stops = readStops(stopFile, log);
-  const low = new Map();
   const warned = new Set();
   let waited = 0;
   let config;
@@ -153,7 +130,6 @@ export function createRateLimitLatch(options = {}) {
         floorGraceMs,
       },
     );
-    low.set(pool, verdict.low);
     if (verdict.latched) {
       stops.set(
         verdict.pool,
@@ -187,7 +163,6 @@ export function createRateLimitLatch(options = {}) {
     waits,
     check,
     observe,
-    belowFloor: (url) => low.get(poolOf(url)) === true,
     waitOut,
     guard: (fetchImpl, { token, sleep: wait, floorGraceMs = 0 } = {}) => {
       const send = countRequests(fetchImpl, { token });

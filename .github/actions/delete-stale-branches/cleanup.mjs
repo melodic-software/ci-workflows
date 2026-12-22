@@ -4,12 +4,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { BudgetSpent, budgetedClient, pages } from "./github-rest.mjs";
 import {
-  BRANCH_CLEANUP_DEFAULTS,
   excluded,
   laneIssue,
   lastPull,
   linkedIssues,
-  resolveBranchCleanup,
+  maxDeletes,
 } from "./rules.mjs";
 
 export function client(
@@ -194,14 +193,11 @@ const checkRepo = (repo) => {
   return repo;
 };
 
-export async function plan(
-  env,
-  { call, loadConfig = () => branchCleanupConfig(env), log = console.log },
-) {
+export async function plan(env, { call, log = console.log }) {
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
   const owner = repo.split("/")[0];
-  const cap = resolveBranchCleanup(loadConfig())["max-deletes-per-run"];
+  const cap = maxDeletes(env.MAX_DELETES_PER_RUN);
   const evalLimit =
     (call.remaining?.() ?? Number.POSITIVE_INFINITY) - deleteBudget(cap);
   if (evalLimit <= 0)
@@ -357,17 +353,10 @@ export function readList(list, { repo, cap, defaultBranch }) {
 }
 
 export async function remove(env, options) {
-  const {
-    call,
-    clock,
-    loadConfig = () => branchCleanupConfig(env),
-    append,
-    list,
-    log = console.log,
-  } = options;
+  const { call, clock, append, list, log = console.log } = options;
   const repo = checkRepo(env.REPOSITORY);
   const dryRun = isDryRun(env);
-  const cap = resolveBranchCleanup(loadConfig())["max-deletes-per-run"];
+  const cap = maxDeletes(env.MAX_DELETES_PER_RUN);
   const repository = await call("GET", `/repos/${repo}`);
   const defaultBranch = repository?.default_branch;
   const repositoryId = repository?.node_id;
@@ -383,6 +372,7 @@ export async function remove(env, options) {
 
   const deleted = [];
   const skipped = [];
+  let failed = 0;
   for (const candidate of planned) {
     if (dryRun) continue;
     let reason;
@@ -412,10 +402,11 @@ export async function remove(env, options) {
       const tip = await readTip(call, repo, candidate.name).catch(
         () => undefined,
       );
-      const reason =
-        tip !== undefined && tip?.object?.sha !== candidate.sha
-          ? `the tip moved to ${tip?.object?.sha ?? "nothing"} before the delete; GitHub refused it`
-          : `the delete failed: ${error.message}`;
+      const tipMoved = tip !== undefined && tip?.object?.sha !== candidate.sha;
+      if (!tipMoved) failed += 1;
+      const reason = tipMoved
+        ? `the tip moved to ${tip?.object?.sha ?? "nothing"} before the delete; GitHub refused it`
+        : `the delete failed: ${error.message}`;
       skipped.push({ ...candidate, reason });
       if (typeof tip?.object?.sha === "string") {
         append({
@@ -445,18 +436,18 @@ export async function remove(env, options) {
   if (skipped.length > 0) {
     lines.push("", "#### Skipped at delete time", "", ...reasons(skipped));
   }
-  return { dryRun, planned, deleted, skipped, summary: lines.join("\n") };
-}
-
-function branchCleanupConfig(env) {
-  const rawMax = env.MAX_DELETES_PER_RUN;
-  if (rawMax === undefined || rawMax === "") return BRANCH_CLEANUP_DEFAULTS;
-  return resolveBranchCleanup({ "max-deletes-per-run": Number(rawMax) });
+  return {
+    dryRun,
+    planned,
+    deleted,
+    skipped,
+    failed,
+    summary: lines.join("\n"),
+  };
 }
 
 async function main(env = process.env) {
   const dryRun = isDryRun(env);
-  const loadConfig = () => branchCleanupConfig(env);
   const summarize = (text) => {
     if (env.GITHUB_STEP_SUMMARY)
       appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
@@ -465,7 +456,6 @@ async function main(env = process.env) {
   if (env.STAGE === "plan") {
     const result = await plan(env, {
       call: client(env, { dryRun: true }),
-      loadConfig,
     });
     writeFileSync(env.CANDIDATES_PATH, `${JSON.stringify(result.list)}\n`);
     if (env.GITHUB_OUTPUT)
@@ -479,7 +469,6 @@ async function main(env = process.env) {
   const result = await remove(env, {
     call: client(env, { dryRun, budget: deleteBudget(deletes) }),
     clock: () => new Date().toISOString(),
-    loadConfig,
     list,
     append: (entry) => {
       const line = `${JSON.stringify(entry)}\n`;
@@ -492,8 +481,7 @@ async function main(env = process.env) {
     },
   });
   summarize(result.summary);
-  if (result.skipped.some((s) => s.reason.startsWith("the delete failed")))
-    process.exitCode = 1;
+  if (result.failed > 0) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

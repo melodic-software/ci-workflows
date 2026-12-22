@@ -97,12 +97,6 @@ mapfile -t zombies < <(
   ' <"$runs_jsonl"
 )
 
-if ((${#zombies[@]} == 0)); then
-  echo "Cleaned 0 superseded merge_group run(s) for ${TARGET_WORKFLOW}."
-  emit_count 0
-  exit 0
-fi
-
 reaped=0
 for row in "${zombies[@]}"; do
   IFS=$'\t' read -r run_id run_sha run_status <<<"$row"

@@ -1,30 +1,14 @@
-const NUMBER = "[1-9][0-9]*";
-const WORK_RESOLVE_ISSUE = "work-resolve-issue";
+const LANE_BRANCH =
+  /^work-resolve-issue\/issue-([1-9][0-9]*)-[1-9][0-9]*-[1-9][0-9]*$/u;
+const DEFAULT_MAX_DELETES = 25;
 
-function parseLaneBranch(name) {
-  const match = new RegExp(
-    `^(?<lane>${WORK_RESOLVE_ISSUE})/issue-(?<issue>${NUMBER})-(?<run>${NUMBER})-(?<attempt>${NUMBER})$`,
-    "u",
-  ).exec(String(name ?? ""));
-  return match ? { ...match.groups } : null;
+export function maxDeletes(raw) {
+  if (raw === undefined || raw === "") return DEFAULT_MAX_DELETES;
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 0 && value <= 100
+    ? value
+    : DEFAULT_MAX_DELETES;
 }
-
-export const BRANCH_CLEANUP_DEFAULTS = Object.freeze({
-  "max-deletes-per-run": 25,
-});
-
-const VALID = {
-  "max-deletes-per-run": (value) =>
-    Number.isInteger(value) && value >= 0 && value <= 100,
-};
-
-export const resolveBranchCleanup = (leaf) =>
-  Object.fromEntries(
-    Object.entries(BRANCH_CLEANUP_DEFAULTS).map(([key, value]) => [
-      key,
-      VALID[key](leaf?.[key]) ? leaf[key] : value,
-    ]),
-  );
 
 const EXCLUDED_PREFIXES = ["release/", "dependabot/", "gh-readonly-queue/"];
 
@@ -35,8 +19,8 @@ export function excluded(name, defaultBranch) {
 }
 
 export function laneIssue(name) {
-  const match = parseLaneBranch(name);
-  return match ? Number(match.issue) : null;
+  const match = LANE_BRANCH.exec(String(name ?? ""));
+  return match ? Number(match[1]) : null;
 }
 
 export function linkedIssues(body, repo) {
