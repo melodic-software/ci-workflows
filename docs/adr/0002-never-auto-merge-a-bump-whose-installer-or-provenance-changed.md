@@ -20,5 +20,7 @@ adopted with, so someone must merge it on purpose.
 
 - The bot only withholds auto-merge. It does not check who merges the pull request or whether they
   read the comparison.
+- The review pipeline has its own merge stage, which does not check for this hold. Where that stage is
+  on, a manually started review that passes could still merge a held bump.
 - A pin whose old release can no longer be read counts as changed, because there is nothing to
   compare.
