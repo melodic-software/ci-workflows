@@ -5,9 +5,45 @@ const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 
-async function enableSyncAutomerge({ github, core, env = process.env }) {
+const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
+const MAX_TRANSIENT_ATTEMPTS = 3;
+const DEFAULT_TRANSIENT_BACKOFF_MS = 2000;
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isTransientGraphqlError(error) {
+  const raw = error?.status ?? error?.response?.status ?? error?.statusCode;
+  const status = Number(raw);
+  return Number.isInteger(status) && TRANSIENT_HTTP_STATUSES.has(status);
+}
+
+async function withTransientRetry({ core, sleep, backoffMs }, operation) {
+  for (let attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (
+        attempt >= MAX_TRANSIENT_ATTEMPTS ||
+        !isTransientGraphqlError(error)
+      ) {
+        throw error;
+      }
+      core.info(
+        `Transient GraphQL error on attempt ${attempt} of ${MAX_TRANSIENT_ATTEMPTS} (${describeApiFailure("call GitHub GraphQL API", error)}); retrying.`,
+      );
+      await sleep(backoffMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
+async function enableSyncAutomerge({
+  github,
+  core,
+  env = process.env,
+  sleep = defaultSleep,
+}) {
   try {
-    await armAutomerge({ github, core, env });
+    await armAutomerge({ github, core, env, sleep });
   } catch (error) {
     core.setOutput("armed", "false");
     core.setFailed(
@@ -16,19 +52,30 @@ async function enableSyncAutomerge({ github, core, env = process.env }) {
   }
 }
 
-async function armAutomerge({ github, core, env }) {
+async function armAutomerge({ github, core, env, sleep }) {
   const owner = env.OWNER;
   const repo = env.REPO;
   const pullNumber = Number(env.PR_NUMBER);
   const headChanged = ["created", "updated"].includes(env.OPERATION);
   const pushedHeadOid = env.HEAD_SHA;
   const retrySeconds = Number(env.HEAD_RETRY_SECONDS);
+  const parsedBackoff = Number(env.GRAPHQL_RETRY_MS);
+  const backoffMs =
+    env.GRAPHQL_RETRY_MS !== undefined &&
+    env.GRAPHQL_RETRY_MS !== "" &&
+    Number.isFinite(parsedBackoff) &&
+    parsedBackoff >= 0
+      ? parsedBackoff
+      : DEFAULT_TRANSIENT_BACKOFF_MS;
   const headMismatch =
     /expected head oid does not match the current head oid/iu;
+  const retryTransient = (operation) =>
+    withTransientRetry({ core, sleep, backoffMs }, operation);
 
   const readPull = async () => {
-    const { repository } = await github.graphql(
-      `query($owner: String!, $repo: String!, $number: Int!) {
+    const { repository } = await retryTransient(() =>
+      github.graphql(
+        `query($owner: String!, $repo: String!, $number: Int!) {
         repository(owner: $owner, name: $repo) {
           pullRequest(number: $number) {
             id
@@ -40,7 +87,8 @@ async function armAutomerge({ github, core, env }) {
           }
         }
       }`,
-      { owner, repo, number: pullNumber },
+        { owner, repo, number: pullNumber },
+      ),
     );
     return repository?.pullRequest;
   };
@@ -84,8 +132,9 @@ async function armAutomerge({ github, core, env }) {
       mismatch.foreignHead = true;
       throw mismatch;
     }
-    return github.graphql(
-      `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
+    return retryTransient(() =>
+      github.graphql(
+        `mutation($pullRequestId: ID!, $expectedHeadOid: GitObjectID!) {
         enablePullRequestAutoMerge(input: {
           pullRequestId: $pullRequestId
           mergeMethod: SQUASH
@@ -94,20 +143,23 @@ async function armAutomerge({ github, core, env }) {
           pullRequest { autoMergeRequest { enabledAt } }
         }
       }`,
-      { pullRequestId: pull.id, expectedHeadOid },
+        { pullRequestId: pull.id, expectedHeadOid },
+      ),
     );
   };
 
   let disarmed = false;
   try {
     if (pull.autoMergeRequest) {
-      await github.graphql(
-        `mutation($pullRequestId: ID!) {
+      await retryTransient(() =>
+        github.graphql(
+          `mutation($pullRequestId: ID!) {
           disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId }) {
             pullRequest { id }
           }
         }`,
-        { pullRequestId: pull.id },
+          { pullRequestId: pull.id },
+        ),
       );
       disarmed = true;
     }
@@ -119,7 +171,7 @@ async function armAutomerge({ github, core, env }) {
       core.info(
         `Head of ${owner}/${repo}#${pullNumber} moved before the arm; re-reading it once.`,
       );
-      await new Promise((resolve) => setTimeout(resolve, retrySeconds * 1000));
+      await sleep(retrySeconds * 1000);
       armedHeadOid = (await readPull())?.headRefOid;
       if (!armedHeadOid) throw error;
       await arm(armedHeadOid);

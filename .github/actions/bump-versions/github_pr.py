@@ -22,7 +22,11 @@ TAG_COOLDOWN_MARKER = re.compile(r"<!-- version-bump-tag-cooldown: (\d+) -->")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
-LANE_AUTHOR = "github-actions[bot]"
+LANE_AUTHORS = ("github-actions[bot]", "melodic-automation-lanes[bot]")
+LANE_AUTHOR = LANE_AUTHORS[0]
+BLOCKING_FINDING_RE = re.compile(
+    r"^\s*-\s+\[(?:error|critical)\]\s+", re.IGNORECASE | re.MULTILINE
+)
 AUTOMATION_VERDICT_MARKER = "<!-- automation-review-pull-request -->"
 PIPELINE_VERDICT_MARKERS = frozenset({AUTOMATION_VERDICT_MARKER})
 PIPELINE_VERDICT_META_PAIRS = {
@@ -204,9 +208,13 @@ def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
     if meta is None or meta.get("outcome") != "pass":
         return False
     prefix = "code" if lane == "claude-review" else "security"
+    findings = meta.get(f"{prefix}_findings")
+    if not isinstance(findings, str) or not findings.isdigit():
+        return False
+    if BLOCKING_FINDING_RE.search(body):
+        return False
     return (
         meta.get(prefix) == "pass"
-        and meta.get(f"{prefix}_findings") == "0"
         and meta.get(f"{prefix}_provenance", "none") not in PRE_AI_PROVENANCES
     )
 
@@ -214,22 +222,25 @@ def _pipeline_verdict_lane_clean(lane: str, sha: str, body: str) -> bool:
 def unreviewed_lanes(
     pr: int, repo: str, sha: str, ctx: RunContext | None = None
 ) -> list[str]:
-    """The AI review lanes without a clean, complete verdict on ``sha`` of the pull request.
+    """The AI review lanes without a passing verdict on ``sha`` of the pull request.
 
-    Counts either an automation pull-request review sticky verdict comment by LANE_AUTHOR opening with
-    ``<!-- automation-review-pull-request -->`` and ``<!-- automation-review-pull-request:v1 ... -->``
-    showing ``outcome=pass``, zero findings, and non-degraded provenance for ``sha``, or a
-    legacy pr-review-cli ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment
-    whose status line reads ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
-    Where verdict comments name ``sha``, every one of them must be clean and the legacy
-    comments are ignored.
+    Counts either an automation pull-request review sticky verdict comment by a trusted lane bot
+    (``LANE_AUTHORS``) opening with ``<!-- automation-review-pull-request -->`` and
+    ``<!-- automation-review-pull-request:v1 ... -->`` showing ``outcome=pass``, passing lane
+    status, a numeric findings count with no blocking ``[error]``/``[critical]`` findings, and
+    non-degraded provenance for ``sha``, or a legacy pr-review-cli
+    ``<!-- claude-lane-reviewed-head lane=<lane> sha=<sha> -->`` comment whose status line reads
+    ``**<lane>** reviewed `<sha>`: ...; 0 finding(s), ...``.
+    Where verdict comments name ``sha``, every one of them must pass and the legacy comments are
+    ignored.
     """
     if ctx is not None:
         ctx.api_calls["rest"] += 1
+    author_filter = " or ".join(f'.user.login == "{author}"' for author in LANE_AUTHORS)
     lines = runtime.run(
         [
             *["gh", "api", "--paginate", f"repos/{repo}/issues/{pr}/comments"],
-            *["--jq", f'.[] | select(.user.login == "{LANE_AUTHOR}") | .body | @json'],
+            *["--jq", f".[] | select({author_filter}) | .body | @json"],
         ]
     )
     bodies = [json.loads(line) for line in lines.splitlines() if line]

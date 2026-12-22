@@ -5,10 +5,69 @@ const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
 
-const DEFAULT_WAIT_SECONDS = 60;
-const DEFAULT_POLL_SECONDS = 20;
-const DEFAULT_MAX_405_ATTEMPTS = 3;
+const DEFAULT_WAIT_SECONDS = 480;
+const DEFAULT_POLL_SECONDS = 30;
+const DEFAULT_MAX_POLL_SECONDS = 60;
+const DEFAULT_MAX_405_ATTEMPTS = 12;
+const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
+const MAX_TRANSIENT_ATTEMPTS = 3;
+const DEFAULT_TRANSIENT_BACKOFF_MS = 2000;
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isTransientError(error) {
+  const status = Number(
+    error?.status ?? error?.response?.status ?? error?.statusCode,
+  );
+  return Number.isInteger(status) && TRANSIENT_HTTP_STATUSES.has(status);
+}
+
+async function withTransientRetry(fn, sleep, backoffMs) {
+  for (let attempt = 1; attempt <= MAX_TRANSIENT_ATTEMPTS; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (attempt >= MAX_TRANSIENT_ATTEMPTS || !isTransientError(error)) {
+        throw error;
+      }
+      await sleep(backoffMs * 2 ** (attempt - 1));
+    }
+  }
+}
+
+async function hasActiveCodeOwnerReviewRule({
+  github,
+  core,
+  owner,
+  repo,
+  branch,
+  sleep,
+  transientBackoffMs,
+}) {
+  if (typeof github.request !== "function") return true;
+  try {
+    const { data: rules } = await withTransientRetry(
+      () =>
+        github.request("GET /repos/{owner}/{repo}/rules/branches/{branch}", {
+          owner,
+          repo,
+          branch,
+        }),
+      sleep,
+      transientBackoffMs,
+    );
+    if (!Array.isArray(rules)) return false;
+    return rules.some(
+      (rule) =>
+        rule?.type === "pull_request" &&
+        rule?.parameters?.require_code_owner_review === true,
+    );
+  } catch (error) {
+    core.info(
+      `Direct squash merge skipped for ${owner}/${repo}:${branch}: ${describeApiFailure("read branch rules", error)}.`,
+    );
+    return false;
+  }
+}
 
 async function tryDirectSquashMerge({
   github,
@@ -55,24 +114,41 @@ async function mergeSyncPrOnBypass({
   const pollSeconds = Number(
     env.DIRECT_MERGE_POLL_SECONDS ?? DEFAULT_POLL_SECONDS,
   );
+  const maxPollSeconds = Number(
+    env.DIRECT_MERGE_MAX_POLL_SECONDS ?? DEFAULT_MAX_POLL_SECONDS,
+  );
   const max405Attempts = Math.max(
     1,
     Number(env.DIRECT_MERGE_MAX_405_ATTEMPTS ?? DEFAULT_MAX_405_ATTEMPTS),
   );
+  const parsedTransientMs = Number(env.DIRECT_MERGE_TRANSIENT_BACKOFF_MS);
+  const transientBackoffMs =
+    env.DIRECT_MERGE_TRANSIENT_BACKOFF_MS !== undefined &&
+    env.DIRECT_MERGE_TRANSIENT_BACKOFF_MS !== "" &&
+    Number.isFinite(parsedTransientMs) &&
+    parsedTransientMs >= 0
+      ? parsedTransientMs
+      : DEFAULT_TRANSIENT_BACKOFF_MS;
 
   const readPull = async () => {
-    const { repository } = await github.graphql(
-      `query($owner: String!, $repo: String!, $number: Int!) {
-        repository(owner: $owner, name: $repo) {
-          pullRequest(number: $number) {
-            state
-            mergeStateStatus
-            headRefOid
-            autoMergeRequest { enabledAt }
-          }
-        }
-      }`,
-      { owner, repo, number: pullNumber },
+    const { repository } = await withTransientRetry(
+      () =>
+        github.graphql(
+          `query($owner: String!, $repo: String!, $number: Int!) {
+            repository(owner: $owner, name: $repo) {
+              pullRequest(number: $number) {
+                state
+                mergeStateStatus
+                headRefOid
+                baseRefName
+                autoMergeRequest { enabledAt }
+              }
+            }
+          }`,
+          { owner, repo, number: pullNumber },
+        ),
+      sleep,
+      transientBackoffMs,
     );
     return repository?.pullRequest;
   };
@@ -86,6 +162,10 @@ async function mergeSyncPrOnBypass({
     );
     return;
   }
+  if (initial?.state === "MERGED") {
+    core.setOutput("merged", "true");
+    return;
+  }
   if (!initial?.headRefOid) {
     core.info(
       `Direct squash merge skipped for ${owner}/${repo}#${pullNumber}: pull request or head oid unavailable.`,
@@ -93,8 +173,29 @@ async function mergeSyncPrOnBypass({
     return;
   }
 
+  const baseBranch = initial.baseRefName || "main";
+  const needsBypass = await hasActiveCodeOwnerReviewRule({
+    github,
+    core,
+    owner,
+    repo,
+    branch: baseBranch,
+    sleep,
+    transientBackoffMs,
+  });
+  if (!needsBypass) {
+    core.info(
+      `No active require_code_owner_review rule on ${owner}/${repo}:${baseBranch}; leaving async auto-merge to merge #${pullNumber}.`,
+    );
+    return;
+  }
+
   const expectedHeadOid = initial.headRefOid;
   const safePollMs = Math.max(0, pollSeconds) * 1000;
+  const safeMaxPollMs = Math.max(
+    safePollMs,
+    Math.max(0, maxPollSeconds) * 1000,
+  );
   const deadline = Date.now() + Math.max(0, waitSeconds) * 1000;
   let current = initial;
   let consecutive405 = 0;
@@ -147,8 +248,9 @@ async function mergeSyncPrOnBypass({
       );
       return;
     }
-    const backoffMs =
+    const rawBackoffMs =
       consecutive405 > 0 ? safePollMs * 2 ** (consecutive405 - 1) : safePollMs;
+    const backoffMs = Math.min(safeMaxPollMs, rawBackoffMs);
     await sleep(Math.min(backoffMs, remainingMs));
     try {
       current = await readPull();

@@ -20,13 +20,19 @@ escape() {
 }
 
 fail() {
-  {
-    echo "::error::Standards-sync PR does not match standards main, resolved to ${STANDARDS_SHA:-unknown}."
-    for line in "$@"; do
-      echo "::error::  - $(escape "$line")"
-    done
-    echo "::error::Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR."
-  } >&2
+  local -a lines=(
+    "Standards-sync PR does not match standards main, resolved to ${STANDARDS_SHA:-unknown}."
+  )
+  local line message="" escaped
+  for line in "$@"; do
+    lines+=("  - $line")
+  done
+  lines+=("Re-run the standards sync to regenerate this PR; do not hand-edit a sync PR.")
+  for line in "${lines[@]}"; do
+    escaped="$(escape "$line")"
+    message+="${message:+%0A}${escaped}"
+  done
+  printf '::error::%s\n' "$message" >&2
   exit 1
 }
 

@@ -685,3 +685,54 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("execute-mutation-partition surfaces redacted stdout and stderr when setupCommand fails", async () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-setup-err-"));
+  const emptyGitConfig = path.join(tmpDir, "empty-gitconfig");
+  writeFileSync(emptyGitConfig, "");
+  try {
+    writeFileSync(path.join(tmpDir, "README.md"), "hello\n");
+    runGit(tmpDir, emptyGitConfig, ["init", "-q"]);
+    runGit(tmpDir, emptyGitConfig, ["add", "."]);
+    runGit(tmpDir, emptyGitConfig, ["commit", "-q", "-m", "base"]);
+
+    const syntheticPat = ["ghp", "1234567890abcdef1234567890abcdef1234"].join(
+      "_",
+    );
+    const specPath = path.join(tmpDir, "partition-00.v1.json");
+    writeFileSync(
+      specPath,
+      JSON.stringify({
+        generationDigest: "a".repeat(64),
+        partitionIndex: 0,
+        partitionId: "p00",
+        setupCommand: `echo "setup-stdout-context" && echo "setup-stderr-boom token=${syntheticPat}" >&2 && exit 42`,
+        coveringTestCommand: "true",
+        timeoutMs: 10_000,
+        mutants: [],
+      }),
+    );
+
+    await assert.rejects(
+      () =>
+        executeCommandAsync({
+          command: "execute-mutation-partition",
+          workspaceDir: tmpDir,
+          payload: {
+            partitionSpecFile: specPath,
+            receiptOutputFile: path.join(tmpDir, "receipt-00.v1.json"),
+          },
+        }),
+      (error: unknown) => {
+        assert.ok(error instanceof Error);
+        assert.match(error.message, /setupCommand failed with status 42/u);
+        assert.match(error.message, /setup-stderr-boom/u);
+        assert.match(error.message, /setup-stdout-context/u);
+        assert.equal(error.message.includes(syntheticPat), false);
+        return true;
+      },
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -318,7 +318,10 @@ class LaneGateTest(unittest.TestCase):
             ) -> str:
                 if "--paginate" not in args:
                     return ""
-                self.assertIn('select(.user.login == "github-actions[bot]")', args[-1])
+                self.assertIn('.user.login == "github-actions[bot]"', args[-1])
+                self.assertIn(
+                    '.user.login == "melodic-automation-lanes[bot]"', args[-1]
+                )
                 return _comments
 
             with (

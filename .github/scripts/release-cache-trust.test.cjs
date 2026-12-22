@@ -274,3 +274,31 @@ test("release cache save never runs for a pull request or another ref, while rea
     }
   }
 });
+
+test("check-cached-asset.sh honors SAVE_CACHE=false to disable saves while preserving restore", () => {
+  const outFile = path.join(checkCacheFixtureDir, "out-save-cache-false");
+  fs.writeFileSync(outFile, "");
+  execFileSync("bash", [CHECK_CACHED_ASSET_SH], {
+    env: {
+      PATH: process.env.PATH,
+      BIN: "demo",
+      SHA256: ASSET_SHA,
+      CACHE_DIR: MISS_CACHE_DIR,
+      RUNNER_TEMP: checkCacheFixtureDir,
+      GITHUB_OUTPUT: outFile,
+      EVENT_NAME: "schedule",
+      GITHUB_REF: "refs/heads/main",
+      DEFAULT_BRANCH: "main",
+      SAVE_CACHE: "false",
+    },
+  });
+  const parsed = Object.fromEntries(
+    fs
+      .readFileSync(outFile, "utf8")
+      .trim()
+      .split(/\r?\n/u)
+      .map((line) => line.split("=")),
+  );
+  assert.equal(parsed["should-restore"], "true");
+  assert.equal(parsed["should-save"], "false");
+});

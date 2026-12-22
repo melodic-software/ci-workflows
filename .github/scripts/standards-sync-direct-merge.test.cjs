@@ -13,7 +13,7 @@ const workflowPath = path.join(
 );
 const workflowLines = fs.readFileSync(workflowPath, "utf8").split(/\r?\n/u);
 const stepIndex = workflowLines.findIndex((line) =>
-  line.includes("- name: Merge blocked trust-root sync PR via ruleset bypass"),
+  line.includes("- name: Merge blocked sync PR via ruleset bypass"),
 );
 const scriptPath = path.join(
   __dirname,
@@ -33,16 +33,27 @@ async function runDirectMerge({
   repo = "azure-iac",
   prNumber = 325,
   states = [{ state: "OPEN", mergeStateStatus: "BLOCKED", headRefOid: HEAD }],
+  branchRules = [
+    { type: "pull_request", parameters: { require_code_owner_review: true } },
+  ],
   waitSeconds = 5,
   pollSeconds = 0,
+  maxPollSeconds,
+  max405Attempts,
   mergeResults = [],
 } = {}) {
   let reads = 0;
   let attempts = 0;
   const mergeCalls = [];
+  const sleepCalls = [];
   const infos = [];
   const outputs = {};
   const github = {
+    request: async (route) => {
+      assert.equal(route, "GET /repos/{owner}/{repo}/rules/branches/{branch}");
+      if (branchRules instanceof Error) throw branchRules;
+      return { data: branchRules };
+    },
     graphql: async () => {
       const snap = states[Math.min(reads, states.length - 1)];
       reads += 1;
@@ -53,6 +64,7 @@ async function runDirectMerge({
             state: snap.state ?? "OPEN",
             mergeStateStatus: snap.mergeStateStatus ?? "UNKNOWN",
             headRefOid: snap.headRefOid ?? HEAD,
+            baseRefName: snap.baseRefName ?? "main",
             autoMergeRequest:
               snap.autoMergeRequest === undefined
                 ? { enabledAt: "2026-12-17T00:00:00Z" }
@@ -86,26 +98,55 @@ async function runDirectMerge({
   await mergeSyncPrOnBypass({
     github,
     core,
-    sleep: async () => {},
+    sleep: async (ms) => {
+      sleepCalls.push(ms);
+    },
     env: {
       OWNER: owner,
       REPO: repo,
       PR_NUMBER: String(prNumber),
       DIRECT_MERGE_WAIT_SECONDS: String(waitSeconds),
       DIRECT_MERGE_POLL_SECONDS: String(pollSeconds),
+      ...(maxPollSeconds !== undefined
+        ? { DIRECT_MERGE_MAX_POLL_SECONDS: String(maxPollSeconds) }
+        : {}),
+      ...(max405Attempts !== undefined
+        ? { DIRECT_MERGE_MAX_405_ATTEMPTS: String(max405Attempts) }
+        : {}),
     },
   });
-  return { mergeCalls, infos, outputs };
+  return { mergeCalls, sleepCalls, infos, outputs };
 }
 
-test("sync-standards.yml runs direct merge only for azure-iac after arming succeeds", () => {
+test("sync-standards.yml runs direct merge for any armed target so every CODEOWNERS-protected repo can bypass", () => {
   assert.notEqual(stepIndex, -1);
   const block = workflowLines.slice(stepIndex, stepIndex + 10).join("\n");
-  assert.match(
-    block,
-    /if: steps\.arm\.outputs\.armed == 'true' && matrix\.repo == 'melodic-software\/azure-iac'/u,
-  );
+  assert.match(block, /if: steps\.arm\.outputs\.armed == 'true'$/mu);
   assert.match(block, /uses: \$\/\.github\/actions\/merge-sync-pr-on-bypass/u);
+});
+
+test("skips polling immediately when the target default branch has no active require_code_owner_review rule", async () => {
+  const { mergeCalls, sleepCalls, outputs, infos } = await runDirectMerge({
+    repo: "standards-consumer",
+    branchRules: [
+      {
+        type: "pull_request",
+        parameters: { require_code_owner_review: false },
+      },
+    ],
+  });
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 0);
+  assert.deepEqual(sleepCalls, []);
+  assert.ok(
+    infos.some((m) => m.includes("No active require_code_owner_review")),
+  );
+});
+
+test("default wait window covers up to 8 minutes with capped backoff for CODEOWNERS-protected targets", () => {
+  assert.match(scriptSource, /DEFAULT_WAIT_SECONDS = 480;/u);
+  assert.match(scriptSource, /DEFAULT_MAX_405_ATTEMPTS = 12;/u);
+  assert.match(scriptSource, /DEFAULT_MAX_POLL_SECONDS = 60;/u);
 });
 
 test("readPull queries only pull-request fields and never statusCheckRollup (which requires checks:read)", () => {
@@ -192,6 +233,7 @@ test("stops polling after consecutive HTTP 405 responses reach the cap", async (
   });
   const { mergeCalls, outputs, infos } = await runDirectMerge({
     waitSeconds: 360,
+    max405Attempts: 3,
     states: Array.from({ length: 10 }, () => ({ mergeStateStatus: "BLOCKED" })),
     mergeResults: Array.from({ length: 10 }, () => notReady),
   });

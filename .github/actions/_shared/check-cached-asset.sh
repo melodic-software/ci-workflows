@@ -52,7 +52,7 @@ if [[ "$hit" != "true" ]]; then
       ;;
   esac
 
-  if [[ "$is_pr_event" != "true" ]] &&
+  if [[ "${SAVE_CACHE:-true}" != "false" && "$is_pr_event" != "true" ]] &&
     [[ "$event_name" == "schedule" || "$is_default_branch" == "true" ]]; then
     should_save="true"
   fi

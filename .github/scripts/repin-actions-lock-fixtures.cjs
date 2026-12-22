@@ -55,8 +55,15 @@ function renderLock({ workflows, dependencies }) {
 
 function simulateGhActionsLock() {
   const fs = require("node:fs");
-  const { renderLock, upstream, failVerifyCall, driftOn, rewritten, log } =
-    JSON.parse(process.env.SIMULATION);
+  const {
+    renderLock,
+    upstream,
+    failVerifyCall,
+    driftOn,
+    rewritten,
+    incomplete = [],
+    log,
+  } = JSON.parse(process.env.SIMULATION);
   const render = new Function(`return (${renderLock})`)();
   const { parseWorkflow } = require(process.env.SIMULATION_PARSER);
   const args = process.argv.slice(2);
@@ -88,13 +95,28 @@ function simulateGhActionsLock() {
   for (const key of reached) {
     for (const use of dependencies[key]?.uses ?? []) reached.add(use);
   }
-  const findings = Object.entries(rewritten)
-    .filter(([key]) => reached.has(key) && dependencies[key])
-    .map(([dependency, category]) => ({
-      category,
-      severity: "error",
-      dependency,
-    }));
+  const findings = [
+    ...Object.entries(rewritten)
+      .filter(([key]) => reached.has(key) && dependencies[key])
+      .map(([dependency, category]) => ({
+        category,
+        severity: "error",
+        dependency,
+      })),
+    ...incomplete
+      .filter(
+        ({ dependency, required_by: requiredBy }) =>
+          reached.has(requiredBy) &&
+          dependencies[requiredBy] &&
+          !dependencies[dependency],
+      )
+      .map(({ dependency, required_by: requiredBy }) => ({
+        category: "incomplete-lockfile",
+        severity: "error",
+        dependency,
+        required_by: requiredBy,
+      })),
+  ];
   const report = (found) => {
     if (args.some((arg) => arg.startsWith("--json"))) {
       fs.writeSync(1, JSON.stringify({ findings: found }));
@@ -334,6 +356,7 @@ function advance(
     steps = [],
     policy,
     rewritten = {},
+    incomplete = [],
     releases = {},
     repositories = {},
     runs = {},
@@ -434,6 +457,7 @@ function advance(
         failVerifyCall,
         driftOn,
         rewritten,
+        incomplete,
         log,
       }),
       SIMULATION_PARSER: path.join(__dirname, "workflow-yaml.cjs"),

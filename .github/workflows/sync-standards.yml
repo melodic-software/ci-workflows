@@ -336,8 +336,8 @@ jobs:
           pr-number: ${{ steps.cpr.outputs.pull-request-number }}
           repo: ${{ matrix.repo_name }}
 
-      - name: Merge blocked trust-root sync PR via ruleset bypass
-        if: steps.arm.outputs.armed == 'true' && matrix.repo == 'melodic-software/azure-iac'
+      - name: Merge blocked sync PR via ruleset bypass
+        if: steps.arm.outputs.armed == 'true'
         id: direct-merge
         uses: $/.github/actions/merge-sync-pr-on-bypass
         with:

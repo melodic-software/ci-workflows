@@ -25,12 +25,19 @@ inputs:
       Path-exclude regexes, space-separated (e.g. intentionally-bad fixtures).
       Build/dependency dirs are excluded by the ruleset itself.
     default: ''
+  save-cache:
+    description: >-
+      When `'false'`, pass `save-cache: 'false'` to `install-lychee` so jobs
+      running under `cache-mode: read` never attempt cache writes.
+    default: 'true'
 
 runs:
   using: composite
   steps:
     - name: Install lychee
       uses: $/.github/actions/install-lychee
+      with:
+        save-cache: ${{ inputs.save-cache }}
 
     - name: Check links (offline)
       shell: bash

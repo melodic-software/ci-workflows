@@ -29,6 +29,7 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
         "security_findings": 0,
         "security_prov": "none",
         "prefix": "",
+        "extra_body": "",
         **(fields or {}),
     }
     body = (
@@ -39,6 +40,7 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
         f"security_findings={opts['security_findings']} "
         f"security_provenance={opts['security_prov']} -->\n"
         f"### Review Pull Request: ✅ `{opts['outcome']}` (`{sha[:7]}`)\n"
+        f"{opts['extra_body']}"
     )
     return json.dumps(body) + "\n"
 
@@ -64,8 +66,32 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
                 ),
                 None,
             ),
-            "code finding present": (
-                build_pipeline_verdict(sha, {"code_findings": 1}),
+            "non-blocking code warning finding on pass": (
+                build_pipeline_verdict(
+                    sha,
+                    {
+                        "code_findings": 1,
+                        "extra_body": "- [warning] tools.yaml:12 advisory note\n",
+                    },
+                ),
+                None,
+            ),
+            "blocking error finding in body": (
+                build_pipeline_verdict(
+                    sha,
+                    {
+                        "code_findings": 1,
+                        "extra_body": "- [error] tools.yaml:12 blocking issue\n",
+                    },
+                ),
+                "claude-review and claude-security-review",
+            ),
+            "unknown code findings count": (
+                build_pipeline_verdict(sha, {"code_findings": "unknown"}),
+                "claude-review",
+            ),
+            "code review failed": (
+                build_pipeline_verdict(sha, {"code": "fail"}),
                 "claude-review",
             ),
             "security skipped": (

@@ -63,9 +63,10 @@ stage() {
     die 1 "could not set aside an official action"
 }
 
-find_off_tag() {
-  [[ -n "$policy" ]] || return 1
-  node "$script_dir/rewritten-tags.cjs" find "$lockfile" "$policy" "$scratch/findings" 2>&3
+classify_committed() {
+  node "$script_dir/rewritten-tags.cjs" classify \
+    "$lockfile" "$scratch/findings" "$repository" "$policy" \
+    "$scratch/aside" "$scratch/drifted" 2>&3
 }
 
 verify_committed() {
@@ -75,13 +76,25 @@ verify_committed() {
     return 0
   fi
   cat -- "$scratch/findings" >&3
-  find_off_tag >"$scratch/aside" ||
+  classify_committed ||
     die 1 "the committed lock does not verify; left unchanged"
   stage "$root/$lockfile"
+  if [[ -s "$scratch/drifted" ]]; then
+    hide_uses "$(head -n 1 -- "$scratch/drifted")" ||
+      die 1 "could not set aside a drifted lock entry"
+  fi
   "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "could not set aside an official action"
   "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
     die 1 "the committed lock does not verify; left unchanged"
+  if [[ -s "$scratch/drifted" ]]; then
+    keep_lock_as without_drifted
+    stage "$scratch/without_drifted"
+    "$lock_bin" --no-narrow --no-interactive -- "${workflows[@]}" >&3 2>&1 ||
+      die 1 "could not re-lock a drifted lock entry; left unchanged"
+    "$lock_bin" --verify -- "${workflows[@]}" >&3 2>&1 ||
+      die 1 "the recovered lock does not verify; left unchanged"
+  fi
   keep_lock_as base
 }
 
@@ -302,6 +315,7 @@ run_advance() {
   fi
   keep_lock_as committed
   : >"$scratch/aside"
+  : >"$scratch/drifted"
   : >"$scratch/waiting"
   : >"$scratch/moved"
   : >"$scratch/reported"

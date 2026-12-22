@@ -317,6 +317,18 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("publish")
     p.add_argument("--out", required=True)
     p.add_argument("--app-slug", required=True)
+    p.add_argument(
+        "--max-prs-per-run",
+        type=int,
+        default=0,
+        help="cap PRs opened or updated per run (0 = unlimited)",
+    )
+    p.add_argument(
+        "--pr-delay-seconds",
+        type=float,
+        default=0.0,
+        help="seconds to wait between PR open/update calls (0 = no delay)",
+    )
     p.set_defaults(func=cmd_publish)
     p = sub.add_parser("summary")
     p.add_argument("--out", required=True)

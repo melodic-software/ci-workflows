@@ -136,7 +136,7 @@ const ALLOWED_ACTIONS = {
   "actions/cache/restore": () => true,
   "actions/cache/save": (_step, callers) =>
     callers.join(" > ") ===
-      "job > $/.github/actions/lychee-offline > $/.github/actions/install-lychee" ||
+      "job > $/.github/actions/lychee-offline[save-cache=false] > $/.github/actions/install-lychee" ||
     callers.join(" > ") ===
       "job > $/.github/actions/setup-check-tool-cache[mode=restore]",
   "astral-sh/setup-uv": (step) =>
@@ -145,27 +145,36 @@ const ALLOWED_ACTIONS = {
     String(step.with?.cache ?? "false") === "false",
 };
 
+function formatActionTag(step) {
+  if (step.uses === "$/.github/actions/setup-check-tool-cache") {
+    return `${step.uses}[mode=${step.with?.mode ?? "restore"}]`;
+  }
+  if (step.uses === "$/.github/actions/lychee-offline") {
+    return `${step.uses}[save-cache=${String(step.with?.["save-cache"] ?? "true")}]`;
+  }
+  return step.uses;
+}
+
+function inspectStepAction(step, callers) {
+  if (step.uses === undefined) return [];
+  if (step.uses.startsWith("$/.github/actions/")) {
+    const action = parseWorkflow(readRepo(`${step.uses.slice(2)}/action.yml`));
+    return action.runs.using === "composite"
+      ? disallowedActions(action.runs.steps, [
+          ...callers,
+          formatActionTag(step),
+        ])
+      : [`${step.uses}: ${action.runs.using} action`];
+  }
+  const name = step.uses.split("@")[0];
+  return Object.hasOwn(ALLOWED_ACTIONS, name) &&
+    ALLOWED_ACTIONS[name](step, callers)
+    ? []
+    : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
+}
+
 function disallowedActions(steps, callers = ["job"]) {
-  return flatten(steps).flatMap((step) => {
-    if (step.uses === undefined) return [];
-    if (step.uses.startsWith("$/.github/actions/")) {
-      const action = parseWorkflow(
-        readRepo(`${step.uses.slice(2)}/action.yml`),
-      );
-      const callerTag =
-        step.uses === "$/.github/actions/setup-check-tool-cache"
-          ? `${step.uses}[mode=${step.with?.mode ?? "restore"}]`
-          : step.uses;
-      return action.runs.using === "composite"
-        ? disallowedActions(action.runs.steps, [...callers, callerTag])
-        : [`${step.uses}: ${action.runs.using} action`];
-    }
-    const name = step.uses.split("@")[0];
-    return Object.hasOwn(ALLOWED_ACTIONS, name) &&
-      ALLOWED_ACTIONS[name](step, callers)
-      ? []
-      : [`${callers.at(-1)}: ${step.name ?? step.uses}`];
-  });
+  return flatten(steps).flatMap((step) => inspectStepAction(step, callers));
 }
 
 test("the repository-code job enforces read-only cache mode and restores shared tools before repository code runs", () => {
@@ -175,12 +184,14 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   assert.deepEqual(disallowedActions(steps), []);
   const parallelIndex = steps.findIndex((step) => step.parallel);
   assert.ok(parallelIndex >= 0, "read-only repo-code checks run in parallel");
+  const lycheeSteps = flatten(steps).filter(
+    (step) => step.uses === "$/.github/actions/lychee-offline",
+  );
+  assert.equal(lycheeSteps.length, 1, "lychee runs once");
   assert.equal(
-    flatten(steps).filter(
-      (step) => step.uses === "$/.github/actions/lychee-offline",
-    ).length,
-    1,
-    "lychee runs once",
+    String(lycheeSteps[0].with?.["save-cache"]),
+    "false",
+    "lychee-offline in run-repo-code-checks disables cache writes under cache-mode: read",
   );
   const toolCacheSteps = flatten(steps).filter(
     (step) => step.uses === "$/.github/actions/setup-check-tool-cache",
@@ -239,8 +250,23 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   for (const entry of flagged) {
     assert.match(entry, /^\$\/\.github\/actions\/actionlint: /u);
   }
+  const saveLychee = disallowedActions([
+    {
+      uses: "$/.github/actions/lychee-offline",
+      with: { "save-cache": "true" },
+    },
+  ]);
+  assert.ok(
+    saveLychee.length > 0,
+    "lychee-offline with save-cache: true is disallowed in run-repo-code-checks",
+  );
   const nested = disallowedActions(
-    [{ uses: "$/.github/actions/lychee-offline" }],
+    [
+      {
+        uses: "$/.github/actions/lychee-offline",
+        with: { "save-cache": "false" },
+      },
+    ],
     ["job", "$/.github/actions/markdownlint"],
   );
   assert.ok(nested.length > 0, "lychee's save is allowed only from the job");
@@ -250,7 +276,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
   assert.equal(
     ALLOWED_ACTIONS["actions/cache/save"]({}, [
       "job",
-      "$/.github/actions/lychee-offline",
+      "$/.github/actions/lychee-offline[save-cache=false]",
       "$/.github/actions/markdownlint",
     ]),
     false,

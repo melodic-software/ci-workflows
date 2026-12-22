@@ -89,6 +89,7 @@ export interface UpsertIssueCommentParams {
   readonly body: string;
   readonly existingCommentId?: number | null;
   readonly tolerateNotFound?: boolean;
+  readonly tolerateForbidden?: boolean;
 }
 
 export interface UpsertStickyCommentParams {
@@ -101,6 +102,7 @@ export interface UpsertStickyCommentParams {
   readonly requireBotType?: boolean;
   readonly extraBaseLogins?: readonly string[];
   readonly tolerateNotFound?: boolean;
+  readonly tolerateForbidden?: boolean;
   readonly maxPages?: number;
 }
 
@@ -122,13 +124,13 @@ export interface EnsureOpenPullRequestParams {
 const DEFAULT_MAX_COMMENT_PAGES = 10;
 const COMMENTS_PER_PAGE = 100;
 
-function isHttp404(error: unknown): boolean {
+function isHttpStatus(error: unknown, code: number): boolean {
   if (!error || typeof error !== "object") return false;
   const candidate = error as {
     readonly status?: number;
     readonly response?: { readonly status?: number };
   };
-  return candidate.status === 404 || candidate.response?.status === 404;
+  return candidate.status === code || candidate.response?.status === code;
 }
 
 export async function listIssueComments(
@@ -187,6 +189,7 @@ export async function upsertIssueComment(
 ): Promise<UpsertCommentResult> {
   const { github, repo, issueNumber, body, existingCommentId } = params;
   const tolerateNotFound = params.tolerateNotFound ?? false;
+  const tolerateForbidden = params.tolerateForbidden ?? true;
   if (
     typeof existingCommentId === "number" &&
     Number.isInteger(existingCommentId) &&
@@ -200,7 +203,10 @@ export async function upsertIssueComment(
       });
       return { id: existingCommentId, action: "updated" };
     } catch (error) {
-      if (!tolerateNotFound || !isHttp404(error)) throw error;
+      const canFallback =
+        (tolerateNotFound && isHttpStatus(error, 404)) ||
+        (tolerateForbidden && isHttpStatus(error, 403));
+      if (!canFallback) throw error;
     }
   }
   const created = await github.rest.issues.createComment({
@@ -246,6 +252,9 @@ export async function upsertStickyComment(
     existingCommentId: existingId,
     ...(params.tolerateNotFound !== undefined
       ? { tolerateNotFound: params.tolerateNotFound }
+      : {}),
+    ...(params.tolerateForbidden !== undefined
+      ? { tolerateForbidden: params.tolerateForbidden }
       : {}),
   });
 }

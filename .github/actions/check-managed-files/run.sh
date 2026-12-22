@@ -65,14 +65,26 @@ if ((${#hits[@]} == 0)); then
   exit 0
 fi
 
-{
-  echo "::error::$subject edits sync-manifest-managed files. Change them in"
-  echo "::error::melodic-software/standards and let standards-sync land the"
-  echo "::error::update. Standards-sync PRs are opened by the sync workflow and"
-  echo "::error::verified automatically; no label or exemption applies."
-  printf '::error::Managed paths touched:\n'
-  for path in "${hits[@]}"; do
-    printf '::error::  - %s\n' "$path"
-  done
-} >&2
+escape_annotation() {
+  local value="${1//'%'/%25}"
+  value="${value//$'\r'/%0D}"
+  printf '%s' "${value//$'\n'/%0A}"
+}
+
+lines=(
+  "$subject edits sync-manifest-managed files. Change them in"
+  "melodic-software/standards and let standards-sync land the"
+  "update. Standards-sync PRs are opened by the sync workflow and"
+  "verified automatically; no label or exemption applies."
+  "Managed paths touched:"
+)
+for path in "${hits[@]}"; do
+  lines+=("  - $path")
+done
+message=""
+for line in "${lines[@]}"; do
+  escaped="$(escape_annotation "$line")"
+  message+="${message:+%0A}${escaped}"
+done
+printf '::error::%s\n' "$message" >&2
 exit 1

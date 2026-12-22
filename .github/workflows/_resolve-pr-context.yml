@@ -183,6 +183,7 @@ on:
 
 permissions:
   contents: read
+  issues: read
   pull-requests: read
 
 jobs:
@@ -193,6 +194,7 @@ jobs:
     cache-mode: none
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     outputs:
       run-code-review: ${{ steps.plan.outputs.run-code-review }}
@@ -462,7 +464,6 @@ jobs:
           context-artifact: ${{ steps.fetch.outputs.context-artifact }}
           partitions-artifact: ${{ steps.fetch.outputs.partitions-artifact }}
           partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
-
       - name: Plan enabled review stages
         id: plan
         uses: $/.github/actions/run-automation-script
@@ -487,7 +488,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-plan-stages
-
       - name: Plan review stage execution DAG
         id: dag
         uses: $/.github/actions/run-automation-core
