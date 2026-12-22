@@ -1,18 +1,6 @@
-# Every path in this repository -- reusable workflows, composite actions,
-# scripts, tests, and packages/automation-core -- executes across governed
-# repositories in CI. Covering the whole repository ensures no trust-bearing
-# workflow, action, or runtime change bypasses code-owner review.
-#
-# This file names the owner. Requiring code-owner review is enforced by the
-# fleet-code-owner-review ruleset in github-iac. The last matching entry wins;
-# an entry with no owner unowns the path.
+# Informational ownership map. Code-owner review enforcement is off by owner
+# decision (github-iac ADR 0007), so entries here document the trust-root
+# boundary and request review without blocking merges. Non-default branch writes
+# are restricted by this repository's BranchWritePolicy ruleset instead.
 
 * @kyle-sexton
-
-# Policy-approved Dependabot package and SDK bumps stay unattended; workflows,
-# composite actions, scripts, osv-scanner-pin.json, and all source files remain
-# owned above.
-/global.json
-/package.json
-/package-lock.json
-/packages/automation-core/package.json
