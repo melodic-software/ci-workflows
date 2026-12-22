@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
 const FORBIDDEN_OVERLAY_KEYS = new Set(["disable", "config"]);
+const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
 
 function stripComment(line) {
   let inSingle = false;
@@ -127,6 +128,11 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
             `overlay.rules.github-app.ignore entry "${entry}" must be line-pinned (<workflow>.yml:<line>).`,
           );
         }
+        if (!WORKFLOW_LOCATION.test(entry)) {
+          throw new Error(
+            `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
+          );
+        }
         const list = ignoresByRule.get(currentRule) ?? [];
         list.push(entry);
         ignoresByRule.set(currentRule, list);
@@ -234,11 +240,34 @@ function readBlockSequence(lines, from, minIndent) {
   return items;
 }
 
+function baseLayoutError(baseName, index, rule) {
+  return new Error(
+    `${baseName}:${index + 1}: base rule "${rule}" must use block style so overlay ignores can be joined to it. Fix: in the base config, indent "${rule}:" by 2 spaces under "rules:" and "ignore:" by 4, each on its own line, then one "- <workflow>.yml" per line. Dropping the base ignores or disabling the rule is not a fix.`,
+  );
+}
+
+function indentOf(line) {
+  return line.length - line.trimStart().length;
+}
+
+function hasContent(line) {
+  return stripComment(line).trim().length > 0;
+}
+
 function locateBaseIgnores(lines, rule, baseName) {
   const itemIndent = " ".repeat(6);
   const rulesKey = findKey(lines, "rules", 0, 0);
-  const ruleKey = findKey(lines, rule, 2, (rulesKey?.index ?? -1) + 1);
+  if (rulesKey === null || rulesKey.inlineValue) {
+    throw baseLayoutError(baseName, rulesKey?.index ?? 0, rule);
+  }
+  const ruleKey = findKey(lines, rule, 2, rulesKey.index + 1);
   if (ruleKey === null) {
+    const misplaced = lines.findIndex((line) =>
+      new RegExp(`^\\s*["']?${rule}["']?\\s*:`, "u").test(line),
+    );
+    if (misplaced !== -1) {
+      throw baseLayoutError(baseName, misplaced, rule);
+    }
     return {
       existing: [],
       insertAt: lines.length - 1,
@@ -247,12 +276,16 @@ function locateBaseIgnores(lines, rule, baseName) {
     };
   }
 
+  const firstChild = lines.findIndex(
+    (line, index) => index > ruleKey.index && hasContent(line),
+  );
+  const childIndent = firstChild === -1 ? 0 : indentOf(lines[firstChild]);
+  if (ruleKey.inlineValue || (childIndent > 2 && childIndent !== 4)) {
+    throw baseLayoutError(baseName, ruleKey.index, rule);
+  }
   const ignoreKey = findKey(lines, "ignore", 4, ruleKey.index + 1);
-  const inlineKey = [ruleKey, ignoreKey].find((key) => key?.inlineValue);
-  if (inlineKey) {
-    throw new Error(
-      `${baseName}:${inlineKey.index + 1}: base rule "${rule}" must use block style so overlay ignores can be joined to it. Fix: in the base config, put "${rule}:" and "ignore:" on their own lines, then one "- <workflow>.yml" per line. Dropping the base ignores or disabling the rule is not a fix.`,
-    );
+  if (ignoreKey?.inlineValue) {
+    throw baseLayoutError(baseName, ignoreKey.index, rule);
   }
   if (ignoreKey === null) {
     return {
@@ -276,26 +309,36 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
   const { baseName = "base zizmor config" } = options;
   const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
   const lines = normalizedBase.split("\n");
-  const overlayIgnores = [];
+  const joins = [...resolveEffectiveOverlay(overlayText, options)].map(
+    ([rule, entries]) => ({
+      rule,
+      entries,
+      base: locateBaseIgnores(lines, rule, baseName),
+    }),
+  );
 
-  for (const [rule, entries] of resolveEffectiveOverlay(overlayText, options)) {
-    const base = locateBaseIgnores(lines, rule, baseName);
+  const lastFirst = joins
+    .toReversed()
+    .toSorted((a, b) => b.base.insertAt - a.base.insertAt);
+  for (const { entries, base } of lastFirst) {
     const added = entries.filter((entry) => !base.existing.includes(entry));
-    lines.splice(
-      base.insertAt,
-      0,
-      ...base.header,
-      ...added.map((entry) => `${base.itemIndent}- ${entry}`),
-    );
-    for (const entry of entries) {
-      overlayIgnores.push({
-        rule,
-        entry,
-        inBase: base.existing.includes(entry),
-      });
+    if (added.length > 0) {
+      lines.splice(
+        base.insertAt,
+        0,
+        ...base.header,
+        ...added.map((entry) => `${base.itemIndent}- ${entry}`),
+      );
     }
   }
 
+  const overlayIgnores = joins.flatMap(({ rule, entries, base }) =>
+    entries.map((entry) => ({
+      rule,
+      entry,
+      inBase: base.existing.includes(entry),
+    })),
+  );
   return { config: lines.join("\n"), overlayIgnores };
 }
 

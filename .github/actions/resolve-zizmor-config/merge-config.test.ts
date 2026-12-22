@@ -292,6 +292,93 @@ test("names the base line to rewrite when its ignores are inline, and the rewrit
   );
 });
 
+test("rejects an entry that hides extra YAML behind another line break", () => {
+  for (const lineBreak of ["\r", "\u0085", "\u2028", "\u2029"]) {
+    const smuggled = `evil.yml${lineBreak}  template-injection:${lineBreak}    disable: true`;
+    assert.throws(
+      () =>
+        mergeZizmorConfigs(
+          SHARED_IGNORES_BASE,
+          `rules:\n  dangerous-triggers:\n    ignore:\n      - ${smuggled}\n`,
+        ),
+      /is not a workflow file\. Fix: .+is not a fix\.$/u,
+      JSON.stringify(lineBreak),
+    );
+  }
+  for (const entry of [
+    "'evil.yml",
+    "evil.yml: x",
+    "[evil.yml]",
+    "&a evil.yml",
+  ]) {
+    assert.throws(
+      () =>
+        mergeZizmorConfigs(
+          BASE_CONFIG,
+          `rules:\n  dangerous-triggers:\n    ignore:\n      - ${entry}\n`,
+        ),
+      /is not a workflow file/u,
+      entry,
+    );
+  }
+});
+
+const LATER_IGNORES = `  concurrency-limits:
+    ignore:
+      - on-pull-request-review.yml
+`;
+const TRIGGER_OVERLAY =
+  "rules:\n  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
+
+test("adds an ignore only to its own rule when a later rule also has ignores", () => {
+  for (const eol of ["\n", "\r\n"]) {
+    const base = (rule: string) =>
+      `rules:\n${rule}${LATER_IGNORES}`.replaceAll("\n", eol);
+    const merged = (rule: string) =>
+      mergeZizmorConfigs(base(rule), TRIGGER_OVERLAY).config.replaceAll(
+        "\r\n",
+        "\n",
+      );
+    assert.equal(
+      merged("  dangerous-triggers:\n    ignore:\n      - shared.yml\n"),
+      `rules:\n  dangerous-triggers:\n    ignore:\n      - shared.yml\n      - ok.yml\n${LATER_IGNORES}`,
+    );
+    assert.equal(
+      merged("  dangerous-triggers:\n    disable: false\n"),
+      `rules:\n  dangerous-triggers:\n    ignore:\n      - ok.yml\n    disable: false\n${LATER_IGNORES}`,
+    );
+  }
+});
+
+test("names the original base line when several rules are joined", () => {
+  assert.throws(
+    () =>
+      mergeZizmorConfigs(
+        "rules:\n  dangerous-triggers:\n    ignore:\n      - a.yml\n  github-app:\n    ignore: [r.yml:1]\n",
+        "rules:\n  dangerous-triggers:\n    ignore:\n      - b.yml\n      - c.yml\n  github-app:\n    ignore:\n      - r.yml:2\n",
+        { baseName: "zizmor.yaml" },
+      ),
+    /^Error: zizmor\.yaml:6: /u,
+  );
+});
+
+test("stops when the base layout would lead to a second definition of the rule", () => {
+  const rule = "dangerous-triggers:\n    ignore:\n      - shared.yml\n";
+  for (const base of [
+    `\uFEFFrules:\n  ${rule}`,
+    `rules:\n    ${rule}`,
+    "rules:\n  dangerous-triggers:\n      ignore:\n        - shared.yml\n",
+    "rules: {}\n",
+    "",
+  ]) {
+    assert.throws(
+      () => mergeZizmorConfigs(base, TRIGGER_OVERLAY),
+      /must use block style/u,
+      JSON.stringify(base),
+    );
+  }
+});
+
 test("the command prints where each overlay ignore came from", () => {
   const directory = mkdtempSync(path.join(tmpdir(), "zizmor-merge-"));
   try {

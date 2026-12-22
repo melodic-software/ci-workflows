@@ -284,6 +284,9 @@ jobs:
           - name: Test the check-managed-files action
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: node --test .github/actions/check-managed-files/*.test.cjs
+          - name: Test the resolve-zizmor-config action
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test .github/actions/resolve-zizmor-config/*.test.ts
           - name: Test the setup-pinned-node installer
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: bash .github/actions/setup-pinned-node/install-node.test.sh
