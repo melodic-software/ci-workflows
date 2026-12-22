@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+_action_dir="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_repo_root="$(dirname -- "$(dirname -- "$(dirname -- "$_action_dir")")")"
+_bundled_automation_schema="${_repo_root}/schemas/v1/automation.schema.json"
+_canonical_automation_schema_url="https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json"
+
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
-  _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-  _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
+  _merged_opts="$(node "$_action_dir/../../scripts/merge-action-options.mts" --shell \
     --map 'files=FILES=' \
     --map 'builtin-schema=BUILTIN=' \
     --map 'schemafile=SCHEMAFILE=' \
@@ -30,7 +34,12 @@ if [[ -n "${BUILTIN// /}" && -n "${SCHEMAFILE// /}" ]]; then
   exit 1
 fi
 if [[ -z "${BUILTIN// /}" && -z "${SCHEMAFILE// /}" ]]; then
-  echo '::error::Set one of builtin-schema or schemafile.'
+  SCHEMAFILE="$_bundled_automation_schema"
+elif [[ "$SCHEMAFILE" == "$_canonical_automation_schema_url" ]]; then
+  SCHEMAFILE="$_bundled_automation_schema"
+fi
+if [[ "$SCHEMAFILE" == "$_bundled_automation_schema" && ! -f "$_bundled_automation_schema" ]]; then
+  echo "::error::Bundled automation schema not found at ${_bundled_automation_schema}"
   exit 1
 fi
 

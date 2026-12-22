@@ -5,8 +5,7 @@ set -euo pipefail
 
 treat_skipped_as="${TREAT_SKIPPED_AS:-fail}"
 draft="${DRAFT:-allow}"
-exempt_authors="${EXEMPT_AUTHORS:-}"
-enforce_hold_label="${ENFORCE_HOLD_LABEL:-false}"
+fail_on_draft="${FAIL_ON_DRAFT:-true}"
 resolved_results="${RESULTS:-}"
 event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
 max_options_chars=21000
@@ -20,7 +19,7 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
     echo '::error::report-ci-status: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","draft","exempt-authors","enforce-hold-label","rerun-contract-only-siblings","yield-wait-seconds","step-name","alias-jobs","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::report-ci-status: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
@@ -34,8 +33,7 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
   }
   read_report_option treat-skipped-as treat_skipped_as
   read_report_option draft draft
-  read_report_option exempt-authors exempt_authors
-  read_report_option enforce-hold-label enforce_hold_label
+  read_report_option fail-on-draft fail_on_draft
   read_report_option event-name event_name
 
   if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
@@ -121,17 +119,24 @@ normalize_results_whitespace() {
 
 resolved_results="$(normalize_results_whitespace "$resolved_results")"
 
-for single_line in "$treat_skipped_as" "$draft" "$exempt_authors" "$enforce_hold_label" "$resolved_results"; do
+for single_line in "$treat_skipped_as" "$draft" "$fail_on_draft" "$resolved_results"; do
   if [[ "$single_line" == *$'\n'* || "$single_line" == *$'\r'* ]]; then
     echo '::error::report-ci-status: scalar options must be single-line strings'
     exit 1
   fi
 done
 
+case "$fail_on_draft" in
+  true | false) ;;
+  *)
+    echo "::error::report-ci-status: fail-on-draft must be true or false, got '${fail_on_draft}'"
+    exit 1
+    ;;
+esac
+
 {
   printf 'treat-skipped-as=%s\n' "$treat_skipped_as"
   printf 'draft=%s\n' "$draft"
-  printf 'exempt-authors=%s\n' "$exempt_authors"
-  printf 'enforce-hold-label=%s\n' "$enforce_hold_label"
+  printf 'fail-on-draft=%s\n' "$fail_on_draft"
   printf 'results=%s\n' "$resolved_results"
 } >>"$GITHUB_OUTPUT"

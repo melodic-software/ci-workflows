@@ -1,4 +1,4 @@
-name: Partitioned Agent Stage
+name: _Partitioned Agent Stage
 
 on:
   workflow_call:
@@ -121,7 +121,7 @@ jobs:
       && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
         || needs.run-primary.result != 'success'
         || needs.run-primary.outputs.handoff == 'true') }}
-    runs-on: ${{ inputs.agent-runner }}
+    runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -175,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix || inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}') }}
+      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml

@@ -20,35 +20,21 @@ inputs:
       fails the step. A caller that refuses a draft lists `ready_for_review` in
       its `pull_request` types.
     default: allow
-  step-name:
+  fail-on-draft:
     description: >-
-      Deprecated compatibility input retained while callers migrate off legacy
-      carry-forward metadata.
-    default: ''
-  exempt-authors:
-    description: >-
-      Deprecated compatibility input; issue-linkage exemptions now live in
-      `pr-check-contract.yml`.
-    default: ''
-  token:
-    description: >-
-      Deprecated compatibility input; pure lane aggregation makes no GitHub API
-      calls.
-    default: ''
+      When `'true'`, fail this action after lane aggregation if the draft
+      policy check fails (`draft: refuse` on a draft pull request). Set to
+      `'false'` to inspect `outputs.draft` without failing this step.
+    default: 'true'
   options-json:
     description: >-
       Optional compact JSON object (`<= 21,000` chars) consolidating policy and
-      scope-aware skip inputs (`treat-skipped-as`, `draft`, `needs-status`,
-      `scope-outputs`, `scope-job`, `scope-map`, `event-sanctioned-skips`,
-      `event-name`, and deprecated compatibility keys).
+      scope-aware skip inputs (`treat-skipped-as`, `draft`, `fail-on-draft`,
+      `needs-status`, `scope-outputs`, `scope-job`, `scope-map`,
+      `event-sanctioned-skips`, `event-name`).
     default: '{}'
 
 outputs:
-  contract:
-    description: >-
-      Compatibility output retained while callers migrate to standalone
-      `pr-check-contract.yml`; always `success`.
-    value: success
   draft:
     description: >-
       The draft step's outcome: `success` or `failure`.
@@ -65,8 +51,7 @@ runs:
         RESULTS: ${{ inputs.results }}
         EVENT_NAME: ${{ github.event_name }}
         DRAFT: ${{ inputs.draft }}
-        STEP_NAME: ${{ inputs.step-name }}
-        EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}
+        FAIL_ON_DRAFT: ${{ inputs.fail-on-draft }}
       run: bash "$GITHUB_ACTION_PATH/resolve-options.sh"
 
     - name: Apply the draft policy
@@ -85,3 +70,10 @@ runs:
       with:
         results: ${{ steps.resolve.outputs.results }}
         treat-skipped-as: ${{ steps.resolve.outputs.treat-skipped-as }}
+
+    - name: Fail on the draft policy
+      if: ${{ !cancelled() && steps.resolve.outputs.fail-on-draft == 'true' && steps.draft.outcome != 'success' }}
+      shell: bash
+      run: |
+        echo "::error::ci-status: the draft policy failed; see the step above."
+        exit 1

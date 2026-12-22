@@ -1,9 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  isActiveReviewRun,
+  isEventWaitEligible,
+  waitForActiveReviewRun,
+} from "./review-wait.mjs";
 import {
   evaluateExemptBot,
   evaluateVerdictComment,
@@ -19,9 +24,12 @@ export {
   evaluateExemptBot,
   evaluateVerdictComment,
   extractMergeQueuePrs,
+  isActiveReviewRun,
+  isEventWaitEligible,
   parseMergeGroupRef,
   parseOptions,
   parseTelemetryVerdict,
+  waitForActiveReviewRun,
 };
 
 const SHA40_RE = /^[0-9a-f]{40}$/u;
@@ -83,6 +91,73 @@ function createGhClient() {
       } finally {
         rmSync(tmpDir, { recursive: true, force: true });
       }
+    },
+    now() {
+      return Date.now();
+    },
+    logNotice(message) {
+      process.stderr.write(`${message}\n`);
+    },
+    createEventSubscription({ resourceUrl, events }) {
+      const out = execFileSync(
+        "gh",
+        [
+          "event",
+          "subscription",
+          "create",
+          "--resource",
+          resourceUrl,
+          "--event",
+          events.join(","),
+          "--json",
+          "id",
+          "--jq",
+          ".id",
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 4 * 1024 * 1024,
+        },
+      );
+      return out.trim();
+    },
+    listenEvent({ subscriptionId, timeoutSeconds }) {
+      const bounded = Math.max(1, Math.ceil(timeoutSeconds));
+      const res = spawnSync(
+        "gh",
+        [
+          "event",
+          "listen",
+          "--subscription",
+          subscriptionId,
+          "--count",
+          "1",
+          "--timeout",
+          `${bounded}s`,
+        ],
+        {
+          encoding: "utf8",
+          maxBuffer: 4 * 1024 * 1024,
+        },
+      );
+      if (res.error) throw res.error;
+      if (res.status === 0) {
+        return { status: "event", output: (res.stdout ?? "").trim() };
+      }
+      if (res.status === 8) {
+        return { status: "timeout", output: "" };
+      }
+      const detail =
+        (res.stderr ?? "").trim() ||
+        (res.stdout ?? "").trim() ||
+        `exit ${String(res.status)}`;
+      throw new Error(`gh event listen failed (${detail})`);
+    },
+    deleteEventSubscription(subscriptionId) {
+      execFileSync("gh", ["event", "subscription", "delete", subscriptionId], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
     },
     sleep(seconds) {
       if (seconds > 0) {
@@ -576,22 +651,76 @@ function evaluateMatchedRun({
   );
 }
 
-export function verifySinglePr(params) {
-  const { gh, options, eventName, prNumber, headSha, headRepo, prAuthor } =
-    params;
+function settleAndEvaluateRun({
+  gh,
+  options,
+  eventName,
+  latest,
+  prNumber,
+  headSha,
+  exemption,
+}) {
+  const settled = isEventWaitEligible({
+    eventName,
+    exempt: exemption.exempt,
+    waitBudgetSeconds: options.waitBudgetSeconds,
+    run: latest,
+  })
+    ? waitForActiveReviewRun({
+        gh,
+        options,
+        prNumber,
+        initialRun: latest,
+        findLatest: () =>
+          findLatestReviewRun({
+            gh,
+            options,
+            prNumber,
+            headSha,
+            exempt: exemption.exempt,
+          }),
+      })
+    : latest;
+  if (!settled) {
+    throw new Error(
+      `${headSha}: no passing trusted review run found for PR #${prNumber}`,
+    );
+  }
+  return evaluateMatchedRun({
+    gh,
+    options,
+    latest: settled,
+    prNumber,
+    headSha,
+    exemption,
+  });
+}
+
+function assertSinglePrInputs({ prNumber, headRepo, headSha, repository }) {
   if (!isPositiveInt(prNumber)) {
     throw new Error(
       `pull request number '${prNumber}' is not a positive integer`,
     );
   }
-  if (headRepo !== options.repository) {
+  if (headRepo !== repository) {
     throw new Error(
-      `head repository '${headRepo}' does not match '${options.repository}' (fork PR)`,
+      `head repository '${headRepo}' does not match '${repository}' (fork PR)`,
     );
   }
   if (!SHA40_RE.test(headSha)) {
     throw new Error(`head SHA '${headSha}' is not a 40-hex commit SHA`);
   }
+}
+
+export function verifySinglePr(params) {
+  const { gh, options, eventName, prNumber, headSha, headRepo, prAuthor } =
+    params;
+  assertSinglePrInputs({
+    prNumber,
+    headRepo,
+    headSha,
+    repository: options.repository,
+  });
 
   const exemption = resolveExemptStatus({
     gh,
@@ -614,9 +743,10 @@ export function verifySinglePr(params) {
       exempt: exemption.exempt,
     });
     if (latest) {
-      return evaluateMatchedRun({
+      return settleAndEvaluateRun({
         gh,
         options,
+        eventName,
         latest,
         prNumber,
         headSha,

@@ -873,7 +873,7 @@ test("the queue's tier inputs match the reusable's SSOT defaults", () => {
 });
 
 const npmPull = (name, number = 7) => {
-  const title = `build: bump ${name} from 3.1.9 to 3.1.10 in /.github/actions/check-dependabot-policy`;
+  const title = `build: bump ${name} from 3.1.9 to 3.1.10 in /.github/actions/sample-action`;
   const message = `${title}
 
 Bumps [${name}](https://example.com) from 3.1.9 to 3.1.10.
@@ -897,18 +897,24 @@ Signed-off-by: dependabot[bot] <support@github.com>`;
   };
 };
 
-test("the queue holds a transitive package of the policy checker's lockfile for review", async () => {
-  const lockfile = step("Queue in-tier Dependabot pull requests").env
-    .REVIEW_ONLY_LOCKFILE;
+test("the queue holds a transitive package of a configured review-only lockfile for review", async () => {
+  assert.equal(
+    step("Queue in-tier Dependabot pull requests").env.REVIEW_ONLY_LOCKFILE,
+    undefined,
+  );
+  const lockfileText = JSON.stringify({
+    packages: {
+      "": { dependencies: { ajv: "8.20.0" } },
+      "node_modules/ajv": {},
+      "node_modules/fast-uri": {},
+    },
+  });
   const { pull, commits } = npmPull("fast-uri");
   const held = await runWithFakes({
     pulls: [pull],
     commits,
-    reviewOnlyLockfile: lockfile,
-    lockfileText: fs.readFileSync(
-      path.join(__dirname, "..", "..", lockfile),
-      "utf8",
-    ),
+    reviewOnlyLockfile: ".github/actions/sample-action/package-lock.json",
+    lockfileText,
   });
   assert.deepEqual(held.counts, { queued: 0, skipped: 1, failed: 0 });
   assert.match(held.notices[0], /fast-uri is a review-only dependency/u);

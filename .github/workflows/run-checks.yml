@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   run-checks:
-    name: Run Checks
+    name: Core Checks
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     permissions:

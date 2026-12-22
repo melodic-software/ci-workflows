@@ -142,6 +142,7 @@ async function mergeSyncPrOnBypass({
                 headRefOid
                 baseRefName
                 autoMergeRequest { enabledAt }
+                mergeQueueEntry { state }
               }
             }
           }`,
@@ -208,6 +209,12 @@ async function mergeSyncPrOnBypass({
     }
     if (current.state && current.state !== "OPEN") return;
     if (current.headRefOid !== expectedHeadOid) return;
+    if (current.mergeQueueEntry) {
+      core.info(
+        `Pull request entered merge queue; leaving merge queue to complete.`,
+      );
+      return;
+    }
     if (!current.autoMergeRequest) {
       core.info(
         `Auto-merge is no longer enabled on ${owner}/${repo}#${pullNumber}; skipping direct merge.`,

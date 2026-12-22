@@ -59,7 +59,7 @@ concurrency:
 
 jobs:
   analyze-telemetry:
-    name: Analyze Telemetry
+    name: Analyze
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}

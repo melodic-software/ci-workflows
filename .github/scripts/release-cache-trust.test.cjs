@@ -6,7 +6,6 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -16,11 +15,6 @@ const CHECK_CACHED_ASSET_SH = path.join(
   ACTIONS_DIR,
   "_shared",
   "check-cached-asset.sh",
-);
-const TOOLCHAIN_PLAN_MJS = path.join(
-  ACTIONS_DIR,
-  "setup-ci-toolchains",
-  "plan.mjs",
 );
 const CACHE_USES = /^actions\/cache(?:\/(restore|save))?@/u;
 
@@ -91,17 +85,8 @@ function evaluateCheckCachedAsset(event, ref, defaultBranch, localHit) {
   return parsed;
 }
 
-let resolveCacheEventPolicyFn = null;
-async function loadToolchainPolicy() {
-  if (!resolveCacheEventPolicyFn) {
-    const mod = await import(pathToFileURL(TOOLCHAIN_PLAN_MJS).href);
-    resolveCacheEventPolicyFn = mod.resolveCacheEventPolicy;
-  }
-  return resolveCacheEventPolicyFn;
-}
-
 async function runs(
-  { dir, step, kind },
+  { step, kind },
   event,
   ref,
   defaultBranch = "main",
@@ -109,25 +94,7 @@ async function runs(
 ) {
   const localHit = output === "true";
   const resolvedOutputs = new Map();
-  if (dir === "setup-ci-toolchains") {
-    const resolvePolicy = await loadToolchainPolicy();
-    const policy = resolvePolicy({
-      eventName: event,
-      githubRef: ref,
-      defaultBranch,
-    });
-    const enabled = !localHit;
-    for (const cache of ["npm", "pip", "playwright"]) {
-      resolvedOutputs.set(
-        `steps.plan.outputs.should-restore-${cache}-cache`,
-        String(policy.allowRestore && enabled),
-      );
-      resolvedOutputs.set(
-        `steps.plan.outputs.should-save-${cache}-cache`,
-        String(policy.allowSave && enabled),
-      );
-    }
-  } else if (
+  if (
     /steps\.[\w-]+-local\.outputs\.should-(?:restore|save)/u.test(
       String(step.if ?? ""),
     )
@@ -188,12 +155,6 @@ test("the release caches are found", () => {
     "actionlint:restore",
     "actionlint:save",
     "actionlint:save",
-    "setup-ci-toolchains:restore",
-    "setup-ci-toolchains:restore",
-    "setup-ci-toolchains:restore",
-    "setup-ci-toolchains:save",
-    "setup-ci-toolchains:save",
-    "setup-ci-toolchains:save",
     ...[
       "check-yaml-format",
       "editorconfig-checker",

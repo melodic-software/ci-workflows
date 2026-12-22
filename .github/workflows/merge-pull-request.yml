@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   merge-pull-request:
-    name: Merge Pull Request
+    name: Reconcile
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     cache-mode: none

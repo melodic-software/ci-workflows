@@ -62,7 +62,7 @@ concurrency:
 
 jobs:
   admit-work-items:
-    name: Admit Work Items
+    name: Evaluate
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}

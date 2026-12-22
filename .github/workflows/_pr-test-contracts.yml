@@ -1,4 +1,4 @@
-name: PR Test Contracts
+name: _PR Test Contracts
 
 on:
   workflow_call:
@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   test-contracts:
-    name: Test Contracts
+    name: Run
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -118,7 +118,7 @@ jobs:
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 28a12c3d65e8a3b8e05d6ad7430ff64f60f36a9b
+          standards-ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         id: bad-enforcing
@@ -126,7 +126,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 28a12c3d65e8a3b8e05d6ad7430ff64f60f36a9b
+          standards-ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
       - name: Prove the misnamed workflow fixture failed
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         env:
@@ -140,7 +140,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 28a12c3d65e8a3b8e05d6ad7430ff64f60f36a9b
+          ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
       - name: Test the runner against the real analyzer
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         env:
@@ -208,9 +208,7 @@ jobs:
           python-version: '3.14.10'
       - name: Install test dependencies
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-        run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          npm ci --prefix .github/actions/check-dependabot-policy --ignore-scripts --no-audit --no-fund
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install the version-bump engine's pinned yq
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         run: bash .github/actions/bump-versions/install-tools.sh
@@ -316,9 +314,9 @@ jobs:
           - name: Test the version-bump engine
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: python3 -B -m unittest discover -s .github/actions/bump-versions -p 'test_*.py'
-          - name: Test the Dependabot policy check
+          - name: Test the check-jsonschema bundled schema resolution
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: node --test .github/actions/check-dependabot-policy/*.test.mjs
+            run: bash .github/actions/check-jsonschema/run.test.sh
           - name: Test the pull-request contract runner
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: bash .github/actions/pr-require-checks/check-contract/run.test.sh

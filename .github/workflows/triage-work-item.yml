@@ -225,7 +225,7 @@ jobs:
           overwrite: false
 
   triage-work-item:
-    name: Triage Work Item
+    name: Run Triage
     needs: resolve-config
     if: ${{ needs.resolve-config.outputs.enabled == 'true' && needs.resolve-config.outputs.already-triaged != 'true' && needs.resolve-config.outputs.deterministic-feature != 'true' && needs.resolve-config.outputs.scope-excluded != 'true' }}
     permissions:

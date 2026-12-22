@@ -72,34 +72,41 @@ read_output() {
 
 : >"$gh_output"
 env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
-  TREAT_SKIPPED_AS=fail DRAFT=allow EXEMPT_AUTHORS='dependabot[bot]' \
-  ENFORCE_HOLD_LABEL=false RESULTS="success success" OPTIONS_JSON='{}' \
+  TREAT_SKIPPED_AS=fail DRAFT=allow \
+  RESULTS="success success" OPTIONS_JSON='{}' \
   bash "$script_directory/resolve-options.sh"
 got_skipped="$(read_output treat-skipped-as)"
-got_exempt="$(read_output exempt-authors)"
+got_fail_on_draft="$(read_output fail-on-draft)"
 got_results="$(read_output results)"
-if [[ "$got_skipped" != fail || "$got_exempt" != 'dependabot[bot]' || "$got_results" != "success success" ]]; then
-  echo "FAIL legacy resolve-options failed"
+if [[ "$got_skipped" != fail || "$got_fail_on_draft" != true || "$got_results" != "success success" ]]; then
+  echo "FAIL default resolve-options failed"
   failures=$((failures + 1))
 else
-  echo "ok legacy resolve-options preserves legacy inputs"
+  echo "ok default resolve-options preserves defaults including fail-on-draft=true"
 fi
 
 : >"$gh_output"
 env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
-  TREAT_SKIPPED_AS=fail DRAFT=allow EXEMPT_AUTHORS='' \
-  ENFORCE_HOLD_LABEL=false \
-  OPTIONS_JSON='{"treat-skipped-as":"pass","draft":"refuse","exempt-authors":"bot[bot]","enforce-hold-label":true,"rerun-contract-only-siblings":false,"yield-wait-seconds":420,"step-name":"Gate","alias-jobs":"Legacy\nGate"}' \
+  TREAT_SKIPPED_AS=fail DRAFT=allow FAIL_ON_DRAFT=true \
+  OPTIONS_JSON='{"treat-skipped-as":"pass","draft":"refuse","fail-on-draft":false}' \
   bash "$script_directory/resolve-options.sh"
 got_skipped="$(read_output treat-skipped-as)"
 got_draft="$(read_output draft)"
-got_exempt="$(read_output exempt-authors)"
-got_hold="$(read_output enforce-hold-label)"
-if [[ "$got_skipped" != pass || "$got_draft" != refuse || "$got_exempt" != 'bot[bot]' || "$got_hold" != true ]]; then
+got_fail_on_draft="$(read_output fail-on-draft)"
+if [[ "$got_skipped" != pass || "$got_draft" != refuse || "$got_fail_on_draft" != false ]]; then
   echo "FAIL options-json override failed"
   failures=$((failures + 1))
 else
-  echo "ok options-json overrides legacy defaults and accepts deprecated keys"
+  echo "ok options-json overrides defaults including fail-on-draft"
+fi
+
+: >"$gh_output"
+if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" FAIL_ON_DRAFT=maybe RESULTS="success" \
+  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+  echo "FAIL invalid fail-on-draft must fail"
+  failures=$((failures + 1))
+else
+  echo "ok invalid fail-on-draft fails closed"
 fi
 
 : >"$gh_output"
@@ -167,7 +174,7 @@ run_scope_case "event-sanctioned skip fails closed on non-matching event" 1 \
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 : >"$gh_output"
 if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
-  OPTIONS_JSON="{\"step-name\":\"${oversized_pad}\"}" \
+  OPTIONS_JSON="{\"event-name\":\"${oversized_pad}\"}" \
   bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
   echo "FAIL oversized options-json (>21000 chars) must fail closed"
   failures=$((failures + 1))
@@ -179,8 +186,8 @@ run_results_normalization_case() {
   local name="$1" raw_results="$2" expected_results="$3" treat_skipped="${4:-pass}" expected_agg_rc="${5:-0}"
   : >"$gh_output"
   if ! env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
-    TREAT_SKIPPED_AS="$treat_skipped" DRAFT=allow EXEMPT_AUTHORS='' \
-    ENFORCE_HOLD_LABEL=false RESULTS="$raw_results" OPTIONS_JSON='{}' \
+    TREAT_SKIPPED_AS="$treat_skipped" DRAFT=allow FAIL_ON_DRAFT=true \
+    RESULTS="$raw_results" OPTIONS_JSON='{}' \
     bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
     echo "FAIL $name: resolve-options failed unexpectedly"
     failures=$((failures + 1))
@@ -194,8 +201,8 @@ run_results_normalization_case() {
   if [[ "$got_results" != "$expected_results" ]]; then
     echo "FAIL $name: got results='$got_results', expected '$expected_results'"
     failures=$((failures + 1))
-  elif [[ "$output_lines" != 5 ]]; then
-    echo "FAIL $name: expected 5 GITHUB_OUTPUT lines, got $output_lines"
+  elif [[ "$output_lines" != 4 ]]; then
+    echo "FAIL $name: expected 4 GITHUB_OUTPUT lines, got $output_lines"
     failures=$((failures + 1))
   elif [[ "$agg_rc" != "$expected_agg_rc" ]]; then
     echo "FAIL $name: aggregate rc=$agg_rc expected=$expected_agg_rc (results='$got_results')"
@@ -258,11 +265,8 @@ run_multiline_scalar_rejection_case \
   "carriage-return DRAFT fails closed" \
   DRAFT=$'allow\revil=1' RESULTS="success"
 run_multiline_scalar_rejection_case \
-  "multiline EXEMPT_AUTHORS fails closed" \
-  EXEMPT_AUTHORS=$'bot[bot]\nevil=1' RESULTS="success"
-run_multiline_scalar_rejection_case \
-  "multiline ENFORCE_HOLD_LABEL fails closed" \
-  ENFORCE_HOLD_LABEL=$'false\nevil=1' RESULTS="success"
+  "multiline FAIL_ON_DRAFT fails closed" \
+  FAIL_ON_DRAFT=$'true\nevil=1' RESULTS="success"
 run_multiline_scalar_rejection_case \
   "multiline options-json treat-skipped-as fails closed" \
   RESULTS="success" OPTIONS_JSON='{"treat-skipped-as":"pass\nevil=1"}'
@@ -270,11 +274,8 @@ run_multiline_scalar_rejection_case \
   "multiline options-json draft fails closed" \
   RESULTS="success" OPTIONS_JSON='{"draft":"allow\nevil=1"}'
 run_multiline_scalar_rejection_case \
-  "multiline options-json exempt-authors fails closed" \
-  RESULTS="success" OPTIONS_JSON='{"exempt-authors":"bot[bot]\nevil=1"}'
-run_multiline_scalar_rejection_case \
-  "multiline options-json enforce-hold-label fails closed" \
-  RESULTS="success" OPTIONS_JSON='{"enforce-hold-label":"false\nevil=1"}'
+  "multiline options-json fail-on-draft fails closed" \
+  RESULTS="success" OPTIONS_JSON='{"fail-on-draft":"true\nevil=1"}'
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures case(s) failed"

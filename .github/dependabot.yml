@@ -84,23 +84,3 @@ updates:
       dotnet-sdk-major:
         patterns:
           - '*'
-
-  - package-ecosystem: npm
-    directory: /.github/actions/check-dependabot-policy
-    labels: ["dependencies"]
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: build
-    cooldown:
-      default-days: 3
-      semver-major-days: 7
-    groups:
-      check-dependabot-policy:
-        patterns:
-          - '*'
-        update-types: [minor, patch]
-      check-dependabot-policy-major:
-        patterns:
-          - '*'

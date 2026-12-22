@@ -16,9 +16,11 @@ const ALLOWED_OPTION_KEYS = new Set([
   "allow-carried-forward",
   "base-ref",
   "changed-files",
+  "event-listen-slice-seconds",
   "exempt",
   "exempt-bots",
   "exempt-label",
+  "fallback-poll-interval-seconds",
   "github-ref",
   "head-repo",
   "poll-attempts",
@@ -33,6 +35,7 @@ const ALLOWED_OPTION_KEYS = new Set([
   "verdict-bot-login",
   "verdict-check-name",
   "verify-trigger-check-name",
+  "wait-budget-seconds",
 ]);
 
 export function isPlainObject(value) {
@@ -93,20 +96,32 @@ function resolveRepository(parsed, env) {
   return repository;
 }
 
-export function parseOptions(optionsJson, env = process.env) {
-  const parsed = parseRawOptionsObject(optionsJson);
-  const repository = resolveRepository(parsed, env);
-  const exemptBots = parsed["exempt-bots"] ?? [];
-  if (!Array.isArray(exemptBots)) {
-    throw new Error("require-review-verdict: exempt-bots must be an array");
-  }
+function parseWaitOptions(parsed, env) {
   return {
-    repository,
-    githubRef: String(parsed["github-ref"] ?? env.GITHUB_REF ?? ""),
-    headRepo: String(parsed["head-repo"] ?? repository),
-    baseRef: normalizeBranch(parsed["base-ref"] ?? ""),
-    prAuthor: String(parsed["pr-author"] ?? ""),
-    changedFiles: parseNonNegativeInt(parsed["changed-files"], -1),
+    pollAttempts: parseNonNegativeInt(parsed["poll-attempts"], 1),
+    pollIntervalSeconds: parseNonNegativeInt(
+      parsed["poll-interval-seconds"],
+      5,
+    ),
+    waitBudgetSeconds: parseNonNegativeInt(
+      parsed["wait-budget-seconds"] ?? env.REVIEW_WAIT_BUDGET_SECONDS,
+      240,
+    ),
+    fallbackPollIntervalSeconds: parseNonNegativeInt(
+      parsed["fallback-poll-interval-seconds"] ??
+        env.REVIEW_WAIT_FALLBACK_POLL_SECONDS,
+      15,
+    ),
+    eventListenSliceSeconds: parseNonNegativeInt(
+      parsed["event-listen-slice-seconds"] ??
+        env.REVIEW_WAIT_LISTEN_SLICE_SECONDS,
+      60,
+    ),
+  };
+}
+
+function parseReviewWorkflowOptions(parsed) {
+  return {
     reviewWorkflow: String(
       parsed["review-workflow"] ??
         ".github/workflows/on-pull-request-review.yml",
@@ -127,15 +142,29 @@ export function parseOptions(optionsJson, env = process.env) {
     verdictBotLogin: String(parsed["verdict-bot-login"] ?? ""),
     verdictBotId: parseNonNegativeInt(parsed["verdict-bot-id"], 0),
     trustedActorsFile: String(parsed["trusted-actors-file"] ?? ""),
+  };
+}
+
+export function parseOptions(optionsJson, env = process.env) {
+  const parsed = parseRawOptionsObject(optionsJson);
+  const repository = resolveRepository(parsed, env);
+  const exemptBots = parsed["exempt-bots"] ?? [];
+  if (!Array.isArray(exemptBots)) {
+    throw new Error("require-review-verdict: exempt-bots must be an array");
+  }
+  return {
+    repository,
+    githubRef: String(parsed["github-ref"] ?? env.GITHUB_REF ?? ""),
+    headRepo: String(parsed["head-repo"] ?? repository),
+    baseRef: normalizeBranch(parsed["base-ref"] ?? ""),
+    prAuthor: String(parsed["pr-author"] ?? ""),
+    changedFiles: parseNonNegativeInt(parsed["changed-files"], -1),
     exempt: Boolean(parsed.exempt),
     exemptLabel: String(parsed["exempt-label"] ?? "caller-exempt"),
     exemptBots,
     allowCarriedForward: Boolean(parsed["allow-carried-forward"] ?? true),
-    pollAttempts: parseNonNegativeInt(parsed["poll-attempts"], 3),
-    pollIntervalSeconds: parseNonNegativeInt(
-      parsed["poll-interval-seconds"],
-      5,
-    ),
+    ...parseReviewWorkflowOptions(parsed),
+    ...parseWaitOptions(parsed, env),
   };
 }
 

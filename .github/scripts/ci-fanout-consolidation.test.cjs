@@ -583,7 +583,31 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
   );
   assert.match(
     ciStatusComposite,
+    /^ {2}fail-on-draft:\n(?: {4}.*\n)*? {4}default: 'true'$/mu,
+  );
+  assert.match(
+    ciStatusComposite,
     /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: '\{\}'$/mu,
+  );
+  const parsedReport = parseWorkflow(ciStatusComposite);
+  for (const retired of ["step-name", "exempt-authors", "token"]) {
+    assert.equal(
+      parsedReport.inputs?.[retired],
+      undefined,
+      `retired report-ci-status input ${retired} must stay deleted`,
+    );
+  }
+  assert.equal(
+    parsedReport.outputs?.contract,
+    undefined,
+    "retired report-ci-status output contract must stay deleted",
+  );
+  const failDraftIdx = ciStatusComposite.indexOf(
+    "- name: Fail on the draft policy",
+  );
+  assert.ok(
+    failDraftIdx > aggregate,
+    "Fail on the draft policy step must run after aggregate-results",
   );
 });
 
