@@ -89,6 +89,12 @@ outputs:
       `pass`, `fail`, or `skipped` (`allow-forks` enabled, `merge_group`, or no
       pull request in this event).
     value: ${{ steps.contract.outputs.fork }}
+  reserved-branch:
+    description: >-
+      `pass`, `fail`, or `skipped` (`merge_group`, or no pull request in this
+      event). Fails closed when a pull request head branch uses the reserved
+      `gh-readonly-queue/` namespace or is missing.
+    value: ${{ steps.contract.outputs.reserved-branch }}
 
 runs:
   using: composite
@@ -106,6 +112,7 @@ runs:
         OPTIONS_JSON: ${{ inputs.options-json }}
         EVENT_NAME: ${{ github.event_name }}
         MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
         PR_HEAD_REPO_ID: ${{ github.event.pull_request.head.repo.id }}
         PR_HEAD_REPO_FULL_NAME: ${{ github.event.pull_request.head.repo.full_name }}
         PR_BASE_REPO_ID: ${{ github.event.pull_request.base.repo.id }}
