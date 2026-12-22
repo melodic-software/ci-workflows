@@ -87,3 +87,67 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
   const direct = findLatestStickyWorkComment(comments, "work-triage");
   assert.equal(direct?.comment.id, "2");
 });
+
+test("issue and comment normalizers read REST and GraphQL author and link fields", () => {
+  const rest = {
+    id: 5,
+    title: "T",
+    user: { login: "rest" },
+    author: { login: "ignored" },
+    author_association: "OWNER",
+    authorAssociation: "NONE",
+    html_url: "https://h.test/rest",
+    url: "https://h.test/api",
+    created_at: "2026-01-01T00:00:00Z",
+    createdAt: "2026-02-02T00:00:00Z",
+  };
+  const graphql = {
+    id: "x",
+    title: "T",
+    author: { login: "graph" },
+    authorAssociation: "MEMBER",
+    url: "https://h.test/graph",
+    createdAt: "2026-02-02T00:00:00Z",
+  };
+  assert.deepEqual(normalizeGitHubIssueComment(rest), {
+    id: "5",
+    authorLogin: "rest",
+    authorAssociation: "OWNER",
+    body: "",
+    createdAt: "2026-01-01T00:00:00Z",
+    url: "https://h.test/rest",
+  });
+  assert.deepEqual(normalizeGitHubIssueComment(graphql), {
+    id: "x",
+    authorLogin: "graph",
+    authorAssociation: "MEMBER",
+    body: "",
+    createdAt: "2026-02-02T00:00:00Z",
+    url: "https://h.test/graph",
+  });
+  assert.deepEqual(normalizeGitHubIssueComment({ id: 1, user: null }), {
+    id: "1",
+    authorLogin: "unknown",
+    body: "",
+    createdAt: "",
+  });
+
+  const issues = [
+    rest,
+    graphql,
+    { id: 7, title: "T", url: "" },
+    { id: 8, title: "T" },
+  ];
+  assert.deepEqual(
+    issues.map((raw) => {
+      const issue = normalizeGitHubIssueSnapshot(raw);
+      return [issue.authorLogin, issue.authorAssociation, issue.url];
+    }),
+    [
+      ["rest", "OWNER", "https://h.test/rest"],
+      ["graph", "MEMBER", "https://h.test/graph"],
+      ["unknown", undefined, ""],
+      ["unknown", undefined, "work-item://8"],
+    ],
+  );
+});

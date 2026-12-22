@@ -2,8 +2,6 @@
  * Canonical `lifecycle-event.v1.jsonl` event builders and append-only JSONL writers.
  */
 
-import fs from "node:fs";
-import path from "node:path";
 import {
   BoundaryParseError,
   type ChangeRef,
@@ -15,8 +13,8 @@ import {
   type RunRef,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { appendJsonlRecord, sha256Hex } from "#shared/runtime/index.ts";
 import { isValidTraceparent } from "./otel-telemetry.ts";
-import { sha256Hex } from "./sha256.ts";
 
 export interface BuildLifecycleEventInput {
   readonly eventId?: string | undefined;
@@ -79,24 +77,10 @@ export function formatLifecycleEventJsonl(event: LifecycleEvent): string {
   return `${JSON.stringify(event)}\n`;
 }
 
-/** Appends any JSON-serializable record as one NDJSON line, creating parent directories if needed. */
-export async function appendJsonlRecord(
-  filePath: string,
-  record: unknown,
-): Promise<void> {
-  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.promises.appendFile(filePath, `${JSON.stringify(record)}\n`, "utf8");
-}
-
 /** Appends a `LifecycleEvent` to `lifecycle-event.v1.jsonl`. */
 export async function appendLifecycleEventJsonl(
   filePath: string,
   event: LifecycleEvent,
 ): Promise<void> {
-  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.promises.appendFile(
-    filePath,
-    formatLifecycleEventJsonl(event),
-    "utf8",
-  );
+  await appendJsonlRecord(filePath, event);
 }

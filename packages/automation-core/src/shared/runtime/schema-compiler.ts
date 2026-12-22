@@ -21,22 +21,21 @@ interface AjvInstance {
 
 type AjvConstructor = new (opts: Record<string, unknown>) => AjvInstance;
 
-function attachFormats(require: NodeRequire, ajv: AjvInstance): void {
-  let loadedAjvFormats = false;
+function registerAjvFormats(require: NodeRequire, ajv: AjvInstance): boolean {
   try {
     const mod = require("ajv-formats") as
       | ((instance: unknown) => void)
       | { default?: (instance: unknown) => void };
     const addFormats = typeof mod === "function" ? mod : mod.default;
-    if (addFormats !== undefined) {
-      addFormats(ajv);
-      loadedAjvFormats = true;
-      return;
-    }
+    addFormats?.(ajv);
+    return addFormats !== undefined;
   } catch {
-    loadedAjvFormats = false;
+    return false;
   }
-  if (!loadedAjvFormats && ajv.addFormat !== undefined) {
+}
+
+function attachFormats(require: NodeRequire, ajv: AjvInstance): void {
+  if (!registerAjvFormats(require, ajv) && ajv.addFormat !== undefined) {
     ajv.addFormat("uri", /^https?:\/\/\S+$/u);
     ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
   }

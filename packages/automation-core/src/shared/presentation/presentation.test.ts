@@ -11,6 +11,7 @@ import {
   formatSeverityBadge,
   formatShortSha,
   formatStageStepSummary,
+  listStickyMarkers,
   MAX_PR_BRIEFING_LINES,
   neutralizeHtmlComments,
   neutralizeMentions,
@@ -832,4 +833,100 @@ test("renderPrBriefing keeps its own closing references and plain text", () => {
   });
   assert.match(briefing, /^Closes #42$/mu);
   assert.ok(!briefing.includes("\u200B"));
+});
+
+test("sticky markers are listed in body order with their own metadata", () => {
+  const body = [
+    "intro",
+    "<!-- automation-alpha -->",
+    "text",
+    "  <!-- automation-beta -->  ",
+    "<!-- automation-beta:v1 sha=1 attempt=2 -->",
+    "<!-- automation-alpha -->",
+    "<!-- automation-alpha:v1 sha=3 -->",
+  ].join("\r\n");
+  const found = (markerTag: string, meta: Record<string, string>) => ({
+    found: true,
+    source: "automation",
+    markerTag,
+    meta,
+  });
+  const none = { found: false, source: "none", meta: {} };
+  const alpha = found("automation-alpha", {});
+  const beta = found("automation-beta", { sha: "1", attempt: "2" });
+  assert.deepEqual(listStickyMarkers(body, "alpha"), [
+    alpha,
+    found("automation-alpha", { sha: "3" }),
+  ]);
+  assert.deepEqual(listStickyMarkers(body, "beta"), [beta]);
+  assert.deepEqual(listStickyMarkers(body, ""), []);
+  assert.deepEqual(readStickyMarker(body, "alpha"), alpha);
+  assert.deepEqual(readStickyMarker(body, "beta"), beta);
+  assert.deepEqual(readStickyMarker(body, "gamma"), none);
+  assert.deepEqual(readStickyMarker(body), alpha);
+  assert.deepEqual(readStickyMarker(body, ""), alpha);
+  assert.deepEqual(readStickyMarker("no marker"), none);
+});
+
+test("step summary and sticky card render the same judge, links, and table lines", () => {
+  const provenance = {
+    catalogSha: "112233445566",
+    resolvedModelId: "model-a",
+    rubricHash: "998877665544",
+  };
+  const links = [
+    { label: "Run", url: "https://h.test/1" },
+    { label: "Bad", url: "javascript:alert(1)" },
+    { label: "Log", url: "https://h.test/2" },
+  ];
+  const partitions = [{ partition: "a|b", outcome: "clean", summary: "ok" }];
+  const shared = [
+    "",
+    "Judge: `model-a` (catalog `1122334`, rubric `9988776`)",
+    "",
+    "[Run](https://h.test/1) | [Log](https://h.test/2)",
+    "",
+    "| Partition | Outcome | Findings | Summary |",
+    "| --- | --- | ---: | --- |",
+  ];
+  assert.equal(
+    formatStageStepSummary({
+      stage: "S",
+      outcome: "pass",
+      sha: "abcdef1234",
+      provenance,
+      links,
+      partitions,
+    }),
+    ["### S - PASS (`abcdef1`)", ...shared, "| a\\|b | PASS | - | ok |"].join(
+      "\n",
+    ),
+  );
+  assert.equal(
+    renderStickyCard({
+      capability: "x",
+      heading: "S",
+      outcome: "pass",
+      sha: "abcdef1234",
+      judgeProvenance: provenance,
+      links,
+      partitions,
+    }),
+    [
+      "<!-- automation-x -->",
+      "### S (`abcdef1`)",
+      ...shared,
+      "| a\\|b | clean | - | ok |",
+    ].join("\n"),
+  );
+  assert.equal(
+    formatStageStepSummary({
+      stage: "S",
+      outcome: "pass",
+      sha: " ",
+      links: links.slice(1, 2),
+      partitions: [],
+    }),
+    "### S - PASS",
+  );
 });

@@ -16,7 +16,7 @@ import {
   type TraceContext,
   WORK_TYPES,
 } from "#shared/kernel/index.ts";
-import { sha256Hex } from "./sha256.ts";
+import { sha256Hex } from "#shared/runtime/index.ts";
 
 export type {
   AutomationSpanAttributeInput,
@@ -64,6 +64,20 @@ export function isValidTraceparent(raw: unknown): raw is string {
   return parseTraceparent(raw) !== null;
 }
 
+function buildDerivedContext(
+  traceId: string,
+  rawSpanId: string,
+  traceFlags: string,
+): TraceContext {
+  const spanId = /^0{16}$/u.test(rawSpanId) ? "0000000000000001" : rawSpanId;
+  return Object.freeze({
+    traceId,
+    spanId,
+    traceFlags,
+    traceparent: `00-${traceId}-${spanId}-${traceFlags}`,
+  });
+}
+
 /** Derives a deterministic non-zero W3C trace context from an incoming `traceparent` or run seed. */
 export function deriveTraceContext(seed?: {
   readonly traceparent?: string | undefined;
@@ -86,16 +100,11 @@ export function deriveTraceContext(seed?: {
     const childDigest = sha256Hex(
       `${existing.traceId}:${existing.spanId}:${runId}:${attempt}:${stage}:${legKey}`,
     );
-    const rawSpanId = childDigest.slice(0, 16);
-    const childSpanId = /^0{16}$/u.test(rawSpanId)
-      ? "0000000000000001"
-      : rawSpanId;
-    return Object.freeze({
-      traceId: existing.traceId,
-      spanId: childSpanId,
-      traceFlags: existing.traceFlags,
-      traceparent: `00-${existing.traceId}-${childSpanId}-${existing.traceFlags}`,
-    });
+    return buildDerivedContext(
+      existing.traceId,
+      childDigest.slice(0, 16),
+      existing.traceFlags,
+    );
   }
   const digest = sha256Hex(
     legKey !== ""
@@ -103,18 +112,10 @@ export function deriveTraceContext(seed?: {
       : `${runId}:${attempt}:${stage}`,
   );
   const rawTraceId = digest.slice(0, 32);
-  const rawSpanId = digest.slice(32, 48);
   const traceId = /^0{32}$/u.test(rawTraceId)
     ? "00000000000000000000000000000001"
     : rawTraceId;
-  const spanId = /^0{16}$/u.test(rawSpanId) ? "0000000000000001" : rawSpanId;
-  const traceFlags = "01";
-  return Object.freeze({
-    traceId,
-    spanId,
-    traceFlags,
-    traceparent: `00-${traceId}-${spanId}-${traceFlags}`,
-  });
+  return buildDerivedContext(traceId, digest.slice(32, 48), "01");
 }
 
 /** Alias helper returning trace context from an optional run ID, attempt, and stage. */
@@ -157,12 +158,39 @@ export function sanitizeClosedToken<T extends string>(
     : fallback;
 }
 
-function sanitizeAttributeText(raw: string, fallback = "redacted"): string {
+function sanitizeAttributeText(raw: string, fallback: string): string {
   const trimmed = raw.trim();
   if (trimmed === "" || SECRET_LIKE_PATTERN.test(trimmed)) {
     return fallback;
   }
   return trimmed;
+}
+
+/** Clamps a count to a whole number that is not negative. */
+export function toNonNegativeInt(value: number): number {
+  return Math.max(0, Math.trunc(value));
+}
+
+type SpanAttributeDraft = Record<string, TelemetryPrimitive>;
+
+function setOptionalText(
+  attrs: SpanAttributeDraft,
+  key: string,
+  value: string | undefined,
+): void {
+  if (value !== undefined && value.trim() !== "") {
+    attrs[key] = sanitizeAttributeText(value, "unknown");
+  }
+}
+
+function setOptionalCount(
+  attrs: SpanAttributeDraft,
+  key: string,
+  value: number | undefined,
+): void {
+  if (value !== undefined) {
+    attrs[key] = toNonNegativeInt(value);
+  }
 }
 
 /** Builds clean `automation.*`, `cicd.*`, and `gen_ai.*` OTLP span attributes with zero `factory.*` keys. */
@@ -185,7 +213,7 @@ export function buildAutomationSpanAttributes(
       ? sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other")
       : undefined;
 
-  const attrs: Record<string, TelemetryPrimitive> = {
+  const attrs: SpanAttributeDraft = {
     "automation.stage": sanitizeAttributeText(input.stage, "unknown"),
     "automation.harness": input.harness,
     "automation.provider": sanitizeAttributeText(input.provider, "unknown"),
@@ -194,16 +222,16 @@ export function buildAutomationSpanAttributes(
     "automation.routing_enforcement": enforcement,
     "automation.stop_reason": stopReason,
     "automation.status": input.status,
-    "automation.turns_used": Math.max(0, Math.trunc(input.turnsUsed)),
-    "automation.duration_ms": Math.max(0, Math.trunc(input.durationMs)),
+    "automation.turns_used": toNonNegativeInt(input.turnsUsed),
+    "automation.duration_ms": toNonNegativeInt(input.durationMs),
     "cicd.pipeline.run.id": sanitizeAttributeText(input.runId, "run-unknown"),
     "gen_ai.system": sanitizeAttributeText(
       input.genAiSystem ?? input.provider,
       "unknown",
     ),
     "gen_ai.request.model": sanitizeAttributeText(input.model, "unknown"),
-    "gen_ai.usage.input_tokens": Math.max(0, Math.trunc(input.inputTokens)),
-    "gen_ai.usage.output_tokens": Math.max(0, Math.trunc(input.outputTokens)),
+    "gen_ai.usage.input_tokens": toNonNegativeInt(input.inputTokens),
+    "gen_ai.usage.output_tokens": toNonNegativeInt(input.outputTokens),
   };
 
   if (
@@ -220,12 +248,7 @@ export function buildAutomationSpanAttributes(
   ) {
     attrs["automation.cost_usd"] = input.costUsd;
   }
-  if (input.capability !== undefined && input.capability.trim() !== "") {
-    attrs["automation.capability"] = sanitizeAttributeText(
-      input.capability,
-      "unknown",
-    );
-  }
+  setOptionalText(attrs, "automation.capability", input.capability);
   if (failureClass !== undefined) {
     attrs["automation.failure_class"] = failureClass;
   }
@@ -234,42 +257,24 @@ export function buildAutomationSpanAttributes(
       input.credentialRef,
     );
   }
-  if (input.cacheReadTokens !== undefined) {
-    attrs["gen_ai.usage.cache_read_input_tokens"] = Math.max(
-      0,
-      Math.trunc(input.cacheReadTokens),
-    );
-  }
-  if (input.cacheWriteTokens !== undefined) {
-    attrs["gen_ai.usage.cache_creation_input_tokens"] = Math.max(
-      0,
-      Math.trunc(input.cacheWriteTokens),
-    );
-  }
-  if (input.reasoningTokens !== undefined) {
-    attrs["gen_ai.usage.reasoning_tokens"] = Math.max(
-      0,
-      Math.trunc(input.reasoningTokens),
-    );
-  }
-  if (input.entityKind !== undefined && input.entityKind.trim() !== "") {
-    attrs["automation.entity.kind"] = sanitizeAttributeText(
-      input.entityKind,
-      "unknown",
-    );
-  }
-  if (input.entityId !== undefined && input.entityId.trim() !== "") {
-    attrs["automation.entity.id"] = sanitizeAttributeText(
-      input.entityId,
-      "unknown",
-    );
-  }
-  if (input.repository !== undefined && input.repository.trim() !== "") {
-    attrs["automation.repository"] = sanitizeAttributeText(
-      input.repository,
-      "unknown",
-    );
-  }
+  setOptionalCount(
+    attrs,
+    "gen_ai.usage.cache_read_input_tokens",
+    input.cacheReadTokens,
+  );
+  setOptionalCount(
+    attrs,
+    "gen_ai.usage.cache_creation_input_tokens",
+    input.cacheWriteTokens,
+  );
+  setOptionalCount(
+    attrs,
+    "gen_ai.usage.reasoning_tokens",
+    input.reasoningTokens,
+  );
+  setOptionalText(attrs, "automation.entity.kind", input.entityKind);
+  setOptionalText(attrs, "automation.entity.id", input.entityId);
+  setOptionalText(attrs, "automation.repository", input.repository);
   if (
     input.harnessProblemsCount !== undefined &&
     Number.isFinite(input.harnessProblemsCount) &&

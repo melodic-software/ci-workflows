@@ -13,24 +13,15 @@ export function kbToBytes(kilobytes: number): number {
 
 /** Measure exact UTF-8 encoded byte length of a string. */
 export function utf8ByteLength(text: string): number {
-  return encoder.encode(text).byteLength;
+  return Buffer.byteLength(text, "utf8");
 }
 
 function fitTextPrefixToBytes(text: string, budgetBytes: number): string {
   if (budgetBytes <= 0 || text.length === 0) {
     return "";
   }
-  let usedBytes = 0;
-  let endIndex = 0;
-  for (const scalar of text) {
-    const scalarBytes = utf8ByteLength(scalar);
-    if (usedBytes + scalarBytes > budgetBytes) {
-      break;
-    }
-    usedBytes += scalarBytes;
-    endIndex += scalar.length;
-  }
-  return text.slice(0, endIndex);
+  const { read } = encoder.encodeInto(text, new Uint8Array(budgetBytes));
+  return text.slice(0, read);
 }
 
 /**

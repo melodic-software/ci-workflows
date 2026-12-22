@@ -29,6 +29,19 @@ export interface StickyCommentLookup {
   readonly marker: StickyMarkerMatch;
 }
 
+function isTrustedCommentAuthor(
+  comment: WorkItemComment,
+  options: ActorTrustOptions,
+): boolean {
+  const actor = {
+    login: comment.authorLogin,
+    ...(comment.authorAssociation === undefined
+      ? {}
+      : { authorAssociation: comment.authorAssociation }),
+  };
+  return isTrustedActor(actor, options);
+}
+
 /**
  * Select and sanitize trusted comments from a work item within bounded
  * count and character budgets, dropping untrusted comments to prevent
@@ -58,13 +71,7 @@ export function selectWorkItemComments(
     if (selected.length >= maxComments) {
       break;
     }
-    const actor = {
-      login: comment.authorLogin,
-      ...(comment.authorAssociation === undefined
-        ? {}
-        : { authorAssociation: comment.authorAssociation }),
-    };
-    if (!isTrustedActor(actor, options)) {
+    if (!isTrustedCommentAuthor(comment, options)) {
       continue;
     }
     const sanitizedBody = sanitizeBoundedWorkItemComment(
@@ -102,13 +109,7 @@ export function findLatestStickyWorkComment(
     if (comment === undefined) {
       continue;
     }
-    const actor = {
-      login: comment.authorLogin,
-      ...(comment.authorAssociation === undefined
-        ? {}
-        : { authorAssociation: comment.authorAssociation }),
-    };
-    if (!isTrustedActor(actor, options)) {
+    if (!isTrustedCommentAuthor(comment, options)) {
       continue;
     }
     const marker = readStickyMarker(comment.body, capability);
