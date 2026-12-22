@@ -295,6 +295,44 @@ test("automation-architecture-ops and automation-mutation-ops publish issues and
     });
     assert.equal(updatedComments.length, 3);
 
+    const summaryPath = path.join(tmpDir, "mutation-step-summary.md");
+    const closedOnlyGithub = {
+      ...mockGithub,
+      rest: {
+        ...mockGithub.rest,
+        repos: {
+          listPullRequestsAssociatedWithCommit: async () => ({
+            data: [
+              {
+                number: 22905,
+                state: "closed",
+                merged_at: "2026-12-22T00:00:00Z",
+              },
+            ],
+          }),
+        },
+      },
+    };
+    await publishMutationReport({
+      github: closedOnlyGithub,
+      context: { repo: context.repo, sha: context.sha },
+      core,
+      env: {
+        HEAD_SHA: context.sha,
+        GITHUB_STEP_SUMMARY: summaryPath,
+        COMMENT_BODY:
+          "<!-- automation-run-mutation-tests -->\nScheduled main report",
+      },
+    });
+    assert.equal(outputs["target-number"], "");
+    assert.equal(outputs["published-comment-id"], "");
+    assert.equal(updatedComments.length, 3);
+    assert.equal(createdComments.length, 0);
+    assert.match(
+      fs.readFileSync(summaryPath, "utf8"),
+      /Scheduled main report/u,
+    );
+
     const payloadPath = path.join(tmpDir, "resolve-payload.json");
     const ghOutputPath = path.join(tmpDir, "github-output.txt");
     stageWorkflowPayload("mutation-resolve-payload", {
