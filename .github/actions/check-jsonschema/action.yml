@@ -16,12 +16,16 @@ inputs:
     description: >-
       Name of a built-in vendored schema (e.g. vendor.dependabot,
       vendor.github-workflows, vendor.github-actions). Mutually exclusive with
-      schemafile; set exactly one.
+      schemafile; omit both to validate against the bundled automation.json
+      schema.
     default: ''
   schemafile:
     description: >-
-      Path or URL of a caller-supplied JSON Schema. Mutually exclusive with
-      builtin-schema; set exactly one.
+      Path or URL of a JSON Schema. Mutually exclusive with builtin-schema.
+      When both builtin-schema and schemafile are empty, defaults to this
+      repository's bundled schemas/v1/automation.schema.json; the canonical
+      raw.githubusercontent.com URL for schemas/v1/automation.schema.json is
+      transparently resolved to the bundled file.
     default: ''
   version:
     description: Exact check-jsonschema version to run.

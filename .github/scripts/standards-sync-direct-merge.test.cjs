@@ -69,6 +69,7 @@ async function runDirectMerge({
               snap.autoMergeRequest === undefined
                 ? { enabledAt: "2026-12-17T00:00:00Z" }
                 : snap.autoMergeRequest,
+            mergeQueueEntry: snap.mergeQueueEntry ?? null,
           },
         },
       };
@@ -149,8 +150,9 @@ test("default wait window covers up to 8 minutes with capped backoff for CODEOWN
   assert.match(scriptSource, /DEFAULT_MAX_POLL_SECONDS = 60;/u);
 });
 
-test("readPull queries only pull-request fields and never statusCheckRollup (which requires checks:read)", () => {
+test("readPull queries only pull-request fields including mergeQueueEntry and never statusCheckRollup (which requires checks:read)", () => {
   assert.doesNotMatch(scriptSource, /statusCheckRollup/u);
+  assert.match(scriptSource, /mergeQueueEntry \{ state \}/u);
 });
 
 test("merges an already-ready BLOCKED PR immediately with pinned head SHA", async () => {
@@ -198,6 +200,29 @@ test("never merges if headRefOid changes while waiting", async () => {
   });
   assert.equal(outputs.merged, "false");
   assert.equal(mergeCalls.length, 1);
+});
+
+test("stops cleanly with merge-queue message when pull request enters merge queue", async () => {
+  const notReady = Object.assign(new Error("Pending"), { status: 405 });
+  const { mergeCalls, outputs, infos } = await runDirectMerge({
+    states: [
+      { mergeStateStatus: "BLOCKED" },
+      {
+        mergeStateStatus: "BLOCKED",
+        autoMergeRequest: null,
+        mergeQueueEntry: { state: "AWAITING_CHECKS" },
+      },
+    ],
+    mergeResults: [notReady],
+  });
+  assert.equal(outputs.merged, "false");
+  assert.equal(mergeCalls.length, 1);
+  assert.ok(
+    infos.includes(
+      "Pull request entered merge queue; leaving merge queue to complete.",
+    ),
+  );
+  assert.ok(infos.every((m) => !m.includes("Auto-merge is no longer enabled")));
 });
 
 test("stops immediately if auto-merge is disabled while waiting", async () => {

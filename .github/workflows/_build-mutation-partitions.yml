@@ -1,4 +1,4 @@
-name: Build Mutation Partitions
+name: _Build Mutation Partitions
 
 on:
   workflow_call:
@@ -38,7 +38,7 @@ permissions:
 
 jobs:
   build-mutation-partitions:
-    name: Build Mutation Partitions
+    name: Build
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     cache-mode: none

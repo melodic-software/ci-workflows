@@ -1,4 +1,4 @@
-name: Resolve PR Context
+name: _Resolve PR Context
 
 on:
   workflow_call:
@@ -188,7 +188,7 @@ permissions:
 
 jobs:
   resolve-pr-context:
-    name: Resolve PR Context
+    name: Resolve
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 15
     cache-mode: none

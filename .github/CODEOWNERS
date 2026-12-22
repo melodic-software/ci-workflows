@@ -10,8 +10,8 @@
 * @kyle-sexton
 
 # Policy-approved Dependabot package and SDK bumps stay unattended; workflows,
-# composite actions (including check-dependabot-policy's review-only lockfile),
-# scripts, osv-scanner-pin.json, and all source files remain owned above.
+# composite actions, scripts, osv-scanner-pin.json, and all source files remain
+# owned above.
 /global.json
 /package.json
 /package-lock.json

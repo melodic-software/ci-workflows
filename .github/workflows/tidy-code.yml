@@ -210,7 +210,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   tidy-code:
-    name: Tidy Code
+    name: Run Tidying
     needs: select-tidy-targets
     if: ${{ needs.select-tidy-targets.outputs.should-run == 'true' }}
     permissions:

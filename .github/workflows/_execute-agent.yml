@@ -1,4 +1,4 @@
-name: Execute Agent
+name: _Execute Agent
 
 on:
   workflow_call:

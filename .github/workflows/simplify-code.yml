@@ -212,7 +212,7 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
 
   simplify-code:
-    name: Simplify Code
+    name: Run Simplification
     needs: select-simplify-targets
     if: ${{ needs.select-simplify-targets.outputs.should-run == 'true' }}
     permissions:

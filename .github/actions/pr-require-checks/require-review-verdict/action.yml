@@ -29,7 +29,8 @@ inputs:
       `verdict-check-name`, `verify-trigger-check-name`, `verdict-bot-login`,
       `verdict-bot-id`, `trusted-actors-file`, `exempt`, `exempt-label`,
       `exempt-bots`, `allow-carried-forward`, `poll-attempts`,
-      `poll-interval-seconds`).
+      `poll-interval-seconds`, `wait-budget-seconds`,
+      `fallback-poll-interval-seconds`, `event-listen-slice-seconds`).
     required: false
     default: '{}'
 

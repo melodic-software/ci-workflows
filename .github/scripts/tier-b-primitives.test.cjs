@@ -51,24 +51,6 @@ const TIER_B_ACTIONS = [
     ],
   },
   {
-    dir: ".github/actions/setup-ci-toolchains",
-    expectedName: "Setup CI Toolchains",
-    testCmd: [
-      process.execPath,
-      "--test",
-      ".github/actions/setup-ci-toolchains/setup.test.mjs",
-    ],
-  },
-  {
-    dir: ".github/actions/pr-require-checks/run-planned-partition",
-    expectedName: "Run Planned Partition",
-    testCmd: [
-      process.execPath,
-      "--test",
-      ".github/actions/pr-require-checks/run-planned-partition/run.test.mjs",
-    ],
-  },
-  {
     dir: ".github/actions/request-lane-token",
     expectedName: "Request Lane Token",
     testCmd: ["bash", ".github/actions/request-lane-token/mint.test.sh"],

@@ -438,4 +438,343 @@ describe("require-review-verdict", () => {
       /upstream PR #9/u,
     );
   });
+
+  function makePullRequestWaitHarness({
+    runSnapshots,
+    createSubscriptionImpl,
+    listenEventImpl,
+  }) {
+    let clockMs = 1_000_000;
+    let pollIdx = 0;
+    const createdSubs = [];
+    const deletedSubs = [];
+    const listenCalls = [];
+    const sleepCalls = [];
+    const notices = [];
+
+    const gh = {
+      now: () => clockMs,
+      logNotice: (msg) => notices.push(msg),
+      createEventSubscription(args) {
+        createdSubs.push(args);
+        if (createSubscriptionImpl) return createSubscriptionImpl(args);
+        return "sub_review_1";
+      },
+      listenEvent(args) {
+        listenCalls.push(args);
+        if (listenEventImpl) {
+          return listenEventImpl(args, (sec) => {
+            clockMs += sec * 1000;
+          });
+        }
+        clockMs += 5_000;
+        return { status: "event", output: "{}" };
+      },
+      deleteEventSubscription(id) {
+        deletedSubs.push(id);
+      },
+      sleep(sec) {
+        sleepCalls.push(sec);
+        clockMs += sec * 1000;
+      },
+      rest(endpoint) {
+        if (endpoint.includes(`head_sha=${SHA_A}`)) {
+          const snap = runSnapshots[Math.min(pollIdx, runSnapshots.length - 1)];
+          pollIdx += 1;
+          return { workflow_runs: snap };
+        }
+        if (endpoint.includes("check-suites/200/")) {
+          return {
+            check_runs: [
+              {
+                id: 300,
+                app: { slug: "github-actions" },
+                name: "Review Pull Request / Publish Pipeline Verdict",
+                status: "completed",
+                conclusion: "success",
+                started_at: "2026-12-21T10:00:00Z",
+                completed_at: "2026-12-21T10:00:10Z",
+              },
+            ],
+          };
+        }
+        if (endpoint.includes("runs/100/artifacts")) {
+          return {
+            artifacts: [
+              {
+                id: 400,
+                name: "automation-otel-review-9-100-1",
+                expired: false,
+                workflow_run: { id: 100 },
+              },
+            ],
+          };
+        }
+        if (endpoint.includes("issues/9/comments")) {
+          return [
+            {
+              id: 500,
+              user: { type: "Bot", login: "review-bot[bot]", id: 42 },
+              updated_at: "2026-12-21T10:00:05Z",
+              body: `<!-- automation-review-pull-request -->\n<!-- automation-review-pull-request:v1 sha=${SHA_A} outcome=pass code=pass security=pass -->`,
+            },
+          ];
+        }
+        return { workflow_runs: [] };
+      },
+      readArtifactFile(_repo, _id, member) {
+        return member === "telemetry.jsonl"
+          ? makeTelemetry({ runId: 100, attempt: 1, pr: 9, repo: "acme/app" })
+          : "";
+      },
+      queryMergeQueue() {
+        return {
+          data: {
+            repository: {
+              mergeQueue: {
+                entries: {
+                  totalCount: 1,
+                  nodes: [{ position: 1, pullRequest: { number: 9 } }],
+                },
+              },
+            },
+          },
+        };
+      },
+    };
+
+    return {
+      gh,
+      createdSubs,
+      deletedSubs,
+      listenCalls,
+      sleepCalls,
+      notices,
+    };
+  }
+
+  const inProgressRun = {
+    id: 100,
+    run_attempt: 1,
+    path: ".github/workflows/on-pull-request-review.yml",
+    head_sha: SHA_A,
+    head_repository: { full_name: "acme/app" },
+    event: "pull_request",
+    pull_requests: [{ number: 9 }],
+    status: "in_progress",
+    conclusion: null,
+    check_suite_id: 200,
+    html_url: "https://example.test/runs/100",
+  };
+
+  const completedPassRun = {
+    ...inProgressRun,
+    status: "completed",
+    conclusion: "success",
+  };
+
+  const completedFailRun = {
+    ...inProgressRun,
+    status: "completed",
+    conclusion: "failure",
+  };
+
+  test("merge_group performs strictly 0 wait even when review run is in_progress", () => {
+    const harness = makePullRequestWaitHarness({
+      runSnapshots: [[inProgressRun]],
+    });
+    const origRest = harness.gh.rest;
+    harness.gh.rest = (endpoint) => {
+      if (endpoint === "repos/acme/app/pulls/9") {
+        return {
+          head: { sha: SHA_A, repo: { full_name: "acme/app" } },
+          user: { login: "alice" },
+        };
+      }
+      return origRest(endpoint);
+    };
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "github-ref": `refs/heads/gh-readonly-queue/main/pr-9-${SHA_A}`,
+        "base-ref": "main",
+        "wait-budget-seconds": 240,
+      }),
+      {},
+    );
+    assert.throws(
+      () =>
+        verifyReviewVerdict({
+          gh: harness.gh,
+          eventName: "merge_group",
+          prNumber: "",
+          headSha: "",
+          options,
+        }),
+      /did not pass \(status=in_progress/u,
+    );
+    assert.equal(harness.createdSubs.length, 0);
+    assert.equal(harness.listenCalls.length, 0);
+    assert.equal(harness.sleepCalls.length, 0);
+  });
+
+  test("pull_request with no active review performs 0 wait and fails closed immediately", () => {
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "base-ref": "main",
+        "wait-budget-seconds": 240,
+      }),
+      {},
+    );
+
+    const noRunHarness = makePullRequestWaitHarness({
+      runSnapshots: [[]],
+    });
+    assert.throws(
+      () =>
+        verifyReviewVerdict({
+          gh: noRunHarness.gh,
+          eventName: "pull_request",
+          prNumber: 9,
+          headSha: SHA_A,
+          options,
+        }),
+      /no passing trusted review run found/u,
+    );
+    assert.equal(noRunHarness.createdSubs.length, 0);
+    assert.equal(noRunHarness.listenCalls.length, 0);
+    assert.equal(noRunHarness.sleepCalls.length, 0);
+
+    const failedHarness = makePullRequestWaitHarness({
+      runSnapshots: [[completedFailRun]],
+    });
+    assert.throws(
+      () =>
+        verifyReviewVerdict({
+          gh: failedHarness.gh,
+          eventName: "pull_request",
+          prNumber: 9,
+          headSha: SHA_A,
+          options,
+        }),
+      /did not pass \(status=completed, conclusion=failure\)/u,
+    );
+    assert.equal(failedHarness.createdSubs.length, 0);
+    assert.equal(failedHarness.listenCalls.length, 0);
+    assert.equal(failedHarness.sleepCalls.length, 0);
+  });
+
+  test("pull_request event-driven wake passes and explicitly deletes subscription", () => {
+    const harness = makePullRequestWaitHarness({
+      runSnapshots: [[inProgressRun], [inProgressRun], [completedPassRun]],
+    });
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "base-ref": "main",
+        "verdict-bot-login": "review-bot[bot]",
+        "verdict-bot-id": 42,
+        "wait-budget-seconds": 240,
+      }),
+      {},
+    );
+    const res = verifyReviewVerdict({
+      gh: harness.gh,
+      eventName: "pull_request",
+      prNumber: 9,
+      headSha: SHA_A,
+      options,
+    });
+    assert.equal(res.verdict, "pass");
+    assert.equal(res.provenance, "fresh");
+    assert.equal(harness.createdSubs.length, 1);
+    assert.equal(
+      harness.createdSubs[0].resourceUrl,
+      "https://github.com/acme/app/pull/9",
+    );
+    assert.equal(harness.listenCalls.length, 1);
+    assert.deepEqual(harness.deletedSubs, ["sub_review_1"]);
+    assert.equal(harness.sleepCalls.length, 0);
+  });
+
+  test("pull_request falls back to bounded polling on HTTP 422 limit_exceeded and passes", () => {
+    const harness = makePullRequestWaitHarness({
+      runSnapshots: [
+        [inProgressRun],
+        [inProgressRun],
+        [inProgressRun],
+        [completedPassRun],
+      ],
+      createSubscriptionImpl() {
+        throw new Error(
+          "gh: HTTP 422: limit_exceeded (maximum active event subscriptions reached)",
+        );
+      },
+    });
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "base-ref": "main",
+        "verdict-bot-login": "review-bot[bot]",
+        "verdict-bot-id": 42,
+        "wait-budget-seconds": 240,
+        "fallback-poll-interval-seconds": 15,
+      }),
+      {},
+    );
+    const res = verifyReviewVerdict({
+      gh: harness.gh,
+      eventName: "pull_request",
+      prNumber: 9,
+      headSha: SHA_A,
+      options,
+    });
+    assert.equal(res.verdict, "pass");
+    assert.equal(harness.createdSubs.length, 1);
+    assert.equal(harness.listenCalls.length, 0);
+    assert.deepEqual(harness.deletedSubs, []);
+    assert.deepEqual(harness.sleepCalls, [15, 15]);
+    assert.ok(
+      harness.notices.some((m) => m.includes("limit_exceeded")),
+      "expected limit_exceeded fallback notice",
+    );
+  });
+
+  test("pull_request wait timeout fails closed and deletes subscription without leaking", () => {
+    const harness = makePullRequestWaitHarness({
+      runSnapshots: [[inProgressRun]],
+      listenEventImpl(args, advanceSec) {
+        advanceSec(args.timeoutSeconds);
+        return { status: "timeout", output: "" };
+      },
+    });
+    const options = parseOptions(
+      JSON.stringify({
+        repository: "acme/app",
+        "base-ref": "main",
+        "wait-budget-seconds": 120,
+        "event-listen-slice-seconds": 60,
+      }),
+      {},
+    );
+    assert.throws(
+      () =>
+        verifyReviewVerdict({
+          gh: harness.gh,
+          eventName: "pull_request",
+          prNumber: 9,
+          headSha: SHA_A,
+          options,
+        }),
+      /did not pass \(status=in_progress/u,
+    );
+    assert.equal(harness.createdSubs.length, 1);
+    assert.deepEqual(
+      harness.listenCalls.map((c) => c.timeoutSeconds),
+      [60, 60],
+    );
+    assert.deepEqual(harness.deletedSubs, ["sub_review_1"]);
+    assert.equal(harness.sleepCalls.length, 0);
+  });
 });

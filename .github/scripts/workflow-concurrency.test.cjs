@@ -83,7 +83,7 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
   assert.match(workMarkers, /readIssueField\(item,\s*"priority"\)/u);
 });
 
-test("_partitioned-agent-stage non-minting orchestration jobs run on inputs.agent-runner without id-token: write", () => {
+test("_partitioned-agent-stage non-minting orchestration jobs run on inputs.control-runner without id-token: write", () => {
   const stageDoc = readWorkflow("_partitioned-agent-stage.yml").doc;
   assert.equal(stageDoc.jobs["resolve-options"], undefined);
   for (const jobId of ["select-fallback-partitions"]) {
@@ -91,8 +91,8 @@ test("_partitioned-agent-stage non-minting orchestration jobs run on inputs.agen
     assert.ok(job, `_partitioned-agent-stage.yml missing job ${jobId}`);
     assert.equal(
       job["runs-on"],
-      `\${{ inputs.agent-runner }}`,
-      `${jobId} does not mint OIDC tokens and must run on inputs.agent-runner`,
+      `\${{ inputs.control-runner }}`,
+      `${jobId} is a lightweight planning job and must run on inputs.control-runner`,
     );
     assert.equal(
       job.permissions?.["id-token"],
