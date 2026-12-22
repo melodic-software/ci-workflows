@@ -83,6 +83,11 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const stageExec = canonicalStage
     ? config.execution.stages[canonicalStage]
     : undefined;
+  const nestedClassifier =
+    canonicalStage === "merge-risk-classifier"
+      ? (config.execution.stages["merge-risk"]?.semanticClassifier ??
+        config.stages["merge-risk"]?.semanticClassifier)
+      : undefined;
   const fallbackDefaults: StageExecutionConfig = {
     enabled: true,
     profile: { capabilityTier: "balanced" },
@@ -104,8 +109,12 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
   const defaultMaxTurns = defaults.maxTurns ?? 25;
   const defaultPrompt = defaults.prompt ?? "";
 
-  const configured =
+  const configuredBase =
     stageExec?.enabled ?? stagePolicy?.enabled ?? canonicalStage === "";
+  const configured =
+    configuredBase &&
+    (nestedClassifier === undefined ||
+      (nestedClassifier.enabled && nestedClassifier.mode !== "off"));
   const overrideProvider =
     typeof payload.provider === "string" && payload.provider.trim() !== ""
       ? payload.provider.trim()
@@ -176,10 +185,13 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     stageExec?.incremental ??
     stagePolicy?.incremental ??
     DEFAULT_STAGE_INCREMENTAL_CONFIG;
+  const effectiveMode = String(
+    nestedClassifier?.mode ?? stageExec?.mode ?? stagePolicy?.mode ?? "",
+  );
   const resolvedStageConfig = {
     stage: canonicalStage,
     enabled: Boolean(enabled),
-    mode: String(stageExec?.mode ?? stagePolicy?.mode ?? ""),
+    mode: effectiveMode,
     provider: String(rawProvider),
     harness: String(harness),
     adapterCommand,
@@ -190,6 +202,13 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     maxTurns,
     prompt: String(prompt),
     incremental: incrementalConfig,
+    ...(nestedClassifier !== undefined
+      ? {
+          confidenceThreshold: nestedClassifier.confidenceThreshold,
+          allowScopeDeltaCarryForward:
+            nestedClassifier.allowScopeDeltaCarryForward,
+        }
+      : {}),
   };
   const credentialEnv = providerMeta.defaultEnvVar;
 
@@ -197,7 +216,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     outputs: {
       "result-json": JSON.stringify(config),
       "stage-enabled": String(Boolean(enabled)),
-      "stage-mode": String(stageExec?.mode ?? stagePolicy?.mode ?? ""),
+      "stage-mode": effectiveMode,
       provider: String(rawProvider),
       harness: String(harness),
       "adapter-command": adapterCommand,

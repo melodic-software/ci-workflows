@@ -135,12 +135,23 @@ function parseDemotionSha(body) {
   return match?.[1]?.toLowerCase() ?? "";
 }
 
-async function listJobsEvidence(github, repo, runId) {
-  const { data } = await github.rest.actions.listJobsForWorkflowRun({
-    ...repo,
-    run_id: runId,
-    per_page: 100,
-  });
+async function listJobsEvidence(github, repo, runId, attemptNumber) {
+  const fetchAttempt =
+    attemptNumber &&
+    attemptNumber >= 1 &&
+    typeof github.rest.actions.listJobsForWorkflowRunAttempt === "function";
+  const { data } = fetchAttempt
+    ? await github.rest.actions.listJobsForWorkflowRunAttempt({
+        ...repo,
+        run_id: runId,
+        attempt_number: attemptNumber,
+        per_page: 100,
+      })
+    : await github.rest.actions.listJobsForWorkflowRun({
+        ...repo,
+        run_id: runId,
+        per_page: 100,
+      });
   return (data.jobs || []).map((job) => ({
     id: job.id,
     name: job.name || "",
@@ -150,6 +161,46 @@ async function listJobsEvidence(github, repo, runId) {
       .map((s) => s.name || "")
       .filter(Boolean),
   }));
+}
+
+async function fetchRunAttemptEvidence(github, repo, run) {
+  if (!run?.id || run.conclusion !== "failure") {
+    return { firstAttempt: null, latestAttempt: null, failingChecks: [] };
+  }
+  const attempt = Math.max(1, Number(run.run_attempt || 1));
+  const latestJobs = await listJobsEvidence(
+    github,
+    repo,
+    run.id,
+    attempt >= 2 ? attempt : undefined,
+  );
+  const latestChecks = extractFailingCheckNames(latestJobs);
+  if (attempt < 2) {
+    return {
+      firstAttempt: {
+        attempt: 1,
+        conclusion: "failure",
+        failingChecks: latestChecks,
+      },
+      latestAttempt: null,
+      failingChecks: latestChecks,
+    };
+  }
+  const firstJobs = await listJobsEvidence(github, repo, run.id, 1);
+  const firstChecks = extractFailingCheckNames(firstJobs);
+  return {
+    firstAttempt: {
+      attempt: 1,
+      conclusion: "failure",
+      failingChecks: firstChecks,
+    },
+    latestAttempt: {
+      attempt,
+      conclusion: String(run.conclusion || "failure"),
+      failingChecks: latestChecks,
+    },
+    failingChecks: latestChecks,
+  };
 }
 
 async function ensureDemotionIssue({
@@ -198,23 +249,18 @@ async function ensureDemotionIssue({
 function buildStatusesBySha({
   range,
   matchingRuns,
+  evidenceBySha,
   headChecks,
   requireConfirmedRerun,
 }) {
   const statusesBySha = {};
   for (const sha of range ?? []) {
     const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
-    const attempt = Number(run?.run_attempt || 1);
-    const failed = run?.conclusion === "failure";
+    const ev = evidenceBySha[sha];
     statusesBySha[sha] = classifyCommitStatus({
       conclusion: run?.conclusion ?? null,
-      firstAttempt: failed
-        ? { attempt: 1, conclusion: "failure", failingChecks: headChecks }
-        : null,
-      latestAttempt:
-        failed && attempt >= 2
-          ? { attempt, conclusion: "failure", failingChecks: headChecks }
-          : null,
+      firstAttempt: ev?.firstAttempt ?? null,
+      latestAttempt: ev?.latestAttempt ?? null,
       headFailingChecks: headChecks,
       requireConfirmedRerun,
     });
@@ -222,22 +268,28 @@ function buildStatusesBySha({
   return statusesBySha;
 }
 
-function buildFailureConfirmation(targetRun, headChecks) {
-  const runAttempt = Number(targetRun?.run_attempt || 1);
-  if (runAttempt < 2) {
+function buildFailureConfirmation({
+  targetEvidence,
+  headChecks,
+  requireConfirmedRerun,
+}) {
+  if (!requireConfirmedRerun) {
     return {
       confirmed: true,
-      reason: "single-attempt assessment",
+      reason: "rerun confirmation disabled by configuration",
       overlappingChecks: headChecks,
     };
   }
+  if (!targetEvidence?.firstAttempt || !targetEvidence?.latestAttempt) {
+    return {
+      confirmed: false,
+      reason: "awaiting rerun confirmation before auto-revert",
+      overlappingChecks: [],
+    };
+  }
   return confirmPersistentFailure(
-    { attempt: 1, conclusion: "failure", failingChecks: headChecks },
-    {
-      attempt: runAttempt,
-      conclusion: String(targetRun?.conclusion || "failure"),
-      failingChecks: headChecks,
-    },
+    targetEvidence.firstAttempt,
+    targetEvidence.latestAttempt,
   );
 }
 
@@ -340,22 +392,44 @@ async function fetchTargetRunContext({
   const targetRun =
     (runId > 0 ? matchingRuns.find((r) => r.id === runId) : null) ||
     matchingRuns.find((r) => r.head_sha?.toLowerCase() === headSha);
-  const failingJobs =
-    targetRun?.id > 0 ? await listJobsEvidence(github, repo, targetRun.id) : [];
+  const targetEvidence = await fetchRunAttemptEvidence(github, repo, targetRun);
   return {
     matchingRuns,
     latestGreen,
     targetRun,
-    headChecks: extractFailingCheckNames(failingJobs),
+    targetEvidence,
+    headChecks: targetEvidence.failingChecks,
   };
 }
 
-function resolveRedMainAttribution({
+async function collectRangeEvidence({
+  github,
+  repo,
+  range,
+  matchingRuns,
+  headSha,
+  targetEvidence,
+}) {
+  const evidenceBySha = {};
+  for (const sha of range ?? []) {
+    if (sha === headSha && targetEvidence) {
+      evidenceBySha[sha] = targetEvidence;
+      continue;
+    }
+    const run = matchingRuns.find((r) => r.head_sha?.toLowerCase() === sha);
+    evidenceBySha[sha] = await fetchRunAttemptEvidence(github, repo, run);
+  }
+  return evidenceBySha;
+}
+
+async function resolveRedMainAttribution({
+  github,
+  repo,
   repoDir,
   headSha,
   latestGreen,
   matchingRuns,
-  targetRun,
+  targetEvidence,
   headChecks,
   config,
 }) {
@@ -368,12 +442,20 @@ function resolveRedMainAttribution({
         commits: commits.map((c) => ({ sha: c.sha, parentSha: c.parentSha })),
       })
     : null;
+  const evidenceBySha = await collectRangeEvidence({
+    github,
+    repo,
+    range,
+    matchingRuns,
+    headSha,
+    targetEvidence,
+  });
   const statusesBySha = buildStatusesBySha({
     range,
     matchingRuns,
+    evidenceBySha,
     headChecks,
-    requireConfirmedRerun:
-      config.requireConfirmedRerun && Number(targetRun?.run_attempt || 1) >= 2,
+    requireConfirmedRerun: config.requireConfirmedRerun,
   });
   const attribution = range
     ? attributeRedMainCulprit({ baseGreenSha, range, statusesBySha })
@@ -386,7 +468,11 @@ function resolveRedMainAttribution({
   return {
     commits,
     attribution,
-    confirmation: buildFailureConfirmation(targetRun, headChecks),
+    confirmation: buildFailureConfirmation({
+      targetEvidence,
+      headChecks,
+      requireConfirmedRerun: config.requireConfirmedRerun,
+    }),
   };
 }
 
@@ -428,7 +514,7 @@ export async function assessRedMainRecovery({
     return;
   }
 
-  const { matchingRuns, latestGreen, targetRun, headChecks } =
+  const { matchingRuns, latestGreen, targetRun, targetEvidence, headChecks } =
     await fetchTargetRunContext({
       github,
       repo: context.repo,
@@ -437,36 +523,44 @@ export async function assessRedMainRecovery({
       runId,
       headSha,
     });
-  const { commits, attribution, confirmation } = resolveRedMainAttribution({
-    repoDir,
-    headSha,
-    latestGreen,
-    matchingRuns,
-    targetRun,
-    headChecks,
-    config,
-  });
+  const { commits, attribution, confirmation } =
+    await resolveRedMainAttribution({
+      github,
+      repo: context.repo,
+      repoDir,
+      headSha,
+      latestGreen,
+      matchingRuns,
+      targetEvidence,
+      headChecks,
+      config,
+    });
 
-  const evaluated = attribution.culpritSha
-    ? await evaluateCulpritPlan({
-        github,
-        repo: context.repo,
-        repoDir,
-        branch,
-        commits,
-        culpritSha: attribution.culpritSha,
-        config,
-        targetRun,
-        headChecks,
-      })
-    : {
-        decisionResult: {
-          decision: "fix-forward",
-          reasons: [attribution.reason || confirmation.reason],
-        },
-        plan: null,
-        culpritPrNumber: 0,
-      };
+  const evaluated =
+    attribution.culpritSha && confirmation.confirmed
+      ? await evaluateCulpritPlan({
+          github,
+          repo: context.repo,
+          repoDir,
+          branch,
+          commits,
+          culpritSha: attribution.culpritSha,
+          config,
+          targetRun,
+          headChecks,
+        })
+      : {
+          decisionResult: {
+            decision: "fix-forward",
+            reasons: [
+              !confirmation.confirmed
+                ? confirmation.reason
+                : attribution.reason,
+            ],
+          },
+          plan: null,
+          culpritPrNumber: 0,
+        };
   const { decisionResult, plan, culpritPrNumber } = evaluated;
 
   const issueNumber = await ensureDemotionIssue({

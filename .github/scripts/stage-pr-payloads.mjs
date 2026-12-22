@@ -2,12 +2,14 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { buildSemanticClassifierContext } from "../../packages/automation-core/src/capabilities/merge-risk-classifier/index.ts";
 import {
   buildPolicyDiscoveryPlan,
   evaluateBreakGlassEligibility,
   mergePolicyCascade,
 } from "../../packages/automation-core/src/capabilities/policy-cascade/index.ts";
 import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
+import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import {
   listPartitions,
@@ -469,6 +471,36 @@ function collectPolicyTargetDirs(contextDir, partitionsDir) {
   return dirs;
 }
 
+function stageClassifierContextFile(env, plan, breakGlass) {
+  const meta =
+    env.META_FILE && fs.existsSync(env.META_FILE)
+      ? JSON.parse(fs.readFileSync(env.META_FILE, "utf8"))
+      : {};
+  const riskInput =
+    env.RISK_FILE && fs.existsSync(env.RISK_FILE)
+      ? JSON.parse(fs.readFileSync(env.RISK_FILE, "utf8"))
+      : {};
+  const rawFiles = Array.isArray(riskInput.files) ? riskInput.files : [];
+  const assessment = scoreMergeRisk({ files: rawFiles });
+  const ctx = buildSemanticClassifierContext({
+    headSha: String(env.HEAD_SHA || meta.headSha || ""),
+    baseRef: String(meta.baseRef || env.DEFAULT_BRANCH || "main"),
+    prNumber: Number(meta.pullNumber || 0),
+    prTitle: String(meta.title || ""),
+    deterministicAssessment: assessment,
+    files: rawFiles.map((f) => ({ ...f, status: f.status || "modified" })),
+    policySelfEdit: plan.selfEdit.policySelfEdit,
+    policySelfEditPaths: plan.selfEdit.matchedPolicyPaths,
+    breakGlassEligible: breakGlass.eligible,
+    breakGlassReason: breakGlass.reason,
+  });
+  fs.writeFileSync(
+    path.join(env.CONTEXT_DIR, "classifier-context.json"),
+    JSON.stringify(ctx, null, 2),
+    "utf8",
+  );
+}
+
 function handleOwnerThreatModel(env) {
   const changedFiles = env.RAW_FILE
     ? parseRawChangedFiles(env.RAW_FILE, { includeRenameSource: true })
@@ -497,6 +529,7 @@ function handleOwnerThreatModel(env) {
       "utf8",
     );
   }
+  stageClassifierContextFile(env, plan, breakGlass);
   return `policy-self-edit=${String(mergedPolicy.policySelfEdit)}\n`;
 }
 
@@ -548,6 +581,9 @@ function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
       mode,
       policySelfEdit: policyPlan.selfEdit.policySelfEdit,
       breakGlassEligible: false,
+      ...(typeof cfg.confidenceThreshold === "number"
+        ? { confidenceThreshold: cfg.confidenceThreshold }
+        : {}),
       provider: cfg.provider || "claude",
       harness: cfg.harness || "claude-code",
       model: cfg.model || "",
