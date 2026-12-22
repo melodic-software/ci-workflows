@@ -40,6 +40,7 @@ import {
 } from "./ratchet-scanners.ts";
 import {
   evaluateEnvScripts,
+  evaluateIfFormatPacking,
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,
@@ -62,6 +63,7 @@ export {
   evaluateDiffMutationReport,
   evaluateEnvScripts,
   evaluateFunctionParams,
+  evaluateIfFormatPacking,
   evaluateInlineRunLines,
   evaluateInlineScriptLines,
   evaluateJobTimeouts,
@@ -145,6 +147,12 @@ function collectMonotonicEvaluationPairs(
       evaluateWorkflowIfComplexity(files, ratchets.maxIfOperators),
       baseFiles
         ? evaluateWorkflowIfComplexity(baseFiles, ratchets.maxIfOperators)
+        : null,
+    ],
+    [
+      evaluateIfFormatPacking(files, ratchets.banIfFormatPacking),
+      baseFiles
+        ? evaluateIfFormatPacking(baseFiles, ratchets.banIfFormatPacking)
         : null,
     ],
     [

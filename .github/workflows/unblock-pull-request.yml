@@ -120,6 +120,7 @@ jobs:
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
+      has-broker: ${{ steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -273,7 +274,7 @@ jobs:
   push-unblock:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
-    if: ${{ always() && !cancelled() && format('{0}:{1}', needs.resolve-unblock.outputs.eligible == 'true', needs.unblock-pr.outputs.structured-output-artifact != '') == 'true:true' && (format('{0}:{1}', needs.resolve-unblock.outputs.head-ref != '', needs.unblock-pr.outputs.patch-artifact != '') == 'true:true' || needs.unblock-pr.outputs.outcome == 'success') }}
+    if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none
@@ -332,7 +333,7 @@ jobs:
           write-summary: 'false'
       - name: Mint OIDC unblock token
         id: mint
-        if: ${{ format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]')) }}
+        if: ${{ needs.resolve-unblock.outputs.has-broker == 'true' && ((needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.patch-artifact != '') || (steps.validate-threads.outputs.validated-threads-json != '' && steps.validate-threads.outputs.validated-threads-json != '[]')) }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}
@@ -416,7 +417,7 @@ jobs:
     steps:
       - name: Mint OIDC pull-request token
         id: mint
-        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.push-unblock.outputs.skipped-in-merge-queue != 'true' && format('{0}:{1}', needs.resolve-unblock.outputs.broker-url != '', needs.resolve-unblock.outputs.broker-audience != '') == 'true:true' }}
+        if: ${{ (needs.resolve-unblock.outputs.eligible == 'true' || needs.resolve-unblock.outputs.should-escalate == 'true') && needs.resolve-unblock.outputs.stale-base-verdict != 'exit-synced' && needs.push-unblock.outputs.skipped-in-merge-queue != 'true' && needs.resolve-unblock.outputs.has-broker == 'true' }}
         uses: $/.github/actions/request-lane-token
         with:
           broker-url: ${{ needs.resolve-unblock.outputs.broker-url }}

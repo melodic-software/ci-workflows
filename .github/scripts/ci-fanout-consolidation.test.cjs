@@ -219,7 +219,7 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and runs resolve-dispatch-head only on workflow_dispatch", async () => {
+test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-dispatch-head", async () => {
   const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
@@ -273,7 +273,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(resolveJob["runs-on"], "ubuntu-slim");
   assert.match(
     String(resolveJob.if ?? ""),
-    /github\.event_name == 'workflow_dispatch'/u,
+    /github\.event_name == 'pull_request' \|\| needs\.verify-trigger\.outputs\.proceed == 'true'/u,
   );
   assert.equal(
     resolveJob.steps?.[0]?.uses,
@@ -287,9 +287,9 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     reviewJob.with?.["head-sha"],
     `\${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
   );
-  assert.match(
-    String(reviewJob.if ?? ""),
-    /always\(\) && !cancelled\(\) && \(needs\.resolve-dispatch-head\.outputs\.proceed == 'true'/u,
+  assert.equal(
+    String(reviewJob.if ?? "").trim(),
+    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
   );
 
   const prEdited = (changes) =>

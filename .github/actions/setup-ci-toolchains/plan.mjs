@@ -203,6 +203,46 @@ function collectResolvedToolchains({
   return list;
 }
 
+export function resolveCacheEventPolicy({
+  eventName = "",
+  githubRef = "",
+  defaultBranch = "",
+}) {
+  const isPrEvent = eventName.startsWith("pull_request");
+  const isDefaultBranch =
+    defaultBranch !== "" && githubRef === `refs/heads/${defaultBranch}`;
+  const allowRestore =
+    eventName === "pull_request" ||
+    eventName === "merge_group" ||
+    eventName === "schedule" ||
+    (!isPrEvent && isDefaultBranch);
+  const allowSave = !isPrEvent && (eventName === "schedule" || isDefaultBranch);
+  return { allowRestore, allowSave };
+}
+
+function cacheGateFlag(allowed, cacheSpec) {
+  return allowed && cacheSpec.skip !== "true" ? "true" : "false";
+}
+
+function buildCacheOutputs(cachePolicy, caches) {
+  const outputs = {};
+  for (const [name, spec] of Object.entries(caches)) {
+    outputs[`skip-${name}-cache`] = spec.skip;
+    outputs[`should-restore-${name}-cache`] = cacheGateFlag(
+      cachePolicy.allowRestore,
+      spec,
+    );
+    outputs[`should-save-${name}-cache`] = cacheGateFlag(
+      cachePolicy.allowSave,
+      spec,
+    );
+    outputs[`${name}-cache-path`] = spec.cachePath;
+    outputs[`${name}-cache-key`] = spec.key;
+    outputs[`${name}-restore-prefix`] = spec.restorePrefix;
+  }
+  return outputs;
+}
+
 export function buildToolchainPlan({
   nodeVersionFile = "",
   pythonVersionFile = "",
@@ -210,6 +250,9 @@ export function buildToolchainPlan({
   optionsJson = "{}",
   runnerOs = "Linux",
   runnerArch = "X64",
+  eventName = "",
+  githubRef = "",
+  defaultBranch = "",
   cwd = process.cwd(),
 }) {
   const parsed = parseRawOptions(optionsJson);
@@ -297,22 +340,21 @@ export function buildToolchainPlan({
     addLocalBin: Boolean(parsed["add-local-bin"] ?? true),
   };
 
+  const cachePolicy = resolveCacheEventPolicy({
+    eventName,
+    githubRef,
+    defaultBranch,
+  });
+
   return {
     "setup-python": flags.enablePython ? "true" : "false",
     "python-version": pythonVersion,
     "python-version-file": pythonVersion ? "" : pythonVersionFile,
-    "skip-npm-cache": npmCache.skip,
-    "npm-cache-path": npmCache.cachePath,
-    "npm-cache-key": npmCache.key,
-    "npm-restore-prefix": npmCache.restorePrefix,
-    "skip-pip-cache": pipCache.skip,
-    "pip-cache-path": pipCache.cachePath,
-    "pip-cache-key": pipCache.key,
-    "pip-restore-prefix": pipCache.restorePrefix,
-    "skip-playwright-cache": pwCache.skip,
-    "playwright-cache-path": pwCache.cachePath,
-    "playwright-cache-key": pwCache.key,
-    "playwright-restore-prefix": pwCache.restorePrefix,
+    ...buildCacheOutputs(cachePolicy, {
+      npm: npmCache,
+      pip: pipCache,
+      playwright: pwCache,
+    }),
     "resolved-toolchains": resolvedList.join(","),
     "install-plan-json": JSON.stringify(installPlan),
   };
@@ -327,6 +369,9 @@ export function main(env = process.env) {
       optionsJson: env.OPTIONS_JSON ?? "{}",
       runnerOs: env.RUNNER_OS || "Linux",
       runnerArch: env.RUNNER_ARCH || "X64",
+      eventName: env.EVENT_NAME || env.GITHUB_EVENT_NAME || "",
+      githubRef: env.GITHUB_REF || "",
+      defaultBranch: env.DEFAULT_BRANCH || "",
     });
     if (env.GITHUB_OUTPUT) {
       const lines = Object.entries(plan).map(([k, v]) => `${k}=${v}`);

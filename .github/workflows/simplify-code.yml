@@ -105,6 +105,7 @@ jobs:
       config-path: ${{ steps.opts.outputs.config-path }}
       broker-url: ${{ steps.opts.outputs.broker-url }}
       broker-audience: ${{ steps.opts.outputs.broker-audience }}
+      can-publish: ${{ steps.plan.outputs.simplify-should-run == 'true' && steps.opts.outputs.broker-url != '' && steps.opts.outputs.broker-audience != '' }}
       use-metered-api-keys: ${{ vars.METERED_API_KEYS_ENABLED == 'true' }}
       traceparent: ${{ steps.trace.outputs.traceparent }}
     steps:
@@ -236,7 +237,7 @@ jobs:
   push-simplification:
     name: Push Simplification
     needs: [select-simplify-targets, simplify-code]
-    if: ${{ always() && !cancelled() && format('{0}:{1}:{2}:{3}', needs.select-simplify-targets.outputs.should-run == 'true', needs.simplify-code.outputs.patch-artifact != '', needs.select-simplify-targets.outputs.broker-url != '', needs.select-simplify-targets.outputs.broker-audience != '') == 'true:true:true:true' }}
+    if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' }}
     runs-on: ${{ inputs.control-runner }}
     timeout-minutes: 10
     cache-mode: none

@@ -244,6 +244,12 @@ export function parseRatchetConfig(
     ) ??
     defaults.maxIfOperators ??
     0;
+  const banIfFormatPacking = parseRatchetMode(
+    raw,
+    "banIfFormatPacking",
+    defaults.banIfFormatPacking ?? "off",
+    rejections,
+  );
   const maxWorkflowInputs =
     readOptionalPositiveInt(
       raw,
@@ -330,6 +336,7 @@ export function parseRatchetConfig(
     cantFailTests,
     banEnvScripts,
     maxIfOperators,
+    banIfFormatPacking,
     maxWorkflowInputs,
     maxWorkflowInputsByFile,
     maxActionInputs,

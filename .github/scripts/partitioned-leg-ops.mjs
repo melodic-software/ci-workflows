@@ -244,8 +244,19 @@ function hasCompletedStructuredOutput(
   });
 }
 
+function parseStageFlags(raw) {
+  const entries = {};
+  for (const part of String(raw ?? "").split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    entries[part.slice(0, idx).trim()] = part.slice(idx + 1).trim();
+  }
+  return entries;
+}
+
 export function selectPendingPartitionsPlan({
   stage,
+  stageFlags = "",
   priorLeg,
   priorResult,
   priorHandoff = "",
@@ -265,9 +276,24 @@ export function selectPendingPartitionsPlan({
     partition: pending.length > 0 ? pending : candidatePartitions.slice(0, 1),
   });
 
+  const flags = parseStageFlags(stageFlags);
+  if (
+    flags.provider &&
+    flags.provider !== "claude" &&
+    flags.provider !== "anthropic"
+  ) {
+    return {
+      run: false,
+      pending: [],
+      pendingMatrix: defaultMatrix([]),
+      fallbackReason: "",
+    };
+  }
+
   const primaryKeyMissing =
     hasPrimaryKey === false ||
-    String(hasPrimaryKey).trim().toLowerCase() === "false";
+    String(hasPrimaryKey).trim().toLowerCase() === "false" ||
+    flags.primary === "false";
   if (priorResult === "skipped" && primaryKeyMissing) {
     const pending = [...candidatePartitions];
     return {
@@ -275,6 +301,28 @@ export function selectPendingPartitionsPlan({
       pending,
       pendingMatrix: defaultMatrix(pending),
       fallbackReason: pending.length > 0 ? "no-key" : "",
+    };
+  }
+
+  if (flags.partitions === "1") {
+    if (priorHandoff === "true" || priorResult === "failure") {
+      const pending = [...candidatePartitions];
+      const trimmedReason = String(priorHandoffReason || "").trim();
+      const reason = VALID_FALLBACK_REASONS.has(trimmedReason)
+        ? trimmedReason
+        : "limit-stop";
+      return {
+        run: pending.length > 0,
+        pending,
+        pendingMatrix: defaultMatrix(pending),
+        fallbackReason: pending.length > 0 ? reason : "",
+      };
+    }
+    return {
+      run: false,
+      pending: [],
+      pendingMatrix: defaultMatrix([]),
+      fallbackReason: "",
     };
   }
 
@@ -350,6 +398,7 @@ export function selectPendingPartitionsPlan({
 export function selectPendingPartitions({ core, env = process.env }) {
   const plan = selectPendingPartitionsPlan({
     stage: env.STAGE || env.LANE || "",
+    stageFlags: env.STAGE_FLAGS || "",
     priorLeg: env.PRIOR_LEG || "",
     priorResult: env.PRIOR_RESULT || "",
     priorHandoff: env.PRIOR_HANDOFF || "",

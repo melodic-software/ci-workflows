@@ -32,6 +32,7 @@ export const DEFAULT_RATCHETS = Object.freeze({
   cantFailTests: "error" as const,
   banEnvScripts: "error" as const,
   maxIfOperators: 0,
+  banIfFormatPacking: "off" as const,
   maxWorkflowInputs: 0,
   maxWorkflowInputsByFile: Object.freeze(
     {} as Readonly<Record<string, number>>,

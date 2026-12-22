@@ -176,6 +176,7 @@
             "cantFailTests": { "enum": ["off", "warn", "error", true, false] },
             "banEnvScripts": { "enum": ["off", "warn", "error", true, false] },
             "maxIfOperators": { "type": "integer", "minimum": 0, "maximum": 50 },
+            "banIfFormatPacking": { "enum": ["off", "warn", "error", true, false] },
             "maxWorkflowInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
             "maxWorkflowInputsByFile": {
               "type": "object",

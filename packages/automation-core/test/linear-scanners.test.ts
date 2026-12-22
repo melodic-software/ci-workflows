@@ -13,6 +13,7 @@ import {
 } from "../src/capabilities/repository-checks/static-analysis-parsers-extra.ts";
 import {
   evaluateEnvScripts,
+  evaluateIfFormatPacking,
   evaluateWorkflowIfComplexity,
 } from "../src/capabilities/repository-checks/workflow-ast-scanner.ts";
 import { evaluateWorkflowComments } from "../src/capabilities/repository-checks/workflow-comment-scanner.ts";
@@ -91,6 +92,15 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
         },
       ],
       2,
+    );
+    evaluateIfFormatPacking(
+      [
+        {
+          path: ".github/workflows/ci.yml",
+          content: `if: ${"format('".repeat(5_000)}\nif: format('${"{0}".repeat(5_000)}')\n`,
+        },
+      ],
+      "error",
     );
   });
 

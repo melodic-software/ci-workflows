@@ -91,6 +91,7 @@ export {
 } from "./static-analysis.ts";
 export {
   evaluateEnvScripts,
+  evaluateIfFormatPacking,
   evaluateWorkflowComments,
   evaluateWorkflowIfComplexity,
   evaluateWorkflowLineCount,

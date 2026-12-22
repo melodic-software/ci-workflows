@@ -124,3 +124,38 @@ test("the schema and the parser agree on which per-file limit keys are workflow 
     }
   }
 });
+
+test("checks.ratchets.banIfFormatPacking defaults to off and parses modes with schema parity", () => {
+  const validate = compileAutomationSchema();
+  const defaulted = loadConfigStrict({ schemaVersion: 1 });
+  assert.equal(defaulted.checks.ratchets.banIfFormatPacking, "off");
+
+  for (const [rawValue, expected] of [
+    ["off", "off"],
+    ["warn", "warn"],
+    ["error", "error"],
+    [true, "error"],
+    [false, "off"],
+  ] as const) {
+    const config = {
+      schemaVersion: 1,
+      checks: { ratchets: { banIfFormatPacking: rawValue } },
+    };
+    assert.equal(validate(config), true, `schema accepts ${String(rawValue)}`);
+    assert.equal(
+      loadConfigStrict(config).checks.ratchets.banIfFormatPacking,
+      expected,
+      `parser maps ${String(rawValue)} -> ${expected}`,
+    );
+  }
+
+  const invalid = {
+    schemaVersion: 1,
+    checks: { ratchets: { banIfFormatPacking: "strict" } },
+  };
+  assert.equal(validate(invalid), false);
+  assert.throws(
+    () => loadConfigStrict(invalid),
+    /checks\.ratchets\.banIfFormatPacking/u,
+  );
+});

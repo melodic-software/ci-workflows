@@ -29,14 +29,14 @@ runs:
         SHA256: ${{ inputs.sha256 }}
         SHA256_ARM64: 5b2689c963b177271330c5ce8ca7396751107e5a826be46f03d2cb9b6f0c7784
         CACHE_DIR: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
+        EVENT_NAME: ${{ github.event_name }}
+        GITHUB_REF: ${{ github.ref }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: bash "$GITHUB_ACTION_PATH/../_shared/check-cached-asset.sh"
 
     - name: Restore yamlfmt release asset
       id: yamlfmt-cache
-      if: >-
-        (contains(',pull_request,merge_group,schedule,', format(',{0},', github.event_name))
-        || (!startsWith(github.event_name, 'pull_request') && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)))
-        && steps.yamlfmt-local.outputs.hit != 'true'
+      if: ${{ steps.yamlfmt-local.outputs.should-restore == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
@@ -55,11 +55,7 @@ runs:
       run: bash "$GITHUB_ACTION_PATH/../_shared/install-release.sh"
 
     - name: Save yamlfmt release asset
-      if: >-
-        !startsWith(github.event_name, 'pull_request')
-        && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
-        && steps.yamlfmt-local.outputs.hit != 'true'
-        && steps.yamlfmt-cache.outputs.cache-hit != 'true'
+      if: ${{ steps.yamlfmt-local.outputs.should-save == 'true' && steps.yamlfmt-cache.outputs.cache-hit != 'true' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/ci-workflows-release-cache/yamlfmt
