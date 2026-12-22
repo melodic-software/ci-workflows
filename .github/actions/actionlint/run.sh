@@ -3,6 +3,8 @@ set -euo pipefail
 shopt -s inherit_errexit
 
 here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=../_shared/prepend-ci-bin.sh
+source "$here/../_shared/prepend-ci-bin.sh"
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _merged_opts="$(node "$here/../../scripts/merge-action-options.mts" --shell \
     --map 'paths=PATHS=' \

@@ -2,6 +2,8 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+# shellcheck source=../_shared/prepend-ci-bin.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 CONFIG="$(standards_config "${CONFIG:-.editorconfig-checker.json}" .editorconfig-checker.json .editorconfig-checker.json)"

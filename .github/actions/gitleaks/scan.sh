@@ -26,6 +26,8 @@ REDACT="${REDACT:-}"
 REPORT_FORMAT="${REPORT_FORMAT:-}"
 REPORT_PATH="${REPORT_PATH:-}"
 SCAN_MODE="${SCAN_MODE:-}"
+# shellcheck source=../_shared/prepend-ci-bin.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 
