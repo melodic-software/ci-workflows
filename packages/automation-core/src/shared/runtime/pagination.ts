@@ -82,15 +82,7 @@ function appendBoundedItems<T>(
     target.push(...incoming);
     return false;
   }
-  const remaining = maxItems - target.length;
-  if (remaining <= 0) {
-    return true;
-  }
-  if (incoming.length > remaining) {
-    target.push(...incoming.slice(0, remaining));
-    return true;
-  }
-  target.push(...incoming);
+  target.push(...incoming.slice(0, maxItems - target.length));
   return target.length >= maxItems;
 }
 
@@ -123,7 +115,6 @@ export async function paginateGraphqlConnection<T>(
   let pagesFetched = 0;
   let totalCount: number | undefined;
   let stopReason: PaginationStopReason = "completed";
-  let truncated = false;
 
   while (pagesFetched < maxPages) {
     options.signal?.throwIfAborted();
@@ -138,23 +129,19 @@ export async function paginateGraphqlConnection<T>(
     }
     if (reachedCap) {
       stopReason = "max-items-reached";
-      truncated = true;
       break;
     }
     const nextCursor = page.pageInfo.endCursor;
     if (nextCursor === null || nextCursor.length === 0) {
       stopReason = "missing-cursor";
-      truncated = true;
       break;
     }
     if (seenCursors.has(nextCursor)) {
       stopReason = "cursor-loop-detected";
-      truncated = true;
       break;
     }
     if (pagesFetched >= maxPages) {
       stopReason = "max-pages-reached";
-      truncated = true;
       cursor = nextCursor;
       break;
     }
@@ -165,7 +152,7 @@ export async function paginateGraphqlConnection<T>(
   return {
     items,
     pagesFetched,
-    truncated,
+    truncated: stopReason !== "completed",
     stopReason,
     ...(totalCount === undefined ? {} : { totalCount }),
     ...(cursor === null ? {} : { lastCursor: cursor }),
@@ -183,52 +170,12 @@ export async function paginateRestList<T>(
   }) => Promise<RestListPage<T>>,
   options: PaginationOptions = {},
 ): Promise<PaginatedResult<T>> {
-  const maxPages = normalizeLimit(options.maxPages, DEFAULT_MAX_PAGES);
-  const maxItems =
-    options.maxItems === undefined
-      ? undefined
-      : normalizeLimit(options.maxItems, 1);
-  const items: T[] = [];
-  const seenUrls = new Set<string>();
-  let nextUrl: string | null = null;
-  let pagesFetched = 0;
-  let stopReason: PaginationStopReason = "completed";
-  let truncated = false;
-
-  while (pagesFetched < maxPages) {
-    options.signal?.throwIfAborted();
-    const page = await fetchPage({ nextUrl, page: pagesFetched + 1 });
-    pagesFetched += 1;
-    const reachedCap = appendBoundedItems(items, page.items, maxItems);
-    const parsedNext = parseNextLink(page.linkHeader);
-    if (parsedNext === null) {
-      break;
-    }
-    if (reachedCap) {
-      stopReason = "max-items-reached";
-      truncated = true;
-      break;
-    }
-    if (seenUrls.has(parsedNext)) {
-      stopReason = "cursor-loop-detected";
-      truncated = true;
-      break;
-    }
-    if (pagesFetched >= maxPages) {
-      stopReason = "max-pages-reached";
-      truncated = true;
-      nextUrl = parsedNext;
-      break;
-    }
-    seenUrls.add(parsedNext);
-    nextUrl = parsedNext;
-  }
-
-  return {
-    items,
-    pagesFetched,
-    truncated,
-    stopReason,
-    ...(nextUrl === null ? {} : { lastCursor: nextUrl }),
-  };
+  return paginateGraphqlConnection(async (nextUrl, pageIndex) => {
+    const page = await fetchPage({ nextUrl, page: pageIndex + 1 });
+    const next = parseNextLink(page.linkHeader);
+    return {
+      nodes: page.items,
+      pageInfo: { hasNextPage: next !== null, endCursor: next },
+    };
+  }, options);
 }

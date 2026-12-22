@@ -264,3 +264,77 @@ test("runtime IO helpers write step summary and round-trip jsonl records", async
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test("REST pagination reports item caps, repeated links, and page caps", async () => {
+  const link = (page: number) =>
+    `<https://api.github.com/items?page=${page}>; rel="next"`;
+  const requests: unknown[] = [];
+
+  const maxItems = await paginateRestList(
+    async ({ page }) => ({ items: [page, page * 10], linkHeader: link(page) }),
+    { maxItems: 3 },
+  );
+  assert.deepEqual(maxItems, {
+    items: [1, 10, 2],
+    pagesFetched: 2,
+    truncated: true,
+    stopReason: "max-items-reached",
+    lastCursor: "https://api.github.com/items?page=1",
+  });
+
+  const looped = await paginateRestList(async () => ({
+    items: ["a"],
+    linkHeader: link(9),
+  }));
+  assert.deepEqual(looped, {
+    items: ["a", "a"],
+    pagesFetched: 2,
+    truncated: true,
+    stopReason: "cursor-loop-detected",
+    lastCursor: "https://api.github.com/items?page=9",
+  });
+
+  const maxPages = await paginateRestList(
+    async (request) => {
+      requests.push(request);
+      return { items: [request.page], linkHeader: link(request.page + 1) };
+    },
+    { maxPages: 2 },
+  );
+  assert.deepEqual(maxPages, {
+    items: [1, 2],
+    pagesFetched: 2,
+    truncated: true,
+    stopReason: "max-pages-reached",
+    lastCursor: "https://api.github.com/items?page=3",
+  });
+  assert.deepEqual(requests, [
+    { nextUrl: null, page: 1 },
+    { nextUrl: "https://api.github.com/items?page=2", page: 2 },
+  ]);
+});
+
+test("GraphQL pagination reports a missing cursor", async () => {
+  const result = await paginateGraphqlConnection(async () => ({
+    nodes: ["a"],
+    pageInfo: { hasNextPage: true, endCursor: null },
+  }));
+  assert.deepEqual(result, {
+    items: ["a"],
+    pagesFetched: 1,
+    truncated: true,
+    stopReason: "missing-cursor",
+  });
+});
+
+test("utf8 helpers count and cut multi-byte characters and lone surrogates", () => {
+  assert.equal(utf8ByteLength(""), 0);
+  assert.equal(utf8ByteLength("a\u00e9\u20ac\u{1f680}"), 10);
+  assert.equal(utf8ByteLength("\ud800x\udc00"), 7);
+  assert.equal(truncateUtf8ToBytes("\u20ac\u20ac\u20ac", 5, ""), "\u20ac");
+  assert.equal(truncateUtf8ToBytes("a\u{1f680}b", 4, ""), "a");
+  assert.equal(truncateUtf8ToBytes("a\u{1f680}b", 5, ""), "a\u{1f680}");
+  assert.equal(truncateUtf8ToBytes("\ud800xyz", 4, ""), "\ud800x");
+  assert.equal(truncateUtf8ToBytes("\ud800xyz", 2, ""), "");
+  assert.equal(truncateUtf8ToBytes("abcdef", 2), "..");
+});

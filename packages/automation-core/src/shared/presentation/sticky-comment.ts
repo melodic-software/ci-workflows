@@ -84,6 +84,13 @@ export function formatShortSha(sha: string): string {
     : cleaned.slice(0, SHORT_SHA_LENGTH);
 }
 
+/** Format a heading suffix with the short SHA, or nothing when there is no SHA. */
+export function formatShaSuffix(sha: string | undefined): string {
+  return sha !== undefined && sha.trim().length > 0
+    ? ` (\`${formatShortSha(sha)}\`)`
+    : "";
+}
+
 /** Format canonical sticky comment marker line for a capability. */
 export function formatStickyMarker(capability: string): string {
   return `<!-- automation-${capability} -->`;
@@ -119,25 +126,8 @@ function parseMetaPairs(rawPairs: string): Readonly<Record<string, string>> {
   return parsed;
 }
 
-function extractMatchingMarker(
-  lines: readonly string[],
-  tag: string,
-): {
-  readonly matched: boolean;
-  readonly meta: Readonly<Record<string, string>>;
-} {
-  const headerMarker = `<!-- ${tag} -->`;
-  const headerIndex = lines.findIndex((line) => line.trim() === headerMarker);
-  if (headerIndex < 0) {
-    return { matched: false, meta: {} };
-  }
-  const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
-  const nextLine = lines[headerIndex + 1]?.trim() ?? "";
-  const metaMatch = metaRegex.exec(nextLine);
-  return {
-    matched: true,
-    meta: metaMatch?.[1] !== undefined ? parseMetaPairs(metaMatch[1]) : {},
-  };
+function noMarker(): StickyMarkerMatch {
+  return { found: false, source: "none", meta: {} };
 }
 
 function buildCanonicalTag(capability?: string): string | undefined {
@@ -147,6 +137,25 @@ function buildCanonicalTag(capability?: string): string | undefined {
   return `automation-${capability}`;
 }
 
+function buildMetaRegex(tag: string): RegExp {
+  return new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
+}
+
+function markerMatchAt(
+  lines: readonly string[],
+  index: number,
+  tag: string,
+  metaRegex = buildMetaRegex(tag),
+): StickyMarkerMatch {
+  const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
+  return {
+    found: true,
+    source: "automation",
+    markerTag: tag,
+    meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
+  };
+}
+
 function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
   for (let index = 0; index < lines.length; index += 1) {
     const line = lines[index]?.trim() ?? "";
@@ -154,17 +163,9 @@ function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
     if (match?.[1] === undefined) {
       continue;
     }
-    const tag = match[1];
-    const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
-    const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
-    return {
-      found: true,
-      source: "automation",
-      markerTag: tag,
-      meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
-    };
+    return markerMatchAt(lines, index, match[1]);
   }
-  return { found: false, source: "none", meta: {} };
+  return noMarker();
 }
 
 /** List every canonical sticky marker for a capability, in body order. */
@@ -178,21 +179,12 @@ export function listStickyMarkers(
   }
   const lines = body.split(/\r?\n/);
   const markerLine = `<!-- ${tag} -->`;
-  const metaRegex = new RegExp(`^<!-- ${tag}:v1 ([^\\n]+) -->$`);
-  const matches: StickyMarkerMatch[] = [];
-  lines.forEach((rawLine, index) => {
-    if (rawLine.trim() !== markerLine) {
-      return;
-    }
-    const metaMatch = metaRegex.exec(lines[index + 1]?.trim() ?? "");
-    matches.push({
-      found: true,
-      source: "automation",
-      markerTag: tag,
-      meta: metaMatch?.[1] === undefined ? {} : parseMetaPairs(metaMatch[1]),
-    });
-  });
-  return matches;
+  const metaRegex = buildMetaRegex(tag);
+  return lines.flatMap((line, index) =>
+    line.trim() === markerLine
+      ? [markerMatchAt(lines, index, tag, metaRegex)]
+      : [],
+  );
 }
 
 /** Read canonical `<!-- automation-<capability> -->` sticky comment markers. */
@@ -205,16 +197,9 @@ export function readStickyMarker(
   if (tag === undefined) {
     return scanArbitraryMarker(lines);
   }
-  const result = extractMatchingMarker(lines, tag);
-  if (result.matched) {
-    return {
-      found: true,
-      source: "automation",
-      markerTag: tag,
-      meta: result.meta,
-    };
-  }
-  return { found: false, source: "none", meta: {} };
+  const markerLine = `<!-- ${tag} -->`;
+  const index = lines.findIndex((line) => line.trim() === markerLine);
+  return index < 0 ? noMarker() : markerMatchAt(lines, index, tag);
 }
 
 /** Extract parsed `:v1` metadata pairs from a sticky comment body. */
@@ -225,7 +210,9 @@ export function parseStickyCardMeta(
   return readStickyMarker(body, capability).meta;
 }
 
-function renderLinksLine(links: readonly StickyCardLink[]): string | undefined {
+export function renderLinksLine(
+  links: readonly StickyCardLink[],
+): string | undefined {
   const rendered: string[] = [];
   for (const link of links) {
     const safeUrl = sanitizeLinkUrl(link.url);
@@ -237,12 +224,13 @@ function renderLinksLine(links: readonly StickyCardLink[]): string | undefined {
 }
 
 /** Render a partition findings count, or a dash when it is missing or not a number. */
-export function formatFindingsCell(count: unknown): string {
+function formatFindingsCell(count: unknown): string {
   return Number.isFinite(count) ? String(count) : "-";
 }
 
-function renderPartitionTable(
+export function renderPartitionTable(
   rows: readonly StickyPartitionRow[],
+  formatOutcome: (outcome: string) => string,
 ): readonly string[] {
   const lines = [
     "| Partition | Outcome | Findings | Summary |",
@@ -250,7 +238,7 @@ function renderPartitionTable(
   ];
   for (const row of rows) {
     lines.push(
-      `| ${escapeMarkdownTableCell(row.partition)} | ${escapeMarkdownTableCell(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
+      `| ${escapeMarkdownTableCell(row.partition)} | ${formatOutcome(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
     );
   }
   return lines;
@@ -292,7 +280,9 @@ export function sanitizeJudgeProvenance(
   };
 }
 
-function renderProvenanceLine(provenance: StickyJudgeProvenance): string {
+export function renderProvenanceLine(
+  provenance: StickyJudgeProvenance,
+): string {
   const model = sanitizeInlineText(provenance.resolvedModelId);
   const catalog = formatShortSha(provenance.catalogSha);
   const rubric = formatShortSha(provenance.rubricHash);
@@ -344,11 +334,9 @@ export function renderStickyCard(input: StickyCardInput): string {
   if (input.meta !== undefined && Object.keys(input.meta).length > 0) {
     lines.push(formatStickyMarkerMeta(input.capability, input.meta));
   }
-  const shortSha =
-    input.sha !== undefined && input.sha.trim().length > 0
-      ? ` (\`${formatShortSha(input.sha)}\`)`
-      : "";
-  lines.push(`### ${sanitizeInlineText(input.heading)}${shortSha}`);
+  lines.push(
+    `### ${sanitizeInlineText(input.heading)}${formatShaSuffix(input.sha)}`,
+  );
   if (input.summary !== undefined && input.summary.trim().length > 0) {
     lines.push("", sanitizeMultilineText(input.summary));
   }
@@ -361,7 +349,10 @@ export function renderStickyCard(input: StickyCardInput): string {
     lines.push("", linksLine);
   }
   if (input.partitions !== undefined && input.partitions.length > 0) {
-    lines.push("", ...renderPartitionTable(input.partitions));
+    lines.push(
+      "",
+      ...renderPartitionTable(input.partitions, escapeMarkdownTableCell),
+    );
   }
   const detailsLines = renderDetailsBlock(input);
   if (detailsLines.length > 0) {

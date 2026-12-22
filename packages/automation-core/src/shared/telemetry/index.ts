@@ -1,5 +1,5 @@
+export { appendJsonlRecord } from "#shared/runtime/index.ts";
 export {
-  appendJsonlRecord,
   appendLifecycleEventJsonl,
   type BuildLifecycleEventInput,
   buildLifecycleEvent,

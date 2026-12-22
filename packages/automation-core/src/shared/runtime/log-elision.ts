@@ -172,7 +172,7 @@ function normalizeFilteredLines(
     if (line.length === 0) {
       continue;
     }
-    if (!isErrorAnchor(line) && isBoilerplateLine(line, stripGroups)) {
+    if (isBoilerplateLine(line, stripGroups) && !isErrorAnchor(line)) {
       removedBoilerplate += 1;
       continue;
     }

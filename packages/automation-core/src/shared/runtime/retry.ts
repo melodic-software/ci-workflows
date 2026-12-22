@@ -248,6 +248,13 @@ function evaluateRetryDecision(
   return { retry: false };
 }
 
+interface RetryOperationContext {
+  readonly attempt: number;
+  readonly maxAttempts: number;
+  readonly elapsedMs: number;
+  readonly signal?: AbortSignal;
+}
+
 function elapsedMsSince(startNs: bigint, monotonicNs: () => bigint): number {
   const deltaNs = monotonicNs() - startNs;
   return Number(deltaNs / NS_PER_MS);
@@ -255,12 +262,7 @@ function elapsedMsSince(startNs: bigint, monotonicNs: () => bigint): number {
 
 /** Execute an async operation with monotonic timing, AbortSignal support, and bounded retries. */
 export async function withBoundedRetryDetailed<T>(
-  operation: (context: {
-    readonly attempt: number;
-    readonly maxAttempts: number;
-    readonly elapsedMs: number;
-    readonly signal?: AbortSignal;
-  }) => Promise<T>,
+  operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},
 ): Promise<RetryOutcome<T>> {
   const maxAttempts = Math.max(
@@ -320,12 +322,7 @@ export async function withBoundedRetryDetailed<T>(
 
 /** Execute an async operation with bounded jittered retries and return its value. */
 export async function withBoundedRetry<T>(
-  operation: (context: {
-    readonly attempt: number;
-    readonly maxAttempts: number;
-    readonly elapsedMs: number;
-    readonly signal?: AbortSignal;
-  }) => Promise<T>,
+  operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},
 ): Promise<T> {
   const outcome = await withBoundedRetryDetailed(operation, options);

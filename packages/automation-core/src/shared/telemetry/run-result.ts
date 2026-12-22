@@ -29,7 +29,7 @@ import {
   type StopReason,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
-import { deriveTraceContext } from "./otel-telemetry.ts";
+import { deriveTraceContext, toNonNegativeInt } from "./otel-telemetry.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
 const MAX_HARNESS_PROBLEM_LEN = 300;
@@ -127,15 +127,15 @@ export function resolveCostAttribution(params: {
 
 function normalizeUsage(usage: AgentUsage): AgentUsage {
   return Object.freeze({
-    inputTokens: Math.max(0, Math.trunc(usage.inputTokens)),
-    outputTokens: Math.max(0, Math.trunc(usage.outputTokens)),
-    cacheReadTokens: Math.max(0, Math.trunc(usage.cacheReadTokens)),
-    cacheWriteTokens: Math.max(0, Math.trunc(usage.cacheWriteTokens)),
-    reasoningTokens: Math.max(0, Math.trunc(usage.reasoningTokens)),
+    inputTokens: toNonNegativeInt(usage.inputTokens),
+    outputTokens: toNonNegativeInt(usage.outputTokens),
+    cacheReadTokens: toNonNegativeInt(usage.cacheReadTokens),
+    cacheWriteTokens: toNonNegativeInt(usage.cacheWriteTokens),
+    reasoningTokens: toNonNegativeInt(usage.reasoningTokens),
     contextWindowTokens:
       usage.contextWindowTokens === null
         ? null
-        : Math.max(0, Math.trunc(usage.contextWindowTokens)),
+        : toNonNegativeInt(usage.contextWindowTokens),
   });
 }
 
@@ -231,8 +231,8 @@ export function buildRunResult(
     stopReason: resolveStopReason(input),
     usage: normalizeUsage(input.outcome.usage),
     cost,
-    durationMs: Math.max(0, Math.trunc(input.outcome.durationMs ?? 0)),
-    turnsUsed: Math.max(0, Math.trunc(input.outcome.turnsUsed)),
+    durationMs: toNonNegativeInt(input.outcome.durationMs ?? 0),
+    turnsUsed: toNonNegativeInt(input.outcome.turnsUsed),
     ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
     ...(input.outcome.resetsAt !== undefined
       ? { resetsAt: input.outcome.resetsAt }

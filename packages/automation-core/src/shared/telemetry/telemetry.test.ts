@@ -452,3 +452,75 @@ test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when op
     });
   }
 });
+
+test("telemetry sha256Hex and derived trace context keep their known values", () => {
+  assert.equal(
+    sha256Hex(""),
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  );
+  assert.equal(
+    sha256Hex("hello world"),
+    "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+  );
+  assert.equal(sha256Hex("\u20ac\ud800"), sha256Hex("\u20ac\ufffd"));
+  const root = deriveTraceContext({ runId: "run-3", stage: "work-triage" });
+  assert.deepEqual(root, {
+    traceId: "a2aa1422ff51e08fb3d83a8285609b0f",
+    spanId: "1ac4cfceb318a1a3",
+    traceFlags: "01",
+    traceparent: "00-a2aa1422ff51e08fb3d83a8285609b0f-1ac4cfceb318a1a3-01",
+  });
+  const child = deriveTraceContext({
+    traceparent: root.traceparent,
+    deriveChildSpan: true,
+  });
+  assert.deepEqual(child, {
+    traceId: root.traceId,
+    spanId: "380372cd05576c25",
+    traceFlags: "01",
+    traceparent: `00-${root.traceId}-380372cd05576c25-01`,
+  });
+});
+
+test("span attributes keep optional text and token counts in a fixed order", () => {
+  const base = {
+    stage: "s",
+    harness: "claude-code",
+    provider: "p",
+    model: "m",
+    workType: "coding",
+    capabilityTier: "standard",
+    routingEnforcement: "catalog-enforced",
+    stopReason: "completed",
+    status: "pass",
+    runId: "r",
+    turnsUsed: 1.9,
+    durationMs: -5,
+    inputTokens: 2.5,
+    outputTokens: -1,
+  } as unknown as Parameters<typeof buildAutomationSpanAttributes>[0];
+  const required = buildAutomationSpanAttributes(base);
+  assert.equal(required["automation.turns_used"], 1);
+  assert.equal(required["automation.duration_ms"], 0);
+  assert.equal(required["gen_ai.usage.input_tokens"], 2);
+  assert.equal(required["gen_ai.usage.output_tokens"], 0);
+
+  const full = buildAutomationSpanAttributes({
+    ...base,
+    capability: " cap ",
+    cacheReadTokens: 3.7,
+    cacheWriteTokens: -4,
+    reasoningTokens: 0,
+    entityKind: "sk-secret",
+    entityId: "  ",
+    repository: "o/r",
+  });
+  assert.deepEqual(Object.entries(full).slice(Object.keys(required).length), [
+    ["automation.capability", "cap"],
+    ["gen_ai.usage.cache_read_input_tokens", 3],
+    ["gen_ai.usage.cache_creation_input_tokens", 0],
+    ["gen_ai.usage.reasoning_tokens", 0],
+    ["automation.entity.kind", "unknown"],
+    ["automation.repository", "o/r"],
+  ]);
+});

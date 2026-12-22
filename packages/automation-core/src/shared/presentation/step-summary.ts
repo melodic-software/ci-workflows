@@ -2,12 +2,13 @@ import {
   escapeMarkdownTableCell,
   normalizeEmDashes,
   sanitizeInlineText,
-  sanitizeLinkUrl,
   sanitizeMultilineText,
 } from "./sanitizer.ts";
 import {
-  formatFindingsCell,
-  formatShortSha,
+  formatShaSuffix,
+  renderLinksLine,
+  renderPartitionTable,
+  renderProvenanceLine,
   type StickyCardLink,
   type StickyJudgeProvenance,
   type StickyPartitionRow,
@@ -91,12 +92,8 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
   const stageName = input.stage ?? input.stageId ?? "unknown";
   const outcomeValue = input.outcome ?? input.status ?? "unknown";
   const badge = formatOutcomeBadge(outcomeValue);
-  const shaSuffix =
-    input.sha !== undefined && input.sha.trim().length > 0
-      ? ` (\`${formatShortSha(input.sha)}\`)`
-      : "";
   const lines: string[] = [
-    `### ${sanitizeInlineText(stageName)} - ${badge}${shaSuffix}`,
+    `### ${sanitizeInlineText(stageName)} - ${badge}${formatShaSuffix(input.sha)}`,
   ];
   const metadataParts: string[] = [];
   const findingsCount = input.findingsCount ?? input.findings?.length;
@@ -115,35 +112,18 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
     lines.push("", sanitizeMultilineText(input.summary));
   }
   if (input.provenance !== undefined) {
-    lines.push(
-      "",
-      `Judge: \`${sanitizeInlineText(input.provenance.resolvedModelId)}\` (catalog \`${formatShortSha(input.provenance.catalogSha)}\`, rubric \`${formatShortSha(input.provenance.rubricHash)}\`)`,
-    );
+    lines.push("", renderProvenanceLine(input.provenance));
   }
-  if (input.links !== undefined && input.links.length > 0) {
-    const safeLinks = input.links
-      .map((link) => {
-        const safeUrl = sanitizeLinkUrl(link.url);
-        return safeUrl === undefined
-          ? undefined
-          : `[${sanitizeInlineText(link.label)}](${safeUrl})`;
-      })
-      .filter((item): item is string => item !== undefined);
-    if (safeLinks.length > 0) {
-      lines.push("", safeLinks.join(" | "));
-    }
+  const linksLine =
+    input.links !== undefined ? renderLinksLine(input.links) : undefined;
+  if (linksLine !== undefined) {
+    lines.push("", linksLine);
   }
   if (input.partitions !== undefined && input.partitions.length > 0) {
     lines.push(
       "",
-      "| Partition | Outcome | Findings | Summary |",
-      "| --- | --- | ---: | --- |",
+      ...renderPartitionTable(input.partitions, formatOutcomeBadge),
     );
-    for (const row of input.partitions) {
-      lines.push(
-        `| ${escapeMarkdownTableCell(row.partition)} | ${formatOutcomeBadge(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
-      );
-    }
   }
   if (input.detailsBody !== undefined && input.detailsBody.trim().length > 0) {
     const openTag = shouldExpandStickyDetails(outcomeValue)
