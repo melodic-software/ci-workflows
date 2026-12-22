@@ -289,16 +289,67 @@ function releasePush(repository, run) {
 }
 
 const USES = /(?:^|[\s{,-])uses:\s*["']?([^"'\s#,}]+)/gmu;
+const PATH_SEGMENT = /^[\w.-]+$/u;
 
-function parseUses(text) {
-  return [...text.matchAll(USES)]
-    .map(([, uses]) => /^([\w.-]+\/[\w.-]+)((?:\/[^@]*)?)@(.+)$/u.exec(uses))
-    .filter((match) => match && !dotted(`${match[1]}${match[2]}`))
-    .map(([, repository, path, ref]) => ({
-      repository,
-      path: path.replace(/^\/+|\/+$/gu, ""),
-      ref,
-    }));
+function isWorkflowPath(actionPath) {
+  return /\.ya?ml$/u.test(actionPath);
+}
+
+function extractUsesValues(text) {
+  return [...text.matchAll(USES)].map(([, uses]) => uses);
+}
+
+function parseRemoteUses(uses) {
+  const match = /^([\w.-]+\/[\w.-]+)((?:\/[^@]*)?)@(.+)$/u.exec(uses);
+  if (!match || dotted(`${match[1]}${match[2]}`)) return null;
+  return {
+    repository: match[1],
+    path: match[2].replace(/^\/+|\/+$/gu, ""),
+    ref: match[3],
+  };
+}
+
+/**
+ * Validate and normalize a repository-relative action directory path (after stripping `./` or `$/`).
+ * Rejects `@ref` suffixes, empty or dot segments, and reusable workflow files.
+ */
+function normalizeRelativeActionPath(rawPath) {
+  if (rawPath.includes("@")) return null;
+  const segments = rawPath.split("/");
+  while (segments.length > 0 && segments.at(-1) === "") segments.pop();
+  if (segments.length === 0) return null;
+  const valid = segments.every(
+    (segment) =>
+      PATH_SEGMENT.test(segment) && segment !== "." && segment !== "..",
+  );
+  if (!valid) return null;
+  const normalized = segments.join("/");
+  return isWorkflowPath(normalized) ? null : normalized;
+}
+
+/** Extract a `$/...` self-repository action directory path, or null when not one. */
+function parseSelfRepoActionPath(uses) {
+  if (!uses.startsWith("$/")) return null;
+  return normalizeRelativeActionPath(uses.slice(2));
+}
+
+/** Extract a `./...` or `$/...` in-repository action directory path, or null when not one. */
+function parseInRepoActionPath(uses) {
+  if (!uses.startsWith("./") && !uses.startsWith("$/")) return null;
+  return normalizeRelativeActionPath(uses.slice(2));
+}
+
+function isSameActionSource(uses, repository, ref) {
+  return (
+    uses.repository.toLowerCase() === repository.toLowerCase() &&
+    uses.ref === ref
+  );
+}
+
+function enqueueUnique(queue, seen, value) {
+  if (seen.has(value)) return;
+  seen.add(value);
+  queue.push(value);
 }
 
 function localActionText(root, dir) {
@@ -310,39 +361,49 @@ function localActionText(root, dir) {
   return "";
 }
 
+function collectLocalAndReferencedPaths(text, context) {
+  for (const rawUses of extractUsesValues(text)) {
+    const inRepoPath = parseInRepoActionPath(rawUses);
+    if (inRepoPath) {
+      if (!context.seen.has(inRepoPath)) {
+        context.seen.add(inRepoPath);
+        context.texts.push(localActionText(context.root, inRepoPath));
+      }
+      continue;
+    }
+    const remote = parseRemoteUses(rawUses);
+    if (
+      remote &&
+      isSameActionSource(remote, context.repository, context.ref) &&
+      !isWorkflowPath(remote.path)
+    ) {
+      context.paths.add(remote.path);
+    }
+  }
+}
+
 /**
  * The action paths of `repository`@`ref` that the lock's `workflows` under `root` use, directly or
- * through their local actions. A reusable workflow is left out: the lock records only what an
- * action's own steps use. With none found, the repository's root action.
+ * through their local (`./`) or self-repository (`$/`) actions. A reusable workflow is left out:
+ * the lock records only what an action's own steps use. With none found, the repository's root action.
  */
 function referencedPaths({ repository, ref }, root, workflows = []) {
-  const paths = new Set();
   const texts = workflows
     .filter((file) => /^\.github\/workflows\/[^/]+\.ya?ml$/u.test(file))
     .map((file) => {
       const stat = fs.lstatSync(`${root}/${file}`, { throwIfNoEntry: false });
       return stat?.isFile() ? fs.readFileSync(`${root}/${file}`, "utf8") : "";
     });
-  const seen = new Set();
-  for (const text of texts) {
-    for (const match of text.matchAll(USES)) {
-      const local = /^\.\/((?:[\w.-]+\/)*[\w.-]+)\/?$/u.exec(match[1])?.[1];
-      if (local && !dotted(local) && !seen.has(local)) {
-        seen.add(local);
-        texts.push(localActionText(root, local));
-      }
-    }
-    for (const uses of parseUses(text)) {
-      if (
-        uses.repository.toLowerCase() === repository.toLowerCase() &&
-        uses.ref === ref &&
-        !/\.ya?ml$/u.test(uses.path)
-      ) {
-        paths.add(uses.path);
-      }
-    }
-  }
-  return paths.size > 0 ? [...paths] : [""];
+  const context = {
+    repository,
+    ref,
+    root,
+    seen: new Set(),
+    texts,
+    paths: new Set(),
+  };
+  for (const text of texts) collectLocalAndReferencedPaths(text, context);
+  return context.paths.size > 0 ? [...context.paths] : [""];
 }
 
 function readActionFile(repository, path, commit) {
@@ -361,24 +422,44 @@ function readActionFile(repository, path, commit) {
   throw new Error(`${repository} has no action file at ${path || "its root"}`);
 }
 
+function recordDeclaredUse(rawUses, context) {
+  const selfPath = parseSelfRepoActionPath(rawUses);
+  if (selfPath) {
+    enqueueUnique(context.queue, context.seen, selfPath);
+    return;
+  }
+  const remote = parseRemoteUses(rawUses);
+  if (!remote) return;
+  if (isSameActionSource(remote, context.repository, context.ref)) {
+    if (!isWorkflowPath(remote.path)) {
+      enqueueUnique(context.queue, context.seen, remote.path);
+    }
+    return;
+  }
+  context.declared.add(lockKey(`${remote.repository}@${remote.ref}`));
+}
+
 /**
  * The actions the files of `repository`@`ref` that `root` uses declare at `commit`, as lock keys,
- * following the files of the same `repository`@`ref` they use in turn.
+ * following both explicit same-repo `repository/path@ref` references and `$/...` self-repository
+ * composite actions they use in turn.
  */
 function declaredUses({ repository, ref }, commit, root, workflows) {
-  const declared = new Set();
   const queue = referencedPaths({ repository, ref }, root, workflows);
-  for (const path of queue) {
-    for (const uses of parseUses(readActionFile(repository, path, commit))) {
-      const same =
-        uses.repository.toLowerCase() === repository.toLowerCase() &&
-        uses.ref === ref;
-      const action = !/\.ya?ml$/u.test(uses.path);
-      if (same && action && !queue.includes(uses.path)) queue.push(uses.path);
-      if (!same) declared.add(lockKey(`${uses.repository}@${uses.ref}`));
+  const context = {
+    repository,
+    ref,
+    queue,
+    seen: new Set(queue),
+    declared: new Set(),
+  };
+  for (const actionPath of queue) {
+    const actionText = readActionFile(repository, actionPath, commit);
+    for (const rawUses of extractUsesValues(actionText)) {
+      recordDeclaredUse(rawUses, context);
     }
   }
-  return declared;
+  return context.declared;
 }
 
 /** Why the `uses` of `next` are not what its files declare, or null when unchanged or equal. */
