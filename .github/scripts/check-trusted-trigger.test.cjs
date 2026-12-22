@@ -26,6 +26,7 @@ const ACTORS = {
 };
 
 const STRANGER = { id: 999901, type: "User", login: "stranger" };
+const MERGE_QUEUE_BOT_ID = 118344674;
 const SHA_MAIN = "1".repeat(40);
 const RUN_ID = "50000001";
 
@@ -800,6 +801,103 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   });
   assert.equal(schedUntrustedRerunner.proceed, "false");
   assert.equal(schedUntrustedRerunner.reason, "untrusted-rerunner");
+
+  const queueBranch = `gh-readonly-queue/main/pr-7-${SHA_MAIN}`;
+  const ownRun = (actorId, attempt) => ({
+    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+      id: Number(RUN_ID),
+      run_attempt: attempt,
+      triggering_actor: { id: actorId },
+    },
+  });
+  const scheduledCase = {
+    eventName: "schedule",
+    event: schedEvent,
+    allowSchedule: "true",
+    triggerRef: "refs/heads/main",
+    triggerSha: SHA_MAIN,
+  };
+  const workflowRunCase = (upstream = {}) => ({
+    eventName: "workflow_run",
+    event: {
+      ...wrEvent,
+      workflow_run: { ...wrEvent.workflow_run, ...upstream },
+    },
+    upstreamRoutes: {
+      ...wrRoutes,
+      "GET /repos/acme/repo/actions/runs/9001": {
+        ...wrRoutes["GET /repos/acme/repo/actions/runs/9001"],
+        ...upstream,
+      },
+    },
+    trustedWorkflowRunPath: ".github/workflows/merge-pull-request.yml",
+    trustedWorkflowRunJob: "Merge",
+  });
+  for (const [name, input, expected, actorId = MERGE_QUEUE_BOT_ID] of [
+    ["schedule, first attempt", scheduledCase, "ok"],
+    ["workflow_run, first attempt", workflowRunCase(), "ok"],
+    [
+      "schedule, second attempt",
+      { ...scheduledCase, runAttempt: "2" },
+      "untrusted-rerunner",
+    ],
+    [
+      "workflow_run, second attempt",
+      { ...workflowRunCase(), runAttempt: "2" },
+      "untrusted-rerunner",
+    ],
+    [
+      "schedule, queue branch",
+      { ...scheduledCase, triggerRef: `refs/heads/${queueBranch}` },
+      "untrusted-actor",
+    ],
+    [
+      "workflow_run, queue branch",
+      workflowRunCase({ head_branch: queueBranch }),
+      "untrusted-actor",
+    ],
+    [
+      "workflow_run, fork",
+      workflowRunCase({ head_repository: { full_name: "fork/repo" } }),
+      "untrusted-actor",
+    ],
+    [
+      "schedule, denied id",
+      { ...scheduledCase, deniedActorIds: String(MERGE_QUEUE_BOT_ID) },
+      "untrusted-rerunner",
+    ],
+    [
+      "workflow_dispatch",
+      {
+        eventName: "workflow_dispatch",
+        event: { sender: { id: MERGE_QUEUE_BOT_ID, type: "Bot" } },
+      },
+      "untrusted-actor",
+    ],
+    [
+      "schedule, unknown actor",
+      scheduledCase,
+      "untrusted-rerunner",
+      STRANGER.id,
+    ],
+    [
+      "workflow_run, unknown actor",
+      workflowRunCase(),
+      "untrusted-rerunner",
+      STRANGER.id,
+    ],
+  ]) {
+    const { upstreamRoutes = schedRoutes, ...options } = input;
+    const out = await runCase({
+      ...options,
+      routes: {
+        ...upstreamRoutes,
+        ...ownRun(actorId, Number(options.runAttempt ?? "1")),
+      },
+    });
+    assert.equal(out.reason, expected, name);
+    assert.equal(out.proceed, String(expected === "ok"), name);
+  }
 });
 
 test("verify-trigger.yml switch script handles expected values, opt-ins, and opt-outs", () => {
