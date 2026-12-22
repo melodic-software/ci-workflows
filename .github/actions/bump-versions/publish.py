@@ -399,6 +399,61 @@ def failed_in_group(results: dict[str, Any], name: str) -> list[str]:
     )
 
 
+def _parse_publish_throttle(args: argparse.Namespace) -> tuple[int, float]:
+    max_prs = int(getattr(args, "max_prs_per_run", 0) or 0)
+    pr_delay = float(getattr(args, "pr_delay_seconds", 0.0) or 0.0)
+    if max_prs < 0:
+        raise SystemExit(f"--max-prs-per-run must be >= 0 (got {max_prs})")
+    if pr_delay < 0:
+        raise SystemExit(f"--pr-delay-seconds must be >= 0 (got {pr_delay})")
+    return max_prs, pr_delay
+
+
+def _propagate_bump_outcome(bump: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+    for row in rows:
+        row["outcome"], row["pr"] = bump["outcome"], bump.get("pr")
+        if bump.get("detail"):
+            row["detail"] = bump["detail"]
+    print(
+        json.dumps(
+            {k: bump.get(k) for k in ("name", "targets", "outcome", "pr", "detail")}
+        ),
+        flush=True,
+    )
+
+
+@dataclass
+class _PublishRunner:
+    pub: PublishContext
+    do_close: Callable[[dict[str, Any], str, str], None]
+    do_publish: Callable[[dict[str, Any], list[dict[str, Any]], PublishContext], None]
+    sleep_fn: Callable[[float], None]
+    max_prs: int
+    pr_delay: float
+    published_prs: int = 0
+    need_delay: bool = False
+
+    def run_one(self, bump: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+        try:
+            if bump["outcome"] == "stale-pr":
+                self.do_close(bump, self.pub.repo, self.pub.app_slug)
+            elif self.max_prs > 0 and self.published_prs >= self.max_prs:
+                bump["outcome"] = "rate-capped"
+                bump["detail"] = (
+                    f"deferred to next run (max-prs-per-run={self.max_prs})"
+                )
+            else:
+                if self.need_delay and self.pr_delay > 0:
+                    self.sleep_fn(self.pr_delay)
+                    self.need_delay = False
+                self.do_publish(bump, rows, self.pub)
+                if bump.get("outcome") in PUBLISHED_PR_OUTCOMES:
+                    self.published_prs += 1
+                    self.need_delay = True
+        except prepare_mod.TOOL_ERRORS as exc:
+            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
+
+
 def run_publish(
     args: argparse.Namespace,
     *,
@@ -414,12 +469,7 @@ def run_publish(
     base_branch = checked_out_default_branch(repo, base)
     workflow_url = os.environ.get("RUN_URL", "the version-bump workflow")
     active_hooks = hooks or PublishHooks()
-    max_prs = int(getattr(args, "max_prs_per_run", 0) or 0)
-    pr_delay = float(getattr(args, "pr_delay_seconds", 0.0) or 0.0)
-    if max_prs < 0:
-        raise SystemExit(f"--max-prs-per-run must be >= 0 (got {max_prs})")
-    if pr_delay < 0:
-        raise SystemExit(f"--pr-delay-seconds must be >= 0 (got {pr_delay})")
+    max_prs, pr_delay = _parse_publish_throttle(args)
     pub = PublishContext(
         out=out,
         repo=repo,
@@ -430,11 +480,14 @@ def run_publish(
         base_branch=base_branch,
         hooks=active_hooks,
     )
-    do_close = close_fn or close_stale
-    do_publish = publish_fn or publish_bump
-    sleep_fn = active_hooks.sleep or time.sleep
-    published_prs = 0
-    need_delay = False
+    runner = _PublishRunner(
+        pub=pub,
+        do_close=close_fn or close_stale,
+        do_publish=publish_fn or publish_bump,
+        sleep_fn=active_hooks.sleep or time.sleep,
+        max_prs=max_prs,
+        pr_delay=pr_delay,
+    )
     for bump in results["bumps"]:
         if bump.get("outcome") not in {"prepared", "stale-pr"}:
             continue
@@ -444,31 +497,7 @@ def run_publish(
             if r.get("bump") == bump["name"] and r.get("outcome") == "prepared"
         ]
         bump["failedTools"] = failed_in_group(results, bump["name"])
-        try:
-            if bump["outcome"] == "stale-pr":
-                do_close(bump, repo, args.app_slug)
-            elif max_prs > 0 and published_prs >= max_prs:
-                bump["outcome"] = "rate-capped"
-                bump["detail"] = f"deferred to next run (max-prs-per-run={max_prs})"
-            else:
-                if need_delay and pr_delay > 0:
-                    sleep_fn(pr_delay)
-                    need_delay = False
-                do_publish(bump, rows, pub)
-                if bump.get("outcome") in PUBLISHED_PR_OUTCOMES:
-                    published_prs += 1
-                    need_delay = True
-        except prepare_mod.TOOL_ERRORS as exc:
-            bump["outcome"], bump["detail"] = "failed", failure_text(exc)
-        for r in rows:
-            r["outcome"], r["pr"] = bump["outcome"], bump.get("pr")
-            if bump.get("detail"):
-                r["detail"] = bump["detail"]
-        print(
-            json.dumps(
-                {k: bump.get(k) for k in ("name", "targets", "outcome", "pr", "detail")}
-            ),
-            flush=True,
-        )
+        runner.run_one(bump, rows)
+        _propagate_bump_outcome(bump, rows)
     prepare_mod.write_results(out, results)
     return 0

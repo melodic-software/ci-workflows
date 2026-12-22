@@ -148,7 +148,7 @@ export function loadWorkspaceConfig(
   }
   const raw = readFileSync(resolvedPath, "utf8");
   const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });
-  if (options.promoteStaleVerifiers !== true) {
+  if (!options.promoteStaleVerifiers) {
     return {
       config: baseConfig,
       source: chosenSource,

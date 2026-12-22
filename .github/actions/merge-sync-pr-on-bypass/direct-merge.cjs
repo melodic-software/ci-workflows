@@ -59,7 +59,7 @@ async function hasActiveCodeOwnerReviewRule({
     return rules.some(
       (rule) =>
         rule?.type === "pull_request" &&
-        rule?.parameters?.require_code_owner_review === true,
+        Boolean(rule?.parameters?.require_code_owner_review),
     );
   } catch (error) {
     core.info(
