@@ -118,7 +118,7 @@ jobs:
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         uses: $/.github/actions/check-workflow-naming
         with:
-          standards-ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
+          standards-ref: 0fad462f73d718013cc7e0381019f505eac9db72
       - name: Run a misnamed workflow fixture in enforcing mode
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         id: bad-enforcing
@@ -126,7 +126,7 @@ jobs:
         uses: $/.github/actions/check-workflow-naming
         with:
           root: fixtures/workflow-naming/bad
-          standards-ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
+          standards-ref: 0fad462f73d718013cc7e0381019f505eac9db72
       - name: Prove the misnamed workflow fixture failed
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         env:
@@ -140,7 +140,7 @@ jobs:
         id: standards
         uses: $/.github/actions/download-standards
         with:
-          ref: 6137bac6f9ae79899ba9a599b915187d00e886eb
+          ref: 0fad462f73d718013cc7e0381019f505eac9db72
       - name: Test the runner against the real analyzer
         if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
         env:

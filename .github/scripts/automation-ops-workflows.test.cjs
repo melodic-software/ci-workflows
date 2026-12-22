@@ -408,32 +408,4 @@ test("_execute-agent.yml forwards sandbox and block-outside-reads inputs into in
     adapterStep.env.AUTOMATION_INVOKE_BLOCK_OUTSIDE_READS,
     `\${{ steps.opts.outputs.block-outside-reads }}`,
   );
-
-  const stageWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/run-agent-stage.yml"),
-      "utf8",
-    ),
-  );
-  const cfgStep = stageWf.jobs["resolve-stage"].steps.find(
-    (s) => s.id === "config",
-  );
-  const switchStep = stageWf.jobs["resolve-stage"].steps.find(
-    (s) => s.id === "switches",
-  );
-  assert.equal(
-    cfgStep?.env?.AUTOMATION_PROVIDER,
-    `\${{ steps.opts.outputs.provider }}`,
-  );
-  assert.equal(
-    cfgStep?.env?.AUTOMATION_HARNESS,
-    `\${{ steps.opts.outputs.harness }}`,
-  );
-  assert.equal(switchStep?.uses, "$/.github/actions/check-agent-switches");
-  const switchSource = fs.readFileSync(
-    path.join(__dirname, "../actions/check-agent-switches/evaluate.ts"),
-    "utf8",
-  );
-  assert.match(switchSource, /case "codex":/u);
-  assert.match(switchSource, /case "gemini":/u);
 });

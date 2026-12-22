@@ -270,14 +270,13 @@ test("rejects concurrency-key inputs supplied inside options-json when listed in
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
-const ALL_15_AGENT_WORKFLOWS = [
+const ALL_14_AGENT_WORKFLOWS = [
   "admit-work-items.yml",
   "explore.yml",
   "implement-work-item.yml",
   "merge-pull-request.yml",
   "research.yml",
   "review-pull-request.yml",
-  "run-agent-stage.yml",
   "run-mutation-tests.yml",
   "scan-architecture.yml",
   "simplify-code.yml",
@@ -338,8 +337,8 @@ function countTopLevelInputs(yamlText: string): string[] {
   return names;
 }
 
-test("all 15 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
-  for (const name of ALL_15_AGENT_WORKFLOWS) {
+test("all 14 agent workflows declare options-json and unpack via resolve-workflow-options", () => {
+  for (const name of ALL_14_AGENT_WORKFLOWS) {
     const file = path.join(REPO_ROOT, ".github/workflows", name);
     const text = fs.readFileSync(file, "utf8");
     const inputs = countTopLevelInputs(text);

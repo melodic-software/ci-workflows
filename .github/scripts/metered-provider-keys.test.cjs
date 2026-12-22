@@ -61,40 +61,6 @@ const reviewHasKey = (provider, env) =>
     ...env,
   })["code-has-primary-key"];
 
-const STAGE_SWITCH_SCRIPT = path.join(
-  __dirname,
-  "../actions/check-agent-switches/evaluate.ts",
-);
-
-const stageHasKey = (provider, env) => {
-  const step = jobsOf("run-agent-stage.yml")["resolve-stage"].steps.find(
-    ({ id }) => id === "switches",
-  );
-  assert.equal(step.uses, "$/.github/actions/check-agent-switches");
-  const unset = Object.fromEntries(
-    Object.keys(step.env).map((name) => [name, ""]),
-  );
-  const file = path.join(makeTemporaryDirectory("metered-keys-"), "out.txt");
-  execFileSync(process.execPath, [STAGE_SWITCH_SCRIPT], {
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: file,
-      ...unset,
-      ORG_ON: "true",
-      REPO_ON: "true",
-      PROVIDER: provider,
-      ...env,
-    },
-  });
-  return Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-  )["has-primary-credential"];
-};
-
 const switchedTo = (name, value) =>
   value === undefined ? {} : { [name]: value };
 
@@ -140,7 +106,6 @@ for (const [value, counts] of SWITCH_VALUES) {
 
     test(`the credential checks count ${hasKey} for ${provider} only when the key is used, switch ${shown}`, () => {
       const env = { [hasKey]: "true", ...switchedTo("METERED_ON", value) };
-      assert.equal(stageHasKey(provider, env), String(counts));
       assert.equal(reviewHasKey(provider, env), String(counts));
     });
   }
@@ -196,12 +161,7 @@ for (const [value, counts] of SWITCH_VALUES) {
       ["custom-command", "HAS_CUSTOM"],
     ]) {
       const env = { ...metered, [name]: "true" };
-      assert.equal(stageHasKey(provider, env), "true", provider);
       assert.equal(reviewHasKey(provider, env), "true", provider);
-    }
-    for (const provider of ["ollama", "vllm"]) {
-      const env = { ...metered, HAS_OPENAI_KEY: "true" };
-      assert.equal(stageHasKey(provider, env), "true", provider);
     }
   });
 }
@@ -240,11 +200,6 @@ test("every step that gets a provider API key also gets the switch", () => {
       [
         "_resolve-pr-context.yml",
         "Check configured switches and credentials",
-        ["METERED_ON"],
-      ],
-      [
-        "run-agent-stage.yml",
-        "Evaluate credential and lane switches",
         ["METERED_ON"],
       ],
     ],
