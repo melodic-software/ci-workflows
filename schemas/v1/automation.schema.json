@@ -1,6 +1,5 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/v1/automation.schema.json",
   "title": "Automation Configuration v1",
   "description": "Lossless, open-closed repository automation configuration contract across 4 orthogonal seams (provider/model, harness, secrets, compute), supporting ^x- consumer extensions.",
   "type": "object",
@@ -158,44 +157,7 @@
         "affectedTestCommand": { "type": "string", "minLength": 1 },
         "mutation": { "$ref": "#/$defs/mutationCheckConfig" },
         "mutationTesting": { "$ref": "#/$defs/mutationCheckConfig" },
-        "ratchets": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "mode": { "enum": ["auto", "enforcing", "advisory"] },
-            "maxInlineRunLines": { "type": "integer", "minimum": 1, "maximum": 200 },
-            "maxInlineScriptLines": { "type": "integer", "minimum": 1, "maximum": 200 },
-            "maxParams": { "type": "integer", "minimum": 1, "maximum": 12 },
-            "bidiUnicode": { "enum": ["off", "warn", "error", true, false] },
-            "bidiUnicodeExclude": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "type": "string", "minLength": 1 }
-            },
-            "noDeepParentTraversal": { "enum": ["off", "warn", "error", true, false] },
-            "cantFailTests": { "enum": ["off", "warn", "error", true, false] },
-            "banEnvScripts": { "enum": ["off", "warn", "error", true, false] },
-            "maxIfOperators": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "banIfFormatPacking": { "enum": ["off", "warn", "error", true, false] },
-            "maxWorkflowInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "maxWorkflowInputsByFile": {
-              "type": "object",
-              "propertyNames": { "pattern": "^\\.github/workflows/[^/\\\\]+\\.ya?ml$" },
-              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 50 }
-            },
-            "maxActionInputs": { "type": "integer", "minimum": 0, "maximum": 50 },
-            "zeroWorkflowComments": { "enum": ["off", "warn", "error", true, false] },
-            "maxWorkflowLines": { "type": "integer", "minimum": 0, "maximum": 2000 },
-            "requireJobTimeout": { "enum": ["off", "warn", "error", true, false] },
-            "requireShaPins": { "enum": ["off", "warn", "error", true, false] },
-            "requireShaPinsStrict": { "type": "boolean" },
-            "banLegacyGithubJs": { "enum": ["off", "warn", "error", true, false] },
-            "contextBudgetsKb": {
-              "type": "object",
-              "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 512 }
-            }
-          }
-        },
+        "ratchets": { "$ref": "./ratchet-overrides.schema.json" },
         "customChecks": {
           "type": "array",
           "items": {

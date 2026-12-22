@@ -12,7 +12,11 @@ import {
   parseOsvJsonFindings,
 } from "#automation-core/checks";
 
-import { LOCKFILE_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
+import {
+  LOCKFILE_PATTERN,
+  SKIP_DIRS_PATTERN,
+  stageBaseSnapshots,
+} from "./git-snapshots.mjs";
 import {
   assertProcessSucceeded,
   assertValidJsonPayload,
@@ -75,6 +79,48 @@ function runOsvScanner(cwd, env, binary) {
 }
 
 /**
+ * Collect baseline OSV-Scanner findings for `diffBaseRef` when in `auto` mode.
+ * Skips staging and scanning when `changedLocks` is empty or no changed lockfile
+ * exists on the base revision.
+ * @param {{
+ *   readonly rootDir: string;
+ *   readonly env: NodeJS.ProcessEnv;
+ *   readonly osvBinary: string;
+ *   readonly snapshot: Record<string, any>;
+ *   readonly diffBaseRef: string;
+ *   readonly changedLocks: readonly string[] | undefined;
+ * }} params
+ */
+function collectBaseOsvFindings({
+  rootDir,
+  env,
+  osvBinary,
+  snapshot,
+  diffBaseRef,
+  changedLocks,
+}) {
+  if (changedLocks !== undefined && changedLocks.length === 0) return [];
+  const changedLockSet =
+    changedLocks !== undefined ? new Set(changedLocks) : null;
+  const baseLockfiles = snapshot.listBaseTreeFiles(
+    (p) =>
+      LOCKFILE_PATTERN.test(p) &&
+      (changedLockSet === null || changedLockSet.has(p)),
+  );
+  if (baseLockfiles.length === 0) return [];
+  const { tmpDir, staged } = stageBaseSnapshots(
+    rootDir,
+    diffBaseRef,
+    baseLockfiles,
+  );
+  try {
+    return staged.length > 0 ? runOsvScanner(tmpDir, env, osvBinary) : [];
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/**
  * Run OSV-Scanner check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
  */
@@ -89,33 +135,27 @@ export function checkOsvScanner(ctx) {
       skippedReason: "No dependency lockfiles or manifests found",
     });
   }
+  const effectiveMode =
+    mode === "enforcing" || mode === "advisory" ? mode : "auto";
   const osvBinary = resolveOsvBinary(actionDir, env);
   const findings = runOsvScanner(rootDir, env, osvBinary);
-  let baseFindings;
   const changedLocks = snapshot.changedAll
-    ? snapshot.changedAll.filter((p) => LOCKFILE_PATTERN.test(p))
+    ? snapshot.changedAll.filter(
+        (p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p),
+      )
     : undefined;
   const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
-  if (diffBaseRef) {
-    const baseLockfiles = snapshot.listBaseTreeFiles((p) =>
-      LOCKFILE_PATTERN.test(p),
-    );
-    if (baseLockfiles.length === 0) {
-      baseFindings = [];
-    } else {
-      const { tmpDir, staged } = stageBaseSnapshots(
-        rootDir,
-        diffBaseRef,
-        baseLockfiles,
-      );
-      try {
-        baseFindings =
-          staged.length > 0 ? runOsvScanner(tmpDir, env, osvBinary) : [];
-      } finally {
-        fs.rmSync(tmpDir, { recursive: true, force: true });
-      }
-    }
-  }
+  const baseFindings =
+    effectiveMode === "auto" && diffBaseRef
+      ? collectBaseOsvFindings({
+          rootDir,
+          env,
+          osvBinary,
+          snapshot,
+          diffBaseRef,
+          changedLocks,
+        })
+      : undefined;
   return evaluateStaticAnalysisRatchet({
     tool: "osv-scanner",
     findings,

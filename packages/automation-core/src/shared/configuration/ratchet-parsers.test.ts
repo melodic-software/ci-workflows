@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import { loadConfigStrict } from "./index.ts";
 
 const MERGE_WORKFLOW = ".github/workflows/merge-pull-request.yml";
@@ -83,21 +83,9 @@ function findRepoRoot(): string {
   return dir;
 }
 
-function compileAutomationSchema(): (data: unknown) => boolean {
-  const req = createRequire(import.meta.url);
-  const mod = req("ajv/dist/2020.js") as {
-    default: new (
-      opts: Record<string, unknown>,
-    ) => { compile: (schema: unknown) => (data: unknown) => boolean };
-  };
-  const schema: unknown = JSON.parse(
-    readFileSync(
-      path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json"),
-      "utf8",
-    ),
-  );
-  return new mod.default({ strict: false, validateFormats: false }).compile(
-    schema,
+function compileAutomationSchema() {
+  return compileSchemaFromFile(
+    path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json"),
   );
 }
 
@@ -158,4 +146,37 @@ test("checks.ratchets.banIfFormatPacking defaults to off and parses modes with s
     () => loadConfigStrict(invalid),
     /checks\.ratchets\.banIfFormatPacking/u,
   );
+});
+
+test("automation.schema.json resolves ./ratchet-overrides.schema.json with additionalProperties: false", () => {
+  const validate = compileAutomationSchema();
+  const repoAutomation = JSON.parse(
+    readFileSync(path.join(findRepoRoot(), "automation.json"), "utf8"),
+  ) as unknown;
+  assert.equal(validate(repoAutomation), true, JSON.stringify(validate.errors));
+
+  const validOverrides = {
+    schemaVersion: 1,
+    checks: {
+      ratchets: {
+        mode: "auto",
+        banIfFormatPacking: "error",
+        contextBudgets: {
+          "AGENTS.md": { maxBytes: 3072, maxLines: 80 },
+        },
+      },
+    },
+  };
+  assert.equal(validate(validOverrides), true, JSON.stringify(validate.errors));
+
+  const unknownRatchetKey = {
+    schemaVersion: 1,
+    checks: {
+      ratchets: {
+        banIfFormatPacking: "error",
+        unknownRatchetKnob: true,
+      },
+    },
+  };
+  assert.equal(validate(unknownRatchetKey), false);
 });

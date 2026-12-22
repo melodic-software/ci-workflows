@@ -40,6 +40,10 @@ export {
   withBoundedRetryDetailed,
 } from "./retry.ts";
 export {
+  compileSchemaFromFile,
+  type JsonSchemaValidator,
+} from "./schema-compiler.ts";
+export {
   globMatchesPath,
   matchOutOfScopeProposal,
   parseScopeKnowledgeBase,
