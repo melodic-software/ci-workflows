@@ -65,14 +65,11 @@ function buildSanitizedEnv(
   return Object.freeze(clean);
 }
 
-async function defaultCommandExecutor(
-  command: string,
-  args: readonly string[],
-  options: {
-    readonly env: Readonly<Record<string, string>>;
-    readonly timeoutMs: number;
-  },
-): Promise<{ readonly stdout: string; readonly stderr: string }> {
+const defaultCommandExecutor: SecretCommandExecutor = async (
+  command,
+  args,
+  options,
+) => {
   const result = await execFileAsync(command, [...args], {
     env: options.env,
     timeout: options.timeoutMs,
@@ -81,7 +78,7 @@ async function defaultCommandExecutor(
     encoding: "utf8",
   });
   return { stdout: result.stdout, stderr: result.stderr };
-}
+};
 
 function validateBrokerEndpoint(
   rawUrl: string,
@@ -113,31 +110,22 @@ function validateBrokerEndpoint(
 }
 
 async function resolveViaCommand(
-  commandSpec: readonly string[] | undefined,
   options: ResolveSecretOptions,
   timeoutMs: number,
-  cleanEnv: Readonly<Record<string, string>>,
 ): Promise<AgentCredential> {
-  const binary = commandSpec?.[0];
-  if (
-    commandSpec === undefined ||
-    binary === undefined ||
-    binary.trim() === ""
-  ) {
+  const [binary, ...args] = options.command ?? [];
+  if (binary === undefined || binary.trim() === "") {
     throw new SecurityGuardError(
       "SECRET_COMMAND_MISSING",
       `secret provider "${options.provider}" requires a command array`,
     );
   }
-  const args = commandSpec.slice(1);
   const run = options.executor ?? defaultCommandExecutor;
-  const output = await run(binary, args, { env: cleanEnv, timeoutMs });
-  return parseStructuredAgentCredential(output.stdout, {
-    provider: options.provider,
-    authMode: options.authMode,
-    envVar: options.envVar,
-    secretName: options.secretName,
+  const output = await run(binary, args, {
+    env: buildSanitizedEnv(options.env ?? process.env),
+    timeoutMs,
   });
+  return parseStructuredAgentCredential(output.stdout, options);
 }
 
 async function resolveViaOidcBroker(
@@ -189,12 +177,7 @@ async function resolveViaOidcBroker(
     );
   }
   const bodyText = await response.text();
-  return parseStructuredAgentCredential(bodyText, {
-    provider: options.provider,
-    authMode: options.authMode,
-    envVar: options.envVar,
-    secretName: options.secretName,
-  });
+  return parseStructuredAgentCredential(bodyText, options);
 }
 
 /**
@@ -204,22 +187,15 @@ export async function resolveSecretCredential(
   options: ResolveSecretOptions,
 ): Promise<AgentCredential> {
   const timeoutMs = options.timeoutMs ?? 10_000;
-  const sourceEnv = options.env ?? process.env;
-  const cleanEnv = buildSanitizedEnv(sourceEnv);
 
   switch (options.provider) {
     case "env": {
-      const rawValue = sourceEnv[options.envVar] ?? "";
-      return parseStructuredAgentCredential(rawValue, {
-        provider: "env",
-        authMode: options.authMode,
-        envVar: options.envVar,
-        secretName: options.secretName,
-      });
+      const rawValue = (options.env ?? process.env)[options.envVar] ?? "";
+      return parseStructuredAgentCredential(rawValue, options);
     }
     case "vault-exec":
     case "custom-command":
-      return resolveViaCommand(options.command, options, timeoutMs, cleanEnv);
+      return resolveViaCommand(options, timeoutMs);
     case "oidc-token-broker":
       return resolveViaOidcBroker(options, timeoutMs);
   }

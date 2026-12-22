@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   exportOtlpPayload,
   OtlpEndpointError,
+  resolveAndValidateOtlpEndpoint,
   validateOtlpEndpoint,
 } from "./otlp-exporter.ts";
 
@@ -134,6 +135,121 @@ test("exportOtlpPayload resolves DNS, blocks private/metadata resolved IPs, and 
   });
   assert.equal(result.ok, true);
   assert.equal(capturedRedirect, "error");
+});
+
+async function resolveTo(address: string, host = "collector.example.com") {
+  return resolveAndValidateOtlpEndpoint(`https://${host}/v1/traces`, {
+    allowInsecureLocalHttp: true,
+    lookupFn: async () => [{ address, family: address.includes(":") ? 6 : 4 }],
+  });
+}
+
+test("resolved addresses at the edges of each blocked range are rejected", async () => {
+  for (const address of [
+    "0.0.0.0",
+    "0.255.255.255",
+    "10.0.0.0",
+    "10.255.255.255",
+    "100.64.0.0",
+    "100.127.255.255",
+    "127.0.0.0",
+    "127.255.255.255",
+    "169.254.0.0",
+    "169.254.255.255",
+    "172.16.0.0",
+    "172.31.255.255",
+    "192.0.0.0",
+    "192.0.0.255",
+    "192.168.0.0",
+    "192.168.255.255",
+    "198.18.0.0",
+    "198.19.255.255",
+    "224.0.0.0",
+    "255.255.255.255",
+    "::",
+    "::2",
+    "::ffff:ffff",
+    "::ffff:0:0",
+    "::ffff:8.8.8.8",
+    "64:ff9b::",
+    "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
+    "100::",
+    "100::ffff:ffff:ffff:ffff",
+    "fc00::",
+    "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "fe80::",
+    "fe80::1%eth0",
+    "FEBF:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "ff00::",
+    "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "not-an-address",
+  ]) {
+    await assert.rejects(
+      () => resolveTo(address),
+      { code: "OTLP_ENDPOINT_SSRF_BLOCKED" },
+      `expected a block for ${address}`,
+    );
+  }
+});
+
+test("resolved addresses just outside each blocked range are accepted", async () => {
+  for (const address of [
+    "1.0.0.0",
+    "9.255.255.255",
+    "11.0.0.0",
+    "100.63.255.255",
+    "100.128.0.0",
+    "126.255.255.255",
+    "128.0.0.0",
+    "169.253.255.255",
+    "169.255.0.0",
+    "172.15.255.255",
+    "172.32.0.0",
+    "191.255.255.255",
+    "192.0.1.0",
+    "192.167.255.255",
+    "192.169.0.0",
+    "198.17.255.255",
+    "198.20.0.0",
+    "223.255.255.255",
+    "::1:0:0",
+    "::fffe:0:0",
+    "::1:0:0:0",
+    "64:ff9a:ffff:ffff:ffff:ffff:ffff:ffff",
+    "64:ff9b:2::",
+    "ff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "100:0:0:1::",
+    "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "fe00::",
+    "fe7f:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "fec0::",
+    "feff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "2606:4700::1%eth0",
+  ]) {
+    const url = await resolveTo(address);
+    assert.equal(url.hostname, "collector.example.com", address);
+  }
+});
+
+test("only the exact loopback addresses are accepted for an allowed localhost", async () => {
+  for (const address of [
+    "127.0.0.1",
+    "::1",
+    "::1%lo",
+    "0:0:0:0:0:0:0:1",
+    "::0.0.0.1",
+  ]) {
+    const url = await resolveTo(address, "localhost");
+    assert.equal(url.hostname, "localhost", address);
+    await assert.rejects(() => resolveTo(address), {
+      code: "OTLP_ENDPOINT_SSRF_BLOCKED",
+    });
+  }
+  for (const address of ["127.0.0.2", "::2", "::ffff:127.0.0.1"]) {
+    await assert.rejects(() => resolveTo(address, "localhost"), {
+      code: "OTLP_ENDPOINT_SSRF_BLOCKED",
+    });
+  }
 });
 
 test("exportOtlpPayload rejects HTTP redirects on live loopback server", async () => {

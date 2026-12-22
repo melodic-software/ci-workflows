@@ -185,7 +185,12 @@ export interface StageProfileConfig {
   readonly workload?: string | undefined;
 }
 
-export interface StageExecutionConfig {
+type StageMode =
+  "off" | "advisory" | "enforcing" | "deterministic" | "tiered" | "llm";
+
+export interface StageExecutionConfig
+  extends MutationTestingConfig,
+    ArchitectureScanningConfig {
   readonly enabled?: boolean | undefined;
   readonly harness?: HarnessId | undefined;
   readonly provider?: ProviderId | string | undefined;
@@ -197,34 +202,12 @@ export interface StageExecutionConfig {
   readonly maxTurns?: number | undefined;
   readonly prompt?: string | undefined;
   readonly schema?: string | undefined;
-  readonly mode?:
-    | "off"
-    | "advisory"
-    | "enforcing"
-    | "deterministic"
-    | "tiered"
-    | "llm"
-    | undefined;
+  readonly mode?: StageMode | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
   readonly prePushSimplify?: boolean | undefined;
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly mutateGlobs?: readonly string[] | undefined;
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
-  readonly maxMutants?: number | undefined;
-  readonly maxMutantsPerPartition?: number | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly maxOpenIssues?: number | undefined;
-  readonly maxProposalsPerRun?: number | undefined;
-  readonly cadenceDays?: number | undefined;
-  readonly labels?: readonly string[] | undefined;
-  readonly telemetrySummaryEnabled?: boolean | undefined;
-  readonly telemetrySummaryPath?: string | undefined;
-  readonly sealPublicKey?: string | undefined;
 }
 
 export interface ExecutionConfig {
@@ -237,35 +220,15 @@ export interface ExecutionConfig {
   readonly promptOverrides: Readonly<Record<string, string>>;
 }
 
-export interface StagePolicyEntry {
+export interface StagePolicyEntry
+  extends MutationTestingConfig,
+    ArchitectureScanningConfig {
   readonly enabled: boolean;
-  readonly mode?:
-    | "off"
-    | "advisory"
-    | "enforcing"
-    | "deterministic"
-    | "tiered"
-    | "llm"
-    | undefined;
+  readonly mode?: StageMode | undefined;
   readonly escalateOn?: readonly string[] | undefined;
   readonly skipPaths?: readonly string[] | undefined;
   readonly incremental?: StageIncrementalConfig | undefined;
   readonly semanticClassifier?: SemanticClassifierConfig | undefined;
-  readonly setupCommand?: string | undefined;
-  readonly coveringTestCommand?: string | undefined;
-  readonly mutateGlobs?: readonly string[] | undefined;
-  readonly excludePaths?: readonly string[] | undefined;
-  readonly partitionRules?: readonly MutationPartitionRule[] | undefined;
-  readonly maxMutants?: number | undefined;
-  readonly maxMutantsPerPartition?: number | undefined;
-  readonly timeoutMs?: number | undefined;
-  readonly maxOpenIssues?: number | undefined;
-  readonly maxProposalsPerRun?: number | undefined;
-  readonly cadenceDays?: number | undefined;
-  readonly labels?: readonly string[] | undefined;
-  readonly telemetrySummaryEnabled?: boolean | undefined;
-  readonly telemetrySummaryPath?: string | undefined;
-  readonly sealPublicKey?: string | undefined;
 }
 
 export interface CapabilityActivityPolicy {

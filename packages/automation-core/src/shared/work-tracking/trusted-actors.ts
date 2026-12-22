@@ -1,9 +1,13 @@
-import { MERGE_HOLD_LABELS } from "#shared/kernel/index.ts";
+import {
+  CODEX_BOT_USER_LOGIN,
+  DEPENDABOT_USER_LOGIN,
+  MERGE_HOLD_LABELS,
+} from "#shared/kernel/index.ts";
 
 export const DEFAULT_TRUSTED_BOT_LOGINS: readonly string[] = [
   "github-actions[bot]",
-  "dependabot[bot]",
-  "chatgpt-codex-connector[bot]",
+  DEPENDABOT_USER_LOGIN,
+  CODEX_BOT_USER_LOGIN,
 ];
 
 export const TRUSTED_AUTOMATION_ACTORS: readonly string[] = [
@@ -67,8 +71,7 @@ export function classifyActorTrust(
   if (association === "MEMBER" || association === "COLLABORATOR") {
     return "collaborator";
   }
-  const trustedBots = options.trustedBots ?? DEFAULT_TRUSTED_BOT_LOGINS;
-  if (isTrustedBotLogin(actor.login, trustedBots)) {
+  if (isTrustedBotLogin(actor.login, options.trustedBots)) {
     return "trusted-bot";
   }
   const normalizedLogin = actor.login.trim().toLowerCase();
