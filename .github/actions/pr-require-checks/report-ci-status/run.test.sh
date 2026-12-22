@@ -8,6 +8,12 @@ temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 
 failures=0
+run_context=(
+  GITHUB_SERVER_URL=https://github.com
+  GITHUB_REPOSITORY=o/r
+  GITHUB_RUN_ID=12
+  GITHUB_RUN_ATTEMPT=2
+)
 shim_directory="$temporary_directory/bin"
 gh_log="$temporary_directory/gh-calls.log"
 mkdir -p "$shim_directory"
@@ -61,7 +67,7 @@ run_case "refuse passes a push (no pull request)" 0 "" 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT= CONTRACT_ONLY=false
 
 run_case "refuse fails a draft full run without a live read" 1 \
-  "draft pull request; mark it ready for review to pass" 0 \
+  "Fix: finish the work, then mark the pull request ready for review." 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false LIVE_DRAFT=false
 
 gh_output="$temporary_directory/github-output"
@@ -139,7 +145,8 @@ run_scope_case() {
   local res treat rc=0
   res="$(read_output results)"
   treat="$(read_output treat-skipped-as)"
-  env -i PATH="$PATH" RESULTS="$res" TREAT_SKIPPED_AS="$treat" bash "$aggregate_script" >/dev/null 2>&1 || rc=$?
+  env -i PATH="$PATH" "${run_context[@]}" RESULTS="$res" TREAT_SKIPPED_AS="$treat" \
+    bash "$aggregate_script" >/dev/null 2>&1 || rc=$?
   if [[ "$rc" != "$expected_agg_rc" ]]; then
     echo "FAIL $name: aggregate rc=$rc expected=$expected_agg_rc (results='$res', treat='$treat')"
     failures=$((failures + 1))
@@ -171,6 +178,57 @@ run_scope_case "event-sanctioned skip fails closed on non-matching event" 1 \
   '{"treat-skipped-as":"fail","needs-status":{"select-tests":"success","mark-lanes":"skipped"},"event-sanctioned-skips":{"merge_group":["mark-lanes"]}}' \
   "pull_request"
 
+run_named_lanes_case() {
+  local name="$1" expected_rc="$2" expected_output="$3" results="$4" options_json="$5"
+  : >"$gh_output"
+  local output resolved_lanes treat_skipped rc=0
+  output="$(env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" EVENT_NAME=pull_request \
+    RESULTS="$results" OPTIONS_JSON="$options_json" \
+    bash "$script_directory/resolve-options.sh" 2>&1)" || rc=$?
+  if [[ "$rc" == 0 ]]; then
+    resolved_lanes="$(read_output results)"
+    treat_skipped="$(read_output treat-skipped-as)"
+    output="$(env -i PATH="$PATH" "${run_context[@]}" RESULTS="$resolved_lanes" \
+      TREAT_SKIPPED_AS="$treat_skipped" bash "$aggregate_script" 2>&1)" || rc=$?
+  fi
+  if [[ "$rc" != "$expected_rc" || "$output" != *"$expected_output"* ]]; then
+    echo "FAIL $name: exit $rc, expected $expected_rc with '$expected_output'; output: $output"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+needs_json() {
+  jq -n --arg lint "$1" --arg test "$2" \
+    '{lint: {result: $lint, outputs: {note: "a = b"}}, test: {result: $test, outputs: {}}}'
+}
+
+run_named_lanes_case "toJSON(needs) names a failed lane" 1 "Failed: lint. Fix: " \
+  "$(needs_json failure skipped)" '{"treat-skipped-as":"pass"}'
+run_named_lanes_case "the lane passes once its job succeeds" 0 "All lanes passed or were skipped." \
+  "$(needs_json success skipped)" '{"treat-skipped-as":"pass"}'
+run_named_lanes_case "toJSON(needs) names a cancelled lane" 1 "Cancelled: test. " \
+  "$(needs_json success cancelled)" '{}'
+run_named_lanes_case "toJSON(needs) names a skipped lane that skip rules do not allow" 1 \
+  "Skipped but required: test. " "$(needs_json success skipped)" '{}'
+run_named_lanes_case "toJSON(needs) follows the skip rules in options-json" 0 "All lanes passed." \
+  "$(needs_json success skipped)" '{"event-sanctioned-skips":{"pull_request":["test"]}}'
+run_named_lanes_case "needs-status names a failed lane" 1 "Failed: lint. " \
+  "" '{"needs-status":{"lint":"failure","test":"success"}}'
+run_named_lanes_case "needs-status wins over toJSON(needs)" 0 "All lanes passed." \
+  "$(needs_json failure failure)" '{"needs-status":{"lint":"success"}}'
+run_named_lanes_case "a null needs-status leaves toJSON(needs) in force" 1 "Failed: lint. " \
+  "$(needs_json failure success)" '{"needs-status":null}'
+run_named_lanes_case "toJSON(needs) works with an empty options-json" 1 "Failed: lint. " \
+  "$(needs_json failure success)" ""
+run_named_lanes_case "toJSON(needs) without needs fails closed" 1 "the lanes must be a non-empty JSON object" \
+  "{}" '{}'
+run_named_lanes_case "a second JSON value fails closed" 1 "results must be one JSON object" \
+  '{"lint":"success"} {"test":"failure"}' '{}'
+run_named_lanes_case "malformed JSON fails closed" 1 "Fix: correct that input in the workflow." \
+  '{"lint":' '{}'
+
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 : >"$gh_output"
 if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
@@ -196,7 +254,7 @@ run_results_normalization_case() {
   local got_results output_lines agg_rc=0
   got_results="$(read_output results)"
   output_lines="$(wc -l <"$gh_output" | tr -d ' ')"
-  env -i PATH="$PATH" RESULTS="$got_results" TREAT_SKIPPED_AS="$treat_skipped" \
+  env -i PATH="$PATH" "${run_context[@]}" RESULTS="$got_results" TREAT_SKIPPED_AS="$treat_skipped" \
     bash "$aggregate_script" >/dev/null 2>&1 || agg_rc=$?
   if [[ "$got_results" != "$expected_results" ]]; then
     echo "FAIL $name: got results='$got_results', expected '$expected_results'"

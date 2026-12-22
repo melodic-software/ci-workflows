@@ -25,5 +25,5 @@ if [[ "${CONTRACT_ONLY:-}" == true ]]; then
   fi
 fi
 
-echo "::error::ci-status: draft pull request; mark it ready for review to pass"
+echo "::error::draft policy: this pull request is a draft, and this check refuses drafts. Fix: finish the work, then mark the pull request ready for review. Not a fix: changing the draft policy."
 exit 1

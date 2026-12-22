@@ -98,6 +98,14 @@ test("pr-require-checks.yml drops redundant push on main and keeps pull_request,
   }
 });
 
+test("the managed-files guard reads the live standards manifest", () => {
+  const guard = parseWorkflow(ciWorkflow).jobs[
+    "check-managed-files"
+  ].steps.find((step) => step.uses === "$/.github/actions/check-managed-files");
+  assert.ok(guard);
+  assert.equal(guard.with?.["standards-ref"], undefined);
+});
+
 test("every direct workflow job declares explicit cache-mode (read/none) except shared cache writers", () => {
   const workflowsDir = path.join(repositoryRoot, ".github", "workflows");
   const expectedRead = new Set(["run-checks.yml#run-repo-code-checks"]);
@@ -555,8 +563,8 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
   );
   assert.match(
     ciStatusJob,
-    /needs\.check-managed-files\.result/u,
-    "ci-status results must include check-managed-files",
+    /^ {10}results: \$\{\{ toJSON\(needs\) \}\}$/mu,
+    "ci-status must pass every lane by name",
   );
   const aggAction = parseWorkflow(ciStatusAction);
   assert.equal(aggAction.runs.steps.length, 1);
@@ -659,10 +667,6 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   }
 
   assert.match(ciWorkflow, /^ {4}needs: \[[^\n]*\bpr-run-checks\b[^\n]*\]$/mu);
-  assert.match(
-    ciWorkflow,
-    /^ {10}results: [^\n]*\$\{\{ needs\.pr-run-checks\.result \}\}[^\n]*$/mu,
-  );
   for (const lane of [
     "hygiene",
     "editorconfig",

@@ -17,13 +17,19 @@ SHIM
 chmod +x "$tmp_dir/bin/gh"
 
 failures=0
+run_context=(
+  GITHUB_SERVER_URL=https://github.com
+  GITHUB_REPOSITORY=o/r
+  GITHUB_RUN_ID=12
+  GITHUB_RUN_ATTEMPT=2
+)
 
 run_case() {
   local name="$1" expected_exit="$2" expected_substr="$3"
   shift 3
   : >"$gh_calls"
   local out rc=0
-  out="$(env -i PATH="$tmp_dir/bin:$PATH" GH_CALLS="$gh_calls" "$@" bash "$run_sh" 2>&1)" || rc=$?
+  out="$(env -i PATH="$tmp_dir/bin:$PATH" GH_CALLS="$gh_calls" "${run_context[@]}" "$@" bash "$run_sh" 2>&1)" || rc=$?
   local calls
   calls="$(wc -l <"$gh_calls" | tr -d ' ')"
   if [[ "$rc" != "$expected_exit" ]]; then
@@ -46,28 +52,49 @@ run_case "all success passes with treat-skipped-as=fail" 0 "All lanes passed." \
 run_case "skipped passes when treat-skipped-as=pass" 0 "All lanes passed or were skipped." \
   RESULTS="success skipped success" TREAT_SKIPPED_AS=pass
 
-run_case "skipped fails when treat-skipped-as=fail" 1 "lane 2 of 3, result: skipped" \
+run_case "skipped fails when treat-skipped-as=fail" 1 "Skipped but required: lane 2 of 3." \
   RESULTS="success skipped success" TREAT_SKIPPED_AS=fail
 
-run_case "failure fails naming lane index" 1 "lane 3 of 3, result: failure" \
+run_case "failure fails naming lane index" 1 "Failed: lane 3 of 3." \
   RESULTS="success success failure" TREAT_SKIPPED_AS=pass
 
-run_case "cancelled fails naming lane index" 1 "lane 1 of 2, result: cancelled" \
+run_case "cancelled fails naming lane index" 1 "Cancelled: lane 1 of 2." \
   RESULTS="cancelled success" TREAT_SKIPPED_AS=pass
 
-run_case "unknown result value fails closed" 1 "lane 2 of 2, result: bogus" \
+run_case "unknown result value fails closed" 1 "Not a job result: lane 2 of 2 (bogus)." \
   RESULTS="success bogus" TREAT_SKIPPED_AS=pass
 
-run_case "empty results fails closed" 1 "results is required." \
+run_case "named lanes pass" 0 "All lanes passed or were skipped." \
+  RESULTS="lint=success test=skipped" TREAT_SKIPPED_AS=pass
+
+run_case "every failed lane is named, with bare lanes by position" 1 "Failed: lint, lane 3 of 4, build." \
+  RESULTS="lint=failure test=success failure build=failure" TREAT_SKIPPED_AS=pass
+
+run_case "a failure states the count, the rule and the run attempt" 1 \
+  "::error::CI Status: 2 of 3 lanes did not pass. Rule: every lane must succeed. Logs: https://github.com/o/r/actions/runs/12/attempts/2%0A" \
+  RESULTS="lint=cancelled test=skipped build=success" TREAT_SKIPPED_AS=fail
+
+run_case "each outcome gets its own line" 1 "Cancelled: lint. " \
+  RESULTS="lint=cancelled test=skipped" TREAT_SKIPPED_AS=fail
+run_case "a required skipped lane is named beside a cancelled one" 1 "Skipped but required: test. " \
+  RESULTS="lint=cancelled test=skipped" TREAT_SKIPPED_AS=fail
+
+run_case "a result that hides success after a second separator fails closed" 1 "Not a job result: lint (failure=success)." \
+  RESULTS="lint=failure=success" TREAT_SKIPPED_AS=pass
+
+run_case "an unknown result cannot inject annotation escapes" 1 "Not a job result: lint (a%250Ab)." \
+  RESULTS="lint=a%0Ab" TREAT_SKIPPED_AS=pass
+
+run_case "empty results fails closed" 1 "results is empty" \
   RESULTS="" TREAT_SKIPPED_AS=pass
 
-run_case "whitespace-only results fails closed" 1 "results is required." \
+run_case "whitespace-only results fails closed" 1 "results is empty" \
   RESULTS="   " TREAT_SKIPPED_AS=pass
 
 run_case "invalid treat-skipped-as fails closed" 1 "treat-skipped-as must be 'pass' or 'fail'" \
   RESULTS="success" TREAT_SKIPPED_AS=maybe
 
-run_case "options-json overrides treat-skipped-as" 1 "lane 1 of 1, result: skipped" \
+run_case "options-json overrides treat-skipped-as" 1 "Skipped but required: lane 1 of 1." \
   RESULTS="skipped" TREAT_SKIPPED_AS=pass OPTIONS_JSON='{"treat-skipped-as":"fail"}'
 
 run_case "options-json accepts deprecated carry-forward keys without API calls" 0 "All lanes passed." \
