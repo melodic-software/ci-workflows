@@ -57,6 +57,16 @@ export const withOtelTelemetry: ExecutionMiddleware = async (ctx, next) => {
     cacheReadTokens: usage.cacheReadTokens,
     cacheWriteTokens: usage.cacheWriteTokens,
     reasoningTokens: usage.reasoningTokens,
+    ...((ctx.runResult?.harnessProblems ?? ctx.outcome?.harnessProblems) !==
+    undefined
+      ? {
+          harnessProblemsCount: (
+            ctx.runResult?.harnessProblems ??
+            ctx.outcome?.harnessProblems ??
+            []
+          ).length,
+        }
+      : {}),
   });
 
   const payload = buildOtlpSpanRecord({

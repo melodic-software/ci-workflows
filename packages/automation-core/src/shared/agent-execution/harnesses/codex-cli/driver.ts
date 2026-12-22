@@ -10,6 +10,10 @@ import {
   resolveToolsForHarness,
 } from "../../capabilities.ts";
 import {
+  buildStageDiscloseLimits,
+  formatLimitsNotice,
+} from "../../limits-notice.ts";
+import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
@@ -113,17 +117,27 @@ export const codexCliDriver: HarnessDriver = Object.freeze({
       },
     });
 
+    const discloseLimits = buildStageDiscloseLimits({
+      stage,
+      timeoutMs: input.timeoutMs,
+      startedAtMs: input.startedAtMs,
+    });
+    const stdinText =
+      input.promptText +
+      formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
+
     return Object.freeze({
       harness: "codex-cli" as const,
       transportKind: "process" as const,
       command: "codex",
       args: Object.freeze(args),
-      stdinText: input.promptText,
+      stdinText,
       cwd: invocation.workingDir,
       env,
       isolatedHomeDir: layout.homeDir,
       settingsFiles: Object.freeze([...layout.createdFiles]),
       supportsNativeOutputSchema: true,
+      discloseLimits,
       cleanup: () => layout.cleanup(),
     });
   },

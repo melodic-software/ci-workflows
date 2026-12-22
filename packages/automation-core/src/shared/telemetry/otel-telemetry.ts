@@ -270,6 +270,15 @@ export function buildAutomationSpanAttributes(
       "unknown",
     );
   }
+  if (
+    input.harnessProblemsCount !== undefined &&
+    Number.isFinite(input.harnessProblemsCount) &&
+    input.harnessProblemsCount >= 0
+  ) {
+    attrs["automation.harness_problems_count"] = Math.trunc(
+      input.harnessProblemsCount,
+    );
+  }
 
   return Object.freeze(attrs);
 }

@@ -147,6 +147,8 @@ function dirLines(text, label, workspace) {
 
 const DEFAULT_LANE_PREAMBLE =
   "You are running unattended in GitHub Actions: no person can answer a question or approve a prompt during this run. Report what you did, and anything left undone, on the issue or pull request you were given. When a step needs a person's decision, say so there and apply the repository's human-gated label instead of guessing.";
+const STRUCTURED_OUTPUT_LANE_PREAMBLE =
+  "You are running unattended in GitHub Actions with no interactive human; record any needed human decision or blocker in your structured output.";
 
 const LANE_SECRET_KEYS = ["api-key", "subscription-token", "fallback-token"];
 
@@ -223,7 +225,7 @@ const LANE_OPTION_SPECS = [
   {
     key: "leg-timeout-minutes",
     envVar: "LANE_LEG_TIMEOUT_MINUTES",
-    defaultValue: "30",
+    defaultValue: "45",
   },
   {
     key: "loopback-base-url",
@@ -349,6 +351,16 @@ function readConfig(rawEnv, options = {}) {
       );
     }
   }
+  const bashDisallowed =
+    disallowedTools.some((rule) => /^Bash(?:\(|$)/u.test(rule)) ||
+    (allowedTools.length > 0 &&
+      !allowedTools.some((rule) => /^Bash(?:\(|$)/u.test(rule)));
+  const rawPreamble = env.LANE_PREAMBLE ?? "";
+  const preamble =
+    rawPreamble === DEFAULT_LANE_PREAMBLE &&
+    (schemaFile !== "" || bashDisallowed)
+      ? STRUCTURED_OUTPUT_LANE_PREAMBLE
+      : rawPreamble;
   return {
     leg: { leg: legName, name, value },
     baseUrl: base.baseUrl,
@@ -390,7 +402,7 @@ function readConfig(rawEnv, options = {}) {
     ...(requireSlashCommand === ""
       ? {}
       : { requireSlashCommand, fallbackPromptFile }),
-    preamble: env.LANE_PREAMBLE ?? "",
+    preamble,
     allowedTools,
     disallowedTools,
     tools,

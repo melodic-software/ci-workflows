@@ -805,3 +805,109 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test("all 5 harness drivers disclose maxTurns, timeoutMs, UTC timestamps, and stage-calibrated pacing", () => {
+  const startedAtMs = Date.parse("2026-12-22T18:00:00.000Z");
+  const timeoutMs = 45 * 60_000;
+  for (const harnessId of [
+    "claude-code",
+    "codex-cli",
+    "gemini-cli",
+    "opencode",
+    "openai-compatible-http",
+  ] as const) {
+    const driver = getHarnessDriver(harnessId);
+    const model =
+      harnessId === "codex-cli"
+        ? "gpt-5.4"
+        : harnessId === "gemini-cli"
+          ? "gemini-2.5-pro"
+          : "claude-opus-4-6";
+    const thorough = driver.prepareInvocation({
+      invocation: makeInvocation({
+        stage: "security-review",
+        model,
+        maxTurns: 40,
+        credential: {
+          provider: "env",
+          authMode: "oauth-secret",
+          envVar: driver.defaultEnvVar,
+          secretName: driver.defaultEnvVar,
+          value: `active-${harnessId}-secret`,
+        },
+      }),
+      promptText: "Audit diff.",
+      timeoutMs,
+      startedAtMs,
+      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
+      allowInsecureLocalHttp: true,
+    });
+    const fast = driver.prepareInvocation({
+      invocation: makeInvocation({
+        stage: "work-triage",
+        model,
+        maxTurns: 25,
+        credential: {
+          provider: "env",
+          authMode: "oauth-secret",
+          envVar: driver.defaultEnvVar,
+          secretName: driver.defaultEnvVar,
+          value: `active-${harnessId}-secret`,
+        },
+      }),
+      promptText: "Triage item.",
+      timeoutMs,
+      startedAtMs,
+      endpointUrl: "http://127.0.0.1:11434/v1/chat/completions",
+      allowInsecureLocalHttp: true,
+    });
+    try {
+      assert.equal(thorough.discloseLimits?.maxTurns, true, harnessId);
+      assert.equal(thorough.discloseLimits?.timeoutMs, timeoutMs, harnessId);
+      assert.equal(
+        thorough.discloseLimits?.startedAt,
+        "2026-12-22T18:00:00.000Z",
+        harnessId,
+      );
+      assert.equal(
+        thorough.discloseLimits?.deadlineAt,
+        "2026-12-22T18:45:00.000Z",
+        harnessId,
+      );
+      const thoroughPrompt =
+        harnessId === "openai-compatible-http"
+          ? ((
+              JSON.parse(thorough.stdinText) as {
+                messages: Array<{ content: string }>;
+              }
+            ).messages[0]?.content ?? "")
+          : thorough.stdinText;
+      const fastPrompt =
+        harnessId === "openai-compatible-http"
+          ? ((
+              JSON.parse(fast.stdinText) as {
+                messages: Array<{ content: string }>;
+              }
+            ).messages[0]?.content ?? "")
+          : fast.stdinText;
+      assert.match(thoroughPrompt, /\[execution-limits\]/u, harnessId);
+      assert.match(thoroughPrompt, /max_turns=40/u, harnessId);
+      assert.match(thoroughPrompt, /timeout=2700s/u, harnessId);
+      assert.match(
+        thoroughPrompt,
+        /started_at=2026-12-22T18:00:00\.000Z/u,
+        harnessId,
+      );
+      assert.match(
+        thoroughPrompt,
+        /deadline_at=2026-12-22T18:45:00\.000Z/u,
+        harnessId,
+      );
+      assert.match(thoroughPrompt, /thorough verification/u, harnessId);
+      assert.match(fastPrompt, /finish concisely and promptly/u, harnessId);
+    } finally {
+      thorough.cleanup();
+      fast.cleanup();
+    }
+  }
+});

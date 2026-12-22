@@ -193,6 +193,15 @@ outputs:
   rework-rate:
     description: Fraction of analyzed runs involving unblock attempts or fixup commits.
     value: ${{ steps.run.outputs.rework-rate }}
+  harness-problems-total:
+    description: Total harness problems aggregated across analyzed stages in the lookback window.
+    value: ${{ steps.run.outputs.harness-problems-total }}
+  recurring-harness-problems-failed:
+    description: "`true` when any stage recorded recurring harness problems (>= 2) in the lookback window."
+    value: ${{ steps.run.outputs.recurring-harness-problems-failed }}
+  recurring-harness-problems-body:
+    description: Redacted Markdown summary of stages with recurring harness problems.
+    value: ${{ steps.run.outputs.recurring-harness-problems-body }}
   telemetry-otel:
     description: "`true` when configuration enables OTel telemetry."
     value: ${{ steps.run.outputs.telemetry-otel }}
@@ -505,6 +514,9 @@ outputs:
   structured-output-file:
     description: Path to extracted structured output JSON, or empty.
     value: ${{ steps.run.outputs.structured-output-file }}
+  run-result-file:
+    description: Path to scrubbed `run-result.v1.json`, or empty.
+    value: ${{ steps.run.outputs.run-result-file }}
   pr-template-source:
     description: Active PR template source (`repo`, `org`, or `default`).
     value: ${{ steps.run.outputs.pr-template-source }}
@@ -520,6 +532,9 @@ outputs:
   harness-problems:
     description: Count of task or environment problems reported in `harness_problems`.
     value: ${{ steps.run.outputs.harness-problems }}
+  harness-problems-json:
+    description: JSON array of redacted harness problem descriptions.
+    value: ${{ steps.run.outputs.harness-problems-json }}
   telemetry-available:
     description: "`true` when optional `telemetry-summary.v1.json` was loaded."
     value: ${{ steps.run.outputs.telemetry-available }}

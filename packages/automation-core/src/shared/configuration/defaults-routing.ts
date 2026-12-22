@@ -8,7 +8,7 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
   enabled: true,
   profile: Object.freeze({ capabilityTier: "balanced" }),
   effort: "low",
-  maxTurns: 12,
+  maxTurns: 25,
   escalateOn: Object.freeze(["uncertain"]),
   prompt:
     "packages/automation-core/src/capabilities/work-triage/work-triage.md",
@@ -17,12 +17,12 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
 });
 
 const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
-  enabled: true,
+  enabled: false,
   profile: Object.freeze({ capabilityTier: "balanced" }),
   effort: "medium",
   mode: "enforcing",
   skipPaths: Object.freeze(["docs/**", "**/*.md"]),
-  maxTurns: 20,
+  maxTurns: 35,
   prompt:
     "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   schema:
@@ -63,8 +63,8 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     effort: "high",
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
-    maxTurns: 50,
-    prePushSimplify: true,
+    maxTurns: 80,
+    prePushSimplify: false,
     prompt:
       "packages/automation-core/src/capabilities/work-implementation/implement.md",
     schema:
@@ -74,7 +74,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
-    maxTurns: 20,
+    maxTurns: 35,
     mode: "enforcing",
     escalateOn: Object.freeze(["findings"]),
     prompt:
@@ -86,7 +86,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     enabled: true,
     profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "high",
-    maxTurns: 25,
+    maxTurns: 40,
     mode: "enforcing",
     escalateOn: Object.freeze(["findings"]),
     prompt:
@@ -123,7 +123,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "medium",
-    maxTurns: 25,
+    maxTurns: 45,
     prompt:
       "packages/automation-core/src/capabilities/code-simplification/simplify.md",
     schema:
@@ -133,7 +133,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
     enabled: true,
     profile: Object.freeze({ capabilityTier: "balanced" }),
     effort: "low",
-    maxTurns: 20,
+    maxTurns: 35,
     prompt: "packages/automation-core/src/capabilities/code-tidying/tidy.md",
     schema:
       "packages/automation-core/src/capabilities/code-tidying/tidy.schema.json",
@@ -157,13 +157,5 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
       "packages/automation-core/src/capabilities/mutation-testing/mutation-test.md",
     schema:
       "packages/automation-core/src/capabilities/mutation-testing/mutation-test.schema.json",
-  }),
-  "telemetry-analysis": Object.freeze({
-    enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
-    effort: "low",
-    maxTurns: 10,
-    prompt: "",
-    schema: "",
   }),
 });

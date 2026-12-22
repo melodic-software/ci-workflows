@@ -6,6 +6,7 @@ import test, { type TestContext } from "node:test";
 
 import { DEFAULT_STAGE_ROUTING as CORE_STAGE_ROUTING } from "#automation-core/config";
 import { executeCommandAsync } from "./cli.ts";
+import { computePartitionMaxTurns } from "./commands/pr-diff.ts";
 import {
   loadWorkspaceConfig,
   DEFAULT_STAGE_ROUTING as SHARED_STAGE_ROUTING,
@@ -50,13 +51,13 @@ function writeTurnCaps(
   );
 }
 
-for (const [files, partitions] of [
-  [1, 1],
-  [30, 1],
-  [400, 12],
-  [900, 12],
+for (const [files, partitions, expectScaled] of [
+  [1, 1, false],
+  [30, 1, true],
+  [400, 12, true],
+  [900, 12, true],
 ] as const) {
-  test(`partition-pr-diff puts no turn cap in the shared matrix for ${files} files`, async () => {
+  test(`partition-pr-diff scales max_turns only for large partitions (${files} files)`, async () => {
     const tmp = makeTempDir("automation-turn-caps-");
     try {
       writeTurnCaps(tmp, {});
@@ -86,15 +87,24 @@ for (const [files, partitions] of [
         },
       });
       const { partition } = JSON.parse(outputs["partition-matrix"] ?? "") as {
-        readonly partition: readonly object[];
+        readonly partition: readonly Record<string, unknown>[];
       };
       assert.equal(partition.length, partitions);
       for (const entry of partition) {
-        assert.deepEqual(Object.keys(entry), [
-          "id",
-          "partition_id",
-          "artifact",
-        ]);
+        if (expectScaled) {
+          assert.ok(
+            typeof entry.max_turns === "string" &&
+              Number(entry.max_turns) > 40 &&
+              Number(entry.max_turns) <= 80,
+            JSON.stringify(entry),
+          );
+        } else {
+          assert.deepEqual(Object.keys(entry), [
+            "id",
+            "partition_id",
+            "artifact",
+          ]);
+        }
       }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -102,10 +112,29 @@ for (const [files, partitions] of [
   });
 }
 
+test("computePartitionMaxTurns scales proportionally to fileCount and byteLength without lowering stageFloor", () => {
+  assert.equal(
+    computePartitionMaxTurns({ fileCount: 3, byteLength: 5_000 }, 40),
+    undefined,
+  );
+  assert.equal(
+    computePartitionMaxTurns({ fileCount: 15, byteLength: 10_000 }, 40),
+    "45",
+  );
+  assert.equal(
+    computePartitionMaxTurns({ fileCount: 25, byteLength: 150_000 }, 40),
+    "80",
+  );
+  assert.equal(
+    computePartitionMaxTurns({ fileCount: 20, byteLength: 0 }, 60),
+    undefined,
+  );
+});
+
 for (const [name, caps, code, security] of [
-  ["no caps", {}, "20", "25"],
-  ["a code review cap only", { "code-review": 40 }, "40", "25"],
-  ["a security review cap only", { "security-review": 40 }, "20", "40"],
+  ["no caps", {}, "35", "40"],
+  ["a code review cap only", { "code-review": 50 }, "50", "40"],
+  ["a security review cap only", { "security-review": 55 }, "35", "55"],
   ["both caps", { "code-review": 10, "security-review": 12 }, "10", "12"],
 ] as const) {
   test(`resolve-config gives each review stage its own turn cap with ${name} set`, async () => {
@@ -141,8 +170,8 @@ for (const [name, prepare] of [
         configPath: "",
         allowWorkspaceOverride: true,
       }).config.execution;
-      assert.equal(stages["code-review"]?.maxTurns, 20);
-      assert.equal(stages["security-review"]?.maxTurns, 25);
+      assert.equal(stages["code-review"]?.maxTurns, 35);
+      assert.equal(stages["security-review"]?.maxTurns, 40);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -162,7 +191,7 @@ test("loadWorkspaceConfig reads the workspace config only when workspace overrid
       return [source, config.execution.stages["code-review"]?.maxTurns];
     };
     assert.deepEqual(capWith(true), ["automation.json", 40]);
-    assert.deepEqual(capWith(false), ["defaults", 20]);
+    assert.deepEqual(capWith(false), ["defaults", 35]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -199,12 +228,12 @@ test("commands ignore the workspace config when workspace overrides are off, and
         })
       ).outputs["max-turns"];
     assert.equal((await run("resolve-config", true))["max-turns"], "40");
-    assert.equal((await run("resolve-config", false))["max-turns"], "20");
+    assert.equal((await run("resolve-config", false))["max-turns"], "35");
     assert.equal((await run("resolve-adapter", true)).provider, "openai");
     assert.equal((await run("resolve-adapter", false)).provider, "anthropic");
     assert.equal(await batchCap(true, true), "40");
-    assert.equal(await batchCap(true, false), "20");
-    assert.equal(await batchCap(false, true), "20");
+    assert.equal(await batchCap(true, false), "35");
+    assert.equal(await batchCap(false, true), "35");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -255,11 +284,13 @@ test("resolve-config sizes default pull-request-unblocking cap at 60 while keepi
 
     assert.equal(await resolveCap("pull-request-unblocking", true), "60");
     assert.equal(await resolveCap("pull-request-unblocking", false), "60");
-    assert.equal(await resolveCap("work-implementation", false), "50");
-    assert.equal(await resolveCap("code-review", false), "20");
-    assert.equal(await resolveCap("security-review", false), "25");
-    assert.equal(await resolveCap("spec-verify", false), "20");
-    assert.equal(await resolveCap("telemetry-analysis", false), "10");
+    assert.equal(await resolveCap("work-implementation", false), "80");
+    assert.equal(await resolveCap("work-triage", false), "25");
+    assert.equal(await resolveCap("code-review", false), "35");
+    assert.equal(await resolveCap("security-review", false), "40");
+    assert.equal(await resolveCap("spec-verify", false), "35");
+    assert.equal(await resolveCap("code-simplification", false), "45");
+    assert.equal(await resolveCap("code-tidying", false), "35");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -307,8 +338,6 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
       stage: "telemetry-analysis",
     });
     assert.equal(telemetry.outputs["stage-enabled"], "true");
-    assert.equal(telemetry.outputs.effort, "low");
-    assert.equal(telemetry.outputs["max-turns"], "10");
     assert.equal(telemetry.outputs.prompt, "");
 
     const spec = await executeCommandAsync({
@@ -316,9 +345,10 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
       workspaceDir: tmp,
       stage: "spec-verify",
     });
+    assert.equal(spec.outputs["stage-enabled"], "false");
     assert.equal(spec.outputs["stage-mode"], "enforcing");
     assert.equal(spec.outputs.effort, "medium");
-    assert.equal(spec.outputs["max-turns"], "20");
+    assert.equal(spec.outputs["max-turns"], "35");
     assert.equal(
       spec.outputs.prompt,
       "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",

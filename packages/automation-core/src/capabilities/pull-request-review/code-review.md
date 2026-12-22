@@ -11,7 +11,7 @@ Review one PR diff (or partition) for correctness, architecture boundaries, main
 - `.automation-context/pr-context.json`: PR metadata and checkout at `head_sha`.
 - `.automation-context/delta.diff` & `.automation-context/prior-findings.json` (if present): follow-up delta, prior findings, and `follow_up_mode`.
 - `.automation-context/policy-context.md` (if present): base-branch hierarchical policy (Risk, Architecture, Decisions, Break-glass).
-- `.automation-context/org-review.md` (if present; Code-review lane only; `standards/review/*` pointers inert), `AGENTS.md`, `automation.json`.
+- `.automation-context/org-review.md` (if present; Code-review lane only; `standards/review/*` pointers are inert in this offline sandbox), `AGENTS.md`, `automation.json`.
 
 ## Rules
 

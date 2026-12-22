@@ -25,6 +25,7 @@ if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
   otel_file="${CLAUDE_OTEL_FILE:-}"
   log_file="${CLAUDE_LOG_FILE:-}"
   structured_output_file="${CLAUDE_STRUCTURED:-}"
+  run_result_file=""
 else
   effective_outcome="${ADAPTER_OUTCOME:-}"
   failure_class="${ADAPTER_CLASS:-}"
@@ -42,6 +43,10 @@ else
   otel_file="${ADAPTER_OTEL_FILE:-}"
   log_file="${ADAPTER_LOG_FILE:-}"
   structured_output_file="${ADAPTER_STRUCTURED:-}"
+  run_result_file="${ADAPTER_RUN_RESULT:-}"
+  if [[ -z "$run_result_file" && "$execution_file" == *run-result.v1.json ]]; then
+    run_result_file="$execution_file"
+  fi
 fi
 
 if [[ "$effective_outcome" == "success" && -z "$failure_class" &&
@@ -70,4 +75,5 @@ fi
   echo "otel-file=${otel_file}"
   echo "log-file=${log_file}"
   echo "structured-output-file=${structured_output_file}"
+  echo "run-result-file=${run_result_file}"
 } >>"$GITHUB_OUTPUT"

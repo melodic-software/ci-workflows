@@ -20,6 +20,7 @@ import type {
   ReworkMetrics,
   WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { getHarnessDriver } from "./harnesses/registry.ts";
 import type { PreparedHarnessInvocation } from "./harnesses/types.ts";
 import { withCanonicalOutcomeWriter } from "./middleware/canonical-outcome-writer.ts";
@@ -179,6 +180,9 @@ export function createExecutionPipeline(defaults?: {
       const promptText = loadPromptText(input);
       const jsonSchema = loadJsonSchema(input);
 
+      const effectiveTimeoutMs = input.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+      const startedAtMs = Date.now();
+
       const prepared = driver.prepareInvocation({
         invocation: {
           ...input.invocation,
@@ -193,6 +197,8 @@ export function createExecutionPipeline(defaults?: {
         baseEnv: input.baseEnv,
         tempRootDir: input.tempRootDir,
         allowInsecureLocalHttp: input.allowInsecureLocalHttp,
+        timeoutMs: effectiveTimeoutMs,
+        startedAtMs,
       });
 
       const transport =
@@ -242,7 +248,7 @@ export function createExecutionPipeline(defaults?: {
           endpointUrl: prepared.endpointUrl,
           headers: prepared.headers,
           allowInsecureLocalHttp: prepared.allowInsecureLocalHttp,
-          timeoutMs: input.timeoutMs,
+          timeoutMs: effectiveTimeoutMs,
         }),
         workspaceViolations: [],
         extraProblems: [],

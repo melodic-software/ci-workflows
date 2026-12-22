@@ -16,13 +16,16 @@ import {
   type JudgeProvenance,
   sha256Hex,
 } from "#automation-core";
+import {
+  DEFAULT_MAX_TURNS,
+  DEFAULT_TIMEOUT_MINUTES,
+} from "#automation-core/agent-execution";
 import { MODEL_CATALOG } from "#automation-core/config";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
 
-export { inferWorkTypeForStage };
-export const DEFAULT_MAX_TURNS = 25;
-const DEFAULT_TIMEOUT_MINUTES = 30;
+export { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES, inferWorkTypeForStage };
+
 const MS_PER_MINUTE = 60_000;
 
 export function toStringArray(raw: unknown): readonly string[] {
@@ -226,6 +229,7 @@ export interface AdapterResultFields {
   readonly otelFile?: string | undefined;
   readonly logFile?: string | undefined;
   readonly structuredOutputFile?: string | undefined;
+  readonly runResultFile?: string | undefined;
 }
 
 export function formatAdapterResult(
@@ -248,6 +252,7 @@ export function formatAdapterResult(
       "otel-file": fields.otelFile ?? "",
       "log-file": fields.logFile ?? "",
       "structured-output-file": fields.structuredOutputFile ?? "",
+      "run-result-file": fields.runResultFile ?? "",
     },
     summaryMarkdown: "",
   });

@@ -23,6 +23,8 @@ export interface PrepareHarnessInput {
   /** Runner install root; detected from the process ancestry in GitHub Actions when omitted. */
   readonly runnerInstallRoot?: string | undefined;
   readonly allowInsecureLocalHttp?: boolean | undefined;
+  readonly timeoutMs?: number | undefined;
+  readonly startedAtMs?: number | undefined;
 }
 
 export interface PreparedHarnessInvocation {

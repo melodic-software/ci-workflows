@@ -4,6 +4,7 @@
  * `structured-output.json`, and `run-result.v1.json` strictly AFTER scrubbing and Ajv validation.
  */
 
+import fs from "node:fs";
 import path from "node:path";
 import type {
   AgentOutcome,
@@ -126,6 +127,93 @@ function resolveFailureClassification(ctx: ExecutionContext): {
 }
 
 const ZERO_TURN_STDERR_MAX_CHARS = 220;
+const MAX_SINK_BYTES = 64 * 1024;
+const MAX_SINK_PROBLEMS = 10;
+
+export const HARNESS_PROBLEMS_SINK_RELATIVE_PATH =
+  ".automation-context/harness-problems.jsonl";
+
+function extractJsonProblemText(parsed: unknown): string {
+  if (typeof parsed === "string") return parsed.trim();
+  const rec = asRecord(parsed);
+  if (rec === null) return "";
+  if (typeof rec.problem === "string") return rec.problem.trim();
+  if (typeof rec.message === "string") return rec.message.trim();
+  return "";
+}
+
+function parseHarnessProblemLine(line: string): string {
+  const trimmed = line.trim();
+  if (trimmed === "") return "";
+  if (!trimmed.startsWith("{") && !trimmed.startsWith('"')) {
+    return trimmed;
+  }
+  try {
+    return extractJsonProblemText(JSON.parse(trimmed));
+  } catch {
+    return trimmed;
+  }
+}
+
+/** Reads append-only mid-run harness problems written to `.automation-context/harness-problems.jsonl`. */
+export function readMidRunHarnessProblems(
+  workingDir: string,
+): readonly string[] {
+  if (workingDir.trim() === "") return [];
+  const sinkPath = path.resolve(
+    workingDir,
+    HARNESS_PROBLEMS_SINK_RELATIVE_PATH,
+  );
+  let realRoot: string;
+  let realSink: string;
+  try {
+    const stat = fs.lstatSync(sinkPath);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.size === 0) {
+      return [];
+    }
+    realRoot = fs.realpathSync(workingDir);
+    realSink = fs.realpathSync(sinkPath);
+  } catch {
+    return [];
+  }
+  if (!realSink.startsWith(`${realRoot}${path.sep}`)) {
+    return [];
+  }
+  let rawText: string;
+  try {
+    const fd = fs.openSync(realSink, "r");
+    try {
+      const buf = Buffer.alloc(MAX_SINK_BYTES);
+      const bytesRead = fs.readSync(fd, buf, 0, MAX_SINK_BYTES, 0);
+      rawText = buf.subarray(0, bytesRead).toString("utf8");
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+  const problems: string[] = [];
+  for (const line of rawText.split(/\r?\n/u)) {
+    const entry = parseHarnessProblemLine(line);
+    if (entry !== "") {
+      problems.push(entry);
+    }
+    if (problems.length >= MAX_SINK_PROBLEMS) {
+      break;
+    }
+  }
+  return problems;
+}
+
+function readStructuredHarnessProblems(output: unknown): readonly string[] {
+  const rec = asRecord(output);
+  const raw = rec?.harness_problems;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "");
+}
 
 /** Describe a non-zero harness exit before its first turn by its first stderr error line. */
 function zeroTurnExitProblems(ctx: ExecutionContext): readonly string[] {
@@ -194,13 +282,15 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
 
   const parsedUsage: AgentUsage = ctx.parsedStream?.usage ?? emptyAgentUsage();
   const durationMs = ctx.durationMs ?? ctx.parsedStream?.durationMs ?? 0;
-  const rawProblems = [
+  const mergedRawProblems = [
     ...(ctx.transportResponse?.outputCut
       ? ["the harness output passed the size cap and was cut"]
       : []),
     ...(passDropped
       ? ["the leg did not succeed, so its passing review is not used"]
       : []),
+    ...readStructuredHarnessProblems(scrubbedOutput),
+    ...readMidRunHarnessProblems(ctx.invocation.workingDir),
     ...(ctx.parsedStream?.harnessProblems ?? []),
     ...ctx.workspaceViolations,
     ...ctx.extraProblems,
@@ -209,6 +299,7 @@ export const withCanonicalOutcomeWriter: ExecutionMiddleware = async (
       ? [ctx.schemaValidationError]
       : []),
   ].map((line) => scrubCredentials(line, ctx.secretsToScrub));
+  const rawProblems = [...new Set(mergedRawProblems)];
 
   const handoffReason =
     verdict.classified?.handoffReason ??

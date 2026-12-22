@@ -88,6 +88,8 @@ export interface SandboxPolicy {
 export interface DiscloseLimitsConfig {
   readonly maxTurns?: boolean | undefined;
   readonly timeoutMs?: number | undefined;
+  readonly startedAt?: string | undefined;
+  readonly deadlineAt?: string | undefined;
   readonly notice?: string | undefined;
 }
 

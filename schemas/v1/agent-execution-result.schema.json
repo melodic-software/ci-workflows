@@ -114,6 +114,8 @@
       "properties": {
         "maxTurns": { "type": "boolean" },
         "timeoutMs": { "type": "integer", "minimum": 1 },
+        "startedAt": { "type": "string", "format": "date-time" },
+        "deadlineAt": { "type": "string", "format": "date-time" },
         "notice": { "type": "string" }
       }
     },

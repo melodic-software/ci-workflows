@@ -10,7 +10,10 @@ import {
   assertAllowedEffectsMatched,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
-import { formatLimitsNotice } from "../../limits-notice.ts";
+import {
+  buildStageDiscloseLimits,
+  formatLimitsNotice,
+} from "../../limits-notice.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -325,10 +328,14 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           : undefined;
       pushOptionalClaudeFlags(args, input, schemaJsonText);
 
-      const discloseLimits = Object.freeze({ maxTurns: true });
+      const discloseLimits = buildStageDiscloseLimits({
+        stage,
+        timeoutMs: input.timeoutMs,
+        startedAtMs: input.startedAtMs,
+      });
       const stdinText =
         input.promptText +
-        formatLimitsNotice(discloseLimits, invocation.maxTurns);
+        formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,

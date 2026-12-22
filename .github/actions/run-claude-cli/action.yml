@@ -286,7 +286,7 @@ runs:
         LANE_READ_ONLY_PATHS: ""
         LANE_JSON_SCHEMA_FILE: ""
         LANE_WATCHDOG_MAX_WAIT_MS: "1800000"
-        LANE_LEG_TIMEOUT_MINUTES: "30"
+        LANE_LEG_TIMEOUT_MINUTES: "45"
         LANE_LOOPBACK_BASE_URL: ""
         OPTIONS_JSON: ${{ inputs.options-json }}
         OPTIONS_PAYLOAD_FILE: ${{ inputs.payload-file }}
