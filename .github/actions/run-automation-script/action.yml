@@ -90,6 +90,9 @@ outputs:
   artifact-name:
     description: Staged context artifact name.
     value: ${{ steps.js.outputs.artifact-name || steps.bash.outputs.artifact-name }}
+  harness-problems-collection-complete:
+    description: "`true` when OTel artifact listing and downloads for harness problem aggregation completed without errors."
+    value: ${{ steps.js.outputs.harness-problems-collection-complete }}
   artifact-path:
     description: Local path to the artifact file a shell helper staged, or empty.
     value: ${{ steps.bash.outputs.artifact-path }}

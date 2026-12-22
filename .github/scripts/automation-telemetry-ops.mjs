@@ -392,6 +392,7 @@ async function listRecentOtelArtifacts({
   windowStartMs,
 }) {
   const artifacts = [];
+  let complete = true;
   try {
     for (let page = 1; page <= MAX_ARTIFACT_PAGES; page += 1) {
       const res = await withBoundedRetry(() =>
@@ -405,11 +406,12 @@ async function listRecentOtelArtifacts({
       if (collectEligibleArtifactPage(batch, windowStartMs, artifacts)) break;
     }
   } catch (err) {
+    complete = false;
     core?.info?.(
       `Could not list OTel artifacts for harness problem aggregation: ${err?.message || err}`,
     );
   }
-  return artifacts;
+  return { artifacts, complete };
 }
 
 async function fetchLifecycleEventsInWindow({
@@ -422,15 +424,16 @@ async function fetchLifecycleEventsInWindow({
     typeof github?.rest?.actions?.listArtifactsForRepo !== "function" ||
     typeof github?.rest?.actions?.downloadArtifact !== "function"
   ) {
-    return [];
+    return { events: [], complete: false };
   }
-  const artifacts = await listRecentOtelArtifacts({
+  const { artifacts, complete: listComplete } = await listRecentOtelArtifacts({
     github,
     context,
     core,
     windowStartMs,
   });
   const events = [];
+  let complete = listComplete;
   for (const art of artifacts) {
     if (!art?.id) continue;
     try {
@@ -443,12 +446,13 @@ async function fetchLifecycleEventsInWindow({
       );
       events.push(...extractLifecycleEventsFromZip(dl?.data));
     } catch (err) {
+      complete = false;
       core?.info?.(
         `Could not download OTel artifact ${art.name}: ${err?.message || err}`,
       );
     }
   }
-  return events;
+  return { events, complete };
 }
 
 function readFiniteNumber(value) {
@@ -566,12 +570,13 @@ export async function collectTelemetryRuns({
     windowEndIso,
   });
   const prSamples = buildMergedPullSamples({ mergedPulls, failedDefaultShas });
-  const lifecycleEvents = await fetchLifecycleEventsInWindow({
-    github,
-    context,
-    core,
-    windowStartMs,
-  });
+  const { events: lifecycleEvents, complete: lifecycleCollectionComplete } =
+    await fetchLifecycleEventsInWindow({
+      github,
+      context,
+      core,
+      windowStartMs,
+    });
   const lifecycleSamples = buildLifecycleProblemSamples(
     lifecycleEvents,
     windowEndIso,
@@ -595,5 +600,9 @@ export async function collectTelemetryRuns({
   core?.setOutput?.(
     "artifact-name",
     `telemetry-summary-${env.RUN_ID}-${env.RUN_ATTEMPT}`,
+  );
+  core?.setOutput?.(
+    "harness-problems-collection-complete",
+    String(lifecycleCollectionComplete),
   );
 }

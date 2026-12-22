@@ -154,7 +154,11 @@ jobs:
           overwrite: false
 
       - name: Report recurring harness problems
-        if: ${{ steps.analyze.outcome == 'success' && steps.analyze.outputs.runs-analyzed != '0' }}
+        if: >-
+          ${{ steps.analyze.outcome == 'success'
+          && steps.analyze.outputs.runs-analyzed != '0'
+          && (steps.analyze.outputs.recurring-harness-problems-failed == 'true'
+          || steps.collect.outputs.harness-problems-collection-complete == 'true') }}
         continue-on-error: true
         uses: $/.github/actions/report-failure-issue
         with:
