@@ -64,7 +64,6 @@
       "zeroWorkflowComments": "error",
       "maxWorkflowLines": 500,
       "contextBudgetsKb": {
-        "AGENTS.md": 3,
         "prompts": 3,
         "spokes": 5
       }

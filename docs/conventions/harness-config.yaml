@@ -1,9 +1,0 @@
-suppressions:
-  8d4d6abafad20964:
-    check: harness-memory/audit/C9
-    claim: C9
-    sites:
-      - surface: AGENTS.md
-        "anchor/v1": "s:"
-    reason: "False positive: the repository records its test commands as test-cmd in docs/conventions/ecosystems/bash.yaml and typescript.yaml, which local check commands read, so restating them in AGENTS.md would duplicate them."
-    date: "2026-12-02"
