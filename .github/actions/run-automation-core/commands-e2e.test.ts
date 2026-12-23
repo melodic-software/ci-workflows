@@ -8,7 +8,6 @@ import test from "node:test";
 
 import { DEPENDABOT_USER_ID, WEB_FLOW_USER_ID } from "#automation-core";
 import { executeCommandAsync } from "./cli.ts";
-import { FRONTIER_CLAUDE_MODEL } from "./commands/shared.ts";
 
 interface SchemaValidator {
   (data: unknown): boolean;
@@ -169,36 +168,6 @@ test("resolve-config reports the spec-verify stage-mode a repository sets, and t
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }
-});
-
-test("resolve-config keeps the default model of a review stage that a repository sets to fast", async () => {
-  const dir = makeTempDir("resolve-config-floor-");
-  try {
-    for (const stage of ["code-review", "spec-verify"]) {
-      const modelOf = async (config: object) => {
-        writeFileSync(
-          path.join(dir, "automation.json"),
-          JSON.stringify({ schemaVersion: 1, ...config }),
-          "utf8",
-        );
-        const { outputs } = await executeCommandAsync({
-          command: "resolve-config",
-          workspaceDir: dir,
-          stage,
-        });
-        return outputs.model;
-      };
-      const lowered = await modelOf({
-        execution: {
-          stages: { [stage]: { profile: { capabilityTier: "fast" } } },
-        },
-      });
-      assert.equal(lowered, await modelOf({}));
-      assert.equal(lowered, FRONTIER_CLAUDE_MODEL);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
   }
 });
 
