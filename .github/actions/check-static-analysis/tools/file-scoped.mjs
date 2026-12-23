@@ -3,6 +3,7 @@
  * (`biome`, `ruff`, `vulture`, `ast-grep`).
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -69,12 +70,18 @@ export function runFileScopedRatchet(params) {
   const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
   const fullTargets =
     toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
-  const scanDir = (cwd, targets) =>
-    params.scanDir(cwd, targets).filter(({ file }) => {
+  const scanDir = (cwd, targets) => {
+    const findings = params.scanDir(cwd, targets);
+    const ignoredFiles = listIgnoredFiles(cwd, [
+      ...new Set(findings.map(({ file }) => file)),
+    ]);
+    return findings.filter(({ file }) => {
+      if (ignoredFiles.has(file)) return false;
       if (!isExcluded(exclusions, file)) return true;
       excludedFiles.add(file);
       return false;
     });
+  };
   const result = evaluateFiles({
     ...params,
     matchingFiles,
@@ -89,6 +96,24 @@ export function runFileScopedRatchet(params) {
         .length,
     })),
   };
+}
+
+const LITERAL_PATH_PREFIX = "./";
+
+function listIgnoredFiles(rootDir, files) {
+  if (files.length === 0) return new Set();
+  const { status, stdout } = spawnSync(
+    "git",
+    ["check-ignore", "--stdin", "-z"],
+    {
+      cwd: rootDir,
+      input: files.map((file) => `${LITERAL_PATH_PREFIX}${file}`).join("\0"),
+      encoding: "utf8",
+      maxBuffer: Number.POSITIVE_INFINITY,
+    },
+  );
+  const ignored = status === 0 ? stdout.split("\0") : [];
+  return new Set(ignored.map((file) => file.slice(LITERAL_PATH_PREFIX.length)));
 }
 
 export function runConfiguredFileScopedRatchet(ctx, tool) {
