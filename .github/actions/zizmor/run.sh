@@ -15,8 +15,6 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   eval "$_merged_opts"
 fi
 
-readonly reason_check=true
-
 readonly online_audits='impostor-commit, known-vulnerable-actions and ref-confusion'
 
 ZIZMOR="${ZIZMOR:?run.sh: ZIZMOR (the verified binary) is required}"
@@ -231,24 +229,22 @@ collected() {
 }
 
 reasons_missing=0
-if [[ "$reason_check" == true ]]; then
-  for target in "${targets[@]}"; do
-    if [[ -d "$target" ]] && ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
-      input_error "the reason check reads tracked files, and $target is not in a Git checkout"
+for target in "${targets[@]}"; do
+  if [[ -d "$target" ]] && ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
+    input_error "the reason check reads tracked files, and $target is not in a Git checkout"
+  fi
+done
+while IFS= read -r file; do
+  while IFS=$'\t' read -r line rules; do
+    if [[ "$ANNOTATE_FILES" == true ]]; then
+      where="file=$file,line=$line,title=zizmor ignore without a reason"
+    else
+      where="title=zizmor ignore without a reason $ANNOTATE_REPOSITORY%3A$file%3A$line"
     fi
-  done
-  while IFS= read -r file; do
-    while IFS=$'\t' read -r line rules; do
-      if [[ "$ANNOTATE_FILES" == true ]]; then
-        where="file=$file,line=$line,title=zizmor ignore without a reason"
-      else
-        where="title=zizmor ignore without a reason $ANNOTATE_REPOSITORY%3A$file%3A$line"
-      fi
-      echo "::error $where::$rules needs a reason after ] or on the line above"
-      reasons_missing=$((reasons_missing + 1))
-    done < <(reason_less "$file")
-  done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -u)
-fi
+    echo "::error $where::$rules needs a reason after ] or on the line above"
+    reasons_missing=$((reasons_missing + 1))
+  done < <(reason_less "$file")
+done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -u)
 
 if [[ "$blocking" == true || "$reasons_missing" -gt 0 ]]; then
   result=findings

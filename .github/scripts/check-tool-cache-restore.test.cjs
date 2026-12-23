@@ -185,6 +185,46 @@ test("compute-cache-key manifest includes pinned Node and uv versions", async ()
   assert.match(manifest["setup-uv.checksum"] ?? "", /^[0-9a-f]{64}$/u);
 });
 
+test("compute-cache-key reports the first broken pin in manifest order", async (t) => {
+  const { collectToolPinManifest } = await import(
+    pathToFileURL(COMPUTE_KEY_MJS).href
+  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-pins-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const actionFile = (name) =>
+    path.join(".github", "actions", name, "action.yml");
+  for (const file of [
+    ".node-version",
+    path.join(".github", "osv-scanner-pin.json"),
+    ...[
+      "actionlint",
+      "check-comment-lint",
+      "check-jsonschema",
+      "editorconfig-checker",
+      "gitleaks",
+      "setup-uv",
+      "shellcheck",
+      "typos",
+    ].map(actionFile),
+  ]) {
+    fs.cpSync(path.join(REPO_ROOT, file), path.join(root, file));
+  }
+  assert.deepEqual(
+    collectToolPinManifest(root),
+    collectToolPinManifest(REPO_ROOT),
+  );
+  const breakPins = (name, message) => {
+    fs.writeFileSync(path.join(root, actionFile(name)), "");
+    assert.throws(() => collectToolPinManifest(root), {
+      message: `${message} in ${path.join(root, actionFile(name))}`,
+    });
+  };
+  breakPins("typos", "Missing input 'version'");
+  breakPins("shellcheck", "Missing input 'version'");
+  breakPins("setup-uv", "Missing setup-uv version");
+  breakPins("gitleaks", "Missing input 'version'");
+});
+
 test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on verified non-workspace system node", (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-test-"));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -222,6 +262,77 @@ test("compute-key.sh rejects GITHUB_WORKSPACE-resident node binaries and runs on
     fs.readFileSync(githubOutput, "utf8"),
     /^cache-key=run-checks-tools-Linux-X64-v1-[0-9a-f]{16}$/mu,
   );
+});
+
+function writeFakeNode(file, version, marker) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(
+    file,
+    `#!/bin/sh\nif [ "$1" = --version ]; then echo ${version}; exit 0; fi\necho "$0" >"${marker}"\nexec "${process.execPath}" "$@"\n`,
+    { mode: 0o755 },
+  );
+}
+
+function computeKeyWithoutNodeOnPath(t, prepare) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "compute-key-fallback-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const bin = path.join(tmp, "bin");
+  const marker = path.join(tmp, "node.used");
+  const githubOutput = path.join(tmp, "github.out");
+  const linked = spawnSync(
+    "bash",
+    [
+      "-c",
+      'mkdir -p "$1" && for tool in bash dirname readlink sort tr; do ln -s "$(type -P "$tool")" "$1/$tool"; done',
+      "_",
+      bin,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.equal(linked.status, 0, linked.stderr);
+  prepare(tmp, marker);
+  const res = spawnSync(path.join(bin, "bash"), [COMPUTE_KEY_SH], {
+    encoding: "utf8",
+    env: {
+      PATH: bin,
+      HOME: path.join(tmp, "home"),
+      GITHUB_OUTPUT: githubOutput,
+      RUNNER_OS: "Linux",
+      RUNNER_ARCH: "X64",
+      RUNNER_TEMP: tmp,
+      RUNNER_TOOL_CACHE: path.join(tmp, "tool-cache"),
+    },
+  });
+  assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+  assert.match(
+    fs.readFileSync(githubOutput, "utf8"),
+    /^cache-key=run-checks-tools-Linux-X64-v1-[0-9a-f]{16}$/mu,
+  );
+  return path.relative(tmp, fs.readFileSync(marker, "utf8").trim());
+}
+
+test("compute-key.sh falls back to the pinned tool-cache node and accepts major 18", (t) => {
+  const pinned = fs
+    .readFileSync(path.join(REPO_ROOT, ".node-version"), "utf8")
+    .trim()
+    .replace(/^v/u, "");
+  const used = computeKeyWithoutNodeOnPath(t, (tmp, marker) => {
+    const root = path.join(tmp, "tool-cache", "node", pinned);
+    writeFakeNode(path.join(root, "x64", "bin", "node"), "v18.0.0", marker);
+    fs.writeFileSync(path.join(root, "x64.complete"), "");
+  });
+  assert.equal(used, `tool-cache/node/${pinned}/x64/bin/node`);
+});
+
+test("compute-key.sh falls back to the newest mise node of at least major 18", (t) => {
+  const installs = "home/.local/share/mise/installs/node";
+  const used = computeKeyWithoutNodeOnPath(t, (tmp, marker) => {
+    const node = (dir) => path.join(tmp, installs, dir, "bin", "node");
+    writeFakeNode(node("9.0.0"), "v20.0.0", marker);
+    writeFakeNode(node("20.1.0"), "v20.1.0", marker);
+    writeFakeNode(node("22.0.0"), "v17.9.9", marker);
+  });
+  assert.equal(used, `${installs}/20.1.0/bin/node`);
 });
 
 test("setup-uv, check-jsonschema, and check-static-analysis reuse ci-workflows-release-cache for uv python and wheels without actions/cache", () => {

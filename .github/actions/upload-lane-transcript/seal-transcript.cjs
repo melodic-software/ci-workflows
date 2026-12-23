@@ -92,6 +92,25 @@ function hasContent(file) {
   }
 }
 
+function requireJobId(env) {
+  const jobId = env.JOB_ID ?? "";
+  if (!JOB_ID.test(jobId)) {
+    throw new SealError("the job-id input is not a job key");
+  }
+  return jobId;
+}
+
+function recreateDirectory(directory) {
+  fs.rmSync(directory, { recursive: true, force: true });
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+}
+
+function writeSealed(env, directory, payload, record) {
+  const sealed = path.join(directory, `${payload}.sealed`);
+  fs.writeFileSync(sealed, record, { flag: "wx" });
+  fs.appendFileSync(env.GITHUB_OUTPUT, `file=${sealed}\n`);
+}
+
 /**
  * Seal the leg's telemetry beside its sealed transcript, under its own payload
  * name and the same run and job binding. Runs after the transcript is on disk
@@ -104,10 +123,7 @@ function sealTelemetry(
   const file = env.OTEL_FILE ?? "";
   if (!hasContent(file)) return;
   const recipient = parsePublicKey(env.PUBLIC_KEY);
-  const jobId = env.JOB_ID ?? "";
-  if (!JOB_ID.test(jobId)) {
-    throw new SealError("the job-id input is not a job key");
-  }
+  const jobId = requireJobId(env);
   const directory = path.join(env.RUNNER_TEMP, "lane-transcript", jobId);
   const transcriptBytes = fs.statSync(
     path.join(directory, `${PAYLOAD}.sealed`),
@@ -125,9 +141,7 @@ function sealTelemetry(
     );
     return;
   }
-  const sealed = path.join(directory, `${TELEMETRY_PAYLOAD}.sealed`);
-  fs.writeFileSync(sealed, record, { flag: "wx" });
-  fs.appendFileSync(env.GITHUB_OUTPUT, `file=${sealed}\n`);
+  writeSealed(env, directory, TELEMETRY_PAYLOAD, record);
 }
 
 function main(env = process.env) {
@@ -138,10 +152,7 @@ function main(env = process.env) {
     return;
   }
   const recipient = parsePublicKey(env.PUBLIC_KEY);
-  const jobId = env.JOB_ID ?? "";
-  if (!JOB_ID.test(jobId)) {
-    throw new SealError("the job-id input is not a job key");
-  }
+  const jobId = requireJobId(env);
   const file = env.EXECUTION_FILE ?? "";
   if (!hasContent(file)) return;
   const record = sealRecord(
@@ -152,11 +163,8 @@ function main(env = process.env) {
     jobId,
   );
   const directory = path.join(env.RUNNER_TEMP, "lane-transcript", jobId);
-  fs.rmSync(directory, { recursive: true, force: true });
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const sealed = path.join(directory, `${PAYLOAD}.sealed`);
-  fs.writeFileSync(sealed, record, { flag: "wx" });
-  fs.appendFileSync(env.GITHUB_OUTPUT, `file=${sealed}\n`);
+  recreateDirectory(directory);
+  writeSealed(env, directory, PAYLOAD, record);
 }
 
 const TRANSCRIPT_FORMATS = ["json", "jsonl"];
@@ -188,18 +196,14 @@ function stageTranscript(env = process.env) {
     );
     return;
   }
-  const jobId = env.JOB_ID ?? "";
-  if (!JOB_ID.test(jobId)) {
-    throw new SealError("the job-id input is not a job key");
-  }
+  const jobId = requireJobId(env);
   const lines = fs
     .readFileSync(file, "utf8")
     .split(/\r?\n/u)
     .map((line) => line.trim())
     .filter(isJsonObject);
   const directory = path.join(env.RUNNER_TEMP, "lane-transcript-staged", jobId);
-  fs.rmSync(directory, { recursive: true, force: true });
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  recreateDirectory(directory);
   const staged = path.join(directory, "transcript.json");
   fs.writeFileSync(staged, `[${lines.join(",")}]`, { flag: "wx", mode: 0o600 });
   fs.appendFileSync(env.GITHUB_OUTPUT, `file=${staged}\n`);
@@ -207,30 +211,43 @@ function stageTranscript(env = process.env) {
 
 module.exports = { main, sealTelemetry, stageTranscript };
 
-if (require.main === module && process.argv[2] === "stage") {
+const SEAL_MODE = {
+  run: main,
+  prefix: "::error::upload-lane-transcript: ",
+  failure: "the transcript could not be sealed",
+  fails: true,
+};
+const OTHER_MODES = new Map([
+  [
+    "stage",
+    {
+      run: stageTranscript,
+      prefix: "::error::upload-lane-transcript: ",
+      failure: "the transcript could not be staged",
+      fails: true,
+    },
+  ],
+  [
+    "telemetry",
+    {
+      run: sealTelemetry,
+      prefix: "::warning::upload-lane-transcript: the telemetry is left out: ",
+      failure: "it could not be sealed",
+      fails: false,
+    },
+  ],
+]);
+
+if (require.main === module) {
+  const mode = OTHER_MODES.get(process.argv[2]) ?? SEAL_MODE;
   try {
-    stageTranscript();
+    mode.run();
   } catch (error) {
     process.stdout.write(
-      `::error::upload-lane-transcript: ${error instanceof SealError ? error.message : `the transcript could not be staged (${error.name})`}\n`,
+      `${mode.prefix}${error instanceof SealError ? error.message : `${mode.failure} (${error.name})`}\n`,
     );
-    process.exitCode = 1;
-  }
-} else if (require.main === module && process.argv[2] === "telemetry") {
-  try {
-    sealTelemetry();
-  } catch (error) {
-    process.stdout.write(
-      `::warning::upload-lane-transcript: the telemetry is left out: ${error instanceof SealError ? error.message : `it could not be sealed (${error.name})`}\n`,
-    );
-  }
-} else if (require.main === module) {
-  try {
-    main();
-  } catch (error) {
-    process.stdout.write(
-      `::error::upload-lane-transcript: ${error instanceof SealError ? error.message : `the transcript could not be sealed (${error.name})`}\n`,
-    );
-    process.exitCode = 1;
+    if (mode.fails) {
+      process.exitCode = 1;
+    }
   }
 }

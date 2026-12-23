@@ -655,3 +655,39 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
     );
   }
 });
+
+test("unblock:snapshot-auto-merge writes empty state for an invalid PR number and a failed read", async () => {
+  const { snapshotUnblockAutoMerge } = await loadEsm(
+    "automation-unblock-automerge.mjs",
+  );
+  const snapshot = async (prNumber) => {
+    const calls = [];
+    await snapshotUnblockAutoMerge({
+      github: {
+        graphql: async () => {
+          throw new Error("boom");
+        },
+      },
+      context: { repo: { owner: "acme", repo: "demo" } },
+      core: {
+        warning: (message) => calls.push(message),
+        setOutput: (name, value) => calls.push([name, value]),
+      },
+      env: { PR_NUMBER: prNumber },
+    });
+    return calls;
+  };
+  const empty = [
+    ["in-merge-queue", "false"],
+    ["pr-node-id", ""],
+    ["auto-merge-enabled", "false"],
+    ["auto-merge-method", ""],
+  ];
+  assert.deepEqual(await snapshot("0"), empty);
+  assert.deepEqual(await snapshot("x"), empty);
+  assert.deepEqual(await snapshot("9".repeat(310)), empty);
+  assert.deepEqual(await snapshot("7"), [
+    "Could not read live merge-queue/auto-merge state for PR #7: boom",
+    ...empty,
+  ]);
+});

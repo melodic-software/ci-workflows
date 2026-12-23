@@ -86,52 +86,34 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     .replace(/^v/u, "");
   const setupUvPath = path.join(actionsDir, "setup-uv", "action.yml");
 
+  /**
+   * @param {string} action
+   * @param {readonly string[]} inputs
+   * @returns {Record<string, string>}
+   */
+  const inputPins = (action, inputs) =>
+    Object.fromEntries(
+      inputs.map((input) => [
+        `${action}.${input}`,
+        readActionInputDefault(
+          path.join(actionsDir, action, "action.yml"),
+          input,
+        ),
+      ]),
+    );
+
   /** @type {Record<string, string>} */
   const raw = {
-    "actionlint.version": readActionInputDefault(
-      path.join(actionsDir, "actionlint", "action.yml"),
+    ...inputPins("actionlint", [
       "version",
-    ),
-    "actionlint.sha256": readActionInputDefault(
-      path.join(actionsDir, "actionlint", "action.yml"),
       "sha256",
-    ),
-    "actionlint.shellcheck-version": readActionInputDefault(
-      path.join(actionsDir, "actionlint", "action.yml"),
       "shellcheck-version",
-    ),
-    "actionlint.shellcheck-sha256": readActionInputDefault(
-      path.join(actionsDir, "actionlint", "action.yml"),
       "shellcheck-sha256",
-    ),
-    "check-comment-lint.python-version": readActionInputDefault(
-      path.join(actionsDir, "check-comment-lint", "action.yml"),
-      "python-version",
-    ),
-    "check-jsonschema.version": readActionInputDefault(
-      path.join(actionsDir, "check-jsonschema", "action.yml"),
-      "version",
-    ),
-    "check-jsonschema.python-version": readActionInputDefault(
-      path.join(actionsDir, "check-jsonschema", "action.yml"),
-      "python-version",
-    ),
-    "editorconfig-checker.version": readActionInputDefault(
-      path.join(actionsDir, "editorconfig-checker", "action.yml"),
-      "version",
-    ),
-    "editorconfig-checker.sha256": readActionInputDefault(
-      path.join(actionsDir, "editorconfig-checker", "action.yml"),
-      "sha256",
-    ),
-    "gitleaks.version": readActionInputDefault(
-      path.join(actionsDir, "gitleaks", "action.yml"),
-      "version",
-    ),
-    "gitleaks.sha256": readActionInputDefault(
-      path.join(actionsDir, "gitleaks", "action.yml"),
-      "sha256",
-    ),
+    ]),
+    ...inputPins("check-comment-lint", ["python-version"]),
+    ...inputPins("check-jsonschema", ["version", "python-version"]),
+    ...inputPins("editorconfig-checker", ["version", "sha256"]),
+    ...inputPins("gitleaks", ["version", "sha256"]),
     "node.version": nodeVersion,
     "osv-scanner.version": String(osvPin.version ?? ""),
     "osv-scanner.binary.sha256": String(osvPin.binary?.sha256 ?? ""),
@@ -148,22 +130,8 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       /([0-9a-f]{64})/u,
       "setup-uv checksum",
     ),
-    "shellcheck.version": readActionInputDefault(
-      path.join(actionsDir, "shellcheck", "action.yml"),
-      "version",
-    ),
-    "shellcheck.sha256": readActionInputDefault(
-      path.join(actionsDir, "shellcheck", "action.yml"),
-      "sha256",
-    ),
-    "typos.version": readActionInputDefault(
-      path.join(actionsDir, "typos", "action.yml"),
-      "version",
-    ),
-    "typos.sha256": readActionInputDefault(
-      path.join(actionsDir, "typos", "action.yml"),
-      "sha256",
-    ),
+    ...inputPins("shellcheck", ["version", "sha256"]),
+    ...inputPins("typos", ["version", "sha256"]),
   };
 
   /** @type {Record<string, string>} */
