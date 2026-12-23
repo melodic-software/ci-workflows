@@ -7,6 +7,7 @@ import type {
   AgentInvocation,
   AgentOutcome,
   AllowedEffect,
+  CapabilityTier,
   ChangeRef,
   DeliveryMetrics,
   HarnessId,
@@ -35,7 +36,7 @@ export type SchemaValidateFn = (
 
 export interface ExecutionRoutingInput {
   readonly workType: WorkType;
-  readonly capabilityTier: "frontier" | "balanced" | "fast";
+  readonly capabilityTier: CapabilityTier;
   readonly effort?: "low" | "medium" | "high" | "xhigh" | "max" | undefined;
   readonly enforcement: RoutingEnforcement;
   readonly catalogSha?: string | undefined;

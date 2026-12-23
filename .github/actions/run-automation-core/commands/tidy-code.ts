@@ -23,7 +23,7 @@ import {
 } from "./patch-lane-output.ts";
 import { nonBlankString } from "./payload.ts";
 import {
-  loadPromotableWorkspaceConfig,
+  loadWorkspaceConfig,
   readOptionalPayload,
   safeResolveWithin,
   writePrettyJsonFile,
@@ -141,7 +141,7 @@ function planTidyExecution(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): CommandResult {
-  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
+  const { config } = loadWorkspaceConfig(ctx);
   const stageEnabled = config.stages["code-tidying"]?.enabled ?? true;
   const excludedAreas = new Set(toStringArray(payload.excludedAreas));
   const candidateAreas =

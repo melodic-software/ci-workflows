@@ -42,8 +42,8 @@ When an explicit `config-path` names a file that does not exist, the first probe
 **Model Routing & Verifier Floors:**
 
 - Zero `fast`-tier default routing profiles exist anywhere in configuration defaults.
-- Work triage enforces a `balanced` tier floor (`DEFAULT_STAGE_ROUTING`).
-- Configured verifier stages using weaker tiers are automatically promoted upward via `applyVerifierRoutingPolicy` when `promoteStaleVerifiers` is enabled.
+- `levels.json` in `.github/actions/run-automation-core` names the model of each level. The standards sync delivers it.
+- A `capabilityTier` in `automation.json` below the default level of its stage has no effect. A `model` there replaces the level.
 
 **Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 

@@ -35,7 +35,6 @@ test("batch helpers validate steps, build child context, and merge non-result ou
       promptFile: "",
       jsonSchemaFile: "",
       allowWorkspaceOverride: true,
-      promoteStaleVerifiers: false,
       payloadFile: "",
     },
     firstStep,
@@ -152,7 +151,6 @@ test("handleAwaitCodexFallback emits openai-provider-disabled when provider disa
     promptFile: "",
     jsonSchemaFile: "",
     allowWorkspaceOverride: false,
-    promoteStaleVerifiers: false,
     payloadFile: "",
     warn: () => {},
   };

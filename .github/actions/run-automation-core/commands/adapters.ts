@@ -54,11 +54,7 @@ function resolveTransportOverride(
 function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
   const { stage } = ctx;
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadWorkspaceConfig(ctx);
   const rawStageKey =
     typeof payload.stage === "string" && payload.stage !== ""
       ? payload.stage

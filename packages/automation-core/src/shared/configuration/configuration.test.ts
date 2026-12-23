@@ -6,7 +6,6 @@ import test from "node:test";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import { DEFAULT_TRUSTED_BOT_LOGINS } from "#shared/work-tracking/index.ts";
 import {
-  applyVerifierRoutingPolicy,
   CAPABILITY_TIERS,
   ConfigValidationError,
   DEFAULT_AUTOMATION_CONFIG,
@@ -14,15 +13,10 @@ import {
   DEFAULT_STAGE_ROUTING,
   loadConfig,
   loadConfigStrict,
-  MODEL_CATALOG,
-  MODEL_CATALOG_UPDATED_AT,
   parseAutomationConfig,
-  requireCatalogModel,
-  resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveStageGrants,
   validateStageEscalation,
-  validateStageModel,
 } from "./index.ts";
 
 test("the default reviewer bots match the logins trusted by default", () => {
@@ -34,7 +28,12 @@ test("the default reviewer bots match the logins trusted by default", () => {
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  assert.deepEqual(CAPABILITY_TIERS, ["frontier", "balanced", "fast"]);
+  assert.deepEqual(CAPABILITY_TIERS, [
+    "frontier",
+    "strong",
+    "balanced",
+    "fast",
+  ]);
   assert.equal(
     DEFAULT_STAGE_ROUTING.triage?.profile?.capabilityTier,
     "balanced",
@@ -182,71 +181,36 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
   );
 });
 
-test("routing validation separates stage model and escalation checks cleanly", () => {
-  const switches = resolveEffectiveSwitches({
-    OPENAI_PROVIDER_DISABLED: "true",
-  });
+test("an empty escalateOn list is rejected", () => {
   const rejections: { path: string; message: string; code: string }[] = [];
-
-  validateStageModel(
-    "code-review",
-    {
-      enabled: true,
-      profile: { capabilityTier: "balanced" },
-      effort: "medium",
-      model: "gpt-5",
-    },
-    switches,
-    rejections,
-  );
-  assert.equal(rejections.length, 1);
-  assert.equal(rejections[0]?.code, "disabled-provider-model");
-
   validateStageEscalation(
     "code-review",
-    {
-      enabled: true,
-      escalateOn: [],
-    },
+    { enabled: true, escalateOn: [] },
     rejections,
   );
-  assert.equal(rejections.length, 2);
+  assert.deepEqual(
+    rejections.map(({ code }) => code),
+    ["empty-escalation-triggers"],
+  );
 });
 
-test("applyVerifierRoutingPolicy returns promotions and violations purely without callbacks", () => {
-  const balancedAnthropic = requireCatalogModel({
-    tier: "balanced",
-    provider: "anthropic",
-  });
-  const frontierAnthropic = requireCatalogModel({
-    tier: "frontier",
-    provider: "anthropic",
-  });
-  const result = applyVerifierRoutingPolicy(
-    {
-      ...DEFAULT_AUTOMATION_CONFIG.execution.stages,
-      "code-review": {
-        enabled: true,
-        profile: { capabilityTier: "fast" },
-        effort: "medium",
-        model: balancedAnthropic.id,
+test("each level keeps its own name", () => {
+  for (const capabilityTier of CAPABILITY_TIERS) {
+    const config = loadConfigStrict({
+      schemaVersion: 1,
+      execution: {
+        stages: { "pull-request-unblocking": { profile: { capabilityTier } } },
       },
-    },
-    {
-      minimumTier: "balanced",
-      requireDistinctVerifierProvider: true,
-      implementerModelId: frontierAnthropic.id,
-    },
-  );
+    });
+    assert.equal(
+      config.execution.stages["pull-request-unblocking"]?.profile
+        ?.capabilityTier,
+      capabilityTier,
+    );
+  }
+});
 
-  assert.equal(
-    result.stages["code-review"]?.profile?.capabilityTier,
-    "balanced",
-  );
-  assert.equal(result.promotions.length, 1);
-  assert.equal(result.violations.length, 1);
-  assert.equal(result.violations[0]?.code, "same-provider-verifier");
-
+test("work-implementation may open pull requests and use a metered key", () => {
   const grants = resolveStageGrants(
     "work-implementation",
     DEFAULT_AUTOMATION_CONFIG,
@@ -254,46 +218,6 @@ test("applyVerifierRoutingPolicy returns promotions and violations purely withou
   );
   assert.equal(grants.meteredApiKeysEnabled, true);
   assert.ok(grants.allowedEffects.includes("pull-request-write"));
-  assert.equal(
-    resolveCatalogModel({ tier: "balanced", provider: "anthropic" })?.id,
-    balancedAnthropic.id,
-  );
-});
-
-test("MODEL_CATALOG wires synced catalog-data entries and requireCatalogModel fails closed", () => {
-  assert.match(MODEL_CATALOG_UPDATED_AT, /^\d{4}-\d{2}-\d{2}$/u);
-  assert.ok(MODEL_CATALOG.length > 0);
-
-  for (const tier of ["frontier", "balanced", "fast"] as const) {
-    const entry = requireCatalogModel({ tier, provider: "anthropic" });
-    assert.equal(entry.provider, "anthropic");
-    assert.equal(entry.tier, tier);
-    assert.equal(entry.defaultMaxContextTokens, 1_000_000);
-    assert.equal(entry.supportsEffort, true);
-    assert.equal(
-      resolveCatalogModel({ tier, harness: "claude-code" })?.id,
-      entry.id,
-    );
-    assert.equal(resolveCatalogModel({ tier })?.id, entry.id);
-  }
-
-  assert.throws(
-    () => requireCatalogModel({ tier: "balanced", harness: "claude-code" }, []),
-    /No catalog model matched/u,
-  );
-  assert.throws(
-    () =>
-      requireCatalogModel({ tier: "frontier", provider: "anthropic" }, [
-        {
-          id: "only-fast",
-          provider: "ollama",
-          tier: "fast",
-          supportsEffort: false,
-          defaultMaxContextTokens: 131_072,
-        },
-      ]),
-    /No catalog model matched/u,
-  );
 });
 
 test("execution.stages overrides survive default merging and retain provider, command, and prompt", () => {

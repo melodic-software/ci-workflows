@@ -206,7 +206,6 @@ function buildContext(params: CommandParams): CommandExecutionContext {
     promptFile: "",
     jsonSchemaFile: "",
     allowWorkspaceOverride: true,
-    promoteStaleVerifiers: false,
     payloadFile: "",
     ...params,
   };
@@ -249,11 +248,6 @@ const AUTOMATION_CORE_OPTION_SPECS = [
     key: "allow-workspace-override",
     envVar: "AUTOMATION_ALLOW_WORKSPACE_OVERRIDE",
     defaultValue: "true",
-  },
-  {
-    key: "promote-stale-verifiers",
-    envVar: "AUTOMATION_PROMOTE_STALE_VERIFIERS",
-    defaultValue: "false",
   },
   { key: "payload-file", envVar: "AUTOMATION_PAYLOAD_FILE", defaultValue: "" },
   { key: "payload-json", envVar: "AUTOMATION_PAYLOAD_JSON", defaultValue: "" },
@@ -300,7 +294,6 @@ if (
     promptFile: env.AUTOMATION_PROMPT_FILE || "",
     jsonSchemaFile: env.AUTOMATION_JSON_SCHEMA_FILE || "",
     allowWorkspaceOverride: env.AUTOMATION_ALLOW_WORKSPACE_OVERRIDE !== "false",
-    promoteStaleVerifiers: env.AUTOMATION_PROMOTE_STALE_VERIFIERS === "true",
     payloadFile: env.AUTOMATION_PAYLOAD_FILE || "",
     traceparent: env.AUTOMATION_TRACEPARENT || "",
     entityKind: env.AUTOMATION_ENTITY_KIND || "",
