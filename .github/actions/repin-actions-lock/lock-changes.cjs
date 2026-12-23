@@ -66,11 +66,16 @@ function officialProblem(official, old, next, { gained, lost, wait, sources }) {
  * its commit may only move forward there, and a tag's entry may only hold the commit the tag names in
  * its own repository: a commit that exists only in a fork resolves under the repository's name too.
  * With `wait`, that commit's release must also be as old as the policy asks. An official entry may
- * come or go only when a changed entry of `repository` or of an official tag starts or stops using it,
- * directly or through official entries that come or go with it.
+ * come or go only when a changed entry of `repository` or of an official tag, or a retired workflow,
+ * starts or stops using it, directly or through official entries that come or go with it.
  */
-function restChangesAllowed(beforeRest, afterRest, addedWorkflows) {
-  if (!addedWorkflows || addedWorkflows.size === 0) {
+function restChangesAllowed(
+  beforeRest,
+  afterRest,
+  addedWorkflows,
+  retiredWorkflows,
+) {
+  if (addedWorkflows.size + retiredWorkflows.size === 0) {
     return isDeepStrictEqual(beforeRest, afterRest);
   }
   const { workflows: beforeWf, ...beforeOther } = beforeRest;
@@ -85,7 +90,12 @@ function restChangesAllowed(beforeRest, afterRest, addedWorkflows) {
     return false;
   }
   for (const [key, value] of Object.entries(beforeWf)) {
-    if (!Object.hasOwn(afterWf, key) || !isDeepStrictEqual(afterWf[key], value))
+    const kept = Object.hasOwn(afterWf, key);
+    if (
+      kept
+        ? !isDeepStrictEqual(afterWf[key], value)
+        : !retiredWorkflows.has(key)
+    )
       return false;
   }
   for (const key of Object.keys(afterWf)) {
@@ -97,10 +107,17 @@ function restChangesAllowed(beforeRest, afterRest, addedWorkflows) {
 function unexplainedChanges(
   before,
   after,
-  { repository, history, policy, wait, root, addedWorkflows },
+  { repository, history, policy, wait, root, addedWorkflows, retiredWorkflows },
 ) {
   const problems = [];
-  if (!restChangesAllowed(before.rest, after.rest, addedWorkflows)) {
+  if (
+    !restChangesAllowed(
+      before.rest,
+      after.rest,
+      addedWorkflows,
+      retiredWorkflows,
+    )
+  ) {
     problems.push("lines outside dependencies changed");
   }
   const keys = new Set([
@@ -114,7 +131,11 @@ function unexplainedChanges(
       .map(([file]) => file),
   });
   const gained = new Set();
-  const lost = new Set();
+  const lost = new Set(
+    [...retiredWorkflows]
+      .flatMap((file) => before.rest.workflows?.[file] ?? [])
+      .map(lockKey),
+  );
   for (const key of keys) {
     const old = before.dependencies[key];
     const next = after.dependencies[key];
@@ -221,7 +242,13 @@ function main(args) {
   try {
     const {
       positionals: [beforeFile, afterFile, repository, history],
-      values: { official, wait, root, "added-workflow": addedWorkflow },
+      values: {
+        official,
+        wait,
+        root,
+        "added-workflow": addedWorkflow,
+        "retired-workflow": retiredWorkflow,
+      },
     } = parseArgs({
       args,
       allowPositionals: true,
@@ -230,6 +257,7 @@ function main(args) {
         wait: { type: "boolean" },
         root: { type: "string" },
         "added-workflow": { type: "string", multiple: true },
+        "retired-workflow": { type: "string", multiple: true },
       },
     });
     problems = unexplainedChanges(readLock(beforeFile), readLock(afterFile), {
@@ -238,7 +266,8 @@ function main(args) {
       policy: official && readPolicy(official),
       wait,
       root,
-      addedWorkflows: new Set(addedWorkflow ?? []),
+      addedWorkflows: new Set(addedWorkflow),
+      retiredWorkflows: new Set(retiredWorkflow),
     });
   } catch (error) {
     problems = [`the locks could not be compared: ${error.message}`];

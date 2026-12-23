@@ -8,6 +8,7 @@ import {
   requireOnDefaultBranch,
   SHA,
   Stop,
+  splitTokens,
   stopped,
 } from "./pull-checks.mjs";
 
@@ -31,9 +32,7 @@ const isWorkflowPath = (token) =>
   WORKFLOW_FILE_PATH.test(token) && !token.includes("..");
 
 function parseTokens(raw, isValid, { allowEmpty = false } = {}) {
-  const tokens = String(raw ?? "")
-    .split(/[\s,]+/)
-    .filter(Boolean);
+  const tokens = splitTokens(String(raw ?? ""));
   if ((tokens.length === 0 && !allowEmpty) || !tokens.every(isValid)) {
     throw new Stop("untrusted-actor");
   }

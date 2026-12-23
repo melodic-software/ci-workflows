@@ -28,6 +28,10 @@ export function normalizeBaseBranch(raw) {
   return value;
 }
 
+export function qualifyBaseRef(branch) {
+  return branch ? `refs/remotes/origin/${branch}` : "";
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href

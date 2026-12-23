@@ -171,9 +171,7 @@ fi
 for index in "${!names[@]}"; do
   name="${names[$index]}"
   value=true
-  if [[ ! -f "$scratch/rc-$index" ]]; then
-    echo "::warning::check-ignore produced no status for group '${name}'; treating it as relevant."
-  else
+  if [[ -f "$scratch/rc-$index" ]]; then
     rc="$(<"$scratch/rc-$index")"
     if [[ "$rc" == empty ]]; then
       echo "::warning::Filter group '${name}' has no usable patterns; treating it as relevant."
@@ -182,6 +180,8 @@ for index in "${!names[@]}"; do
     elif [[ ! -s "$scratch/matches-$index" ]]; then
       value=false
     fi
+  else
+    echo "::warning::check-ignore produced no status for group '${name}'; treating it as relevant."
   fi
   values+=("$value")
 done

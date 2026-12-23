@@ -22,7 +22,7 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case action options (policy,
-      standards-ref, out, only, dry-run, app-slug, osslsigncode,
+      standards-ref, out, only, dry-run, batch, app-slug, osslsigncode,
       max-prs-per-run, pr-delay-seconds). Secrets such as token must be passed
       as dedicated inputs.
     required: false
@@ -32,6 +32,13 @@ outputs:
   prepared-count:
     description: Number of bumps to publish or close; 0 on a dry run.
     value: ${{ steps.run.outputs.prepared-count }}
+  outside-line:
+    description: >-
+      From prepare: JSON array with one {tool, group, file, current,
+      outsideLinePastCooldown} object for each tool that has a release outside
+      the line its policy entry allows and past its cooldown. A tool whose
+      outcome is failed or deferred can be missing.
+    value: ${{ steps.run.outputs.outside-line }}
 
 runs:
   using: composite
@@ -63,6 +70,7 @@ runs:
         BUMP_OUT: .work/version-bump
         BUMP_ONLY: ''
         BUMP_DRY_RUN: 'false'
+        BUMP_BATCH: ''
         BUMP_APP_SLUG: ''
         BUMP_MAX_PRS_PER_RUN: '0'
         BUMP_PR_DELAY_SECONDS: '0'

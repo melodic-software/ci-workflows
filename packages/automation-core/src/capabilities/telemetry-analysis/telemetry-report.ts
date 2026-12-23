@@ -25,6 +25,26 @@ function buildStageTableMarkdown(summary: TelemetrySummaryV1): string {
   ].join("\n");
 }
 
+function buildCalibrationTableMarkdown(summary: TelemetrySummaryV1): string {
+  const cal = summary.semanticClassifierCalibration;
+  if (!cal) {
+    return "";
+  }
+  const formatPct = (value: number | null) =>
+    value === null ? "n/a" : `${(value * 100).toFixed(1)}%`;
+  const rows = cal.byAxis.map(
+    (entry) =>
+      `| ${escapeMarkdownTableCell(entry.axis)} | ${entry.resolvedFlaggedTotal} | ${entry.truePositives}/${entry.falsePositives} | ${entry.humanOverrideCount} | ${formatPct(entry.effectiveFalsePositiveRate)} | ${escapeMarkdownTableCell(entry.promotionStatus)} |`,
+  );
+  return [
+    `Semantic Classifier Calibration (target FP < ${(cal.maxEffectiveFpRate * 100).toFixed(0)}%, min n=${cal.minResolvedFlaggedSamples})`,
+    "",
+    "| Axis | Resolved Flagged | TP / FP | Overrides | Eff. FP Rate | Promotion |",
+    "| --- | ---: | ---: | ---: | ---: | --- |",
+    ...rows,
+  ].join("\n");
+}
+
 function buildRemediationsLines(
   summary: TelemetrySummaryV1,
 ): readonly string[] {
@@ -55,9 +75,12 @@ export function renderTelemetrySummaryReport(
     `Rework: ${(summary.rework.reworkRate * 100).toFixed(1)}% (${summary.rework.unblockAttemptsTotal} unblock, ${summary.rework.fixupCommitsTotal} fixup)`,
     `Cost / Cache: $${summary.totals.totalCostUsd.toFixed(4)} (${(summary.totals.cacheHitRatio * 100).toFixed(1)}% cache hit)`,
   ].join("\n");
-  const detailsBody = [overview, "", buildStageTableMarkdown(summary)].join(
-    "\n",
-  );
+  const calibrationTable = buildCalibrationTableMarkdown(summary);
+  const detailsSections = [overview, "", buildStageTableMarkdown(summary)];
+  if (calibrationTable !== "") {
+    detailsSections.push("", calibrationTable);
+  }
+  const detailsBody = detailsSections.join("\n");
   return normalizeEmDashes(
     renderStickyCard({
       capability: "analyze-telemetry",

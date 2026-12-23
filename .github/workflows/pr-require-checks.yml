@@ -92,6 +92,7 @@ jobs:
               .lefthook/**
               .node-version
               docs/conventions/ecosystems/**
+              evals/**
               fixtures/composite-action/**
               package*.json
               packages/automation-core/**
@@ -105,6 +106,13 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**
               .github/workflows/pr-audit-workflows.yml
+            lua:
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/_pr-test-contracts.yml
+              .github/actions/_shared/**
+              .github/actions/check-lua/**
+              .github/actions/download-standards/**
+              **/*.lua
             actionlint-pin:
               .github/actions/actionlint/action.yml
               .github/scripts/verify-actionlint-attestation.sh
@@ -185,7 +193,7 @@ jobs:
   test-contracts:
     name: Test Contracts
     needs: detect-changes
-    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}
+    if: ${{ !cancelled() && !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}
     permissions:
       contents: read
     uses: $/.github/workflows/_pr-test-contracts.yml
@@ -223,7 +231,7 @@ jobs:
             {
               "scope-job": "detect-changes",
               "scope-outputs": {
-                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
+                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,lua,') }}",
                 "pr-run-checks-go": "${{ !contains(needs.detect-changes.outputs.skipped, ',go,') }}"
               },
               "event-sanctioned-skips": {

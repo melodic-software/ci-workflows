@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import {
   DEFAULT_PARALLEL_CHECK_IDS,
   evaluateChecksOutcome,
@@ -13,9 +12,6 @@ import {
   parseTyConciseFindings,
   parseYamllintParsableFindings,
 } from "./index.ts";
-import policy from "./standards/components/policy-ratchets/policy.json" with {
-  type: "json",
-};
 
 test("static-analysis parsers handle ast-grep and golangci and checks-summary covers run-checks tools", () => {
   const astFindings = parseAstGrepJsonFindings(
@@ -139,14 +135,4 @@ test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs",
     code: "syntax/expected-bracket-end",
     message: "/repo/pyproject.toml:3:5: expected ']'",
   });
-});
-
-test("the shipped ratchet defaults are the synced policy.json", () => {
-  const {
-    $schema: _schema,
-    schemaVersion: _schemaVersion,
-    mode: _mode,
-    ...ratchets
-  } = policy;
-  assert.deepEqual(DEFAULT_AUTOMATION_CONFIG.checks.ratchets, ratchets);
 });

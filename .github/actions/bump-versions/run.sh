@@ -10,6 +10,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
     --map 'out=BUMP_OUT=.work/version-bump' \
     --map 'only=BUMP_ONLY=' \
     --map 'dry-run=BUMP_DRY_RUN=false' \
+    --map 'batch=BUMP_BATCH=' \
     --map 'app-slug=BUMP_APP_SLUG=' \
     --map 'pr-number=BUMP_PR_NUMBER=' \
     --map 'max-prs-per-run=BUMP_MAX_PRS_PER_RUN=0' \
@@ -27,6 +28,11 @@ engine="$GITHUB_ACTION_PATH/bump.py"
 count_waiting() {
   jq '[.bumps[] | select(.outcome == "prepared" or .outcome == "stale-pr")] | length' \
     "$BUMP_OUT/results.json"
+}
+
+list_outside_line() {
+  jq -c '[.tools[] | select(.outsideLinePastCooldown)
+    | {tool, group, file, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
 }
 
 set_publish_args() {
@@ -67,9 +73,14 @@ case "$BUMP_COMMAND" in
     args=(--policy "$BUMP_POLICY")
     args+=(--out "$BUMP_OUT" --only "${BUMP_ONLY:-}")
     if [[ "${BUMP_DRY_RUN:-false}" == true ]]; then args+=(--dry-run); fi
+    if [[ -n "${BUMP_BATCH:-}" ]]; then args+=(--batch "$BUMP_BATCH"); fi
     python3 -B "$engine" prepare "${args[@]}"
     count=$(count_waiting)
-    echo "prepared-count=$count" >>"$GITHUB_OUTPUT"
+    outside_line=$(list_outside_line)
+    {
+      echo "prepared-count=$count"
+      echo "outside-line=$outside_line"
+    } >>"$GITHUB_OUTPUT"
     ;;
   publish)
     set_publish_args

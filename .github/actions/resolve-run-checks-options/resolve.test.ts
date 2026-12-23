@@ -62,7 +62,7 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["check-jsonschema"], "false");
     assert.equal(out["zizmor-paths"], ".");
     assert.equal(out["zizmor-require-lockfile"], "when-eligible");
-    assert.equal(out["workflow-policies"], "advisory");
+    assert.equal(out["workflow-policies"], "enforcing");
     assert.equal(out["policy-ratchets-mode"], "auto");
     assert.equal(out.ty, "true");
     assert.equal(out.hadolint, "true");

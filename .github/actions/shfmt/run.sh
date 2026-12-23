@@ -4,10 +4,10 @@ set -euo pipefail
 
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
-# shellcheck source=../_shared/run-batched.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-batched.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
+# shellcheck source=../_shared/run-in-batches.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 
 paths="${PATHS:-}"
 extra_globs="${EXTRA_GLOBS:-}"
@@ -65,5 +65,4 @@ if ((${#files[@]} <= batch_size)); then
   exit $?
 fi
 
-run_batched shfmt "$batch_size" "$jobs" files shfmt -d --
-exit "$RUN_BATCHED_RC"
+run_in_batches shfmt "$jobs" "$batch_size" shfmt -d -- "${files[@]}"

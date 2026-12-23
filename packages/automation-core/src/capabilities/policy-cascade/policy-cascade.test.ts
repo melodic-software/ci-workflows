@@ -155,3 +155,18 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   assert.doesNotMatch(repoPreferred.markdown, /Legacy Owner Threat Model/u);
   assert.match(repoPreferred.markdown, /FAIL-CLOSED POLICY SELF-EDIT/u);
 });
+
+test("mergePolicyCascade reports each policy layer's size in UTF-8 bytes", () => {
+  const merged = mergePolicyCascade({
+    repoPolicy: { path: "docs/review/policy.md", content: "Règle 🚀" },
+    selfEdit: detectPolicySelfEdit([]),
+    breakGlass: evaluateBreakGlassEligibility({
+      labels: [],
+      policySelfEdit: false,
+    }),
+  });
+  assert.deepEqual(
+    merged.sources.map((source) => source.bytes),
+    [Buffer.byteLength("Règle 🚀", "utf8")],
+  );
+});

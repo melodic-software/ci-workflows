@@ -3,7 +3,7 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 
@@ -17,7 +17,7 @@ import {
   redactSensitiveTokens,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./shared.ts";
+import { nonBlankString, readPayload, writePrettyJsonFile } from "./payload.ts";
 
 interface PartitionSpecFile extends PlannedMutationPartition {
   readonly generationDigest: string;
@@ -123,6 +123,27 @@ function classifyMutantExit(
   return { status: "killed", exitCode: exitCode ?? 1 };
 }
 
+function toOutcomeRecord(
+  mutant: MutantCandidate,
+  result: Pick<
+    MutantOutcomeRecord,
+    "status" | "exitCode" | "durationMs" | "restored"
+  >,
+): MutantOutcomeRecord {
+  return {
+    mutantId: mutant.id,
+    path: mutant.path,
+    line: mutant.line,
+    mutator: mutant.mutator,
+    status: result.status,
+    exitCode: result.exitCode,
+    durationMs: result.durationMs,
+    restored: result.restored,
+    inChangedDiff: mutant.inChangedDiff,
+    replacementPreview: mutant.newString.slice(0, 80),
+  };
+}
+
 function evaluateSingleMutant(
   workspaceDir: string,
   spec: PartitionSpecFile,
@@ -136,34 +157,22 @@ function evaluateSingleMutant(
     throw new Error(`Unsafe mutant path outside workspace: ${mutant.path}`);
   }
   if (!spec.coveringTestCommand || spec.coveringTestCommand.trim() === "") {
-    return {
-      mutantId: mutant.id,
-      path: mutant.path,
-      line: mutant.line,
-      mutator: mutant.mutator,
+    return toOutcomeRecord(mutant, {
       status: "survived",
       exitCode: 0,
       durationMs: 0,
       restored: true,
-      inChangedDiff: mutant.inChangedDiff,
-      replacementPreview: mutant.newString.slice(0, 80),
-    };
+    });
   }
   const originalBytes = readFileSync(absTarget, "utf8");
   const edit = applyValidatedMutantEdit(originalBytes, mutant);
   if (!edit.applied) {
-    return {
-      mutantId: mutant.id,
-      path: mutant.path,
-      line: mutant.line,
-      mutator: mutant.mutator,
+    return toOutcomeRecord(mutant, {
       status: "error",
       exitCode: 2,
       durationMs: 0,
       restored: isGitDiffQuiet(workspaceDir, mutant.path),
-      inChangedDiff: mutant.inChangedDiff,
-      replacementPreview: mutant.newString.slice(0, 80),
-    };
+    });
   }
   const startedMs = nowFn();
   let runOutcome: ReturnType<typeof classifyMutantExit>;
@@ -179,32 +188,22 @@ function evaluateSingleMutant(
     writeFileSync(absTarget, originalBytes, "utf8");
   }
   const currentBytes = readFileSync(absTarget, "utf8");
-  return {
-    mutantId: mutant.id,
-    path: mutant.path,
-    line: mutant.line,
-    mutator: mutant.mutator,
+  return toOutcomeRecord(mutant, {
     status: runOutcome.status,
     exitCode: runOutcome.exitCode,
     durationMs: Math.max(0, nowFn() - startedMs),
     restored:
       currentBytes === originalBytes &&
       isGitDiffQuiet(workspaceDir, mutant.path),
-    inChangedDiff: mutant.inChangedDiff,
-    replacementPreview: mutant.newString.slice(0, 80),
-  };
+  });
 }
 
 function handleExecuteMutationPartition(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const specPath =
-    typeof payload.partitionSpecFile === "string" &&
-    payload.partitionSpecFile.trim() !== ""
-      ? payload.partitionSpecFile
-      : "";
-  if (specPath === "") {
+  const specPath = nonBlankString(payload.partitionSpecFile);
+  if (specPath === undefined) {
     throw new Error("execute-mutation-partition requires partitionSpecFile");
   }
   const spec = JSON.parse(readFileSync(specPath, "utf8")) as PartitionSpecFile;
@@ -244,17 +243,14 @@ function handleExecuteMutationPartition(
     outcomes,
   });
   const receiptFile =
-    typeof payload.receiptOutputFile === "string" &&
-    payload.receiptOutputFile.trim() !== ""
-      ? payload.receiptOutputFile
-      : path.join(
-          ctx.workspaceDir,
-          ".automation-context",
-          "mutation-receipts",
-          `receipt-${String(spec.partitionIndex).padStart(2, "0")}.v1.json`,
-        );
-  mkdirSync(path.dirname(receiptFile), { recursive: true });
-  writeFileSync(receiptFile, `${JSON.stringify(receipt, null, 2)}\n`);
+    nonBlankString(payload.receiptOutputFile) ??
+    path.join(
+      ctx.workspaceDir,
+      ".automation-context",
+      "mutation-receipts",
+      `receipt-${String(spec.partitionIndex).padStart(2, "0")}.v1.json`,
+    );
+  writePrettyJsonFile(receiptFile, receipt);
   if (!partitionGitDiffClean) {
     throw new Error(
       `Partition "${spec.partitionId}" failed post-run git diff --quiet HEAD invariant.`,

@@ -92,6 +92,7 @@ test("the log has one object for the leg with the documented fields and no crede
     "secret",
     "cli_version",
     "model",
+    "other_family_answered",
     "effort",
     "permission_mode",
     "started_at",

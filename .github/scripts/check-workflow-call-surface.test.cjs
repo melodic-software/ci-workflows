@@ -56,9 +56,10 @@ const withPermissions = (...permissions) =>
 const callerOf = (uses, ...permissions) =>
   `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n    with:\n      runner: x\n    secrets: inherit\n`;
 
-function policy(contract) {
+function policy(contract, approvedActionContracts = {}) {
   return JSON.stringify({
     schemaVersion: 5,
+    approvedActionContracts,
     approvedReusableWorkflowContracts: {
       [KEY]: {
         routing: "runner-input",
@@ -72,8 +73,23 @@ function policy(contract) {
   });
 }
 
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.invalid",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.invalid",
+};
+
 function git(cwd, args) {
-  execFileSync("git", args, { cwd, stdio: "pipe" });
+  return execFileSync("git", args, {
+    cwd,
+    env: gitEnv,
+    stdio: "pipe",
+    encoding: "utf8",
+  }).trim();
 }
 
 function write(root, file, content) {
@@ -81,39 +97,33 @@ function write(root, file, content) {
   fs.writeFileSync(path.join(root, file), content);
 }
 
-function standards(policyText) {
+const standardsRepositories = new Map();
+
+function standardsRepository(policyText) {
+  const known = standardsRepositories.get(policyText);
+  if (known) return known;
   const root = makeTemporaryDirectory("surface-standards-");
-  const upstream = path.join(root, "standards");
-  fs.mkdirSync(upstream);
-  git(upstream, ["init", "-q", "-b", "main"]);
-  git(upstream, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
-  git(upstream, ["config", "commit.gpgsign", "false"]);
-  write(upstream, "README.md", "standards\n");
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+  write(root, "README.md", "standards\n");
   if (policyText !== null) {
-    write(upstream, "components/runner-policy/policy.json", policyText);
+    write(root, "components/runner-policy/policy.json", policyText);
   }
-  git(upstream, ["add", "-A"]);
-  git(upstream, [
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@example.invalid",
-    "commit",
-    "-q",
-    "-m",
-    "standards",
-  ]);
-  const sha = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: upstream,
-    encoding: "utf8",
-  }).trim();
-  fs.mkdirSync(path.join(root, "temp"));
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "-m", "standards"]);
+  const repository = { root, sha: git(root, ["rev-parse", "HEAD"]) };
+  standardsRepositories.set(policyText, repository);
+  return repository;
+}
+
+function standards(policyText) {
+  const { root, sha } = standardsRepository(policyText);
   return {
     sha,
     env: {
-      RUNNER_TEMP: path.join(root, "temp"),
+      RUNNER_TEMP: makeTemporaryDirectory("surface-runner-"),
       STANDARDS_REF: "main",
-      STANDARDS_URL: `file://${upstream}`,
+      STANDARDS_URL: `file://${root}`,
     },
   };
 }
@@ -130,8 +140,11 @@ function github(callers) {
     [`${OWNER}/secret`, true],
     ...Object.keys(callers).map((name) => [`${OWNER}/${name}`, false]),
   ].map(([full_name, isPrivate], id) => ({
-    ...{ id, full_name, visibility: isPrivate ? "private" : "public" },
-    ...{ archived: false, default_branch: "main" },
+    id,
+    full_name,
+    visibility: isPrivate ? "private" : "public",
+    archived: false,
+    default_branch: "main",
   }));
   write(root, "list.json", JSON.stringify([list]));
   write(
@@ -148,16 +161,7 @@ function github(callers) {
     }
     git(directory, ["init", "-q", "-b", "main"]);
     git(directory, ["add", "-A"]);
-    const identity = [
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.invalid",
-    ];
-    git(directory, [
-      ...[...identity, "-c", "commit.gpgsign=false"],
-      ...["commit", "-q", "-m", "caller"],
-    ]);
+    git(directory, ["commit", "-q", "-m", "caller"]);
   }
   return {
     PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
@@ -175,9 +179,6 @@ function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
   git(root, ["init", "-q", "-b", "main"]);
-  git(root, ["config", "user.email", "test@example.invalid"]);
-  git(root, ["config", "user.name", "test"]);
-  git(root, ["config", "commit.gpgsign", "false"]);
   const commit = (files, message) => {
     for (const [file, content] of Object.entries(files)) {
       if (content === null) fs.rmSync(path.join(root, file), { force: true });
@@ -227,6 +228,17 @@ test("removing an input the contract still lists fails, naming it and the order"
     /remove 'label' from every caller, then from this path's contract/u,
   );
   assert.match(error, /Contract revision lockstep/u);
+});
+
+test("a reusable that opens with a document-start marker is compared", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: `---\n${WITHOUT_LABEL}` },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(found[0], /input 'label' was removed or renamed/u);
 });
 
 test("renaming an input the contract still lists fails on the old name", () => {
@@ -561,17 +573,23 @@ test("an unparsable policy file fails with a named error", () => {
   assert.match(found[0], /^::error::runner-policy contract unparsable: /u);
 });
 
-test("a policy without approvedReusableWorkflowContracts fails with a named error", () => {
-  const { status, output } = check({
-    policyText: JSON.stringify({ schemaVersion: 5 }),
-    base: { [REUSABLE]: BASE_REUSABLE },
-    head: { [REUSABLE]: WITHOUT_LABEL },
-  });
-  assert.equal(status, 1);
-  assert.match(
-    errors(output)[0],
-    /has no approvedReusableWorkflowContracts object/u,
-  );
+test("a policy that lacks either kind of contract fails with a named error", () => {
+  for (const missing of [
+    "approvedReusableWorkflowContracts",
+    "approvedActionContracts",
+  ]) {
+    const { [missing]: _, ...rest } = JSON.parse(policy());
+    const { status, output } = check({
+      policyText: JSON.stringify(rest),
+      base: { [REUSABLE]: BASE_REUSABLE },
+      head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
+    });
+    assert.equal(status, 1);
+    assert.match(
+      errors(output)[0],
+      new RegExp(`has no ${missing} object`, "u"),
+    );
+  }
 });
 
 test("adding a permission the contract does not list fails, naming it and the changeover", () => {
@@ -834,6 +852,43 @@ test("a change that breaks a public caller fails, names it and gives the order",
   ]);
   assert.match(output, /keep the old way working in this pull request/u);
   assert.doesNotMatch(output, /secret/u);
+});
+
+test("a change that breaks an action call listed in standards fails; one that keeps it passes", () => {
+  const action = ({ inputs = ["name"], outputs = ["text"], required = "" }) =>
+    `name: Greet\ndescription: d\ninputs:\n${inputs.map((name) => `  ${name}: { description: d, required: ${name === required} }\n`).join("")}outputs:\n${outputs.map((name) => `  ${name}: { description: d, value: x }\n`).join("")}runs:\n  using: composite\n  steps: []\n`;
+  const listed = {
+    [`${REPOSITORY}/${path.dirname(ACTION)}`]: {
+      allowedInputs: ["name"],
+      allowedOutputs: ["text"],
+    },
+  };
+  for (const [after, problem] of [
+    [null, "the file is gone"],
+    [action({ inputs: ["who"] }), "it does not accept input 'name'"],
+    [action({ outputs: ["size"] }), "it has no output 'text'"],
+    [
+      action({ inputs: ["name", "who"], required: "who" }),
+      "it requires input 'who'",
+    ],
+    [action({ inputs: ["name", "who"], outputs: ["text", "size"] })],
+    [action({ required: "name" })],
+  ]) {
+    const { status, output } = check({
+      policyText: policy({}, listed),
+      base: { [ACTION]: action({}) },
+      head: { [ACTION]: after },
+    });
+    assert.equal(status, problem ? 1 : 0, output);
+    assert.deepEqual(
+      errors(output),
+      problem
+        ? [
+            `::error::${ACTION}: ${problem}; this would break 1 caller(s) on main: ${OWNER}/standards components/runner-policy/policy.json`,
+          ]
+        : [],
+    );
+  }
 });
 
 function brokenGh() {

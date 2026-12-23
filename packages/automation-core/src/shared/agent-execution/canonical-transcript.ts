@@ -8,6 +8,7 @@ import type {
   HarnessId,
   StopReason,
 } from "#shared/kernel/index.ts";
+import { toNonNegativeInt } from "#shared/telemetry/otel-telemetry.ts";
 import { normalizeResetTimestamp } from "./stream-metadata.ts";
 
 export type CanonicalTranscriptKind =
@@ -68,11 +69,11 @@ export function toCanonicalTranscriptUsage(
   usage: AgentUsage,
 ): CanonicalTranscriptUsage {
   return Object.freeze({
-    inputTokens: Math.max(0, Math.trunc(usage.inputTokens)),
-    outputTokens: Math.max(0, Math.trunc(usage.outputTokens)),
-    cacheReadTokens: Math.max(0, Math.trunc(usage.cacheReadTokens)),
-    cacheWriteTokens: Math.max(0, Math.trunc(usage.cacheWriteTokens)),
-    reasoningTokens: Math.max(0, Math.trunc(usage.reasoningTokens)),
+    inputTokens: toNonNegativeInt(usage.inputTokens),
+    outputTokens: toNonNegativeInt(usage.outputTokens),
+    cacheReadTokens: toNonNegativeInt(usage.cacheReadTokens),
+    cacheWriteTokens: toNonNegativeInt(usage.cacheWriteTokens),
+    reasoningTokens: toNonNegativeInt(usage.reasoningTokens),
   });
 }
 

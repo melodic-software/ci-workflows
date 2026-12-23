@@ -6,7 +6,7 @@ import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
-import { parseAutomationConfig } from "./index.ts";
+import { loadConfigStrict, parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {
   const outcome = parseAutomationConfig({ schemaVersion: 1, ...config });
@@ -24,7 +24,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
         runChecks: { biome: "x" },
         codeql: { minRateLimitRemaining: -1 },
         prContract: { allowForks: "x" },
-        ratchets: { maxInlineRunLines: 0, maxParams: 0 },
       },
       telemetry: { sink: "x" },
       secrets: { provider: "x" },
@@ -47,16 +46,14 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "checks.runChecks.biome | Expected boolean value | invalid-boolean",
       "checks.codeql.minRateLimitRemaining | Expected integer >= 0 | invalid-integer",
       "checks.prContract.allowForks | Expected boolean value | invalid-boolean",
-      "checks.ratchets.maxInlineRunLines | Expected integer >= 1 | invalid-integer",
-      "checks.ratchets.maxParams | Expected integer >= 1 | invalid-integer",
       'telemetry.sink | Expected "step-summary", "jsonl-artifact", or "otlp-http" | invalid-enum',
       "secrets.provider | Unknown secrets provider | invalid-enum",
       "workTracking.provider | Unknown workTracking provider | invalid-enum",
       "execution.defaultHarness | Unknown harness id | invalid-enum",
       'pipeline.executionMode | Expected "parallel" or "sync" | invalid-enum',
-      'stages.work-triage.mode | Invalid stage mode "x" | invalid-enum',
-      "stages.work-triage.effort | Invalid effort | invalid-enum",
-      "stages.work-triage.escalationEffort | Invalid escalationEffort | invalid-enum",
+      'stages.work-triage.mode | Invalid stage mode: found "x". Fix: use one of off, advisory, enforcing, deterministic, tiered, llm. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "stages.work-triage.harness | Unknown harness | invalid-enum",
       'stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
@@ -64,31 +61,36 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
   );
 });
 
-test("checks and checks.ratchets take exactly the keys of the schema and reject others by name", () => {
-  const schemaDirectory = path.join(findRepoRoot(), "schemas/v1");
-  const readSchema = (file: string) =>
-    JSON.parse(readFileSync(path.join(schemaDirectory, file), "utf8"));
-  const rejectedKeys = (config: Readonly<Record<string, unknown>>) => {
-    const outcome = parseAutomationConfig({ schemaVersion: 1, checks: config });
-    return outcome.ok
-      ? []
-      : outcome.rejections
-          .filter(({ code }) => code === "unknown-property")
-          .map(({ path: rejected }) => rejected);
-  };
-  const withKeysOf = (properties: object, misspelled: string) =>
-    Object.fromEntries(
-      [...Object.keys(properties), misspelled].map((key) => [key, undefined]),
-    );
-  const { checks } = readSchema("automation.schema.json").properties;
-  const ratchets = readSchema("ratchet-overrides.schema.json");
-  assert.deepEqual(rejectedKeys(withKeysOf(checks.properties, "runCheck")), [
-    "checks.runCheck",
-  ]);
+test("checks takes exactly the keys of the schema and rejects others by name", () => {
+  const { checks } = JSON.parse(
+    readFileSync(
+      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
+      "utf8",
+    ),
+  ).properties;
+  const outcome = parseAutomationConfig({
+    schemaVersion: 1,
+    checks: Object.fromEntries(
+      [...Object.keys(checks.properties), "runCheck"].map((key) => [
+        key,
+        undefined,
+      ]),
+    ),
+  });
+  assert.equal(outcome.ok, false);
   assert.deepEqual(
-    rejectedKeys({ ratchets: withKeysOf(ratchets.properties, "maxParam") }),
-    ["checks.ratchets.maxParam"],
+    outcome.rejections.map(({ path: rejected, code }) => [rejected, code]),
+    [["checks.runCheck", "unknown-property"]],
   );
+});
+
+test("the loader leaves checks.ratchets to the ratchet engine: it neither validates nor resolves it", () => {
+  const outcome = parseAutomationConfig({
+    schemaVersion: 1,
+    checks: { ratchets: { maxParams: 0, futureRatchet: true } },
+  });
+  assert.ok(outcome.ok);
+  assert.equal("ratchets" in outcome.config.checks, false);
 });
 
 test("stage policy inherits every execution stage field, in a stable key order", () => {
@@ -124,20 +126,22 @@ test("stage policy inherits every execution stage field, in a stable key order",
   );
 });
 
-test("capability switches keep an explicit false, leave a missing value out, and reject malformed entries", () => {
-  const outcome = parseAutomationConfig({
-    schemaVersion: 1,
-    capabilities: {
-      "recover-red-main": { enabled: false, allowedEffects: ["read-only"] },
-      "run-checks": { enabled: true },
-      explore: { allowedEffects: ["read-only"] },
+test("capabilities keep every setting they are given, leave a missing value out, and reject malformed entries", () => {
+  const capabilities = {
+    "recover-red-main": {
+      enabled: false,
+      allowedEffects: ["read-only", "comment"],
+      activities: {
+        "push-red-main-revert": { enabled: false, effect: "branch-push" },
+        "open-red-main-revert-pr": { effect: "pull-request-write" },
+      },
     },
-  });
-  assert.equal(outcome.ok, true);
-  assert.deepEqual(outcome.config.capabilities, {
-    "recover-red-main": { enabled: false },
     "run-checks": { enabled: true },
-  });
+    explore: { allowedEffects: ["read-only"] },
+  };
+  const outcome = parseAutomationConfig({ schemaVersion: 1, capabilities });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(outcome.config.capabilities, capabilities);
   assert.deepEqual(rejectionsFor({ capabilities: [] }), [
     "capabilities | Expected capabilities to be an object | invalid-object",
   ]);
@@ -170,9 +174,10 @@ test("a capability and its activities take exactly the keys of the schema, and b
     );
   for (const config of [
     withCapability(everyKeyOf(properties)),
-    withActivity(
-      everyKeyOf(properties.activities.additionalProperties.properties),
-    ),
+    withActivity({
+      ...everyKeyOf(properties.activities.additionalProperties.properties),
+      effect: "branch-push",
+    }),
   ]) {
     assert.ok(parseAutomationConfig({ schemaVersion: 1, ...config }).ok);
   }
@@ -195,4 +200,51 @@ test("a capability and its activities take exactly the keys of the schema, and b
     ]);
     assert.equal(validate({ schemaVersion: 1, ...config }), false);
   }
+});
+
+test("values the schema forbids are rejected by name instead of falling back to the default", () => {
+  assert.deepEqual(
+    rejectionsFor({
+      checks: { customChecks: [{ id: "a", command: "b", mode: "enforce" }] },
+      secrets: { credentialModes: "oauth-secret" },
+      execution: { harnesses: ["claude-cod"], promptOverrides: { triage: 1 } },
+      investigation: { enabled: "false" },
+      implementation: { inlineRefine: true },
+      simplification: { cadence: { kind: "x" }, trigger: "x" },
+    }),
+    [
+      'checks.customChecks[0].mode | Expected "advisory" or "enforcing" | invalid-enum',
+      "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
+      'execution.harnesses | Unknown harness id "claude-cod" | invalid-enum',
+      "execution.promptOverrides.triage | Expected string | invalid-string",
+      "investigation.enabled | Expected boolean value | invalid-boolean",
+      "implementation.inlineRefine | Expected inlineRefine to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
+      'simplification.cadence.kind | Expected "commit-count", "merge-count", or "interval-hours" | invalid-enum',
+      'simplification.trigger | Expected "pre-review", "post-merge-count", or "post-merge-interval" | invalid-enum',
+    ],
+  );
+  assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
+    "simplification.cadence | Expected cadence to be an object | invalid-object",
+  ]);
+});
+
+test("a configured implementation.inlineRefine.enabled reaches the resolved config", () => {
+  const { implementation } = loadConfigStrict({
+    schemaVersion: 1,
+    implementation: { inlineRefine: { enabled: true } },
+  });
+  assert.deepEqual(implementation, { inlineRefine: { enabled: true } });
+});
+
+test("loadConfigStrict accepts every form of its input and still rejects a document with an option name", () => {
+  const jsonText = JSON.stringify({ schemaVersion: 1 });
+  assert.deepEqual(loadConfigStrict({ jsonText }), loadConfigStrict(jsonText));
+  assert.equal(
+    loadConfigStrict({ sourcePath: "x.json", env: {} }).policy.path,
+    "x.json",
+  );
+  assert.throws(
+    () => loadConfigStrict({ schemaVersion: 1, env: {} }),
+    /Unknown top-level key "env"/u,
+  );
 });

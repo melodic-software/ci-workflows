@@ -11,7 +11,6 @@ import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
-import { resolveYamllintConfig } from "./tools/yamllint.mjs";
 
 test("D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards", () => {
   const consumerDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-cons-"));
@@ -108,7 +107,7 @@ for (const [source, files] of [
     });
     try {
       assert.equal(
-        resolveBiomeInvocation(dir, standardsDir, gitEnv).complexityPath,
+        resolveBiomeInvocation(dir, standardsDir, gitEnv).configPaths.at(-1),
         path.join(standardsDir, "components", "biome", "biome-complexity.json"),
       );
 
@@ -136,6 +135,80 @@ for (const [source, files] of [
     }
   });
 }
+
+const STANDARDS_RULES = JSON.stringify({
+  root: false,
+  linter: { rules: { suspicious: { noConsole: "error" } } },
+  formatter: { indentStyle: "space", lineWidth: 100 },
+});
+
+const SIX_PARAMETERS_AND_CONSOLE =
+  "export function report(a: number, b: number, c: number, d: number, e: number, f: number): void {\n  console.log(a + b + c + d + e + f);\n}\n";
+
+function blockedByStandardsUnder(t, rootFile, changedRootFile = rootFile) {
+  const standardsDir = standardsWithBiomePreset(t);
+  writeFiles(standardsDir, { "components/biome/biome.json": STANDARDS_RULES });
+  const { dir, gitEnv } = initFixtureRepo({
+    "biome.json": JSON.stringify({ root: true, ...rootFile }),
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "biome.json": JSON.stringify({ root: true, ...changedRootFile }),
+    "src/report.ts": SIX_PARAMETERS_AND_CONSOLE,
+    "generated/report.ts": SIX_PARAMETERS_AND_CONSOLE,
+  });
+  execFileSync("git", ["add", "."], { cwd: dir, env: gitEnv });
+  return runStaticAnalysisCheck({
+    tool: "biome",
+    rootDir: dir,
+    mode: "auto",
+    baseRef: "HEAD",
+    standardsDir,
+    env: gitEnv,
+  })
+    .blockingFindings.map(({ file, code }) => `${file} ${code}`)
+    .sort();
+}
+
+test("biome applies the standards rules under a root file that only sets the scope", (t) => {
+  assert.deepEqual(
+    blockedByStandardsUnder(t, { files: { includes: ["src/**"] } }),
+    [
+      "src/report.ts lint/complexity/useMaxParams",
+      "src/report.ts lint/suspicious/noConsole",
+    ],
+  );
+});
+
+test("biome lets a root file change the standards rules but not the complexity preset", (t) => {
+  assert.deepEqual(
+    blockedByStandardsUnder(t, {
+      files: { includes: ["src/**"] },
+      linter: {
+        rules: {
+          complexity: { useMaxParams: "off" },
+          suspicious: { noConsole: "off" },
+        },
+      },
+    }),
+    ["src/report.ts lint/complexity/useMaxParams"],
+  );
+});
+
+test("biome keeps a standards rule for the change that turns it off in the root file", (t) => {
+  const files = { includes: ["src/**"] };
+  assert.deepEqual(
+    blockedByStandardsUnder(
+      t,
+      { files },
+      { files, linter: { rules: { suspicious: { noConsole: "off" } } } },
+    ),
+    [
+      "src/report.ts lint/complexity/useMaxParams",
+      "src/report.ts lint/suspicious/noConsole",
+    ],
+  );
+});
 
 for (const mode of ["auto", "enforcing"]) {
   test(`biome ${mode} mode passes a change that only touches files its configuration ignores`, () => {
@@ -308,9 +381,9 @@ test("D7 biome keeps a parse error that already exists on base advisory", (t) =>
 });
 
 const FINDS_PLANTED_UNDER_ORG_RULES = `#!/usr/bin/env bash
-while [[ "$1" != --config ]]; do shift || exit 2; done
+while [[ "$1" != --config* ]]; do shift || exit 2; done
 if grep -q org-rules "$2" && grep -q planted "\${@: -1}"; then
-  cat "$(dirname "$0")/finding.json"
+  cat "$(dirname "$0")/findings"
   exit 1
 fi
 printf '[]'
@@ -330,7 +403,7 @@ done
 paths=("\${paths[@]:1}")
 ((\${#paths[@]})) || paths=(.)
 grep -rqx planted -- "\${paths[@]}" || { printf '[]'; exit 0; }
-cat "$(dirname "$0")/finding.json"
+cat "$(dirname "$0")/findings"
 exit 1
 `;
 
@@ -364,17 +437,29 @@ const STANDARDS_ONLY_TOOLS = [
       level: "error",
     },
   },
+  {
+    tool: "yamllint",
+    standardsConfig: ".yamllint.yaml",
+    repositoryConfigs: [".yamllint", ".yamllint.yaml", ".yamllint.yml"],
+    source: "data.yml",
+    output: "data.yml:1:1: [error] planted violation (planted)\n",
+  },
 ];
 
-function fakeScannerEnv(t, gitEnv, { tool, script, finding }) {
+function fakeScannerEnv(
+  t,
+  gitEnv,
+  { tool, script, finding, output = JSON.stringify([finding]) },
+) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
-  writeFiles(bin, { "finding.json": JSON.stringify([finding]) });
+  writeFiles(bin, { findings: output });
   fs.writeFileSync(path.join(bin, tool), script, { mode: 0o755 });
   return { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` };
 }
 
-function changeWithOwnConfigs(t, { tool, source, repositoryConfigs, finding }) {
+function changeWithOwnConfigs(t, subject) {
+  const { tool, source, repositoryConfigs } = subject;
   const { dir, gitEnv } = initFixtureRepo({ [source]: "clean\n" });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
@@ -386,9 +471,8 @@ function changeWithOwnConfigs(t, { tool, source, repositoryConfigs, finding }) {
     rootDir: dir,
     baseRef: "HEAD",
     env: fakeScannerEnv(t, gitEnv, {
-      tool,
+      ...subject,
       script: FINDS_PLANTED_UNDER_ORG_RULES,
-      finding,
     }),
   };
 }
@@ -550,7 +634,7 @@ test("createRepoSnapshot refuses a root directory that git reads as its own bare
   }
 });
 
-test("ty and yamllint resolve standards defaults, and tools skip cleanly when no matching files exist", () => {
+test("ty resolves standards defaults, and tools skip cleanly when no matching files exist", () => {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
   const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
   try {
@@ -562,19 +646,10 @@ test("ty and yamllint resolve standards defaults, and tools skip cleanly when no
       "[rules]\n",
       "utf8",
     );
-    fs.writeFileSync(
-      path.join(standardsDir, ".yamllint.yaml"),
-      "extends: default\n",
-      "utf8",
-    );
 
     const tyEnv = buildTyEnv(standardsDir, {});
     assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
     assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
-    assert.equal(
-      resolveYamllintConfig(dir, standardsDir),
-      path.join(standardsDir, ".yamllint.yaml"),
-    );
 
     for (const tool of ["ty", "hadolint", "yamllint", "tombi"]) {
       const res = runStaticAnalysisCheck({

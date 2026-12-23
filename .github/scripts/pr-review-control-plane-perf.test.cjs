@@ -107,22 +107,20 @@ test("fetchPrMetadataAndThreads executes closing-issues, review-threads, and ope
 
 test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdicts renders comment inline", async () => {
   const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
-  const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+  const { executeCommandAsync } = await loadEsm(
+    "../actions/run-automation-core/cli.ts",
   );
   const tmpDir = makeTemporaryDirectory("pr-inline-comment-");
   const artifactsDir = path.join(tmpDir, "review-artifacts");
   const headSha = "d".repeat(40);
-  fs.mkdirSync(path.join(artifactsDir, "automation-pr-context-42-1"), {
-    recursive: true,
-  });
+  const contextArtifact = "automation-pr-context-42-1";
+  const outputArtifact =
+    "automation-structured-output-code-review-p01-primary-1.json";
+  for (const artifact of [contextArtifact, outputArtifact]) {
+    fs.mkdirSync(path.join(artifactsDir, artifact), { recursive: true });
+  }
   fs.writeFileSync(
-    path.join(
-      artifactsDir,
-      "automation-pr-context-42-1",
-      "partition-summary.json",
-    ),
+    path.join(artifactsDir, contextArtifact, "partition-summary.json"),
     JSON.stringify({
       coverage_mode: "full",
       partitions: [
@@ -134,19 +132,8 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
       ],
     }),
   );
-  fs.mkdirSync(
-    path.join(
-      artifactsDir,
-      "automation-structured-output-code-review-p01-primary-1.json",
-    ),
-    { recursive: true },
-  );
   fs.writeFileSync(
-    path.join(
-      artifactsDir,
-      "automation-structured-output-code-review-p01-primary-1.json",
-      "automation-structured-output-code-review-p01-primary-1.json",
-    ),
+    path.join(artifactsDir, outputArtifact, outputArtifact),
     JSON.stringify({
       head_sha: headSha,
       coverage_mode: "full",
@@ -181,7 +168,7 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
     DEPENDABOT_TIER: "not-dependabot",
     RUN_ATTEMPT: "1",
     ARTIFACTS_DIR: artifactsDir,
-    CONTEXT_ARTIFACT: "automation-pr-context-42-1",
+    CONTEXT_ARTIFACT: contextArtifact,
     SUMMARY_FILE: path.join(tmpDir, "pr-context", "partition-summary.json"),
     OUTPUTS_DIR: path.join(tmpDir, "structured-outputs"),
     OTEL_DIR: path.join(tmpDir, "otel-outputs"),

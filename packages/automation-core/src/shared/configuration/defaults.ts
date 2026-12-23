@@ -1,64 +1,9 @@
-import policyRatchetDefaults from "../../capabilities/repository-checks/standards/components/policy-ratchets/policy.json" with {
-  type: "json",
-};
 import {
   DEFAULT_PR_PIPELINE_STAGE_ORDER,
   DEFAULT_STAGE_ROUTING,
 } from "./defaults-routing.ts";
 import { DEFAULT_POLICY_CASCADE_CONFIG } from "./policy-cascade-parsers.ts";
-import type { RatchetMode, ResolvedAutomationConfig } from "./types.ts";
-
-function parseDefaultRatchetMode(value: string): RatchetMode {
-  if (value === "off" || value === "warn" || value === "error") {
-    return value;
-  }
-  throw new Error(`Invalid default ratchet mode in policy.json: ${value}`);
-}
-
-const DEFAULT_RATCHETS_FROM_POLICY: ResolvedAutomationConfig["checks"]["ratchets"] =
-  Object.freeze({
-    maxInlineRunLines: policyRatchetDefaults.maxInlineRunLines,
-    maxInlineScriptLines: policyRatchetDefaults.maxInlineScriptLines,
-    maxParams: policyRatchetDefaults.maxParams,
-    bidiUnicode: parseDefaultRatchetMode(policyRatchetDefaults.bidiUnicode),
-    bidiUnicodeExclude: Object.freeze([
-      ...policyRatchetDefaults.bidiUnicodeExclude,
-    ]),
-    noDeepParentTraversal: parseDefaultRatchetMode(
-      policyRatchetDefaults.noDeepParentTraversal,
-    ),
-    cantFailTests: parseDefaultRatchetMode(policyRatchetDefaults.cantFailTests),
-    banEnvScripts: parseDefaultRatchetMode(policyRatchetDefaults.banEnvScripts),
-    maxIfOperators: policyRatchetDefaults.maxIfOperators,
-    banIfFormatPacking: parseDefaultRatchetMode(
-      policyRatchetDefaults.banIfFormatPacking,
-    ),
-    maxWorkflowInputs: policyRatchetDefaults.maxWorkflowInputs,
-    maxWorkflowInputsByFile: Object.freeze({
-      ...policyRatchetDefaults.maxWorkflowInputsByFile,
-    }),
-    maxActionInputs: policyRatchetDefaults.maxActionInputs,
-    zeroWorkflowComments: parseDefaultRatchetMode(
-      policyRatchetDefaults.zeroWorkflowComments,
-    ),
-    maxWorkflowLines: policyRatchetDefaults.maxWorkflowLines,
-    requireJobTimeout: parseDefaultRatchetMode(
-      policyRatchetDefaults.requireJobTimeout,
-    ),
-    requireShaPins: parseDefaultRatchetMode(
-      policyRatchetDefaults.requireShaPins,
-    ),
-    requireShaPinsStrict: policyRatchetDefaults.requireShaPinsStrict,
-    banLegacyGithubJs: parseDefaultRatchetMode(
-      policyRatchetDefaults.banLegacyGithubJs,
-    ),
-    contextBudgetsKb: Object.freeze({
-      ...policyRatchetDefaults.contextBudgetsKb,
-    }),
-    contextBudgets: Object.freeze({
-      ...policyRatchetDefaults.contextBudgets,
-    }),
-  });
+import type { ResolvedAutomationConfig } from "./types.ts";
 
 export const DEFAULT_CONFIG_PATH = "automation.json";
 export const CONFIG_DISCOVERY_PATHS: readonly string[] = [
@@ -77,13 +22,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     provider: "env",
     credentialModes: {
       anthropic: "oauth-secret",
-      openai: "metered-api-key",
-      google: "metered-api-key",
     },
     envMapping: {
       anthropic: "ANTHROPIC_API_KEY",
-      openai: "OPENAI_API_KEY",
-      google: "GEMINI_API_KEY",
     },
   },
   workTracking: {
@@ -99,7 +40,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
   checks: {
     languages: ["typescript"],
     tools: ["biome", "ast-grep", "osv-scanner"],
-    ratchets: DEFAULT_RATCHETS_FROM_POLICY,
     customChecks: [],
   },
   execution: {

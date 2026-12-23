@@ -3,12 +3,14 @@
  * (`biome`, `ruff`, `vulture`, `ast-grep`).
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
 import { globMatchesPath } from "#automation-core/runtime";
 
+import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
 const isExcluded = (exclusions, file) =>
@@ -49,7 +51,7 @@ export function collectChangedMatching(
  *   readonly filePattern: RegExp;
  *   readonly emptyMessage: string;
  *   readonly resolveFullTargets?: (matchingFiles: string[]) => string[];
- *   readonly scanDir: (cwd: string, targets: readonly string[]) => any[];
+ *   readonly scanDir: (cwd: string, targets: readonly string[], base?: { readonly ref: string; readonly pathOf: (file: string) => string }) => any[];
  * }} params
  */
 export function runFileScopedRatchet(params) {
@@ -59,19 +61,27 @@ export function runFileScopedRatchet(params) {
     resolveFullTargets = (files) => files,
   } = params;
   const { exclusions = [] } = snapshot;
-  const toolFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
+  const toolFiles = snapshot.repoFiles.filter(
+    (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
+  );
   const excludedFiles = new Set(
     toolFiles.filter((p) => isExcluded(exclusions, p)),
   );
   const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
   const fullTargets =
     toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
-  const scanDir = (cwd, targets) =>
-    params.scanDir(cwd, targets).filter(({ file }) => {
+  const scanDir = (cwd, targets, base) => {
+    const findings = params.scanDir(cwd, targets, base);
+    const ignoredFiles = listIgnoredFiles(cwd, [
+      ...new Set(findings.map(({ file }) => file)),
+    ]);
+    return findings.filter(({ file }) => {
+      if (ignoredFiles.has(file)) return false;
       if (!isExcluded(exclusions, file)) return true;
       excludedFiles.add(file);
       return false;
     });
+  };
   const result = evaluateFiles({
     ...params,
     matchingFiles,
@@ -86,6 +96,44 @@ export function runFileScopedRatchet(params) {
         .length,
     })),
   };
+}
+
+const LITERAL_PATH_PREFIX = "./";
+
+function listIgnoredFiles(rootDir, files) {
+  if (files.length === 0) return new Set();
+  const { status, stdout } = spawnSync(
+    "git",
+    ["check-ignore", "--stdin", "-z"],
+    {
+      cwd: rootDir,
+      input: files.map((file) => `${LITERAL_PATH_PREFIX}${file}`).join("\0"),
+      encoding: "utf8",
+      maxBuffer: Number.POSITIVE_INFINITY,
+    },
+  );
+  const ignored = status === 0 ? stdout.split("\0") : [];
+  return new Set(ignored.map((file) => file.slice(LITERAL_PATH_PREFIX.length)));
+}
+
+export function runConfiguredFileScopedRatchet(ctx, tool) {
+  const { isUnusedSuppression, scanDir } = tool;
+  return judgeWithOwnAndBaseConfig(ctx, tool, (judged) => {
+    const isExpected = judged.hasBaseConfig && isUnusedSuppression;
+    return runFileScopedRatchet({
+      ...tool,
+      rootDir: judged.rootDir,
+      mode: judged.mode,
+      maxFindings: judged.maxFindings,
+      snapshot: judged.snapshot,
+      scanDir: (cwd, targets, base) => {
+        const findings = scanDir(cwd, targets, judged, base);
+        return isExpected
+          ? findings.filter((item) => !isUnusedSuppression(item))
+          : findings;
+      },
+    });
+  });
 }
 
 function evaluateFiles({
@@ -138,7 +186,10 @@ function evaluateFiles({
       diffBaseRef,
       changedMatching,
       snapshot.renames,
-      (staged) => (staged.length > 0 ? scanDir(rootDir, staged) : []),
+      (staged, pathOf) =>
+        staged.length > 0
+          ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf })
+          : [],
     );
   }
 

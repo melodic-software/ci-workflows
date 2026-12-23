@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { upsertStickyComment } from "#automation-core/code-hosting";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
@@ -48,7 +49,13 @@ export async function stageInvestigationContext({
     context.repo,
     issueNumber,
   );
-  const comments = selectReporterContextComments(rawComments, issue.user)
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const comments = selectReporterContextComments(
+    rawComments,
+    issue.user,
+    corePkg,
+    trustedList,
+  )
     .slice(-MAX_COMMENTS)
     .map((c) => {
       const author = c.author ?? c.user;
@@ -57,7 +64,7 @@ export async function stageInvestigationContext({
         author: author.login,
         author_type: author.__typename ?? author.type,
         created_at: c.createdAt ?? c.created_at ?? "",
-        body: truncateCommentBody(readCommentText(corePkg, c)),
+        body: truncateCommentBody(readCommentText(corePkg, c, trustedList)),
       };
     });
   const payload = {
@@ -65,7 +72,7 @@ export async function stageInvestigationContext({
     issue_number: issueNumber,
     command_label: env.COMMAND_LABEL,
     investigation_branch: env.INVESTIGATION_BRANCH,
-    ...readIssueText(corePkg, issue, core),
+    ...readIssueText(corePkg, issue, core, trustedList),
     labels: readLabelNames(issue.labels),
     comments,
     comments_not_shown: rawComments.length - comments.length,

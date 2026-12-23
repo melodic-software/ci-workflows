@@ -7,10 +7,10 @@ description: >-
 inputs:
   mode:
     description: >-
-      `advisory` (default) lists the findings as warnings and passes, also when
-      a policy cannot run; `enforcing` fails on any finding and on any policy
-      that cannot run. Any other value fails the step.
-    default: advisory
+      `enforcing` (default) fails on any finding and on any policy that cannot
+      run; `advisory` lists the findings as warnings and passes, also when a
+      policy cannot run. Any other value fails the step.
+    default: enforcing
   policies:
     description: >-
       Whitespace-separated policies to check, from `runner-policy`,

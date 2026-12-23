@@ -22,6 +22,8 @@ import {
   verifyPriorReviewRun,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "#automation-core/config";
+import { buildGitEnv } from "./git-auth-env.mjs";
+import { splitCombinedDiff } from "./pr-git.mjs";
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
@@ -212,22 +214,6 @@ function parseJsonObject(raw, fallback) {
   }
 }
 
-function buildGitEnv(env) {
-  const gitEnv = { ...process.env };
-  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
-    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
-      "base64",
-    );
-    process.stdout.write(`::add-mask::${basic}\n`);
-    Object.assign(gitEnv, {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-    });
-  }
-  return gitEnv;
-}
-
 function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
   const git = (...args) =>
     spawnSync("git", args, { cwd, env: gitEnv, encoding: "utf8" });
@@ -256,29 +242,6 @@ function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
   return git("merge-base", "--is-ancestor", ancestorSha, headSha).status === 0;
 }
 
-function splitCombinedDiffBuffers(combined) {
-  let offset = 0;
-  while (offset < combined.length && combined[offset] === 0x3a) {
-    const metaEnd = combined.indexOf(0, offset);
-    if (metaEnd === -1) break;
-    const meta = combined.subarray(offset, metaEnd).toString("utf8");
-    const status = (meta.trim().split(/\s+/u).pop() || "").trim();
-    const path1End = combined.indexOf(0, metaEnd + 1);
-    if (path1End === -1) break;
-    if (status.startsWith("R") || status.startsWith("C")) {
-      const path2End = combined.indexOf(0, path1End + 1);
-      if (path2End === -1) break;
-      offset = path2End + 1;
-    } else {
-      offset = path1End + 1;
-    }
-  }
-  return {
-    rawText: combined.subarray(0, offset).toString("utf8"),
-    numstatText: combined.subarray(offset).toString("utf8"),
-  };
-}
-
 function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
   const run = spawnSync(
     "git",
@@ -299,10 +262,10 @@ function computeDeltaFilesBetweenCommits(cwd, gitEnv, fromSha, toSha) {
     { cwd, env: gitEnv },
   );
   if (run.status !== 0) return null;
-  const { rawText, numstatText } = splitCombinedDiffBuffers(run.stdout);
+  const { raw, numstat } = splitCombinedDiff(run.stdout);
   return combineDiffNumstat(
-    parseGitDiffRaw(rawText),
-    parseGitDiffNumstat(numstatText),
+    parseGitDiffRaw(raw.toString("utf8")),
+    parseGitDiffNumstat(numstat.toString("utf8")),
   );
 }
 

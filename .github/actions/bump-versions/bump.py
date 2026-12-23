@@ -83,15 +83,19 @@ from resolve import (
     release_url,
     resolve_tool,
 )
-from runtime import BumpError, RateLimitedError, parse_version
+from runtime import (
+    BumpError,
+    RateLimitedError,
+    lookup_sum,
+    parse_sums,
+    parse_version,
+)
 from sources.base import Release
 from verify import (
     Verifier,
     apply_case,
     decoded_text,
-    lookup_sum,
     oci_digest,
-    parse_sums,
     zip_member_digest,
 )
 
@@ -236,6 +240,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--only", default="", help="comma-separated tool or group names")
     p.add_argument(
         "--dry-run", action="store_true", help="resolve and verify, write nothing"
+    )
+    p.add_argument(
+        "--batch",
+        default="",
+        help="grouped PR mode: false, true/repo, or ecosystem (ignored when --only is set)",
     )
     p.add_argument("--now", help="ISO time to judge cooldowns against (tests)")
     p.set_defaults(func=cmd_prepare)

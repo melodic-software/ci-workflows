@@ -711,7 +711,7 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     const res = await executeCommandAsync({
       command: "invoke-agent-adapter",
       workspaceDir: tmp,
-      stage: "measure-skill-edit",
+      stage: "work-implementation",
       runProcess: async (_cmd, args) => {
         capturedArgs = args;
         return {
@@ -741,7 +741,7 @@ test("invoke-agent-adapter parses AUTOMATION_INVOKE_PLUGIN_DIRS and forwards --p
     process.env.AUTOMATION_INVOKE_PROVIDER_ID = "claude";
     process.env.AUTOMATION_INVOKE_PROMPT_PATH = promptPath;
     process.env.RUNNER_TEMP = tmp;
-    process.env.AUTOMATION_INVOKE_STAGE = "measure-skill-edit";
+    process.env.AUTOMATION_INVOKE_STAGE = "work-implementation";
     process.env.AUTOMATION_INVOKE_PLUGIN_DIRS =
       '["plugins/review", "plugins/tidy"]';
 

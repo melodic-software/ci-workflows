@@ -1,8 +1,8 @@
 # shellcheck shell=bash
 set -euo pipefail
 
-# shellcheck source=../actions/_shared/run-batched.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/run-batched.sh"
+# shellcheck source=../actions/_shared/run-in-batches.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/run-in-batches.sh"
 
 sanitize_expressions() {
   awk -v quote="'" '
@@ -182,14 +182,20 @@ status=0
 cd -- "$workdir"
 
 run_embedded_shellcheck() {
-  local -n embedded_scripts="$2"
-  local count=${#embedded_scripts[@]} jobs=4
-  ((count > 0)) || return 0
-  run_batched composite-run-shellcheck "$(((count + jobs - 1) / jobs))" "$jobs" "$2" \
-    shellcheck "${shellcheck_args[@]}" "--shell=$1"
-  ((RUN_BATCHED_RC <= status)) || status=$RUN_BATCHED_RC
+  local shell="$1"
+  shift
+  run_in_batches composite-run-shellcheck 4 "$((($# + 3) / 4))" \
+    shellcheck "${shellcheck_args[@]}" "--shell=$shell" -- "$@"
 }
 
-run_embedded_shellcheck bash bash_scripts
-run_embedded_shellcheck sh sh_scripts
+if [[ ${#bash_scripts[@]} -gt 0 ]]; then
+  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
+  run_embedded_shellcheck bash "${bash_scripts[@]}" || status=$?
+fi
+if [[ ${#sh_scripts[@]} -gt 0 ]]; then
+  sh_status=0
+  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
+  run_embedded_shellcheck sh "${sh_scripts[@]}" || sh_status=$?
+  ((sh_status <= status)) || status=$sh_status
+fi
 exit "$status"

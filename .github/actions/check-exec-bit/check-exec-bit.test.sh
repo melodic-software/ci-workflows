@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+unset PATHS
 
 action_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
@@ -9,12 +10,11 @@ trap 'rm -rf -- "$temporary_directory"' EXIT
 failures=0
 run_case() {
   local name="$1" expected="$2" repo="$3"
-  shift 3
   local output status
   set +e
   output="$(
     cd "$repo"
-    env PATHS="${PATHS:-.}" bash "$action_dir/check-exec-bit.sh" "$@" 2>&1
+    env PATHS="${PATHS:-.}" bash "$action_dir/check-exec-bit.sh" 2>&1
   )"
   status=$?
   set -e
@@ -98,7 +98,6 @@ run_case '100644 shebang whose path contains a space fails' 1 "$space"
 expect_contains 'space path in the annotation' '::error file=bin dir/run me.sh::bin dir/run me.sh has a shebang but git index mode is 100644'
 PATHS=$'bin dir/run me.sh\n' run_case 'newline-separated PATHS fails a 100644 shebang whose path contains a space' 1 "$space"
 expect_contains 'newline PATHS keeps the space path whole' '::error file=bin dir/run me.sh::'
-unset PATHS
 
 space_ok="$temporary_directory/space-ok"
 init_repo "$space_ok"
@@ -108,7 +107,6 @@ chmod +x "$space_ok/bin dir/run me.sh"
 commit_all "$space_ok"
 PATHS=$'bin dir/run me.sh\n' run_case 'newline-separated PATHS passes a 100755 shebang whose path contains a space' 0 "$space_ok"
 expect_contains 'newline PATHS clean scan' 'All shebang files are mode 100755 in the index.'
-unset PATHS
 
 scoped="$temporary_directory/scoped"
 init_repo "$scoped"
@@ -119,10 +117,8 @@ printf '#!/usr/bin/env bash\necho skip\n' >"$scoped/skip/bad.sh"
 commit_all "$scoped"
 PATHS='keep' run_case 'PATHS excludes an out-of-scope 100644 shebang' 0 "$scoped"
 expect_contains 'scoped scan is clean' 'All shebang files are mode 100755 in the index.'
-unset PATHS
 PATHS='skip' run_case 'PATHS still fails an in-scope 100644 shebang' 1 "$scoped"
 expect_contains 'scoped scan reports skip/bad.sh' '::error file=skip/bad.sh::'
-unset PATHS
 
 empty="$temporary_directory/empty"
 init_repo "$empty"
@@ -148,6 +144,26 @@ run_case 'mixed tree fails only the 100644 shebang' 1 "$mixed"
 expect_contains 'mixed reports bad.sh' '::error file=bad.sh::bad.sh has a shebang but git index mode is 100644'
 expect_not_contains 'mixed does not report good.sh' 'file=good.sh'
 expect_not_contains 'mixed does not report the fenced markdown' 'file=notes.md'
+
+shims="$temporary_directory/shims"
+mkdir -p -- "$shims"
+cat >"$shims/git" <<SH
+#!/usr/bin/env bash
+if [[ " \$* " == *" \$FAILING_COMMAND "* ]]; then
+  echo 'simulated failure' >&2
+  exit 128
+fi
+exec "$(command -v git)" "\$@"
+SH
+chmod +x "$shims/git"
+for scan in 'grep candidate' 'ls-files mode'; do
+  command="${scan% *}"
+  FAILING_COMMAND="$command" PATH="$shims:$PATH" run_case "a failed git $command refuses the tree" 1 "$good"
+  expect_contains "the git $command failure and its stderr are shown" "::error::git $command failed (exit 128) — refusing to pass the exec-bit gate without a full ${scan#* } scan.
+::group::git $command stderr
+simulated failure
+::endgroup::"
+done
 
 if [[ "$failures" -ne 0 ]]; then
   printf 'FAIL: %s exec-bit test(s) failed\n' "$failures" >&2

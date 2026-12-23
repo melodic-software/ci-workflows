@@ -16,30 +16,37 @@ import {
   asWorkItemId,
   type OpenWorkPullRequestRef,
   type WorkItemComment,
+  type WorkItemId,
   type WorkItemSnapshot,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import { toNonEmptyStrings } from "./payload.ts";
+
+export function readWorkItemId(
+  payload: Readonly<Record<string, unknown>>,
+): WorkItemId {
+  return asWorkItemId(
+    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
+  );
+}
 
 export function buildWorkItemSnapshot(
   payload: Readonly<Record<string, unknown>>,
 ): WorkItemSnapshot {
-  const rawId = payload.workItemId ?? payload.issueNumber ?? "item-0";
   const num = Number(payload.issueNumber);
   const rawState = String(
     payload.workStatus ?? payload.state ?? "open",
   ).toLowerCase();
   return {
-    id: asWorkItemId(String(rawId)),
+    id: readWorkItemId(payload),
     provider: String(payload.provider ?? "github"),
     ...(Number.isInteger(num) && num > 0 ? { number: num } : {}),
     title: String(payload.title ?? ""),
     body: String(payload.body ?? ""),
     state: rawState === "closed" ? "closed" : "open",
     authorLogin: String(payload.authorLogin ?? ""),
-    ...(typeof payload.authorAssociation === "string" &&
-    payload.authorAssociation !== ""
-      ? { authorAssociation: payload.authorAssociation }
-      : {}),
+    authorTrusted:
+      typeof payload.authorTrusted === "boolean" && payload.authorTrusted,
     labels: toNonEmptyStrings(payload.labels),
     url: String(payload.url ?? ""),
   };
@@ -88,14 +95,13 @@ export function normalizeWorkComments(
   if (!Array.isArray(raw)) return [];
   const comments: WorkItemComment[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     comments.push({
       id: String(rec.id ?? ""),
       authorLogin: String(rec.authorLogin ?? ""),
-      ...(typeof rec.authorAssociation === "string"
-        ? { authorAssociation: rec.authorAssociation }
-        : {}),
+      authorTrusted:
+        typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
       body: String(rec.body ?? ""),
       createdAt: String(rec.createdAt ?? rec.created_at ?? ""),
       ...(typeof rec.url === "string" ? { url: rec.url } : {}),
@@ -110,8 +116,8 @@ export function normalizeOpenPrRefs(
   if (!Array.isArray(raw)) return [];
   const refs: OpenWorkPullRequestRef[] = [];
   for (const item of raw) {
-    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     refs.push({
       number: Number(rec.number ?? 0),
       title: String(rec.title ?? ""),

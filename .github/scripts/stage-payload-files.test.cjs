@@ -30,6 +30,7 @@ async function stage(kind, env) {
     GITHUB_OUTPUT: githubOutput,
     EVAL_PAYLOAD: file,
     OUTCOME_PAYLOAD: file,
+    COMMENT_PAYLOAD: file,
     ...env,
   });
   const text = fs.readFileSync(file, "utf8").replaceAll(tmp, "<tmp>");
@@ -226,4 +227,41 @@ test("cleanup eval payloads share their fields and add one of their own", async 
   );
   const bare = await stage("simplify-eval-payload", {});
   assert.equal(Object.hasOwn(JSON.parse(bare.text), "prNumber"), false);
+});
+
+test("pr-verdict-comment-payload tolerates missing finding and reason fields", async () => {
+  const { text } = await stage("pr-verdict-comment-payload", {
+    REDUCED_JSON: JSON.stringify({
+      codeProvenance: "carried-forward:abc",
+      failureReasons: Array.from({ length: 21 }, (_, i) => `r${i}`),
+      holdReasons: null,
+      findingsSummary: [
+        null,
+        { path: "a.ts", message: "one" },
+        {
+          severity: "high",
+          path: "b.ts",
+          line: 4,
+          message: "two",
+          action: "do",
+        },
+      ],
+      codeFindingsCount: 5,
+    }),
+    OVERLAP_FINDINGS_JSON: '{"matches":[{"overlappingFiles":["a.ts"]}]}',
+  });
+  const payload = JSON.parse(text);
+  assert.equal(
+    payload.summary,
+    "code=fail (carried-forward) | security=fail | spec=hold | risk=unknown(0) | partitions=1(full)",
+  );
+  assert.deepEqual(payload.detailsBody.split("\n").slice(19), [
+    "- Failure: r19",
+    "- (cut) 1 more not shown.",
+    "- Overlap with PR #?: a.ts",
+    "- [info] :0 ",
+    "- [info] a.ts:0 one",
+    "- [high] b.ts:4 two; *Fix:* do",
+    "- (cut) 2 more finding(s) not shown.",
+  ]);
 });

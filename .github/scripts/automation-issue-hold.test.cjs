@@ -7,6 +7,11 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const {
+  LANES_BOT,
+  LISTED_PERSON,
+  STANDARDS_DIR,
+} = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const loadEsm = (file) =>
@@ -21,7 +26,7 @@ const MEMBER = {
   authorAssociation: "MEMBER",
 };
 const LANES = {
-  author: { __typename: "Bot", login: "melodic-automation-lanes" },
+  author: LANES_BOT,
   authorAssociation: "CONTRIBUTOR",
 };
 
@@ -102,7 +107,11 @@ const githubWith = (issue, others = []) => ({
           title: "Earlier title",
           body: "Earlier <!-- hidden --> body\nshown\nnot shown",
           labels: [],
-          user: { type: issue.author?.__typename, login: issue.author?.login },
+          user: {
+            type: issue.author?.__typename,
+            login: issue.author?.login,
+            id: issue.author?.databaseId,
+          },
           author_association: issue.authorAssociation,
         },
       }),
@@ -129,6 +138,7 @@ async function runStep(file, name, issue, env, others) {
       warning: (message) => warnings.push(message),
     },
     env: {
+      STANDARDS_DIR,
       PAYLOAD_FILE: payload,
       CONTEXT_DIR: dir,
       SELECTED_ISSUE: "7",
@@ -199,6 +209,20 @@ for (const [name, issue] of [
       { lastEditedAt: at(4) },
     ),
   ],
+  [
+    "by another app with one of our bots' names",
+    issueBy(
+      { ...LANES, author: { ...LANES.author, databaseId: 99 } },
+      { lastEditedAt: at(4) },
+    ),
+  ],
+  [
+    "by an outside collaborator, whose body changed",
+    issueBy(
+      { ...OUTSIDER, authorAssociation: "COLLABORATOR" },
+      { lastEditedAt: at(4) },
+    ),
+  ],
 ]) {
   for (const [picker, file, step] of PICKERS) {
     test(`${picker} holds an outsider's issue ${name}`, async () => {
@@ -225,6 +249,13 @@ for (const [name, issue] of [
   ],
   ["a member's changed issue", issueBy(MEMBER, { lastEditedAt: at(4) })],
   ["our own lane's changed issue", issueBy(LANES, { lastEditedAt: at(4) })],
+  [
+    "a listed person's changed issue",
+    issueBy(
+      { author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" },
+      { lastEditedAt: at(4) },
+    ),
+  ],
 ]) {
   for (const [picker, file, step] of PICKERS) {
     test(`${picker} offers ${name}`, async () => {

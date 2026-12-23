@@ -40,15 +40,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key.
-        required: false
     outputs:
       triage-applied:
         description: '`true` when normalized labels or triage summary were applied.'
@@ -153,7 +144,6 @@ jobs:
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
-          GOOGLE_PROVIDER_DISABLED: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -168,6 +158,12 @@ jobs:
           traceparent: ${{ steps.opts.outputs.traceparent }}
           write-summary: 'false'
           options-json: ${{ format('{{"entity-kind":"issue","entity-id":{0}}}', toJSON(inputs.issue-number || inputs.work-item-id)) }}
+
+      - name: Download standards
+        id: standards
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
 
       - name: Fetch issue context and check deduplication
         id: stage
@@ -184,6 +180,7 @@ jobs:
           PRECHECK_INPUT_FILE: ${{ runner.temp }}/triage-preclassify-input.json
           ADMISSION_INPUT_FILE: ${{ runner.temp }}/triage-admission-input.json
           SCOPE_MEMORY_PATHS: ${{ steps.config.outputs.work-admission-scope-memory-paths }}
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           script: work-triage:stage-context
 
@@ -241,9 +238,6 @@ jobs:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   apply-triage:
     name: Apply Triage

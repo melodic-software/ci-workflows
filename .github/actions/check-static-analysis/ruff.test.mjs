@@ -82,6 +82,26 @@ test("parseRequiresPythonTargetVersion maps PEP 440 [project].requires-python fl
   }
 });
 
+test("ruff without a ruff on PATH runs the version the ruff action pins", (t) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-bin-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  const bash = execFileSync("bash", ["-c", "type -P bash"], {
+    encoding: "utf8",
+  }).trim();
+  fs.symlinkSync(bash, path.join(bin, "bash"));
+  const action = fs.readFileSync(
+    path.join(import.meta.dirname, "..", "ruff", "action.yml"),
+    "utf8",
+  );
+  const [, pinned] = action.match(
+    /^ {2}version:\n(?: {4}.*\n)*? {4}default: (\S+)$/mu,
+  );
+  assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, [
+    "uvx",
+    `ruff@${pinned}`,
+  ]);
+});
+
 test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", () => {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-pyver-"));
   try {

@@ -235,11 +235,10 @@ function simulateGitHubApi() {
     );
   };
   const api = "https://api.github.com/repos/";
-  const release = /^(.+?\/.+?)\/releases\/tags\/(.+)$/u.exec(
-    url.slice(api.length),
-  );
+  const path = url.slice(api.length);
+  const release = /^(.+?\/.+?)\/releases\/tags\/(.+)$/u.exec(path);
   const checks = /^(.+?\/.+?)\/actions\/runs\?head_sha=([0-9a-f]{40})&/u.exec(
-    url.slice(api.length),
+    path,
   );
   if (release) {
     const [, repository, tag] = release;
@@ -256,7 +255,6 @@ function simulateGitHubApi() {
       value && { tag_name: decodeURIComponent(tag), ...value },
     );
   }
-  const path = url.slice(api.length);
   const compare = /^(.+?\/.+?)\/compare\/(.+?)\.\.\.(.+?)\?per_page=1$/u.exec(
     path,
   );
@@ -321,8 +319,7 @@ function simulateGitHubApi() {
       ),
     });
   }
-  const repository = url.slice(api.length);
-  const value = repositories[repository];
+  const value = repositories[path];
   reply(value, {
     id: 7,
     owner: { id: 3 },
@@ -427,6 +424,7 @@ function advance(
     branches = {},
     failOfficialCommand,
     managedWorkflows = [],
+    retiredWorkflows = [],
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
@@ -517,6 +515,7 @@ function advance(
       RELOCK_SHOW_DETAILS: String(showDetails),
       RELOCK_OFFICIAL_POLICY: policy ?? "",
       RELOCK_MANAGED_WORKFLOWS: managedWorkflows.join("\n"),
+      RELOCK_RETIRED_WORKFLOWS: retiredWorkflows.join("\n"),
       ...(failOfficialCommand ? { NODE_OPTIONS: `--require ${preload}` } : {}),
       ...GITHUB_ENV,
       SIMULATION: JSON.stringify({
@@ -671,7 +670,6 @@ function advanceOfficial(t, commitsByKey = {}, options = {}) {
 }
 
 module.exports = {
-  actionsDir,
   lockChanges,
   officialTags,
   LOCK,

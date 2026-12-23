@@ -4,64 +4,41 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
+const {
+  now,
+  queueGithub,
+  readyIssue,
+  repoContext,
+  silentCore,
+} = require("./automation-wave1b-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
-async function loadEsm(relPath) {
-  return await import(pathToFileURL(path.join(__dirname, relPath)).href);
-}
-
 test("automation-admission-ops and automation-telemetry-ops collect bounded data", async () => {
-  const admissionOps = await loadEsm("automation-admission-ops.mjs");
-  const telemetryOps = await loadEsm("automation-telemetry-ops.mjs");
+  const admissionOps = await import("./automation-admission-ops.mjs");
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-ops-");
 
   const admitPayload = path.join(tmpDir, "admit.json");
   await admissionOps.fetchAdmissionState({
-    github: {
-      rest: {
-        pulls: { list: async () => ({ data: [] }) },
-      },
-      graphql: async () => ({
-        repository: {
-          issues: {
-            pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [
-              {
-                number: 77,
-                author: { __typename: "User", login: "member" },
-                authorAssociation: "MEMBER",
-                labels: { nodes: [{ name: "priority:high" }] },
-                issueFieldValues: {
-                  nodes: [
-                    {
-                      name: "agent-ready",
-                      field: { name: "Work status" },
-                    },
-                  ],
-                },
-                comments: { nodes: [] },
-              },
-            ],
-          },
-        },
+    github: queueGithub([
+      readyIssue(77, {
+        labels: { nodes: [{ name: "priority:high" }] },
       }),
-    },
-    context: {
-      repo: { owner: "melodic-software", repo: "ci-workflows" },
-      runId: 10,
-    },
-    core: { setOutput: () => {}, info: () => {} },
+    ]),
+    context: repoContext({ runId: 10 }),
+    core: silentCore,
     env: {
+      STANDARDS_DIR,
       PAYLOAD_FILE: admitPayload,
       RUN_ATTEMPT: "1",
       TARGETS: "packages/automation-core",
     },
-    now: () => Date.parse("2026-12-13T18:00:00Z"),
+    now,
   });
   const parsedAdmit = JSON.parse(fs.readFileSync(admitPayload, "utf8"));
   assert.equal(parsedAdmit.candidates[0].number, 77);
@@ -101,26 +78,23 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
         },
       },
     },
-    context: {
-      repo: { owner: "melodic-software", repo: "ci-workflows" },
-      runId: 10,
-    },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext({ runId: 10 }),
+    core: silentCore,
     env: {
       LOOKBACK_DAYS: "14",
       RUN_ID: "10",
       RUN_ATTEMPT: "1",
       PAYLOAD_FILE: telemetryPayload,
     },
-    now: () => Date.parse("2026-12-13T18:00:00Z"),
+    now,
   });
   const parsedTelemetry = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
   assert.equal(parsedTelemetry.samples.length, 2);
 });
 
 test("automation-simplify-run and automation-tidy-ops prepare context and upsert sticky PR updates", async () => {
-  const simplifyRun = await loadEsm("automation-simplify-run.mjs");
-  const tidyOps = await loadEsm("automation-tidy-ops.mjs");
+  const simplifyRun = await import("./automation-simplify-run.mjs");
+  const tidyOps = await import("./automation-tidy-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-simplify-tidy-");
 
   const ctxFile = path.join(tmpDir, "ctx.json");
@@ -153,8 +127,8 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
         },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext(),
+    core: silentCore,
     env: {
       PR_NUMBER: "99",
       RUN_ID: "1",
@@ -191,8 +165,8 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
         pulls: { list: async () => ({ data: [] }) },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext(),
+    core: silentCore,
     env: {
       TARGETS: "packages/automation-core",
       RUN_ID: "2",
@@ -242,9 +216,6 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDE_API_KEY",
         "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-        "CUSTOM_AGENT_TOKEN",
-        "GEMINI_API_KEY",
-        "OPENAI_API_KEY",
       ],
       permissions: { contents: "read", "id-token": "write" },
     },
@@ -261,9 +232,6 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDE_API_KEY",
         "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-        "CUSTOM_AGENT_TOKEN",
-        "GEMINI_API_KEY",
-        "OPENAI_API_KEY",
       ],
       permissions: { contents: "read", "id-token": "write" },
     },
@@ -291,9 +259,9 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
 });
 
 test("queued admission preserves body and GraphQL blockedBy dependencies while unblocking closed blockers", async () => {
-  const admissionOps = await loadEsm("automation-admission-ops.mjs");
-  const { WORK_READY_ISSUES_QUERY } = await loadEsm(
-    "automation-work-queue.mjs",
+  const admissionOps = await import("./automation-admission-ops.mjs");
+  const { WORK_READY_ISSUES_QUERY } = await import(
+    "./automation-work-queue.mjs"
   );
   assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
   assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
@@ -301,59 +269,26 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
   const tmpDir = makeTemporaryDirectory("wave1b-admit-deps-");
   const payloadFile = path.join(tmpDir, "admit-deps.json");
   await admissionOps.fetchAdmissionState({
-    github: {
-      rest: { pulls: { list: async () => ({ data: [] }) } },
-      graphql: async () => ({
-        repository: {
-          issues: {
-            pageInfo: { hasNextPage: false, endCursor: null },
-            nodes: [
-              {
-                number: 1,
-                body: "Prerequisite issue still open.",
-                labels: { nodes: [] },
-                issueFieldValues: { nodes: [] },
-                comments: { nodes: [] },
-              },
-              {
-                number: 2,
-                author: { __typename: "User", login: "member" },
-                authorAssociation: "MEMBER",
-                body: "Depends on #1",
-                labels: { nodes: [] },
-                issueFieldValues: {
-                  nodes: [
-                    { name: "agent-ready", field: { name: "Work status" } },
-                  ],
-                },
-                comments: { nodes: [] },
-              },
-              {
-                number: 3,
-                author: { __typename: "User", login: "member" },
-                authorAssociation: "MEMBER",
-                body: "Wait for #99 after #99 closed.",
-                blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
-                labels: { nodes: [] },
-                issueFieldValues: {
-                  nodes: [
-                    { name: "agent-ready", field: { name: "Work status" } },
-                  ],
-                },
-                comments: { nodes: [] },
-              },
-            ],
-          },
-        },
+    github: queueGithub([
+      {
+        number: 1,
+        body: "Prerequisite issue still open.",
+        labels: { nodes: [] },
+        issueFieldValues: { nodes: [] },
+        comments: { nodes: [] },
+      },
+      readyIssue(2, {
+        body: "Depends on #1",
       }),
-    },
-    context: {
-      repo: { owner: "melodic-software", repo: "ci-workflows" },
-      runId: 20,
-    },
-    core: { setOutput: () => {}, info: () => {} },
-    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
-    now: () => Date.parse("2026-12-13T18:00:00Z"),
+      readyIssue(3, {
+        body: "Wait for #99 after #99 closed.",
+        blockedBy: { nodes: [{ number: 99, state: "CLOSED" }] },
+      }),
+    ]),
+    context: repoContext({ runId: 20 }),
+    core: silentCore,
+    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
+    now,
   });
 
   const parsed = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
@@ -366,8 +301,8 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
 });
 
 test("batch simplify bootstraps first interval run and telemetry collects failure/rework/MTTR evidence", async () => {
-  const simplifyRun = await loadEsm("automation-simplify-run.mjs");
-  const telemetryOps = await loadEsm("automation-telemetry-ops.mjs");
+  const simplifyRun = await import("./automation-simplify-run.mjs");
+  const telemetryOps = await import("./automation-telemetry-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-simplify-telemetry-");
 
   const planFile = path.join(tmpDir, "simplify-plan.json");
@@ -395,8 +330,8 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
         pulls: { list: async () => ({ data: [] }) },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext(),
+    core: silentCore,
     env: {
       RUN_ID: "3",
       RUN_ATTEMPT: "1",
@@ -497,13 +432,10 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
         },
       },
     },
-    context: {
-      repo: { owner: "melodic-software", repo: "ci-workflows" },
-      runId: 10,
-    },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext({ runId: 10 }),
+    core: silentCore,
     env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
-    now: () => Date.parse("2026-12-13T18:00:00Z"),
+    now,
   });
   const telemetryDoc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));
   const unblockRun = telemetryDoc.samples.find((s) => s.runId === "103");
@@ -519,7 +451,7 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
 });
 
 test("automation-tidy-ops persists and reloads area watermarks across clean and failed runs", async () => {
-  const tidyOps = await loadEsm("automation-tidy-ops.mjs");
+  const tidyOps = await import("./automation-tidy-ops.mjs");
   const tmpDir = makeTemporaryDirectory("wave1b-tidy-wm-");
   const wmFile = path.join(tmpDir, "tidy-watermarks.json");
   const outputs = {};
@@ -529,35 +461,35 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
     watermarks: [{ area: "packages/b", failedStreak: 2 }],
   });
 
+  const watermarkActions = (id, createdAt, document) => ({
+    listArtifactsForRepo: async () => ({
+      data: {
+        artifacts: [
+          {
+            id,
+            name: "automation-tidy-watermarks",
+            expired: false,
+            created_at: createdAt,
+            workflow_run: {
+              repository_id: 123,
+              head_repository_id: 123,
+              head_branch: "main",
+            },
+          },
+        ],
+      },
+    }),
+    downloadArtifact: async () => ({ data: Buffer.from(document, "utf8") }),
+  });
+
   await tidyOps.publishTidyResult({
     github: {
       rest: {
-        actions: {
-          listArtifactsForRepo: async () => ({
-            data: {
-              artifacts: [
-                {
-                  id: 77,
-                  name: "automation-tidy-watermarks",
-                  expired: false,
-                  created_at: "2026-12-12T10:00:00Z",
-                  workflow_run: {
-                    repository_id: 123,
-                    head_repository_id: 123,
-                    head_branch: "main",
-                  },
-                },
-              ],
-            },
-          }),
-          downloadArtifact: async () => ({
-            data: Buffer.from(priorDoc, "utf8"),
-          }),
-        },
+        actions: watermarkActions(77, "2026-12-12T10:00:00Z", priorDoc),
         pulls: { list: async () => ({ data: [] }) },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
+    context: repoContext(),
     core: {
       setOutput: (k, v) => {
         outputs[k] = v;
@@ -573,7 +505,7 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
       TIDY_SHOULD_PUBLISH: "false",
       WATERMARKS_FILE: wmFile,
     },
-    now: () => Date.parse("2026-12-13T18:00:00Z"),
+    now,
   });
 
   assert.equal(outputs["watermarks-path"], wmFile);
@@ -587,28 +519,11 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
   await tidyOps.prepareTidyContext({
     github: {
       rest: {
-        actions: {
-          listArtifactsForRepo: async () => ({
-            data: {
-              artifacts: [
-                {
-                  id: 78,
-                  name: "automation-tidy-watermarks",
-                  expired: false,
-                  created_at: "2026-12-13T18:00:00Z",
-                  workflow_run: {
-                    repository_id: 123,
-                    head_repository_id: 123,
-                    head_branch: "main",
-                  },
-                },
-              ],
-            },
-          }),
-          downloadArtifact: async () => ({
-            data: Buffer.from(JSON.stringify(savedAfterFailure), "utf8"),
-          }),
-        },
+        actions: watermarkActions(
+          78,
+          "2026-12-13T18:00:00Z",
+          JSON.stringify(savedAfterFailure),
+        ),
         repos: {
           getBranch: async () => ({
             data: { commit: { sha: "b".repeat(40) } },
@@ -617,8 +532,8 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
         pulls: { list: async () => ({ data: [] }) },
       },
     },
-    context: { repo: { owner: "melodic-software", repo: "ci-workflows" } },
-    core: { setOutput: () => {}, info: () => {} },
+    context: repoContext(),
+    core: silentCore,
     env: {
       BASE_BRANCH: "main",
       RUN_ID: "4",

@@ -194,3 +194,15 @@ export function writeIsolatedOutputFile(
   fs.renameSync(tempPath, safePath);
   return safePath;
 }
+
+export function writeOutputArtifact(
+  outputDir: string,
+  fileName: string,
+  content: string,
+): string {
+  return writeIsolatedOutputFile(
+    outputDir,
+    path.join(outputDir, fileName),
+    content,
+  );
+}

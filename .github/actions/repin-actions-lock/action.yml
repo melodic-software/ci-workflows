@@ -30,16 +30,20 @@ inputs:
       once the entries of `repository` have moved.
     required: false
     default: ''
-  version:
-    description: Exact gh-actions-lock version to install.
-    required: false
-    default: 0.5.1
-  sha256:
+  retired-workflows:
     description: >-
-      SHA-256 of the linux-amd64 release binary for `version`. Change together
-      with `version`.
+      Newline-separated list of the paths that the sync deletes from the target
+      repository. The entry of a listed workflow leaves actions.lock once its
+      file is gone.
     required: false
-    default: 94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
+    default: ''
+  advance-own:
+    description: >-
+      `'true'` to advance `repository`'s locked entries to its current heads;
+      `'false'` skips `advance_own` while keeping `register_added_workflows`,
+      `drop_retired_workflows`, and `advance_official` cooldown policy active.
+    required: false
+    default: 'false'
   token:
     description: Read-only GitHub token.
     required: true
@@ -73,7 +77,9 @@ runs:
         RELOCK_REPOSITORY: ${{ inputs.repository }}
         RELOCK_OFFICIAL_POLICY: ${{ inputs.official-policy }}
         RELOCK_MANAGED_WORKFLOWS: ${{ inputs.managed-workflows }}
-        RELOCK_VERSION: ${{ inputs.version }}
-        RELOCK_SHA256: ${{ inputs.sha256 }}
+        RELOCK_RETIRED_WORKFLOWS: ${{ inputs.retired-workflows }}
+        RELOCK_ADVANCE_OWN: ${{ inputs.advance-own }}
+        RELOCK_VERSION: 0.5.1
+        RELOCK_SHA256: 94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
         RELOCK_SHA256_ARM64: b51f0ba96784950bf945272c7e0d3f9fb4c53d378b37070f8eb6cdbe71b190a8
       run: bash "$GITHUB_ACTION_PATH/relock.sh"

@@ -69,6 +69,9 @@ function metadataMismatch(pr, updates) {
     /\bbump (\S+) from (\S+) to (\S+)/iu.exec(String(pr.title ?? "")),
     ...body.matchAll(/^Updates `([^`]+)` from (\S+) to (\S+)\s*$/gmu),
     ...body.matchAll(
+      /^Updated \[([^\]]+)\]\([^)]*\) from (\S+) to (\S+)\.\s*$/gmu,
+    ),
+    ...body.matchAll(
       /^\| \[([^\]]+)\]\([^)]*\) \| `([^`]+)` \| `([^`]+)` \|\s*$/gmu,
     ),
   ].filter(Boolean);
@@ -513,6 +516,18 @@ const METADATA_KEYS = new Set([
   "dependency-group",
 ]);
 
+function readNugetSentences(text) {
+  const bumps = new Map();
+  for (const [, name, from, to] of text.matchAll(
+    /^(?:\S+: )?Bumps? (\S+) from (\S+) to (\S+)$/gmu,
+  )) {
+    const known = bumps.get(name);
+    const same = !known || (known.from === from && known.to === to);
+    bumps.set(name, same ? { from, to } : {});
+  }
+  return bumps;
+}
+
 function parseCommitMetadata(message, branch) {
   const text = String(message ?? "");
   const ref = String(branch ?? "");
@@ -542,6 +557,7 @@ function parseCommitMetadata(message, branch) {
     ]);
   }
   const bump = /^Bumps .* from (v?\d[^ ]*) to (v?\d[^ ]*)\.$/mu.exec(text);
+  const sentences = readNugetSentences(text.slice(0, block.index));
   const seen = new Map();
   const updates = [];
   for (const [index, entry] of entries.entries()) {
@@ -551,7 +567,9 @@ function parseCommitMetadata(message, branch) {
     seen.set(name, nth + 1);
     const link = linked.get(name)?.[nth];
     const prevVersion =
-      link?.prevVersion || (index === 0 ? (bump?.[1] ?? "") : "");
+      link?.prevVersion ||
+      sentences.get(name)?.from ||
+      (index === 0 ? (bump?.[1] ?? "") : "");
     const newVersion =
       entry["dependency-version"] ||
       link?.newVersion ||

@@ -3,10 +3,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 
 import {
-  budgetToken,
-  COUNTED,
   classify,
-  countsRequests,
   headerReader,
   intHeader,
   MAX_RESET,
@@ -15,7 +12,7 @@ import {
   refusedForLimit,
   resetLabel,
   SIGNALS,
-} from "../check-trusted-trigger/rate-guard-classify.mjs";
+} from "./rate-limit-classify.mjs";
 import {
   API_POOLS,
   apiLimits,
@@ -37,10 +34,7 @@ export {
   apiLimits,
   apiLimitsOrBuiltIn,
   BUILT_IN_LIMITS,
-  budgetToken,
-  COUNTED,
   classify,
-  countsRequests,
   entryOf,
   FILE_ONLY_FIELDS,
   isContentWrite,
@@ -199,6 +193,29 @@ if (/^[a-z][a-z0-9-]{0,39}$/.test(SCRIPT)) {
   });
 }
 
+const bearerOf = (headers) => {
+  const value =
+    typeof headers?.get === "function"
+      ? headers.get("authorization")
+      : Object.entries(headers ?? {}).find(
+          ([name]) => name.toLowerCase() === "authorization",
+        )?.[1];
+  return String(value ?? "").replace(/^(bearer|token)\s+/i, "");
+};
+export function budgetToken(init, { token, env = process.env } = {}) {
+  if (token) {
+    return token;
+  }
+  const own = env.GH_TOKEN || env.GITHUB_TOKEN;
+  const bearer = bearerOf(init?.headers);
+  return env.API_BUDGET_OVERRIDE_TOKEN && own && bearer && bearer !== own
+    ? env.API_BUDGET_OVERRIDE_TOKEN
+    : env.API_BUDGET_TOKEN;
+}
+
+export const COUNTED = Symbol.for("api-budget.counted");
+export const countsRequests = (fetchImpl) =>
+  Object.assign(fetchImpl, { [COUNTED]: true });
 export function countRequests(fetchImpl, { token } = {}) {
   if (fetchImpl?.[COUNTED]) {
     return fetchImpl;

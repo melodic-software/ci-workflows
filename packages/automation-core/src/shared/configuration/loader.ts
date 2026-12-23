@@ -1,8 +1,5 @@
 import { parseAdmissionConfig } from "./admission-parsers.ts";
-import {
-  parseConwipWatermarks,
-  parseInvestigationConfig,
-} from "./conwip-parsers.ts";
+import { parseCapabilitiesConfig } from "./capability-parsers.ts";
 import { DEFAULT_AUTOMATION_CONFIG, DEFAULT_CONFIG_PATH } from "./defaults.ts";
 import { parseExecutionSeam } from "./execution-seam-parser.ts";
 import {
@@ -13,7 +10,6 @@ import {
 } from "./pipeline-parsers.ts";
 import { parsePolicyCascadeConfig } from "./policy-cascade-parsers.ts";
 import {
-  parseCapabilitySwitches,
   parseComputeSeam,
   parseDependabotSection,
   parseSecretsSeam,
@@ -33,8 +29,13 @@ import type {
 import {
   ConfigValidationError,
   isPlainObject,
+  requireSchemaVersion,
   validateRawRootObject,
 } from "./validators.ts";
+import {
+  parseImplementationConfig,
+  parseInvestigationConfig,
+} from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   "$schema",
@@ -65,8 +66,14 @@ export interface LoadConfigInput {
   readonly jsonText?: string;
   readonly sourcePath?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
-  readonly strict?: boolean;
 }
+
+const LOAD_CONFIG_INPUT_KEYS: readonly string[] = [
+  "raw",
+  "jsonText",
+  "sourcePath",
+  "env",
+] satisfies (keyof LoadConfigInput)[];
 
 export type ConfigLoadResult =
   | {
@@ -116,11 +123,7 @@ function decodeRawInput(
   }
   if (
     isPlainObject(input) &&
-    !("raw" in input) &&
-    !("jsonText" in input) &&
-    !("sourcePath" in input) &&
-    !("env" in input) &&
-    !("strict" in input)
+    !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)
   ) {
     return { raw: input, options: { raw: input } };
   }
@@ -137,14 +140,17 @@ function decodeRawInput(
       return { raw: undefined, options: opts };
     }
   }
-  return { raw: opts.raw ?? {}, options: opts };
+  const raw = opts.raw === undefined ? { schemaVersion: 1 } : opts.raw;
+  return { raw, options: opts };
 }
 
 /**
  * Parse canonical `automation.json` cleanly without side effects or I/O.
  */
 export function parseAutomationConfig(
-  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {},
+  input: LoadConfigInput | Readonly<Record<string, unknown>> | string = {
+    raw: undefined,
+  },
 ): ConfigLoadResult {
   const rejections: Rejection[] = [];
   const warnings: ConfigWarning[] = [];
@@ -160,6 +166,7 @@ export function parseAutomationConfig(
   }
 
   const root = decoded.raw;
+  requireSchemaVersion(root.schemaVersion, rejections);
   const checks = parseChecksConfig(root.checks, rejections);
   const reviewers = parseReviewersConfig(root.reviewers, rejections);
   const telemetry = parseTelemetryConfig(root.telemetry, rejections);
@@ -167,14 +174,13 @@ export function parseAutomationConfig(
   const workTracking = parseWorkTrackingSeam(root.workTracking, rejections);
   const compute = parseComputeSeam(root.compute, rejections);
   const executionBase = parseExecutionSeam(root.execution, rejections);
-  const admissionBase = parseAdmissionConfig(root.workAdmission, rejections);
-  const workAdmission = parseConwipWatermarks(
-    root.conwip,
-    admissionBase,
-    rejections,
-  );
+  const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
   const investigation = parseInvestigationConfig(
     root.investigation,
+    rejections,
+  );
+  const implementation = parseImplementationConfig(
+    root.implementation,
     rejections,
   );
   const simplification = parseSimplifyConfig(root.simplification, rejections);
@@ -184,7 +190,7 @@ export function parseAutomationConfig(
     root.policyCascade,
     rejections,
   );
-  const capabilities = parseCapabilitySwitches(root.capabilities, rejections);
+  const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
     root.stages,
     rejections,
@@ -217,7 +223,7 @@ export function parseAutomationConfig(
       capabilities,
       workAdmission,
       investigation,
-      implementation: DEFAULT_AUTOMATION_CONFIG.implementation,
+      implementation,
       simplification,
       telemetry,
       dependabot,
@@ -245,15 +251,14 @@ export function loadConfig(
   return outcome.config;
 }
 
-/** Canonical configuration loader enforcing strict validation. */
 export function loadConfigStrict(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
 ): ResolvedAutomationConfig {
-  const options: LoadConfigInput =
-    typeof input === "string"
-      ? { jsonText: input, strict: true }
-      : isPlainObject(input) && "raw" in input
-        ? { ...(input as LoadConfigInput), strict: true }
-        : { raw: input, strict: true };
-  return loadConfig(options);
+  if (typeof input === "string") return loadConfig(input);
+  const keys = isPlainObject(input) ? Object.keys(input) : [];
+  const isLoadInput =
+    keys.includes("raw") ||
+    (keys.length > 0 &&
+      keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
+  return loadConfig(isLoadInput ? input : { raw: input });
 }

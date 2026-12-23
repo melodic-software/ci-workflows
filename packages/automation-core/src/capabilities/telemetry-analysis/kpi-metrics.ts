@@ -1,3 +1,26 @@
+import {
+  computeSemanticClassifierCalibration,
+  type SemanticClassifierCalibrationOptions,
+  type SemanticClassifierCalibrationSample,
+  type SemanticClassifierCalibrationSummary,
+} from "./classifier-calibration.ts";
+
+export {
+  computeSemanticClassifierCalibration,
+  DEFAULT_MIN_CALIBRATION_SAMPLES,
+  DEFAULT_TRICORDER_MAX_FP_RATE,
+  parseSemanticClassifierCalibrationSample,
+  SEMANTIC_CALIBRATION_AXES,
+  SEMANTIC_CLASSIFIER_PR_RESOLUTIONS,
+  type SemanticCalibrationAxis,
+  type SemanticClassifierAxisCalibration,
+  type SemanticClassifierCalibrationOptions,
+  type SemanticClassifierCalibrationSample,
+  type SemanticClassifierCalibrationSummary,
+  type SemanticClassifierPromotionStatus,
+  type SemanticClassifierPrResolution,
+} from "./classifier-calibration.ts";
+
 export interface KpiRunSample {
   readonly runId: string;
   readonly stageId: string;
@@ -12,6 +35,7 @@ export interface KpiRunSample {
   readonly recoveryTimeMs?: number;
   readonly unblockAttempt?: boolean;
   readonly fixupCommitCount?: number;
+  readonly semanticClassifier?: SemanticClassifierCalibrationSample | undefined;
 }
 
 export interface DoraDeliverySummary {
@@ -41,6 +65,9 @@ export interface KpiRollupSummary {
   readonly totalCacheReadTokens: number;
   readonly delivery: DoraDeliverySummary;
   readonly rework: ReworkSummary;
+  readonly semanticClassifierCalibration?:
+    | SemanticClassifierCalibrationSummary
+    | undefined;
 }
 
 function computeMedian(values: readonly number[]): number {
@@ -126,11 +153,18 @@ export function computeReworkMetrics(
 
 /**
  * Pure 0-I/O KPI aggregator over execution telemetry records returning
- * pass/fail counts, P95 duration, cost, tokens, DORA delivery, and rework metrics.
+ * pass/fail counts, P95 duration, cost, tokens, DORA delivery, rework,
+ * and optional `semanticClassifier` Tricorder FP-calibration metrics.
  */
 export function computeKpiRollup(
   samples: readonly KpiRunSample[],
-  window: { readonly startIso?: string; readonly endIso?: string } = {},
+  window: {
+    readonly startIso?: string;
+    readonly endIso?: string;
+    readonly calibrationOptions?:
+      | SemanticClassifierCalibrationOptions
+      | undefined;
+  } = {},
 ): KpiRollupSummary {
   let passCount = 0;
   let failCount = 0;
@@ -141,6 +175,7 @@ export function computeKpiRollup(
   let totalOutputTokens = 0;
   let totalCacheReadTokens = 0;
   const durations: number[] = [];
+  const classifierSamples: SemanticClassifierCalibrationSample[] = [];
 
   for (const sample of samples) {
     switch (sample.status) {
@@ -162,7 +197,18 @@ export function computeKpiRollup(
     totalInputTokens += Math.max(0, Math.trunc(sample.inputTokens));
     totalOutputTokens += Math.max(0, Math.trunc(sample.outputTokens));
     totalCacheReadTokens += Math.max(0, Math.trunc(sample.cacheReadTokens));
+    if (sample.semanticClassifier !== undefined) {
+      classifierSamples.push(sample.semanticClassifier);
+    }
   }
+
+  const semanticClassifierCalibration =
+    classifierSamples.length > 0
+      ? computeSemanticClassifierCalibration(
+          classifierSamples,
+          window.calibrationOptions,
+        )
+      : undefined;
 
   return {
     ...(window.startIso === undefined
@@ -181,5 +227,8 @@ export function computeKpiRollup(
     totalCacheReadTokens,
     delivery: computeDoraMetrics(samples),
     rework: computeReworkMetrics(samples),
+    ...(semanticClassifierCalibration === undefined
+      ? {}
+      : { semanticClassifierCalibration }),
   };
 }

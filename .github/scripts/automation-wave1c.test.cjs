@@ -33,10 +33,7 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     "AGENT_CREDENTIAL",
     "CLAUDE_API_KEY",
     "CLAUDE_CODE_OAUTH_TOKEN",
-    "CUSTOM_AGENT_TOKEN",
     "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN",
-    "GEMINI_API_KEY",
-    "OPENAI_API_KEY",
   ];
 
   const archDoc = parseWorkflow(

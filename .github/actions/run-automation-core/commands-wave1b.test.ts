@@ -72,6 +72,10 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
         lookbackDays: 7,
         windowEndIso: "2026-12-13T18:00:00Z",
         outputFile: outFile,
+        calibrationOptions: {
+          maxEffectiveFpRate: 0.05,
+          minResolvedFlaggedSamples: 2,
+        },
         samples: [
           {
             runId: "1",
@@ -88,19 +92,50 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
             durationMs: 400,
             mergedDeployment: true,
             leadTimeMs: 9000,
+            semanticClassifier: {
+              axis: "cost-risk",
+              mode: "advisory",
+              verdictStatus: "advisory-hold",
+              resolution: "human-override",
+            },
+          },
+          {
+            runId: "3",
+            stageId: "merge-risk-classifier",
+            status: "pass",
+            durationMs: 500,
+            semanticClassifier: {
+              axis: "cost-risk",
+              mode: "advisory",
+              verdictStatus: "advisory-hold",
+              resolution: "human-changes-requested",
+            },
           },
         ],
       },
     });
-    assert.equal(res.outputs["runs-analyzed"], "2");
-    assert.equal(res.outputs["remediations-count"], "1");
+    assert.equal(res.outputs["runs-analyzed"], "3");
+    assert.equal(res.outputs["remediations-count"], "2");
     const doc = JSON.parse(readFileSync(outFile, "utf8")) as {
       schemaVersion: number;
-      remediations: readonly { remediationKind: string }[];
+      remediations: readonly { remediationKind: string; id: string }[];
+      semanticClassifierCalibration?: {
+        effectiveFalsePositiveRate: number | null;
+        blockedAxes: readonly string[];
+      };
     };
     assert.equal(doc.schemaVersion, 1);
     assert.equal(doc.remediations[0]?.remediationKind, "harness-fix");
+    assert.equal(doc.remediations[1]?.id, "rem-classifier-fp-cost-risk");
+    assert.equal(
+      doc.semanticClassifierCalibration?.effectiveFalsePositiveRate,
+      0.5,
+    );
+    assert.deepEqual(doc.semanticClassifierCalibration?.blockedAxes, [
+      "cost-risk",
+    ]);
     assert.match(res.summaryMarkdown, /<!-- automation-analyze-telemetry -->/);
+    assert.match(res.summaryMarkdown, /Semantic Classifier Calibration/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -176,6 +211,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     writeFileSync(
       path.join(cfgCadenceDir, "automation.json"),
       JSON.stringify({
+        schemaVersion: 1,
         simplification: { cadence: { kind: "interval-hours", threshold: 48 } },
       }),
       "utf8",

@@ -7,7 +7,6 @@ import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
-import { DEFAULT_TRUSTED_BOT_LOGINS } from "#shared/work-tracking/index.ts";
 import {
   CAPABILITY_TIERS,
   ConfigValidationError,
@@ -33,13 +32,6 @@ function assertConfigRejected(
     pattern,
   );
 }
-
-test("the default reviewer bots match the logins trusted by default", () => {
-  assert.deepEqual(
-    DEFAULT_AUTOMATION_CONFIG.reviewers.trustedBots,
-    DEFAULT_TRUSTED_BOT_LOGINS,
-  );
-});
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
@@ -76,10 +68,6 @@ test("canonical defaults use automation.json and never default any stage to fast
   assert.equal(
     DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner,
     "ubuntu-slim",
-  );
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.checks.ratchets.banIfFormatPacking,
-    "error",
   );
 });
 
@@ -121,6 +109,7 @@ test("switches honor canonical exact true matching and fail-closed defaults", ()
 test("loader parses canonical automation.json matching kernel ResolvedAutomationConfig", () => {
   const config = loadConfig({
     raw: {
+      schemaVersion: 1,
       secrets: {
         provider: "oidc-token-broker",
         credentialModes: { anthropic: "oauth-secret" },
@@ -129,7 +118,7 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
       workTracking: { provider: "github-issues", statusField: "Stage" },
       compute: { agentRunner: "self-hosted-linux" },
       execution: {
-        defaultHarness: "codex-cli",
+        defaultHarness: "claude-code",
         mcpServers: [{ name: "docs", transport: "stdio", command: "mcp-docs" }],
       },
       checks: {
@@ -153,7 +142,7 @@ test("loader parses canonical automation.json matching kernel ResolvedAutomation
   assert.equal(config.secrets.provider, "oidc-token-broker");
   assert.equal(config.workTracking.statusField, "Stage");
   assert.equal(config.compute.agentRunner, "self-hosted-linux");
-  assert.equal(config.execution.defaultHarness, "codex-cli");
+  assert.equal(config.execution.defaultHarness, "claude-code");
   assert.equal(config.execution.mcpServers[0]?.name, "docs");
   assert.equal(config.checks.statefulVerification?.mode, "tui");
   assert.equal(config.checks.customChecks[0]?.id, "smoke");
@@ -167,9 +156,7 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
     raw: {
       schemaVersion: 1,
       checks: {
-        ratchets: {
-          bidiUnicode: true,
-        },
+        languages: ["go"],
       },
     },
   });
@@ -177,7 +164,7 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
     assert.fail("Expected canonical automation.json config to parse");
   }
   assert.equal(canonical.sourceFormat, "automation");
-  assert.equal(canonical.config.checks.ratchets.bidiUnicode, "error");
+  assert.deepEqual(canonical.config.checks.languages, ["go"]);
   assert.equal(canonical.warnings.length, 0);
 
   assert.throws(
@@ -236,8 +223,8 @@ test("execution.stages overrides survive default merging and retain provider, co
         stages: {
           "code-review": {
             enabled: false,
-            harness: "codex-cli",
-            provider: "custom-command",
+            harness: "claude-code",
+            provider: "anthropic",
             command: ["custom-agent", "--json"],
             prompt: "prompts/custom-review.md",
             maxTurns: 7,
@@ -249,8 +236,8 @@ test("execution.stages overrides survive default merging and retain provider, co
   assert.equal(withoutTopLevel.ok, true);
   const stage = withoutTopLevel.config.execution.stages["code-review"];
   assert.equal(stage?.enabled, false);
-  assert.equal(stage?.harness, "codex-cli");
-  assert.equal(stage?.provider, "custom-command");
+  assert.equal(stage?.harness, "claude-code");
+  assert.equal(stage?.provider, "anthropic");
   assert.deepEqual(stage?.command, ["custom-agent", "--json"]);
   assert.equal(stage?.prompt, "prompts/custom-review.md");
   assert.equal(stage?.maxTurns, 7);
@@ -262,8 +249,8 @@ test("execution.stages overrides survive default merging and retain provider, co
       execution: {
         stages: {
           "code-review": {
-            harness: "codex-cli",
-            provider: "custom-command",
+            harness: "claude-code",
+            provider: "anthropic",
             command: ["custom-agent", "--json"],
             prompt: "prompts/custom-review.md",
             maxTurns: 7,
@@ -279,8 +266,8 @@ test("execution.stages overrides survive default merging and retain provider, co
   );
   assert.equal(withTopLevelOverride.ok, true);
   const merged = withTopLevelOverride.config.execution.stages["code-review"];
-  assert.equal(merged?.harness, "codex-cli");
-  assert.equal(merged?.provider, "custom-command");
+  assert.equal(merged?.harness, "claude-code");
+  assert.equal(merged?.provider, "anthropic");
   assert.deepEqual(merged?.command, ["custom-agent", "--json"]);
   assert.equal(merged?.prompt, "prompts/custom-review.md");
   assert.equal(merged?.maxTurns, 11);
@@ -535,37 +522,6 @@ test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse
       },
     },
     /execution\.policy/u,
-  );
-});
-
-test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to empty", () => {
-  const defaulted = loadConfigStrict({ schemaVersion: 1 });
-  assert.deepEqual(defaulted.checks.ratchets.bidiUnicodeExclude, []);
-
-  const configured = loadConfigStrict({
-    schemaVersion: 1,
-    checks: {
-      ratchets: {
-        bidiUnicode: "error",
-        bidiUnicodeExclude: ["courses/**", "sources/**"],
-      },
-    },
-  });
-  assert.equal(configured.checks.ratchets.bidiUnicode, "error");
-  assert.deepEqual(configured.checks.ratchets.bidiUnicodeExclude, [
-    "courses/**",
-    "sources/**",
-  ]);
-
-  assertConfigRejected(
-    {
-      checks: {
-        ratchets: {
-          bidiUnicodeExclude: "courses/**",
-        },
-      },
-    },
-    /checks\.ratchets\.bidiUnicodeExclude/u,
   );
 });
 

@@ -38,8 +38,8 @@ jobs:
     cache-mode: none
     uses: $/.github/workflows/verify-trigger.yml
 
-  resolve-dispatch-head:
-    name: Resolve Dispatch Head
+  resolve-review-trigger:
+    name: Resolve Review Trigger
     needs: [verify-trigger]
     if: >-
       ${{ !cancelled()
@@ -68,11 +68,11 @@ jobs:
 
   review-pull-request:
     name: Review Pull Request
-    needs: [verify-trigger, resolve-dispatch-head]
+    needs: [verify-trigger, resolve-review-trigger]
     concurrency:
-      group: ${{ github.workflow }}-${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number || github.run_id }}
+      group: ${{ github.workflow }}-${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number || github.run_id }}
       cancel-in-progress: true
-    if: ${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}
+    if: ${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}
     cache-mode: none
     permissions:
       contents: read
@@ -81,19 +81,16 @@ jobs:
       pull-requests: write
     uses: $/.github/workflows/review-pull-request.yml
     with:
-      pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}
-      head-sha: ${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}
+      pr-number: ${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number }}
+      head-sha: ${{ needs.resolve-review-trigger.outputs.head-sha || github.event.pull_request.head.sha }}
       options-json: ${{ format('{{"stage":"{0}","role":"reviews","config-path":"automation.json","broker-url":"{1}","broker-audience":"{2}"}}', inputs.stage || 'all', vars.LANES_BROKER_URL, vars.LANES_BROKER_AUDIENCE) }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.REVIEWS_CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
 
   pr-automerge-version-bump:
     name: PR Automerge Version Bump
-    needs: [resolve-dispatch-head, review-pull-request]
+    needs: [resolve-review-trigger, review-pull-request]
     if: >-
       ${{ !cancelled()
       && needs.review-pull-request.outputs.pipeline-outcome == 'pass'
@@ -106,5 +103,5 @@ jobs:
     cache-mode: none
     uses: $/.github/workflows/pr-automerge-version-bump.yml
     with:
-      pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number }}
+      pr-number: ${{ needs.resolve-review-trigger.outputs.pr-number }}
       app-slug: melodic-release

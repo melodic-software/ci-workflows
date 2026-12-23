@@ -44,10 +44,9 @@ runs:
         ref: ${{ inputs.standards-ref }}
 
     - name: Set up Node
-      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      uses: $/.github/actions/setup-pinned-node
       with:
         node-version-file: ${{ steps.standards.outputs.path }}/.node-version
-        package-manager-cache: false
 
     - name: Install analyzer dependencies
       shell: bash

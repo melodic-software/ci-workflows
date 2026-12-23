@@ -2,10 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import {
-  TRUSTED_AUTOMATION_BOT_LOGINS,
+  isTrustedAutomationBotComment,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
+  isTrustedPerson,
   readCommentText,
   readIssueText,
   selectReporterContextComments,
@@ -71,10 +73,18 @@ export async function stageWorkTriageContext({
     fetchIssueComments(github, context.repo, issueNumber),
   ]);
   const issue = issueRes.data;
-  const shown = selectReporterContextComments(threaded, issue.user).slice(
-    0,
-    30,
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const authorTrusted = isTrustedPerson(
+    issue.user,
+    issue.author_association,
+    trustedList,
   );
+  const shown = selectReporterContextComments(
+    threaded,
+    issue.user,
+    corePkg,
+    trustedList,
+  ).slice(0, 30);
   const title = issue.title || "";
   const body = issue.body || "";
   const labels = readLabelNames(issue.labels);
@@ -94,7 +104,7 @@ export async function stageWorkTriageContext({
     {
       kind: "work-triage",
       issue_number: issueNumber,
-      ...readIssueText(corePkg, issue, core),
+      ...readIssueText(corePkg, issue, core, trustedList),
       author_login: issue.user?.login || "",
       labels,
       allowed_labels: (env.ALLOWED_LABELS || "")
@@ -106,7 +116,7 @@ export async function stageWorkTriageContext({
         return {
           author_login: author.login,
           author_type: author.__typename ?? author.type,
-          body: readCommentText(corePkg, c),
+          body: readCommentText(corePkg, c, trustedList),
         };
       }),
       comments_not_shown: threaded.length - shown.length,
@@ -117,11 +127,11 @@ export async function stageWorkTriageContext({
     title,
     body,
     workStatus,
-    trustedBots: [...TRUSTED_AUTOMATION_BOT_LOGINS],
     comments: comments.map((c) => ({
       id: c.id,
       authorLogin: c.user?.login || "",
       authorType: c.user?.type || "User",
+      authorTrusted: isTrustedAutomationBotComment(c),
       body: c.body || "",
       createdAt: c.created_at || "",
       updatedAt: c.updated_at || "",
@@ -134,7 +144,7 @@ export async function stageWorkTriageContext({
       labels,
       authorLogin: issue.user?.login || "",
       authorType: issue.user?.type || "User",
-      authorAssociation: issue.author_association || "",
+      authorTrusted,
     });
   }
   if (env.ADMISSION_INPUT_FILE) {
@@ -143,7 +153,7 @@ export async function stageWorkTriageContext({
       const parsed = JSON.parse(env.SCOPE_MEMORY_PATHS || "[]");
       if (Array.isArray(parsed)) scopeMemoryPaths = parsed;
     } catch {}
-    // Never pass trustedBots: github-actions[bot] is any GITHUB_TOKEN workflow, which can copy an
+    // Only people count here: github-actions[bot] is any GITHUB_TOKEN workflow, which can copy an
     // outsider's text into an issue (https://docs.github.com/en/actions/concepts/security/github_token).
     writeJson(env.ADMISSION_INPUT_FILE, {
       title,
@@ -151,7 +161,7 @@ export async function stageWorkTriageContext({
       labels,
       state: issue.state || "open",
       authorLogin: issue.user?.login || "",
-      authorAssociation: issue.author_association || "",
+      authorTrusted,
       needsHuman: false,
       scopeMemoryPaths,
     });

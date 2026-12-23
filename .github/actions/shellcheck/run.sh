@@ -44,10 +44,10 @@ fi
 
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
-# shellcheck source=../_shared/run-batched.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-batched.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
+# shellcheck source=../_shared/run-in-batches.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-in-batches.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 find_only="${FIND_ONLY:-false}"
@@ -184,13 +184,14 @@ if [[ -n "${severity//[[:space:]]/}" ]]; then
 fi
 
 status=0
-RUN_BATCHED_RC=0
 if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  run_batched shellcheck "$batch_size" "$jobs" normal_files shellcheck "${args[@]}" --
-  status="$RUN_BATCHED_RC"
+  set +e
+  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${args[@]}" -- "${normal_files[@]}"
+  status=$?
+  set -e
 fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
@@ -200,8 +201,10 @@ if [[ ${#extra_files[@]} -gt 0 ]]; then
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
   fi
-  run_batched shellcheck "$batch_size" "$jobs" extra_files shellcheck "${extra_args[@]}" --
-  extra_status="$RUN_BATCHED_RC"
+  set +e
+  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${extra_args[@]}" -- "${extra_files[@]}"
+  extra_status=$?
+  set -e
   ((extra_status <= status)) || status=$extra_status
 fi
 
