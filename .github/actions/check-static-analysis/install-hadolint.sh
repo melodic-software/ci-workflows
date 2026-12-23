@@ -5,9 +5,9 @@ if command -v hadolint >/dev/null 2>&1; then
   exit 0
 fi
 
-version="2.16.1"
-sha256="a61d39d96e6567f80066a978f37374116392ebae7024f1e09130eb1c96402244"
-sha256_arm64="1456de767eff1cdd566a4a2f73d600f98d9f7af7e010212de98b40a02e02802e"
+version="2.17.0"
+sha256="f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+sha256_arm64="10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf"
 binary_name="hadolint-linux-x86_64"
 if [[ "${RUNNER_ARCH:-}" == "ARM64" || "$(uname -m)" == "aarch64" || "$(uname -m)" == "arm64" ]]; then
   binary_name="hadolint-linux-arm64"
