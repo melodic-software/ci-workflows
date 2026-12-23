@@ -67,9 +67,14 @@ api_error() {
 
 run_lane() {
   rc=0
-  out="$(cd "$workspace" && env PATH="$fake_bin:$PATH" FAKE="$scenario" FAKE_VERSION="$version" \
+  out="$(cd "${lane_dir:-$workspace}" && env PATH="$fake_bin:$PATH" FAKE="$scenario" FAKE_VERSION="$version" \
     ZIZMOR="$fake_bin/zizmor" VERSION="$version" PATHS=.github/workflows FAIL_ON_SEVERITY=low \
     RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token "$@" bash "$run_sh" 2>&1)" || rc=$?
+}
+
+refused_before_audit() {
+  run_lane "${@:2}"
+  [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail "$1"
 }
 
 expected_findings='::error file=.github/workflows/planted.yml,line=9,title=zizmor artipacked (medium)::credential persistence through GitHub Actions artifacts https://docs.zizmor.sh/audits/#artipacked
@@ -211,10 +216,8 @@ reset
 written error 'an input error writes result=error' FAIL_ON_SEVERITY=critical
 
 reset
-run_lane FAIL_ON_SEVERITY=critical
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an unknown threshold fails before zizmor runs'
-run_lane PERSONA=strict
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an unknown persona fails before zizmor runs'
+refused_before_audit 'an unknown threshold fails before zizmor runs' FAIL_ON_SEVERITY=critical
+refused_before_audit 'an unknown persona fails before zizmor runs' PERSONA=strict
 reset
 run_lane PERSONA=pedantic
 [[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"--persona=pedantic"* ]] || fail 'persona=pedantic reaches zizmor as --persona=pedantic'
@@ -222,12 +225,9 @@ reset
 run_lane PERSONA=auditor
 [[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"--persona=auditor"* ]] || fail 'persona=auditor reaches zizmor as --persona=auditor'
 reset
-run_lane FAKE_VERSION=1.0.0
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'a binary other than the pinned version fails before it audits'
-run_lane CONFIG=/nonexistent/zizmor.yml
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'a config that does not exist fails before zizmor runs'
-run_lane ZIZMOR_TOKEN=
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'an empty token fails before zizmor runs'
+refused_before_audit 'a binary other than the pinned version fails before it audits' FAKE_VERSION=1.0.0
+refused_before_audit 'a config that does not exist fails before zizmor runs' CONFIG=/nonexistent/zizmor.yml
+refused_before_audit 'an empty token fails before zizmor runs' ZIZMOR_TOKEN=
 printf 'rules: {}\n' >"$temporary_directory/zizmor.yml"
 run_lane CONFIG="$temporary_directory/zizmor.yml"
 [[ "$(cat "$scenario/calls")" == *"--config=$temporary_directory/zizmor.yml"* ]] || fail 'the config reaches zizmor as --config'
@@ -246,8 +246,7 @@ reset
 run_lane PATHS='missing-dir'
 [[ "$(cat "$scenario/calls")" == *"-- missing-dir" ]] || fail 'a caller path that does not exist still reaches zizmor'
 reset
-run_lane PATHS=' '
-[[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'paths with no input fail before zizmor runs'
+refused_before_audit 'paths with no input fail before zizmor runs' PATHS=' '
 mkdir -p -- "$workspace/docs"
 reset
 run_lane PATHS=docs
@@ -315,10 +314,7 @@ plant_scope_tree() {
 }
 plant_scope_tree "$scope"
 flagged() {
-  rc=0
-  out="$(cd "$scope" && env PATH="$fake_bin:$PATH" FAKE="$scenario" FAKE_VERSION="$version" \
-    ZIZMOR="$fake_bin/zizmor" VERSION="$version" PATHS="$1" FAIL_ON_SEVERITY=never \
-    RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
+  lane_dir=$scope run_lane PATHS="$1" FAIL_ON_SEVERITY=never
   sed -nE 's/^::error file=([^,]+),.*title=zizmor ignore without a reason.*/\1/p' <<<"$out" | sort | paste -sd ' ' -
 }
 reset
@@ -459,9 +455,7 @@ plant "$hidden" evil.yml <"$live/findings/.github/workflows/planted.yml"
 git -C "$hidden" init -q
 git -C "$hidden" add -A
 audit_hidden() {
-  rc=0
-  out="$(cd "$hidden" && env ZIZMOR="$live/offline-zizmor" VERSION="$version" PATHS="$1" FAIL_ON_SEVERITY=low \
-    RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
+  lane_dir=$hidden run_lane ZIZMOR="$live/offline-zizmor" PATHS="$1"
   errors=$(sed -nE 's|^::error file=(\./)?|file=|p' <<<"$out" | sort)
 }
 audit_hidden .

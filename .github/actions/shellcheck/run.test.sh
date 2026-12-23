@@ -2,15 +2,10 @@
 # shellcheck shell=bash
 set -euo pipefail
 
-action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-temporary_directory="$(mktemp -d)"
-trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/lint-runner-test-helpers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_shared/lint-runner-test-helpers.sh"
 # shellcheck source=../_shared/shell-files.fixture.sh
 source "$action_directory/../_shared/shell-files.fixture.sh"
-repository="$temporary_directory/repository with spaces"
-fake_bin="$temporary_directory/bin"
-captures="$temporary_directory/captures"
-mkdir -p -- "$repository/empty" "$repository/nested" "$repository/raw" "$fake_bin" "$captures"
 
 cat >"$fake_bin/shellcheck" <<'FAKE'
 #!/usr/bin/env bash
@@ -61,44 +56,14 @@ git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add \
   .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore .config
 
-reset_captures() {
-  rm -f -- "${captures:?}"/*
-}
-
-run_action() {
-  local expected_status="$1"
-  shift
-  local actual_status output
-  reset_captures
-  set +e
-  output="$(
-    cd "$repository"
-    env \
-      CAPTURE_DIR="$captures" \
-      EXCLUDE='' \
-      EXTRA_EXCLUDE_CODES='' \
-      EXTRA_GLOBS='' \
-      FAKE_STATUS=0 \
-      FAKE_STATUS_MATCH='' \
-      FILES='' \
-      FILES_FROM='' \
-      PATH="$fake_bin:$PATH" \
-      PATHS='' \
-      RCFILE=.shellcheckrc \
-      SEVERITY='' \
-      SHELLCHECK_BATCH_SIZE=40 \
-      SHELLCHECK_JOBS=4 \
-      "$@" \
-      bash "$action_directory/run.sh" 2>&1
-  )"
-  actual_status=$?
-  set -e
-  if [[ "$actual_status" != "$expected_status" ]]; then
-    printf 'FAIL: expected status %s, got %s\n%s\n' "$expected_status" "$actual_status" "$output" >&2
-    return 1
-  fi
-  ACTION_OUTPUT="$output"
-}
+set_runner_defaults \
+  EXTRA_EXCLUDE_CODES='' \
+  FILES='' \
+  FILES_FROM='' \
+  RCFILE=.shellcheckrc \
+  SEVERITY='' \
+  SHELLCHECK_BATCH_SIZE=40 \
+  SHELLCHECK_JOBS=4
 
 load_args() {
   local invocation="$1"
@@ -112,33 +77,6 @@ append_file_args() {
   for arg in "${captured_args[@]}"; do
     [[ "$arg" == --* ]] || into+=("$arg")
   done
-}
-
-assert_contains() {
-  local name="$1" expected="$2"
-  shift 2
-  local actual
-  for actual in "$@"; do
-    [[ "$actual" != "$expected" ]] || {
-      printf 'PASS: %s\n' "$name"
-      return 0
-    }
-  done
-  printf 'FAIL: %s did not contain %q\n' "$name" "$expected" >&2
-  return 1
-}
-
-assert_not_contains() {
-  local name="$1" unexpected="$2"
-  shift 2
-  local actual
-  for actual in "$@"; do
-    [[ "$actual" != "$unexpected" ]] || {
-      printf 'FAIL: %s unexpectedly contained %q\n' "$name" "$unexpected" >&2
-      return 1
-    }
-  done
-  printf 'PASS: %s\n' "$name"
 }
 
 run_action 0
@@ -197,9 +135,7 @@ load_args 1
 assert_contains 'extra-only discovery checks an extensionless file' dot_bashrc "${captured_args[@]}"
 assert_contains 'extra-only discovery keeps scoped suppressions' --exclude=SC1090,SC1091 "${captured_args[@]}"
 
-run_action 0 PATHS=empty EXTRA_GLOBS=does-not-match
-[[ ! -e "$captures/1.args" ]]
-grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 0 'No shell scripts to check.' PATHS=empty EXTRA_GLOBS=does-not-match
 assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT" does-not-match
 printf 'PASS: empty primary and extra discovery exits cleanly\n'
 
@@ -255,19 +191,15 @@ load_args 2
 assert_contains 'path exclusion retains other extras' dot_bashrc "${captured_args[@]}"
 assert_not_contains 'path exclusion also filters extras' 'dot bash profile' "${captured_args[@]}"
 
-run_action 2 EXTRA_EXCLUDE_CODES=SC1090,SC1091
-[[ ! -e "$captures/1.args" ]]
-grep -F 'extra-exclude-codes requires at least one extra-globs entry' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'extra-exclude-codes requires at least one extra-globs entry' \
+  EXTRA_EXCLUDE_CODES=SC1090,SC1091
 printf 'PASS: orphaned extra suppressions fail closed\n'
 
-run_action 2 EXTRA_GLOBS=dot_bashrc EXTRA_EXCLUDE_CODES='SC1090, SC1091'
-[[ ! -e "$captures/1.args" ]]
-grep -F 'must be comma-separated SC codes' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'must be comma-separated SC codes' \
+  EXTRA_GLOBS=dot_bashrc EXTRA_EXCLUDE_CODES='SC1090, SC1091'
 printf 'PASS: malformed suppression list fails closed\n'
 
-run_action 2 EXTRA_GLOBS=':(attr'
-[[ ! -e "$captures/1.args" ]]
-grep -F "shellcheck: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 "shellcheck: git could not read an 'extra-globs' entry" EXTRA_GLOBS=':(attr'
 printf 'PASS: invalid extra pathspec fails closed before ShellCheck\n'
 
 run_action 1 EXTRA_GLOBS=dot_bashrc FAKE_STATUS=1
@@ -292,18 +224,14 @@ assert_contains 'mixed list keeps the second existing file' nested/tool.bash "${
 assert_not_contains 'mixed list skips a deleted path' missing/gone.sh "${captured_args[@]}"
 assert_not_contains 'mixed list skips a non-shell path' .shellcheckrc "${captured_args[@]}"
 
-run_action 0 FILES=$'docs/README.md\nmissing/gone.sh'
-[[ ! -e "$captures/1.args" ]]
-grep -F '::notice::shellcheck: files listed 2 path(s); none of them is an existing shell script.' \
-  <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 0 '::notice::shellcheck: files listed 2 path(s); none of them is an existing shell script.' \
+  FILES=$'docs/README.md\nmissing/gone.sh'
 printf 'PASS: a list that keeps nothing prints a notice and exits 0\n'
 
 # shellcheck disable=SC2016  # the unexpanded `$(touch PWNED)` literal is the fixture under test.
-run_action 0 FILES='*.sh $(touch PWNED).sh'
-[[ ! -e "$captures/1.args" ]]
+run_without_tool 0 '::notice::shellcheck: files listed 3 path(s); none of them is an existing shell script.' \
+  FILES='*.sh $(touch PWNED).sh'
 [[ ! -e "$repository/PWNED" ]]
-grep -F '::notice::shellcheck: files listed 3 path(s); none of them is an existing shell script.' \
-  <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: a metacharacter in the list is neither globbed nor evaluated\n'
 
 run_action 0 FILES=script.sh PATHS=raw
@@ -345,18 +273,12 @@ load_args 1
 [[ ! -e "$captures/2.args" ]]
 assert_contains 'the standard lane still runs when the extra lane is empty' script.sh "${captured_args[@]}"
 
-run_action 2 SHELLCHECK_JOBS=0
-[[ ! -e "$captures/1.args" ]]
-grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'must be positive integers' SHELLCHECK_JOBS=0
 printf 'PASS: a non-positive fan-out knob fails closed before ShellCheck\n'
 
 for hostile in auto -1 '4 4' ' ' 04x 1e3; do
-  run_action 2 SHELLCHECK_JOBS="$hostile"
-  [[ ! -e "$captures/1.args" ]]
-  grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
-  run_action 2 SHELLCHECK_BATCH_SIZE="$hostile"
-  [[ ! -e "$captures/1.args" ]]
-  grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
+  run_without_tool 2 'must be positive integers' SHELLCHECK_JOBS="$hostile"
+  run_without_tool 2 'must be positive integers' SHELLCHECK_BATCH_SIZE="$hostile"
 done
 printf 'PASS: a hostile ambient fan-out value fails closed on either knob\n'
 
@@ -464,25 +386,18 @@ assert_not_contains 'blank files-from does not run git discovery over paths' scr
 
 non_shell_from="$temporary_directory/non-shell-from.txt"
 printf 'docs/README.md\nmissing/gone.sh\n' >"$non_shell_from"
-run_action 0 FILES_FROM="$non_shell_from"
-[[ ! -e "$captures/1.args" ]]
-grep -F '::notice::shellcheck: files listed 2 path(s); none of them is an existing shell script.' \
-  <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 0 '::notice::shellcheck: files listed 2 path(s); none of them is an existing shell script.' \
+  FILES_FROM="$non_shell_from"
 printf 'PASS: files-from with no surviving shell scripts prints a notice and exits 0\n'
 
-run_action 2 FILES=script.sh FILES_FROM="$files_from_list"
-[[ ! -e "$captures/1.args" ]]
-grep -F 'files and files-from cannot both be set' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'files and files-from cannot both be set' FILES=script.sh FILES_FROM="$files_from_list"
 printf 'PASS: setting both files and files-from fails closed\n'
 
-run_action 2 FILES_FROM="$temporary_directory/does-not-exist.txt"
-[[ ! -e "$captures/1.args" ]]
-grep -F 'files-from file not found or not readable' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'files-from file not found or not readable' \
+  FILES_FROM="$temporary_directory/does-not-exist.txt"
 printf 'PASS: missing files-from fails closed\n'
 
-run_action 2 FILES_FROM="$repository/empty"
-[[ ! -e "$captures/1.args" ]]
-grep -F 'files-from file not found or not readable' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'files-from file not found or not readable' FILES_FROM="$repository/empty"
 printf 'PASS: directory files-from fails closed\n'
 
 large_files_from="$temporary_directory/large-files-from.txt"
@@ -517,9 +432,7 @@ if [[ ${#large_checked[@]} -ne 87 ]]; then
 fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
-run_action 2 PATHS=does-not-exist
-grep -F "shellcheck: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
-[[ ! -e "$captures/1.args" ]]
+run_without_tool 2 "shellcheck: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'
 
 grep -F "SHELLCHECK_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null

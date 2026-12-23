@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import { runDotnetMutation } from "./run.ts";
 
-test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summary, and handles advisory mode", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dotnet-mutation-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+const { makeTemporaryDirectory } = temporaryDirectories;
+
+test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summary, and handles advisory mode", () => {
+  const dir = makeTemporaryDirectory("dotnet-mutation-");
   const toolDir = path.join(dir, "tools");
   const reportDir = path.join(dir, "report");
   const ghPath = path.join(dir, "gh-path");
@@ -86,9 +87,8 @@ test("runDotnetMutation installs dotnet-stryker, runs it, appends markdown summa
   assert.match(stdout.join(""), /dotnet-stryker exited 2 in advisory mode/u);
 });
 
-test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dotnet-mutation-fail-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true", () => {
+  const dir = makeTemporaryDirectory("dotnet-mutation-fail-");
   const toolDir = path.join(dir, "tools");
   const reportDir = path.join(dir, "report");
   fs.mkdirSync(toolDir, { recursive: true });
@@ -110,9 +110,8 @@ test("runDotnetMutation propagates non-zero exit when fail-on-threshold is true"
   assert.equal(rc, 3);
 });
 
-test("runDotnetMutation runs the requested version when the tool path holds another one", (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dotnet-mutation-pin-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+test("runDotnetMutation runs the requested version when the tool path holds another one", () => {
+  const dir = makeTemporaryDirectory("dotnet-mutation-pin-");
   const toolDir = path.join(dir, "tools");
   const strykerBin = path.join(toolDir, "dotnet-stryker");
   const store = path.join(toolDir, ".store", "dotnet-stryker");
