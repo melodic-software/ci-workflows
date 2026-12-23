@@ -99,12 +99,8 @@ export interface CodexFallbackInput {
   readonly securityClaudeDisabled?: boolean | undefined;
   readonly codeLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly securityLegOutcomes?: readonly StageLegOutcomeInput[] | undefined;
-  readonly codePartitionFailureClasses?:
-    | Readonly<Record<string, string | null>>
-    | undefined;
-  readonly securityPartitionFailureClasses?:
-    | Readonly<Record<string, string | null>>
-    | undefined;
+  readonly codePartitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
+  readonly securityPartitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
   /** Codex made, or may have made, a security finding on this commit, resolved or not. */
   readonly securityFindingOnHead?: boolean | undefined;
 }

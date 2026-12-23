@@ -11,10 +11,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const workflow = parseWorkflow(
-  fs.readFileSync(
-    path.join(REPO_ROOT, ".github", "workflows", "release-tag.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", "release-tag.yml"), "utf8"),
 );
 const compute = workflow.jobs.tag.steps.find((s) => s.id === "ver");
 const computeScript = path.join(__dirname, "compute-release-tag-version.sh");
@@ -57,10 +54,7 @@ function run(answers, bump = "minor") {
 }
 
 test("the workflow delegates version computation to the standalone script", () => {
-  assert.equal(
-    compute.run.trim(),
-    "bash .github/scripts/compute-release-tag-version.sh",
-  );
+  assert.equal(compute.run.trim(), "bash .github/scripts/compute-release-tag-version.sh");
   assert.equal(compute.env.BUMP, `\${{ inputs.bump }}`);
   assert.equal(compute.env.GH_TOKEN, `\${{ github.token }}`);
 });

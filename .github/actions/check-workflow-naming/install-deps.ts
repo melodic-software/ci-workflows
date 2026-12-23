@@ -1,4 +1,5 @@
 import process from "node:process";
+
 import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 

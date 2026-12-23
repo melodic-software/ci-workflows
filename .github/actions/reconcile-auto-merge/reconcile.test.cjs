@@ -6,9 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const reconcile = require("./reconcile.mjs");
 
 const mergeWorkflow = fs.readFileSync(
@@ -17,10 +15,7 @@ const mergeWorkflow = fs.readFileSync(
 );
 
 const stepText = (text, name, nextName) =>
-  text.slice(
-    text.indexOf(`- name: ${name}`),
-    text.indexOf(`- name: ${nextName}`),
-  );
+  text.slice(text.indexOf(`- name: ${name}`), text.indexOf(`- name: ${nextName}`));
 
 function createFakeCore() {
   const outputs = {};
@@ -145,11 +140,7 @@ test("fetchState keeps a verdict only for the base branch it was given", async (
     });
     assert.match(calls[0], /\bbaseRefName\b/u);
     const written = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    assert.equal(
-      written.pipelineOutcome,
-      expected,
-      `${baseRef} -> ${liveBase}`,
-    );
+    assert.equal(written.pipelineOutcome, expected, `${baseRef} -> ${liveBase}`);
   }
 });
 
@@ -161,10 +152,7 @@ test("the merge step passes the caller's checked base branch, else the event's",
     "Evaluate auto-merge eligibility",
   );
   assert.match(fetchStep, /^ {8}BASE_REF: ""$/mu);
-  assert.match(
-    fetchStep,
-    /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu,
-  );
+  assert.match(fetchStep, /^ {8}OPTIONS_JSON: \$\{\{ inputs\.options-json \}\}$/mu);
   const reconcileStep = stepText(
     mergeWorkflow,
     "Reconcile auto-merge state",
@@ -233,10 +221,7 @@ test("arm enables auto-merge and records enabledAt in summary", async () => {
   assert.match(seen[0].query, /enablePullRequestAutoMerge/u);
   assert.equal(summaries.length, 1);
   assert.equal(summaries[0].heading.text, "Auto-Merge: PR #7");
-  assert.deepEqual(summaries[0].table.at(-1), [
-    "Detail",
-    "2026-12-09T18:00:00Z",
-  ]);
+  assert.deepEqual(summaries[0].table.at(-1), ["Detail", "2026-12-09T18:00:00Z"]);
 });
 
 test("arm downgrades clean/unstable status errors to skipped without throwing", async () => {
@@ -314,10 +299,7 @@ test("arm writes sanitized failure summary and rethrows unexpected GraphQL error
   assert.equal(outputs["auto-merge-status"], undefined);
   assert.equal(summaries.length, 1);
   assert.equal(summaries[0].heading.text, "Auto-Merge Failed: PR #11");
-  assert.deepEqual(summaries[0].table[1], [
-    "`failed`",
-    "Resource not accessible by integration",
-  ]);
+  assert.deepEqual(summaries[0].table[1], ["`failed`", "Resource not accessible by integration"]);
 });
 
 test("enqueue, merge, dequeue, and disarm set expected statuses and summaries", async () => {
@@ -614,10 +596,7 @@ test("resolve-status.sh selects the first non-empty status in precedence order",
     runResolve({ EVAL_STATUS: "already-armed", MERGE_STATUS: "merged" }),
     "status=merged",
   );
-  assert.equal(
-    runResolve({ ARM_STATUS: "armed", MERGE_STATUS: "merged" }),
-    "status=armed",
-  );
+  assert.equal(runResolve({ ARM_STATUS: "armed", MERGE_STATUS: "merged" }), "status=armed");
 });
 
 test("dequeue posts idempotent sticky diagnostic when needs-human unblock comment is on a superseded SHA and never removes the label", async () => {
@@ -976,20 +955,8 @@ test("fetchState + evaluate-auto-merge round-trip keeps clean queued PRs in merg
       workspaceDir: repoRoot,
       payloadFile,
     });
-    assert.equal(
-      evalRes.outputs["should-dequeue"],
-      scenario.expectedDequeue,
-      scenario.name,
-    );
-    assert.equal(
-      evalRes.outputs["should-disable"],
-      scenario.expectedDisable,
-      scenario.name,
-    );
-    assert.equal(
-      evalRes.outputs["auto-merge-status"],
-      scenario.expectedStatus,
-      scenario.name,
-    );
+    assert.equal(evalRes.outputs["should-dequeue"], scenario.expectedDequeue, scenario.name);
+    assert.equal(evalRes.outputs["should-disable"], scenario.expectedDisable, scenario.name);
+    assert.equal(evalRes.outputs["auto-merge-status"], scenario.expectedStatus, scenario.name);
   }
 });

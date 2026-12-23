@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -23,13 +17,7 @@ const {
 } = require("../../scripts/trusted-list-fixture.cjs");
 
 const SCRIPTS = path.join(import.meta.dirname, "..", "..", "scripts");
-const WORKFLOW = path.join(
-  import.meta.dirname,
-  "..",
-  "..",
-  "workflows",
-  "triage-work-item.yml",
-);
+const WORKFLOW = path.join(import.meta.dirname, "..", "..", "workflows", "triage-work-item.yml");
 const ALLOWED =
   "bug,feature,needs-human,needs-research,needs-exploration,needs-prototype,duplicate";
 const ESCALATED = {
@@ -48,9 +36,7 @@ const ESCALATED = {
 type Ops = Record<string, (args: unknown) => Promise<void>>;
 
 async function loadOps(): Promise<Ops> {
-  return import(
-    pathToFileURL(path.join(SCRIPTS, "automation-work-triage-ops.mjs")).href
-  );
+  return import(pathToFileURL(path.join(SCRIPTS, "automation-work-triage-ops.mjs")).href);
 }
 
 function fakeGithub(issueComments: unknown[]) {
@@ -63,9 +49,7 @@ function fakeGithub(issueComments: unknown[]) {
       },
     }),
     paginate: async (method: unknown) =>
-      method === "labels"
-        ? ALLOWED.split(",").map((name) => ({ name }))
-        : issueComments,
+      method === "labels" ? ALLOWED.split(",").map((name) => ({ name })) : issueComments,
     rest: {
       issues: {
         listComments: "comments",
@@ -156,9 +140,7 @@ async function applyAndRender(
   return {
     body: readFileSync(path.join(dir, "comment.md"), "utf8"),
     outputs,
-    handoff: existsSync(handoffInput)
-      ? JSON.parse(readFileSync(handoffInput, "utf8"))
-      : null,
+    handoff: existsSync(handoffInput) ? JSON.parse(readFileSync(handoffInput, "utf8")) : null,
   };
 }
 
@@ -215,10 +197,7 @@ async function renderRoutine(fields: object): Promise<string> {
   }
 }
 
-async function readyCard(
-  dir: string,
-  bodySha256: string | undefined,
-): Promise<string | undefined> {
+async function readyCard(dir: string, bodySha256: string | undefined): Promise<string | undefined> {
   const { outputs } = await executeCommandAsync({
     command: "render-triage-comment",
     workspaceDir: dir,
@@ -235,16 +214,7 @@ async function readyCard(
 
 const NOT_ADMITTED = "Not admitted for autonomous implementation";
 
-for (const [
-  name,
-  data,
-  env,
-  outcome,
-  nextAction,
-  handoff,
-  admitted,
-  reason,
-] of [
+for (const [name, data, env, outcome, nextAction, handoff, admitted, reason] of [
   [
     "an admitted item is implemented",
     { ...ROUTINE, conwip_eligible: true },
@@ -407,11 +377,7 @@ for (const [
       assert.equal(outputs["investigation-chain-allowed"], handoff);
       assert.equal(outputs["work-admission-admitted"], admitted);
       assert.ok(body.split("\n").includes(`- ${reason}`), reason);
-      assert.equal(
-        body.includes(NOT_ADMITTED),
-        reason.startsWith(NOT_ADMITTED),
-        "hold reason",
-      );
+      assert.equal(body.includes(NOT_ADMITTED), reason.startsWith(NOT_ADMITTED), "hold reason");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -423,20 +389,8 @@ test("the admission check sees the issue author", async () => {
     ["MEMBER", "open", "true"],
     ["NONE", "open", "false"],
     ["COLLABORATOR", "open", "false"],
-    [
-      "CONTRIBUTOR",
-      "open",
-      "true",
-      LISTED_PERSON.login,
-      LISTED_PERSON.databaseId,
-    ],
-    [
-      "CONTRIBUTOR",
-      "open",
-      "false",
-      "melodic-automation-lanes[bot]",
-      LANES_BOT.databaseId,
-    ],
+    ["CONTRIBUTOR", "open", "true", LISTED_PERSON.login, LISTED_PERSON.databaseId],
+    ["CONTRIBUTOR", "open", "false", "melodic-automation-lanes[bot]", LANES_BOT.databaseId],
     ["MEMBER", "closed", "false"],
   ]) {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
@@ -471,11 +425,7 @@ test("the admission check sees the issue author", async () => {
         workspaceDir: dir,
         payloadFile: admissionFile,
       });
-      assert.equal(
-        res.outputs["triage-admitted"],
-        admitted,
-        `${login} ${association} ${state}`,
-      );
+      assert.equal(res.outputs["triage-admitted"], admitted, `${login} ${association} ${state}`);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -485,12 +435,7 @@ test("the admission check sees the issue author", async () => {
 test("the admission result reaches the workflow output callers read", () => {
   const action = parseWorkflow(
     readFileSync(
-      path.join(
-        import.meta.dirname,
-        "..",
-        "run-automation-script",
-        "action.yml",
-      ),
+      path.join(import.meta.dirname, "..", "run-automation-script", "action.yml"),
       "utf8",
     ),
   ) as { outputs: Record<string, { value: string }> };
@@ -516,8 +461,7 @@ test("the admission result reaches the workflow output callers read", () => {
     `\${{ steps.admission.outputs.triage-admitted || 'false' }}`,
   );
   assert.equal(
-    workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")
-      ?.env?.TRIAGE_ADMITTED,
+    workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")?.env?.TRIAGE_ADMITTED,
     `\${{ needs.resolve-config.outputs.triage-admitted }}`,
   );
   assert.equal(
@@ -525,15 +469,14 @@ test("the admission result reaches the workflow output callers read", () => {
     `\${{ steps.admission.outputs.triage-admission-reason || '' }}`,
   );
   assert.equal(
-    workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")
-      ?.env?.TRIAGE_ADMISSION_REASON,
+    workflow.jobs["apply-triage"]?.steps?.find((step) => step.id === "apply")?.env
+      ?.TRIAGE_ADMISSION_REASON,
     `\${{ needs.resolve-config.outputs.triage-admission-reason }}`,
   );
 });
 
 test("the agent's comment is shown as plain text and cannot close the details block", async () => {
-  const comment =
-    "</details>\n<img src=x onerror=alert(1)>\n```\n`code` &lt; <b>done</b>";
+  const comment = "</details>\n<img src=x onerror=alert(1)>\n```\n`code` &lt; <b>done</b>";
   const body = await renderRoutine({
     comment,
   });
@@ -567,10 +510,7 @@ test("agent text in the summary and reasons cannot open a fence or form an entit
     triage_summary: "~~~\n`\u200b`\u200b`\n&commat;someone \\`x`",
     comment: "ok",
   });
-  assert.ok(
-    body.includes("\n\\~\\~\\~\n\\`\\`\\`\n&amp;commat;someone \\\\\\`x\\`\n"),
-    body,
-  );
+  assert.ok(body.includes("\n\\~\\~\\~\n\\`\\`\\`\n&amp;commat;someone \\\\\\`x\\`\n"), body);
   assert.ok(body.includes("\n- Escalation: \\`\\`\\`\n"), body);
   assert.deepEqual(
     body.split("\n").filter((line) => /^\s*(?:`{3,}|~{3,})/u.test(line)),
@@ -606,12 +546,7 @@ test("a comment ending in a token prefix keeps its closing fence", async () => {
     const open = lines.indexOf("```text");
     assert.deepEqual(
       lines.slice(open + 1),
-      [
-        `${comment.slice(0, "note x-access-token:".length)} [REDACTED]`,
-        "```",
-        "",
-        "</details>",
-      ],
+      [`${comment.slice(0, "note x-access-token:".length)} [REDACTED]`, "```", "", "</details>"],
       comment,
     );
   }
@@ -671,10 +606,7 @@ test("an investigation handoff carries the next action the apply step chose", as
           outputFile,
         },
       });
-      assert.equal(
-        JSON.parse(readFileSync(outputFile, "utf8")).nextAction,
-        nextAction,
-      );
+      assert.equal(JSON.parse(readFileSync(outputFile, "utf8")).nextAction, nextAction);
     }
     for (const payload of [
       { commandLabel: "needs-research" },
@@ -725,9 +657,7 @@ test("a triage comment from an untrusted author is not taken as the last triage"
       { type: "User", login: "github-actions" },
       { type: "User", login: "someone" },
     ]) {
-      const res = await stageAndDedup(ops, dir, [
-        { id: 9, user, body: forged },
-      ]);
+      const res = await stageAndDedup(ops, dir, [{ id: 9, user, body: forged }]);
       assert.equal(res.outputs["already-triaged"], "false", user.login);
     }
   } finally {
@@ -795,10 +725,7 @@ test("admitted bug with investigation label defers agent-ready Work status", asy
           },
         },
       }),
-      request: async (
-        _route: string,
-        params: { issue_field_values: unknown[] },
-      ) => {
+      request: async (_route: string, params: { issue_field_values: unknown[] }) => {
         postedValues.push(...params.issue_field_values);
         return {};
       },

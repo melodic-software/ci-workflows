@@ -65,10 +65,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
         rest: {
           pulls: {
             listFiles: async () => ({
-              data: [
-                { filename: "package.json" },
-                { filename: "package-lock.json" },
-              ],
+              data: [{ filename: "package.json" }, { filename: "package-lock.json" }],
             }),
           },
           repos: {
@@ -173,9 +170,7 @@ test("unblock:deterministic-fix applies allowScripts pin sync via createCommitOn
 });
 
 test("unblock:deterministic-fix skips non-Dependabot PRs and wires cleanly in unblock-pull-request.yml", async () => {
-  const { applyDeterministicDependabotFix } = await loadEsm(
-    "automation-unblock-ops.mjs",
-  );
+  const { applyDeterministicDependabotFix } = await loadEsm("automation-unblock-ops.mjs");
   const tmpDir = makeTemporaryDirectory("unblock-det-skip-");
   try {
     const payloadFile = path.join(tmpDir, "eval.json");
@@ -213,10 +208,7 @@ test("unblock:deterministic-fix skips non-Dependabot PRs and wires cleanly in un
   }
 
   const wfDoc = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const steps = wfDoc.jobs["resolve-unblock"].steps;
   const detStep = steps.find(({ id }) => id === "deterministic-fix");

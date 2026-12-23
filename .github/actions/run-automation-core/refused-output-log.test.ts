@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { executeCommandAsync } from "./cli.ts";
 import { refusedThenStoppedWarning } from "./commands/zero-turn-log.ts";
 
@@ -10,9 +11,7 @@ const REFUSED = [
   {
     type: "assistant",
     message: {
-      content: [
-        { type: "tool_use", id: "doc-1", name: "StructuredOutput", input: {} },
-      ],
+      content: [{ type: "tool_use", id: "doc-1", name: "StructuredOutput", input: {} }],
     },
   },
   {
@@ -91,9 +90,7 @@ test("the job log names the stop reason and the next step after refused output",
   );
 
   const first = await invoke([...REFUSED, LIMIT], "next-credential");
-  assert.ok(
-    first.log.includes("(limit-stop); the second credential runs next\n"),
-  );
+  assert.ok(first.log.includes("(limit-stop); the second credential runs next\n"));
 });
 
 test("the job log has no such warning without refused output or a stop reason", async () => {

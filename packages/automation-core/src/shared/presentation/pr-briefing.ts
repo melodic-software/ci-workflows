@@ -2,8 +2,7 @@ import { normalizeEmDashes, sanitizeInlineText } from "./sanitizer.ts";
 
 export const MAX_PR_BRIEFING_LINES = 40;
 const CLOSING_LINE_RESERVE = 2;
-const CLOSING_KEYWORD =
-  /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?![a-z0-9])/giu;
+const CLOSING_KEYWORD = /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?![a-z0-9])/giu;
 /** In code, only a keyword right before a reference counts, so commands and paths can be copied. */
 const CLOSING_KEYWORD_IN_CODE =
   /(?<![a-z0-9])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)(?=:?\s+(?:#\d|gh-\d|[\w.-]{1,100}\/[\w.-]{1,100}#\d|https?:\/\/\S{1,300}\/(?:issues|pull)\/\d))/giu;
@@ -53,9 +52,7 @@ function cleanLine(line: string): string {
     .join("");
 }
 
-function formatClosingKeywords(
-  closingRefs: readonly string[],
-): string | undefined {
+function formatClosingKeywords(closingRefs: readonly string[]): string | undefined {
   const valid = closingRefs
     .map((ref) => sanitizeInlineText(ref))
     .filter((ref) => /^(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+$/.test(ref));
@@ -65,10 +62,7 @@ function formatClosingKeywords(
   return valid.map((ref) => `Closes ${ref}`).join(", ");
 }
 
-function buildSection(
-  heading: string,
-  bullets: readonly string[] | undefined,
-): readonly string[] {
+function buildSection(heading: string, bullets: readonly string[] | undefined): readonly string[] {
   if (bullets === undefined || bullets.length === 0) {
     return [];
   }
@@ -113,15 +107,11 @@ function enforceLineBudget(
   }
   const availableForBody = Math.max(
     0,
-    maxLines -
-      pinnedTail.length -
-      (pinnedTail.length > 0 ? CLOSING_LINE_RESERVE : 1),
+    maxLines - pinnedTail.length - (pinnedTail.length > 0 ? CLOSING_LINE_RESERVE : 1),
   );
   const clippedBody = bodyLines.slice(0, availableForBody);
   const result =
-    pinnedTail.length === 0
-      ? [...clippedBody, "..."]
-      : [...clippedBody, "...", "", ...pinnedTail];
+    pinnedTail.length === 0 ? [...clippedBody, "..."] : [...clippedBody, "...", "", ...pinnedTail];
   return result.slice(0, maxLines).join("\n");
 }
 
@@ -130,10 +120,7 @@ function enforceLineBudget(
  * with required Summary, Fix, Verification, and closing-keyword Related sections.
  */
 export function renderPrBriefing(input: PrBriefingInput): string {
-  const maxLines = Math.max(
-    10,
-    Math.trunc(input.maxLines ?? MAX_PR_BRIEFING_LINES),
-  );
+  const maxLines = Math.max(10, Math.trunc(input.maxLines ?? MAX_PR_BRIEFING_LINES));
   const primarySections: (readonly string[])[] = [
     buildSection("Summary", input.summaryLines),
     buildSection("Fix", input.fixLines),
@@ -142,11 +129,6 @@ export function renderPrBriefing(input: PrBriefingInput): string {
     buildSection("Follow-ups", input.followUps),
     buildSection("Not verified", input.notVerified),
   ];
-  const related = buildRelatedSection(
-    input.closingRefs ?? [],
-    input.relatedNotes ?? [],
-  );
-  return normalizeEmDashes(
-    enforceLineBudget(primarySections, maxLines, related),
-  );
+  const related = buildRelatedSection(input.closingRefs ?? [], input.relatedNotes ?? []);
+  return normalizeEmDashes(enforceLineBudget(primarySections, maxLines, related));
 }

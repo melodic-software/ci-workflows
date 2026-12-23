@@ -3,10 +3,7 @@ import fsNode from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const ROOT_OPTIONS_FILES = [
-  ".markdownlint-cli2.jsonc",
-  ".markdownlint-cli2.yaml",
-];
+const ROOT_OPTIONS_FILES = [".markdownlint-cli2.jsonc", ".markdownlint-cli2.yaml"];
 const DISALLOWED_DYNAMIC_CONFIGS = [
   ".markdownlint-cli2.cjs",
   ".markdownlint-cli2.mjs",
@@ -28,10 +25,7 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent) {
     promises: {
       ...fsNode.promises,
       readFile(filePath, ...rest) {
-        if (
-          typeof filePath === "string" &&
-          path.resolve(cwd, filePath) === targetPath
-        ) {
+        if (typeof filePath === "string" && path.resolve(cwd, filePath) === targetPath) {
           return Promise.resolve(mergedContent);
         }
         return fsNode.promises.readFile(filePath, ...rest);
@@ -45,10 +39,7 @@ function makeVirtualRootFs(cwd, targetPath, mergedContent) {
  * @param {{ env?: NodeJS.ProcessEnv, fs?: typeof fsNode }} [opts]
  * @returns {string}
  */
-export function findMarkdownlintCli2Dir({
-  env = process.env,
-  fs = fsNode,
-} = {}) {
+export function findMarkdownlintCli2Dir({ env = process.env, fs = fsNode } = {}) {
   if (env.MARKDOWNLINT_CLI2_PKG_DIR) {
     return path.resolve(env.MARKDOWNLINT_CLI2_PKG_DIR);
   }
@@ -133,21 +124,12 @@ export async function runMergedOverrides({
   let customFs;
 
   if (standardsOverrides.length > 0) {
-    const rootName = ROOT_OPTIONS_FILES.find((name) =>
-      fsNode.existsSync(path.join(cwd, name)),
-    );
+    const rootName = ROOT_OPTIONS_FILES.find((name) => fsNode.existsSync(path.join(cwd, name)));
     if (rootName) {
       const rootConfigPath = path.resolve(cwd, rootName);
       const raw = await fsNode.promises.readFile(rootConfigPath, "utf8");
-      const parsed =
-        rootName === ".markdownlint-cli2.jsonc"
-          ? jsoncParse(raw)
-          : yamlParse(raw);
-      if (
-        parsed &&
-        typeof parsed === "object" &&
-        Array.isArray(parsed.overrides)
-      ) {
+      const parsed = rootName === ".markdownlint-cli2.jsonc" ? jsoncParse(raw) : yamlParse(raw);
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.overrides)) {
         // markdownlint-cli2 applies overrides first-match-wins, so repo overrides come first:
         // https://github.com/DavidAnson/markdownlint-cli2#markdownlint-cli2jsonc
         const mergedContent = JSON.stringify({
@@ -177,9 +159,7 @@ if (
     const { configPath, globs } = parseArgs(process.argv.slice(2));
     process.exitCode = await runMergedOverrides({ configPath, globs });
   } catch (error) {
-    writeStderr(
-      error instanceof Error ? (error.stack ?? error.message) : String(error),
-    );
+    writeStderr(error instanceof Error ? (error.stack ?? error.message) : String(error));
     process.exitCode = 2;
   }
 }

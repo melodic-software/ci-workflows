@@ -4,6 +4,7 @@ import {
   type StickyMarkerMatch,
   sanitizeBoundedWorkItemComment,
 } from "#shared/presentation/index.ts";
+
 import type { WorkItemComment } from "./issue-reader.ts";
 
 const DEFAULT_MAX_COMMENTS = 20;
@@ -37,18 +38,12 @@ export function selectWorkItemComments(
   comments: readonly WorkItemComment[],
   options: CommentSelectionOptions = {},
 ): readonly SelectedWorkItemComment[] {
-  const maxComments = Math.max(
-    0,
-    Math.trunc(options.maxComments ?? DEFAULT_MAX_COMMENTS),
-  );
+  const maxComments = Math.max(0, Math.trunc(options.maxComments ?? DEFAULT_MAX_COMMENTS));
   const maxCommentChars = Math.max(
     1,
     Math.trunc(options.maxCommentChars ?? DEFAULT_MAX_COMMENT_CHARS),
   );
-  const maxTotalChars = Math.max(
-    1,
-    Math.trunc(options.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS),
-  );
+  const maxTotalChars = Math.max(1, Math.trunc(options.maxTotalChars ?? DEFAULT_MAX_TOTAL_CHARS));
 
   const selected: SelectedWorkItemComment[] = [];
   let usedChars = 0;
@@ -60,10 +55,7 @@ export function selectWorkItemComments(
     if (!comment.authorTrusted) {
       continue;
     }
-    const sanitizedBody = sanitizeBoundedWorkItemComment(
-      comment.body,
-      maxCommentChars,
-    );
+    const sanitizedBody = sanitizeBoundedWorkItemComment(comment.body, maxCommentChars);
     if (sanitizedBody.length === 0) {
       continue;
     }
@@ -111,9 +103,7 @@ export function findTrustedTriageComment(
 ): StickyCommentLookup | undefined {
   const marker = formatStickyMarker("work-triage");
   return findLatestStickyWorkComment(
-    comments.filter(
-      (comment) => comment.body.split(/\r?\n/u, 1)[0]?.trim() === marker,
-    ),
+    comments.filter((comment) => comment.body.split(/\r?\n/u, 1)[0]?.trim() === marker),
     "work-triage",
   );
 }

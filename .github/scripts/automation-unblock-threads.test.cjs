@@ -61,9 +61,7 @@ const closable = (overrides = {}) => ({
 });
 
 const READ_FIELDS = new Set(
-  [...JSON.stringify(closable()).matchAll(/"(\w+)":/gu)].map(
-    ([, name]) => name,
-  ),
+  [...JSON.stringify(closable()).matchAll(/"(\w+)":/gu)].map(([, name]) => name),
 );
 
 /** Runs the real step over `threads`, keyed by id as GitHub would return them. */
@@ -83,10 +81,7 @@ async function resolve(
     fs.mkdirSync(listDir, { recursive: true });
     fs.writeFileSync(path.join(listDir, "trusted-actors.json"), trustedList);
   }
-  fs.writeFileSync(
-    contextFile,
-    JSON.stringify({ configuredReviewerBots: reviewers }),
-  );
+  fs.writeFileSync(contextFile, JSON.stringify({ configuredReviewerBots: reviewers }));
   const closed = [];
   const logged = [];
   const warnings = [];
@@ -156,9 +151,7 @@ for (const [name, thread] of [
     const run = await resolve({ PRRT_1: thread });
     assert.deepEqual(run.closed, ["PRRT_1"]);
     assert.equal(run.count, "1");
-    assert.deepEqual(run.resolved, [
-      { id: "PRRT_1", reply: "Reply for PRRT_1" },
-    ]);
+    assert.deepEqual(run.resolved, [{ id: "PRRT_1", reply: "Reply for PRRT_1" }]);
   });
 }
 
@@ -172,10 +165,7 @@ for (const [name, thread] of [
     "a person replied to",
     closable({ comments: commentsOf(comment(), comment({ author: OWNER })) }),
   ],
-  [
-    "a person started",
-    closable({ comments: commentsOf(comment({ author: OWNER })) }),
-  ],
+  ["a person started", closable({ comments: commentsOf(comment({ author: OWNER })) })],
   [
     "a deleted account commented on",
     closable({ comments: commentsOf(comment(), comment({ author: null })) }),
@@ -183,9 +173,7 @@ for (const [name, thread] of [
   [
     "a person with a reviewer bot's login started",
     closable({
-      comments: commentsOf(
-        comment({ author: { ...CODEX, __typename: "User" } }),
-      ),
+      comments: commentsOf(comment({ author: { ...CODEX, __typename: "User" } })),
     }),
   ],
   [
@@ -204,10 +192,7 @@ for (const [name, thread] of [
     }),
   ],
   ["someone closed before", closable({ resolvedBy: { login: "owner" } })],
-  [
-    "our own bot started",
-    closable({ comments: commentsOf(comment({ author: LANES_BOT })) }),
-  ],
+  ["our own bot started", closable({ comments: commentsOf(comment({ author: LANES_BOT })) })],
   [
     "another account edited",
     closable({
@@ -234,9 +219,7 @@ for (const [name, thread] of [
   [
     "edited without a history",
     closable({
-      comments: commentsOf(
-        comment({ ...editedBy(CODEX), userContentEdits: null }),
-      ),
+      comments: commentsOf(comment({ ...editedBy(CODEX), userContentEdits: null })),
     }),
   ],
   [
@@ -262,10 +245,7 @@ for (const [name, thread] of [
       comments: commentsOf(comment({ body: "**![P0 Badge](x) Data loss**" })),
     }),
   ],
-  [
-    "on another pull request",
-    closable({ pullRequest: { ...pullRequest, number: 8 } }),
-  ],
+  ["on another pull request", closable({ pullRequest: { ...pullRequest, number: 8 } })],
   [
     "in another repository",
     closable({
@@ -298,16 +278,8 @@ for (const [name, author, closes] of [
     { ...OWNER, databaseId: MEMBER_ID },
     false,
   ],
-  [
-    "someone else with the login of an owner",
-    { ...OWNER, databaseId: 3 },
-    false,
-  ],
-  [
-    "a machine account that the list names as a bot",
-    { ...OWNER, databaseId: MACHINE_ID },
-    false,
-  ],
+  ["someone else with the login of an owner", { ...OWNER, databaseId: 3 }, false],
+  ["a machine account that the list names as a bot", { ...OWNER, databaseId: MACHINE_ID }, false],
   ["a bot with the id of an owner", { ...OWNER, __typename: "Bot" }, false],
   ["our lanes", LANES_BOT, false],
   ["the sync bot", { __typename: "Bot", login: "melodic-release" }, false],
@@ -331,11 +303,7 @@ for (const [name, author, closes] of [
 for (const [name, list, error] of [
   ["missing", null, /ENOENT/u],
   ["not JSON", "{", /property name/u],
-  [
-    "of another shape",
-    JSON.stringify({ version: 2, actors: [] }),
-    /does not match its schema/u,
-  ],
+  ["of another shape", JSON.stringify({ version: 2, actors: [] }), /does not match its schema/u],
 ]) {
   test(`unblock closes nothing when the trusted list is ${name}`, async () => {
     const closed = [];
@@ -348,15 +316,9 @@ for (const [name, list, error] of [
 }
 
 test("the closing step reads who opened the pull request by account id", async () => {
-  const source = fs.readFileSync(
-    path.join(__dirname, "automation-unblock-ops.mjs"),
-    "utf8",
-  );
+  const source = fs.readFileSync(path.join(__dirname, "automation-unblock-ops.mjs"), "utf8");
   const [, fields] = /\bpullRequest \{([\s\S]*?)repository \{/u.exec(source);
-  assert.match(
-    fields,
-    /author \{ __typename \.\.\. on User \{ databaseId \} \}/u,
-  );
+  assert.match(fields, /author \{ __typename \.\.\. on User \{ databaseId \} \}/u);
 });
 
 for (const body of [
@@ -390,16 +352,8 @@ for (const [name, body, closes] of [
   ["P3", "![P3 Badge](https://example.test/P3) Check the null case", true],
   ["important", "Check the null case\n\nSeverity: IMPORTANT", true],
   ["a suggestion", "**Severity**: suggestion\n\nCheck the null case", true],
-  [
-    "important up front",
-    "**Important: the reason is not true.** It says",
-    true,
-  ],
-  [
-    "a suggestion up front",
-    "**Suggestion (wrong reference).** It points",
-    true,
-  ],
+  ["important up front", "**Important: the reason is not true.** It says", true],
+  ["a suggestion up front", "**Suggestion (wrong reference).** It points", true],
   ["important only in a sentence", "It is **important: read** this", false],
   ["important in bold", "**IMPORTANT** The reason is not true", true],
   ["important with a comma", "**IMPORTANT, wrong reason.** It says", true],
@@ -408,11 +362,7 @@ for (const [name, body, closes] of [
     "The text calls this severity: suggestion, but it drops data",
     false,
   ],
-  [
-    "P2 only in a later line",
-    "It drops data\n\nNot a ![P2 Badge](https://example.test/P2)",
-    false,
-  ],
+  ["P2 only in a later line", "It drops data\n\nNot a ![P2 Badge](https://example.test/P2)", false],
   ["nothing", "Trust-control widening: pinning is turned off", false],
   ["P1 only in a sentence", "This is not a P1 to me", false],
 ]) {
@@ -438,23 +388,17 @@ test("unblock leaves open our own bots' threads even when they are configured as
 });
 
 test("unblock closes the next thread when closing one fails", async () => {
-  const run = await resolve(
-    { PRRT_1: closable(), PRRT_2: closable() },
-    (id) => {
-      if (id === "PRRT_1") throw new Error("not accessible");
-      return true;
-    },
-  );
+  const run = await resolve({ PRRT_1: closable(), PRRT_2: closable() }, (id) => {
+    if (id === "PRRT_1") throw new Error("not accessible");
+    return true;
+  });
   assert.deepEqual(run.closed, ["PRRT_2"]);
   assert.equal(run.failed, "1");
   assert.equal(run.warnings.length, 1);
 });
 
 test("unblock hands on only the threads GitHub reports closed", async () => {
-  const run = await resolve(
-    { PRRT_1: closable(), PRRT_2: closable() },
-    (id) => id === "PRRT_2",
-  );
+  const run = await resolve({ PRRT_1: closable(), PRRT_2: closable() }, (id) => id === "PRRT_2");
   assert.equal(run.count, "1");
   assert.equal(run.failed, "1");
   assert.deepEqual(
@@ -466,10 +410,7 @@ test("unblock hands on only the threads GitHub reports closed", async () => {
 
 test("threads are closed in the shared push-unblock control job using one unblock token", () => {
   const wf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const { jobs } = wf;
   assert.equal(jobs["close-threads"], undefined);
@@ -518,22 +459,10 @@ test("threads are closed in the shared push-unblock control job using one unbloc
   assert.equal(step("mint").with.activity, "unblock");
   assert.equal(step("standards").uses, "$/.github/actions/download-standards");
   assert.equal(step("standards").with, undefined);
-  assert.equal(
-    step("standards").if,
-    `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`,
-  );
-  assert.equal(
-    step("resolve-threads").if,
-    `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`,
-  );
-  assert.equal(
-    job.steps.at(-1).if,
-    `\${{ always() && steps.mint.outputs.token != '' }}`,
-  );
-  assert.equal(
-    step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH,
-    `\${{ ${hasPatch} }}`,
-  );
+  assert.equal(step("standards").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
+  assert.equal(step("resolve-threads").if, `\${{ ${hasThreads} && ${patchPushedOrAbsent} }}`);
+  assert.equal(job.steps.at(-1).if, `\${{ always() && steps.mint.outputs.token != '' }}`);
+  assert.equal(step("validate-threads").env.AUTOMATION_UNBLOCK_HAS_PATCH, `\${{ ${hasPatch} }}`);
   const { env } = step("resolve-threads");
   assert.equal(env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
   assert.equal(env.PR_NUMBER, `\${{ inputs.pr-number }}`);
@@ -549,24 +478,13 @@ test("threads are closed in the shared push-unblock control job using one unbloc
 
 test("the combined push-unblock job passes thread-closing results to publish-unblock", () => {
   const { jobs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const publishCaller = jobs["publish-unblock"];
-  assert.deepEqual(publishCaller.needs, [
-    "resolve-unblock",
-    "unblock-pr",
-    "push-unblock",
-  ]);
+  assert.deepEqual(publishCaller.needs, ["resolve-unblock", "unblock-pr", "push-unblock"]);
   const callerText = JSON.stringify(publishCaller);
   assert.ok(!callerText.includes("close-threads"));
-  for (const name of [
-    "failed-thread-count",
-    "resolved-thread-count",
-    "resolved-threads-json",
-  ]) {
+  for (const name of ["failed-thread-count", "resolved-thread-count", "resolved-threads-json"]) {
     assert.equal(
       jobs["push-unblock"].outputs[name],
       `\${{ steps.resolve-threads.outputs.${name} }}`,
@@ -580,13 +498,9 @@ test("the combined push-unblock job passes thread-closing results to publish-unb
       ),
   );
   const publishSteps = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/publish-unblock-result/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../actions/publish-unblock-result/action.yml"), "utf8"),
   ).runs.steps;
-  const envOf = (script) =>
-    publishSteps.find((step) => step.with?.script === script).env;
+  const envOf = (script) => publishSteps.find((step) => step.with?.script === script).env;
   assert.equal(
     envOf("unblock:reply-threads").RESOLVED_THREADS_JSON,
     `\${{ steps.opts.outputs.resolved-threads-json }}`,

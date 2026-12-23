@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type TestContext, test } from "node:test";
@@ -30,9 +24,7 @@ const BASE_CONFIG = `rules:
 test("isFullZizmorConfig detects base policy rules and ignores overlays", () => {
   assert.equal(isFullZizmorConfig(BASE_CONFIG), true);
   assert.equal(
-    isFullZizmorConfig(
-      "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n",
-    ),
+    isFullZizmorConfig("rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n"),
     false,
   );
 });
@@ -78,26 +70,15 @@ test("rejects unpinned github-app entries, wildcards, disable flags, and disallo
   );
   assert.throws(
     () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  github-app:\n    ignore:\n      - '*.yml:10'\n",
-      ),
+      mergeZizmorConfigs(BASE_CONFIG, "rules:\n  github-app:\n    ignore:\n      - '*.yml:10'\n"),
     /without wildcards/u,
   );
   assert.throws(
-    () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  github-app:\n    disable: true\n",
-      ),
+    () => mergeZizmorConfigs(BASE_CONFIG, "rules:\n  github-app:\n    disable: true\n"),
     /may only set "ignore"/u,
   );
   assert.throws(
-    () =>
-      mergeZizmorConfigs(
-        BASE_CONFIG,
-        "rules:\n  unpinned-uses:\n    disable: true\n",
-      ),
+    () => mergeZizmorConfigs(BASE_CONFIG, "rules:\n  unpinned-uses:\n    disable: true\n"),
     /disallowed rule "unpinned-uses"/u,
   );
 });
@@ -116,10 +97,7 @@ test("strictRules=false extracts allowed overlay rules from a full config withou
     strictRules: false,
   });
   assert.match(merged, /"melodic-software\/\*": ref-pin/u);
-  assert.match(
-    merged,
-    /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu,
-  );
+  assert.match(merged, /^ {2}github-app:\n {4}ignore:\n {6}- sync-standards\.yml:185$/mu);
 });
 
 test("allows strictly-tighter head overlay to self-heal a disallowed rule in base overlay", () => {
@@ -204,10 +182,7 @@ test("joins overlay ignores to a rule the base already defines, without duplicat
     ignore:
       - release.yml:42
 `;
-  const { config, overlayIgnores } = mergeZizmorConfigs(
-    SHARED_IGNORES_BASE,
-    overlay,
-  );
+  const { config, overlayIgnores } = mergeZizmorConfigs(SHARED_IGNORES_BASE, overlay);
   assert.equal(
     config,
     `rules:
@@ -260,8 +235,7 @@ test("follows the base list's own indentation and quoted rule name", () => {
 });
 
 test("keeps the base rule's own settings and rejects an overlay that sets them", () => {
-  const base =
-    "rules:\n  github-app:\n    disable: false\n    config:\n      strict: true\n";
+  const base = "rules:\n  github-app:\n    disable: false\n    config:\n      strict: true\n";
   const { config } = mergeZizmorConfigs(
     base,
     "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n",
@@ -284,8 +258,7 @@ test("keeps the base rule's own settings and rejects an overlay that sets them",
 
 test("names the base line to rewrite when its ignores are inline, and the rewrite clears it", () => {
   const overlay = "rules:\n  github-app:\n    ignore:\n      - release.yml:2\n";
-  const merge = (base: string) =>
-    mergeZizmorConfigs(base, overlay, { baseName: "zizmor.yaml" });
+  const merge = (base: string) => mergeZizmorConfigs(base, overlay, { baseName: "zizmor.yaml" });
   assert.throws(
     () => merge("rules:\n  github-app:\n    ignore: [release.yml:1]\n"),
     /^Error: zizmor\.yaml:3: base rule "github-app" must use block style.+Fix: .+is not a fix\.$/u,
@@ -313,12 +286,7 @@ test("rejects an entry that hides extra YAML behind another line break", () => {
       JSON.stringify(lineBreak),
     );
   }
-  for (const entry of [
-    "'evil.yml",
-    "evil.yml: x",
-    "[evil.yml]",
-    "&a evil.yml",
-  ]) {
+  for (const entry of ["'evil.yml", "evil.yml: x", "[evil.yml]", "&a evil.yml"]) {
     assert.throws(
       () =>
         mergeZizmorConfigs(
@@ -335,18 +303,13 @@ const LATER_IGNORES = `  concurrency-limits:
     ignore:
       - on-pull-request-review.yml
 `;
-const TRIGGER_OVERLAY =
-  "rules:\n  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
+const TRIGGER_OVERLAY = "rules:\n  dangerous-triggers:\n    ignore:\n      - ok.yml\n";
 
 test("adds an ignore only to its own rule when a later rule also has ignores", () => {
   for (const eol of ["\n", "\r\n"]) {
-    const base = (rule: string) =>
-      `rules:\n${rule}${LATER_IGNORES}`.replaceAll("\n", eol);
+    const base = (rule: string) => `rules:\n${rule}${LATER_IGNORES}`.replaceAll("\n", eol);
     const merged = (rule: string) =>
-      mergeZizmorConfigs(base(rule), TRIGGER_OVERLAY).config.replaceAll(
-        "\r\n",
-        "\n",
-      );
+      mergeZizmorConfigs(base(rule), TRIGGER_OVERLAY).config.replaceAll("\r\n", "\n");
     assert.equal(
       merged("  dangerous-triggers:\n    ignore:\n      - shared.yml\n"),
       `rules:\n  dangerous-triggers:\n    ignore:\n      - shared.yml\n      - ok.yml\n${LATER_IGNORES}`,
@@ -415,10 +378,7 @@ test("the command prints where each overlay ignore came from", () => {
     );
     const printed = execFileSync(
       process.execPath,
-      [
-        MERGE_CLI,
-        ...["--base", base, "--overlay", overlay, "--output", output],
-      ],
+      [MERGE_CLI, ...["--base", base, "--overlay", overlay, "--output", output]],
       { encoding: "utf8" },
     );
     assert.equal(
@@ -475,16 +435,9 @@ test("a step entry follows its step when the step moves ten lines", (context) =>
     ["      - run: |\n          id: token\n", 10],
     ["      - run: 'true'\n".repeat(10), 18],
   ] as const) {
-    const { config, overlayIgnores } = mergeZizmorConfigs(
-      BASE_CONFIG,
-      overlay,
-      {
-        workflowsDirectory: workflowsWith(
-          context,
-          releaseWorkflow(stepsBefore + TOKEN_STEP),
-        ),
-      },
-    );
+    const { config, overlayIgnores } = mergeZizmorConfigs(BASE_CONFIG, overlay, {
+      workflowsDirectory: workflowsWith(context, releaseWorkflow(stepsBefore + TOKEN_STEP)),
+    });
     assert.deepEqual(ignoredLines(config), [`release.yml:${line}`]);
     assert.deepEqual(overlayIgnores, [
       {
@@ -535,11 +488,9 @@ test("finds the step in every block layout that GitHub accepts", (context) => {
       5,
     ],
   ] as const) {
-    const { config } = mergeZizmorConfigs(
-      BASE_CONFIG,
-      appOverlay("release.yml#token"),
-      { workflowsDirectory: workflowsWith(context, workflow) },
-    );
+    const { config } = mergeZizmorConfigs(BASE_CONFIG, appOverlay("release.yml#token"), {
+      workflowsDirectory: workflowsWith(context, workflow),
+    });
     assert.deepEqual(ignoredLines(config), [`release.yml:${line}`], layout);
   }
 });
@@ -551,10 +502,7 @@ test("a step entry that names nothing fails and says how to repair it", (context
   );
   for (const [entry, problem] of [
     ["release.yml#gone", /has no block-style step with id "gone"/u],
-    [
-      "release.yml#other.token",
-      /job "other" of \S+ has no block-style step with id "token"/u,
-    ],
+    ["release.yml#other.token", /job "other" of \S+ has no block-style step with id "token"/u],
     ["release.yml#shell", /step "shell" in \S+ has no "uses:"/u],
     ["missing.yml#token", /\.github\/workflows\/missing\.yml does not exist/u],
   ] as const) {
@@ -590,16 +538,11 @@ test("a step id used by two jobs fails, and either offered fix clears it", (cont
     () => lines("release.yml#token", workflowsDirectory),
     /occurs 2 times in .+\(jobs: publish, verify\)\. Fix: give each step its own id, or, if this change adds the entry, write release\.yml#publish\.token or release\.yml#verify\.token\./u,
   );
-  assert.deepEqual(lines("release.yml#verify.token", workflowsDirectory), [
-    "release.yml:15",
-  ]);
+  assert.deepEqual(lines("release.yml#verify.token", workflowsDirectory), ["release.yml:15"]);
   assert.deepEqual(
     lines(
       "release.yml#token",
-      workflowsWith(
-        context,
-        releaseWorkflow(TOKEN_STEP, verifyJob("verify-token")),
-      ),
+      workflowsWith(context, releaseWorkflow(TOKEN_STEP, verifyJob("verify-token"))),
     ),
     ["release.yml:8"],
   );
@@ -629,11 +572,7 @@ test("a step id used in a parallel group and in another job is ambiguous", (cont
 test("a line entry and step entries for the same step give one ignore", (context) => {
   const { config } = mergeZizmorConfigs(
     BASE_CONFIG,
-    appOverlay(
-      "release.yml:8",
-      "release.yml#token",
-      "release.yml#publish.token",
-    ),
+    appOverlay("release.yml:8", "release.yml#token", "release.yml#publish.token"),
     { workflowsDirectory: workflowsWith(context, releaseWorkflow(TOKEN_STEP)) },
   );
   assert.deepEqual(ignoredLines(config), ["release.yml:8"]);
@@ -664,30 +603,20 @@ test("a head overlay cannot add a step entry that the base lacks", (context) => 
       }).config,
     );
   assert.deepEqual(merge(null, head), []);
-  assert.deepEqual(merge(appOverlay("release.yml#token"), head), [
-    "release.yml:8",
-  ]);
+  assert.deepEqual(merge(appOverlay("release.yml#token"), head), ["release.yml:8"]);
   assert.throws(
     () =>
-      merge(
-        appOverlay("release.yml#token"),
-        appOverlay("release.yml#token", "release.yml#gone"),
-      ),
+      merge(appOverlay("release.yml#token"), appOverlay("release.yml#token", "release.yml#gone")),
     /ignore entry "release\.yml#gone": .+scoped token/u,
   );
 
   const brokenBase = `${appOverlay("release.yml#token")}  artipacked:\n    ignore:\n      - release.yml:1\n`;
   assert.throws(() => merge(brokenBase, head), /disallowed rule "artipacked"/u);
-  assert.deepEqual(merge(brokenBase, appOverlay("release.yml#token")), [
-    "release.yml:8",
-  ]);
+  assert.deepEqual(merge(brokenBase, appOverlay("release.yml#token")), ["release.yml:8"]);
 });
 
 test("a change that removes the step passes only when it also removes the entry", (context) => {
-  const workflowsDirectory = workflowsWith(
-    context,
-    releaseWorkflow("      - run: 'true'\n"),
-  );
+  const workflowsDirectory = workflowsWith(context, releaseWorkflow("      - run: 'true'\n"));
   const base = appOverlay("release.yml#token");
   const merge = (headOverlayText: string) =>
     mergeZizmorConfigs(BASE_CONFIG, base, {
@@ -698,9 +627,7 @@ test("a change that removes the step passes only when it also removes the entry"
   for (const head of ["", appOverlay("release.yml:3"), BASE_CONFIG]) {
     const { config, droppedIgnores } = merge(head);
     assert.deepEqual(ignoredLines(config), []);
-    assert.deepEqual(droppedIgnores, [
-      { rule: "github-app", entry: "release.yml#token" },
-    ]);
+    assert.deepEqual(droppedIgnores, [{ rule: "github-app", entry: "release.yml#token" }]);
   }
 });
 
@@ -710,10 +637,7 @@ test("the command reads workflows from the repository that holds the overlay", (
   const repository = path.join(parent, ".github");
   const workflows = path.join(repository, ".github", "workflows");
   mkdirSync(workflows, { recursive: true });
-  writeFileSync(
-    path.join(workflows, "release.yml"),
-    releaseWorkflow(TOKEN_STEP),
-  );
+  writeFileSync(path.join(workflows, "release.yml"), releaseWorkflow(TOKEN_STEP));
   const base = path.join(parent, "base.yaml");
   writeFileSync(base, BASE_CONFIG);
   const output = path.join(parent, "merged.yaml");
@@ -733,9 +657,7 @@ test("the command reads workflows from the repository that holds the overlay", (
       printed,
       "zizmor ignore github-app release.yml#token (release.yml:8): from the overlay\n",
     );
-    assert.deepEqual(ignoredLines(readFileSync(output, "utf8")), [
-      "release.yml:8",
-    ]);
+    assert.deepEqual(ignoredLines(readFileSync(output, "utf8")), ["release.yml:8"]);
   }
 });
 
@@ -768,14 +690,9 @@ test("a second workflows folder cannot redirect a step entry", (context) => {
     );
   const refused = merge();
   assert.equal(refused.status, 1);
-  assert.match(
-    refused.stderr,
-    /both .+ and .+ exist.+Fix: .+is not a fix\.$/mu,
-  );
+  assert.match(refused.stderr, /both .+ and .+ exist.+Fix: .+is not a fix\.$/mu);
 
   rmSync(path.join(repository, ".github", ".github"), { recursive: true });
   assert.equal(merge().status, 0);
-  assert.deepEqual(ignoredLines(readFileSync(output, "utf8")), [
-    "release.yml:8",
-  ]);
+  assert.deepEqual(ignoredLines(readFileSync(output, "utf8")), ["release.yml:8"]);
 });

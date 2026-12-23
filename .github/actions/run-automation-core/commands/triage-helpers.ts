@@ -2,14 +2,7 @@
  * Snapshot, comment, and scope normalization helpers for `triage.ts`.
  */
 
-import {
-  existsSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  statSync,
-} from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -19,24 +12,19 @@ import {
   type WorkItemId,
   type WorkItemSnapshot,
 } from "#automation-core";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { toNonEmptyStrings } from "./payload.ts";
 
-export function readWorkItemId(
-  payload: Readonly<Record<string, unknown>>,
-): WorkItemId {
-  return asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+export function readWorkItemId(payload: Readonly<Record<string, unknown>>): WorkItemId {
+  return asWorkItemId(String(payload.workItemId ?? payload.issueNumber ?? "item-0"));
 }
 
 export function buildWorkItemSnapshot(
   payload: Readonly<Record<string, unknown>>,
 ): WorkItemSnapshot {
   const num = Number(payload.issueNumber);
-  const rawState = String(
-    payload.workStatus ?? payload.state ?? "open",
-  ).toLowerCase();
+  const rawState = String(payload.workStatus ?? payload.state ?? "open").toLowerCase();
   return {
     id: readWorkItemId(payload),
     provider: String(payload.provider ?? "github"),
@@ -45,8 +33,7 @@ export function buildWorkItemSnapshot(
     body: String(payload.body ?? ""),
     state: rawState === "closed" ? "closed" : "open",
     authorLogin: String(payload.authorLogin ?? ""),
-    authorTrusted:
-      typeof payload.authorTrusted === "boolean" && payload.authorTrusted,
+    authorTrusted: typeof payload.authorTrusted === "boolean" && payload.authorTrusted,
     labels: toNonEmptyStrings(payload.labels),
     url: String(payload.url ?? ""),
   };
@@ -66,8 +53,7 @@ export function loadWorkspaceScopeFiles(
   for (const rawEntry of scopeMemoryPaths) {
     if (typeof rawEntry !== "string" || rawEntry.trim() === "") continue;
     const candidate = path.resolve(root, rawEntry);
-    if (!existsSync(candidate) || lstatSync(candidate).isSymbolicLink())
-      continue;
+    if (!existsSync(candidate) || lstatSync(candidate).isSymbolicLink()) continue;
     const realCandidate = realpathSync(candidate);
     if (!withinRoot(realCandidate)) continue;
     const stat = statSync(realCandidate);
@@ -89,9 +75,7 @@ export function loadWorkspaceScopeFiles(
   return files;
 }
 
-export function normalizeWorkComments(
-  raw: unknown,
-): readonly WorkItemComment[] {
+export function normalizeWorkComments(raw: unknown): readonly WorkItemComment[] {
   if (!Array.isArray(raw)) return [];
   const comments: WorkItemComment[] = [];
   for (const item of raw) {
@@ -100,8 +84,7 @@ export function normalizeWorkComments(
     comments.push({
       id: String(rec.id ?? ""),
       authorLogin: String(rec.authorLogin ?? ""),
-      authorTrusted:
-        typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
+      authorTrusted: typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
       body: String(rec.body ?? ""),
       createdAt: String(rec.createdAt ?? rec.created_at ?? ""),
       ...(typeof rec.url === "string" ? { url: rec.url } : {}),
@@ -110,9 +93,7 @@ export function normalizeWorkComments(
   return comments;
 }
 
-export function normalizeOpenPrRefs(
-  raw: unknown,
-): readonly OpenWorkPullRequestRef[] {
+export function normalizeOpenPrRefs(raw: unknown): readonly OpenWorkPullRequestRef[] {
   if (!Array.isArray(raw)) return [];
   const refs: OpenWorkPullRequestRef[] = [];
   for (const item of raw) {

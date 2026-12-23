@@ -4,8 +4,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { crc32, deflateRawSync } = require("node:zlib");
 
-const load = () =>
-  import("../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs");
+const load = () => import("../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs");
 
 const TRACEPARENT = `00-${"a".repeat(32)}-${"b".repeat(16)}-01`;
 const HANDOFF = JSON.stringify({
@@ -75,9 +74,7 @@ const RUN = {
 
 test("a valid handoff artifact is accepted and the token stays on GitHub API requests", async () => {
   const { resolveHandoffFromRun } = await load();
-  const { calls, fetchImpl } = fakeGithub(
-    zipOf("triage-handoff.json", HANDOFF),
-  );
+  const { calls, fetchImpl } = fakeGithub(zipOf("triage-handoff.json", HANDOFF));
 
   assert.deepEqual(await resolveHandoffFromRun({ ...RUN, fetchImpl }), {
     shouldInvoke: true,
@@ -124,13 +121,8 @@ test("a run that did not succeed is rejected before any request", async () => {
 
 test("a payload without a work item reference is rejected with the validator's reason", async () => {
   const { resolveHandoffFromRun } = await load();
-  const { fetchImpl } = fakeGithub(
-    zipOf("triage-handoff.json", '{"schemaVersion":1}', 8),
-  );
+  const { fetchImpl } = fakeGithub(zipOf("triage-handoff.json", '{"schemaVersion":1}', 8));
   const decision = await resolveHandoffFromRun({ ...RUN, fetchImpl });
   assert.equal(decision.shouldInvoke, false);
-  assert.equal(
-    decision.reason,
-    "Missing valid workItemRef with string WorkItemId",
-  );
+  assert.equal(decision.reason, "Missing valid workItemRef with string WorkItemId");
 });

@@ -5,9 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { verifyManagedSettings } = require("./lane-sandbox.cjs");
 
 const PINNED = {
@@ -26,10 +24,7 @@ test("verifyManagedSettings refuses symlinks, rejects non-regular files, and val
 
   const link = path.join(root, "managed-settings-link.json");
   fs.symlinkSync(file, link);
-  assert.throws(
-    () => verifyManagedSettings(link, { stat: asRoot(0o100644) }),
-    /symbolic link/u,
-  );
+  assert.throws(() => verifyManagedSettings(link, { stat: asRoot(0o100644) }), /symbolic link/u);
 
   const dir = path.join(root, "managed-settings-dir");
   fs.mkdirSync(dir);
@@ -59,10 +54,7 @@ test("verifyManagedSettings refuses symlinks, rejects non-regular files, and val
   );
   assert.equal(calls[0][0], "open");
   assert.equal(calls[0][1], file);
-  assert.equal(
-    calls[0][2],
-    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0),
-  );
+  assert.equal(calls[0][2], fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   assert.deepEqual(calls.slice(1), [
     ["fstat", 42],
     ["close", 42],

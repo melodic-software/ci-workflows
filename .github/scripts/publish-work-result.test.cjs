@@ -9,11 +9,7 @@ const { pathToFileURL } = require("node:url");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const loadPublish = () =>
-  import(
-    pathToFileURL(
-      path.join(__dirname, "../actions/publish-work-result/publish.mjs"),
-    ).href
-  );
+  import(pathToFileURL(path.join(__dirname, "../actions/publish-work-result/publish.mjs")).href);
 
 const core = { info() {}, warning() {}, setOutput() {} };
 const context = { repo: { owner: "acme", repo: "demo" }, runId: 1 };
@@ -37,9 +33,7 @@ const issueClient = ({
         issue: {
           id: "I_1",
           issueFieldValues: {
-            nodes: current
-              ? [{ name: current, field: { name: "Work status" } }]
-              : [],
+            nodes: current ? [{ name: current, field: { name: "Work status" } }] : [],
           },
         },
         issueFields: {

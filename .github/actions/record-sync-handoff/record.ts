@@ -3,12 +3,9 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
-export type MergeQueueState =
-  "manual-review" | "async-auto-merge" | "auto-merge-unarmed";
+export type MergeQueueState = "manual-review" | "async-auto-merge" | "auto-merge-unarmed";
 
-export function classifySyncQueueState(
-  env: NodeJS.ProcessEnv,
-): MergeQueueState {
+export function classifySyncQueueState(env: NodeJS.ProcessEnv): MergeQueueState {
   if (env.AUTOMERGE !== "true") {
     return "manual-review";
   }
@@ -18,9 +15,7 @@ export function classifySyncQueueState(
   return "auto-merge-unarmed";
 }
 
-export function recordSyncHandoff(
-  env: NodeJS.ProcessEnv = process.env,
-): number {
+export function recordSyncHandoff(env: NodeJS.ProcessEnv = process.env): number {
   const queueState = classifySyncQueueState(env);
   const prNumber = env.PR_NUMBER ?? "";
   const prUrl = env.PR_URL ?? "";
@@ -42,9 +37,6 @@ export function recordSyncHandoff(
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = recordSyncHandoff();
 }

@@ -33,12 +33,7 @@ const {
 
 const { usageWarning } = require("./lane.cjs");
 
-const limitEvent = (
-  status,
-  rateLimitType,
-  utilization,
-  resetsAt = 1767225600,
-) => ({
+const limitEvent = (status, rateLimitType, utilization, resetsAt = 1767225600) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, resetsAt, rateLimitType, utilization },
 });
@@ -78,10 +73,7 @@ test("the log records each window's max utilization, reset and last status, and 
     cache_read_input_tokens: 2_500_000,
     cache_creation_input_tokens: 400,
   });
-  assert.deepEqual(
-    (await runCase({ key: SUCCESS })).records[0].rate_limits,
-    {},
-  );
+  assert.deepEqual((await runCase({ key: SUCCESS })).records[0].rate_limits, {});
 });
 
 test("usageWarning names the secret and every window at a warning or at 0.70 or more", async () => {
@@ -126,11 +118,7 @@ test("usageWarning names the secret and every window at a warning or at 0.70 or 
 test("run writes one usage warning after the stop-commands block ends, on a stop too", async () => {
   for (const [name, messages, exit] of [
     ["run-warned", WARNED, "0"],
-    [
-      "run-warned-stop",
-      [limitEvent("allowed_warning", "five_hour", 0.9), ...SESSION_LIMIT],
-      "1",
-    ],
+    ["run-warned-stop", [limitEvent("allowed_warning", "five_hour", 0.9), ...SESSION_LIMIT], "1"],
   ]) {
     const dir = path.join(root, name);
     const env = runEnv(dir, {
@@ -148,11 +136,7 @@ test("run writes one usage warning after the stop-commands block ends, on a stop
       .filter(([l]) => l.startsWith("::warning title=run-claude-cli usage::"));
     assert.equal(warnings.length, 1, name);
     assert.ok(closed > opened && warnings[0][1] > closed, name);
-    assert.match(
-      warnings[0][0],
-      /AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN .* window=five_hour /u,
-      name,
-    );
+    assert.match(warnings[0][0], /AUTOMATIONS_CLAUDE_CODE_OAUTH_TOKEN .* window=five_hour /u, name);
     assert.equal(holdsCredential(warnings[0][0], [TOKEN]), false);
   }
 });
@@ -227,9 +211,7 @@ const TURNS = [
   {
     type: "user",
     message: {
-      content: [
-        { type: "tool_result", tool_use_id: "t2", content: "OTHER-RESULT" },
-      ],
+      content: [{ type: "tool_result", tool_use_id: "t2", content: "OTHER-RESULT" }],
     },
   },
   {
@@ -318,10 +300,7 @@ test("each tool argument value is cut to the fixed length with newlines collapse
 
 test("a live line holding a credential prints as the placeholder, even when the cut hides it", async () => {
   const straddle = `${"y".repeat(LIVE_VALUE_CHARS - 5)}${TOKEN}`;
-  assert.equal(
-    holdsCredential(straddle.slice(0, LIVE_VALUE_CHARS), [TOKEN]),
-    false,
-  );
+  assert.equal(holdsCredential(straddle.slice(0, LIVE_VALUE_CHARS), [TOKEN]), false);
   const { printed } = await liveCase([
     {
       type: "assistant",
@@ -380,12 +359,8 @@ test("run prints the live view inside the stop-commands block, by default", asyn
   env.FAKE_SUB_EXIT = "0";
   const lines = await captureStdout(() => run(env));
   const opened = lines.findIndex((l) => l.startsWith("::stop-commands::"));
-  const closed = lines.indexOf(
-    `::${lines[opened].slice("::stop-commands::".length)}::`,
-  );
-  const live = lines
-    .map((l, i) => [l, i])
-    .filter(([l]) => l.startsWith("[turn "));
+  const closed = lines.indexOf(`::${lines[opened].slice("::stop-commands::".length)}::`);
+  const live = lines.map((l, i) => [l, i]).filter(([l]) => l.startsWith("[turn "));
   assert.equal(live.length, 5);
   for (const [line, at] of live) assert.ok(at > opened && at < closed, line);
 
@@ -406,23 +381,15 @@ test("run prints the live view inside the stop-commands block, by default", asyn
 
 test("readConfig turns the live view on by default, off with false, and refuses other values", async () => {
   for (const value of [undefined, "", "true", " true "]) {
-    assert.equal(
-      readConfig(configEnv({ LANE_LIVE_LOG: value })).liveLog,
-      true,
-      String(value),
-    );
+    assert.equal(readConfig(configEnv({ LANE_LIVE_LOG: value })).liveLog, true, String(value));
   }
-  assert.equal(
-    readConfig(configEnv({ LANE_LIVE_LOG: "false" })).liveLog,
-    false,
-  );
+  assert.equal(readConfig(configEnv({ LANE_LIVE_LOG: "false" })).liveLog, false);
   for (const value of ["no", "False", "0"]) {
     assert.throws(
       () => readConfig(configEnv({ LANE_LIVE_LOG: value })),
       (error) =>
         error instanceof LaneError &&
-        error.message ===
-          `live-log ${JSON.stringify(value)} is not true, false or empty`,
+        error.message === `live-log ${JSON.stringify(value)} is not true, false or empty`,
       value,
     );
   }
@@ -439,10 +406,10 @@ test("lane.cjs exports judgeLeg and linesToMessages for the plugin-eval handoff"
   const lane = require("./lane.cjs");
   assert.equal(typeof lane.judgeLeg, "function");
   assert.equal(typeof lane.linesToMessages, "function");
-  assert.deepEqual(
-    lane.linesToMessages('{"type":"system"}\nnot json\n{"type":"result"}\n'),
-    [{ type: "system" }, { type: "result" }],
-  );
+  assert.deepEqual(lane.linesToMessages('{"type":"system"}\nnot json\n{"type":"result"}\n'), [
+    { type: "system" },
+    { type: "result" },
+  ]);
 });
 
 function slashCli(slashCommands) {
@@ -458,9 +425,7 @@ function slashCli(slashCommands) {
       const init = {
         type: "system",
         subtype: "init",
-        ...(slashCommands === undefined
-          ? {}
-          : { slash_commands: slashCommands }),
+        ...(slashCommands === undefined ? {} : { slash_commands: slashCommands }),
       };
       child.lines([init]);
       setTimeout(() => {
@@ -502,11 +467,7 @@ test("a leg whose init does not list the required command is stopped there and r
       configFor: nativeConfig,
     });
     assert.equal(cli.spawned.length, 2);
-    assert.deepEqual(
-      cli.spawned[0].signals,
-      ["SIGINT"],
-      "the first CLI stops at its init",
-    );
+    assert.deepEqual(cli.spawned[0].signals, ["SIGINT"], "the first CLI stops at its init");
     assert.match(cli.spawned[0].input, /Fix the failing check\./u);
     assert.match(
       cli.spawned[1].input,
@@ -516,14 +477,8 @@ test("a leg whose init does not list the required command is stopped there and r
     assert.equal(outputs["slash-command"], "missing");
     assert.equal(outputs["lane-class"], "");
     assert.equal(records.length, 1);
-    const messages = JSON.parse(
-      fs.readFileSync(outputs["execution-file"], "utf8"),
-    );
-    assert.equal(
-      messages.at(-1).result,
-      "ran 2",
-      "the execution file is the fallback run's",
-    );
+    const messages = JSON.parse(fs.readFileSync(outputs["execution-file"], "utf8"));
+    assert.equal(messages.at(-1).result, "ran 2", "the execution file is the fallback run's");
   }
 });
 
@@ -565,10 +520,6 @@ test("readConfig takes require-slash-command and fallback-prompt-file together o
       /does not exist/u,
     ],
   ]) {
-    assert.throws(
-      () => readConfig(configEnv(overrides)),
-      pattern,
-      JSON.stringify(overrides),
-    );
+    assert.throws(() => readConfig(configEnv(overrides)), pattern, JSON.stringify(overrides));
   }
 });

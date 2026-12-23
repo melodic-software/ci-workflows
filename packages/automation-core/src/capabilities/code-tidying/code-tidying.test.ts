@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+
 import {
   classifyTidyCandidates,
   detectAdvisoryClones,
@@ -10,14 +11,7 @@ import {
   planTidyTargets,
 } from "./index.ts";
 
-const REPO_ROOT = path.resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "..",
-);
+const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..", "..");
 
 test("classifyTidyCandidates safeguards protected public exports", () => {
   const plan = classifyTidyCandidates([
@@ -102,10 +96,7 @@ import type { Alpha, Beta, Gamma, Delta } from "./types.ts";
 
   assert.equal(result.advisoryOnly, true);
   assert.equal(result.blocking, false);
-  assert.equal(
-    isCloneScanEligiblePath("packages/core/src/retry.test.ts"),
-    false,
-  );
+  assert.equal(isCloneScanEligiblePath("packages/core/src/retry.test.ts"), false);
   assert.equal(isCloneScanEligiblePath("fixtures/sample.ts"), false);
   assert.equal(result.filesSkipped, 2);
   assert.equal(result.clones.length, 1);
@@ -138,10 +129,7 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   });
   assert.equal(periodic.shouldRun, true);
   assert.deepEqual(periodic.skippedCooldownAreas, ["packages/alpha"]);
-  assert.deepEqual(periodic.selectedTargets, [
-    "packages/gamma",
-    "packages/beta",
-  ]);
+  assert.deepEqual(periodic.selectedTargets, ["packages/gamma", "packages/beta"]);
 
   const evaluated = evaluateTidyResult({
     rawOutput: {
@@ -162,16 +150,11 @@ test("planTidyTargets generalizes area selection with failure circuit breaker an
   assert.ok(evaluated.prBody.split("\n").length <= 40);
   assert.match(evaluated.stickyComment, /<!-- automation-tidy-code -->/);
 
-  const tidyDir = path.join(
-    REPO_ROOT,
-    "packages/automation-core/src/capabilities/code-tidying",
-  );
+  const tidyDir = path.join(REPO_ROOT, "packages/automation-core/src/capabilities/code-tidying");
   const manifest = JSON.parse(
     fs.readFileSync(path.join(tidyDir, "tidy.manifest.json"), "utf8"),
   ) as { maxBytes: number; capability: string };
   assert.equal(manifest.capability, "code-tidying");
-  assert.ok(
-    fs.statSync(path.join(tidyDir, "tidy.md")).size <= manifest.maxBytes,
-  );
+  assert.ok(fs.statSync(path.join(tidyDir, "tidy.md")).size <= manifest.maxBytes);
   assert.ok(fs.existsSync(path.join(tidyDir, "tidy.schema.json")));
 });

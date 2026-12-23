@@ -54,17 +54,9 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
   fs.writeFileSync(file, JSON.stringify(PINNED));
   const asRoot = (mode) => () => ({ uid: 0, mode });
   assert.throws(() => verifyManagedSettings(file), /not owned by root/u);
-  assert.doesNotThrow(() =>
-    verifyManagedSettings(file, { stat: asRoot(0o100644) }),
-  );
-  assert.throws(
-    () => verifyManagedSettings(file, { stat: asRoot(0o100666) }),
-    /writable/u,
-  );
-  assert.throws(
-    () => verifyManagedSettings(path.join(root, "absent.json")),
-    /missing/u,
-  );
+  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }));
+  assert.throws(() => verifyManagedSettings(file, { stat: asRoot(0o100666) }), /writable/u);
+  assert.throws(() => verifyManagedSettings(path.join(root, "absent.json")), /missing/u);
   for (const [settings, refusal] of [
     [{ ...PINNED, apiKeyHelper: undefined }, /does not pin apiKeyHelper/u],
     [{ ...PINNED, env: {} }, /env\.ANTHROPIC_BASE_URL/u],
@@ -77,28 +69,16 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
       { ...PINNED, permissions: { disableBypassPermissionsMode: "enable" } },
       /disableBypassPermissionsMode/u,
     ],
-    [
-      { ...PINNED, allowManagedHooksOnly: undefined },
-      /allowManagedHooksOnly nor disableAllHooks/u,
-    ],
-    [
-      { ...PINNED, allowManagedHooksOnly: false },
-      /allowManagedHooksOnly nor disableAllHooks/u,
-    ],
-    [
-      { ...PINNED, allowManagedHooksOnly: "true" },
-      /allowManagedHooksOnly nor disableAllHooks/u,
-    ],
+    [{ ...PINNED, allowManagedHooksOnly: undefined }, /allowManagedHooksOnly nor disableAllHooks/u],
+    [{ ...PINNED, allowManagedHooksOnly: false }, /allowManagedHooksOnly nor disableAllHooks/u],
+    [{ ...PINNED, allowManagedHooksOnly: "true" }, /allowManagedHooksOnly nor disableAllHooks/u],
     [
       { ...PINNED, allowManagedHooksOnly: undefined, disableAllHooks: false },
       /allowManagedHooksOnly nor disableAllHooks/u,
     ],
   ]) {
     fs.writeFileSync(file, JSON.stringify(settings));
-    assert.throws(
-      () => verifyManagedSettings(file, { stat: asRoot(0o100644) }),
-      refusal,
-    );
+    assert.throws(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }), refusal);
   }
   fs.writeFileSync(
     file,
@@ -108,23 +88,17 @@ test("verifyManagedSettings needs a root-owned, pinned, non-writable file", asyn
       disableAllHooks: true,
     }),
   );
-  assert.doesNotThrow(() =>
-    verifyManagedSettings(file, { stat: asRoot(0o100644) }),
-  );
+  assert.doesNotThrow(() => verifyManagedSettings(file, { stat: asRoot(0o100644) }));
 });
 
 function applyVerdict(settings, loopbackBaseUrl = "") {
-  return spawnSync(
-    process.execPath,
-    [path.join(__dirname, "managed-settings.cjs")],
-    {
-      env: {
-        SETTINGS: JSON.stringify(settings),
-        LOOPBACK_BASE_URL: loopbackBaseUrl,
-      },
-      encoding: "utf8",
+  return spawnSync(process.execPath, [path.join(__dirname, "managed-settings.cjs")], {
+    env: {
+      SETTINGS: JSON.stringify(settings),
+      LOOPBACK_BASE_URL: loopbackBaseUrl,
     },
-  );
+    encoding: "utf8",
+  });
 }
 
 test("apply-claude-managed-settings writes settings verifyManagedSettings accepts by default", async () => {
@@ -139,10 +113,7 @@ test("apply-claude-managed-settings writes settings verifyManagedSettings accept
     /^node "\$GITHUB_ACTION_PATH\/\.\.\/run-claude-cli\/managed-settings\.cjs"$/mu,
   );
   assert.equal(applyVerdict(PINNED).status, 0);
-  assert.notEqual(
-    applyVerdict({ ...PINNED, allowManagedHooksOnly: undefined }).status,
-    0,
-  );
+  assert.notEqual(applyVerdict({ ...PINNED, allowManagedHooksOnly: undefined }).status, 0);
 });
 
 const LOOPBACK = "http://127.0.0.1:47100";
@@ -180,9 +151,7 @@ test("verifyManagedSettings keeps the public API pin unless loopback-base-url op
       () => verifyManagedSettings(file, { stat }),
       /does not pin env\.ANTHROPIC_BASE_URL to https:\/\/api\.anthropic\.com$/u,
     );
-    assert.doesNotThrow(() =>
-      verifyManagedSettings(file, { stat, loopbackBaseUrl: url }),
-    );
+    assert.doesNotThrow(() => verifyManagedSettings(file, { stat, loopbackBaseUrl: url }));
   }
   fs.writeFileSync(file, JSON.stringify(PINNED));
   assert.throws(
@@ -205,9 +174,7 @@ test("verifyManagedSettings refuses a loopback-base-url that is not exactly http
       () => verifyManagedSettings(file, { stat, loopbackBaseUrl: url }),
       (error) =>
         error instanceof LaneError &&
-        error.message.startsWith(
-          `loopback-base-url ${JSON.stringify(url)} is not exactly`,
-        ),
+        error.message.startsWith(`loopback-base-url ${JSON.stringify(url)} is not exactly`),
       url,
     );
   }
@@ -234,25 +201,17 @@ test("verifyIsolation checks the managed settings against loopback-base-url from
 test("readConfig takes loopback-base-url only on an api-key leg", async () => {
   assert.equal(readConfig(configEnv()).baseUrl, "https://api.anthropic.com");
   for (const url of [LOOPBACK, LOOPBACK_V6]) {
-    assert.equal(
-      readConfig(configEnv({ LANE_LOOPBACK_BASE_URL: url })).baseUrl,
-      url,
-    );
+    assert.equal(readConfig(configEnv({ LANE_LOOPBACK_BASE_URL: url })).baseUrl, url);
   }
   for (const overrides of [
     { LANE_API_KEY: "", LANE_SUBSCRIPTION_TOKEN: TOKEN },
     { LANE_API_KEY: "", LANE_FALLBACK_TOKEN: FALLBACK_TOKEN },
   ]) {
     assert.throws(
-      () =>
-        readConfig(
-          configEnv({ ...overrides, LANE_LOOPBACK_BASE_URL: LOOPBACK }),
-        ),
+      () => readConfig(configEnv({ ...overrides, LANE_LOOPBACK_BASE_URL: LOOPBACK })),
       (error) =>
         error instanceof LaneError &&
-        /^loopback-base-url is allowed only on an api-key leg/u.test(
-          error.message,
-        ),
+        /^loopback-base-url is allowed only on an api-key leg/u.test(error.message),
     );
   }
   for (const url of NOT_LOOPBACK) {
@@ -260,9 +219,7 @@ test("readConfig takes loopback-base-url only on an api-key leg", async () => {
       () => readConfig(configEnv({ LANE_LOOPBACK_BASE_URL: url })),
       (error) =>
         error instanceof LaneError &&
-        error.message.startsWith(
-          `loopback-base-url ${JSON.stringify(url)} is not exactly`,
-        ),
+        error.message.startsWith(`loopback-base-url ${JSON.stringify(url)} is not exactly`),
       url,
     );
   }
@@ -276,10 +233,7 @@ test("run refuses loopback-base-url on a subscription leg before any leg starts"
     LANE_LOOPBACK_BASE_URL: LOOPBACK,
   });
   env.FAKE_SUB = legFile(dir, "sub.jsonl", SUCCESS);
-  await assert.rejects(
-    () => run(env),
-    /loopback-base-url is allowed only on an api-key leg/u,
-  );
+  await assert.rejects(() => run(env), /loopback-base-url is allowed only on an api-key leg/u);
   assert.equal(fs.existsSync(env.FAKE_CALLS), false);
   assert.equal(fs.existsSync(env.GITHUB_OUTPUT), false);
 });
@@ -287,10 +241,7 @@ test("run refuses loopback-base-url on a subscription leg before any leg starts"
 test("both actions take loopback-base-url, empty by default, and pass it to the check", async () => {
   const apply = readAction("apply-claude-managed-settings");
   assert.equal(apply.inputs["loopback-base-url"].default, "");
-  assert.equal(
-    apply.runs.steps[0].env.LOOPBACK_BASE_URL,
-    `\${{ inputs.loopback-base-url }}`,
-  );
+  assert.equal(apply.runs.steps[0].env.LOOPBACK_BASE_URL, `\${{ inputs.loopback-base-url }}`);
   const cli = readAction("run-claude-cli");
   for (const id of ["isolation", "run"]) {
     const step = cli.runs.steps.find((s) => s.id === id);
@@ -370,10 +321,7 @@ test("verifyIsolation probes a PID namespace and refuses an unsafe environment",
       spawn: answer({ status: 0 }),
     }),
   );
-  assert.deepEqual(probes, [
-    ["--unshare-pid", "--dev-bind", "/", "/", "true"],
-    ["-V"],
-  ]);
+  assert.deepEqual(probes, [["--unshare-pid", "--dev-bind", "/", "/", "true"], ["-V"]]);
   assert.throws(
     () =>
       verifyIsolation({
@@ -442,9 +390,7 @@ test("verifyIsolation fails closed on a missing socat unless the sandbox is off"
       () => verifyIsolation({ ...options, env, spawn: answer({ status: 1 }) }),
       /: socat is missing or does not run \(exit 1\)/u,
     );
-    assert.doesNotThrow(() =>
-      verifyIsolation({ ...options, env, spawn: answer({ status: 0 }) }),
-    );
+    assert.doesNotThrow(() => verifyIsolation({ ...options, env, spawn: answer({ status: 0 }) }));
   }
   assert.doesNotThrow(() =>
     verifyIsolation({
@@ -472,8 +418,7 @@ test("verifyIsolation refuses a writable docker socket", async () => {
   const socket = path.join(root, "docker.sock");
   fs.writeFileSync(socket, "");
   assert.throws(
-    () =>
-      verifyIsolation({ managedSettings: file, dockerSocket: socket, ...io }),
+    () => verifyIsolation({ managedSettings: file, dockerSocket: socket, ...io }),
     /docker\.sock is writable/u,
   );
   fs.chmodSync(socket, 0o444);

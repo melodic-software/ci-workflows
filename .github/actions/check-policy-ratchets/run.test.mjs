@@ -6,21 +6,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { resolveRunChecksOptions } from "../resolve-run-checks-options/resolve.ts";
-import {
-  git,
-  standardsDir,
-  usePullRequest,
-  useTempDir,
-  writeFiles,
-} from "./test-repo.mjs";
+import { git, standardsDir, usePullRequest, useTempDir, writeFiles } from "./test-repo.mjs";
 
 const RUN_SCRIPT = fileURLToPath(new URL("run.mjs", import.meta.url));
 const ENGINE = "components/policy-ratchets/check-policy-ratchets.mjs";
 const SHARED = JSON.parse(
-  fs.readFileSync(
-    path.join(standardsDir, path.dirname(ENGINE), "policy.json"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(standardsDir, path.dirname(ENGINE), "policy.json"), "utf8"),
 );
 const SAMPLE = "src/sample.mjs";
 const WORKFLOW = ".github/workflows/sample.yml";
@@ -41,8 +32,7 @@ function workflowOf(lineCount) {
 }
 
 function isolatedEnvironment(overrides) {
-  const { AUTOMATION_CONFIG_PATH, BASE_REF, GITHUB_REF, GITHUB_SHA, ...rest } =
-    process.env;
+  const { AUTOMATION_CONFIG_PATH, BASE_REF, GITHUB_REF, GITHUB_SHA, ...rest } = process.env;
   return { ...rest, ...overrides };
 }
 
@@ -82,11 +72,7 @@ function runAction(t, workspace, env = {}) {
 }
 
 function runLocalCli(workspace) {
-  return runNode(
-    path.join(standardsDir, ENGINE),
-    ["--root", workspace, "--base-ref", "main"],
-    {},
-  );
+  return runNode(path.join(standardsDir, ENGINE), ["--root", workspace, "--base-ref", "main"], {});
 }
 
 const SAME_VERDICTS = [
@@ -167,10 +153,7 @@ test("a change that raises its own limit fails under the limit of the base", (t)
   const { status, stdout, stderr, outputs, summary } = runAction(t, workspace);
   assert.equal(status, 1);
   assert.match(stderr, /^\[error\] src\/sample\.mjs:1: \[max-params\] /u);
-  assert.match(
-    stdout,
-    /policy-ratchets \(enforcing\): 1 blocking, 0 advisory/u,
-  );
+  assert.match(stdout, /policy-ratchets \(enforcing\): 1 blocking, 0 advisory/u);
   assert.deepEqual(outputs, {
     outcome: "failure",
     "config-source": "refs/remotes/origin/main:automation.json",
@@ -180,10 +163,7 @@ test("a change that raises its own limit fails under the limit of the base", (t)
 
 for (const [title, advisory] of [
   ["checks.ratchets.mode", automation({ mode: "advisory" })],
-  [
-    "checks.runChecks.policyRatchetsMode",
-    automation({}, { policyRatchetsMode: "advisory" }),
-  ],
+  ["checks.runChecks.policyRatchetsMode", automation({}, { policyRatchetsMode: "advisory" })],
 ]) {
   test(`${title} advisory counts from the base, also through the resolved run-checks options`, (t) => {
     const runAsWorkflow = (base) => {
@@ -221,10 +201,7 @@ test("the config path, the mode and the mutation report reach the engine", (t) =
     MUTATION_REPORT_PATH: "mutation.json",
   });
   assert.equal(status, 0);
-  assert.equal(
-    outputs["config-source"],
-    "refs/remotes/origin/main:ci/settings.json",
-  );
+  assert.equal(outputs["config-source"], "refs/remotes/origin/main:ci/settings.json");
   assert.match(stdout, /\[max-params\]/u);
   assert.match(stdout, /\[diff-surviving-mutants\]/u);
 });
@@ -320,10 +297,7 @@ test("a missing engine fails the check", (t) => {
       STANDARDS_DIR: root,
     });
     assert.equal(status, 1);
-    assert.match(
-      stderr,
-      /^::error::policy-ratchets: the engine cannot be read/u,
-    );
+    assert.match(stderr, /^::error::policy-ratchets: the engine cannot be read/u);
     assert.match(stderr, reason);
     assert.deepEqual(outputs, { outcome: "failure" });
   }

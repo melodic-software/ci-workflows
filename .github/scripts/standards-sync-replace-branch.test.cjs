@@ -47,17 +47,13 @@ test("the prepared tree is staged in a throwaway index outside the target checko
   const block = stepBlock(stepIndex("Compute the prepared sync tree"));
   assert.match(block, /uses: \$\/\.github\/actions\/build-sync-prepared-tree/u);
   assert.match(block, /working-directory: \.target/u);
-  assert.match(
-    block,
-    /GIT_INDEX_FILE: \$\{\{ runner\.temp \}\}\/standards-sync-prepared\.index/u,
-  );
+  assert.match(block, /GIT_INDEX_FILE: \$\{\{ runner\.temp \}\}\/standards-sync-prepared\.index/u);
 });
 
 test("the prepared tree equals what the PR step's git add -A commits", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "prepared-tree-"));
   try {
-    const git = (...args) =>
-      execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
     git("init", "-q");
     git("config", "user.email", "test@example.com");
     git("config", "user.name", "test");
@@ -106,9 +102,7 @@ const HEAD = "d".repeat(40);
 const NEW_COMMIT = "c".repeat(40);
 const ruleRefusal = () =>
   Object.assign(
-    new Error(
-      "Repository rule violations found\n\nCannot update this protected ref.\n\n",
-    ),
+    new Error("Repository rule violations found\n\nCannot update this protected ref.\n\n"),
     { status: 422 },
   );
 const staleHead = () => ({
@@ -132,20 +126,9 @@ const writes = (calls) =>
 
 test("a branch the token may update is updated in place and its pull request stays open", () =>
   withPrepared(async (root, prepared) => {
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({ ...staleHead(), prExists: true }),
-    );
-    assert.deepEqual(writes(run.calls), [
-      "updateRef",
-      "pulls.create",
-      "pulls.update",
-    ]);
-    assert.equal(
-      run.calls.find((call) => call.name === "pulls.update").args.state,
-      undefined,
-    );
+    const run = await runPublish(root, prepared, fakeGithub({ ...staleHead(), prExists: true }));
+    assert.deepEqual(writes(run.calls), ["updateRef", "pulls.create", "pulls.update"]);
+    assert.equal(run.calls.find((call) => call.name === "pulls.update").args.state, undefined);
     assert.equal(run.outputs["pull-request-number"], "17");
     assert.equal(run.outputs["pull-request-operation"], "updated");
   }));
@@ -170,19 +153,13 @@ test("an update a branch rule refuses replaces the branch and opens a new pull r
       repo: "fixture-repo",
       ref: `heads/${SYNC_BRANCH}`,
     });
-    assert.deepEqual(
-      run.calls.find((call) => call.name === "pulls.update").args,
-      {
-        owner: "fixture-owner",
-        repo: "fixture-repo",
-        pull_number: 17,
-        state: "closed",
-      },
-    );
-    assert.equal(
-      run.calls.find((call) => call.name === "createRef").args.sha,
-      NEW_COMMIT,
-    );
+    assert.deepEqual(run.calls.find((call) => call.name === "pulls.update").args, {
+      owner: "fixture-owner",
+      repo: "fixture-repo",
+      pull_number: 17,
+      state: "closed",
+    });
+    assert.equal(run.calls.find((call) => call.name === "createRef").args.sha, NEW_COMMIT);
     assert.match(
       run.logs,
       /summary: Replaced fixture-owner\/fixture-repo:chore\/standards-sync: a branch rule refuses .* closing #17/u,
@@ -200,11 +177,7 @@ test("a refused reset with nothing left to sync deletes the branch and opens no 
       prepared,
       fakeGithub({ branchHead: HEAD, updateRefError: ruleRefusal() }),
     );
-    assert.deepEqual(writes(run.calls), [
-      "updateRef",
-      "deleteRef",
-      "pulls.update",
-    ]);
+    assert.deepEqual(writes(run.calls), ["updateRef", "deleteRef", "pulls.update"]);
     assert.match(run.logs, /summary: Closed fixture-owner/u);
     assert.equal(run.outputs["pull-request-operation"], "none");
     assert.equal(run.outputs["pull-request-number"], undefined);
@@ -225,11 +198,7 @@ test("an update refused for any other reason deletes nothing", () =>
         { status: 422 },
       ),
     ]) {
-      const run = await runPublish(
-        root,
-        prepared,
-        fakeGithub({ ...staleHead(), updateRefError }),
-      );
+      const run = await runPublish(root, prepared, fakeGithub({ ...staleHead(), updateRefError }));
       assert.deepEqual(writes(run.calls), ["updateRef"]);
       assert.match(
         run.logs,
@@ -246,10 +215,9 @@ test("a refused delete closes no pull request and fails the step", () =>
       fakeGithub({
         ...staleHead(),
         updateRefError: ruleRefusal(),
-        deleteRefError: Object.assign(
-          new Error("Cannot delete this protected ref"),
-          { status: 422 },
-        ),
+        deleteRefError: Object.assign(new Error("Cannot delete this protected ref"), {
+          status: 422,
+        }),
       }),
     );
     assert.deepEqual(writes(run.calls), ["updateRef", "deleteRef"]);
@@ -272,9 +240,7 @@ test("only this repository's own sync pull requests are closed", () =>
       }),
     );
     assert.deepEqual(
-      run.calls
-        .filter((call) => call.name === "pulls.update")
-        .map((call) => call.args.pull_number),
+      run.calls.filter((call) => call.name === "pulls.update").map((call) => call.args.pull_number),
       [155],
     );
   }));

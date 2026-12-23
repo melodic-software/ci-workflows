@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { reducePrPipelineVerdicts } from "../src/capabilities/pull-request-review/index.ts";
 import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 import { apiError, runLeg, toolCall, toolResult } from "./run-leg.ts";
@@ -50,7 +51,7 @@ function reduceSpec(failureClass: string | undefined, specMode = "enforcing") {
         {
           leg: "spec-verify",
           result: "failure",
-          ...(failureClass !== undefined ? { failureClass } : {}),
+          ...(failureClass === undefined ? {} : { failureClass }),
         },
       ],
     },
@@ -86,10 +87,7 @@ for (const [limit, stop, handoffReason] of [
         const report = await runLeg(stage, events, 1);
         assert.equal(report.runResult.failureClass, limit);
         assert.equal(report.outcome.handoffReason, handoffReason);
-        assert.doesNotMatch(
-          (report.outcome.harnessProblems ?? []).join(),
-          /refused/u,
-        );
+        assert.doesNotMatch((report.outcome.harnessProblems ?? []).join(), /refused/u);
       }
     });
   }
@@ -117,11 +115,7 @@ test("a refused document changes no other outcome", async () => {
   assert.equal(corrected.runResult.status, "pass");
   assert.equal(corrected.runResult.failureClass, undefined);
 
-  const acceptedThenLimit = await runLeg(
-    "spec-verify",
-    [...REFUSED, accepted, RATE_LIMIT],
-    1,
-  );
+  const acceptedThenLimit = await runLeg("spec-verify", [...REFUSED, accepted, RATE_LIMIT], 1);
   assert.equal(acceptedThenLimit.runResult.failureClass, "rate-limit");
 });
 
@@ -143,15 +137,12 @@ test("spec-verify holds after a refused document and still degrades on a plain l
   assert.equal(advisory.pipelineOutcome, "pass");
 });
 
-function reduceReview(
-  lane: ReviewLane,
-  legClasses: readonly (string | undefined)[],
-) {
+function reduceReview(lane: ReviewLane, legClasses: readonly (string | undefined)[]) {
   const legs = legClasses.map((failureClass, index) => ({
     leg: index === 0 ? "primary" : "fallback",
     result: "failure",
     handoff: index === 0,
-    ...(failureClass !== undefined ? { failureClass } : {}),
+    ...(failureClass === undefined ? {} : { failureClass }),
   }));
   return reduceReviewLane(lane, legs, {
     securitySensitive: false,
@@ -162,14 +153,8 @@ function reduceReview(
 for (const lane of ["code-review", "security-review"] as const) {
   test(`${lane}: the verdict uses the first leg's recorded class`, async () => {
     const refused = await runLeg(lane, [...REFUSED, RATE_LIMIT], 1);
-    const blocked = reduceReview(lane, [
-      refused.runResult.failureClass,
-      "rate-limit",
-    ]);
+    const blocked = reduceReview(lane, [refused.runResult.failureClass, "rate-limit"]);
     assert.equal(blocked.pipelineOutcome, "fail");
-    assert.equal(
-      reduceReview(lane, ["rate-limit", "rate-limit"]).pipelineOutcome,
-      "pass",
-    );
+    assert.equal(reduceReview(lane, ["rate-limit", "rate-limit"]).pipelineOutcome, "pass");
   });
 }

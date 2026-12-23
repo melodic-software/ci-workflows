@@ -34,15 +34,9 @@ function mustRun(spawn, what, command, args, options) {
 }
 
 function download(spawn, url, file) {
-  mustRun(
-    spawn,
-    `download ${url}`,
-    "curl",
-    [...CURL_OPTIONS, "-o", file, url],
-    {
-      cwd: path.dirname(file),
-    },
-  );
+  mustRun(spawn, `download ${url}`, "curl", [...CURL_OPTIONS, "-o", file, url], {
+    cwd: path.dirname(file),
+  });
 }
 
 function sha256File(file) {
@@ -77,25 +71,12 @@ function verifySignature(spawn, { dir, version }) {
   const home = path.basename(fs.mkdtempSync(path.join(dir, "gnupg-")));
   fs.chmodSync(path.join(dir, home), 0o700);
   const gpg = ["--batch", "--homedir", home];
-  mustRun(
-    spawn,
-    "gpg --import",
-    "gpg",
-    [...gpg, "--import", "claude-code.asc"],
-    { cwd: dir },
-  );
+  mustRun(spawn, "gpg --import", "gpg", [...gpg, "--import", "claude-code.asc"], { cwd: dir });
   const verify = mustRun(
     spawn,
     "gpg --verify of the release manifest",
     "gpg",
-    [
-      ...gpg,
-      "--status-fd",
-      "1",
-      "--verify",
-      "manifest.json.sig",
-      "manifest.json",
-    ],
+    [...gpg, "--status-fd", "1", "--verify", "manifest.json.sig", "manifest.json"],
     { cwd: dir },
   );
   const status = String(verify.stdout ?? "").split("\n");
@@ -103,11 +84,7 @@ function verifySignature(spawn, { dir, version }) {
   const signedBy = status
     .filter((line) => line.startsWith("[GNUPG:] VALIDSIG "))
     .map((line) => line.trim().split(" ").at(-1));
-  if (
-    !goodSig ||
-    signedBy.length !== 1 ||
-    signedBy[0] !== SIGNING_KEY_FINGERPRINT
-  ) {
+  if (!goodSig || signedBy.length !== 1 || signedBy[0] !== SIGNING_KEY_FINGERPRINT) {
     throw new InstallError(
       `the ${version} release manifest is not signed by key ${SIGNING_KEY_FINGERPRINT}`,
     );
@@ -126,9 +103,7 @@ function signedManifestEntry(spawn, { dir, version, platform }) {
   verifySignature(spawn, { dir, version });
   let manifest;
   try {
-    manifest = JSON.parse(
-      fs.readFileSync(path.join(dir, "manifest.json"), "utf8"),
-    );
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
   } catch {
     throw new InstallError(`the ${version} release manifest is not JSON`);
   }
@@ -139,9 +114,7 @@ function signedManifestEntry(spawn, { dir, version, platform }) {
   }
   const entry = manifest.platforms?.[platform];
   if (!/^[0-9a-f]{64}$/u.test(entry?.checksum ?? "")) {
-    throw new InstallError(
-      `the signed ${version} manifest has no ${platform} checksum`,
-    );
+    throw new InstallError(`the signed ${version} manifest has no ${platform} checksum`);
   }
   if (!["claude", "claude.exe"].includes(entry.binary)) {
     throw new InstallError(
@@ -178,22 +151,14 @@ function install({
     const version = resolveVersion(spawn, { wanted, dir });
     const entry = signedManifestEntry(spawn, { dir, version, platform });
     const downloaded = path.join(dir, entry.binary);
-    download(
-      spawn,
-      `${RELEASES_URL}/${version}/${platform}/${entry.binary}`,
-      downloaded,
-    );
+    download(spawn, `${RELEASES_URL}/${version}/${platform}/${entry.binary}`, downloaded);
     verifyChecksum(downloaded, { version, platform, entry });
     fs.chmodSync(downloaded, 0o755);
     const cliPath = path.join(installDir, entry.binary);
     fs.renameSync(downloaded, cliPath);
-    const reported = mustRun(
-      spawn,
-      `${cliPath} --version`,
-      cliPath,
-      ["--version"],
-      { cwd: installDir },
-    );
+    const reported = mustRun(spawn, `${cliPath} --version`, cliPath, ["--version"], {
+      cwd: installDir,
+    });
     process.stdout.write(`${String(reported.stdout).trim()}\n`);
     return { version, cliPath };
   } finally {
@@ -208,18 +173,13 @@ if (require.main === module) {
       installDir: path.resolve(process.env.INSTALL_DIR),
     });
     if (process.env.GITHUB_OUTPUT) {
-      fs.appendFileSync(
-        process.env.GITHUB_OUTPUT,
-        `cli-version=${version}\ncli-path=${cliPath}\n`,
-      );
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `cli-version=${version}\ncli-path=${cliPath}\n`);
     }
     if (process.env.GITHUB_PATH) {
       fs.appendFileSync(process.env.GITHUB_PATH, `${path.dirname(cliPath)}\n`);
     }
   } catch (error) {
-    process.stdout.write(
-      `::error title=install-claude-code::${error.message}\n`,
-    );
+    process.stdout.write(`::error title=install-claude-code::${error.message}\n`);
     process.exitCode = 1;
   }
 }

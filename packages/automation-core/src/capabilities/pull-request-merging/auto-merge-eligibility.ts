@@ -29,10 +29,7 @@ function isPassingCheckState(state: CheckRunIR["state"]): boolean {
   return state === "SUCCESS" || state === "SKIPPED" || state === "NEUTRAL";
 }
 
-function checkGatePreconditions(
-  input: AutoMergeEligibilityInput,
-  reasons: string[],
-): void {
+function checkGatePreconditions(input: AutoMergeEligibilityInput, reasons: string[]): void {
   const { snapshot } = input;
   if (snapshot.state !== "OPEN") {
     reasons.push(`Pull request state is ${snapshot.state}`);

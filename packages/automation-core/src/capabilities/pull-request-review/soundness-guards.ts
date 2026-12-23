@@ -4,10 +4,7 @@
  * error findings or failing, missing, or unproven criteria.
  */
 
-import {
-  SoundnessViolationError,
-  type StageReport,
-} from "#shared/kernel/index.ts";
+import { SoundnessViolationError, type StageReport } from "#shared/kernel/index.ts";
 
 import type { SpecArtifactData } from "./verdict-types.ts";
 
@@ -55,10 +52,7 @@ function assertSoundPassCriterion(item: {
       `spec-verify verdict 'pass' cannot carry criterion status '${String(item.status)}'`,
     );
   }
-  if (
-    typeof item.proof_command !== "string" ||
-    item.proof_command.trim() === ""
-  ) {
+  if (typeof item.proof_command !== "string" || item.proof_command.trim() === "") {
     throw new SoundnessViolationError(
       "spec-pass-missing-proof-command",
       "spec-verify 'pass' criterion requires non-empty proof_command",
@@ -94,9 +88,7 @@ export function assertSoundSpecVerifyArtifact(
     );
   }
   if (artifact.verdict !== "pass") return artifact;
-  const criteria = Array.isArray(artifact.criteria_checked)
-    ? artifact.criteria_checked
-    : [];
+  const criteria = Array.isArray(artifact.criteria_checked) ? artifact.criteria_checked : [];
   if (criteria.length === 0) {
     throw new SoundnessViolationError(
       "spec-pass-empty-criteria",

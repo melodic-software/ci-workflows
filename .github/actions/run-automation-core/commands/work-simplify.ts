@@ -14,6 +14,7 @@ import {
   resolvePrTemplateMarkdown,
   triageBotThreads,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   readOptionalPayload,
@@ -66,11 +67,7 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
   const first = allocation.allocations[0];
   const occupiedCount = allocation.finalOccupiedSlotIds.size;
   const saturated = occupiedCount >= maxOpenWorkPullRequests;
-  const workAdmissionState = first
-    ? "admitted"
-    : saturated
-      ? "saturated"
-      : "idle";
+  const workAdmissionState = first ? "admitted" : saturated ? "saturated" : "idle";
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -119,13 +116,8 @@ function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-function readLocalPrTemplate(
-  workspaceDir: string,
-  explicitPath = "",
-): string | null {
-  const candidates = explicitPath
-    ? [explicitPath]
-    : [...PR_TEMPLATE_CANDIDATE_PATHS];
+function readLocalPrTemplate(workspaceDir: string, explicitPath = ""): string | null {
+  const candidates = explicitPath ? [explicitPath] : [...PR_TEMPLATE_CANDIDATE_PATHS];
   for (const rel of candidates) {
     const fullPath = safeResolveWithin(workspaceDir, rel);
     if (!existsSync(fullPath)) continue;
@@ -137,14 +129,12 @@ function readLocalPrTemplate(
 
 function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const explicitPath =
-    typeof payload.templatePath === "string" ? payload.templatePath.trim() : "";
+  const explicitPath = typeof payload.templatePath === "string" ? payload.templatePath.trim() : "";
   const repoTemplate =
     typeof payload.repoTemplate === "string"
       ? payload.repoTemplate
       : readLocalPrTemplate(ctx.workspaceDir, explicitPath);
-  const orgTemplate =
-    typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
+  const orgTemplate = typeof payload.orgTemplate === "string" ? payload.orgTemplate : null;
   let source = "default";
   let rawTemplate = "";
   if (repoTemplate?.trim()) {
@@ -178,10 +168,7 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
 function mergeVerificationNote(raw: string, note: string): string {
   const verificationHeading = /^##\s+Verification\b[^\n]*$/im;
   if (verificationHeading.test(raw)) {
-    return raw.replace(
-      verificationHeading,
-      (heading) => `${heading}\n\n- ${note}`,
-    );
+    return raw.replace(verificationHeading, (heading) => `${heading}\n\n- ${note}`);
   }
   return `${raw}\n\n## Verification\n- ${note}`;
 }
@@ -193,9 +180,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
     raw = resolvePrTemplateMarkdown(undefined, {
       summaryLines: [payload.summary.trim()],
       fixLines: toNonEmptyStrings(payload.fixLines),
-      verificationLines: [
-        String(payload.verificationNote ?? "Verified in CI prior to merge"),
-      ],
+      verificationLines: [String(payload.verificationNote ?? "Verified in CI prior to merge")],
       ...(payload.issueNumber !== undefined && payload.issueNumber !== null
         ? { closingRefs: [`#${String(payload.issueNumber).replace(/^#/, "")}`] }
         : {}),

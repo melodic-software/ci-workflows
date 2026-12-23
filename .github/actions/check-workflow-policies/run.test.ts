@@ -16,10 +16,7 @@ const RUNNER = path.join(import.meta.dirname, "run.ts");
 const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
 const WORKFLOW = ".github/workflows/pr-require-checks.yml";
 
-const workflowText = (
-  runner: string,
-  group: string,
-): string => `name: PR Require Checks
+const workflowText = (runner: string, group: string): string => `name: PR Require Checks
 on: pull_request
 permissions:
   contents: read
@@ -78,9 +75,7 @@ function checkPolicies({ workflow, standardsRoot, env = {} }: RunOptions) {
         ...env,
       },
     });
-    const written = fs.existsSync(summary)
-      ? fs.readFileSync(summary, "utf8")
-      : "";
+    const written = fs.existsSync(summary) ? fs.readFileSync(summary, "utf8") : "";
     return { status, log: stdout, summary: written };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -97,10 +92,7 @@ function withStubStandards(
       const component = path.join(root, "components", policy);
       fs.mkdirSync(component, { recursive: true });
       const manifest = { name: policy, version: "1.0.0" };
-      fs.writeFileSync(
-        path.join(component, "package.json"),
-        JSON.stringify(manifest),
-      );
+      fs.writeFileSync(path.join(component, "package.json"), JSON.stringify(manifest));
       fs.writeFileSync(
         path.join(component, "package-lock.json"),
         JSON.stringify({
@@ -150,10 +142,7 @@ test("a finding fails only in enforcing mode, and both modes name its policy, fi
         run.log,
       );
       assert.match(run.log, /^concurrency-policy: passed$/mu);
-      assert.match(
-        run.log,
-        /::runner-policy did not pass\. Fix: .* Not a fix: /u,
-      );
+      assert.match(run.log, /::runner-policy did not pass\. Fix: .* Not a fix: /u);
       assert.ok(
         run.summary.includes(`- ${WORKFLOW}#check-example: some-rule: do this`),
         run.summary,
@@ -164,8 +153,7 @@ test("a finding fails only in enforcing mode, and both modes name its policy, fi
 
 test("a policy that cannot run fails enforcing mode and warns in advisory mode", () => {
   const stubs = {
-    "runner-policy":
-      'process.stderr.write("config is unreadable"); process.exitCode = 2;',
+    "runner-policy": 'process.stderr.write("config is unreadable"); process.exitCode = 2;',
     "concurrency-policy": PASSES,
   };
   withStubStandards(stubs, (standardsRoot) => {
@@ -222,9 +210,7 @@ test("a line break in a workflow's job id cannot start a workflow command", () =
     assert.equal(commands.length, 2, log);
     assert.ok(commands.every((line) => line.startsWith("::error ")));
     assert.ok(
-      summary.includes(
-        `- ${WORKFLOW}#a ::stop-commands::token: some-rule: do ::error::this`,
-      ),
+      summary.includes(`- ${WORKFLOW}#a ::stop-commands::token: some-rule: do ::error::this`),
       summary,
     );
   });
@@ -246,10 +232,7 @@ test("the first failed install ends the run, so an outage does not add up", () =
       env: { MODE: "advisory", PATH: `${bin}:${process.env.PATH ?? ""}` },
     });
     assert.equal(status, 0, log);
-    assert.match(
-      log,
-      /^concurrency-policy: could not run: .*registry is down$/mu,
-    );
+    assert.match(log, /^concurrency-policy: could not run: .*registry is down$/mu);
     assert.equal(fs.readFileSync(path.join(bin, "npm.calls"), "utf8"), "run\n");
   });
 });
@@ -274,22 +257,14 @@ test("an enforced policy fails advisory mode, and the others still only warn", (
       });
       assert.equal(run.status, expected, run.log);
       assert.ok(
-        run.log.includes(
-          `::${level} file=${WORKFLOW},title=${failing} some-rule::do this`,
-        ),
+        run.log.includes(`::${level} file=${WORKFLOW},title=${failing} some-rule::do this`),
         run.log,
       );
       assert.match(
         run.log,
-        new RegExp(
-          `^::${level} title=Workflow policies::${failing} did not pass\\.`,
-          "mu",
-        ),
+        new RegExp(`^::${level} title=Workflow policies::${failing} did not pass\\.`, "mu"),
       );
-      assert.match(
-        run.summary,
-        /^### Workflow policies \(advisory; enforcing: runner-policy\)$/mu,
-      );
+      assert.match(run.summary, /^### Workflow policies \(advisory; enforcing: runner-policy\)$/mu);
     });
   }
 });

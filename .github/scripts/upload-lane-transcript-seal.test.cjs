@@ -12,15 +12,9 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTION = parseWorkflow(
-  fs.readFileSync(
-    path.join(__dirname, "../actions/upload-lane-transcript/action.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(__dirname, "../actions/upload-lane-transcript/action.yml"), "utf8"),
 );
-const SEAL_SCRIPT = path.join(
-  __dirname,
-  "../actions/upload-lane-transcript/seal-transcript.cjs",
-);
+const SEAL_SCRIPT = path.join(__dirname, "../actions/upload-lane-transcript/seal-transcript.cjs");
 const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
 const MARKER = "plaintext-marker-7f3c";
 const TRANSCRIPT = JSON.stringify([
@@ -31,11 +25,7 @@ const JOB = "code-review-key-2";
 function generate() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync("x25519");
   const raw = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
-  const keyId = crypto
-    .createHash("sha256")
-    .update(raw)
-    .digest("hex")
-    .slice(0, 16);
+  const keyId = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
   return {
     keyId,
     raw,
@@ -44,13 +34,7 @@ function generate() {
   };
 }
 
-function open(
-  recipient,
-  record,
-  runId = "42",
-  jobId = JOB,
-  payload = "transcript.json.gz",
-) {
+function open(recipient, record, runId = "42", jobId = JOB, payload = "transcript.json.gz") {
   const header = record.subarray(0, 53);
   const epk = header.subarray(9, 41);
   const bound = Buffer.from(`lane-output/v1\0${payload}\0${runId}\0${jobId}`);
@@ -71,19 +55,12 @@ function open(
       32,
     ),
   );
-  const decipher = crypto.createDecipheriv(
-    "aes-256-gcm",
-    key,
-    header.subarray(41),
-  );
+  const decipher = crypto.createDecipheriv("aes-256-gcm", key, header.subarray(41));
   decipher.setAAD(Buffer.concat([header, bound]));
   decipher.setAuthTag(record.subarray(record.length - 16));
   return zlib
     .gunzipSync(
-      Buffer.concat([
-        decipher.update(record.subarray(53, record.length - 16)),
-        decipher.final(),
-      ]),
+      Buffer.concat([decipher.update(record.subarray(53, record.length - 16)), decipher.final()]),
     )
     .toString("utf8");
 }
@@ -129,10 +106,7 @@ test("a transcript seals to the public key and opens, gunzipped, to the same byt
   const result = run(dir, { key: recipient.line, file });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   const sealedFile = sealedPath(result);
-  assert.equal(
-    sealedFile,
-    path.join(dir, "lane-transcript", JOB, "transcript.json.gz.sealed"),
-  );
+  assert.equal(sealedFile, path.join(dir, "lane-transcript", JOB, "transcript.json.gz.sealed"));
   const sealed = fs.readFileSync(sealedFile);
   assert.equal(sealed[0], 1, "the record's version");
   assert.equal(sealed.subarray(1, 9).toString("hex"), recipient.keyId);
@@ -144,9 +118,7 @@ test("a transcript seals to the public key and opens, gunzipped, to the same byt
 test("the record opens only for its own key, run and job", () => {
   const { dir, file } = workspace();
   const recipient = generate();
-  const sealed = fs.readFileSync(
-    sealedPath(run(dir, { key: recipient.line, file })),
-  );
+  const sealed = fs.readFileSync(sealedPath(run(dir, { key: recipient.line, file })));
   assert.throws(() => open(recipient, sealed, "43"));
   assert.throws(() => open(recipient, sealed, "42", "code-review-key-3"));
   assert.throws(() => open(generate(), sealed));
@@ -209,10 +181,7 @@ test("the step conditions skip the scan on an empty key and seal only after a cl
   assert.match(scan.run, /\/\.\.\/scan-upload\/scan\.cjs"$/u);
   assert.equal(scan.env.SCAN_PATHS, `\${{ steps.stage.outputs.file }}`);
   assert.equal(scan.if, "inputs.public-key != ''");
-  assert.equal(
-    seal.if,
-    "inputs.public-key == '' || steps.scan.outputs.clean == 'true'",
-  );
+  assert.equal(seal.if, "inputs.public-key == '' || steps.scan.outputs.clean == 'true'");
   assert.equal(seal.env.EXECUTION_FILE, scan.env.SCAN_PATHS);
   assert.equal(ACTION.inputs["transcript-format"].default, "json");
 });
@@ -250,18 +219,15 @@ test("a stream-json transcript is staged as the JSON array of its messages, whic
   assert.equal(staged.status, 0, staged.stdout + staged.stderr);
   assert.notEqual(staged.file, file);
   assert.equal(fs.statSync(staged.file).mode & 0o777, 0o600);
-  assert.deepEqual(JSON.parse(fs.readFileSync(staged.file, "utf8")), [
+  assert.deepEqual(JSON.parse(fs.readFileSync(staged.file, "utf8")), [init, reply, result]);
+  const recipient = generate();
+  const sealed = run(dir, { key: recipient.line, file: staged.file });
+  assert.equal(sealed.status, 0, sealed.stdout + sealed.stderr);
+  assert.deepEqual(JSON.parse(open(recipient, fs.readFileSync(sealedPath(sealed)))), [
     init,
     reply,
     result,
   ]);
-  const recipient = generate();
-  const sealed = run(dir, { key: recipient.line, file: staged.file });
-  assert.equal(sealed.status, 0, sealed.stdout + sealed.stderr);
-  assert.deepEqual(
-    JSON.parse(open(recipient, fs.readFileSync(sealedPath(sealed)))),
-    [init, reply, result],
-  );
   assert.doesNotMatch(staged.stdout + staged.stderr, new RegExp(MARKER, "u"));
 });
 
@@ -333,19 +299,11 @@ test("telemetry seals beside the transcript and opens only under its own name, r
   const sealed = fs.readFileSync(sealedFile);
   assert.equal(sealed.includes(Buffer.from(OTEL_MARKER)), false);
   assert.equal(open(recipient, sealed, "42", JOB, "otel.jsonl.gz"), OTEL);
-  assert.throws(
-    () => open(recipient, sealed),
-    "not under the transcript's name",
-  );
+  assert.throws(() => open(recipient, sealed), "not under the transcript's name");
   assert.throws(() => open(recipient, sealed, "43", JOB, "otel.jsonl.gz"));
-  assert.throws(() =>
-    open(recipient, sealed, "42", "code-review-key-3", "otel.jsonl.gz"),
-  );
+  assert.throws(() => open(recipient, sealed, "42", "code-review-key-3", "otel.jsonl.gz"));
   assert.deepEqual(fs.readFileSync(transcript), before);
-  assert.doesNotMatch(
-    result.stdout + result.stderr,
-    new RegExp(OTEL_MARKER, "u"),
-  );
+  assert.doesNotMatch(result.stdout + result.stderr, new RegExp(OTEL_MARKER, "u"));
 });
 
 test("a missing, empty or linked telemetry file seals nothing and passes", () => {
@@ -359,9 +317,7 @@ test("a missing, empty or linked telemetry file seals nothing and passes", () =>
     assert.equal(result.status, 0, file);
     assert.equal(result.output, "", file);
   }
-  assert.deepEqual(fs.readdirSync(path.dirname(transcript)), [
-    "transcript.json.gz.sealed",
-  ]);
+  assert.deepEqual(fs.readdirSync(path.dirname(transcript)), ["transcript.json.gz.sealed"]);
 });
 
 test("a telemetry seal that cannot finish warns, passes and leaves the transcript alone", () => {
@@ -378,10 +334,7 @@ test("a telemetry seal that cannot finish warns, passes and leaves the transcrip
     assert.doesNotMatch(result.stdout, new RegExp(OTEL_MARKER, "u"));
   }
   assert.deepEqual(fs.readFileSync(transcript), before);
-  assert.equal(
-    fs.existsSync(path.join(path.dirname(transcript), OTEL_ENTRY)),
-    false,
-  );
+  assert.equal(fs.existsSync(path.join(path.dirname(transcript), OTEL_ENTRY)), false);
 });
 
 test("an unexpected failure names only the error type in each mode", () => {
@@ -410,9 +363,7 @@ test("an unexpected failure names only the error type in each mode", () => {
 });
 
 test("telemetry that would push the artifact past the puller's size limit is left out", () => {
-  const {
-    sealTelemetry,
-  } = require("../actions/upload-lane-transcript/seal-transcript.cjs");
+  const { sealTelemetry } = require("../actions/upload-lane-transcript/seal-transcript.cjs");
   const { dir, recipient, transcript, otel } = sealedLeg();
   const output = path.join(dir, "github-output");
   fs.writeFileSync(output, "");
@@ -437,10 +388,7 @@ test("telemetry steps run only after the transcript sealed, and neither can fail
   const steps = Object.fromEntries(ACTION.runs.steps.map((s) => [s.id, s]));
   const scan = steps["scan-otel"];
   const seal = steps["seal-otel"];
-  assert.equal(
-    scan.if,
-    "inputs.otel-file != '' && steps.seal.outputs.file != ''",
-  );
+  assert.equal(scan.if, "inputs.otel-file != '' && steps.seal.outputs.file != ''");
   assert.equal(scan.env.SCAN_PATHS, `\${{ inputs.otel-file }}`);
   assert.match(scan.run, /\/\.\.\/scan-upload\/scan\.cjs"$/u);
   assert.equal(seal.if, "steps.scan-otel.outputs.clean == 'true'");
@@ -486,9 +434,7 @@ async function scanHit(extraEnv, gate) {
 }
 
 const telemetryScanEnv = () => {
-  const { SCAN_PATHS: _paths, ...env } = ACTION.runs.steps.find(
-    (s) => s.id === "scan-otel",
-  ).env;
+  const { SCAN_PATHS: _paths, ...env } = ACTION.runs.steps.find((s) => s.id === "scan-otel").env;
   return env;
 };
 
@@ -513,10 +459,7 @@ test("a telemetry scan that cannot finish says the transcript still uploads", as
   assert.equal(outputs, "");
   assert.match(
     printed,
-    new RegExp(
-      `^::error::scan-upload: no finished scan \\(\\w+\\); ${LEFT_OUT}\\n$`,
-      "u",
-    ),
+    new RegExp(`^::error::scan-upload: no finished scan \\(\\w+\\); ${LEFT_OUT}\\n$`, "u"),
   );
   assert.equal(printed.includes("nothing is uploaded"), false);
 });
@@ -538,10 +481,7 @@ test("every other scan keeps the default message", async () => {
   const transcriptScan = ACTION.runs.steps.find((s) => s.id === "scan");
   assert.equal("SCAN_WITHHOLDS" in transcriptScan.env, false);
   const scanUpload = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/scan-upload/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../actions/scan-upload/action.yml"), "utf8"),
   );
   assert.equal("SCAN_WITHHOLDS" in scanUpload.runs.steps[0].env, false);
 });

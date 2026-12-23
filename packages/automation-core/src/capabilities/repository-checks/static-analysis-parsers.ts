@@ -37,10 +37,7 @@ export interface StaticAnalysisFinding {
  */
 export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
   const normalized = String(rawPath || "").replaceAll("\\", "/");
-  const normalizedRoot = trimTrailingChar(
-    String(rootDir || "").replaceAll("\\", "/"),
-    "/",
-  );
+  const normalizedRoot = trimTrailingChar(String(rootDir || "").replaceAll("\\", "/"), "/");
   if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) {
     return normalized.slice(normalizedRoot.length + 1);
   }
@@ -71,17 +68,13 @@ function collectOsvPackageFindings(
   findings: StaticAnalysisFinding[],
 ): void {
   if (!pkg || typeof pkg !== "object") return;
-  const pkgName = String(
-    (pkg as { package?: { name?: string } }).package?.name || "unknown",
-  );
+  const pkgName = String((pkg as { package?: { name?: string } }).package?.name || "unknown");
   const vulns = (pkg as { vulnerabilities?: unknown }).vulnerabilities;
   if (!Array.isArray(vulns)) return;
   for (const vuln of vulns) {
     if (!vuln || typeof vuln !== "object") continue;
     const id = String((vuln as { id?: string }).id || "OSV-UNKNOWN");
-    const summary = String(
-      (vuln as { summary?: string }).summary || "vulnerability detected",
-    );
+    const summary = String((vuln as { summary?: string }).summary || "vulnerability detected");
     findings.push(
       Object.freeze({
         tool: "osv-scanner" as const,
@@ -108,9 +101,7 @@ export function parseOsvJsonFindings(
   for (const result of results) {
     if (!result || typeof result !== "object") continue;
     const sourcePath = normalizeFindingPath(
-      String(
-        (result as { source?: { path?: string } }).source?.path || "unknown",
-      ),
+      String((result as { source?: { path?: string } }).source?.path || "unknown"),
       rootDir,
     );
     const packages = (result as { packages?: unknown }).packages;
@@ -177,8 +168,7 @@ export function parseRuffJsonFindings(
       message?: string;
       location?: { row?: number };
     };
-    const line =
-      typeof row.location?.row === "number" ? row.location.row : undefined;
+    const line = typeof row.location?.row === "number" ? row.location.row : undefined;
     findings.push(
       Object.freeze({
         tool: "ruff" as const,
@@ -197,16 +187,10 @@ interface KnipSymbol {
   readonly line?: number;
 }
 
-function toKnipItemFinding(
-  file: string,
-  category: string,
-  item: unknown,
-): StaticAnalysisFinding {
+function toKnipItemFinding(file: string, category: string, item: unknown): StaticAnalysisFinding {
   const symbols = (Array.isArray(item) ? item : [item]).map(
     (symbol): KnipSymbol =>
-      symbol && typeof symbol === "object"
-        ? (symbol as KnipSymbol)
-        : { name: String(symbol) },
+      symbol && typeof symbol === "object" ? (symbol as KnipSymbol) : { name: String(symbol) },
   );
   const names = symbols.map((symbol) => symbol.name || category).join(", ");
   const line = symbols[0]?.line;
@@ -318,9 +302,7 @@ export function collectLineFindings(params: {
       Object.freeze({
         tool,
         file: normalizeFindingPath(parsed.file, rootDir),
-        ...(Number.isInteger(parsed.line) && parsed.line > 0
-          ? { line: parsed.line }
-          : {}),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0 ? { line: parsed.line } : {}),
         code: parsed.code || tool,
         message: parsed.message,
       }),

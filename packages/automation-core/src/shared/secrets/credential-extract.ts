@@ -32,11 +32,7 @@ const NON_SECRET_METADATA_KEYS: ReadonlySet<string> = new Set([
 
 const AUTH_PREFIX_PATTERN = /^(?:Bearer|Basic|Token)\s+(.+)$/iu;
 
-function addTokenVariants(
-  target: Set<string>,
-  raw: string,
-  minimumLength: number,
-): void {
+function addTokenVariants(target: Set<string>, raw: string, minimumLength: number): void {
   const trimmed = raw.trim();
   if (trimmed.length < minimumLength) {
     return;
@@ -85,9 +81,7 @@ function walkSecretValue(
  * (including nested `extraEnv`, `headers`, `metadata`, arrays, and Bearer-stripped token variants).
  * Only `metadata` has descriptor keys to skip; `extraEnv` and `headers` keys are caller-chosen names.
  */
-export function collectSecretValues(
-  credential: AgentCredential | unknown,
-): readonly string[] {
+export function collectSecretValues(credential: AgentCredential | unknown): readonly string[] {
   if (typeof credential !== "object" || credential === null) {
     return Object.freeze([]);
   }
@@ -101,22 +95,12 @@ export function collectSecretValues(
   }
   walkSecretValue(record.extraEnv, seen, collected, 1);
   walkSecretValue(record.headers, seen, collected, 1);
-  walkSecretValue(
-    record.metadata,
-    seen,
-    collected,
-    4,
-    NON_SECRET_METADATA_KEYS,
-  );
+  walkSecretValue(record.metadata, seen, collected, 4, NON_SECRET_METADATA_KEYS);
 
-  return Object.freeze(
-    [...collected].sort((left, right) => right.length - left.length),
-  );
+  return Object.freeze([...collected].sort((left, right) => right.length - left.length));
 }
 
-function toStringRecord(
-  input: unknown,
-): Readonly<Record<string, string>> | undefined {
+function toStringRecord(input: unknown): Readonly<Record<string, string>> | undefined {
   if (!isPlainObject(input)) {
     return undefined;
   }
@@ -129,10 +113,7 @@ function toStringRecord(
   return Object.keys(output).length > 0 ? Object.freeze(output) : undefined;
 }
 
-function extractRecordString(
-  record: Record<string, unknown>,
-  keys: readonly string[],
-): string {
+function extractRecordString(record: Record<string, unknown>, keys: readonly string[]): string {
   for (const key of keys) {
     const val = record[key];
     if (typeof val === "string" && val.trim() !== "") {
@@ -204,22 +185,15 @@ export function parseStructuredAgentCredential(
   const extraEnv = toStringRecord(obj.extraEnv);
   const headers = toStringRecord(obj.headers);
   const hasAuxiliary = extraEnv !== undefined || headers !== undefined;
-  if (
-    tokenValue === "" &&
-    !hasAuxiliary &&
-    defaults.authMode !== "self-hosted-none"
-  ) {
+  if (tokenValue === "" && !hasAuxiliary && defaults.authMode !== "self-hosted-none") {
     throw new SecurityGuardError(
       "SECRET_MISSING",
       `structured credential "${defaults.secretName}" contained no secret value`,
     );
   }
   const envVar = extractRecordString(obj, ["envVar"]) || defaults.envVar;
-  const secretName =
-    extractRecordString(obj, ["secretName"]) || defaults.secretName;
-  const metadata = isPlainObject(obj.metadata)
-    ? Object.freeze({ ...obj.metadata })
-    : undefined;
+  const secretName = extractRecordString(obj, ["secretName"]) || defaults.secretName;
+  const metadata = isPlainObject(obj.metadata) ? Object.freeze({ ...obj.metadata }) : undefined;
 
   return Object.freeze({
     provider: defaults.provider,
@@ -227,8 +201,8 @@ export function parseStructuredAgentCredential(
     envVar,
     secretName,
     value: tokenValue,
-    ...(extraEnv !== undefined ? { extraEnv } : {}),
-    ...(headers !== undefined ? { headers } : {}),
-    ...(metadata !== undefined ? { metadata } : {}),
+    ...(extraEnv === undefined ? {} : { extraEnv }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(metadata === undefined ? {} : { metadata }),
   });
 }

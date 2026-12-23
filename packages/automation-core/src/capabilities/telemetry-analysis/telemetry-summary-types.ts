@@ -4,6 +4,7 @@
  */
 
 import type { RemediationKind } from "#shared/kernel/index.ts";
+
 import type {
   KpiRunSample,
   SemanticClassifierCalibrationOptions,
@@ -93,9 +94,7 @@ export interface TelemetrySummaryV1 {
   readonly totals: TelemetrySummaryTotals;
   readonly dora: TelemetrySummaryDora;
   readonly rework: TelemetrySummaryRework;
-  readonly semanticClassifierCalibration?:
-    | SemanticClassifierCalibrationSummary
-    | undefined;
+  readonly semanticClassifierCalibration?: SemanticClassifierCalibrationSummary | undefined;
   readonly stages: readonly TelemetryStageKpi[];
   readonly remediations: readonly TelemetryRemediationRecommendation[];
 }
@@ -108,7 +107,5 @@ export interface BuildTelemetrySummaryInput {
   readonly windowEndIso: string;
   readonly lookbackDays: number;
   readonly traceparent?: string | undefined;
-  readonly calibrationOptions?:
-    | SemanticClassifierCalibrationOptions
-    | undefined;
+  readonly calibrationOptions?: SemanticClassifierCalibrationOptions | undefined;
 }

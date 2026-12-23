@@ -29,6 +29,7 @@ import {
   type StopReason,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+
 import { deriveTraceContext, toNonNegativeInt } from "./otel-telemetry.ts";
 
 const MAX_HARNESS_PROBLEMS = 10;
@@ -104,10 +105,7 @@ export function resolveCostAttribution(params: {
       source: params.explicitSource,
     });
   }
-  if (
-    params.authMode === "oauth-secret" ||
-    params.authMode === "local-session"
-  ) {
+  if (params.authMode === "oauth-secret" || params.authMode === "local-session") {
     return Object.freeze({
       amountUsd: params.costUsd ?? null,
       source: "subscription-included",
@@ -133,9 +131,7 @@ function normalizeUsage(usage: AgentUsage): AgentUsage {
     cacheWriteTokens: toNonNegativeInt(usage.cacheWriteTokens),
     reasoningTokens: toNonNegativeInt(usage.reasoningTokens),
     contextWindowTokens:
-      usage.contextWindowTokens === null
-        ? null
-        : toNonNegativeInt(usage.contextWindowTokens),
+      usage.contextWindowTokens === null ? null : toNonNegativeInt(usage.contextWindowTokens),
   });
 }
 
@@ -143,11 +139,7 @@ function resolveStopReason(input: BuildRunResultInput): StopReason {
   if (input.outcome.stopReason !== undefined) {
     return input.outcome.stopReason;
   }
-  if (
-    input.status === "pass" ||
-    input.status === "skip" ||
-    input.status === "hold"
-  ) {
+  if (input.status === "pass" || input.status === "skip" || input.status === "hold") {
     return "completed";
   }
   if (input.status === "cancelled") {
@@ -170,9 +162,7 @@ function assertJudgedStageProvenance(input: BuildRunResultInput): void {
 }
 
 /** Builds a schema-valid `AgentExecutionResult` (`run-result.v1.json`) record. */
-export function buildRunResult(
-  input: BuildRunResultInput,
-): AgentExecutionResult {
+export function buildRunResult(input: BuildRunResultInput): AgentExecutionResult {
   assertJudgedStageProvenance(input);
   const trace = deriveTraceContext({
     traceparent: input.traceparent,
@@ -185,78 +175,60 @@ export function buildRunResult(
     authMode: input.authMode,
     explicitSource: input.explicitCostSource,
   });
-  const harnessProblems = sanitizeHarnessProblems(
-    input.outcome.harnessProblems,
-  );
+  const harnessProblems = sanitizeHarnessProblems(input.outcome.harnessProblems);
   const artifacts = input.artifacts ?? {
-    ...(input.outcome.structuredOutputPath !== undefined
-      ? { structuredOutputPath: input.outcome.structuredOutputPath }
-      : {}),
+    ...(input.outcome.structuredOutputPath === undefined
+      ? {}
+      : { structuredOutputPath: input.outcome.structuredOutputPath }),
     transcriptPath: input.outcome.transcriptPath,
-    ...(input.outcome.sealedTranscriptPath !== undefined
-      ? { sealedTranscriptPath: input.outcome.sealedTranscriptPath }
-      : {}),
-    ...(input.outcome.otelFile !== undefined
-      ? { otelPath: input.outcome.otelFile }
-      : {}),
-    ...(input.outcome.sealedOtelPath !== undefined
-      ? { sealedOtelPath: input.outcome.sealedOtelPath }
-      : {}),
-    ...(input.outcome.patchPath !== undefined
-      ? { patchPath: input.outcome.patchPath }
-      : {}),
+    ...(input.outcome.sealedTranscriptPath === undefined
+      ? {}
+      : { sealedTranscriptPath: input.outcome.sealedTranscriptPath }),
+    ...(input.outcome.otelFile === undefined ? {} : { otelPath: input.outcome.otelFile }),
+    ...(input.outcome.sealedOtelPath === undefined
+      ? {}
+      : { sealedOtelPath: input.outcome.sealedOtelPath }),
+    ...(input.outcome.patchPath === undefined ? {} : { patchPath: input.outcome.patchPath }),
   };
 
   return Object.freeze({
     schemaVersion: 1 as const,
     runId: input.runId,
-    ...(input.runAttempt !== undefined ? { runAttempt: input.runAttempt } : {}),
+    ...(input.runAttempt === undefined ? {} : { runAttempt: input.runAttempt }),
     traceId: trace.traceId,
     spanId: trace.spanId,
     traceparent: trace.traceparent,
-    ...(input.capability !== undefined ? { capability: input.capability } : {}),
+    ...(input.capability === undefined ? {} : { capability: input.capability }),
     stage: input.stage,
-    ...(input.partition !== undefined ? { partition: input.partition } : {}),
+    ...(input.partition === undefined ? {} : { partition: input.partition }),
     status: input.status,
-    ...(input.failureClass !== undefined
-      ? { failureClass: input.failureClass }
-      : {}),
+    ...(input.failureClass === undefined ? {} : { failureClass: input.failureClass }),
     harness: input.harness,
     provider: input.provider,
     model: input.model,
-    ...(input.outcome.modelsUsed !== undefined
-      ? { modelsUsed: input.outcome.modelsUsed }
-      : {}),
+    ...(input.outcome.modelsUsed === undefined ? {} : { modelsUsed: input.outcome.modelsUsed }),
     routing: input.routing,
     stopReason: resolveStopReason(input),
     usage: normalizeUsage(input.outcome.usage),
     cost,
     durationMs: toNonNegativeInt(input.outcome.durationMs ?? 0),
     turnsUsed: toNonNegativeInt(input.outcome.turnsUsed),
-    ...(input.maxTurns !== undefined ? { maxTurns: input.maxTurns } : {}),
-    ...(input.outcome.resetsAt !== undefined
-      ? { resetsAt: input.outcome.resetsAt }
-      : {}),
-    ...(input.outcome.handoffReason !== undefined
-      ? { handoff: true, handoffReason: input.outcome.handoffReason }
-      : {}),
-    ...(harnessProblems !== undefined ? { harnessProblems } : {}),
-    ...(input.outcome.discloseLimits !== undefined
-      ? { discloseLimits: input.outcome.discloseLimits }
-      : {}),
-    ...(input.remediationKind !== undefined
-      ? { remediationKind: input.remediationKind }
-      : {}),
-    ...(input.judgeProvenance !== undefined
-      ? { judgeProvenance: input.judgeProvenance }
-      : {}),
-    ...(input.workItemRef !== undefined
-      ? { workItemRef: input.workItemRef }
-      : {}),
-    ...(input.changeRef !== undefined ? { changeRef: input.changeRef } : {}),
-    ...(input.delivery !== undefined ? { delivery: input.delivery } : {}),
-    ...(input.recovery !== undefined ? { recovery: input.recovery } : {}),
-    ...(input.rework !== undefined ? { rework: input.rework } : {}),
+    ...(input.maxTurns === undefined ? {} : { maxTurns: input.maxTurns }),
+    ...(input.outcome.resetsAt === undefined ? {} : { resetsAt: input.outcome.resetsAt }),
+    ...(input.outcome.handoffReason === undefined
+      ? {}
+      : { handoff: true, handoffReason: input.outcome.handoffReason }),
+    ...(harnessProblems === undefined ? {} : { harnessProblems }),
+    ...(input.outcome.discloseLimits === undefined
+      ? {}
+      : { discloseLimits: input.outcome.discloseLimits }),
+    ...(input.remediationKind === undefined ? {} : { remediationKind: input.remediationKind }),
+    ...(input.judgeProvenance === undefined ? {} : { judgeProvenance: input.judgeProvenance }),
+    ...(input.workItemRef === undefined ? {} : { workItemRef: input.workItemRef }),
+    ...(input.changeRef === undefined ? {} : { changeRef: input.changeRef }),
+    ...(input.delivery === undefined ? {} : { delivery: input.delivery }),
+    ...(input.recovery === undefined ? {} : { recovery: input.recovery }),
+    ...(input.rework === undefined ? {} : { rework: input.rework }),
     artifacts: Object.freeze(artifacts),
     recordedAt: input.recordedAt ?? new Date().toISOString(),
   });

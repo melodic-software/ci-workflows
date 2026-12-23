@@ -26,9 +26,7 @@ function breaks({ before, after, job = {}, document = {}, rules = [] }) {
     ...document,
   };
   const tree = (files) =>
-    new Map(
-      Object.entries(files.on || !files[FLOW] ? { [FLOW]: files } : files),
-    );
+    new Map(Object.entries(files.on || !files[FLOW] ? { [FLOW]: files } : files));
   return newBreaks({
     before: tree(before),
     after: after === null ? new Map() : tree(after),
@@ -40,13 +38,11 @@ function breaks({ before, after, job = {}, document = {}, rules = [] }) {
   }).map((message) => message.replace(/; this would break .*/u, ""));
 }
 
-const expectBreak = (change, message) =>
-  assert.deepEqual(breaks(change), [`${FLOW}: ${message}`]);
+const expectBreak = (change, message) => assert.deepEqual(breaks(change), [`${FLOW}: ${message}`]);
 
 test("a permission the calling job does not grant is a break, also through a nested call", () => {
   const permissions = { issues: "read" };
-  const message =
-    "it asks for permission 'issues: read', which the calling job does not grant";
+  const message = "it asks for permission 'issues: read', which the calling job does not grant";
   const before = reusable();
   const after = reusable({ job: { permissions } });
   expectBreak({ before, after }, message);
@@ -83,10 +79,7 @@ test("inputs and secrets a caller passes, or a workflow requires, must match", (
     "it does not accept input 'a'",
   );
   assert.deepEqual(breaks({ before, after: reusable() }), []);
-  expectBreak(
-    { before, after: inputs({ a: required }) },
-    "it requires input 'a'",
-  );
+  expectBreak({ before, after: inputs({ a: required }) }, "it requires input 'a'");
   expectBreak(
     { before: reusable(), after: secrets({ k: { required: true } }) },
     "it requires secret 'k'",
@@ -132,10 +125,7 @@ test("an output that a caller reads must exist", () => {
   ]) {
     expectBreak({ ...change, ...reads(value) }, "it has no output 'sha'");
   }
-  assert.deepEqual(
-    breaks({ ...change, ...reads("needs.recall.outputs.sha") }),
-    [],
-  );
+  assert.deepEqual(breaks({ ...change, ...reads("needs.recall.outputs.sha") }), []);
 });
 
 test("a called file must stay, and must stay callable", () => {
@@ -168,29 +158,19 @@ test("a required check name and a required workflow must stay", () => {
 test("a caller that was already broken does not stop an unrelated change", () => {
   const broken = reusable({ job: { permissions: { issues: "read" } } });
   const after = reusable({ ...broken, name: "Other" });
-  assert.deepEqual(
-    breaks({ before: broken, after: { ...after, jobs: broken.jobs } }),
-    [],
-  );
+  assert.deepEqual(breaks({ before: broken, after: { ...after, jobs: broken.jobs } }), []);
 });
 
 test("steps of a job, a parallel block and a composite action are callers too", () => {
   const action = ".github/actions/greet/action.yml";
   const use = `uses: ${repository}/.github/actions/greet@main\n`;
   const read = `run: echo \${{ steps.g.outputs.text }}`;
-  const workflow = (steps) =>
-    parseWorkflow(`on: push\njobs:\n  j:\n    steps:\n${steps}`);
+  const workflow = (steps) => parseWorkflow(`on: push\njobs:\n  j:\n    steps:\n${steps}`);
   const callers = {
     plain: workflow(`      - id: g\n        ${use}      - ${read}\n`),
-    parallel: workflow(
-      `      - parallel:\n          - id: g\n            ${use}      - ${read}\n`,
-    ),
-    composite: parseWorkflow(
-      `runs:\n  steps:\n    - id: g\n      ${use}    - ${read}\n`,
-    ),
-    pinned: workflow(
-      `      - id: g\n        ${use.replace("@main", "@0123abc")}      - ${read}\n`,
-    ),
+    parallel: workflow(`      - parallel:\n          - id: g\n            ${use}      - ${read}\n`),
+    composite: parseWorkflow(`runs:\n  steps:\n    - id: g\n      ${use}    - ${read}\n`),
+    pinned: workflow(`      - id: g\n        ${use.replace("@main", "@0123abc")}      - ${read}\n`),
   };
   const inputs = { style: { required: true, default: "plain" } };
   const [message, ...rest] = newBreaks({

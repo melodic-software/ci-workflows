@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+
 import { Ajv } from "ajv";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
@@ -30,11 +31,7 @@ test("a spec-verify pass needs every criterion to pass with proof", () => {
   for (const [name, document, expected] of [
     ["pass", artifact("pass", [CRITERION]), true],
     ["fail", artifact("fail", [failed]), true],
-    [
-      "fail with blank evidence",
-      artifact("fail", [{ ...failed, evidence: " " }]),
-      false,
-    ],
+    ["fail with blank evidence", artifact("fail", [{ ...failed, evidence: " " }]), false],
     [
       "fail with a blank proof command",
       artifact("fail", [{ ...failed, proof_command: " " }]),
@@ -42,21 +39,13 @@ test("a spec-verify pass needs every criterion to pass with proof", () => {
     ],
     ["skip with no criteria", artifact("skip", []), true],
     ["pass with no criteria", artifact("pass", []), false],
-    [
-      "pass with a failed criterion",
-      artifact("pass", [{ ...CRITERION, status: "fail" }]),
-      false,
-    ],
+    ["pass with a failed criterion", artifact("pass", [{ ...CRITERION, status: "fail" }]), false],
     [
       "pass where only the second criterion failed",
       artifact("pass", [CRITERION, { ...CRITERION, status: "fail" }]),
       false,
     ],
-    [
-      "pass with blank evidence",
-      artifact("pass", [{ ...CRITERION, evidence: "   " }]),
-      false,
-    ],
+    ["pass with blank evidence", artifact("pass", [{ ...CRITERION, evidence: "   " }]), false],
     [
       "pass with a blank proof command",
       artifact("pass", [{ ...CRITERION, proof_command: " " }]),

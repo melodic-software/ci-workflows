@@ -7,12 +7,7 @@ const MAX_ISSUE_PAGES = 3;
 /**
  * Fetch open and recent architecture proposal issues for deterministic deduplication.
  */
-export async function fetchOpenArchitectureIssues({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function fetchOpenArchitectureIssues({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const issues = [];
   for (const state of ["open", "closed"]) {
@@ -54,11 +49,7 @@ export async function fetchOpenArchitectureIssues({
 
   const outFile =
     env.EXISTING_ISSUES_FILE ||
-    path.join(
-      process.cwd(),
-      ".automation-context",
-      "existing-arch-issues.json",
-    );
+    path.join(process.cwd(), ".automation-context", "existing-arch-issues.json");
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   fs.writeFileSync(outFile, `${JSON.stringify(issues, null, 2)}\n`);
   core.setOutput("existing-issues-file", outFile);
@@ -68,12 +59,7 @@ export async function fetchOpenArchitectureIssues({
 /**
  * Publish deduplicated Tier 2 architecture proposal issues and optional sticky summary.
  */
-export async function publishArchitectureProposals({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function publishArchitectureProposals({ github, context, core, env = process.env }) {
   const { owner, repo } = context.repo;
   const rawProposals = env.PROPOSALS_JSON
     ? JSON.parse(env.PROPOSALS_JSON)
@@ -84,11 +70,7 @@ export async function publishArchitectureProposals({
   const created = [];
 
   for (const item of proposals) {
-    if (
-      !item ||
-      typeof item.issueTitle !== "string" ||
-      typeof item.issueBody !== "string"
-    ) {
+    if (!item || typeof item.issueTitle !== "string" || typeof item.issueBody !== "string") {
       continue;
     }
     const labels = Array.isArray(item.labels)
@@ -114,15 +96,8 @@ export async function publishArchitectureProposals({
     (env.SUMMARY_FILE && fs.existsSync(env.SUMMARY_FILE)
       ? fs.readFileSync(env.SUMMARY_FILE, "utf8")
       : "");
-  const summaryIssueNumber = Number.parseInt(
-    env.SUMMARY_ISSUE_NUMBER || "",
-    10,
-  );
-  if (
-    summaryMarkdown &&
-    Number.isInteger(summaryIssueNumber) &&
-    summaryIssueNumber > 0
-  ) {
+  const summaryIssueNumber = Number.parseInt(env.SUMMARY_ISSUE_NUMBER || "", 10);
+  if (summaryMarkdown && Number.isInteger(summaryIssueNumber) && summaryIssueNumber > 0) {
     await github.rest.issues.createComment({
       owner,
       repo,

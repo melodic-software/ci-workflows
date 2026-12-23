@@ -12,10 +12,7 @@ import {
 
 test("exports canonical automation.json and legacy source-control defaults", () => {
   assert.equal(DEFAULT_AUTOMATION_FILE, "automation.json");
-  assert.equal(
-    DEFAULT_SOURCE_CONTROL_FILE,
-    "docs/conventions/source-control.yaml",
-  );
+  assert.equal(DEFAULT_SOURCE_CONTROL_FILE, "docs/conventions/source-control.yaml");
   assert.equal(DEFAULT_STANDARDS_REPOSITORY, "melodic-software/standards");
 });
 
@@ -131,10 +128,8 @@ test("evaluateStandardsOptIn falls back to legacy YAML when automation.json omit
     },
   );
 
-  assert.deepEqual(
-    parseStandardsRepository(
-      "standards_repository: melodic-software/standards\n",
-    ),
-    { present: true, value: "melodic-software/standards" },
-  );
+  assert.deepEqual(parseStandardsRepository("standards_repository: melodic-software/standards\n"), {
+    present: true,
+    value: "melodic-software/standards",
+  });
 });

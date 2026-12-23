@@ -3,7 +3,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+
 import { isReviewVerdictCheck } from "#automation-core";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -18,16 +20,12 @@ const { collectUnblockContext } = load(
 );
 const VERDICT_JOB = "Review Pull Request / Publish Pipeline Verdict";
 const REVIEW_LEGS = ["Review Code", "Review Security", "Verify Spec"].map(
-  (job) =>
-    `Review Pull Request / ${job} / Run Fallback (01, partition-01, context) / Run Agent`,
+  (job) => `Review Pull Request / ${job} / Run Fallback (01, partition-01, context) / Run Agent`,
 );
 const BOT = { login: "github-actions[bot]", type: "Bot" };
 
 async function verdictComment(outcome: string, sha = HEAD, user = BOT) {
-  const outputFile = path.join(
-    makeTemporaryDirectory("unblock-hold-comment-"),
-    "comment.md",
-  );
+  const outputFile = path.join(makeTemporaryDirectory("unblock-hold-comment-"), "comment.md");
   await executeCommandAsync({
     command: "render-verdict-comment",
     workspaceDir: ROOT,
@@ -148,14 +146,8 @@ async function unblock({
     label: staged["needs-human-label"],
     escalationLabel: staged["escalation-label"],
     status: staged["unblock-status"],
-    work: [
-      agentContext.comments,
-      agentContext.reviewFindings,
-      agentContext.unresolvedThreads,
-    ],
-    checks: agentContext.failingChecks.map(
-      (check: { name: string }) => check.name,
-    ),
+    work: [agentContext.comments, agentContext.reviewFindings, agentContext.unresolvedThreads],
+    checks: agentContext.failingChecks.map((check: { name: string }) => check.name),
   };
 }
 
@@ -237,10 +229,7 @@ test("another failing check still starts a round, for that check only", async ()
   assert.equal(result.round, "1");
   assert.deepEqual(result.checks, ["Test Contracts"]);
   assert.match(result.prompt, /Test Contracts/u);
-  assert.doesNotMatch(
-    result.prompt,
-    /Publish Pipeline Verdict|CI Status|rename it/u,
-  );
+  assert.doesNotMatch(result.prompt, /Publish Pipeline Verdict|CI Status|rename it/u);
   assert.deepEqual(result.work, [[], [], []]);
 });
 
@@ -260,12 +249,7 @@ test("without a hold the agent still gets the open review work", async () => {
 for (const [name, setup, status, escalationLabel] of [
   ["a disabled lane", { enabled: false }, "skipped", ""],
   ["a fork", { fork: true }, "skipped-fork", ""],
-  [
-    "an attempted head",
-    { comments: [roundComment(HEAD, 1)] },
-    "already-attempted-head",
-    "",
-  ],
+  ["an attempted head", { comments: [roundComment(HEAD, 1)] }, "already-attempted-head", ""],
   [
     "a used-up round limit",
     { comments: [roundComment(OTHER, 3)] },
@@ -296,10 +280,7 @@ test("the lane reads the verdict comment that the review updates", async () => {
     { ...(await verdictComment("fail", OTHER)), id: 1 },
     { ...(await verdictComment("pass", OTHER)), id: 2 },
   ];
-  const commentFile = path.join(
-    makeTemporaryDirectory("unblock-hold-publish-"),
-    "comment.md",
-  );
+  const commentFile = path.join(makeTemporaryDirectory("unblock-hold-publish-"), "comment.md");
   writeFileSync(commentFile, (await verdictComment("hold")).body, "utf8");
   const { publishPrVerdict } = await import(
     String(path.join(ROOT, ".github/scripts/automation-pr-review-ops.mjs"))
@@ -350,11 +331,7 @@ test("only our workflow's newest verdict on this head counts as a hold", async (
     ["hold on another head", [await verdictComment("hold", OTHER)], true],
     ["newer verdict", [hold, await verdictComment("fail")], true],
     ["newer hold", [await verdictComment("fail"), hold], false],
-    [
-      "lanes bot",
-      [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }],
-      false,
-    ],
+    ["lanes bot", [{ ...hold, user: { ...BOT, login: "melodic-automation-lanes[bot]" } }], false],
     [
       "person named like the lanes bot",
       [
@@ -366,11 +343,7 @@ test("only our workflow's newest verdict on this head counts as a hold", async (
       true,
     ],
     ["person", [{ ...hold, user: { login: "someone", type: "User" } }], true],
-    [
-      "account named like the bot",
-      [{ ...hold, user: { ...BOT, type: "User" } }],
-      true,
-    ],
+    ["account named like the bot", [{ ...hold, user: { ...BOT, type: "User" } }], true],
     ["another bot", [{ ...hold, user: { ...BOT, login: "other[bot]" } }], true],
   ];
   for (const [name, comments, starts] of cases) {
@@ -397,14 +370,9 @@ test("a check whose name only resembles the verdict's still starts a round", asy
 });
 
 test("the review's jobs have the names that the lane looks for", () => {
-  const { parseWorkflow } = load(
-    path.join(ROOT, ".github/scripts/workflow-yaml.cjs"),
-  );
+  const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
   const { jobs } = parseWorkflow(
-    readFileSync(
-      path.join(ROOT, ".github/workflows/review-pull-request.yml"),
-      "utf8",
-    ),
+    readFileSync(path.join(ROOT, ".github/workflows/review-pull-request.yml"), "utf8"),
   );
   const names: Record<string, boolean> = {};
   for (const job of Object.values<{ name: string; uses?: string }>(jobs)) {
@@ -454,8 +422,5 @@ test("isReviewVerdictCheck matches verdict checks linearly without backtracking"
   assert.equal(isReviewVerdictCheck(repeated), true);
   assert.equal(isReviewVerdictCheck(`${repeated}\n`), false);
   const elapsedMs = performance.now() - startedAt;
-  assert.ok(
-    elapsedMs < 200,
-    `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`,
-  );
+  assert.ok(elapsedMs < 200, `expected linear match under 200ms, got ${elapsedMs.toFixed(1)}ms`);
 });

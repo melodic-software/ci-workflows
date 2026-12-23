@@ -11,9 +11,7 @@ export interface SimplifyCadenceInput {
 
 export interface SimplifyCadenceDecision {
   readonly due: boolean;
-  readonly triggerMatched:
-    | ResolvedAutomationConfig["simplification"]["trigger"]
-    | "cadence";
+  readonly triggerMatched: ResolvedAutomationConfig["simplification"]["trigger"] | "cadence";
   readonly remainingBeforeTrigger: number;
   readonly reason: string;
 }
@@ -34,9 +32,7 @@ export interface SimplifyPlanResult {
  * Evaluate whether periodic code simplification is due according to the
  * configured `commit-count`, `merge-count`, `interval-hours`, or `pre-review` trigger.
  */
-export function evaluateSimplifyCadence(
-  input: SimplifyCadenceInput,
-): SimplifyCadenceDecision {
+export function evaluateSimplifyCadence(input: SimplifyCadenceInput): SimplifyCadenceDecision {
   if (input.policy.trigger === "pre-review") {
     const due = Boolean(input.preReviewRequested);
     return {
@@ -68,8 +64,7 @@ export function evaluateSimplifyCadence(
         due: true,
         triggerMatched: "cadence",
         remainingBeforeTrigger: 0,
-        reason:
-          "Initial interval-based simplification run (no prior run recorded)",
+        reason: "Initial interval-based simplification run (no prior run recorded)",
       };
     }
     const remaining = Math.max(0, safeThreshold - input.hoursSinceLastRun);
@@ -104,8 +99,7 @@ export function selectSimplifyTargets(
 ): SimplifyPlanResult {
   const limit = Math.max(1, Math.trunc(maxFiles));
   const sorted = [...candidates].sort(
-    (a, b) =>
-      b.complexityScore - a.complexityScore || b.lineDelta - a.lineDelta,
+    (a, b) => b.complexityScore - a.complexityScore || b.lineDelta - a.lineDelta,
   );
   const selected = sorted.slice(0, limit);
   const skipped = sorted.slice(limit);

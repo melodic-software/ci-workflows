@@ -15,8 +15,7 @@ const {
 } = require("./gate.cjs");
 const { runQueue } = require("./queue.cjs");
 
-const NAMES_STANDARDS_YAML =
-  "standards_repository: melodic-software/standards\n";
+const NAMES_STANDARDS_YAML = "standards_repository: melodic-software/standards\n";
 const NAMES_STANDARDS_JSON = JSON.stringify({
   schemaVersion: 1,
   conventions: { standardsRepository: "melodic-software/standards" },
@@ -126,10 +125,7 @@ test("readBasePolicy reads automation.json first, overrides legacy YAML when set
     readStandards: () => ({ text: "{}" }),
   });
   assert.deepEqual(okFallback, { text: "{}" });
-  assert.deepEqual(fallback.reads, [
-    AUTOMATION_CONFIG_PATH,
-    SOURCE_CONTROL_PATH,
-  ]);
+  assert.deepEqual(fallback.reads, [AUTOMATION_CONFIG_PATH, SOURCE_CONTROL_PATH]);
 
   const brokenRead = makeGithub(
     {},
@@ -146,17 +142,12 @@ test("readBasePolicy reads automation.json first, overrides legacy YAML when set
     env: {},
     readStandards: () => ({ text: "{}" }),
   });
-  assert.match(
-    failRead.failure,
-    /automation\.json could not be read at the base: Bad Gateway/u,
-  );
+  assert.match(failRead.failure, /automation\.json could not be read at the base: Bad Gateway/u);
 });
 
 test("queue.cjs reads automation.json conventions.standardsRepository first and falls back to source-control.yaml", async () => {
   const runCase = async (files, { automationDir = false } = {}) => {
-    const workspace = fs.mkdtempSync(
-      path.join(os.tmpdir(), "queue-dual-read-"),
-    );
+    const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-dual-read-"));
     try {
       if (automationDir) {
         fs.mkdirSync(path.join(workspace, AUTOMATION_CONFIG_PATH), {
@@ -230,8 +221,5 @@ test("queue.cjs reads automation.json conventions.standardsRepository first and 
 
   const unreadable = await runCase({}, { automationDir: true });
   assert.equal(unreadable.standardsCalls, 0);
-  assert.match(
-    unreadable.notices[0],
-    /automation\.json could not be read: EISDIR/u,
-  );
+  assert.match(unreadable.notices[0], /automation\.json could not be read: EISDIR/u);
 });

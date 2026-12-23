@@ -36,9 +36,7 @@ export function installStandardsComponent({
   );
   if (status === 0) return {};
   const cause =
-    status === TIMED_OUT
-      ? `no result within ${limit} s ${stderr}`
-      : stderr || String(error);
+    status === TIMED_OUT ? `no result within ${limit} s ${stderr}` : stderr || String(error);
   return {
     problem: `npm ci failed in standards components/${component}: ${cause.trim()}`,
   };

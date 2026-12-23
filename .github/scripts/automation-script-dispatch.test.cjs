@@ -15,9 +15,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const GITHUB_DIR = path.join(__dirname, "..");
 const ACTION_DIR = path.join(GITHUB_DIR, "actions/run-automation-script");
 const DISPATCH = pathToFileURL(path.join(ACTION_DIR, "dispatch.mjs")).href;
-const PINNED = fs
-  .readFileSync(path.join(GITHUB_DIR, "../.node-version"), "utf8")
-  .trim();
+const PINNED = fs.readFileSync(path.join(GITHUB_DIR, "../.node-version"), "utf8").trim();
 
 const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
 
@@ -40,17 +38,12 @@ function runShellSteps(steps, env) {
   writeFakeNode(path.join(cache, "node", PINNED, "x64/bin"), PINNED);
   fs.writeFileSync(path.join(cache, "node", PINNED, "x64.complete"), "");
   return steps.map(({ run }) => {
-    const addedByEarlierSteps = fs
-      .readFileSync(added, "utf8")
-      .split("\n")
-      .filter(Boolean);
+    const addedByEarlierSteps = fs.readFileSync(added, "utf8").split("\n").filter(Boolean);
     const { status, stdout, stderr } = spawnSync("bash", ["-e", "-c", run], {
       cwd: path.join(GITHUB_DIR, ".."),
       encoding: "utf8",
       env: {
-        PATH: [...addedByEarlierSteps.reverse(), old, "/usr/bin", "/bin"].join(
-          ":",
-        ),
+        PATH: [...addedByEarlierSteps.reverse(), old, "/usr/bin", "/bin"].join(":"),
         HOME: root,
         GITHUB_PATH: added,
         RUNNER_TEMP: root,
@@ -115,8 +108,7 @@ test("a payload script runs on the pinned Node when an older one comes first on 
 
 test("the action finds the pinned Node for exactly the shell scripts that run node", () => {
   const [ensure] = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
-  const finds = (script, runner = "bash") =>
-    evaluate(ensure.if, { inputs: { runner, script } });
+  const finds = (script, runner = "bash") => evaluate(ensure.if, { inputs: { runner, script } });
   const scripts = fs
     .readFileSync(path.join(ACTION_DIR, "dispatch-bash.sh"), "utf8")
     .match(/[\w-]+\.sh\b/gu);
@@ -130,13 +122,11 @@ test("the action finds the pinned Node for exactly the shell scripts that run no
 });
 
 test("the embedded-script check runs on the pinned Node when an older one comes first on PATH", () => {
-  const { steps } = readYaml(
-    path.join(GITHUB_DIR, "workflows/_pr-test-contracts.yml"),
-  ).jobs["test-contracts"];
+  const { steps } = readYaml(path.join(GITHUB_DIR, "workflows/_pr-test-contracts.yml")).jobs[
+    "test-contracts"
+  ];
   const outputs = runShellSteps(
-    steps.filter((step) =>
-      /ensure-node\.sh|verify-actionlint-shellcheck\.ts/u.test(step.run),
-    ),
+    steps.filter((step) => /ensure-node\.sh|verify-actionlint-shellcheck\.ts/u.test(step.run)),
     {},
   );
   assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
@@ -144,9 +134,7 @@ test("the embedded-script check runs on the pinned Node when an older one comes 
 
 const findsPinnedNode = (run) => /setup-pinned-node\/[\w-]+\.sh/u.test(run);
 const isOneCommand = (run) =>
-  /^bash "?[^\s"]*setup-pinned-node\/[\w-]+\.sh"?(?: "[^"]*")?$/u.test(
-    run.trim(),
-  );
+  /^bash "?[^\s"]*setup-pinned-node\/[\w-]+\.sh"?(?: "[^"]*")?$/u.test(run.trim());
 
 test("a step that finds the pinned Node and does anything else is told apart", () => {
   const find = "bash .github/actions/setup-pinned-node/ensure-node.sh";

@@ -1,12 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -28,16 +21,8 @@ const TRUSTED_ONLY = {
   trustedPromptsOnly: true,
 };
 
-const assertBinary = (
-  binary: string,
-  workspaceDir: string,
-  workingDir: string,
-) =>
-  assertTrustedRunBinary(
-    { ...TRUSTED_ONLY, workspaceDir },
-    { binary },
-    workingDir,
-  );
+const assertBinary = (binary: string, workspaceDir: string, workingDir: string) =>
+  assertTrustedRunBinary({ ...TRUSTED_ONLY, workspaceDir }, { binary }, workingDir);
 
 const RESULT_LINE = `${JSON.stringify({
   type: "result",
@@ -47,9 +32,7 @@ const RESULT_LINE = `${JSON.stringify({
 })}\n`;
 
 async function withLayout(run: (layout: Layout) => Promise<void>) {
-  const root = realpathSync(
-    mkdtempSync(path.join(os.tmpdir(), "invoke-plugin-location-")),
-  );
+  const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "invoke-plugin-location-")));
   const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat01-plugin-location-token";
   try {
@@ -171,11 +154,7 @@ test("a trusted-only run passes a plugin folder outside the checkout by its reso
       ["../trusted/plugins/review", layout.trustedPlugin, "../trusted/alias"],
       TRUSTED_ONLY,
     );
-    assert.deepEqual(flags, [
-      layout.trustedPlugin,
-      layout.trustedPlugin,
-      layout.trustedPlugin,
-    ]);
+    assert.deepEqual(flags, [layout.trustedPlugin, layout.trustedPlugin, layout.trustedPlugin]);
   });
 });
 
@@ -253,19 +232,13 @@ test("liesInside treats only the directory and paths under it as inside", () => 
     ["/", "/a/b", true],
   ];
   for (const [directory, candidate, inside] of cases) {
-    assert.equal(
-      liesInside(directory, candidate),
-      inside,
-      `${candidate} in ${directory}`,
-    );
+    assert.equal(liesInside(directory, candidate), inside, `${candidate} in ${directory}`);
   }
 });
 
 test("the binary override and repository-path guards accept paths outside or under the checkout and refuse escapes", async () => {
   await withLayout(async (layout) => {
-    assert.doesNotThrow(() =>
-      assertBinary(process.execPath, layout.checkout, layout.checkout),
-    );
+    assert.doesNotThrow(() => assertBinary(process.execPath, layout.checkout, layout.checkout));
     assert.equal(
       safeResolveWithin(layout.checkout, "plugins/review"),
       path.join(layout.checkout, "plugins", "review"),
@@ -298,20 +271,13 @@ test("the binary override guard refuses a binary that overlaps the checkout or w
     const workingDir = path.join(root, "work");
     mkdirSync(workingDir);
     writeFileSync(path.join(workingDir, "agent"), "", "utf8");
-    const outsideBinary = path.join(
-      path.dirname(layout.trustedPlugin),
-      "agent",
-    );
+    const outsideBinary = path.join(path.dirname(layout.trustedPlugin), "agent");
     writeFileSync(outsideBinary, "", "utf8");
     symlinkSync(outsideBinary, path.join(layout.checkout, "agent-link"));
     const cases: readonly [string, string, string][] = [
       [path.join(workingDir, "agent"), layout.checkout, workingDir],
       [path.join(linkedCheckout, "agent-link"), linkedCheckout, linkedCheckout],
-      [
-        path.join(linkedCheckout, "agent-link"),
-        layout.checkout,
-        layout.checkout,
-      ],
+      [path.join(linkedCheckout, "agent-link"), layout.checkout, layout.checkout],
       [root, layout.checkout, layout.checkout],
     ];
     for (const [binary, workspaceDir, runDir] of cases) {
@@ -322,18 +288,11 @@ test("the binary override guard refuses a binary that overlaps the checkout or w
       );
     }
     assert.throws(
-      () =>
-        assertBinary(
-          path.join(root, "missing-agent"),
-          layout.checkout,
-          workingDir,
-        ),
+      () => assertBinary(path.join(root, "missing-agent"), layout.checkout, workingDir),
       /binary override must exist/u,
     );
     for (const binary of [process.execPath, outsideBinary]) {
-      assert.doesNotThrow(() =>
-        assertBinary(binary, layout.checkout, workingDir),
-      );
+      assert.doesNotThrow(() => assertBinary(binary, layout.checkout, workingDir));
     }
   });
 });
@@ -343,11 +302,7 @@ test("a trusted-only run refuses a plugin folder reached through a link to the c
     const alias = path.join(path.dirname(layout.checkout), "alias");
     symlinkSync(layout.checkout, alias);
     await assert.rejects(
-      invokeWithPluginDirs(
-        layout,
-        [path.join(alias, "plugins", "out-of-tree")],
-        TRUSTED_ONLY,
-      ),
+      invokeWithPluginDirs(layout, [path.join(alias, "plugins", "out-of-tree")], TRUSTED_ONLY),
       /plugin-dirs entry must not overlap the checkout/u,
     );
   });

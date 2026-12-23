@@ -9,14 +9,10 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const repoRoot = path.join(__dirname, "..", "..");
 
 function readYaml(relativePath) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(repoRoot, relativePath), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(repoRoot, relativePath), "utf8"));
 }
 
-const pinned = String(
-  readYaml(".github/actions/shfmt/action.yml").inputs.version.default,
-);
+const pinned = String(readYaml(".github/actions/shfmt/action.yml").inputs.version.default);
 const bash = readYaml("docs/conventions/ecosystems/bash.yaml");
 
 test("the bash convention's shfmt tool-pin equals the shfmt action's pinned version", () => {
@@ -25,10 +21,7 @@ test("the bash convention's shfmt tool-pin equals the shfmt action's pinned vers
 
 test("the bash convention's install hint installs exactly the pinned shfmt on every platform it names", () => {
   const hint = bash["install-hint"];
-  assert.ok(
-    hint.includes(`shfmt ${pinned} (`),
-    `the hint names shfmt ${pinned}: ${hint}`,
-  );
+  assert.ok(hint.includes(`shfmt ${pinned} (`), `the hint names shfmt ${pinned}: ${hint}`);
   assert.ok(
     hint.includes(`winget install mvdan.shfmt --version ${pinned}`),
     `winget installs shfmt ${pinned}: ${hint}`,

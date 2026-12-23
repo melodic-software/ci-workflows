@@ -90,10 +90,7 @@ async function stagePolicyContext({
   const metaFile = path.join(temporary, "pr-meta.json");
   fs.writeFileSync(metaFile, JSON.stringify({ baseRef, baseSha: target.base }));
   const rawFile = path.join(temporary, "pr-raw.tsv");
-  fs.writeFileSync(
-    rawFile,
-    changedFiles.map((file) => `:100644 100644 a b M\t${file}\n`).join(""),
-  );
+  fs.writeFileSync(rawFile, changedFiles.map((file) => `:100644 100644 a b M\t${file}\n`).join(""));
   const outputFile = path.join(temporary, "github-output");
   stageWorkflowPayload("owner-threat-model", {
     GITHUB_OUTPUT: outputFile,
@@ -130,9 +127,7 @@ test("policy context starts with the organization defaults, then the repository 
     standardsUrl: standardsRepository().url,
   });
   assert.ok(
-    context.endsWith(
-      `\n\n${ORG_HEADING}\n\n${TRUSTED}\n\n${REPO_HEADING}\n\n${REPO_POLICY}\n`,
-    ),
+    context.endsWith(`\n\n${ORG_HEADING}\n\n${TRUSTED}\n\n${REPO_HEADING}\n\n${REPO_POLICY}\n`),
     context,
   );
 });
@@ -277,10 +272,7 @@ test("automation.json conventions.standardsRepository wins over legacy source-co
     standardsUrl: UNREACHABLE,
     repository: "melodic-software/example",
   });
-  assert.ok(
-    !optedOutResult.context.includes(ORG_HEADING),
-    optedOutResult.context,
-  );
+  assert.ok(!optedOutResult.context.includes(ORG_HEADING), optedOutResult.context);
 
   const fallbackResult = await stagePolicyContext({
     target: repositoryWithPullRequest({

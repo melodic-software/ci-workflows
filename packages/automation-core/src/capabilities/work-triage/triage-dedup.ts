@@ -1,7 +1,4 @@
-import {
-  computeWorkItemBodySha256,
-  type WorkItemSnapshot,
-} from "#shared/work-tracking/index.ts";
+import { computeWorkItemBodySha256, type WorkItemSnapshot } from "#shared/work-tracking/index.ts";
 
 export interface OpenWorkPullRequestRef {
   readonly number: number;
@@ -19,11 +16,7 @@ export interface WorkTriageDeduplicationInput {
 
 export interface WorkTriageDeduplicationResult {
   readonly skipTriage: boolean;
-  readonly reason:
-    | "body-unchanged"
-    | "active-open-pr"
-    | "work-item-closed"
-    | "none";
+  readonly reason: "body-unchanged" | "active-open-pr" | "work-item-closed" | "none";
   readonly bodySha256: string;
   readonly matchingPrNumbers: readonly number[];
 }
@@ -41,8 +34,7 @@ function prMentionsWorkItem(
   }
   const refPattern = new RegExp(`(?:^|\\D)#?${workItemNumber}(?:\\D|$)`);
   return (
-    refPattern.test(pr.headRefName) ||
-    new RegExp(`#${workItemNumber}(?:\\D|$)`).test(pr.title)
+    refPattern.test(pr.headRefName) || new RegExp(`#${workItemNumber}(?:\\D|$)`).test(pr.title)
   );
 }
 
@@ -55,9 +47,7 @@ export function evaluateWorkTriageDeduplication(
 ): WorkTriageDeduplicationResult {
   const bodySha256 = computeWorkItemBodySha256(input.workItem.body);
   const matchingPrNumbers = input.openPullRequests
-    .filter((pr) =>
-      prMentionsWorkItem(pr, input.workItem.id, input.workItem.number),
-    )
+    .filter((pr) => prMentionsWorkItem(pr, input.workItem.id, input.workItem.number))
     .map((pr) => pr.number);
 
   const reason =

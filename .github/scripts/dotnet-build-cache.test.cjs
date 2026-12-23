@@ -8,10 +8,7 @@ const vm = require("node:vm");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const action = parseWorkflow(
-  fs.readFileSync(
-    path.join(__dirname, "..", "actions", "dotnet-build", "action.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(__dirname, "..", "actions", "dotnet-build", "action.yml"), "utf8"),
 );
 
 function setupDotnetInputs(callerInputs = {}) {
@@ -52,9 +49,6 @@ for (const [name, callerInputs, expected] of [
 ]) {
   test(`dotnet-build passes ${name} to setup-dotnet`, () => {
     const passed = setupDotnetInputs(callerInputs);
-    assert.deepEqual(
-      { cache: passed.cache, path: passed["cache-dependency-path"] },
-      expected,
-    );
+    assert.deepEqual({ cache: passed.cache, path: passed["cache-dependency-path"] }, expected);
   });
 }

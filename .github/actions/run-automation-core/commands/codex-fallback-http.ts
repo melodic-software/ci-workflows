@@ -26,10 +26,7 @@ function isSameOrigin(baseUrl: string, nextUrl: string): boolean {
   }
 }
 
-function githubHeaders(
-  token: string,
-  jsonBody = false,
-): Record<string, string> {
+function githubHeaders(token: string, jsonBody = false): Record<string, string> {
   return {
     Accept: "application/vnd.github+json",
     Authorization: `Bearer ${token}`,
@@ -40,14 +37,9 @@ function githubHeaders(
 
 function normalizeComment(raw: Record<string, unknown>): NormalizedComment {
   const user =
-    raw.user && typeof raw.user === "object"
-      ? (raw.user as Record<string, unknown>)
-      : {};
+    raw.user && typeof raw.user === "object" ? (raw.user as Record<string, unknown>) : {};
   return {
-    id:
-      typeof raw.id === "number" || typeof raw.id === "string"
-        ? raw.id
-        : undefined,
+    id: typeof raw.id === "number" || typeof raw.id === "string" ? raw.id : undefined,
     body: typeof raw.body === "string" ? raw.body : "",
     created_at: typeof raw.created_at === "string" ? raw.created_at : "",
     updated_at: typeof raw.updated_at === "string" ? raw.updated_at : "",
@@ -88,8 +80,7 @@ export async function fetchPullRequestList(
 > {
   const { fetchImpl, apiBaseUrl, owner, repo, token } = params;
   const items: Record<string, unknown>[] = [];
-  let url: string | null =
-    `${apiBaseUrl}/repos/${owner}/${repo}/${resource}?per_page=100`;
+  let url: string | null = `${apiBaseUrl}/repos/${owner}/${repo}/${resource}?per_page=100`;
 
   for (let page = 0; page < MAX_LIST_PAGES && url !== null; page += 1) {
     try {
@@ -113,11 +104,7 @@ export async function fetchPullRequestList(
         };
       }
       for (const raw of data) {
-        items.push(
-          raw && typeof raw === "object"
-            ? (raw as Record<string, unknown>)
-            : {},
-        );
+        items.push(raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {});
       }
       const nextUrl = parseNextLink(response.headers?.get?.("link") ?? null);
       if (nextUrl && !isSameOrigin(apiBaseUrl, nextUrl)) {
@@ -144,13 +131,8 @@ export async function fetchPrComments(params: PullRequestReadParams): Promise<
     }
   | FetchFailure
 > {
-  const list = await fetchPullRequestList(
-    params,
-    `issues/${params.prNumber}/comments`,
-  );
-  return list.ok
-    ? { ok: true, status: 200, comments: list.items.map(normalizeComment) }
-    : list;
+  const list = await fetchPullRequestList(params, `issues/${params.prNumber}/comments`);
+  return list.ok ? { ok: true, status: 200, comments: list.items.map(normalizeComment) } : list;
 }
 
 export async function postPrComment(

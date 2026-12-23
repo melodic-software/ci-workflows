@@ -7,12 +7,9 @@ const PLUGIN_COPY_PATH_RE = /^plugins\/[^/]+\/.+/u;
 const SHEBANG_RE = /^#![^\r\n]*\r?\n/u;
 const DOCTYPE_RE = /^<!doctype\b[^\r\n]*\r?\n/iu;
 const YAML_FRONTMATTER_RE = /^---\r?\n[\s\S]*?\r?\n---\r?\n/u;
-const LINE_BANNER_RE =
-  /^(?<prefix>\/\/|#)[ \t]+GENERATED from (?<src>\S+) by [^\r\n]*(?:\r?\n|$)/u;
-const CSS_BANNER_RE =
-  /^\/\*[ \t]*GENERATED from (?<src>\S+) by [\s\S]*?\*\/\r?\n/u;
-const HTML_BANNER_RE =
-  /^<!--[ \t]*GENERATED from (?<src>\S+) by [\s\S]*?-->\r?\n/u;
+const LINE_BANNER_RE = /^(?<prefix>\/\/|#)[ \t]+GENERATED from (?<src>\S+) by [^\r\n]*(?:\r?\n|$)/u;
+const CSS_BANNER_RE = /^\/\*[ \t]*GENERATED from (?<src>\S+) by [\s\S]*?\*\/\r?\n/u;
+const HTML_BANNER_RE = /^<!--[ \t]*GENERATED from (?<src>\S+) by [\s\S]*?-->\r?\n/u;
 const MAX_LINE_BANNER_LINES = 4;
 
 interface PreambleSplit {
@@ -50,9 +47,7 @@ function splitPreservedPreamble(content: string): PreambleSplit {
  * Extract the declared canonical source path from a leading `GENERATED from <src> by ...`
  * copy banner, if present.
  */
-export function extractGeneratedBannerSource(
-  copyContent: string,
-): string | null {
+export function extractGeneratedBannerSource(copyContent: string): string | null {
   if (!copyContent) return null;
   const { bannerStart } = splitPreservedPreamble(copyContent);
   const match =
@@ -81,9 +76,7 @@ export function verifyBannerOnlyCopyContent(
   const cssMatch = CSS_BANNER_RE.exec(bannerStart);
   if (cssMatch) {
     if (cssMatch.groups?.src !== expectedCanonicalPath) return false;
-    return (
-      preamble + bannerStart.slice(cssMatch[0].length) === canonicalContent
-    );
+    return preamble + bannerStart.slice(cssMatch[0].length) === canonicalContent;
   }
 
   const htmlMatch = HTML_BANNER_RE.exec(bannerStart);
@@ -92,9 +85,7 @@ export function verifyBannerOnlyCopyContent(
     const afterBanner = bannerStart.slice(htmlMatch[0].length);
     if (preamble + afterBanner === canonicalContent) return true;
     const afterBlank = skipOptionalBlankLine(afterBanner);
-    return (
-      afterBlank !== afterBanner && preamble + afterBlank === canonicalContent
-    );
+    return afterBlank !== afterBanner && preamble + afterBlank === canonicalContent;
   }
 
   const lineMatch = LINE_BANNER_RE.exec(bannerStart);
@@ -130,9 +121,7 @@ export interface VerifyBannerOnlyCopyPairParams {
  * Verify that both pre- and post-change full file contents of `copyPath` match
  * `canonicalPath` byte-for-byte once the generated copy banner is removed.
  */
-export function verifyBannerOnlyCopyPair(
-  params: VerifyBannerOnlyCopyPairParams,
-): boolean {
+export function verifyBannerOnlyCopyPair(params: VerifyBannerOnlyCopyPairParams): boolean {
   if (
     !params.canonicalPath ||
     params.canonicalPath.startsWith("plugins/") ||
@@ -142,21 +131,13 @@ export function verifyBannerOnlyCopyPair(
   }
   if (
     !params.isAdded &&
-    !verifyBannerOnlyCopyContent(
-      params.copyOldText,
-      params.canonicalOldText,
-      params.canonicalPath,
-    )
+    !verifyBannerOnlyCopyContent(params.copyOldText, params.canonicalOldText, params.canonicalPath)
   ) {
     return false;
   }
   if (
     !params.isDeleted &&
-    !verifyBannerOnlyCopyContent(
-      params.copyNewText,
-      params.canonicalNewText,
-      params.canonicalPath,
-    )
+    !verifyBannerOnlyCopyContent(params.copyNewText, params.canonicalNewText, params.canonicalPath)
   ) {
     return false;
   }

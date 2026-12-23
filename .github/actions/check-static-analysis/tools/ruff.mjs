@@ -13,11 +13,7 @@ import workflowYaml from "#scripts/workflow-yaml";
 
 import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
-import {
-  assertValidJsonPayload,
-  hasCommand,
-  runScanner,
-} from "./npm-provisioner.mjs";
+import { assertValidJsonPayload, hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const RUFF_ACTION = path.join(import.meta.dirname, "../../ruff/action.yml");
 const COMPLEXITY_RULE_CODES = Object.freeze(["C901", "PLR0913"]);
@@ -30,9 +26,7 @@ const MAX_RUFF_PYTHON_MINOR = 15;
 const MAX_EXTEND_DEPTH = 10;
 
 function pinnedRuffVersion() {
-  const action = workflowYaml.parseWorkflow(
-    fs.readFileSync(RUFF_ACTION, "utf8"),
-  );
+  const action = workflowYaml.parseWorkflow(fs.readFileSync(RUFF_ACTION, "utf8"));
   return action.inputs.version.default;
 }
 
@@ -139,13 +133,9 @@ function parseTomlKeyPath(rawKey) {
  * @returns {string | null}
  */
 function parseTomlStringValue(rawValue) {
-  const tripleBasic = /^"""((?:[^"\\]|\\.|"(?!""))*)"""\s*(?:#.*)?$/u.exec(
-    rawValue,
-  );
+  const tripleBasic = /^"""((?:[^"\\]|\\.|"(?!""))*)"""\s*(?:#.*)?$/u.exec(rawValue);
   if (tripleBasic) return unescapeTomlBasicString(tripleBasic[1]);
-  const tripleLiteral = /^'''((?:[^']|'(?!''))*)'''\s*(?:#.*)?$/u.exec(
-    rawValue,
-  );
+  const tripleLiteral = /^'''((?:[^']|'(?!''))*)'''\s*(?:#.*)?$/u.exec(rawValue);
   if (tripleLiteral) return tripleLiteral[1];
   const basic = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/u.exec(rawValue);
   if (basic) return unescapeTomlBasicString(basic[1]);
@@ -237,9 +227,7 @@ export function parseTomlStringEntries(content) {
  * @returns {string}
  */
 export function parseRequiresPythonTargetVersion(pyprojectContent) {
-  const spec =
-    parseTomlStringEntries(pyprojectContent).get("project.requires-python") ??
-    "";
+  const spec = parseTomlStringEntries(pyprojectContent).get("project.requires-python") ?? "";
   if (!spec) return "";
 
   let lowerMinor = null;
@@ -293,14 +281,13 @@ function expandExtendPath(rawPath, env) {
       const name = braced ?? bare;
       const value = env[name];
       if (op === ":-") return value ? value : fallback;
-      if (op === "-") return value !== undefined ? value : fallback;
-      return value !== undefined ? value : match;
+      if (op === "-") return value === undefined ? fallback : value;
+      return value === undefined ? match : value;
     },
   );
 }
 
-const ruffKeyPrefix = (file) =>
-  path.basename(file) === "pyproject.toml" ? "tool.ruff." : "";
+const ruffKeyPrefix = (file) => (path.basename(file) === "pyproject.toml" ? "tool.ruff." : "");
 
 /**
  * Return true if Ruff reads a Python version from `configPath` or any config it `extend`s.
@@ -357,14 +344,11 @@ function selectRuffConfig(rootDir, standardsDir) {
   const repoRuff = path.join(rootDir, "ruff.toml");
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   const hasPyprojectRuff =
-    fs.existsSync(repoPyproject) &&
-    /\[tool\.ruff\b/u.test(fs.readFileSync(repoPyproject, "utf8"));
+    fs.existsSync(repoPyproject) && /\[tool\.ruff\b/u.test(fs.readFileSync(repoPyproject, "utf8"));
   const standardsComplexity = standardsDir
     ? path.join(standardsDir, "components", "ruff", "ruff-complexity.toml")
     : "";
-  const standardsRuff = standardsDir
-    ? path.join(standardsDir, "ruff.toml")
-    : "";
+  const standardsRuff = standardsDir ? path.join(standardsDir, "ruff.toml") : "";
 
   if (fs.existsSync(repoRuff)) {
     return {
@@ -382,9 +366,7 @@ function selectRuffConfig(rootDir, standardsDir) {
     return {
       configPath: standardsRuff,
       extendSelect:
-        standardsComplexity && fs.existsSync(standardsComplexity)
-          ? [...COMPLEXITY_RULE_CODES]
-          : [],
+        standardsComplexity && fs.existsSync(standardsComplexity) ? [...COMPLEXITY_RULE_CODES] : [],
     };
   }
   if (standardsComplexity && fs.existsSync(standardsComplexity)) {
@@ -402,9 +384,7 @@ function selectRuffConfig(rootDir, standardsDir) {
  * @param {NodeJS.ProcessEnv} env
  */
 export function resolveRuffInvocation(rootDir, standardsDir, env) {
-  const cmd = hasCommand("ruff", env)
-    ? ["ruff"]
-    : ["uvx", `ruff@${pinnedRuffVersion()}`];
+  const cmd = hasCommand("ruff", env) ? ["ruff"] : ["uvx", `ruff@${pinnedRuffVersion()}`];
   const { configPath, extendSelect } = selectRuffConfig(rootDir, standardsDir);
   const targetVersion = resolveRuffTargetVersion(rootDir, configPath, env);
   return { cmd, configPath, extendSelect, targetVersion };
@@ -418,8 +398,7 @@ function resolvedSettingsArgs({ configPath, targetVersion }) {
 }
 
 function describeFormatFix(rootDir, standardsDir, inv, file) {
-  const fromStandards =
-    standardsDir !== "" && inv.configPath.startsWith(standardsDir);
+  const fromStandards = standardsDir !== "" && inv.configPath.startsWith(standardsDir);
   const configPath = fromStandards
     ? `"$STANDARDS_DIR/${path.relative(standardsDir, inv.configPath)}"`
     : inv.configPath && path.relative(rootDir, inv.configPath);
@@ -478,12 +457,7 @@ function runRuffFormat(cwd, targets, inv, env, standardsDir) {
  * @param {NodeJS.ProcessEnv} env
  */
 function runRuffCheck(cwd, targets, inv, env) {
-  const command = [
-    ...inv.cmd,
-    "check",
-    "--output-format=json",
-    ...resolvedSettingsArgs(inv),
-  ];
+  const command = [...inv.cmd, "check", "--output-format=json", ...resolvedSettingsArgs(inv)];
   if (inv.extendSelect.length > 0) {
     command.push("--extend-select", inv.extendSelect.join(","));
   }
@@ -505,8 +479,7 @@ function withoutLintDuplicates(formatFindings, lintFindings) {
   return formatFindings.filter(
     ({ file, code }) =>
       !lintFindings.some(
-        (lint) =>
-          lint.file === file && lint.code === LINT_CODE_BY_FORMAT_CODE[code],
+        (lint) => lint.file === file && lint.code === LINT_CODE_BY_FORMAT_CODE[code],
       ),
   );
 }
@@ -522,9 +495,7 @@ function readTargetMinor(cwd, file, inv, env) {
     file,
   ];
   const { stdout } = spawnSync(binary, args, { cwd, env, encoding: "utf8" });
-  const version = /^linter\.unresolved_target_version = 3\.(\d+)$/mu.exec(
-    stdout,
-  );
+  const version = /^linter\.unresolved_target_version = 3\.(\d+)$/mu.exec(stdout);
   return version ? Number(version[1]) : undefined;
 }
 
@@ -535,9 +506,7 @@ function resolveJudgedInvocation(cwd, file, judged) {
     inv.configPath !== "" &&
     changedMinor !== undefined &&
     changedMinor > readTargetMinor(cwd, file, inv, env);
-  return isRaised
-    ? { ...inv, targetVersion: `py3${String(changedMinor)}` }
-    : inv;
+  return isRaised ? { ...inv, targetVersion: `py3${String(changedMinor)}` } : inv;
 }
 
 /**
@@ -550,9 +519,7 @@ export function checkRuff(ctx) {
     tool: "ruff",
     isConfig: (file) => /(?:^|\/)(?:\.?ruff[^/]*|pyproject)\.toml$/u.test(file),
     listExtended: ({ file, text, folders }) => {
-      const extended = parseTomlStringEntries(text).get(
-        `${ruffKeyPrefix(file)}extend`,
-      );
+      const extended = parseTomlStringEntries(text).get(`${ruffKeyPrefix(file)}extend`);
       return extended === undefined
         ? []
         : folders.map((folder) => path.posix.join(folder, extended));
@@ -573,17 +540,8 @@ export function checkRuff(ctx) {
       if (targets.length === 0) return [];
       const inv = resolveJudgedInvocation(cwd, targets[0], judged);
       const lintFindings = runRuffCheck(cwd, targets, inv, env);
-      const formatFindings = runRuffFormat(
-        cwd,
-        targets,
-        inv,
-        env,
-        standardsDir,
-      );
-      return [
-        ...lintFindings,
-        ...withoutLintDuplicates(formatFindings, lintFindings),
-      ];
+      const formatFindings = runRuffFormat(cwd, targets, inv, env, standardsDir);
+      return [...lintFindings, ...withoutLintDuplicates(formatFindings, lintFindings)];
     },
   });
 }

@@ -169,10 +169,7 @@ export function resolveOccupiedState(
   readonly occupiedSlots: Set<string>;
   readonly occupiedCount: number;
 } {
-  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(
-    openPullRequests,
-    repository,
-  );
+  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests, repository);
   const claimedIds = new Set<WorkItemId>(prWorkIds);
   for (const id of claimedWorkItemIds) {
     claimedIds.add(id);
@@ -200,10 +197,6 @@ export function resolveOccupiedState(
     if (!free) break;
     occupiedSlots.add(free);
   }
-  const occupiedCount = Math.max(
-    openPullRequests.length,
-    occupiedSlots.size,
-    activeWork.length,
-  );
+  const occupiedCount = Math.max(openPullRequests.length, occupiedSlots.size, activeWork.length);
   return { prWorkIds, claimedIds, occupiedSlots, occupiedCount };
 }

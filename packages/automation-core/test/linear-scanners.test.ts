@@ -13,10 +13,7 @@ import {
 import { parseJsonFromMarkdownText } from "../src/shared/agent-execution/stream-state.ts";
 import { parseIssueBodySections } from "../src/shared/presentation/issue-body.ts";
 import { parsePrTemplateSections } from "../src/shared/presentation/pr-template.ts";
-import {
-  stripCodeFences,
-  stripHtmlComments,
-} from "../src/shared/presentation/sanitizer.ts";
+import { stripCodeFences, stripHtmlComments } from "../src/shared/presentation/sanitizer.ts";
 import { parseNextLink } from "../src/shared/runtime/pagination.ts";
 import { parseScopeKnowledgeBase } from "../src/shared/runtime/scope-filter.ts";
 
@@ -39,9 +36,7 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
   });
 
   assertLinear("diff-parser", () => {
-    splitUnifiedDiffByFile(
-      `diff --git a/x b/x\n+++ b/x${"\t".repeat(10_000)}\n`,
-    );
+    splitUnifiedDiffByFile(`diff --git a/x b/x\n+++ b/x${"\t".repeat(10_000)}\n`);
   });
 
   assertLinear("codex-comment-parser", () => {
@@ -52,12 +47,8 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
   });
 
   assertLinear("static-analysis-parsers", () => {
-    parseTyConciseFindings(
-      `a:0:0:\terror[${"\\:0:0:\terror[\\".repeat(5_000)}`,
-    );
-    parseYamllintParsableFindings(
-      `a:0:0:\t[error]\ta\t(${"(\t((".repeat(5_000)}`,
-    );
+    parseTyConciseFindings(`a:0:0:\terror[${"\\:0:0:\terror[\\".repeat(5_000)}`);
+    parseYamllintParsableFindings(`a:0:0:\t[error]\ta\t(${"(\t((".repeat(5_000)}`);
     parseTombiGithubFindings(
       `::error file=a.toml,line=1,title=tombi\t(${"title=tombi\t((".repeat(5_000)}::msg`,
     );
@@ -70,10 +61,7 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
   });
 
   assertLinear("stream-state", () => {
-    assert.equal(
-      parseJsonFromMarkdownText(`\`\`\`${"\t".repeat(20_000)}`),
-      undefined,
-    );
+    assert.equal(parseJsonFromMarkdownText(`\`\`\`${"\t".repeat(20_000)}`), undefined);
   });
 
   assertLinear("pagination", () => {

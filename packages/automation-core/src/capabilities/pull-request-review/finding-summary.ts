@@ -5,10 +5,8 @@
 
 import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import { utf8ByteLength } from "#shared/runtime/utf8.ts";
-import type {
-  ReducedFindingSummary,
-  ReviewFindingRecord,
-} from "./verdict-types.ts";
+
+import type { ReducedFindingSummary, ReviewFindingRecord } from "./verdict-types.ts";
 
 const MAX_FINDINGS = 50;
 /** `maxLength` of `message`, `suggestion` and `remediation` in the review schemas. */
@@ -30,10 +28,7 @@ const SEVERITY_RANK: Readonly<Record<string, number>> = Object.freeze({
 const UNKNOWN_SEVERITY_RANK = 4;
 
 /** Redact, then cut by code point, as JSON Schema counts `maxLength`, and mark the cut. */
-function boundFindingText(
-  value: unknown,
-  maxLength = MAX_FINDING_TEXT_LENGTH,
-): string {
+function boundFindingText(value: unknown, maxLength = MAX_FINDING_TEXT_LENGTH): string {
   const text = redactSensitiveTokens(String(value ?? ""));
   const codePoints = Array.from(text);
   if (codePoints.length <= maxLength) return text;
@@ -49,10 +44,7 @@ function summarizeFinding(
     lane,
     severity: String(finding?.severity ?? "info"),
     path: boundFindingText(finding?.path, MAX_FINDING_PATH_LENGTH),
-    line:
-      typeof finding?.line === "number" && Number.isFinite(finding.line)
-        ? finding.line
-        : 0,
+    line: typeof finding?.line === "number" && Number.isFinite(finding.line) ? finding.line : 0,
     message: boundFindingText(finding?.message),
     action: boundFindingText(finding?.remediation ?? finding?.suggestion),
   });
@@ -62,10 +54,7 @@ function severityRank(severity: string): number {
   return SEVERITY_RANK[severity] ?? UNKNOWN_SEVERITY_RANK;
 }
 
-function compareFindingSummaries(
-  a: ReducedFindingSummary,
-  b: ReducedFindingSummary,
-): number {
+function compareFindingSummaries(a: ReducedFindingSummary, b: ReducedFindingSummary): number {
   const sDiff = severityRank(a.severity) - severityRank(b.severity);
   if (sDiff !== 0) return sDiff;
   if (a.lane !== b.lane) return a.lane === "security" ? -1 : 1;

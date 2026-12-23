@@ -18,17 +18,14 @@ const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
 
 class SealError extends Error {}
 
-const keyIdOf = (raw) =>
-  crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
+const keyIdOf = (raw) => crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
 
 /** The one-line key `x25519 <key id> <base64 raw key>`; the id is the first 16 hex digits of the raw key's SHA-256. */
 function parsePublicKey(text) {
   const match = KEY_LINE.exec(String(text).trim());
   const raw = match && Buffer.from(match[2], "base64");
   if (!match || raw.length !== 32 || keyIdOf(raw) !== match[1]) {
-    throw new SealError(
-      "the public key holds no x25519 key line with a matching key id",
-    );
+    throw new SealError("the public key holds no x25519 key line with a matching key id");
   }
   return {
     keyId: match[1],
@@ -45,13 +42,9 @@ function sealRecord(recipient, name, data, runId, jobId) {
   if (!RUN_ID.test(String(runId))) {
     throw new SealError("GITHUB_RUN_ID is not a run id");
   }
-  const bound = Buffer.from(
-    `lane-output/v${VERSION}\0${name}\0${runId}\0${jobId}`,
-  );
+  const bound = Buffer.from(`lane-output/v${VERSION}\0${name}\0${runId}\0${jobId}`);
   const ephemeral = crypto.generateKeyPairSync("x25519");
-  const epk = ephemeral.publicKey
-    .export({ format: "der", type: "spki" })
-    .subarray(-32);
+  const epk = ephemeral.publicKey.export({ format: "der", type: "spki" }).subarray(-32);
   const nonce = crypto.randomBytes(12);
   const header = Buffer.concat([
     Buffer.from([VERSION]),
@@ -74,12 +67,7 @@ function sealRecord(recipient, name, data, runId, jobId) {
   );
   const cipher = crypto.createCipheriv("aes-256-gcm", key, nonce);
   cipher.setAAD(Buffer.concat([header, bound]));
-  return Buffer.concat([
-    header,
-    cipher.update(data),
-    cipher.final(),
-    cipher.getAuthTag(),
-  ]);
+  return Buffer.concat([header, cipher.update(data), cipher.final(), cipher.getAuthTag()]);
 }
 
 /** True for a regular, non-empty file; a link or a missing path is not one. */
@@ -116,18 +104,13 @@ function writeSealed(env, directory, payload, record) {
  * name and the same run and job binding. Runs after the transcript is on disk
  * and never touches it.
  */
-function sealTelemetry(
-  env = process.env,
-  maxArtifactBytes = MAX_ARTIFACT_BYTES,
-) {
+function sealTelemetry(env = process.env, maxArtifactBytes = MAX_ARTIFACT_BYTES) {
   const file = env.OTEL_FILE ?? "";
   if (!hasContent(file)) return;
   const recipient = parsePublicKey(env.PUBLIC_KEY);
   const jobId = requireJobId(env);
   const directory = path.join(env.RUNNER_TEMP, "lane-transcript", jobId);
-  const transcriptBytes = fs.statSync(
-    path.join(directory, `${PAYLOAD}.sealed`),
-  ).size;
+  const transcriptBytes = fs.statSync(path.join(directory, `${PAYLOAD}.sealed`)).size;
   const record = sealRecord(
     recipient,
     TELEMETRY_PAYLOAD,
@@ -190,10 +173,7 @@ function stageTranscript(env = process.env) {
   }
   const file = env.EXECUTION_FILE ?? "";
   if (format === "json" || !hasContent(file)) {
-    fs.appendFileSync(
-      env.GITHUB_OUTPUT,
-      `file=${format === "json" ? file : ""}\n`,
-    );
+    fs.appendFileSync(env.GITHUB_OUTPUT, `file=${format === "json" ? file : ""}\n`);
     return;
   }
   const jobId = requireJobId(env);

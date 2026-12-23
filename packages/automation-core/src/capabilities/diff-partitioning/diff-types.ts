@@ -5,12 +5,7 @@
 export type DiffRiskTier = "A" | "B" | "C";
 
 export type DiffFileCategory =
-  | "reviewable"
-  | "pure_rename"
-  | "copy_unchanged"
-  | "generated_media"
-  | "binary"
-  | "submodule";
+  "reviewable" | "pure_rename" | "copy_unchanged" | "generated_media" | "binary" | "submodule";
 
 export interface DiffFileInput {
   readonly filename: string;

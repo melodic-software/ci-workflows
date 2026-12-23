@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   attributeRedMainCulprit,
   buildFirstParentRange,
@@ -35,9 +36,7 @@ test("extractFailingCheckNames omits aggregate CI Status wrapper when specific j
   ]);
   assert.deepEqual(checks, ["Unit Tests", "Unit Tests: npm test"]);
 
-  const onlyGate = extractFailingCheckNames([
-    { id: 1, name: "CI Status", conclusion: "failure" },
-  ]);
+  const onlyGate = extractFailingCheckNames([{ id: 1, name: "CI Status", conclusion: "failure" }]);
   assert.deepEqual(onlyGate, ["CI Status"]);
 });
 
@@ -124,10 +123,7 @@ test("attributeRedMainCulprit names the only commit since the last green run and
 test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean applicability", () => {
   const config = resolveRedMainRecoveryConfig({ dailyCap: 2 });
   assert.equal(config.dailyCap, 2);
-  assert.equal(
-    config.maxCulpritAgeHours,
-    DEFAULT_RED_MAIN_RECOVERY_CONFIG.maxCulpritAgeHours,
-  );
+  assert.equal(config.maxCulpritAgeHours, DEFAULT_RED_MAIN_RECOVERY_CONFIG.maxCulpritAgeHours);
 
   const autoRevert = decideRedMainRecovery({
     culprit: {
@@ -223,14 +219,13 @@ const NO_PUSH_TOKEN =
 
 test("a culprit is fixed forward when recovery cannot push a revert", () => {
   assert.equal(
-    decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: true })
-      .decision,
+    decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: true }).decision,
     "auto-revert",
   );
-  assert.deepEqual(
-    decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: false }),
-    { decision: "fix-forward", reasons: [NO_PUSH_TOKEN] },
-  );
+  assert.deepEqual(decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: false }), {
+    decision: "fix-forward",
+    reasons: [NO_PUSH_TOKEN],
+  });
 });
 
 test("isFailedRunConclusion accepts only the conclusions of a run that failed", () => {

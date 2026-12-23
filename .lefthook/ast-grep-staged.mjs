@@ -33,9 +33,7 @@ export function resolveAstGrepConfig(rootDir) {
   const rawCommon = gitOutput(["rev-parse", "--git-common-dir"], rootDir);
   if (rawCommon) {
     const trimmed = rawCommon.trim();
-    const commonDir = path.isAbsolute(trimmed)
-      ? trimmed
-      : path.resolve(rootDir, trimmed);
+    const commonDir = path.isAbsolute(trimmed) ? trimmed : path.resolve(rootDir, trimmed);
     candidates.push(
       path.join(
         commonDir,
@@ -81,28 +79,20 @@ function parseAstGrepCommandOutput(res) {
   } catch (error) {
     const detail = (res.stderr || "").trim();
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(
-      `ast-grep emitted invalid JSON (${reason})${detail ? `: ${detail}` : ""}`,
-    );
+    throw new Error(`ast-grep emitted invalid JSON (${reason})${detail ? `: ${detail}` : ""}`);
   }
 }
 
 function runAstGrep({ rootDir, configPath, targets, bin }) {
   if (targets.length === 0) return [];
-  const res = spawnSync(
-    bin,
-    ["scan", "--config", configPath, "--json=compact", ...targets],
-    {
-      cwd: rootDir,
-      encoding: "utf8",
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
+  const res = spawnSync(bin, ["scan", "--config", configPath, "--json=compact", ...targets], {
+    cwd: rootDir,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
   if (res.error) throw res.error;
   if (res.status !== 0 && res.status !== 1) {
-    throw new Error(
-      `ast-grep exited ${String(res.status)}: ${(res.stderr || "").trim()}`,
-    );
+    throw new Error(`ast-grep exited ${String(res.status)}: ${(res.stderr || "").trim()}`);
   }
   return parseAstGrepCommandOutput(res);
 }
@@ -155,11 +145,7 @@ function hasBinary(bin) {
 
 function findAstGrepRegressions({ findings, rootDir, configPath, bin }) {
   const filesWithHits = [
-    ...new Set(
-      findings.map((item) =>
-        path.relative(rootDir, path.resolve(rootDir, item.file)),
-      ),
-    ),
+    ...new Set(findings.map((item) => path.relative(rootDir, path.resolve(rootDir, item.file)))),
   ];
   const baseCounts = countBaseFindings({
     rootDir,
@@ -179,9 +165,7 @@ function printRegressedFindings(findings, regressed, rootDir) {
   for (const item of findings) {
     const rel = path.relative(rootDir, path.resolve(rootDir, item.file));
     if (regressed.has(rel)) {
-      process.stderr.write(
-        `${rel}:${String(item.line)}: [${item.ruleId}] ${item.message}\n`,
-      );
+      process.stderr.write(`${rel}:${String(item.line)}: [${item.ruleId}] ${item.message}\n`);
     }
   }
 }
@@ -193,10 +177,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   ).trim();
   const staged = argv
     .map((file) => file.replace(/\\/gu, "/"))
-    .filter(
-      (file) =>
-        AST_GREP_RE.test(file) && fs.existsSync(path.join(rootDir, file)),
-    );
+    .filter((file) => AST_GREP_RE.test(file) && fs.existsSync(path.join(rootDir, file)));
   if (staged.length === 0) return 0;
 
   const bin = env.AST_GREP_BIN || "ast-grep";
@@ -228,9 +209,6 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   return 1;
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   process.exitCode = main();
 }

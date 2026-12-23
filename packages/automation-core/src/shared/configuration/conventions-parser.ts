@@ -45,21 +45,9 @@ const COMMENT_POLICY_KEYS = new Set([
   "keepOpening",
 ]);
 
-const COMMENT_POSTURES: readonly CommentPolicyPosture[] = [
-  "explanatory",
-  "necessary",
-  "none",
-];
-const COMMENT_LINT_MODES: readonly CommentPolicyLintMode[] = [
-  "off",
-  "report",
-  "block",
-];
-const COMMENT_DOC_SCOPES: readonly CommentPolicyDocScope[] = [
-  "all",
-  "public",
-  "none",
-];
+const COMMENT_POSTURES: readonly CommentPolicyPosture[] = ["explanatory", "necessary", "none"];
+const COMMENT_LINT_MODES: readonly CommentPolicyLintMode[] = ["off", "report", "block"];
+const COMMENT_DOC_SCOPES: readonly CommentPolicyDocScope[] = ["all", "public", "none"];
 
 function readNonEmptyString(
   obj: Readonly<Record<string, unknown>>,
@@ -127,13 +115,7 @@ function parseSourceControlConventions(
   const prefix = "conventions.sourceControl";
   const obj = readObject(raw, prefix, "sourceControl", rejections);
   if (obj === undefined) return undefined;
-  rejectUnknownKeys(
-    obj,
-    SOURCE_CONTROL_KEYS,
-    prefix,
-    rejections,
-    "sourceControl property",
-  );
+  rejectUnknownKeys(obj, SOURCE_CONTROL_KEYS, prefix, rejections, "sourceControl property");
   const parsed: {
     subjectPattern?: string;
     prTitlePattern?: string;
@@ -142,21 +124,10 @@ function parseSourceControlConventions(
     workspaceEnvironmentDown?: boolean;
   } = {};
   for (const key of ["subjectPattern", "prTitlePattern"] as const) {
-    assignDefined(
-      parsed,
-      key,
-      readNonEmptyString(obj, key, prefix, rejections),
-    );
+    assignDefined(parsed, key, readNonEmptyString(obj, key, prefix, rejections));
   }
-  for (const key of [
-    "worktreeRegenerableFolders",
-    "contentScanExempt",
-  ] as const) {
-    assignDefined(
-      parsed,
-      key,
-      readUniqueStringArray(obj, key, prefix, rejections),
-    );
+  for (const key of ["worktreeRegenerableFolders", "contentScanExempt"] as const) {
+    assignDefined(parsed, key, readUniqueStringArray(obj, key, prefix, rejections));
   }
   assignDefined(
     parsed,
@@ -174,13 +145,7 @@ function parseCommentPolicyConventions(
   const prefix = "conventions.commentPolicy";
   const obj = readObject(raw, prefix, "commentPolicy", rejections);
   if (obj === undefined) return undefined;
-  rejectUnknownKeys(
-    obj,
-    COMMENT_POLICY_KEYS,
-    prefix,
-    rejections,
-    "commentPolicy property",
-  );
+  rejectUnknownKeys(obj, COMMENT_POLICY_KEYS, prefix, rejections, "commentPolicy property");
   const parsed: {
     posture?: CommentPolicyPosture;
     lint?: CommentPolicyLintMode;
@@ -236,25 +201,13 @@ function parseCommentPolicyConventions(
     ),
   );
   for (const key of ["keepList", "adrDir"] as const) {
-    assignDefined(
-      parsed,
-      key,
-      readNonEmptyString(obj, key, prefix, rejections),
-    );
+    assignDefined(parsed, key, readNonEmptyString(obj, key, prefix, rejections));
   }
   for (const key of ["classCMaxLines", "docMaxLines"] as const) {
-    assignDefined(
-      parsed,
-      key,
-      readOptionalPositiveInt(obj, key, prefix, rejections, 1),
-    );
+    assignDefined(parsed, key, readOptionalPositiveInt(obj, key, prefix, rejections, 1));
   }
   for (const key of ["allow", "exclude", "keepOpening"] as const) {
-    assignDefined(
-      parsed,
-      key,
-      readUniqueStringArray(obj, key, prefix, rejections),
-    );
+    assignDefined(parsed, key, readUniqueStringArray(obj, key, prefix, rejections));
   }
   return Object.freeze(parsed);
 }
@@ -264,12 +217,7 @@ function parseEcosystemConventions(
   rejections: Rejection[],
 ): Readonly<Record<string, Readonly<Record<string, unknown>>>> | undefined {
   if (raw === undefined) return undefined;
-  const obj = readObject(
-    raw,
-    "conventions.ecosystems",
-    "ecosystems",
-    rejections,
-  );
+  const obj = readObject(raw, "conventions.ecosystems", "ecosystems", rejections);
   if (obj === undefined) return undefined;
   const parsed: Record<string, Readonly<Record<string, unknown>>> = {};
   for (const [ecosystem, entry] of Object.entries(obj)) {
@@ -294,13 +242,7 @@ export function parseConventionsConfig(
   if (raw === undefined) return undefined;
   const obj = readObject(raw, "conventions", "conventions", rejections);
   if (obj === undefined) return undefined;
-  rejectUnknownKeys(
-    obj,
-    CONVENTIONS_KEYS,
-    "conventions",
-    rejections,
-    "conventions property",
-  );
+  rejectUnknownKeys(obj, CONVENTIONS_KEYS, "conventions", rejections, "conventions property");
   const parsed: {
     standardsRepository?: string;
     sourceControl?: SourceControlConventionsConfig;
@@ -322,10 +264,6 @@ export function parseConventionsConfig(
     "commentPolicy",
     parseCommentPolicyConventions(obj.commentPolicy, rejections),
   );
-  assignDefined(
-    parsed,
-    "ecosystems",
-    parseEcosystemConventions(obj.ecosystems, rejections),
-  );
+  assignDefined(parsed, "ecosystems", parseEcosystemConventions(obj.ecosystems, rejections));
   return Object.freeze(parsed);
 }

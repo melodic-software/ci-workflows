@@ -3,8 +3,7 @@ import zlib from "node:zlib";
 const SIMPLIFY_CHECKPOINT_ARTIFACT_NAME = "automation-simplify-checkpoint";
 const CHECKPOINT_STATUSES = new Set(["clean", "max-turns", "failed", "opened"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
-const STRICT_ISO_UTC_PATTERN =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
+const STRICT_ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/u;
 const MAX_RECORDED_AT_LENGTH = 30;
 const MAX_FUTURE_SKEW_MS = 5 * 60_000;
 const MAX_CHECKPOINT_BYTES = 64 * 1024;
@@ -156,16 +155,13 @@ export async function readLatestTrustedArtifactJson({
         .filter((a) => isTrustedCheckpointArtifact(a, baseBranch, artifactName))
         .sort((a, b) => {
           const timeDiff =
-            (Date.parse(b.created_at || "") || 0) -
-            (Date.parse(a.created_at || "") || 0);
+            (Date.parse(b.created_at || "") || 0) - (Date.parse(a.created_at || "") || 0);
           if (timeDiff !== 0) return timeDiff;
           return Number(b.id || 0) - Number(a.id || 0);
         })[0];
       if (artifacts.length < ARTIFACTS_PER_PAGE) break;
       if (!latest && page === ARTIFACTS_MAX_PAGES) {
-        core?.info?.(
-          `No trusted ${artifactName} artifact in the first ${page} pages`,
-        );
+        core?.info?.(`No trusted ${artifactName} artifact in the first ${page} pages`);
       }
     }
     if (!latest?.id) return null;
@@ -177,9 +173,7 @@ export async function readLatestTrustedArtifactJson({
     const parsed = extractFirstJsonFromZip(dlRes?.data);
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch (err) {
-    core?.info?.(
-      `Could not read ${artifactName} artifact: ${err?.message || err}`,
-    );
+    core?.info?.(`Could not read ${artifactName} artifact: ${err?.message || err}`);
     return null;
   }
 }
@@ -223,8 +217,7 @@ export async function collectPendingBatchCommits({
   checkpoint,
   withRetry,
 }) {
-  const checkpointSha =
-    checkpoint?.status === "clean" ? checkpoint.headSha : "";
+  const checkpointSha = checkpoint?.status === "clean" ? checkpoint.headSha : "";
   let headSha = "";
   let totalPendingCount = 0;
   let lastTimestampIso = "";
@@ -249,8 +242,7 @@ export async function collectPendingBatchCommits({
       const sha = String(item?.sha || "").trim();
       const title = (item?.commit?.message || "").split("\n")[0] || "";
       if (/^chore\(simplify\):/u.test(title)) {
-        lastTimestampIso =
-          item.commit?.committer?.date || item.commit?.author?.date || "";
+        lastTimestampIso = item.commit?.committer?.date || item.commit?.author?.date || "";
         reachedBoundary = true;
         break;
       }
@@ -261,8 +253,7 @@ export async function collectPendingBatchCommits({
         reachedBoundary = true;
         break;
       }
-      const commitDate =
-        item?.commit?.committer?.date || item?.commit?.author?.date || "";
+      const commitDate = item?.commit?.committer?.date || item?.commit?.author?.date || "";
       if (commitDate) {
         oldestPendingTimestampIso = commitDate;
       }

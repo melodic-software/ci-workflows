@@ -27,10 +27,7 @@ test("the mode step delegates to select-mode.sh", () => {
   const { steps } = parseWorkflow(action).runs;
   const modeStep = steps.find((s) => s.id === "mode");
   assert.ok(modeStep, "mode step not found");
-  assert.equal(
-    modeStep.run.trim(),
-    'bash "$GITHUB_ACTION_PATH/select-mode.sh"',
-  );
+  assert.equal(modeStep.run.trim(), 'bash "$GITHUB_ACTION_PATH/select-mode.sh"');
 });
 
 const SYNC_PR = {
@@ -80,10 +77,7 @@ test("a sync-App PR from another branch gets the hand-edit check", () => {
 });
 
 test("a sync-App PR from a fork gets the hand-edit check", () => {
-  assert.equal(
-    mode({ PR_HEAD_REPO: "someone/claude-code-plugins" }),
-    "mode=hand-edit",
-  );
+  assert.equal(mode({ PR_HEAD_REPO: "someone/claude-code-plugins" }), "mode=hand-edit");
 });
 
 test("a missing head repository never counts as same-repo", () => {
@@ -126,32 +120,21 @@ test("a Dependabot PR is a candidate for its commit check, never skipped outrigh
 });
 
 test("the dependabot[bot] login under another account id is not a candidate", () => {
-  assert.equal(
-    mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" }),
-    "mode=hand-edit",
-  );
+  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR_ID: "12345" }), "mode=hand-edit");
 });
 
 test("a user login named dependabot without [bot] is not a candidate", () => {
-  assert.equal(
-    mode({ ...DEPENDABOT_PR, PR_AUTHOR: "dependabot" }),
-    "mode=hand-edit",
-  );
+  assert.equal(mode({ ...DEPENDABOT_PR, PR_AUTHOR: "dependabot" }), "mode=hand-edit");
 });
 
 test("a merge_group run hands the group to the merge-group step", () => {
   for (const pr of [{}, DEPENDABOT_PR, { PR_AUTHOR: "" }]) {
-    assert.equal(
-      mode({ ...pr, GITHUB_EVENT_NAME: "merge_group" }),
-      "mode=merge-group",
-    );
+    assert.equal(mode({ ...pr, GITHUB_EVENT_NAME: "merge_group" }), "mode=merge-group");
   }
 });
 
 test("merge-group.cjs selects the same mode as the mode step", () => {
-  const {
-    selectMode,
-  } = require("../actions/check-managed-files/merge-group.cjs");
+  const { selectMode } = require("../actions/check-managed-files/merge-group.cjs");
   const cases = [
     {},
     { PR_HEAD_REF: "chore/other" },
@@ -174,11 +157,7 @@ test("merge-group.cjs selects the same mode as the mode step", () => {
       head: { ref: env.PR_HEAD_REF, repo: { full_name: env.PR_HEAD_REPO } },
       base: { repo: { full_name: env.PR_BASE_REPO } },
     };
-    assert.equal(
-      `mode=${selectMode(pr)}`,
-      mode(env),
-      JSON.stringify(overrides),
-    );
+    assert.equal(`mode=${selectMode(pr)}`, mode(env), JSON.stringify(overrides));
   }
 });
 
@@ -188,20 +167,13 @@ test("the mode step never selects skip itself", () => {
 
 test("verification steps run only in sync mode and no step skips it", () => {
   const steps = action.split(/^ {4}- name: /mu).slice(1);
-  const gate = (name) =>
-    steps.find((s) => s.startsWith(name))?.match(/^ {6}if: (.*)$/mu)?.[1];
-  assert.equal(
-    gate("Verify sync PR commits"),
-    "steps.mode.outputs.mode == 'sync'",
-  );
+  const gate = (name) => steps.find((s) => s.startsWith(name))?.match(/^ {6}if: (.*)$/mu)?.[1];
+  assert.equal(gate("Verify sync PR commits"), "steps.mode.outputs.mode == 'sync'");
   assert.equal(
     gate("Verify sync PR content against standards"),
     "steps.mode.outputs.mode == 'sync'",
   );
-  assert.equal(
-    gate("Verify Dependabot PR commits"),
-    "steps.mode.outputs.mode == 'dependabot'",
-  );
+  assert.equal(gate("Verify Dependabot PR commits"), "steps.mode.outputs.mode == 'dependabot'");
   assert.equal(
     gate("Reject hand-edits of managed files"),
     "(steps.dependabot.outputs.mode || steps.mode.outputs.mode) == 'hand-edit'",
@@ -222,10 +194,7 @@ test("verification steps run only in sync mode and no step skips it", () => {
     gate("Verify the queued sync PR content against standards"),
     "steps.group.outputs.mode == 'sync'",
   );
-  for (const name of [
-    "Check out standards manifest source",
-    "Detect the engine flavor",
-  ]) {
+  for (const name of ["Check out standards manifest source", "Detect the engine flavor"]) {
     assert.equal(
       gate(name),
       "(steps.group.outputs.mode || steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip'",
@@ -240,9 +209,7 @@ test("the action checks out the repository under check, in full, before the merg
   assert.ok(consumer >= 0, "consumer checkout step not found");
   assert.ok(consumer < at("Map the merge group to its pull requests"));
   assert.ok(consumer < at("Check out standards manifest source"));
-  const checkouts = steps.filter((s) =>
-    String(s.uses ?? "").startsWith("actions/checkout@"),
-  );
+  const checkouts = steps.filter((s) => String(s.uses ?? "").startsWith("actions/checkout@"));
   assert.deepEqual(
     checkouts.map((s) => [s.name, s.if, s.with]),
     [
@@ -318,25 +285,15 @@ test("select-mode.sh enables API file listing only for same-repo matching PR ref
   };
   assert.equal(modeOutputs(baseEnv)["can-list-files"], "true");
   assert.equal(
-    modeOutputs({ ...baseEnv, GITHUB_EVENT_NAME: "merge_group" })[
-      "can-list-files"
-    ],
+    modeOutputs({ ...baseEnv, GITHUB_EVENT_NAME: "merge_group" })["can-list-files"],
     "false",
   );
   assert.equal(
-    modeOutputs({ ...baseEnv, INPUT_REPOSITORY: "other/repo" })[
-      "can-list-files"
-    ],
+    modeOutputs({ ...baseEnv, INPUT_REPOSITORY: "other/repo" })["can-list-files"],
     "false",
   );
-  assert.equal(
-    modeOutputs({ ...baseEnv, INPUT_BASE_REF: "ccc" })["can-list-files"],
-    "false",
-  );
-  assert.equal(
-    modeOutputs({ ...baseEnv, INPUT_HEAD_REF: "ddd" })["can-list-files"],
-    "false",
-  );
+  assert.equal(modeOutputs({ ...baseEnv, INPUT_BASE_REF: "ccc" })["can-list-files"], "false");
+  assert.equal(modeOutputs({ ...baseEnv, INPUT_HEAD_REF: "ddd" })["can-list-files"], "false");
 });
 
 test("the hand-edit check reads the API file list when there is one and the clone otherwise", () => {
@@ -347,10 +304,7 @@ test("the hand-edit check reads the API file list when there is one and the clon
   assert.equal(steps[list].id, "files");
   assert.ok(list < at("Check out the repository under check"));
   const reject = steps[at("Reject hand-edits of managed files")];
-  assert.equal(
-    reject.env.CHANGED_PATHS_FILE,
-    `\${{ steps.files.outputs.paths-file }}`,
-  );
+  assert.equal(reject.env.CHANGED_PATHS_FILE, `\${{ steps.files.outputs.paths-file }}`);
 });
 
 test("a change to a file that links to standards gets that file checked out, and any other change does not", () => {
@@ -358,8 +312,7 @@ test("a change to a file that links to standards gets that file checked out, and
   const link = steps.find((s) => s.id === "link");
   assert.equal(link.if, "steps.files.outputs.paths-file != ''");
   assert.equal(
-    steps.find((s) => s.name === "Reject hand-edits of managed files").env
-      .HEAD_TREE,
+    steps.find((s) => s.name === "Reject hand-edits of managed files").env.HEAD_TREE,
     `\${{ github.workspace }}\${{ steps.link.outputs.touched == 'true' && '/.managed-files-guard-head' || '' }}`,
   );
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-link-"));
@@ -368,11 +321,7 @@ test("a change to a file that links to standards gets that file checked out, and
     fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
     return execFileSync(
       "bash",
-      [
-        path.join(path.dirname(modeScriptPath), "standards-link.sh"),
-        "touched",
-        file,
-      ],
+      [path.join(path.dirname(modeScriptPath), "standards-link.sh"), "touched", file],
       { encoding: "utf8" },
     ).trim();
   };

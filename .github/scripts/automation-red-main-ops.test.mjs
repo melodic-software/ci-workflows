@@ -3,10 +3,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { test } from "node:test";
 
-import {
-  assessRedMainRecovery,
-  closeClearedRedMainIssues,
-} from "./automation-red-main-ops.mjs";
+import { assessRedMainRecovery, closeClearedRedMainIssues } from "./automation-red-main-ops.mjs";
 import temporaryDirectories from "./temporary-directories.cjs";
 
 const CHECK = "PR Require Checks";
@@ -178,11 +175,7 @@ test("a newer unfinished run of the failed commit does not hide the failure", as
   const failed = run("push", culprit, "failure", 8);
   const { outputs } = await assess({
     dir,
-    runs: [
-      run("schedule", culprit, null, 9),
-      failed,
-      run("push", green, "success", 1),
-    ],
+    runs: [run("schedule", culprit, null, 9), failed, run("push", green, "success", 1)],
     failed,
   });
   assert.equal(outputs["culprit-sha"], culprit);

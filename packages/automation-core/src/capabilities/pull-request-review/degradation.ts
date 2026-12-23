@@ -21,8 +21,7 @@ import type {
   StageLegOutcomeInput,
 } from "./verdict-types.ts";
 
-export const AUTOMATION_OFF_DETERMINISTIC_PROVENANCE =
-  "automation-off-deterministic";
+export const AUTOMATION_OFF_DETERMINISTIC_PROVENANCE = "automation-off-deterministic";
 export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
 
 /** How a review stage ended once Codex and the degradation rules were applied. */
@@ -62,14 +61,10 @@ export function isQuotaOnlyLegFailure(
     (leg) =>
       leg &&
       leg.result !== "skipped" &&
-      (leg.result === "failure" ||
-        Boolean(leg.handoff) ||
-        legFailureToken(leg) !== ""),
+      (leg.result === "failure" || Boolean(leg.handoff) || legFailureToken(leg) !== ""),
   );
   if (executed.length === 0) return false;
-  return executed.every((leg) =>
-    CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
-  );
+  return executed.every((leg) => CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)));
 }
 
 export function hasNonQuotaLegFailure(
@@ -78,9 +73,7 @@ export function hasNonQuotaLegFailure(
   if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
     (leg) =>
-      leg &&
-      leg.result === "failure" &&
-      !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+      leg && leg.result === "failure" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
 }
 
@@ -160,8 +153,7 @@ function resolveLaneInputs(
           providerDisabled: Boolean(degradation?.securityProviderDisabled),
           claudeDisabled: Boolean(codexFallback?.securityClaudeDisabled),
           legOutcomes: codexFallback?.securityLegOutcomes,
-          partitionFailureClasses:
-            codexFallback?.securityPartitionFailureClasses,
+          partitionFailureClasses: codexFallback?.securityPartitionFailureClasses,
         };
   const automationDisabled = Boolean(degradation?.automationDisabled);
   return {
@@ -212,9 +204,7 @@ function evaluateFallbackTier3Degradation(
   });
   if (tier3.degraded) {
     params.degradedReasons?.push(
-      [tier3.reason, describeCodexRejection(decision)]
-        .filter(Boolean)
-        .join("; "),
+      [tier3.reason, describeCodexRejection(decision)].filter(Boolean).join("; "),
     );
     return {
       verdict: "skip",
@@ -229,9 +219,7 @@ function evaluateFallbackTier3Degradation(
   return { verdict: params.laneResult.verdict, provenance: "" };
 }
 
-function applyFallbackHierarchy(
-  params: FallbackHierarchyParams,
-): ResolvedReviewStage {
+function applyFallbackHierarchy(params: FallbackHierarchyParams): ResolvedReviewStage {
   const { laneInputs } = params;
   const decision = evaluateCodexFallbackForStage({
     lane: params.lane,
@@ -281,18 +269,13 @@ export function resolveStageWithCodexFallback(params: {
   readonly degradation?: DegradationContextInput | undefined;
   readonly isSameRepo?: boolean | undefined;
 }): ResolvedReviewStage {
-  const laneInputs = resolveLaneInputs(
-    params.lane,
-    params.codexFallback,
-    params.degradation,
-  );
+  const laneInputs = resolveLaneInputs(params.lane, params.codexFallback, params.degradation);
   const emptyFastPath =
     laneInputs.disabledByFlag &&
     params.totalPartitionCount === 0 &&
     params.laneResult.verdict === "fail";
   const onlyMissing =
-    !params.laneResult.hasNonMissingFailure &&
-    params.laneResult.missingPartitionIds.length > 0;
+    !params.laneResult.hasNonMissingFailure && params.laneResult.missingPartitionIds.length > 0;
   const canAttempt =
     Boolean(params.codexFallback || laneInputs.disabledByFlag) &&
     params.laneResult.verdict === "fail" &&

@@ -3,20 +3,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const {
-  mergeActionOptions,
-} = require("../../scripts/merge-action-options.mts");
-const {
-  CREDENTIAL_PATTERN,
-  MODEL_PATTERN,
-} = require("../report-lane-outcome/classify.cjs");
-const {
-  LaneError,
-  optedIn,
-  sandboxEnabled,
-  secretName,
-  switchedOn,
-} = require("./lane-shared.cjs");
+const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
+const { CREDENTIAL_PATTERN, MODEL_PATTERN } = require("../report-lane-outcome/classify.cjs");
+const { LaneError, optedIn, sandboxEnabled, secretName, switchedOn } = require("./lane-shared.cjs");
 const { PINNED_BASE_URL, expectedBaseUrl } = require("./managed-settings.cjs");
 const {
   READ_BLOCK_MIN_CLI,
@@ -30,13 +19,7 @@ const {
 
 const KEBAB_PATTERN = /^[a-z][a-z0-9-]{0,39}$/u;
 const EFFORT_PATTERN = /^[a-z]{1,20}$/u;
-const PERMISSION_MODES = new Set([
-  "default",
-  "acceptEdits",
-  "plan",
-  "auto",
-  "dontAsk",
-]);
+const PERMISSION_MODES = new Set(["default", "acceptEdits", "plan", "auto", "dontAsk"]);
 
 const isBashRule = (rule) => /^Bash(?:\(|$)/u.test(rule);
 
@@ -45,8 +28,7 @@ function otelReceiverOn(env) {
 }
 
 function blockOutsideReadsOn(env) {
-  if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads"))
-    return false;
+  if (!optedIn(env, "LANE_BLOCK_OUTSIDE_READS", "block-outside-reads")) return false;
   const version = (env.LANE_CLI_VERSION ?? "").trim();
   if (!cliSupportsReadBlock(version)) {
     throw new LaneError(
@@ -89,9 +71,7 @@ function required(env, name, pattern, label) {
 }
 
 function optional(env, name, pattern, label) {
-  return (env[name] ?? "").trim() === ""
-    ? ""
-    : required(env, name, pattern, label);
+  return (env[name] ?? "").trim() === "" ? "" : required(env, name, pattern, label);
 }
 
 function absoluteOr(value, fallback, label) {
@@ -127,9 +107,7 @@ function dirLines(text, label, workspace) {
   const root = fs.realpathSync(workspace.trim());
   return entries.map((entry) => {
     if (entry.split(/[\\/]/u).includes("..")) {
-      throw new LaneError(
-        `${label} entry ${JSON.stringify(entry)} has a '..' part`,
-      );
+      throw new LaneError(`${label} entry ${JSON.stringify(entry)} has a '..' part`);
     }
     let resolved;
     try {
@@ -138,9 +116,7 @@ function dirLines(text, label, workspace) {
       resolved = "";
     }
     if (resolved === "" || !fs.statSync(resolved).isDirectory()) {
-      throw new LaneError(
-        `${label} entry ${JSON.stringify(entry)} is not an existing directory`,
-      );
+      throw new LaneError(`${label} entry ${JSON.stringify(entry)} is not an existing directory`);
     }
     if (resolved !== root && !resolved.startsWith(`${root}${path.sep}`)) {
       throw new LaneError(
@@ -295,30 +271,21 @@ function readConfig(rawEnv, options = {}) {
   }
   const legTimeout = (env.LANE_LEG_TIMEOUT_MINUTES ?? "").trim();
   if (legTimeout !== "" && !/^[1-9]\d{0,3}$/u.test(legTimeout)) {
-    throw new LaneError(
-      `leg-timeout-minutes ${JSON.stringify(legTimeout)} is not valid`,
-    );
+    throw new LaneError(`leg-timeout-minutes ${JSON.stringify(legTimeout)} is not valid`);
   }
   const promptFile = (env.LANE_PROMPT_FILE ?? "").trim();
   if (promptFile === "" || !fs.existsSync(promptFile)) {
-    throw new LaneError(
-      `prompt-file ${JSON.stringify(promptFile)} does not exist`,
-    );
+    throw new LaneError(`prompt-file ${JSON.stringify(promptFile)} does not exist`);
   }
   const requireSlashCommand = (env.LANE_REQUIRE_SLASH_COMMAND ?? "").trim();
   const fallbackPromptFile = (env.LANE_FALLBACK_PROMPT_FILE ?? "").trim();
-  if (
-    requireSlashCommand !== "" &&
-    !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)
-  ) {
+  if (requireSlashCommand !== "" && !/^[a-z0-9][a-z0-9:-]{0,99}$/u.test(requireSlashCommand)) {
     throw new LaneError(
       `require-slash-command ${JSON.stringify(requireSlashCommand)} is not a command name`,
     );
   }
   if ((requireSlashCommand === "") !== (fallbackPromptFile === "")) {
-    throw new LaneError(
-      "set require-slash-command and fallback-prompt-file together, or neither",
-    );
+    throw new LaneError("set require-slash-command and fallback-prompt-file together, or neither");
   }
   if (fallbackPromptFile !== "" && !fs.existsSync(fallbackPromptFile)) {
     throw new LaneError(
@@ -326,24 +293,15 @@ function readConfig(rawEnv, options = {}) {
     );
   }
   const allowedTools = toolLines(env.LANE_ALLOWED_TOOLS, "allowed-tools");
-  const disallowedTools = toolLines(
-    env.LANE_DISALLOWED_TOOLS,
-    "disallowed-tools",
-  );
+  const disallowedTools = toolLines(env.LANE_DISALLOWED_TOOLS, "disallowed-tools");
   const tools = toolLines(env.LANE_TOOLS, "tools");
-  const pluginDirs = dirLines(
-    env.LANE_PLUGIN_DIRS,
-    "plugin-dirs",
-    env.GITHUB_WORKSPACE,
-  );
+  const pluginDirs = dirLines(env.LANE_PLUGIN_DIRS, "plugin-dirs", env.GITHUB_WORKSPACE);
   const addDirs = dirLines(env.LANE_ADD_DIRS, "add-dirs", env.GITHUB_WORKSPACE);
   const schemaFile = (env.LANE_JSON_SCHEMA_FILE ?? "").trim();
   let jsonSchema = "";
   if (schemaFile !== "") {
     try {
-      jsonSchema = JSON.stringify(
-        JSON.parse(fs.readFileSync(schemaFile, "utf8")),
-      );
+      jsonSchema = JSON.stringify(JSON.parse(fs.readFileSync(schemaFile, "utf8")));
     } catch {
       throw new LaneError(
         `json-schema-file ${JSON.stringify(schemaFile)} is not a readable JSON file`,
@@ -351,12 +309,10 @@ function readConfig(rawEnv, options = {}) {
     }
   }
   const bashDisallowed =
-    disallowedTools.some(isBashRule) ||
-    (allowedTools.length > 0 && !allowedTools.some(isBashRule));
+    disallowedTools.some(isBashRule) || (allowedTools.length > 0 && !allowedTools.some(isBashRule));
   const rawPreamble = env.LANE_PREAMBLE ?? "";
   const preamble =
-    rawPreamble === DEFAULT_LANE_PREAMBLE &&
-    (schemaFile !== "" || bashDisallowed)
+    rawPreamble === DEFAULT_LANE_PREAMBLE && (schemaFile !== "" || bashDisallowed)
       ? STRUCTURED_OUTPUT_LANE_PREAMBLE
       : rawPreamble;
   return {
@@ -383,17 +339,10 @@ function readConfig(rawEnv, options = {}) {
       "watchdog-max-wait-ms",
     ),
     legTimeoutMs: legTimeout === "" ? 0 : Number(legTimeout) * 60_000,
-    cliVersion: required(
-      env,
-      "LANE_CLI_VERSION",
-      /^\d+\.\d+\.\d+$/u,
-      "cli-version",
-    ),
+    cliVersion: required(env, "LANE_CLI_VERSION", /^\d+\.\d+\.\d+$/u, "cli-version"),
     cliPath: required(env, "LANE_CLI_PATH", /^\/.+/u, "cli path"),
     promptFile,
-    ...(requireSlashCommand === ""
-      ? {}
-      : { requireSlashCommand, fallbackPromptFile }),
+    ...(requireSlashCommand === "" ? {} : { requireSlashCommand, fallbackPromptFile }),
     preamble,
     allowedTools,
     disallowedTools,
@@ -402,11 +351,7 @@ function readConfig(rawEnv, options = {}) {
     addDirs,
     jsonSchema,
     workDir: required(env, "LANE_WORK_DIR", /^\/.+/u, "work dir"),
-    resultsDir: absoluteOr(
-      env.LANE_RESULTS_DIR,
-      (env.LANE_WORK_DIR ?? "").trim(),
-      "results dir",
-    ),
+    resultsDir: absoluteOr(env.LANE_RESULTS_DIR, (env.LANE_WORK_DIR ?? "").trim(), "results dir"),
     readOnlyExtra: inputLines(env.LANE_READ_ONLY_PATHS).map((line) =>
       absoluteOr(line, "", "read-only path"),
     ),

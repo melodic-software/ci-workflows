@@ -13,8 +13,7 @@ const RANK = { none: 0, read: 1, write: 2 };
 /** What a job gets when nothing declares `permissions`, with the read-only default token. */
 const DEFAULT_GRANT = { contents: "read", packages: "read" };
 const CHECKED_AT_ITS_CALLER = "write-all";
-const DEFINITIONS =
-  /^\.github\/(?:workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/u;
+const DEFINITIONS = /^\.github\/(?:workflows\/[^/]+|actions\/.+\/action)\.ya?ml$/u;
 const TEMPLATES = /^components\/(?!.*\/fixtures\/).+\.ya?ml$/u;
 const NEXT_STEP =
   "How to fix a caller break: keep the old way working in this pull request and merge that first. Then update the callers (change a file that standards syncs in its standards component, and let the sync merge). Remove the old way last, in a later pull request. Where standards components/runner-policy/policy.json is named as a caller, a private repository may be the one that uses it: change that repository too, then take the name out of approvedActionContracts, and rerun this check.";
@@ -95,27 +94,15 @@ function readTree(source) {
 }
 
 const lower = (block) =>
-  new Map(
-    Object.entries(block ?? {}).map(([name, spec]) => [
-      name.toLowerCase(),
-      spec ?? {},
-    ]),
-  );
+  new Map(Object.entries(block ?? {}).map(([name, spec]) => [name.toLowerCase(), spec ?? {}]));
 const triggers = (document) => {
   const on = document?.on ?? [];
-  return typeof on === "string"
-    ? [on]
-    : Array.isArray(on)
-      ? on
-      : Object.keys(on);
+  return typeof on === "string" ? [on] : Array.isArray(on) ? on : Object.keys(on);
 };
 const isCallable = (document) => triggers(document).includes("workflow_call");
-const isExpression = (value) =>
-  typeof value === "string" && value.includes("${{");
+const isExpression = (value) => typeof value === "string" && value.includes("${{");
 const flatSteps = (steps) =>
-  (steps ?? []).flatMap((step) =>
-    step?.parallel ? flatSteps(step.parallel) : [step ?? {}],
-  );
+  (steps ?? []).flatMap((step) => (step?.parallel ? flatSteps(step.parallel) : [step ?? {}]));
 
 /** `permissions` as scopes; the shorthands keep one entry that only a shorthand grants. */
 const scopesOf = (permissions) =>
@@ -163,9 +150,7 @@ function callsIn(document) {
       call,
       used: outputsRead(scope, "steps", call.id),
     }));
-  const inherited = isCallable(document)
-    ? CHECKED_AT_ITS_CALLER
-    : DEFAULT_GRANT;
+  const inherited = isCallable(document) ? CHECKED_AT_ITS_CALLER : DEFAULT_GRANT;
   return Object.entries(document?.jobs ?? {})
     .flatMap(([id, job]) => [
       {
@@ -192,8 +177,7 @@ class Surface {
     let path = null;
     if (uses?.startsWith(this.prefix) && uses.endsWith("@main")) {
       path = uses.slice(this.prefix.length, -"@main".length);
-    } else if (own)
-      path = /^[$.]\/(\.github\/.+)$/u.exec(uses ?? "")?.[1] ?? null;
+    } else if (own) path = /^[$.]\/(\.github\/.+)$/u.exec(uses ?? "")?.[1] ?? null;
     if (path === null || /\.ya?ml$/u.test(path)) return path;
     return `${path}/action.yml`;
   }
@@ -218,17 +202,14 @@ class Surface {
 
   /** Why a value does not fit an input: a literal of another type, or a type that changed. */
   misfit(target, name, value) {
-    const typeIn = (files) =>
-      lower(files.get(target)?.on?.workflow_call?.inputs).get(name)?.type;
+    const typeIn = (files) => lower(files.get(target)?.on?.workflow_call?.inputs).get(name)?.type;
     const type = typeIn(this.files);
     if (!["boolean", "number"].includes(type) || typeof value === type) {
       return [];
     }
     if (!isExpression(value)) return [`input '${name}' must be a ${type}`];
     const prior = typeIn(this.before);
-    return prior === undefined || prior === type
-      ? []
-      : [`input '${name}' is now a ${type}`];
+    return prior === undefined || prior === type ? [] : [`input '${name}' is now a ${type}`];
   }
 
   problemsOfCall(target, { call, grant, used }) {
@@ -252,16 +233,11 @@ class Surface {
     const secrets = lower(surface?.secrets);
     return [
       ...mismatches("input", passed, lower(surface?.inputs)),
-      ...[...passed].flatMap(([name, value]) =>
-        this.misfit(target, name, value),
-      ),
-      ...(call.secrets === "inherit"
-        ? []
-        : mismatches("secret", lower(call.secrets), secrets)),
+      ...[...passed].flatMap(([name, value]) => this.misfit(target, name, value)),
+      ...(call.secrets === "inherit" ? [] : mismatches("secret", lower(call.secrets), secrets)),
       ...missing(surface),
       ...this.excess(target, grant).map(
-        (scope) =>
-          `it asks for permission '${scope}', which the calling job does not grant`,
+        (scope) => `it asks for permission '${scope}', which the calling job does not grant`,
       ),
     ];
   }
@@ -280,23 +256,17 @@ class Surface {
   unmetRules({ files, own, rules = [] }) {
     const names = new Set(
       [...files.values()].flatMap((document) =>
-        Object.entries(document?.jobs ?? {}).flatMap(([id, job]) =>
-          this.checkNames(id, job, own),
-        ),
+        Object.entries(document?.jobs ?? {}).flatMap(([id, job]) => this.checkNames(id, job, own)),
       ),
     );
     return rules.flatMap(({ context, workflow, event }) => {
       if (context) {
-        return names.has(context)
-          ? []
-          : [`required check '${context}' is no longer reported`];
+        return names.has(context) ? [] : [`required check '${context}' is no longer reported`];
       }
       const on = triggers(this.files.get(workflow));
       return on.includes(event) || on.includes(`${event}_target`)
         ? []
-        : [
-            `${workflow}: a ruleset requires it, but it no longer runs on ${event}`,
-          ];
+        : [`${workflow}: a ruleset requires it, but it no longer runs on ${event}`];
     });
   }
 
@@ -313,18 +283,13 @@ class Surface {
       }),
     );
     const ofRules = this.unmetRules(caller);
-    return [
-      ...ofCalls,
-      ...ofRules.map((problem) => [problem, caller.repository]),
-    ];
+    return [...ofCalls, ...ofRules.map((problem) => [problem, caller.repository])];
   }
 
   /** Map of every problem to the callers that have it. */
   problems(callers) {
     const found = new Map();
-    for (const [problem, where] of callers.flatMap((caller) =>
-      this.problemsOf(caller),
-    )) {
+    for (const [problem, where] of callers.flatMap((caller) => this.problemsOf(caller))) {
       found.set(problem, (found.get(problem) ?? new Set()).add(where));
     }
     return found;
@@ -342,9 +307,7 @@ function newBreaks({ before, after, callers, repository }) {
     );
   const old = evaluate(before);
   return [...evaluate(after)].flatMap(([problem, where]) => {
-    const broken = [...where].filter(
-      (caller) => !old.get(problem)?.has(caller),
-    );
+    const broken = [...where].filter((caller) => !old.get(problem)?.has(caller));
     return broken.length === 0
       ? []
       : [
@@ -355,8 +318,7 @@ function newBreaks({ before, after, callers, repository }) {
   });
 }
 
-const api = (path) =>
-  JSON.parse(command("gh", ["api", "--paginate", "--slurp", path])).flat();
+const api = (path) => JSON.parse(command("gh", ["api", "--paginate", "--slurp", path])).flat();
 
 /**
  * The required checks and required workflows of a repository's default branch.
@@ -375,9 +337,7 @@ function readRules({ full_name: name, default_branch: branch }, sourceId) {
     })),
     ...(parameters?.workflows ?? [])
       .filter((workflow) => workflow.repository_id === sourceId)
-      .flatMap(({ path }) =>
-        events.map((event) => ({ workflow: path, event })),
-      ),
+      .flatMap(({ path }) => events.map((event) => ({ workflow: path, event }))),
   ]);
 }
 
@@ -406,9 +366,7 @@ function cloneCaller(name, root) {
 function listedCaller(repository, actionContracts) {
   const steps = Object.entries(actionContracts).flatMap(
     ([action, { allowedInputs = [], allowedOutputs = [] }], index) => {
-      const read = allowedOutputs.map(
-        (name) => `\${{ steps.call-${index}.outputs.${name} }}`,
-      );
+      const read = allowedOutputs.map((name) => `\${{ steps.call-${index}.outputs.${name} }}`);
       return [
         {
           id: `call-${index}`,

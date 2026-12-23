@@ -21,9 +21,7 @@ export function routeSpecVerifyOutcome(params: {
       params.specReasons.length > 0
         ? params.specReasons
         : [`spec-verify ended '${params.specStatus}'`];
-    params.advisoryReasons.push(
-      ...reasons.map((reason) => `${reason} (advisory: does not block)`),
-    );
+    params.advisoryReasons.push(...reasons.map((reason) => `${reason} (advisory: does not block)`));
   }
   return { blocking: false, verifyHold: false };
 }

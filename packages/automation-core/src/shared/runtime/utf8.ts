@@ -28,14 +28,8 @@ function fitTextPrefixToBytes(text: string, budgetBytes: number): string {
  * Truncate text so its UTF-8 byte length stays within maxBytes without
  * splitting Unicode scalar values or UTF-16 surrogate pairs.
  */
-export function truncateUtf8ToBytes(
-  text: string,
-  maxBytes: number,
-  suffix = "...",
-): string {
-  const limit = Number.isFinite(maxBytes)
-    ? Math.max(0, Math.trunc(maxBytes))
-    : 0;
+export function truncateUtf8ToBytes(text: string, maxBytes: number, suffix = "..."): string {
+  const limit = Number.isFinite(maxBytes) ? Math.max(0, Math.trunc(maxBytes)) : 0;
   if (limit === 0) {
     return "";
   }

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
 import { formatUnblockRoundMarker } from "#shared/presentation/index.ts";
+
 import {
   buildUnblockPrompt,
   computeAttemptKey,
@@ -190,10 +192,7 @@ test("computeAttemptKey scopes merge_group failures without masking prior non-pu
 
   assert.equal(computeAttemptKey({ headSha: "" }), "");
   assert.equal(computeAttemptKey({ headSha: head.toUpperCase() }), head);
-  assert.equal(
-    computeAttemptKey({ headSha: head, triggerEvent: "workflow_run" }),
-    head,
-  );
+  assert.equal(computeAttemptKey({ headSha: head, triggerEvent: "workflow_run" }), head);
   assert.equal(
     computeAttemptKey({
       headSha: head,

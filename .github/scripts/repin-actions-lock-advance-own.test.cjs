@@ -112,13 +112,7 @@ test("invalid RELOCK_ADVANCE_OWN fails closed with tool-failure", (t) => {
 });
 
 test("repin-actions-lock/action.yml defaults advance-own to false and stays within maxActionInputs", () => {
-  const actionPath = path.join(
-    __dirname,
-    "..",
-    "actions",
-    "repin-actions-lock",
-    "action.yml",
-  );
+  const actionPath = path.join(__dirname, "..", "actions", "repin-actions-lock", "action.yml");
   const action = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
   const inputKeys = Object.keys(action.inputs ?? {});
   assert.ok(
@@ -126,24 +120,14 @@ test("repin-actions-lock/action.yml defaults advance-own to false and stays with
     `expected <= 7 inputs, got ${inputKeys.length}: ${inputKeys.join(", ")}`,
   );
   assert.equal(action.inputs["advance-own"]?.default, "false");
-  assert.equal(
-    action.runs.steps[0].env.RELOCK_ADVANCE_OWN,
-    `${"$"}{{ inputs.advance-own }}`,
-  );
+  assert.equal(action.runs.steps[0].env.RELOCK_ADVANCE_OWN, `${"$"}{{ inputs.advance-own }}`);
 });
 
 test("sync-standards.yml gates advance-own on component edits, Monday UTC, or workflow_dispatch input", (t) => {
-  const workflowPath = path.join(
-    __dirname,
-    "..",
-    "workflows",
-    "sync-standards.yml",
-  );
+  const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
   const workflowText = fs.readFileSync(workflowPath, "utf8");
   const workflow = parseWorkflow(workflowText);
-  const workflowInputKeys = Object.keys(
-    workflow.on?.workflow_call?.inputs ?? {},
-  );
+  const workflowInputKeys = Object.keys(workflow.on?.workflow_call?.inputs ?? {});
   assert.ok(
     workflowInputKeys.length <= 7,
     `expected <= 7 workflow_call inputs, got ${workflowInputKeys.length}`,
@@ -153,23 +137,16 @@ test("sync-standards.yml gates advance-own on component edits, Monday UTC, or wo
   const advanceStep = syncSteps.find((s) => s.id === "advance-lock");
   assert.ok(applyStep, "apply step must exist");
   assert.ok(advanceStep, "advance-lock step must exist");
-  assert.equal(
-    advanceStep.with["advance-own"],
-    `${"$"}{{ steps.apply.outputs.advance-own }}`,
-  );
+  assert.equal(advanceStep.with["advance-own"], `${"$"}{{ steps.apply.outputs.advance-own }}`);
 
   const runApplyDecision = ({ dirty, weekday, eventName, eventPayload }) => {
-    const tmp = fs.mkdtempSync(
-      path.join(require("node:os").tmpdir(), "sync-adv-"),
-    );
+    const tmp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "sync-adv-"));
     t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
     const fakeBin = path.join(tmp, "bin");
     fs.mkdirSync(fakeBin);
-    fs.writeFileSync(
-      path.join(fakeBin, "date"),
-      `#!/usr/bin/env bash\necho "${weekday}"\n`,
-      { mode: 0o755 },
-    );
+    fs.writeFileSync(path.join(fakeBin, "date"), `#!/usr/bin/env bash\necho "${weekday}"\n`, {
+      mode: 0o755,
+    });
     fs.writeFileSync(
       path.join(fakeBin, "git"),
       `#!/usr/bin/env bash
@@ -183,11 +160,9 @@ esac
     );
     const standardsDir = path.join(tmp, ".standards-src", "distribution");
     fs.mkdirSync(standardsDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(standardsDir, "sync-manifest.sh"),
-      "#!/usr/bin/env bash\nexit 0\n",
-      { mode: 0o755 },
-    );
+    fs.writeFileSync(path.join(standardsDir, "sync-manifest.sh"), "#!/usr/bin/env bash\nexit 0\n", {
+      mode: 0o755,
+    });
     const outFile = path.join(tmp, "github-output");
     fs.writeFileSync(outFile, "");
     const eventFile = path.join(tmp, "event.json");
@@ -204,7 +179,7 @@ esac
         TARGET: "melodic-software/example",
         GITHUB_OUTPUT: outFile,
         GITHUB_EVENT_NAME: eventName,
-        ...(eventPayload !== undefined ? { GITHUB_EVENT_PATH: eventFile } : {}),
+        ...(eventPayload === undefined ? {} : { GITHUB_EVENT_PATH: eventFile }),
       },
     });
     assert.equal(res.status, 0, res.stderr);
@@ -215,18 +190,9 @@ esac
     return line?.split("=")[1];
   };
 
-  assert.equal(
-    runApplyDecision({ dirty: false, weekday: "2", eventName: "schedule" }),
-    "false",
-  );
-  assert.equal(
-    runApplyDecision({ dirty: false, weekday: "1", eventName: "schedule" }),
-    "true",
-  );
-  assert.equal(
-    runApplyDecision({ dirty: true, weekday: "4", eventName: "push" }),
-    "true",
-  );
+  assert.equal(runApplyDecision({ dirty: false, weekday: "2", eventName: "schedule" }), "false");
+  assert.equal(runApplyDecision({ dirty: false, weekday: "1", eventName: "schedule" }), "true");
+  assert.equal(runApplyDecision({ dirty: true, weekday: "4", eventName: "push" }), "true");
   assert.equal(
     runApplyDecision({
       dirty: false,

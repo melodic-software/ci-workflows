@@ -13,13 +13,7 @@ const {
   GITHUB_ENV,
 } = require("./repin-actions-lock-fixtures.cjs");
 
-function compareLocks(
-  t,
-  after,
-  before = renderLock(COMMITTED),
-  options = [],
-  api = {},
-) {
+function compareLocks(t, after, before = renderLock(COMMITTED), options = [], api = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lock-changes-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const files = ["before", "after"].map((name) => path.join(dir, name));

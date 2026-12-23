@@ -18,25 +18,15 @@ import {
 } from "./seam-parsers.ts";
 import { parseSimplifyConfig } from "./simplify-parsers.ts";
 import { parseStageConfigurations } from "./stage-parsers.ts";
-import {
-  type EffectiveSwitches,
-  resolveEffectiveSwitches,
-} from "./switches.ts";
-import type {
-  ConfigWarning,
-  Rejection,
-  ResolvedAutomationConfig,
-} from "./types.ts";
+import { type EffectiveSwitches, resolveEffectiveSwitches } from "./switches.ts";
+import type { ConfigWarning, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   ConfigValidationError,
   isPlainObject,
   requireSchemaVersion,
   validateRawRootObject,
 } from "./validators.ts";
-import {
-  parseImplementationConfig,
-  parseInvestigationConfig,
-} from "./work-parsers.ts";
+import { parseImplementationConfig, parseInvestigationConfig } from "./work-parsers.ts";
 
 const KNOWN_TOP_LEVEL_KEYS = new Set([
   "$schema",
@@ -123,10 +113,7 @@ function decodeRawInput(
   if (typeof input === "string") {
     return decodeRawInput({ jsonText: input }, rejections);
   }
-  if (
-    isPlainObject(input) &&
-    !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)
-  ) {
+  if (isPlainObject(input) && !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)) {
     return { raw: input, options: { raw: input } };
   }
   const opts = input as LoadConfigInput;
@@ -177,21 +164,12 @@ export function parseAutomationConfig(
   const compute = parseComputeSeam(root.compute, rejections);
   const executionBase = parseExecutionSeam(root.execution, rejections);
   const workAdmission = parseAdmissionConfig(root.workAdmission, rejections);
-  const investigation = parseInvestigationConfig(
-    root.investigation,
-    rejections,
-  );
-  const implementation = parseImplementationConfig(
-    root.implementation,
-    rejections,
-  );
+  const investigation = parseInvestigationConfig(root.investigation, rejections);
+  const implementation = parseImplementationConfig(root.implementation, rejections);
   const simplification = parseSimplifyConfig(root.simplification, rejections);
   const pipeline = parsePipelineConfig(root.pipeline, rejections);
   const dependabot = parseDependabotSection(root.dependabot, rejections);
-  const policyCascade = parsePolicyCascadeConfig(
-    root.policyCascade,
-    rejections,
-  );
+  const policyCascade = parsePolicyCascadeConfig(root.policyCascade, rejections);
   const conventions = parseConventionsConfig(root.conventions, rejections);
   const capabilities = parseCapabilitiesConfig(root.capabilities, rejections);
   const { policyStages, executionStages } = parseStageConfigurations(
@@ -262,7 +240,6 @@ export function loadConfigStrict(
   const keys = isPlainObject(input) ? Object.keys(input) : [];
   const isLoadInput =
     keys.includes("raw") ||
-    (keys.length > 0 &&
-      keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
+    (keys.length > 0 && keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
   return loadConfig(isLoadInput ? input : { raw: input });
 }

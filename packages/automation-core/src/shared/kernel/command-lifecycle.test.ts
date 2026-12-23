@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+
 import {
   asWorkItemId,
   BoundaryParseError,
@@ -28,10 +29,7 @@ test("kernel files are strictly zero-I/O and disallow node: imports", () => {
   for (const fileName of prodFiles) {
     const content = fs.readFileSync(path.join(kernelDir, fileName), "utf8");
     const lines = content.split("\n");
-    assert.ok(
-      lines.length < 400,
-      `${fileName} has ${lines.length} lines (expected < 400)`,
-    );
+    assert.ok(lines.length < 400, `${fileName} has ${lines.length} lines (expected < 400)`);
     assert.doesNotMatch(
       content,
       /\bfrom\s+["']node:/u,
@@ -50,11 +48,7 @@ test("command lifecycle FSM verifies all (state, event) transitions and terminal
     createdAt: "2026-12-13T18:00:00Z",
   });
   assert.equal(snapshot.state, "queued");
-  assert.deepEqual(getAllowedCommandTransitions("queued"), [
-    "preparing",
-    "failed",
-    "cancelled",
-  ]);
+  assert.deepEqual(getAllowedCommandTransitions("queued"), ["preparing", "failed", "cancelled"]);
 
   const step1 = transitionCommandLifecycle(snapshot, {
     event: "prepare",
@@ -136,12 +130,7 @@ test("command lifecycle FSM rejects illegal non-terminal transitions determinist
     assert.equal(handoff.value.handoffReason, "credit-stop");
     assert.equal(handoff.value.stopReason, "budget-exhausted");
   }
-  for (const activeState of [
-    "queued",
-    "preparing",
-    "running",
-    "validating",
-  ] as const) {
+  for (const activeState of ["queued", "preparing", "running", "validating"] as const) {
     for (const [event, expectedState] of [
       ["fail", "failed"],
       ["cancel", "cancelled"],

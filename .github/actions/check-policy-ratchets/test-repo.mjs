@@ -8,11 +8,7 @@ export const standardsDir =
   process.env.REAL_STANDARDS_ROOT ||
   execFileSync(
     "bash",
-    [
-      fileURLToPath(
-        new URL("../download-standards/checkout.sh", import.meta.url),
-      ),
-    ],
+    [fileURLToPath(new URL("../download-standards/checkout.sh", import.meta.url))],
     { env: { RUNNER_TEMP: os.tmpdir(), ...process.env }, encoding: "utf8" },
   ).trim();
 

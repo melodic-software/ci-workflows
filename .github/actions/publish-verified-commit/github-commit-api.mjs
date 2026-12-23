@@ -16,9 +16,9 @@ async function restRequest({ apiUrl, token, method, endpoint, body }) {
       Accept: "application/vnd.github+json",
       Authorization: `Bearer ${token}`,
       "X-GitHub-Api-Version": "2022-11-28",
-      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const text = await response.text();
   let data = null;
@@ -46,11 +46,7 @@ export async function repoRequest(ctx, method, path, body) {
  * @returns {Promise<string | null>}
  */
 export async function readRemoteBranchSha(ctx) {
-  const res = await repoRequest(
-    ctx,
-    "GET",
-    `git/ref/heads/${encodeRefPath(ctx.branch)}`,
-  );
+  const res = await repoRequest(ctx, "GET", `git/ref/heads/${encodeRefPath(ctx.branch)}`);
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(
@@ -69,11 +65,7 @@ export async function readRemoteBranchSha(ctx) {
  * }} req
  * @returns {Promise<string>}
  */
-export async function executeCreateCommitOnBranch({
-  graphqlUrl,
-  token,
-  variables,
-}) {
+export async function executeCreateCommitOnBranch({ graphqlUrl, token, variables }) {
   const response = await fetch(graphqlUrl, {
     method: "POST",
     headers: {
@@ -91,14 +83,9 @@ export async function executeCreateCommitOnBranch({
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error(
-      `GraphQL createCommitOnBranch returned non-JSON (${String(response.status)})`,
-    );
+    throw new Error(`GraphQL createCommitOnBranch returned non-JSON (${String(response.status)})`);
   }
-  if (
-    !response.ok ||
-    (Array.isArray(parsed?.errors) && parsed.errors.length > 0)
-  ) {
+  if (!response.ok || (Array.isArray(parsed?.errors) && parsed.errors.length > 0)) {
     const msg = Array.isArray(parsed?.errors)
       ? parsed.errors.map((e) => e.message).join("; ")
       : String(parsed?.message || `HTTP ${String(response.status)}`);
@@ -131,11 +118,7 @@ export async function executeCreateCommitOnBranch({
  * @returns {Promise<string>}
  */
 export async function executeVerifiedRestCommit(params) {
-  const parentRes = await repoRequest(
-    params,
-    "GET",
-    `git/commits/${params.parentSha}`,
-  );
+  const parentRes = await repoRequest(params, "GET", `git/commits/${params.parentSha}`);
   if (!parentRes.ok) {
     throw new Error(
       `Failed to read parent commit ${params.parentSha} (${String(parentRes.status)})`,
@@ -150,9 +133,7 @@ export async function executeVerifiedRestCommit(params) {
       encoding: "base64",
     });
     if (!blobRes.ok || !blobRes.data?.sha) {
-      throw new Error(
-        `Failed to create blob for ${add.path} (${String(blobRes.status)})`,
-      );
+      throw new Error(`Failed to create blob for ${add.path} (${String(blobRes.status)})`);
     }
     treeEntries.push({
       path: add.path,
@@ -176,9 +157,7 @@ export async function executeVerifiedRestCommit(params) {
   if (!treeRes.ok || !treeRes.data?.sha) {
     throw new Error(`Failed to create tree (${String(treeRes.status)})`);
   }
-  const message = params.body
-    ? `${params.headline}\n\n${params.body}`
-    : params.headline;
+  const message = params.body ? `${params.headline}\n\n${params.body}` : params.headline;
   const commitRes = await repoRequest(params, "POST", "git/commits", {
     message,
     tree: String(treeRes.data.sha),

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+
 import { EFFORT_ESCALATION } from "#shared/configuration/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+
 import {
   ALLOWED_EFFECTS,
   AUTH_MODES,
@@ -64,18 +66,10 @@ test("CAPABILITY_METADATA covers all 15 capabilities without any fast-tier stage
 });
 
 test("domain-values matches every enum in root schemas/v1/*.schema.json", () => {
-  const automationSchema = readJson(
-    path.join(schemasDir, "automation.schema.json"),
-  );
-  const runResultSchema = readJson(
-    path.join(schemasDir, "agent-execution-result.schema.json"),
-  );
-  const lifecycleSchema = readJson(
-    path.join(schemasDir, "lifecycle-event.schema.json"),
-  );
-  const promptManifestSchema = readJson(
-    path.join(schemasDir, "prompt-manifest.schema.json"),
-  );
+  const automationSchema = readJson(path.join(schemasDir, "automation.schema.json"));
+  const runResultSchema = readJson(path.join(schemasDir, "agent-execution-result.schema.json"));
+  const lifecycleSchema = readJson(path.join(schemasDir, "lifecycle-event.schema.json"));
+  const promptManifestSchema = readJson(path.join(schemasDir, "prompt-manifest.schema.json"));
 
   const automationDefs = automationSchema.$defs as JsonObject;
   const runDefs = runResultSchema.$defs as JsonObject;
@@ -83,47 +77,23 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   const manifestProps = promptManifestSchema.properties as JsonObject;
 
   assert.deepEqual((automationDefs.harnessId as JsonObject).enum, HARNESS_IDS);
-  assert.deepEqual(
-    (automationDefs.capabilityTier as JsonObject).enum,
-    CAPABILITY_TIERS,
-  );
-  assert.deepEqual(
-    (automationDefs.effort as JsonObject).enum,
-    EFFORT_ESCALATION,
-  );
+  assert.deepEqual((automationDefs.capabilityTier as JsonObject).enum, CAPABILITY_TIERS);
+  assert.deepEqual((automationDefs.effort as JsonObject).enum, EFFORT_ESCALATION);
   assert.deepEqual((automationDefs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);
-  assert.deepEqual(
-    (automationDefs.secretProvider as JsonObject).enum,
-    SECRET_PROVIDERS,
-  );
-  assert.deepEqual(
-    (automationDefs.allowedEffects as JsonObject).enum,
-    ALLOWED_EFFECTS,
-  );
+  assert.deepEqual((automationDefs.secretProvider as JsonObject).enum, SECRET_PROVIDERS);
+  assert.deepEqual((automationDefs.allowedEffects as JsonObject).enum, ALLOWED_EFFECTS);
 
   assert.deepEqual((runDefs.harnessId as JsonObject).enum, HARNESS_IDS);
   assert.deepEqual((runDefs.effort as JsonObject).enum, EFFORT_LEVELS);
   assert.deepEqual((runDefs.stopReason as JsonObject).enum, STOP_REASONS);
   assert.deepEqual((runDefs.failureClass as JsonObject).enum, FAILURE_CLASSES);
-  assert.deepEqual(
-    (runDefs.remediationKind as JsonObject).enum,
-    REMEDIATION_KINDS,
-  );
-  assert.deepEqual(
-    (runDefs.routingEnforcement as JsonObject).enum,
-    ROUTING_ENFORCEMENTS,
-  );
+  assert.deepEqual((runDefs.remediationKind as JsonObject).enum, REMEDIATION_KINDS);
+  assert.deepEqual((runDefs.routingEnforcement as JsonObject).enum, ROUTING_ENFORCEMENTS);
   assert.deepEqual((runDefs.costSource as JsonObject).enum, COST_SOURCES);
 
-  assert.deepEqual(
-    (lifecycleProps.eventType as JsonObject).enum,
-    LIFECYCLE_EVENT_TYPES,
-  );
-  assert.deepEqual(
-    (manifestProps.capability as JsonObject).enum,
-    CAPABILITY_IDS,
-  );
+  assert.deepEqual((lifecycleProps.eventType as JsonObject).enum, LIFECYCLE_EVENT_TYPES);
+  assert.deepEqual((manifestProps.capability as JsonObject).enum, CAPABILITY_IDS);
   assert.deepEqual(
     ((manifestProps.allowedEffects as JsonObject).items as JsonObject).enum,
     ALLOWED_EFFECTS,
@@ -203,18 +173,8 @@ test("inferAgentEffectsForStage enables write effects for coding stages and keep
   assert.deepEqual(inferAgentEffectsForStage("security-review"), ["read-only"]);
   assert.deepEqual(inferAgentEffectsForStage("exploration"), ["read-only"]);
   assert.deepEqual(inferAgentEffectsForStage("work-triage"), ["read-only"]);
-  assert.ok(
-    inferAgentEffectsForStage("work-implementation").includes("branch-push"),
-  );
-  assert.ok(
-    inferAgentEffectsForStage("pull-request-unblocking").includes(
-      "branch-push",
-    ),
-  );
-  assert.ok(
-    inferAgentEffectsForStage("unblock").includes("pull-request-write"),
-  );
-  assert.ok(
-    inferAgentEffectsForStage("code-simplification").includes("branch-push"),
-  );
+  assert.ok(inferAgentEffectsForStage("work-implementation").includes("branch-push"));
+  assert.ok(inferAgentEffectsForStage("pull-request-unblocking").includes("branch-push"));
+  assert.ok(inferAgentEffectsForStage("unblock").includes("pull-request-write"));
+  assert.ok(inferAgentEffectsForStage("code-simplification").includes("branch-push"));
 });

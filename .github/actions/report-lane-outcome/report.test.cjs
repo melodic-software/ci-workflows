@@ -5,9 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { reportLaneOutcome } = require("./report.cjs");
 
 function createFakeCore() {
@@ -37,10 +35,7 @@ function createFakeCore() {
 test("reportLaneOutcome rejects invalid wiring inputs before reporting", () => {
   for (const [env, pattern] of [
     [{ FALLBACK_REASON: "bogus" }, /fallback-reason must be empty or one of/u],
-    [
-      { FAILED_SHELL_MIN_CALLS: "0" },
-      /failed-shell-min-calls must be a whole number/u,
-    ],
+    [{ FAILED_SHELL_MIN_CALLS: "0" }, /failed-shell-min-calls must be a whole number/u],
     [{ COMPLETION_CLASS: "unknown" }, /completion-class must be empty/u],
   ]) {
     const { core, failed, outputs } = createFakeCore();
@@ -140,11 +135,7 @@ test("reportLaneOutcome classifies timeout via injected clock and downgrades han
 
 test("reportLaneOutcome emits cache_creation_tokens, stop_reason, and fallback_reason outputs", () => {
   const actionYml = fs.readFileSync(path.join(__dirname, "action.yml"), "utf8");
-  for (const name of [
-    "cache-creation-tokens",
-    "stop-reason",
-    "fallback-reason",
-  ]) {
+  for (const name of ["cache-creation-tokens", "stop-reason", "fallback-reason"]) {
     assert.match(
       actionYml,
       new RegExp(`^\\s{2}${name}:`, "mu"),
@@ -221,11 +212,7 @@ test("reportLaneOutcome writes the job-id input as the record's jobId and warns 
   assert.deepEqual(named.warnings, []);
   const refused = run("code-review p01");
   assert.equal(Object.hasOwn(refused.record, "jobId"), false);
-  assert.equal(
-    refused.record.lane,
-    "code-review",
-    "the record is still written",
-  );
+  assert.equal(refused.record.lane, "code-review", "the record is still written");
   assert.equal(refused.warnings.length, 1);
   assert.match(refused.warnings[0], /job-id is not a job key/u);
 });

@@ -10,10 +10,8 @@ import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
 
 const PRESET = "components/go-analysis/golangci-complexity.yml";
-const REPOSITORY_PRESET =
-  ".github/standards/go-analysis/golangci-complexity.yml";
-const UNCHECKED_ERROR =
-  "// finding errcheck Error return value is not checked\nfile.Close()";
+const REPOSITORY_PRESET = ".github/standards/go-analysis/golangci-complexity.yml";
+const UNCHECKED_ERROR = "// finding errcheck Error return value is not checked\nfile.Close()";
 
 const FAKE_GO_TOOLS = `#!/usr/bin/env node
 const fs = require("node:fs");
@@ -183,8 +181,7 @@ const complexFunction = (complexity, name = "Step") =>
 const UNUSED = "// finding unused func Step is unused";
 const GO_MOD = { "go.mod": "module example.com/demo\n" };
 
-const blockedPaths = (result) =>
-  result.blockingFindings.map(({ file, code }) => [file, code]);
+const blockedPaths = (result) => result.blockingFindings.map(({ file, code }) => [file, code]);
 
 for (const [layout, moduleDir] of [
   ["a root module", ""],
@@ -222,8 +219,7 @@ for (const [layout, moduleDir] of [
 }
 
 test("golangci blocks the fourth identical finding in a file", () => {
-  const withErrors = (count) =>
-    `package main\n${`${UNCHECKED_ERROR}\n`.repeat(count)}`;
+  const withErrors = (count) => `package main\n${`${UNCHECKED_ERROR}\n`.repeat(count)}`;
   const result = golangciAfter(
     { "go.mod": "module example.com/demo\n", "main.go": withErrors(3) },
     { "main.go": withErrors(4) },
@@ -265,16 +261,10 @@ test("golangci counts every finding on a line that has several", () => {
   const complexAndUnused = `package main\n${complexFunction(17).replace("\nfunc", `\n${UNUSED}\nfunc`)}\n`;
   const unused = `package main\n${UNUSED}\nfunc Step() {}\n`;
 
-  const worse = golangciAfter(
-    { ...GO_MOD, "main.go": complex },
-    { "main.go": complexAndUnused },
-  );
+  const worse = golangciAfter({ ...GO_MOD, "main.go": complex }, { "main.go": complexAndUnused });
   assert.deepEqual(blockedPaths(worse), [["main.go", "unused"]]);
 
-  const better = golangciAfter(
-    { ...GO_MOD, "main.go": complexAndUnused },
-    { "main.go": unused },
-  );
+  const better = golangciAfter({ ...GO_MOD, "main.go": complexAndUnused }, { "main.go": unused });
   assert.equal(better.ok, true, better.remedy.join("\n"));
 });
 
@@ -336,8 +326,7 @@ for (const [change, apply] of [
         {
           ...GO_MOD,
           [file]: old,
-          [ignored]:
-            "package old\n// finding typecheck undefined: x\nvar broken = x\n",
+          [ignored]: "package old\n// finding typecheck undefined: x\nvar broken = x\n",
         },
         { [file]: `${old}${complexFunction(17, "Added")}\n`, [ignored]: apply },
       );
@@ -384,10 +373,7 @@ test("golangci scans the whole base module when its packages cannot be listed", 
   assert.deepEqual(baseScans, [EVERY_PACKAGE]);
 });
 
-const FILLER = Array.from(
-  { length: 30 },
-  (_, i) => `const n${i} = ${i}\n`,
-).join("");
+const FILLER = Array.from({ length: 30 }, (_, i) => `const n${i} = ${i}\n`).join("");
 
 test("golangci passes a renamed file and blocks what the rename adds", () => {
   const original = `package main\n${FILLER}${complexFunction(30)}\n`;
@@ -400,10 +386,7 @@ test("golangci passes a renamed file and blocks what the rename adds", () => {
     "old.go": null,
     "new.go": `${original}${complexFunction(17, "Added")}\n`,
   });
-  assert.ok(
-    worse.remedy.includes("  new.go [gocyclo]: 1 before, 2 now"),
-    worse.remedy.join("\n"),
-  );
+  assert.ok(worse.remedy.includes("  new.go [gocyclo]: 1 before, 2 now"), worse.remedy.join("\n"));
 });
 
 test("golangci passes a function moved unchanged to its own file and blocks what is added beside it", () => {
@@ -498,14 +481,8 @@ test("golangci takes its preset from standards, not from a copy in the repositor
     ".golangci.yml": "version: '2'\n",
   });
   try {
-    assert.equal(
-      resolveGolangciConfig(dir, standards),
-      path.join(standards, PRESET),
-    );
-    assert.equal(
-      resolveGolangciConfig(dir, ""),
-      path.join(dir, ".golangci.yml"),
-    );
+    assert.equal(resolveGolangciConfig(dir, standards), path.join(standards, PRESET));
+    assert.equal(resolveGolangciConfig(dir, ""), path.join(dir, ".golangci.yml"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

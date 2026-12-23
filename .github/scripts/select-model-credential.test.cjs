@@ -7,19 +7,14 @@ const test = require("node:test");
 
 const select = require("../actions/select-model-credential/select.cjs");
 const { markerName } = require("../actions/select-model-credential/gate.cjs");
-const {
-  FALLBACK_REASONS,
-} = require("../actions/report-lane-outcome/classify.cjs");
+const { FALLBACK_REASONS } = require("../actions/report-lane-outcome/classify.cjs");
 const { FALLBACK_SECRET } = require("../actions/run-claude-cli/lane.cjs");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("the secret names are the ones run-claude-cli derives from the role", () => {
-  assert.equal(
-    select.secretName("issue-lane", "key"),
-    "ISSUE_LANE_CLAUDE_API_KEY",
-  );
+  assert.equal(select.secretName("issue-lane", "key"), "ISSUE_LANE_CLAUDE_API_KEY");
   assert.equal(
     select.secretName("issue-lane", "subscription"),
     "ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN",
@@ -39,34 +34,17 @@ test("the start call names the subscription leg only on a credit skip", () => {
 });
 
 test("a leg runs only on its own secret, and the key also not when held off", () => {
-  const present = (leg, flags) =>
-    select.leg({ leg, role: "reviews", ...flags }).outputs.present;
+  const present = (leg, flags) => select.leg({ leg, role: "reviews", ...flags }).outputs.present;
   for (const leg of ["key", "subscription", "fallback"]) {
     assert.equal(present(leg, { credentialSet: "true" }), "true", leg);
     for (const set of ["false", "", "True", " true", undefined]) {
-      assert.equal(
-        present(leg, { credentialSet: set }),
-        "false",
-        `${leg} ${set}`,
-      );
+      assert.equal(present(leg, { credentialSet: set }), "false", `${leg} ${set}`);
     }
   }
-  assert.equal(
-    present("key", { credentialSet: "true", keyOff: "true" }),
-    "false",
-  );
-  assert.equal(
-    present("key", { credentialSet: "true", keyOff: "false" }),
-    "true",
-  );
-  assert.equal(
-    present("key", { credentialSet: "true", selected: "subscription" }),
-    "false",
-  );
-  assert.equal(
-    present("key", { credentialSet: "true", selected: "key" }),
-    "true",
-  );
+  assert.equal(present("key", { credentialSet: "true", keyOff: "true" }), "false");
+  assert.equal(present("key", { credentialSet: "true", keyOff: "false" }), "true");
+  assert.equal(present("key", { credentialSet: "true", selected: "subscription" }), "false");
+  assert.equal(present("key", { credentialSet: "true", selected: "key" }), "true");
   assert.equal(present("key", { credentialSet: "true", held: true }), "false");
   assert.equal(
     present("subscription", {
@@ -80,9 +58,7 @@ test("a leg runs only on its own secret, and the key also not when held off", ()
 
 test("a leg's fallback reason is the previous leg's next-reason, from the closed list only", () => {
   const reason = (leg, value) =>
-    select.leg({ leg, role: "reviews", reason: value }).outputs[
-      "fallback-reason"
-    ];
+    select.leg({ leg, role: "reviews", reason: value }).outputs["fallback-reason"];
   for (const known of FALLBACK_REASONS) {
     assert.equal(reason("subscription", known), known);
     assert.equal(reason("fallback", known), known);
@@ -114,11 +90,7 @@ test("the next leg follows the chain and each leg's handoff reasons", () => {
     "next-leg": "subscription",
     "next-reason": "auth",
   });
-  assert.deepEqual(
-    next("key", {}, "true", "limit-stop"),
-    none,
-    "a key leg never limit-stops on",
-  );
+  assert.deepEqual(next("key", {}, "true", "limit-stop"), none, "a key leg never limit-stops on");
   assert.deepEqual(next("key", {}, "false", "credit-stop"), none);
   assert.deepEqual(next("key", { credentialSet: "false" }), {
     "next-leg": "subscription",
@@ -133,36 +105,20 @@ test("the next leg follows the chain and each leg's handoff reasons", () => {
     "next-reason": "credit-stop",
   });
   for (const why of ["limit-stop", "credit-stop", "auth"]) {
-    assert.deepEqual(
-      next("subscription", { fallbackSet: "true" }, "true", why),
-      {
-        "next-leg": "fallback",
-        "next-reason": why,
-      },
-    );
-  }
-  assert.deepEqual(
-    next("subscription", { credentialSet: "false", fallbackSet: "true" }),
-    {
+    assert.deepEqual(next("subscription", { fallbackSet: "true" }, "true", why), {
       "next-leg": "fallback",
-      "next-reason": "no-key",
-    },
-  );
+      "next-reason": why,
+    });
+  }
+  assert.deepEqual(next("subscription", { credentialSet: "false", fallbackSet: "true" }), {
+    "next-leg": "fallback",
+    "next-reason": "no-key",
+  });
   assert.deepEqual(next("subscription", { credentialSet: "false" }), none);
   assert.deepEqual(next("fallback", { credentialSet: "false" }), none);
   assert.deepEqual(next("fallback", {}, "true", "limit-stop"), none);
-  for (const state of [
-    "",
-    "{",
-    "null",
-    '{"leg":"key"}',
-    '{"leg":"x","present":false}',
-  ]) {
-    assert.deepEqual(
-      select.next({ state, handoff: "true", handoffReason: "auth" }),
-      none,
-      state,
-    );
+  for (const state of ["", "{", "null", '{"leg":"key"}', '{"leg":"x","present":false}']) {
+    assert.deepEqual(select.next({ state, handoff: "true", handoffReason: "auth" }), none, state);
   }
 });
 
@@ -178,8 +134,7 @@ const ARTIFACT = (hoursAgo, name = NAME) => ({
 
 function env(dir, extra = {}) {
   return {
-    WORKFLOW_REF:
-      "o/r/.github/workflows/pr-review-hosted.yml@refs/pull/1/merge",
+    WORKFLOW_REF: "o/r/.github/workflows/pr-review-hosted.yml@refs/pull/1/merge",
     GITHUB_REPOSITORY: "o/r",
     GITHUB_TOKEN: "t",
     GITHUB_API_URL: "https://api.example",
@@ -196,8 +151,7 @@ function outputDir(prefix) {
   return dir;
 }
 
-const inputVariable = (name) =>
-  `INPUT_${name.toUpperCase().replaceAll("-", "_")}`;
+const inputVariable = (name) => `INPUT_${name.toUpperCase().replaceAll("-", "_")}`;
 
 const outputs = (dir) =>
   Object.fromEntries(
@@ -205,10 +159,7 @@ const outputs = (dir) =>
       .readFileSync(path.join(dir, "output"), "utf8")
       .trim()
       .split("\n")
-      .map((line) => [
-        line.slice(0, line.indexOf("=")),
-        line.slice(line.indexOf("=") + 1),
-      ]),
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   );
 
 function counting(artifacts) {
@@ -289,9 +240,7 @@ test("a failed credit read runs the key", async () => {
 
 test("a key leg with key-job reads the credit history itself; leg and next calls make no API call", async () => {
   const dir = outputDir("select-leg-");
-  const inline = counting([
-    ARTIFACT(0.5, markerName("PR_VERIFY_CLAUDE_API_KEY")),
-  ]);
+  const inline = counting([ARTIFACT(0.5, markerName("PR_VERIFY_CLAUDE_API_KEY"))]);
   await select.main(
     env(dir, {
       INPUT_LEG: "key",
@@ -322,8 +271,7 @@ test("a key leg with key-job reads the credit history itself; leg and next calls
       INPUT_KEY_JOB: KEY_JOB,
     },
     {
-      INPUT_STATE:
-        '{"leg":"key","present":true,"key-skipped":false,"fallback-ready":true}',
+      INPUT_STATE: '{"leg":"key","present":true,"key-skipped":false,"fallback-ready":true}',
       INPUT_HANDOFF: "true",
       INPUT_HANDOFF_REASON: "auth",
     },
@@ -350,10 +298,7 @@ test("the leg call writes the outputs the jobs read; the next call reads its sta
   assert.equal(out["fallback-ready"], "true");
   assert.equal(out["fallback-reason"], "credit-stop");
   assert.equal(out["secret-name"], "ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN");
-  assert.match(
-    lines[0],
-    /^::warning::ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN is empty/u,
-  );
+  assert.match(lines[0], /^::warning::ISSUE_LANE_CLAUDE_CODE_OAUTH_TOKEN is empty/u);
   const next = outputDir("select-next-");
   await select.main(env(next, { INPUT_STATE: out.state }));
   assert.deepEqual(outputs(next), {
@@ -368,22 +313,13 @@ test("a role that is not lower-case kebab, or an unknown leg, fails the step", a
     select.main(env(dir, { INPUT_LEG: "key", INPUT_ROLE: "ISSUE_LANE" })),
     /role/u,
   );
-  await assert.rejects(
-    select.main(env(dir, { INPUT_LEG: "keys" })),
-    /leg "keys"/u,
-  );
+  await assert.rejects(select.main(env(dir, { INPUT_LEG: "keys" })), /leg "keys"/u);
 });
 
 test("the action passes every input to the script and holds the job token back unless it reads", () => {
   const action = parseWorkflow(
     fs.readFileSync(
-      path.join(
-        __dirname,
-        "..",
-        "actions",
-        "select-model-credential",
-        "action.yml",
-      ),
+      path.join(__dirname, "..", "actions", "select-model-credential", "action.yml"),
       "utf8",
     ),
   );
@@ -399,11 +335,7 @@ test("the action passes every input to the script and holds the job token back u
   assert.equal(run.env.INPUT_WINDOW_HOURS, "");
   assert.equal(run.env.INPUT_PROBE_MINUTES, "");
   for (const name of Object.keys(action.outputs)) {
-    assert.equal(
-      action.outputs[name].value,
-      `\${{ steps.select.outputs.${name} }}`,
-      name,
-    );
+    assert.equal(action.outputs[name].value, `\${{ steps.select.outputs.${name} }}`, name);
   }
 });
 
@@ -422,11 +354,6 @@ test("the org switch holds the key off unless METERED_API_KEYS_ENABLED is true",
 });
 
 test("select.cjs exports HANDOFF_REASONS for the plugin-eval credential legs", () => {
-  assert.deepEqual(Object.keys(select.HANDOFF_REASONS), [
-    "key",
-    "subscription",
-    "fallback",
-  ]);
-  for (const reasons of Object.values(select.HANDOFF_REASONS))
-    assert.ok(Array.isArray(reasons));
+  assert.deepEqual(Object.keys(select.HANDOFF_REASONS), ["key", "subscription", "fallback"]);
+  for (const reasons of Object.values(select.HANDOFF_REASONS)) assert.ok(Array.isArray(reasons));
 });

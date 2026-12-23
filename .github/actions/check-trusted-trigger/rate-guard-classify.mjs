@@ -3,11 +3,7 @@ import { createRequire } from "node:module";
 import process from "node:process";
 
 import { resetLabel } from "../setup-api-budget/rate-limit-classify.mjs";
-import {
-  API_POOLS,
-  entryOf,
-  poolOf,
-} from "../setup-api-budget/rate-limits.mjs";
+import { API_POOLS, entryOf, poolOf } from "../setup-api-budget/rate-limits.mjs";
 
 export { entryOf, poolOf };
 
@@ -37,8 +33,7 @@ const BUILT_IN_LIMITS = Object.freeze({
 
 export function waitBudgetMs(value = process.env.API_BUDGET_WAIT_SECONDS) {
   const seconds = /^\d{1,4}$/.test(String(value ?? "")) ? Number(value) : 0;
-  return seconds * 1000 > SERVER_RETRY_BUDGET_MS &&
-    seconds <= MAX_WAIT_BUDGET_SECONDS
+  return seconds * 1000 > SERVER_RETRY_BUDGET_MS && seconds <= MAX_WAIT_BUDGET_SECONDS
     ? seconds * 1000
     : SERVER_RETRY_BUDGET_MS;
 }
@@ -53,10 +48,7 @@ export function apiLimits({ resolvedPath = process.env.RESOLVED_CONFIG } = {}) {
     }
   }
   return Object.fromEntries(
-    API_POOLS.map((name) => [
-      name,
-      { ...BUILT_IN_LIMITS[name], ...(set[name] ?? {}) },
-    ]),
+    API_POOLS.map((name) => [name, { ...BUILT_IN_LIMITS[name], ...(set[name] ?? {}) }]),
   );
 }
 
@@ -92,9 +84,7 @@ const bearerOf = (headers) => {
   const value =
     typeof headers?.get === "function"
       ? headers.get("authorization")
-      : Object.entries(headers ?? {}).find(
-          ([name]) => name.toLowerCase() === "authorization",
-        )?.[1];
+      : Object.entries(headers ?? {}).find(([name]) => name.toLowerCase() === "authorization")?.[1];
   return String(value ?? "").replace(/^(bearer|token)\s+/i, "");
 };
 
@@ -108,8 +98,7 @@ function budgetToken(init, { token, env = process.env } = {}) {
 }
 
 const COUNTED = Symbol.for("api-budget.counted");
-export const countsRequests = (fetchImpl) =>
-  Object.assign(fetchImpl, { [COUNTED]: true });
+export const countsRequests = (fetchImpl) => Object.assign(fetchImpl, { [COUNTED]: true });
 
 export function countRequests(fetchImpl, { token } = {}) {
   if (fetchImpl?.[COUNTED]) return fetchImpl;

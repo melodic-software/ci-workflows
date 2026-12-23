@@ -9,8 +9,7 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const actionDir = path.join(__dirname, "..", "actions", "check-managed-files");
 
 const BOT = "melodic-standards-sync[bot]";
-const BOT_EMAIL =
-  "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
+const BOT_EMAIL = "300666570+melodic-standards-sync[bot]@users.noreply.github.com";
 const HEAD_SHA = "fedcba9876543210fedcba9876543210fedcba98";
 
 function commit(
@@ -99,11 +98,7 @@ function write(root, file, content, mode = 0o644) {
   fs.chmodSync(full, mode);
 }
 
-function fixture({
-  mutateHead = () => {},
-  mutateBase = () => {},
-  mutateStandards,
-} = {}) {
+function fixture({ mutateHead = () => {}, mutateBase = () => {}, mutateStandards } = {}) {
   const dir = makeTemporaryDirectory("managed-files-sync-");
   const standards = path.join(dir, "standards");
   const target = path.join(dir, "target");
@@ -167,8 +162,7 @@ function spawnScript(fx, script, overrides = {}) {
   });
 }
 
-const keepToolAtBase = (target) =>
-  write(target, "managed/tool.sh", "#!/bin/sh\necho v1\n", 0o755);
+const keepToolAtBase = (target) => write(target, "managed/tool.sh", "#!/bin/sh\necho v1\n", 0o755);
 
 const DEPENDABOT_ID = 49699333;
 
@@ -176,12 +170,7 @@ const WEB_FLOW_ID = 19864447;
 
 function dependabotCommit(
   sha,
-  {
-    author = DEPENDABOT_ID,
-    committer = WEB_FLOW_ID,
-    verified = true,
-    reason = "valid",
-  } = {},
+  { author = DEPENDABOT_ID, committer = WEB_FLOW_ID, verified = true, reason = "valid" } = {},
 ) {
   return {
     sha,

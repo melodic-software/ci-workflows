@@ -47,11 +47,9 @@ function run({ answers, env = {} }) {
     ].join("\n"),
     { mode: 0o755 },
   );
-  fs.writeFileSync(
-    path.join(bin, "sleep"),
-    `#!/bin/sh\necho "$1" >>"${root}/sleeps"\n`,
-    { mode: 0o755 },
-  );
+  fs.writeFileSync(path.join(bin, "sleep"), `#!/bin/sh\necho "$1" >>"${root}/sleeps"\n`, {
+    mode: 0o755,
+  });
   const output = path.join(root, "output");
   fs.writeFileSync(output, "");
   const result = spawnSync("bash", [SCRIPT], {
@@ -67,17 +65,12 @@ function run({ answers, env = {} }) {
     encoding: "utf8",
   });
   const read = (name) =>
-    fs.existsSync(path.join(root, name))
-      ? fs.readFileSync(path.join(root, name), "utf8")
-      : "";
+    fs.existsSync(path.join(root, name)) ? fs.readFileSync(path.join(root, name), "utf8") : "";
   const outputs = Object.fromEntries(
     read("output")
       .split("\n")
       .filter(Boolean)
-      .map((line) => [
-        line.slice(0, line.indexOf("=")),
-        line.slice(line.indexOf("=") + 1),
-      ]),
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   );
   return {
     root,
@@ -142,11 +135,7 @@ test("sends the token only as a masked extraheader in GIT_CONFIG_* variables", (
       prompt: "0",
     },
   );
-  assert.equal(
-    env.TIP_TOKEN,
-    undefined,
-    "the raw token is not passed on to git",
-  );
+  assert.equal(env.TIP_TOKEN, undefined, "the raw token is not passed on to git");
   assert.ok(
     !args.join(" ").includes(TOKEN) && !args.join(" ").includes(HEADER),
     "no credential in git's arguments",
@@ -173,10 +162,7 @@ test("a listing without the branch fails at once, with no output", () => {
   assert.equal(r.status, 1);
   assert.equal(r.calls.length, 1, "a missing branch is not retried");
   assert.deepEqual(r.outputs, {});
-  assert.match(
-    r.stdout,
-    /^::error::resolve-branch-tip: o\/r has no branch main$/m,
-  );
+  assert.match(r.stdout, /^::error::resolve-branch-tip: o\/r has no branch main$/m);
 });
 
 test("an invalid token (401) or a 403 fails at once, naming the refused token", () => {
@@ -187,8 +173,7 @@ test("an invalid token (401) or a 403 fails at once, naming the refused token", 
   };
   const noCredential = {
     status: 128,
-    stderr:
-      "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
+    stderr: "fatal: could not read Username for 'https://github.com': terminal prompts disabled\n",
   };
   const http401 = {
     status: 128,
@@ -240,22 +225,10 @@ test("a timeout or 5xx is retried with full-jitter waits, and try 3 can resolve"
   assert.equal(r.calls.length, 3);
   assert.equal(r.outputs.sha, TIP);
   assert.equal(r.sleeps.length, 2);
-  assert.ok(
-    r.sleeps[0] >= 0 && r.sleeps[0] <= 2,
-    `first wait 0-2 s, got ${r.sleeps[0]}`,
-  );
-  assert.ok(
-    r.sleeps[1] >= 0 && r.sleeps[1] <= 4,
-    `second wait 0-4 s, got ${r.sleeps[1]}`,
-  );
-  assert.match(
-    r.stdout,
-    /^::warning::resolve-branch-tip: try 1 got a server error; retrying$/m,
-  );
-  assert.match(
-    r.stdout,
-    /^::warning::resolve-branch-tip: try 2 timed out after 60 s; retrying$/m,
-  );
+  assert.ok(r.sleeps[0] >= 0 && r.sleeps[0] <= 2, `first wait 0-2 s, got ${r.sleeps[0]}`);
+  assert.ok(r.sleeps[1] >= 0 && r.sleeps[1] <= 4, `second wait 0-4 s, got ${r.sleeps[1]}`);
+  assert.match(r.stdout, /^::warning::resolve-branch-tip: try 1 got a server error; retrying$/m);
+  assert.match(r.stdout, /^::warning::resolve-branch-tip: try 2 timed out after 60 s; retrying$/m);
 });
 
 test("three retryable failures stop after try 3 and fail with no output", () => {
@@ -287,13 +260,9 @@ test("an empty token, a malformed repository or a bad branch name fails before a
 });
 
 test("the action passes its inputs to the script through env only", () => {
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"),
-  );
+  const action = parseWorkflow(fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"));
   assert.deepEqual(
-    Object.fromEntries(
-      Object.entries(action.inputs).map(([k, v]) => [k, v.default]),
-    ),
+    Object.fromEntries(Object.entries(action.inputs).map(([k, v]) => [k, v.default])),
     {
       branch: "main",
       repository: expr("github.repository"),

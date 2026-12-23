@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   type AutoMergeRearmInput,
   normalizePullRequestMergeMethod,
@@ -98,11 +99,7 @@ test("planAutoMergeRearm preserves exact SQUASH/MERGE/REBASE methods and refuses
     ["missing method", unsetMethodState, NEW_SHA],
     ["invalid head", enabledState, "not-a-sha"],
   ] as const) {
-    assert.equal(
-      planAutoMergeRearm({ state, newHeadOid }).shouldRearm,
-      false,
-      label,
-    );
+    assert.equal(planAutoMergeRearm({ state, newHeadOid }).shouldRearm, false, label);
   }
 });
 
@@ -169,9 +166,7 @@ test("rearmAutoMergeAfterPush re-arms enabled PRs, skips disabled PRs without po
     newHeadOid: NEW_SHA,
     port: {
       async enableAutoMerge() {
-        throw new Error(
-          "Pull request auto merge is not allowed for this repository",
-        );
+        throw new Error("Pull request auto merge is not allowed for this repository");
       },
     },
   });

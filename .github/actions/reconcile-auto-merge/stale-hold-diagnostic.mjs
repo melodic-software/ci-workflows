@@ -1,4 +1,5 @@
 import fs from "node:fs";
+
 import {
   findLatestTrustedStickyComment,
   isTrustedAutomationBotComment,
@@ -31,9 +32,7 @@ function readPayloadNeedsHumanState(payloadFile) {
 }
 
 function shaMatchesHead(token, normalizedHeadSha) {
-  return (
-    normalizedHeadSha.startsWith(token) || token.startsWith(normalizedHeadSha)
-  );
+  return normalizedHeadSha.startsWith(token) || token.startsWith(normalizedHeadSha);
 }
 
 function extractSupersededNeedsHumanSha(comments, normalizedHeadSha) {
@@ -42,10 +41,7 @@ function extractSupersededNeedsHumanSha(comments, normalizedHeadSha) {
   }
   let latestSupersededSha = null;
   for (const comment of comments) {
-    if (
-      !isTrustedAutomationBotComment(comment) ||
-      typeof comment.body !== "string"
-    ) {
+    if (!isTrustedAutomationBotComment(comment) || typeof comment.body !== "string") {
       continue;
     }
     const markers = listStickyMarkers(comment.body, "unblock-pull-request");
@@ -85,12 +81,7 @@ function buildStaleHoldDiagnosticBody({ staleSha, headSha }) {
   ].join("\n");
 }
 
-export async function maybePostStaleNeedsHumanDequeueDiagnostic({
-  github,
-  context,
-  core,
-  env,
-}) {
+export async function maybePostStaleNeedsHumanDequeueDiagnostic({ github, context, core, env }) {
   const repo = context?.repo;
   const prNumber = Number(env.PR_NUMBER);
   const normalizedHeadSha = String(env.HEAD_SHA ?? "")
@@ -122,10 +113,7 @@ export async function maybePostStaleNeedsHumanDequeueDiagnostic({
       repo,
       issueNumber: prNumber,
     });
-    const staleSha = extractSupersededNeedsHumanSha(
-      comments,
-      normalizedHeadSha,
-    );
+    const staleSha = extractSupersededNeedsHumanSha(comments, normalizedHeadSha);
     if (!staleSha) return;
 
     const existing = findLatestTrustedStickyComment({

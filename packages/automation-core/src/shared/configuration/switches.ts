@@ -1,5 +1,4 @@
-export type SwitchKind =
-  "kill-switch" | "opt-in-feature" | "operational-toggle";
+export type SwitchKind = "kill-switch" | "opt-in-feature" | "operational-toggle";
 
 export interface SwitchDefinition {
   readonly canonicalName: string;
@@ -72,8 +71,9 @@ export const CONFIGURATION_SWITCH_DEFINITIONS: readonly SwitchDefinition[] = [
   },
 ];
 
-export const CONFIGURATION_SWITCH_NAMES: readonly string[] =
-  CONFIGURATION_SWITCH_DEFINITIONS.map((item) => item.canonicalName);
+export const CONFIGURATION_SWITCH_NAMES: readonly string[] = CONFIGURATION_SWITCH_DEFINITIONS.map(
+  (item) => item.canonicalName,
+);
 
 function resolveSingleSwitch(
   definition: SwitchDefinition,
@@ -104,13 +104,11 @@ export function resolveEffectiveSwitches(
   }
   return {
     automationLanesEnabled: values.get("AUTOMATION_LANES_ENABLED") ?? false,
-    automationLanesRepoEnabled:
-      values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
+    automationLanesRepoEnabled: values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
     meteredApiKeysEnabled: values.get("METERED_API_KEYS_ENABLED") ?? false,
     prReviewDisabled: values.get("PR_REVIEW_DISABLED") ?? false,
     securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,
-    anthropicProviderDisabled:
-      values.get("ANTHROPIC_PROVIDER_DISABLED") ?? false,
+    anthropicProviderDisabled: values.get("ANTHROPIC_PROVIDER_DISABLED") ?? false,
     openaiProviderDisabled: values.get("OPENAI_PROVIDER_DISABLED") ?? false,
     resolvedFrom,
   };

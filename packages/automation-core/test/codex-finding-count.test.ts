@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import type { PartitionReviewData } from "../src/capabilities/pull-request-review/index.ts";
-import {
-  findingsCountOf,
-  HEAD_SHA,
-  type ReviewLane,
-  reduceReviewLane,
-} from "./reduce-lane.ts";
+import { findingsCountOf, HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const RECEIPT = [
@@ -33,9 +29,7 @@ function reduceLane(
     lane === "code-review"
       ? { code_review: review, security_review: null }
       : { code_review: null, security_review: review };
-  const legs = [
-    { leg: "primary", result: "failure", failureClass: "rate-limit" },
-  ];
+  const legs = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
   return reduceReviewLane(lane, legs, {
     securitySensitive: false,
     codeVerdictsByPartition: verdicts,
@@ -78,8 +72,5 @@ test("a lane with its own review keeps that review's finding count", () => {
     findings: [],
   };
   assert.equal(reduceLane("code-review", true, true, own).codeFindingsCount, 0);
-  assert.equal(
-    reduceLane("security-review", true, true, own).securityFindingsCount,
-    0,
-  );
+  assert.equal(reduceLane("security-review", true, true, own).securityFindingsCount, 0);
 });

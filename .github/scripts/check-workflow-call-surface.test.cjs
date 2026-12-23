@@ -208,10 +208,8 @@ function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   };
 }
 
-const errors = (output) =>
-  output.split("\n").filter((line) => line.startsWith("::error::"));
-const warnings = (output) =>
-  output.split("\n").filter((line) => line.startsWith("::warning::"));
+const errors = (output) => output.split("\n").filter((line) => line.startsWith("::error::"));
+const warnings = (output) => output.split("\n").filter((line) => line.startsWith("::warning::"));
 
 test("removing an input the contract still lists fails, naming it and the order", () => {
   const { status, output } = check({
@@ -223,10 +221,7 @@ test("removing an input the contract still lists fails, naming it and the order"
   assert.deepEqual(rest, []);
   assert.match(error, /input 'label' was removed or renamed/u);
   assert.match(error, new RegExp(KEY.replaceAll(".", "\\."), "u"));
-  assert.match(
-    error,
-    /remove 'label' from every caller, then from this path's contract/u,
-  );
+  assert.match(error, /remove 'label' from every caller, then from this path's contract/u);
   assert.match(error, /Contract revision lockstep/u);
 });
 
@@ -374,10 +369,7 @@ test("changing the type of a contracted input fails", () => {
   assert.equal(status, 1);
   const found = errors(output);
   assert.equal(found.length, 1, output);
-  assert.match(
-    found[0],
-    /input 'label' changed type from 'string' to 'boolean'/u,
-  );
+  assert.match(found[0], /input 'label' changed type from 'string' to 'boolean'/u);
   assert.match(found[0], /Contract revision lockstep/u);
 });
 
@@ -493,10 +485,7 @@ test("unknown sibling fields in a contract entry are ignored", () => {
     head: { [REUSABLE]: WITHOUT_LABEL },
   });
   assert.equal(blocked.status, 1, blocked.output);
-  assert.match(
-    errors(blocked.output)[0],
-    /input 'label' was removed or renamed/u,
-  );
+  assert.match(errors(blocked.output)[0], /input 'label' was removed or renamed/u);
   const allowed = check({
     policyText: policy({ ...contract, allowedInputs: ["runner"] }),
     base: { [REUSABLE]: BASE_REUSABLE },
@@ -512,10 +501,7 @@ test("a reusable with no contract entry is reported and passes", () => {
     head: { [other]: BASE_REUSABLE.replace("      label:", "      tag:") },
   });
   assert.equal(status, 0, output);
-  assert.match(
-    output,
-    /::notice::.*pr-uncontracted\.yml: no runner-policy contract entry/u,
-  );
+  assert.match(output, /::notice::.*pr-uncontracted\.yml: no runner-policy contract entry/u);
 });
 
 test("standards' contract is checked at the resolved commit", () => {
@@ -574,10 +560,7 @@ test("an unparsable policy file fails with a named error", () => {
 });
 
 test("a policy that lacks either kind of contract fails with a named error", () => {
-  for (const missing of [
-    "approvedReusableWorkflowContracts",
-    "approvedActionContracts",
-  ]) {
+  for (const missing of ["approvedReusableWorkflowContracts", "approvedActionContracts"]) {
     const { [missing]: _, ...rest } = JSON.parse(policy());
     const { status, output } = check({
       policyText: JSON.stringify(rest),
@@ -585,10 +568,7 @@ test("a policy that lacks either kind of contract fails with a named error", () 
       head: { [REUSABLE]: `${BASE_REUSABLE}# edited\n` },
     });
     assert.equal(status, 1);
-    assert.match(
-      errors(output)[0],
-      new RegExp(`has no ${missing} object`, "u"),
-    );
+    assert.match(errors(output)[0], new RegExp(`has no ${missing} object`, "u"));
   }
 });
 
@@ -624,10 +604,7 @@ test("raising a permission from read to write fails until the contract lists wri
     });
   const blocked = raise("read");
   assert.equal(blocked.status, 1);
-  assert.match(
-    errors(blocked.output)[0],
-    /permission 'contents: write' was added or raised/u,
-  );
+  assert.match(errors(blocked.output)[0], /permission 'contents: write' was added or raised/u);
   const allowed = raise("write");
   assert.equal(allowed.status, 0, allowed.output);
 });
@@ -695,10 +672,7 @@ test("a permissions shorthand is not compared scope by scope and fails", () => {
     policyText: policy({ allowedCallerPermissions: { contents: "write" } }),
     base: { [REUSABLE]: withPermissions("contents: write") },
     head: {
-      [REUSABLE]: BASE_REUSABLE.replace(
-        "    steps:",
-        "    permissions: read-all\n    steps:",
-      ),
+      [REUSABLE]: BASE_REUSABLE.replace("    steps:", "    permissions: read-all\n    steps:"),
     },
   });
   assert.equal(status, 1);
@@ -723,10 +697,7 @@ test("a contract that lists no permissions blocks an existing reusable, not a ne
     });
   const existing = add(BASE_REUSABLE);
   assert.equal(existing.status, 1);
-  assert.match(
-    errors(existing.output)[0],
-    /permission 'contents: read' was added or raised/u,
-  );
+  assert.match(errors(existing.output)[0], /permission 'contents: read' was added or raised/u);
   const added = add(null);
   assert.equal(added.status, 0, added.output);
 });
@@ -815,10 +786,7 @@ test("a caller's read-all or write-all grants every scope at that access", () =>
   assert.equal(read.status, 0, read.output);
   const short = add("read-all", "issues: write");
   assert.equal(short.status, 1);
-  assert.match(
-    errors(short.output)[0],
-    /'issues: write', which the calling job does not grant/u,
-  );
+  assert.match(errors(short.output)[0], /'issues: write', which the calling job does not grant/u);
 });
 
 test("when standards cannot be read, the check fails and says to rerun", () => {
@@ -867,10 +835,7 @@ test("a change that breaks an action call listed in standards fails; one that ke
     [null, "the file is gone"],
     [action({ inputs: ["who"] }), "it does not accept input 'name'"],
     [action({ outputs: ["size"] }), "it has no output 'text'"],
-    [
-      action({ inputs: ["name", "who"], required: "who" }),
-      "it requires input 'who'",
-    ],
+    [action({ inputs: ["name", "who"], required: "who" }), "it requires input 'who'"],
     [action({ inputs: ["name", "who"], outputs: ["text", "size"] })],
     [action({ required: "name" })],
   ]) {

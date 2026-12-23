@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+
 import {
   evaluateExemptBot,
   evaluateVerdictComment,
@@ -117,10 +118,7 @@ const makeVerdictComment = (id, meta) => ({
 });
 
 const reviewOptions = (extra) =>
-  parseOptions(
-    JSON.stringify({ repository: "acme/app", "base-ref": "main", ...extra }),
-    {},
-  );
+  parseOptions(JSON.stringify({ repository: "acme/app", "base-ref": "main", ...extra }), {});
 
 const verifyPullRequest = (gh, options) =>
   verifyReviewVerdict({
@@ -267,9 +265,7 @@ describe("require-review-verdict", () => {
       userId: 501,
       branchPrefix: "release/",
       allowedCommitterIds: [501, 999],
-      fileRules: [
-        { statuses: ["modified"], filePatterns: ["^CHANGELOG\\.md$"] },
-      ],
+      fileRules: [{ statuses: ["modified"], filePatterns: ["^CHANGELOG\\.md$"] }],
     };
     const pr = {
       user: { login: "release-bot[bot]", id: 501 },
@@ -316,10 +312,10 @@ describe("require-review-verdict", () => {
   });
 
   test("parses merge_group ref and extracts ordered upstream entries", () => {
-    assert.deepEqual(
-      parseMergeGroupRef(`refs/heads/gh-readonly-queue/main/pr-12-${SHA_A}`),
-      { branch: "main", ownPr: 12 },
-    );
+    assert.deepEqual(parseMergeGroupRef(`refs/heads/gh-readonly-queue/main/pr-12-${SHA_A}`), {
+      branch: "main",
+      ownPr: 12,
+    });
     const entries = extractMergeQueuePrs(
       {
         data: {
@@ -394,11 +390,7 @@ describe("require-review-verdict", () => {
     );
   });
 
-  function makePullRequestWaitHarness({
-    runSnapshots,
-    createSubscriptionImpl,
-    listenEventImpl,
-  }) {
+  function makePullRequestWaitHarness({ runSnapshots, createSubscriptionImpl, listenEventImpl }) {
     let clockMs = 1_000_000;
     let pollIdx = 0;
     const createdSubs = [];
@@ -556,10 +548,7 @@ describe("require-review-verdict", () => {
     assert.equal(res.verdict, "pass");
     assert.equal(res.provenance, "fresh");
     assert.equal(harness.createdSubs.length, 1);
-    assert.equal(
-      harness.createdSubs[0].resourceUrl,
-      "https://github.com/acme/app/pull/9",
-    );
+    assert.equal(harness.createdSubs[0].resourceUrl, "https://github.com/acme/app/pull/9");
     assert.equal(harness.listenCalls.length, 1);
     assert.deepEqual(harness.deletedSubs, ["sub_review_1"]);
     assert.equal(harness.sleepCalls.length, 0);
@@ -567,12 +556,7 @@ describe("require-review-verdict", () => {
 
   test("pull_request falls back to bounded polling on HTTP 422 limit_exceeded and passes", () => {
     const harness = makePullRequestWaitHarness({
-      runSnapshots: [
-        [inProgressRun],
-        [inProgressRun],
-        [inProgressRun],
-        [completedPassRun],
-      ],
+      runSnapshots: [[inProgressRun], [inProgressRun], [inProgressRun], [completedPassRun]],
       createSubscriptionImpl() {
         throw new Error(
           "gh: HTTP 422: limit_exceeded (maximum active event subscriptions reached)",
@@ -672,42 +656,31 @@ describe("require-review-verdict", () => {
   });
 
   test("walks past newer verdictless cancelled run, but never past cancelled run with verdict", () => {
-    const res = runWalkback(
-      [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })],
-      { 200: [makeVerdictCheck(300)], 201: [] },
-    );
+    const res = runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
+      200: [makeVerdictCheck(300)],
+      201: [],
+    });
     assert.equal(res.verdict, "pass");
     assert.equal(res.runUrl, "https://example.test/runs/100");
 
     assert.throws(
       () =>
-        runWalkback(
-          [makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })],
-          {
-            200: [makeVerdictCheck(300)],
-            201: [makeVerdictCheck(301, { conclusion: "cancelled" })],
-          },
-        ),
+        runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion: "cancelled" })], {
+          200: [makeVerdictCheck(300)],
+          201: [makeVerdictCheck(301, { conclusion: "cancelled" })],
+        }),
       /runs\/101.*conclusion=cancelled/u,
     );
   });
 
   test("never bypasses newer failed/timed_out/startup_failure/action_required or sandwiched failure/active runs", () => {
-    for (const conclusion of [
-      "failure",
-      "timed_out",
-      "startup_failure",
-      "action_required",
-    ]) {
+    for (const conclusion of ["failure", "timed_out", "startup_failure", "action_required"]) {
       assert.throws(
         () =>
-          runWalkback(
-            [makeReviewRun(100), makeReviewRun(101, { conclusion })],
-            {
-              200: [makeVerdictCheck(300)],
-              201: [],
-            },
-          ),
+          runWalkback([makeReviewRun(100), makeReviewRun(101, { conclusion })], {
+            200: [makeVerdictCheck(300)],
+            201: [],
+          }),
         new RegExp(`runs/101.*conclusion=${conclusion}`, "u"),
       );
     }
@@ -715,11 +688,7 @@ describe("require-review-verdict", () => {
     assert.throws(
       () =>
         runWalkback(
-          [
-            makeReviewRun(100),
-            makeReviewRun(101, { conclusion: "failure" }),
-            makeReviewRun(102),
-          ],
+          [makeReviewRun(100), makeReviewRun(101, { conclusion: "failure" }), makeReviewRun(102)],
           { 200: [makeVerdictCheck(300)], 201: [], 202: [] },
         ),
       /runs\/101.*conclusion=failure/u,
@@ -751,14 +720,11 @@ describe("require-review-verdict", () => {
 
     assert.throws(
       () =>
-        runWalkback(
-          [makeReviewRun(100), makeReviewRun(101), makeReviewRun(102)],
-          {
-            200: [makeVerdictCheck(300)],
-            201: [makeVerdictCheck(301, { conclusion: "failure" })],
-            202: [],
-          },
-        ),
+        runWalkback([makeReviewRun(100), makeReviewRun(101), makeReviewRun(102)], {
+          200: [makeVerdictCheck(300)],
+          201: [makeVerdictCheck(301, { conclusion: "failure" })],
+          202: [],
+        }),
       /runs\/101.*Publish Pipeline Verdict.*conclusion=failure/u,
     );
   });

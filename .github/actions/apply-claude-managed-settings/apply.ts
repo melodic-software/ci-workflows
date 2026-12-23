@@ -37,7 +37,7 @@ function defaultSpawn(
 ): Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr"> {
   return spawnSync(command, [...args], {
     env: options.env,
-    ...(options.input !== undefined ? { input: options.input } : {}),
+    ...(options.input === undefined ? {} : { input: options.input }),
     encoding: options.encoding,
   });
 }
@@ -45,19 +45,14 @@ function defaultSpawn(
 function resolveDeps(deps: ApplyDeps): Required<ApplyDeps> {
   return {
     spawn: deps.spawn ?? defaultSpawn,
-    writeStdout:
-      deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk)),
-    writeStderr:
-      deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk)),
+    writeStdout: deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk)),
+    writeStderr: deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk)),
     actionDir: deps.actionDir ?? ACTION_DIR,
     nodePath: deps.nodePath ?? process.execPath,
   };
 }
 
-function requireSudo(
-  env: NodeJS.ProcessEnv,
-  { spawn, writeStdout }: Required<ApplyDeps>,
-): boolean {
+function requireSudo(env: NodeJS.ProcessEnv, { spawn, writeStdout }: Required<ApplyDeps>): boolean {
   const probe = spawn("sudo", ["-n", "true"], { env, encoding: "utf8" });
   if (probe.status !== 0) {
     writeStdout(SUDO_ERROR);
@@ -75,7 +70,7 @@ function runSudoOrFail(
   const result = spawn("sudo", args, {
     env,
     encoding: "utf8",
-    ...(input !== undefined ? { input } : {}),
+    ...(input === undefined ? {} : { input }),
   });
   if (result.status !== 0) {
     if (result.stderr) writeStderr(result.stderr);
@@ -113,19 +108,11 @@ function installRootFile(
   return runSudoOrFail(["chmod", "644", target], env, io);
 }
 
-export function applyManagedSettings(
-  env: NodeJS.ProcessEnv,
-  deps: ApplyDeps = {},
-): number {
+export function applyManagedSettings(env: NodeJS.ProcessEnv, deps: ApplyDeps = {}): number {
   const io = resolveDeps(deps);
   const { writeStdout, writeStderr } = io;
 
-  const validator = path.join(
-    io.actionDir,
-    "..",
-    "run-claude-cli",
-    "managed-settings.cjs",
-  );
+  const validator = path.join(io.actionDir, "..", "run-claude-cli", "managed-settings.cjs");
   const check = io.spawn(io.nodePath, [validator], { env, encoding: "utf8" });
   if (check.stdout) writeStdout(check.stdout);
   if (check.stderr) writeStderr(check.stderr);
@@ -142,10 +129,7 @@ export function applyManagedSettings(
   );
 }
 
-export function applyDropIn(
-  env: NodeJS.ProcessEnv,
-  deps: ApplyDeps = {},
-): number {
+export function applyDropIn(env: NodeJS.ProcessEnv, deps: ApplyDeps = {}): number {
   const io = resolveDeps(deps);
   const { writeStdout, writeStderr } = io;
 
@@ -185,9 +169,6 @@ export function main(
   return 1;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = main(process.argv.slice(2));
 }

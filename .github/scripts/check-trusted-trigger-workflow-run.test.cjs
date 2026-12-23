@@ -6,8 +6,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const moduleUrl = (name) =>
-  pathToFileURL(path.join(__dirname, "../actions/check-trusted-trigger", name))
-    .href;
+  pathToFileURL(path.join(__dirname, "../actions/check-trusted-trigger", name)).href;
 
 const REPOSITORY = "acme/repo";
 const SHA = "a".repeat(40);
@@ -24,9 +23,7 @@ const RUN = {
 };
 
 async function outcomeOf({ jobPages = [], ...options } = {}) {
-  const { checkTrustedWorkflowRun } = await import(
-    moduleUrl("trusted-workflow-run.mjs")
-  );
+  const { checkTrustedWorkflowRun } = await import(moduleUrl("trusted-workflow-run.mjs"));
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
   const jobPaths = [];
   const github = async (_method, apiPath) => {
@@ -37,8 +34,7 @@ async function outcomeOf({ jobPages = [], ...options } = {}) {
     if (apiPath.endsWith("/actions/runs/9001")) return RUN;
     if (apiPath.endsWith("/actions/runs/7"))
       return { id: 7, run_attempt: 1, triggering_actor: { id: 11 } };
-    if (apiPath.includes("/git/ref/tags/"))
-      throw new GitHubError(404, apiPath, "");
+    if (apiPath.includes("/git/ref/tags/")) throw new GitHubError(404, apiPath, "");
     if (apiPath.includes("/git/ref/heads/"))
       return { ref: "refs/heads/main", object: { sha: SHA } };
     return { status: "identical" };
@@ -68,10 +64,7 @@ test("checkTrustedWorkflowRun parses its token lists and refuses invalid ones", 
     [{ trustedWorkflowRunPath: ".github/workflows/a..yml" }, "untrusted-actor"],
     [{ trustedWorkflowRunPath: " , " }, "untrusted-actor"],
     [{ trustedWorkflowRunPath: null }, "untrusted-actor"],
-    [
-      { trustedWorkflowRunPath: `.github/workflows/b.yaml,\n${RUN.path}` },
-      "ok",
-    ],
+    [{ trustedWorkflowRunPath: `.github/workflows/b.yaml,\n${RUN.path}` }, "ok"],
     [{ trustedWorkflowRunConclusions: null }, "ok"],
     [{ trustedWorkflowRunConclusions: "" }, "untrusted-actor"],
     [{ trustedWorkflowRunConclusions: "success nope" }, "untrusted-actor"],

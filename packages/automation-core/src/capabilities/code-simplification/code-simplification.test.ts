@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
-import {
-  evaluateSimplifyCadence,
-  evaluateSimplifyResult,
-  selectSimplifyTargets,
-} from "./index.ts";
+
+import { evaluateSimplifyCadence, evaluateSimplifyResult, selectSimplifyTargets } from "./index.ts";
 
 test("evaluateSimplifyCadence triggers when merge threshold is reached", () => {
   const notYet = evaluateSimplifyCadence({

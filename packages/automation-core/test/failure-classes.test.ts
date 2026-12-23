@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   createProcessTransport,
   DEFAULT_OUTPUT_MAX_BYTES,
@@ -11,10 +12,7 @@ const say = (text: string) => ({
   type: "assistant",
   message: { content: [{ type: "text", text }] },
 });
-const read = (text: string) => [
-  toolCall("read-1", "Read"),
-  toolResult("read-1", text, false),
-];
+const read = (text: string) => [toolCall("read-1", "Read"), toolResult("read-1", text, false)];
 const limitEvent = (status: string, more: object = {}) => ({
   type: "rate_limit_event",
   rate_limit_info: { status, rateLimitType: "five_hour", ...more },
@@ -38,8 +36,7 @@ const REFUSED = [
   toolCall("doc-1", "StructuredOutput"),
   toolResult("doc-1", "Output does not match required schema", true),
 ];
-const PROSE = (verdict: string) =>
-  say(`\`\`\`json\n${JSON.stringify({ verdict })}\n\`\`\``);
+const PROSE = (verdict: string) => say(`\`\`\`json\n${JSON.stringify({ verdict })}\n\`\`\``);
 
 type Case = readonly [
   name: string,
@@ -73,12 +70,7 @@ const CASES: readonly Case[] = [
     "shell-failed",
     undefined,
   ],
-  [
-    "a limit event and no result",
-    [limitEvent("rejected")],
-    "rate-limit",
-    "limit-stop",
-  ],
+  ["a limit event and no result", [limitEvent("rejected")], "rate-limit", "limit-stop"],
   [
     "a limit event while on overage",
     [limitEvent("rejected", { isUsingOverage: true })],
@@ -97,29 +89,16 @@ const CASES: readonly Case[] = [
     "shell-failed",
     undefined,
   ],
-  ...["rate limit", "Credit balance is too low", "401 unauthorized"].flatMap(
-    (text): Case[] => [
-      [
-        `"${text}" in a file the agent read`,
-        [...read(text), CRASHED],
-        "shell-failed",
-        undefined,
-      ],
-      [
-        `"${text}" in the agent's own words`,
-        [say(text), { ...apiError(text, null), errors: [] }],
-        "shell-failed",
-        undefined,
-      ],
+  ...["rate limit", "Credit balance is too low", "401 unauthorized"].flatMap((text): Case[] => [
+    [`"${text}" in a file the agent read`, [...read(text), CRASHED], "shell-failed", undefined],
+    [
+      `"${text}" in the agent's own words`,
+      [say(text), { ...apiError(text, null), errors: [] }],
+      "shell-failed",
+      undefined,
     ],
-  ),
-  [
-    "a limit in stderr",
-    [],
-    "rate-limit",
-    "limit-stop",
-    { stderr: "HTTP 429 Too Many Requests" },
-  ],
+  ]),
+  ["a limit in stderr", [], "rate-limit", "limit-stop", { stderr: "HTTP 429 Too Many Requests" }],
   [
     "a limit in stderr of a cut output",
     [],
@@ -155,13 +134,7 @@ const CASES: readonly Case[] = [
     "max-turns",
     undefined,
   ],
-  [
-    "a timeout after the turn cap",
-    [TURN_CAP],
-    "timeout",
-    undefined,
-    { timedOut: true },
-  ],
+  ["a timeout after the turn cap", [TURN_CAP], "timeout", undefined, { timedOut: true }],
   [
     "the turn cap with a limit in stderr",
     [TURN_CAP],
@@ -189,18 +162,8 @@ const CASES: readonly Case[] = [
     undefined,
     { timedOut: true },
   ],
-  [
-    "a status on an earlier result",
-    [SESSION_LIMIT, CRASHED],
-    "shell-failed",
-    undefined,
-  ],
-  [
-    "the turn cap on an earlier result",
-    [TURN_CAP, CRASHED],
-    "shell-failed",
-    undefined,
-  ],
+  ["a status on an earlier result", [SESSION_LIMIT, CRASHED], "shell-failed", undefined],
+  ["the turn cap on an earlier result", [TURN_CAP, CRASHED], "shell-failed", undefined],
   [
     "a limit event, then an API error with no status",
     [limitEvent("rejected"), apiError("Try later", null)],
@@ -223,13 +186,7 @@ const CASES: readonly Case[] = [
     ],
   ),
   ...["401 unauthorized", "max_turns"].map(
-    (stderr): Case => [
-      `"${stderr}" in stderr`,
-      [],
-      "shell-failed",
-      undefined,
-      { stderr },
-    ],
+    (stderr): Case => [`"${stderr}" in stderr`, [], "shell-failed", undefined, { stderr }],
   ),
 ];
 
@@ -242,14 +199,9 @@ for (const [name, events, failureClass, handoffReason, raw] of CASES) {
 }
 
 test("a review that changed the workspace gives no passing document", async () => {
-  const { runResult, outcome } = await runLeg(
-    "code-review",
-    [PROSE("pass")],
-    0,
-    {
-      changesWorkspace: true,
-    },
-  );
+  const { runResult, outcome } = await runLeg("code-review", [PROSE("pass")], 0, {
+    changesWorkspace: true,
+  });
   assert.equal(runResult.failureClass, "policy-denied");
   assert.equal(outcome.structuredOutput, undefined);
 });
@@ -269,10 +221,7 @@ test("a document of a review that did not succeed is kept only for spec-verify o
     assert.equal(outcome.structuredOutput !== undefined, kept);
     assert.equal(outcome.structuredOutputPath !== undefined, kept);
     const [first] = outcome.harnessProblems ?? [];
-    assert.equal(
-      first === "the leg did not succeed, so its passing review is not used",
-      !kept,
-    );
+    assert.equal(first === "the leg did not succeed, so its passing review is not used", !kept);
   }
 });
 
@@ -310,11 +259,7 @@ test("four parallel tool calls and an answer use two turns, as --max-turns 2 all
 
 test("JSON in the agent's prose never replaces a refused document", async () => {
   const done = { type: "result", subtype: "success", num_turns: 2 };
-  const refused = await runLeg(
-    "code-review",
-    [...REFUSED, PROSE("pass"), done],
-    0,
-  );
+  const refused = await runLeg("code-review", [...REFUSED, PROSE("pass"), done], 0);
   assert.equal(refused.runResult.failureClass, "schema-invalid");
   assert.equal(refused.outcome.structuredOutput, undefined);
 
@@ -325,11 +270,7 @@ test("JSON in the agent's prose never replaces a refused document", async () => 
 
 for (const verdict of ["pass", "maybe"]) {
   test(`a refused document keeps its handoff after "${verdict}" in prose`, async () => {
-    const report = await runLeg(
-      "code-review",
-      [...REFUSED, PROSE(verdict), SESSION_LIMIT],
-      1,
-    );
+    const report = await runLeg("code-review", [...REFUSED, PROSE(verdict), SESSION_LIMIT], 1);
     assert.equal(report.runResult.failureClass, "schema-invalid");
     assert.equal(report.outcome.handoffReason, "limit-stop");
     assert.equal(report.outcome.structuredOutput, undefined);
@@ -370,10 +311,7 @@ test("a cut output is recorded on the outcome", async () => {
   ] as const) {
     const report = await runLeg("code-review", [CRASHED], 1, { outputCut });
     const [first] = report.outcome.harnessProblems ?? [];
-    assert.equal(
-      first === "the harness output passed the size cap and was cut",
-      recorded,
-    );
+    assert.equal(first === "the harness output passed the size cap and was cut", recorded);
   }
 });
 

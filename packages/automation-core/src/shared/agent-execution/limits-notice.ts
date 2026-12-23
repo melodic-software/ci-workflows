@@ -39,11 +39,7 @@ function timeoutFields(
   rawTimeoutMs: number | undefined,
   startMs: number,
 ): Pick<DiscloseLimitsConfig, "timeoutMs" | "startedAt" | "deadlineAt"> {
-  if (
-    typeof rawTimeoutMs !== "number" ||
-    !Number.isFinite(rawTimeoutMs) ||
-    rawTimeoutMs <= 0
-  ) {
+  if (typeof rawTimeoutMs !== "number" || !Number.isFinite(rawTimeoutMs) || rawTimeoutMs <= 0) {
     return {};
   }
   const timeoutMs = Math.max(1, Math.trunc(rawTimeoutMs));
@@ -65,8 +61,7 @@ export function buildStageDiscloseLimits(params: {
   readonly notice?: string | undefined;
 }): DiscloseLimitsConfig {
   const baseStartMs =
-    typeof params.startedAtMs === "number" &&
-    Number.isFinite(params.startedAtMs)
+    typeof params.startedAtMs === "number" && Number.isFinite(params.startedAtMs)
       ? Math.trunc(params.startedAtMs)
       : Date.now();
   const notice =
@@ -80,9 +75,7 @@ export function buildStageDiscloseLimits(params: {
   });
 }
 
-function formatTimeoutLimitLine(
-  config: DiscloseLimitsConfig,
-): string | undefined {
+function formatTimeoutLimitLine(config: DiscloseLimitsConfig): string | undefined {
   if (
     typeof config.timeoutMs !== "number" ||
     !Number.isFinite(config.timeoutMs) ||
@@ -110,9 +103,7 @@ export function formatLimitsNotice(
   }
   const lines: string[] = [];
   if (config.maxTurns === true) {
-    lines.push(
-      `Runtime limit: max_turns=${Math.max(1, Math.trunc(maxTurns))}.`,
-    );
+    lines.push(`Runtime limit: max_turns=${Math.max(1, Math.trunc(maxTurns))}.`);
   }
   const timeoutLine = formatTimeoutLimitLine(config);
   if (timeoutLine !== undefined) {
@@ -120,11 +111,11 @@ export function formatLimitsNotice(
   }
   const customNotice = config.notice?.trim() ?? "";
   const effectiveNotice =
-    customNotice !== ""
-      ? customNotice
-      : lines.length > 0
+    customNotice === ""
+      ? lines.length > 0
         ? getStagePacingNotice(options?.stage)
-        : "";
+        : ""
+      : customNotice;
   if (effectiveNotice !== "") {
     lines.push(effectiveNotice);
   }

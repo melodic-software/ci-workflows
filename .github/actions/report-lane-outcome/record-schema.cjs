@@ -6,14 +6,7 @@ const path = require("node:path");
 
 const schema = JSON.parse(
   fs.readFileSync(
-    path.join(
-      __dirname,
-      "..",
-      "..",
-      "..",
-      "schemas",
-      "lane-outcome.v1.schema.json",
-    ),
+    path.join(__dirname, "..", "..", "..", "schemas", "lane-outcome.v1.schema.json"),
     "utf8",
   ),
 );
@@ -22,13 +15,7 @@ const ANNOTATIONS = new Set(["$schema", "$id", "title", "description"]);
 function schemaErrors(node, value, at = "$") {
   const errors = [];
   const typeOf = (v) =>
-    v === null
-      ? "null"
-      : Array.isArray(v)
-        ? "array"
-        : Number.isInteger(v)
-          ? "integer"
-          : typeof v;
+    v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v;
   for (const [keyword, rule] of Object.entries(node)) {
     if (
       ANNOTATIONS.has(keyword) ||
@@ -43,10 +30,7 @@ function schemaErrors(node, value, at = "$") {
       case "type": {
         const actual = typeOf(value);
         const allowed = [rule].flat();
-        if (
-          !allowed.includes(actual) &&
-          !(actual === "integer" && allowed.includes("number"))
-        ) {
+        if (!allowed.includes(actual) && !(actual === "integer" && allowed.includes("number"))) {
           errors.push(`${at}: type ${actual}`);
         }
         break;
@@ -69,16 +53,13 @@ function schemaErrors(node, value, at = "$") {
         }
         break;
       case "minimum":
-        if (typeof value === "number" && value < rule)
-          errors.push(`${at}: < ${rule}`);
+        if (typeof value === "number" && value < rule) errors.push(`${at}: < ${rule}`);
         break;
       case "maximum":
-        if (typeof value === "number" && value > rule)
-          errors.push(`${at}: > ${rule}`);
+        if (typeof value === "number" && value > rule) errors.push(`${at}: > ${rule}`);
         break;
       case "maxItems":
-        if (Array.isArray(value) && value.length > rule)
-          errors.push(`${at}: > ${rule} items`);
+        if (Array.isArray(value) && value.length > rule) errors.push(`${at}: > ${rule} items`);
         break;
       case "items":
         if (Array.isArray(value)) {
@@ -95,23 +76,17 @@ function schemaErrors(node, value, at = "$") {
         }
         break;
       case "additionalProperties":
-        assert.equal(
-          rule,
-          true,
-          "only additionalProperties: true is supported",
-        );
+        assert.equal(rule, true, "only additionalProperties: true is supported");
         break;
       case "properties":
         if (isObject) {
           for (const [name, child] of Object.entries(rule)) {
-            if (name in value)
-              errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
+            if (name in value) errors.push(...schemaErrors(child, value[name], `${at}.${name}`));
           }
         }
         break;
       case "if": {
-        const branch =
-          schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
+        const branch = schemaErrors(rule, value, at).length === 0 ? node.then : node.else;
         if (branch) errors.push(...schemaErrors(branch, value, at));
         break;
       }

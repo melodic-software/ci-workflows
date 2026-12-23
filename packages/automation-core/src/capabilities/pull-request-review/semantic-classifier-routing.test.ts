@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { reducePrPipelineVerdicts } from "./verdict-reducer.ts";
 
 const HEAD_SHA = "a".repeat(40);
@@ -52,10 +53,7 @@ test("reducePrPipelineVerdicts treats advisory semantic classifier as non-blocki
   assert.equal(advisory.pipelineOutcome, "pass");
   assert.equal(advisory.verifyHold, false);
   assert.equal(advisory.advisoryReasons.length, 1);
-  assert.match(
-    advisory.advisoryReasons[0] ?? "",
-    /advisory semantic-classifier/u,
-  );
+  assert.match(advisory.advisoryReasons[0] ?? "", /advisory semantic-classifier/u);
 
   const enforcing = reducePrPipelineVerdicts({
     headSha: HEAD_SHA,

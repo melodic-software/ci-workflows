@@ -2,15 +2,9 @@
  * Shared stream-parser state carrier and pure field extractors.
  */
 
-import type {
-  AgentUsage,
-  HarnessId,
-  StopReason,
-} from "#shared/kernel/index.ts";
-import {
-  buildCanonicalEvent,
-  type CanonicalTranscriptEvent,
-} from "./canonical-transcript.ts";
+import type { AgentUsage, HarnessId, StopReason } from "#shared/kernel/index.ts";
+
+import { buildCanonicalEvent, type CanonicalTranscriptEvent } from "./canonical-transcript.ts";
 
 export interface ParsedStreamResult {
   readonly harness: HarnessId;
@@ -58,10 +52,7 @@ export interface MutableParseState {
 /** Appends an event with the next sequence number and the harness of this run. */
 export function pushEvent(
   state: MutableParseState,
-  fields: Omit<
-    Parameters<typeof buildCanonicalEvent>[0],
-    "sequence" | "harness"
-  >,
+  fields: Omit<Parameters<typeof buildCanonicalEvent>[0], "sequence" | "harness">,
 ): void {
   state.events.push(
     buildCanonicalEvent({
@@ -91,16 +82,10 @@ export function extractUsageFromRecord(raw: unknown): Partial<AgentUsage> {
   return {
     inputTokens: asNumber(rec.input_tokens ?? rec.inputTokens),
     outputTokens: asNumber(rec.output_tokens ?? rec.outputTokens),
-    cacheReadTokens: asNumber(
-      rec.cache_read_input_tokens ?? rec.cacheReadTokens,
-    ),
-    cacheWriteTokens: asNumber(
-      rec.cache_creation_input_tokens ?? rec.cacheWriteTokens,
-    ),
+    cacheReadTokens: asNumber(rec.cache_read_input_tokens ?? rec.cacheReadTokens),
+    cacheWriteTokens: asNumber(rec.cache_creation_input_tokens ?? rec.cacheWriteTokens),
     reasoningTokens: asNumber(rec.reasoning_tokens ?? rec.reasoningTokens),
-    ...(typeof rec.contextWindow === "number"
-      ? { contextWindowTokens: rec.contextWindow }
-      : {}),
+    ...(typeof rec.contextWindow === "number" ? { contextWindowTokens: rec.contextWindow } : {}),
   };
 }
 

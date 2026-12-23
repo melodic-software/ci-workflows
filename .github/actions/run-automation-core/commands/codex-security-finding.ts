@@ -1,8 +1,6 @@
 import { isTrustedCodexCommentAuthor } from "#automation-core";
-import {
-  fetchPullRequestList,
-  type PullRequestReadParams,
-} from "./codex-fallback-http.ts";
+
+import { fetchPullRequestList, type PullRequestReadParams } from "./codex-fallback-http.ts";
 import { addCodexFallbackFields } from "./payload.ts";
 
 const SECURITY_FINDING_REGEX = /^\s*<!--\s*codex-security-review-finding:v1\b/u;
@@ -18,8 +16,7 @@ export async function recordCodexSecurityFinding(params: {
   readonly expectedBotUserId: number;
   readonly expectedBotLogin: string;
 }): Promise<string> {
-  const read = () =>
-    fetchPullRequestList(params.read, `pulls/${params.read.prNumber}/comments`);
+  const read = () => fetchPullRequestList(params.read, `pulls/${params.read.prNumber}/comments`);
   const first = await read();
   const list = first.ok ? first : await read();
   const items = list.ok ? list.items : [];
