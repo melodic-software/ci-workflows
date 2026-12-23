@@ -173,6 +173,7 @@ export interface AutomationSpanAttributeInput {
   readonly credentialRef?: string | undefined;
   readonly runId: string;
   readonly model: string;
+  readonly responseModel?: string | undefined;
   readonly genAiSystem?: string | undefined;
   readonly turnsUsed: number;
   readonly maxTurns?: number | undefined;
