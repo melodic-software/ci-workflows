@@ -6,6 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const {
+  PR_UNBLOCK_CONTEXT_QUERY,
   baseBotLogin,
   collectFailingChecks,
   collectUnblockContext,
@@ -18,11 +19,15 @@ const {
   parseConfiguredBots,
   selectLatestChangesRequestedReviews,
 } = require("../actions/collect-unblock-context/collect.cjs");
+const {
+  SHA_A,
+  pullRequestNode,
+  runCollect,
+} = require("./collect-unblock-context-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
-const SHA_A = "a".repeat(40);
 
 test("collectUnblockContext short-circuits fail-closed on non-positive or non-integer PR_NUMBER without API calls", async () => {
   const dir = makeTemporaryDirectory("collect-unblock-invalid-pr-");
@@ -374,20 +379,12 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
   const github = {
     graphql: async () => ({
       repository: {
-        pullRequest: {
-          state: "OPEN",
-          isDraft: false,
-          isCrossRepository: false,
-          headRefOid: SHA_A,
+        pullRequest: pullRequestNode({
           headRefName: "feat/unblock",
-          baseRefName: "main",
-          headRepository: { nameWithOwner: "acme/demo" },
-          baseRepository: { nameWithOwner: "acme/demo" },
           labels: {
             pageInfo: { hasNextPage: false },
             nodes: [{ name: "bug" }],
           },
-          reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
           commits: {
             nodes: [
               {
@@ -398,7 +395,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
               },
             ],
           },
-        },
+        }),
       },
     }),
     paginate: async (fn) => {
@@ -682,199 +679,77 @@ test("collectFailingChecks keeps notice annotations from apps other than GitHub 
 });
 
 test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", async () => {
-  const dir = makeTemporaryDirectory("unblock-opts-");
-  try {
-    const payloadFile = path.join(dir, "eval.json");
-    const github = {
-      graphql: async () => ({
-        repository: {
-          pullRequest: {
-            state: "OPEN",
-            isDraft: false,
-            isCrossRepository: false,
-            headRefOid: SHA_A,
-            headRefName: "feat/demo",
-            baseRefName: "main",
-            headRepository: { nameWithOwner: "acme/demo" },
-            baseRepository: { nameWithOwner: "acme/demo" },
-            labels: { pageInfo: { hasNextPage: false }, nodes: [] },
-            commits: { nodes: [] },
-            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
-          },
-        },
+  const payload = await runCollect({
+    env: {
+      PR_NUMBER: "42",
+      OPTIONS_JSON: JSON.stringify({
+        "unblock-enabled": "true",
+        "max-rounds": "5",
+        "pipeline-outcome": "changes-requested",
+        "trigger-event": "workflow_dispatch",
+        "reviewers-trusted-bots": '["coderabbitai"]',
       }),
-      paginate: async () => [],
-      rest: {
-        issues: { listComments: async () => ({ data: [] }) },
-        checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
-        pulls: { listReviews: async () => ({ data: [] }) },
-      },
-    };
-    await collectUnblockContext({
-      github,
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: { info: () => {}, setOutput: () => {} },
-      env: {
-        PR_NUMBER: "42",
-        EVAL_PAYLOAD_FILE: payloadFile,
-        OPTIONS_JSON: JSON.stringify({
-          "unblock-enabled": "true",
-          "max-rounds": "5",
-          "pipeline-outcome": "changes-requested",
-          "trigger-event": "workflow_dispatch",
-          "reviewers-trusted-bots": '["coderabbitai"]',
-        }),
-      },
-    });
-    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    assert.equal(payload.unblockEnabled, true);
-    assert.equal(payload.maxRounds, 5);
-    assert.equal(payload.pipelineOutcome, "changes-requested");
-    assert.equal(payload.triggerEvent, "workflow_dispatch");
-    assert.deepEqual(payload.configuredReviewerBots, ["coderabbitai"]);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+    },
+  });
+  assert.equal(payload.unblockEnabled, true);
+  assert.equal(payload.maxRounds, 5);
+  assert.equal(payload.pipelineOutcome, "changes-requested");
+  assert.equal(payload.triggerEvent, "workflow_dispatch");
+  assert.deepEqual(payload.configuredReviewerBots, ["coderabbitai"]);
 });
 
 test("collectUnblockContext queries PR author and normalizes GraphQL bot logins for Dependabot", async () => {
-  const {
-    PR_UNBLOCK_CONTEXT_QUERY,
-  } = require("../actions/collect-unblock-context/collect.cjs");
   assert.match(
     PR_UNBLOCK_CONTEXT_QUERY,
     /author\s*\{\s*__typename\s+login\s*\}/u,
   );
 
-  const dir = makeTemporaryDirectory("unblock-author-");
-  try {
-    const payloadFile = path.join(dir, "eval.json");
-    const github = {
-      graphql: async () => ({
-        repository: {
-          pullRequest: {
-            state: "OPEN",
-            isDraft: false,
-            isCrossRepository: false,
-            headRefOid: SHA_A,
-            headRefName: "dependabot/npm/biome",
-            baseRefName: "main",
-            author: { __typename: "Bot", login: "dependabot" },
-            headRepository: { nameWithOwner: "acme/demo" },
-            baseRepository: { nameWithOwner: "acme/demo" },
-            labels: { pageInfo: { hasNextPage: false }, nodes: [] },
-            commits: { nodes: [] },
-            reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
-          },
-        },
-      }),
-      paginate: async () => [],
-      rest: {
-        issues: { listComments: async () => ({ data: [] }) },
-        checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
-        pulls: { listReviews: async () => ({ data: [] }) },
-      },
-    };
-    await collectUnblockContext({
-      github,
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: { info: () => {}, setOutput: () => {} },
-      env: {
-        PR_NUMBER: "43",
-        UNBLOCK_ENABLED: "true",
-        EVAL_PAYLOAD_FILE: payloadFile,
-      },
-    });
-    const payload = JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    assert.equal(payload.authorLogin, "dependabot[bot]");
-    assert.equal(payload.authorIsBot, true);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const payload = await runCollect({
+    pullRequest: {
+      headRefName: "dependabot/npm/biome",
+      author: { __typename: "Bot", login: "dependabot" },
+    },
+    env: { PR_NUMBER: "43", UNBLOCK_ENABLED: "true" },
+  });
+  assert.equal(payload.authorLogin, "dependabot[bot]");
+  assert.equal(payload.authorIsBot, true);
 });
 
 test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mergeMethod and records them in eval payload", async () => {
-  const {
-    PR_UNBLOCK_CONTEXT_QUERY,
-  } = require("../actions/collect-unblock-context/collect.cjs");
   assert.match(PR_UNBLOCK_CONTEXT_QUERY, /\bisInMergeQueue\b/u);
   assert.match(
     PR_UNBLOCK_CONTEXT_QUERY,
     /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u,
   );
 
-  const dir = makeTemporaryDirectory("unblock-automerge-ctx-");
-  try {
-    const runWithPr = async (prOverrides, filename) => {
-      const payloadFile = path.join(dir, filename);
-      await collectUnblockContext({
-        github: {
-          graphql: async () => ({
-            repository: {
-              pullRequest: {
-                id: "PR_kwDO900",
-                state: "OPEN",
-                isDraft: false,
-                isCrossRepository: false,
-                headRefOid: SHA_A,
-                headRefName: "feat/automerge",
-                baseRefName: "main",
-                mergeable: "MERGEABLE",
-                mergeStateStatus: "UNSTABLE",
-                isInMergeQueue: false,
-                autoMergeRequest: null,
-                headRepository: { nameWithOwner: "acme/demo" },
-                baseRepository: { nameWithOwner: "acme/demo" },
-                labels: { pageInfo: { hasNextPage: false }, nodes: [] },
-                commits: { nodes: [] },
-                reviewThreads: { pageInfo: { hasNextPage: false }, nodes: [] },
-                ...prOverrides,
-              },
-            },
-          }),
-          paginate: async () => [],
-          rest: {
-            issues: { listComments: async () => ({ data: [] }) },
-            checks: { listForRef: async () => ({ data: { check_runs: [] } }) },
-            pulls: { listReviews: async () => ({ data: [] }) },
-          },
-        },
-        context: { repo: { owner: "acme", repo: "demo" } },
-        core: { info: () => {}, setOutput: () => {} },
-        env: {
-          PR_NUMBER: "90",
-          UNBLOCK_ENABLED: "true",
-          EVAL_PAYLOAD_FILE: payloadFile,
-        },
-      });
-      return JSON.parse(fs.readFileSync(payloadFile, "utf8"));
-    };
-
-    const enabledPayload = await runWithPr(
-      {
-        isInMergeQueue: true,
-        autoMergeRequest: { mergeMethod: "SQUASH" },
+  const runWithPr = (overrides) =>
+    runCollect({
+      pullRequest: {
+        id: "PR_kwDO900",
+        headRefName: "feat/automerge",
+        mergeable: "MERGEABLE",
+        mergeStateStatus: "UNSTABLE",
+        ...overrides,
       },
-      "enabled.json",
-    );
-    assert.equal(enabledPayload.prNodeId, "PR_kwDO900");
-    assert.equal(enabledPayload.isInMergeQueue, true);
-    assert.deepEqual(enabledPayload.autoMergeRequest, {
-      enabled: true,
-      mergeMethod: "SQUASH",
+      env: { PR_NUMBER: "90", UNBLOCK_ENABLED: "true" },
     });
 
-    const disabledPayload = await runWithPr(
-      {
-        isInMergeQueue: false,
-        autoMergeRequest: null,
-      },
-      "disabled.json",
-    );
-    assert.equal(disabledPayload.prNodeId, "PR_kwDO900");
-    assert.equal(disabledPayload.isInMergeQueue, false);
-    assert.equal(disabledPayload.autoMergeRequest, null);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const enabledPayload = await runWithPr({
+    isInMergeQueue: true,
+    autoMergeRequest: { mergeMethod: "SQUASH" },
+  });
+  assert.equal(enabledPayload.prNodeId, "PR_kwDO900");
+  assert.equal(enabledPayload.isInMergeQueue, true);
+  assert.deepEqual(enabledPayload.autoMergeRequest, {
+    enabled: true,
+    mergeMethod: "SQUASH",
+  });
+
+  const disabledPayload = await runWithPr({
+    isInMergeQueue: false,
+    autoMergeRequest: null,
+  });
+  assert.equal(disabledPayload.prNodeId, "PR_kwDO900");
+  assert.equal(disabledPayload.isInMergeQueue, false);
+  assert.equal(disabledPayload.autoMergeRequest, null);
 });
