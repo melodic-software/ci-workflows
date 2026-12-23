@@ -22,7 +22,8 @@ import {
   verifyPriorReviewRun,
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "#automation-core/config";
-import { buildGitEnv, splitCombinedDiff } from "./pr-git.mjs";
+import { buildGitEnv } from "./git-auth-env.mjs";
+import { splitCombinedDiff } from "./pr-git.mjs";
 
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;

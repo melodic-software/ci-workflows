@@ -54,9 +54,9 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "workTracking.provider | Unknown workTracking provider | invalid-enum",
       "execution.defaultHarness | Unknown harness id | invalid-enum",
       'pipeline.executionMode | Expected "parallel" or "sync" | invalid-enum',
-      'stages.work-triage.mode | Invalid stage mode "x" | invalid-enum',
-      "stages.work-triage.effort | Invalid effort | invalid-enum",
-      "stages.work-triage.escalationEffort | Invalid escalationEffort | invalid-enum",
+      'stages.work-triage.mode | Invalid stage mode: found "x". Fix: use one of off, advisory, enforcing, deterministic, tiered, llm. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'stages.work-triage.effort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
+      'stages.work-triage.escalationEffort | Invalid effort: found "x". Fix: use one of low, medium, high, xhigh. Not a fix: deleting the setting, because the default then applies | invalid-enum',
       "stages.work-triage.harness | Unknown harness | invalid-enum",
       'stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
       'stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
@@ -124,20 +124,22 @@ test("stage policy inherits every execution stage field, in a stable key order",
   );
 });
 
-test("capability switches keep an explicit false, leave a missing value out, and reject malformed entries", () => {
-  const outcome = parseAutomationConfig({
-    schemaVersion: 1,
-    capabilities: {
-      "recover-red-main": { enabled: false, allowedEffects: ["read-only"] },
-      "run-checks": { enabled: true },
-      explore: { allowedEffects: ["read-only"] },
+test("capabilities keep every setting they are given, leave a missing value out, and reject malformed entries", () => {
+  const capabilities = {
+    "recover-red-main": {
+      enabled: false,
+      allowedEffects: ["read-only", "comment"],
+      activities: {
+        "push-red-main-revert": { enabled: false, effect: "branch-push" },
+        "open-red-main-revert-pr": { effect: "pull-request-write" },
+      },
     },
-  });
-  assert.equal(outcome.ok, true);
-  assert.deepEqual(outcome.config.capabilities, {
-    "recover-red-main": { enabled: false },
     "run-checks": { enabled: true },
-  });
+    explore: { allowedEffects: ["read-only"] },
+  };
+  const outcome = parseAutomationConfig({ schemaVersion: 1, capabilities });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(outcome.config.capabilities, capabilities);
   assert.deepEqual(rejectionsFor({ capabilities: [] }), [
     "capabilities | Expected capabilities to be an object | invalid-object",
   ]);
@@ -170,9 +172,10 @@ test("a capability and its activities take exactly the keys of the schema, and b
     );
   for (const config of [
     withCapability(everyKeyOf(properties)),
-    withActivity(
-      everyKeyOf(properties.activities.additionalProperties.properties),
-    ),
+    withActivity({
+      ...everyKeyOf(properties.activities.additionalProperties.properties),
+      effect: "branch-push",
+    }),
   ]) {
     assert.ok(parseAutomationConfig({ schemaVersion: 1, ...config }).ok);
   }

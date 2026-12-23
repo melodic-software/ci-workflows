@@ -4,6 +4,7 @@ const path = require("node:path");
 const { describeApiFailure } = require(
   path.join(__dirname, "..", "_shared", "describe-api-failure.cjs"),
 );
+const { fileRefusal } = require("./changed-files.cjs");
 const {
   DEPENDABOT_ID,
   readBasePolicy,
@@ -24,9 +25,18 @@ const REPOSITORY = /^([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)$/u;
 const READY_STATES = new Set(["CLEAN", "HAS_HOOKS", "UNSTABLE"]);
 const STATE_READS = 4;
 const STATE_WAIT_MS = 5000;
+const HOLD_LABELS = new Set(["do-not-merge", "needs-human"]);
+const QUEUE_TRIES = 2;
+const QUEUE_REMOVAL = "RemovedFromMergeQueueEvent";
 const MERGE_STATE = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
-    pullRequest(number: $number) { isInMergeQueue mergeStateStatus }
+    pullRequest(number: $number) {
+      isInMergeQueue
+      mergeStateStatus
+      timelineItems(last: ${QUEUE_TRIES}, itemTypes: [PULL_REQUEST_COMMIT, HEAD_REF_FORCE_PUSHED_EVENT, REMOVED_FROM_MERGE_QUEUE_EVENT]) {
+        nodes { __typename }
+      }
+    }
   }
 }`;
 const SILENT = Object.freeze({
@@ -145,25 +155,40 @@ async function readMergeState({ github, repo, pr, sleep }) {
   return state;
 }
 
+const queueRefused = ({ timelineItems: { nodes } }) =>
+  nodes.length === QUEUE_TRIES &&
+  nodes.every((item) => item.__typename === QUEUE_REMOVAL);
+
 async function waitReason({ github, repo, pr, branch, sleep }) {
   if (pr.draft) return "it is a draft";
   if (pr.base.ref !== branch) return `it does not target ${branch}`;
   const state = await readMergeState({ github, repo, pr, sleep });
   if (state.isInMergeQueue) return "it is already in the merge queue";
+  if (queueRefused(state)) {
+    return `the merge queue removed it ${QUEUE_TRIES} times since its last push`;
+  }
   return READY_STATES.has(state.mergeStateStatus)
     ? ""
     : `its merge state is ${state.mergeStateStatus}`;
 }
 
+function holdReason(pr) {
+  const hold = pr.labels.find((label) => HOLD_LABELS.has(label.name));
+  return hold ? `the label ${hold.name} holds it` : "";
+}
+
 async function handlePull({ pr, log, policy, dryRun, appSlug, ...target }) {
   const { github, repo } = target;
   const ops = createMergeOps(github);
-  const refusal = await skipReason({
-    prQuery: { github, context: { repo }, pullNumber: pr.number },
-    pr,
-    inputs: policy.inputs,
-    policyFailure: policy.failure,
-  });
+  const refusal =
+    holdReason(pr) ||
+    (await skipReason({
+      prQuery: { github, context: { repo }, pullNumber: pr.number },
+      pr,
+      inputs: policy.inputs,
+      policyFailure: policy.failure,
+    })) ||
+    (await fileRefusal({ github, repo, pr }));
   if (refusal) {
     if (!dryRun) return refusePull({ ops, core: log, pr, reason: refusal });
     log.notice(
@@ -275,4 +300,4 @@ async function runRepository({
   }
 }
 
-module.exports = { listTargets, runRepository };
+module.exports = { HOLD_LABELS, listTargets, runRepository };

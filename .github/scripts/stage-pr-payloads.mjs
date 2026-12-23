@@ -28,12 +28,8 @@ import {
   inlineText,
   reviewerBadge,
 } from "../actions/run-automation-core/commands/pr-verdict-report.ts";
-import {
-  buildGitEnv,
-  hasTwoPaths,
-  rawStatus,
-  splitCombinedDiff,
-} from "./pr-git.mjs";
+import { buildGitEnv } from "./git-auth-env.mjs";
+import { hasTwoPaths, rawStatus, splitCombinedDiff } from "./pr-git.mjs";
 import {
   collectPolicyTargetDirs,
   computeBaseReviewFlags,

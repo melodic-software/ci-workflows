@@ -17,6 +17,8 @@ export function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export const splitTokens = (value) => value.split(/[\s,]+/).filter(Boolean);
+
 export class Stop extends Error {
   constructor(reason, fault = false) {
     super(reason);

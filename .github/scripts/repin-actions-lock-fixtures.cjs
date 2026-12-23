@@ -424,6 +424,7 @@ function advance(
     branches = {},
     failOfficialCommand,
     managedWorkflows = [],
+    retiredWorkflows = [],
   } = {},
 ) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "advance-lock-"));
@@ -514,6 +515,7 @@ function advance(
       RELOCK_SHOW_DETAILS: String(showDetails),
       RELOCK_OFFICIAL_POLICY: policy ?? "",
       RELOCK_MANAGED_WORKFLOWS: managedWorkflows.join("\n"),
+      RELOCK_RETIRED_WORKFLOWS: retiredWorkflows.join("\n"),
       ...(failOfficialCommand ? { NODE_OPTIONS: `--require ${preload}` } : {}),
       ...GITHUB_ENV,
       SIMULATION: JSON.stringify({

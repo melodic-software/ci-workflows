@@ -188,8 +188,10 @@ if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  # shellcheck disable=SC2310 # run_in_batches records every batch status explicitly.
-  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${args[@]}" -- "${normal_files[@]}" || status=$?
+  set +e
+  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${args[@]}" -- "${normal_files[@]}"
+  status=$?
+  set -e
 fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
@@ -199,9 +201,10 @@ if [[ ${#extra_files[@]} -gt 0 ]]; then
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
   fi
-  extra_status=0
-  # shellcheck disable=SC2310 # run_in_batches records every batch status explicitly.
-  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${extra_args[@]}" -- "${extra_files[@]}" || extra_status=$?
+  set +e
+  run_in_batches shellcheck "$jobs" "$batch_size" shellcheck "${extra_args[@]}" -- "${extra_files[@]}"
+  extra_status=$?
+  set -e
   ((extra_status <= status)) || status=$extra_status
 fi
 

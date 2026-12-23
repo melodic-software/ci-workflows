@@ -16,7 +16,7 @@ run_in_batches() {
     index=$((index + size))
     batch=$((batch + 1))
   done
-  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
+  # shellcheck disable=SC2016 # false-positive: the child bash expands these variables.
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     set -- "${@:1:$#-1}"

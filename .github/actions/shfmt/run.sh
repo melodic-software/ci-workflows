@@ -65,7 +65,4 @@ if ((${#files[@]} <= batch_size)); then
   exit $?
 fi
 
-status=0
-# shellcheck disable=SC2310 # run_in_batches records every batch status explicitly.
-run_in_batches shfmt "$jobs" "$batch_size" shfmt -d -- "${files[@]}" || status=$?
-exit "$status"
+run_in_batches shfmt "$jobs" "$batch_size" shfmt -d -- "${files[@]}"

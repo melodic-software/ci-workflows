@@ -260,6 +260,42 @@ list_added_workflows_with_other_locked_refs() {
   } >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
 }
 
+relock_synced_workflows() {
+  relock_tree "${all_workflows[@]}" ||
+    die "$(tool_failure_classes)" "could not register the synced workflows in the lock"
+  verify_tree "${all_workflows[@]}" ||
+    die "$(tool_failure_classes)" "the lock with the synced workflows does not verify; left unchanged"
+  keep_lock_as registered
+  accept_changes --root "$scratch/tree" "$@" \
+    "$root/$lockfile" "$scratch/registered" "$repository" ||
+    die "$(change_failure_class)" "registering the synced workflows changed more than those workflow entries; left unchanged"
+
+  ! cmp -s -- "$scratch/registered" "$root/$lockfile" || return 0
+  replace_lock registered registered
+  report_once changed
+}
+
+drop_retired_workflows() {
+  ((${#retired_workflows[@]} > 0)) || return 0
+  prepare_tool
+  local wf
+  local -a all_workflows=("${workflows[@]}") retired_args=()
+
+  stage "$root/$lockfile"
+  for wf in "${retired_workflows[@]}"; do
+    retired_args+=(--retired-workflow "$wf")
+    {
+      entry="    '$wf':" awk '
+        index($0, ENVIRON["entry"]) == 1 { dropping = 1; next }
+        dropping && /^        / { next }
+        { dropping = 0; print }
+      ' "$lockfile" >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
+    } 2>&3 || die tool-failure "could not drop a retired workflow from the lock"
+  done
+  [[ -z "$policy" ]] || retired_args+=(--official "$policy" --wait)
+  relock_synced_workflows "${retired_args[@]}"
+}
+
 register_added_workflows() {
   ((${#added_workflows[@]} > 0)) || return 0
   prepare_tool
@@ -273,18 +309,7 @@ register_added_workflows() {
   stage "$root/$lockfile"
   list_added_workflows_with_other_locked_refs 2>&3 ||
     die tool-failure "could not list newly synced workflows in the lock"
-  relock_tree "${all_workflows[@]}" ||
-    die "$(tool_failure_classes)" "could not register newly synced workflows in the lock"
-  verify_tree "${all_workflows[@]}" ||
-    die "$(tool_failure_classes)" "the lock with newly synced workflows does not verify; left unchanged"
-  keep_lock_as registered
-  accept_changes --root "$scratch/tree" "${added_args[@]}" \
-    "$root/$lockfile" "$scratch/registered" "$repository" ||
-    die "$(change_failure_class)" "registering newly synced workflows changed more than those workflow entries; left unchanged"
-
-  ! cmp -s -- "$scratch/registered" "$root/$lockfile" || return 0
-  replace_lock registered registered
-  report_once changed
+  relock_synced_workflows "${added_args[@]}"
 }
 
 advance_own() {
@@ -351,9 +376,9 @@ advance_official() {
 
 run_advance() {
   local policy="${RELOCK_OFFICIAL_POLICY:-}" own=false failed=0
-  local managed_raw="${RELOCK_MANAGED_WORKFLOWS:-}" wf
+  local managed_raw="${RELOCK_MANAGED_WORKFLOWS:-}" retired_raw="${RELOCK_RETIRED_WORKFLOWS:-}" wf
   if [[ -f "$lockfile" ]] && grep -qiF "$repository@" "$lockfile"; then own=true; fi
-  if [[ ! -f "$lockfile" ]] || [[ "$own" == false && -z "$policy" && -z "$managed_raw" ]]; then
+  if [[ ! -f "$lockfile" ]] || [[ "$own" == false && -z "$policy" && -z "$managed_raw$retired_raw" ]]; then
     emit_output changed false
     return 0
   fi
@@ -369,12 +394,16 @@ run_advance() {
   local names
   names="$(node "$script_dir/read-lock.cjs" "$lockfile" 2>&3)" ||
     die lock-mismatch "$lockfile is not one gh-actions-lock writes, or it names a file outside .github/workflows"
-  local -a workflows added_workflows=()
-  mapfile -t workflows <<<"$names"
+  local -a workflows=() added_workflows=() retired_workflows=()
   declare -A existing_wf=()
-  for wf in "${workflows[@]}"; do
+  while IFS= read -r wf; do
     existing_wf["$wf"]=1
-  done
+    if [[ ! -e "$root/$wf" ]] && grep -qxF -- "$wf" <<<"$retired_raw"; then
+      retired_workflows+=("$wf")
+    else
+      workflows+=("$wf")
+    fi
+  done <<<"$names"
   if [[ -n "$managed_raw" ]]; then
     while IFS= read -r wf; do
       [[ -n "$wf" ]] || continue
@@ -385,7 +414,8 @@ run_advance() {
       existing_wf["$wf"]=1
     done <<<"$managed_raw"
   fi
-  if [[ "$own" == false && -z "$policy" && "${#added_workflows[@]}" -eq 0 ]]; then
+  if [[ "$own" == false && -z "$policy" ]] &&
+    ((${#added_workflows[@]} + ${#retired_workflows[@]} == 0)); then
     emit_output changed false
     return 0
   fi
@@ -403,6 +433,7 @@ run_advance() {
   fi
 
   [[ -z "$policy" ]] || classify_official
+  (drop_retired_workflows) || failed=1
   [[ "$own" == false ]] || advance_own
   if ((${#added_workflows[@]} > 0)); then
     if (register_added_workflows); then

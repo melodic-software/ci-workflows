@@ -257,6 +257,12 @@ export function parseRatchetConfig(
     defaults.banLegacyGithubJs ?? "off",
     rejections,
   );
+  const noSuppressionGrowth = parseRatchetMode(
+    raw,
+    "noSuppressionGrowth",
+    defaults.noSuppressionGrowth ?? "error",
+    rejections,
+  );
   const contextBudgetsKb = parseContextBudgetsKb(
     raw.contextBudgetsKb,
     rejections,
@@ -284,6 +290,7 @@ export function parseRatchetConfig(
     requireShaPins,
     requireShaPinsStrict,
     banLegacyGithubJs,
+    noSuppressionGrowth,
     contextBudgetsKb,
     contextBudgets,
   };

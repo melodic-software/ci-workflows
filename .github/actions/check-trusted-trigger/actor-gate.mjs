@@ -7,7 +7,13 @@ import {
   resolveAppFieldFromConfig,
   resolveAppFieldFromGraphQL,
 } from "./app-field.mjs";
-import { checkRerunner, PR_NUMBER, Stop, stopped } from "./pull-checks.mjs";
+import {
+  checkRerunner,
+  PR_NUMBER,
+  Stop,
+  splitTokens,
+  stopped,
+} from "./pull-checks.mjs";
 import {
   checkScheduleTrigger,
   checkTrustedWorkflowRun,
@@ -23,7 +29,7 @@ export function writeOutputs(outputs, outputPath = process.env.GITHUB_OUTPUT) {
 }
 
 export function parseDeniedIds(value = "") {
-  const tokens = value.split(/[\s,]+/).filter(Boolean);
+  const tokens = splitTokens(value);
   if (!tokens.every((token) => /^[1-9][0-9]{0,15}$/.test(token))) {
     throw new Error("denied actor ids must be positive integers");
   }
