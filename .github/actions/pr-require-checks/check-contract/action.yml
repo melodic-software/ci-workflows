@@ -57,7 +57,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object of policy overrides: `types` (comma-separated
-      Conventional Commits types), `require-scope` (`true`/`false`),
+      Conventional Commits types; the `Revert "..."` title GitHub writes always
+      passes), `require-scope` (`true`/`false`),
       `do-not-merge-label` (default `do-not-merge`), `hold-label` (default
       `needs-human`), `linkage-label` (default `needs-issue-linkage`),
       `linkage-mode` (`advisory` or `enforce`), `issue-ref-pattern` (POSIX ERE),
