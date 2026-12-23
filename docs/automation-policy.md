@@ -49,6 +49,8 @@ When an explicit `config-path` names a file that does not exist, the first probe
 
 A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
 
+**Checks that are off:** a check that is off says why: `"typos": { "enabled": false, "reason": "<category>: <why>: <link to the evidence>" }` in `checks.runChecks`. A static-analysis tool takes the same two keys under its name in `checks.staticAnalysis.tools`, beside its other settings. The categories `outside-limit`, `false-positive` and `owner-keep` are those of [`code-quality.md`](https://github.com/melodic-software/standards/blob/main/standards/review/code-quality.md) in `melodic-software/standards`. Plain `false` still works. A check that finds no files of its kind passes by itself, so it needs no setting.
+
 **Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint judges the whole repository. It fails above `checks.runChecks.commentLintMaxFindings`. When that is unset it only lists its findings, unless the repository sets `commentLintScope` to `repo`: then any finding fails.
 
 **Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. No setting turns this off. `checkJsonschemaFiles` is only for other files.

@@ -422,7 +422,11 @@ function extractAutomationLayer(
   applyAutomationTools(checks, layer);
   applyAutomationStaticAnalysis(checks, layer);
   if (isRecord(checks.runChecks)) {
-    Object.assign(layer, normalizeObjectKeys(checks.runChecks));
+    const switches = Object.entries(checks.runChecks).map(([key, value]) => [
+      key,
+      isRecord(value) ? value.enabled : value,
+    ]);
+    Object.assign(layer, normalizeObjectKeys(Object.fromEntries(switches)));
   }
   delete layer["policy-ratchets-mode"];
   return layer;

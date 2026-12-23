@@ -787,8 +787,10 @@
     "staticAnalysisToolConfig": {
       "type": "object",
       "additionalProperties": false,
+      "dependentSchemas": { "reason": { "$ref": "#/$defs/switchedOff" } },
       "properties": {
         "enabled": { "type": "boolean" },
+        "reason": { "type": "string" },
         "mode": { "enum": ["auto", "enforcing", "advisory"] },
         "includePlugins": { "type": "boolean" },
         "exclude": {
@@ -797,6 +799,24 @@
           "items": { "$ref": "#/$defs/staticAnalysisExclusion" }
         }
       }
+    },
+    "switchedOff": {
+      "type": "object",
+      "required": ["enabled", "reason"],
+      "properties": {
+        "enabled": { "const": false },
+        "reason": {
+          "type": "string",
+          "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
+          "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
+        }
+      }
+    },
+    "checkSwitch": {
+      "oneOf": [
+        { "type": "boolean" },
+        { "$ref": "#/$defs/switchedOff", "type": "object", "unevaluatedProperties": false }
+      ]
     },
     "staticAnalysisExclusion": {
       "type": "object",
@@ -835,7 +855,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "typos": { "type": "boolean" },
+        "typos": { "$ref": "#/$defs/checkSwitch" },
         "typosExclude": {
           "type": "string",
           "description": "Space-separated globs, in gitignore syntax, that `typos` skips."
@@ -844,26 +864,26 @@
           "type": "string",
           "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
         },
-        "gitleaks": { "type": "boolean" },
-        "editorconfig": { "type": "boolean" },
+        "gitleaks": { "$ref": "#/$defs/checkSwitch" },
+        "editorconfig": { "$ref": "#/$defs/checkSwitch" },
         "editorconfigExclude": {
           "type": "string",
           "description": "Space-separated regular expressions of paths that `editorconfig-checker` skips. Write a space inside one as `\\s`."
         },
-        "markdown": { "type": "boolean" },
+        "markdown": { "$ref": "#/$defs/checkSwitch" },
         "markdownGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "markdownExtraGlobs": { "$ref": "#/$defs/stringOrStringArray" },
-        "shellcheck": { "type": "boolean" },
+        "shellcheck": { "$ref": "#/$defs/checkSwitch" },
         "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "shellExtraExcludeCodes": { "type": "string" },
-        "actionlint": { "type": "boolean" },
-        "execBit": { "type": "boolean" },
-        "machineSpecificPaths": { "type": "boolean" },
+        "actionlint": { "$ref": "#/$defs/checkSwitch" },
+        "execBit": { "$ref": "#/$defs/checkSwitch" },
+        "machineSpecificPaths": { "$ref": "#/$defs/checkSwitch" },
         "machineSpecificPathsExclude": { "type": "string" },
-        "eolRenormalize": { "type": "boolean" },
-        "commentHygiene": { "type": "boolean" },
+        "eolRenormalize": { "$ref": "#/$defs/checkSwitch" },
+        "commentHygiene": { "$ref": "#/$defs/checkSwitch" },
         "commentHygieneExclude": { "type": "string" },
-        "commentLint": { "type": "boolean" },
+        "commentLint": { "$ref": "#/$defs/checkSwitch" },
         "commentLintScope": { "enum": ["diff", "repo"] },
         "commentLintMaxFindings": {
           "oneOf": [
@@ -871,14 +891,14 @@
             { "type": "string", "pattern": "^[0-9]*$" }
           ]
         },
-        "lycheeOffline": { "type": "boolean" },
+        "lycheeOffline": { "$ref": "#/$defs/checkSwitch" },
         "lycheeOfflineExclude": { "type": "string" },
-        "checkJsonschema": { "type": "boolean" },
+        "checkJsonschema": { "$ref": "#/$defs/checkSwitch" },
         "checkJsonschemaFiles": { "type": "string" },
         "checkJsonschemaBuiltinSchema": { "type": "string" },
-        "maxFileLines": { "type": "boolean" },
+        "maxFileLines": { "$ref": "#/$defs/checkSwitch" },
         "maxFileLinesMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "policyRatchets": { "type": "boolean" },
+        "policyRatchets": { "$ref": "#/$defs/checkSwitch" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
           "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
@@ -907,11 +927,11 @@
         "yamllintMode": { "enum": ["auto", "enforcing", "advisory"] },
         "tombi": { "type": "boolean" },
         "tombiMode": { "enum": ["auto", "enforcing", "advisory"] },
-        "tsc": { "type": "boolean" },
-        "pyright": { "type": "boolean" },
-        "shfmt": { "type": "boolean" },
-        "psscriptanalyzer": { "type": "boolean" },
-        "dotnetFormat": { "type": "boolean" }
+        "tsc": { "$ref": "#/$defs/checkSwitch" },
+        "pyright": { "$ref": "#/$defs/checkSwitch" },
+        "shfmt": { "$ref": "#/$defs/checkSwitch" },
+        "psscriptanalyzer": { "$ref": "#/$defs/checkSwitch" },
+        "dotnetFormat": { "$ref": "#/$defs/checkSwitch" }
       }
     },
     "codeqlConfig": {

@@ -3,6 +3,7 @@ import type {
   StaticAnalysisMode,
   StaticAnalysisToolConfig,
 } from "#shared/kernel/index.ts";
+import { parseCheckOffReason } from "./check-off-reason.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   ConfigValidationError,
@@ -136,6 +137,7 @@ function parseStaticAnalysisToolEntry(
     return undefined;
   }
   const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
+  const reason = parseCheckOffReason(raw, path, rejections);
   const mode = parseStaticAnalysisMode(raw, path, rejections);
   const includePlugins = readOptionalBoolean(
     raw,
@@ -151,6 +153,7 @@ function parseStaticAnalysisToolEntry(
   );
   return {
     ...(enabled === undefined ? {} : { enabled }),
+    ...(reason === undefined ? {} : { reason }),
     ...(mode === undefined ? {} : { mode }),
     ...(includePlugins === undefined ? {} : { includePlugins }),
     ...(exclude === undefined ? {} : { exclude }),

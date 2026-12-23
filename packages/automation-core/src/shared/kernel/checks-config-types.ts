@@ -12,6 +12,7 @@ export interface StaticAnalysisExclusion {
 
 export interface StaticAnalysisToolConfig {
   readonly enabled?: boolean | undefined;
+  readonly reason?: string | undefined;
   readonly mode?: StaticAnalysisMode | undefined;
   readonly includePlugins?: boolean | undefined;
   readonly exclude?: readonly StaticAnalysisExclusion[] | undefined;
