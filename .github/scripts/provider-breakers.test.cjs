@@ -465,14 +465,15 @@ test("the unblock publish job starts unless the stage is switched off, and its a
     jobs["resolve-unblock"].outputs["stage-enabled"],
     `\${{ steps.config.outputs.stage-enabled }}`,
   );
-  const publishes = (outputs) =>
+  const publishes = (result, outputs) =>
     evaluate(jobs[RUNS_UNLESS_STAGE_IS_OFF].if, {
-      needs: { "resolve-unblock": { outputs } },
+      needs: { "resolve-unblock": { result, outputs } },
     });
-  assert.equal(publishes({ "stage-enabled": "false" }), false);
-  assert.equal(publishes({ "stage-enabled": "true" }), true);
-  assert.equal(publishes({ "stage-enabled": "" }), true);
-  assert.equal(publishes({}), true);
+  assert.equal(publishes("success", { "stage-enabled": "false" }), false);
+  assert.equal(publishes("success", { "stage-enabled": "true" }), true);
+  assert.equal(publishes("failure", { "stage-enabled": "" }), true);
+  assert.equal(publishes("failure", {}), true);
+  assert.equal(publishes("skipped", {}), false);
 
   const statusOf = (publishJob) =>
     evaluate(on.workflow_call.outputs["unblock-status"].value, {
