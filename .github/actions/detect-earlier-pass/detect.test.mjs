@@ -76,7 +76,10 @@ function world() {
         total_count: 1,
         workflow_runs: [earlier],
       },
-      [`${REPO}/pulls`]: [{ head: { sha: HEAD } }, { head: { sha: id("9") } }],
+      [`${REPO}/pulls`]: [
+        { number: 3, head: { sha: HEAD }, closed_at: null },
+        { number: 2, head: { sha: id("9") }, closed_at: at(6) },
+      ],
       [`${REPO}/issues/3/events`]: [{ event: "head_ref_force_pushed" }],
       "/repos/o/rules/activity": [{ timestamp: at(6) }],
       [`${REPO}/git/commits/${TESTED}`]: {
@@ -265,7 +268,7 @@ const refusals = {
   ],
   "a second pull request on the commit, far back in the list": [
     (s) => {
-      const old = { head: { sha: id("9") } };
+      const old = { number: 2, head: { sha: id("9") }, closed_at: at(6) };
       const [own] = s.answers[`${REPO}/pulls`];
       s.answers[`${REPO}/pulls`] = null;
       const list = `${REPO}/pulls?state=all&head=o:feat%2Fx&per_page=100`;
@@ -273,6 +276,18 @@ const refusals = {
       s.answers[`${list}&page=2`] = [own];
     },
     /exactly one pull request/u,
+  ],
+  "a pull request that left the commit after its run": [
+    answer(`${REPO}/pulls`, (pulls) => {
+      pulls[1].closed_at = at(4);
+    }),
+    /another pull request used this branch/u,
+  ],
+  "another open pull request from the branch": [
+    answer(`${REPO}/pulls`, (pulls) => {
+      pulls[1].closed_at = null;
+    }),
+    /another pull request used this branch/u,
   ],
   "a base branch that was changed": [
     answer(`${REPO}/issues/3/events`, (events) => {

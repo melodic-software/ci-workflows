@@ -7,10 +7,11 @@ description: >-
   trusted actor started it in this repository, it passed at the first attempt
   within `max-age-minutes`, it tested a commit with the queue's base and the
   queue's file tree, the pull request changes neither that workflow file nor
-  ever its base branch, the shared workflows and the `live-repositories` have
-  not moved since, and no job was left out. Every read that fails also leaves
-  it empty. It never answers for a push, because `detect-changes` runs every
-  check there and only the relevant ones on a pull request.
+  ever its base branch, no other pull request used its branch since that run
+  began, the shared workflows and the `live-repositories` have not moved since,
+  and no job was left out. Every read that fails also leaves it empty. It never
+  answers for a push, because `detect-changes` runs every check there and only
+  the relevant ones on a pull request.
 
   The caller's workflow needs a `run-name` that starts, on a pull request, with
   `github.sha`, a colon and a space. GitHub sets that name before any job
