@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       agent-runner:
-        description: Runner label for remediation agent execution. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       control-runner:
-        description: Runner label for triage and publication jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       pr-number:
         description: Positive integer pull request number to remediate.
         type: string
@@ -81,7 +81,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -261,8 +261,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: pull-request-unblocking
       role: ${{ needs.resolve-unblock.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-unblock.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.resolve-unblock.outputs.provider }}
@@ -280,7 +278,7 @@ jobs:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
     if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -407,7 +405,7 @@ jobs:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock]
     if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.stage-enabled != 'false' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

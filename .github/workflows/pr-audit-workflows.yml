@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller. A new caller uses `run-checks.yml` with `run-zizmor` instead of this workflow.
+        description: Ignored. Each job names its own runner role.
         type: string
-        default: ubuntu-24.04
+        default: ''
       paths:
         description: >-
           Whitespace-separated paths to audit. zizmor collects the workflow,
@@ -44,7 +44,7 @@ permissions:
 jobs:
   zizmor:
     name: Zizmor
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -94,7 +94,3 @@ jobs:
         with:
           files: .github/workflows/*.yml
           builtin-schema: vendor.github-workflows
-
-      - name: Check private repository runners
-        if: ${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: $/.github/actions/check-hosted-runners

@@ -34,6 +34,20 @@ jobs:
     steps:
       - run: 'true'
 `;
+const callText = (input: string): string => `name: PR Require Checks
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: ${CANONICAL_GROUP}
+  cancel-in-progress: true
+jobs:
+  check-example:
+    name: Check Example
+    uses: melodic-software/ci-workflows/.github/workflows/check-links-online.yml@main
+    with:
+      ${input}: value
+`;
 const CANONICAL_GROUP = `\${{ github.workflow }}-\${{ github.event.pull_request.number || github.run_id }}`;
 const FOLLOWS_EVERY_POLICY = workflowText("ubuntu-24.04", CANONICAL_GROUP);
 
@@ -338,7 +352,7 @@ test("an unknown mode fails and says which value to set", () => {
   assert.match(log, /got "off"\. Fix: .*workflowPolicies.* Not a fix: /u);
 });
 
-test("the real policies pass a good workflow and fail a disallowed label and a wrong group", {
+test("the real policies pass a good workflow and fail an undeclared input and a wrong group", {
   skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
 }, () => {
   const check = (workflow: string, mode: string) =>
@@ -350,10 +364,7 @@ test("the real policies pass a good workflow and fail a disallowed label and a w
   const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
   assert.equal(good.status, 0, good.log);
   for (const [workflow, expected] of [
-    [
-      workflowText("ubuntu-latest", CANONICAL_GROUP),
-      /title=runner-policy explicit-hosted-runner::/u,
-    ],
+    [callText("not-an-input"), /title=runner-policy runner-target-contract::/u],
     [
       workflowText("ubuntu-24.04", "one-group"),
       /title=concurrency-policy concurrency-group-drift::/u,

@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       agent-runner:
-        description: Runner label for read-only research agent execution. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       control-runner:
-        description: Runner label for staging and investigation branch commit jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       issue-number:
         description: Positive integer issue number owning the investigation branch.
         type: string
@@ -73,7 +73,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -195,8 +195,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: research
       role: ${{ needs.resolve-config.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-config.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-config.outputs.provider || 'claude' }}
@@ -214,7 +212,7 @@ jobs:
     name: Publish Investigation
     needs: [resolve-config, research-issue]
     if: ${{ always() && !cancelled() && needs.resolve-config.outputs.enabled == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     concurrency:

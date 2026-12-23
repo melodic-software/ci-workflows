@@ -3,14 +3,6 @@ name: _Partitioned Agent Stage
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Runner label for executing partitioned agent jobs. Required with no default.
-        type: string
-        required: true
-      control-runner:
-        description: Runner label for fallback partition planning jobs. Required with no default.
-        type: string
-        required: true
       stage:
         description: Lower-case kebab stage identifier (for example `code-review`, `security-review`, `work-implementation`).
         type: string
@@ -100,7 +92,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
     with:
-      runner: ${{ inputs.agent-runner }}
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-primary
@@ -121,7 +112,7 @@ jobs:
       && (!contains(format(';{0};', inputs.stage-flags), ';partitions=1;')
         || needs.run-primary.result != 'success'
         || needs.run-primary.outputs.handoff == 'true') }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -180,7 +171,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
     with:
-      runner: ${{ inputs.agent-runner }}
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback

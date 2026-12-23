@@ -85,7 +85,10 @@ test("Go quality exposes only the consumer-owned path contract", () => {
 });
 
 test("the analyzers are immutable verified binaries", () => {
-  assert.match(workflow, /^ {2}check-linux:[\s\S]*?runs-on: ubuntu-24\.04/mu);
+  assert.match(
+    workflow,
+    /^ {2}check-linux:[\s\S]*?runs-on: \$\{\{ vars\.RUNNER_ROLE_BUILD/mu,
+  );
   assert.match(workflow, /^ {2}check-windows:[\s\S]*?runs-on: windows-2025/mu);
   assert.equal(occurrences(workflow, /timeout-minutes: 30/gu), 3);
 

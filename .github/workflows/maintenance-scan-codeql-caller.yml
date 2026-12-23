@@ -25,6 +25,5 @@ jobs:
       security-events: write
     uses: $/.github/workflows/maintenance-scan-codeql.yml
     with:
-      runner: ubuntu-24.04
       languages: '["actions","javascript-typescript","python"]'
       force: ${{ inputs.force || false }}

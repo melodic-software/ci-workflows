@@ -3,10 +3,6 @@ name: _Resolve PR Context
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Runner label for PR context resolution. Required with no default.
-        type: string
-        required: true
       pr-number:
         description: Positive integer pull request number.
         type: string
@@ -193,7 +189,7 @@ permissions:
 jobs:
   resolve-pr-context:
     name: Resolve
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:

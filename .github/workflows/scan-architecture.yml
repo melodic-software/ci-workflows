@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       agent-runner:
-        description: Runner label for read-only architecture scan agent execution. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       control-runner:
-        description: Runner label for config, disclosure sealing, and issue publishing jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       role:
         description: Funding role (`automations`).
         type: string
@@ -72,7 +72,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -184,8 +184,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: architecture-scanning
       role: ${{ needs.resolve-scan-context.outputs.role }}
       partition-matrix: ${{ startsWith(needs.resolve-scan-context.outputs.partition, '{') && needs.resolve-scan-context.outputs.partition || '' }}
@@ -204,7 +202,7 @@ jobs:
     name: Filter Disclosures & Publish Proposals
     needs: [resolve-scan-context, run-scan]
     if: ${{ always() && !cancelled() && needs.resolve-scan-context.outputs.enabled == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
