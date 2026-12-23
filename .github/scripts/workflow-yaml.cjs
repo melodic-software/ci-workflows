@@ -544,6 +544,21 @@ class Reader {
   }
 }
 
+function parseBlockScalarNode(reader, rawInline, lineNumber, parentIndent) {
+  const inline = stripComment(
+    rawInline,
+    FLOW_START.test(rawInline.trimStart()),
+  ).trim();
+  const blockScalar = parseBlockScalarSpec(inline);
+  if (blockScalar === null) return { matched: false, value: null };
+  const value = reader.takeBlockScalar(blockScalar.header, parentIndent);
+  if (blockScalar.anchorName === null) return { matched: true, value };
+  return {
+    matched: true,
+    value: reader.anchors.define(blockScalar.anchorName, value, lineNumber),
+  };
+}
+
 function parseNode(reader, indent) {
   const line = reader.peek();
   if (line === null || line.indent < indent) return null;
@@ -555,6 +570,8 @@ function parseNode(reader, indent) {
     return parseMapping(reader, indent);
   }
   reader.take();
+  const block = parseBlockScalarNode(reader, line.text, line.number, indent);
+  if (block.matched) return block.value;
   return parseInline(reader, line.text, line.number, indent);
 }
 
@@ -580,8 +597,16 @@ function parseSequence(reader, indent) {
       );
       continue;
     }
-    const contentIndent = indent + 1 + (rest.length - rest.trimStart().length);
-    reader.lines[reader.index] = " ".repeat(contentIndent) + rest.trimStart();
+    const inlineRest = rest.trimStart();
+    if (parseBlockScalarSpec(stripComment(inlineRest, false).trim()) !== null) {
+      reader.take();
+      items.push(
+        parseBlockScalarNode(reader, inlineRest, line.number, indent).value,
+      );
+      continue;
+    }
+    const contentIndent = indent + 1 + (rest.length - inlineRest.length);
+    reader.lines[reader.index] = " ".repeat(contentIndent) + inlineRest;
     items.push(parseNode(reader, contentIndent));
   }
   return items;
@@ -650,16 +675,12 @@ function parseBlockScalarSpec(inline) {
 }
 
 function parseEntryValue(reader, rawInline, line, indent) {
+  const block = parseBlockScalarNode(reader, rawInline, line.number, indent);
+  if (block.matched) return block.value;
   const inline = stripComment(
     rawInline,
     FLOW_START.test(rawInline.trimStart()),
   ).trim();
-  const blockScalar = parseBlockScalarSpec(inline);
-  if (blockScalar !== null) {
-    const value = reader.takeBlockScalar(blockScalar.header, indent);
-    if (blockScalar.anchorName === null) return value;
-    return reader.anchors.define(blockScalar.anchorName, value, line.number);
-  }
   if (inline !== "") {
     return parseInline(reader, rawInline, line.number, indent + 1);
   }

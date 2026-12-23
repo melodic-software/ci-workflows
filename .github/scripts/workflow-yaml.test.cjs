@@ -382,6 +382,34 @@ reused:
   });
 });
 
+test("block scalars and anchored block scalars resolve cleanly inside sequences", () => {
+  const document = parseWorkflow(`paths:
+  - &path >-
+    src/**
+  - *path
+values:
+  - &empty |
+  - *empty
+scripts:
+  - |
+    echo one
+    echo two
+nested:
+  -
+    &nested |-
+      line a
+  - *nested
+`);
+  assert.deepEqual(document.paths, ["src/**", "src/**"]);
+  assert.deepEqual(document.values, ["", ""]);
+  assert.deepEqual(document.scripts, ["echo one\necho two\n"]);
+  assert.deepEqual(document.nested, ["line a", "line a"]);
+  rejects(
+    "a:\n  - &dup |\n    one\n  - &dup |\n    two\n",
+    /duplicate anchor '&dup'/u,
+  );
+});
+
 test("anchor registries are isolated per document and safe for prototype property names", () => {
   const first = parseWorkflow(`a: &__proto__ proto-value
 b: &constructor ctor-value
