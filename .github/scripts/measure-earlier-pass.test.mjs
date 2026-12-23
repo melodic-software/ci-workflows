@@ -119,10 +119,11 @@ function entry(reused, { conclusion = "success", refused = [] } = {}) {
     refusals: refused,
   };
 }
-const daily = (minute, conclusion) => ({
+const daily = (minute, conclusion, attempt = 1) => ({
   html_url: "daily",
   status: "completed",
   created_at: at(minute),
+  run_attempt: attempt,
   conclusion,
 });
 
@@ -159,6 +160,7 @@ test("a failed daily run is a suspect only for the merges it is the first to che
   assert.equal(suspects([daily(60, "cancelled"), daily(70, "failure")]), 1);
   assert.equal(suspects([daily(60, "success"), daily(70, "failure")]), 0);
   assert.equal(suspects([daily(1, "failure"), daily(60, "success")]), 0);
+  assert.equal(suspects([daily(60, "success", 2)]), 1);
 });
 
 test("the rule decides", () => {

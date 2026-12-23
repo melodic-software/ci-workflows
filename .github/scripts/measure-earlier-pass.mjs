@@ -98,7 +98,7 @@ function expectedNetShare(entries) {
 
 export function verdict({ reused, notCovered, suspects, netShare, days }) {
   if (suspects > 0) {
-    return "read: a daily run after a reused merge failed; drop if that merge caused it";
+    return "read: a daily run after a reused merge failed or was started again; drop if that merge made it fail";
   }
   if (reused < RULE.minReused) {
     return days < RULE.maxDays
@@ -124,7 +124,9 @@ export function summarize({ entries, dailyRuns, queueMinutes, days }) {
   const withoutReuse = cost(entries) + saved - lookups;
   const net = saved - lookups;
   const next = nextDailyRuns(entries, dailyRuns);
-  const suspects = next.filter(({ daily }) => daily && daily.conclusion !== "success");
+  const suspects = next.filter(
+    ({ daily }) => daily && (daily.conclusion !== "success" || daily.run_attempt > 1),
+  );
   const eligible = entries.filter((entry) => entry.refusals.length === 0);
   const failed = passedEarlier.filter(({ run }) =>
     ["failure", "timed_out"].includes(run.conclusion),
