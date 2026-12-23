@@ -13,27 +13,30 @@ const VERSION = workflowYaml.parseWorkflow(
 ).inputs.version.default;
 const UP017 = /datetime-timezone-utc|UP017/u;
 
-function project({ requiresPython, targetVersion }) {
+const APP =
+  "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n";
+
+function pyproject(requiresPython) {
+  return `[project]\nname = "demo"\nversion = "0"\nrequires-python = "${requiresPython}"\n`;
+}
+
+function project(files) {
   const cwd = temporaryDirectories.makeTemporaryDirectory("ruff-action-");
-  const files = {
-    "pyproject.toml": `[project]\nname = "demo"\nversion = "0"\nrequires-python = "${requiresPython}"\n`,
-    "ruff.toml": `${targetVersion ? `target-version = "${targetVersion}"\n` : ""}[lint]\nselect = ["UP"]\n`,
-    "app.py":
-      "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n",
-  };
   for (const [name, content] of Object.entries(files)) {
-    fs.writeFileSync(path.join(cwd, name), content);
+    const file = path.join(cwd, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
   }
   return cwd;
 }
 
-function flagsUp017(cwd, command, args) {
+function flagsUp017(cwd, config, command, args) {
   const { status, stdout, stderr } = spawnSync(command, args, {
     cwd,
     encoding: "utf8",
     env: {
       ...process.env,
-      CONFIG: "ruff.toml",
+      CONFIG: config,
       VERSION,
       RUFF_NO_CACHE: "true",
     },
@@ -43,6 +46,18 @@ function flagsUp017(cwd, command, args) {
   return flagged;
 }
 
+function assertActionAgreesWithDiscovery({ files, config, flagged }) {
+  const cwd = project(files);
+  assert.equal(
+    flagsUp017(cwd, config, "uvx", [`ruff@${VERSION}`, "check", "."]),
+    flagged,
+  );
+  assert.equal(
+    flagsUp017(cwd, config, "bash", [path.join(ACTION, "run.sh")]),
+    flagged,
+  );
+}
+
 for (const { requiresPython, targetVersion, flagged } of [
   { requiresPython: ">=3.10", flagged: false },
   { requiresPython: ">=3.11", flagged: true },
@@ -50,15 +65,41 @@ for (const { requiresPython, targetVersion, flagged } of [
   { requiresPython: ">=3.11", targetVersion: "py310", flagged: false },
 ]) {
   test(`UP017 agrees with config discovery for ${requiresPython} and target-version ${targetVersion ?? "unset"}`, () => {
-    const cwd = project({ requiresPython, targetVersion });
-    const discovery = ["check", "app.py"];
-    assert.equal(
-      flagsUp017(cwd, "uvx", [`ruff@${VERSION}`, ...discovery]),
+    assertActionAgreesWithDiscovery({
+      files: {
+        "pyproject.toml": pyproject(requiresPython),
+        "ruff.toml": `${targetVersion ? `target-version = "${targetVersion}"\n` : ""}[lint]\nselect = ["UP"]\n`,
+        "app.py": APP,
+      },
+      config: "ruff.toml",
       flagged,
-    );
-    assert.equal(
-      flagsUp017(cwd, "bash", [path.join(ACTION, "run.sh")]),
-      flagged,
-    );
+    });
   });
+}
+
+const SELECT_UP = '[tool.ruff.lint]\nselect = ["UP"]\n';
+for (const { root, nested, flagged } of [
+  { root: ">=3.10", nested: ">=3.12", flagged: true },
+  { root: ">=3.12", nested: ">=3.10", flagged: false },
+]) {
+  for (const { config, extending } of [
+    { config: "sub/pyproject.toml", extending: {} },
+    {
+      config: "sub/ruff.toml",
+      extending: { "sub/ruff.toml": 'extend = "pyproject.toml"\n' },
+    },
+  ]) {
+    test(`${config} keeps its own requires-python ${nested} over ${root} at the root`, () => {
+      assertActionAgreesWithDiscovery({
+        files: {
+          "pyproject.toml": pyproject(root),
+          "sub/pyproject.toml": pyproject(nested) + SELECT_UP,
+          "sub/app.py": APP,
+          ...extending,
+        },
+        config,
+        flagged,
+      });
+    });
+  }
 }
