@@ -406,6 +406,63 @@ test("renaming a managed file reports its old path", () => {
   assert.match(result.stderr, /- managed\/config\.txt/u);
 });
 
+const enroll = (repository) => (standards) =>
+  fs.appendFileSync(
+    path.join(standards, "fixture-map.tsv"),
+    `${repository}\tsrc/config.txt\tmanaged/other.txt\n`,
+  );
+
+test("a repository of the standards owner fails until the manifest lists it", () => {
+  for (const REPOSITORY of [
+    "melodic-software/new-repository",
+    "melodic-software/standards-tools",
+    "Melodic-Software/new-repository",
+  ]) {
+    const unlisted = runScript("run.sh", fixture(), { REPOSITORY });
+    assert.equal(unlisted.status, 1, unlisted.stdout + unlisted.stderr);
+    assert.ok(
+      unlisted.stderr.startsWith(`::error::${REPOSITORY} is not listed`),
+      unlisted.stderr,
+    );
+    assert.match(
+      unlisted.stderr,
+      /%0AFix: add it under targets in distribution\/sync-manifest\.yml in melodic-software\/standards/u,
+    );
+    assert.match(unlisted.stderr, /%0ANot a fix: turning this check off/u);
+
+    const listed = runScript(
+      "run.sh",
+      fixture({ mutateStandards: enroll(REPOSITORY) }),
+      { REPOSITORY },
+    );
+    assert.equal(listed.status, 0, listed.stdout + listed.stderr);
+    assert.match(listed.stdout, /No managed-file hand-edits/u);
+  }
+});
+
+test("the standards repository passes as the source of the managed files", () => {
+  const result = runScript("run.sh", fixture(), {
+    REPOSITORY: "melodic-software/standards",
+  });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /is the source of the managed files/u);
+});
+
+test("a repository of another owner is a no-op, also when it is called standards", () => {
+  for (const REPOSITORY of [
+    "someone-else/standards",
+    "someone-else/target",
+    "melodic-software-fork/standards",
+  ]) {
+    const result = runScript("run.sh", fixture(), { REPOSITORY });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(
+      result.stdout,
+      `Repository ${REPOSITORY} is not a sync-manifest target — no-op.\n`,
+    );
+  }
+});
+
 const { dependabotMode } = verifySyncCommits;
 
 async function runDependabot(commits, listError) {

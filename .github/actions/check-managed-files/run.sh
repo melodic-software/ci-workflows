@@ -23,8 +23,24 @@ if ! dest_paths="$(
 fi
 
 if [[ -z "${dest_paths//[$'\t\r\n ']/}" ]]; then
-  echo "Repository $REPOSITORY is not a sync-manifest target — no-op."
-  exit 0
+  standards_repository=melodic-software/standards
+  case "${REPOSITORY,,}" in
+    "$standards_repository")
+      echo "$REPOSITORY is the source of the managed files, so none are synced to it."
+      exit 0
+      ;;
+    "${standards_repository%/*}"/*)
+      print_error_annotation \
+        "$REPOSITORY is not listed in the sync manifest of $standards_repository, so it gets no managed files and this check protects nothing here." \
+        "Fix: add it under targets in distribution/sync-manifest.yml in $standards_repository, as \"Adopting a new repository\" in distribution/README.md there describes. After that change merges, re-run this check." \
+        "Not a fix: turning this check off, or copying the managed files here by hand."
+      exit 1
+      ;;
+    *)
+      echo "Repository $REPOSITORY is not a sync-manifest target — no-op."
+      exit 0
+      ;;
+  esac
 fi
 
 declare -A managed_set=()
