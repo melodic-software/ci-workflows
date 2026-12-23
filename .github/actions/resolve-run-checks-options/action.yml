@@ -3,7 +3,9 @@ description: >-
   Resolve effective run-checks options by merging options-json,
   automation.json, and defaults into flat step outputs. With a base branch,
   automation.json is read there too and the stricter setting of the two wins,
-  so a change cannot switch off or loosen the checks that judge it.
+  so a change cannot switch off or loosen the checks that judge it. On
+  `schedule` and `workflow_dispatch`, which have no change to judge, the comment
+  lint reads the whole repository and `osv-scanner` in `auto` mode enforces.
 
 inputs:
   config-path:
@@ -58,7 +60,7 @@ outputs:
     description: Effective scan scope (`diff` or `repo`) for `check-comment-lint`.
     value: ${{ steps.resolve.outputs.comment-lint-scope }}
   comment-lint-max-findings:
-    description: Effective optional ratchet ceiling for `check-comment-lint` in `repo` scope.
+    description: Effective optional ratchet ceiling for `check-comment-lint` in `repo` scope, or `unlimited` on a `schedule` or `workflow_dispatch` run without one.
     value: ${{ steps.resolve.outputs.comment-lint-max-findings }}
   typos:
     description: Effective boolean toggle (`true` or `false`) for `typos`.
