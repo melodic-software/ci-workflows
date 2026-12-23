@@ -3,8 +3,6 @@ import path from "node:path";
 
 import {
   type FailoverPolicy,
-  type FreeMinutesTier,
-  type PaidMeteredTier,
   type PauseTier,
   POLICY_SCHEMA_VERSION,
   PROTECTED_HOSTED_ROLE_PREFIX,
@@ -192,56 +190,6 @@ function validatePrimaryTier(
   });
 }
 
-function validateFreeMinutesTier(
-  raw: Record<string, unknown>,
-  id: string,
-  displayName: string,
-  roleTargets: SpilloverRoleTargets,
-  context: string,
-): FreeMinutesTier {
-  const freeMinutesCap = readPositiveNumber(raw, "freeMinutesCap", context);
-  const tripMinutes = readPositiveNumber(raw, "tripMinutes", context);
-  if (tripMinutes > freeMinutesCap) {
-    throw new PolicyValidationError(
-      `${context}.tripMinutes must not exceed freeMinutesCap`,
-    );
-  }
-  return Object.freeze({
-    id,
-    displayName,
-    kind: TIER_KINDS.FREE_MINUTES,
-    freeMinutesCap,
-    tripMinutes,
-    roleTargets,
-  });
-}
-
-function validatePaidMeteredTier(
-  raw: Record<string, unknown>,
-  id: string,
-  displayName: string,
-  roleTargets: SpilloverRoleTargets,
-  context: string,
-): PaidMeteredTier {
-  const ratePerMinuteUsd = readPositiveNumber(raw, "ratePerMinuteUsd", context);
-  const softAlertUsd = readPositiveNumber(raw, "softAlertUsd", context);
-  const hardStopUsd = readPositiveNumber(raw, "hardStopUsd", context);
-  if (hardStopUsd < softAlertUsd) {
-    throw new PolicyValidationError(
-      `${context}.hardStopUsd must be >= softAlertUsd`,
-    );
-  }
-  return Object.freeze({
-    id,
-    displayName,
-    kind: TIER_KINDS.PAID_METERED,
-    ratePerMinuteUsd,
-    softAlertUsd,
-    hardStopUsd,
-    roleTargets,
-  });
-}
-
 function validatePauseTier(
   id: string,
   displayName: string,
@@ -271,22 +219,6 @@ function validateTier(rawTier: unknown, index: number): RunnerTier {
   switch (kind) {
     case TIER_KINDS.PRIMARY_BUDGET:
       return validatePrimaryTier(
-        rawTier,
-        id,
-        displayName,
-        roleTargets,
-        context,
-      );
-    case TIER_KINDS.FREE_MINUTES:
-      return validateFreeMinutesTier(
-        rawTier,
-        id,
-        displayName,
-        roleTargets,
-        context,
-      );
-    case TIER_KINDS.PAID_METERED:
-      return validatePaidMeteredTier(
         rawTier,
         id,
         displayName,

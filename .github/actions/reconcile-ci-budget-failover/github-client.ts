@@ -23,6 +23,7 @@ export interface GitHubClientConfig {
 
 interface OrgRunnerState {
   readonly activeTierId?: string;
+  readonly activeTierSince?: Date;
   readonly roleValues: Partial<Record<SpilloverRoleVariable, string>>;
 }
 
@@ -46,6 +47,12 @@ export interface GitHubBudgetClient {
 interface VariableResponse {
   readonly name?: string;
   readonly value?: string;
+  readonly updated_at?: string;
+}
+
+interface OrgVariable {
+  readonly value: string;
+  readonly updatedAt: Date;
 }
 
 interface OrgRepositoryResponse {
@@ -142,7 +149,7 @@ async function readOrgVariable(
   config: GitHubClientConfig,
   organization: string,
   variableName: string,
-): Promise<string | undefined> {
+): Promise<OrgVariable | undefined> {
   const encodedOrg = encodeURIComponent(organization);
   const encodedName = encodeURIComponent(variableName);
   const response = await requestJson(
@@ -153,8 +160,10 @@ async function readOrgVariable(
   if (response.status === HTTP_NOT_FOUND || response.data === null) {
     return undefined;
   }
-  const value = (response.data as VariableResponse).value;
-  return typeof value === "string" ? value : undefined;
+  const { value, updated_at } = response.data as VariableResponse;
+  return typeof value === "string"
+    ? { value, updatedAt: new Date(updated_at ?? "") }
+    : undefined;
 }
 
 async function writeOrgVariable(
@@ -241,19 +250,27 @@ export function createGitHubBudgetClient(
     async readOrgRunnerState(organization: string): Promise<OrgRunnerState> {
       const roleValues: Partial<Record<SpilloverRoleVariable, string>> = {};
       for (const variableName of SPILLOVER_ROLE_VARIABLES) {
-        const value = await readOrgVariable(config, organization, variableName);
-        if (value !== undefined) {
-          roleValues[variableName] = value;
+        const role = await readOrgVariable(config, organization, variableName);
+        if (role !== undefined) {
+          roleValues[variableName] = role.value;
         }
       }
-      const activeTierId = await readOrgVariable(
+      const activeTier = await readOrgVariable(
         config,
         organization,
         ACTIVE_TIER_VARIABLE,
       );
-      return activeTierId === undefined
-        ? { roleValues }
-        : { activeTierId, roleValues };
+      if (activeTier === undefined) {
+        return { roleValues };
+      }
+      if (Number.isNaN(activeTier.updatedAt.getTime())) {
+        throw new Error(`${ACTIVE_TIER_VARIABLE} has no readable updated_at`);
+      }
+      return {
+        activeTierId: activeTier.value,
+        activeTierSince: activeTier.updatedAt,
+        roleValues,
+      };
     },
 
     async applySpilloverPatches(

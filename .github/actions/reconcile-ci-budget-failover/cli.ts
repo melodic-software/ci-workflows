@@ -27,7 +27,6 @@ import type {
   ManualOverrideRequest,
   RequeuePlan,
   SpilloverRoleVariable,
-  TierUsageCounter,
 } from "./types.ts";
 
 export interface CliRunOptions {
@@ -42,7 +41,6 @@ export interface CliRunOptions {
   readonly apiBaseUrl?: string;
   readonly currentTierId?: string;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
-  readonly tierUsage: Readonly<Record<string, TierUsageCounter>>;
   readonly requeueCandidates: readonly CasualtyRunCandidate[];
   readonly priorRequeueCounts: Readonly<Record<string, number>>;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>>;
@@ -130,10 +128,6 @@ export function parseCliOptionsFromEnv(
   const currentRoleValues = parseOptionalJson<
     Partial<Record<SpilloverRoleVariable, string>>
   >(env.CURRENT_ROLE_VALUES_JSON, {});
-  const tierUsage = parseOptionalJson<Record<string, TierUsageCounter>>(
-    env.TIER_USAGE_JSON,
-    {},
-  );
   const requeueCandidates = parseOptionalJson<CasualtyRunCandidate[]>(
     env.REQUEUE_CANDIDATES_JSON,
     [],
@@ -159,7 +153,6 @@ export function parseCliOptionsFromEnv(
     ...(apiBaseUrl !== undefined ? { apiBaseUrl } : {}),
     ...(currentTierId !== undefined ? { currentTierId } : {}),
     currentRoleValues,
-    tierUsage,
     requeueCandidates,
     priorRequeueCounts,
     ...(repositoryVisibilityByName !== undefined
@@ -252,6 +245,7 @@ type RunnerStateResolution =
   | {
       readonly ok: true;
       readonly currentTierId: string;
+      readonly currentTierSince?: Date | undefined;
       readonly currentRoleValues: Partial<
         Record<SpilloverRoleVariable, string>
       >;
@@ -306,6 +300,10 @@ async function resolveCurrentRunnerState(
       ok: true,
       currentTierId:
         options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
+      currentTierSince:
+        options.currentTierId === undefined
+          ? liveState.activeTierSince
+          : undefined,
       currentRoleValues: {
         ...liveState.roleValues,
         ...options.currentRoleValues,
@@ -397,10 +395,10 @@ export async function runFailoverCli(
   const decision = evaluateFailoverTransition({
     policy,
     currentTierId: runnerState.currentTierId,
+    currentTierSince: runnerState.ok ? runnerState.currentTierSince : undefined,
     currentRoleValues: runnerState.currentRoleValues,
     utcNow: options.utcNow,
     billing,
-    tierUsage: options.tierUsage,
     ...(manualOverride !== undefined ? { manualOverride } : {}),
   });
 

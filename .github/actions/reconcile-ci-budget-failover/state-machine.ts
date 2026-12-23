@@ -12,20 +12,17 @@ import {
   type FailoverEvaluationInput,
   type FailoverMetrics,
   type FailoverPolicy,
-  type FreeMinutesTier,
-  type PaidMeteredTier,
   type PrimaryBudgetTier,
   type RoleVariablePatch,
   type RunnerTier,
   SPILLOVER_ROLE_VARIABLES,
   type SpilloverRoleVariable,
   TIER_KINDS,
-  type TierUsageCounter,
   TRANSITION_REASONS,
   type TransitionReason,
 } from "./types.ts";
 
-const FIRST_DAY_OF_MONTH = 1;
+const MONTHS_PER_YEAR = 12;
 const CURRENCY_PRECISION = 10_000;
 
 function roundMetric(value: number): number {
@@ -90,39 +87,6 @@ function buildMetrics(
   });
 }
 
-function resolvePaidTierSpendUsd(
-  tier: PaidMeteredTier,
-  usage: TierUsageCounter | undefined,
-): number {
-  if (
-    usage?.spendUsd !== undefined &&
-    Number.isFinite(usage.spendUsd) &&
-    usage.spendUsd >= 0
-  ) {
-    return roundMetric(usage.spendUsd);
-  }
-  const minutes =
-    usage?.minutesUsed !== undefined &&
-    Number.isFinite(usage.minutesUsed) &&
-    usage.minutesUsed > 0
-      ? usage.minutesUsed
-      : 0;
-  return roundMetric(minutes * tier.ratePerMinuteUsd);
-}
-
-function resolveFreeTierMinutesUsed(
-  usage: TierUsageCounter | undefined,
-): number {
-  if (
-    usage?.minutesUsed !== undefined &&
-    Number.isFinite(usage.minutesUsed) &&
-    usage.minutesUsed > 0
-  ) {
-    return usage.minutesUsed;
-  }
-  return 0;
-}
-
 interface LadderResolution {
   readonly targetTier: RunnerTier;
   readonly targetIndex: number;
@@ -163,58 +127,11 @@ function evaluatePrimaryTier(
       Object.freeze({
         severity: ALERT_SEVERITIES.WARNING,
         code: ALERT_CODES.PRIMARY_BUDGET_TRIPPED,
-        message: `${tier.displayName} reached ${summary.utilizationPercent}% (trip >= ${tier.tripPercent}%, lag window ${min}-${max}h); spilling non-secret roles to overflow tiers.`,
+        message: `${tier.displayName} reached ${summary.utilizationPercent}% (trip >= ${tier.tripPercent}%, lag window ${min}-${max}h); moving non-secret roles to the next tier.`,
       }),
     );
   }
   return { tripped };
-}
-
-function evaluateFreeTier(
-  tier: FreeMinutesTier,
-  usage: TierUsageCounter | undefined,
-  alerts: FailoverAlert[],
-): { readonly tripped: boolean } {
-  const minutesUsed = resolveFreeTierMinutesUsed(usage);
-  const tripped = minutesUsed >= tier.tripMinutes;
-  if (tripped) {
-    alerts.push(
-      Object.freeze({
-        severity: ALERT_SEVERITIES.WARNING,
-        code: ALERT_CODES.FREE_TIER_TRIPPED,
-        message: `${tier.displayName} reached ${minutesUsed}m of ${tier.freeMinutesCap}m free quota (trip >= ${tier.tripMinutes}m); advancing to next tier.`,
-      }),
-    );
-  }
-  return { tripped };
-}
-
-function evaluatePaidTier(
-  tier: PaidMeteredTier,
-  usage: TierUsageCounter | undefined,
-  alerts: FailoverAlert[],
-): { readonly tripped: boolean } {
-  const spendUsd = resolvePaidTierSpendUsd(tier, usage);
-  if (spendUsd >= tier.hardStopUsd) {
-    alerts.push(
-      Object.freeze({
-        severity: ALERT_SEVERITIES.CRITICAL,
-        code: ALERT_CODES.PAID_TIER_HARD_STOP,
-        message: `${tier.displayName} reached $${spendUsd} (hard stop >= $${tier.hardStopUsd}); pausing non-secret spillover roles.`,
-      }),
-    );
-    return { tripped: true };
-  }
-  if (spendUsd >= tier.softAlertUsd) {
-    alerts.push(
-      Object.freeze({
-        severity: ALERT_SEVERITIES.WARNING,
-        code: ALERT_CODES.PAID_TIER_SOFT_ALERT,
-        message: `${tier.displayName} spend reached $${spendUsd} (soft alert >= $${tier.softAlertUsd}, hard stop $${tier.hardStopUsd}).`,
-      }),
-    );
-  }
-  return { tripped: false };
 }
 
 interface SingleTierStepResult {
@@ -226,7 +143,6 @@ function evaluateSingleTier(
   tier: RunnerTier,
   summary: BillingSummary,
   policy: FailoverPolicy,
-  tierUsage: Readonly<Record<string, TierUsageCounter>>,
   alerts: FailoverAlert[],
 ): SingleTierStepResult {
   if (tier.kind === TIER_KINDS.PRIMARY_BUDGET) {
@@ -236,18 +152,6 @@ function evaluateSingleTier(
           tripped: true,
           tripReason: TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED,
         }
-      : { tripped: false };
-  }
-  if (tier.kind === TIER_KINDS.FREE_MINUTES) {
-    const { tripped } = evaluateFreeTier(tier, tierUsage[tier.id], alerts);
-    return tripped
-      ? { tripped: true, tripReason: TRANSITION_REASONS.FREE_QUOTA_TRIPPED }
-      : { tripped: false };
-  }
-  if (tier.kind === TIER_KINDS.PAID_METERED) {
-    const { tripped } = evaluatePaidTier(tier, tierUsage[tier.id], alerts);
-    return tripped
-      ? { tripped: true, tripReason: TRANSITION_REASONS.PAID_HARD_STOP_TRIPPED }
       : { tripped: false };
   }
   alerts.push(
@@ -263,7 +167,6 @@ function evaluateSingleTier(
 function resolveTierLadder(
   policy: FailoverPolicy,
   summary: BillingSummary,
-  tierUsage: Readonly<Record<string, TierUsageCounter>>,
   startIndex: number,
 ): LadderResolution {
   const alerts: FailoverAlert[] = [];
@@ -278,7 +181,7 @@ function resolveTierLadder(
     if (tier === undefined) {
       continue;
     }
-    const step = evaluateSingleTier(tier, summary, policy, tierUsage, alerts);
+    const step = evaluateSingleTier(tier, summary, policy, alerts);
     if (!step.tripped) {
       return {
         targetTier: tier,
@@ -361,8 +264,12 @@ function evaluateManualOverride(
   });
 }
 
-function isUtcMonthResetDay(utcNow: Date): boolean {
-  return utcNow.getUTCDate() === FIRST_DAY_OF_MONTH;
+function utcMonthNumber(date: Date): number {
+  return date.getUTCFullYear() * MONTHS_PER_YEAR + date.getUTCMonth();
+}
+
+function isFromEarlierUtcMonth(since: Date | undefined, utcNow: Date): boolean {
+  return since !== undefined && utcMonthNumber(since) < utcMonthNumber(utcNow);
 }
 
 export function evaluateFailoverTransition(
@@ -402,43 +309,32 @@ export function evaluateFailoverTransition(
   const currentIndex = resolveTierIndex(input.policy, currentTier.id);
 
   if (
-    isUtcMonthResetDay(input.utcNow) &&
+    currentIndex > 0 &&
+    isFromEarlierUtcMonth(input.currentTierSince, input.utcNow) &&
     summary.utilizationPercent < primaryTier.tripPercent
   ) {
-    const patches = buildSpilloverPatches(primaryTier, input.currentRoleValues);
-    const didReset = currentTier.id !== primaryTier.id || patches.length > 0;
-    const alerts: FailoverAlert[] = didReset
-      ? [
-          Object.freeze({
-            severity: ALERT_SEVERITIES.INFO,
-            code: ALERT_CODES.MONTHLY_UTC_RESET_APPLIED,
-            message: `UTC day 1 monthly reset restored primary tier '${primaryTier.id}' from '${currentTier.id}'.`,
-          }),
-        ]
-      : [];
     return Object.freeze({
       previousTierId: currentTier.id,
       nextTierId: primaryTier.id,
       nextTierDisplayName: primaryTier.displayName,
-      changed: didReset,
+      changed: true,
       overrideApplied: false,
       failClosed: false,
-      reason: didReset
-        ? TRANSITION_REASONS.MONTHLY_UTC_RESET
-        : TRANSITION_REASONS.STEADY,
-      patches,
-      alerts: Object.freeze(alerts),
+      reason: TRANSITION_REASONS.MONTHLY_UTC_RESET,
+      patches: buildSpilloverPatches(primaryTier, input.currentRoleValues),
+      alerts: Object.freeze([
+        Object.freeze({
+          severity: ALERT_SEVERITIES.INFO,
+          code: ALERT_CODES.MONTHLY_UTC_RESET_APPLIED,
+          message: `New UTC month: restored primary tier '${primaryTier.id}' from '${currentTier.id}'.`,
+        }),
+      ]),
       metrics,
       hostedRolesUntouched: true,
     });
   }
 
-  const ladder = resolveTierLadder(
-    input.policy,
-    summary,
-    input.tierUsage,
-    currentIndex,
-  );
+  const ladder = resolveTierLadder(input.policy, summary, currentIndex);
 
   const patches = buildSpilloverPatches(
     ladder.targetTier,

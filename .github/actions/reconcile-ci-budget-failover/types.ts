@@ -22,16 +22,12 @@ export const ACTIVE_TIER_VARIABLE = "CI_BUDGET_ACTIVE_TIER";
 
 export const TIER_KINDS = {
   PRIMARY_BUDGET: "primary-budget",
-  FREE_MINUTES: "free-minutes",
-  PAID_METERED: "paid-metered",
   PAUSE: "pause",
 } as const;
 
 export const TRANSITION_REASONS = {
   STEADY: "steady",
   BUDGET_THRESHOLD_TRIPPED: "budget-threshold-tripped",
-  FREE_QUOTA_TRIPPED: "free-quota-tripped",
-  PAID_HARD_STOP_TRIPPED: "paid-hard-stop-tripped",
   MONTHLY_UTC_RESET: "monthly-utc-reset",
   MANUAL_OVERRIDE: "manual-override",
   FAIL_CLOSED_BILLING_ERROR: "fail-closed-billing-error",
@@ -55,9 +51,6 @@ export const ALERT_CODES = {
   INVALID_MANUAL_OVERRIDE: "invalid-manual-override",
   PRIMARY_BUDGET_TRIPPED: "primary-budget-tripped",
   PRIMARY_BUDGET_HARD_ALERT: "primary-budget-hard-alert",
-  FREE_TIER_TRIPPED: "free-tier-tripped",
-  PAID_TIER_SOFT_ALERT: "paid-tier-soft-alert",
-  PAID_TIER_HARD_STOP: "paid-tier-hard-stop",
   NON_SECRET_ROLES_PAUSED: "non-secret-roles-paused",
   MANUAL_OVERRIDE_APPLIED: "manual-override-applied",
   MONTHLY_UTC_RESET_APPLIED: "monthly-utc-reset-applied",
@@ -96,25 +89,11 @@ export interface PrimaryBudgetTier extends BaseTierDefinition {
   readonly protectedReservePercent: number;
 }
 
-export interface FreeMinutesTier extends BaseTierDefinition {
-  readonly kind: typeof TIER_KINDS.FREE_MINUTES;
-  readonly freeMinutesCap: number;
-  readonly tripMinutes: number;
-}
-
-export interface PaidMeteredTier extends BaseTierDefinition {
-  readonly kind: typeof TIER_KINDS.PAID_METERED;
-  readonly ratePerMinuteUsd: number;
-  readonly softAlertUsd: number;
-  readonly hardStopUsd: number;
-}
-
 export interface PauseTier extends BaseTierDefinition {
   readonly kind: typeof TIER_KINDS.PAUSE;
 }
 
-export type RunnerTier =
-  PrimaryBudgetTier | FreeMinutesTier | PaidMeteredTier | PauseTier;
+export type RunnerTier = PrimaryBudgetTier | PauseTier;
 
 interface BillingLagWindow {
   readonly min: number;
@@ -171,11 +150,6 @@ export type BillingSnapshot =
       readonly errorMessage: string;
     };
 
-export interface TierUsageCounter {
-  readonly minutesUsed?: number;
-  readonly spendUsd?: number;
-}
-
 export interface ManualOverrideRequest {
   readonly targetTierId: string;
   readonly reason?: string;
@@ -184,10 +158,10 @@ export interface ManualOverrideRequest {
 export interface FailoverEvaluationInput {
   readonly policy: FailoverPolicy;
   readonly currentTierId: string;
+  readonly currentTierSince?: Date | undefined;
   readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
   readonly utcNow: Date;
   readonly billing: BillingSnapshot;
-  readonly tierUsage: Readonly<Record<string, TierUsageCounter>>;
   readonly manualOverride?: ManualOverrideRequest;
 }
 
