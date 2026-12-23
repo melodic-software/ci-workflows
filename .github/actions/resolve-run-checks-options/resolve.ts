@@ -840,7 +840,7 @@ export function resolveRunChecks(
     );
 
   const followsRunnerPolicy =
-    params.isPrivate === true ||
+    (params.isPrivate ?? false) ||
     fs.existsSync(path.join(rootDir, RUNNER_POLICY_FILE)) ||
     (baseRef !== "" && isOnBaseBranch(rootDir, baseRef, RUNNER_POLICY_FILE));
 
