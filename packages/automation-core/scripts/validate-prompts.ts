@@ -13,38 +13,18 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { Ajv } from "ajv";
+import {
+  KEBAB_CASE_PATTERN,
+  ALLOWED_EFFECTS as KERNEL_ALLOWED_EFFECTS,
+} from "#shared/kernel/index.ts";
+import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 
-export const ALLOWED_EFFECTS = new Set([
-  "read-only",
-  "comment",
-  "label",
-  "issue-write",
-  "branch-push",
-  "pull-request-write",
-  "merge-queue",
-]);
-
-export const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+export const ALLOWED_EFFECTS: ReadonlySet<string> = new Set(
+  KERNEL_ALLOWED_EFFECTS,
+);
+export { KEBAB_CASE_PATTERN };
 export const OUTPUT_SCHEMA_PATTERN =
   /^(?:packages\/automation-core\/src\/capabilities\/[a-z0-9-]+|schemas\/v1)\/[a-z0-9][a-z0-9._/-]*\.json$/u;
-export const BIDI_OR_TAG_PATTERN = new RegExp(
-  [
-    "\\u0000",
-    "\\u061C",
-    "\\u200B-\\u200F",
-    "\\u202A-\\u202E",
-    "\\u2060-\\u2064",
-    "\\u2066-\\u2069",
-    "\\uFE00-\\uFE0F",
-    "\\uFEFF",
-    "\\u{E0000}-\\u{E007F}",
-    "\\u{E0100}-\\u{E01EF}",
-  ]
-    .join("")
-    .replace(/^/, "[")
-    .concat("]"),
-  "u",
-);
 export const MAX_HARD_BYTES = 3072;
 export const MIN_BUDGET_BYTES = 256;
 export const MAX_README_BYTES = 5120;
@@ -227,7 +207,7 @@ function validatePromptFile(
     );
   }
   const mdText = readFileSync(mdPath, "utf8");
-  if (BIDI_OR_TAG_PATTERN.test(mdText)) {
+  if (stripBiDiControlChars(mdText) !== mdText) {
     errors.push(`${entryName}: contains forbidden BiDi/invisible Unicode`);
   }
 }
@@ -253,9 +233,7 @@ function validateCapabilityDir(
     )
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  let checked = 0;
   for (const entry of entries) {
-    checked += 1;
     const stem = entry.name.slice(0, -3);
     const mdPath = path.join(dir, entry.name);
     const manifestPath = path.join(dir, `${stem}.manifest.json`);
@@ -284,7 +262,7 @@ function validateCapabilityDir(
     const cap = validateManifestFields(rawManifest, stem, repoRoot, errors);
     validatePromptFile(mdPath, entry.name, cap, errors);
   }
-  return checked;
+  return entries.length;
 }
 
 /**
@@ -302,9 +280,6 @@ export function validatePrompts({
 }: ValidatePromptsOptions): ValidatePromptsResult {
   const errors: string[] = [];
   const targetDirs = collectPromptDirs(promptsDir);
-  if (targetDirs.length === 0) {
-    return { ok: true, checked: 0, errors };
-  }
 
   let checked = 0;
   for (const dir of targetDirs) {

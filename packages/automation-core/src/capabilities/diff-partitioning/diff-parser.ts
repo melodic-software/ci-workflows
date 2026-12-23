@@ -81,7 +81,7 @@ function readNextRawRecord(
       status: rawStatus,
       score: parseRawScore(rawStatus),
       path: filePath,
-      oldPath: hasDualPath ? oldPath || null : null,
+      oldPath: oldPath || null,
     }),
     nextIdx: index,
   };
@@ -114,35 +114,20 @@ function readNextNumstatRecord(
 
   const addStr = record.slice(0, firstTab);
   const delStr = record.slice(firstTab + 1, secondTab);
-  const restPath = record.slice(secondTab + 1);
+  let path = record.slice(secondTab + 1);
+  let oldPath: string | null = null;
   const isBinary = addStr === "-" || delStr === "-";
   const additions = isBinary ? 0 : Number.parseInt(addStr, 10) || 0;
   const deletions = isBinary ? 0 : Number.parseInt(delStr, 10) || 0;
 
-  if (restPath === "") {
-    const oldPath = tokens[index] ?? "";
-    const newPath = tokens[index + 1] ?? "";
+  if (path === "") {
+    oldPath = tokens[index] || null;
+    path = tokens[index + 1] ?? "";
     index += 2;
-    if (newPath === "") return { entry: null, nextIdx: index };
-    return {
-      entry: Object.freeze({
-        path: newPath,
-        oldPath: oldPath || null,
-        additions,
-        deletions,
-        isBinary,
-      }),
-      nextIdx: index,
-    };
+    if (path === "") return { entry: null, nextIdx: index };
   }
   return {
-    entry: Object.freeze({
-      path: restPath,
-      oldPath: null,
-      additions,
-      deletions,
-      isBinary,
-    }),
+    entry: Object.freeze({ path, oldPath, additions, deletions, isBinary }),
     nextIdx: index,
   };
 }
@@ -215,10 +200,7 @@ function extractLineTarget(line: string, nextLine: string): string | null {
   return null;
 }
 
-function extractTargetPathFromDiffBlock(
-  headerLine: string,
-  blockLines: readonly string[],
-): string {
+function extractTargetPathFromDiffBlock(blockLines: readonly string[]): string {
   const limit = Math.min(blockLines.length, 10);
   for (let i = 1; i < limit; i += 1) {
     const line = trimTrailingChar(blockLines[i] ?? "", "\t");
@@ -229,7 +211,7 @@ function extractTargetPathFromDiffBlock(
   }
   const match =
     /^diff --git (?:"a\/((?:[^"\\]|\\.)+)"|a\/(\S+)) (?:"b\/((?:[^"\\]|\\.)+)"|b\/(\S+))$/u.exec(
-      headerLine,
+      blockLines[0] ?? "",
     );
   if (!match) return "";
   const rawMatch = match[3] ?? match[4] ?? match[1] ?? match[2] ?? "";
@@ -248,10 +230,7 @@ export function splitUnifiedDiffByFile(
 
   const flush = (): void => {
     if (current.length === 0) return;
-    const targetPath = extractTargetPathFromDiffBlock(
-      current[0] ?? "",
-      current,
-    );
+    const targetPath = extractTargetPathFromDiffBlock(current);
     if (targetPath !== "") {
       const body = current.join("\n");
       byFile.set(targetPath, body.endsWith("\n") ? body : `${body}\n`);

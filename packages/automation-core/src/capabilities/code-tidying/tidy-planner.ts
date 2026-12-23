@@ -75,23 +75,14 @@ export interface EvaluateTidyResultOutput {
 function normalizePathList(
   raw: readonly string[] | undefined,
 ): readonly string[] {
-  if (raw === undefined) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of raw) {
-    const cleaned = trimTrailingChar(item.trim().replace(/^\.\//u, ""), "/");
-    if (cleaned === "" || seen.has(cleaned)) continue;
-    seen.add(cleaned);
-    out.push(cleaned);
-  }
-  return out;
+  const cleaned = (raw ?? []).map((item) =>
+    trimTrailingChar(item.trim().replace(/^\.\//u, ""), "/"),
+  );
+  return [...new Set(cleaned)].filter((path) => path !== "");
 }
 
 function matchesScope(target: string, scope: string): boolean {
-  if (scope === "") return true;
-  const needle = scope.trim().toLowerCase();
-  const hay = target.toLowerCase();
-  return hay === needle || hay.includes(needle);
+  return target.toLowerCase().includes(scope.trim().toLowerCase());
 }
 
 function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
@@ -182,32 +173,27 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
   ) {
     return null;
   }
-  const targetsReviewed =
-    typeof rec.targets_reviewed === "number" &&
-    Number.isInteger(rec.targets_reviewed) &&
-    rec.targets_reviewed >= 0
-      ? rec.targets_reviewed
-      : -1;
-  if (targetsReviewed < 0) return null;
-  const filesTidied = Array.isArray(rec.files_tidied)
-    ? rec.files_tidied.filter(
-        (v): v is string => typeof v === "string" && v.trim() !== "",
-      )
-    : null;
-  if (filesTidied === null) return null;
+  const targetsReviewed = rec.targets_reviewed;
+  if (
+    typeof targetsReviewed !== "number" ||
+    !Number.isInteger(targetsReviewed) ||
+    targetsReviewed < 0
+  ) {
+    return null;
+  }
+  if (!Array.isArray(rec.files_tidied)) return null;
   if (typeof rec.verification_command !== "string") return null;
   if (typeof rec.verification_passed !== "boolean") return null;
   if (typeof rec.summary !== "string" || rec.summary.trim() === "") return null;
   return {
     status,
     targets_reviewed: targetsReviewed,
-    files_tidied: filesTidied,
+    files_tidied: rec.files_tidied.filter(
+      (v): v is string => typeof v === "string" && v.trim() !== "",
+    ),
     verification_command: rec.verification_command.trim(),
     verification_passed: rec.verification_passed,
     summary: rec.summary.trim(),
-    ...(typeof rec.advisory_clones_addressed === "number"
-      ? { advisory_clones_addressed: rec.advisory_clones_addressed }
-      : {}),
   };
 }
 
@@ -247,17 +233,15 @@ export function evaluateTidyResult(
 ): EvaluateTidyResultOutput {
   const parsed = parseRawTidyOutput(input.rawOutput);
   if (parsed === null) return buildInvalidTidyOutput(input.headSha);
-  const missingPatch =
-    parsed.status === "changes-proposed" && !input.hasPatchArtifact;
-  const failedVerify =
-    parsed.status === "changes-proposed" && !parsed.verification_passed;
+  const proposed = parsed.status === "changes-proposed";
+  const missingPatch = proposed && !input.hasPatchArtifact;
+  const failedVerify = proposed && !parsed.verification_passed;
   const rejectionReason = missingPatch
     ? "Agent proposed changes but no patch artifact was exported"
     : failedVerify
       ? "Verification did not pass for proposed code tidying changes"
       : "";
-  const shouldPublishPatch =
-    parsed.status === "changes-proposed" && rejectionReason === "";
+  const shouldPublishPatch = proposed && rejectionReason === "";
   const effectiveStatus: EvaluateTidyResultOutput["status"] =
     rejectionReason !== "" ? "failed" : parsed.status;
   const prBody = renderPrBriefing({
@@ -283,9 +267,7 @@ export function evaluateTidyResult(
         ? "fail"
         : parsed.status === "changes-proposed"
           ? "pass"
-          : parsed.status === "clean"
-            ? "clean"
-            : "skipped",
+          : parsed.status,
     ...(input.headSha ? { sha: input.headSha } : {}),
     summary: rejectionReason || parsed.summary,
     meta: {

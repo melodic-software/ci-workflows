@@ -44,6 +44,11 @@ interface MutablePackedBucket {
   bytes: number;
 }
 
+interface CompletePartitions {
+  readonly kept: readonly PackedPartition[];
+  readonly overflow: readonly ClassifiedDiffFile[];
+}
+
 /** Pack file-chunk pieces into partitions respecting byte & unique-file limits. */
 export function packPiecesIntoPartitions(
   pieces: readonly DiffPiece[],
@@ -128,32 +133,27 @@ export function expandPieces(
 export function takeCompletePartitions(
   groupFiles: readonly ClassifiedDiffFile[],
   maxSlots: number,
-): {
-  readonly kept: readonly PackedPartition[];
-  readonly overflow: readonly ClassifiedDiffFile[];
-} {
-  const pieces = expandPieces(groupFiles);
-  const totalByFile = new Map<string, number>();
-  for (const p of pieces) {
-    totalByFile.set(p.filename, (totalByFile.get(p.filename) ?? 0) + 1);
-  }
-  const candidate = packPiecesIntoPartitions(pieces).slice(
-    0,
-    Math.max(0, maxSlots),
+): CompletePartitions {
+  return selectCompletePartitions(
+    groupFiles,
+    packPiecesIntoPartitions(expandPieces(groupFiles)),
+    maxSlots,
   );
-  const takenByFile = new Map<string, number>();
-  for (const partition of candidate) {
-    for (const p of partition.pieces) {
-      takenByFile.set(p.filename, (takenByFile.get(p.filename) ?? 0) + 1);
-    }
-  }
+}
+
+/** `takeCompletePartitions` for a group whose pieces are already packed. */
+export function selectCompletePartitions(
+  groupFiles: readonly ClassifiedDiffFile[],
+  packed: readonly PackedPartition[],
+  maxSlots: number,
+): CompletePartitions {
+  const slots = Math.max(0, maxSlots);
+  const candidate = packed.slice(0, slots);
+  const cutFiles = new Set(packed.slice(slots).flatMap((p) => [...p.files]));
   const completeSet = new Set(
-    groupFiles
-      .filter((f) => {
-        const total = totalByFile.get(f.filename) ?? 0;
-        return total > 0 && (takenByFile.get(f.filename) ?? 0) === total;
-      })
-      .map((f) => f.filename),
+    candidate
+      .flatMap((p) => [...p.files])
+      .filter((filename) => !cutFiles.has(filename)),
   );
   const kept: PackedPartition[] = [];
   for (const partition of candidate) {
@@ -243,6 +243,51 @@ export function buildStatSampledText(files: readonly ClassifiedDiffFile[]): {
     });
   }
   return appendSampledHunks(text, files);
+}
+
+export function partitionDiffFileName(index: number): string {
+  return `partition-${String(index).padStart(2, "0")}.diff`;
+}
+
+export function statFileMeta(file: ClassifiedDiffFile): PartitionFileMeta {
+  return {
+    filename: file.filename,
+    status: file.status,
+    risk_tier: file.riskTier,
+    additions: file.additions,
+    deletions: file.deletions,
+  };
+}
+
+/** Finalize packed full-diff partitions; only Tier 2 manifests carry line ranges. */
+export function finalizePackedPartitions(
+  packed: readonly PackedPartition[],
+  shared: Pick<
+    FinalizePartitionParams,
+    "totalPartitions" | "tier" | "coverageMode" | "dedupedSummary" | "prMeta"
+  >,
+): readonly FinalizedPartition[] {
+  return Object.freeze(
+    packed.map((partition, idx) =>
+      finalizePartition({
+        ...shared,
+        index: idx + 1,
+        partitionMode: "full",
+        diffFile: partitionDiffFileName(idx + 1),
+        diffText: partition.pieces.map((p) => p.text).join(""),
+        filesMeta: partition.pieces.map((p) => ({
+          filename: p.filename,
+          status: p.status,
+          risk_tier: p.riskTier,
+          part: p.partTotal > 1 ? `${p.partIndex}/${p.partTotal}` : undefined,
+          ...(shared.tier === 2
+            ? { line_start: p.lineStart, line_end: p.lineEnd }
+            : {}),
+        })),
+        requiredFilesReviewed: [...partition.files],
+      }),
+    ),
+  );
 }
 
 /** Format a finalized partition object and manifest payload. */

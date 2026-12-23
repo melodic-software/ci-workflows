@@ -4,10 +4,10 @@
  */
 
 import type { DiffFileCategory, DiffFileInput } from "./diff-types.ts";
+import { HUNK_HEADER_RE } from "./hunk-splitter.ts";
 
 const GIT_BLOB_OID_RE = /^[0-9a-f]{7,64}$/u;
 const ZERO_BLOB_OID_RE = /^0+$/u;
-const HUNK_HEADER_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/u;
 const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
 const CHANGES_FRAGMENT_RE = /^\.changes\/[^/]+\/[^/]+\.md$/u;
 
@@ -33,7 +33,7 @@ function compareRepresentativePaths(a: string, b: string): number {
   return a.localeCompare(b);
 }
 
-function copyGroupScopeFor(filename: string): string | null {
+function copyGroupScopeFor(filename: string): string {
   if (CHANGES_FRAGMENT_RE.test(filename)) return ".changes";
   const pluginMatch = PLUGIN_SHARED_COPY_RE.exec(filename);
   if (pluginMatch?.[1]) return `copy:${pluginMatch[1]}`;
@@ -41,9 +41,7 @@ function copyGroupScopeFor(filename: string): string | null {
 }
 
 function isSameCopyFamily(a: string, b: string): boolean {
-  const scopeA = copyGroupScopeFor(a);
-  const scopeB = copyGroupScopeFor(b);
-  return scopeA !== null && scopeA === scopeB;
+  return copyGroupScopeFor(a) === copyGroupScopeFor(b);
 }
 
 function lookupVerifiedCanonical(
@@ -61,16 +59,20 @@ function lookupVerifiedCanonical(
   return Object.hasOwn(record, copyPath) ? record[copyPath] : undefined;
 }
 
-function blobIdentityKey(entry: DiffFileInput): string {
+function changeShapeKey(entry: DiffFileInput): string {
   return [
-    entry.oldBlob ?? "",
-    entry.newBlob ?? "",
     entry.status ?? "M",
     entry.oldMode ?? "",
     entry.newMode ?? "",
     String(entry.additions ?? 0),
     String(entry.deletions ?? 0),
   ].join("\0");
+}
+
+function blobIdentityKey(entry: DiffFileInput): string {
+  return [entry.oldBlob ?? "", entry.newBlob ?? "", changeShapeKey(entry)].join(
+    "\0",
+  );
 }
 
 function extractNormalizedHunkSignature(patchText: string): string {
@@ -115,22 +117,21 @@ function extractNormalizedHunkSignature(patchText: string): string {
   return `delta:${initialLineDelta}\n${normalized.join("\n")}`;
 }
 
+function firstHunkOldStart(patchText: string): string | undefined {
+  const header = patchText.split("\n").find((line) => line.startsWith("@@ "));
+  return header === undefined ? undefined : HUNK_HEADER_RE.exec(header)?.[1];
+}
+
 function hasZeroHunkLineShift(
   anchorPatch: string,
   candidatePatch: string,
 ): boolean {
-  const anchorFirst = anchorPatch
-    .split("\n")
-    .find((line) => line.startsWith("@@ "));
-  const candidateFirst = candidatePatch
-    .split("\n")
-    .find((line) => line.startsWith("@@ "));
-  const aMatch = anchorFirst ? HUNK_HEADER_RE.exec(anchorFirst) : null;
-  const cMatch = candidateFirst ? HUNK_HEADER_RE.exec(candidateFirst) : null;
-  if (!aMatch || !cMatch) return false;
-  const aOld = Number.parseInt(aMatch[1] ?? "0", 10);
-  const cOld = Number.parseInt(cMatch[1] ?? "0", 10);
-  return cOld === aOld;
+  const anchorStart = firstHunkOldStart(anchorPatch);
+  const candidateStart = firstHunkOldStart(candidatePatch);
+  if (anchorStart === undefined || candidateStart === undefined) return false;
+  return (
+    Number.parseInt(anchorStart, 10) === Number.parseInt(candidateStart, 10)
+  );
 }
 
 function deduplicateByContentKey<
@@ -229,41 +230,37 @@ export function deduplicateIdenticalPatchCopies<
   options?: DeduplicatePatchCopiesOptions,
 ): readonly T[] {
   const verifiedCopyMap = options?.verifiedCopyMap;
+  const seenShapes = new Set<string>();
+  const repeatedShapes = new Set<string>();
+  for (const entry of entries) {
+    if (entry.category !== "reviewable" || !entry.patchText) continue;
+    const shape = changeShapeKey(entry);
+    (seenShapes.has(shape) ? repeatedShapes : seenShapes).add(shape);
+  }
   const { result: updated, repRedirect } = deduplicateByContentKey(
     entries,
     (entry) => {
       if (entry.category !== "reviewable" || !entry.patchText) return null;
+      const shape = changeShapeKey(entry);
+      if (!repeatedShapes.has(shape)) return null;
       const hunkBody = extractNormalizedHunkSignature(entry.patchText);
       if (!hunkBody) return null;
-      return [
-        entry.status ?? "M",
-        entry.oldMode ?? "",
-        entry.newMode ?? "",
-        String(entry.additions ?? 0),
-        String(entry.deletions ?? 0),
-        hunkBody,
-      ].join("\0");
+      return `${shape}\0${hunkBody}`;
     },
     (anchor, candidate) => {
-      const verifiedCanonical = lookupVerifiedCanonical(
-        verifiedCopyMap,
-        candidate.filename,
-      );
-      const isExplicitlyVerified =
-        verifiedCanonical !== undefined &&
-        verifiedCanonical === anchor.filename;
-      const blobsKnown =
-        hasVerifiableBlobPair(anchor.oldBlob, anchor.newBlob) &&
-        hasVerifiableBlobPair(candidate.oldBlob, candidate.newBlob);
+      if (
+        lookupVerifiedCanonical(verifiedCopyMap, candidate.filename) ===
+        anchor.filename
+      ) {
+        return true;
+      }
       const blobsDiffer =
-        blobsKnown &&
+        hasVerifiableBlobPair(anchor.oldBlob, anchor.newBlob) &&
+        hasVerifiableBlobPair(candidate.oldBlob, candidate.newBlob) &&
         (anchor.oldBlob !== candidate.oldBlob ||
           anchor.newBlob !== candidate.newBlob);
-      if (blobsDiffer) {
-        return isExplicitlyVerified;
-      }
-      if (isExplicitlyVerified) return true;
       return (
+        !blobsDiffer &&
         isSameCopyFamily(anchor.filename, candidate.filename) &&
         hasZeroHunkLineShift(anchor.patchText, candidate.patchText)
       );
