@@ -55,7 +55,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -180,7 +180,7 @@ jobs:
     name: Filter Disclosures & Publish Proposals
     needs: [resolve-scan-context, run-scan]
     if: ${{ always() && !cancelled() && needs.resolve-scan-context.outputs.enabled == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

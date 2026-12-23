@@ -32,7 +32,7 @@ jobs:
   download-dead-links:
     name: Download Dead Links
     if: ${{ inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -65,7 +65,7 @@ jobs:
     name: Update The Dead-Link Rollup Issue
     needs: [download-dead-links]
     if: ${{ needs.download-dead-links.outputs.found == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

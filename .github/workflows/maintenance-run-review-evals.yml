@@ -34,7 +34,7 @@ concurrency:
 jobs:
   run-pr-review-evals:
     name: Run PR Review Evals
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:

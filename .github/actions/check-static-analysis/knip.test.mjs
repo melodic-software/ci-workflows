@@ -761,3 +761,29 @@ test("compareKnipConfig refuses a knip root that is reached through a symbolic l
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("knip disables raw transfer by default for slim runners and surfaces stderr on empty output", () => {
+  const { dir, gitEnv } = initFixtureRepo(KNIP_FIXTURE);
+  const binDir = path.join(dir, ".fake-bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  const fakeKnip = path.join(binDir, "knip");
+  fs.writeFileSync(
+    fakeKnip,
+    '#!/usr/bin/env bash\necho "raw=$KNIP_DISABLE_RAW_TRANSFER" >&2\nexit 1\n',
+    { mode: 0o755 },
+  );
+  try {
+    assert.throws(
+      () =>
+        checkKnip({
+          rootDir: dir,
+          env: { ...gitEnv, PATH: `${binDir}:${process.env.PATH ?? ""}` },
+          mode: "enforcing",
+          snapshot: createRepoSnapshot(dir, "HEAD", gitEnv),
+        }),
+      /knip produced empty output instead of valid JSON: raw=1/u,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

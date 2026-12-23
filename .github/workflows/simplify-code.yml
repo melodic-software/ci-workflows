@@ -63,7 +63,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -214,7 +214,7 @@ jobs:
     name: Push Simplification
     needs: [select-simplify-targets, simplify-code]
     if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.can-publish == 'true' && needs.simplify-code.outputs.patch-artifact != '' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -290,7 +290,7 @@ jobs:
     name: Publish Simplification
     needs: [select-simplify-targets, simplify-code, push-simplification]
     if: ${{ always() && !cancelled() && needs.select-simplify-targets.outputs.should-run == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

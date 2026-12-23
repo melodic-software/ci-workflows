@@ -272,10 +272,13 @@ function runKnip(cwd, env) {
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints"],
     cwd,
-    env,
+    env: {
+      ...env,
+      KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
+    },
     findingsExitCodes: [1],
-    parse: ({ stdout }) => {
-      assertValidJsonPayload("knip", stdout, "object");
+    parse: ({ stdout, stderr }) => {
+      assertValidJsonPayload("knip", stdout, "object", stderr);
       return parseKnipJsonFindings(stdout, cwd).map((finding) =>
         finding.code === "files"
           ? { ...finding, message: UNUSED_FILE_MESSAGE }
