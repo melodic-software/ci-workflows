@@ -32,6 +32,12 @@ import { checkHadolint } from "./tools/hadolint.mjs";
 import { checkKnip } from "./tools/knip.mjs";
 import { checkOsvScanner } from "./tools/osv.mjs";
 import { checkRuff } from "./tools/ruff.mjs";
+import {
+  normalizeModeValue,
+  parseRatchets,
+  readBaseAndHead,
+  strictestLimits,
+} from "./tools/strictest-limits.mjs";
 import { checkTombi } from "./tools/tombi.mjs";
 import { checkTy } from "./tools/ty.mjs";
 import { checkVulture } from "./tools/vulture.mjs";
@@ -53,31 +59,6 @@ const TOOL_RUNNERS = new Map([
   ["yamllint", checkYamllint],
   ["tombi", checkTombi],
 ]);
-
-function normalizeModeValue(mode) {
-  return mode === "enforcing" || mode === "advisory" || mode === "auto"
-    ? mode
-    : undefined;
-}
-
-/** @param {string} rootDir @param {string} configPath */
-function loadRatchetConfigDocument(rootDir, configPath) {
-  const abs = path.resolve(rootDir, configPath);
-  if (!fs.existsSync(abs)) return {};
-  const toolsObj = JSON.parse(fs.readFileSync(abs, "utf8"))?.tools;
-  if (!toolsObj || typeof toolsObj !== "object") return {};
-  /** @type {Record<string, { readonly maxFindings?: number; readonly mode?: "auto" | "enforcing" | "advisory" }>} */
-  const out = {};
-  for (const [tool, entry] of Object.entries(toolsObj)) {
-    if (!entry || typeof entry !== "object") continue;
-    out[tool] = {
-      maxFindings:
-        typeof entry.maxFindings === "number" ? entry.maxFindings : undefined,
-      mode: normalizeModeValue(entry.mode),
-    };
-  }
-  return out;
-}
 
 /** @param {Record<string, any>} checks */
 function extractAutomationToolsMap(checks) {
@@ -109,22 +90,50 @@ function extractAutomationToolsMap(checks) {
   return tools;
 }
 
-/** @param {string} rootDir @param {string | undefined} configPath */
-function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
-  const candidates = configPath
+function automationConfigPaths(configPath) {
+  return configPath
     ? [configPath]
     : ["automation.json", ".github/automation.json"];
-  for (const candidate of candidates) {
-    const abs = path.resolve(rootDir, candidate);
-    if (!fs.existsSync(abs)) continue;
-    const checks = JSON.parse(fs.readFileSync(abs, "utf8"))?.checks;
-    if (!checks || typeof checks !== "object") return { tools: {} };
-    return {
-      mode: normalizeModeValue(checks.staticAnalysis?.mode),
-      tools: extractAutomationToolsMap(checks),
-    };
-  }
-  return { tools: {} };
+}
+
+function parseAutomationConfig(document) {
+  const checks = document?.checks;
+  if (!checks || typeof checks !== "object") return { tools: {} };
+  return {
+    mode: normalizeModeValue(checks.staticAnalysis?.mode),
+    tools: extractAutomationToolsMap(checks),
+  };
+}
+
+/** @param {string} rootDir @param {string | undefined} configPath */
+function loadAutomationStaticAnalysisConfig(rootDir, configPath) {
+  const file = automationConfigPaths(configPath)
+    .map((candidate) => path.resolve(rootDir, candidate))
+    .find((candidate) => fs.existsSync(candidate));
+  return parseAutomationConfig(
+    file && JSON.parse(fs.readFileSync(file, "utf8")),
+  );
+}
+
+function readLimitSources(rootDir, opts, snapshot) {
+  const read = (file, parse) =>
+    readBaseAndHead(rootDir, file, snapshot, parse, (line) =>
+      process.stderr.write(`${line}\n`),
+    );
+  const ratchets = read(
+    opts.ratchetConfig || ".github/static-analysis-ratchets.json",
+    parseRatchets,
+  );
+  const automation = automationConfigPaths(opts.configPath).map((file) =>
+    read(file, parseAutomationConfig),
+  );
+  const sourcesOf = (side) => ({
+    ratchets: ratchets[side] ?? {},
+    automation: automation.map((config) => config[side]).find(Boolean) ?? {
+      tools: {},
+    },
+  });
+  return { base: sourcesOf("base"), head: sourcesOf("head") };
 }
 
 /** @param {string | Readonly<Record<string, unknown>> | undefined} raw */
@@ -233,21 +242,27 @@ function readExclusions(tool, env) {
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
-  const ratchetCfg = shared.ratchetDoc[tool] ?? {};
   const autoToolCfg = shared.automationCfg.tools[tool] ?? {};
   const explicitOptionMode = shared.explicitKeys.has(`${tool}-mode`)
     ? normalizeModeValue(
         shared.env[`STATIC_ANALYSIS_MODE_${envKeyForTool(tool)}`],
       )
     : undefined;
-  const mode =
-    normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
-    explicitOptionMode ??
-    autoToolCfg.mode ??
-    ratchetCfg.mode ??
-    normalizeExplicitMode(shared.opts.mode) ??
-    shared.automationCfg.mode ??
-    "auto";
+  const limitsFrom = ({ automation, ratchets }) => ({
+    maxFindings: ratchets[tool]?.maxFindings,
+    mode:
+      normalizeExplicitMode(shared.opts.modesByTool?.[tool]) ??
+      explicitOptionMode ??
+      automation.tools[tool]?.mode ??
+      ratchets[tool]?.mode ??
+      normalizeExplicitMode(shared.opts.mode) ??
+      automation.mode ??
+      "auto",
+  });
+  const { mode, maxFindings, keptFromBase } = strictestLimits(
+    limitsFrom(shared.limitSources.base),
+    limitsFrom(shared.limitSources.head),
+  );
   const explicitIncludePlugins =
     shared.explicitKeys.has("biome-include-plugins") ||
     shared.explicitKeys.has("include-plugins");
@@ -258,11 +273,11 @@ function executeBatchTool(tool, shared) {
       ? shared.includePlugins && autoToolCfg.includePlugins
       : shared.includePlugins;
   try {
-    return runner({
+    const result = runner({
       rootDir: shared.rootDir,
       env: shared.env,
       mode,
-      maxFindings: ratchetCfg.maxFindings,
+      maxFindings,
       snapshot: {
         ...shared.snapshot,
         exclusions: readExclusions(tool, shared.env),
@@ -271,6 +286,7 @@ function executeBatchTool(tool, shared) {
       includePlugins,
       actionDir: ACTION_DIR,
     });
+    return result.skipped ? result : { ...result, keptFromBase };
   } catch (error) {
     if (!shared.opts.isolateErrors) throw error;
     return buildExecutionErrorResult(tool, mode, error);
@@ -317,10 +333,6 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
 export function runStaticAnalysisBatch(opts) {
   const rootDir = path.resolve(opts.rootDir || process.cwd());
   const env = opts.env || process.env;
-  const ratchetDoc = loadRatchetConfigDocument(
-    rootDir,
-    opts.ratchetConfig || ".github/static-analysis-ratchets.json",
-  );
   const automationCfg = loadAutomationStaticAnalysisConfig(
     rootDir,
     opts.configPath,
@@ -335,6 +347,7 @@ export function runStaticAnalysisBatch(opts) {
     enabledTools.length > 0
       ? createRepoSnapshot(rootDir, opts.baseRef || "")
       : null;
+  const limitSources = snapshot && readLimitSources(rootDir, opts, snapshot);
   const standardsDir = (opts.standardsDir || "").trim();
   const includePlugins =
     typeof opts.includePlugins !== "boolean" || opts.includePlugins;
@@ -348,7 +361,7 @@ export function runStaticAnalysisBatch(opts) {
       opts,
       rootDir,
       env,
-      ratchetDoc,
+      limitSources,
       automationCfg,
       snapshot,
       standardsDir,
@@ -381,17 +394,31 @@ export function runStaticAnalysisCheck(opts) {
 /** @param {string} tool */
 const envKeyForTool = (tool) => tool.toUpperCase().replaceAll("-", "_");
 
+function toolOutcome(result) {
+  if (!result || result.skipped) return "skipped";
+  return result.ok ? "success" : "failure";
+}
+
 function writeGitHubOutputs(batch) {
   if (!process.env.GITHUB_OUTPUT) return;
-  const lines = STATIC_ANALYSIS_TOOLS.map((tool) => {
-    const res = batch.resultsByTool[tool];
-    const outcome = res ? (res.ok ? "success" : "failure") : "skipped";
-    return `${tool}-outcome=${outcome}`;
-  });
+  const lines = STATIC_ANALYSIS_TOOLS.map(
+    (tool) => `${tool}-outcome=${toolOutcome(batch.resultsByTool[tool])}`,
+  );
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`, "utf8");
 }
 
 const MAX_ADVISORY_LINES = 25;
+
+function writeKeptLimits(tool, { ok, keptFromBase = [] }, baseRef) {
+  const advice = ok
+    ? ""
+    : ` If this change does not loosen it, ${baseRef} was tightened later: update this branch from ${baseRef}.`;
+  for (const limit of keptFromBase) {
+    process.stderr.write(
+      `[notice] ${tool}: ${limit}. A change is held to the stricter limit of its base branch, ${baseRef}.${advice}\n`,
+    );
+  }
+}
 
 function writeToolBatchSummary(tool, result) {
   if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
@@ -430,12 +457,17 @@ function writeToolBatchSummary(tool, result) {
       `${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown\n`,
     );
   }
-  process.stdout.write(`${tool} (${result.mode}): ${result.report.summary}.\n`);
+  const skipped = result.skipped ? "skipped: " : "";
+  process.stdout.write(
+    `${tool} (${result.mode}): ${skipped}${result.report.summary}.\n`,
+  );
 }
 
 function writeBatchSummaries(batch) {
   for (const tool of batch.orderedTools) {
-    writeToolBatchSummary(tool, batch.resultsByTool[tool]);
+    const result = batch.resultsByTool[tool];
+    writeKeptLimits(tool, result, batch.snapshot.baseRef);
+    writeToolBatchSummary(tool, result);
   }
 }
 
