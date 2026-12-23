@@ -546,10 +546,7 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
     ciStatusJob,
     /pr-require-checks\/(?:check-contract|aggregate-results)/u,
   );
-  assert.match(
-    ciStatusJob,
-    /^ {10}options-json: '.*"treat-skipped-as":"pass".*'$/mu,
-  );
+  assert.doesNotMatch(ciStatusJob, /treat-skipped-as/u);
   const timeoutMinutes = Number(
     /^ {4}timeout-minutes: (?<minutes>\d+)$/mu.exec(ciStatusJob)?.groups
       ?.minutes,
@@ -569,6 +566,92 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
   );
   const aggAction = parseWorkflow(ciStatusAction);
   assert.equal(aggAction.runs.steps.length, 1);
+});
+
+test("ci-status passes a skipped lane only when change detection or the event explains it", () => {
+  const { jobs } = parseWorkflow(ciWorkflow);
+  const optionsTemplate =
+    jobs["ci-status"].steps[0].with["options-json"].toString();
+  const scopeOutputs = JSON.parse(optionsTemplate)["scope-outputs"];
+  for (const [lane, expression] of Object.entries(scopeOutputs)) {
+    const condition = expression.replace("${{ ", "").replace(" }}", "");
+    assert.equal(jobs[lane].if, `\${{ !cancelled() && ${condition} }}`, lane);
+  }
+
+  const directory = makeTemporaryDirectory("ci-status-");
+  const lanes = jobs["ci-status"].needs;
+  const resolve = ({ skippedLanes, skipped, event, detection }) => {
+    const needs = Object.fromEntries(
+      lanes.map((lane) => [
+        lane,
+        { result: skippedLanes.includes(lane) ? "skipped" : "success" },
+      ]),
+    );
+    needs["detect-changes"].result = detection ?? "success";
+    needs["detect-changes"].outputs = { skipped };
+    const options = optionsTemplate.replaceAll(
+      /\$\{\{ (.+?) \}\}/gu,
+      (_, expression) => String(evaluate(expression, { needs })),
+    );
+    const output = path.join(directory, "output");
+    fs.writeFileSync(output, "");
+    execFileSync(
+      "bash",
+      [path.join(path.dirname(ciStatusCompositePath), "resolve-options.sh")],
+      {
+        env: {
+          ...process.env,
+          GITHUB_OUTPUT: output,
+          EVENT_NAME: event ?? "pull_request",
+          RESULTS: JSON.stringify(needs),
+          OPTIONS_JSON: options,
+        },
+      },
+    );
+    const resolved = fs.readFileSync(output, "utf8");
+    assert.match(resolved, /^treat-skipped-as=fail$/mu);
+    return [...resolved.matchAll(/([\w-]+)=skipped\b/gu)].map(
+      ([, lane]) => lane,
+    );
+  };
+
+  const everyScope = `,${[...ciWorkflow.matchAll(/^ {12}([\w-]+):$/gmu)].map(([, scope]) => scope).join(",")},`;
+  const gated = lanes.filter((lane) => Object.hasOwn(scopeOutputs, lane));
+  assert.deepEqual(resolve({ skippedLanes: gated, skipped: everyScope }), []);
+  assert.deepEqual(resolve({ skippedLanes: gated, skipped: "" }), gated);
+  assert.deepEqual(
+    resolve({
+      skippedLanes: gated,
+      skipped: everyScope,
+      detection: "failure",
+    }),
+    gated,
+  );
+  for (const [lane, scope] of [
+    ["test-contracts", "shell"],
+    ["pr-audit-workflows", "zizmor"],
+    ["pr-run-checks-go", "go"],
+  ]) {
+    assert.deepEqual(
+      resolve({
+        skippedLanes: gated,
+        skipped: everyScope.replace(`,${scope},`, ","),
+      }),
+      [lane],
+    );
+  }
+
+  const managed = { skippedLanes: ["check-managed-files"], skipped: "" };
+  for (const event of ["pull_request", "merge_group"]) {
+    assert.deepEqual(resolve({ ...managed, event }), ["check-managed-files"]);
+  }
+  for (const event of ["schedule", "workflow_dispatch"]) {
+    assert.deepEqual(resolve({ ...managed, event }), []);
+  }
+  assert.deepEqual(
+    resolve({ skippedLanes: ["pr-run-checks"], skipped: everyScope }),
+    ["pr-run-checks"],
+  );
 });
 
 test("the report-ci-status composite runs draft policy and pure lane aggregation without check-contract or carry-forward", () => {

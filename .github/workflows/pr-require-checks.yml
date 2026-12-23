@@ -246,4 +246,16 @@ jobs:
         uses: $/.github/actions/pr-require-checks/report-ci-status
         with:
           results: ${{ toJSON(needs) }}
-          options-json: '{"treat-skipped-as":"pass"}'
+          options-json: |
+            {
+              "scope-job": "detect-changes",
+              "scope-outputs": {
+                "test-contracts": "${{ !startsWith(needs.detect-changes.outputs.skipped, ',powershell,reference-integrity,python,typescript,dotnet,shell,actionlint,workflow-naming,jsonschema,selector-contract,zizmor-fleet,') }}",
+                "pr-audit-workflows": "${{ !contains(needs.detect-changes.outputs.skipped, ',zizmor,') }}",
+                "pr-run-checks-go": "${{ !contains(needs.detect-changes.outputs.skipped, ',go,') }}"
+              },
+              "event-sanctioned-skips": {
+                "schedule": ["check-managed-files"],
+                "workflow_dispatch": ["check-managed-files"]
+              }
+            }
