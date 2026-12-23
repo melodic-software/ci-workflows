@@ -12,4 +12,3 @@ Pure-TypeScript PR diff parser, risk classifier, `--cut-lines` hunk splitter, an
 ## Contracts
 
 - Imports only from `#shared/kernel/index.ts` and `#shared/runtime/index.ts`.
-- Never imports peer capability slices (`repository-checks`, `pull-request-review`).
