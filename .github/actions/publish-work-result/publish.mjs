@@ -16,31 +16,19 @@ import {
   parseFailureMarkers,
   RATE_LIMIT_COOLDOWN_MS,
   safeTransitionWorkStatus,
-  transitionWorkStatusToNeedsOwnerDecision,
+  transitionWorkStatus,
 } from "./work-status.mjs";
 
 export * from "./work-status.mjs";
 
-async function listIssueComments(issueClient, repo, issueNumber) {
-  if (
-    typeof issueClient?.paginate === "function" &&
-    typeof issueClient?.rest?.issues?.listComments === "function"
-  ) {
-    const comments = await issueClient.paginate(
-      issueClient.rest.issues.listComments,
-      { ...repo, issue_number: issueNumber, per_page: 100 },
-    );
-    return Array.isArray(comments) ? comments : [];
+function escalationAction(transition, option) {
+  if (transition.updated) return `escalated-${option}`;
+  if (transition.reason === `already-${option}`) {
+    return `escalated-already-${option}`;
   }
-  if (typeof issueClient?.rest?.issues?.listComments === "function") {
-    const res = await issueClient.rest.issues.listComments({
-      ...repo,
-      issue_number: issueNumber,
-      per_page: 100,
-    });
-    return Array.isArray(res?.data) ? res.data : [];
-  }
-  return [];
+  return transition.reason === "transition-error"
+    ? "escalated-work-status-error"
+    : "escalated-work-status-missing";
 }
 
 async function recordWorkFailure({
@@ -52,11 +40,12 @@ async function recordWorkFailure({
   failureClass,
   nowMs,
 }) {
-  const comments = await listIssueComments(
-    issueClient,
-    context.repo,
+  const { listIssueComments } = await import("#automation-core/code-hosting");
+  const comments = await listIssueComments({
+    github: issueClient,
+    repo: context.repo,
     issueNumber,
-  );
+  });
   const priorMarkers = parseFailureMarkers(comments.map((c) => c?.body || ""));
   const nonRateLimitMarkers = priorMarkers.filter(
     (m) => m.failureClass !== "rate-limit",
@@ -86,25 +75,19 @@ async function recordWorkFailure({
     });
     status = "needs-spec";
     summary = `Work implementation exceeded maxTurns (attempt ${attempt}); split issue into smaller work items.`;
-    issueAction = transition.updated
-      ? "escalated-needs-spec"
-      : transition.reason === "already-needs-spec"
-        ? "escalated-already-needs-spec"
-        : transition.reason === "transition-error"
-          ? "escalated-work-status-error"
-          : "escalated-work-status-missing";
+    issueAction = escalationAction(transition, targetWorkStatus);
   } else if (failureClass === "rate-limit") {
     nextAfter = new Date(nowMs + RATE_LIMIT_COOLDOWN_MS).toISOString();
     status = "rate-limited";
     summary = `Work implementation hit rate-limit; cooling down until ${nextAfter}.`;
     issueAction = "recorded-rate-limit-cooldown";
   } else {
-    const cooldownMs =
-      attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD
-        ? INFRA_ESCALATED_COOLDOWN_MS
-        : INFRA_FIRST_COOLDOWN_MS;
+    const escalates = attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD;
+    const cooldownMs = escalates
+      ? INFRA_ESCALATED_COOLDOWN_MS
+      : INFRA_FIRST_COOLDOWN_MS;
     nextAfter = new Date(nowMs + cooldownMs).toISOString();
-    if (attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD) {
+    if (escalates) {
       targetWorkStatus = HOLD_WORK_STATUS_OPTION;
       transition = await safeTransitionWorkStatus({
         github: issueClient,
@@ -115,17 +98,9 @@ async function recordWorkFailure({
       });
       status = "needs-human";
       summary = `Work implementation failed (${failureClass}, attempt ${attempt}); escalated to ${HOLD_WORK_STATUS_OPTION}.`;
-      issueAction = transition.updated
-        ? "escalated-needs-owner-decision"
-        : transition.reason === "already-needs-owner-decision"
-          ? "escalated-already-needs-owner-decision"
-          : transition.reason === "transition-error"
-            ? "escalated-work-status-error"
-            : "escalated-work-status-missing";
+      issueAction = escalationAction(transition, targetWorkStatus);
     } else {
-      status = "failed";
       summary = `Work implementation failed (${failureClass}, attempt ${attempt}); cooling down until ${nextAfter}.`;
-      issueAction = "recorded-failure-cooldown";
     }
   }
 
@@ -248,27 +223,20 @@ export async function publishWork({
           );
         }
         const safeBody = fs.readFileSync(bodyFile, "utf8");
-        const existing = await prClient.rest.pulls.list({
-          ...context.repo,
-          head: `${context.repo.owner}:${env.BRANCH}`,
-          state: "open",
+        const { ensureOpenPullRequest, sanitizePlainTitle } = await import(
+          "#automation-core"
+        );
+        const { number } = await ensureOpenPullRequest({
+          github: prClient,
+          repo: context.repo,
+          head: env.BRANCH,
+          base: env.DEFAULT_BRANCH || "main",
+          title:
+            sanitizePlainTitle(String(data.pr_title || "")) ||
+            `feat: resolve issue #${env.SELECTED_ISSUE}`,
+          body: safeBody,
         });
-        if (existing.data.length > 0) {
-          prNumber = String(existing.data[0].number);
-        } else {
-          const { sanitizePlainTitle } = await import("#automation-core");
-          const created = await prClient.rest.pulls.create({
-            ...context.repo,
-            title:
-              sanitizePlainTitle(String(data.pr_title || "")) ||
-              `feat: resolve issue #${env.SELECTED_ISSUE}`,
-            head: env.BRANCH,
-            base: env.DEFAULT_BRANCH || "main",
-            body: safeBody,
-            draft: false,
-          });
-          prNumber = String(created.data.number);
-        }
+        prNumber = String(number);
         issueAction = "pr-opened";
       }
     }
@@ -300,7 +268,7 @@ export async function publishWork({
       status !== "skipped" &&
       issueNumber !== null
     ) {
-      const transition = await transitionWorkStatusToNeedsOwnerDecision({
+      const transition = await transitionWorkStatus({
         github: issueClient,
         context,
         core,
@@ -320,11 +288,7 @@ export async function publishWork({
         issue_number: issueNumber,
         body,
       });
-      issueAction = transition.updated
-        ? "escalated-needs-owner-decision"
-        : transition.reason === "already-needs-owner-decision"
-          ? "escalated-already-needs-owner-decision"
-          : "escalated-work-status-missing";
+      issueAction = escalationAction(transition, HOLD_WORK_STATUS_OPTION);
     }
   } else if (
     issueNumber !== null &&

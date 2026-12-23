@@ -105,7 +105,7 @@ runs:
 
     - name: Create verified investigation commit
       id: push
-      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+      if: ${{ steps.stage.outputs.events != '' }}
       uses: $/.github/actions/publish-verified-commit
       with:
         branch: ${{ inputs.investigation-branch }}
@@ -124,7 +124,7 @@ runs:
 
     - name: Stage sticky investigation comment payload
       id: stage-comment
-      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
+      if: ${{ steps.stage.outputs.events != '' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -144,7 +144,7 @@ runs:
 
     - name: Render sticky investigation comment
       id: render-comment
-      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
+      if: ${{ steps.stage.outputs.events != '' && steps.stage-comment.outcome == 'success' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-core
       with:
@@ -154,7 +154,7 @@ runs:
 
     - name: Post sticky investigation comment
       id: comment
-      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
+      if: ${{ steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
       continue-on-error: true
       uses: $/.github/actions/run-automation-script
       env:
@@ -164,7 +164,7 @@ runs:
         script: investigation:post-comment
 
     - name: Publish additive investigation issue artifact
-      if: ${{ !cancelled() && steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
+      if: ${{ !cancelled() && steps.stage.outputs.events != '' && steps.render-comment.outcome == 'success' }}
       continue-on-error: true
       uses: $/.github/actions/publish-github-artifact
       with:
@@ -175,7 +175,7 @@ runs:
 
     - name: Emit investigation past-tense labels
       id: emit
-      if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
+      if: ${{ steps.stage.outputs.events != '' && steps.push.outcome == 'success' }}
       uses: $/.github/actions/run-automation-script
       env:
         ISSUE_NUMBER: ${{ inputs.issue-number }}

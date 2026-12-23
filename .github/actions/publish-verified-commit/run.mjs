@@ -20,7 +20,7 @@ import {
   executeCreateCommitOnBranch,
   executeVerifiedRestCommit,
   readRemoteBranchSha,
-  restRequest,
+  repoRequest,
 } from "./github-commit-api.mjs";
 import { prepareStagedChanges } from "./staging.mjs";
 
@@ -43,31 +43,27 @@ async function resolveTargetBranchState({
   expectedHeadOid,
   fallbackHead,
 }) {
+  const abortAt = (headSha) => ({
+    abort: true,
+    headSha,
+    targetHeadOid: "",
+    useAtomicResetCommit: false,
+  });
+  const commitOn = (targetHeadOid, useAtomicResetCommit = false) => ({
+    abort: false,
+    headSha: "",
+    targetHeadOid,
+    useAtomicResetCommit,
+  });
+
   let remoteSha = await readRemoteBranchSha(apiCtx);
   if (remoteSha === null) {
-    if (!createBranch) {
-      return {
-        abort: true,
-        headSha: fallbackHead,
-        targetHeadOid: "",
-        useAtomicResetCommit: false,
-      };
-    }
-    const createRes = await restRequest({
-      apiUrl: apiCtx.apiUrl,
-      token: apiCtx.token,
-      method: "POST",
-      endpoint: `repos/${apiCtx.owner}/${apiCtx.repo}/git/refs`,
-      body: { ref: `refs/heads/${apiCtx.branch}`, sha: baseSha },
+    if (!createBranch) return abortAt(fallbackHead);
+    const createRes = await repoRequest(apiCtx, "POST", "git/refs", {
+      ref: `refs/heads/${apiCtx.branch}`,
+      sha: baseSha,
     });
-    if (createRes.ok) {
-      return {
-        abort: false,
-        headSha: baseSha,
-        targetHeadOid: baseSha,
-        useAtomicResetCommit: false,
-      };
-    }
+    if (createRes.ok) return commitOn(baseSha);
     if (createRes.status !== 422) {
       throw new Error(
         `Failed to create refs/heads/${apiCtx.branch} (${String(createRes.status)}): ${String(createRes.data?.message || "")}`,
@@ -79,44 +75,12 @@ async function resolveTargetBranchState({
     }
   }
 
-  if (!createBranch) {
-    if (expectedHeadOid && remoteSha !== expectedHeadOid) {
-      return {
-        abort: true,
-        headSha: remoteSha,
-        targetHeadOid: "",
-        useAtomicResetCommit: false,
-      };
-    }
-    return {
-      abort: false,
-      headSha: remoteSha,
-      targetHeadOid: remoteSha,
-      useAtomicResetCommit: false,
-    };
+  const resets = createBranch && resetToBase && remoteSha !== baseSha;
+  const checksHead = !createBranch || resets;
+  if (checksHead && expectedHeadOid && remoteSha !== expectedHeadOid) {
+    return abortAt(remoteSha);
   }
-  if (resetToBase && remoteSha !== baseSha) {
-    if (expectedHeadOid && remoteSha !== expectedHeadOid) {
-      return {
-        abort: true,
-        headSha: remoteSha,
-        targetHeadOid: "",
-        useAtomicResetCommit: false,
-      };
-    }
-    return {
-      abort: false,
-      headSha: remoteSha,
-      targetHeadOid: baseSha,
-      useAtomicResetCommit: true,
-    };
-  }
-  return {
-    abort: false,
-    headSha: remoteSha,
-    targetHeadOid: remoteSha,
-    useAtomicResetCommit: false,
-  };
+  return resets ? commitOn(baseSha, true) : commitOn(remoteSha);
 }
 
 /**
@@ -171,12 +135,10 @@ export async function createVerifiedCommit(opts) {
 
   const staged = prepareStagedChanges({
     cwd,
-    ...(opts.structuredOutputFile
-      ? { structuredOutputFile: opts.structuredOutputFile }
-      : {}),
-    ...(opts.patchFile ? { patchFile: opts.patchFile } : {}),
-    ...(opts.stageDir ? { stageDir: opts.stageDir } : {}),
-    ...(opts.stageSubdir ? { stageSubdir: opts.stageSubdir } : {}),
+    structuredOutputFile: opts.structuredOutputFile,
+    patchFile: opts.patchFile,
+    stageDir: opts.stageDir,
+    stageSubdir: opts.stageSubdir,
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
     standardsDir: opts.standardsDir,
   });
@@ -349,10 +311,8 @@ async function main() {
     cwd: process.cwd(),
     token: (env.GH_TOKEN || "").trim(),
     repository: (env.GITHUB_REPOSITORY || "").trim(),
-    apiUrl: (env.GITHUB_API_URL || "https://api.github.com").trim(),
-    graphqlUrl: (
-      env.GITHUB_GRAPHQL_URL || "https://api.github.com/graphql"
-    ).trim(),
+    apiUrl: (env.GITHUB_API_URL || "").trim(),
+    graphqlUrl: (env.GITHUB_GRAPHQL_URL || "").trim(),
     branch: (env.BRANCH || "").trim(),
     headline: (env.COMMIT_HEADLINE || "").trim(),
     body: (env.COMMIT_BODY || "").trim(),

@@ -518,6 +518,59 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
   }
 });
 
+test("createVerifiedCommit with createBranch checks expectedHeadOid only when it resets the branch", async () => {
+  const { dir, gitEnv, headSha } = createGitRepo({
+    "src/app.mjs": "export const v = 1;\n",
+  });
+  const remoteSha = "7".repeat(40);
+  const newSha = "a".repeat(40);
+  const mock = await startMockGitHub((method) =>
+    method === "GET"
+      ? { status: 200, body: { object: { sha: remoteSha } } }
+      : {
+          status: 200,
+          body: {
+            data: { createCommitOnBranch: { commit: { oid: newSha } } },
+          },
+        },
+  );
+
+  try {
+    fs.writeFileSync(path.join(dir, "src/app.mjs"), "export const v = 2;\n");
+    execFileSync("git", ["add", "-A"], { cwd: dir, env: gitEnv });
+    const commit = (resetToBase) =>
+      createVerifiedCommit({
+        cwd: dir,
+        token: "ghs_test",
+        repository: "o/r",
+        apiUrl: mock.baseUrl,
+        graphqlUrl: `${mock.baseUrl}/graphql`,
+        branch: "automation/issue-44",
+        baseSha: headSha,
+        createBranch: true,
+        resetToBase,
+        expectedHeadOid: headSha,
+        headline: "feat(automation): resolve issue #44",
+      });
+
+    const reset = await commit(true);
+    assert.equal(reset.pushed, false);
+    assert.equal(reset.headSha, remoteSha);
+    assert.equal(mock.requests.length, 1);
+
+    const appended = await commit(false);
+    assert.equal(appended.pushed, true);
+    assert.equal(appended.headSha, newSha);
+    assert.equal(
+      mock.requests.at(-1).body.variables.input.expectedHeadOid,
+      remoteSha,
+    );
+  } finally {
+    await mock.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("createVerifiedCommit returns explicit rejectedReason when structured output has verification_passed=false or patch fails check", async () => {
   const { dir, headSha } = createGitRepo({
     "docs/guide.md": "# Guide\n",

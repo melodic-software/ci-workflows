@@ -309,21 +309,6 @@ export async function transitionWorkStatus({
   };
 }
 
-export async function transitionWorkStatusToNeedsOwnerDecision({
-  github,
-  context,
-  core,
-  issueNumber,
-}) {
-  return transitionWorkStatus({
-    github,
-    context,
-    core,
-    issueNumber,
-    targetOptionName: HOLD_WORK_STATUS_OPTION,
-  });
-}
-
 export async function safeTransitionWorkStatus({
   github,
   context,
