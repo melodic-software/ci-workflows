@@ -263,6 +263,7 @@ test("report mode reads the library's plain lines whatever format the job sets",
   const action = readFileSync(join(ACTION_DIR, "action.yml"), "utf8");
   const reportStep = action.slice(action.indexOf("id: report"));
   assert.match(reportStep, /^ {8}API_BUDGET_FORMAT: plain$/mu);
+});
 
 const NOW_MS = 1_700_000_000_000;
 const RESET = NOW_MS / 1000 + 600;
