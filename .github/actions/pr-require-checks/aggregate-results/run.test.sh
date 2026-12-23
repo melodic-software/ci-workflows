@@ -46,37 +46,37 @@ run_case() {
   fi
 }
 
-run_case "all success passes with treat-skipped-as=fail" 0 "All lanes passed." \
+run_case "all success passes with treat-skipped-as=fail" 0 "All jobs passed." \
   RESULTS="success success success" TREAT_SKIPPED_AS=fail
 
-run_case "skipped passes when treat-skipped-as=pass" 0 "All lanes passed or were skipped." \
+run_case "skipped passes when treat-skipped-as=pass" 0 "All jobs passed or were skipped." \
   RESULTS="success skipped success" TREAT_SKIPPED_AS=pass
 
-run_case "skipped fails when treat-skipped-as=fail" 1 "Skipped but required: lane 2 of 3." \
+run_case "skipped fails when treat-skipped-as=fail" 1 "Skipped but required: job 2 of 3." \
   RESULTS="success skipped success" TREAT_SKIPPED_AS=fail
 
-run_case "failure fails naming lane index" 1 "Failed: lane 3 of 3." \
+run_case "failure fails naming job index" 1 "Failed: job 3 of 3." \
   RESULTS="success success failure" TREAT_SKIPPED_AS=pass
 
-run_case "cancelled fails naming lane index" 1 "Cancelled: lane 1 of 2." \
+run_case "cancelled fails naming job index" 1 "Cancelled: job 1 of 2." \
   RESULTS="cancelled success" TREAT_SKIPPED_AS=pass
 
-run_case "unknown result value fails closed" 1 "Not a job result: lane 2 of 2 (bogus)." \
+run_case "unknown result value fails closed" 1 "Not a job result: job 2 of 2 (bogus)." \
   RESULTS="success bogus" TREAT_SKIPPED_AS=pass
 
-run_case "named lanes pass" 0 "All lanes passed or were skipped." \
+run_case "named jobs pass" 0 "All jobs passed or were skipped." \
   RESULTS="lint=success test=skipped" TREAT_SKIPPED_AS=pass
 
-run_case "every failed lane is named, with bare lanes by position" 1 "Failed: lint, lane 3 of 4, build." \
+run_case "every failed job is named, with bare jobs by position" 1 "Failed: lint, job 3 of 4, build." \
   RESULTS="lint=failure test=success failure build=failure" TREAT_SKIPPED_AS=pass
 
 run_case "a failure states the count, the rule and the run attempt" 1 \
-  "::error::CI Status: 2 of 3 lanes did not pass. Rule: every lane must succeed. Logs: https://github.com/o/r/actions/runs/12/attempts/2%0A" \
+  "::error::CI Status: 2 of 3 jobs did not pass. Rule: every job must succeed. Logs: https://github.com/o/r/actions/runs/12/attempts/2%0A" \
   RESULTS="lint=cancelled test=skipped build=success" TREAT_SKIPPED_AS=fail
 
 run_case "each outcome gets its own line" 1 "Cancelled: lint. " \
   RESULTS="lint=cancelled test=skipped" TREAT_SKIPPED_AS=fail
-run_case "a required skipped lane is named beside a cancelled one" 1 "Skipped but required: test. " \
+run_case "a required skipped job is named beside a cancelled one" 1 "Skipped but required: test. " \
   RESULTS="lint=cancelled test=skipped" TREAT_SKIPPED_AS=fail
 
 run_case "a result that hides success after a second separator fails closed" 1 "Not a job result: lint (failure=success)." \
@@ -85,7 +85,7 @@ run_case "a result that hides success after a second separator fails closed" 1 "
 run_case "an unknown result cannot inject annotation escapes" 1 "Not a job result: lint (a%250Ab)." \
   RESULTS="lint=a%0Ab" TREAT_SKIPPED_AS=pass
 
-run_case "a lane without a name fails closed" 1 "Not a job result: lane 1 of 2 (=success)." \
+run_case "a job without a name fails closed" 1 "Not a job result: job 1 of 2 (=success)." \
   RESULTS="=success success" TREAT_SKIPPED_AS=pass
 
 run_case "a failure says what is not a fix" 1 "%0ANot a fix: re-running until it passes" \
@@ -104,10 +104,10 @@ run_case "whitespace-only results fails closed" 1 "results is empty" \
 run_case "invalid treat-skipped-as fails closed" 1 "treat-skipped-as must be 'pass' or 'fail'" \
   RESULTS="success" TREAT_SKIPPED_AS=maybe
 
-run_case "options-json overrides treat-skipped-as" 1 "Skipped but required: lane 1 of 1." \
+run_case "options-json overrides treat-skipped-as" 1 "Skipped but required: job 1 of 1." \
   RESULTS="skipped" TREAT_SKIPPED_AS=pass OPTIONS_JSON='{"treat-skipped-as":"fail"}'
 
-run_case "options-json accepts deprecated carry-forward keys without API calls" 0 "All lanes passed." \
+run_case "options-json accepts deprecated carry-forward keys without API calls" 0 "All jobs passed." \
   RESULTS="success" TREAT_SKIPPED_AS=fail \
   OPTIONS_JSON='{"contract-only":true,"same-repo":true,"carry-forward-wait-seconds":"0","yield-wait-seconds":"0","step-name":"Aggregate lane results","alias-jobs":"Legacy"}'
 
