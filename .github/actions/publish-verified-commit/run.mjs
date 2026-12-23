@@ -140,6 +140,7 @@ async function resolveTargetBranchState({
  *   readonly stageDir?: string;
  *   readonly stageSubdir?: string;
  *   readonly enforceRestrictedPaths?: boolean;
+ *   readonly standardsDir?: string;
  * }} opts
  */
 export async function createVerifiedCommit(opts) {
@@ -177,6 +178,7 @@ export async function createVerifiedCommit(opts) {
     ...(opts.stageDir ? { stageDir: opts.stageDir } : {}),
     ...(opts.stageSubdir ? { stageSubdir: opts.stageSubdir } : {}),
     enforceRestrictedPaths: opts.enforceRestrictedPaths !== false,
+    standardsDir: opts.standardsDir,
   });
   if (!staged.ready) {
     return {
@@ -364,6 +366,7 @@ async function main() {
     stageDir: (env.STAGE_DIR || "").trim(),
     stageSubdir: (env.STAGE_SUBDIR || "").trim(),
     enforceRestrictedPaths: env.ENFORCE_RESTRICTED_PATHS !== "false",
+    standardsDir: (env.STANDARDS_DIR || "").trim(),
   });
   writeGithubOutputs({
     pushed: String(result.pushed),

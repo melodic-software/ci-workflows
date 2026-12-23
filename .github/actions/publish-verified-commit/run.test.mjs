@@ -1,12 +1,40 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
 
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
 import { createVerifiedCommit, formatCommitSummary } from "./run.mjs";
+
+const actionPath = (relative) =>
+  fileURLToPath(new URL(relative, import.meta.url));
+
+const toolsDir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-tools-"));
+after(() => fs.rmSync(toolsDir, { recursive: true, force: true }));
+
+const toolEnv = {
+  ...process.env,
+  RUNNER_TEMP: toolsDir,
+  RUNNER_OS: "Linux",
+  RUNNER_ARCH: process.arch === "arm64" ? "ARM64" : "X64",
+  GITHUB_PATH: path.join(toolsDir, "github-path"),
+  GITHUB_STEP_SUMMARY: "",
+};
+const standardsDir = execFileSync(
+  "bash",
+  [actionPath("../download-standards/checkout.sh")],
+  { env: toolEnv, encoding: "utf8" },
+).trim();
+execFileSync(process.execPath, [actionPath("install-gitleaks.mjs")], {
+  env: toolEnv,
+  stdio: "ignore",
+});
+const gitleaksBin = path.join(toolsDir, "ci-workflows/bin");
+process.env.PATH = `${gitleaksBin}${path.delimiter}${process.env.PATH}`;
 
 function createGitRepo(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "automation-vc-test-"));
@@ -95,6 +123,7 @@ test("createVerifiedCommit pushes verified GraphQL createCommitOnBranch with bas
 
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -147,6 +176,7 @@ test("createVerifiedCommit exits pushed=false without clobbering when remote PR 
 
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -225,6 +255,7 @@ test("createVerifiedCommit creates missing branch at baseSha and retries optimis
   try {
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -263,6 +294,7 @@ test("createVerifiedCommit rejects restricted paths without calling GitHub API",
 
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -328,6 +360,7 @@ test("createVerifiedCommit preserves 100755 executable mode via verified REST Gi
 
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -393,6 +426,7 @@ test("createVerifiedCommit with resetToBase builds verified replacement commit b
 
     const res = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -459,6 +493,7 @@ test("createVerifiedCommit with resetToBase never mutates live branch ref when c
       () =>
         createVerifiedCommit({
           cwd: dir,
+          standardsDir,
           token: "ghs_test",
           repository: "o/r",
           apiUrl: mock.baseUrl,
@@ -511,6 +546,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
 
     const unverifiedRes = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -527,6 +563,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
 
     const missingStructuredRes = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -551,6 +588,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
     fs.writeFileSync(patchPath, "not a valid git patch\n", "utf8");
     const badSummaryRes = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -574,6 +612,7 @@ test("createVerifiedCommit returns explicit rejectedReason when structured outpu
     );
     const badCheckRes = await createVerifiedCommit({
       cwd: dir,
+      standardsDir,
       token: "ghs_test",
       repository: "o/r",
       apiUrl: mock.baseUrl,
@@ -615,3 +654,167 @@ test("formatCommitSummary renders domain status, branch, short SHA, and rejectio
   assert.match(rejected, /\| Status \| `skipped` \|/u);
   assert.match(rejected, /\| Reason \| restricted path automation\.json \|/u);
 });
+
+const plantedToken = ["gh", "p_", "a1B2c3".repeat(6)].join("");
+const plantedHomePath = ["", "home", "planted-person", "notes"].join("/");
+
+function publishStagedFiles(files, overrides = {}) {
+  const { dir } = createGitRepo({ "README.md": "# demo\n" });
+  const outputDir = fs.mkdtempSync(path.join(toolsDir, "outputs-"));
+  const outputFile = path.join(outputDir, "github-output");
+  const summaryFile = path.join(outputDir, "summary.md");
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    const run = spawnSync(process.execPath, [actionPath("run.mjs")], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GH_TOKEN: "test-token",
+        GITHUB_REPOSITORY: "o/r",
+        GITHUB_API_URL: "http://127.0.0.1:9",
+        GITHUB_GRAPHQL_URL: "http://127.0.0.1:9/graphql",
+        GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
+        BRANCH: "automation/issue-1",
+        COMMIT_HEADLINE: "feat: change",
+        STANDARDS_DIR: standardsDir,
+        ...overrides,
+      },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const outputs = fs.readFileSync(outputFile, "utf8");
+    const pendingChanges = execFileSync("git", ["status", "--porcelain"], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    return {
+      outputs,
+      pendingChanges,
+      everythingPrinted: [
+        run.stdout,
+        run.stderr,
+        outputs,
+        fs.readFileSync(summaryFile, "utf8"),
+      ].join("\n"),
+    };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+for (const { name, planted, location, rule } of [
+  {
+    name: "token",
+    planted: plantedToken,
+    location: "config.txt:2",
+    rule: "GitHub PAT",
+  },
+  {
+    name: "home path",
+    planted: plantedHomePath,
+    location: "config.txt:2",
+    rule: "Linux user path",
+  },
+]) {
+  test(`a staged ${name} is rejected by location and rule without printing it`, () => {
+    const { outputs, pendingChanges, everythingPrinted } = publishStagedFiles({
+      "config.txt": `first line\nvalue=${planted}\n`,
+    });
+    assert.match(outputs, /^pushed=false$/mu);
+    assert.match(
+      outputs,
+      new RegExp(`^rejected-reason=.*${location}: .*${rule}`, "mu"),
+    );
+    assert.match(outputs, /placeholder.*Not a fix: /u);
+    assert.ok(!everythingPrinted.includes(planted));
+    assert.equal(pendingChanges, "");
+  });
+}
+
+test("many findings are shortened without losing the fix", () => {
+  const { outputs } = publishStagedFiles(
+    Object.fromEntries(
+      Array.from({ length: 9 }, (_, i) => [
+        `note-${String(i)}.txt`,
+        `see ${plantedHomePath}\n`,
+      ]),
+    ),
+  );
+  assert.match(outputs, /note-4\.txt:1: .*; 4 more; .*placeholder/u);
+  assert.doesNotMatch(outputs, /note-5/u);
+});
+
+test("a file the scan refuses to read is rejected", () => {
+  const { outputs } = publishStagedFiles({
+    "large.txt": "plain text\n".repeat(100_000),
+  });
+  assert.match(outputs, /^pushed=false$/mu);
+  assert.match(outputs, /^rejected-reason=.*large\.txt is over/mu);
+});
+
+test("a clean patch is rejected when the scanner or its rules are missing", () => {
+  const cleanFiles = { "notes.txt": "clean\n" };
+  const binWithoutGitleaks = fs.mkdtempSync(path.join(toolsDir, "bin-"));
+  for (const tool of ["bash", "git"]) {
+    const [resolved] = execFileSync("which", [tool], { encoding: "utf8" })
+      .trim()
+      .split("\n");
+    fs.symlinkSync(resolved, path.join(binWithoutGitleaks, tool));
+  }
+  const incompleteRules = fs.mkdtempSync(path.join(toolsDir, "rules-"));
+  fs.cpSync(
+    path.join(standardsDir, "components"),
+    path.join(incompleteRules, "components"),
+    { recursive: true },
+  );
+  fs.rmSync(
+    path.join(
+      incompleteRules,
+      "components/lefthook/guardrails/gitleaks-content.toml",
+    ),
+  );
+
+  for (const [overrides, reason] of [
+    [{ PATH: binWithoutGitleaks }, /gitleaks does not run/u],
+    [{ STANDARDS_DIR: "" }, /standards rules .* are missing/u],
+    [{ STANDARDS_DIR: toolsDir }, /standards rules .* are missing/u],
+    [{ STANDARDS_DIR: incompleteRules }, /config missing/u],
+  ]) {
+    const { outputs, pendingChanges } = publishStagedFiles(
+      cleanFiles,
+      overrides,
+    );
+    assert.match(outputs, /^pushed=false$/mu);
+    assert.match(outputs, reason);
+    assert.equal(pendingChanges, "");
+  }
+});
+
+for (const [file, jobId] of [
+  ["implement-work-item.yml", "push-work"],
+  ["simplify-code.yml", "push-simplification"],
+  ["tidy-code.yml", "push-tidying"],
+]) {
+  test(`${file} reports a rejected patch and fails its push job`, () => {
+    const { jobs } = workflowYaml.parseWorkflow(
+      fs.readFileSync(actionPath(`../../workflows/${file}`), "utf8"),
+    );
+    const { steps } = jobs[jobId];
+    const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
+    assert.equal(stop.if, `\${{ steps.push.outputs.rejected-reason != '' }}`);
+    assert.equal(
+      stop.env.REJECTED_REASON,
+      `\${{ steps.push.outputs.rejected-reason }}`,
+    );
+    const run = spawnSync("bash", ["-c", stop.run], {
+      encoding: "utf8",
+      env: { ...process.env, REJECTED_REASON: "a.txt:1: rule" },
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /^::error::.*a\.txt:1: rule$/mu);
+  });
+}

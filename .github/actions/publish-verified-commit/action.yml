@@ -1,7 +1,9 @@
 name: Publish Verified Commit
 description: >-
   Apply a staged patch or directory changes, enforce symlink and restricted-path
-  policy, and push a GitHub-verified signed commit via GraphQL createCommitOnBranch.
+  policy, scan the staged content for secrets and machine-specific paths with the
+  standards rules, and push a GitHub-verified signed commit via GraphQL
+  createCommitOnBranch.
 
 inputs:
   branch:
@@ -46,6 +48,14 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
+    - name: Download standards
+      id: standards
+      uses: $/.github/actions/download-standards
+
+    - name: Install gitleaks
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/install-gitleaks.mjs"
+
     - name: Create verified commit on branch
       id: commit
       shell: bash
@@ -67,5 +77,6 @@ runs:
         STAGE_DIR: ''
         STAGE_SUBDIR: ''
         ENFORCE_RESTRICTED_PATHS: 'true'
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         OPTIONS_JSON: ${{ inputs.options-json }}
       run: node "$GITHUB_ACTION_PATH/run.mjs"

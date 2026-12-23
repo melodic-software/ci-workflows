@@ -12,6 +12,7 @@ import {
   SYMLINK_MODE,
   validateStagedEntries,
 } from "#automation-core/code-hosting";
+import { findContentRejection } from "./content-scan.mjs";
 
 /**
  * Clean staged/working-tree modifications after rejecting an unsafe patch.
@@ -32,6 +33,7 @@ export function resetWorkingTree(cwd) {
  *   readonly stageDir?: string;
  *   readonly stageSubdir?: string;
  *   readonly enforceRestrictedPaths: boolean;
+ *   readonly standardsDir?: string;
  * }} opts
  * @returns {{
  *   readonly ready: boolean;
@@ -48,6 +50,7 @@ export function prepareStagedChanges({
   stageDir,
   stageSubdir,
   enforceRestrictedPaths,
+  standardsDir,
 }) {
   const skip = (rejectedReason = "") => ({
     ready: false,
@@ -124,6 +127,11 @@ export function prepareStagedChanges({
   if (!validation.ok) {
     resetWorkingTree(cwd);
     return skip(validation.reason.slice(0, 240));
+  }
+  const contentRejection = findContentRejection({ cwd, standardsDir });
+  if (contentRejection) {
+    resetWorkingTree(cwd);
+    return skip(contentRejection);
   }
 
   /** @type {{ readonly path: string; readonly contents: string; readonly mode: string }[]} */

@@ -329,6 +329,14 @@ jobs:
           token: ${{ steps.mint.outputs.token || github.token }}
           options-json: ${{ format('{{"create-branch":"true","reset-to-base":"true","patch-file":{0},"enforce-restricted-paths":"true"}}', toJSON(format('{0}/work-patch/{1}', runner.temp, needs.implement-issue.outputs.patch-artifact))) }}
 
+      - name: Stop when the patch was rejected
+        if: ${{ steps.push.outputs.rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Revoke branch push lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true
