@@ -95,7 +95,7 @@ export type OtlpLookupFn = (
   hostname: string,
 ) => Promise<readonly OtlpLookupAddress[]>;
 
-export type OtlpFetchFn = (
+type OtlpFetchFn = (
   url: string,
   init: {
     readonly method: string;

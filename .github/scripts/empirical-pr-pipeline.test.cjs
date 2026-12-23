@@ -71,8 +71,8 @@ test("evals/pr-review refuses a mode it does not implement and offers only the o
   );
   const outDir = makeTemporaryDirectory("eval-pr-review-mode-");
   assert.throws(
-    () => runPrReviewOutcomeEvals({ outDir, mode: "live" }),
-    /mode must be one of: deterministic; got "live"/u,
+    () => runPrReviewOutcomeEvals({ outDir, mode: "unsupported" }),
+    /mode must be one of: deterministic, live; got "unsupported"/u,
   );
   assert.deepEqual(fs.readdirSync(outDir), []);
 
@@ -230,7 +230,6 @@ test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-re
 
   const recoverDoc = parseWorkflow(fs.readFileSync(recoverPath, "utf8"));
   assert.deepEqual(Object.keys(recoverDoc.on.workflow_call.inputs), [
-    "runner",
     "run-id",
     "head-sha",
     "workflow-name",

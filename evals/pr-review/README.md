@@ -1,6 +1,12 @@
 # PR Review & Merge-Risk Outcome Eval Suite
 
-Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit check and the `merge-risk-classifier` gate against simulated classifier verdicts. It does not run the review prompts.
+Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit check and the `merge-risk-classifier` gate against either simulated fixture verdicts (`deterministic` mode) or recorded live classifier verdicts (`live` mode).
+
+## Architecture
+
+- `verdict-provider.mjs`: Capability port (`resolveVerdict(item)`) with `createDeterministicFixtureProvider()` and `createRecordedVerdictProvider()` (JSON map, JSON array, or JSONL input).
+- `metrics.mjs`: Pure zero-I/O confusion matrix, recall/precision/F1, regex-only false-positive comparison, and threshold evaluator.
+- `evaluate.mjs`: Thin CLI and orchestrator wiring schema-validated fixtures, verdict provider, metrics, and OTel/JSON summary emission.
 
 ## Corpus Categories
 
@@ -12,6 +18,7 @@ Co-located empirical outcome eval corpus gating the `policy-cascade` self-edit c
 
 ```bash
 node evals/pr-review/evaluate.mjs --out-dir .work/eval-out
+node evals/pr-review/evaluate.mjs --mode live --verdicts-file path/to/verdicts.jsonl --out-dir .work/eval-out
 ```
 
 Emits:

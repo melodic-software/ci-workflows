@@ -391,7 +391,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
 
 test("parseStandardsRepository matches download-standards/named.sh across YAML matrix", async () => {
   const { DEFAULT_STANDARDS_REPOSITORY, parseStandardsRepository } =
-    await loadModule(path.join(ACTIONS_DIR, "_shared", "standards-opt-in.mjs"));
+    await import("../actions/_shared/standards-opt-in.mjs");
 
   const matrix = [
     ["plain match", "standards_repository: melodic-software/standards\n"],
@@ -443,8 +443,8 @@ test("parseStandardsRepository matches download-standards/named.sh across YAML m
 });
 
 test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-only, repo-only, and none", async () => {
-  const { composeReviewCriteria, DEFAULT_APPEND_SEPARATOR } = await loadModule(
-    path.join(ACTIONS_DIR, "collect-review-standards", "compose.mjs"),
+  const { composeReviewCriteria, DEFAULT_APPEND_SEPARATOR } = await import(
+    "../actions/collect-review-standards/compose.mjs"
   );
 
   const org = "# Org Review\n- Check contracts.\n";
@@ -665,8 +665,8 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
 });
 
 test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.md for Tier 1 and Tier 2", async () => {
-  const { DEFAULT_APPEND_SEPARATOR } = await loadModule(
-    path.join(ACTIONS_DIR, "collect-review-standards", "compose.mjs"),
+  const { DEFAULT_APPEND_SEPARATOR } = await import(
+    "../actions/collect-review-standards/compose.mjs"
   );
   const executeAgent = readYaml(path.join(WORKFLOWS_DIR, "_execute-agent.yml"));
   const flattenStep = executeAgent.jobs["run-agent"].steps.find(

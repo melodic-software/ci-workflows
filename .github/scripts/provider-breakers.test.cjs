@@ -16,9 +16,7 @@ const WORKFLOWS = path.join(__dirname, "../workflows");
 const jobsOf = (file) =>
   parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8")).jobs;
 
-const BREAKERS = ["ANTHROPIC", "OPENAI"].map(
-  (name) => `${name}_PROVIDER_DISABLED`,
-);
+const BREAKER = "ANTHROPIC_PROVIDER_DISABLED";
 const RUNS_AN_AGENT = /_(?:partitioned-agent-stage|execute-agent)\.yml$/u;
 const HAS_ITS_OWN_SWITCH_STEP = "review-pull-request.yml";
 const LANES = fs
@@ -64,13 +62,11 @@ function runCore(command, env, stage = "") {
   };
 }
 
-test("every lane that runs an agent passes both breakers to its configuration", () => {
+test("every lane that runs an agent passes its breaker to its configuration", () => {
   assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
-    for (const name of BREAKERS) {
-      assert.equal(env?.[name], `\${{ vars.${name} == 'true' }}`, file);
-    }
+    assert.equal(env?.[BREAKER], `\${{ vars.${BREAKER} == 'true' }}`, file);
   }
 });
 
@@ -82,7 +78,7 @@ for (const file of LANES) {
   test(`${file} starts as before while its provider is on`, () => {
     const unset = resolve({});
     for (const value of ["", "false"]) {
-      const off = resolve(Object.fromEntries(BREAKERS.map((b) => [b, value])));
+      const off = resolve({ [BREAKER]: value });
       assert.equal(
         off.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
         unset.raw.replaceAll(/ghadelimiter_\S+/gu, ""),

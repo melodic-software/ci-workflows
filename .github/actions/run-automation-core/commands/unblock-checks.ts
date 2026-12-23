@@ -5,12 +5,7 @@
 import { type CheckRunIR, isReviewVerdictCheck } from "#automation-core";
 import { asRecord, toCheckState } from "./auto-merge-snapshot.ts";
 
-/**
- * Order the evidence for `elideCiLog`, which keeps error lines and the last lines:
- * failures, then the job log, then the other annotations on a single line, so that
- * they cannot take the places of the end of the log.
- */
-export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
+function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   const parts: string[] = [];
   for (const value of [rec.excerpt, rec.logTail, rec.text, rec.summary]) {
     if (typeof value === "string" && value) parts.push(value);
@@ -41,9 +36,9 @@ export function extractRawLog(rec: Readonly<Record<string, unknown>>): string {
   parts.push(...failures);
   if (typeof rec.rawLog === "string" && rec.rawLog) parts.push(rec.rawLog);
   if (others.length > 0) {
-    parts.push(
-      `Other annotations: ${others.join(" | ")}`.replaceAll(/\s+/gu, " "),
-    );
+    const oneLineToSpareTheLogTail =
+      `Other annotations: ${others.join(" | ")}`.replaceAll(/\s+/gu, " ");
+    parts.push(oneLineToSpareTheLogTail);
   }
   return parts.join("\n");
 }

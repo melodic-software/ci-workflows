@@ -1,5 +1,5 @@
 import {
-  formatStageStepSummary,
+  renderStageStepSummary,
   renderStickyCard,
   renderStructuredIssueBody,
   sanitizeInlineText,
@@ -289,7 +289,7 @@ export function renderArchitectureSummaryCard(
     detailsBody,
   });
 
-  const stepSummaryMarkdown = formatStageStepSummary({
+  const stepSummaryMarkdown = renderStageStepSummary({
     stageId: "architecture-scanning",
     status: input.status === "warn" ? "skip" : input.status,
     summary: input.summary,

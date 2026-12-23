@@ -1,7 +1,7 @@
 export const DEFAULT_STANDARDS_REPOSITORY = "melodic-software/standards";
 export const DEFAULT_SOURCE_CONTROL_FILE =
   "docs/conventions/source-control.yaml";
-export const OPT_OUT_VALUES = Object.freeze(["none", "false"]);
+const OPT_OUT_VALUES = Object.freeze(["none", "false"]);
 
 const KEY_PREFIX = "standards_repository:";
 

@@ -69,10 +69,6 @@ test("canonical defaults use automation.json and never default any stage to fast
     DEFAULT_AUTOMATION_CONFIG.compute.tokenBrokerRunner,
     "ubuntu-slim",
   );
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.checks.ratchets.banIfFormatPacking,
-    "error",
-  );
 });
 
 test("switches honor canonical exact true matching and fail-closed defaults", () => {
@@ -160,9 +156,7 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
     raw: {
       schemaVersion: 1,
       checks: {
-        ratchets: {
-          bidiUnicode: true,
-        },
+        languages: ["go"],
       },
     },
   });
@@ -170,7 +164,7 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
     assert.fail("Expected canonical automation.json config to parse");
   }
   assert.equal(canonical.sourceFormat, "automation");
-  assert.equal(canonical.config.checks.ratchets.bidiUnicode, "error");
+  assert.deepEqual(canonical.config.checks.languages, ["go"]);
   assert.equal(canonical.warnings.length, 0);
 
   assert.throws(
@@ -501,37 +495,6 @@ test("execution.stageOverrides parses per schema and execution.stages wins over 
     },
   });
   assert.equal(merged.execution.stages["code-review"]?.maxTurns, 25);
-});
-
-test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to empty", () => {
-  const defaulted = loadConfigStrict({ schemaVersion: 1 });
-  assert.deepEqual(defaulted.checks.ratchets.bidiUnicodeExclude, []);
-
-  const configured = loadConfigStrict({
-    schemaVersion: 1,
-    checks: {
-      ratchets: {
-        bidiUnicode: "error",
-        bidiUnicodeExclude: ["courses/**", "sources/**"],
-      },
-    },
-  });
-  assert.equal(configured.checks.ratchets.bidiUnicode, "error");
-  assert.deepEqual(configured.checks.ratchets.bidiUnicodeExclude, [
-    "courses/**",
-    "sources/**",
-  ]);
-
-  assertConfigRejected(
-    {
-      checks: {
-        ratchets: {
-          bidiUnicodeExclude: "courses/**",
-        },
-      },
-    },
-    /checks\.ratchets\.bidiUnicodeExclude/u,
-  );
 });
 
 test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknown tools", () => {

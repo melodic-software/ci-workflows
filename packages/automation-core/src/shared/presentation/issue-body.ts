@@ -110,12 +110,7 @@ export function parseIssueBodySections(
   return result;
 }
 
-/**
- * Replace every HTML comment with a note, inside code too: telling code from
- * hidden text takes a full Markdown parser. Comments before any text need no note.
- * A comment that `shown`, GitHub's plain text, contains is in code and stays.
- */
-export function replaceHiddenText(raw: string, shown = ""): string {
+function replaceHtmlCommentsEvenInCode(raw: string, shown = ""): string {
   const text = stripBiDiControlChars(raw).replaceAll("\r\n", "\n");
   const parts: string[] = [];
   let hasText = false;
@@ -128,7 +123,8 @@ export function replaceHiddenText(raw: string, shown = ""): string {
     hasText ||= /[^ \n]| {4}/.test(part);
     const close = text.indexOf("-->", open + 2);
     const comment = text.slice(open, close < 0 ? undefined : close + 3);
-    if (close >= 0 && shown.includes(comment)) {
+    const isShownByGitHub = close >= 0 && shown.includes(comment);
+    if (isShownByGitHub) {
       hasText = true;
       parts.push(comment);
     } else if (hasText) {
@@ -289,7 +285,7 @@ export function replaceUnshownText(body: string, shown: string): string {
   const visible = stripBiDiControlChars(shown).replaceAll("\r\n", "\n");
   const lines = new Set(visible.split("\n").map((line) => line.trim()));
   const letters = lettersOf(visible);
-  const text = replaceHiddenText(body, visible);
+  const text = replaceHtmlCommentsEvenInCode(body, visible);
   const note = [shown.replaceAll("\r\n", "\n"), visible]
     .flatMap((form) => [form, form.replaceAll("\\$", "\\#")])
     .some(hasHidingFormula)
@@ -338,7 +334,7 @@ export function sanitizeBoundedWorkItemComment(
   body: string,
   maxChars = DEFAULT_COMMENT_CHAR_LIMIT,
 ): string {
-  const visible = normalizeEmDashes(replaceHiddenText(body));
+  const visible = normalizeEmDashes(replaceHtmlCommentsEvenInCode(body));
   const text = redactSensitiveTokens(visible).trim();
   if (text.length <= maxChars) return text;
   const cut = text.slice(0, Math.max(0, maxChars - REMOVED_END.length));

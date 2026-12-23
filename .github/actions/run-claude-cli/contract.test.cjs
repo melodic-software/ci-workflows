@@ -19,13 +19,10 @@ test("the contract exports exactly the names consumers read", () => {
     assert.notEqual(value, undefined, name);
   assert.deepEqual(Object.keys(contract).sort(), [
     "HANDOFF_REASONS",
-    "SANDBOX_SETTINGS",
-    "cliArgs",
     "handoffReason",
     "isCreditStop",
     "judgeLeg",
     "leg",
-    "legEnv",
     "linesToMessages",
     "next",
     "start",

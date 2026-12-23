@@ -26,9 +26,8 @@ import {
 const PINNED_BIOME_VERSION = "2.6.11";
 
 /**
- * Resolve `biome` trusted command, base config, and the complexity preset path of the standards
- * checkout. The preset applies even when the base config extends a copy of it, because a pull
- * request can weaken that copy.
+ * Resolve the trusted `biome` command and the configuration files to layer; a later file wins.
+ * The complexity preset is last so that a rule in the repository's root file cannot weaken it.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @param {NodeJS.ProcessEnv} env
@@ -39,24 +38,35 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
     `@biomejs/biome@${PINNED_BIOME_VERSION}`,
     env,
   );
-  const baseCandidates = [
+  const standardsFile = (...parts) =>
+    standardsDir ? path.join(standardsDir, ...parts) : "";
+  const rules = standardsFile("components", "biome", "biome.json");
+  const complexity = standardsFile(
+    "components",
+    "biome",
+    "biome-complexity.json",
+  );
+  const repositoryFile = firstExisting([
     path.join(rootDir, "biome.json"),
     path.join(rootDir, "biome.jsonc"),
-    standardsDir ? path.join(standardsDir, "biome.jsonc") : "",
-    standardsDir ? path.join(standardsDir, "biome.json") : "",
-    standardsDir
-      ? path.join(standardsDir, "components", "biome", "biome.json")
-      : "",
-  ].filter(Boolean);
-  const configPath = baseCandidates.find((p) => fs.existsSync(p)) ?? "";
-
-  const preset = standardsDir
-    ? path.join(standardsDir, "components", "biome", "biome-complexity.json")
-    : "";
-  const complexityPath = preset && fs.existsSync(preset) ? preset : "";
-
-  return { cmd, configPath, complexityPath };
+  ]);
+  const base = repositoryFile
+    ? [rules, repositoryFile]
+    : [
+        firstExisting([
+          standardsFile("biome.jsonc"),
+          standardsFile("biome.json"),
+          rules,
+        ]),
+      ];
+  const configPaths = [...base, complexity].filter(
+    (p) => p && fs.existsSync(p),
+  );
+  return { cmd, configPaths };
 }
+
+const firstExisting = (candidates) =>
+  candidates.find((p) => p && fs.existsSync(p)) ?? "";
 
 const LAYERED_CONFIG_DIR_PREFIX = ".sa-biome-cfg-";
 
@@ -74,11 +84,11 @@ function biomeErrorDetail(stderr) {
 }
 
 /**
- * Execute `biome check --reporter=json` over `targets` in `cwd`, layering
- * `biome-complexity.json` when available and failing closed on execution/parse errors.
+ * Execute `biome check --reporter=json` over `targets` in `cwd` with the layered configuration,
+ * failing closed on execution/parse errors.
  * @param {string} cwd
  * @param {readonly string[]} targets
- * @param {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string }} inv
+ * @param {{ readonly cmd: readonly string[]; readonly configPaths: readonly string[] }} inv
  * @param {NodeJS.ProcessEnv} env
  */
 function runBiome(cwd, targets, inv, env) {
@@ -91,20 +101,17 @@ function runBiome(cwd, targets, inv, env) {
   ];
   let tempConfigDir = "";
   try {
-    if (inv.complexityPath) {
-      const extendsList = inv.configPath
-        ? [inv.configPath, inv.complexityPath]
-        : [inv.complexityPath];
+    if (inv.configPaths.length === 1) {
+      command.push(`--config-path=${inv.configPaths[0]}`);
+    } else if (inv.configPaths.length > 1) {
       tempConfigDir = fs.mkdtempSync(path.join(cwd, LAYERED_CONFIG_DIR_PREFIX));
       const tempConfigPath = path.join(tempConfigDir, "biome.json");
       fs.writeFileSync(
         tempConfigPath,
-        JSON.stringify({ root: false, extends: extendsList }),
+        JSON.stringify({ root: false, extends: inv.configPaths }),
         "utf8",
       );
       command.push(`--config-path=${tempConfigPath}`);
-    } else if (inv.configPath) {
-      command.push(`--config-path=${inv.configPath}`);
     }
     command.push("--", ...targets);
     const findings = runScanner({

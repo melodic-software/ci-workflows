@@ -14,11 +14,7 @@ import {
 } from "#automation-core/code-hosting";
 import { findContentRejection } from "./content-scan.mjs";
 
-/**
- * Clean staged/working-tree modifications after rejecting an unsafe patch.
- * @param {string} cwd
- */
-export function resetWorkingTree(cwd) {
+function resetWorkingTree(cwd) {
   spawnSync("git", ["reset", "--hard", "HEAD"], { cwd, stdio: "ignore" });
   spawnSync("git", ["clean", "-fd"], { cwd, stdio: "ignore" });
 }

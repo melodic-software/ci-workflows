@@ -6,7 +6,7 @@ const path = require("node:path");
 const apiBudget = require("../report-api-budget/api-budget.cjs");
 const { resolveMergeGroup } = require("./merge-group.cjs");
 const { writePullPaths } = require("./pull-files.cjs");
-const verifySyncCommits = require("./sync-commits.cjs");
+const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
 async function runDependabotModeStep({
   github,
@@ -15,7 +15,7 @@ async function runDependabotModeStep({
   env = process.env,
 }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
-  const mode = await verifySyncCommits.dependabotMode({
+  const mode = await dependabotMode({
     github,
     core,
     owner: context.repo.owner,

@@ -31,8 +31,6 @@ import {
   underReadBlockedRoot,
 } from "./runner-root.ts";
 
-export { READ_BLOCKED_ROOTS } from "./runner-root.ts";
-
 const UNSUPPORTED_CLAUDE_SCHEMA_KEYS = new Set(["if", "then", "else"]);
 // `--restricted` removes these built-in tools unless `--tools` names them
 // (https://code.claude.com/docs/en/cli-reference), so `--allowedTools` alone grants nothing.

@@ -59,7 +59,7 @@ function readSnapshotFromPayloadFile(payloadFile, snapshotPrAutoMergeState) {
   return snapshotPrAutoMergeState(raw);
 }
 
-export async function fetchLivePrAutoMergeState({ github, context, prNumber }) {
+async function fetchLivePrAutoMergeState({ github, context, prNumber }) {
   const { snapshotPrAutoMergeState } = await import("#automation-core");
   const data = await github.graphql(PR_AUTO_MERGE_STATE_QUERY, {
     owner: context.repo.owner,

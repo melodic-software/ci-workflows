@@ -109,8 +109,7 @@
       "code-review": {
         "enabled": true,
         "profile": {
-          "workType": "review",
-          "capabilityTier": "frontier"
+          "workType": "review"
         },
         "effort": "medium",
         "mode": "enforcing"

@@ -7,7 +7,7 @@ export const NPM_INSTALL = {
   name: "Package installation",
 };
 
-export async function fetchStatus(url) {
+async function fetchStatus(url) {
   const response = await fetch(url, {
     headers: { Accept: "application/json" },
     signal: AbortSignal.timeout(15_000),
@@ -18,12 +18,12 @@ export async function fetchStatus(url) {
   return response.json();
 }
 
-export const componentStatus = (page, name) =>
+const componentStatus = (page, name) =>
   Array.isArray(page?.components)
     ? page.components.find((c) => c?.name === name && !c.group)?.status
     : undefined;
 
-export const verdictOf = (status) => {
+const verdictOf = (status) => {
   if (typeof status !== "string") {
     return "unknown";
   }

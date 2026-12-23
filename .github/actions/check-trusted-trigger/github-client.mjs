@@ -5,24 +5,13 @@ import {
   ATTEMPT_TIMEOUT_MS,
   conditionalReads,
   errorLabel,
-  graphqlQuery,
   isFault,
-  networkFailure,
   RESEND_ONCE,
   readStore,
   retryServerErrors,
 } from "./retry-fetch.mjs";
 
-export {
-  conditionalReads,
-  errorLabel,
-  graphqlQuery,
-  isFault,
-  networkFailure,
-  RESEND_ONCE,
-  readStore,
-  retryServerErrors,
-};
+export { isFault };
 
 export class GitHubError extends Error {
   constructor(status, what, detail = "") {
@@ -33,7 +22,7 @@ export class GitHubError extends Error {
   }
 }
 
-export async function responseDetail(response) {
+async function responseDetail(response) {
   const header = (name) => response.headers?.get?.(name) ?? null;
   let text = "";
   try {
@@ -52,8 +41,8 @@ export async function responseDetail(response) {
   return fields.join(" ").replaceAll("%", "%25");
 }
 
-export const ETAG = Symbol.for("github.etag");
-export const LINK = Symbol.for("github.link");
+const ETAG = Symbol.for("github.etag");
+const LINK = Symbol.for("github.link");
 
 export function nextLink(value) {
   const header = value?.[LINK];
@@ -153,7 +142,7 @@ export function createGitHub({
   };
 }
 
-export const COMMIT_PULLS_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) {
+const COMMIT_PULLS_QUERY = `query($owner: String!, $name: String!, $oid: GitObjectID!) {
   repository(owner: $owner, name: $name) {
     object(oid: $oid) {
       ... on Commit {
@@ -171,7 +160,7 @@ export const COMMIT_PULLS_QUERY = `query($owner: String!, $name: String!, $oid: 
   }
 }`;
 
-export function commitPullsFromGraphQL(data) {
+function commitPullsFromGraphQL(data) {
   const list = data?.repository?.object?.associatedPullRequests;
   if (
     !Array.isArray(list?.nodes) ||

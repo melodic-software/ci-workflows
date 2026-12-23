@@ -3,14 +3,6 @@ name: Run Mutation Tests
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
-      control-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       head-sha:
         description: Head commit SHA bounding the diff scoped for mutation testing.
         type: string
@@ -114,7 +106,6 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
-          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}

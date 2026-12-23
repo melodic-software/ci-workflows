@@ -5,7 +5,6 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const {
   LaneError,
@@ -17,7 +16,6 @@ const {
 const { cliArgs, legCommand } = require("./lane-stream.cjs");
 const { configEnv, root } = require("./lane-test-helpers.cjs");
 const { RUNNER_ROOT_SECRET_ENTRIES } = require("./runner-root.cjs");
-const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
@@ -161,28 +159,6 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
   const run = spawnSync(command, args, { encoding: "utf8", env });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout.trim(), "v3.14.1");
-});
-
-test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the same read-blocked roots", async () => {
-  const driver = await import(
-    pathToFileURL(
-      path.join(
-        __dirname,
-        "..",
-        "..",
-        "..",
-        "packages",
-        "automation-core",
-        "src",
-        "shared",
-        "agent-execution",
-        "harnesses",
-        "claude-code",
-        "driver.ts",
-      ),
-    ).href
-  );
-  assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
 });
 
 test("run-claude-cli forwards read-only-paths via options-json to the lane", () => {

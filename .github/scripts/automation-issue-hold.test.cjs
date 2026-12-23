@@ -328,7 +328,7 @@ test("the work context uses GitHub's plain text when an outsider's issue hides s
     const issue = issueBy(OUTSIDER, { body: "One\nTwo", shown });
     assert.equal((await stage(issue)).body, body);
   }
-  const { ISSUE_CHANGES_QUERY } = await loadEsm("automation-issue-hold.mjs");
+  const { ISSUE_CHANGES_QUERY } = await import("./automation-issue-hold.mjs");
   assert.match(ISSUE_CHANGES_QUERY, /\bbodyText\b/u);
 });
 

@@ -3,9 +3,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const verifySyncCommits = require("./sync-commits.cjs");
+const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
-const { dependabotMode } = verifySyncCommits;
 const HEAD_SHA = "c".repeat(40);
 
 function httpError(status, message, headers = {}) {

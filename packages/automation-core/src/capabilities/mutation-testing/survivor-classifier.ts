@@ -1,7 +1,7 @@
 import {
   escapeMarkdownTableCell,
-  formatStageStepSummary,
   normalizeEmDashes,
+  renderStageStepSummary,
   renderStickyCard,
   sanitizeInlineText,
 } from "#shared/presentation/index.ts";
@@ -273,7 +273,7 @@ export function renderMutationSummaryReport(
     detailsBody,
   });
 
-  const stepSummaryMarkdown = formatStageStepSummary({
+  const stepSummaryMarkdown = renderStageStepSummary({
     stageId: "mutation-testing",
     status: verdict === "fail" ? "fail" : "pass",
     summary,

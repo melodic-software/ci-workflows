@@ -108,7 +108,7 @@ export function normalizeTelemetryMetrics(
   };
 }
 
-export function resolveTraceInputs(
+function resolveTraceInputs(
   ctx: CommandExecutionContext,
   payload: Readonly<Record<string, unknown>>,
 ): {

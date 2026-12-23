@@ -59,7 +59,6 @@ function check(jobs, { header, ...options } = {}) {
     root: makeRepository(jobs, header),
     isPublic: false,
     variables: VARIABLES,
-    strict: true,
     ...options,
   })
     .findings.map(({ message }) => message)
@@ -246,23 +245,23 @@ test("a platform label is for a public repository's platform checks", () => {
   refuses(job("ubuntu-24.04"), /no runner role/u, { isPublic: true });
 });
 
-test("the transition accepts the old text and inputs; strict refuses them", () => {
-  for (const input of ["runner", "agent-runner", "control-runner"]) {
-    const caller = call(`${input}: ubuntu-24.04`);
-    accepts(caller, { strict: false });
-    refuses(caller, new RegExp(`passes '${input}'`, "u"));
-    refuses(caller, new RegExp(`passes '${input}'`, "u"), { isPublic: true });
+test("a label, an old expression and a passed runner are refused everywhere", () => {
+  for (const isPublic of [true, false]) {
+    for (const input of ["runner", "agent-runner", "control-runner"])
+      refuses(
+        call(`${input}: ubuntu-24.04`),
+        new RegExp(`passes '${input}'`, "u"),
+        { isPublic },
+      );
+    for (const text of [
+      "ubuntu-24.04",
+      "ubuntu-slim",
+      "ubuntu-latest",
+      `\${{ inputs.runner }}`,
+      `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
+    ])
+      refuses(job(text), /no runner role/u, { isPublic });
   }
-  for (const text of [
-    "ubuntu-24.04",
-    "ubuntu-slim",
-    `\${{ inputs.runner }}`,
-    `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
-  ]) {
-    accepts(job(text), { strict: false });
-    refuses(job(text), /no runner role/u);
-  }
-  refuses(job("ubuntu-latest"), /no runner role/u, { strict: false });
 });
 
 test("a finding names the job's line, and an unreadable file is a finding", () => {
@@ -361,19 +360,19 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   );
 });
 
-test("no shared workflow a caller can name requires a runner", () => {
+test("no shared workflow has a runner input", () => {
   const directory = path.join(REPO_ROOT, ".github/workflows");
-  const required = fs
+  const found = fs
     .readdirSync(directory)
-    .filter((name) => name.endsWith(".yml") && !name.startsWith("_"))
+    .filter((name) => name.endsWith(".yml"))
     .flatMap((name) => {
       const { on } = parseWorkflow(
         fs.readFileSync(path.join(directory, name), "utf8"),
       );
       const inputs = on?.workflow_call?.inputs ?? {};
       return ["runner", "agent-runner", "control-runner"]
-        .filter((input) => inputs[input]?.required)
+        .filter((input) => Object.hasOwn(inputs, input))
         .map((input) => `${name} ${input}`);
     });
-  assert.deepEqual(required, []);
+  assert.deepEqual(found, []);
 });

@@ -51,7 +51,7 @@ export function collectChangedMatching(
  *   readonly filePattern: RegExp;
  *   readonly emptyMessage: string;
  *   readonly resolveFullTargets?: (matchingFiles: string[]) => string[];
- *   readonly scanDir: (cwd: string, targets: readonly string[]) => any[];
+ *   readonly scanDir: (cwd: string, targets: readonly string[], base?: { readonly ref: string; readonly pathOf: (file: string) => string }) => any[];
  * }} params
  */
 export function runFileScopedRatchet(params) {
@@ -70,8 +70,8 @@ export function runFileScopedRatchet(params) {
   const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
   const fullTargets =
     toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
-  const scanDir = (cwd, targets) => {
-    const findings = params.scanDir(cwd, targets);
+  const scanDir = (cwd, targets, base) => {
+    const findings = params.scanDir(cwd, targets, base);
     const ignoredFiles = listIgnoredFiles(cwd, [
       ...new Set(findings.map(({ file }) => file)),
     ]);
@@ -126,8 +126,8 @@ export function runConfiguredFileScopedRatchet(ctx, tool) {
       mode: judged.mode,
       maxFindings: judged.maxFindings,
       snapshot: judged.snapshot,
-      scanDir: (cwd, targets) => {
-        const findings = scanDir(cwd, targets, judged);
+      scanDir: (cwd, targets, base) => {
+        const findings = scanDir(cwd, targets, judged, base);
         return isExpected
           ? findings.filter((item) => !isUnusedSuppression(item))
           : findings;
@@ -186,7 +186,10 @@ function evaluateFiles({
       diffBaseRef,
       changedMatching,
       snapshot.renames,
-      (staged) => (staged.length > 0 ? scanDir(rootDir, staged) : []),
+      (staged, pathOf) =>
+        staged.length > 0
+          ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf })
+          : [],
     );
   }
 

@@ -51,13 +51,13 @@ YAML
 
 remote melodic-software/standards .github/zizmor.yaml <<<'rules: {}'
 caller octo/audit pr-require-checks.yml pr-audit-workflows.yml '{ paths: .github, fail-on-severity: high }'
-caller octo/inline _pr-run-checks.yml run-checks.yml '{ runner: ubuntu-24.04, run-zizmor: true }'
+caller octo/inline _pr-run-checks.yml run-checks.yml '{ run-zizmor: true }'
 caller octo/inline-paths pr-require-checks.yml run-checks.yml \
-  "{ runner: ubuntu-24.04, run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
-caller octo/not-audited pr-require-checks.yml run-checks.yml '{ runner: ubuntu-24.04 }'
+  "{ run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
+caller octo/not-audited pr-require-checks.yml run-checks.yml '{ runner-role: LIGHT }'
 caller octo/unknown-input pr-require-checks.yml pr-audit-workflows.yml '{ path: . }'
 caller octo/computed-options pr-require-checks.yml run-checks.yml \
-  "{ runner: ubuntu-24.04, run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
+  "{ run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
 mkdir -- "$work/remotes/octo/inline-paths.git/docs"
 remote octo/audit action.yml <<<'name: Root'
 remote octo/inline action.yml <<<'name: Root'

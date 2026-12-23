@@ -99,7 +99,7 @@ async function listProblems(
   return checkCommits(commits, headSha, commitProblems);
 }
 
-module.exports = async function verifySyncCommits(args) {
+async function verifySyncCommits(args) {
   const problems = await listProblems(args, syncCommitProblems);
   if (problems.length === 0) return true;
   for (const problem of problems) args.core.error(problem);
@@ -107,9 +107,9 @@ module.exports = async function verifySyncCommits(args) {
     `Sync PR commits are not all the sync App's (${problems.length} problem(s) above). ${RERUN}`,
   );
   return false;
-};
+}
 
-module.exports.dependabotMode = async function dependabotMode(args) {
+async function dependabotMode(args) {
   const problems = await listProblems(args, dependabotCommitProblems);
   if (problems.length === 0) {
     args.core.info("Every PR commit is a verified Dependabot commit: skip.");
@@ -120,4 +120,6 @@ module.exports.dependabotMode = async function dependabotMode(args) {
     "Not every PR commit is a verified Dependabot commit: checking for managed-file hand-edits.",
   );
   return "hand-edit";
-};
+}
+
+module.exports = { dependabotMode, verifySyncCommits };

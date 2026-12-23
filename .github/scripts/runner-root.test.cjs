@@ -1,14 +1,7 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const lanePort = require("../actions/run-claude-cli/runner-root.cjs");
-
-const ROOT = path.resolve(__dirname, "../..");
-const ENGINE_RUNNER_ROOT =
-  "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts";
-const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
 const TREE = {
   10: { ppid: 9, exe: "/usr/bin/node" },
@@ -28,7 +21,9 @@ const SELF_HOSTED = {
 };
 
 test("the run-claude-cli port of runner-root behaves like the engines' copy", async () => {
-  const engine = await load(ENGINE_RUNNER_ROOT);
+  const engine = await import(
+    "../../packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts"
+  );
   for (const module of [engine, lanePort]) {
     assert.equal(module.findRunnerInstallRoot(10, reader), "/opt/runner");
     assert.equal(module.findRunnerInstallRoot(20, reader), "/srv/runner");

@@ -88,7 +88,7 @@ export function formatSeverityBadge(severity: string): string {
  * Pure 0-I/O GitHub Step Summary renderer for a single automation stage.
  * Callers persist the returned Markdown via runtime `writeStepSummary`.
  */
-export function formatStageStepSummary(input: StageStepSummaryInput): string {
+export function renderStageStepSummary(input: StageStepSummaryInput): string {
   const stageName = input.stage ?? input.stageId ?? "unknown";
   const outcomeValue = input.outcome ?? input.status ?? "unknown";
   const badge = formatOutcomeBadge(outcomeValue);
@@ -143,9 +143,6 @@ export function formatStageStepSummary(input: StageStepSummaryInput): string {
   }
   return normalizeEmDashes(lines.join("\n"));
 }
-
-/** Alias preserving expected caller naming for 0-I/O step summary rendering. */
-export const renderStageStepSummary = formatStageStepSummary;
 
 /** Render a concise Markdown table for a stacked-PR merge frontier evaluation. */
 export function formatFrontierStepSummary(

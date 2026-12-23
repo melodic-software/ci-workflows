@@ -37,7 +37,7 @@ export interface RetryAttemptEvent {
   readonly error: unknown;
 }
 
-export type RetryPredicate = (
+type RetryPredicate = (
   error: unknown,
   attempt: number,
 ) => boolean | RetryDecision;

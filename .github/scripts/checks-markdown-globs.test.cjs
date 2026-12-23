@@ -66,6 +66,46 @@ test("options-json is an optional string and defaults to empty JSON object", () 
   assert.notEqual(optionsJsonInput.required, true);
 });
 
+const DEFAULT_RUNNER_ROLE = "LIGHT";
+const SMALL_RUNNER_TIMEOUT_MINUTES = 15;
+const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`;
+
+test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runner limit", () => {
+  const runnerRoleInput = checks.on.workflow_call.inputs["runner-role"];
+  assert.ok(runnerRoleInput, "run-checks.yml has no runner-role input");
+  assert.equal(runnerRoleInput.type, "string");
+  assert.equal(runnerRoleInput.default, DEFAULT_RUNNER_ROLE);
+  assert.notEqual(runnerRoleInput.required, true);
+  for (const name of ["run-checks", "run-repo-code-checks"]) {
+    const targetJob = job(name);
+    assert.equal(targetJob["runs-on"], RUNNER_ROLE_EXPRESSION, name);
+    assert.ok(
+      typeof targetJob["timeout-minutes"] === "number" &&
+        targetJob["timeout-minutes"] <= SMALL_RUNNER_TIMEOUT_MINUTES,
+      `${name} timeout-minutes must fit the small runner limit`,
+    );
+  }
+});
+
+test("check-static-analysis installs Go on demand with cache disabled for ubuntu-slim golangci", () => {
+  const staticAnalysisAction = parseWorkflow(
+    readRepo(".github/actions/check-static-analysis/action.yml"),
+  );
+  const setupGoStep = staticAnalysisAction.runs.steps.find((step) =>
+    String(step.uses ?? "").startsWith("actions/setup-go@"),
+  );
+  assert.ok(setupGoStep, "check-static-analysis must include actions/setup-go");
+  assert.equal(
+    setupGoStep.if,
+    `\${{ steps.probe.outputs.needs-go == 'true' }}`,
+  );
+  assert.equal(
+    setupGoStep.with?.["go-version-file"],
+    `\${{ steps.probe.outputs.go-mod-path }}`,
+  );
+  assert.equal(String(setupGoStep.with?.cache), "false");
+});
+
 const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
@@ -170,6 +210,7 @@ const ALLOWED_ACTIONS = {
     String(step.with?.["enable-cache"]) === "false",
   "actions/setup-dotnet": (step) =>
     String(step.with?.cache ?? "false") === "false",
+  "actions/setup-go": (step) => String(step.with?.cache ?? "true") === "false",
 };
 
 function formatActionTag(step) {
@@ -324,7 +365,8 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       { name: "e", uses: "astral-sh/setup-uv@v7", with: {} },
       { name: "f", uses: "actions/cache/save@v5" },
       { name: "g", uses: "actions/github-script@v8" },
-      { parallel: [{ parallel: [{ name: "h", uses: "actions/cache@v5" }] }] },
+      { name: "h", uses: "actions/setup-go@v7", with: {} },
+      { parallel: [{ parallel: [{ name: "i", uses: "actions/cache@v5" }] }] },
     ]),
     [
       "job: a",
@@ -335,6 +377,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "job: f",
       "job: g",
       "job: h",
+      "job: i",
     ],
     "the check would notice an action it doesn't allow",
   );

@@ -1,7 +1,7 @@
 {
   "tools": {
     "knip": {
-      "maxFindings": 96
+      "maxFindings": 15
     }
   }
 }

@@ -55,7 +55,7 @@ export interface GitHubPullsApi {
   }) => Promise<{ readonly data: { readonly number: number } }>;
 }
 
-export type GitHubPaginateFn = (
+type GitHubPaginateFn = (
   endpoint: unknown,
   params: Readonly<Record<string, unknown>>,
 ) => Promise<readonly unknown[]>;

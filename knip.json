@@ -20,6 +20,7 @@
         ".github/actions/report-api-budget/api-budget.cjs",
         ".github/actions/report-failure-issue/report.cjs",
         ".github/actions/report-lane-outcome/report.cjs",
+        ".github/actions/report-outside-line/report.cjs",
         ".github/actions/ruff/target-version.mjs",
         ".github/actions/run-automation-core/commands/{adapters,batch,checks,config,harness-problems,investigation,mutation-exec,mutation-plan,mutation-triage,policy-classifier,pr-diff,pr-pipeline,pr-verdicts,scan-architecture-context,scan-architecture,shared,simplify-code,telemetry-analysis,telemetry,tidy-code,triage,unblock,work-admission,work-simplify}.ts",
         ".github/actions/run-automation-script/dispatch.mjs",

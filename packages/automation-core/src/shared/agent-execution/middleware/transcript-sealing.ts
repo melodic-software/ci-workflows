@@ -105,9 +105,6 @@ export function sealLanePayload(
   });
 }
 
-/** Alias preserving semantic naming for transcript sealing callers. */
-export const sealTranscriptPayload = sealLanePayload;
-
 /** Decrypts a `SealedEnvelope` using the matching X25519 private key. */
 export function unsealLanePayload(
   envelope: SealedEnvelope,

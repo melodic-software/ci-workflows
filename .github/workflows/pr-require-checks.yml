@@ -92,6 +92,7 @@ jobs:
               .lefthook/**
               .node-version
               docs/conventions/ecosystems/**
+              evals/**
               fixtures/composite-action/**
               package*.json
               packages/automation-core/**

@@ -15,10 +15,6 @@ on:
         description: Report what would merge, with read-only tokens.
         type: boolean
         default: true
-      runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       environment:
         description: >-
           Caller-repository environment that holds the App secrets. Restrict its

@@ -268,6 +268,3 @@ export function createExecutionPipeline(defaults?: {
     },
   };
 }
-
-/** Alias preserving `#7` compatibility for `run-automation-core` callers. */
-export const createAgentPipeline = createExecutionPipeline;

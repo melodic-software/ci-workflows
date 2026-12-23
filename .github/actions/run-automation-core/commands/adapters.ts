@@ -8,7 +8,7 @@ import path from "node:path";
 import process from "node:process";
 
 import {
-  createAgentPipeline,
+  createExecutionPipeline,
   createProcessTransport,
   DEFAULT_MAX_TURNS,
   type ExecutionTransport,
@@ -170,7 +170,7 @@ async function handleInvokeAgentAdapter(
     explicitCatalogSha: payload.catalogSha,
     explicitRubricHash: payload.rubricHash,
   });
-  const pipeline = createAgentPipeline({
+  const pipeline = createExecutionPipeline({
     ...(ctx.runProcess !== undefined
       ? { processExecutor: ctx.runProcess }
       : {}),

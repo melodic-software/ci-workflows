@@ -4,7 +4,6 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -15,7 +14,7 @@ const HEAD_SHA = "c".repeat(40);
 const OTHER_SHA = "d".repeat(40);
 
 async function resolveBase(meta, env) {
-  const { resolveTrustedPrBaseSha } = await loadEsm("stage-pr-payloads.mjs");
+  const { resolveTrustedPrBaseSha } = await import("./stage-pr-payloads.mjs");
   const tmpDir = makeTemporaryDirectory("trusted-pr-base-");
   const metaFile = path.join(tmpDir, "pr-meta.json");
   fs.writeFileSync(metaFile, JSON.stringify(meta));
@@ -25,10 +24,6 @@ async function resolveBase(meta, env) {
     HEAD_SHA,
     ...env,
   });
-}
-
-async function loadEsm(relPath) {
-  return await import(pathToFileURL(path.join(__dirname, relPath)).href);
 }
 
 function readWorkflow(name) {
@@ -82,7 +77,7 @@ test("trusted PR base refuses disagreement, a non-default base, a bad SHA, or th
 });
 
 test("trusted PR base needs PR metadata", async () => {
-  const { resolveTrustedPrBaseSha } = await loadEsm("stage-pr-payloads.mjs");
+  const { resolveTrustedPrBaseSha } = await import("./stage-pr-payloads.mjs");
   assert.equal(
     resolveTrustedPrBaseSha({ DEFAULT_BRANCH: "main", HEAD_SHA }),
     "",

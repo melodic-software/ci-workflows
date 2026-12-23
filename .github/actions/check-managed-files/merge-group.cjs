@@ -10,9 +10,7 @@ const {
   pullFiles: listPullFiles,
   writePathList,
 } = require("./pull-files.cjs");
-const verifySyncCommits = require("./sync-commits.cjs");
-
-const { dependabotMode } = verifySyncCommits;
+const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
 const QUEUE_REF =
   /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-([0-9]+)-[0-9a-f]{40}$/u;

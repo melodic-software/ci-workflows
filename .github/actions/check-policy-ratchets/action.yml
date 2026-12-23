@@ -30,8 +30,9 @@ inputs:
       `bidiUnicode` always blocks while structural ratchets fail closed on new or
       regressed violations versus `base-ref`. `auto` applies the mode that
       `automation.json` sets at `base-ref` (`checks.runChecks.policyRatchetsMode`,
-      else `checks.ratchets.mode`), also to the shipped-defaults floor; the
-      head's mode can only add blocking findings.
+      else `checks.ratchets.mode`, else the shared default in the engine's
+      `policy.json`), also to the shipped-defaults floor; the head's mode can
+      only add blocking findings. Any other value fails.
     required: false
     default: auto
   base-ref:

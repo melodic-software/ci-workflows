@@ -18,6 +18,7 @@ import {
   type PolicyDocumentInput,
   planSignedRevert,
   resolveRedMainRecoveryConfig,
+  resolveSemanticClassifierConfig,
   scoreMergeRisk,
   shouldRunSemanticClassifier,
 } from "#automation-core";
@@ -195,9 +196,7 @@ function handleEvaluateSemanticClassifier(
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
-  const stageCfg =
-    config.stages["merge-risk"]?.semanticClassifier ??
-    config.execution.stages["merge-risk"]?.semanticClassifier;
+  const stageCfg = resolveSemanticClassifierConfig(config);
   const mode = resolveClassifierMode(payload.mode ?? stageCfg?.mode);
   const rawOutput = loadOptionalClassifierOutput(payload);
   const headSha = String(payload.headSha ?? "").trim();
@@ -242,9 +241,7 @@ function handlePlanSemanticClassifier(
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
-  const scCfg =
-    config.stages["merge-risk"]?.semanticClassifier ??
-    config.execution.stages["merge-risk"]?.semanticClassifier;
+  const scCfg = resolveSemanticClassifierConfig(config);
   const files = Array.isArray(payload.files)
     ? (payload.files as Parameters<typeof scoreMergeRisk>[0]["files"])
     : [];
