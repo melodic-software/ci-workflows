@@ -720,7 +720,9 @@ function publishStagedFiles(files, overrides = {}) {
   const summaryFile = path.join(outputDir, "summary.md");
   try {
     for (const [name, content] of Object.entries(files)) {
-      fs.writeFileSync(path.join(dir, name), content);
+      const file = path.join(dir, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, content);
     }
     execFileSync("git", ["add", "-A"], { cwd: dir });
     const run = spawnSync(process.execPath, [actionPath("run.mjs")], {
@@ -785,10 +787,23 @@ for (const { name, planted, location, rule } of [
       new RegExp(`^rejected-reason=.*${location}: .*${rule}`, "mu"),
     );
     assert.match(outputs, /placeholder.*Not a fix: /u);
+    assert.equal(outputs.split("Not a fix: ").length, 2);
     assert.ok(!everythingPrinted.includes(planted));
     assert.equal(pendingChanges, "");
   });
 }
+
+test("a token under tests/fixtures/ is rejected", () => {
+  const { outputs, everythingPrinted } = publishStagedFiles({
+    "tests/fixtures/config.txt": `value=${plantedToken}\n`,
+  });
+  assert.match(outputs, /^pushed=false$/mu);
+  assert.match(
+    outputs,
+    /^rejected-reason=.*tests\/fixtures\/config\.txt:1: .*GitHub PAT/mu,
+  );
+  assert.ok(!everythingPrinted.includes(plantedToken));
+});
 
 test("many findings are shortened without losing the fix", () => {
   const { outputs } = publishStagedFiles(
@@ -877,6 +892,7 @@ test("a clean patch is rejected when the scanner or its rules are missing", () =
     );
     assert.match(outputs, /^pushed=false$/mu);
     assert.match(outputs, reason);
+    assert.match(outputs, /Not a fix: /u);
     assert.equal(pendingChanges, "");
   }
 });
