@@ -8,7 +8,8 @@ source "$action_directory/../gate-helpers.sh"
 
 APPROVAL_PHRASE=/owner-approve
 OWNER_PATHS_FILE="${OWNER_PATHS_FILE:-$action_directory/owner-paths.json}"
-rerun='re-run this job. If it fails again, report the error'
+
+reading=""
 
 stop() {
   echo "::error::check-owner-approval: $(escape_annotation "$1"), so this check cannot tell whether the change waits for the owner. Fix: $(escape_annotation "$2"). Not a fix: removing this check."
@@ -16,12 +17,17 @@ stop() {
 }
 
 scratch="$(mktemp -d)"
-trap 'declare -F gh_api_calls_report >/dev/null && gh_api_calls_report; rm -rf -- "$scratch"' EXIT
-gh_stdout="$scratch/gh-stdout"
-# shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
-gh_stderr="$scratch/gh-stderr"
-# shellcheck disable=SC2034 # Read by sourced ../gh-api.sh.
-gh_headers="$scratch/gh-headers"
+finish() {
+  if declare -F gh_api_calls_report >/dev/null; then
+    gh_api_calls_report
+  fi
+  rm -rf -- "$scratch"
+  if [[ -n "$reading" ]]; then
+    stop "${reading} could not be read" 're-run this job. If it fails again, report the error'
+  fi
+}
+trap finish EXIT
+export gh_stdout="$scratch/gh-stdout" gh_stderr="$scratch/gh-stderr" gh_headers="$scratch/gh-headers"
 # shellcheck source=../gh-api.sh
 source "$action_directory/../gh-api.sh"
 
@@ -51,21 +57,18 @@ fi
 
 repository_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}")
 if [[ "$queued" == true ]]; then
-  # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  query='query($owner: String!, $name: String!, $branch: String!) { repository(owner: $owner, name: $name) { mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number headRefOid changedFiles files(first: 100) { nodes { path changeType } } reviews(last: 100) { nodes { state body lastEditedAt author { __typename login } commit { oid } } } } } } } } }'
+  query="query(\$owner: String!, \$name: String!, \$branch: String!) { repository(owner: \$owner, name: \$name) { mergeQueue(branch: \$branch) { entries(first: 100) { totalCount nodes { position pullRequest { number headRefOid changedFiles files(first: 100) { nodes { path changeType } } reviews(last: 100) { nodes { state body lastEditedAt author { __typename login } commit { oid } } } } } } } } }"
   pull_variables=(-f branch="$base_branch")
 else
-  # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { number headRefOid changedFiles files(first: 100) { nodes { path changeType } } reviews(last: 100) { nodes { state body lastEditedAt author { __typename login } commit { oid } } } } } }'
+  query="query(\$owner: String!, \$name: String!, \$number: Int!) { repository(owner: \$owner, name: \$name) { pullRequest(number: \$number) { number headRefOid changedFiles files(first: 100) { nodes { path changeType } } reviews(last: 100) { nodes { state body lastEditedAt author { __typename login } commit { oid } } } } } }"
   pull_variables=(-F number="$PR_NUMBER")
 fi
 pulls="$scratch/pulls.jsonl"
-# shellcheck disable=SC2310 # gh_api handles its own errexit; the caller stops on its status.
-if ! gh_api POST graphql -f query="$query" "${repository_variables[@]}" "${pull_variables[@]}" ||
-  ! jq -L "$action_directory" -ce --argjson number "$PR_NUMBER" --argjson queued "$queued" \
-    'include "owner-approval"; listed_pulls($number; $queued)[]' <"$gh_stdout" >"$pulls"; then
-  stop "pull request #${PR_NUMBER} or the merge queue could not be read" "$rerun"
-fi
+reading="pull request #${PR_NUMBER} or the merge queue"
+gh_api POST graphql -f query="$query" "${repository_variables[@]}" "${pull_variables[@]}"
+jq -L "$action_directory" -ce --argjson number "$PR_NUMBER" --argjson queued "$queued" \
+  'include "owner-approval"; listed_pulls($number; $queued)[]' <"$gh_stdout" >"$pulls"
+reading=""
 
 changed_paths() {
   local pull="$1" number listed="$scratch/listed.json"
@@ -74,10 +77,10 @@ changed_paths() {
     return
   fi
   number="$(jq -r .number <<<"$pull")"
-  # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller stops on its status.
-  if ! gh_api GET "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" --paginate --slurp || ! jq -ce add <"$gh_stdout" >"$listed"; then
-    stop "the files of #${number} could not be read" "$rerun"
-  fi
+  reading="the file list of #${number}"
+  gh_api GET "repos/${REPOSITORY}/pulls/${number}/files?per_page=100" --paginate --slurp
+  jq -ce add <"$gh_stdout" >"$listed"
+  reading=""
   jq -c '[.[] | .filename, .previous_filename // empty]' <"$listed" >"$paths"
   if [[ "$(jq length <"$listed")" != "$(jq .changedFiles <<<"$pull")" ]]; then
     jq -nc '[{capability: "unlisted files", what: "more files than GitHub lists"}]' >>"$held"
@@ -88,18 +91,14 @@ changed_settings() {
   local pull="$1" file head merge_base
   head="$(jq -r .headRefOid <<<"$pull")"
   while IFS= read -r file; do
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller stops on its status.
-    if ! gh_api GET "repos/${REPOSITORY}/compare/$(jq -rn --arg branch "$base_branch" '$branch | @uri')...${head}?per_page=1" ||
-      ! merge_base="$(jq -re .merge_base_commit.sha <"$gh_stdout")"; then
-      stop "the commit that this change starts from could not be read" "$rerun"
-    fi
-    # shellcheck disable=SC2016 # `$owner`, `$name`, `$before` and `$after` are GraphQL variables.
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller stops on its status.
-    gh_api POST graphql -f query='query($owner: String!, $name: String!, $before: String!, $after: String!) { repository(owner: $owner, name: $name) { before: object(expression: $before) { ... on Blob { text isTruncated } } after: object(expression: $after) { ... on Blob { text isTruncated } } } }' \
-      "${repository_variables[@]}" -f before="${merge_base}:${file}" -f after="${head}:${file}" ||
-      stop "${file} could not be read" "$rerun"
+    reading="$file"
+    gh_api GET "repos/${REPOSITORY}/compare/$(jq -rn --arg branch "$base_branch" '$branch | @uri')...${head}?per_page=1"
+    merge_base="$(jq -re .merge_base_commit.sha <"$gh_stdout")"
+    gh_api POST graphql -f query="query(\$owner: String!, \$name: String!, \$before: String!, \$after: String!) { repository(owner: \$owner, name: \$name) { before: object(expression: \$before) { ... on Blob { text isTruncated } } after: object(expression: \$after) { ... on Blob { text isTruncated } } } }" \
+      "${repository_variables[@]}" -f before="${merge_base}:${file}" -f after="${head}:${file}"
     jq -L "$action_directory" -c --slurpfile read "$gh_stdout" --arg path "$file" \
       'include "owner-approval"; $read[0].data.repository as $files | held_settings($files.before; $files.after; $path)' <"$OWNER_PATHS_FILE" >>"$held"
+    reading=""
   done < <(jq -r '.[] | select(. == "automation.json" or . == ".github/automation.json")' <"$paths")
 }
 
@@ -107,8 +106,9 @@ find_approver() {
   local pull="$1" login
   approver=""
   while IFS= read -r login; do
-    # shellcheck disable=SC2310 # gh_api handles its own errexit; the caller stops on its status.
-    gh_api GET "repos/${REPOSITORY}/collaborators/${login}/permission" || stop "the permission of ${login} could not be read" "$rerun"
+    reading="the permission of ${login}"
+    gh_api GET "repos/${REPOSITORY}/collaborators/${login}/permission"
+    reading=""
     if jq -e '.permission == "admin"' <"$gh_stdout" >/dev/null; then
       approver="$login"
       return

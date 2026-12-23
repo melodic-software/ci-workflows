@@ -103,10 +103,8 @@ else
         end
       else null end;
     def str_array($k):
-      if ($c | has($k)) then
-        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then $c[$k]
-        else error("checks.prContract." + $k + " must be an array of non-empty strings")
-        end
+      if ($c[$k] | type == "array" and all(.[]; type == "string" and length > 0)) then $c[$k]
+      elif ($c | has($k)) then error("checks.prContract." + $k + " must be an array of non-empty strings")
       else null end;
     def str_array_csv($k): str_array($k) | if . == null then null else join(",") end;
     def enum_val($k; $allowed):

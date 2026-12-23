@@ -132,7 +132,7 @@ expect 'a path that a rename removes waits' 1 'changes docs/review/policy.md (re
 printf '[[],[]]' >"$fixtures/files.json"
 expect 'a file list that GitHub cuts off waits' 1 'more files than GitHub lists'
 rm "$fixtures/files.json"
-expect 'an unreadable file list stops the check' 1 'the files of #7 could not be read'
+expect 'an unreadable file list stops the check' 1 'the file list of #7 could not be read'
 
 change automation.json
 settings '{"checks":{"languages":["go"],"prContract":{"draft":"allow"}}}' '{"checks":{"languages":["shell"],"prContract":{"draft":"allow"}}}'
