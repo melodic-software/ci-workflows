@@ -12,6 +12,7 @@ const root = path.join(__dirname, "..", "..");
 const read = (relativePath) =>
   fs.readFileSync(path.join(root, relativePath), "utf8");
 const workflow = read(".github/workflows/pr-run-checks-go.yml");
+const parsedWorkflow = parseWorkflow(workflow);
 const ciWorkflow = read(".github/workflows/pr-require-checks.yml");
 const windowsFixtureTest = read(
   "fixtures/go/windows-race/windows_race_test.go",
@@ -32,6 +33,7 @@ const windowsRaceScript = read(
   ".github/actions/run-go-checks/verify-windows-race.ps1",
 );
 const govulnAction = read(".github/actions/run-govulncheck/action.yml");
+const parsedGovulnAction = parseWorkflow(govulnAction);
 const golangciAction = parseWorkflow(
   read(".github/actions/install-golangci-lint/action.yml"),
 );
@@ -76,7 +78,7 @@ test("Go quality exposes only the consumer-owned path contract", () => {
   assert.match(workflow, /^ {6}working-directory:[\s\S]*?default: '\.'/mu);
   assert.match(workflow, /^ {6}go-version-file:[\s\S]*?default: go\.mod/mu);
   assert.deepEqual(
-    Object.keys(parseWorkflow(workflow).on.workflow_call.inputs),
+    Object.keys(parsedWorkflow.on.workflow_call.inputs),
     ["config", "working-directory", "go-version-file"],
     "pr-run-checks-go.yml: on.workflow_call.inputs changed. Fix: restore the inputs, or make the change in the order that `Contract revision lockstep` in standards components/runner-policy/README.md gives, then update this list. Updating only this list is not a fix.",
   );
@@ -165,7 +167,7 @@ test("this exact workflow head is behaviorally dogfooded on native Windows", () 
 test("govulncheck is authenticated, bounded, structured, and separate", () => {
   assert.match(workflow, /^ {2}govulncheck:/mu);
   assert.match(
-    parseWorkflow(govulnAction).inputs["module-sum"].default,
+    parsedGovulnAction.inputs["module-sum"].default,
     /^h1:[A-Za-z0-9+/]{43}=$/u,
   );
   assert.match(govulnAction, /GOPROXY: https:\/\/proxy\.golang\.org/u);
@@ -184,7 +186,7 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
 });
 
 test("golangci-lint checks the Linux and the Windows files in the Linux job", () => {
-  const { jobs } = parseWorkflow(workflow);
+  const { jobs } = parsedWorkflow;
   const lintSteps = (job) =>
     jobs[job].steps.filter((step) => step.with?.mode === "golangci-lint");
   const [native, windows] = lintSteps("check-linux");
@@ -246,12 +248,13 @@ const secondGoPinsIn = (file, source) =>
 test("the Go convention names the versions that the install actions pin", () => {
   const pins = {
     "golangci-lint": golangciAction.inputs.version.default,
-    govulncheck: parseWorkflow(govulnAction).inputs.version.default,
+    govulncheck: parsedGovulnAction.inputs.version.default,
   };
   const conventionText = read(goConvention);
+  const toolPins = parseWorkflow(conventionText)["tool-pin"];
   for (const [tool, version] of Object.entries(pins)) {
     assert.equal(
-      parseWorkflow(conventionText)["tool-pin"][tool],
+      toolPins[tool],
       version,
       `${goConvention}: tool-pin.${tool} differs from the install action's version default, ${version}. Fix: write ${version} here and in install-hint. Changing the action to match is not a fix.`,
     );
@@ -322,18 +325,17 @@ for (const [file, added, expected] of [
 }
 
 test("Windows validation, golangci-lint install, and govulncheck guard delegate to composite actions", () => {
-  const parsed = parseWorkflow(workflow);
-  const windowsSteps = parsed.jobs["check-windows"].steps;
+  const windowsSteps = parsedWorkflow.jobs["check-windows"].steps;
   const validateStep = windowsSteps.find(
     (step) => step.name === "Validate caller paths",
   );
   assert.equal(validateStep?.uses, "$/.github/actions/validate-go-paths");
-  const installStep = parsed.jobs["check-linux"].steps.find(
+  const installStep = parsedWorkflow.jobs["check-linux"].steps.find(
     (step) => step.id === "install-golangci",
   );
   assert.equal(installStep?.uses, "$/.github/actions/install-golangci-lint");
 
-  const govulnSteps = parsed.jobs.govulncheck.steps;
+  const govulnSteps = parsedWorkflow.jobs.govulncheck.steps;
   const classifyStep = govulnSteps.find(
     (step) => step.name === "Classify govulncheck result",
   );

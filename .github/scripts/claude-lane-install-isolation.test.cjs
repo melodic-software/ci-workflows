@@ -97,7 +97,12 @@ fi
 for tool in bwrap socat; do printf '#!/bin/bash\\n' >"$FAKE_BIN/$tool"; chmod +x "$FAKE_BIN/$tool"; done
 `);
 
-const TOOLS = ["bash", "timeout", "touch", "chmod", "date"];
+const TOOL_PATHS = ["bash", "timeout", "touch", "chmod", "date"].map((tool) => [
+  tool,
+  execFileSync("bash", ["-c", `command -v ${tool}`], {
+    encoding: "utf8",
+  }).trim(),
+]);
 
 function run({ apt, preinstalled = [], budget = "540" }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-isolation-"));
@@ -106,10 +111,7 @@ function run({ apt, preinstalled = [], budget = "540" }) {
     const state = path.join(root, "state");
     fs.mkdirSync(bin);
     fs.mkdirSync(state);
-    for (const tool of TOOLS) {
-      const real = execFileSync("bash", ["-c", `command -v ${tool}`], {
-        encoding: "utf8",
-      }).trim();
+    for (const [tool, real] of TOOL_PATHS) {
       fs.symlinkSync(real, path.join(bin, tool));
     }
     const stubs = {

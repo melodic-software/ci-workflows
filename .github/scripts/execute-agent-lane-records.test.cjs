@@ -9,12 +9,13 @@ const { test } = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const steps = parseWorkflow(
+const agentJob = parseWorkflow(
   fs.readFileSync(
     path.join(__dirname, "..", "workflows", "_execute-agent.yml"),
     "utf8",
   ),
-).jobs["run-agent"].steps;
+).jobs["run-agent"];
+const { steps } = agentJob;
 const stepNamed = (name) => steps.find((s) => s.name === name);
 const expr = (text) => `\${{ ${text} }}`;
 
@@ -167,23 +168,17 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
 });
 
 test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true, and exits 1 with ::error:: otherwise", () => {
-  const workflow = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "..", "workflows", "_execute-agent.yml"),
-      "utf8",
-    ),
-  );
   const optsStep = steps.find((s) => s.id === "opts");
   assert.ok(optsStep, "opts step exists");
   const defaults = JSON.parse(optsStep.with["defaults-json"]);
   assert.equal(defaults["soft-fail"], "false");
 
   assert.equal(
-    workflow.jobs["run-agent"].outputs.outcome,
+    agentJob.outputs.outcome,
     expr("steps.normalize.outputs.outcome"),
   );
   assert.equal(
-    workflow.jobs["run-agent"].outputs["failure-class"],
+    agentJob.outputs["failure-class"],
     expr(
       "steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class",
     ),
