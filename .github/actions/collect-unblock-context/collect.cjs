@@ -35,7 +35,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
         pageInfo { hasNextPage }
         nodes {
           id isResolved path line
-          comments(first: 1) { nodes { author { __typename login } authorAssociation body } }
+          comments(first: 1) { nodes { author { __typename login } authorAssociation body pullRequestReview { submittedAt } } }
         }
       }
     }
@@ -493,6 +493,52 @@ function isBreakGlassPullRequest({ labels, headRef }) {
   );
 }
 
+/**
+ * Leaves out Codex threads and reviews that somebody outside may have asked for.
+ * A Dependabot pull request keeps them, because an open thread keeps the lane off it.
+ */
+async function keepRequestedCodexReviews({
+  threads,
+  reviews,
+  authorLogin,
+  ...source
+}) {
+  if (authorLogin === "dependabot[bot]") return { threads, reviews };
+  const { createCodexRequestCheck, isCodex } = await import(
+    "./codex-request.mjs"
+  );
+  const refusalOf = createCodexRequestCheck(source);
+  const keep = async (items, read) => {
+    const kept = [];
+    for (const item of items) {
+      const { name, login, isBot, submittedAt } = read(item);
+      const refusal = isCodex({ login: baseBotLogin(login), isBot })
+        ? await refusalOf(submittedAt)
+        : "";
+      if (refusal) source.core.info(`Left out Codex ${name}: ${refusal}`);
+      else kept.push(item);
+    }
+    return kept;
+  };
+  return {
+    threads: await keep(threads, (thread) => {
+      const first = thread?.comments?.nodes?.[0];
+      return {
+        name: `thread ${thread?.id}`,
+        login: thread?.isResolved ? "" : first?.author?.login,
+        isBot: first?.author?.__typename === "Bot",
+        submittedAt: first?.pullRequestReview?.submittedAt,
+      };
+    }),
+    reviews: await keep(reviews, (review) => ({
+      name: `review ${review.id}`,
+      login: review.state === "CHANGES_REQUESTED" ? review.user?.login : "",
+      isBot: review.user?.type === "Bot",
+      submittedAt: review.submitted_at,
+    })),
+  };
+}
+
 async function collectUnblockContext({ github, context, core, env }) {
   const effectiveEnv = resolveCollectEnv(env);
   const prNumber = Number.parseInt(effectiveEnv.PR_NUMBER || "", 10);
@@ -561,7 +607,25 @@ async function collectUnblockContext({ github, context, core, env }) {
     authorLogin: comment.user.login,
   }));
 
-  const unresolvedThreads = filterUnresolvedThreads(pr?.reviewThreads?.nodes, {
+  const allReviews = headSha
+    ? await github.paginate(github.rest.pulls.listReviews, {
+        ...context.repo,
+        pull_number: prNumber,
+        per_page: 100,
+      })
+    : [];
+  const requested = await keepRequestedCodexReviews({
+    threads: pr?.reviewThreads?.nodes || [],
+    reviews: allReviews,
+    authorLogin,
+    github,
+    repo: context.repo,
+    core,
+    prNumber,
+    comments: allComments,
+    env: effectiveEnv,
+  });
+  const unresolvedThreads = filterUnresolvedThreads(requested.threads, {
     configuredBots,
     feedbackBots,
   });
@@ -575,7 +639,10 @@ async function collectUnblockContext({ github, context, core, env }) {
   const conflictAction = String(effectiveEnv.CONFLICT_ACTION || "").trim();
 
   let failingChecks = [];
-  let reviewFindings = [];
+  const reviewFindings = selectLatestChangesRequestedReviews(
+    requested.reviews,
+    feedbackBots,
+  );
   if (headSha) {
     failingChecks = await collectFailingChecks({
       github,
@@ -593,15 +660,6 @@ async function collectUnblockContext({ github, context, core, env }) {
         failedRunId,
       });
     }
-    const allReviews = await github.paginate(github.rest.pulls.listReviews, {
-      ...context.repo,
-      pull_number: prNumber,
-      per_page: 100,
-    });
-    reviewFindings = selectLatestChangesRequestedReviews(
-      allReviews,
-      feedbackBots,
-    );
   }
 
   const pipelineOutcome = inferPipelineOutcome({
