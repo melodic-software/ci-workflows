@@ -2,10 +2,6 @@
   "$schema": "https://raw.githubusercontent.com/melodic-software/standards/main/components/max-file-lines/repository-config.schema.json",
   "schemaVersion": 1,
   "ratchets": {
-    ".github/actions/pr-require-checks/check-contract/run.test.sh": {
-      "maxLines": 1274,
-      "reason": "Legacy check-contract test suite pending split"
-    },
     ".github/actions/report-lane-outcome/classify.test.cjs": {
       "maxLines": 1457,
       "reason": "Legacy classify test suite pending split"
