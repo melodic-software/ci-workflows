@@ -1,0 +1,804 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, test } from "node:test";
+
+import {
+  aggregatePrivateActionsBilling,
+  buildSimulatedBillingSummary,
+  computeElapsedDaysInMonth,
+  extrapolateMonthlySpend,
+} from "./billing.ts";
+import { main, parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
+import {
+  createGitHubBudgetClient,
+  type GitHubBudgetClient,
+} from "./github-client.ts";
+import {
+  assertSpilloverOnlyPatches,
+  defaultPolicyPath,
+  findTierById,
+  getPrimaryTier,
+  isProtectedHostedRoleVariable,
+  isSpilloverRoleVariable,
+  loadFailoverPolicy,
+  PolicyValidationError,
+  ProtectedRoleViolationError,
+  validateFailoverPolicy,
+} from "./policy.ts";
+import {
+  buildRequeueKey,
+  findSpendingLimitAnnotation,
+  planFreshEventRequeues,
+} from "./requeue.ts";
+import { evaluateFailoverTransition } from "./state-machine.ts";
+import {
+  renderFailoverStepSummary,
+  serializeGitHubOutputs,
+} from "./summary.ts";
+import {
+  ALERT_CODES,
+  ALERT_SEVERITIES,
+  type BillingSnapshot,
+  type CasualtyRunCandidate,
+  type FailoverPolicy,
+  PROTECTED_HOSTED_ROLE_VARIABLES,
+  REQUEUE_METHOD,
+  REQUEUE_SKIP_REASONS,
+  SPILLOVER_ROLE_VARIABLES,
+  type SpilloverRoleVariable,
+  TRANSITION_REASONS,
+} from "./types.ts";
+
+const DEFAULT_POLICY: FailoverPolicy = loadFailoverPolicy();
+const MID_MONTH_UTC = new Date("2026-06-15T12:00:00Z");
+const MONTH_START_UTC = new Date("2026-07-01T00:05:00Z");
+
+const TIER_0_ID = "tier-0-ghec";
+const TIER_1_ID = "tier-1-blacksmith";
+const TIER_2_ID = "tier-2-aca-jobs";
+const TIER_3_ID = "tier-3-ubicloud";
+const PAUSE_ID = "pause";
+
+function tierRoleValues(tierId: string): Record<SpilloverRoleVariable, string> {
+  const tier = findTierById(DEFAULT_POLICY, tierId);
+  assert.ok(tier, `expected tier ${tierId}`);
+  return { ...tier.roleTargets };
+}
+
+function simulatedSnapshot(
+  spendUsd: number,
+  utcNow = MID_MONTH_UTC,
+): BillingSnapshot {
+  return {
+    ok: true,
+    summary: buildSimulatedBillingSummary(spendUsd, DEFAULT_POLICY, utcNow),
+  };
+}
+
+describe("policy loading and HOSTED_* immutability validation", () => {
+  test("loads default runner-tiers.json and matches expected 5-tier ladder", () => {
+    assert.equal(fs.existsSync(defaultPolicyPath()), true);
+    const primary = getPrimaryTier(DEFAULT_POLICY);
+    assert.equal(primary.id, TIER_0_ID);
+    assert.equal(primary.monthlyBudgetUsd, 300);
+    assert.equal(primary.tripPercent, 85);
+    assert.equal(primary.hardAlertPercent, 92);
+    assert.equal(primary.protectedReservePercent, 15);
+    assert.deepEqual(
+      DEFAULT_POLICY.tiers.map((tier) => tier.id),
+      [TIER_0_ID, TIER_1_ID, TIER_2_ID, TIER_3_ID, PAUSE_ID],
+    );
+  });
+
+  test("rejects any policy attempting to target RUNNER_ROLE_HOSTED_* variables", () => {
+    const raw = JSON.parse(fs.readFileSync(defaultPolicyPath(), "utf8")) as {
+      tiers: Array<{ roleTargets: Record<string, string> }>;
+    };
+    const mutated = structuredClone(raw);
+    const firstTier = mutated.tiers[0];
+    assert.ok(firstTier);
+    firstTier.roleTargets.RUNNER_ROLE_HOSTED_LIGHT = "external-runner";
+
+    assert.throws(
+      () => validateFailoverPolicy(mutated),
+      ProtectedRoleViolationError,
+    );
+  });
+
+  test("assertSpilloverOnlyPatches rejects RUNNER_ROLE_HOSTED_LIGHT and RUNNER_ROLE_HOSTED_BUILD", () => {
+    for (const hostedRole of PROTECTED_HOSTED_ROLE_VARIABLES) {
+      assert.equal(isProtectedHostedRoleVariable(hostedRole), true);
+      assert.equal(isSpilloverRoleVariable(hostedRole), false);
+      assert.throws(
+        () =>
+          assertSpilloverOnlyPatches([
+            {
+              variable: hostedRole,
+              previousValue: "ubuntu-slim",
+              nextValue: "other",
+            },
+          ]),
+        ProtectedRoleViolationError,
+      );
+    }
+    assert.throws(
+      () =>
+        assertSpilloverOnlyPatches([
+          {
+            variable: "RUNNER_ROLE_HOSTED_CUSTOM",
+            previousValue: "",
+            nextValue: "x",
+          },
+        ]),
+      ProtectedRoleViolationError,
+    );
+  });
+
+  test("rejects malformed policies with PolicyValidationError", () => {
+    assert.throws(() => validateFailoverPolicy(null), PolicyValidationError);
+    assert.throws(
+      () => validateFailoverPolicy({ schemaVersion: 99 }),
+      PolicyValidationError,
+    );
+  });
+});
+
+describe("itemized enterprise billing aggregator", () => {
+  test("filters strictly to private Actions rows and computes 30-day extrapolation", () => {
+    const payload = {
+      usageItems: [
+        {
+          product: "Actions",
+          quantity: 1000,
+          unitType: "Minutes",
+          netAmount: 120.5,
+          repositoryName: "private-core",
+          repositoryVisibility: "private",
+        },
+        {
+          product: "Actions",
+          quantity: 500,
+          unitType: "Minutes",
+          grossAmount: 60,
+          discountAmount: 10,
+          repositoryName: "private-api",
+        },
+        {
+          product: "Actions",
+          quantity: 4000,
+          unitType: "Minutes",
+          netAmount: 0,
+          repositoryName: "public-oss",
+          repositoryVisibility: "public",
+        },
+        {
+          product: "Packages",
+          quantity: 50,
+          unitType: "GB",
+          netAmount: 25,
+          repositoryName: "private-core",
+          repositoryVisibility: "private",
+        },
+      ],
+    };
+
+    const summary = aggregatePrivateActionsBilling(payload, {
+      policy: DEFAULT_POLICY,
+      utcNow: MID_MONTH_UTC,
+      repositoryVisibilityByName: { "private-api": "private" },
+    });
+
+    assert.equal(summary.privateSpendUsd, 170.5);
+    assert.equal(summary.privateMinutes, 1500);
+    assert.equal(summary.privateRowCount, 2);
+    assert.equal(summary.publicExcludedRowCount, 1);
+    assert.equal(summary.nonActionsExcludedRowCount, 1);
+    assert.equal(summary.utilizationPercent, 56.8333);
+    assert.equal(summary.remainingBudgetUsd, 129.5);
+    assert.equal(summary.elapsedDaysInMonth, 15);
+    assert.equal(summary.projected30DaySpendUsd, 341);
+    assert.deepEqual(summary.spendByRepository, {
+      "private-core": 120.5,
+      "private-api": 50,
+    });
+  });
+
+  test("computeElapsedDaysInMonth and extrapolateMonthlySpend clamp day 1 safely", () => {
+    assert.equal(computeElapsedDaysInMonth(MONTH_START_UTC), 1);
+    assert.equal(extrapolateMonthlySpend(10, 1, 30), 300);
+  });
+});
+
+describe("deterministic failover state machine", () => {
+  test("stays steady on Tier 0 at 84% spend ($252 / $300)", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_0_ID,
+      currentRoleValues: tierRoleValues(TIER_0_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(252),
+      tierUsage: {},
+    });
+
+    assert.equal(decision.nextTierId, TIER_0_ID);
+    assert.equal(decision.changed, false);
+    assert.equal(decision.reason, TRANSITION_REASONS.STEADY);
+    assert.deepEqual(decision.patches, []);
+    assert.deepEqual(decision.alerts, []);
+    assert.equal(decision.hostedRolesUntouched, true);
+  });
+
+  test("trips to Tier 1 Blacksmith at 85% spend ($255 / $300) and patches only spillover roles", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_0_ID,
+      currentRoleValues: tierRoleValues(TIER_0_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(255),
+      tierUsage: {},
+    });
+
+    assert.equal(decision.nextTierId, TIER_1_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.BUDGET_THRESHOLD_TRIPPED);
+    assert.deepEqual(
+      decision.patches.map((patch) => patch.variable),
+      [...SPILLOVER_ROLE_VARIABLES],
+    );
+    assert.equal(
+      decision.alerts.some(
+        (a) => a.code === ALERT_CODES.PRIMARY_BUDGET_TRIPPED,
+      ),
+      true,
+    );
+    assert.equal(decision.hostedRolesUntouched, true);
+  });
+
+  test("emits critical lag-aware hard alert at >= 92% primary spend ($276 / $300)", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_0_ID,
+      currentRoleValues: tierRoleValues(TIER_0_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(276),
+      tierUsage: {},
+    });
+
+    assert.equal(decision.nextTierId, TIER_1_ID);
+    const hardAlert = decision.alerts.find(
+      (alert) => alert.code === ALERT_CODES.PRIMARY_BUDGET_HARD_ALERT,
+    );
+    assert.ok(hardAlert);
+    assert.equal(hardAlert.severity, ALERT_SEVERITIES.CRITICAL);
+  });
+
+  test("trips from Tier 1 Blacksmith to Tier 2 ACA Jobs at 2,700m free usage", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_1_ID,
+      currentRoleValues: tierRoleValues(TIER_1_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(260),
+      tierUsage: {
+        [TIER_1_ID]: { minutesUsed: 2700 },
+      },
+    });
+
+    assert.equal(decision.nextTierId, TIER_2_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.FREE_QUOTA_TRIPPED);
+    assert.equal(
+      decision.patches.find((p) => p.variable === "RUNNER_ROLE_LIGHT")
+        ?.nextValue,
+      "aca-ubuntu-24.04-light",
+    );
+  });
+
+  test("trips from Tier 2 ACA Jobs to Tier 3 Ubicloud at 1,350m free usage", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_2_ID,
+      currentRoleValues: tierRoleValues(TIER_2_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(260),
+      tierUsage: {
+        [TIER_1_ID]: { minutesUsed: 2700 },
+        [TIER_2_ID]: { minutesUsed: 1350 },
+      },
+    });
+
+    assert.equal(decision.nextTierId, TIER_3_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.FREE_QUOTA_TRIPPED);
+    assert.equal(
+      decision.patches.find((p) => p.variable === "RUNNER_ROLE_LIGHT")
+        ?.nextValue,
+      "ubicloud-standard-2",
+    );
+  });
+
+  test("emits soft alert at $25 Ubicloud spend while staying on Tier 3", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_3_ID,
+      currentRoleValues: tierRoleValues(TIER_3_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(260),
+      tierUsage: {
+        [TIER_1_ID]: { minutesUsed: 2700 },
+        [TIER_2_ID]: { minutesUsed: 1350 },
+        [TIER_3_ID]: { minutesUsed: 20_000 },
+      },
+    });
+
+    assert.equal(decision.nextTierId, TIER_3_ID);
+    assert.equal(decision.changed, false);
+    assert.equal(
+      decision.alerts.some((a) => a.code === ALERT_CODES.PAID_TIER_SOFT_ALERT),
+      true,
+    );
+  });
+
+  test("trips from Tier 3 Ubicloud to PAUSE at $45 hard stop while protecting HOSTED_* roles", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_3_ID,
+      currentRoleValues: tierRoleValues(TIER_3_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(260),
+      tierUsage: {
+        [TIER_1_ID]: { minutesUsed: 2700 },
+        [TIER_2_ID]: { minutesUsed: 1350 },
+        [TIER_3_ID]: { spendUsd: 45 },
+      },
+    });
+
+    assert.equal(decision.nextTierId, PAUSE_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.PAID_HARD_STOP_TRIPPED);
+    assert.equal(
+      decision.alerts.some((a) => a.code === ALERT_CODES.PAID_TIER_HARD_STOP),
+      true,
+    );
+    assert.equal(
+      decision.alerts.some(
+        (a) => a.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED,
+      ),
+      true,
+    );
+    assert.equal(
+      decision.patches.every(
+        (patch) =>
+          isSpilloverRoleVariable(patch.variable) &&
+          !isProtectedHostedRoleVariable(patch.variable),
+      ),
+      true,
+    );
+  });
+
+  test("auto-resets to Tier 0 on UTC day 1 when spend is below trip threshold", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: PAUSE_ID,
+      currentRoleValues: tierRoleValues(PAUSE_ID),
+      utcNow: MONTH_START_UTC,
+      billing: simulatedSnapshot(4.5, MONTH_START_UTC),
+      tierUsage: {},
+    });
+
+    assert.equal(decision.nextTierId, TIER_0_ID);
+    assert.equal(decision.changed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.MONTHLY_UTC_RESET);
+    assert.equal(
+      decision.alerts.some(
+        (a) => a.code === ALERT_CODES.MONTHLY_UTC_RESET_APPLIED,
+      ),
+      true,
+    );
+  });
+
+  test("fails closed on billing API error, holding current tier with zero patches", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_1_ID,
+      currentRoleValues: tierRoleValues(TIER_1_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: {
+        ok: false,
+        errorCode: "http-503",
+        errorMessage: "Service Unavailable",
+      },
+      tierUsage: {
+        [TIER_1_ID]: { minutesUsed: 2900 },
+      },
+    });
+
+    assert.equal(decision.nextTierId, TIER_1_ID);
+    assert.equal(decision.changed, false);
+    assert.equal(decision.failClosed, true);
+    assert.equal(decision.reason, TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR);
+    assert.deepEqual(decision.patches, []);
+    assert.equal(decision.alerts[0]?.code, ALERT_CODES.BILLING_API_UNAVAILABLE);
+    assert.equal(decision.alerts[0]?.severity, ALERT_SEVERITIES.CRITICAL);
+  });
+
+  test("supports manual override and rollback without touching HOSTED_* roles", () => {
+    const rollback = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_3_ID,
+      currentRoleValues: tierRoleValues(TIER_3_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(280),
+      tierUsage: {},
+      manualOverride: {
+        targetTierId: TIER_0_ID,
+        reason: "operator emergency rollback",
+      },
+    });
+
+    assert.equal(rollback.nextTierId, TIER_0_ID);
+    assert.equal(rollback.changed, true);
+    assert.equal(rollback.overrideApplied, true);
+    assert.equal(rollback.reason, TRANSITION_REASONS.MANUAL_OVERRIDE);
+    assert.equal(rollback.hostedRolesUntouched, true);
+    assert.equal(
+      rollback.patches.every((patch) =>
+        isSpilloverRoleVariable(patch.variable),
+      ),
+      true,
+    );
+
+    const invalid = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_1_ID,
+      currentRoleValues: tierRoleValues(TIER_1_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(260),
+      tierUsage: {},
+      manualOverride: { targetTierId: "non-existent-tier" },
+    });
+
+    assert.equal(invalid.nextTierId, TIER_1_ID);
+    assert.equal(invalid.failClosed, true);
+    assert.equal(
+      invalid.reason,
+      TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE,
+    );
+    assert.deepEqual(invalid.patches, []);
+  });
+
+  test("holds higher tier monotonically mid-month if billing readout dips from lag", () => {
+    const decision = evaluateFailoverTransition({
+      policy: DEFAULT_POLICY,
+      currentTierId: TIER_1_ID,
+      currentRoleValues: tierRoleValues(TIER_1_ID),
+      utcNow: MID_MONTH_UTC,
+      billing: simulatedSnapshot(240),
+      tierUsage: {},
+    });
+
+    assert.equal(decision.nextTierId, TIER_1_ID);
+    assert.equal(decision.changed, false);
+    assert.equal(decision.reason, TRANSITION_REASONS.HELD_MID_MONTH_MONOTONIC);
+  });
+});
+
+describe("fresh-event requeue planner", () => {
+  const baseCasualty: CasualtyRunCandidate = {
+    repo: "melodic-software/private-app",
+    workflowId: "pr-require-checks.yml",
+    runId: 1001,
+    headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    headBranch: "feat/demo",
+    conclusion: "failure",
+    supportsWorkflowDispatch: true,
+    jobs: [
+      {
+        name: "Core Checks",
+        conclusion: "failure",
+        stepsCount: 0,
+        annotations: [
+          "The job was not started because recent account payments have failed or your spending limit needs to be increased.",
+        ],
+      },
+    ],
+  };
+
+  test("plans fresh workflow_dispatch for spending-limit zero-step casualties and enforces max_requeues=1", () => {
+    const duplicateSameBatch: CasualtyRunCandidate = {
+      ...baseCasualty,
+      runId: 1002,
+    };
+    const alreadyRequeuedPreviously: CasualtyRunCandidate = {
+      ...baseCasualty,
+      runId: 1003,
+      headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    };
+    const priorKey = buildRequeueKey(
+      alreadyRequeuedPreviously.repo,
+      alreadyRequeuedPreviously.workflowId,
+      alreadyRequeuedPreviously.headSha,
+    );
+
+    const plan = planFreshEventRequeues(
+      [baseCasualty, duplicateSameBatch, alreadyRequeuedPreviously],
+      {
+        maxRequeuesPerRunKey: 1,
+        priorRequeueCounts: { [priorKey]: 1 },
+      },
+    );
+
+    assert.equal(plan.dispatches.length, 1);
+    assert.equal(plan.dispatches[0]?.method, REQUEUE_METHOD);
+    assert.equal(plan.dispatches[0]?.sourceRunId, 1001);
+    assert.equal(plan.skipped.length, 2);
+    assert.deepEqual(
+      plan.skipped.map((entry) => entry.reason),
+      [
+        REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED,
+        REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED,
+      ],
+    );
+  });
+
+  test("skips runs that succeeded, ran steps, lacked spending-limit annotation, or lack dispatch", () => {
+    const plan = planFreshEventRequeues([
+      { ...baseCasualty, runId: 2001, conclusion: "success" },
+      {
+        ...baseCasualty,
+        runId: 2002,
+        jobs: [
+          {
+            name: "Test",
+            conclusion: "failure",
+            stepsCount: 4,
+            annotations: ["spending limit"],
+          },
+        ],
+      },
+      {
+        ...baseCasualty,
+        runId: 2003,
+        jobs: [
+          {
+            name: "Test",
+            conclusion: "failure",
+            stepsCount: 0,
+            annotations: ["runner offline"],
+          },
+        ],
+      },
+      { ...baseCasualty, runId: 2004, supportsWorkflowDispatch: false },
+    ]);
+
+    assert.equal(plan.dispatches.length, 0);
+    assert.deepEqual(
+      plan.skipped.map((entry) => entry.reason),
+      [
+        REQUEUE_SKIP_REASONS.NOT_FAILURE,
+        REQUEUE_SKIP_REASONS.STEPS_EXECUTED,
+        REQUEUE_SKIP_REASONS.NOT_SPENDING_LIMIT_CAUSE,
+        REQUEUE_SKIP_REASONS.MISSING_DISPATCH_TARGET,
+      ],
+    );
+    assert.equal(findSpendingLimitAnnotation(["runner offline"]), undefined);
+  });
+});
+
+function buildMockGitHubResponse(method: string, url: string): Response {
+  if (url.includes("/settings/billing/usage")) {
+    return new Response(
+      JSON.stringify({
+        usageItems: [
+          {
+            product: "Actions",
+            quantity: 5000,
+            unitType: "Minutes",
+            netAmount: 260,
+            repositoryName: "private-repo",
+            repositoryVisibility: "private",
+          },
+        ],
+      }),
+      { status: 200 },
+    );
+  }
+  if (method === "GET" && url.includes("/actions/variables/")) {
+    const name = url.split("/").at(-1) ?? "";
+    const value = name === "CI_BUDGET_ACTIVE_TIER" ? TIER_0_ID : "ubuntu-24.04";
+    return new Response(JSON.stringify({ value }), { status: 200 });
+  }
+  return new Response(null, { status: 204 });
+}
+
+describe("CLI orchestration, summary rendering, and GitHub client", () => {
+  test("dry-run defaults to true and never writes org variables even when threshold trips", async () => {
+    let applyCalled = 0;
+    const fakeClient: GitHubBudgetClient = {
+      async fetchEnterpriseActionsUsage() {
+        return { usageItems: [] };
+      },
+      async readOrgRunnerState() {
+        return { roleValues: tierRoleValues(TIER_0_ID) };
+      },
+      async applySpilloverPatches() {
+        applyCalled += 1;
+        return 3;
+      },
+      async dispatchFreshWorkflow() {},
+    };
+
+    const options = parseCliOptionsFromEnv({
+      SIMULATED_SPEND: "265",
+      ORGANIZATION_NAME: "melodic-software",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+    });
+    assert.equal(options.dryRun, true);
+
+    const result = await runFailoverCli(options, fakeClient);
+    assert.equal(result.exitCode, 0);
+    assert.equal(result.dryRun, true);
+    assert.equal(result.decision.nextTierId, TIER_1_ID);
+    assert.equal(result.appliedPatchCount, 0);
+    assert.equal(applyCalled, 0);
+    assert.match(result.summaryMarkdown, /dry-run \(no writes\)/u);
+    assert.match(result.outputsText, /next-tier=tier-1-blacksmith/u);
+  });
+
+  test("simulated spend without explicit target-tier forces dry-run even if DRY_RUN=false", async () => {
+    let applyCalled = 0;
+    const fakeClient: GitHubBudgetClient = {
+      async fetchEnterpriseActionsUsage() {
+        return { usageItems: [] };
+      },
+      async readOrgRunnerState() {
+        return { roleValues: tierRoleValues(TIER_0_ID) };
+      },
+      async applySpilloverPatches() {
+        applyCalled += 1;
+        return 3;
+      },
+      async dispatchFreshWorkflow() {},
+    };
+
+    const options = parseCliOptionsFromEnv({
+      DRY_RUN: "false",
+      SIMULATED_SPEND: "270",
+      ORGANIZATION_NAME: "melodic-software",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+    });
+    const result = await runFailoverCli(options, fakeClient);
+    assert.equal(result.dryRun, true);
+    assert.equal(applyCalled, 0);
+  });
+
+  test("live mode applies only spillover patches and dispatches workflow_dispatch (never rerun)", async () => {
+    const requests: Array<{ method: string; url: string; body?: string }> = [];
+    const client = createGitHubBudgetClient({
+      token: "test-token",
+      apiBaseUrl: "https://api.example.test",
+      fetchImpl: async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        requests.push({
+          method,
+          url,
+          ...(typeof init?.body === "string" ? { body: init.body } : {}),
+        });
+        return buildMockGitHubResponse(method, url);
+      },
+    });
+
+    const options = parseCliOptionsFromEnv({
+      DRY_RUN: "false",
+      ENTERPRISE_SLUG: "melodic-ent",
+      ORGANIZATION_NAME: "melodic-software",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+      REQUEUE_CANDIDATES_JSON: JSON.stringify([
+        {
+          repo: "melodic-software/private-repo",
+          workflowId: "pr-require-checks.yml",
+          runId: 9001,
+          headSha: "cccccccccccccccccccccccccccccccccccccccc",
+          headBranch: "feat/fix",
+          conclusion: "failure",
+          supportsWorkflowDispatch: true,
+          jobs: [
+            {
+              name: "Core Checks",
+              conclusion: "failure",
+              stepsCount: 0,
+              annotations: ["spending limit reached"],
+            },
+          ],
+        },
+      ]),
+    });
+
+    const result = await runFailoverCli(options, client);
+    assert.equal(result.dryRun, false);
+    assert.equal(result.decision.nextTierId, TIER_1_ID);
+    assert.equal(result.appliedPatchCount, 3);
+    assert.equal(result.dispatchedRequeueCount, 1);
+
+    const patchUrls = requests
+      .filter((req) => req.method === "PATCH")
+      .map((req) => req.url);
+    assert.equal(
+      patchUrls.some((url) => url.includes("RUNNER_ROLE_HOSTED_")),
+      false,
+    );
+    assert.equal(
+      requests.some((req) => req.url.includes("/rerun")),
+      false,
+    );
+    assert.equal(
+      requests.some(
+        (req) =>
+          req.method === "POST" &&
+          req.url.endsWith(
+            "/actions/workflows/pr-require-checks.yml/dispatches",
+          ),
+      ),
+      true,
+    );
+  });
+
+  test("main writes GITHUB_OUTPUT and GITHUB_STEP_SUMMARY cleanly", async (t) => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "budget-failover-"));
+    t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
+    const outputFile = path.join(tempDir, "github-output");
+    const summaryFile = path.join(tempDir, "github-summary");
+    fs.writeFileSync(outputFile, "", "utf8");
+    fs.writeFileSync(summaryFile, "", "utf8");
+
+    const exitCode = await main({
+      DRY_RUN: "true",
+      SIMULATED_SPEND: "255",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+
+    assert.equal(exitCode, 0);
+    const outputText = fs.readFileSync(outputFile, "utf8");
+    const summaryText = fs.readFileSync(summaryFile, "utf8");
+    assert.match(outputText, /^next-tier=tier-1-blacksmith$/mu);
+    assert.match(summaryText, /CI Budget Failover Evaluation/u);
+
+    const formatted = renderFailoverStepSummary({
+      decision: evaluateFailoverTransition({
+        policy: DEFAULT_POLICY,
+        currentTierId: TIER_0_ID,
+        currentRoleValues: {},
+        utcNow: MID_MONTH_UTC,
+        billing: simulatedSnapshot(255),
+        tierUsage: {},
+      }),
+      requeuePlan: planFreshEventRequeues([]),
+      dryRun: true,
+      appliedPatchCount: 0,
+      dispatchedRequeueCount: 0,
+    });
+    assert.match(formatted, /RUNNER_ROLE_HOSTED_LIGHT/u);
+    assert.match(
+      serializeGitHubOutputs({
+        decision: evaluateFailoverTransition({
+          policy: DEFAULT_POLICY,
+          currentTierId: TIER_0_ID,
+          currentRoleValues: {},
+          utcNow: MID_MONTH_UTC,
+          billing: simulatedSnapshot(100),
+          tierUsage: {},
+        }),
+        requeuePlan: planFreshEventRequeues([]),
+        dryRun: true,
+        appliedPatchCount: 0,
+        dispatchedRequeueCount: 0,
+      }),
+      /patch-count=3/u,
+    );
+  });
+});
