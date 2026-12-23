@@ -248,3 +248,19 @@ jobs:
       - name: Run the installed CLI from PATH
         shell: bash
         run: claude --version
+
+  test-lua:
+    name: Test Lua
+    if: ${{ !contains(inputs.skipped, ',lua,') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the Lua file tracked here
+        uses: $/.github/actions/check-lua
+      - name: Test the Lua check with the real tools
+        run: bash .github/actions/check-lua/run.test.sh

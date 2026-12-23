@@ -41,6 +41,13 @@ const gatedSteps = [
     workflow: ".github/workflows/_pr-test-contracts.yml",
     isGated: namesGroup("dotnet"),
   },
+  {
+    groups: ["lua"],
+    filters: [jobFilters],
+    workflow: ".github/workflows/_pr-test-contracts.yml",
+    isGated: (step) =>
+      JSON.stringify(step).includes(".github/actions/check-lua"),
+  },
   ...["markdown", "psscriptanalyzer"].map((group) => ({
     groups: [group],
     filters: [checkFilters, defaultCheckFilters],
@@ -139,7 +146,7 @@ for (const gated of gatedSteps) {
   });
 }
 
-for (const group of ["go", "dotnet", "psscriptanalyzer"]) {
+for (const group of ["go", "dotnet", "lua", "psscriptanalyzer"]) {
   test(`a change to a file the ${group} steps do not use skips them`, () => {
     const gated = gatedSteps.find(({ groups }) => groups.includes(group));
     for (const file of [

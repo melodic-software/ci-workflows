@@ -134,6 +134,13 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
               .github/scripts/workflow-yaml.cjs
+            lua:
+              .github/workflows/pr-require-checks.yml
+              .github/workflows/_pr-test-contracts.yml
+              .github/actions/_shared/**
+              .github/actions/check-lua/**
+              .github/actions/download-standards/**
+              **/*.lua
             install-claude-code:
               .github/actions/install-claude-code/**
               .github/actions/setup-pinned-node/**

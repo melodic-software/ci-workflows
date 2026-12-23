@@ -1,0 +1,34 @@
+name: Check Lua
+description: >-
+  Check the format (StyLua) and the correctness (selene) of every tracked
+  `*.lua` file against the shared Lua 5.1 settings in melodic-software/standards,
+  components/lua. Files that `.gitattributes` marks `linguist-vendored` or
+  `linguist-generated` are left out. A `selene-std.yaml` in the repository root
+  adds the globals its host provides; no other local StyLua or selene setting
+  has an effect. Linux X64 only, because selene publishes no Linux ARM64 build.
+
+inputs:
+  lint-mode:
+    description: >-
+      `enforcing` (default) fails on a selene finding; `advisory` reports it as
+      a warning. Formatting, syntax errors and tool failures fail in both.
+    default: enforcing
+  config-dir:
+    description: >-
+      Folder that holds stylua.toml, selene.toml and the shared globals files.
+      Empty reads components/lua from melodic-software/standards `main`.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check Lua
+      shell: bash
+      env:
+        LINT_MODE: ${{ inputs.lint-mode }}
+        CONFIG_DIR: ${{ inputs.config-dir }}
+        STYLUA_VERSION: 2.7.0
+        STYLUA_SHA256: 0614b17b21f02f8ac6f39723c5a2f1920c3421ecefa4e5a79e0e7a871d821849
+        SELENE_VERSION: 0.33.0
+        SELENE_SHA256: 1c635dbe8fa039b703d0d4e1bd8e57e156cfd09a9785cdcbcda8f7be8648936d
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
