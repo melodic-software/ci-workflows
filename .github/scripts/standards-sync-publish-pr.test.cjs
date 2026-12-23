@@ -2,10 +2,10 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const test = require("node:test");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const {
   FIXTURE_BRANCH,
   FIXTURE_PATH,
@@ -21,133 +21,117 @@ const {
 } = require("./standards-sync-fixtures.cjs");
 
 test("Open or update reviewed sync PR creates the branch and PR from the prepared tree and logs no target content", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    const prepared = prepareSync(root);
-    const run = await runPublish(root, prepared, fakeGithub({}));
-    assertQuiet(run.logs);
-    const tree = run.calls.find((call) => call.name === "createTree").args;
-    assert.equal(tree.base_tree, prepared.outputs["base-tree"]);
-    const file = { mode: "100644", type: "blob" };
-    assert.deepEqual(tree.tree, [
-      { path: FIXTURE_PATH, ...file, content: `${FIXTURE_CONTENT}\n` },
-      { path: "managed.md", ...file, content: "synced\n" },
-      { path: "retired.md", ...file, sha: null },
-    ]);
-    const commit = run.calls.find((call) => call.name === "createCommit").args;
-    assert.deepEqual(commit.parents, [prepared.baseSha]);
-    assert.equal(commit.message, "chore: sync standards components (fixture)");
-    assert.deepEqual(run.calls.find((call) => call.name === "createRef").args, {
-      owner: "fixture-owner",
-      repo: "fixture-repo",
-      ref: `refs/heads/${SYNC_BRANCH}`,
-      sha: "c".repeat(40),
-    });
-    const pull = run.calls.find((call) => call.name === "pulls.create").args;
-    assert.equal(pull.base, FIXTURE_BRANCH);
-    assert.equal(pull.head, `fixture-owner:${SYNC_BRANCH}`);
-    assert.equal(pull.body, "Fixture body.\n");
-    assert.deepEqual(
-      run.calls.find((call) => call.name === "addLabels").args.labels,
-      ["standards-sync"],
-    );
-    assert.deepEqual(run.outputs, {
-      "pull-request-branch": SYNC_BRANCH,
-      "pull-request-operation": "created",
-      "pull-request-head-sha": "c".repeat(40),
-      "pull-request-number": "41",
-      "pull-request-url": "https://example.test/pull/41",
-    });
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = makeTemporaryDirectory("sync-quiet-log-");
+  const prepared = prepareSync(root);
+  const run = await runPublish(root, prepared, fakeGithub({}));
+  assertQuiet(run.logs);
+  const tree = run.calls.find((call) => call.name === "createTree").args;
+  assert.equal(tree.base_tree, prepared.outputs["base-tree"]);
+  const file = { mode: "100644", type: "blob" };
+  assert.deepEqual(tree.tree, [
+    { path: FIXTURE_PATH, ...file, content: `${FIXTURE_CONTENT}\n` },
+    { path: "managed.md", ...file, content: "synced\n" },
+    { path: "retired.md", ...file, sha: null },
+  ]);
+  const commit = run.calls.find((call) => call.name === "createCommit").args;
+  assert.deepEqual(commit.parents, [prepared.baseSha]);
+  assert.equal(commit.message, "chore: sync standards components (fixture)");
+  assert.deepEqual(run.calls.find((call) => call.name === "createRef").args, {
+    owner: "fixture-owner",
+    repo: "fixture-repo",
+    ref: `refs/heads/${SYNC_BRANCH}`,
+    sha: "c".repeat(40),
+  });
+  const pull = run.calls.find((call) => call.name === "pulls.create").args;
+  assert.equal(pull.base, FIXTURE_BRANCH);
+  assert.equal(pull.head, `fixture-owner:${SYNC_BRANCH}`);
+  assert.equal(pull.body, "Fixture body.\n");
+  assert.deepEqual(
+    run.calls.find((call) => call.name === "addLabels").args.labels,
+    ["standards-sync"],
+  );
+  assert.deepEqual(run.outputs, {
+    "pull-request-branch": SYNC_BRANCH,
+    "pull-request-operation": "created",
+    "pull-request-head-sha": "c".repeat(40),
+    "pull-request-number": "41",
+    "pull-request-url": "https://example.test/pull/41",
+  });
 });
 
 test("Open or update reviewed sync PR leaves a branch that already holds the sync and only refreshes its PR", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    const prepared = prepareSync(root);
-    const head = "d".repeat(40);
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({
-        branchHead: head,
-        headCommit: {
-          tree: { sha: prepared.outputs.tree },
-          parents: [{ sha: prepared.baseSha }],
-        },
-        prExists: true,
-      }),
-    );
-    assertQuiet(run.logs);
-    assert.ok(!callNames(run.calls).includes("createCommit"));
-    assert.ok(!callNames(run.calls).includes("updateRef"));
-    assert.equal(
-      run.calls.find((call) => call.name === "pulls.update").args.pull_number,
-      17,
-    );
-    assert.equal(run.outputs["pull-request-operation"], "none");
-    assert.equal(run.outputs["pull-request-head-sha"], head);
-    assert.equal(run.outputs["pull-request-number"], "17");
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = makeTemporaryDirectory("sync-quiet-log-");
+  const prepared = prepareSync(root);
+  const head = "d".repeat(40);
+  const run = await runPublish(
+    root,
+    prepared,
+    fakeGithub({
+      branchHead: head,
+      headCommit: {
+        tree: { sha: prepared.outputs.tree },
+        parents: [{ sha: prepared.baseSha }],
+      },
+      prExists: true,
+    }),
+  );
+  assertQuiet(run.logs);
+  assert.ok(!callNames(run.calls).includes("createCommit"));
+  assert.ok(!callNames(run.calls).includes("updateRef"));
+  assert.equal(
+    run.calls.find((call) => call.name === "pulls.update").args.pull_number,
+    17,
+  );
+  assert.equal(run.outputs["pull-request-operation"], "none");
+  assert.equal(run.outputs["pull-request-head-sha"], head);
+  assert.equal(run.outputs["pull-request-number"], "17");
 });
 
 test("Open or update reviewed sync PR force-resets a stale branch onto the default branch head", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    const prepared = prepareSync(root);
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({
-        branchHead: "d".repeat(40),
-        headCommit: {
-          tree: { sha: prepared.outputs.tree },
-          parents: [{ sha: "e".repeat(40) }],
-        },
-        prExists: true,
-      }),
-    );
-    assertQuiet(run.logs);
-    assert.deepEqual(run.calls.find((call) => call.name === "updateRef").args, {
-      owner: "fixture-owner",
-      repo: "fixture-repo",
-      ref: `heads/${SYNC_BRANCH}`,
-      sha: "c".repeat(40),
-      force: true,
-    });
-    assert.equal(run.outputs["pull-request-operation"], "updated");
-    assert.equal(run.outputs["pull-request-head-sha"], "c".repeat(40));
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const root = makeTemporaryDirectory("sync-quiet-log-");
+  const prepared = prepareSync(root);
+  const run = await runPublish(
+    root,
+    prepared,
+    fakeGithub({
+      branchHead: "d".repeat(40),
+      headCommit: {
+        tree: { sha: prepared.outputs.tree },
+        parents: [{ sha: "e".repeat(40) }],
+      },
+      prExists: true,
+    }),
+  );
+  assertQuiet(run.logs);
+  assert.deepEqual(run.calls.find((call) => call.name === "updateRef").args, {
+    owner: "fixture-owner",
+    repo: "fixture-repo",
+    ref: `heads/${SYNC_BRANCH}`,
+    sha: "c".repeat(40),
+    force: true,
+  });
+  assert.equal(run.outputs["pull-request-operation"], "updated");
+  assert.equal(run.outputs["pull-request-head-sha"], "c".repeat(40));
 });
 
 test("Open or update reviewed sync PR resets the branch to the default branch and opens no PR when nothing changed", async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-  try {
-    const prepared = prepareSync(root);
-    prepared.outputs.tree = prepared.outputs["base-tree"];
-    const run = await runPublish(
-      root,
-      prepared,
-      fakeGithub({ branchHead: "d".repeat(40) }),
-    );
-    assertQuiet(run.logs);
-    assert.deepEqual(callNames(run.calls), ["getRef", "getRef", "updateRef"]);
-    assert.equal(run.calls[2].args.sha, prepared.baseSha);
-    assert.equal(run.outputs["pull-request-operation"], "none");
-    assert.equal(run.outputs["pull-request-number"], undefined);
+  const root = makeTemporaryDirectory("sync-quiet-log-");
+  const prepared = prepareSync(root);
+  prepared.outputs.tree = prepared.outputs["base-tree"];
+  const run = await runPublish(
+    root,
+    prepared,
+    fakeGithub({ branchHead: "d".repeat(40) }),
+  );
+  assertQuiet(run.logs);
+  assert.deepEqual(callNames(run.calls), ["getRef", "getRef", "updateRef"]);
+  assert.equal(run.calls[2].args.sha, prepared.baseSha);
+  assert.equal(run.outputs["pull-request-operation"], "none");
+  assert.equal(run.outputs["pull-request-number"], undefined);
 
-    const fresh = await runPublish(root, prepared, fakeGithub({}));
-    assert.deepEqual(callNames(fresh.calls), ["getRef"]);
-    assert.equal(fresh.outputs["pull-request-head-sha"], prepared.baseSha);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
+  const fresh = await runPublish(root, prepared, fakeGithub({}));
+  assert.deepEqual(callNames(fresh.calls), ["getRef"]);
+  assert.equal(fresh.outputs["pull-request-head-sha"], prepared.baseSha);
 });
 
 const BINARY_FILES = {
@@ -183,33 +167,29 @@ for (const [
   { stale = false, prExists = false, fixture },
 ] of failingCalls) {
   test(`a failed ${call} call fails the step naming only "${operation}" and its status`, async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), "sync-quiet-log-"));
-    try {
-      const prepared = prepareSync(root, fixture);
-      const run = await runPublish(
-        root,
-        prepared,
-        fakeGithub({
-          failAt: call,
-          prExists,
-          branchHead: stale ? "d".repeat(40) : null,
-          headCommit: {
-            tree: { sha: prepared.outputs.tree },
-            parents: [{ sha: "e".repeat(40) }],
-          },
-        }),
-      );
-      assert.ok(callNames(run.calls).includes(call), `${call} must be reached`);
-      assertQuiet(run.logs);
-      assert.ok(
-        run.logs.endsWith(
-          `failed: Publishing the sync PR stopped: ${operation} failed (HTTP 503).`,
-        ),
-        run.logs,
-      );
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
+    const root = makeTemporaryDirectory("sync-quiet-log-");
+    const prepared = prepareSync(root, fixture);
+    const run = await runPublish(
+      root,
+      prepared,
+      fakeGithub({
+        failAt: call,
+        prExists,
+        branchHead: stale ? "d".repeat(40) : null,
+        headCommit: {
+          tree: { sha: prepared.outputs.tree },
+          parents: [{ sha: "e".repeat(40) }],
+        },
+      }),
+    );
+    assert.ok(callNames(run.calls).includes(call), `${call} must be reached`);
+    assertQuiet(run.logs);
+    assert.ok(
+      run.logs.endsWith(
+        `failed: Publishing the sync PR stopped: ${operation} failed (HTTP 503).`,
+      ),
+      run.logs,
+    );
   });
 }
 

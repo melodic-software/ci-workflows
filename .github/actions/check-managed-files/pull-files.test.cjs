@@ -2,10 +2,12 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const {
+  makeTemporaryDirectory,
+} = require("../../scripts/temporary-directories.cjs");
 const { FILE_LIST_CAP, writePullPaths } = require("./pull-files.cjs");
 
 function fakeCore() {
@@ -34,7 +36,7 @@ function fakeGithub(answer) {
 }
 
 async function write(answer) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pull-files-"));
+  const dir = makeTemporaryDirectory("pull-files-");
   const core = fakeCore();
   const file = await writePullPaths({
     github: fakeGithub(answer),

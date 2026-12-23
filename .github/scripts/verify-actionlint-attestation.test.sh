@@ -3,6 +3,7 @@ set -euo pipefail
 
 here="$(dirname "$0")"
 work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
 tampered=0000000000000000000000000000000000000000
 cp "$here/../actions/actionlint/action.yml" "$work/action.yml"
 jq --arg digest "$tampered" '.sourceDigest = $digest' "$here/../actions/actionlint/attestation.json" >"$work/attestation.json"

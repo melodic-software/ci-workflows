@@ -2,10 +2,10 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { DEPENDABOT_ID, SOURCE_CONTROL_PATH } = require(
   path.join(__dirname, "../actions/automerge-dependabot/gate.cjs"),
 );
@@ -38,7 +38,7 @@ const POLICY = JSON.stringify({
 });
 
 async function runStaleRefreshCase(behindBy) {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-refresh-"));
+  const workspace = makeTemporaryDirectory("queue-refresh-");
   const scPath = path.join(workspace, SOURCE_CONTROL_PATH);
   fs.mkdirSync(path.dirname(scPath), { recursive: true });
   fs.writeFileSync(
@@ -115,7 +115,6 @@ async function runStaleRefreshCase(behindBy) {
       REVIEW_ONLY_DEPENDENCIES: "[]",
     },
   });
-  fs.rmSync(workspace, { recursive: true, force: true });
   return { counts, branchUpdates };
 }
 
