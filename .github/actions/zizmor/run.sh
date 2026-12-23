@@ -172,10 +172,8 @@ if ! jq -e 'type == "array"' "$work/$run.json" >/dev/null 2>&1; then
   exit 2
 fi
 
-# Workflow-command escaping: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts
-jq -r --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
-  def data: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
-  def property: data | gsub(":"; "%3A") | gsub(","; "%2C");
+jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" --arg annotate "$ANNOTATE_FILES" --arg repository "$ANNOTATE_REPOSITORY" '
+  include "workflow-command";
   .[]
   | select(.ignored | not)
   | ((.locations | map(select(.symbolic.kind == "Primary"))) + .locations)[0] as $at

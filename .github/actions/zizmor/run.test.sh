@@ -113,11 +113,11 @@ run_lane
 [[ $(grep -c '^::error' <<<"$out") -eq 12 ]] || fail 'more than ten findings each print their own error line'
 
 reset
-printf '[{"ident":"x","desc":"a: b, c\\nd 100%%","url":"u","ignored":false,"determinations":{"severity":"Low"},"locations":[{"symbolic":{"kind":"Primary","key":{"Local":{"verbatim_path":"dir,a/b:c.yml"}}},"concrete":{"location":{"start_point":{"row":0}}}}]}]\n' \
+printf '[{"ident":"x","desc":"a: b, c\\r\\nd 100%%","url":"u","ignored":false,"determinations":{"severity":"Low"},"locations":[{"symbolic":{"kind":"Primary","key":{"Local":{"verbatim_path":"dir,a/b:c\\r\\n100%%.yml"}}},"concrete":{"location":{"start_point":{"row":0}}}}]}]\n' \
   >"$temporary_directory/escape.json"
 stage online 12 "$temporary_directory/escape.json"
 run_lane
-[[ "$out" == *"::error file=dir%2Ca/b%3Ac.yml,line=1,title=zizmor x (low)::a: b, c%0Ad 100%25 u"* ]] || fail 'workflow-command properties and data are escaped'
+[[ "$out" == *"::error file=dir%2Ca/b%3Ac%0D%0A100%25.yml,line=1,title=zizmor x (low)::a: b, c%0D%0Ad 100%25 u"* ]] || fail 'workflow-command properties and data are escaped'
 
 for row in 'never 14 0' 'low 0 0' 'low 11 1' 'medium 12 0' 'medium 13 1' 'high 13 0' 'high 14 1'; do
   read -r threshold code want <<<"$row"

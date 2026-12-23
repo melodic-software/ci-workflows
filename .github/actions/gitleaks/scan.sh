@@ -250,21 +250,10 @@ if [[ -n "${REPORT_PATH// /}" ]]; then
         exit 2
       }
       if ((status == 1)); then
-        jq -r '
-        def escape_property:
-          tostring
-          | gsub("%"; "%25")
-          | gsub("\\r"; "%0D")
-          | gsub("\\n"; "%0A")
-          | gsub(":"; "%3A")
-          | gsub(","; "%2C");
-        def escape_data:
-          tostring
-          | gsub("%"; "%25")
-          | gsub("\\r"; "%0D")
-          | gsub("\\n"; "%0A");
+        jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")/../_shared" '
+        include "workflow-command";
         .runs[].results[]
-        | "::error file=\((.locations[0].physicalLocation.artifactLocation.uri // "") | escape_property),line=\((.locations[0].physicalLocation.region.startLine // 1) | escape_property)::Secret detected by Gitleaks (rule: \((.ruleId // "unknown") | escape_data))."
+        | "::error file=\((.locations[0].physicalLocation.artifactLocation.uri // "") | tostring | property),line=\((.locations[0].physicalLocation.region.startLine // 1) | tostring | property)::Secret detected by Gitleaks (rule: \((.ruleId // "unknown") | tostring | data))."
       ' "$REPORT_PATH"
       fi
       ;;
