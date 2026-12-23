@@ -137,6 +137,7 @@ expect 'an edit is checked with the base version, then with its own' 0 strict,we
 [[ $(wc -l <"$GH_LOG") -eq 1 ]] || fail "a shallow checkout made these requests: $(<"$GH_LOG")"
 lint "${pull[@]}" REJECTS=strict
 expect 'an edit that only its own version accepts fails' 1 strict 'merge the edit of .shellcheckrc on its own first'
+[[ $out == *'correct the code instead'* ]] || fail "the notice does not say what to do when the base fails its own settings: $out"
 lint "${pull[@]}" REJECTS=weak
 expect 'an edit that its own version rejects fails' 1 strict,weak
 lint EVENT_NAME=push "GITHUB_SHA=$merge"
