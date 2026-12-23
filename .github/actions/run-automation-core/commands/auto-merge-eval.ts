@@ -25,8 +25,7 @@ interface IneligibleMutationSignals {
   readonly missingCleanVerdict: boolean;
 }
 
-function hasExplicitDequeueReason(signals: IneligibleMutationSignals): boolean {
-  if (signals.parsed.headBindingFailed) return false;
+function hasBlockingSignal(signals: IneligibleMutationSignals): boolean {
   return (
     signals.holdPresent ||
     signals.verifyHold ||
@@ -37,16 +36,15 @@ function hasExplicitDequeueReason(signals: IneligibleMutationSignals): boolean {
   );
 }
 
+function hasExplicitDequeueReason(signals: IneligibleMutationSignals): boolean {
+  return !signals.parsed.headBindingFailed && hasBlockingSignal(signals);
+}
+
 function hasExplicitDisarmReason(signals: IneligibleMutationSignals): boolean {
   return (
-    signals.holdPresent ||
-    signals.verifyHold ||
+    hasBlockingSignal(signals) ||
     signals.parsed.hasStructuralBlock ||
-    signals.parsed.snapshot.unresolvedThreads.length > 0 ||
-    signals.failingCheckCount > 0 ||
-    signals.missingCleanVerdict ||
-    signals.parsed.snapshot.mergeable === "CONFLICTING" ||
-    signals.parsed.snapshot.reviewDecision === "CHANGES_REQUESTED"
+    signals.missingCleanVerdict
   );
 }
 
@@ -118,7 +116,6 @@ export function handleEvaluateAutoMerge(
     if (parsed.inMergeQueue) {
       status = "already-queued";
     } else if (!canMutate) {
-      status = "blocked";
       allBlockingReasons.push("Pull request GraphQL node id is missing");
     } else if (READY_MERGE_STATE_STATUSES.has(parsed.mergeStateStatus)) {
       if (parsed.mergeQueueEnabled) {
@@ -166,13 +163,6 @@ export function handleEvaluateAutoMerge(
         ? { pullRequestId: parsed.pullRequestId }
         : null;
 
-  const hasMutationStep =
-    shouldEnable ||
-    shouldDisable ||
-    shouldDequeue ||
-    shouldEnqueue ||
-    shouldMerge;
-
   const summaryStatus =
     status === "already-armed" || status === "already-queued"
       ? "pass"
@@ -208,7 +198,7 @@ export function handleEvaluateAutoMerge(
         ? JSON.stringify(mutationVariables)
         : "",
     },
-    summaryMarkdown: hasMutationStep
+    summaryMarkdown: mutationVariables
       ? ""
       : renderStageStepSummary({
           stageId: "auto-merge",

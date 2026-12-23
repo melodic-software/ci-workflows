@@ -7,21 +7,23 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 
-import { inferAgentEffectsForStage } from "#automation-core";
 import {
   createAgentPipeline,
   createProcessTransport,
+  DEFAULT_MAX_TURNS,
   type ExecutionTransport,
   getHarnessDriver,
   getProviderMetadata,
   resolveStageAdapterConfig,
 } from "#automation-core/agent-execution";
 import { normalizeStageKey } from "#automation-core/config";
+import {
+  inferAgentEffectsForStage,
+  inferWorkTypeForStage,
+} from "#automation-core/types";
 import { loadAdapterCredential } from "./adapter-credential.ts";
 import {
-  DEFAULT_MAX_TURNS,
   formatAdapterResult,
-  inferWorkTypeForStage,
   parseAllowedEffects,
   parseCapabilityTier,
   parseCommandArray,
@@ -31,6 +33,7 @@ import {
   toStringArray,
 } from "./adapter-payload.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
+import { readTrimmedString } from "./payload.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
   assertTrustedCustomCommandBinary,
@@ -59,9 +62,9 @@ function resolveTransportOverride(
         }),
     };
   }
-  if (typeof binary === "string" && binary.trim() !== "") {
+  const overrideBin = readTrimmedString(binary);
+  if (overrideBin !== "") {
     const base = createProcessTransport(ctx.runProcess);
-    const overrideBin = binary.trim();
     return {
       kind: "process",
       execute: (request) =>
@@ -88,9 +91,8 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
       : stage;
   const stageKey = rawStageKey ? normalizeStageKey(rawStageKey) : "";
   const rawProvider =
-    typeof payload.provider === "string" && payload.provider.trim() !== ""
-      ? payload.provider.trim()
-      : (process.env.AUTOMATION_PROVIDER ?? "").trim();
+    readTrimmedString(payload.provider) ||
+    readTrimmedString(process.env.AUTOMATION_PROVIDER);
   const overrideCommand = parseCommandArray(
     payload.adapterCommand !== undefined && payload.adapterCommand !== ""
       ? payload.adapterCommand
@@ -160,10 +162,7 @@ async function handleInvokeAgentAdapter(
 ): Promise<CommandResult> {
   const payload = readInvokePayload(ctx);
   const meta = getProviderMetadata(String(payload.providerId ?? "claude"));
-  const harnessInput =
-    typeof payload.harness === "string" && payload.harness.trim() !== ""
-      ? payload.harness.trim()
-      : meta.id;
+  const harnessInput = readTrimmedString(payload.harness) || meta.id;
   const driver = getHarnessDriver(harnessInput);
   const command = parseCommandArray(payload.command);
   const trustedInputsOnly = runsTrustedOnly(ctx, payload);
@@ -171,10 +170,7 @@ async function handleInvokeAgentAdapter(
   const customCommand = meta.id === "custom-command" ? command : undefined;
   assertTrustedRunBinaries(ctx, payload, customCommand, workingDir);
 
-  const model =
-    typeof payload.model === "string" && payload.model.trim() !== ""
-      ? payload.model.trim()
-      : "";
+  const model = readTrimmedString(payload.model);
   const credResult = await loadAdapterCredential({
     providerId: meta.id,
     harnessId: driver.id,
@@ -228,17 +224,11 @@ async function handleInvokeAgentAdapter(
       ? payload.traceparent
       : `00-${"0".repeat(32)}-${"1".repeat(16)}-01`;
   const runId =
-    typeof payload.runId === "string" && payload.runId.trim() !== ""
-      ? payload.runId.trim()
-      : `run-${Date.now()}-${process.pid}`;
-  const baseTmp =
-    process.env.RUNNER_TEMP && process.env.RUNNER_TEMP.trim() !== ""
-      ? process.env.RUNNER_TEMP.trim()
-      : os.tmpdir();
+    readTrimmedString(payload.runId) || `run-${Date.now()}-${process.pid}`;
+  const baseTmp = readTrimmedString(process.env.RUNNER_TEMP) || os.tmpdir();
   const outputDir =
-    typeof payload.outputDir === "string" && payload.outputDir.trim() !== ""
-      ? payload.outputDir.trim()
-      : path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
+    readTrimmedString(payload.outputDir) ||
+    path.join(baseTmp, `automation-adapter-${runId}-${process.pid}`);
   mkdirSync(outputDir, { recursive: true });
 
   const customTransport = resolveTransportOverride(
@@ -352,9 +342,7 @@ async function handleInvokeAgentAdapter(
       providerId: meta.id,
       harness: driver.id,
       status: report.runResult.status,
-      ...(report.runResult.failureClass
-        ? { code: report.runResult.failureClass }
-        : {}),
+      ...(failureClass ? { code: failureClass } : {}),
       stopReason: report.runResult.stopReason,
       turnsUsed: report.outcome.turnsUsed,
       usage: report.outcome.usage,
@@ -368,9 +356,7 @@ async function handleInvokeAgentAdapter(
       harnessProblems: report.outcome.harnessProblems ?? [],
     },
     outcome: isSuccess ? "success" : "failure",
-    ...(report.runResult.failureClass
-      ? { failureClass: report.runResult.failureClass }
-      : {}),
+    failureClass,
     handoff,
     handoffReason,
     resetsAt: report.outcome.resetsAt ?? "",
@@ -379,11 +365,11 @@ async function handleInvokeAgentAdapter(
     credential: credResult.secretName,
     executionFile,
     executionFileClean,
-    transcriptFile: report.outcome.transcriptPath ?? "",
-    otelFile: report.outcome.otelFile ?? "",
-    logFile: report.outcome.logFile ?? "",
-    structuredOutputFile: report.outcome.structuredOutputPath ?? "",
-    runResultFile: report.outcome.runResultPath ?? "",
+    transcriptFile: report.outcome.transcriptPath,
+    otelFile: report.outcome.otelFile,
+    logFile: report.outcome.logFile,
+    structuredOutputFile: report.outcome.structuredOutputPath,
+    runResultFile: report.outcome.runResultPath,
   });
 }
 

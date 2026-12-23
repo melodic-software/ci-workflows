@@ -19,6 +19,12 @@ if [[ -n "$STANDARDS_CHECKOUT" ]]; then
   done
 fi
 
+require_standards_config() {
+  [[ -z "$STANDARDS_CONFIG" ]] || return 0
+  echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
+  exit 2
+}
+
 HEAD_OVERLAY=""
 for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; do
   if [[ -f "$candidate" ]]; then
@@ -28,10 +34,7 @@ for candidate in .github/zizmor.yaml .github/zizmor.yml zizmor.yaml zizmor.yml; 
 done
 
 if [[ -z "$CALLER_CONFIG" ]]; then
-  if [[ -z "$STANDARDS_CONFIG" ]]; then
-    echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
-    exit 2
-  fi
+  require_standards_config
   if [[ -n "$HEAD_OVERLAY" ]]; then
     : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
     node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --head-overlay "$HEAD_OVERLAY" --output "$RUNNER_TEMP/zizmor-validated-base.yml"
@@ -59,10 +62,7 @@ if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
     echo "config=$CALLER_CONFIG" >>"$GITHUB_OUTPUT"
     exit 0
   fi
-  if [[ -z "$STANDARDS_CONFIG" ]]; then
-    echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
-    exit 2
-  fi
+  require_standards_config
   : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
   if [[ -z "$local_overlay" ]]; then
     node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --head-overlay "$head_local_overlay" --output "$RUNNER_TEMP/zizmor-validated-base.yml"
@@ -76,10 +76,7 @@ if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
   exit 0
 fi
 
-if [[ -z "$STANDARDS_CONFIG" ]]; then
-  echo "::error::melodic-software/standards at ${STANDARDS_CHECKOUT##*/} has no .github/zizmor.yaml or .github/zizmor.yml."
-  exit 2
-fi
+require_standards_config
 
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 merged="$RUNNER_TEMP/zizmor-merged-config.yml"

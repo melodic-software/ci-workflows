@@ -8,7 +8,6 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
-const FORBIDDEN_OVERLAY_KEYS = new Set(["disable", "config"]);
 const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
 const LINE_ENTRY = /^[\w.-]+\.ya?ml:\d+$/u;
 const STEP_ENTRY =
@@ -98,7 +97,7 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
     if (ALLOWED_OVERLAY_RULES.has(currentRule)) {
       if (indent === 4 && trimmed.includes(":")) {
         const key = unquote(trimmed.slice(0, trimmed.indexOf(":")));
-        if (FORBIDDEN_OVERLAY_KEYS.has(key) || key !== "ignore") {
+        if (key !== "ignore") {
           throw new Error(
             `zizmor overlay rule "${currentRule}" may only set "ignore" (found: "${key}").`,
           );

@@ -189,7 +189,6 @@ if [[ $ACTIONS_ID_TOKEN_REQUEST_URL != *\?* ]]; then
   oidc_sep="?"
 fi
 
-status=000
 while :; do
   rm -f "$oidc_headers" "$headers" "$resp"
   rc=0
@@ -245,9 +244,9 @@ while :; do
   if [[ "$reason" == "github-rate-limited" ]]; then
     delay="${after:-60}"
     if [[ $((waited + delay)) -gt "$budget" ]]; then
-      limit="$(jq -r 'if (.limit | type) == "string" then .limit else "" end' "$resp" 2>/dev/null)" || limit=""
+      limit="$(field_of limit 2>/dev/null)" || limit=""
       [[ $limit =~ ^(primary|secondary)$ ]] || limit=unknown
-      resource="$(jq -r 'if (.resource | type) == "string" then .resource else "" end' "$resp" 2>/dev/null)" || resource=""
+      resource="$(field_of resource 2>/dev/null)" || resource=""
       [[ $resource =~ ^[a-z_]{1,40}$ ]] || resource=""
       resets="$(jq -rn --argjson s "$delay" 'now + $s | ceil | todate')"
       when="resets at"
@@ -277,7 +276,7 @@ if [[ "$status" == 000 ]]; then
 fi
 
 if [[ "$status" != 200 ]]; then
-  raw_reason="$(reason_of)"
+  raw_reason="$reason"
   reason="$(jq -r 'if type == "object" and .reason != null then (.reason | tostring | .[0:80]) else "unknown" end' "$resp" 2>/dev/null || echo "unknown")"
   [[ -n "$reason" ]] || reason="unknown"
   detail="$(detail_of)"
@@ -329,8 +328,8 @@ else
   fi
 fi
 
-expires="$(jq -r 'if type == "object" and (.expires_at | type) == "string" then .expires_at else "" end' "$resp" | one_line)"
-mint_id="$(jq -r 'if type == "object" and (.mint_id | type) == "string" then .mint_id else "" end' "$resp" | one_line)"
+expires="$(field_of expires_at | one_line)"
+mint_id="$(field_of mint_id | one_line)"
 if [[ "$require_mint_id" == "true" && ! $mint_id =~ ^[0-9]+-[0-9]+$ ]]; then
   fail "lane-token-denied: the broker's 200 carries no valid mint id"
 fi

@@ -54,6 +54,10 @@ export function toStrings(raw: unknown): readonly string[] {
   return raw.filter((item): item is string => typeof item === "string");
 }
 
+export function readTrimmedString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
 export function readPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,

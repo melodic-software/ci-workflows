@@ -9,7 +9,7 @@ import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
-import { resolveTriageInvestigationHandoff } from "#automation-core";
+import { resolveTriageInvestigationHandoff } from "#automation-core/capabilities/work-triage";
 
 export const DEFAULT_HANDOFF_ARTIFACT_NAME = "automation-triage-handoff";
 export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
@@ -17,6 +17,7 @@ export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
 const MAX_ZIP_BYTES = 1024 * 1024;
 const MAX_ENTRY_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 15_000;
+const USER_AGENT = "melodic-software-ci-workflows";
 const RUN_ID_RE = /^[1-9][0-9]*$/u;
 const REPOSITORY_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/u;
 
@@ -108,6 +109,15 @@ export function extractFileFromZipBuffer(zipBuffer, targetFilename) {
   return null;
 }
 
+function githubHeaders(token) {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": USER_AGENT,
+  };
+}
+
 async function downloadArtifactZip({
   apiUrl,
   repository,
@@ -119,12 +129,7 @@ async function downloadArtifactZip({
   const firstRes = await fetchImpl(zipUrl, {
     method: "GET",
     redirect: "manual",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "melodic-software-ci-workflows",
-    },
+    headers: githubHeaders(token),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
@@ -137,7 +142,7 @@ async function downloadArtifactZip({
     }
     const blobRes = await fetchImpl(location, {
       method: "GET",
-      headers: { "User-Agent": "melodic-software-ci-workflows" },
+      headers: { "User-Agent": USER_AGENT },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
     if (!blobRes.ok) {
@@ -188,12 +193,7 @@ export async function resolveHandoffFromRun({
   const listUrl = `${baseApiUrl}/repos/${cleanRepo}/actions/runs/${cleanRunId}/artifacts?name=${encodeURIComponent(artifactName)}&per_page=10`;
   const listRes = await fetchImpl(listUrl, {
     method: "GET",
-    headers: {
-      Authorization: `Bearer ${cleanToken}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "melodic-software-ci-workflows",
-    },
+    headers: githubHeaders(cleanToken),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (listRes.status === 404) {

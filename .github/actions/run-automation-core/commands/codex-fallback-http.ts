@@ -153,15 +153,9 @@ export async function fetchPrComments(params: PullRequestReadParams): Promise<
     : list;
 }
 
-export async function postPrComment(params: {
-  readonly fetchImpl: typeof fetch;
-  readonly apiBaseUrl: string;
-  readonly owner: string;
-  readonly repo: string;
-  readonly prNumber: number;
-  readonly token: string;
-  readonly body: string;
-}): Promise<{
+export async function postPrComment(
+  params: PullRequestReadParams & { readonly body: string },
+): Promise<{
   readonly ok: boolean;
   readonly status: number;
   readonly error: string;

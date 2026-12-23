@@ -7,6 +7,10 @@ import { pathToFileURL } from "node:url";
 const SAFE_KEY_PATTERN = /^[a-z][a-z0-9-]*$/u;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
+function isSafeKey(key: string): boolean {
+  return SAFE_KEY_PATTERN.test(key) && !FORBIDDEN_KEYS.has(key);
+}
+
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === "object" &&
@@ -14,6 +18,15 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
     !Array.isArray(value) &&
     Object.getPrototypeOf(value) === Object.prototype
   );
+}
+
+function parseJson(trimmed: string, label: string): unknown {
+  try {
+    return JSON.parse(trimmed);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`${label} is not valid JSON: ${detail}`);
+  }
 }
 
 function parseJsonObject(
@@ -24,13 +37,7 @@ function parseJsonObject(
   if (trimmed === "") {
     return {};
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`${label} is not valid JSON: ${detail}`);
-  }
+  const parsed = parseJson(trimmed, label);
   if (!isPlainRecord(parsed)) {
     throw new Error(`${label} must be a JSON object`);
   }
@@ -58,13 +65,7 @@ function parseKeyList(
   if (trimmed === "") {
     return null;
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new Error(`${label} is not valid JSON: ${detail}`);
-  }
+  const parsed = parseJson(trimmed, label);
   if (!Array.isArray(parsed) || !parsed.every((k) => typeof k === "string")) {
     throw new Error(`${label} must be a JSON array of strings`);
   }
@@ -78,14 +79,10 @@ function setOptionIfPresent(
   key: string,
   value: unknown,
 ): void {
-  if (!SAFE_KEY_PATTERN.test(key) || FORBIDDEN_KEYS.has(key)) {
+  if (!isSafeKey(key)) {
     return;
   }
-  if (
-    value === undefined ||
-    value === null ||
-    stringifyOptionValue(value) === ""
-  ) {
+  if (stringifyOptionValue(value) === "") {
     if (!(key in target)) {
       target[key] = value;
     }
@@ -156,8 +153,6 @@ export function resolveWorkflowOptions(
     const forbiddenOverrides = Object.keys(effectiveOptions).filter(
       (key) =>
         topLevelOnlyKeys.has(key) &&
-        effectiveOptions[key] !== undefined &&
-        effectiveOptions[key] !== null &&
         stringifyOptionValue(effectiveOptions[key]) !== "",
     );
     if (forbiddenOverrides.length > 0) {
@@ -181,11 +176,7 @@ export function resolveWorkflowOptions(
   const candidateKeys = new Set<string>();
   for (const source of [legacyInputs, defaults, effectiveOptions]) {
     for (const key of Object.keys(source)) {
-      if (
-        key !== "options-json" &&
-        SAFE_KEY_PATTERN.test(key) &&
-        !FORBIDDEN_KEYS.has(key)
-      ) {
+      if (key !== "options-json" && isSafeKey(key)) {
         candidateKeys.add(key);
       }
     }
@@ -199,25 +190,14 @@ export function resolveWorkflowOptions(
     const defaultVal = Object.hasOwn(defaults, key)
       ? stringifyOptionValue(defaults[key])
       : "";
-    const hasOption =
-      Object.hasOwn(effectiveOptions, key) &&
-      effectiveOptions[key] !== undefined &&
-      effectiveOptions[key] !== null &&
-      stringifyOptionValue(effectiveOptions[key]) !== "";
-    const optionVal = hasOption
+    const optionVal = Object.hasOwn(effectiveOptions, key)
       ? stringifyOptionValue(effectiveOptions[key])
       : "";
-    const legacyExplicit = rawLegacy !== "" && rawLegacy !== defaultVal;
 
-    if (legacyExplicit) {
-      resolved[key] = rawLegacy;
-    } else if (hasOption) {
-      resolved[key] = optionVal;
-    } else if (rawLegacy !== "") {
-      resolved[key] = rawLegacy;
-    } else {
-      resolved[key] = defaultVal;
-    }
+    resolved[key] =
+      rawLegacy !== "" && rawLegacy !== defaultVal
+        ? rawLegacy
+        : optionVal || rawLegacy || defaultVal;
   }
 
   if (!resolved["tools-to-install"] && resolved["check-tools"]) {

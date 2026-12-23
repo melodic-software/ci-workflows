@@ -168,6 +168,69 @@ test("cli.ts forwards entity-kind and entity-id from options-json into emit-tele
   }
 });
 
+test("cli.ts exposes entity-kind and entity-id from options-json to a partition setupCommand", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cli-entity-env-"));
+  try {
+    const identity = ["-c", "user.name=test", "-c", "user.email=test@test"];
+    for (const args of [
+      ["init", "--quiet"],
+      [
+        ...identity,
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "--message=base",
+      ],
+    ]) {
+      const git = spawnSync("git", ["-C", tmp, ...args], { encoding: "utf8" });
+      assert.equal(git.status, 0, git.stderr);
+    }
+    const partitionSpecFile = path.join(tmp, "spec.json");
+    fs.writeFileSync(
+      partitionSpecFile,
+      JSON.stringify({
+        generationDigest: "0".repeat(64),
+        partitionIndex: 0,
+        partitionId: "p0",
+        setupCommand:
+          'printf "%s/%s" "$AUTOMATION_ENTITY_KIND" "$AUTOMATION_ENTITY_ID" > entity.txt',
+        mutants: [],
+      }),
+    );
+    const res = spawnSync(
+      process.execPath,
+      [path.join(import.meta.dirname, "cli.ts")],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          GITHUB_WORKSPACE: tmp,
+          GITHUB_OUTPUT: path.join(tmp, "out.txt"),
+          AUTOMATION_COMMAND: "execute-mutation-partition",
+          AUTOMATION_WRITE_SUMMARY: "false",
+          AUTOMATION_ENTITY_KIND: "",
+          AUTOMATION_ENTITY_ID: "",
+          OPTIONS_JSON: JSON.stringify({
+            "entity-kind": "repo",
+            "entity-id": "9",
+          }),
+          AUTOMATION_PAYLOAD_JSON: JSON.stringify({ partitionSpecFile }),
+        },
+      },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(
+      fs.readFileSync(path.join(tmp, "entity.txt"), "utf8"),
+      "repo/9",
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("_execute-agent.yml forwards entity-kind/entity-id and run-checks.yml emits duration via start-time-ms", () => {
   const executeYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/_execute-agent.yml"),

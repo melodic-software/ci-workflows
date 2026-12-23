@@ -6,26 +6,27 @@ import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
 import {
-  ALLOWED_EFFECTS,
-  type AllowedEffect,
-  type AuthMode,
-  type CapabilityTier,
-  type EffortLevel,
-  inferWorkTypeForStage,
-  isJudgedStageId,
-  type JudgeProvenance,
-  sha256Hex,
-} from "#automation-core";
-import {
   DEFAULT_MAX_TURNS,
   DEFAULT_TIMEOUT_MINUTES,
 } from "#automation-core/agent-execution";
 import { MODEL_CATALOG } from "#automation-core/config";
+import { sha256Hex } from "#automation-core/telemetry";
+import {
+  ALLOWED_EFFECTS,
+  type AllowedEffect,
+  type AuthMode,
+  CAPABILITY_TIERS,
+  type CapabilityTier,
+  DEFAULT_CAPABILITY_TIER,
+  EFFORT_LEVELS,
+  type EffortLevel,
+  isJudgedStageId,
+  type JudgeProvenance,
+} from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
-export { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES, inferWorkTypeForStage };
 
 const MS_PER_MINUTE = 60_000;
 
@@ -52,23 +53,13 @@ export function mapCredentialKindToAuthMode(
 }
 
 export function parseCapabilityTier(rawTier: unknown): CapabilityTier {
-  if (rawTier === "frontier" || rawTier === "balanced" || rawTier === "fast") {
-    return rawTier;
-  }
-  return "balanced";
+  return (
+    CAPABILITY_TIERS.find((tier) => tier === rawTier) ?? DEFAULT_CAPABILITY_TIER
+  );
 }
 
 export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
-  if (
-    rawEffort === "low" ||
-    rawEffort === "medium" ||
-    rawEffort === "high" ||
-    rawEffort === "xhigh" ||
-    rawEffort === "max"
-  ) {
-    return rawEffort;
-  }
-  return undefined;
+  return EFFORT_LEVELS.find((level) => level === rawEffort);
 }
 
 const ALLOWED_EFFECT_SET = new Set<string>(ALLOWED_EFFECTS);
