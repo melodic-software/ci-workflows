@@ -889,3 +889,79 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod exists, and go is missing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));
+  const fakeBinDir = path.join(dir, "fake-bin");
+  const probeScript = path.join(import.meta.dirname, "probe-tools.sh");
+  const gitEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  const runProbe = (envOverrides) => {
+    const outFile = path.join(dir, "probe-out");
+    fs.writeFileSync(outFile, "", "utf8");
+    execFileSync("bash", [probeScript], {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+        GITHUB_OUTPUT: outFile,
+        TOOLS_LIST: "golangci",
+        ...envOverrides,
+      },
+    });
+    return fs.readFileSync(outFile, "utf8");
+  };
+  const pathWithoutGo = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter((entry) => entry && !fs.existsSync(path.join(entry, "go")))
+    .join(path.delimiter);
+
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir, env: gitEnv });
+    fs.mkdirSync(path.join(dir, "tools", "statusline"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "tools", "statusline", "go.mod"),
+      "module example.com/statusline\n\ngo 1.24.0\n",
+    );
+    execFileSync("git", ["add", "tools/statusline/go.mod"], {
+      cwd: dir,
+      env: gitEnv,
+    });
+
+    const missingGo = runProbe({ PATH: pathWithoutGo });
+    assert.match(missingGo, /^needs-go=true$/mu);
+    assert.match(missingGo, /^go-mod-path=tools\/statusline\/go\.mod$/mu);
+
+    const skippedByDetect = runProbe({
+      PATH: pathWithoutGo,
+      DETECT_RESULTS: JSON.stringify({ golangci: "false" }),
+    });
+    assert.match(skippedByDetect, /^needs-go=false$/mu);
+    assert.match(skippedByDetect, /^go-mod-path=$/mu);
+
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+    const fakeGo = path.join(fakeBinDir, "go");
+    fs.writeFileSync(fakeGo, "#!/usr/bin/env bash\nexit 0\n");
+    fs.chmodSync(fakeGo, 0o755);
+    const preinstalledGo = runProbe({
+      PATH: `${fakeBinDir}${path.delimiter}${pathWithoutGo}`,
+    });
+    assert.match(preinstalledGo, /^needs-go=false$/mu);
+    assert.match(preinstalledGo, /^go-mod-path=$/mu);
+
+    fs.writeFileSync(
+      path.join(dir, "go.mod"),
+      "module example.com/root\n\ngo 1.24.0\n",
+    );
+    execFileSync("git", ["add", "go.mod"], { cwd: dir, env: gitEnv });
+    const prefersRoot = runProbe({ PATH: pathWithoutGo });
+    assert.match(prefersRoot, /^needs-go=true$/mu);
+    assert.match(prefersRoot, /^go-mod-path=go\.mod$/mu);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

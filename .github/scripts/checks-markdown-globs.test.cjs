@@ -87,6 +87,25 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
   }
 });
 
+test("check-static-analysis installs Go on demand with cache disabled for ubuntu-slim golangci", () => {
+  const staticAnalysisAction = parseWorkflow(
+    readRepo(".github/actions/check-static-analysis/action.yml"),
+  );
+  const setupGoStep = staticAnalysisAction.runs.steps.find((step) =>
+    String(step.uses ?? "").startsWith("actions/setup-go@"),
+  );
+  assert.ok(setupGoStep, "check-static-analysis must include actions/setup-go");
+  assert.equal(
+    setupGoStep.if,
+    `\${{ steps.probe.outputs.needs-go == 'true' }}`,
+  );
+  assert.equal(
+    setupGoStep.with?.["go-version-file"],
+    `\${{ steps.probe.outputs.go-mod-path }}`,
+  );
+  assert.equal(String(setupGoStep.with?.cache), "false");
+});
+
 const REPO_CODE_PARALLEL_CHECKS = [
   "lychee_offline",
   "markdown",
@@ -191,6 +210,7 @@ const ALLOWED_ACTIONS = {
     String(step.with?.["enable-cache"]) === "false",
   "actions/setup-dotnet": (step) =>
     String(step.with?.cache ?? "false") === "false",
+  "actions/setup-go": (step) => String(step.with?.cache ?? "true") === "false",
 };
 
 function formatActionTag(step) {
@@ -345,7 +365,8 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       { name: "e", uses: "astral-sh/setup-uv@v7", with: {} },
       { name: "f", uses: "actions/cache/save@v5" },
       { name: "g", uses: "actions/github-script@v8" },
-      { parallel: [{ parallel: [{ name: "h", uses: "actions/cache@v5" }] }] },
+      { name: "h", uses: "actions/setup-go@v7", with: {} },
+      { parallel: [{ parallel: [{ name: "i", uses: "actions/cache@v5" }] }] },
     ]),
     [
       "job: a",
@@ -356,6 +377,7 @@ test("the repository-code job enforces read-only cache mode and restores shared 
       "job: f",
       "job: g",
       "job: h",
+      "job: i",
     ],
     "the check would notice an action it doesn't allow",
   );
