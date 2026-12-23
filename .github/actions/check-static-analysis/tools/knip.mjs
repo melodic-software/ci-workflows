@@ -272,7 +272,10 @@ function runKnip(cwd, env) {
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints"],
     cwd,
-    env,
+    env: {
+      ...env,
+      KNIP_DISABLE_RAW_TRANSFER: env.KNIP_DISABLE_RAW_TRANSFER ?? "1",
+    },
     findingsExitCodes: [1],
     parse: ({ stdout, stderr }) => {
       assertValidJsonPayload("knip", stdout, "object", stderr);
