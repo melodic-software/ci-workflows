@@ -96,6 +96,9 @@ class FinishTests(unittest.TestCase):
             {**ready, "latestOutsideLine": "26.15.1", "outcome": "current"},
             {"tool": "held", "current": "1.0.0", "latestOutsideLine": "2.0.0"},
             {"tool": "actionlint", "outcome": "exception"},
+            {"tool": "yq", "group": "yq", "outcome": "failed"},
+            {"tool": "uv", "group": "python", "outcome": "deferred"},
+            {"tool": "ty", "group": "python", "outcome": "failed"},
         ]
         self.out.mkdir()
         (self.out / "results.json").write_text(
@@ -109,6 +112,7 @@ class FinishTests(unittest.TestCase):
         )
         self.assertEqual(outputs["prepared-count"], "0")
         self.assertEqual(json.loads(outputs["outside-line"]), [ready])
+        self.assertEqual(json.loads(outputs["unfinished-groups"]), ["python", "yq"])
 
     def test_publishes_then_reports_with_a_token(self) -> None:
         self.write_results("prepared")

@@ -35,6 +35,11 @@ list_outside_line() {
     | {tool, group, file, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
 }
 
+list_unfinished_groups() {
+  jq -c '[.tools[] | select(.outcome == "failed" or .outcome == "deferred") | .group] | unique' \
+    "$BUMP_OUT/results.json"
+}
+
 set_publish_args() {
   : "${BUMP_APP_SLUG:?publish needs app-slug}"
   publish_args=(--out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG")
@@ -77,9 +82,11 @@ case "$BUMP_COMMAND" in
     python3 -B "$engine" prepare "${args[@]}"
     count=$(count_waiting)
     outside_line=$(list_outside_line)
+    unfinished_groups=$(list_unfinished_groups)
     {
       echo "prepared-count=$count"
       echo "outside-line=$outside_line"
+      echo "unfinished-groups=$unfinished_groups"
     } >>"$GITHUB_OUTPUT"
     ;;
   publish)

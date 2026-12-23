@@ -1,0 +1,132 @@
+name: Bump Pinned Versions
+
+on:
+  workflow_call:
+    inputs:
+      options-json:
+        description: >-
+          JSON object. Any key not named here fails the run; a null value counts
+          as omitted. `tools`: comma-separated tool or group names (default all).
+          `dry-run`: resolve and verify only (default false). `osslsigncode`:
+          install it for Windows signature checks (default false). `policy`: path
+          of the version-bump policy file (default: the one of bump-versions).
+          `issue-labels`: comma-separated labels of the issues this workflow
+          opens (default `recurring`). `report-failure`: open, update and close
+          those issues (default true).
+        type: string
+        default: '{}'
+    secrets:
+      MELODIC_PRIVATE_KEY:
+        description: Private key of the melodic-ai App.
+        required: true
+
+permissions: {}
+
+jobs:
+  bump:
+    name: Bump
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    cache-mode: none
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      full-run: ${{ steps.options.outputs.full-run }}
+      report: ${{ steps.options.outputs.report }}
+      issue-labels: ${{ steps.options.outputs.issue-labels }}
+      outside-line: ${{ steps.prepare.outputs.outside-line }}
+      unfinished-groups: ${{ steps.prepare.outputs.unfinished-groups }}
+    steps:
+      - name: Reject an unreviewed dispatch ref
+        env:
+          DISPATCH_REF: ${{ github.ref }}
+        run: '[ "$DISPATCH_REF" = "refs/heads/main" ] || { echo "::error::Version bump may run only from refs/heads/main; got $DISPATCH_REF. Fix: start this workflow from main."; exit 1; }'
+      - name: Read the options
+        id: options
+        env:
+          OPTIONS_JSON: ${{ inputs.options-json }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          problems=$(jq -nr --argjson options "$OPTIONS_JSON" '
+            {tools: "string", policy: "string", "issue-labels": "string",
+             "dry-run": "boolean", osslsigncode: "boolean", "report-failure": "boolean"} as $types
+            | if ($options | type) != "object" then "it is not a JSON object"
+              else $options | to_entries[]
+                | if $types[.key] == null then "unknown key \(.key | @json) (known: \($types | keys | join(", ")))"
+                  elif .value != null and (.value | type) != $types[.key] then "\(.key) must be a \($types[.key])"
+                  else empty end
+              end') || problems="it is not valid JSON"
+          if [[ -n "$problems" ]]; then
+            echo "::error::bump-pinned-versions.yml, input options-json: ${problems//$'\n'/; }. Fix: correct options-json in the workflow that calls this one."
+            exit 1
+          fi
+          jq -nr --argjson options "$OPTIONS_JSON" --arg event "$EVENT_NAME" '
+            $options
+            | ((.tools // "") == "" and .["dry-run"] != true) as $full
+            | {
+                "prepare-options": ({only: .tools, "dry-run", osslsigncode, policy} | tojson),
+                "issue-labels": (.["issue-labels"] // "recurring"),
+                "full-run": $full,
+                report: (.["report-failure"] != false and ($full or $event == "schedule"))
+              }
+            | to_entries[] | "\(.key)=\(.value)"' >>"$GITHUB_OUTPUT"
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Resolve, verify and prepare the bumps
+        id: prepare
+        uses: $/.github/actions/bump-versions
+        with:
+          command: prepare
+          options-json: ${{ steps.options.outputs.prepare-options }}
+      - name: Mint the melodic-ai App token
+        id: app-token
+        if: ${{ steps.prepare.outputs.prepared-count > 0 }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: Iv23liB36cN0ipXYShXh
+          private-key: ${{ secrets.MELODIC_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Publish the bumps and report the run
+        if: ${{ !cancelled() && steps.prepare.outcome != 'skipped' }}
+        uses: $/.github/actions/bump-versions
+        with:
+          command: finish
+          token: ${{ steps.app-token.outputs.token }}
+          options-json: ${{ format('{{"app-slug":{0}}}', toJSON(steps.app-token.outputs.app-slug)) }}
+
+  report:
+    name: Report
+    needs: [bump]
+    if: >-
+      ${{ !cancelled() && (needs.bump.outputs.report == 'true'
+      || (needs.bump.outputs.report == '' && github.event_name == 'schedule')) }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    cache-mode: none
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the bump failure issue
+        uses: $/.github/actions/report-failure-issue
+        with:
+          key: Fix the failing version bump run
+          failed: ${{ needs.bump.result != 'success' }}
+          labels: ${{ needs.bump.outputs.issue-labels || 'recurring' }}
+          body: >-
+            The scheduled version bump failed or deferred records, so the
+            locks it should move did not move. The job summary names each
+            record and its reason.
+      - name: Open, update or close the issue of each group outside its line
+        if: ${{ !cancelled() && needs.bump.outputs.full-run == 'true' && needs.bump.outputs.outside-line != '' }}
+        uses: $/.github/actions/report-outside-line
+        with:
+          outside-line: ${{ needs.bump.outputs.outside-line }}
+          unfinished-groups: ${{ needs.bump.outputs.unfinished-groups }}
+          labels: ${{ needs.bump.outputs.issue-labels }}

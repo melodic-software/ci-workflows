@@ -39,6 +39,11 @@ outputs:
       the line its policy entry allows and past its cooldown. A tool whose
       outcome is failed or deferred can be missing.
     value: ${{ steps.run.outputs.outside-line }}
+  unfinished-groups:
+    description: >-
+      From prepare: JSON array of the groups with a tool whose outcome is failed
+      or deferred, so outside-line can miss a tool of theirs.
+    value: ${{ steps.run.outputs.unfinished-groups }}
 
 runs:
   using: composite
