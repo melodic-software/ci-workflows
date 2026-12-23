@@ -64,7 +64,7 @@ export async function standardsSyncNeedsReview({
   const exemptPaths = parseExemptPaths(text);
   if (!exemptPaths) {
     process.stdout.write(
-      `::warning file=${EXEMPTIONS_PATH}::exemptPathsPattern must be a valid regular expression in a JSON object. Correct it on the base branch. Do not delete the file: then no standards sync pull request is reviewed. Until it is correct, every one is.\n`,
+      `::warning file=${EXEMPTIONS_PATH}::This file must be a JSON object whose exemptPathsPattern is a non-empty string that JavaScript accepts as new RegExp(pattern, "u"), which rejects an unneeded escape such as \\-. Correct it on the base branch. Do not delete the file: then no standards sync pull request is reviewed. Until it is correct, every one is.\n`,
     );
     return true;
   }

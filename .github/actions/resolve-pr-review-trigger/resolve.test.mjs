@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 import { test } from "node:test";
 import {
   evaluateReviewTrigger,
@@ -346,13 +347,26 @@ for (const exemptions of [
   JSON.stringify({ exemptPathsPattern: "" }),
   JSON.stringify({ exemptPathsPattern: "(" }),
   JSON.stringify({ exemptPathsPattern: ".*)|(?:x" }),
+  JSON.stringify({ exemptPathsPattern: "docs\\-x/.+" }),
 ]) {
-  test(`a sync pull request is reviewed when the exemption file holds ${exemptions}`, async () => {
-    const { request } = fakeGitHub({ exemptions, files: docs(1) });
+  test(`a sync pull request is reviewed, with the rule to follow, when the exemption file holds ${exemptions}`, async (t) => {
+    const { request, routes } = fakeGitHub({ exemptions, files: docs(1) });
+    const write = process.stdout.write.bind(process.stdout);
+    const stdout = t.mock.method(process.stdout, "write", write);
     assert.deepEqual(
       await resolveReviewTrigger(syncOptions(), request),
       NEEDS_REVIEW,
     );
+    const warnings = stdout.mock.calls
+      .map((call) => String(call.arguments[0]))
+      .filter((line) => line.startsWith("::warning "));
+    assert.equal(warnings.length, 1);
+    assert.ok(
+      warnings[0].includes(
+        'a non-empty string that JavaScript accepts as new RegExp(pattern, "u")',
+      ),
+    );
+    assert.equal(routes.length, 1);
   });
 }
 

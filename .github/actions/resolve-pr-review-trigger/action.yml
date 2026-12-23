@@ -4,9 +4,10 @@ description: >-
   filtering, Dependabot pull_request_target routing, release bot exclusion) and
   resolve the target pull request number and 40-hex head SHA for workflow_dispatch.
   A standards sync pull request is not reviewed unless the repository's base commit
-  has `.github/standards-sync-review-exempt.json` with `{"exemptPathsPattern": "<regular
-  expression>"}`. It is then reviewed when the pattern does not match the full path of
-  every changed file, or when the pattern or the list of files is not usable.
+  has `.github/standards-sync-review-exempt.json` with `{"exemptPathsPattern": "<pattern>"}`,
+  a non-empty string that JavaScript accepts as `new RegExp(pattern, "u")`. It is then
+  reviewed when the pattern does not match the full path of every changed file, or when
+  the pattern or the list of files is not usable.
 
 inputs:
   event-name:
