@@ -340,6 +340,7 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
 });
 
 test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and collects per-run failing checks", async () => {
+  const paginate = async (list, params, mapPage) => mapPage(await list(params), () => {});
   const { assessRedMainRecovery } = await loadEsm(".github/scripts/automation-red-main-ops.mjs");
   const repoDir = makeTemporaryDirectory("red-main-assess-");
   const git = (...args) => {
@@ -378,6 +379,7 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
   const runAssess = async (regAttempt) => {
     const outputs = {};
     const github = {
+      paginate,
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({
@@ -496,6 +498,7 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
   const runDirect = async (attempt) => {
     const outputs = {};
     const github = {
+      paginate,
       rest: {
         actions: {
           listWorkflowRunsForRepo: async () => ({

@@ -165,6 +165,49 @@ test("the schema check reads automation.json and an explicit config path", {
   }
 });
 
+for (const [name, fix] of Object.entries({
+  "red-main-recovery": 'name it "recover-red-main".',
+  "recover-red-mains": 'name it "recover-red-main".',
+  "publish-nowhere": "use the name of the workflow file",
+})) {
+  test(`capabilities.${name} gives a warning and does not fail the check`, () => {
+    const { passed, log } = loadAsLanesDo({
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        capabilities: { [name]: { enabled: false } },
+      }),
+    });
+    assert.ok(passed, log);
+    assert.ok(log.startsWith(`::warning file=automation.json::capabilities.${name}: `), log);
+    assert.ok(log.includes(`Fix: ${fix}`), log);
+  });
+}
+
+test("a capability named like a workflow file of the repository or of ci-workflows gives no warning", () => {
+  const { passed, log } = loadAsLanesDo({
+    ".github/workflows/upstream-apply-changelog.yaml": "on: push\n",
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: {
+        "recover-red-main": { enabled: false },
+        "upstream-apply-changelog": { enabled: true },
+      },
+    }),
+  });
+  assert.ok(passed, log);
+  assert.equal(log, "");
+});
+
+test("a line break in a capability name cannot start a log line", () => {
+  const { log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({
+      schemaVersion: 1,
+      capabilities: { "a\n::error::b": {} },
+    }),
+  });
+  assert.match(log, /^::warning [^\n]*\n$/u);
+});
+
 test("a line break in the config cannot start a log line", () => {
   const { passed, log } = loadAsLanesDo({
     "automation.json": JSON.stringify({ schemaVersion: 1, "a\n::error::b": 1 }),
