@@ -268,10 +268,10 @@ types_human="${types_alternation//|/, }"
 
 # shellcheck disable=SC2016 # the backticks are Markdown code spans in a message, not command substitution.
 if [[ "$REQUIRE_SCOPE" == true ]]; then
-  title_regex="^(${types_alternation})\([^)]+\)!?: +[^[:space:]]"
+  title_regex="^((${types_alternation})\([^)]+\)!?: +|Revert \")[^[:space:]]"
   scope_hint='a scope is REQUIRED, e.g. `feat(api): add the widget endpoint`'
 else
-  title_regex="^(${types_alternation})(\([^)]+\))?!?: +[^[:space:]]"
+  title_regex="^((${types_alternation})(\([^)]+\))?!?: +|Revert \")[^[:space:]]"
   scope_hint='an optional scope may follow the type, e.g. `feat(api): add the widget endpoint`'
 fi
 

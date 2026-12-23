@@ -215,6 +215,15 @@ expect_output 'linkage=skipped'
 expect_log "queued pull request #4 (position 1) carries the 'do-not-merge' label"
 expect_single_graphql_call
 
+echo 'case: merge_group pos 2 passes when pos 1 has the title GitHub writes for a revert'
+q="$(queue_from_entries \
+  "$(entry_json 1 4 'Revert "feat: upstream change"' '')" \
+  "$(entry_json 2 "$pr_number" 'feat: own clean change' '')")"
+set_merge_group_fixture 'feat: own clean change' '' "$q"
+run_case 0
+expect_output 'title=pass'
+expect_single_graphql_call
+
 echo 'case: merge_group pos 2 fails when pos 1 has an invalid Conventional Commits title (enforce-hold-label=false)'
 q="$(queue_from_entries \
   "$(entry_json 1 4 'wip: bad upstream title' '')" \

@@ -14,11 +14,13 @@ business days.
 ## Supported versions
 
 Repo publishes composite actions and reusable workflows, consumed by
-reference. melodic-software consumers reference reusable workflows at
-`@main`, so a fix on `main` reaches them on their next run. They pin actions to
-a full commit SHA, which the org Actions policy requires, and move that pin by
-reviewed pull request, as other consumers do for every reference. The README's
-[Contract](README.md#contract) states the pinning rule.
+reference. melodic-software consumers reference both at `@main` on purpose. A
+fix to a reusable workflow reaches them on their next run. Their
+`.github/workflows/actions.lock` holds the actions they call directly at one
+commit, so a fix to one of those arrives only when that lock advances, normally
+in the repository's next standards sync. Other consumers should pin a commit
+SHA, which GitHub calls
+["the safest option for stability and security"](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#calling-a-reusable-workflow).
 
 ## How to consume securely
 

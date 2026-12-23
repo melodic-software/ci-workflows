@@ -613,12 +613,12 @@ tools:
     version: {regex: '^version="([0-9]+\.[0-9]+\.[0-9]+)"$'}
     source: {type: github-release, repo: hadolint/hadolint, tagPrefix: v}
     verify:
-      note: sha256 from the .sha256 file the release publishes beside the binary
+      checksums: {asset: checksums.sha256, algo: sha256}
     fields:
       - path: {regex: '^sha256="([0-9a-f]{64})"$'}
-        digest: {url: 'https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-x86_64.sha256'}
+        digest: {asset: hadolint-linux-x86_64}
       - path: {regex: '^sha256_arm64="([0-9a-f]{64})"$'}
-        digest: {url: 'https://github.com/hadolint/hadolint/releases/download/v{version}/hadolint-linux-arm64.sha256'}
+        digest: {asset: hadolint-linux-arm64}
 
   osv-scanner-pin:
     class: third-party

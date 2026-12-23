@@ -406,28 +406,28 @@ expect_output 'title=fail'
 expect_log 'does not follow Conventional Commits: "wip: do the thing"'
 expect_log 'allowed types: build, chore, ci, docs, feat, fix, perf, refactor, revert, security, style, test'
 
-echo 'case: a missing colon fails the title check'
-set_pull 'feat do the thing' "$conforming_body" someone ''
-run_case 1
-expect_output 'title=fail'
+echo 'case: a missing colon, an empty subject, or an unquoted revert fails the title check'
+for title in 'feat do the thing' 'feat: ' 'Revert the widget endpoint' 'Revert "' 'revert "feat: add the widget"'; do
+  set_pull "$title" "$conforming_body" someone ''
+  run_case 1
+  expect_output 'title=fail'
+done
 
-echo 'case: an empty subject fails the title check'
-set_pull 'feat: ' "$conforming_body" someone ''
-run_case 1
-expect_output 'title=fail'
+echo 'case: the breaking-change marker, with and without a scope, and extra spaces after the colon are accepted'
+for title in 'feat!: drop the legacy input' 'feat(api)!: drop the legacy input' 'feat:  two spaces'; do
+  set_pull "$title" "$conforming_body" someone ''
+  run_case 0
+  expect_output 'title=pass'
+done
 
-echo 'case: the breaking-change marker is accepted with and without a scope'
-set_pull 'feat!: drop the legacy input' "$conforming_body" someone ''
-run_case 0
-expect_output 'title=pass'
-set_pull 'feat(api)!: drop the legacy input' "$conforming_body" someone ''
-run_case 0
-expect_output 'title=pass'
-
-echo 'case: more than one space after the colon is accepted'
-set_pull 'feat:  two spaces' "$conforming_body" someone ''
-run_case 0
-expect_output 'title=pass'
+echo 'case: the revert title GitHub writes is accepted, also when a scope is required'
+for title in 'Revert "feat(api): add the widget"' 'Revert "Revert "feat: add the widget""'; do
+  set_pull "$title" "$conforming_body" someone ''
+  run_case 0
+  expect_output 'title=pass'
+  run_case 0 REQUIRE_SCOPE=true
+  expect_output 'title=pass'
+done
 
 echo 'case: a scope is optional when require-scope is false'
 set_pull 'feat(actions): add check-contract' "$conforming_body" someone ''

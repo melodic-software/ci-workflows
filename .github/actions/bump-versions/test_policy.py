@@ -245,6 +245,29 @@ class OwnPolicyPinsTest(unittest.TestCase):
                 }
                 self.assertEqual(len(versions), 1, f"{group} pins {sorted(versions)}")
 
+    def test_hadolint_digests_come_from_the_release_checksums_file(self) -> None:
+        x64, arm64 = "a" * 64, "b" * 64
+        entry = self.policy["tools"]["hadolint-static-analysis"]
+        tool = {**entry, "file": str(REPO / entry["file"])}
+        rel = bump.Release("9.9.9", "v9.9.9", NOW)
+        with tempfile.TemporaryDirectory() as tmp:
+            sums = Path(tmp) / "checksums.sha256"
+            sums.write_text(
+                f"{arm64} *hadolint-linux-arm64\n{x64} *hadolint-linux-x86_64\n",
+                encoding="utf-8",
+            )
+            with (
+                mock.patch.object(
+                    bump.Verifier, "download_asset", return_value=sums
+                ) as download,
+                mock.patch.object(
+                    runtime, "fetch", side_effect=bump.BumpError("returned error: 404")
+                ),
+            ):
+                edits, _ = bump.planned_edits(tool, rel, Path(tmp), self.policy)
+        download.assert_called_once_with("checksums.sha256")
+        self.assertEqual([e.new for e in edits], ["9.9.9", x64, arm64])
+
 
 class LaneGateTest(unittest.TestCase):
     """A bump arms only once both AI review lanes posted a clean verdict on its tip."""
