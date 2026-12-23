@@ -89,7 +89,7 @@ function runOsvScanner(cwd, env, binary) {
         const jsonText = fs.existsSync(outFile)
           ? fs.readFileSync(outFile, "utf8")
           : "";
-        assertValidJsonPayload("osv-scanner", jsonText, "object");
+        assertValidJsonPayload("osv-scanner", jsonText, "object", stderr);
         return parseOsvJsonFindings(jsonText, cwd);
       },
     });
