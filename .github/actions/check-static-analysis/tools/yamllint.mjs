@@ -52,6 +52,7 @@ function runYamllint(cwd, targets, standardsDir, env) {
       "-f",
       "parsable",
       ...(configPath ? ["-c", configPath] : []),
+      "--",
       ...targets,
     ],
     cwd,

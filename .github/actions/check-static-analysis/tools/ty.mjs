@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { parseTyConciseFindings } from "#automation-core/checks";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
@@ -57,6 +57,7 @@ function runTy(cwd, targets, standardsDir, env) {
       "--output-format",
       "concise",
       "--no-progress",
+      "--",
       ...targets,
     ],
     cwd,
@@ -72,13 +73,11 @@ function runTy(cwd, targets, standardsDir, env) {
  * @param {Record<string, any>} ctx
  */
 export function checkTy(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
-  return runFileScopedRatchet({
+  const { env, standardsDir } = ctx;
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "ty",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => file === "ty.toml" || file === "pyproject.toml",
+    isUnusedSuppression: ({ code }) => code === "unused-ignore-comment",
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
     scanDir: (cwd, targets) => runTy(cwd, targets, standardsDir || "", env),

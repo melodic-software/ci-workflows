@@ -2,6 +2,7 @@
  * 22-family Ruff Python static-analysis adapter for `check-static-analysis`.
  */
 
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { parseRuffJsonFindings } from "#automation-core/checks";
 import { shellQuote } from "#scripts/merge-action-options";
 import workflowYaml from "#scripts/workflow-yaml";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
   assertValidJsonPayload,
@@ -424,6 +425,7 @@ function describeFormatFix(rootDir, standardsDir, inv, file) {
     ...inv.cmd,
     "format",
     ...resolvedSettingsArgs({ ...inv, configPath }),
+    "--",
     shellQuote(file),
   ].join(" ");
   const setup = fromStandards
@@ -442,6 +444,7 @@ function runRuffFormat(cwd, targets, inv, env, standardsDir) {
       "--force-exclude",
       "--output-format=json",
       ...resolvedSettingsArgs(inv),
+      "--",
       ...targets,
     ],
     cwd,
@@ -482,7 +485,7 @@ function runRuffCheck(cwd, targets, inv, env) {
   if (inv.extendSelect.length > 0) {
     command.push("--extend-select", inv.extendSelect.join(","));
   }
-  command.push(...targets);
+  command.push("--", ...targets);
   return runScanner({
     tool: "ruff",
     command,
@@ -506,25 +509,59 @@ function withoutLintDuplicates(formatFindings, lintFindings) {
   );
 }
 
+function readTargetMinor(cwd, file, inv, env) {
+  if (file === undefined) return undefined;
+  const [binary, ...args] = [
+    ...inv.cmd,
+    "check",
+    "--show-settings",
+    ...resolvedSettingsArgs(inv),
+    "--",
+    file,
+  ];
+  const { stdout } = spawnSync(binary, args, { cwd, env, encoding: "utf8" });
+  const version = /^linter\.unresolved_target_version = 3\.(\d+)$/mu.exec(
+    stdout,
+  );
+  return version ? Number(version[1]) : undefined;
+}
+
+function resolveJudgedInvocation(cwd, file, judged) {
+  const { standardsDir, env, changedMinor } = judged;
+  const inv = resolveRuffInvocation(cwd, standardsDir, env);
+  const isRaised =
+    changedMinor !== undefined &&
+    changedMinor > readTargetMinor(cwd, file, inv, env);
+  return isRaised
+    ? { ...inv, targetVersion: `py3${String(changedMinor)}` }
+    : inv;
+}
+
 /**
  * Run Ruff ratchet check against `ctx.rootDir` using the shared repository snapshot.
  * @param {Record<string, any>} ctx
  */
 export function checkRuff(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot, standardsDir } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly extendSelect: readonly string[]; readonly targetVersion: string } | null} */
-  let inv = null;
-  return runFileScopedRatchet({
+  const { rootDir, env, standardsDir, snapshot } = ctx;
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "ruff",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => /(?:^|\/)(?:\.?ruff[^/]*|pyproject)\.toml$/u.test(file),
+    extendsPattern: /^\s*extend\s*=\s*(.+)$/gmu,
+    isUnusedSuppression: ({ code, message }) =>
+      code === "RUF100" && message.includes("(non-enabled: "),
+    readChange: () => ({
+      changedMinor: readTargetMinor(
+        rootDir,
+        snapshot.repoFiles.find((file) => PY_PATTERN.test(file)),
+        resolveRuffInvocation(rootDir, standardsDir, env),
+        env,
+      ),
+    }),
     filePattern: PY_PATTERN,
     emptyMessage: "No Python files found",
-    scanDir: (cwd, targets) => {
+    scanDir: (cwd, targets, judged) => {
       if (targets.length === 0) return [];
-      if (!inv) inv = resolveRuffInvocation(rootDir, standardsDir, env);
+      const inv = resolveJudgedInvocation(cwd, targets[0], judged);
       const lintFindings = runRuffCheck(cwd, targets, inv, env);
       const formatFindings = runRuffFormat(
         cwd,

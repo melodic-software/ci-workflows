@@ -11,7 +11,7 @@ import {
   evaluateStaticAnalysisRatchet,
   parseOsvJsonFindings,
 } from "#automation-core/checks";
-
+import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
 import {
   LOCKFILE_PATTERN,
@@ -164,24 +164,10 @@ function collectBaseFindings(ctx, findings, scan) {
   );
 }
 
-/**
- * Run OSV-Scanner check against `ctx.rootDir` using the shared repository snapshot.
- * @param {Record<string, any>} ctx
- */
-export function checkOsvScanner(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot, actionDir } = ctx;
-  const lockfiles = snapshot.repoFiles.filter((p) => LOCKFILE_PATTERN.test(p));
-  if (lockfiles.length === 0) {
-    return evaluateStaticAnalysisRatchet({
-      tool: "osv-scanner",
-      findings: [],
-      mode,
-      skippedReason: "No dependency lockfiles or manifests found",
-    });
-  }
+function judgeLockfiles(ctx, osvBinary) {
+  const { rootDir, env, mode, maxFindings, snapshot } = ctx;
   const effectiveMode =
     mode === "enforcing" || mode === "advisory" ? mode : "auto";
-  const osvBinary = resolveOsvBinary(actionDir, env);
   const { findings, unreadable } = runOsvScanner(rootDir, env, osvBinary);
   assertAllReadable(unreadable);
   const changedLocks = snapshot.changedAll
@@ -209,4 +195,31 @@ export function checkOsvScanner(ctx) {
     ...(maxFindings === undefined ? {} : { maxFindings }),
     mode,
   });
+}
+
+const OSV_CONFIG_PATTERN = /(?:^|\/)(?:osv-scanner\.toml|\.gitignore)$/u;
+
+/**
+ * Run OSV-Scanner check against `ctx.rootDir` using the shared repository snapshot.
+ * @param {Record<string, any>} ctx
+ */
+export function checkOsvScanner(ctx) {
+  const { env, mode, snapshot, actionDir } = ctx;
+  const lockfiles = snapshot.repoFiles.filter((p) => LOCKFILE_PATTERN.test(p));
+  if (lockfiles.length === 0) {
+    return evaluateStaticAnalysisRatchet({
+      tool: "osv-scanner",
+      findings: [],
+      mode,
+      skippedReason: "No dependency lockfiles or manifests found",
+    });
+  }
+  const osvBinary = resolveOsvBinary(actionDir, env);
+  const configuration = {
+    isConfig: (file) => OSV_CONFIG_PATTERN.test(file),
+    scanBase: (baseDir) => runOsvScanner(baseDir, env, osvBinary),
+  };
+  return judgeWithOwnAndBaseConfig(ctx, configuration, (judged) =>
+    judgeLockfiles(judged, osvBinary),
+  );
 }

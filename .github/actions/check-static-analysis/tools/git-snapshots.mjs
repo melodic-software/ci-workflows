@@ -328,7 +328,7 @@ let signalsDeferred = false;
  * Keep a termination signal from killing the process while files are swapped: the run is
  * synchronous, so the handler only fires after the swap has been restored.
  */
-function deferTerminationSignals() {
+export function deferTerminationSignals() {
   if (signalsDeferred) return;
   signalsDeferred = true;
   for (const signal of DEFERRED_SIGNALS) {

@@ -42,9 +42,15 @@ const outFile = outArg ? outArg.slice("--output-file=".length) : "";
 
 const results = [];
 let readableLines = 0;
+const textIn = (dir, name) => {
+  const file = path.join(dir, name);
+  return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+};
 function walk(dir) {
+  const ignoredVulns = textIn(dir, "osv-scanner.toml");
+  const ignoredFiles = textIn(dir, ".gitignore").split("\\n");
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === ".git") continue;
+    if (entry.name === ".git" || ignoredFiles.includes(entry.name)) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       walk(full);
@@ -63,7 +69,10 @@ function walk(dir) {
         continue;
       }
       readableLines += content.length;
-      const lines = content.filter((line) => line.startsWith("vuln-"));
+      const lines = content.filter(
+        (line) =>
+          line.startsWith("vuln-") && !ignoredVulns.includes(line.split("#")[1]),
+      );
       if (lines.length > 0) {
         results.push({
           source: { path: full },
@@ -440,3 +449,40 @@ test("osv-scanner compares a renamed manifest with its old path", () => {
   assert.equal(result.ok, true);
   assert.equal(result.advisoryFindings.length, 1);
 });
+
+for (const mode of ["auto", "enforcing"]) {
+  for (const [file, content] of [
+    ["osv-scanner.toml", '[[IgnoredVulns]]\nid = "GHSA-1111-2222-3333"\n'],
+    [".gitignore", "requirements.txt\n"],
+  ]) {
+    test(`osv-scanner ${mode} mode blocks a new vulnerability that the same change hides with ${file}`, (t) => {
+      const fixture = createGitFixture({ "requirements.txt": "safe==1.0.0\n" });
+      t.after(fixture.cleanup);
+      const write = (name, text) =>
+        fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
+      const judge = () => {
+        execFileSync("git", ["add", "-A", "--", file, "requirements.txt"], {
+          cwd: fixture.dir,
+          env: fixture.env,
+        });
+        return runStaticAnalysisCheck({
+          tool: "osv-scanner",
+          rootDir: fixture.dir,
+          mode,
+          baseRef: "HEAD",
+          env: fixture.env,
+        });
+      };
+      write(file, content);
+      write("requirements.txt", "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n");
+      const together = judge();
+      assert.deepEqual(
+        together.blockingFindings.map((item) => [item.file, item.code]),
+        [["requirements.txt", "GHSA-1111-2222-3333"]],
+      );
+
+      write("requirements.txt", "safe==1.0.0\n");
+      assert.equal(judge().ok, true, `${file} merges alone`);
+    });
+  }
+}

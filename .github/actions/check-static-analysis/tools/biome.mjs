@@ -9,7 +9,7 @@ import { parseBiomeJsonFindings } from "#automation-core/checks";
 
 import {
   collectChangedMatching,
-  runFileScopedRatchet,
+  runConfiguredFileScopedRatchet,
 } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import {
@@ -105,7 +105,7 @@ function runBiome(cwd, targets, inv, env) {
     } else if (inv.configPath) {
       command.push(`--config-path=${inv.configPath}`);
     }
-    command.push(...targets);
+    command.push("--", ...targets);
     const findings = runScanner({
       tool: "biome",
       command,
@@ -140,9 +140,7 @@ const BIOME_FILE_PATTERN = JS_TS_PATTERN;
  * @param {Record<string, any>} ctx
  */
 export function checkBiome(ctx) {
-  const { rootDir, env, snapshot, standardsDir } = ctx;
-  /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
-  let inv = null;
+  const { rootDir, env, snapshot } = ctx;
   const changed = collectChangedMatching(rootDir, snapshot, BIOME_FILE_PATTERN);
   const { links } =
     changed && snapshot.resolvedBaseRef
@@ -158,33 +156,36 @@ export function checkBiome(ctx) {
         )
       : { links: [] };
   try {
-    return scanBiome(ctx, () => {
-      if (!inv) inv = resolveBiomeInvocation(rootDir, standardsDir, env);
-      return inv;
-    });
+    return scanBiome(ctx);
   } finally {
     removeDependencyLinks(links);
   }
 }
 
-/**
- * @param {Record<string, any>} ctx
- * @param {() => { readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string }} invocation
- */
-function scanBiome(ctx, invocation) {
-  const { rootDir, env, mode, maxFindings, snapshot, includePlugins } = ctx;
-  return runFileScopedRatchet({
+const BIOME_CONFIG_PATTERN =
+  /(?:^|\/)(?:\.?biome[^/]*\.jsonc?|\.gitignore|\.ignore|\.editorconfig)$|\.grit$/u;
+
+function scanBiome(ctx) {
+  const { env, standardsDir, includePlugins } = ctx;
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "biome",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => BIOME_CONFIG_PATTERN.test(file),
+    extendsPattern: /"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")/gu,
+    isUnusedSuppression: ({ code }) => code === "suppressions/unused",
     filePattern: BIOME_FILE_PATTERN,
     emptyMessage: "No JS/TS files found",
     resolveFullTargets: (matchingFiles) =>
       includePlugins
         ? ["."]
         : matchingFiles.filter((p) => !p.startsWith("plugins/")),
-    scanDir: (cwd, targets) => runBiome(cwd, targets, invocation(), env),
+    scanDir: (cwd, targets) =>
+      targets.length === 0
+        ? []
+        : runBiome(
+            cwd,
+            targets,
+            resolveBiomeInvocation(cwd, standardsDir, env),
+            env,
+          ),
   });
 }
