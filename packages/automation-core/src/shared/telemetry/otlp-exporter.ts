@@ -331,23 +331,20 @@ function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
       signal,
       lookup: lookupChecked(endpoint),
     };
-    const status = await new Promise<number>((resolve, reject) => {
+    const answer = new Promise<number>((resolve, reject) => {
       const request = send(url, requestOptions, (response) => {
         response.on("error", () => undefined).resume();
         resolve(response.statusCode ?? 0);
       });
       request.on("error", (cause) => {
-        reject(
-          signal.aborted
-            ? signal.reason
-            : new Error("OTLP export request failed", { cause }),
-        );
+        reject(new Error("OTLP export request failed", { cause }));
       });
       request.on("close", () => {
         reject(new Error("OTLP export request closed without a response"));
       });
       request.end(body === undefined ? undefined : Buffer.from(body));
     });
+    const status = await settleBefore(answer, signal);
     if (REDIRECT_STATUSES.has(status)) {
       throw new OtlpEndpointError(
         "OTLP_EXPORT_FAILED",

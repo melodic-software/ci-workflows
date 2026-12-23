@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import dns from "node:dns";
 import http from "node:http";
+import https from "node:https";
 import net from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -353,6 +354,45 @@ test("exportOtlpPayload applies timeoutMs to a server that never answers", async
   } finally {
     await server.close();
   }
+});
+
+test("exportOtlpPayload applies timeoutMs while a proxy tunnel is opening", {
+  timeout: 10_000,
+}, async (t) => {
+  const sockets: net.Socket[] = [];
+  const connectLines: string[] = [];
+  const proxy = net.createServer((socket) => {
+    sockets.push(socket);
+    socket.on("error", () => undefined);
+    socket.once("data", (chunk) => {
+      connectLines.push(chunk.toString("latin1").split("\r\n")[0] ?? "");
+    });
+  });
+  await new Promise<void>((resolve) => {
+    proxy.listen(0, "127.0.0.1", () => resolve());
+  });
+  const { port } = proxy.address() as net.AddressInfo;
+  const defaultAgent = https.globalAgent;
+  https.globalAgent = new https.Agent({
+    proxyEnv: { HTTPS_PROXY: `http://127.0.0.1:${port}` },
+  });
+  t.after(async () => {
+    https.globalAgent = defaultAgent;
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => proxy.close(resolve));
+  });
+  await assert.rejects(
+    exportOtlpPayload({
+      endpoint: "https://collector.example.com/v1/traces",
+      payload: {},
+      timeoutMs: 300,
+      lookupFn: async () => [{ address: "93.184.216.34", family: 4 }],
+    }),
+    { name: "TimeoutError" },
+  );
+  assert.deepEqual(connectLines, [
+    "CONNECT collector.example.com:443 HTTP/1.1",
+  ]);
 });
 
 test("exportOtlpPayload rejects when the server switches protocols", async () => {
