@@ -8,8 +8,11 @@
  */
 
 import {
+  CODEX_ELIGIBLE_FAILURE_CLASSES,
+  type CodexFallbackStageDecision,
   codexReviewFoundNothing,
   evaluateCodexFallbackForStage,
+  legFailureToken,
 } from "./codex-fallback.ts";
 import { describeCodexRejection } from "./codex-rejection.ts";
 import type {
@@ -21,8 +24,6 @@ import type {
 export const AUTOMATION_OFF_DETERMINISTIC_PROVENANCE =
   "automation-off-deterministic";
 export const DEGRADED_DETERMINISTIC_PROVENANCE = "degraded-deterministic";
-
-const QUOTA_FAILURE_CLASSES = new Set(["rate-limit", "credit-stop"]);
 
 /** How a review stage ended once Codex and the degradation rules were applied. */
 export interface ResolvedReviewStage {
@@ -63,27 +64,23 @@ export function isQuotaOnlyLegFailure(
       leg.result !== "skipped" &&
       (leg.result === "failure" ||
         Boolean(leg.handoff) ||
-        String(leg.failureClass || leg.laneClass || "").trim() !== ""),
+        legFailureToken(leg) !== ""),
   );
   if (executed.length === 0) return false;
   return executed.every((leg) =>
-    QUOTA_FAILURE_CLASSES.has(
-      String(leg.failureClass || leg.laneClass || "").trim(),
-    ),
+    CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
 }
 
 export function hasNonQuotaLegFailure(
   legOutcomes: readonly StageLegOutcomeInput[] | undefined,
 ): boolean {
-  if (!Array.isArray(legOutcomes) || legOutcomes.length === 0) return false;
+  if (!Array.isArray(legOutcomes)) return false;
   return legOutcomes.some(
     (leg) =>
       leg &&
       leg.result === "failure" &&
-      !QUOTA_FAILURE_CLASSES.has(
-        String(leg.failureClass || leg.laneClass || "").trim(),
-      ),
+      !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
 }
 
@@ -144,91 +141,41 @@ export function resolveStageDegradation(
   return Object.freeze({ degraded: false, provenance: "", reason: "" });
 }
 
-function resolveDisabledFlags(
+function resolveLaneInputs(
   lane: "code-review" | "security-review",
   codexFallback?: CodexFallbackInput,
   degradation?: DegradationContextInput,
 ) {
-  const isCode = lane === "code-review";
+  const laneInputs =
+    lane === "code-review"
+      ? {
+          stageReviewDisabled: Boolean(degradation?.codeReviewDisabled),
+          providerDisabled: Boolean(degradation?.codeProviderDisabled),
+          claudeDisabled: Boolean(codexFallback?.codeClaudeDisabled),
+          legOutcomes: codexFallback?.codeLegOutcomes,
+          partitionFailureClasses: codexFallback?.codePartitionFailureClasses,
+        }
+      : {
+          stageReviewDisabled: Boolean(degradation?.securityReviewDisabled),
+          providerDisabled: Boolean(degradation?.securityProviderDisabled),
+          claudeDisabled: Boolean(codexFallback?.securityClaudeDisabled),
+          legOutcomes: codexFallback?.securityLegOutcomes,
+          partitionFailureClasses:
+            codexFallback?.securityPartitionFailureClasses,
+        };
   const automationDisabled = Boolean(degradation?.automationDisabled);
-  const stageReviewDisabled = Boolean(
-    isCode
-      ? degradation?.codeReviewDisabled
-      : degradation?.securityReviewDisabled,
-  );
-  const providerDisabled = Boolean(
-    isCode
-      ? degradation?.codeProviderDisabled
-      : degradation?.securityProviderDisabled,
-  );
-  const claudeFlag = Boolean(
-    isCode
-      ? codexFallback?.codeClaudeDisabled
-      : codexFallback?.securityClaudeDisabled,
-  );
   return {
-    isCode,
+    ...laneInputs,
     automationDisabled,
-    stageReviewDisabled,
-    providerDisabled,
     disabledByFlag:
-      claudeFlag ||
+      laneInputs.claudeDisabled ||
       automationDisabled ||
-      stageReviewDisabled ||
-      providerDisabled,
+      laneInputs.stageReviewDisabled ||
+      laneInputs.providerDisabled,
   };
 }
 
-function evaluateFallbackTier3Degradation(params: {
-  readonly lane: "code-review" | "security-review";
-  readonly decisionEligible: boolean;
-  readonly decisionHasUnresolvedFindings: boolean;
-  readonly decisionReason: string;
-  readonly codexRejection: string;
-  readonly emptyFastPath: boolean;
-  readonly hasNonMissingFailure: boolean;
-  readonly isSameRepo: boolean;
-  readonly flags: ReturnType<typeof resolveDisabledFlags>;
-  readonly laneResultVerdict: string;
-  readonly laneFailureReasons: readonly string[];
-  readonly failureReasons: string[];
-  readonly degradedReasons?: string[] | undefined;
-}): ResolvedReviewStage {
-  const hardFailure =
-    (!params.emptyFastPath && params.hasNonMissingFailure) ||
-    !params.decisionEligible;
-  const quotaExhausted =
-    params.decisionEligible && !params.flags.disabledByFlag;
-  const tier3 = resolveStageDegradation({
-    lane: params.lane,
-    isSameRepo: params.isSameRepo,
-    automationDisabled: params.flags.automationDisabled,
-    stageReviewDisabled: params.flags.stageReviewDisabled,
-    providerDisabled: params.flags.providerDisabled,
-    quotaExhausted,
-    codexHasUnresolvedFindings: params.decisionHasUnresolvedFindings,
-    hasNonMissingFailure: hardFailure,
-  });
-  if (tier3.degraded) {
-    if (params.degradedReasons && tier3.reason) {
-      params.degradedReasons.push(
-        [tier3.reason, params.codexRejection].filter(Boolean).join("; "),
-      );
-    }
-    return {
-      verdict: "skip",
-      provenance: tier3.provenance,
-      stoppedAtLimit: quotaExhausted,
-    };
-  }
-  params.failureReasons.push(...params.laneFailureReasons);
-  if (params.decisionEligible && params.decisionReason) {
-    params.failureReasons.push(params.decisionReason);
-  }
-  return { verdict: params.laneResultVerdict, provenance: "" };
-}
-
-function applyFallbackHierarchy(params: {
+interface FallbackHierarchyParams {
   readonly lane: "code-review" | "security-review";
   readonly headSha: string;
   readonly totalPartitionCount: number;
@@ -244,9 +191,48 @@ function applyFallbackHierarchy(params: {
   readonly codexFallback?: CodexFallbackInput | undefined;
   readonly degradation?: DegradationContextInput | undefined;
   readonly isSameRepo: boolean;
-  readonly flags: ReturnType<typeof resolveDisabledFlags>;
-}): ResolvedReviewStage {
-  const { flags } = params;
+  readonly laneInputs: ReturnType<typeof resolveLaneInputs>;
+}
+
+function evaluateFallbackTier3Degradation(
+  params: FallbackHierarchyParams,
+  decision: CodexFallbackStageDecision,
+): ResolvedReviewStage {
+  const { laneInputs } = params;
+  const quotaExhausted = decision.eligible && !laneInputs.disabledByFlag;
+  const tier3 = resolveStageDegradation({
+    lane: params.lane,
+    isSameRepo: Boolean(params.degradation?.isSameRepo ?? params.isSameRepo),
+    automationDisabled: laneInputs.automationDisabled,
+    stageReviewDisabled: laneInputs.stageReviewDisabled,
+    providerDisabled: laneInputs.providerDisabled,
+    quotaExhausted,
+    codexHasUnresolvedFindings: decision.hasUnresolvedFindings,
+    hasNonMissingFailure: !decision.eligible,
+  });
+  if (tier3.degraded) {
+    params.degradedReasons?.push(
+      [tier3.reason, describeCodexRejection(decision)]
+        .filter(Boolean)
+        .join("; "),
+    );
+    return {
+      verdict: "skip",
+      provenance: tier3.provenance,
+      stoppedAtLimit: quotaExhausted,
+    };
+  }
+  params.failureReasons.push(...params.laneFailureReasons);
+  if (decision.eligible && decision.reason) {
+    params.failureReasons.push(decision.reason);
+  }
+  return { verdict: params.laneResult.verdict, provenance: "" };
+}
+
+function applyFallbackHierarchy(
+  params: FallbackHierarchyParams,
+): ResolvedReviewStage {
+  const { laneInputs } = params;
   const decision = evaluateCodexFallbackForStage({
     lane: params.lane,
     headSha: params.headSha,
@@ -254,16 +240,12 @@ function applyFallbackHierarchy(params: {
     expectedBotUserId: params.codexFallback?.expectedBotUserId,
     expectedBotLogin: params.codexFallback?.expectedBotLogin,
     baseChangedAt: params.codexFallback?.baseChangedAt,
-    claudeDisabledByFlag: flags.disabledByFlag,
-    legOutcomes: flags.isCode
-      ? params.codexFallback?.codeLegOutcomes
-      : params.codexFallback?.securityLegOutcomes,
+    claudeDisabledByFlag: laneInputs.disabledByFlag,
+    legOutcomes: laneInputs.legOutcomes,
     missingPartitionIds: params.emptyFastPath
       ? ["pre-ai-fast-path"]
       : params.laneResult.missingPartitionIds,
-    partitionFailureClasses: flags.isCode
-      ? params.codexFallback?.codePartitionFailureClasses
-      : params.codexFallback?.securityPartitionFailureClasses,
+    partitionFailureClasses: laneInputs.partitionFailureClasses,
     totalPartitionCount: params.emptyFastPath ? 1 : params.totalPartitionCount,
   });
   if (decision.satisfied) {
@@ -271,26 +253,12 @@ function applyFallbackHierarchy(params: {
       verdict: "pass",
       provenance: decision.provenance,
       stoppedAtLimit:
-        !flags.disabledByFlag &&
+        !laneInputs.disabledByFlag &&
         (!codexReviewFoundNothing(params.lane, params.codexFallback) ||
           params.codexFallback?.securityFindingOnHead),
     };
   }
-  return evaluateFallbackTier3Degradation({
-    lane: params.lane,
-    decisionEligible: decision.eligible,
-    decisionHasUnresolvedFindings: decision.hasUnresolvedFindings,
-    decisionReason: decision.reason,
-    codexRejection: describeCodexRejection(decision),
-    emptyFastPath: params.emptyFastPath,
-    hasNonMissingFailure: params.laneResult.hasNonMissingFailure,
-    isSameRepo: Boolean(params.degradation?.isSameRepo ?? params.isSameRepo),
-    flags,
-    laneResultVerdict: params.laneResult.verdict,
-    laneFailureReasons: params.laneFailureReasons,
-    failureReasons: params.failureReasons,
-    degradedReasons: params.degradedReasons,
-  });
+  return evaluateFallbackTier3Degradation(params, decision);
 }
 
 /**
@@ -313,20 +281,20 @@ export function resolveStageWithCodexFallback(params: {
   readonly degradation?: DegradationContextInput | undefined;
   readonly isSameRepo?: boolean | undefined;
 }): ResolvedReviewStage {
-  const flags = resolveDisabledFlags(
+  const laneInputs = resolveLaneInputs(
     params.lane,
     params.codexFallback,
     params.degradation,
   );
   const emptyFastPath =
-    flags.disabledByFlag &&
+    laneInputs.disabledByFlag &&
     params.totalPartitionCount === 0 &&
     params.laneResult.verdict === "fail";
   const onlyMissing =
     !params.laneResult.hasNonMissingFailure &&
     params.laneResult.missingPartitionIds.length > 0;
   const canAttempt =
-    Boolean(params.codexFallback || flags.disabledByFlag) &&
+    Boolean(params.codexFallback || laneInputs.disabledByFlag) &&
     params.laneResult.verdict === "fail" &&
     (onlyMissing || emptyFastPath);
 
@@ -338,6 +306,6 @@ export function resolveStageWithCodexFallback(params: {
     ...params,
     emptyFastPath,
     isSameRepo: params.isSameRepo ?? false,
-    flags,
+    laneInputs,
   });
 }

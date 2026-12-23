@@ -17,20 +17,6 @@ export interface StageExecutionPlan {
   readonly waves: readonly (readonly string[])[];
 }
 
-function appendEnabledFrom(
-  source: readonly string[],
-  enabledSet: ReadonlySet<string>,
-  seen: Set<string>,
-  out: string[],
-): void {
-  for (const stage of source) {
-    if (enabledSet.has(stage) && !seen.has(stage)) {
-      seen.add(stage);
-      out.push(stage);
-    }
-  }
-}
-
 /**
  * Plan ordered execution waves for enabled PR pipeline stages.
  */
@@ -42,27 +28,27 @@ export function planStageExecution(input: {
   const executionMode: PipelineExecutionMode =
     input.executionMode === "sync" ? "sync" : "parallel";
   const enabledSet = new Set(input.enabledStages);
-  const requestedOrder =
-    Array.isArray(input.stageOrder) && input.stageOrder.length > 0
-      ? input.stageOrder
-      : DEFAULT_PR_STAGE_ORDER;
-
-  const orderedStages: string[] = [];
-  const seen = new Set<string>();
-  appendEnabledFrom(requestedOrder, enabledSet, seen, orderedStages);
-  appendEnabledFrom(DEFAULT_PR_STAGE_ORDER, enabledSet, seen, orderedStages);
-  appendEnabledFrom(input.enabledStages, enabledSet, seen, orderedStages);
+  const requestedOrder = Array.isArray(input.stageOrder)
+    ? input.stageOrder
+    : [];
+  const orderedStages = [
+    ...new Set([
+      ...requestedOrder,
+      ...DEFAULT_PR_STAGE_ORDER,
+      ...input.enabledStages,
+    ]),
+  ].filter((stage) => enabledSet.has(stage));
 
   const waves: readonly (readonly string[])[] =
-    orderedStages.length === 0
-      ? Object.freeze([])
-      : executionMode === "sync"
-        ? Object.freeze(orderedStages.map((stage) => Object.freeze([stage])))
-        : Object.freeze([Object.freeze([...orderedStages])]);
+    executionMode === "sync"
+      ? orderedStages.map((stage) => Object.freeze([stage]))
+      : orderedStages.length === 0
+        ? []
+        : [Object.freeze([...orderedStages])];
 
   return Object.freeze({
     executionMode,
     orderedStages: Object.freeze(orderedStages),
-    waves,
+    waves: Object.freeze(waves),
   });
 }

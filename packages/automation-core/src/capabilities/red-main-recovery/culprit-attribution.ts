@@ -73,6 +73,14 @@ function intersectChecks(
   return Object.freeze(first.filter((name) => secondSet.has(name)));
 }
 
+function unconfirmed(reason: string): FailureConfirmationResult {
+  return Object.freeze({
+    confirmed: false,
+    reason,
+    overlappingChecks: Object.freeze([]),
+  });
+}
+
 /**
  * Confirm that a red-`main` failure is persistent rather than a transient flake
  * by requiring at least one overlapping failing check across re-run attempts.
@@ -82,36 +90,26 @@ export function confirmPersistentFailure(
   latestAttempt?: RunAttemptEvidence | null,
 ): FailureConfirmationResult {
   if (!latestAttempt || latestAttempt.attempt < 2) {
-    return Object.freeze({
-      confirmed: false,
-      reason: "no re-run of the failed workflow completed",
-      overlappingChecks: Object.freeze([]),
-    });
+    return unconfirmed("no re-run of the failed workflow completed");
   }
   if (firstAttempt.conclusion !== "failure") {
-    return Object.freeze({
-      confirmed: false,
-      reason: `attempt 1 concluded ${firstAttempt.conclusion}, not failure`,
-      overlappingChecks: Object.freeze([]),
-    });
+    return unconfirmed(
+      `attempt 1 concluded ${firstAttempt.conclusion}, not failure`,
+    );
   }
   if (latestAttempt.conclusion !== "failure") {
-    return Object.freeze({
-      confirmed: false,
-      reason: `attempt ${latestAttempt.attempt} concluded ${latestAttempt.conclusion}, not failure`,
-      overlappingChecks: Object.freeze([]),
-    });
+    return unconfirmed(
+      `attempt ${latestAttempt.attempt} concluded ${latestAttempt.conclusion}, not failure`,
+    );
   }
   const overlapping = intersectChecks(
     firstAttempt.failingChecks,
     latestAttempt.failingChecks,
   );
   if (overlapping.length === 0) {
-    return Object.freeze({
-      confirmed: false,
-      reason: "re-run failed in a disjoint set of checks from attempt 1",
-      overlappingChecks: Object.freeze([]),
-    });
+    return unconfirmed(
+      "re-run failed in a disjoint set of checks from attempt 1",
+    );
   }
   return Object.freeze({
     confirmed: true,

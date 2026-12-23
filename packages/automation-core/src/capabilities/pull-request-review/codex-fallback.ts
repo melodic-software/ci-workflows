@@ -75,7 +75,7 @@ export interface CodexFallbackStageDecision {
   readonly reason: string;
 }
 
-function legFailureToken(leg: StageLegOutcomeInput): string {
+export function legFailureToken(leg: StageLegOutcomeInput): string {
   return String(leg.failureClass || leg.laneClass || "").trim();
 }
 
