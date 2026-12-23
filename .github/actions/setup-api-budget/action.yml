@@ -28,7 +28,8 @@ outputs:
       `::notice title=api-calls::` style annotations with every field, and
       `API_BUDGET_FORMAT: brief` keeps the plain request counts, the routes and
       the latest reading of each resource, without `core-*` fields, earlier
-      reset windows, stops or content-creation lines.
+      reset windows, stops or content-creation lines. Every format names the
+      workflow file in a route such as `actions/workflows/ci.yml/runs`.
     value: ${{ steps.setup.outputs.script-path }}
   rate-guard-path:
     description: Absolute path to rate-guard.mjs (set in `setup` mode).
