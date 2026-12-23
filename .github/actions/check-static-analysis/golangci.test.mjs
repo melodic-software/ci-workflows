@@ -9,7 +9,9 @@ import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 import { resolveGolangciConfig } from "./tools/golangci.mjs";
 
-const SYNCED_CONFIG = ".github/standards/go-analysis/golangci-complexity.yml";
+const PRESET = "components/go-analysis/golangci-complexity.yml";
+const REPOSITORY_PRESET =
+  ".github/standards/go-analysis/golangci-complexity.yml";
 const UNCHECKED_ERROR =
   "// finding errcheck Error return value is not checked\nfile.Close()";
 
@@ -89,16 +91,20 @@ process.exit(reported.length > 0 ? 1 : 0);
 `;
 
 let fakeBin = "";
+let standards = "";
 
 before(() => {
   fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-golangci-bin-"));
   fs.writeFileSync(path.join(fakeBin, "golangci-lint"), FAKE_GOLANGCI, {
     mode: 0o755,
   });
+  standards = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
+  writeFiles(standards, { [PRESET]: "version: '2'\n" });
 });
 
 after(() => {
   fs.rmSync(fakeBin, { recursive: true, force: true });
+  fs.rmSync(standards, { recursive: true, force: true });
 });
 
 function applyChange(dir, gitEnv, changedFiles) {
@@ -110,10 +116,7 @@ function applyChange(dir, gitEnv, changedFiles) {
 }
 
 function golangciAfter(baseFiles, changedFiles, rootOf = (dir) => dir) {
-  const { dir, gitEnv } = initFixtureRepo({
-    [SYNCED_CONFIG]: "version: '2'\n",
-    ...baseFiles,
-  });
+  const { dir, gitEnv } = initFixtureRepo(baseFiles);
   try {
     applyChange(dir, gitEnv, changedFiles);
     return runStaticAnalysisCheck({
@@ -121,6 +124,7 @@ function golangciAfter(baseFiles, changedFiles, rootOf = (dir) => dir) {
       rootDir: rootOf(dir),
       mode: "auto",
       baseRef: "HEAD",
+      standardsDir: standards,
       env: { ...gitEnv, PATH: `${fakeBin}:${gitEnv.PATH || ""}` },
     });
   } finally {
@@ -336,23 +340,21 @@ test("golangci names files relative to a root reached through a symbolic link", 
   }
 });
 
-test("golangci prefers the synced complexity config over the downloaded standards copy", () => {
-  const { dir } = initFixtureRepo({ [SYNCED_CONFIG]: "version: '2'\n" });
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-go-std-"));
-  const standardsConfig = "components/go-analysis/golangci-complexity.yml";
+test("golangci takes its preset from standards, not from a copy in the repository", () => {
+  const { dir } = initFixtureRepo({
+    [REPOSITORY_PRESET]: "version: '2'\nlinters:\n  default: none\n",
+    ".golangci.yml": "version: '2'\n",
+  });
   try {
-    writeFiles(standardsDir, { [standardsConfig]: "version: '2'\n" });
     assert.equal(
-      resolveGolangciConfig(dir, standardsDir),
-      path.join(dir, SYNCED_CONFIG),
+      resolveGolangciConfig(dir, standards),
+      path.join(standards, PRESET),
     );
-    fs.rmSync(path.join(dir, SYNCED_CONFIG));
     assert.equal(
-      resolveGolangciConfig(dir, standardsDir),
-      path.join(standardsDir, standardsConfig),
+      resolveGolangciConfig(dir, ""),
+      path.join(dir, ".golangci.yml"),
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });

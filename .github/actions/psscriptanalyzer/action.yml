@@ -54,6 +54,35 @@ runs:
         & "$env:ACTION_PATH/Ensure-Pssa.ps1" -AnalyzerVersion $env:REQUIRED
         exit $LASTEXITCODE
 
+    - name: Find the settings from before this change
+      id: base-settings
+      shell: bash
+      env:
+        SETTINGS: ${{ inputs.settings }}
+        STANDARDS_REF: ${{ inputs.standards-ref }}
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        source "$GITHUB_ACTION_PATH/../download-standards/lib.sh"
+        path="$(standards_base_config "$SETTINGS" PSScriptAnalyzerSettings.psd1 PSScriptAnalyzerSettings.psd1)"
+        echo "path=$path" >>"$GITHUB_OUTPUT"
+
+    - name: Analyze with the settings from before this change
+      if: ${{ steps.base-settings.outputs.path != '' }}
+      shell: pwsh
+      env:
+        PATHS: ${{ inputs.paths }}
+        STANDARDS: ''
+        SETTINGS: ${{ steps.base-settings.outputs.path }}
+        EXCLUDE: ${{ inputs.exclude }}
+        FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
+        REQUIRED: ${{ inputs.analyzer-version }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        & "$env:ACTION_PATH/Run-Pssa.ps1"
+        exit $LASTEXITCODE
+
     - name: Download the standards settings when the repository has none
       id: standards
       if: ${{ inputs.settings == 'PSScriptAnalyzerSettings.psd1' && hashFiles(inputs.settings) == '' }}

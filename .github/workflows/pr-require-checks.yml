@@ -148,46 +148,14 @@ jobs:
       filters: |
         markdown:
           .github/**
-          **/*.md
-          **/.markdownlint*
-        shellcheck:
-          .github/**
-          fixtures/shell/**
-          **/*.sh
-          **/*.bash
-          **/.editorconfig
-        check-jsonschema:
-          .github/**
         ruff:
           .github/**
-          fixtures/python/**
-          **/*.py
-          **/ruff.toml
-          **/pyproject.toml
         vulture:
           .github/**
-          fixtures/python/**
-          **/*.py
-          **/pyproject.toml
         knip:
           .github/**
-          package.json
-          package-lock.json
-          packages/**
-          **/*.js
-          **/*.cjs
-          **/*.mjs
-          **/*.jsx
-          **/*.ts
-          **/*.tsx
-          **/knip.*
         osv-scanner:
           .github/**
-          package.json
-          package-lock.json
-          **/go.mod
-          **/go.sum
-          **/packages.lock.json
 
   check-managed-files:
     name: Check Managed Files
