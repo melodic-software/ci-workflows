@@ -157,5 +157,6 @@ jobs:
         uses: $/.github/actions/govulncheck
         with:
           exit-code: ${{ steps.govulncheck.outputs.exit-code }}
+          findings: ${{ steps.govulncheck.outputs.findings }}
           sarif: ${{ steps.govulncheck.outputs.sarif }}
           version: ${{ steps.govulncheck.outputs.version }}

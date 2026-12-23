@@ -184,7 +184,7 @@ test("govulncheck is authenticated, bounded, structured, and separate", () => {
   assert.match(govulnScanScript, /timeout --signal=TERM --kill-after=30s 10m/u);
   assert.match(
     govulnScanScript,
-    /-db=https:\/\/vuln\.go\.dev -format=sarif \.\/\.\.\./u,
+    /-db=https:\/\/vuln\.go\.dev -format=json \.\/\.\.\./u,
   );
 });
 
@@ -346,6 +346,10 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
   assert.equal(
     classifyStep?.with?.["exit-code"],
     `\${{ steps.govulncheck.outputs.exit-code }}`,
+  );
+  assert.equal(
+    classifyStep?.with?.findings,
+    `\${{ steps.govulncheck.outputs.findings }}`,
   );
   assert.equal(
     classifyStep?.with?.sarif,

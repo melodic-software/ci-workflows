@@ -1,7 +1,7 @@
 name: Run Govulncheck
 description: >-
   Install the checksum-authenticated govulncheck binary and run a bounded
-  SARIF scan against the Go vulnerability database.
+  JSON and SARIF scan against the Go vulnerability database.
 
 inputs:
   version:
@@ -24,6 +24,9 @@ outputs:
   exit-code:
     description: Exit code returned by govulncheck.
     value: ${{ steps.scan.outputs.exit-code }}
+  findings:
+    description: Filesystem path to the govulncheck JSON output, which also names fixed versions.
+    value: ${{ steps.scan.outputs.findings }}
   sarif:
     description: Filesystem path to the generated govulncheck SARIF output.
     value: ${{ steps.scan.outputs.sarif }}
@@ -43,7 +46,7 @@ runs:
         GOSUMDB: sum.golang.org
       run: bash "$GITHUB_ACTION_PATH/install.sh"
 
-    - name: Run govulncheck to SARIF
+    - name: Run govulncheck to JSON and SARIF
       id: scan
       shell: bash
       working-directory: ${{ inputs.working-directory }}
