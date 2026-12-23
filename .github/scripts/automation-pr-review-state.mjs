@@ -23,6 +23,8 @@ import {
 } from "#automation-core";
 import { DEFAULT_STAGE_INCREMENTAL_CONFIG } from "#automation-core/config";
 
+import { buildGitEnv } from "./git-auth-env.mjs";
+
 const MAX_REVIEW_STATE_BYTES = 1024 * 1024;
 const MAX_CANDIDATE_RUNS = 5;
 const ZIP_EOCD_SIG = 0x06054b50;
@@ -210,22 +212,6 @@ function parseJsonObject(raw, fallback) {
   } catch {
     return fallback;
   }
-}
-
-function buildGitEnv(env) {
-  const gitEnv = { ...process.env };
-  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
-    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
-      "base64",
-    );
-    process.stdout.write(`::add-mask::${basic}\n`);
-    Object.assign(gitEnv, {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-    });
-  }
-  return gitEnv;
 }
 
 function ensureCommitAndCheckAncestor(cwd, gitEnv, ancestorSha, headSha) {
