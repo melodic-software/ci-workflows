@@ -108,7 +108,7 @@ function describeInvestigationFile(
   const entry = asRecord(asRecord(summaries)?.[file.fileName]);
   const summary =
     typeof entry?.summary === "string" ? entry.summary.trim() : "";
-  const affected = toStringArray(entry?.affectedFiles);
+  const affected = toNonEmptyStrings(entry?.affectedFiles);
   const more = affected.length - MAX_LISTED_FILES;
   return [
     `${file.fileName}: ${summary || file.content.slice(0, 120)}`,
