@@ -796,6 +796,7 @@
     "repositoryScopedToolConfig": {
       "$ref": "#/$defs/staticAnalysisToolConfig",
       "description": "A tool that reads the repository as a whole and so takes no `exclude`.",
+      "type": "object",
       "properties": { "exclude": false }
     },
     "stringOrStringArray": {
