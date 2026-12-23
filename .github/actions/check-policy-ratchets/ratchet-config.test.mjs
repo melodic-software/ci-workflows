@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { qualifyBaseRef } from "./ratchet-config.mjs";
-import { runPolicyRatchets } from "./run.mjs";
-import { ratchetConfig, withRepo, workflowWithInputs } from "./test-repo.mjs";
+import {
+  ratchetConfig,
+  runPolicyRatchets,
+  withRepo,
+  workflowWithInputs,
+} from "./test-repo.mjs";
 
 test("a PR that raises maxWorkflowInputs is still measured against the base limit", () => {
   withRepo(

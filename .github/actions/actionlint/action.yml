@@ -122,6 +122,10 @@ runs:
       shell: bash
       env:
         PATHS: ''
+        EVENT_NAME: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        GH_TOKEN: ${{ github.token }}
+        BASE_SETTINGS: ''
         CONFIG_FILE: ''
         STANDARDS_REF: main
         COLOR: 'true'

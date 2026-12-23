@@ -24,21 +24,15 @@ import {
 } from "./npm-provisioner.mjs";
 
 /**
- * Resolve `golangci-lint` config precedence: synced complexity config, downloaded standards
- * complexity preset, repo root `.golangci.yml`, or standards root `.golangci.yml`.
+ * Resolve `golangci-lint` config precedence: the complexity preset of the standards checkout, repo
+ * root `.golangci.yml`, or standards root `.golangci.yml`. A preset inside `rootDir` is ignored, so
+ * a pull request cannot replace the one that judges it.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @returns {string}
  */
 export function resolveGolangciConfig(rootDir, standardsDir) {
   const candidates = [
-    path.join(
-      rootDir,
-      ".github",
-      "standards",
-      "go-analysis",
-      "golangci-complexity.yml",
-    ),
     standardsDir
       ? path.join(
           standardsDir,
