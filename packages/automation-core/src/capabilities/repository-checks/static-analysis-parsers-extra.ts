@@ -42,17 +42,20 @@ function toGolangciFinding(
     FromLinter?: string;
     Text?: string;
     Pos?: { Filename?: string; Line?: number };
+    SourceLines?: readonly unknown[];
   };
   const rawLine = row.Pos?.Line;
   const line = typeof rawLine === "number" && rawLine > 0 ? rawLine : undefined;
   const linter = String(row.FromLinter || "golangci");
   const message = String(row.Text || `${linter} diagnostic`);
+  const sourceLine = String(row.SourceLines?.[0] ?? "").trim();
   return Object.freeze({
     tool: "golangci" as const,
     file: normalizeFindingPath(String(row.Pos?.Filename || "unknown"), rootDir),
     ...(line === undefined ? {} : { line }),
     code: golangciRuleCode(linter, message),
     message,
+    ...(sourceLine === "" ? {} : { sourceLine }),
   });
 }
 

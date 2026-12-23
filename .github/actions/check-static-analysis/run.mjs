@@ -184,8 +184,8 @@ export function parseRequestedTools(argv, env = process.env) {
   return tools;
 }
 
-const COULD_NOT_RUN = Object.freeze([
-  "Blocked: the tool could not finish, so nothing was compared.",
+const COULD_NOT_COMPARE = Object.freeze([
+  "Blocked: the check could not finish, so nothing was compared.",
   "Fix: correct the cause named in the error above. If it is a failed download or a missing binary, re-run the job.",
   "Not a fix: disabling the tool, or advisory mode, which fails on this error too.",
 ]);
@@ -199,9 +199,9 @@ function buildExecutionErrorResult(tool, mode, error) {
     skipped: false,
     blockingFindings: [],
     advisoryFindings: [],
-    remedy: COULD_NOT_RUN,
+    remedy: COULD_NOT_COMPARE,
     report: { summary: `execution error: ${message}` },
-    summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n\n${COULD_NOT_RUN.join("\n")}\n`,
+    summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n\n${COULD_NOT_COMPARE.join("\n")}\n`,
     errorMessage: message,
   };
 }
@@ -550,6 +550,18 @@ export function resolveStaticAnalysisEnv(env = process.env) {
   });
 }
 
+function runBatchOrExit(opts) {
+  try {
+    return runStaticAnalysisBatch(opts);
+  } catch (error) {
+    const lines = [`[error] ${error.message}`, ...COULD_NOT_COMPARE];
+    process.stderr.write(
+      lines.map((line) => `check-static-analysis: ${line}\n`).join(""),
+    );
+    return process.exit(1);
+  }
+}
+
 function main() {
   const env = resolveStaticAnalysisEnv(process.env);
   const argv = process.argv.slice(2);
@@ -590,7 +602,7 @@ function main() {
     if (explicit) modesByTool[tool] = explicit;
   }
 
-  const batch = runStaticAnalysisBatch({
+  const batch = runBatchOrExit({
     tools: activeTools,
     rootDir: env.ROOT_DIR || process.cwd(),
     env,

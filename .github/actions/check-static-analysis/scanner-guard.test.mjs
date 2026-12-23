@@ -9,6 +9,7 @@ import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
+import { listChanges } from "./tools/git-snapshots.mjs";
 
 const RUN_SCRIPT = path.join(import.meta.dirname, "run.mjs");
 
@@ -86,6 +87,13 @@ for (const tool of STATIC_ANALYSIS_TOOLS) {
     );
   });
 }
+
+test("a git command that fails is an error, not an empty change list", () => {
+  assert.throws(
+    () => listChanges(repo.dir, "no-such-revision"),
+    /git diff .*no-such-revision failed: /u,
+  );
+});
 
 test("a tool that could not finish fails the step in advisory mode and says how to fix it", () => {
   const {

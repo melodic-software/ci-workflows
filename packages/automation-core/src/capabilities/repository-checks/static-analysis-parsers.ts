@@ -29,6 +29,7 @@ export interface StaticAnalysisFinding {
   readonly line?: number;
   readonly code: string;
   readonly message: string;
+  readonly sourceLine?: string;
 }
 
 /**
@@ -309,6 +310,12 @@ function parseVultureLine(trimmed: string): {
   return { file, line, message };
 }
 
+function vultureKindCode(message: string): string {
+  const withoutNames = message.replaceAll(/'[^']*'/gu, " ");
+  const kind = /^([a-z]+)\s+([a-z-]+)/u.exec(withoutNames);
+  return kind ? `${kind[1] ?? ""}-${kind[2] ?? ""}` : "dead-code";
+}
+
 /**
  * Parse `vulture` plain-text output (`path:line: message`) into normalized findings.
  */
@@ -328,7 +335,7 @@ export function parseVultureTextFindings(
         ...(Number.isInteger(parsed.line) && parsed.line > 0
           ? { line: parsed.line }
           : {}),
-        code: "dead-code",
+        code: vultureKindCode(parsed.message),
         message: parsed.message,
       }),
     );

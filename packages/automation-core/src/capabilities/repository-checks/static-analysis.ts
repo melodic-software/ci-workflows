@@ -49,15 +49,54 @@ function fileRuleKey(item: StaticAnalysisFinding): string {
   return JSON.stringify([item.file, item.code]);
 }
 
-function countFindingsByFileRule(
+function fileRuleSourceLineKey(item: StaticAnalysisFinding): string {
+  return JSON.stringify([item.file, item.code, item.sourceLine]);
+}
+
+function countBy(
   findings: readonly StaticAnalysisFinding[],
+  keyOf: (item: StaticAnalysisFinding) => string,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const item of findings) {
-    const key = fileRuleKey(item);
+    const key = keyOf(item);
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
+}
+
+function findingsWithoutCounterpart(
+  findings: readonly StaticAnalysisFinding[],
+  others: readonly StaticAnalysisFinding[],
+): StaticAnalysisFinding[] {
+  const unmatched = countBy(others, fileRuleSourceLineKey);
+  return findings.filter((item) => {
+    if (item.sourceLine === undefined) return false;
+    const key = fileRuleSourceLineKey(item);
+    const remaining = unmatched.get(key) ?? 0;
+    unmatched.set(key, remaining - 1);
+    return remaining <= 0;
+  });
+}
+
+function relocateMovedFindings(
+  baseFindings: readonly StaticAnalysisFinding[],
+  findings: readonly StaticAnalysisFinding[],
+): readonly StaticAnalysisFinding[] {
+  const arrived = findingsWithoutCounterpart(findings, baseFindings);
+  const currentFiles = new Map<StaticAnalysisFinding, string>();
+  for (const departed of findingsWithoutCounterpart(baseFindings, findings)) {
+    const index = arrived.findIndex(
+      ({ code, sourceLine }) =>
+        code === departed.code && sourceLine === departed.sourceLine,
+    );
+    const [match] = index === -1 ? [] : arrived.splice(index, 1);
+    if (match) currentFiles.set(departed, match.file);
+  }
+  return baseFindings.map((item) => ({
+    ...item,
+    file: currentFiles.get(item) ?? item.file,
+  }));
 }
 
 interface FileRuleRegression {
@@ -75,8 +114,11 @@ function findFileRuleRegressions(
   const changedFiles = Array.isArray(input.changedFiles)
     ? new Set(input.changedFiles.map((p) => normalizeFindingPath(p)))
     : null;
-  const headCounts = countFindingsByFileRule(input.findings);
-  const baseCounts = countFindingsByFileRule(input.baseFindings);
+  const headCounts = countBy(input.findings, fileRuleKey);
+  const baseCounts = countBy(
+    relocateMovedFindings(input.baseFindings, input.findings),
+    fileRuleKey,
+  );
   for (const item of input.findings) {
     if (changedFiles !== null && !changedFiles.has(item.file)) continue;
     const key = fileRuleKey(item);
@@ -125,7 +167,7 @@ function explainBlock(
       );
     }
     lines.push(
-      "Fix: correct the findings this change caused until each count is back to its number before.",
+      "Fix: correct findings of that rule in that file until each count is back to its number before. A finding that moved here from another file can count as new: correct it as part of the move.",
     );
   }
   if (exceedsCeiling(input)) {

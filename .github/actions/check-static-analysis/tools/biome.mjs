@@ -83,7 +83,7 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
 const LAYERED_CONFIG_DIR_PREFIX = ".sa-biome-cfg-";
 
 /**
- * Keep only biome's `×` error lines so the config error survives the 300-character
+ * Keep only biome's `×` error lines so the config error survives the
  * detail cap, which the leading info diagnostics would otherwise fill.
  * @param {string} stderr
  */
@@ -105,7 +105,12 @@ function biomeErrorDetail(stderr) {
  */
 function runBiome(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
-  const command = [...inv.cmd, "check", "--reporter=json"];
+  const command = [
+    ...inv.cmd,
+    "check",
+    "--reporter=json",
+    "--no-errors-on-unmatched",
+  ];
   let tempConfigDir = "";
   try {
     if (inv.complexityPath) {

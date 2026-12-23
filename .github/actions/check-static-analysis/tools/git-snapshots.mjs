@@ -148,25 +148,50 @@ export function resolveDiffBaseRef(rootDir, resolvedBaseRef) {
   return resolvedBaseRef;
 }
 
-/**
- * Return changed file paths relative to `diffBaseRef`, or `null` if unset/unresolvable.
- * @param {string} rootDir
- * @param {string} diffBaseRef
- * @returns {string[] | null}
- */
-export function listChangedFiles(rootDir, diffBaseRef) {
-  if (!diffBaseRef) return null;
-  const diff = spawnSync("git", ["diff", "--name-only", "-z", diffBaseRef], {
+function gitOutput(rootDir, args) {
+  const res = spawnSync("git", args, {
     cwd: rootDir,
-    encoding: "buffer",
+    encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
-  if (diff.status !== 0 || !diff.stdout) return null;
-  return diff.stdout
-    .toString("utf8")
+  if (res.status !== 0) {
+    throw new Error(
+      `git ${args.join(" ")} failed: ${res.error?.message ?? res.stderr.trim()}`,
+    );
+  }
+  return res.stdout;
+}
+
+/**
+ * The changed file paths against `diffBaseRef`, or `null` without one, and the renamed
+ * files among them as a map from the base path to the current path.
+ * @param {string} rootDir
+ * @param {string} diffBaseRef
+ * @returns {{ changedAll: string[] | null; renames: Map<string, string> }}
+ */
+export function listChanges(rootDir, diffBaseRef) {
+  const renames = new Map();
+  if (!diffBaseRef) return { changedAll: null, renames };
+  const fields = gitOutput(rootDir, [
+    "diff",
+    "--name-status",
+    "--find-renames",
+    "-z",
+    diffBaseRef,
+  ])
     .split("\0")
-    .map((entry) => normalizeFindingPath(entry))
-    .filter((entry) => entry.length > 0);
+    .values();
+  const changedAll = [];
+  for (const status of fields) {
+    if (status === "") break;
+    const nextPath = () => normalizeFindingPath(fields.next().value);
+    const basePath = nextPath();
+    const isRename = status.startsWith("R");
+    const currentPath = isRename ? nextPath() : basePath;
+    if (isRename) renames.set(basePath, currentPath);
+    changedAll.push(currentPath);
+  }
+  return { changedAll, renames };
 }
 
 /** Returned by {@link readBaseFile} when the base entry can't be read as a regular file. */
@@ -284,15 +309,26 @@ function deferTerminationSignals() {
  * swapped paths, then restore the head bytes, so the base scan sees the same config,
  * ignored files and `node_modules` as the head scan. Files that are absent on the base
  * ref, not regular files, or resolve outside `rootDir` are left alone and not scanned.
+ * `renames` maps the base path of a renamed file to its current path.
  * Throws if any file cannot be restored to its head content.
  * @template T
  * @param {string} rootDir
  * @param {string} resolvedBaseRef
  * @param {readonly string[]} files
+ * @param {ReadonlyMap<string, string>} renames
  * @param {(staged: string[]) => T} scan
  * @returns {T}
  */
-export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, scan) {
+export function withBaseContentInPlace(
+  rootDir,
+  resolvedBaseRef,
+  files,
+  renames,
+  scan,
+) {
+  const basePaths = new Map(
+    [...renames].map(([basePath, currentPath]) => [currentPath, basePath]),
+  );
   const realRoot = fs.realpathSync(rootDir);
   /** @type {{ abs: string; head: Buffer }[]} */
   const swapped = [];
@@ -313,11 +349,15 @@ export function withBaseContentInPlace(rootDir, resolvedBaseRef, files, scan) {
       ) {
         continue;
       }
-      const res = spawnSync("git", ["show", `${resolvedBaseRef}:${rel}`], {
-        cwd: rootDir,
-        encoding: "buffer",
-        maxBuffer: 8 * 1024 * 1024,
-      });
+      const res = spawnSync(
+        "git",
+        ["show", `${resolvedBaseRef}:${basePaths.get(rel) ?? rel}`],
+        {
+          cwd: rootDir,
+          encoding: "buffer",
+          maxBuffer: 8 * 1024 * 1024,
+        },
+      );
       if (res.status !== 0 || !res.stdout) continue;
       const head = fs.readFileSync(abs);
       swapped.push({ abs, head });
@@ -367,7 +407,7 @@ function assertNotBareRepository(rootDir) {
 
 /**
  * Build a shared repository snapshot computing `resolveGitBaseRef`, `git ls-files`,
- * `git diff --name-only`, and lazy `git ls-tree` at most once per invocation.
+ * `git diff --name-status`, and lazy `git ls-tree` at most once per invocation.
  * @param {string} rootDir
  * @param {string} rawBaseRef
  */
@@ -378,7 +418,7 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   const repoFiles = listRepoFiles(rootDir).filter(
     (p) => !SKIP_DIRS_PATTERN.test(p),
   );
-  const changedAll = listChangedFiles(rootDir, diffBaseRef);
+  const { changedAll, renames } = listChanges(rootDir, diffBaseRef);
   /** @type {string[] | null} */
   let cachedBaseTree = null;
 
@@ -390,25 +430,24 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
   const listBaseTreeFiles = (predicate) => {
     if (!diffBaseRef) return [];
     if (cachedBaseTree === null) {
-      const res = spawnSync(
-        "git",
-        ["ls-tree", "-r", "--name-only", "-z", diffBaseRef],
-        {
-          cwd: rootDir,
-          encoding: "buffer",
-          maxBuffer: 16 * 1024 * 1024,
-        },
-      );
-      cachedBaseTree =
-        res.status === 0 && res.stdout
-          ? res.stdout
-              .toString("utf8")
-              .split("\0")
-              .filter((p) => p.length > 0 && !SKIP_DIRS_PATTERN.test(p))
-          : [];
+      cachedBaseTree = gitOutput(rootDir, [
+        "ls-tree",
+        "-r",
+        "--name-only",
+        "-z",
+        diffBaseRef,
+      ])
+        .split("\0")
+        .filter((p) => p.length > 0 && !SKIP_DIRS_PATTERN.test(p));
     }
     return cachedBaseTree.filter(predicate);
   };
+
+  const atCurrentPaths = (baseFindings) =>
+    baseFindings.map((item) => ({
+      ...item,
+      file: renames.get(item.file) ?? item.file,
+    }));
 
   return {
     baseRef: normalizeBaseBranchName(rawBaseRef),
@@ -416,6 +455,8 @@ export function createRepoSnapshot(rootDir, rawBaseRef) {
     diffBaseRef,
     repoFiles,
     changedAll,
+    renames,
+    atCurrentPaths,
     listBaseTreeFiles,
   };
 }

@@ -190,8 +190,14 @@ export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   );
 }
 
+const DETAIL_END_LENGTH = 300;
+
 function outputDetail(res) {
-  const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
+  const text = (res.stderr || res.stdout || "").trim();
+  const detail =
+    text.length > 2 * DETAIL_END_LENGTH
+      ? `${text.slice(0, DETAIL_END_LENGTH)} ... ${text.slice(-DETAIL_END_LENGTH)}`
+      : text;
   return detail ? `: ${detail}` : "";
 }
 
@@ -266,7 +272,7 @@ export function runScanner({
   cwd,
   env,
   findingsExitCodes,
-  nothingToScanExitCodes = [],
+  noFindingsExitCodes = [0],
   parse,
 }) {
   const [binary, ...args] = command;
@@ -277,13 +283,11 @@ export function runScanner({
     maxBuffer: 16 * 1024 * 1024,
   });
   assertProcessSucceeded(tool, res, [
-    0,
+    ...noFindingsExitCodes,
     ...findingsExitCodes,
-    ...nothingToScanExitCodes,
   ]);
-  if (nothingToScanExitCodes.includes(res.status)) return [];
   const findings = parse(res);
-  if (res.status !== 0 && findings.length === 0) {
+  if (!noFindingsExitCodes.includes(res.status) && findings.length === 0) {
     throw new Error(
       `${tool} exited ${String(res.status)} without parseable findings${outputDetail(res)}`,
     );

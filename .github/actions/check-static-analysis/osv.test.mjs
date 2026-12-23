@@ -41,6 +41,7 @@ const outArg = process.argv.find((arg) => arg.startsWith("--output-file="));
 const outFile = outArg ? outArg.slice("--output-file=".length) : "";
 
 const results = [];
+let readableLines = 0;
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === ".git") continue;
@@ -48,11 +49,21 @@ function walk(dir) {
     if (entry.isDirectory()) {
       walk(full);
     } else if (/^(?:requirements[^/]*\\.txt|go\\.mod)$/u.test(entry.name)) {
-      const lines = fs
+      const content = fs
         .readFileSync(full, "utf8")
         .split(/\\r?\\n/u)
         .map((line) => line.trim())
-        .filter((line) => line.startsWith("vuln-"));
+        .filter(Boolean);
+      if (content.includes("(((")) {
+        console.error(
+          "Error during extraction: (extracting as go/gomod) " +
+            full.slice(1) +
+            ": could not extract: " + full.slice(1) + ":1: syntax error",
+        );
+        continue;
+      }
+      readableLines += content.length;
+      const lines = content.filter((line) => line.startsWith("vuln-"));
       if (lines.length > 0) {
         results.push({
           source: { path: full },
@@ -72,6 +83,10 @@ function walk(dir) {
 }
 walk(cwd);
 
+if (readableLines === 0) {
+  console.error("No package sources found, --help for usage information.");
+  process.exit(128);
+}
 const payload = JSON.stringify({ results });
 if (outFile) fs.writeFileSync(outFile, payload, "utf8");
 process.exit(results.length > 0 ? 1 : 0);
@@ -359,4 +374,69 @@ test("osv-scanner auto mode blocks a new finding on a go.mod with no other lockf
   } finally {
     cleanup();
   }
+});
+
+function osvAfter(baseFiles, changedFiles, mode = "auto") {
+  const { dir, env, cleanup } = createGitFixture(baseFiles);
+  try {
+    for (const [file, content] of Object.entries(changedFiles)) {
+      if (content === null) fs.rmSync(path.join(dir, file));
+      else fs.writeFileSync(path.join(dir, file), content);
+    }
+    execFileSync("git", ["add", "-A"], { cwd: dir, env });
+    return runStaticAnalysisCheck({
+      tool: "osv-scanner",
+      rootDir: dir,
+      mode,
+      baseRef: "HEAD",
+      env,
+    });
+  } finally {
+    cleanup();
+  }
+}
+
+const UNREADABLE = "(((\n";
+
+for (const mode of ["auto", "enforcing"]) {
+  test(`osv-scanner ${mode} mode fails on a manifest it cannot read, alone or beside a readable one`, () => {
+    const base = { "go.mod": "module example.com/demo\n" };
+    const unread = /osv-scanner could not read go\.mod, .*syntax error/u;
+    assert.throws(() => osvAfter(base, { "go.mod": UNREADABLE }, mode), unread);
+    assert.throws(
+      () =>
+        osvAfter(
+          { ...base, "requirements.txt": "safe-pkg==1.0.0\n" },
+          { "go.mod": UNREADABLE },
+          mode,
+        ),
+      unread,
+    );
+  });
+
+  test(`osv-scanner ${mode} mode passes a manifest without packages`, () => {
+    const result = osvAfter(
+      { "requirements.txt": "safe-pkg==1.0.0\n" },
+      { "requirements.txt": "" },
+      mode,
+    );
+    assert.equal(result.ok, true);
+  });
+}
+
+test("osv-scanner does not block a change that makes a manifest readable again", () => {
+  const vulnerable = "vuln-go#GO-2026-0001\n";
+  const result = osvAfter({ "go.mod": UNREADABLE }, { "go.mod": vulnerable });
+  assert.equal(result.ok, true);
+  assert.equal(result.advisoryFindings.length, 1);
+});
+
+test("osv-scanner compares a renamed manifest with its old path", () => {
+  const vulnerable = "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n";
+  const result = osvAfter(
+    { "requirements.txt": vulnerable },
+    { "requirements.txt": null, "requirements-dev.txt": vulnerable },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.advisoryFindings.length, 1);
 });

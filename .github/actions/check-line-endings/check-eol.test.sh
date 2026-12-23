@@ -9,7 +9,7 @@ temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 
 clean_message='Index EOL clean — no stale blobs.'
-drift_message="::error::Index-level EOL drift. Fix locally: 'git add --renormalize . && git commit'. Drifted files:"
+drift_message="Fix: run 'git add --renormalize -- <file>' for each file below, then commit. Not a fix: "
 
 failures=0
 run_case() {
@@ -94,6 +94,9 @@ commit_index "$text_crlf"
 run_case 'text file stored with CRLF in the index fails' 1 "$text_crlf"
 expect_contains 'drift error annotation' "$drift_message"
 expect_contains 'text CRLF blob is listed' 'notes.txt (index=crlf, expected=lf)'
+git -C "$text_crlf" add --renormalize -- notes.txt
+commit_index "$text_crlf"
+run_case 'the stated fix clears the drift' 0 "$text_crlf"
 
 shim_crlf="$temporary_directory/shim-crlf"
 init_repo "$shim_crlf" '*.cmd text eol=crlf'

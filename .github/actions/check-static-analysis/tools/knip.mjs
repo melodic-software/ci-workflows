@@ -11,6 +11,7 @@ import {
   parseKnipJsonFindings,
 } from "#automation-core/checks";
 
+import { warn } from "./baseline.mjs";
 import {
   BASE_FILE_UNREADABLE,
   JS_TS_PATTERN,
@@ -229,7 +230,7 @@ function runKnip(cwd, env) {
   );
   return runScanner({
     tool: "knip",
-    command: [...cmd, "--reporter", "json"],
+    command: [...cmd, "--reporter", "json", "--no-config-hints"],
     cwd,
     env,
     findingsExitCodes: [1],
@@ -293,9 +294,7 @@ export function checkKnip(ctx) {
   const configChange = knipConfigChange(rootDir, snapshot);
   if (configChange !== undefined) {
     const reason = `knip runs only with the base branch's knip configuration, and ${configChange}`;
-    (ctx.log ?? ((line) => process.stderr.write(`${line}\n`)))(
-      `[warn] knip: skipped: ${reason}`,
-    );
+    warn(ctx, `knip: skipped: ${reason}`);
     return evaluateStaticAnalysisRatchet({
       tool: "knip",
       findings: [],
@@ -316,7 +315,7 @@ export function checkKnip(ctx) {
   const findings = runKnip(rootDir, env);
   const baseFindings =
     mode === "auto" && snapshot.resolvedBaseRef
-      ? scanBaseTree(rootDir, snapshot, env)
+      ? snapshot.atCurrentPaths(scanBaseTree(rootDir, snapshot, env))
       : undefined;
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
