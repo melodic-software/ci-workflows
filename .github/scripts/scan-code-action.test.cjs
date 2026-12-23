@@ -1,0 +1,353 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { execFileSync, spawnSync } = require("node:child_process");
+const { createHash } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const ROOT = path.join(__dirname, "..", "..");
+const ACTION_DIR = path.join(ROOT, ".github", "actions", "scan-code");
+const SOURCE_LINE = "password = read_from_the_scanned_file()";
+
+const RULE_FILES = {
+  LICENSE: "the rules' license notice\n",
+  "python/lang/security/audit/eval-detected.yaml": "rules: []\n",
+  "python/lang/security/audit/eval-detected.py": "eval(x)\n",
+  "python/lang/security/audit/eval-detected.test.yaml": "not: a rule\n",
+  "python/lang/correctness/useless-comparison.yaml": "rules: []\n",
+  "generic/secrets/security/detected-token.yaml": "rules: []\n",
+  "yaml/github-actions/security/github-actions-mutable-action-tag.yaml":
+    "rules: []\n",
+  "yaml/github-actions/security/run-shell-injection.yaml": "rules: []\n",
+};
+
+const sha256 = (content) => createHash("sha256").update(content).digest("hex");
+
+function finding(overrides = {}) {
+  return {
+    check_id: "RULES.python.lang.security.audit.eval-detected",
+    path: "src/app.py",
+    start: { line: 7, col: 1 },
+    extra: {
+      severity: "WARNING",
+      message: `Detected ${SOURCE_LINE}`,
+      lines: SOURCE_LINE,
+      metavars: { $X: { abstract_content: SOURCE_LINE } },
+      metadata: { confidence: "LOW" },
+      ...overrides.extra,
+    },
+    ...overrides.top,
+  };
+}
+
+function report({ results = [], errors = [], scanned = ["src/app.py"] } = {}) {
+  return JSON.stringify({ results, errors, paths: { scanned } });
+}
+
+function makeRulesRepository(dir) {
+  const repository = path.join(dir, "rules-source");
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      [
+        "-C",
+        repository,
+        "-c",
+        "user.name=CI Test",
+        "-c",
+        "user.email=ci-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        ...args,
+      ],
+      { encoding: "utf8" },
+    ).trim();
+  fs.mkdirSync(repository);
+  git("init", "-q");
+  git("config", "uploadpack.allowAnySHA1InWant", "true");
+  for (const [file, content] of Object.entries(RULE_FILES)) {
+    const target = path.join(repository, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+  git("add", "-A");
+  git("commit", "-qm", "rules");
+  return { repository, commit: git("rev-parse", "HEAD") };
+}
+
+/** Run the action's script against a fake Opengrep that answers with `body`. */
+function runScan({
+  body = report(),
+  exitCode = 0,
+  env = {},
+  slow,
+  tracked = [],
+} = {}) {
+  const dir = makeTemporaryDirectory("scan-code-");
+  const at = (name) => path.join(dir, name);
+  for (const name of ["bin", "temp", "workspace"]) fs.mkdirSync(at(name));
+  execFileSync("git", ["init", "-q", at("workspace")]);
+  for (const file of tracked) {
+    const target = path.join(at("workspace"), file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, "");
+  }
+  execFileSync("git", ["-C", at("workspace"), "add", "-A"]);
+  if (body !== null) fs.writeFileSync(at("body.json"), body);
+  const binary = `#!/usr/bin/env bash
+if [[ "$1" == --version ]]; then echo 9.9.9; exit 0; fi
+printf '%s\\n' "$PWD" >"${at("cwd")}"
+printf '%s\\n' "$@" >"${at("args")}"
+while (($# > 0)); do
+  case "$1" in
+    --config) rules="$2" ;;
+    --output) out="$2" ;;
+  esac
+  shift
+done
+(cd "$rules" && find . -type f | LC_ALL=C sort) >"${at("rules")}"
+echo '${SOURCE_LINE}'
+echo '${SOURCE_LINE}' >&2
+${slow ? "exec sleep 60" : ""}
+prefix="\${rules#/}"
+if [[ -f "${at("body.json")}" ]]; then
+  sed "s#RULES\\.#\${prefix//\\//.}.#g" "${at("body.json")}" >"$out"
+fi
+exit ${exitCode}
+`;
+  fs.writeFileSync(at("asset"), binary);
+  fs.writeFileSync(
+    path.join(at("bin"), "curl"),
+    `#!/usr/bin/env bash
+printf '%s\\n' "$*" >>"${at("downloads")}"
+while (($# > 0)); do
+  if [[ "$1" == --output ]]; then cp "${at("asset")}" "$2"; fi
+  shift
+done
+`,
+    { mode: 0o755 },
+  );
+  const { repository, commit } = makeRulesRepository(dir);
+  const result = spawnSync("bash", [path.join(ACTION_DIR, "scan.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: `${at("bin")}:${process.env.PATH}`,
+      HOME: dir,
+      RUNNER_OS: "Linux",
+      RUNNER_ARCH: "X64",
+      RUNNER_TEMP: at("temp"),
+      GITHUB_PATH: at("path"),
+      GITHUB_WORKSPACE: at("workspace"),
+      GITHUB_STEP_SUMMARY: at("summary"),
+      GITHUB_SERVER_URL: "https://github.com",
+      GITHUB_REPOSITORY: "owner/private",
+      GITHUB_SHA: "a".repeat(40),
+      VERSION: "9.9.9",
+      SHA256: sha256(binary),
+      SHA256_ARM64: "0".repeat(64),
+      RULES_URL: `file://${repository}`,
+      RULES_COMMIT: commit,
+      RULES_SHA256: selectedRulesDigest(repository, commit),
+      TIME_LIMIT: "30s",
+      ...env,
+    },
+  });
+  const read = (name) =>
+    fs.existsSync(at(name)) ? fs.readFileSync(at(name), "utf8") : null;
+  return {
+    status: result.status,
+    log: `${result.stdout}${result.stderr}`,
+    summary: read("summary") ?? "",
+    args: read("args")?.trim().split("\n") ?? null,
+    cwd: read("cwd")?.trim(),
+    downloads: read("downloads") ?? "",
+    rules: read("rules")?.trim().split("\n"),
+    workspace: at("workspace"),
+    leftovers: fs
+      .readdirSync(at("temp"))
+      .filter((name) => name !== "ci-workflows"),
+  };
+}
+
+function selectedRulesDigest(repository, commit) {
+  const script = fs.readFileSync(path.join(ACTION_DIR, "scan.sh"), "utf8");
+  const block = /^rule_files=\(\n([\s\S]*?)\n\)$/mu.exec(script);
+  assert.ok(block, "scan.sh lists its rule files in rule_files=(...)");
+  const paths = block[1]
+    .split("\n")
+    .map((line) => line.trim().replace(/^'(.*)'$/u, "$1"));
+  return sha256(
+    execFileSync("git", [
+      "-C",
+      repository,
+      "-c",
+      "tar.umask=0022",
+      "archive",
+      "--format=tar",
+      commit,
+      "--",
+      ...paths,
+    ]),
+  );
+}
+
+function assertNoSource(run) {
+  assert.doesNotMatch(run.log, /read_from_the_scanned_file/u, "log");
+  assert.doesNotMatch(run.summary, /read_from_the_scanned_file/u, "summary");
+}
+
+test("findings pass, and the summary names each rule and place without any code", () => {
+  const run = runScan({
+    body: report({
+      results: [
+        finding(),
+        finding({
+          top: { path: "src/a|b c.ts", start: { line: 3 } },
+          extra: { severity: "ERROR", metadata: { confidence: "HIGH" } },
+        }),
+      ],
+      errors: [
+        {
+          level: "warn",
+          type: ["PartialParsing", []],
+          path: "deploy.sh",
+          message: `Syntax error: ${SOURCE_LINE}`,
+        },
+      ],
+      scanned: ["src/app.py", "src/a|b c.ts", "deploy.sh"],
+    }),
+  });
+  assert.equal(run.status, 0, run.log);
+  assertNoSource(run);
+  assert.match(run.summary, /read 3 files/u);
+  assert.match(run.summary, /2 possible bugs/u);
+  assert.match(
+    run.summary,
+    /^\| ERROR \| HIGH \| `python\.lang\.security\.audit\.eval-detected` \| \[`src\/a\\\|b c\.ts:3`\]\(https:\/\/github\.com\/owner\/private\/blob\/a{40}\/src\/a%7Cb%20c\.ts#L3\) \|\n\| WARNING \| LOW \| `python\.lang\.security\.audit\.eval-detected` \| \[`src\/app\.py:7`\]/mu,
+  );
+  assert.match(
+    run.summary,
+    /1 file could only be read in part[\s\S]*`deploy\.sh`/u,
+  );
+  assert.deepEqual(run.leftovers, [], "the report holds source code");
+});
+
+test("a clean scan passes and says how much it read", () => {
+  const run = runScan();
+  assert.equal(run.status, 0, run.log);
+  assert.match(run.summary, /read 1 file and found no possible bugs/u);
+  assert.doesNotMatch(run.summary, /\| Severity/u);
+});
+
+test("the summary counts the tracked files that Opengrep did not read", () => {
+  const partial = runScan({
+    tracked: ["src/app.py", "tests/a b.py", "vendor/lib.py"],
+  });
+  assert.equal(partial.status, 0, partial.log);
+  assert.match(partial.summary, /2 tracked files were not read/u);
+  const complete = runScan({ tracked: ["src/app.py"] });
+  assert.doesNotMatch(complete.summary, /not read/u);
+});
+
+test("the summary stays bounded and says how many findings it leaves out", () => {
+  const run = runScan({
+    body: report({ results: Array.from({ length: 205 }, () => finding()) }),
+  });
+  assert.equal(run.status, 0, run.log);
+  assert.equal(run.summary.match(/^\| WARNING/gmu).length, 200);
+  assert.match(run.summary, /5 more are not shown/u);
+});
+
+test("a scan that crashes, hangs, reads nothing or leaves no usable report fails", () => {
+  for (const [name, options, message] of [
+    ["fatal error", { exitCode: 2 }, /exited 2/u],
+    ["findings exit code nobody asked for", { exitCode: 1 }, /exited 1/u],
+    ["timeout", { slow: true, env: { TIME_LIMIT: "1s" } }, /exited 124/u],
+    ["no report", { body: null }, /no usable report/u],
+    ["invalid report", { body: "{not json" }, /no usable report/u],
+    ["report without results", { body: "{}" }, /no usable report/u],
+    ["nothing read", { body: report({ scanned: [] }) }, /read no file/u],
+  ]) {
+    const run = runScan(options);
+    assert.notEqual(run.status, 0, name);
+    assert.match(run.log, /::error::/u, name);
+    assert.match(run.log, message, name);
+    assertNoSource(run);
+    assert.deepEqual(run.leftovers, [], name);
+  }
+});
+
+test("a download that does not match its pin fails before anything is scanned", () => {
+  for (const [name, env] of [
+    ["Opengrep", { SHA256: "1".repeat(64) }],
+    ["rules", { RULES_SHA256: "1".repeat(64) }],
+    ["rules commit", { RULES_COMMIT: "1".repeat(40) }],
+  ]) {
+    const run = runScan({ env });
+    assert.notEqual(run.status, 0, name);
+    assert.equal(run.args, null, `${name}: Opengrep ran`);
+  }
+});
+
+test("the scan uses only the pinned security rules and never a rule registry", () => {
+  const run = runScan();
+  assert.deepEqual(run.rules, [
+    "./LICENSE",
+    "./python/lang/security/audit/eval-detected.yaml",
+    "./yaml/github-actions/security/run-shell-injection.yaml",
+  ]);
+  assert.equal(run.args.filter((arg) => arg.startsWith("--config")).length, 1);
+  assert.match(run.args[run.args.indexOf("--config") + 1], /^\//u);
+  assert.equal(run.args.at(-1), ".");
+  assert.equal(fs.realpathSync(run.cwd), fs.realpathSync(run.workspace));
+  assert.match(
+    run.downloads,
+    /https:\/\/github\.com\/opengrep\/opengrep\/releases\/download\/v9\.9\.9\/opengrep_linux_x86$/mu,
+  );
+});
+
+test("the action pins Opengrep and the rules by version and checksum", () => {
+  const { inputs, runs } = parseWorkflow(
+    fs.readFileSync(path.join(ACTION_DIR, "action.yml"), "utf8"),
+  );
+  assert.match(inputs.version.default, /^\d+\.\d+\.\d+$/u);
+  assert.match(inputs.sha256.default, /^[0-9a-f]{64}$/u);
+  assert.match(inputs["rules-commit"].default, /^[0-9a-f]{40}$/u);
+  assert.match(inputs["rules-sha256"].default, /^[0-9a-f]{64}$/u);
+  assert.match(runs.steps[0].env.SHA256_ARM64, /^[0-9a-f]{64}$/u);
+});
+
+test("the weekly scan reads all history with read-only access and uploads nothing", () => {
+  const file = path.join(
+    ROOT,
+    ".github/workflows/maintenance-scan-secrets-and-code.yml",
+  );
+  const workflow = parseWorkflow(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
+  const { inputs } = workflow.on.workflow_call;
+  assert.deepEqual(Object.keys(inputs), ["runner"]);
+  assert.equal(inputs.runner.required, true);
+  assert.equal(inputs.runner.default, undefined);
+  assert.deepEqual(workflow.permissions, {});
+  const { scan } = workflow.jobs;
+  assert.deepEqual(scan.permissions, { contents: "read" });
+  const [checkout, secrets, code, ...rest] = scan.steps;
+  assert.deepEqual(rest, []);
+  assert.equal(checkout.with["fetch-depth"], 0);
+  assert.equal(checkout.with["persist-credentials"], false);
+  assert.equal(secrets.uses, "$/.github/actions/gitleaks");
+  assert.equal(secrets.with["scan-mode"], "git");
+  assert.deepEqual(JSON.parse(secrets.with["options-json"]), {
+    "log-opts": "--all",
+    "report-only": "true",
+  });
+  assert.equal(code.uses, "$/.github/actions/scan-code");
+  for (const step of scan.steps) {
+    assert.equal(step["continue-on-error"], undefined, step.name);
+  }
+});
