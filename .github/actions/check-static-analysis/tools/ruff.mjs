@@ -7,8 +7,8 @@ import os from "node:os";
 import path from "node:path";
 
 import { parseRuffJsonFindings } from "#automation-core/checks";
+import { shellQuote } from "#scripts/merge-action-options";
 
-import { shellQuote } from "../../../scripts/merge-action-options.mts";
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
 import {
