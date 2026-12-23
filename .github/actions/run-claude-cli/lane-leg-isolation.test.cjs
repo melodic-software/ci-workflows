@@ -34,7 +34,17 @@ const bwrapWorks =
     stdio: "ignore",
   }).status === 0;
 
-const withBwrap = { skip: !bwrapWorks && "bwrap cannot run here" };
+const inCi = Boolean(process.env.CI);
+const withBwrap = {
+  skip: !bwrapWorks && !inCi && "bwrap cannot run here",
+};
+
+test("CI can run bwrap, so it skips no sandbox test", () => {
+  assert.ok(
+    bwrapWorks || !inCi,
+    "run-claude-cli/lane-leg-isolation.test.cjs: bwrap cannot run on this CI runner, and the sandbox tests need it. Fix: in the job that runs this suite, run $/.github/actions/install-subprocess-isolation before it. Not a fix: skipping these tests or unsetting CI.",
+  );
+});
 
 test("each leg gets the scrub, a bounded watchdog, the flags and the preamble", async () => {
   const { calls } = await runCase({ key: SUCCESS });
