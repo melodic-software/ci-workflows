@@ -223,6 +223,117 @@ class BatchModeTests(unittest.TestCase):
         self.assertEqual(bumps["ruff"]["branch"], "version-bump/ruff")
         self.assertEqual(bumps["ruff"]["targets"], "ruff=0.14.1")
 
+    def test_batch_mode_isolates_risky_mirrored_releases_together(self) -> None:
+        tools = {
+            "lychee-ci": {
+                **_tool("lychee-ci"),
+                "group": "lychee",
+                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
+            },
+            "lychee-conv": {
+                **_tool("lychee-conv"),
+                "group": "lychee",
+                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
+            },
+            "shfmt": _tool("shfmt"),
+        }
+        specs = {
+            "lychee-ci": {"current": "0.15.0", "target": "0.16.0"},
+            "lychee-conv": {"current": "0.15.0", "target": "0.16.0"},
+            "shfmt": {"current": "3.14.0", "target": "3.14.1"},
+        }
+        policy = {"batch": True, "tools": tools}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            args = argparse.Namespace(
+                policy="policy.yaml",
+                out=str(out),
+                only="",
+                dry_run=True,
+                batch="",
+                now=test_bump.NOW.isoformat(),
+            )
+            rc = prepare.run_prepare(
+                args,
+                load_policy_fn=lambda _p: policy,
+                hooks=prepare.PrepareHooks(
+                    resolve_tool=_fake_resolver(specs),
+                    bot_prs=lambda _branch: [],
+                ),
+            )
+            self.assertEqual(rc, 0)
+            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
+
+        bumps = {b["name"]: b for b in results["bumps"]}
+        self.assertEqual(set(bumps), {"batch", "lychee"})
+        self.assertEqual(bumps["batch"]["targets"], "shfmt=3.14.1")
+        self.assertEqual(bumps["lychee"]["branch"], "version-bump/lychee")
+        self.assertEqual(bumps["lychee"]["split"], "major")
+        self.assertEqual(
+            bumps["lychee"]["targets"], "lychee-ci=0.16.0,lychee-conv=0.16.0"
+        )
+
+    def test_batch_mode_marks_replaced_group_prs_stale(self) -> None:
+        tools = {
+            "lychee-ci": {
+                **_tool("lychee-ci"),
+                "group": "lychee",
+                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
+            },
+            "lychee-conv": {
+                **_tool("lychee-conv"),
+                "group": "lychee",
+                "source": {"type": "github-release", "repo": "lycheeverse/lychee"},
+            },
+            "python-ci": {
+                **_tool("python-ci"),
+                "group": "python",
+                "source": {
+                    "type": "github-release",
+                    "repo": "astral-sh/python-build-standalone",
+                },
+            },
+        }
+        specs = {
+            "lychee-ci": {"current": "0.15.0", "target": "0.15.1"},
+            "lychee-conv": {"current": "0.15.0", "target": "0.15.1"},
+            "python-ci": {"current": "3.13.0", "target": "3.13.1"},
+        }
+        stale_prs = {
+            "version-bump/lychee": [{"number": 41}],
+            "version-bump/python": [{"number": 42}],
+        }
+        policy = {"batch": True, "tools": tools}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            args = argparse.Namespace(
+                policy="policy.yaml",
+                out=str(out),
+                only="",
+                dry_run=True,
+                batch="",
+                now=test_bump.NOW.isoformat(),
+            )
+            rc = prepare.run_prepare(
+                args,
+                load_policy_fn=lambda _p: policy,
+                hooks=prepare.PrepareHooks(
+                    resolve_tool=_fake_resolver(specs),
+                    bot_prs=lambda branch: stale_prs.get(branch, []),
+                ),
+            )
+            self.assertEqual(rc, 0)
+            results = json.loads((out / "results.json").read_text(encoding="utf-8"))
+
+        bumps = {b["name"]: b for b in results["bumps"]}
+        self.assertEqual(set(bumps), {"batch", "lychee", "python"})
+        self.assertEqual(
+            bumps["batch"]["targets"],
+            "lychee-ci=0.15.1,lychee-conv=0.15.1,python-ci=3.13.1",
+        )
+        self.assertEqual(bumps["lychee"]["stalePr"], 41)
+        self.assertEqual(bumps["python"]["stalePr"], 42)
+
 
 if __name__ == "__main__":
     unittest.main()

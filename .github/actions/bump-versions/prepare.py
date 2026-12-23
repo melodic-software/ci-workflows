@@ -12,7 +12,6 @@ import sqlite3
 import subprocess
 import tempfile
 import zipfile
-from collections import Counter
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -208,18 +207,73 @@ def split_reason(row: dict[str, Any], *, batch_mode: str = "") -> str | None:
     return None
 
 
+def _split_mirror_name(
+    items: list[Ready], taken: Collection[str], used: set[str]
+) -> str | None:
+    groups = {tool.get("group") for _, tool, _ in items if tool.get("group")}
+    if len(groups) == 1:
+        candidate = next(iter(groups))
+        if candidate not in taken and candidate not in used:
+            return candidate
+    for row, _, _ in items:
+        candidate = row["tool"]
+        if candidate not in taken and candidate not in used:
+            return candidate
+    return None
+
+
 def split_bumps(
     ready: list[Ready], run: PrepareContext
 ) -> tuple[list[dict[str, Any]], list[Ready]]:
-    shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
+    by_release: dict[tuple[str, str], list[Ready]] = {}
+    for item in ready:
+        by_release.setdefault(release(item), []).append(item)
+    shared = {r for r, items in by_release.items() if len(items) > 1}
     bumps: list[dict[str, Any]] = []
     rest: list[Ready] = []
+    used: set[str] = set()
+    handled_shared: set[tuple[str, str]] = set()
     for item in ready:
+        rel = release(item)
+        if rel in shared:
+            if not run.batch_mode:
+                rest.append(item)
+                continue
+            if rel in handled_shared:
+                continue
+            handled_shared.add(rel)
+            group_items = by_release[rel]
+            reason = next(
+                (
+                    r
+                    for member in group_items
+                    if (r := split_reason(member[0], batch_mode=run.batch_mode))
+                    is not None
+                ),
+                None,
+            )
+            bump_name = (
+                _split_mirror_name(group_items, run.taken, used)
+                if reason is not None
+                else None
+            )
+            if reason is None or bump_name is None:
+                rest.extend(group_items)
+                continue
+            used.add(bump_name)
+            own = policy_mod.new_bump(
+                bump_name, [member[0]["tool"] for member in group_items]
+            )
+            own["split"] = reason
+            finish_bump(own, group_items, run)
+            bumps.append(own)
+            continue
         name = item[0]["tool"]
         reason = split_reason(item[0], batch_mode=run.batch_mode)
-        if reason is None or name in run.taken or release(item) in shared:
+        if reason is None or name in run.taken or name in used:
             rest.append(item)
             continue
+        used.add(name)
         own = policy_mod.new_bump(name, [name])
         own["split"] = reason
         finish_bump(own, [item], run)
@@ -276,11 +330,39 @@ def prepare_bump(
     with tempfile.TemporaryDirectory(dir=run.out) as tmp:
         rows, ready = resolve_unit(unit, names, tools, run, Path(tmp))
         split, rest = split_bumps(ready, run) if grouped else ([], ready)
-        split_tools = {bump["name"] for bump in split}
+        split_tools = {tool for bump in split for tool in bump["tools"]}
+        split_names = {bump["name"] for bump in split}
         unsplit_rows = [row for row in rows if row["tool"] not in split_tools]
         group = group_bump(policy_mod.new_bump(unit, names), unsplit_rows, rest, run)
-        stale = stale_split_bumps(unsplit_rows, run) if grouped else []
+        stale_rows = [row for row in rows if row["tool"] not in split_names]
+        stale = stale_split_bumps(stale_rows, run) if grouped else []
     return [group, *split, *stale], rows
+
+
+def stale_replaced_group_bumps(
+    tools: dict[str, dict[str, Any]],
+    rows: list[dict[str, Any]],
+    bumps: list[dict[str, Any]],
+    run: PrepareContext,
+) -> list[dict[str, Any]]:
+    """Mark pre-batch group PRs stale once batch mode replaces those group units."""
+    if not run.batch_mode:
+        return []
+    row_by_tool = {row["tool"]: row for row in rows}
+    checked = set(run.taken) | set(tools) | {bump["name"] for bump in bumps}
+    stale: list[dict[str, Any]] = []
+    for group_name, member_names in policy_mod.group_units(tools).items():
+        if group_name in checked:
+            continue
+        if any(
+            row_by_tool.get(member, {}).get("outcome") in {"failed", "deferred"}
+            for member in member_names
+        ):
+            continue
+        old_group = policy_mod.new_bump(group_name, member_names)
+        if stale_bump(old_group, run.dry_run, list_prs=run.hooks.bot_prs):
+            stale.append(old_group)
+    return stale
 
 
 def write_results(out: Path, results: dict[str, Any]) -> None:
@@ -331,6 +413,7 @@ def run_prepare(
         unit_bumps, unit_rows = prep(unit, names, tools, run)
         bumps += unit_bumps
         rows += unit_rows
+    bumps += stale_replaced_group_bumps(tools, rows, bumps, run)
     rows.extend(
         {"tool": exc["tool"], "exception": exc["reason"], "outcome": "exception"}
         for exc in policy.get("exceptions", [])
