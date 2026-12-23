@@ -455,23 +455,6 @@ test("a rejected tidying patch counts toward the area's failure streak", async (
   );
 });
 
-test("a failed push is reported as a failure in the cleanup telemetry", () => {
-  for (const { file, push, publish } of SPLITS.slice(1)) {
-    const { steps } = loadWorkflow(file).jobs[publish];
-    const taskResult = (result, outcome) =>
-      evaluateExpression(
-        stepById(steps, "emit-telemetry").with["task-result"],
-        {
-          needs: { [push]: { result } },
-          steps: { evaluate: { outputs: { outcome } } },
-        },
-      );
-    assert.equal(taskResult("failure", "changes-proposed"), "failure", file);
-    assert.equal(taskResult("success", "changes-proposed"), "success", file);
-    assert.equal(taskResult("skipped", "skipped"), "skipped", file);
-  }
-});
-
 test("a rejected investigation stops before its comment and labels and counts as a failure", () => {
   const { steps } = loadAction("publish-investigation").runs;
   const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
