@@ -81,6 +81,10 @@ echo 'case: auto enforces against the base branch in a repository without .githu
 run_check "$repo_checked" auto main
 expect_arguments 'auto with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$for_repository,$against_main]"
 
+echo 'case: enforcing stays enforcing with a base branch'
+run_check "$repo_checked" enforcing main
+expect_arguments 'enforcing with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$for_repository,$against_main]"
+
 echo 'case: advisory stays advisory with a base branch'
 run_check "$repo_checked" advisory main
 expect_arguments 'advisory with a base' "[\"--root\",\".\",\"--mode\",\"advisory\",$for_repository,$against_main]"
