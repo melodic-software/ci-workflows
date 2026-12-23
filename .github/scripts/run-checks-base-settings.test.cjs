@@ -413,7 +413,6 @@ test("a change that removes the config file a check is found by is told the chec
   for (const [check, file] of [
     ["tsc", "tsconfig.json"],
     ["pyright", "pyrightconfig.json"],
-    ["psscriptanalyzer", "PSScriptAnalyzerSettings.psd1"],
     ["dotnet-format", "global.json"],
   ]) {
     const base = { [file]: "{}", "app.csproj": "", ...runChecks({}) };

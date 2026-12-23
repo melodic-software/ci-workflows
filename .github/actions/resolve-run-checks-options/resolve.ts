@@ -8,6 +8,7 @@ import {
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
+import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
   listEntries,
@@ -177,6 +178,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
 };
 
 const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
+const POWERSHELL_SCRIPT = /\.psm?1$/iu;
 const SKIP_SCAN_DIRS = new Set([
   ".git",
   "node_modules",
@@ -214,7 +216,6 @@ function hasMatchingFile(
 const DETECTING_CONFIG_FILES: Readonly<Record<string, string>> = {
   tsc: "tsconfig.json",
   pyright: "pyrightconfig.json",
-  psscriptanalyzer: "PSScriptAnalyzerSettings.psd1",
   "dotnet-format": "global.json",
 };
 
@@ -229,6 +230,10 @@ function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
         rootDir,
         (name) => name.endsWith(".sh") || name.endsWith(".bash"),
         3,
+      );
+    case "psscriptanalyzer":
+      return listRepoFiles(rootDir).some((file) =>
+        POWERSHELL_SCRIPT.test(file),
       );
     case "dotnet-format":
       return hasMatchingFile(

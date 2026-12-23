@@ -375,7 +375,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       "tsconfig.json": "{}",
       "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
-      "PSScriptAnalyzerSettings.psd1": "@{}",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "src/App.csproj": "<Project />",
     },
@@ -384,7 +383,6 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       assert.equal(detected.tsc, "true");
       assert.equal(detected.pyright, "true");
       assert.equal(detected.shfmt, "true");
-      assert.equal(detected.psscriptanalyzer, "true");
       assert.equal(detected["dotnet-format"], "true");
     },
   );
@@ -394,7 +392,7 @@ test("optional repo-code checks auto-detect from repo files and honor automation
       "tsconfig.json": "{}",
       "pyrightconfig.json": "{}",
       "scripts/check.sh": "#!/usr/bin/env bash\n",
-      "PSScriptAnalyzerSettings.psd1": "@{}",
+      "Deploy.ps1": "",
       "global.json": '{"sdk":{"version":"10.0.100"}}',
       "App.sln": "",
       "automation.json": JSON.stringify({
@@ -448,6 +446,42 @@ test("optional repo-code checks auto-detect from repo files and honor automation
         "global.json without .sln/.slnx/.csproj must not activate dotnet-format",
       );
     },
+  );
+});
+
+test("a tracked PowerShell script switches psscriptanalyzer on, and automation.json can switch it off", () => {
+  const psscriptanalyzerFor = (
+    files: Readonly<Record<string, string>>,
+    untracked: Readonly<Record<string, string>> = {},
+  ): string | undefined => {
+    let enabled: string | undefined;
+    withTempRepo({ ...files, ...untracked }, (dir) => {
+      const git = (...args: string[]) =>
+        execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+      git("init", "--quiet");
+      git("add", "--", ...Object.keys(files));
+      enabled = resolveRunChecksOptions({ rootDir: dir }).psscriptanalyzer;
+    });
+    return enabled;
+  };
+  const optOut = JSON.stringify({
+    checks: { runChecks: { psscriptanalyzer: false } },
+  });
+  for (const script of ["a/b/c/d/bin/Deploy.ps1", "Tools.psm1", "UPPER.PS1"]) {
+    assert.equal(psscriptanalyzerFor({ [script]: "" }), "true", script);
+    assert.equal(
+      psscriptanalyzerFor({ [script]: "", "automation.json": optOut }),
+      "false",
+      script,
+    );
+  }
+  assert.equal(
+    psscriptanalyzerFor({ "PSScriptAnalyzerSettings.psd1": "@{}" }),
+    "false",
+  );
+  assert.equal(
+    psscriptanalyzerFor({ "README.md": "" }, { "Generated.ps1": "" }),
+    "false",
   );
 });
 
