@@ -298,19 +298,6 @@ jobs:
         with:
           working-directory: .target
 
-      - name: Replace the sync branch when the target refuses its update
-        id: replace
-        if: steps.merge-queue.outputs.queued != 'true'
-        uses: $/.github/actions/reconcile-sync-branch
-        with:
-          token: ${{ steps.token.outputs.token }}
-          base-sha: ${{ steps.prepared.outputs.base-sha }}
-          base-tree: ${{ steps.prepared.outputs.base-tree }}
-          branch: chore/standards-sync
-          owner: ${{ matrix.repo_owner }}
-          prepared-tree: ${{ steps.prepared.outputs.tree }}
-          repo: ${{ matrix.repo_name }}
-
       - name: Open or update reviewed sync PR
         id: cpr
         if: steps.merge-queue.outputs.queued != 'true'
