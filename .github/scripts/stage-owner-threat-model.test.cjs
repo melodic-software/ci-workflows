@@ -28,12 +28,10 @@ function readWorkflow(name) {
   );
 }
 
-function agentSteps() {
-  return readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
-}
+const AGENT_STEPS = readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
 
 function step(name) {
-  const found = agentSteps().find((s) => s.name === name);
+  const found = AGENT_STEPS.find((s) => s.name === name);
   assert.ok(found, `missing _execute-agent.yml step: ${name}`);
   return found;
 }
@@ -44,6 +42,29 @@ function runStep(name, cwd, env = {}) {
     encoding: "utf8",
     env: { ...process.env, ...env },
   });
+}
+
+function clearContext(work) {
+  const cleared = runStep("Clear context folder", work);
+  assert.equal(cleared.status, 0, cleared.stderr);
+}
+
+function assertFlattensToTrusted(work, partitionsDir, message) {
+  fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
+    recursive: true,
+  });
+  const flat = runStep("Flatten partition context directory", work, {
+    SUBDIR: "01",
+  });
+  assert.equal(flat.status, 0, flat.stderr);
+  assert.equal(
+    fs.readFileSync(
+      path.join(work, ".automation-context", "owner-threat-model.md"),
+      "utf8",
+    ),
+    TRUSTED,
+    message,
+  );
 }
 
 function writeFile(file, text) {
@@ -122,7 +143,14 @@ function baseFixture({
 
 async function stageArtifacts(
   root,
-  { fixture = baseFixture(), partitions = [], trusted = "true", sha, branch },
+  {
+    fixture = baseFixture(),
+    partitions = [],
+    trusted = "true",
+    sha,
+    branch,
+    extraEnv = {},
+  },
 ) {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const contextDir = path.join(root, "pr-context");
@@ -147,7 +175,7 @@ async function stageArtifacts(
     );
     if (trusted !== "true") env.EVENT_BASE_REF = `${defaultBranch}-other`;
   }
-  stageWorkflowPayload("owner-threat-model", env);
+  stageWorkflowPayload("owner-threat-model", { ...env, ...extraEnv });
   return { contextDir, partitionsDir };
 }
 
@@ -242,7 +270,7 @@ test("owner threat model staging leaves a missing partitions dir alone and fails
 });
 
 test("agent leg clears a checked-out .automation-context before staging the artifact", () => {
-  const names = agentSteps().map((s) => s.name);
+  const names = AGENT_STEPS.map((s) => s.name);
   const clearAt = names.indexOf("Clear context folder");
   assert.ok(clearAt > names.indexOf("Check out target repository"));
   assert.ok(clearAt < names.indexOf("Stage context artifact"));
@@ -253,8 +281,7 @@ test("agent leg clears a checked-out .automation-context before staging the arti
     path.join(work, ".automation-context", "01", "owner-threat-model.md"),
     ATTACKER,
   );
-  const cleared = runStep("Clear context folder", work);
-  assert.equal(cleared.status, 0, cleared.stderr);
+  clearContext(work);
   assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
 });
 
@@ -273,23 +300,9 @@ test("agent leg removes a symlinked .automation-context, or one holding a symlin
   fs.symlinkSync(outside, path.join(nestedLink, ".automation-context", "01"));
 
   for (const work of [rootLink, nestedLink]) {
-    const cleared = runStep("Clear context folder", work);
-    assert.equal(cleared.status, 0, cleared.stderr);
+    clearContext(work);
     assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
-    fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
-      recursive: true,
-    });
-    const flat = runStep("Flatten partition context directory", work, {
-      SUBDIR: "01",
-    });
-    assert.equal(flat.status, 0, flat.stderr);
-    assert.equal(
-      fs.readFileSync(
-        path.join(work, ".automation-context", "owner-threat-model.md"),
-        "utf8",
-      ),
-      TRUSTED,
-    );
+    assertFlattensToTrusted(work, partitionsDir);
   }
   assert.equal(
     fs.readFileSync(path.join(outside, "owner-threat-model.md"), "utf8"),
@@ -310,24 +323,9 @@ test("a head-planted partition owner threat model never beats the trusted copy",
       ATTACKER,
     );
     if (preClean) {
-      const cleared = runStep("Clear context folder", work);
-      assert.equal(cleared.status, 0, cleared.stderr);
+      clearContext(work);
     }
-    fs.cpSync(partitionsDir, path.join(work, ".automation-context"), {
-      recursive: true,
-    });
-    const flat = runStep("Flatten partition context directory", work, {
-      SUBDIR: "01",
-    });
-    assert.equal(flat.status, 0, flat.stderr);
-    assert.equal(
-      fs.readFileSync(
-        path.join(work, ".automation-context", "owner-threat-model.md"),
-        "utf8",
-      ),
-      TRUSTED,
-      `preClean=${preClean}`,
-    );
+    assertFlattensToTrusted(work, partitionsDir, `preClean=${preClean}`);
   }
 });
 
@@ -368,28 +366,13 @@ test("owner threat model staging reuses prefetched default-branch ref without du
     "origin",
     "file:///nonexistent-origin-should-not-be-fetched",
   );
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  const root = makeTemporaryDirectory("owner-threat-model-prefetched-");
-  const contextDir = path.join(root, "pr-context");
-  const partitionsDir = path.join(root, "pr-partitions");
-  fs.mkdirSync(contextDir, { recursive: true });
-  writeFile(path.join(partitionsDir, "01", "manifest.json"), "{}\n");
-  const metaFile = path.join(root, "pr-meta.json");
-  fs.writeFileSync(
-    metaFile,
-    JSON.stringify({ baseRef: "main", baseSha: fixture.base }),
+  const staged = await stageArtifacts(
+    makeTemporaryDirectory("owner-threat-model-prefetched-"),
+    {
+      fixture,
+      partitions: ["01"],
+      extraEnv: { OWNER_THREAT_MODEL_PREFETCHED: "true" },
+    },
   );
-  stageWorkflowPayload("owner-threat-model", {
-    CONTEXT_DIR: contextDir,
-    PARTITIONS_OUT_DIR: partitionsDir,
-    GITHUB_WORKSPACE: fixture.workspace,
-    DEFAULT_BRANCH: "main",
-    HEAD_SHA,
-    META_FILE: metaFile,
-    OWNER_THREAT_MODEL_PREFETCHED: "true",
-  });
-  assert.deepEqual(
-    stagedTexts({ contextDir, partitionsDir }, ["01"]),
-    Array(3).fill(REVISED),
-  );
+  assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(REVISED));
 });

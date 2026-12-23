@@ -2,11 +2,11 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -55,6 +55,28 @@ function listActionFiles() {
   }).filter((f) => path.basename(f) === "action.yml");
 }
 
+function readYaml(file) {
+  return parseWorkflow(fs.readFileSync(file, "utf8"));
+}
+
+function flattenSteps(steps) {
+  return (steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+}
+
+const actionTextsByUses = new Map();
+function actionTexts({ uses }) {
+  if (!String(uses ?? "").startsWith("$/")) return [];
+  if (!actionTextsByUses.has(uses)) {
+    actionTextsByUses.set(
+      uses,
+      walkFiles(path.join(REPO_ROOT, uses.replace("$/", "")))
+        .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
+        .map((file) => fs.readFileSync(file, "utf8")),
+    );
+  }
+  return actionTextsByUses.get(uses);
+}
+
 function isPinnedUses(ref) {
   return (
     ref.startsWith("./") ||
@@ -67,9 +89,7 @@ function isPinnedUses(ref) {
 // https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#concurrency
 test("workflows that an organization ruleset can require never cancel a run in progress", () => {
   for (const name of ["pr-check-contract.yml", "pr-verify-branch-origin.yml"]) {
-    const { concurrency } = parseWorkflow(
-      fs.readFileSync(path.join(WORKFLOWS_DIR, name), "utf8"),
-    );
+    const { concurrency } = readYaml(path.join(WORKFLOWS_DIR, name));
     assert.equal(concurrency["cancel-in-progress"], false, name);
   }
 });
@@ -78,7 +98,7 @@ test("Claude and automation review lanes stay advisory and never gate CI Status"
   const ciStatusJobs = [];
   for (const wfPath of listWorkflowFiles()) {
     const rel = path.relative(REPO_ROOT, wfPath);
-    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    const doc = readYaml(wfPath);
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (jobId === "ci-status" || job.name === "CI Status") {
         ciStatusJobs.push(`${rel}#${jobId}`);
@@ -112,7 +132,7 @@ test("every composite action input is self-documented in action.yml", () => {
   );
   for (const actionPath of actions) {
     const rel = path.relative(REPO_ROOT, actionPath);
-    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+    const doc = readYaml(actionPath);
     for (const [inputName, inputDef] of Object.entries(doc.inputs ?? {})) {
       assert.equal(
         typeof inputDef?.description === "string" &&
@@ -165,9 +185,7 @@ test("fixtures/ holds only contract test fixtures, never standards policy mirror
 });
 
 test("run-checks.yml runs its checks in two jobs of composite steps", () => {
-  const checksDoc = parseWorkflow(
-    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
-  );
+  const checksDoc = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const jobIds = Object.keys(checksDoc.jobs ?? {});
   assert.deepEqual(
     jobIds,
@@ -194,9 +212,7 @@ const REPO_CODE_STANDARDS_READERS = new Set([
 ]);
 
 test("run-checks.yml downloads standards before every check that reads it", async () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(path.join(WORKFLOWS_DIR, "run-checks.yml"), "utf8"),
-  );
+  const { jobs } = readYaml(path.join(WORKFLOWS_DIR, "run-checks.yml"));
   const { STANDARDS_READING_CHECKS } = await import(
     pathToFileURL(
       path.join(ACTIONS_DIR, "resolve-run-checks-options", "resolve.ts"),
@@ -247,12 +263,6 @@ function standardsReaders(steps, gateOutput) {
     (s) => s.uses === "$/.github/actions/download-standards",
   );
   assert.notEqual(downloadAt, -1);
-  const actionTexts = (step) =>
-    String(step.uses ?? "").startsWith("$/")
-      ? walkFiles(path.join(REPO_ROOT, step.uses.replace("$/", "")))
-          .filter((file) => /(?:action\.yml|\.sh)$/u.test(file))
-          .map((file) => fs.readFileSync(file, "utf8"))
-      : [];
   const downloadsItself = (step) =>
     actionTexts(step).some((text) =>
       /^\s*uses: \$\/\.github\/actions\/download-standards\s*$/mu.test(text),
@@ -260,10 +270,13 @@ function standardsReaders(steps, gateOutput) {
   const readsStandards = (step) =>
     downloadsItself(step) ||
     actionTexts(step).some((text) => text.includes("/download-standards/"));
-  const flat = (list) => list.flatMap((s) => (s.parallel ? s.parallel : [s]));
-  assert.notEqual(downloadAt, -1);
-  assert.deepEqual(flat(steps.slice(0, downloadAt)).filter(readsStandards), []);
-  const readers = flat(steps.slice(downloadAt + 1)).filter(readsStandards);
+  assert.deepEqual(
+    flattenSteps(steps.slice(0, downloadAt)).filter(readsStandards),
+    [],
+  );
+  const readers = flattenSteps(steps.slice(downloadAt + 1)).filter(
+    readsStandards,
+  );
   const gate = steps.find((s) => s.id === "opts");
   assert.ok(gate, "the resolve-run-checks-options step exists");
   assert.equal(gate.uses, "$/.github/actions/resolve-run-checks-options");
@@ -285,7 +298,7 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
     ).href
   );
   assert.ok(STANDARDS_READING_CHECKS.length >= 7);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "standards-gate-"));
+  const dir = makeTemporaryDirectory("standards-gate-");
   const allOff = Object.fromEntries(
     STANDARDS_READING_CHECKS.map((name) => [name, false]),
   );
@@ -300,29 +313,25 @@ test("run-checks.yml pre-warms standards in each job exactly when a check of tha
       Object.entries(STANDARDS_GATES).map(([job, gate]) => [job, out[gate]]),
     );
   };
-  try {
-    assert.deepEqual(needed(new Set()), {
-      "run-checks": "false",
-      "run-repo-code-checks": "false",
-    });
-    for (const name of STANDARDS_READING_CHECKS) {
-      const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(name);
-      assert.deepEqual(
-        needed(new Set([name])),
-        {
-          "run-checks": String(!inRepoCodeJob),
-          "run-repo-code-checks": String(inRepoCodeJob),
-        },
-        name,
-      );
-    }
-    assert.deepEqual(needed(new Set(STANDARDS_READING_CHECKS)), {
-      "run-checks": "true",
-      "run-repo-code-checks": "true",
-    });
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+  assert.deepEqual(needed([]), {
+    "run-checks": "false",
+    "run-repo-code-checks": "false",
+  });
+  for (const name of STANDARDS_READING_CHECKS) {
+    const inRepoCodeJob = REPO_CODE_STANDARDS_READERS.has(name);
+    assert.deepEqual(
+      needed([name]),
+      {
+        "run-checks": String(!inRepoCodeJob),
+        "run-repo-code-checks": String(inRepoCodeJob),
+      },
+      name,
+    );
   }
+  assert.deepEqual(needed(STANDARDS_READING_CHECKS), {
+    "run-checks": "true",
+    "run-repo-code-checks": "true",
+  });
 });
 
 test("every external uses: ref in workflows and composite actions is SHA-pinned", () => {
@@ -332,7 +341,7 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
   assert.ok(actionFiles.length > 0, "expected at least one action file");
   for (const wfPath of workflowFiles) {
     const rel = path.relative(REPO_ROOT, wfPath);
-    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    const doc = readYaml(wfPath);
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       if (job.uses) {
         const ref = String(job.uses);
@@ -342,7 +351,7 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
           `${rel}#${jobId} uses unpinned ref "${ref}"`,
         );
       }
-      const steps = (job.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+      const steps = flattenSteps(job.steps);
       for (const step of steps) {
         if (!step?.uses) continue;
         const ref = String(step.uses);
@@ -355,10 +364,10 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
     }
   }
 
-  for (const actionPath of listActionFiles()) {
+  for (const actionPath of actionFiles) {
     const rel = path.relative(REPO_ROOT, actionPath);
-    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
-    const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+    const doc = readYaml(actionPath);
+    const steps = flattenSteps(doc.runs?.steps);
     for (const step of steps) {
       if (!step?.uses) continue;
       const ref = String(step.uses);
@@ -376,8 +385,8 @@ test("every composite action run: step declares an explicit shell", () => {
   assert.ok(actionFiles.length > 0, "expected at least one action file");
   for (const actionPath of actionFiles) {
     const rel = path.relative(REPO_ROOT, actionPath);
-    const doc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
-    const steps = (doc.runs?.steps ?? []).flatMap((s) => s?.parallel ?? [s]);
+    const doc = readYaml(actionPath);
+    const steps = flattenSteps(doc.runs?.steps);
     for (const step of steps) {
       if (!step?.run) continue;
       assert.equal(
@@ -496,7 +505,7 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
 
   const collectCompositeUses = (steps, seen = new Set()) => {
     const found = [];
-    for (const step of (steps ?? []).flatMap((s) => s?.parallel ?? [s])) {
+    for (const step of flattenSteps(steps)) {
       const ref = String(step?.uses ?? "");
       if (!ref) continue;
       found.push(ref);
@@ -506,7 +515,7 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
         seen.add(actionName);
         const actionPath = path.join(ACTIONS_DIR, actionName, "action.yml");
         if (fs.existsSync(actionPath)) {
-          const actionDoc = parseWorkflow(fs.readFileSync(actionPath, "utf8"));
+          const actionDoc = readYaml(actionPath);
           found.push(...collectCompositeUses(actionDoc.runs?.steps, seen));
         }
       }
@@ -516,7 +525,7 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
 
   for (const wfPath of helperWorkflows) {
     const rel = path.relative(REPO_ROOT, wfPath);
-    const doc = parseWorkflow(fs.readFileSync(wfPath, "utf8"));
+    const doc = readYaml(wfPath);
     assert.notEqual(
       doc.permissions?.["id-token"],
       "write",
@@ -563,9 +572,7 @@ test("every check with a settings file also uses the settings from before the ch
 
   for (const [name, script] of Object.entries(checks)) {
     const directory = path.join(ACTIONS_DIR, name);
-    const { runs } = parseWorkflow(
-      fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
-    );
+    const { runs } = readYaml(path.join(directory, "action.yml"));
     const step = runs.steps.find(
       ({ run, env }) =>
         run?.includes(script ?? "standards_base_config") &&

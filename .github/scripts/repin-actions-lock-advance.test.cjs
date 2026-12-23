@@ -7,7 +7,7 @@ const path = require("node:path");
 const test = require("node:test");
 
 const {
-  actionsDir,
+  officialTags,
   LOCK,
   WORKFLOW,
   CI,
@@ -238,9 +238,7 @@ test("ci-workflows uses are read from the target copy without its links", (t) =>
 });
 
 test("the uses pattern ends a key at a flow-style comma or brace, and nowhere else", () => {
-  const { usesPattern } = require(
-    path.join(actionsDir, "repin-actions-lock", "official-tags.cjs"),
-  );
+  const { usesPattern } = require(officialTags);
   const pattern = usesPattern([CHECKOUT]);
   const matches = (line) =>
     spawnSync("grep", ["-qiE", "--", pattern], { input: line }).status === 0;
@@ -597,21 +595,12 @@ test("a newly synced workflow registers while an official action ci-workflows us
 
 test("an already-drifted ci-workflows entry with incomplete-lockfile recovers and advances cleanly", (t) => {
   const missingPin = `actions/setup-dotnet@${"d".repeat(40)}`;
-  const driftedCommitted = {
-    ...COMMITTED,
-    dependencies: {
-      "actions/checkout@v7": { commit: OLD },
-      [CI]: { commit: OLD, uses: [SETUP] },
-      [SETUP]: { commit: "a".repeat(40) },
-    },
-  };
   const nextUpstream = {
     ...UPSTREAM,
     [CI]: { commit: NEW, uses: [SETUP, missingPin] },
     [missingPin]: { commit: "d".repeat(40) },
   };
   const result = advance(t, {
-    committed: driftedCommitted,
     upstream: nextUpstream,
     incomplete: [{ dependency: missingPin, required_by: CI }],
   });
@@ -622,9 +611,8 @@ test("an already-drifted ci-workflows entry with incomplete-lockfile recovers an
     renderLock({
       ...COMMITTED,
       dependencies: {
-        "actions/checkout@v7": { commit: OLD },
+        ...COMMITTED.dependencies,
         [CI]: { commit: NEW, uses: [SETUP, missingPin] },
-        [SETUP]: { commit: "a".repeat(40) },
         [missingPin]: { commit: "d".repeat(40) },
       },
     }),
