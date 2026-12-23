@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -240,8 +241,7 @@ const GATES = {
 const PLANS_ONLY = "automation-investigation-plan-phases.sh";
 const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
-/** Runs on always(); the last test covers what it does for a disabled stage. */
-const ALWAYS_RUNS = "publish-unblock";
+const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
 const isRequired = (condition, gate) =>
   !condition.includes("||") && condition.includes(gate);
 
@@ -291,7 +291,10 @@ for (const [file, gates] of Object.entries(GATES)) {
     const agentGatedJobNames = new Set(Object.keys(gates.agentGatedJobs ?? {}));
     const ungated = Object.keys(jobs)
       .slice(1)
-      .filter((job) => job !== ALWAYS_RUNS && !agentGatedJobNames.has(job))
+      .filter(
+        (job) =>
+          job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job),
+      )
       .filter(
         (job) =>
           !Object.values(gates.jobs).some((gate) =>
@@ -452,6 +455,38 @@ test("a spec review that did not run counts as skipped only while it is switched
   for (const result of ["skipped", "failure", "cancelled", "success"]) {
     assert.equal(statusOf({}, result), "hold", result);
   }
+});
+
+test("the unblock publish job starts unless the stage is switched off, and its absence reads as skipped", () => {
+  const { on, jobs } = parseWorkflow(
+    fs.readFileSync(path.join(WORKFLOWS, "unblock-pull-request.yml"), "utf8"),
+  );
+  assert.equal(
+    jobs["resolve-unblock"].outputs["stage-enabled"],
+    `\${{ steps.config.outputs.stage-enabled }}`,
+  );
+  const publishes = (outputs) =>
+    evaluate(jobs[RUNS_UNLESS_STAGE_IS_OFF].if, {
+      needs: { "resolve-unblock": { outputs } },
+    });
+  assert.equal(publishes({ "stage-enabled": "false" }), false);
+  assert.equal(publishes({ "stage-enabled": "true" }), true);
+  assert.equal(publishes({ "stage-enabled": "" }), true);
+  assert.equal(publishes({}), true);
+
+  const statusOf = (publishJob) =>
+    evaluate(on.workflow_call.outputs["unblock-status"].value, {
+      jobs: { [RUNS_UNLESS_STAGE_IS_OFF]: publishJob },
+    });
+  assert.equal(statusOf({ result: "skipped", outputs: {} }), "skipped");
+  assert.equal(
+    statusOf({ result: "success", outputs: { "unblock-status": "unblocked" } }),
+    "unblocked",
+  );
+  assert.equal(
+    statusOf({ result: "failure", outputs: { "unblock-status": "" } }),
+    "",
+  );
 });
 
 test("a disabled unblock stage is skipped: no round, no write token, no comment, no label", async () => {
