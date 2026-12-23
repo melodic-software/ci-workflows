@@ -283,6 +283,29 @@ test("the action checks out the repository under check, in full, before the merg
   );
 });
 
+test("the last step removes every checkout the guard adds, also after a failure, so later checks do not read it", () => {
+  const { steps } = parseWorkflow(action).runs;
+  const last = steps.at(-1);
+  assert.equal(last.if, `\${{ always() }}`);
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-"));
+  try {
+    fs.writeFileSync(path.join(workspace, "tracked"), "");
+    const checkouts = steps.map((s) => s.with?.path).filter(Boolean);
+    assert.ok(checkouts.length > 0);
+    for (const checkout of checkouts) {
+      fs.mkdirSync(path.join(workspace, checkout, ".github"), {
+        recursive: true,
+      });
+    }
+    execFileSync("bash", ["-e", "-o", "pipefail", "-c", last.run], {
+      env: { ...process.env, GITHUB_WORKSPACE: workspace },
+    });
+    assert.deepEqual(fs.readdirSync(workspace), ["tracked"]);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test("select-mode.sh enables API file listing only for same-repo matching PR refs", () => {
   const baseEnv = {
     GITHUB_EVENT_NAME: "pull_request",
