@@ -208,9 +208,10 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   fi
 fi
 
+shared_exempt_authors='dependabot[bot],melodic-standards-sync[bot]'
 draft="allow"
 exempt_authors=""
-enforce_hold_label="false"
+enforce_hold_label="true"
 allow_forks="false"
 
 if jq -e 'has("draft") and (.draft != null)' <<<"$config_options_json" >/dev/null 2>&1; then
@@ -251,6 +252,12 @@ fi
 if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$options_json" >/dev/null 2>&1; then
   allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$options_json")"
 fi
+
+exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exempt_authors" '
+  reduce ("\($shared),\($added)" | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")) as $author
+    ([]; if any(.[]; . == $author) then . else . + [$author] end)
+  | join(",")
+')"
 
 case "$draft" in
   allow | refuse) ;;

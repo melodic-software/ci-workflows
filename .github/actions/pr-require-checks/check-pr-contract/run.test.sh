@@ -27,7 +27,7 @@ run_resolve() {
 
 out="$(run_resolve env DRAFT=refuse EXEMPT_AUTHORS='dependabot[bot]' ENFORCE_HOLD_LABEL=true ALLOW_FORKS=true OPTIONS_JSON='{"linkage-mode":"advisory"}')"
 assert_eq "resolves top-level draft" "draft=refuse" "$(grep '^draft=' <<<"$out")"
-assert_eq "resolves top-level exempt-authors" "exempt-authors=dependabot[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "resolves top-level exempt-authors" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "resolves top-level enforce-hold-label" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "resolves top-level allow-forks" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
 assert_eq "forwards remaining contract options" 'contract-options-json={"linkage-mode":"advisory"}' "$(grep '^contract-options-json=' <<<"$out")"
@@ -41,6 +41,12 @@ assert_eq "strips handled keys from contract-options-json" 'contract-options-jso
 
 out="$(run_resolve env)"
 assert_eq "defaults allow-forks to false" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
+assert_eq "defaults enforce-hold-label to true" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "exempts the shared authors by default" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+
+out="$(run_resolve env EXEMPT_AUTHORS=' custom[bot] , dependabot[bot],,custom[bot]' OPTIONS_JSON='{"enforce-hold-label":false}')"
+assert_eq "adds an author once to the shared authors" "exempt-authors=dependabot[bot],melodic-standards-sync[bot],custom[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "options-json false turns the hold label off" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
 
 if GITHUB_OUTPUT="$scratch/out" ALLOW_FORKS=invalid bash "$RESOLVE" 2>/dev/null; then
   echo "FAIL: invalid allow-forks should fail" >&2
@@ -150,6 +156,14 @@ JSON
       exit 0
     fi
     ;;
+  no-pr-contract)
+    printf 'HTTP/2.0 200 OK\r\n\r\n{"schemaVersion":1,"checks":{}}\n'
+    exit 0
+    ;;
+  hold-off)
+    printf 'HTTP/2.0 200 OK\r\n\r\n{"schemaVersion":1,"checks":{"prContract":{"enforceHoldLabel":false}}}\n'
+    exit 0
+    ;;
   not-found-both)
     printf 'HTTP/2.0 404 Not Found\r\n\r\n{"message":"Not Found"}\n'
     echo 'gh: Not Found (HTTP 404)' >&2
@@ -207,7 +221,7 @@ assert_eq "translates all checks.prContract keys into contract-options-json" "co
 
 out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow ENFORCE_HOLD_LABEL=false ALLOW_FORKS=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
 assert_eq "explicit env DRAFT overrides base-branch config" "draft=allow" "$(grep '^draft=' <<<"$out")"
-assert_eq "explicit env EXEMPT_AUTHORS overrides base-branch config" "exempt-authors=custom[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "explicit env EXEMPT_AUTHORS overrides base-branch config" "exempt-authors=dependabot[bot],melodic-standards-sync[bot],custom[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "explicit env ENFORCE_HOLD_LABEL overrides base-branch config" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "explicit env ALLOW_FORKS overrides base-branch config" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
 actual_contract_json="$(grep '^contract-options-json=' <<<"$out" | sed 's/^contract-options-json=//')"
@@ -217,21 +231,33 @@ assert_eq "preserves unoverridden checks.prContract types" "feat,fix,chore" "$(j
 
 out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow OPTIONS_JSON='{"draft":"refuse","exempt-authors":""}')"
 assert_eq "OPTIONS_JSON overrides explicit DRAFT" "draft=refuse" "$(grep '^draft=' <<<"$out")"
-assert_eq "OPTIONS_JSON can clear exempt-authors" "exempt-authors=" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "OPTIONS_JSON clears only the added exempt-authors" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 
 out="$(run_remote_resolve dot-github-fallback env REPOSITORY=melodic-software/example BASE_REF=refs/heads/release/v1)"
 assert_eq "falls back to .github/automation.json on 404" "draft=refuse" "$(grep '^draft=' <<<"$out")"
-assert_eq "loads exempt-authors from .github/automation.json" "exempt-authors=renovate[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "loads exempt-authors from .github/automation.json" "exempt-authors=dependabot[bot],melodic-standards-sync[bot],renovate[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 assert_eq "loads enforce-hold-label from .github/automation.json" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "loads linkage-mode from .github/automation.json" 'contract-options-json={"linkage-mode":"enforce"}' "$(grep '^contract-options-json=' <<<"$out")"
+
+out="$(run_remote_resolve no-pr-contract env REPOSITORY=melodic-software/example BASE_REF=main)"
+expected_defaults='draft=allow
+exempt-authors=dependabot[bot],melodic-standards-sync[bot]
+enforce-hold-label=true
+allow-forks=false
+contract-options-json={}'
+assert_eq "a repository without prContract gets every shared default" "$expected_defaults" "$(grep -v '^api-calls ' <<<"$out")"
+
+out="$(run_remote_resolve hold-off env REPOSITORY=melodic-software/example BASE_REF=main)"
+assert_eq "enforceHoldLabel false in automation.json turns the hold label off" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "a prContract without exemptAuthors keeps the shared authors" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
 
 untrusted_dir="$scratch/untrusted-head"
 mkdir -p "$untrusted_dir"
 printf '{"schemaVersion":1,"checks":{"prContract":{"draft":"refuse","exemptAuthors":["attacker"]}}}\n' >"$untrusted_dir/automation.json"
 out="$(cd "$untrusted_dir" && run_remote_resolve not-found-both env REPOSITORY=melodic-software/example BASE_REF=main)"
 assert_eq "404 fallback defaults draft to allow and ignores working tree" "draft=allow" "$(grep '^draft=' <<<"$out")"
-assert_eq "404 fallback defaults exempt-authors to empty and ignores working tree" "exempt-authors=" "$(grep '^exempt-authors=' <<<"$out")"
-assert_eq "404 fallback defaults enforce-hold-label to false" "enforce-hold-label=false" "$(grep '^enforce-hold-label=' <<<"$out")"
+assert_eq "404 fallback keeps the shared exempt-authors and ignores working tree" "exempt-authors=dependabot[bot],melodic-standards-sync[bot]" "$(grep '^exempt-authors=' <<<"$out")"
+assert_eq "404 fallback defaults enforce-hold-label to true" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "404 fallback defaults allow-forks to false" "allow-forks=false" "$(grep '^allow-forks=' <<<"$out")"
 assert_eq "404 fallback defaults contract-options-json to empty object" 'contract-options-json={}' "$(grep '^contract-options-json=' <<<"$out")"
 

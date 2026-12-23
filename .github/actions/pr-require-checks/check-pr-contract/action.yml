@@ -2,7 +2,7 @@ name: Check PR Contract
 description: >-
   Standalone composite action for the peer `PR Contract` required check:
   runs `check-contract` (fail-closed fork-PR guard, Conventional Commits title,
-  do-not-merge label, issue linkage, optional hold label) and the draft policy
+  do-not-merge label, issue linkage, hold label) and the draft policy
   (`allow` or `refuse`) without running code-CI lanes or carry-forward scripts.
 
 inputs:
@@ -16,15 +16,16 @@ inputs:
   exempt-authors:
     description: >-
       Comma-separated exact PR-author logins exempt from issue-linkage
-      enforcement (e.g. `dependabot[bot]`). When empty, falls back to
-      base-branch `automation.json` (`checks.prContract.exemptAuthors`).
+      enforcement, added to `dependabot[bot]` and `melodic-standards-sync[bot]`,
+      which are always exempt. When empty, falls back to base-branch
+      `automation.json` (`checks.prContract.exemptAuthors`).
     required: false
     default: ''
   enforce-hold-label:
     description: >-
       `true` to fail while the pull request carries the configured hold label
       (default `needs-human`). When empty, falls back to base-branch
-      `automation.json` (`checks.prContract.enforceHoldLabel`), then `false`.
+      `automation.json` (`checks.prContract.enforceHoldLabel`), then `true`.
     required: false
     default: ''
   allow-forks:
