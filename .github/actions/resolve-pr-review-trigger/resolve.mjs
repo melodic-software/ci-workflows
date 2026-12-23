@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import { standardsSyncNeedsReview } from "./standards-sync-review.mjs";
 
 const KERNEL_DOMAIN_VALUES_REL = path.join(
   "packages",
@@ -33,6 +34,7 @@ const { BOT_ACTORS, DEPENDABOT_USER_ID } = await import(
 const DEPENDABOT_LOGIN = BOT_ACTORS.DEPENDABOT.login;
 const RELEASE_BOT_LOGIN = "melodic-release[bot]";
 const STANDARDS_SYNC_BOT_LOGIN = "melodic-standards-sync[bot]";
+const STANDARDS_SYNC_STOP = "standards-sync-bot-pr";
 const HOLD_LABEL = "do-not-merge";
 const SHA_RE = /^[0-9a-f]{40}$/u;
 const POSITIVE_INT_RE = /^[1-9][0-9]*$/u;
@@ -95,6 +97,7 @@ export function evaluateReviewTrigger(options) {
     inputPrNumber = "",
     inputHeadSha = "",
     payload = {},
+    reviewStandardsSync = false,
   } = options;
 
   if (eventName === "workflow_dispatch") {
@@ -155,11 +158,12 @@ export function evaluateReviewTrigger(options) {
     return { proceed: false, reason: "release-bot-pr" };
   }
   if (
+    !reviewStandardsSync &&
     senderLogin === STANDARDS_SYNC_BOT_LOGIN &&
     authorLogin === STANDARDS_SYNC_BOT_LOGIN &&
     headRef === "chore/standards-sync"
   ) {
-    return { proceed: false, reason: "standards-sync-bot-pr" };
+    return { proceed: false, reason: STANDARDS_SYNC_STOP };
   }
 
   const isDependabotSender = senderLogin === DEPENDABOT_LOGIN;
@@ -194,7 +198,7 @@ export function evaluateReviewTrigger(options) {
   }
   return {
     proceed: true,
-    reason: "ok",
+    reason: reviewStandardsSync ? "standards-sync-needs-review" : "ok",
     prNumber: String(pr.number),
     headSha,
     needsHeadLookup: false,
@@ -202,23 +206,46 @@ export function evaluateReviewTrigger(options) {
   };
 }
 
-async function fetchPullRequest({ apiUrl, repository, prNumber, token }) {
-  const response = await fetch(
-    `${apiUrl}/repos/${repository}/pulls/${prNumber}`,
-    {
+export async function resolveReviewTrigger(options, request) {
+  const decision = evaluateReviewTrigger(options);
+  const { eventName, repository, payload } = options;
+  if (
+    eventName === "pull_request" &&
+    decision.reason === STANDARDS_SYNC_STOP &&
+    (await standardsSyncNeedsReview({
+      request,
+      repository,
+      pullRequest: payload.pull_request,
+    }))
+  ) {
+    return evaluateReviewTrigger({ ...options, reviewStandardsSync: true });
+  }
+  return decision;
+}
+
+function createRequest({ apiUrl, token }) {
+  return async (route, accept = "application/vnd.github+json") => {
+    const response = await fetch(`${apiUrl}${route}`, {
       headers: {
-        accept: "application/vnd.github+json",
+        accept,
         authorization: `Bearer ${token}`,
         "x-github-api-version": "2022-11-28",
       },
-    },
-  );
-  if (!response.ok) {
-    throw new Error(
-      `Failed to resolve PR #${prNumber}: HTTP ${response.status}`,
-    );
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response;
+  };
+}
+
+async function fetchPullRequest({ request, repository, prNumber }) {
+  try {
+    const response = await request(`/repos/${repository}/pulls/${prNumber}`);
+    return await response.json();
+  } catch (error) {
+    throw new Error(`Failed to resolve PR #${prNumber}: ${error.message}`, {
+      cause: error,
+    });
   }
-  return response.json();
 }
 
 function writeOutputs(values, outputFile) {
@@ -245,16 +272,23 @@ async function main(env = process.env) {
   const payload = env.GITHUB_EVENT_PATH
     ? JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8"))
     : {};
-  const decision = evaluateReviewTrigger({
-    eventName: env.EVENT_NAME || env.GITHUB_EVENT_NAME || "",
-    ref: env.GITHUB_REF || "",
-    repository: env.GITHUB_REPOSITORY || "",
-    repositoryId: env.GITHUB_REPOSITORY_ID || "",
-    verifyProceed: env.VERIFY_PROCEED || "",
-    inputPrNumber: env.INPUT_PR_NUMBER || "",
-    inputHeadSha: env.INPUT_HEAD_SHA || "",
-    payload,
+  const request = createRequest({
+    apiUrl: env.GITHUB_API_URL || "https://api.github.com",
+    token: env.GH_TOKEN,
   });
+  const decision = await resolveReviewTrigger(
+    {
+      eventName: env.EVENT_NAME || env.GITHUB_EVENT_NAME || "",
+      ref: env.GITHUB_REF || "",
+      repository: env.GITHUB_REPOSITORY || "",
+      repositoryId: env.GITHUB_REPOSITORY_ID || "",
+      verifyProceed: env.VERIFY_PROCEED || "",
+      inputPrNumber: env.INPUT_PR_NUMBER || "",
+      inputHeadSha: env.INPUT_HEAD_SHA || "",
+      payload,
+    },
+    request,
+  );
 
   if (!decision.proceed) {
     writeStopOutputs(decision.reason, env.GITHUB_OUTPUT);
@@ -264,10 +298,9 @@ async function main(env = process.env) {
   let finalDecision = decision;
   if (decision.needsPullRequestCheck) {
     const pr = await fetchPullRequest({
-      apiUrl: env.GITHUB_API_URL || "https://api.github.com",
+      request,
       repository: env.GITHUB_REPOSITORY,
       prNumber: decision.prNumber,
-      token: env.GH_TOKEN,
     });
     finalDecision = validateDispatchedPullRequest(pr, {
       repository: env.GITHUB_REPOSITORY || "",
