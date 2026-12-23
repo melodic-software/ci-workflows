@@ -6,7 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { DEPENDABOT_ID, WEB_FLOW_ID } = require("./gate.cjs");
-const { listTargets, runRepository } = require("./fleet.cjs");
+const { HOLD_LABELS, listTargets, runRepository } = require("./fleet.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const HEAD = "a".repeat(40);
@@ -30,15 +30,16 @@ const tier = (autoMergeUpdates, ecosystems = {}) => ({
   majorGate: "ai-review",
   ecosystems,
 });
-const POLICY = JSON.stringify({
-  trustTiers: {
-    own: tier(["patch", "minor"]),
-    platform: tier(["patch", "minor"], { "github-actions": ["actions/*"] }),
-    ecosystem: tier(["patch", "minor"]),
-    community: { ...tier([]), nonMajorGate: "ai-review" },
-  },
-  autoMerge: { ecosystems: ["github-actions"], reviewOnly: [] },
-});
+const policyWith = (reviewOnly) =>
+  JSON.stringify({
+    trustTiers: {
+      own: tier(["patch", "minor"]),
+      platform: tier(["patch", "minor"], { "github-actions": ["actions/*"] }),
+      ecosystem: tier(["patch", "minor"]),
+      community: { ...tier([]), nonMajorGate: "ai-review" },
+    },
+    autoMerge: { ecosystems: ["github-actions"], reviewOnly },
+  });
 const CI_RULE = {
   type: "required_status_checks",
   parameters: { required_status_checks: [{ context: "CI Status" }] },
@@ -58,8 +59,15 @@ const pull = (number = 7, overrides = {}) => ({
   base: { ref: "main", sha: "b".repeat(40) },
   auto_merge: null,
   draft: false,
+  labels: [],
   ...overrides,
 });
+const WORKFLOW_FILE = {
+  filename: ".github/workflows/ci.yml",
+  status: "modified",
+};
+const LAST_PUSH = { __typename: "PullRequestCommit" };
+const QUEUE_REMOVAL = { __typename: "RemovedFromMergeQueueEvent" };
 const commit = (message) => ({
   sha: HEAD,
   author: { id: DEPENDABOT_ID },
@@ -97,6 +105,10 @@ async function run({
   rules = [CI_RULE],
   pulls = [pull()],
   message = MINOR,
+  commits = [commit(message)],
+  files = [WORKFLOW_FILE],
+  timeline = [LAST_PUSH],
+  reviewOnly = [],
   comments = [],
   states = [{ mergeStateStatus: "CLEAN" }],
   sourceControl = "standards_repository: melodic-software/standards\n",
@@ -132,7 +144,8 @@ async function run({
       },
       pulls: {
         list: endpoint("pulls", pulls),
-        listCommits: endpoint("commits", [commit(message)]),
+        listCommits: endpoint("commits", commits),
+        listFiles: endpoint("files", files),
       },
       issues: { listComments: endpoint("comments", comments) },
     },
@@ -149,7 +162,13 @@ async function run({
         const state =
           stateReads.length > 1 ? stateReads.shift() : stateReads[0];
         return {
-          repository: { pullRequest: { isInMergeQueue: false, ...state } },
+          repository: {
+            pullRequest: {
+              isInMergeQueue: false,
+              timelineItems: { nodes: timeline },
+              ...state,
+            },
+          },
         };
       }
       fail(mutation);
@@ -165,7 +184,7 @@ async function run({
       APP_SLUG: "melodic-standards-sync",
       DRY_RUN: String(dryRun),
     },
-    readStandards: () => ({ text: POLICY }),
+    readStandards: () => ({ text: policyWith(reviewOnly) }),
     sleep: async () => {},
   });
   return { counts, mutations, log: lines.join("\n"), requestLog };
@@ -211,8 +230,101 @@ test("a merge state that GitHub is still working out is read again", async () =>
   assert.equal(counts.queued, 1);
 });
 
+test("a pull request of another author is not even counted", async () => {
+  const { counts, mutations } = await run({
+    pulls: [pull(7, { user: { id: 1, login: "dependabot[bot]" } })],
+  });
+  assert.deepEqual(mutations, []);
+  assert.deepEqual(counts, { queued: 0, skipped: 0, failed: 0 });
+});
+
+const signedBy = (overrides) => ({ ...commit(MINOR), ...overrides });
+const ARMED = { auto_merge: { enabled_by: { login: "github-actions[bot]" } } };
+for (const [label, options, reason] of [
+  [
+    "a commit by someone else before the Dependabot commit",
+    { commits: [signedBy({ sha: "c", author: { id: 1 } }), commit(MINOR)] },
+    /commit c is not a verified Dependabot commit/u,
+  ],
+  [
+    "a Dependabot author name on a commit that GitHub did not sign",
+    { commits: [signedBy({ committer: { id: 1 } })] },
+    /is not a verified Dependabot commit/u,
+  ],
+  [
+    "a Dependabot commit without a valid signature",
+    {
+      commits: [
+        signedBy({
+          commit: {
+            message: MINOR,
+            verification: { verified: false, reason: "unsigned" },
+          },
+        }),
+      ],
+    },
+    /is not a verified Dependabot commit/u,
+  ],
+  [
+    "a head that moved after the list was read",
+    { commits: [signedBy({ sha: "d".repeat(40) })] },
+    /head moved/u,
+  ],
+  [
+    "a review-only dependency without a clean AI verdict",
+    {
+      reviewOnly: [
+        { repository: "melodic-software/target", dependency: DEPENDENCY },
+      ],
+    },
+    /review-only dependency and awaits a clean AI review verdict/u,
+  ],
+  [
+    "a changed file that is not a dependency file",
+    {
+      files: [WORKFLOW_FILE, { filename: "src/a.cjs", status: "modified" }],
+    },
+    /src\/a\.cjs is modified, which a github-actions update does not do/u,
+  ],
+  [
+    "a new workflow file",
+    { files: [{ ...WORKFLOW_FILE, status: "added" }] },
+    /ci\.yml is added/u,
+  ],
+  ["no changed file", { files: [] }, /it changes no file/u],
+]) {
+  test(`${label} is refused, and an earlier arm is taken back`, async () => {
+    const { counts, mutations, log } = await run({
+      pulls: [pull(7, ARMED)],
+      ...options,
+    });
+    assert.deepEqual(mutations, [
+      ["disablePullRequestAutoMerge", "PR_7", undefined],
+    ]);
+    assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
+    assert.match(log, reason);
+  });
+}
+
+test("an update that the merge queue removed once is queued again", async () => {
+  const { counts } = await run({ timeline: [LAST_PUSH, QUEUE_REMOVAL] });
+  assert.equal(counts.queued, 1);
+});
+
 for (const [label, options] of [
   ["a draft", { pulls: [pull(7, { draft: true })] }],
+  [
+    "an update with the label do-not-merge",
+    { pulls: [pull(7, { labels: [{ name: "do-not-merge" }] })] },
+  ],
+  [
+    "an update with the label needs-human",
+    { pulls: [pull(7, { labels: [{ name: "needs-human" }] })] },
+  ],
+  [
+    "an update that the merge queue removed twice since its last push",
+    { timeline: [QUEUE_REMOVAL, QUEUE_REMOVAL] },
+  ],
   [
     "another base branch",
     { pulls: [pull(7, { base: { ref: "release", sha: "b".repeat(40) } })] },
@@ -395,6 +507,19 @@ for (const repositories of [
     assert.equal(outputs.matrix, undefined);
   });
 }
+
+test("the labels that hold an update are the ones that PR Check Contract blocks on", () => {
+  const contract = fs.readFileSync(
+    path.join(__dirname, "../pr-require-checks/check-contract/run.sh"),
+    "utf8",
+  );
+  const defaults = [
+    ...contract.matchAll(
+      /^(?:DO_NOT_MERGE|HOLD)_LABEL="\$\{\w+:-([\w-]+)\}"$/gmu,
+    ),
+  ].map(([, name]) => name);
+  assert.deepEqual([...HOLD_LABELS].sort(), defaults.sort());
+});
 
 test("each repository gets its own token, and a dry run cannot write", () => {
   const workflow = parseWorkflow(
