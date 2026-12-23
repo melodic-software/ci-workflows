@@ -202,7 +202,7 @@ test("detect-silent-revert run-scan.sh skips gracefully when default script is a
   assert.notEqual(customMissing.status, 0);
 });
 
-test("new Wave 1A workflows satisfy input caps, zero comments, line limits, and contract alignment", () => {
+test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-red-main keeps its inputs", () => {
   const recoverPath = path.join(
     REPO_ROOT,
     ".github/workflows/recover-red-main.yml",

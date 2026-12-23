@@ -9,7 +9,6 @@ import {
   evaluateBreakGlassEligibility,
   mergePolicyCascade,
 } from "../../packages/automation-core/src/capabilities/policy-cascade/index.ts";
-import { CODEX_FALLBACK_PROVENANCE } from "../../packages/automation-core/src/capabilities/pull-request-review/codex-fallback.ts";
 import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import {
@@ -23,13 +22,23 @@ import {
   readPartitionSummary,
 } from "../actions/run-automation-core/commands/pr-verdict-artifacts.ts";
 import {
+  buildPolicyReasonLines,
+  formatFindingLine,
   headingForOutcome,
   inlineText,
-} from "../actions/run-automation-core/commands/pr-verdict-comment.ts";
+  reviewerBadge,
+} from "../actions/run-automation-core/commands/pr-verdict-report.ts";
+import {
+  buildGitEnv,
+  hasTwoPaths,
+  rawStatus,
+  splitCombinedDiff,
+} from "./pr-git.mjs";
 import {
   collectPolicyTargetDirs,
   computeBaseReviewFlags,
   handleSecurityCoverage,
+  stageSelected,
 } from "./stage-security-coverage.mjs";
 
 const QUOTA_CLASSES = new Set(["rate-limit", "credit-stop", "limit-stop"]);
@@ -41,6 +50,13 @@ const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
   new URL("../actions/download-standards/checkout.sh", import.meta.url),
 );
 
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const readJsonIfPresent = (file, fallback) =>
+  file && fs.existsSync(file) ? readJson(file) : fallback;
+
+const stdoutText = (run) =>
+  run.status === 0 ? run.stdout.toString().trim() : "";
+
 /**
  * Resolve the PR base SHA from `META_FILE` API metadata and the event values,
  * returning it only when both agree, the base is the default branch, and the
@@ -48,7 +64,7 @@ const STANDARDS_CHECKOUT_SCRIPT = fileURLToPath(
  */
 export function resolveTrustedPrBaseSha(env) {
   if (!env.META_FILE) return "";
-  const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+  const meta = readJson(env.META_FILE);
   const apiRef = String(meta.baseRef || "");
   const apiSha = String(meta.baseSha || "");
   const eventRef = env.EVENT_BASE_REF || "";
@@ -65,10 +81,10 @@ export function resolveTrustedPrBaseSha(env) {
   return trusted ? sha : "";
 }
 
-function resolveDefaultBranchTip(git, text, branch, prefetched) {
+function resolveDefaultBranchTip(git, branch, prefetched) {
   const tracking = `refs/remotes/origin/${branch}`;
   if (prefetched) {
-    const existingTip = text(
+    const existingTip = stdoutText(
       git("rev-parse", "--verify", `${tracking}^{commit}`),
     );
     if (SHA_PATTERN.test(existingTip)) {
@@ -90,12 +106,12 @@ function resolveDefaultBranchTip(git, text, branch, prefetched) {
     );
     return "";
   }
-  return text(git("rev-parse", "--verify", `${tracking}^{commit}`));
+  return stdoutText(git("rev-parse", "--verify", `${tracking}^{commit}`));
 }
 
-function readBaseBranchBlob(git, text, tip, filePath) {
+function readBaseBranchBlob(git, tip, filePath) {
   const entry = /^100644 blob ([0-9a-f]{40})\t/u.exec(
-    text(git("ls-tree", tip, "--", filePath)),
+    stdoutText(git("ls-tree", tip, "--", filePath)),
   );
   if (!entry) return null;
   const blob = git("cat-file", "blob", entry[1]);
@@ -103,18 +119,7 @@ function readBaseBranchBlob(git, text, tip, filePath) {
 }
 
 function buildGitRunner(env) {
-  const gitEnv = { ...process.env };
-  if (env.GH_TOKEN && env.GITHUB_SERVER_URL) {
-    const basic = Buffer.from(`x-access-token:${env.GH_TOKEN}`).toString(
-      "base64",
-    );
-    process.stdout.write(`::add-mask::${basic}\n`);
-    Object.assign(gitEnv, {
-      GIT_CONFIG_COUNT: "1",
-      GIT_CONFIG_KEY_0: `http.${env.GITHUB_SERVER_URL}/.extraheader`,
-      GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
-    });
-  }
+  const gitEnv = buildGitEnv(env);
   return (...args) =>
     spawnSync("git", args, {
       cwd: env.GITHUB_WORKSPACE || process.cwd(),
@@ -159,17 +164,15 @@ function blobToPolicyDoc(blob, filePath) {
 function readDefaultBranchPolicyBundle(env, changedFiles) {
   const baseSha = resolveTrustedPrBaseSha(env);
   const branch = env.DEFAULT_BRANCH || "";
-  if (!SHA_PATTERN.test(baseSha) || !branch || branch.startsWith("-")) {
+  if (!baseSha || !branch || branch.startsWith("-")) {
     return null;
   }
   const git = buildGitRunner(env);
   if (git("check-ref-format", `refs/heads/${branch}`).status !== 0) {
     return null;
   }
-  const text = (run) => (run.status === 0 ? run.stdout.toString().trim() : "");
   const tip = resolveDefaultBranchTip(
     git,
-    text,
     branch,
     env.OWNER_THREAT_MODEL_PREFETCHED === "true",
   );
@@ -180,21 +183,11 @@ function readDefaultBranchPolicyBundle(env, changedFiles) {
     return null;
   }
   const plan = buildPolicyDiscoveryPlan({ changedFiles });
-  const threatBlob = readBaseBranchBlob(
-    git,
-    text,
-    tip,
-    OWNER_THREAT_MODEL_PATH,
-  );
-  const repoPolicyBlob = readBaseBranchBlob(
-    git,
-    text,
-    tip,
-    plan.repoPolicyPath,
-  );
+  const threatBlob = readBaseBranchBlob(git, tip, OWNER_THREAT_MODEL_PATH);
+  const repoPolicyBlob = readBaseBranchBlob(git, tip, plan.repoPolicyPath);
   const nestedPolicies = plan.nestedCandidatePaths
     .map((candidate) =>
-      blobToPolicyDoc(readBaseBranchBlob(git, text, tip, candidate), candidate),
+      blobToPolicyDoc(readBaseBranchBlob(git, tip, candidate), candidate),
     )
     .filter(Boolean);
   return {
@@ -234,19 +227,9 @@ function readOrganizationDefaults(env, defaultsPath) {
   return { path: defaultsPath, content };
 }
 
-const MAX_REASONS = 20;
-
 /** A finding count, or null when the reduced result has no usable one. */
 function knownCount(value) {
   return Number.isInteger(value) && value >= 0 ? value : null;
-}
-
-function reasonLines(label, reasons) {
-  const lines = reasons
-    .slice(0, MAX_REASONS)
-    .map((reason) => `- ${label}: ${inlineText(reason)}`);
-  const omitted = reasons.length - lines.length;
-  return omitted > 0 ? [...lines, `- (cut) ${omitted} more not shown.`] : lines;
 }
 
 function parseStageLegs(raw) {
@@ -308,9 +291,9 @@ function extractCallerWorkflowPath(workflowRef) {
 }
 
 function consumeNulEntry(tokens, index, includeRenameSource) {
-  const status = (tokens[index].trim().split(/\s+/u).pop() || "").trim();
+  const status = rawStatus(tokens[index]);
   const firstPath = tokens[index + 1] || "";
-  if (!status.startsWith("R") && !status.startsWith("C")) {
+  if (!hasTwoPaths(status)) {
     return { paths: firstPath ? [firstPath] : [], skip: 1 };
   }
   const newPath = tokens[index + 2] || "";
@@ -338,7 +321,7 @@ function parseLineChangedFiles(rawText, includeRenameSource) {
   const changedFiles = [];
   for (const line of rawText.split(/\r?\n/u).filter(Boolean)) {
     const parts = line.split("\t");
-    const status = (parts[0]?.trim().split(/\s+/u).pop() || "").trim();
+    const status = rawStatus(parts[0]);
     if (
       includeRenameSource &&
       status.startsWith("R") &&
@@ -417,31 +400,11 @@ function hydrateSplitArtifactDirs(env) {
   }
 }
 
-function advanceDiffEntryOffset(combined, offset) {
-  const metaEnd = combined.indexOf(0, offset);
-  if (metaEnd === -1) return -1;
-  const meta = combined.subarray(offset, metaEnd).toString("utf8");
-  const status = (meta.trim().split(/\s+/u).pop() || "").trim();
-  const path1End = combined.indexOf(0, metaEnd + 1);
-  if (path1End === -1) return -1;
-  if (!status.startsWith("R") && !status.startsWith("C")) {
-    return path1End + 1;
-  }
-  const path2End = combined.indexOf(0, path1End + 1);
-  return path2End === -1 ? -1 : path2End + 1;
-}
-
 function splitCombinedDiffFile(combinedFile, rawFile, numstatFile) {
   if (!combinedFile || !fs.existsSync(combinedFile)) return;
-  const combined = fs.readFileSync(combinedFile);
-  let offset = 0;
-  while (offset < combined.length && combined[offset] === 0x3a) {
-    const nextOffset = advanceDiffEntryOffset(combined, offset);
-    if (nextOffset === -1) break;
-    offset = nextOffset;
-  }
-  fs.writeFileSync(rawFile, combined.subarray(0, offset));
-  fs.writeFileSync(numstatFile, combined.subarray(offset));
+  const { raw, numstat } = splitCombinedDiff(fs.readFileSync(combinedFile));
+  fs.writeFileSync(rawFile, raw);
+  fs.writeFileSync(numstatFile, numstat);
 }
 
 function handleDiffSelectPaths(env) {
@@ -459,7 +422,7 @@ function handleDiffSelectPaths(env) {
 }
 
 function handlePrPartitionPayload(env) {
-  const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+  const meta = readJson(env.META_FILE);
   const fast = env.ALL_AI_DISABLED === "true";
   const prefixKey = env.PARTITIONS_ARTIFACT
     ? "partitionsArtifactName"
@@ -497,14 +460,8 @@ function handlePrPartitionPayload(env) {
 }
 
 function stageClassifierContextFile(env, plan, breakGlass) {
-  const meta =
-    env.META_FILE && fs.existsSync(env.META_FILE)
-      ? JSON.parse(fs.readFileSync(env.META_FILE, "utf8"))
-      : {};
-  const riskInput =
-    env.RISK_FILE && fs.existsSync(env.RISK_FILE)
-      ? JSON.parse(fs.readFileSync(env.RISK_FILE, "utf8"))
-      : {};
+  const meta = readJsonIfPresent(env.META_FILE, {});
+  const riskInput = readJsonIfPresent(env.RISK_FILE, {});
   const rawFiles = Array.isArray(riskInput.files) ? riskInput.files : [];
   const assessment = scoreMergeRisk({ files: rawFiles });
   const ctx = buildSemanticClassifierContext({
@@ -527,9 +484,9 @@ function stageClassifierContextFile(env, plan, breakGlass) {
 }
 
 function handleOwnerThreatModel(env) {
-  const changedFiles = env.RAW_FILE
-    ? parseRawChangedFiles(env.RAW_FILE, { includeRenameSource: true })
-    : [];
+  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+    includeRenameSource: true,
+  });
   const bundle = readDefaultBranchPolicyBundle(env, changedFiles);
   const content = bundle?.threatModelBuffer ?? OWNER_THREAT_MODEL_FALLBACK;
   const plan = bundle?.plan ?? buildPolicyDiscoveryPlan({ changedFiles });
@@ -560,7 +517,7 @@ function handleOwnerThreatModel(env) {
 }
 
 function handleDependabotTierPayload(env) {
-  const data = JSON.parse(fs.readFileSync(env.DEPENDABOT_FILE, "utf8"));
+  const data = readJson(env.DEPENDABOT_FILE);
   data.rawFile = env.RAW_FILE;
   const pf = env.STANDARDS_DIR
     ? path.join(
@@ -583,10 +540,9 @@ function handleDependabotTierPayload(env) {
 }
 
 function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
-  const stage = env.STAGE || "all";
-  const changedFiles = env.RAW_FILE
-    ? parseRawChangedFiles(env.RAW_FILE, { includeRenameSource: true })
-    : [];
+  const changedFiles = parseRawChangedFiles(env.RAW_FILE, {
+    includeRenameSource: true,
+  });
   const policyPlan = buildPolicyDiscoveryPlan({ changedFiles });
   const cfg = env.CLASSIFIER_STAGE_CONFIG
     ? JSON.parse(env.CLASSIFIER_STAGE_CONFIG)
@@ -599,7 +555,7 @@ function buildSemanticClassifierPlan(env, workflowModifiedSkip, isAutoTier) {
     Boolean(cfg.enabled) &&
     mode !== "off" &&
     (!isAutoTier || policyPlan.selfEdit.policySelfEdit) &&
-    (stage === "all" || stage === "merge-risk-classifier");
+    stageSelected(env, "merge-risk-classifier");
   return {
     run,
     json: JSON.stringify({
@@ -840,14 +796,6 @@ function handlePrReducePayload(env) {
   return `needs-codex-fallback=${String(needCodeReview || needSecurityReview)}\n`;
 }
 
-function formatReviewerSuffix(provenance) {
-  if (provenance === CODEX_FALLBACK_PROVENANCE) return " (Codex)";
-  if (String(provenance || "").startsWith("carried-forward:")) {
-    return " (carried-forward)";
-  }
-  return "";
-}
-
 function toArray(value) {
   return Array.isArray(value) ? value : [];
 }
@@ -857,13 +805,6 @@ function normalizeOverlaps(raw) {
   return Array.isArray(raw?.matches) ? raw.matches : [];
 }
 
-function formatFindingLine(finding) {
-  const actionSuffix = finding?.action
-    ? `; *Fix:* ${inlineText(finding.action)}`
-    : "";
-  return `- [${inlineText(finding?.severity ?? "info")}] ${inlineText(finding?.path)}:${String(finding?.line ?? 0)} ${inlineText(finding?.message)}${actionSuffix}`;
-}
-
 function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
   const findingsSummary = toArray(r.findingsSummary);
   const omittedFindings =
@@ -871,10 +812,12 @@ function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
     Number(r.securityFindingsCount ?? 0) -
     findingsSummary.length;
   return [
-    ...reasonLines("Failure", toArray(r.failureReasons)),
-    ...reasonLines("Hold", toArray(r.holdReasons)),
-    ...reasonLines("Degraded", toArray(r.degradedReasons)),
-    ...reasonLines("Advisory", toArray(r.advisoryReasons)),
+    ...buildPolicyReasonLines({
+      failureReasons: toArray(r.failureReasons),
+      holdReasons: toArray(r.holdReasons),
+      degradedReasons: toArray(r.degradedReasons),
+      advisoryReasons: toArray(r.advisoryReasons),
+    }),
     ...highRiskFiles.map(
       (filePath) => `- High-risk file: ${inlineText(filePath)}`,
     ),
@@ -882,7 +825,13 @@ function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
       (m) =>
         `- Overlap with PR #${String(m?.prNumber ?? "?")}: ${inlineText(toArray(m?.overlappingFiles).join(", "))}`,
     ),
-    ...findingsSummary.map(formatFindingLine),
+    ...findingsSummary.map((finding) =>
+      formatFindingLine({
+        ...finding,
+        severity: finding?.severity ?? "info",
+        line: finding?.line ?? 0,
+      }),
+    ),
     ...(omittedFindings > 0
       ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
       : []),
@@ -892,8 +841,8 @@ function buildVerdictDetailLines(r, highRiskFiles, overlaps) {
 function buildVerdictCommentPayloadObject(env, r, highRiskFiles, overlaps) {
   const partCount = env.PARTITION_COUNT || "1";
   const summaryParts = [
-    `code=${String(r.codeVerdict || "fail")}${formatReviewerSuffix(r.codeProvenance)}`,
-    `security=${String(r.securityVerdict || "fail")}${formatReviewerSuffix(r.securityProvenance)}`,
+    `code=${String(r.codeVerdict || "fail")}${reviewerBadge(String(r.codeProvenance || ""))}`,
+    `security=${String(r.securityVerdict || "fail")}${reviewerBadge(String(r.securityProvenance || ""))}`,
     `spec=${String(r.specStatus || "hold")}`,
     `risk=${env.RISK_TIER || "unknown"}(${env.RISK_SCORE || "0"})`,
     `partitions=${partCount}(${env.COVERAGE_MODE || "full"})`,
@@ -953,11 +902,8 @@ function handlePrVerdictCommentPayload(env) {
 }
 
 function handlePrOverlapPayload(env) {
-  const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
-  const openData =
-    env.OVERLAP_OPEN_PRS_FILE && fs.existsSync(env.OVERLAP_OPEN_PRS_FILE)
-      ? JSON.parse(fs.readFileSync(env.OVERLAP_OPEN_PRS_FILE, "utf8"))
-      : { openPullRequests: [] };
+  const meta = readJson(env.META_FILE);
+  const openData = readJsonIfPresent(env.OVERLAP_OPEN_PRS_FILE, {});
   const changedFiles = parseRawChangedFiles(env.RAW_FILE);
   fs.writeFileSync(
     env.OVERLAP_PAYLOAD,
@@ -973,7 +919,7 @@ function handlePrOverlapPayload(env) {
 
 const PAYLOAD_HANDLERS = {
   "diff-meta-base-sha": (env) => {
-    const meta = JSON.parse(fs.readFileSync(env.META_FILE, "utf8"));
+    const meta = readJson(env.META_FILE);
     return String(meta.baseSha || "");
   },
   "diff-select-paths": handleDiffSelectPaths,

@@ -229,6 +229,17 @@ test("removing an input the contract still lists fails, naming it and the order"
   assert.match(error, /Contract revision lockstep/u);
 });
 
+test("a reusable that opens with a document-start marker is compared", () => {
+  const { status, output } = check({
+    base: { [REUSABLE]: BASE_REUSABLE },
+    head: { [REUSABLE]: `---\n${WITHOUT_LABEL}` },
+  });
+  assert.equal(status, 1);
+  const found = errors(output);
+  assert.equal(found.length, 1, output);
+  assert.match(found[0], /input 'label' was removed or renamed/u);
+});
+
 test("renaming an input the contract still lists fails on the old name", () => {
   const { status, output } = check({
     base: { [REUSABLE]: BASE_REUSABLE },

@@ -18,19 +18,22 @@ export function collectPolicyTargetDirs(contextDir, partitionsDir) {
   return dirs;
 }
 
+export function stageSelected(env, ...stages) {
+  return ["all", ...stages].includes(env.STAGE || "all");
+}
+
 export function computeBaseReviewFlags(env, isAutoTier) {
-  const stage = env.STAGE || "all";
   const secCarriedForward = env.SEC_CARRIED_FORWARD === "true";
   const secSkip = !secCarriedForward && env.SEC_SKIP === "true";
   const secEligible =
-    (stage === "all" || stage === "security-review") &&
+    stageSelected(env, "security-review") &&
     env.SEC_EN === "true" &&
     !isAutoTier &&
     !secCarriedForward;
   const specSkip = env.SPEC_SKIP === "true";
   return {
     runCode:
-      (stage === "all" || stage === "code-review") &&
+      stageSelected(env, "code-review") &&
       env.CODE_EN === "true" &&
       !isAutoTier &&
       env.CODE_CARRIED_FORWARD !== "true",
@@ -38,15 +41,10 @@ export function computeBaseReviewFlags(env, isAutoTier) {
     secSkip,
     secSkipReason: secCarriedForward ? "" : env.SEC_SKIP_REASON || "",
     runSpec:
-      (stage === "all" || stage === "spec-verify") &&
-      env.SPEC_EN === "true" &&
-      !specSkip,
+      stageSelected(env, "spec-verify") && env.SPEC_EN === "true" && !specSkip,
     specSkip,
-    runTriage:
-      stage === "all" ||
-      stage === "bugbot-triage" ||
-      stage === "external-reviewers",
-    runAutoMerge: stage === "all" && env.MERGE_EN === "true",
+    runTriage: stageSelected(env, "bugbot-triage", "external-reviewers"),
+    runAutoMerge: stageSelected(env) && env.MERGE_EN === "true",
   };
 }
 

@@ -3,10 +3,10 @@
 const assert = require("node:assert/strict");
 const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "..", "workflows");
@@ -105,54 +105,50 @@ const TOOL_PATHS = ["bash", "timeout", "touch", "chmod", "date"].map((tool) => [
 ]);
 
 function run({ apt, preinstalled = [], budget = "540" }) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "install-isolation-"));
-  try {
-    const bin = path.join(root, "bin");
-    const state = path.join(root, "state");
-    fs.mkdirSync(bin);
-    fs.mkdirSync(state);
-    for (const [tool, real] of TOOL_PATHS) {
-      fs.symlinkSync(real, path.join(bin, tool));
-    }
-    const stubs = {
-      sudo: sh('exec "$@"'),
-      sleep: sh(":"),
-      sysctl: sh(":"),
-      dpkg: sh(`echo "dpkg $*" >>"$FAKE_LOG"`),
-      "apt-get": APT_GET,
-    };
-    for (const tool of preinstalled) stubs[tool] = sh(":");
-    for (const [name, body] of Object.entries(stubs)) {
-      fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
-    }
-    const log = path.join(root, "log");
-    fs.writeFileSync(log, "");
-    const result = spawnSync(
-      path.join(bin, "bash"),
-      [path.join(actionDir, "install.sh")],
-      {
-        encoding: "utf8",
-        env: {
-          PATH: bin,
-          BUDGET_SECONDS: budget,
-          FAKE_LOG: log,
-          FAKE_BIN: bin,
-          FAKE_STATE: state,
-          FAKE_APT: apt,
-        },
-      },
-    );
-    return {
-      status: result.status,
-      stdout: result.stdout,
-      calls: fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
-      installed:
-        fs.existsSync(path.join(bin, "bwrap")) &&
-        fs.existsSync(path.join(bin, "socat")),
-    };
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+  const root = makeTemporaryDirectory("install-isolation-");
+  const bin = path.join(root, "bin");
+  const state = path.join(root, "state");
+  fs.mkdirSync(bin);
+  fs.mkdirSync(state);
+  for (const [tool, real] of TOOL_PATHS) {
+    fs.symlinkSync(real, path.join(bin, tool));
   }
+  const stubs = {
+    sudo: sh('exec "$@"'),
+    sleep: sh(":"),
+    sysctl: sh(":"),
+    dpkg: sh(`echo "dpkg $*" >>"$FAKE_LOG"`),
+    "apt-get": APT_GET,
+  };
+  for (const tool of preinstalled) stubs[tool] = sh(":");
+  for (const [name, body] of Object.entries(stubs)) {
+    fs.writeFileSync(path.join(bin, name), body, { mode: 0o755 });
+  }
+  const log = path.join(root, "log");
+  fs.writeFileSync(log, "");
+  const result = spawnSync(
+    path.join(bin, "bash"),
+    [path.join(actionDir, "install.sh")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: bin,
+        BUDGET_SECONDS: budget,
+        FAKE_LOG: log,
+        FAKE_BIN: bin,
+        FAKE_STATE: state,
+        FAKE_APT: apt,
+      },
+    },
+  );
+  return {
+    status: result.status,
+    stdout: result.stdout,
+    calls: fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
+    installed:
+      fs.existsSync(path.join(bin, "bwrap")) &&
+      fs.existsSync(path.join(bin, "socat")),
+  };
 }
 
 const aptCalls = (calls) => calls.filter((c) => c.startsWith("apt-get "));
