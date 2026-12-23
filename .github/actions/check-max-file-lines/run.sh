@@ -91,13 +91,9 @@ case "$subcommand" in
         if ((deepen > 1600)); then
           break
         fi
-        if [[ -n "$head_refspec" ]]; then
-          git fetch --no-tags --deepen="$deepen" origin "$base_refspec" "$head_refspec" ||
-            git fetch --no-tags --deepen="$deepen" origin "$base_refspec" ||
-            break
-        else
-          git fetch --no-tags --deepen="$deepen" origin "$base_refspec" || break
-        fi
+        git fetch --no-tags --deepen="$deepen" origin "$base_refspec" || break
+        git merge-base "$base_tracking" HEAD >/dev/null 2>&1 && break
+        git fetch --no-tags --deepen="$deepen" origin "$head_refspec" || true
         deepen=$((deepen * 2))
       done
     fi
