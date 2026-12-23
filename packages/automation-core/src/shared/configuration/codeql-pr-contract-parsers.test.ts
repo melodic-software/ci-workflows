@@ -59,11 +59,12 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
       enforceHoldLabel: false,
       allowForks: true,
       holdLabel: "hold",
+      titleMode: "off",
       types: ["feat", "fix"],
       requireScope: true,
       doNotMergeLabel: "dnm",
       linkageLabel: "needs-issue",
-      linkageMode: "advisory",
+      linkageMode: "off",
       issueRefPattern: "#[0-9]+",
       prTemplatePath: ".github/PULL_REQUEST_TEMPLATE.md",
       rateLimitWaitSeconds: 0,
@@ -74,6 +75,8 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
   assert.equal(valid?.rateLimitWaitSeconds, 0);
   assert.equal(valid?.allowForks, true);
   assert.deepEqual(valid?.exemptAuthors, []);
+  assert.equal(valid?.titleMode, "off");
+  assert.equal(valid?.linkageMode, "off");
 
   for (const [bad, pattern] of [
     [123, /checks\.prContract/u],
@@ -90,6 +93,8 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
     [{ requireScope: "false" }, /checks\.prContract\.requireScope/u],
     [{ doNotMergeLabel: "" }, /checks\.prContract\.doNotMergeLabel/u],
     [{ linkageLabel: "" }, /checks\.prContract\.linkageLabel/u],
+    [{ constructor: "off" }, /checks\.prContract\.constructor/u],
+    [{ titleMode: "advisory" }, /checks\.prContract\.titleMode/u],
     [{ linkageMode: "strict" }, /checks\.prContract\.linkageMode/u],
     [{ issueRefPattern: "" }, /checks\.prContract\.issueRefPattern/u],
     [{ prTemplatePath: "" }, /checks\.prContract\.prTemplatePath/u],

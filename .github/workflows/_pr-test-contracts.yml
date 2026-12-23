@@ -142,6 +142,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
         run: bash .github/actions/check-comment-lint/policy-source.test.sh
+      - name: Test that no sync target can drop its link to standards
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/check-managed-files/standards-link.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
@@ -248,3 +253,19 @@ jobs:
       - name: Run the installed CLI from PATH
         shell: bash
         run: claude --version
+
+  test-lua:
+    name: Test Lua
+    if: ${{ !contains(inputs.skipped, ',lua,') }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the tracked fixture
+        uses: $/.github/actions/check-lua
+      - name: Test the action with the real tools
+        run: bash .github/actions/check-lua/run.test.sh

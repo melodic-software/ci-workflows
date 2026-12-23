@@ -28,15 +28,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key secret.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key secret.
-        required: false
     outputs:
       run-code-review:
         value: ${{ jobs.resolve-pr-context.outputs.run-code-review }}
@@ -309,22 +300,21 @@ jobs:
           REPO_ON: ${{ vars.AUTOMATION_LANES_REPO_ENABLED }}
           ANTHROPIC_OFF: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
           OPENAI_OFF: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
-          GOOGLE_OFF: ${{ vars.GOOGLE_PROVIDER_DISABLED == 'true' }}
           CODE_REVIEW_OFF: ${{ vars.PR_REVIEW_DISABLED == 'true' }}
           SEC_REVIEW_OFF: ${{ vars.SECURITY_REVIEW_DISABLED == 'true' }}
           HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
-          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
-          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
           CODE_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.code-provider }}
           SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
           SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
         with:
           runner: bash
           script: automation-pr-switch-matrix.sh
-
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         uses: $/.github/actions/run-automation-script
@@ -337,6 +327,7 @@ jobs:
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           script: pr-review:fetch-metadata
       - name: Triage bot review threads inline
@@ -385,7 +376,6 @@ jobs:
           set -euo pipefail
           : >"$PATCH_FILE"
           [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
-
       - name: Stage diff partition payload
         uses: $/.github/actions/run-automation-script
         env:
@@ -405,7 +395,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-partition-payload
-
       - name: Stage open PR overlap payload
         uses: $/.github/actions/run-automation-script
         env:
@@ -416,7 +405,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-overlap-payload
-
       - name: Partition PR diff
         id: partition
         uses: $/.github/actions/collect-pr-review-context

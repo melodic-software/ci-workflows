@@ -22,5 +22,15 @@ export function renderKpiRollupMarkdown(rollup: KpiRollupSummary): string {
     `| MTTR Median (ms) | ${rollup.delivery.mttrMedianMs} |`,
     `| Rework Rate | ${(rollup.rework.reworkRate * 100).toFixed(1)}% |`,
   ];
+  const cal = rollup.semanticClassifierCalibration;
+  if (cal) {
+    const fpText =
+      cal.effectiveFalsePositiveRate === null
+        ? "n/a"
+        : `${(cal.effectiveFalsePositiveRate * 100).toFixed(1)}%`;
+    lines.push(
+      `| Classifier Effective FP Rate | ${fpText} (${cal.falsePositives}/${cal.resolvedFlaggedTotal}, target <${(cal.maxEffectiveFpRate * 100).toFixed(0)}%) |`,
+    );
+  }
   return normalizeEmDashes(lines.join("\n"));
 }

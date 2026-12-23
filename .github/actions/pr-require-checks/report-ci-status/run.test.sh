@@ -45,11 +45,11 @@ run_case() {
   elif [[ "$output" != *"$expected_output"* ]]; then
     echo "FAIL $name: output lacks '$expected_output': $output"
     failures=$((failures + 1))
-  elif [[ "$calls" != "$expected_calls" ]]; then
+  elif [[ "$calls" == "$expected_calls" ]]; then
+    echo "ok $name"
+  else
     echo "FAIL $name: $calls gh calls, expected $expected_calls"
     failures=$((failures + 1))
-  else
-    echo "ok $name"
   fi
 }
 
@@ -147,11 +147,11 @@ run_scope_case() {
   treat="$(read_output treat-skipped-as)"
   env -i PATH="$PATH" "${run_context[@]}" RESULTS="$res" TREAT_SKIPPED_AS="$treat" \
     bash "$aggregate_script" >/dev/null 2>&1 || rc=$?
-  if [[ "$rc" != "$expected_agg_rc" ]]; then
+  if [[ "$rc" == "$expected_agg_rc" ]]; then
+    echo "ok $name"
+  else
     echo "FAIL $name: aggregate rc=$rc expected=$expected_agg_rc (results='$res', treat='$treat')"
     failures=$((failures + 1))
-  else
-    echo "ok $name"
   fi
 }
 
@@ -308,11 +308,11 @@ run_results_normalization_case() {
   elif [[ "$output_lines" != 4 ]]; then
     echo "FAIL $name: expected 4 GITHUB_OUTPUT lines, got $output_lines"
     failures=$((failures + 1))
-  elif [[ "$agg_rc" != "$expected_agg_rc" ]]; then
+  elif [[ "$agg_rc" == "$expected_agg_rc" ]]; then
+    echo "ok $name"
+  else
     echo "FAIL $name: aggregate rc=$agg_rc expected=$expected_agg_rc (results='$got_results')"
     failures=$((failures + 1))
-  else
-    echo "ok $name"
   fi
 }
 

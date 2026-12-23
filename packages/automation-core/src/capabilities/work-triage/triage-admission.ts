@@ -2,7 +2,6 @@ import type { CapabilityTier } from "#shared/configuration/index.ts";
 import { parseIssueBodySections } from "#shared/presentation/index.ts";
 import {
   hasHumanHoldLabel,
-  isTrustedActor,
   type WorkItemSnapshot,
 } from "#shared/work-tracking/index.ts";
 
@@ -48,7 +47,6 @@ const REFACTOR_TERMS = ["refactor", "cleanup", "simplify", "rename", "extract"];
 export function evaluateWorkTriageAdmission(
   workItem: WorkItemSnapshot,
   options: {
-    readonly trustedBots?: readonly string[];
     readonly holdLabels?: readonly string[];
     readonly requireAcceptanceCriteria?: boolean;
   } = {},
@@ -69,17 +67,11 @@ export function evaluateWorkTriageAdmission(
       hasAcceptanceCriteria: false,
     };
   }
-  const actor = {
-    login: workItem.authorLogin,
-    ...(workItem.authorAssociation === undefined
-      ? {}
-      : { authorAssociation: workItem.authorAssociation }),
-  };
-  if (!isTrustedActor(actor, options)) {
+  if (!workItem.authorTrusted) {
     return {
       admitted: false,
       outcome: "untrusted-author",
-      reasons: ["Author is not an organization member"],
+      reasons: ["Author is neither an organization member nor a listed person"],
       hasAcceptanceCriteria: false,
     };
   }

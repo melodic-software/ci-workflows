@@ -11,6 +11,7 @@ export interface WorkItemComment {
   readonly id: string;
   readonly authorLogin: string;
   readonly authorAssociation?: string;
+  readonly authorTrusted?: boolean;
   readonly body: string;
   readonly createdAt: string;
   readonly url?: string;
@@ -25,6 +26,7 @@ export interface WorkItemSnapshot {
   readonly state: "open" | "closed";
   readonly authorLogin: string;
   readonly authorAssociation?: string;
+  readonly authorTrusted?: boolean;
   readonly labels: readonly string[];
   readonly url: string;
   readonly createdAt?: string;

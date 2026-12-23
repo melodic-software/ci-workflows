@@ -5,13 +5,26 @@ import { pathToFileURL } from "node:url";
 
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 
-export const ALLOWED_LANGUAGES = Object.freeze([
-  "actions",
-  "csharp",
-  "go",
-  "javascript-typescript",
-  "python",
+// CodeQL reads only certain files for each language:
+// https://codeql.github.com/docs/codeql-overview/supported-languages-and-frameworks/
+const LANGUAGE_FILES = Object.freeze({
+  actions: /^\.github\/workflows\/[^/]+\.ya?ml$|(?:^|\/)action\.ya?ml$/iu,
+  csharp:
+    /\.(?:cs|cshtml|razor|xaml|csproj|slnx?|props|targets|config|json)$/iu,
+  go: /\.go$|(?:^|\/)go\.(?:mod|sum|work)$/iu,
+  "javascript-typescript":
+    /\.(?:[cm]?[jt]sx?|es6?|vue|x?html?|hbs|ejs|njk|json|ya?ml|raml|xml)$|(?:^|\/)[^./]+$/iu,
+  python: /\.py$/iu,
+});
+const SCAN_SETUP_FILE = /codeql/iu;
+const SCAN_SETUP_REPOSITORY = "melodic-software/ci-workflows";
+const SCAN_SETUP_PATHS = Object.freeze([
+  ".github/codeql",
+  ".github/workflows/maintenance-scan-codeql.yml",
 ]);
+const MAX_COMPARE_FILES = 300;
+
+export const ALLOWED_LANGUAGES = Object.freeze(Object.keys(LANGUAGE_FILES));
 
 const ALLOWED_LANGUAGE_SET = new Set(ALLOWED_LANGUAGES);
 const AUTOBUILD_LANGUAGES = new Set(["go"]);
@@ -21,8 +34,11 @@ const CATEGORY_LANGUAGE_RE = /(?:^|\/)language:([a-z0-9-]+)(?:$|\/)/iu;
 const CODE_SECURITY_UNAVAILABLE_RE =
   /advanced security (?:must be enabled|is (?:not enabled|disabled|unavailable))|code (?:scanning|security) (?:is (?:not enabled|disabled|unavailable)|must be enabled)/iu;
 const MS_PER_DAY = 86_400_000;
+const MAX_COMMIT_TO_MERGE_MS = MS_PER_DAY;
 const REQUEST_TIMEOUT_MS = 30_000;
 const ANALYSES_ROUTE = "repos/{repo}/{x}/{x}";
+const COMPARE_ROUTE = "repos/{repo}/compare/{x}";
+const COMMITS_ROUTE = "repos/{repo}/commits";
 const CONTENTS_ROUTE = "repos/{repo}/contents/{x}";
 const AUTOMATION_CONFIG_PATHS = Object.freeze([
   "automation.json",
@@ -370,7 +386,7 @@ function latestAnalysesByLanguage(analyses) {
   const latest = new Map();
   for (const analysis of analyses) {
     const language = extractAnalysisLanguage(analysis);
-    if (!language) continue;
+    if (!language || analysis.error) continue;
     const createdAtMs = Date.parse(String(analysis?.created_at ?? ""));
     if (!Number.isFinite(createdAtMs)) continue;
     const prior = latest.get(language);
@@ -384,43 +400,76 @@ function latestAnalysesByLanguage(analyses) {
   return latest;
 }
 
-function evaluateAnalyses({ languages, analyses, headSha, maxAgeMs, nowMs }) {
-  if (analyses.length === 0) {
-    return { shouldRun: true, skipReason: "no-prior-analysis" };
-  }
-  const latest = latestAnalysesByLanguage(analyses);
-  let hasMissingLanguage = false;
-  let hasNewCommits = false;
-  let hasStaleAnalysis = false;
-
-  for (const language of languages) {
-    const entry = latest.get(language);
-    if (!entry) {
-      hasMissingLanguage = true;
-      continue;
+function createJsonReader(request) {
+  const pending = new Map();
+  const read = async (route, apiPath) => {
+    const response = await request(route, apiPath);
+    if (!response.ok) {
+      throw new Error(`GET ${apiPath} failed with HTTP ${response.status}`);
     }
-    if (entry.commitSha !== headSha) {
-      hasNewCommits = true;
-      continue;
-    }
-    if (nowMs - entry.createdAtMs >= maxAgeMs) {
-      hasStaleAnalysis = true;
-    }
-  }
-
-  if (hasMissingLanguage) {
-    return { shouldRun: true, skipReason: "missing-language" };
-  }
-  if (hasNewCommits) {
-    return { shouldRun: true, skipReason: "new-commits" };
-  }
-  if (hasStaleAnalysis) {
-    return { shouldRun: true, skipReason: "stale-analysis" };
-  }
-  return {
-    shouldRun: false,
-    skipReason: "unchanged-within-freshness-window",
+    return response.json();
   };
+  return (route, apiPath) => {
+    if (!pending.has(apiPath)) pending.set(apiPath, read(route, apiPath));
+    return pending.get(apiPath);
+  };
+}
+
+async function readChangedFiles(getJson, repository, base, head) {
+  const { status, files } = await getJson(
+    COMPARE_ROUTE,
+    `/repos/${repository}/compare/${base}...${head}?per_page=1`,
+  );
+  if (status !== "ahead" || files.length >= MAX_COMPARE_FILES) {
+    throw new Error(`no complete file list from ${base} to ${head}`);
+  }
+  return files.flatMap((file) => [file.filename, file.previous_filename ?? ""]);
+}
+
+async function readScanSetupChangeMs(getJson) {
+  const dates = await Promise.all(
+    SCAN_SETUP_PATHS.map(async (setupPath) => {
+      const [latest] = await getJson(
+        COMMITS_ROUTE,
+        `/repos/${SCAN_SETUP_REPOSITORY}/commits?path=${encodeURIComponent(setupPath)}&per_page=1`,
+      );
+      return Date.parse(latest.commit.committer.date);
+    }),
+  );
+  return Math.max(...dates);
+}
+
+async function resolveScanReason({
+  language,
+  entry,
+  repository,
+  headSha,
+  maxAgeMs,
+  nowMs,
+  getJson,
+}) {
+  if (!entry) return "no-prior-analysis";
+  if (nowMs - entry.createdAtMs >= maxAgeMs) return "stale-analysis";
+  try {
+    if (entry.commitSha !== headSha) {
+      const files = await readChangedFiles(
+        getJson,
+        repository,
+        entry.commitSha,
+        headSha,
+      );
+      const isRelevant = (file) =>
+        SCAN_SETUP_FILE.test(file) || LANGUAGE_FILES[language].test(file);
+      if (files.some(isRelevant)) return "new-commits";
+    }
+    const setupChangeMs = await readScanSetupChangeMs(getJson);
+    return setupChangeMs < entry.createdAtMs - MAX_COMMIT_TO_MERGE_MS
+      ? null
+      : "scan-setup-changed";
+  } catch (error) {
+    console.log(`Scanning ${language}: ${error.message}`);
+    return "unknown-changes";
+  }
 }
 
 function hasForbiddenBranchChars(branch) {
@@ -643,16 +692,20 @@ export async function resolveCodeqlScan(options) {
     throw new Error("token is required");
   }
 
-  const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`;
-  const response = await githubGet({
-    url,
-    accept: "application/vnd.github+json",
-    route: ANALYSES_ROUTE,
-    token,
-    fetchImpl,
-    budgetDir,
-    budgetTokenName,
-  });
+  const request = (route, apiPath) =>
+    githubGet({
+      url: `${baseUrl}${apiPath}`,
+      accept: "application/vnd.github+json",
+      route,
+      token,
+      fetchImpl,
+      budgetDir,
+      budgetTokenName,
+    });
+  const response = await request(
+    ANALYSES_ROUTE,
+    `/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`,
+  );
 
   const { rateLimitRemaining, belowBudget } = evaluateRateLimitBudget(
     response.headers,
@@ -682,15 +735,37 @@ export async function resolveCodeqlScan(options) {
     throw new Error("code-scanning analyses response must be a JSON array");
   }
 
-  const decision = evaluateAnalyses({
-    languages,
-    analyses: payload,
-    headSha: normalizedHeadSha,
-    maxAgeMs: maxAgeDays * MS_PER_DAY,
-    nowMs: now(),
-  });
-
-  return { ...decision, matrix, rateLimitRemaining };
+  const latest = latestAnalysesByLanguage(payload);
+  const getJson = createJsonReader(request);
+  const nowMs = now();
+  const reasons = await Promise.all(
+    languages.map((language) =>
+      resolveScanReason({
+        language,
+        entry: latest.get(language),
+        repository,
+        headSha: normalizedHeadSha,
+        maxAgeMs: maxAgeDays * MS_PER_DAY,
+        nowMs,
+        getJson,
+      }),
+    ),
+  );
+  const selected = languages.filter((_, index) => reasons[index]);
+  if (selected.length === 0) {
+    return {
+      shouldRun: false,
+      skipReason: "unchanged-within-freshness-window",
+      matrix,
+      rateLimitRemaining,
+    };
+  }
+  return {
+    shouldRun: true,
+    skipReason: [...new Set(reasons.filter(Boolean))].join(","),
+    matrix: buildMatrix(selected),
+    rateLimitRemaining,
+  };
 }
 
 export async function main(rawEnv = process.env) {

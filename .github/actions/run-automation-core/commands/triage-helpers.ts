@@ -45,10 +45,8 @@ export function buildWorkItemSnapshot(
     body: String(payload.body ?? ""),
     state: rawState === "closed" ? "closed" : "open",
     authorLogin: String(payload.authorLogin ?? ""),
-    ...(typeof payload.authorAssociation === "string" &&
-    payload.authorAssociation !== ""
-      ? { authorAssociation: payload.authorAssociation }
-      : {}),
+    authorTrusted:
+      typeof payload.authorTrusted === "boolean" && payload.authorTrusted,
     labels: toNonEmptyStrings(payload.labels),
     url: String(payload.url ?? ""),
   };
@@ -102,9 +100,8 @@ export function normalizeWorkComments(
     comments.push({
       id: String(rec.id ?? ""),
       authorLogin: String(rec.authorLogin ?? ""),
-      ...(typeof rec.authorAssociation === "string"
-        ? { authorAssociation: rec.authorAssociation }
-        : {}),
+      authorTrusted:
+        typeof rec.authorTrusted === "boolean" && rec.authorTrusted,
       body: String(rec.body ?? ""),
       createdAt: String(rec.createdAt ?? rec.created_at ?? ""),
       ...(typeof rec.url === "string" ? { url: rec.url } : {}),
