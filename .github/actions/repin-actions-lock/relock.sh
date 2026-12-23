@@ -98,10 +98,13 @@ tool_failure_classes() {
     def class:
       if .retryable or (.category | IN("reachability-unknown", "ancestry-unknown")) then "api-error"
       elif .category | IN("ref-missing", "repo-unavailable") then "missing-ref"
+      elif .category | IN("invalid-workflow", "local-action", "invalid-self-repository-ref") then "invalid-workflow"
       elif .category | IN("unreachable-pin", "tag-commit-mismatch", "misleading-sha", "repo-replaced") then "untrusted-tag"
       else "lock-mismatch"
       end;
-    [.findings[] | select(.severity == "error") | class] | unique | .[]
+    [.findings[] | select(.severity == "error") | class] | unique
+    | if length > 1 then . - ["lock-mismatch"] else . end
+    | .[]
   ' <"$scratch/findings" 2>&3 | grep . || echo tool-failure
 }
 

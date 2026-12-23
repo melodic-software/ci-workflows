@@ -154,7 +154,11 @@ function simulateGhActionsLock() {
     const failed = call === failVerifyCall || missing.length > 0;
     report(
       failed
-        ? [{ severity: "error", workflow: scanned[0], ...failVerifyFinding }]
+        ? [failVerifyFinding].flat().map((finding) => ({
+            severity: "error",
+            workflow: scanned[0],
+            ...finding,
+          }))
         : [],
     );
     process.exit(failed ? 1 : 0);

@@ -346,6 +346,27 @@ for (const [cause, failureClass, nextStep, fail] of [
       }),
   ],
   [
+    "a repository that is gone, whose use is then also not locked",
+    "missing-ref",
+    /together with the lock that gh actions-lock --no-narrow --no-interactive writes/u,
+    (t) =>
+      advance(t, {
+        failVerifyCall: 1,
+        failVerifyFinding: [
+          { category: "not-pinned", dependency: CHECKOUT },
+          { category: "repo-unavailable", dependency: CHECKOUT },
+        ],
+      }),
+  ],
+  ...["invalid-workflow", "local-action", "invalid-self-repository-ref"].map(
+    (category) => [
+      `a file with the finding ${category}`,
+      "invalid-workflow",
+      /Fix: correct that file \(write \$\/ instead of \.\/ /u,
+      (t) => advance(t, { failVerifyCall: 1, failVerifyFinding: { category } }),
+    ],
+  ),
+  [
     "a rewritten official tag",
     "untrusted-tag",
     /Fix: a person compares the locked commit/u,
@@ -359,13 +380,13 @@ for (const [cause, failureClass, nextStep, fail] of [
   [
     "a third-party tag that moves along",
     "untrusted-tag",
-    /accept it in the target with gh actions-lock --relock/u,
+    /gh actions-lock --no-narrow --no-interactive --relock, .* check every changed commit/u,
     (t) => advance(t, { driftOn: CHECKOUT }),
   ],
   [
     "a lock that does not verify",
     "lock-mismatch",
-    /Fix: in the target, restore the lock .* run gh actions-lock/u,
+    /Fix: in the target, restore the lock .* run gh actions-lock --no-narrow --no-interactive/u,
     (t) => advance(t, { failVerifyCall: 1 }),
   ],
   [
