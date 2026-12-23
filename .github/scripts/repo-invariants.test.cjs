@@ -538,3 +538,62 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
     }
   }
 });
+
+test("every check with a settings file also uses the settings from before the change", () => {
+  const expression = (text) => `\${{ ${text} }}`;
+  const checks = {
+    actionlint: "run.sh",
+    "editorconfig-checker": "run.sh",
+    gitleaks: "scan.sh",
+    psscriptanalyzer: null,
+    shellcheck: "run.sh",
+  };
+  const lookups = fs
+    .readdirSync(ACTIONS_DIR)
+    .filter((name) =>
+      walkFiles(path.join(ACTIONS_DIR, name)).some(
+        (file) =>
+          /\.(?:sh|yml)$/u.test(file) &&
+          !file.endsWith(".test.sh") &&
+          /\bstandards_(?:base_)?config "/u.test(fs.readFileSync(file, "utf8")),
+      ),
+    )
+    .filter((name) => name !== "download-standards");
+  assert.deepEqual(lookups.sort(), Object.keys(checks));
+
+  for (const [name, script] of Object.entries(checks)) {
+    const directory = path.join(ACTIONS_DIR, name);
+    const { runs } = parseWorkflow(
+      fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
+    );
+    const step = runs.steps.find(({ run }) =>
+      run?.includes(script ?? "standards_base_config"),
+    );
+    assert.equal(step.env.EVENT_NAME, expression("github.event_name"), name);
+    assert.equal(
+      step.env.BASE_SHA,
+      expression(
+        "github.event.pull_request.base.sha || github.event.merge_group.base_sha",
+      ),
+      name,
+    );
+    assert.equal(step.env.GH_TOKEN, expression("github.token"), name);
+    if (script) {
+      assert.equal(step.env.BASE_SETTINGS, "", name);
+      const text = fs.readFileSync(path.join(directory, script), "utf8");
+      const lookup = text.indexOf("standards_config ");
+      const base = text.indexOf("standards_check_base ");
+      assert.ok(base > 0 && base < lookup, `${name}: base settings run first`);
+    } else {
+      const analysis = runs.steps.find(
+        ({ env }) =>
+          env?.SETTINGS === expression("steps.base-settings.outputs.path"),
+      );
+      assert.equal(
+        analysis.if,
+        expression("steps.base-settings.outputs.path != ''"),
+      );
+      assert.equal(analysis.env.STANDARDS, "");
+    }
+  }
+});

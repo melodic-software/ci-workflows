@@ -46,6 +46,7 @@ fi
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
+standards_check_base "$rcfile" .shellcheckrc .shellcheckrc
 rcfile="$(standards_config "$rcfile" .shellcheckrc .shellcheckrc)"
 if [[ ! -f "$rcfile" ]]; then
   echo "::error::shellcheck: rcfile not found: $rcfile"

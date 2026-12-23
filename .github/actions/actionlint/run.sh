@@ -18,18 +18,23 @@ STANDARDS_REF="${STANDARDS_REF:-main}"
 COLOR="${COLOR:-true}"
 PATHS="${PATHS:-}"
 
-if [[ -z "${CONFIG_FILE// /}" && ! -e .github/actionlint.yaml && ! -e .github/actionlint.yml ]]; then
-  # shellcheck source=../download-standards/lib.sh
-  source "$here/../download-standards/lib.sh"
-  CONFIG_FILE="$(standards_config .github/actionlint.yaml .github/actionlint.yaml .github/actionlint.yaml)"
+# shellcheck source=../download-standards/lib.sh
+source "$here/../download-standards/lib.sh"
+own_config=.github/actionlint.yaml
+if [[ ! -e .github/actionlint.yaml && -e .github/actionlint.yml ]]; then
+  own_config=.github/actionlint.yml
 fi
+base_names=()
+if [[ -z "${CONFIG_FILE// /}" ]]; then
+  CONFIG_FILE="$own_config"
+  base_names=(.github/actionlint.yaml .github/actionlint.yml)
+fi
+standards_check_base "$CONFIG_FILE" "$own_config" .github/actionlint.yaml "${base_names[@]}"
+CONFIG_FILE="$(standards_config "$CONFIG_FILE" "$own_config" .github/actionlint.yaml)"
 
-args=()
+args=(-config-file "$CONFIG_FILE")
 if [[ "$COLOR" == "true" ]]; then
   args+=(-color)
-fi
-if [[ -n "${CONFIG_FILE// /}" ]]; then
-  args+=(-config-file "$CONFIG_FILE")
 fi
 paths=()
 read -r -d '' -a paths <<<"$PATHS" || true
