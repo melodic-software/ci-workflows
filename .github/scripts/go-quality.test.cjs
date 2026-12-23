@@ -74,9 +74,10 @@ test("Go quality exposes only the consumer-owned path contract", () => {
   );
   assert.match(workflow, /^ {6}working-directory:[\s\S]*?default: '\.'/mu);
   assert.match(workflow, /^ {6}go-version-file:[\s\S]*?default: go\.mod/mu);
-  assert.doesNotMatch(
-    workflow,
-    /^ {6}(runner|go-version|golangci-version|govulncheck-version|fail-on-findings):/mu,
+  assert.deepEqual(
+    Object.keys(parseWorkflow(workflow).on.workflow_call.inputs),
+    ["config", "working-directory", "go-version-file"],
+    "pr-run-checks-go.yml: on.workflow_call.inputs changed. Fix: restore the inputs, or make the change in the order that `Contract revision lockstep` in standards components/runner-policy/README.md gives, then update this list. Updating only this list is not a fix.",
   );
 });
 
@@ -127,36 +128,16 @@ test("native Linux and Windows analyzer lanes use immutable verified binaries", 
   assert.equal(occurrences(combinedGoSurface, /--max-same-issues=0/gu), 2);
   assert.doesNotMatch(combinedGoSurface, /\bstaticcheck\b/iu);
   assert.doesNotMatch(workflow, /@(?:main|master|v\d+)\b/u);
-  assert.equal(
-    occurrences(workflow, /continue-on-error/gu),
-    1,
-    "only the comment lint may continue on error",
-  );
-});
-
-test("comment-lint: false skips the comment lint, which runs before the change's code and fails the job last", () => {
-  const linux = parseWorkflow(workflow).jobs["check-linux"].steps;
-  const index = linux.findIndex((step) => step?.id === "comment_lint");
-  assert.ok(index !== -1, "check-linux has no `comment_lint` step");
-  const lint = linux[index];
-  assert.match(
-    String(lint.if ?? ""),
-    /\binputs\.comment-lint\b/u,
-    "the comment_lint step does not skip on `comment-lint: false`",
-  );
-  assert.equal(String(lint["continue-on-error"]), "true");
+  const nonBlockingLines = workflow
+    .split("\n")
+    .flatMap((line, index) =>
+      line.includes("continue-on-error") ? [index + 1] : [],
+    );
   assert.deepEqual(
-    linux.slice(0, index).map((step) => step.name),
-    ["Check out", "Validate caller paths"],
-    "the comment_lint step must run before any step that runs the change's code while the fetch step holds the token",
+    nonBlockingLines,
+    [],
+    `pr-run-checks-go.yml: continue-on-error on line ${nonBlockingLines.join(", ")}. Every Go check must block. Fix: remove continue-on-error and repair the step that fails. Setting it to false or relaxing this test is not a fix.`,
   );
-  const last = linux.at(-1);
-  assert.equal(
-    last.if,
-    `\${{ !cancelled() && steps.comment_lint.outcome == 'failure' }}`,
-    "the last check-linux step must fail the job on a comment-lint failure",
-  );
-  assert.match(last.run, /^ *exit 1$/mu);
 });
 
 test("approved native tests and module hygiene stay blocking", () => {

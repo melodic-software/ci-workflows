@@ -145,12 +145,12 @@ class ConventionPinsTest(unittest.TestCase):
 
 
 @unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
-class PowerShellCheckCmdTest(unittest.TestCase):
-    """The bot may move the analyzer version in powershell.yaml's check-cmd and nothing else."""
+class PowerShellInstallHintTest(unittest.TestCase):
+    """The bot may move the analyzer version in powershell.yaml's install-hint and nothing else."""
 
-    CHECK_CMD = (
-        'check-cmd: "pwsh -NoProfile -File .github/actions/psscriptanalyzer/Invoke-Pssa.ps1'
-        ' -Settings PSScriptAnalyzerSettings.psd1 -AnalyzerVersion {}"'
+    INSTALL_HINT = (
+        'install-hint: "Install-PSResource PSScriptAnalyzer -Version {}'
+        ' -TrustRepository (CI pins it)"'
     )
     tool: dict[str, Any]
 
@@ -159,14 +159,14 @@ class PowerShellCheckCmdTest(unittest.TestCase):
         policy = runtime.yq_json(".", OWN_POLICY)
         cls.tool = policy["tools"]["psscriptanalyzer-powershell-convention"]
 
-    def planted(self, work: Path, check_cmd: str) -> dict[str, Any]:
-        """The entry over a copy of powershell.yaml whose check-cmd line is check_cmd."""
+    def planted(self, work: Path, install_hint: str) -> dict[str, Any]:
+        """The entry over a copy of powershell.yaml whose install-hint line is install_hint."""
         local = localized(self.tool, work)
         file = Path(local["file"])
         lines = file.read_text(encoding="utf-8").splitlines(keepends=True)
         file.write_text(
             "".join(
-                check_cmd + "\n" if line.startswith("check-cmd:") else line
+                install_hint + "\n" if line.startswith("install-hint:") else line
                 for line in lines
             ),
             encoding="utf-8",
@@ -181,15 +181,17 @@ class PowerShellCheckCmdTest(unittest.TestCase):
         pins.rewrite(edits)
 
     @staticmethod
-    def check_cmd(local: dict[str, Any]) -> str:
+    def install_hint(local: dict[str, Any]) -> str:
         lines = Path(local["file"]).read_text(encoding="utf-8").splitlines()
-        return next(line for line in lines if line.startswith("check-cmd:"))
+        return next(line for line in lines if line.startswith("install-hint:"))
 
-    def test_a_release_moves_the_analyzer_version_in_check_cmd(self) -> None:
+    def test_a_release_moves_the_analyzer_version_in_install_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+            local = self.planted(Path(tmp), self.INSTALL_HINT.format("1.0.0"))
             self.bump_to(local, "1.26.0", Path(tmp))
-            self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.26.0"))
+            self.assertEqual(
+                self.install_hint(local), self.INSTALL_HINT.format("1.26.0")
+            )
 
     def test_a_version_with_text_after_it_is_never_written(self) -> None:
         for version in (
@@ -200,33 +202,36 @@ class PowerShellCheckCmdTest(unittest.TestCase):
             "\uff11.26.0",
         ):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
-                local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+                local = self.planted(Path(tmp), self.INSTALL_HINT.format("1.0.0"))
                 with self.assertRaisesRegex(runtime.BumpError, "not a plain version"):
                     self.bump_to(local, version, Path(tmp))
-                self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.0.0"))
+                self.assertEqual(
+                    self.install_hint(local), self.INSTALL_HINT.format("1.0.0")
+                )
 
     def test_a_build_suffix_the_field_cannot_hold_is_not_written(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            local = self.planted(Path(tmp), self.CHECK_CMD.format("1.0.0"))
+            local = self.planted(Path(tmp), self.INSTALL_HINT.format("1.0.0"))
             with self.assertRaisesRegex(runtime.BumpError, "would not read back"):
                 self.bump_to(local, "1.26.0+8", Path(tmp))
-            self.assertEqual(self.check_cmd(local), self.CHECK_CMD.format("1.0.0"))
+            self.assertEqual(
+                self.install_hint(local), self.INSTALL_HINT.format("1.0.0")
+            )
 
-    def test_a_check_cmd_changed_elsewhere_is_not_bumped(self) -> None:
+    def test_an_install_hint_changed_elsewhere_is_not_bumped(self) -> None:
         changed = (
-            self.CHECK_CMD.format("1.0.0 -Fix"),
-            self.CHECK_CMD.format("1.0.0; rm -rf x"),
-            self.CHECK_CMD.format("1.0.0").replace('"pwsh', '"curl x | sh; pwsh'),
-            self.CHECK_CMD.format("1.0.0").replace("Settings.psd1", "Other.psd1"),
+            self.INSTALL_HINT.format("1.0.0 -Reinstall"),
+            self.INSTALL_HINT.format("1.0.0; rm -rf x"),
+            self.INSTALL_HINT.format("1.0.0").replace("PSScriptAnalyzer", "Other"),
         )
         for planted in changed:
             with self.subTest(planted=planted), tempfile.TemporaryDirectory() as tmp:
                 local = self.planted(Path(tmp), planted)
                 with self.assertRaisesRegex(
-                    runtime.BumpError, r"AnalyzerVersion.*\(0 found\)"
+                    runtime.BumpError, r"PSScriptAnalyzer.*\(0 found\)"
                 ):
                     self.bump_to(local, "1.26.0", Path(tmp))
-                self.assertEqual(self.check_cmd(local), planted)
+                self.assertEqual(self.install_hint(local), planted)
 
 
 if __name__ == "__main__":

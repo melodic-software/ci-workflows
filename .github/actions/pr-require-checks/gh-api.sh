@@ -18,8 +18,8 @@ gh_api_calls_dir="$(mktemp -d 2>/dev/null || true)"
 if [[ -n "$gh_api_calls_dir" ]] && ! mkdir -p "$gh_api_calls_dir/api-budget" 2>/dev/null; then
   gh_api_calls_dir=""
 fi
-# shellcheck source=../report-api-budget/api-budget.bash
-source "${BASH_SOURCE[0]%/*}/../report-api-budget/api-budget.bash" 2>/dev/null || true
+# shellcheck source=../setup-api-budget/api-budget.bash
+source "${BASH_SOURCE[0]%/*}/../setup-api-budget/api-budget.bash" 2>/dev/null || true
 
 gh_api_count() {
   local status="${3:-na}" requests="${4:-1}" resource=na route=other i
@@ -42,7 +42,7 @@ gh_api_calls_report() {
     return 0
   fi
   # shellcheck disable=SC2310,SC2311 # counting never stops the step.
-  line="$(RUNNER_TEMP="$gh_api_calls_dir" api_budget_emit_calls github-token 2>/dev/null || true)"
+  line="$(RUNNER_TEMP="$gh_api_calls_dir" API_BUDGET_FORMAT=brief api_budget_emit_calls github-token 2>/dev/null || true)"
   rm -rf -- "${gh_api_calls_dir:?}" 2>/dev/null || true
   [[ -n "$line" ]] || return 0
   printf '%s\n' "$line"

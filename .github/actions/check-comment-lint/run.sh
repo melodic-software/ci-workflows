@@ -53,10 +53,19 @@ if [[ $scope == diff ]]; then
   git check-ref-format "refs/heads/$BASE_REF" || fail "base-ref '$BASE_REF' is not a branch name"
 fi
 
-lint_url="${COMMENT_LINT_URL:-https://github.com/melodic-software/claude-code-plugins.git}"
-lint_ref="${COMMENT_LINT_REF:-main}"
 root="${RUNNER_TEMP:?RUNNER_TEMP is not set}/ci-workflows-comment-lint"
 mkdir -p "$root"
+
+resolve_engine() {
+  local folder=components/lefthook/comment-lint file
+  standards="${STANDARDS_DIR:?STANDARDS_DIR is not set}"
+  standards_sha="${standards##*/}"
+  engine="$standards/$folder"
+  for file in comment-lint-ci.sh comment-lint.sh code-extensions.txt requirements.txt; do
+    [[ -f $engine/$file ]] ||
+      fail "melodic-software/standards at $standards_sha has no $folder/$file, which this check runs. Fix: restore that file in melodic-software/standards. Turning the comment lint off is not a fix."
+  done
+}
 
 fetch_change() {
   if [[ $scope == repo ]]; then
@@ -92,22 +101,15 @@ fetch_change() {
 }
 
 run_repo_lint() {
-  local venv="$1" lint="$2" entry="$3"
-  local output_file status findings repo_hook scratch
+  local output_file status findings scratch
   output_file="$root/repo-lint-output.txt"
-  : >"$output_file"
-  repo_hook="$lint/plugins/code-tidying/git-hooks/comment-lint.sh"
   status=0
-  if [[ -f $repo_hook ]]; then
-    scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
-    trap 'rm -rf -- "$scratch"' RETURN
-    git archive HEAD | tar -x -C "$scratch"
-    git -C "$scratch" -c init.defaultBranch=main init -q
-    git -C "$scratch" add -A
-    (cd "$scratch" && PATH="$venv/bin:$PATH" AI_AGENT=ci sh "$repo_hook") >"$output_file" 2>&1 || status=$?
-  else
-    PATH="$venv/bin:$PATH" bash "$entry" --repo HEAD >"$output_file" 2>&1 || status=$?
-  fi
+  scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
+  trap 'rm -rf -- "$scratch"' RETURN
+  git archive HEAD | tar -x -C "$scratch"
+  git -C "$scratch" -c init.defaultBranch=main init -q
+  git -C "$scratch" add -A
+  (cd "$scratch" && AI_AGENT=ci sh "$engine/comment-lint.sh") >"$output_file" 2>&1 || status=$?
   cat "$output_file" >&2
   findings="$(grep -cE '^[^[:space:]:]+:[0-9]+:' "$output_file" || true)"
   if ((status > 1)) || ((status != 0 && findings == 0)); then
@@ -118,7 +120,7 @@ run_repo_lint() {
       echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s) (ratchet ceiling: $max_findings)."
       return 0
     fi
-    fail "whole-repo scan found $findings finding(s), exceeding ratchet ceiling $max_findings"
+    fail "whole-repo scan found $findings finding(s), above this repository's ceiling of $max_findings. They are all the findings in the repository, not only those this change adds; each is listed above as path:line. Fix: delete listed comments, or reshape the code so that it needs none, until at most $max_findings remain. Raising commentLintMaxFindings in automation.json, a reworded comment, or a comment_lint_allow or comment_lint_exclude entry is not a fix."
   fi
   return "$status"
 }
@@ -137,15 +139,9 @@ case "${1:-}" in
     ;;
   *) fail "usage: run.sh fetch|prepare|lint" ;;
 esac
+resolve_engine
 
 if [[ $1 == lint ]]; then
-  lint_sha=${LINT_SHA:-}
-  [[ $lint_sha =~ ^[0-9a-f]{40}$ ]] || fail "expected the full lint commit SHA from the prepare step"
-  lint="$root/$lint_sha"
-  entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
-  pins="$root/pygments-$lint_sha.txt"
-  awk '/^pygments==/ { f = 1 } f { print } f && !/\\$/ { f = 0 }' "$lint/.github/requirements-ci.txt" >"$pins" 2>/dev/null || :
-  grep -q '^pygments==' "$pins" || fail "the comment lint at $lint_sha pins no pygments in .github/requirements-ci.txt"
   venv="$root/venv"
   if [[ ! -x $venv/bin/python3 ]]; then
     python3 -I -m venv "$venv" || fail "could not create the comment lint virtual environment"
@@ -153,75 +149,47 @@ if [[ $1 == lint ]]; then
   export PIP_CACHE_DIR="${PIP_CACHE_DIR:-${RUNNER_TEMP%/}/ci-workflows-release-cache/pip}"
   mkdir -p -- "$PIP_CACHE_DIR"
   retry "pip install of pygments" "$venv/bin/python3" -I -m pip install --quiet --disable-pip-version-check \
-    --only-binary=:all: --require-hashes --requirement "$pins"
+    --only-binary=:all: --require-hashes --requirement "$engine/requirements.txt"
+  export PATH="$venv/bin:$PATH"
   if [[ $scope == repo ]]; then
-    run_repo_lint "$venv" "$lint" "$entry"
+    run_repo_lint
     exit $?
   fi
-  PATH="$venv/bin:$PATH" bash "$entry" "$HEAD_SHA" "origin/$BASE_REF"
+  bash "$engine/comment-lint-ci.sh" "$HEAD_SHA" "origin/$BASE_REF"
   exit 0
 fi
 
-if [[ $lint_ref =~ ^[0-9a-f]{40}$ ]]; then
-  lint_sha="$lint_ref"
-else
-  git check-ref-format "refs/heads/$lint_ref" || fail "lint ref '$lint_ref' is neither a full commit SHA nor a branch name"
-  export WANT="refs/heads/$lint_ref"
-  listing="$(retry "git ls-remote of the comment lint's $lint_ref" git --git-dir=/dev/null -c credential.helper= ls-remote "$lint_url" "$WANT")"
-  lint_sha="$(awk '$2 == ENVIRON["WANT"] { print $1 }' <<<"$listing")"
-  [[ $lint_sha =~ ^[0-9a-f]{40}$ ]] || fail "$lint_url has no branch $lint_ref"
-fi
-lint="$root/$lint_sha"
-if [[ ! -d $lint ]]; then
-  work="$(mktemp -d "$root/fetch.XXXXXX")"
-  git -c init.defaultBranch=comment-lint init -q "$work"
-  git -C "$work" remote add origin "$lint_url"
-  git -C "$work" sparse-checkout set --no-cone /plugins/code-tidying/ /.github/requirements-ci.txt
-  retry "git fetch of the comment lint at $lint_sha" \
-    git -C "$work" -c credential.helper= fetch -q --depth 1 --no-tags --filter=blob:none origin "$lint_sha"
-  retry "git checkout of the comment lint at $lint_sha" \
-    git -C "$work" -c credential.helper= -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-  [[ "$(git -C "$work" rev-parse HEAD)" == "$lint_sha" ]] || fail "the fetched comment lint is not $lint_sha"
-  mv -T -- "$work" "$lint"
-fi
-entry="$lint/plugins/code-tidying/git-hooks/comment-lint-ci.sh"
-[[ -f $entry ]] || fail "the comment lint at $lint_sha has no plugins/code-tidying/git-hooks/comment-lint-ci.sh"
-
 if [[ $scope == diff ]]; then
   git diff -z --name-only --no-renames --diff-filter=d "refs/remotes/origin/$BASE_REF...$HEAD_SHA" >"$root/changed-files"
-  extensions="${entry%/*}/code-extensions.txt"
-  [[ -f $extensions ]] || extensions="${entry%/*}/../scripts/code-extensions.txt"
   judged_file=""
-  if [[ -f $extensions ]]; then
-    judged_extensions=" $(tr -s '[:space:]' ' ' <"$extensions") "
-    while IFS= read -r -d '' file; do
-      extension="${file##*.}"
-      if [[ ${file##*/} != *.* || ${judged_extensions,,} == *" ${extension,,} "* ]]; then
-        judged_file="$file"
-        break
-      fi
-    done <"$root/changed-files"
-    if [[ -z $judged_file ]]; then
-      echo "check-comment-lint: no changed file is of a type the comment lint reads; nothing to lint." >&2
-      summary "Comment lint: no changed file is of a type it reads."
-      exit 0
+  judged_extensions=" $(tr -s '[:space:]' ' ' <"$engine/code-extensions.txt") "
+  while IFS= read -r -d '' file; do
+    extension="${file##*.}"
+    if [[ ${file##*/} != *.* || ${judged_extensions,,} == *" ${extension,,} "* ]]; then
+      judged_file="$file"
+      break
     fi
+  done <"$root/changed-files"
+  if [[ -z $judged_file ]]; then
+    echo "check-comment-lint: no changed file is of a type the comment lint reads; nothing to lint." >&2
+    summary "Comment lint: no changed file is of a type it reads."
+    exit 0
   fi
 fi
 
 status=0
 if [[ $scope == repo ]]; then
-  level="$(bash "$entry" --level HEAD HEAD)" || status=$?
-  ((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
-  echo "check-comment-lint: comment lint $lint_sha, scope repo, level $level at HEAD" >&2
+  level="$(bash "$engine/comment-lint-ci.sh" --level HEAD HEAD)" || status=$?
+  ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
+  echo "check-comment-lint: comment lint of standards $standards_sha, scope repo, level $level at HEAD" >&2
   # shellcheck disable=SC2016 # The backticks are Markdown code spans.
-  summary "$(printf 'Comment lint (repo scope): `%s` at HEAD, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"
+  summary "$(printf 'Comment lint (repo scope): `%s` at HEAD, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
 else
-  level="$(bash "$entry" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
-  ((status == 0)) || fail "comment-lint-ci.sh --level at $lint_sha exited $status"
-  echo "check-comment-lint: comment lint $lint_sha, level $level at the merge base with origin/$BASE_REF" >&2
+  level="$(bash "$engine/comment-lint-ci.sh" --level "$HEAD_SHA" "origin/$BASE_REF")" || status=$?
+  ((status == 0)) || fail "comment-lint-ci.sh --level at $standards_sha exited $status"
+  echo "check-comment-lint: comment lint of standards $standards_sha, level $level at the merge base with origin/$BASE_REF" >&2
   # shellcheck disable=SC2016 # The backticks are Markdown code spans.
-  summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/claude-code-plugins at [`%s`](https://github.com/melodic-software/claude-code-plugins/tree/%s).' "$level" "$lint_sha" "$lint_sha")"
+  summary "$(printf 'Comment lint: `%s` at the merge base, run from melodic-software/standards at [`%s`](https://github.com/melodic-software/standards/tree/%s).' "$level" "$standards_sha" "$standards_sha")"
 fi
 case "$level" in
   off)
@@ -231,4 +199,4 @@ case "$level" in
   report | block) ;;
   *) fail "comment-lint-ci.sh --level printed '$level', not off, report or block" ;;
 esac
-printf 'lint-sha=%s\n' "$lint_sha" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
+printf 'level=%s\n' "$level" >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is not set}"
