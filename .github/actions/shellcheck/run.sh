@@ -44,6 +44,8 @@ fi
 
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+# shellcheck source=../_shared/run-batched.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/run-batched.sh"
 # shellcheck source=../_shared/shell-files.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
 # shellcheck source=../download-standards/lib.sh
@@ -181,56 +183,14 @@ if [[ -n "${severity//[[:space:]]/}" ]]; then
   args+=(--severity="$severity")
 fi
 
-# Returns the max shellcheck status (1 findings, 2-4 errors), not xargs's 123-125
-# (https://github.com/koalaman/shellcheck/blob/master/shellcheck.1.md#return-values).
-run_shellcheck() {
-  local -a sc_args=()
-  while (($# > 0)); do
-    if [[ "$1" == -- ]]; then
-      shift
-      break
-    fi
-    sc_args+=("$1")
-    shift
-  done
-  local capture batch=0 index=0 count=$# status=0 list log rc
-  capture="$(mktemp -d)"
-  while ((index < count)); do
-    printf '%s\0' "${@:index+1:batch_size}" >"$capture/$(printf '%06d' "$batch").files"
-    index=$((index + batch_size))
-    batch=$((batch + 1))
-  done
-  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
-  printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
-    list="${!#}"
-    set -- "${@:1:$#-1}"
-    mapfile -d "" -t batch <"$list"
-    shellcheck "$@" -- "${batch[@]}" >"${list%.files}.log" 2>&1
-    echo "$?" >"${list%.files}.rc"
-  ' _ "${sc_args[@]}"
-  for list in "$capture"/*.files; do
-    log="${list%.files}.log"
-    [[ ! -f "$log" ]] || cat -- "$log"
-    if [[ -f "${list%.files}.rc" ]]; then
-      rc="$(<"${list%.files}.rc")"
-    else
-      echo "::error::shellcheck: batch ${list##*/} finished without reporting a status."
-      rc=2
-    fi
-    ((rc <= status)) || status=$rc
-  done
-  rm -rf -- "$capture"
-  RUN_SHELLCHECK_RC="$status"
-}
-
 status=0
-RUN_SHELLCHECK_RC=0
+RUN_BATCHED_RC=0
 if [[ ${#normal_files[@]} -gt 0 ]]; then
   printf 'Checking %d standard shell file(s) in batches of %d across %d process(es):\n' \
     "${#normal_files[@]}" "$batch_size" "$jobs"
   printf '  %s\n' "${normal_files[@]}"
-  run_shellcheck "${args[@]}" -- "${normal_files[@]}"
-  status="$RUN_SHELLCHECK_RC"
+  run_batched shellcheck "$batch_size" "$jobs" normal_files shellcheck "${args[@]}" --
+  status="$RUN_BATCHED_RC"
 fi
 
 if [[ ${#extra_files[@]} -gt 0 ]]; then
@@ -240,8 +200,8 @@ if [[ ${#extra_files[@]} -gt 0 ]]; then
   if [[ -n "${extra_exclude_codes//[[:space:]]/}" ]]; then
     extra_args+=(--exclude="$extra_exclude_codes")
   fi
-  run_shellcheck "${extra_args[@]}" -- "${extra_files[@]}"
-  extra_status="$RUN_SHELLCHECK_RC"
+  run_batched shellcheck "$batch_size" "$jobs" extra_files shellcheck "${extra_args[@]}" --
+  extra_status="$RUN_BATCHED_RC"
   ((extra_status <= status)) || status=$extra_status
 fi
 

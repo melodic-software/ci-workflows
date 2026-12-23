@@ -213,6 +213,21 @@ test("commands ignore the workspace config when workspace overrides are off, and
   }
 });
 
+test("resolve-adapter pairs an overriding provider with that provider's own harness", async (t) => {
+  clearProviderEnv(t);
+  const tmp = makeTempDir("automation-provider-override-");
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  writeStages(tmp, { "code-review": { harness: "codex-cli" } });
+  const { outputs } = await executeCommandAsync({
+    command: "resolve-adapter",
+    workspaceDir: tmp,
+    stage: "code-review",
+    payload: { provider: "anthropic" },
+  });
+  assert.equal(outputs.provider, "anthropic");
+  assert.equal(outputs.harness, "claude-code");
+});
+
 test("resolve-config sizes default pull-request-unblocking cap at 60 while keeping telemetry-verified caps (#1477)", async (t) => {
   clearProviderEnv(t);
   const tmp = makeTempDir("automation-unblock-cap-");

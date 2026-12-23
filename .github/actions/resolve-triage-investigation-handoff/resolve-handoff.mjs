@@ -3,13 +3,13 @@
  * emitted by a completed work-triage `workflow_run`.
  */
 
-import { appendFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core/capabilities/work-triage";
+import { writeGithubOutputs } from "#automation-core/runtime";
 
 export const DEFAULT_HANDOFF_ARTIFACT_NAME = "automation-triage-handoff";
 export const DEFAULT_HANDOFF_FILENAME = "triage-handoff.json";
@@ -265,17 +265,14 @@ export async function resolveHandoffFromRun({
   });
 }
 
-function writeGithubOutput(decision) {
-  const outputPath = process.env.GITHUB_OUTPUT;
-  if (!outputPath) return;
-  const lines = [
-    `should-invoke=${decision.shouldInvoke ? "true" : "false"}`,
-    `issue-number=${decision.issueNumber}`,
-    `command-label=${decision.commandLabel}`,
-    `traceparent=${decision.traceparent}`,
-    `reason=${decision.reason}`,
-  ];
-  appendFileSync(outputPath, `${lines.join("\n")}\n`, "utf8");
+function writeDecision(decision) {
+  writeGithubOutputs({
+    "should-invoke": decision.shouldInvoke,
+    "issue-number": decision.issueNumber,
+    "command-label": decision.commandLabel,
+    traceparent: decision.traceparent,
+    reason: decision.reason,
+  });
 }
 
 async function main() {
@@ -290,7 +287,7 @@ async function main() {
       process.env.HANDOFF_TARGET_FILENAME || DEFAULT_HANDOFF_FILENAME,
     apiUrl: process.env.HANDOFF_API_URL || "https://api.github.com",
   });
-  writeGithubOutput(decision);
+  writeDecision(decision);
   console.log(
     JSON.stringify({
       shouldInvoke: decision.shouldInvoke,
@@ -306,7 +303,7 @@ if (
   path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
 ) {
   main().catch((error) => {
-    writeGithubOutput(reject("artifact-fetch-failed"));
+    writeDecision(reject("artifact-fetch-failed"));
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
   });

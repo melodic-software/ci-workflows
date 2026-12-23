@@ -1,11 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const root = path.join(__dirname, "..", "..");
@@ -130,6 +131,43 @@ test("the analyzers are immutable verified binaries", () => {
     nonBlockingLines,
     [],
     `pr-run-checks-go.yml: continue-on-error on line ${nonBlockingLines.join(", ")}. Every Go check must block. Fix: remove continue-on-error and repair the step that fails. Setting it to false or relaxing this test is not a fix.`,
+  );
+});
+
+test("both path validators accept regular files and refuse a linked one", () => {
+  const directory = makeTemporaryDirectory("validate-go-paths-");
+  for (const name of ["go.mod", ".golangci.yml", ".go-version"]) {
+    fs.writeFileSync(path.join(directory, name), "");
+  }
+  fs.symlinkSync(".golangci.yml", path.join(directory, "linked.yml"));
+  const actionDirectory = path.join(root, ".github/actions/validate-go-paths");
+  const passes = (command, config) =>
+    spawnSync(command[0], command.slice(1), {
+      cwd: directory,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CONFIG: config,
+        GO_VERSION_FILE: ".go-version",
+        WORKING_DIRECTORY: ".",
+      },
+    }).status === 0;
+  const linux = ["bash", path.join(actionDirectory, "validate-paths.sh")];
+  const windows = [
+    "pwsh",
+    "-NoProfile",
+    "-File",
+    path.join(actionDirectory, "validate-paths.ps1"),
+  ];
+  assert.deepEqual(
+    [linux, windows].map((command) => [
+      passes(command, ".golangci.yml"),
+      passes(command, "linked.yml"),
+    ]),
+    [
+      [true, false],
+      [true, false],
+    ],
   );
 });
 

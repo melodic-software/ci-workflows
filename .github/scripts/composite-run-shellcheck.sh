@@ -1,6 +1,9 @@
 # shellcheck shell=bash
 set -euo pipefail
 
+# shellcheck source=../actions/_shared/run-batched.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../actions/_shared/run-batched.sh"
+
 sanitize_expressions() {
   awk -v quote="'" '
     # Equal length per line: every byte of the span becomes an underscore except
@@ -179,51 +182,14 @@ status=0
 cd -- "$workdir"
 
 run_embedded_shellcheck() {
-  local -a sc_args=("${shellcheck_args[@]}" "--shell=$1")
-  shift
-  local capture batch=0 index=0 count=$# st=0 list log rc
-  local jobs=4 batch_size
-  if ((count <= 1)); then
-    shellcheck "${sc_args[@]}" "$@" || st=$?
-    return "$st"
-  fi
-  batch_size=$(((count + jobs - 1) / jobs))
-  capture="$(mktemp -d)"
-  while ((index < count)); do
-    printf '%s\0' "${@:index+1:batch_size}" >"$capture/$(printf '%06d' "$batch").files"
-    index=$((index + batch_size))
-    batch=$((batch + 1))
-  done
-  # shellcheck disable=SC2016 # xargs bash -c expands variables inside the child worker.
-  printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
-    list="${!#}"
-    set -- "${@:1:$#-1}"
-    mapfile -d "" -t batch <"$list"
-    shellcheck "$@" "${batch[@]}" >"${list%.files}.log" 2>&1
-    echo "$?" >"${list%.files}.rc"
-  ' _ "${sc_args[@]}"
-  for list in "$capture"/*.files; do
-    log="${list%.files}.log"
-    [[ ! -f "$log" ]] || cat -- "$log"
-    if [[ -f "${list%.files}.rc" ]]; then
-      rc="$(<"${list%.files}.rc")"
-    else
-      rc=2
-    fi
-    ((rc <= st)) || st=$rc
-  done
-  rm -rf -- "$capture"
-  return "$st"
+  local -n embedded_scripts="$2"
+  local count=${#embedded_scripts[@]} jobs=4
+  ((count > 0)) || return 0
+  run_batched composite-run-shellcheck "$(((count + jobs - 1) / jobs))" "$jobs" "$2" \
+    shellcheck "${shellcheck_args[@]}" "--shell=$1"
+  ((RUN_BATCHED_RC <= status)) || status=$RUN_BATCHED_RC
 }
 
-if [[ ${#bash_scripts[@]} -gt 0 ]]; then
-  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
-  run_embedded_shellcheck bash "${bash_scripts[@]}" || status=$?
-fi
-if [[ ${#sh_scripts[@]} -gt 0 ]]; then
-  sh_status=0
-  # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
-  run_embedded_shellcheck sh "${sh_scripts[@]}" || sh_status=$?
-  ((sh_status <= status)) || status=$sh_status
-fi
+run_embedded_shellcheck bash bash_scripts
+run_embedded_shellcheck sh sh_scripts
 exit "$status"

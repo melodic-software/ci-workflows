@@ -66,6 +66,29 @@ test("batch helpers validate steps, build child context, and merge non-result ou
   assert.match(finalized.summaryMarkdown, /^### A\n$/);
 });
 
+test("batch steps run under their trimmed id and command", () => {
+  assert.deepEqual(
+    readBatchSteps("", [
+      { id: " a ", command: " resolve-config\n", stage: "work-triage" },
+    ]),
+    [{ id: "a", command: "resolve-config", stage: "work-triage" }],
+  );
+});
+
+test("a batch keeps a step's request to always write its summary", () => {
+  const step = { command: "resolve-config", outputs: {}, summaryMarkdown: "x" };
+  const alwaysSummarize = (flags: readonly boolean[]) =>
+    finalizeBatchResult(
+      flags.map((flag, index) => ({
+        ...step,
+        id: `step-${index}`,
+        alwaysSummarize: flag,
+      })),
+    ).alwaysSummarize;
+  assert.equal(alwaysSummarize([false, true]), true);
+  assert.equal(alwaysSummarize([false, false]), false);
+});
+
 test("readHarnessProblems strips control/BiDi characters and enforces item & char limits", () => {
   const items = Array.from({ length: MAX_HARNESS_PROBLEMS + 3 }, (_, idx) =>
     idx === 0 ? `bad\u202E text ${"x".repeat(350)}` : `problem-${idx}`,

@@ -64,15 +64,13 @@ function handleResolveAdapter(ctx: CommandExecutionContext): CommandResult {
     readTrimmedString(payload.provider) ||
     readTrimmedString(process.env.AUTOMATION_PROVIDER);
 
-  const stageExec = config.execution.stages[stageKey];
   const stageResolved = rawProvider
     ? undefined
     : resolveStageAdapterConfig({ config, stage: stageKey });
   const providerInput =
     rawProvider || stageResolved?.provider || config.execution.defaultHarness;
   const meta = getProviderMetadata(providerInput);
-  const harness =
-    stageExec?.harness ?? stageResolved?.harness ?? meta.defaultHarness;
+  const harness = stageResolved?.harness ?? meta.defaultHarness;
 
   const resolved = {
     providerId: rawProvider || meta.id,
@@ -164,7 +162,7 @@ async function handleInvokeAgentAdapter(
       : undefined;
   const judgeProvenance = resolveJudgeProvenance({
     stage: stageName,
-    model: model || meta.defaultHarness,
+    model,
     promptPath,
     ...(jsonSchemaPath !== undefined ? { jsonSchemaPath } : {}),
     explicitCatalogSha: payload.catalogSha,

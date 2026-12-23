@@ -134,17 +134,17 @@ export function countRequests(fetchImpl, { token } = {}) {
   });
 }
 
-const headerReader = (headers) =>
+export const headerReader = (headers) =>
   typeof headers?.get === "function"
     ? (name) => headers.get(name)
     : (name) => headers?.[name];
 
-const intHeader = (get, name) => {
+export const intHeader = (get, name) => {
   const value = String(get(name) ?? "");
   return /^\d{1,12}$/.test(value) ? Number(value) : null;
 };
 
-const parseBody = (body) => {
+export const parseBody = (body) => {
   if (typeof body !== "string") return body;
   try {
     return JSON.parse(body);

@@ -24,6 +24,9 @@ if [[ "$1" == --version ]]; then
   echo "zizmor ${FAKE_VERSION:?}"
   exit 0
 fi
+for argument in "$@"; do
+  [[ "$argument" != --config=* ]] || cp -- "${argument#--config=}" "${CALLS:?}.config"
+done
 echo "$(git remote get-url origin | sed 's|.*/||; s|\.git$||') ${*##*/cache }" >>"${CALLS:?}"
 echo '[]'
 FAKE
@@ -49,7 +52,7 @@ jobs:
 YAML
 }
 
-remote melodic-software/standards .github/zizmor.yaml <<<'rules: {}'
+remote melodic-software/standards .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 3'
 caller octo/audit pr-require-checks.yml pr-audit-workflows.yml '{ paths: .github, fail-on-severity: high }'
 caller octo/inline _pr-run-checks.yml run-checks.yml '{ runner: ubuntu-24.04, run-zizmor: true }'
 caller octo/inline-paths pr-require-checks.yml run-checks.yml \
@@ -64,6 +67,12 @@ remote octo/inline action.yml <<<'name: Root'
 
 caller octo/bad-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
 remote octo/bad-config .github/zizmor.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
+
+caller octo/unread-overlay pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+remote octo/unread-overlay .github/zizmor-local.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
+caller octo/base-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+remote octo/base-config .github/zizmor.yaml <<<$'rules:\n  dependabot-cooldown:\n    config:\n      days: 99'
+remote octo/base-config .github/zizmor-local.yaml <<<$'rules:\n  dangerous-triggers:\n    ignore:\n      - local.yml'
 
 failures=0
 fail() {
@@ -96,6 +105,13 @@ fleet octo/computed-options
 
 fleet octo/bad-config
 [[ $rc -eq 1 && ! -s "$work/calls" && "$out" == *'does not merge onto standards'* ]] || fail 'a config that does not merge fails its caller before zizmor runs'
+
+fleet octo/unread-overlay
+[[ $rc -eq 0 && $(wc -l <"$work/calls") -eq 1 ]] || fail "a local overlay without a base config is not read, as in the caller's own run"
+
+fleet octo/base-config
+[[ $rc -eq 0 && "$(<"$work/calls.config")" == *local.yml* && "$(<"$work/calls.config")" != *'days: 99'* ]] ||
+  fail "a base config's local overlay is merged onto standards' config, as in the caller's own run"
 
 fleet octo/not-audited
 [[ $rc -eq 2 && "$out" == *'no public caller'* ]] || fail 'an empty caller list fails'

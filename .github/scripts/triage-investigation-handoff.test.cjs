@@ -1,8 +1,15 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFile } = require("node:child_process");
+const fs = require("node:fs");
+const http = require("node:http");
+const path = require("node:path");
 const test = require("node:test");
+const { promisify } = require("node:util");
 const { crc32, deflateRawSync } = require("node:zlib");
+
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const load = () =>
   import("../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs");
@@ -132,5 +139,60 @@ test("a payload without a work item reference is rejected with the validator's r
   assert.equal(
     decision.reason,
     "Missing valid workItemRef with string WorkItemId",
+  );
+});
+
+test("each decision field is written as one step output, line breaks included", async (t) => {
+  const traceparent = `${TRACEPARENT}\nreason=second-line`;
+  const zip = zipOf(
+    "triage-handoff.json",
+    JSON.stringify({ ...JSON.parse(HANDOFF), traceparent }),
+  );
+  const server = http.createServer((request, response) => {
+    response.end(
+      request.url.endsWith("/zip")
+        ? zip
+        : JSON.stringify({
+            artifacts: [{ id: 7, name: "automation-triage-handoff" }],
+          }),
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const output = path.join(makeTemporaryDirectory("handoff-output-"), "output");
+  await promisify(execFile)(
+    process.execPath,
+    [
+      path.join(
+        __dirname,
+        "../actions/resolve-triage-investigation-handoff/resolve-handoff.mjs",
+      ),
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: output,
+        HANDOFF_RUN_ID: RUN.runId,
+        HANDOFF_RUN_CONCLUSION: RUN.runConclusion,
+        HANDOFF_REPOSITORY: RUN.repository,
+        HANDOFF_GITHUB_TOKEN: RUN.token,
+        HANDOFF_API_URL: `http://127.0.0.1:${server.address().port}`,
+      },
+    },
+  );
+  const written = fs.readFileSync(output, "utf8");
+  const [, delimiter] = /^traceparent<<(EOF_\w+)$/mu.exec(written) ?? [];
+  assert.equal(
+    written,
+    [
+      "should-invoke=true",
+      "issue-number=42",
+      "command-label=needs-exploration",
+      `traceparent<<${delimiter}`,
+      traceparent,
+      delimiter,
+      "reason=handoff-validated",
+      "",
+    ].join("\n"),
   );
 });

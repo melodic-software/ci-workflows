@@ -24,6 +24,7 @@ export interface ExecutedBatchStep {
   readonly command: string;
   readonly outputs: Readonly<Record<string, string>>;
   readonly summaryMarkdown: string;
+  readonly alwaysSummarize?: boolean;
 }
 
 export interface CommandExecutionContext {
@@ -80,27 +81,27 @@ export function readBatchSteps(
     );
   }
   const seenIds = new Set<string>();
-  for (const step of steps) {
+  return steps.map((step: unknown): BatchStepSpec => {
     if (step === null || typeof step !== "object" || Array.isArray(step)) {
       throw new Error("each batch step must be a JSON object");
     }
-    const rec = step as Record<string, unknown>;
+    const rec = step as BatchStepSpec;
     const id = typeof rec.id === "string" ? rec.id.trim() : "";
-    const cmd = typeof rec.command === "string" ? rec.command.trim() : "";
-    if (!id || !cmd) {
+    const command = typeof rec.command === "string" ? rec.command.trim() : "";
+    if (!id || !command) {
       throw new Error(
         "each batch step requires non-empty string 'id' and 'command'",
       );
     }
-    if (cmd === "batch") {
+    if (command === "batch") {
       throw new Error("nested batch commands are not supported");
     }
     if (seenIds.has(id)) {
       throw new Error(`duplicate batch step id: ${id}`);
     }
     seenIds.add(id);
-  }
-  return steps as readonly BatchStepSpec[];
+    return { ...rec, id, command };
+  });
 }
 
 export function buildStepContext(
@@ -173,5 +174,6 @@ export function finalizeBatchResult(
       "result-json": JSON.stringify({ results }),
     },
     summaryMarkdown: summaries.length > 0 ? `${summaries.join("\n\n")}\n` : "",
+    alwaysSummarize: executed.some((item) => item.alwaysSummarize),
   };
 }
