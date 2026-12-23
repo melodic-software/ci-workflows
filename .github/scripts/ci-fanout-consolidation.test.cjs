@@ -628,8 +628,7 @@ test("ci-status passes a skipped lane only when change detection or the event ex
     gated,
   );
   for (const [lane, scope] of [
-    ["test-contracts", "shell"],
-    ["pr-audit-workflows", "zizmor"],
+    ["test-contracts", "python"],
     ["pr-run-checks-go", "go"],
   ]) {
     assert.deepEqual(
@@ -719,6 +718,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}runner: ubuntu-24\.04-arm$/mu);
+  assert.match(checksJob, /^ {6}run-zizmor: true$/mu);
   const automationConfig = JSON.parse(
     fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
   );
@@ -781,10 +781,6 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     parsedTestContracts.jobs?.["test-contracts"]?.["runs-on"],
     "ubuntu-24.04-arm",
   );
-  assert.equal(
-    parsedCiWorkflow.jobs?.["pr-audit-workflows"]?.with?.runner,
-    "ubuntu-24.04-arm",
-  );
 });
 
 function yamlFilesUnder(directory) {
@@ -845,26 +841,17 @@ test("reusable workflows never recommend broad secret inheritance", () => {
 
 test("root CI runs this repository's own test suite in a gating lane", () => {
   const laneStart = ciWorkflow.indexOf("\n  test-contracts:");
-  const laneEnd = ciWorkflow.indexOf("\n  pr-audit-workflows:");
+  const laneEnd = ciWorkflow.indexOf("\n  pr-run-checks-go:");
   assert.ok(
     laneStart !== -1 && laneEnd > laneStart,
-    "pr-require-checks.yml must declare the test-execution lane before the zizmor lane",
+    "pr-require-checks.yml must declare the test-execution lane before the Go lane",
   );
   const lane = ciWorkflow.slice(laneStart, laneEnd);
   assert.match(lane, /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u);
-  const childWorkflow = fs.readFileSync(
-    path.join(repositoryRoot, ".github", "workflows", "_pr-test-contracts.yml"),
-    "utf8",
-  );
   assert.match(ciWorkflow, /needs: \[[^\]]*test-contracts[^\]]*\]/u);
   assert.match(
     ciWorkflow,
     /^ {12}selector-contract:\n {14}\.github\/\*\*$/mu,
     "the lane's path filter must admit a .github/scripts change",
-  );
-  assert.match(
-    childWorkflow,
-    /- name: Check shell formatting\n {8}uses: \S+\/\.github\/actions\/shfmt\n {6}- /u,
-    "shfmt must take no paths input, so its tracked-file discovery covers .github/scripts",
   );
 });

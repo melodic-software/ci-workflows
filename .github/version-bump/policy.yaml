@@ -33,9 +33,9 @@ tools:
     fields:
       - path: .inputs.sha256.default
         digest: {assetFile: 'shellcheck-v{version}.linux.x86_64.tar.gz'}
-      - path: .runs.steps[0].env.SHA256_ARM64
-        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
       - path: .runs.steps[2].env.SHA256_ARM64
+        digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
+      - path: .runs.steps[4].env.SHA256_ARM64
         digest: {assetFile: 'shellcheck-v{version}.linux.aarch64.tar.gz'}
 
   actionlint-shellcheck:

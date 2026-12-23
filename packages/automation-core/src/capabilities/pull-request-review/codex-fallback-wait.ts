@@ -265,9 +265,7 @@ export function evaluateCodexFallbackWaitStep(
       reason: "no-codex-fallback-needed",
     });
   }
-  const headSha = String(params.headSha ?? "")
-    .trim()
-    .toLowerCase();
+  const headSha = params.headSha.trim().toLowerCase();
   if (!HEX_40_REGEX.test(headSha)) {
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
