@@ -196,6 +196,14 @@ grep -F '::error::shfmt: batch 000002.files finished without reporting a status.
 [[ "$(grep -c '^fake shfmt invocation' <<<"$ACTION_OUTPUT")" -eq 3 ]]
 printf 'PASS: a killed worker is reported and every batch output is still shown\n'
 
+cat >"$temporary_directory/failing-status-write.bash" <<'FAKE'
+echo() { [[ "$*" != 1 ]] && builtin echo "$@"; }
+FAKE
+run_action 2 FAKE_STATUS_MATCH='fanout/f50.sh=1' BASH_ENV="$temporary_directory/failing-status-write.bash"
+[[ "$(grep -c '^::error::shfmt: batch .* finished without reporting a status\.$' <<<"$ACTION_OUTPUT")" -eq 1 ]]
+[[ "$(grep -c '^fake shfmt invocation' <<<"$ACTION_OUTPUT")" -eq 3 ]]
+printf 'PASS: a batch whose status could not be written fails the action\n'
+
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 grep -F "SHFMT_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null
 grep -F "EXTRA_GLOBS: \${{ inputs.extra-globs }}" "$action_directory/action.yml" >/dev/null

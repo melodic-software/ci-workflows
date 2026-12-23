@@ -27,7 +27,7 @@ run_in_batches() {
   for list in "$capture"/*.files; do
     log="${list%.files}.log"
     [[ ! -f "$log" ]] || cat -- "$log"
-    if [[ -f "${list%.files}.rc" ]]; then
+    if [[ -s "${list%.files}.rc" ]]; then
       rc="$(<"${list%.files}.rc")"
     else
       echo "::error::$label: batch ${list##*/} finished without reporting a status."
