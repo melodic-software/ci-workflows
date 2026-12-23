@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 CONFIG="${CONFIG:?}"

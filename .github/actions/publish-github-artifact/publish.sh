@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 if [[ "${ARTIFACT_DISABLED:-}" == "true" || "${GH_ARTIFACTS_DISABLED:-}" == "true" ]]; then
   exit 0

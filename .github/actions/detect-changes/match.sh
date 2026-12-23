@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 event_name="${EVENT_NAME:?EVENT_NAME is required}"
 github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"

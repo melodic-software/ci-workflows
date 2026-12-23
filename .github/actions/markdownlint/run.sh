@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
 set -euo pipefail
+shopt -s inherit_errexit
 GLOBS="${GLOBS:?}"
 CONFIG="${CONFIG:?}"
 ANNOTATIONS="${ANNOTATIONS:-true}"

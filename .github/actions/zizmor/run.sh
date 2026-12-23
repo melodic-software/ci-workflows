@@ -2,6 +2,7 @@
 # shellcheck shell=bash
 # Exit 0 passes, 1 is a finding or a check failure, 2 is a tool or input failure.
 set -euo pipefail
+shopt -s inherit_errexit
 
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"

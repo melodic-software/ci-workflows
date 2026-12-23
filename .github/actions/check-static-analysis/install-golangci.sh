@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit
 
 if command -v golangci-lint >/dev/null 2>&1; then
   exit 0
