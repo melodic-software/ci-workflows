@@ -1,7 +1,7 @@
 /**
  * Self-checking soundness passes (stage-report and `spec-verify` invariants).
- * Guarantees no summary or verdict can report green while hiding failing checks, gaps,
- * or unproven criteria.
+ * Guarantees no stage report or `spec-verify` verdict can report green while hiding
+ * error findings or failing, missing, or unproven criteria.
  */
 
 import {
