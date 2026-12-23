@@ -97,7 +97,7 @@ async function invokeWithPluginDirs(
   const res = await executeCommandAsync({
     command: "invoke-agent-adapter",
     workspaceDir: dirs.workspaceDir,
-    stage: "measure-skill-edit",
+    stage: "work-implementation",
     allowWorkspaceOverride: trust.allowWorkspaceOverride,
     runProcess: async (_cmd, args) => {
       capturedArgs = args;
@@ -362,7 +362,7 @@ test("a trusted-only run refuses a binary override inside its working directory"
       executeCommandAsync({
         command: "invoke-agent-adapter",
         workspaceDir: layout.checkout,
-        stage: "measure-skill-edit",
+        stage: "work-implementation",
         allowWorkspaceOverride: false,
         runProcess: async () => ({
           exitCode: 0,

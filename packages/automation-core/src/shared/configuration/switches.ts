@@ -13,13 +13,10 @@ export interface EffectiveSwitches {
   readonly automationLanesEnabled: boolean;
   readonly automationLanesRepoEnabled: boolean;
   readonly meteredApiKeysEnabled: boolean;
-  readonly localCodexRunnerEnabled: boolean;
-  readonly localGeminiRunnerEnabled: boolean;
   readonly prReviewDisabled: boolean;
   readonly securityReviewDisabled: boolean;
   readonly anthropicProviderDisabled: boolean;
   readonly openaiProviderDisabled: boolean;
-  readonly googleProviderDisabled: boolean;
   readonly resolvedFrom: Readonly<Record<string, "canonical" | "default">>;
 }
 
@@ -41,20 +38,6 @@ export const CONFIGURATION_SWITCH_DEFINITIONS: readonly SwitchDefinition[] = [
   {
     canonicalName: "METERED_API_KEYS_ENABLED",
     kind: "opt-in-feature",
-    defaultValue: false,
-    legacyAliases: [],
-    invertedLegacyAliases: [],
-  },
-  {
-    canonicalName: "LOCAL_CODEX_RUNNER_ENABLED",
-    kind: "operational-toggle",
-    defaultValue: false,
-    legacyAliases: [],
-    invertedLegacyAliases: [],
-  },
-  {
-    canonicalName: "LOCAL_GEMINI_RUNNER_ENABLED",
-    kind: "operational-toggle",
     defaultValue: false,
     legacyAliases: [],
     invertedLegacyAliases: [],
@@ -82,13 +65,6 @@ export const CONFIGURATION_SWITCH_DEFINITIONS: readonly SwitchDefinition[] = [
   },
   {
     canonicalName: "OPENAI_PROVIDER_DISABLED",
-    kind: "kill-switch",
-    defaultValue: false,
-    legacyAliases: [],
-    invertedLegacyAliases: [],
-  },
-  {
-    canonicalName: "GOOGLE_PROVIDER_DISABLED",
     kind: "kill-switch",
     defaultValue: false,
     legacyAliases: [],
@@ -131,15 +107,11 @@ export function resolveEffectiveSwitches(
     automationLanesRepoEnabled:
       values.get("AUTOMATION_LANES_REPO_ENABLED") ?? false,
     meteredApiKeysEnabled: values.get("METERED_API_KEYS_ENABLED") ?? false,
-    localCodexRunnerEnabled: values.get("LOCAL_CODEX_RUNNER_ENABLED") ?? false,
-    localGeminiRunnerEnabled:
-      values.get("LOCAL_GEMINI_RUNNER_ENABLED") ?? false,
     prReviewDisabled: values.get("PR_REVIEW_DISABLED") ?? false,
     securityReviewDisabled: values.get("SECURITY_REVIEW_DISABLED") ?? false,
     anthropicProviderDisabled:
       values.get("ANTHROPIC_PROVIDER_DISABLED") ?? false,
     openaiProviderDisabled: values.get("OPENAI_PROVIDER_DISABLED") ?? false,
-    googleProviderDisabled: values.get("GOOGLE_PROVIDER_DISABLED") ?? false,
     resolvedFrom,
   };
 }
