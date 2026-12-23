@@ -9,8 +9,6 @@ check-cmd: >-
 fix-cmd: 'markdownlint-cli2 --config "${STANDARDS_DIR:-$(git config --path --get ghq.root || printf ''%s'' "$HOME/ghq")/github.com/melodic-software/standards}/.markdownlint-cli2.jsonc" --fix <files>'
 code-fix-cmd: null
 opt-in: "a melodic-software/standards checkout (STANDARDS_DIR, else under the ghq root) for .markdownlint-cli2.jsonc"
-install-hint: "npm i -g markdownlint-cli2@<the version in package.json of the standards checkout, which CI runs> on node 24.21.0"
-tool-pin:
-  node: "24.21.0"
+install-hint: "npm i -g markdownlint-cli2@<the version in package.json of the standards checkout, which CI runs> with node at the version in .node-version"
 gates: []
-notes: "Pins: package.json of melodic-software/standards for markdownlint-cli2, .github/actions/markdownlint/action.yml for node. CI lints every **/*.md; check-cmd lints only the changed files. CI runs markdownlint-cli2 through npx --yes, which downloads it; this record runs it from PATH and installs nothing. The heading-cite check runs here on any markdown change, where CI runs it only on a .github/** or fixtures/reference-integrity/** change (pr-require-checks.yml); its scope is the same fixed corpus either way. Glob gaps: CI's markdown filter also fires on any .github/** change and on **/.markdownlint* (pr-require-checks.yml)."
+notes: "Pins: package.json of melodic-software/standards for markdownlint-cli2, .node-version for node. CI lints every **/*.md; check-cmd lints only the changed files. CI runs markdownlint-cli2 through npx --yes, which downloads it; this record runs it from PATH and installs nothing. The heading-cite check runs here on any markdown change, where CI runs it only on a .github/** or fixtures/reference-integrity/** change (pr-require-checks.yml); its scope is the same fixed corpus either way. Glob gaps: CI's markdown filter also fires on any .github/** change and on **/.markdownlint* (pr-require-checks.yml)."

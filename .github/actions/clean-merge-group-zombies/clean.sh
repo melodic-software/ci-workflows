@@ -42,10 +42,11 @@ owner="${GITHUB_REPOSITORY%%/*}"
 repo="${GITHUB_REPOSITORY#*/}"
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell expansion
-queue_query='query($owner: String!, $name: String!, $branch: String!) {
+queue_query='query($owner: String!, $name: String!, $branch: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: $branch) {
-      entries(first: 100) {
+      entries(first: 100, after: $endCursor) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           headCommit { oid }
         }
@@ -54,15 +55,15 @@ queue_query='query($owner: String!, $name: String!, $branch: String!) {
   }
 }'
 
-if ! queue_json="$(gh api graphql -f "query=$queue_query" -f "owner=$owner" -f "name=$repo" -f "branch=$BASE_BRANCH")"; then
+if ! queue_json="$(gh api graphql --paginate -f "query=$queue_query" -f "owner=$owner" -f "name=$repo" -f "branch=$BASE_BRANCH")"; then
   echo "::notice::clean-merge-group-zombies: could not read mergeQueue for ${BASE_BRANCH}; skipping."
   emit_count 0
   exit 0
 fi
 
-active_json="$(jq -c --arg cur "$CURRENT_HEAD_SHA" '
+active_json="$(jq -cs --arg cur "$CURRENT_HEAD_SHA" '
   [
-    (.data.repository.mergeQueue.entries.nodes // [] | .[] | .headCommit.oid // empty),
+    (.[].data.repository.mergeQueue.entries.nodes // [] | .[] | .headCommit.oid // empty),
     (if $cur != "" then $cur else empty end)
   ] | unique
 ' <<<"$queue_json")"
