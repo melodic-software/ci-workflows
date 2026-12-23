@@ -54,7 +54,8 @@ if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
       local_overlay="$(<"$local_overlay_state")"
     fi
   fi
-  if [[ -z "$local_overlay" ]]; then
+  head_local_overlay=.github/zizmor-local.yaml
+  if [[ -z "$local_overlay" && ! -f "$head_local_overlay" ]]; then
     echo "config=$CALLER_CONFIG" >>"$GITHUB_OUTPUT"
     exit 0
   fi
@@ -63,8 +64,13 @@ if grep -Eq '^  (unpinned-uses|dependabot-cooldown):' "$CALLER_CONFIG"; then
     exit 2
   fi
   : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+  if [[ -z "$local_overlay" ]]; then
+    node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --head-overlay "$head_local_overlay" --output "$RUNNER_TEMP/zizmor-validated-base.yml"
+    echo "config=$CALLER_CONFIG" >>"$GITHUB_OUTPUT"
+    exit 0
+  fi
   merged="$RUNNER_TEMP/zizmor-merged-config.yml"
-  node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --overlay "$local_overlay" --output "$merged"
+  node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --overlay "$local_overlay" --head-overlay "$head_local_overlay" --output "$merged"
   echo "zizmor config: merged local overlay onto ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
   echo "config=$merged" >>"$GITHUB_OUTPUT"
   exit 0
@@ -77,10 +83,6 @@ fi
 
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 merged="$RUNNER_TEMP/zizmor-merged-config.yml"
-merge_args=(--base "$STANDARDS_CONFIG" --overlay "$CALLER_CONFIG" --output "$merged")
-if [[ -n "$HEAD_OVERLAY" ]]; then
-  merge_args+=(--head-overlay "$HEAD_OVERLAY")
-fi
-node "$here/merge-config.mjs" "${merge_args[@]}"
+node "$here/merge-config.mjs" --base "$STANDARDS_CONFIG" --overlay "$CALLER_CONFIG" --head-overlay "${HEAD_OVERLAY:-.github/zizmor.yaml}" --output "$merged"
 echo "zizmor config: merged overlay onto ${STANDARDS_CONFIG_NAME} from melodic-software/standards at ${STANDARDS_CHECKOUT##*/}"
 echo "config=$merged" >>"$GITHUB_OUTPUT"

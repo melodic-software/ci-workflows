@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -10,6 +10,11 @@ import { parseArgs } from "node:util";
 const ALLOWED_OVERLAY_RULES = new Set(["dangerous-triggers", "github-app"]);
 const FORBIDDEN_OVERLAY_KEYS = new Set(["disable", "config"]);
 const WORKFLOW_LOCATION = /^[\w.-]+\.ya?ml(?::\d+){0,2}$/u;
+const LINE_ENTRY = /^[\w.-]+\.ya?ml:\d+$/u;
+const STEP_ENTRY =
+  /^(?<workflow>[\w.-]+\.ya?ml)#(?:(?<job>[a-z_][\w-]*)\.)?(?<step>[a-z_][\w-]*)$/iu;
+const NEW_ENTRY_ORDER =
+  "a new entry works only once it is on the base branch. For a new or renamed step, first merge its entry together with a step that has that id and a scoped token (`repositories:` or no `owner:`, and `permission-*`), then widen the token in a second change";
 
 function stripComment(line) {
   let inSingle = false;
@@ -122,13 +127,14 @@ function parseOverlayAllowedRules(overlayText, { strictRules = true } = {}) {
         }
         if (
           currentRule === "github-app" &&
-          !/^[^:\s]+\.ya?ml:\d+$/u.test(entry)
+          !LINE_ENTRY.test(entry) &&
+          !STEP_ENTRY.test(entry)
         ) {
           throw new Error(
-            `overlay.rules.github-app.ignore entry "${entry}" must be line-pinned (<workflow>.yml:<line>).`,
+            `overlay.rules.github-app.ignore entry ${JSON.stringify(entry)} must be step-pinned or line-pinned. Fix: write <workflow>.yml#<step-id>, <workflow>.yml#<job-id>.<step-id> or <workflow>.yml:<line>. Ignoring the whole workflow is not a fix.`,
           );
         }
-        if (!WORKFLOW_LOCATION.test(entry)) {
+        if (currentRule !== "github-app" && !WORKFLOW_LOCATION.test(entry)) {
           throw new Error(
             `overlay.rules.${currentRule}.ignore entry ${JSON.stringify(entry)} is not a workflow file. Fix: write one "- <workflow>.yml" or "- <workflow>.yml:<line>" per line, with ordinary line breaks and nothing else in the entry. Moving the setting to another rule is not a fix.`,
           );
@@ -163,21 +169,21 @@ function isOverlaySubset(candidateMap, allowedBaseMap) {
   return true;
 }
 
-function resolveEffectiveOverlay(overlayText, options) {
-  const { strictRules = true, headOverlayText = null } = options;
-  let headAllowed = null;
+function parseHeadOverlay(headOverlayText, strictRules) {
   if (
-    strictRules &&
-    headOverlayText !== null &&
-    headOverlayText !== undefined &&
-    headOverlayText.trim().length > 0 &&
-    !isFullZizmorConfig(headOverlayText)
+    !strictRules ||
+    headOverlayText === null ||
+    headOverlayText === undefined
   ) {
-    headAllowed = parseOverlayAllowedRules(headOverlayText, {
-      strictRules: true,
-    });
+    return null;
   }
+  if (isFullZizmorConfig(headOverlayText)) {
+    return new Map();
+  }
+  return parseOverlayAllowedRules(headOverlayText, { strictRules: true });
+}
 
+function resolveEffectiveOverlay(overlayText, headAllowed, strictRules) {
   if (
     overlayText === null ||
     overlayText === undefined ||
@@ -200,6 +206,153 @@ function resolveEffectiveOverlay(overlayText, options) {
     }
     return headAllowed;
   }
+}
+
+function contentRows(workflowText) {
+  return workflowText
+    .replace(/^\uFEFF/u, "")
+    .split(/\r?\n/u)
+    .flatMap((raw, index) => {
+      const content = stripComment(raw).trimEnd();
+      return content.trim().length === 0
+        ? []
+        : [
+            {
+              number: index + 1,
+              indent: indentOf(content),
+              text: content.trim(),
+            },
+          ];
+    });
+}
+
+function blockMapping(rows) {
+  const entries = [];
+  for (const row of rows) {
+    const key = /^(?<name>[^:]+):(?:\s+(?<value>.*))?$/u.exec(row.text)?.groups;
+    const isKey =
+      key && row.indent === rows[0].indent && !/^-(?:\s|$)/u.test(row.text);
+    if (isKey) {
+      entries.push({
+        key: unquote(key.name),
+        value: key.value ?? "",
+        number: row.number,
+        body: [],
+      });
+    } else {
+      entries.at(-1)?.body.push(row);
+    }
+  }
+  return entries;
+}
+
+function blockSequence(rows) {
+  const items = [];
+  for (const row of rows) {
+    const marker =
+      row.indent === rows[0].indent ? /^-(?:\s+|$)/u.exec(row.text) : null;
+    if (marker === null) {
+      items.at(-1)?.push(row);
+      continue;
+    }
+    const text = row.text.slice(marker[0].length);
+    const holdsOnlyAnchor = /^(?:&\S+)?$/u.test(text);
+    items.push(
+      holdsOnlyAnchor
+        ? []
+        : [{ ...row, indent: row.indent + marker[0].length, text }],
+    );
+  }
+  return items;
+}
+
+function childRows(entries, key) {
+  return entries.find((entry) => entry.key === key)?.body ?? [];
+}
+
+function flattenSteps(rows) {
+  return blockSequence(rows).flatMap((stepRows) => {
+    const step = blockMapping(stepRows);
+    return [step, ...flattenSteps(childRows(step, "parallel"))];
+  });
+}
+
+function workflowSteps(workflowText) {
+  const workflow = blockMapping(contentRows(workflowText));
+  return blockMapping(childRows(workflow, "jobs")).flatMap((job) =>
+    flattenSteps(childRows(blockMapping(job.body), "steps")).map((step) => {
+      const id = step.find(({ key }) => key === "id");
+      const uses = step.find(({ key }) => key === "uses");
+      return {
+        job: job.key,
+        id: id && unquote(id.value),
+        usesLine: uses?.value ? uses.number : uses?.body[0]?.number,
+      };
+    }),
+  );
+}
+
+function describeAmbiguousStep(entry, matches) {
+  const { workflow, step } = STEP_ENTRY.exec(entry).groups;
+  const jobs = [...new Set(matches.map(({ job }) => job))];
+  const jobForms = jobs.map((job) => `${workflow}#${job}.${step}`).join(" or ");
+  const alternative =
+    jobs.length > 1
+      ? `, or, if this change adds the entry, write ${jobForms}`
+      : "";
+  return `step id "${step}" occurs ${matches.length} times in .github/workflows/${workflow} (jobs: ${jobs.join(", ")}). Fix: give each step its own id${alternative}. Switching to a line number is not a fix.`;
+}
+
+function locateStep(entry, workflowsDirectory) {
+  const { workflow, job, step } = STEP_ENTRY.exec(entry).groups;
+  const file = path.join(workflowsDirectory, workflow);
+  const shownFile = `.github/workflows/${workflow}`;
+  const remedy = `Fix: correct the entry if this change adds it; restore the workflow, job or step id if this change renamed it; delete the entry in the same change if the step is gone. Note: ${NEW_ENTRY_ORDER}. Switching to a line number is not a fix.`;
+  if (!existsSync(file)) {
+    return { problem: `${shownFile} does not exist. ${remedy}` };
+  }
+  const matches = workflowSteps(readFileSync(file, "utf8")).filter(
+    (candidate) =>
+      candidate.id === step && (job === undefined || candidate.job === job),
+  );
+  if (matches.length === 0) {
+    const place =
+      job === undefined ? shownFile : `job "${job}" of ${shownFile}`;
+    return {
+      problem: `${place} has no block-style step with id "${step}". ${remedy}`,
+    };
+  }
+  if (matches.length > 1) {
+    return { problem: describeAmbiguousStep(entry, matches) };
+  }
+  if (matches[0].usesLine === undefined) {
+    return {
+      problem: `step "${step}" in ${shownFile} has no "uses:", so it cannot have a github-app finding. ${remedy}`,
+    };
+  }
+  return { location: `${workflow}:${matches[0].usesLine}` };
+}
+
+function pinToLines(entries, headEntries, workflowsDirectory) {
+  const pins = [];
+  const dropped = [];
+  for (const entry of entries) {
+    if (!STEP_ENTRY.test(entry)) {
+      pins.push({ entry });
+      continue;
+    }
+    const { location, problem } = locateStep(entry, workflowsDirectory);
+    if (location !== undefined) {
+      pins.push({ entry: location, step: entry });
+    } else if (headEntries !== null && !headEntries.includes(entry)) {
+      dropped.push(entry);
+    } else {
+      throw new Error(
+        `overlay.rules.github-app.ignore entry "${entry}": ${problem}`,
+      );
+    }
+  }
+  return { pins, dropped };
 }
 
 function findKey(lines, key, indent, from) {
@@ -309,16 +462,37 @@ function locateBaseIgnores(lines, rule, baseName) {
 }
 
 export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
-  const { baseName = "base zizmor config" } = options;
+  const {
+    baseName = "base zizmor config",
+    strictRules = true,
+    headOverlayText = null,
+    workflowsDirectory = path.join(".github", "workflows"),
+  } = options;
   const normalizedBase = baseText.endsWith("\n") ? baseText : `${baseText}\n`;
   const lines = normalizedBase.split("\n");
-  const joins = [...resolveEffectiveOverlay(overlayText, options)].map(
-    ([rule, entries]) => ({
-      rule,
-      entries,
-      base: locateBaseIgnores(lines, rule, baseName),
-    }),
+  const headAllowed = parseHeadOverlay(headOverlayText, strictRules);
+  for (const entries of headAllowed?.values() ?? []) {
+    pinToLines(entries, null, workflowsDirectory);
+  }
+  const effective = resolveEffectiveOverlay(
+    overlayText,
+    headAllowed,
+    strictRules,
   );
+  const pendingSteps = (headAllowed?.get("github-app") ?? []).filter(
+    (entry) => !effective.get("github-app")?.includes(entry),
+  );
+  const droppedIgnores = [];
+  const joins = [...effective].map(([rule, entries]) => {
+    const headEntries = headAllowed && (headAllowed.get(rule) ?? []);
+    const { pins, dropped } = pinToLines(
+      entries,
+      headEntries,
+      workflowsDirectory,
+    );
+    droppedIgnores.push(...dropped.map((entry) => ({ rule, entry })));
+    return { rule, pins, base: locateBaseIgnores(lines, rule, baseName) };
+  });
 
   const lastFirst = joins
     .toReversed()
@@ -327,8 +501,10 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
         b.base.insertAt - a.base.insertAt ||
         Number(b.base.isNewRule) - Number(a.base.isNewRule),
     );
-  for (const { entries, base } of lastFirst) {
-    const added = entries.filter((entry) => !base.existing.includes(entry));
+  for (const { pins, base } of lastFirst) {
+    const added = [...new Set(pins.map(({ entry }) => entry))].filter(
+      (entry) => !base.existing.includes(entry),
+    );
     if (added.length > 0) {
       lines.splice(
         base.insertAt,
@@ -339,14 +515,38 @@ export function mergeZizmorConfigs(baseText, overlayText, options = {}) {
     }
   }
 
-  const overlayIgnores = joins.flatMap(({ rule, entries, base }) =>
-    entries.map((entry) => ({
+  const overlayIgnores = joins.flatMap(({ rule, pins, base }) =>
+    pins.map((pin) => ({
       rule,
-      entry,
-      inBase: base.existing.includes(entry),
+      ...pin,
+      inBase: base.existing.includes(pin.entry),
     })),
   );
-  return { config: lines.join("\n"), overlayIgnores };
+  return {
+    config: lines.join("\n"),
+    overlayIgnores,
+    droppedIgnores,
+    pendingSteps,
+  };
+}
+
+function workflowsDirectoryBeside(overlayPath) {
+  const directory = path.dirname(path.resolve(overlayPath));
+  const belowRepositoryRoot = path.join(directory, ".github", "workflows");
+  const besideOverlay = path.join(directory, "workflows");
+  if (path.basename(directory) !== ".github" || !existsSync(besideOverlay)) {
+    return belowRepositoryRoot;
+  }
+  if (existsSync(belowRepositoryRoot)) {
+    throw new Error(
+      `${overlayPath}: both ${besideOverlay} and ${belowRepositoryRoot} exist, so a step entry could name a step in either. Fix: delete or move the one that GitHub does not run; it runs only .github/workflows at the repository root. Renaming a step or removing its entry is not a fix.`,
+    );
+  }
+  return besideOverlay;
+}
+
+async function readIfPresent(file, absentText) {
+  return existsSync(file) ? readFile(file, "utf8") : absentText;
 }
 
 async function main(argv) {
@@ -370,26 +570,40 @@ async function main(argv) {
   }
 
   const baseText = await readFile(path.resolve(values.base), "utf8");
-  const overlayText =
-    values.overlay && existsSync(path.resolve(values.overlay))
-      ? await readFile(path.resolve(values.overlay), "utf8")
-      : null;
-  const headOverlayText =
-    values["head-overlay"] && existsSync(path.resolve(values["head-overlay"]))
-      ? await readFile(path.resolve(values["head-overlay"]), "utf8")
-      : null;
-
-  const { config, overlayIgnores } = mergeZizmorConfigs(baseText, overlayText, {
-    strictRules: !values["allow-full-config"],
-    headOverlayText,
-    baseName: values.base,
-  });
+  const headOverlay = values["head-overlay"];
+  const checkedOutOverlay = headOverlay ?? values.overlay;
+  const { config, overlayIgnores, droppedIgnores, pendingSteps } =
+    mergeZizmorConfigs(
+      baseText,
+      values.overlay ? await readIfPresent(values.overlay, null) : null,
+      {
+        strictRules: !values["allow-full-config"],
+        headOverlayText: headOverlay
+          ? await readIfPresent(headOverlay, "")
+          : null,
+        baseName: values.base,
+        workflowsDirectory: checkedOutOverlay
+          ? workflowsDirectoryBeside(checkedOutOverlay)
+          : undefined,
+      },
+    );
   await writeFile(path.resolve(values.output), config, "utf8");
-  for (const { rule, entry, inBase } of overlayIgnores) {
+  for (const { rule, entry, step, inBase } of overlayIgnores) {
     const origin = inBase
       ? "already in the base config, so the overlay line is redundant"
       : "from the overlay";
-    process.stdout.write(`zizmor ignore ${rule} ${entry}: ${origin}\n`);
+    const named = step === undefined ? entry : `${step} (${entry})`;
+    process.stdout.write(`zizmor ignore ${rule} ${named}: ${origin}\n`);
+  }
+  for (const { rule, entry } of droppedIgnores) {
+    process.stdout.write(
+      `zizmor ignore ${rule} ${entry}: dropped, because this change removes the entry and no single step matches it\n`,
+    );
+  }
+  for (const entry of pendingSteps) {
+    process.stdout.write(
+      `zizmor ignore github-app ${entry}: not applied, because ${NEW_ENTRY_ORDER}\n`,
+    );
   }
 }
 
