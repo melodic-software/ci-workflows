@@ -292,6 +292,7 @@ drop_retired_workflows() {
       ' "$lockfile" >"$scratch/listed" && cp -- "$scratch/listed" "$lockfile"
     } 2>&3 || die tool-failure "could not drop a retired workflow from the lock"
   done
+  [[ -z "$policy" ]] || retired_args+=(--official "$policy" --wait)
   relock_synced_workflows "${retired_args[@]}"
 }
 
