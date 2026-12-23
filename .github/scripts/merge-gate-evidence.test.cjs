@@ -257,7 +257,7 @@ function runGate(script, env) {
 function assertQueueRead(call) {
   assert.deepEqual(call.slice(0, 3), ["api", "graphql", "-f"]);
   assert.match(call[3], /^query=query\(\$o: String!.*mergeQueue/su);
-  assert.equal(call.slice(4).join(" "), "-F o=acme -F r=app -F b=main");
+  assert.equal(call.slice(4).join(" "), "-f o=acme -f r=app -f b=main");
 }
 
 test("both merge gates read the queue through the gh command line", () => {

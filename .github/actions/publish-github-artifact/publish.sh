@@ -14,7 +14,7 @@ commit="${ARTIFACT_COMMIT:-}"
 repo="${ARTIFACT_REPOSITORY:-}"
 gh_bin="${GH_BIN:-gh}"
 
-if [[ ! "$target" =~ ^[0-9]+$ ]]; then
+if [[ ! "$target" =~ ^[1-9][0-9]*$ ]]; then
   echo "publish-github-artifact: ARTIFACT_TARGET must be a positive integer, got '$target'" >&2
   exit 2
 fi

@@ -135,18 +135,6 @@ if (command === "classify") {
   );
   writeKeySet(asideOut, aside);
   writeKeySet(driftedOut, drifted);
-} else if (command === "find") {
-  const [lockFile, policyFile, findingsFile] = files;
-  const { aside, drifted } = classifyFindings(
-    lockFile,
-    findingsFile,
-    "",
-    policyFile,
-  );
-  if (drifted.length > 0 || aside.length === 0) {
-    throw new Error("not only official entries off their tag");
-  }
-  console.log([usesPattern(aside), ...aside].join("\n"));
 } else {
   const [committedFile, advancedFile, asideFile, waitingFile] = files;
   const lines = (file) =>

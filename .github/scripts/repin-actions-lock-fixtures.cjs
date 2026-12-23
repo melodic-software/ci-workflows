@@ -673,7 +673,6 @@ function advanceOfficial(t, commitsByKey = {}, options = {}) {
 }
 
 module.exports = {
-  actionsDir,
   lockChanges,
   officialTags,
   LOCK,
