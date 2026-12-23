@@ -40,13 +40,16 @@ function isAutomationContextPath(filePath: string): boolean {
 
 const UNTRACKED = "??";
 
-/** Maps each changed path to its two-letter `git status --porcelain` code. */
+/**
+ * Maps each changed path to its two-letter `git status --porcelain` code. Git lists a file taken
+ * out of the index twice, tracked code first, so the first code is kept.
+ */
 function parsePorcelainPaths(statusOutput: string): Map<string, string> {
   const paths = new Map<string, string>();
   for (const line of statusOutput.split(/\r?\n/u)) {
     if (line.length > 3) {
       const entry = line.slice(3).trim();
-      if (!isAutomationContextPath(entry)) {
+      if (!paths.has(entry) && !isAutomationContextPath(entry)) {
         paths.set(entry, line.slice(0, 2));
       }
     }
@@ -54,28 +57,33 @@ function parsePorcelainPaths(statusOutput: string): Map<string, string> {
   return paths;
 }
 
-/** Fails a read-only stage on a tracked change; an untracked leftover is only a problem report. */
+/**
+ * Fails a read-only stage on a tracked change. An untracked leftover is only a problem report,
+ * unless the workflow exports a patch, which would carry the file out of the workspace.
+ */
 function recordReadOnlyChanges(
   ctx: ExecutionContext,
   before: ReadonlyMap<string, string>,
   after: ReadonlyMap<string, string>,
 ): void {
   const changed = [...after].filter(([entry]) => !before.has(entry));
-  const list = (untracked: boolean) =>
+  const isLeftover = (code: string) =>
+    code === UNTRACKED && !ctx.exportPatchOnSuccess;
+  const list = (leftover: boolean) =>
     changed
-      .filter(([, code]) => (code === UNTRACKED) === untracked)
+      .filter(([, code]) => isLeftover(code) === leftover)
       .map(([entry]) => entry)
       .join(", ");
-  const tracked = list(false);
-  const untracked = list(true);
-  if (tracked !== "") {
+  const violations = list(false);
+  const leftovers = list(true);
+  if (violations !== "") {
     ctx.workspaceViolations.push(
-      `Read-only stage modified workspace paths: ${tracked}`,
+      `Read-only stage modified workspace paths: ${violations}`,
     );
   }
-  if (untracked !== "") {
+  if (leftovers !== "") {
     ctx.extraProblems.push(
-      `Read-only stage left untracked files: ${untracked}`,
+      `Read-only stage left untracked files: ${leftovers}`,
     );
   }
 }

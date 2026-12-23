@@ -231,7 +231,7 @@ jobs:
           SELECTED_ISSUE: ${{ steps.allocate.outputs.selected-issue }}
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' && (steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id) != '' }}
           SLOT_ID: ${{ steps.allocate.outputs.slot-id }}
-          PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.pre-push-simplify == 'true' }}
+          PRE_PUSH_SIMPLIFY: ${{ steps.config.outputs.inline-refine-enabled == 'true' && steps.config.outputs.pre-push-simplify == 'true' }}
           EXISTING_FIX_PIVOT: ${{ steps.precheck.outputs.existing-fix-pivot || 'false' }}
           EXISTING_FIX_MODE: ${{ steps.precheck.outputs.existing-fix-mode || 'author-fix' }}
           EXISTING_FIX_EVIDENCE: ${{ steps.precheck.outputs.existing-fix-evidence || '' }}

@@ -180,7 +180,6 @@ async function runLeg(config, options = {}) {
         executionFile,
         exitCode,
         timedOut: stopped === "timeout",
-        maxTurns: config.maxTurns,
         limitResets: stopped === "limit" ? limitResets : null,
       });
     }

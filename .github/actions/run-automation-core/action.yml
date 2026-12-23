@@ -91,6 +91,9 @@ outputs:
   pre-push-simplify:
     description: "`true` when pre-push simplification is enabled."
     value: ${{ steps.run.outputs.pre-push-simplify }}
+  inline-refine-enabled:
+    description: "`true` when inline post-implementation simplification is enabled."
+    value: ${{ steps.run.outputs.inline-refine-enabled }}
   pipeline-execution-mode:
     description: Resolved PR review execution mode (`parallel` or `sync`).
     value: ${{ steps.run.outputs.pipeline-execution-mode }}

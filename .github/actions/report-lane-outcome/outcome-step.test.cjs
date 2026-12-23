@@ -463,34 +463,6 @@ test("a success writes a notice with turn headroom and models, and no class", as
   assert.doesNotMatch(notices[0], LEGACY_TOKEN);
 });
 
-test("a run stopped at its turn cap reads as max-turns with its turns and cap", async () => {
-  const file = writeExecutionFile([
-    {
-      type: "result",
-      subtype: "error_max_turns",
-      is_error: true,
-      num_turns: 16,
-    },
-  ]);
-  const { outputs, errors } = await runOutcome({
-    outcome: "failure",
-    executionFile: file,
-    lane: "Claude intake triage",
-    maxTurns: "15",
-    credential: "AUTOMATIONS_CLAUDE_API_KEY",
-    laneId: "intake-triage",
-  });
-  assert.equal(outputs.failure_class, "max-turns");
-  assert.equal(outputs.review_failed, "true");
-  assert.equal(errors.length, 1);
-  const record = readRecord(errors[0]);
-  assert.equal(record.class, "max-turns");
-  assert.equal(record.turns, 16);
-  assert.equal(record.maxTurns, 15);
-  assert.match(errors[0], /^Claude intake triage stopped: turn budget used /u);
-  assert.doesNotMatch(errors[0], /infrastructure error/u);
-});
-
 test("a run that used every turn reads as a sizing stop, not an infrastructure error", async () => {
   const file = writeExecutionFile([
     {
@@ -505,9 +477,14 @@ test("a run that used every turn reads as a sizing stop, not an infrastructure e
     executionFile: file,
     lane: "work-resolve-issue",
     maxTurns: "75",
+    credential: "AUTOMATIONS_CLAUDE_API_KEY",
+    laneId: "work-resolve-issue",
   });
   assert.equal(outputs.failure_class, "max-turns");
   assert.equal(errors.length, 1);
+  const record = readRecord(errors[0]);
+  assert.equal(record.turns, 76);
+  assert.equal(record.maxTurns, 75);
   assert.match(
     errors[0],
     /^work-resolve-issue stopped: turn budget used \(work-resolve-issue exited with: failure, max-turns\); the work is too big for one run, split it\. /u,
