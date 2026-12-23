@@ -3,8 +3,6 @@ import path from "node:path";
 
 import {
   type FailoverPolicy,
-  type FreeMinutesTier,
-  type PaidMeteredTier,
   type PauseTier,
   POLICY_SCHEMA_VERSION,
   PROTECTED_HOSTED_ROLE_PREFIX,
@@ -51,9 +49,7 @@ function readPositiveNumber(
 ): number {
   const value = source[field];
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new PolicyValidationError(
-      `${context}.${field} must be a finite number greater than 0`,
-    );
+    throw new PolicyValidationError(`${context}.${field} must be a finite number greater than 0`);
   }
   return value;
 }
@@ -65,11 +61,22 @@ function readNonNegativeNumber(
 ): number {
   const value = source[field];
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    throw new PolicyValidationError(
-      `${context}.${field} must be a finite number >= 0`,
-    );
+    throw new PolicyValidationError(`${context}.${field} must be a finite number >= 0`);
   }
   return value;
+}
+
+function readIntegerInRange(
+  source: Record<string, unknown>,
+  field: string,
+  min: number,
+  max: number,
+): number {
+  const value = Number.isInteger(source[field]) ? Number(source[field]) : Number.NaN;
+  if (value >= min && value <= max) {
+    return value;
+  }
+  throw new PolicyValidationError(`policy.${field} must be an integer in [${min}, ${max}]`);
 }
 
 function readNonEmptyString(
@@ -79,17 +86,14 @@ function readNonEmptyString(
 ): string {
   const value = source[field];
   if (typeof value !== "string" || value.trim().length === 0) {
-    throw new PolicyValidationError(
-      `${context}.${field} must be a non-empty string`,
-    );
+    throw new PolicyValidationError(`${context}.${field} must be a non-empty string`);
   }
   return value.trim();
 }
 
 export function isProtectedHostedRoleVariable(variableName: string): boolean {
   return (
-    PROTECTED_ROLE_SET.has(variableName) ||
-    variableName.startsWith(PROTECTED_HOSTED_ROLE_PREFIX)
+    PROTECTED_ROLE_SET.has(variableName) || variableName.startsWith(PROTECTED_HOSTED_ROLE_PREFIX)
   );
 }
 
@@ -116,10 +120,7 @@ export function assertSpilloverOnlyPatches(
   }
 }
 
-function validateRoleTargets(
-  rawTargets: unknown,
-  context: string,
-): SpilloverRoleTargets {
+function validateRoleTargets(rawTargets: unknown, context: string): SpilloverRoleTargets {
   if (!isPlainRecord(rawTargets)) {
     throw new PolicyValidationError(`${context}.roleTargets must be an object`);
   }
@@ -133,21 +134,9 @@ function validateRoleTargets(
       );
     }
   }
-  const light = readNonEmptyString(
-    rawTargets,
-    "RUNNER_ROLE_LIGHT",
-    `${context}.roleTargets`,
-  );
-  const build = readNonEmptyString(
-    rawTargets,
-    "RUNNER_ROLE_BUILD",
-    `${context}.roleTargets`,
-  );
-  const agent = readNonEmptyString(
-    rawTargets,
-    "RUNNER_ROLE_AGENT",
-    `${context}.roleTargets`,
-  );
+  const light = readNonEmptyString(rawTargets, "RUNNER_ROLE_LIGHT", `${context}.roleTargets`);
+  const build = readNonEmptyString(rawTargets, "RUNNER_ROLE_BUILD", `${context}.roleTargets`);
+  const agent = readNonEmptyString(rawTargets, "RUNNER_ROLE_AGENT", `${context}.roleTargets`);
   return Object.freeze({
     RUNNER_ROLE_LIGHT: light,
     RUNNER_ROLE_BUILD: build,
@@ -165,19 +154,16 @@ function validatePrimaryTier(
   const monthlyBudgetUsd = readPositiveNumber(raw, "monthlyBudgetUsd", context);
   const tripPercent = readPositiveNumber(raw, "tripPercent", context);
   const hardAlertPercent = readPositiveNumber(raw, "hardAlertPercent", context);
-  const protectedReservePercent = readNonNegativeNumber(
-    raw,
-    "protectedReservePercent",
-    context,
-  );
+  const protectedReservePercent = readNonNegativeNumber(raw, "protectedReservePercent", context);
   if (tripPercent > 100 || hardAlertPercent > 100) {
-    throw new PolicyValidationError(
-      `${context} percentages must not exceed 100`,
-    );
+    throw new PolicyValidationError(`${context} percentages must not exceed 100`);
   }
-  if (hardAlertPercent < tripPercent) {
+  if (hardAlertPercent <= tripPercent) {
+    throw new PolicyValidationError(`${context}.hardAlertPercent must be greater than tripPercent`);
+  }
+  if (tripPercent + protectedReservePercent > 100) {
     throw new PolicyValidationError(
-      `${context}.hardAlertPercent must be >= tripPercent`,
+      `${context}: tripPercent + protectedReservePercent must not exceed 100`,
     );
   }
   return Object.freeze({
@@ -188,56 +174,6 @@ function validatePrimaryTier(
     tripPercent,
     hardAlertPercent,
     protectedReservePercent,
-    roleTargets,
-  });
-}
-
-function validateFreeMinutesTier(
-  raw: Record<string, unknown>,
-  id: string,
-  displayName: string,
-  roleTargets: SpilloverRoleTargets,
-  context: string,
-): FreeMinutesTier {
-  const freeMinutesCap = readPositiveNumber(raw, "freeMinutesCap", context);
-  const tripMinutes = readPositiveNumber(raw, "tripMinutes", context);
-  if (tripMinutes > freeMinutesCap) {
-    throw new PolicyValidationError(
-      `${context}.tripMinutes must not exceed freeMinutesCap`,
-    );
-  }
-  return Object.freeze({
-    id,
-    displayName,
-    kind: TIER_KINDS.FREE_MINUTES,
-    freeMinutesCap,
-    tripMinutes,
-    roleTargets,
-  });
-}
-
-function validatePaidMeteredTier(
-  raw: Record<string, unknown>,
-  id: string,
-  displayName: string,
-  roleTargets: SpilloverRoleTargets,
-  context: string,
-): PaidMeteredTier {
-  const ratePerMinuteUsd = readPositiveNumber(raw, "ratePerMinuteUsd", context);
-  const softAlertUsd = readPositiveNumber(raw, "softAlertUsd", context);
-  const hardStopUsd = readPositiveNumber(raw, "hardStopUsd", context);
-  if (hardStopUsd < softAlertUsd) {
-    throw new PolicyValidationError(
-      `${context}.hardStopUsd must be >= softAlertUsd`,
-    );
-  }
-  return Object.freeze({
-    id,
-    displayName,
-    kind: TIER_KINDS.PAID_METERED,
-    ratePerMinuteUsd,
-    softAlertUsd,
-    hardStopUsd,
     roleTargets,
   });
 }
@@ -270,35 +206,11 @@ function validateTier(rawTier: unknown, index: number): RunnerTier {
 
   switch (kind) {
     case TIER_KINDS.PRIMARY_BUDGET:
-      return validatePrimaryTier(
-        rawTier,
-        id,
-        displayName,
-        roleTargets,
-        context,
-      );
-    case TIER_KINDS.FREE_MINUTES:
-      return validateFreeMinutesTier(
-        rawTier,
-        id,
-        displayName,
-        roleTargets,
-        context,
-      );
-    case TIER_KINDS.PAID_METERED:
-      return validatePaidMeteredTier(
-        rawTier,
-        id,
-        displayName,
-        roleTargets,
-        context,
-      );
+      return validatePrimaryTier(rawTier, id, displayName, roleTargets, context);
     case TIER_KINDS.PAUSE:
       return validatePauseTier(id, displayName, roleTargets);
     default:
-      throw new PolicyValidationError(
-        `${context}.kind '${kind}' is not a supported tier kind`,
-      );
+      throw new PolicyValidationError(`${context}.kind '${kind}' is not a supported tier kind`);
   }
 }
 
@@ -312,13 +224,9 @@ function validateRoleList<T extends string>(
   }
   const actual = new Set(rawList.map(String));
   const missing = expected.filter((item) => !actual.has(item));
-  const unexpected = [...actual].filter(
-    (item) => !expected.includes(item as T),
-  );
+  const unexpected = [...actual].filter((item) => !expected.includes(item as T));
   if (missing.length > 0 || unexpected.length > 0) {
-    throw new PolicyValidationError(
-      `${field} must contain exactly [${expected.join(", ")}]`,
-    );
+    throw new PolicyValidationError(`${field} must contain exactly [${expected.join(", ")}]`);
   }
   return Object.freeze([...expected]);
 }
@@ -328,9 +236,7 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
     throw new PolicyValidationError("policy root must be an object");
   }
   if (rawPolicy.schemaVersion !== POLICY_SCHEMA_VERSION) {
-    throw new PolicyValidationError(
-      `schemaVersion must equal ${POLICY_SCHEMA_VERSION}`,
-    );
+    throw new PolicyValidationError(`schemaVersion must equal ${POLICY_SCHEMA_VERSION}`);
   }
   if (!isPlainRecord(rawPolicy.billingLagNoticeHours)) {
     throw new PolicyValidationError("billingLagNoticeHours must be an object");
@@ -349,16 +255,8 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
     throw new PolicyValidationError("billingLagNoticeHours.max must be >= min");
   }
 
-  const extrapolationDays = readPositiveNumber(
-    rawPolicy,
-    "extrapolationDays",
-    "policy",
-  );
-  const maxRequeuesPerRunKey = readNonNegativeNumber(
-    rawPolicy,
-    "maxRequeuesPerRunKey",
-    "policy",
-  );
+  const extrapolationDays = readIntegerInRange(rawPolicy, "extrapolationDays", 1, 31);
+  const maxRequeuesPerRunKey = readIntegerInRange(rawPolicy, "maxRequeuesPerRunKey", 0, 5);
   const protectedRoles = validateRoleList<ProtectedHostedRoleVariable>(
     rawPolicy.protectedRoles,
     PROTECTED_HOSTED_ROLE_VARIABLES,
@@ -384,19 +282,12 @@ export function validateFailoverPolicy(rawPolicy: unknown): FailoverPolicy {
   }
 
   const primaryTier = tiers[0];
-  if (
-    primaryTier === undefined ||
-    primaryTier.kind !== TIER_KINDS.PRIMARY_BUDGET
-  ) {
-    throw new PolicyValidationError(
-      `tiers[0] must be kind '${TIER_KINDS.PRIMARY_BUDGET}'`,
-    );
+  if (primaryTier === undefined || primaryTier.kind !== TIER_KINDS.PRIMARY_BUDGET) {
+    throw new PolicyValidationError(`tiers[0] must be kind '${TIER_KINDS.PRIMARY_BUDGET}'`);
   }
   const finalTier = tiers.at(-1);
   if (finalTier === undefined || finalTier.kind !== TIER_KINDS.PAUSE) {
-    throw new PolicyValidationError(
-      `final tier must be kind '${TIER_KINDS.PAUSE}'`,
-    );
+    throw new PolicyValidationError(`final tier must be kind '${TIER_KINDS.PAUSE}'`);
   }
 
   return Object.freeze({
@@ -420,10 +311,7 @@ export function getPrimaryTier(policy: FailoverPolicy): PrimaryBudgetTier {
   return first;
 }
 
-export function findTierById(
-  policy: FailoverPolicy,
-  tierId: string,
-): RunnerTier | undefined {
+export function findTierById(policy: FailoverPolicy, tierId: string): RunnerTier | undefined {
   return policy.tiers.find((tier) => tier.id === tierId);
 }
 

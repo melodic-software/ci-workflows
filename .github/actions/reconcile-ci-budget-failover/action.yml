@@ -1,6 +1,6 @@
 name: Reconcile CI Budget Failover
 description: >-
-  Evaluate deterministic multi-tier CI budget failover transitions, enforce
+  Evaluate deterministic CI budget failover transitions, enforce
   hosted runner role immutability, plan fresh-event requeues, and optionally
   apply spillover variable patches.
 
@@ -23,10 +23,6 @@ inputs:
     default: ''
   organization:
     description: Target GitHub organization owning the spillover runner role variables.
-    required: false
-    default: ''
-  tier-usage-json:
-    description: Optional JSON map of per-tier overflow minutes or metered spend counters.
     required: false
     default: ''
   token:
@@ -76,6 +72,5 @@ runs:
         TARGET_TIER: ${{ inputs.target-tier }}
         ENTERPRISE_SLUG: ${{ inputs.enterprise }}
         ORGANIZATION_NAME: ${{ inputs.organization }}
-        TIER_USAGE_JSON: ${{ inputs.tier-usage-json }}
         FAILOVER_TOKEN: ${{ inputs.token }}
       run: node "$GITHUB_ACTION_PATH/cli.ts"
