@@ -375,9 +375,16 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
     JSON.stringify({ pullNumber: 42, baseRef: "main", title: "feat: test" }),
     "utf8",
   );
+  const rawFile = path.join(tmpDir, "pr-raw.tsv");
+  fs.writeFileSync(
+    rawFile,
+    "M\tdocs/review/policy.md\nM\tsrc/app.ts\n",
+    "utf8",
+  );
   runPrPayloadAction("owner-threat-model", {
     CONTEXT_DIR: contextDir,
     META_FILE: metaFile,
+    RAW_FILE: rawFile,
     RISK_FILE: riskFile,
     HEAD_SHA: "e".repeat(40),
   });
@@ -387,6 +394,10 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
   assert.equal(staged.headSha, "e".repeat(40));
   assert.equal(staged.prNumber, 42);
   assert.equal(staged.files.length, 1);
+  assert.equal(staged.policyGovernance.policySelfEdit, true);
+  assert.deepEqual(staged.policyGovernance.policySelfEditPaths, [
+    "docs/review/policy.md",
+  ]);
 });
 
 test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and collects per-run failing checks", async () => {

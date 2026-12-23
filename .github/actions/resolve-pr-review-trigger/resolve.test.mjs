@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import process from "node:process";
 import { test } from "node:test";
 import {
   evaluateReviewTrigger,
+  resolveReviewTrigger,
   validateDispatchedPullRequest,
 } from "./resolve.mjs";
 
@@ -199,3 +201,202 @@ test("evaluateReviewTrigger skips melodic-standards-sync[bot] on chore/standards
   });
   assert.equal(humanSender.proceed, true);
 });
+
+const SYNC_BOT = "melodic-standards-sync[bot]";
+const EXEMPT_DOCS = JSON.stringify({ exemptPathsPattern: "docs/.+|a\\.lock" });
+const NEEDS_REVIEW = {
+  proceed: true,
+  reason: "standards-sync-needs-review",
+  prNumber: "42",
+  headSha: SHA_A,
+  needsHeadLookup: false,
+  needsPullRequestCheck: false,
+};
+const NOT_REVIEWED = { proceed: false, reason: "standards-sync-bot-pr" };
+
+function syncOptions({
+  author = SYNC_BOT,
+  eventName = "pull_request",
+  ...pr
+} = {}) {
+  return {
+    eventName,
+    repository: REPO,
+    repositoryId: REPO_ID,
+    payload: {
+      action: "synchronize",
+      sender: { login: author },
+      pull_request: openPr({
+        user: { login: author },
+        base: { sha: SHA_B },
+        head: {
+          sha: SHA_A,
+          ref: "chore/standards-sync",
+          repo: { full_name: REPO, id: Number(REPO_ID) },
+        },
+        ...pr,
+      }),
+    },
+  };
+}
+
+function fakeGitHub({ exemptions, files = [] }) {
+  const routes = [];
+  const request = async (route) => {
+    routes.push(route);
+    const url = new URL(route, "https://api.example.invalid");
+    if (url.pathname.includes("/contents/")) {
+      if (exemptions === undefined) throw new Error("HTTP 404");
+      return new Response(exemptions);
+    }
+    if (files instanceof Error) throw files;
+    const page = Number(url.searchParams.get("page"));
+    const perPage = Number(url.searchParams.get("per_page"));
+    return Response.json(files.slice((page - 1) * perPage, page * perPage));
+  };
+  return { request, routes };
+}
+
+test("a sync pull request stays unreviewed without an exemption file at its base commit", async () => {
+  const { request, routes } = fakeGitHub({
+    files: [{ filename: "src/app.ts" }],
+  });
+  assert.deepEqual(
+    await resolveReviewTrigger(syncOptions(), request),
+    NOT_REVIEWED,
+  );
+  assert.deepEqual(routes, [
+    `/repos/${REPO}/contents/.github/standards-sync-review-exempt.json?ref=${SHA_B}`,
+  ]);
+});
+
+const docs = (count) =>
+  Array.from({ length: count }, (_, index) => ({
+    filename: `docs/${index}.md`,
+  }));
+
+for (const [name, files, changedFiles, expected] of [
+  [
+    "every file is exempt",
+    [{ filename: "docs/x.md" }, { filename: "a.lock" }],
+    2,
+    NOT_REVIEWED,
+  ],
+  [
+    "one file is not exempt",
+    [{ filename: "docs/x.md" }, { filename: "src/app.ts" }],
+    2,
+    NEEDS_REVIEW,
+  ],
+  [
+    "a path only contains an exempt one",
+    [{ filename: "src/docs/x.md" }],
+    1,
+    NEEDS_REVIEW,
+  ],
+  [
+    "a file is renamed from outside the exempt paths",
+    [
+      {
+        filename: "docs/x.md",
+        previous_filename: "src/x.md",
+        status: "renamed",
+      },
+    ],
+    1,
+    NEEDS_REVIEW,
+  ],
+  [
+    "a file is renamed out of the exempt paths",
+    [
+      {
+        filename: "src/x.md",
+        previous_filename: "docs/x.md",
+        status: "renamed",
+      },
+    ],
+    1,
+    NEEDS_REVIEW,
+  ],
+  ["two full pages are exempt", docs(200), 200, NOT_REVIEWED],
+  [
+    "the second page has a file that is not exempt",
+    [...docs(100), { filename: "src/app.ts" }],
+    101,
+    NEEDS_REVIEW,
+  ],
+  ["GitHub lists only some of the files", docs(1), 2, NEEDS_REVIEW],
+  ["the file list fails", new Error("HTTP 502"), 1, NEEDS_REVIEW],
+]) {
+  test(`sync pull request: ${name}`, async () => {
+    const { request } = fakeGitHub({ exemptions: EXEMPT_DOCS, files });
+    assert.deepEqual(
+      await resolveReviewTrigger(
+        syncOptions({ changed_files: changedFiles }),
+        request,
+      ),
+      expected,
+    );
+  });
+}
+
+for (const exemptions of [
+  "not json",
+  "null",
+  "{}",
+  JSON.stringify({ exemptPathsPattern: "" }),
+  JSON.stringify({ exemptPathsPattern: "(" }),
+  JSON.stringify({ exemptPathsPattern: ".*)|(?:x" }),
+  JSON.stringify({ exemptPathsPattern: "docs\\-x/.+" }),
+]) {
+  test(`a sync pull request is reviewed, with the rule to follow, when the exemption file holds ${exemptions}`, async (t) => {
+    const { request, routes } = fakeGitHub({ exemptions, files: docs(1) });
+    const write = process.stdout.write.bind(process.stdout);
+    const stdout = t.mock.method(process.stdout, "write", write);
+    assert.deepEqual(
+      await resolveReviewTrigger(syncOptions(), request),
+      NEEDS_REVIEW,
+    );
+    const warnings = stdout.mock.calls
+      .map((call) => String(call.arguments[0]))
+      .filter((line) => line.startsWith("::warning "));
+    assert.equal(warnings.length, 1);
+    assert.ok(
+      warnings[0].includes(
+        'a non-empty string that JavaScript accepts as new RegExp(pattern, "u")',
+      ),
+    );
+    assert.equal(routes.length, 1);
+  });
+}
+
+for (const [name, overrides, expected] of [
+  ["a draft", { draft: true }, { proceed: false, reason: "draft-pr" }],
+  [
+    "a held pull request",
+    { labels: [{ name: "do-not-merge" }] },
+    { proceed: false, reason: "hold-label-present" },
+  ],
+  [
+    "a pull_request_target event",
+    { eventName: "pull_request_target" },
+    NOT_REVIEWED,
+  ],
+  [
+    "a person's pull request from the sync branch",
+    { author: "kyle-sexton" },
+    { ...NEEDS_REVIEW, reason: "ok" },
+  ],
+]) {
+  test(`${name} never reads the exemption file`, async () => {
+    const { request, routes } = fakeGitHub({
+      exemptions: EXEMPT_DOCS,
+      files: [{ filename: "src/app.ts" }],
+    });
+    assert.deepEqual(
+      await resolveReviewTrigger(syncOptions(overrides), request),
+      expected,
+    );
+    assert.deepEqual(routes, []);
+  });
+}

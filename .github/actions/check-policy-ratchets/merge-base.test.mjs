@@ -20,7 +20,7 @@ function writeFiles(rootDir, files) {
 }
 
 function createDivergedPolicyRepo({
-  m0Config = ratchetConfig({ maxParams: 3 }),
+  m0Config = ratchetConfig({ mode: "auto", maxParams: 3 }),
   m1Config = m0Config,
   prContent = "export function ok(a, b) { return a + b + 1; }\n",
 } = {}) {
@@ -93,8 +93,8 @@ test("PR regressions on modified files still block when origin/main has moved fo
 
 test("tightened automation.json on moving origin/main still governs PR-modified files while untouched files compare against merge-base", () => {
   const { dir } = createDivergedPolicyRepo({
-    m0Config: ratchetConfig({ maxParams: 5 }),
-    m1Config: ratchetConfig({ maxParams: 3 }),
+    m0Config: ratchetConfig({ mode: "auto", maxParams: 5 }),
+    m1Config: ratchetConfig({ mode: "auto", maxParams: 3 }),
     prContent: FOUR_PARAMS,
   });
   try {
@@ -125,7 +125,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 for policy diffing while
     fs.mkdirSync(origin, { recursive: true });
     git(origin, ["init", "-q", "-b", "main"]);
     writeFiles(origin, {
-      "automation.json": ratchetConfig({ maxParams: 5 }),
+      "automation.json": ratchetConfig({ mode: "auto", maxParams: 5 }),
       "src/untouched.mjs": FOUR_PARAMS,
       "src/pr.mjs": TWO_PARAMS,
     });
@@ -148,7 +148,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 for policy diffing while
 
     git(origin, ["checkout", "-q", "main"]);
     writeFiles(origin, {
-      "automation.json": ratchetConfig({ maxParams: 3 }),
+      "automation.json": ratchetConfig({ mode: "auto", maxParams: 3 }),
       "src/untouched.mjs": TWO_PARAMS,
     });
     git(origin, ["add", "-A"]);

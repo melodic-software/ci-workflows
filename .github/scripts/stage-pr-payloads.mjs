@@ -478,7 +478,7 @@ function stageClassifierContextFile(env, plan, breakGlass) {
     deterministicAssessment: assessment,
     files: rawFiles.map((f) => ({ ...f, status: f.status || "modified" })),
     policySelfEdit: plan.selfEdit.policySelfEdit,
-    policySelfEditPaths: plan.selfEdit.matchedPolicyPaths,
+    policySelfEditPaths: plan.selfEdit.matchedPaths,
     breakGlassEligible: breakGlass.eligible,
     breakGlassReason: breakGlass.reason,
   });
