@@ -18,6 +18,10 @@ import {
   strictestSettings,
   writeExclusions,
 } from "./strictest-settings.ts";
+import {
+  describeUnexplainedSwitches,
+  listUnexplainedSwitches,
+} from "./unexplained-switches.ts";
 import { settingsForEvent } from "./whole-repository-events.ts";
 
 const RUNNER_POLICY_FILE = ".github/runner-policy.json";
@@ -41,6 +45,7 @@ export interface ResolvedRunChecks {
   readonly baseSource: string;
   readonly baseWarning: string;
   readonly removedConfigs: readonly RemovedConfig[];
+  readonly unexplainedSwitches: readonly string[];
 }
 
 interface RemovedConfig {
@@ -829,9 +834,8 @@ export function resolveRunChecks(
   const settingsFrom: SettingsFromLayer = (automation) =>
     resolveSettings({ options, automation }, detectedChecks, params);
 
-  const head = settingsFrom(
-    extractAutomationLayer(loadAutomationDocument(rootDir, configPath)),
-  );
+  const document = loadAutomationDocument(rootDir, configPath);
+  const head = settingsFrom(extractAutomationLayer(document));
   const baseRef = (params.baseRef ?? "").trim();
   const base =
     baseRef === ""
@@ -867,6 +871,7 @@ export function resolveRunChecks(
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
+    unexplainedSwitches: listUnexplainedSwitches(document),
   };
 }
 
@@ -919,6 +924,11 @@ function reportBaseSettings(resolved: ResolvedRunChecks): void {
   );
 }
 
+function reportUnexplainedSwitches(settings: readonly string[]): void {
+  if (settings.length === 0) return;
+  annotate("warning", describeUnexplainedSwitches(settings));
+}
+
 function main(): void {
   const resolved = resolveRunChecks({
     rootDir: process.env.GITHUB_WORKSPACE || process.cwd(),
@@ -931,6 +941,7 @@ function main(): void {
     eventName: process.env.GITHUB_EVENT_NAME || "",
   });
   reportBaseSettings(resolved);
+  reportUnexplainedSwitches(resolved.unexplainedSwitches);
   const formatted = formatGithubOutput(resolved.outputs);
   if (process.env.GITHUB_OUTPUT) {
     fs.appendFileSync(process.env.GITHUB_OUTPUT, formatted, "utf8");
