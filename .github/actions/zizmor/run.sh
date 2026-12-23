@@ -235,11 +235,6 @@ for target in "${targets[@]}"; do
   fi
 done
 while IFS= read -r file; do
-  if [[ -f "$file" && -r "$file" ]]; then
-    cut_at_nul=true
-    IFS= read -r -d '' content <"$file" || cut_at_nul=false
-    [[ "$cut_at_nul" == true || "$content" == *zizmor:* ]] || continue
-  fi
   while IFS=$'\t' read -r line rules; do
     if [[ "$ANNOTATE_FILES" == true ]]; then
       where="file=$file,line=$line,title=zizmor ignore without a reason"
