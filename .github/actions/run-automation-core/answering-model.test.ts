@@ -89,6 +89,7 @@ async function review(t: TestContext, events: readonly object[]) {
       taskResult: "success",
       models: outputs["models-used"]?.split(","),
       turns: Number(outputs["turns-used"]),
+      outputTokens: runResult.usage.outputTokens,
       otelOutputFile: published,
     },
   });
@@ -129,8 +130,25 @@ test("a run that reports no model keeps the requested name in the Judge line", a
   assert.deepEqual(run, { requested: "requested-model", answered: undefined });
 });
 
-test("a run without a model response names no answering model in the trace", async (t) => {
-  const { run, published } = await review(t, [STARTED]);
-  assert.equal(run.answered, undefined);
-  assert.equal(published.answered, undefined);
-});
+for (const [name, events] of Object.entries({
+  "stops before the first response": [STARTED],
+  "ends because the account may not use the model": [
+    STARTED,
+    response("<synthetic>", "m1"),
+    {
+      ...RESULT,
+      is_error: true,
+      api_error_status: 404,
+      result: "API Error",
+      structured_output: undefined,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    },
+  ],
+})) {
+  test(`a run that ${name} names no answering model`, async (t) => {
+    const { comment, run, published } = await review(t, events);
+    assert.match(comment, /^Judge: `requested-model` /mu);
+    assert.equal(run.answered, undefined);
+    assert.equal(published.answered, undefined);
+  });
+}

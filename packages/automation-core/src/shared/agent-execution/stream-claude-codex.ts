@@ -180,9 +180,6 @@ export function handleClaudeEvent(
   const eventType = typeof obj.type === "string" ? obj.type : "";
   if (eventType === "system") {
     const model = typeof obj.model === "string" ? obj.model : undefined;
-    if (model !== undefined) {
-      state.modelsUsed.add(model);
-    }
     pushEvent(state, {
       kind: "session.start",
       role: "system",
@@ -196,7 +193,7 @@ export function handleClaudeEvent(
     state.turnsUsed += 1;
     const msg = asRecord(obj.message);
     const model = typeof msg?.model === "string" ? msg.model : undefined;
-    if (model !== undefined) {
+    if (model !== undefined && model !== "<synthetic>") {
       state.modelsUsed.add(model);
     }
     const content = Array.isArray(msg?.content) ? msg.content : [];
