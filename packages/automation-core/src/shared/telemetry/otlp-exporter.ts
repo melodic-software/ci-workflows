@@ -12,6 +12,24 @@ const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
+/** Ports the Fetch standard refuses: https://fetch.spec.whatwg.org/#port-blocking */
+const BLOCKED_PORTS: ReadonlySet<number> = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
+  87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
+  139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+  540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723,
+  2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+  6679, 6697, 10080,
+]);
+/** Headers that belong to the connection, so a caller's value is not sent. */
+const CLIENT_OWNED_HEADERS = [
+  "content-length",
+  "expect",
+  "host",
+  "keep-alive",
+  "transfer-encoding",
+  "upgrade",
+] as const;
 const BLOCKED_METADATA_HOSTS: ReadonlySet<string> = new Set([
   "169.254.169.254",
   "metadata.google.internal",
@@ -283,29 +301,41 @@ function lookupChecked({
   };
 }
 
+/** Trims, joins and rejects header values the way `fetch` does. */
+function toRequestHeaders(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const normalized = new Headers(headers);
+  for (const name of CLIENT_OWNED_HEADERS) {
+    normalized.delete(name);
+  }
+  if (!normalized.has("user-agent")) {
+    normalized.set("user-agent", "node");
+  }
+  return Object.fromEntries(normalized);
+}
+
 /** Sends the request with `node:http`, because `fetch` cannot be given the address to connect to. */
 function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
   const send = endpoint.url.protocol === "https:" ? httpsRequest : httpRequest;
-  return (url, { method, headers, body, signal }) =>
-    new Promise((resolve, reject) => {
-      const request = send(
-        url,
-        { method, headers, signal, lookup: lookupChecked(endpoint) },
-        (response) => {
-          response.on("error", () => undefined).resume();
-          const status = response.statusCode ?? 0;
-          if (REDIRECT_STATUSES.has(status)) {
-            reject(
-              new OtlpEndpointError(
-                "OTLP_EXPORT_FAILED",
-                "OTLP endpoint answered with a redirect",
-              ),
-            );
-            return;
-          }
-          resolve({ ok: status >= 200 && status < 300, status });
-        },
+  return async (url, { method, headers, body, signal }) => {
+    if (BLOCKED_PORTS.has(Number(endpoint.url.port))) {
+      throw new OtlpEndpointError(
+        "OTLP_EXPORT_FAILED",
+        `OTLP endpoint port ${endpoint.url.port} is blocked`,
       );
+    }
+    const requestOptions = {
+      method,
+      headers: toRequestHeaders(headers),
+      signal,
+      lookup: lookupChecked(endpoint),
+    };
+    const status = await new Promise<number>((resolve, reject) => {
+      const request = send(url, requestOptions, (response) => {
+        response.on("error", () => undefined).resume();
+        resolve(response.statusCode ?? 0);
+      });
       request.on("error", (cause) => {
         reject(
           signal.aborted
@@ -313,8 +343,19 @@ function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
             : new Error("OTLP export request failed", { cause }),
         );
       });
-      request.end(body);
+      request.on("close", () => {
+        reject(new Error("OTLP export request closed without a response"));
+      });
+      request.end(body === undefined ? undefined : Buffer.from(body));
     });
+    if (REDIRECT_STATUSES.has(status)) {
+      throw new OtlpEndpointError(
+        "OTLP_EXPORT_FAILED",
+        "OTLP endpoint answered with a redirect",
+      );
+    }
+    return { ok: status >= 200 && status < 300, status };
+  };
 }
 
 /** Exports an OTLP telemetry payload over HTTP POST with strict endpoint validation, DNS guard, and no redirects. */

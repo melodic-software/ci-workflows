@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import dns from "node:dns";
 import http from "node:http";
+import net from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -254,7 +255,7 @@ test("only the exact loopback addresses are accepted for an allowed localhost", 
   }
 });
 
-async function listenOnLoopback(handler: http.RequestListener) {
+async function listenOnLoopback(handler?: http.RequestListener) {
   const server = http.createServer(handler);
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => resolve());
@@ -264,6 +265,7 @@ async function listenOnLoopback(handler: http.RequestListener) {
     throw new Error("Expected numeric loopback address");
   }
   return {
+    server,
     port: address.port,
     close: async () => {
       server.closeAllConnections();
@@ -351,6 +353,87 @@ test("exportOtlpPayload applies timeoutMs to a server that never answers", async
   } finally {
     await server.close();
   }
+});
+
+test("exportOtlpPayload rejects when the server switches protocols", async () => {
+  const server = await listenOnLoopback();
+  server.server.on("connection", (socket) => {
+    socket.once("data", () => {
+      socket.write(
+        "HTTP/1.1 101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade\r\n\r\n",
+      );
+    });
+  });
+  try {
+    await assert.rejects(
+      exportOtlpPayload({
+        endpoint: `http://127.0.0.1:${server.port}/v1/traces`,
+        payload: {},
+        allowInsecureLocalHttp: true,
+      }),
+      { message: "OTLP export request closed without a response" },
+    );
+  } finally {
+    await server.close();
+  }
+});
+
+test("exportOtlpPayload normalizes caller headers like fetch", async () => {
+  const received: http.IncomingHttpHeaders[] = [];
+  const server = await listenOnLoopback((req, res) => {
+    received.push(req.headers);
+    res.end();
+  });
+  try {
+    const result = await exportOtlpPayload({
+      endpoint: `http://127.0.0.1:${server.port}/v1/traces`,
+      payload: { text: "\u00e9" },
+      headers: {
+        authorization: "Bearer x\n",
+        "x-tenant": "\u00e9",
+        host: "other.example.com",
+        "content-length": "99",
+      },
+      allowInsecureLocalHttp: true,
+    });
+    assert.equal(result.ok, true);
+    assert.deepEqual(received, [
+      {
+        authorization: "Bearer x",
+        connection: "keep-alive",
+        "content-length": "13",
+        "content-type": "application/json",
+        host: `127.0.0.1:${server.port}`,
+        "user-agent": "node",
+        "x-tenant": "\u00e9",
+      },
+    ]);
+  } finally {
+    await server.close();
+  }
+});
+
+test("exportOtlpPayload refuses the ports fetch blocks before connecting", async (t) => {
+  const connect = t.mock.method(net.Socket.prototype, "connect", () => {
+    throw new Error("connected");
+  });
+  for (const port of [22, 25, 6000, 6667, 10080]) {
+    for (const endpoint of [
+      `http://127.0.0.1:${port}/`,
+      `https://93.184.216.34:${port}/`,
+    ]) {
+      await assert.rejects(
+        exportOtlpPayload({
+          endpoint,
+          payload: {},
+          allowInsecureLocalHttp: true,
+        }),
+        { code: "OTLP_EXPORT_FAILED" },
+        endpoint,
+      );
+    }
+  }
+  assert.equal(connect.mock.callCount(), 0);
 });
 
 test("exportOtlpPayload rejects HTTP redirects on live loopback server", async () => {
