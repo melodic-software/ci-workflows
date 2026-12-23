@@ -152,6 +152,104 @@ def stale_bump(
     return True
 
 
+def resolve_unit(
+    unit: str,
+    names: list[str],
+    tools: dict[str, dict[str, Any]],
+    run: PrepareContext,
+    work: Path,
+) -> tuple[list[dict[str, Any]], list[Ready]]:
+    resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
+    res_ctx = resolve_mod.ResolveContext(
+        policy=run.policy,
+        now=run.now,
+        ctx=run.ctx,
+        lookup_digest=run.hooks.lookup_digest or verify.oci_digest,
+    )
+    rows: list[dict[str, Any]] = []
+    ready: list[Ready] = []
+    for name in names:
+        tool = tools[name]
+        row: dict[str, Any] = {
+            "tool": name,
+            "bump": unit,
+            "group": unit,
+            "class": tool.get("class"),
+            "file": tool.get("file"),
+        }
+        try:
+            edits = resolve_fn(row, tool, work / name, res_ctx)
+            if edits is not None:
+                ready.append((row, tool, edits))
+        except RateLimitedError as exc:
+            row["outcome"], row["detail"] = "deferred", str(exc)
+        except TOOL_ERRORS as exc:
+            row["outcome"], row["detail"] = "failed", failure_text(exc)
+        rows.append(row)
+        print(json.dumps({k: v for k, v in row.items() if k != "edits"}), flush=True)
+        for edit in row.get("edits", []):
+            print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
+    return rows, ready
+
+
+def split_reason(row: dict[str, Any]) -> str | None:
+    if row.get("manifestChanges"):
+        return "changed-manifest"
+    if row.get("securityBypass"):
+        return "security-fix"
+    if policy_mod.is_major(row):
+        return "major"
+    return None
+
+
+def split_bumps(
+    ready: list[Ready], run: PrepareContext
+) -> tuple[list[dict[str, Any]], list[Ready]]:
+    shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
+    bumps: list[dict[str, Any]] = []
+    rest: list[Ready] = []
+    for item in ready:
+        name = item[0]["tool"]
+        reason = split_reason(item[0])
+        if reason is None or name in run.taken or release(item) in shared:
+            rest.append(item)
+            continue
+        own = policy_mod.new_bump(name, [name])
+        own["split"] = reason
+        finish_bump(own, [item], run)
+        bumps.append(own)
+    return bumps, rest
+
+
+def group_bump(
+    group: dict[str, Any],
+    unsplit_rows: list[dict[str, Any]],
+    rest: list[Ready],
+    run: PrepareContext,
+) -> dict[str, Any]:
+    if rest:
+        finish_bump(group, rest, run)
+    elif all(r["outcome"] in {"current", "held-by-cooldown"} for r in unsplit_rows):
+        stale_bump(group, run.dry_run, list_prs=run.hooks.bot_prs)
+    group.setdefault("targets", policy_mod.targets_marker([]))
+    group.setdefault("outcome", "none")
+    return group
+
+
+def stale_split_bumps(
+    unsplit_rows: list[dict[str, Any]], run: PrepareContext
+) -> list[dict[str, Any]]:
+    bumps: list[dict[str, Any]] = []
+    for row in unsplit_rows:
+        name = row["tool"]
+        if name in run.taken or row.get("outcome") in {"failed", "deferred"}:
+            continue
+        own = policy_mod.new_bump(name, [name])
+        if stale_bump(own, run.dry_run, list_prs=run.hooks.bot_prs):
+            bumps.append(own)
+    return bumps
+
+
 def prepare_bump(
     unit: str,
     names: list[str],
@@ -168,93 +266,15 @@ def prepare_bump(
     the group rather than share that unit's branch, and tools moving the same source to the
     same version (a CI pin and its convention mirrors) stay in the group's bump.
     """
-    resolve_fn = run.hooks.resolve_tool or resolve_mod.resolve_tool
-    list_prs = run.hooks.bot_prs or github_pr.bot_prs
-    res_ctx = resolve_mod.ResolveContext(
-        policy=run.policy,
-        now=run.now,
-        ctx=run.ctx,
-        lookup_digest=run.hooks.lookup_digest or verify.oci_digest,
-    )
     grouped = len(names) > 1
-    rows: list[dict[str, Any]] = []
-    ready: list[Ready] = []
     with tempfile.TemporaryDirectory(dir=run.out) as tmp:
-        for name in names:
-            tool = tools[name]
-            row: dict[str, Any] = {
-                "tool": name,
-                "bump": unit,
-                "group": unit,
-                "class": tool.get("class"),
-                "file": tool.get("file"),
-            }
-            try:
-                edits = resolve_fn(row, tool, Path(tmp) / name, res_ctx)
-                if edits is not None:
-                    ready.append((row, tool, edits))
-            except RateLimitedError as exc:
-                row["outcome"], row["detail"] = "deferred", str(exc)
-            except TOOL_ERRORS as exc:
-                row["outcome"], row["detail"] = "failed", failure_text(exc)
-            rows.append(row)
-            print(
-                json.dumps({k: v for k, v in row.items() if k != "edits"}), flush=True
-            )
-            for edit in row.get("edits", []):
-                print(f"  {edit['path']}: {edit['old']} -> {edit['new']}")
-        shared = {r for r, n in Counter(map(release, ready)).items() if n > 1}
-        split = [
-            i
-            for i in ready
-            if grouped
-            and i[0]["tool"] not in run.taken
-            and release(i) not in shared
-            and (
-                policy_mod.is_major(i[0])
-                or i[0].get("manifestChanges")
-                or i[0].get("securityBypass")
-            )
-        ]
-        rest = [i for i in ready if i not in split]
-        bumps: list[dict[str, Any]] = []
-        for item in split:
-            own = policy_mod.new_bump(item[0]["tool"], [item[0]["tool"]])
-            own["split"] = (
-                "changed-manifest"
-                if item[0].get("manifestChanges")
-                else "security-fix"
-                if item[0].get("securityBypass")
-                else "major"
-            )
-            finish_bump(own, [item], run)
-            bumps.append(own)
-        group = policy_mod.new_bump(unit, names)
-        if rest:
-            finish_bump(group, rest, run)
-        elif all(
-            r["outcome"] in {"current", "held-by-cooldown"}
-            for r in rows
-            if all(r is not i[0] for i in split)
-        ):
-            stale_bump(group, run.dry_run, list_prs=list_prs)
-        group.setdefault("targets", policy_mod.targets_marker([]))
-        group.setdefault("outcome", "none")
-        bumps.insert(0, group)
-        if grouped:
-            split_tools = {i[0]["tool"] for i in split}
-            for row in rows:
-                name = row["tool"]
-                if (
-                    name in split_tools
-                    or name in run.taken
-                    or row.get("outcome") in {"failed", "deferred"}
-                ):
-                    continue
-                own = policy_mod.new_bump(name, [name])
-                if stale_bump(own, run.dry_run, list_prs=list_prs):
-                    bumps.append(own)
-    return bumps, rows
+        rows, ready = resolve_unit(unit, names, tools, run, Path(tmp))
+        split, rest = split_bumps(ready, run) if grouped else ([], ready)
+        split_tools = {bump["name"] for bump in split}
+        unsplit_rows = [row for row in rows if row["tool"] not in split_tools]
+        group = group_bump(policy_mod.new_bump(unit, names), unsplit_rows, rest, run)
+        stale = stale_split_bumps(unsplit_rows, run) if grouped else []
+    return [group, *split, *stale], rows
 
 
 def write_results(out: Path, results: dict[str, Any]) -> None:

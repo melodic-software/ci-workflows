@@ -12,6 +12,10 @@ if [[ ! -f "$CONFIG" ]]; then
 fi
 
 args=(--config "$CONFIG")
+target_version="$(node "${BASH_SOURCE[0]%/*}/target-version.mjs")"
+if [[ -n "$target_version" ]]; then
+  args+=(--target-version "$target_version")
+fi
 if [[ -n "${EXCLUDE// /}" ]]; then
   quoted=()
   set -f

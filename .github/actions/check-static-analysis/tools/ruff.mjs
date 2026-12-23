@@ -286,13 +286,13 @@ function expandExtendPath(rawPath, env) {
 }
 
 /**
- * Return true if `configPath` (or any config it `extend`s) explicitly declares `target-version`.
+ * Return true if Ruff reads a Python version from `configPath` or any config it `extend`s.
  * @param {string} configPath
  * @param {NodeJS.ProcessEnv} env
  * @param {Set<string>} [visited]
  * @returns {boolean}
  */
-function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
+function configSetsPythonVersion(configPath, env, visited = new Set()) {
   if (!configPath || visited.size >= MAX_EXTEND_DEPTH) return false;
   const resolved = path.resolve(configPath);
   if (visited.has(resolved)) return false;
@@ -304,10 +304,11 @@ function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
     path.basename(resolved) === "pyproject.toml" ? "tool.ruff." : "";
   const entries = parseTomlStringEntries(content);
   if (entries.get(`${prefix}target-version`)) return true;
+  if (prefix && entries.get("project.requires-python")) return true;
   const extendRel = entries.get(`${prefix}extend`) ?? "";
   if (!extendRel) return false;
   const expandedExtend = expandExtendPath(extendRel, env);
-  return configDeclaresTargetVersion(
+  return configSetsPythonVersion(
     path.resolve(path.dirname(resolved), expandedExtend),
     env,
     visited,
@@ -316,17 +317,17 @@ function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
 
 /**
  * Resolve `--target-version` from `<rootDir>/pyproject.toml` when `--config` suppresses Ruff's
- * automatic `requires-python` discovery and the resolved config chain sets no `target-version`.
+ * automatic `requires-python` discovery and the resolved config chain sets no Python version.
  * @param {string} rootDir
  * @param {string} configPath
  * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
-function resolveRuffTargetVersion(rootDir, configPath, env) {
+export function resolveRuffTargetVersion(rootDir, configPath, env) {
   if (!configPath) return "";
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   if (path.resolve(configPath) === path.resolve(repoPyproject)) return "";
-  if (configDeclaresTargetVersion(configPath, env)) return "";
+  if (configSetsPythonVersion(configPath, env)) return "";
   const pyproject = readRegularFile(repoPyproject);
   return pyproject === null ? "" : parseRequiresPythonTargetVersion(pyproject);
 }

@@ -26,6 +26,10 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Ensure Node is available
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
     - name: Set up uv
       uses: $/.github/actions/setup-uv
       with:
