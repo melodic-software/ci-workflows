@@ -59,7 +59,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   "work-implementation": Object.freeze({
     enabled: true,
     profile: Object.freeze({ capabilityTier: "strong" }),
-    effort: "high",
+    effort: "medium",
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
     maxTurns: 80,

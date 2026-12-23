@@ -248,7 +248,7 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
   try {
     writeStages(tmp, {});
     for (const [stage, baseEffort] of [
-      ["work-implementation", "high"],
+      ["work-implementation", "medium"],
       ["pull-request-unblocking", "medium"],
     ] as const) {
       const normal = await resolveConfig(tmp, stage);
