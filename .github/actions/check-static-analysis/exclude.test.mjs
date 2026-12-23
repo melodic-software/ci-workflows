@@ -14,6 +14,7 @@ const RUN_PATH = fileURLToPath(new URL("run.mjs", import.meta.url));
 const FAKE_YAMLLINT = `#!/usr/bin/env bash
 status=0
 for target in "$@"; do
+  echo "$target" >>"$0.targets"
   if [[ "$target" == *.y*ml ]]; then
     echo "$target:1:1: [error] syntax error (syntax)"
     status=1
@@ -28,6 +29,8 @@ printf '{"diagnostics":['
 printf "$diagnostic" src/kept.js
 printf ','
 printf "$diagnostic" vendored/left-out.js
+printf ','
+printf "$diagnostic" data.json
 printf ']}'
 exit 1
 `;
@@ -42,7 +45,16 @@ function fixture(t, files, tools) {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(bin, { recursive: true, force: true });
   });
-  return { dir, env: { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` } };
+  const receivedYamlFiles = () =>
+    fs
+      .readFileSync(path.join(bin, "yamllint.targets"), "utf8")
+      .split("\n")
+      .filter((target) => /\.ya?ml$/u.test(target));
+  return {
+    dir,
+    env: { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` },
+    receivedYamlFiles,
+  };
 }
 
 const blockedFiles = (result) =>
@@ -109,31 +121,69 @@ test("a changed file that is excluded is judged on neither side, and its sibling
   assert.deepEqual(result.advisoryFindings, []);
 });
 
-test("a tool that scans the whole folder reports nothing on an excluded file", (t) => {
+test("the tool never receives an excluded file, in a full scan or a comparison with the base", (t) => {
+  for (const mode of [
+    { mode: "enforcing" },
+    { mode: "auto", baseRef: "HEAD" },
+  ]) {
+    const { dir, env, receivedYamlFiles } = fixture(t, TEMPLATES, {
+      yamllint: FAKE_YAMLLINT,
+    });
+    writeFiles(dir, { "template.yaml": "{{ y }}\n", "kept.yml": "a: 2\n" });
+    runStaticAnalysisCheck({
+      tool: "yamllint",
+      rootDir: dir,
+      ...mode,
+      env: {
+        ...env,
+        STATIC_ANALYSIS_EXCLUDE_YAMLLINT: JSON.stringify([
+          { glob: "template.yaml", reason: "a template" },
+        ]),
+      },
+    });
+    const received = receivedYamlFiles();
+    assert.ok(received.includes("kept.yml"), mode.mode);
+    assert.ok(!received.includes("template.yaml"), mode.mode);
+  }
+});
+
+test("a tool that scans the whole folder leaves out and counts every excluded file, whatever its type", (t) => {
   const { dir, env } = fixture(
     t,
     {
       "biome.json": "{}\n",
+      "data.json": "{}\n",
       "src/kept.js": "export {};\n",
       "vendored/left-out.js": "export {};\n",
     },
     { biome: FAKE_BIOME },
   );
-  const scan = (exclude) =>
-    runStaticAnalysisCheck({
+  const scan = (...globs) => {
+    const result = runStaticAnalysisCheck({
       tool: "biome",
       rootDir: dir,
       mode: "enforcing",
-      env: { ...env, STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify(exclude) },
+      env: {
+        ...env,
+        STATIC_ANALYSIS_EXCLUDE_BIOME: JSON.stringify(
+          globs.map((glob) => ({ glob, reason: "vendored" })),
+        ),
+      },
     });
-  assert.deepEqual(blockedFiles(scan([])), [
-    "src/kept.js",
-    "vendored/left-out.js",
-  ]);
-  assert.deepEqual(
-    blockedFiles(scan([{ glob: "vendored/**", reason: "vendored" }])),
-    ["src/kept.js"],
-  );
+    return {
+      judged: blockedFiles(result),
+      counts: result.exclusions.map(({ fileCount }) => fileCount),
+    };
+  };
+  assert.deepEqual(scan(), {
+    judged: ["data.json", "src/kept.js", "vendored/left-out.js"],
+    counts: [],
+  });
+  assert.deepEqual(scan("vendored/**", "data.json"), {
+    judged: ["src/kept.js"],
+    counts: [1, 1],
+  });
+  assert.deepEqual(scan("**/*.js"), { judged: ["data.json"], counts: [2] });
 });
 
 const runWithExclusions = ({ dir, env }, exclude) =>

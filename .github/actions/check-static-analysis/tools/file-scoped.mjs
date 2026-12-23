@@ -53,21 +53,37 @@ export function collectChangedMatching(
  * }} params
  */
 export function runFileScopedRatchet(params) {
-  const { filePattern, snapshot } = params;
+  const {
+    filePattern,
+    snapshot,
+    resolveFullTargets = (files) => files,
+  } = params;
   const { exclusions = [] } = snapshot;
   const toolFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
+  const excludedFiles = new Set(
+    toolFiles.filter((p) => isExcluded(exclusions, p)),
+  );
+  const matchingFiles = toolFiles.filter((p) => !excludedFiles.has(p));
+  const fullTargets =
+    toolFiles.length === 0 ? [] : resolveFullTargets(matchingFiles);
+  const scanDir = (cwd, targets) =>
+    params.scanDir(cwd, targets).filter(({ file }) => {
+      if (!isExcluded(exclusions, file)) return true;
+      excludedFiles.add(file);
+      return false;
+    });
+  const result = evaluateFiles({
+    ...params,
+    matchingFiles,
+    fullTargets,
+    scanDir,
+  });
   return {
-    ...evaluateFiles({
-      ...params,
-      matchingFiles: toolFiles.filter((p) => !isExcluded(exclusions, p)),
-      scanDir: (cwd, targets) =>
-        params
-          .scanDir(cwd, targets)
-          .filter(({ file }) => !isExcluded(exclusions, file)),
-    }),
+    ...result,
     exclusions: exclusions.map((exclusion) => ({
       ...exclusion,
-      fileCount: toolFiles.filter((p) => isExcluded([exclusion], p)).length,
+      fileCount: [...excludedFiles].filter((p) => isExcluded([exclusion], p))
+        .length,
     })),
   };
 }
@@ -81,10 +97,10 @@ function evaluateFiles({
   filePattern,
   emptyMessage,
   matchingFiles,
-  resolveFullTargets,
+  fullTargets,
   scanDir,
 }) {
-  if (matchingFiles.length === 0) {
+  if (matchingFiles.length === 0 && fullTargets.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool,
       findings: [],
@@ -111,9 +127,6 @@ function evaluateFiles({
     });
   }
 
-  const fullTargets = resolveFullTargets
-    ? resolveFullTargets(matchingFiles)
-    : matchingFiles;
   const headTargets = useDiffScopedScan ? changedMatching : fullTargets;
   const headFindings = scanDir(rootDir, headTargets);
 
