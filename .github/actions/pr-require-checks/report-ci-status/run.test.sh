@@ -206,17 +206,17 @@ needs_json() {
 
 run_named_lanes_case "toJSON(needs) names a failed lane" 1 "Failed: lint. Fix: " \
   "$(needs_json failure skipped)" '{"treat-skipped-as":"pass"}'
-run_named_lanes_case "the lane passes once its job succeeds" 0 "All lanes passed or were skipped." \
+run_named_lanes_case "the lane passes once its job succeeds" 0 "All jobs passed or were skipped." \
   "$(needs_json success skipped)" '{"treat-skipped-as":"pass"}'
 run_named_lanes_case "toJSON(needs) names a cancelled lane" 1 "Cancelled: test. " \
   "$(needs_json success cancelled)" '{}'
 run_named_lanes_case "toJSON(needs) names a skipped lane that skip rules do not allow" 1 \
   "Skipped but required: test. " "$(needs_json success skipped)" '{}'
-run_named_lanes_case "toJSON(needs) follows the skip rules in options-json" 0 "All lanes passed." \
+run_named_lanes_case "toJSON(needs) follows the skip rules in options-json" 0 "All jobs passed." \
   "$(needs_json success skipped)" '{"event-sanctioned-skips":{"pull_request":["test"]}}'
 run_named_lanes_case "needs-status names a failed lane" 1 "Failed: lint. " \
   "" '{"needs-status":{"lint":"failure","test":"success"}}'
-run_named_lanes_case "needs-status wins over toJSON(needs)" 0 "All lanes passed." \
+run_named_lanes_case "needs-status wins over toJSON(needs)" 0 "All jobs passed." \
   "$(needs_json failure failure)" '{"needs-status":{"lint":"success"}}'
 run_named_lanes_case "a null needs-status leaves toJSON(needs) in force" 1 "Failed: lint. " \
   "$(needs_json failure success)" '{"needs-status":null}'
@@ -229,7 +229,7 @@ run_named_lanes_case "an empty needs-status is named as the bad input" 1 "needs-
 run_named_lanes_case "an unknown needs-status result names the lane" 1 \
   'needs-status lane "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
   "$(needs_json success success)" '{"needs-status":{"lint":"timed_out"}}'
-run_named_lanes_case "the stated fix for needs-status clears the check" 0 "All lanes passed." \
+run_named_lanes_case "the stated fix for needs-status clears the check" 0 "All jobs passed." \
   "$(needs_json success success)" '{}'
 run_named_lanes_case "a lane without a result is named" 1 'results lane "lint" must have the result' \
   '{"lint":{"outputs":{}}}' '{}'

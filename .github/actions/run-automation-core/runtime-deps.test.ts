@@ -58,22 +58,19 @@ function writeFakeProvisioningBins(
   fakeBin: string,
   npmLogPath: string,
   nodeModulesSrc: string,
-  includeClaudeStub = true,
 ): void {
   mkdirSync(fakeBin, { recursive: true });
-  if (includeClaudeStub) {
-    writeFileSync(
-      path.join(fakeBin, "claude"),
-      [
-        "#!/usr/bin/env bash",
-        "cat <<'JSON'",
-        '{"type":"result","num_turns":1,"structured_output":{"verdict":"pass"},"result":"Reviewed","usage":{"input_tokens":10,"output_tokens":5}}',
-        "JSON",
-        "",
-      ].join("\n"),
-      { mode: 0o755 },
-    );
-  }
+  writeFileSync(
+    path.join(fakeBin, "claude"),
+    [
+      "#!/usr/bin/env bash",
+      "cat <<'JSON'",
+      '{"type":"result","num_turns":1,"structured_output":{"verdict":"pass"},"result":"Reviewed","usage":{"input_tokens":10,"output_tokens":5}}',
+      "JSON",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
   const fakeNpmScript = `#!/usr/bin/env node
 const fs = require("node:fs");
 const path = require("node:path");
@@ -97,7 +94,7 @@ if (argv[0] === "ci") {
   writeFileSync(path.join(fakeBin, "npm"), fakeNpmScript, { mode: 0o755 });
 }
 
-test("install-provider-cli.sh honors PROVIDER_NAME from _execute-agent.yml", () => {
+test("install-provider-cli.sh installs the PROVIDER_NAME CLI over one already on PATH and prints its version", () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-cli-"));
   try {
     const fakeBin = path.join(tmp, "bin");
@@ -108,7 +105,6 @@ test("install-provider-cli.sh honors PROVIDER_NAME from _execute-agent.yml", () 
       fakeBin,
       npmLog,
       path.join(REPO_ROOT, "node_modules"),
-      false,
     );
 
     const scriptPath = path.join(ACTION_DIR, "install-provider-cli.sh");
@@ -129,6 +125,7 @@ test("install-provider-cli.sh honors PROVIDER_NAME from _execute-agent.yml", () 
       },
     });
     assert.equal(anthropicRes.status, 0, anthropicRes.stderr);
+    assert.match(anthropicRes.stdout, /^ok$/mu);
 
     const codexRes = spawnSync("bash", [scriptPath], {
       encoding: "utf8",
@@ -232,7 +229,6 @@ test("run-cli.sh provisions and resolves Ajv runtime deps on clean runners witho
       fakeBin,
       npmLog,
       path.join(REPO_ROOT, "node_modules"),
-      true,
     );
 
     const nodeDir = path.dirname(process.execPath);

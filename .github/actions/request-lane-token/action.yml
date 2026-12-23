@@ -18,7 +18,7 @@ inputs:
     description: Target automation workflow name matching the caller workflow stem.
     required: true
   activity:
-    description: Target automation activity name configured under the workflow.
+    description: One named action of the `lane` workflow, with one declared effect, such as `open-pr` or `merge`.
     required: true
   pr-number:
     description: Optional positive integer pull request number bound to the mint request.

@@ -32,10 +32,6 @@ case "$action" in
     ;;
 esac
 
-if command -v "$bin" >/dev/null 2>&1; then
-  exit 0
-fi
-
 cli_dir="${cli_root}/${provider}-${version}"
 bin_dir="${cli_dir}/node_modules/.bin"
 
@@ -60,7 +56,7 @@ link_claude_native_binary() {
 
 if [[ -x "${bin_dir}/${bin}" ]]; then
   link_claude_native_binary
-  if "${bin_dir}/${bin}" --version >/dev/null 2>&1; then
+  if "${bin_dir}/${bin}" --version 2>/dev/null; then
     append_github_path "$bin_dir"
     exit 0
   fi
@@ -77,7 +73,7 @@ if [[ ! -x "${bin_dir}/${bin}" ]]; then
   exit 1
 fi
 
-if ! "${bin_dir}/${bin}" --version >/dev/null 2>&1; then
+if ! "${bin_dir}/${bin}" --version 2>/dev/null; then
   echo "Installed provider CLI failed --version check: ${bin_dir}/${bin}" >&2
   exit 1
 fi
