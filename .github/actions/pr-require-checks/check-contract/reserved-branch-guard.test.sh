@@ -82,6 +82,7 @@ run_case() {
     PR_HEAD_REPO_FULL_NAME="$repository" \
     PR_BASE_REPO_ID="$base_repo_id" \
     PR_BASE_REPO_FULL_NAME="$repository" \
+    TYPES=feat \
     GH_API_RETRY_BASE_SECONDS=0 \
     "$@" \
     bash "$script_directory/run.sh" >"$log_file" 2>&1

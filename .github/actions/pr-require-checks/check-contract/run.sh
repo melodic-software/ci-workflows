@@ -10,13 +10,14 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
   fi
-  unknown_keys="$(jq -r 'keys - ["repository","pr-number","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r 'keys - ["repository","pr-number","title-mode","types","require-scope","do-not-merge-label","enforce-hold-label","hold-label","exempt-authors","allow-forks","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
   fi
   read_json_option "$OPTIONS_JSON" repository REPOSITORY
   read_json_option "$OPTIONS_JSON" pr-number PR_NUMBER
+  read_json_option "$OPTIONS_JSON" title-mode TITLE_MODE
   read_json_option "$OPTIONS_JSON" types TYPES
   read_json_option "$OPTIONS_JSON" require-scope REQUIRE_SCOPE
   read_json_option "$OPTIONS_JSON" do-not-merge-label DO_NOT_MERGE_LABEL
@@ -31,11 +32,10 @@ if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
   read_json_option "$OPTIONS_JSON" rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
 fi
 
-TYPES="${TYPES-build,chore,ci,docs,feat,fix,perf,refactor,revert,security,style,test}"
 : "${REPOSITORY:?REPOSITORY is required}"
-: "${TYPES:?TYPES is required}"
 
 PR_NUMBER="${PR_NUMBER:-}"
+TITLE_MODE="${TITLE_MODE:-enforce}"
 REQUIRE_SCOPE="${REQUIRE_SCOPE:-false}"
 DO_NOT_MERGE_LABEL="${DO_NOT_MERGE_LABEL:-do-not-merge}"
 EXEMPT_AUTHORS="${EXEMPT_AUTHORS:-}"
@@ -63,6 +63,8 @@ source "${BASH_SOURCE[0]%/*}/../gh-api.sh"
 source "${BASH_SOURCE[0]%/*}/fork-guard.sh"
 # shellcheck source=reserved-branch-guard.sh
 source "${BASH_SOURCE[0]%/*}/reserved-branch-guard.sh"
+# shellcheck source=title-rule.sh
+source "${BASH_SOURCE[0]%/*}/title-rule.sh"
 
 emit_output() {
   local name="$1" value="$2"
@@ -112,7 +114,8 @@ url_encode() {
   jq -rn --arg text "$1" '$text|@uri'
 }
 
-require_pattern linkage-mode "$LINKAGE_MODE" '^(advisory|enforce)$' "'advisory' or 'enforce'"
+require_pattern title-mode "$TITLE_MODE" '^(enforce|off)$' "'enforce' or 'off'"
+require_pattern linkage-mode "$LINKAGE_MODE" '^(advisory|enforce|off)$' "'advisory', 'enforce' or 'off'"
 require_pattern require-scope "$REQUIRE_SCOPE" '^(true|false)$' "'true' or 'false'"
 require_pattern enforce-hold-label "$ENFORCE_HOLD_LABEL" '^(true|false)$' "'true' or 'false'"
 require_pattern allow-forks "$ALLOW_FORKS" '^(true|false)$' "'true' or 'false'"
@@ -191,14 +194,18 @@ best_effort() {
 # GraphQL, not `pulls/N`: its primary rate limit is separate from the REST one a burst of CI spends:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit
 # shellcheck disable=SC2016 # `$owner`, `$name` and `$number` are GraphQL variables.
-pr_query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } } }'
+pr_query='query($owner: String!, $name: String!, $number: Int!, $convention: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } convention: object(expression: $convention) { ... on Blob { text } } } }'
 pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
-pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -F number="$PR_NUMBER")
+convention_revision=HEAD
+if [[ -n "${BASE_REF:-}" ]]; then
+  convention_revision="refs/heads/${BASE_REF#refs/heads/}"
+fi
+pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f convention="${convention_revision}:${OWN_CONVENTION}" -F number="$PR_NUMBER")
 # 100 queue entries of 100 labels stays far inside GraphQL's 500,000-node limit per call:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $convention: String!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } convention: object(expression: $convention) { ... on Blob { text } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {
@@ -248,24 +255,14 @@ pr_author="$(jq -r .user.login <"$pr_json")"
 jq -r .body <"$pr_json" >"$scratch/body.txt"
 jq -r '.labels[].name' <"$pr_json" >"$scratch/labels.txt"
 
-types_list="$(printf '%s' "$TYPES" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' || true)"
-if [[ -z "$types_list" ]]; then
-  echo "::error::check-contract: types is empty; list at least one allowed Conventional Commits type"
-  exit 1
+title_result=skipped
+if [[ "$TITLE_MODE" == enforce ]]; then
+  # shellcheck disable=SC2310 # resolve_title_rule returns each failure itself.
+  if ! resolve_title_rule; then
+    exit 1
+  fi
+  title_result=pass
 fi
-types_alternation="$(printf '%s' "$types_list" | paste -sd '|' -)"
-types_human="${types_alternation//|/, }"
-
-# shellcheck disable=SC2016 # the backticks are Markdown code spans in a message, not command substitution.
-if [[ "$REQUIRE_SCOPE" == true ]]; then
-  title_regex="^((${types_alternation})\([^)]+\)!?: +|Revert \")[^[:space:]]"
-  scope_hint='a scope is REQUIRED, e.g. `feat(api): add the widget endpoint`'
-else
-  title_regex="^((${types_alternation})(\([^)]+\))?!?: +|Revert \")[^[:space:]]"
-  scope_hint='an optional scope may follow the type, e.g. `feat(api): add the widget endpoint`'
-fi
-
-title_result=pass
 do_not_merge_result=pass
 do_not_merge_fix='Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person.'
 
@@ -298,9 +295,10 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     hold_unreadable "the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
   else
     while IFS= read -r -d '' entry_pos && IFS= read -r -d '' entry_number && IFS= read -r -d '' entry_title; do
-      if [[ ! "$entry_title" =~ $title_regex ]]; then
+      # shellcheck disable=SC2310 # One comparison; its status is the answer.
+      if ! title_follows_rule "$entry_title"; then
         title_result=fail
-        echo "::error::check-contract: queued pull request #${entry_number} (position ${entry_pos}) title does not follow Conventional Commits: \"$(escape_annotation "$entry_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
+        echo "::error::check-contract: queued pull request #${entry_number} (position ${entry_pos}) title $(title_problem "$entry_title")"
       fi
     done < <(jq -j '.[] | "\(.position)\u0000\(.number)\u0000\(.title)\u0000"' <"$queue_entries_json")
 
@@ -325,16 +323,17 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     echo "::error::check-contract: queued pull request #${PR_NUMBER} fails the contract; the merge queue removes it. Fix it and re-queue to merge."
     exit 1
   fi
-  echo "check-contract: queued pull request #${PR_NUMBER} and all pull requests ahead of it in this merge group pass the title and '${DO_NOT_MERGE_LABEL}' checks."
+  echo "check-contract: queued pull request #${PR_NUMBER} and all pull requests ahead of it in this merge group pass the '${DO_NOT_MERGE_LABEL}' check (title: ${title_result})."
   if [[ "$hold_result" == pass ]]; then
     echo "check-contract: no pull request in this merge group carries the '${HOLD_LABEL}' hold label."
   fi
   exit 0
 fi
 
-if [[ ! "$pr_title" =~ $title_regex ]]; then
+# shellcheck disable=SC2310 # One comparison; its status is the answer.
+if ! title_follows_rule "$pr_title"; then
   title_result=fail
-  echo "::error::check-contract: the PR title does not follow Conventional Commits: \"$(escape_annotation "$pr_title")\". Expected \"<type>: <subject>\" with a non-empty subject; allowed types: ${types_human}. ${scope_hint} A breaking change marks the type with \"!\"."
+  echo "::error::check-contract: the PR title $(title_problem "$pr_title")"
 fi
 
 if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
@@ -844,7 +843,9 @@ if [[ -n "${EXEMPT_AUTHORS//[[:space:]]/}" && -n "$pr_author" ]]; then
   done < <(printf '%s\n' "$EXEMPT_AUTHORS" | tr ',' '\n')
 fi
 
-if [[ "$is_exempt_author" == true ]]; then
+if [[ "$LINKAGE_MODE" == off ]]; then
+  linkage_result=skipped
+elif [[ "$is_exempt_author" == true ]]; then
   linkage_result=exempt
   echo "::notice::check-contract: PR author \"$(escape_annotation "$pr_author")\" matches an exempt-authors entry; skipping the issue-linkage check."
 else
