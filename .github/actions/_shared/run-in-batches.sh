@@ -22,9 +22,9 @@ run_in_batches() {
       running=$((running - 1))
     fi
     (
-      mapfile -d "" -t files <"$list"
+      mapfile -d "" -t batch_files <"$list"
       rc=0
-      "${command[@]}" -- "${files[@]}" >"${list%.files}.log" 2>&1 || rc=$?
+      "${command[@]}" -- "${batch_files[@]}" >"${list%.files}.log" 2>&1 || rc=$?
       echo "$rc" >"${list%.files}.rc"
     ) &
     running=$((running + 1))
