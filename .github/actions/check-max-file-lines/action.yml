@@ -1,8 +1,10 @@
 name: Check Max File Lines
 description: >-
-  Enforce the organization-wide max-file-lines policy from melodic-software/standards
-  (<= 1000 line default cap, tighter repo/path overrides, generated-file exclusions,
-  and shrinking ratchet baselines in .github/max-file-lines.json).
+  Fail when a change adds a file over the line cap, takes a file over it, or
+  grows a file already over it, compared with the base branch. The cap, the
+  exclusions and the checker come from components/max-file-lines/ in
+  melodic-software/standards; a repository can lower the cap in
+  `.github/max-file-lines.json`, but not raise it.
 
 inputs:
   standards-ref:
@@ -13,21 +15,18 @@ inputs:
     default: main
   mode:
     description: >-
-      Enforcement mode (`auto`, `enforcing`, or `advisory`). `auto` enforces
-      when `.github/max-file-lines.json` exists and runs advisory otherwise.
+      Enforcement mode (`auto`, `enforcing`, or `advisory`). `auto` and
+      `enforcing` fail on a finding when there is a base branch. `advisory`,
+      and any run without a base branch, reports and passes.
     required: false
     default: auto
   base-ref:
     description: >-
       Base branch (branch name or `refs/heads/<branch>`, defaulting to the pull
-      request or merge group base) used for shrinking-ratchet monotonicity
-      checks; empty skips base comparison.
+      request or merge group base) that files are compared with; empty lists
+      every file over the cap and passes.
     required: false
     default: ${{ github.base_ref || github.event.merge_group.base_ref }}
-  strict-ratchet:
-    description: Fail when a ratcheted file shrinks without lowering its recorded ceiling (`true` or `false`).
-    required: false
-    default: 'false'
   token:
     description: >-
       Token used strictly in the isolated base-ref fetch step for private
@@ -48,7 +47,7 @@ runs:
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
 
-    - name: Fetch PR base ref for ratchet monotonicity
+    - name: Fetch the base branch to compare with
       if: ${{ inputs.base-ref != '' }}
       shell: bash
       env:
@@ -63,6 +62,5 @@ runs:
         STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         MODE: ${{ inputs.mode }}
         BASE_REF: ${{ inputs.base-ref }}
-        STRICT_RATCHET: ${{ inputs.strict-ratchet }}
         REPO: ${{ github.repository }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" check
