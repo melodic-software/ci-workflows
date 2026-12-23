@@ -29,6 +29,11 @@ count_waiting() {
     "$BUMP_OUT/results.json"
 }
 
+list_outside_line() {
+  jq -c '[.tools[] | select(.outsideLinePastCooldown)
+    | {tool, group, file, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
+}
+
 set_publish_args() {
   : "${BUMP_APP_SLUG:?publish needs app-slug}"
   publish_args=(--out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG")
@@ -69,7 +74,11 @@ case "$BUMP_COMMAND" in
     if [[ "${BUMP_DRY_RUN:-false}" == true ]]; then args+=(--dry-run); fi
     python3 -B "$engine" prepare "${args[@]}"
     count=$(count_waiting)
-    echo "prepared-count=$count" >>"$GITHUB_OUTPUT"
+    outside_line=$(list_outside_line)
+    {
+      echo "prepared-count=$count"
+      echo "outside-line=$outside_line"
+    } >>"$GITHUB_OUTPUT"
     ;;
   publish)
     set_publish_args
