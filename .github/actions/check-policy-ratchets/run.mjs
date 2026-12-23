@@ -40,13 +40,13 @@ export async function loadRatchetEngine(standardsDir) {
     }
     return import(pathToFileURL(file).href);
   };
-  const { evaluatePolicyRatchets, collectGitBinaryPaths } = await load(
-    "check-policy-ratchets.mjs",
-  );
+  const { collectChanges, evaluatePolicyRatchets, collectGitBinaryPaths } =
+    await load("check-policy-ratchets.mjs");
   const { decodeBidiCandidateBytes, isBinaryPath } = await load(
     "lib/code-scanners.mjs",
   );
   return Object.freeze({
+    collectChanges,
     evaluatePolicyRatchets,
     collectGitBinaryPaths,
     decodeBidiCandidateBytes,
@@ -301,7 +301,10 @@ export function runPolicyRatchets(options) {
     ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
     : "";
   const baseSnapshot = diffBaseRef
-    ? collectBaseSnapshot(rootDir, diffBaseRef, files)
+    ? {
+        ...collectBaseSnapshot(rootDir, diffBaseRef, files),
+        changes: engine.collectChanges(rootDir, diffBaseRef, trackedFiles),
+      }
     : undefined;
   const mutationReport = loadMutationReport(
     rootDir,
@@ -321,12 +324,7 @@ export function runPolicyRatchets(options) {
       files,
       bidiFiles,
       gitBinaryPaths,
-      ...(baseSnapshot === undefined
-        ? {}
-        : {
-            baseFiles: baseSnapshot.baseFiles,
-            changedFiles: baseSnapshot.changedFiles,
-          }),
+      ...baseSnapshot,
       ...(mutationReport === undefined ? {} : { mutationReport }),
       ratchets,
       mode,
