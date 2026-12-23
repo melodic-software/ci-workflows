@@ -2,7 +2,7 @@
 
 Pure, zero-I/O hierarchical review policy discovery, fail-closed policy self-edit detection, trusted break-glass evaluation, and `policy-context.md` composition.
 
-## Precedence (Strictly from Base Branch)
+## Precedence (Strictly from the Default Branch)
 
 1. Organization defaults (`standards/review/policy-defaults.md`)
 2. Repository policy (`docs/review/policy.md`, falling back to `docs/review/owner-threat-model.md`)

@@ -1,6 +1,6 @@
 # Run shared automation from this repository, one workflow per capability
 
-Issue and pull request automation grew up inside [`claude-code-plugins`](https://github.com/melodic-software/claude-code-plugins), a public plugin marketplace. Automation in other repositories then depended on workflow and policy files on that marketplace's `main` branch. The shared automation now lives here: each capability, such as reviewing or unblocking a pull request, is one reusable workflow backed by `packages/automation-core`. A repository adds thin callers and its own `automation.json`, so it no longer depends on the marketplace.
+Issue and pull request automation grew up inside [`claude-code-plugins`](https://github.com/melodic-software/claude-code-plugins), a public plugin marketplace. Automation in other repositories then depended on workflow and policy files on that marketplace's `main` branch. The shared automation now lives here: each capability, such as reviewing or unblocking a pull request, is one reusable workflow backed by `packages/automation-core`. A repository adds thin callers and its own `automation.json`, so it does not depend on files on the marketplace's `main` branch.
 
 ## Considered options
 
@@ -11,3 +11,4 @@ Issue and pull request automation grew up inside [`claude-code-plugins`](https:/
 
 - Callers depend on workflow paths and inputs here, so renaming or removing one needs a coordinated change in every calling repository.
 - `claude-code-plugins` keeps the lanes that work on its own plugins, such as plugin evals and applying Claude Code changelogs.
+- Transcript upload, where a repository turns it on, still fetches one credential scanner from `claude-code-plugins`, pinned by commit and checksum.
