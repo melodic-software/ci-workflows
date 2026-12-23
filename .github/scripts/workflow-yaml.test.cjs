@@ -5,7 +5,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const { WorkflowYamlError, parseWorkflow } = require("./workflow-yaml.cjs");
+const {
+  WorkflowYamlError,
+  parseWorkflow,
+  parseWorkflowDocument,
+} = require("./workflow-yaml.cjs");
 
 const workflowsRoot = path.join(__dirname, "..", "workflows");
 
@@ -213,12 +217,10 @@ test("every workflow in this repository parses to the same shape it is read as",
 });
 
 test("constructs outside the subset are rejected rather than approximated", () => {
-  rejects("a: &anchor\n  b: 1\n", /unsupported node indicator/u);
-  rejects("a: *alias\n", /unsupported node indicator/u);
-  rejects(
-    "base: &b\n  a: 1\nchild:\n  <<: *b\n",
-    /unsupported node indicator/u,
-  );
+  rejects("a: &anchor\n  b: 1\n", /non-scalar anchor '&anchor'/u);
+  rejects("a: *alias\n", /undefined alias '\*alias'/u);
+  rejects("base: &b\n  a: 1\nchild:\n  <<: *b\n", /non-scalar anchor '&b'/u);
+  rejects("a: !tag value\n", /unsupported node indicator/u);
   rejects("---\na: 1\n", /document markers/u);
   rejects("a: 1\n...\n", /document markers/u);
   rejects("a:\n\tb: 1\n", /tab indentation/u);
@@ -271,5 +273,166 @@ test("a mapping key is data, never a prototype assignment", () => {
   rejects(
     "jobs:\n  __proto__: 1\n  __proto__: 2\n",
     /duplicate key '__proto__'/u,
+  );
+});
+
+const RUNNER_LIGHT_EXPR = `\${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}`;
+
+test("YAML 1.2 scalar anchors and aliases resolve across workflow jobs", () => {
+  const document = parseWorkflow(`name: Checks
+on: pull_request
+jobs:
+  lint:
+    runs-on: &runner-light ${RUNNER_LIGHT_EXPR}
+    timeout-minutes: &short-timeout 10
+    steps:
+      - run: echo lint
+  test:
+    runs-on: *runner-light # reuse anchored expression
+    timeout-minutes: *short-timeout
+    steps:
+      - run: echo test
+  audit:
+    runs-on: *runner-light
+    steps:
+      - run: echo audit
+`);
+  assert.equal(document.jobs.lint["runs-on"], RUNNER_LIGHT_EXPR);
+  assert.equal(document.jobs.test["runs-on"], RUNNER_LIGHT_EXPR);
+  assert.equal(document.jobs.audit["runs-on"], RUNNER_LIGHT_EXPR);
+  assert.equal(document.jobs.lint["timeout-minutes"], 10);
+  assert.equal(document.jobs.test["timeout-minutes"], 10);
+});
+
+test("scalar anchors preserve typed, quoted, block, and literal-indicator values", () => {
+  const document = parseWorkflowDocument(`---
+double: &double "hello # world\\nline 2" # trailing comment
+single: &single 'it''s # fine' # trailing comment
+empty-str: &empty ""
+zero: &zero 0
+disabled: &disabled false
+nothing: &nothing null
+tilde: &tilde ~
+literal-alias: &aliased-text '*not-an-alias'
+quoted-anchor: "&not-an-anchor"
+script: &setup |- # block scalar anchor
+  echo one
+  echo two
+refs:
+  double: *double
+  single: *single
+  empty-str: *empty
+  zero: *zero
+  disabled: *disabled
+  nothing: *nothing
+  tilde: *tilde
+  literal-alias: *aliased-text
+  script: *setup
+`);
+  assert.deepEqual(document.refs, {
+    double: "hello # world\nline 2",
+    single: "it's # fine",
+    "empty-str": "",
+    zero: 0,
+    disabled: false,
+    nothing: null,
+    tilde: null,
+    "literal-alias": "*not-an-alias",
+    script: "echo one\necho two",
+  });
+  assert.equal(document["quoted-anchor"], "&not-an-anchor");
+});
+
+test("scalar anchors and aliases work in block sequences and flow collections", () => {
+  const document = parseWorkflow(`sequence:
+  - &light ubuntu-slim
+  - &msg "hello: world" # colon inside quoted anchored sequence item
+  - *light
+  - *msg
+flow-seq: [
+  &expr \${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}, # inline comment
+  &quoted "a, # b",
+  *expr,
+  *quoted,
+]
+flow-map: { primary: &ver "24.21.0", secondary: *ver }
+reused:
+  runner: *light
+  version: *ver
+`);
+  assert.deepEqual(document.sequence, [
+    "ubuntu-slim",
+    "hello: world",
+    "ubuntu-slim",
+    "hello: world",
+  ]);
+  assert.deepEqual(document["flow-seq"], [
+    RUNNER_LIGHT_EXPR,
+    "a, # b",
+    RUNNER_LIGHT_EXPR,
+    "a, # b",
+  ]);
+  assert.deepEqual(document["flow-map"], {
+    primary: "24.21.0",
+    secondary: "24.21.0",
+  });
+  assert.deepEqual(document.reused, {
+    runner: "ubuntu-slim",
+    version: "24.21.0",
+  });
+});
+
+test("anchor registries are isolated per document and safe for prototype property names", () => {
+  const first = parseWorkflow(`a: &__proto__ proto-value
+b: &constructor ctor-value
+c: *__proto__
+d: *constructor
+`);
+  assert.deepEqual(first, {
+    a: "proto-value",
+    b: "ctor-value",
+    c: "proto-value",
+    d: "ctor-value",
+  });
+  rejects("x: *__proto__\n", /undefined alias '\*__proto__'/u);
+});
+
+test("invalid, undefined, duplicate, circular, non-scalar anchors and merge keys fail closed", () => {
+  rejects("a: *missing\n", /undefined alias '\*missing'/u);
+  rejects("a: *later\nb: &later value\n", /undefined alias '\*later'/u);
+  rejects("a: &dup one\nb: &dup two\n", /duplicate anchor '&dup'/u);
+  rejects("a: &dup |\n  one\nb: &dup |\n  two\n", /duplicate anchor '&dup'/u);
+  rejects("a: &loop *loop\n", /circular alias '\*loop' in anchor '&loop'/u);
+  rejects(
+    "a: &first one\nb: &second *first\n",
+    /anchor '&second' cannot alias '\*first'/u,
+  );
+  rejects(
+    "a: &one &two value\n",
+    /multiple anchors on a single scalar are not supported/u,
+  );
+  rejects("a: &list [1, 2]\n", /non-scalar anchor '&list'/u);
+  rejects("a: &map { b: 1 }\n", /non-scalar anchor '&map'/u);
+  rejects("items: [&list [1, 2]]\n", /non-scalar anchor '&list'/u);
+  rejects("items:\n  - &item\n    a: 1\n", /non-scalar anchor '&item'/u);
+  rejects("a: &empty\nb: 1\n", /non-scalar anchor '&empty'/u);
+  rejects(
+    "base: &b scalar\nchild:\n  <<: *b\n",
+    /merge keys are not supported/u,
+  );
+  rejects(
+    "base: &b scalar\nchild: { <<: *b }\n",
+    /merge keys are not supported/u,
+  );
+  rejects("a: &\n", /invalid anchor '&'/u);
+  rejects("a: *\n", /invalid alias '\*'/u);
+  rejects("a: *one two\n", /invalid alias '\*one two'/u);
+  rejects("a: &bad,name value\n", /invalid anchor/u);
+  rejects("&k foo: 1\n", /anchored mapping keys are not supported/u);
+  rejects("a: &k foo\n*k: 1\n", /aliased mapping keys are not supported/u);
+  rejects("a: { &k foo: 1 }\n", /anchored mapping keys are not supported/u);
+  rejects(
+    "a: &k foo\nb: { *k: 1 }\n",
+    /aliased mapping keys are not supported/u,
   );
 });
