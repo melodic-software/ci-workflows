@@ -216,8 +216,8 @@ export function checkOsvScanner(ctx) {
   }
   const osvBinary = resolveOsvBinary(actionDir, env);
   const configuration = {
+    tool: "osv-scanner",
     isConfig: (file) => OSV_CONFIG_PATTERN.test(file),
-    scanBase: (baseDir) => runOsvScanner(baseDir, env, osvBinary),
   };
   return judgeWithOwnAndBaseConfig(ctx, configuration, (judged) =>
     judgeLockfiles(judged, osvBinary),

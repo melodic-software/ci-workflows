@@ -21,13 +21,26 @@ const biomeConfig = (settings) =>
   JSON.stringify({ ...STYLE_FREE, ...settings });
 const LINTER_OFF = { linter: { enabled: false } };
 
-function change(t, { base, edit, remove = [], rename = [] }) {
+function change(
+  t,
+  { base, baseLinks = {}, edit, remove = [], rename = [], links = {} },
+) {
   const { dir, gitEnv } = initFixtureRepo({ "README.md": "x\n", ...base });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: gitEnv });
+  for (const [link, target] of Object.entries(baseLinks)) {
+    fs.mkdirSync(path.dirname(path.join(dir, link)), { recursive: true });
+    fs.symlinkSync(target, path.join(dir, link));
+    git("add", link);
+    git("commit", "-q", "-m", `link ${link}`);
+  }
   for (const file of remove) fs.rmSync(path.join(dir, file));
   for (const [from, to] of rename) git("mv", from, to);
   writeFiles(dir, edit ?? {});
+  for (const [link, target] of Object.entries(links)) {
+    fs.rmSync(path.join(dir, link), { recursive: true, force: true });
+    fs.symlinkSync(target, path.join(dir, link));
+  }
   git("add", "-A");
   const mergeAlone = () => git("commit", "-q", "-m", "merged alone");
   return { dir, git, env: gitEnv, mergeAlone };
@@ -71,6 +84,37 @@ const HIDES_OWN_FINDING = [
       "more.cfg": '[lint]\nselect = ["F"]\n',
     },
     edit: { "more.cfg": '[lint]\nselect = ["E"]\n', "a.py": UNUSED_IMPORT },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
+    how: "edits a file that pyproject.toml extends with a dotted key",
+    base: {
+      "pyproject.toml": '[tool]\nruff.extend = "shared.cfg"\n',
+      "shared.cfg": '[lint]\nselect = ["F"]\n',
+    },
+    edit: { "shared.cfg": '[lint]\nselect = ["E"]\n', "a.py": UNUSED_IMPORT },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
+    how: "edits the file that ruff.toml links to",
+    base: { "shared/lint.cfg": '[lint]\nselect = ["F"]\n' },
+    baseLinks: { "ruff.toml": "shared/lint.cfg" },
+    edit: {
+      "shared/lint.cfg": '[lint]\nselect = ["E"]\n',
+      "a.py": UNUSED_IMPORT,
+    },
+    found: ["a.py", "F401"],
+  },
+  {
+    tool: "ruff",
+    how: "ignores a rule that the base branch breaks elsewhere",
+    base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "old.py": UNUSED_IMPORT },
+    edit: {
+      "ruff.toml": '[lint]\nselect = ["E"]\n',
+      "a.py": UNUSED_IMPORT,
+    },
     found: ["a.py", "F401"],
   },
   {
@@ -138,6 +182,46 @@ const HIDES_OWN_FINDING = [
   },
   {
     tool: "biome",
+    how: "edits a file that biome.jsonc extends after a comment with a bracket",
+    base: {
+      "biome.jsonc": `{
+        "root": true,
+        "formatter": { "enabled": false },
+        "assist": { "enabled": false },
+        "extends": [
+          // see [the notes]
+          "./config/shared.json",
+        ],
+      }`,
+      "config/shared.json": "{}",
+    },
+    edit: {
+      "config/shared.json": JSON.stringify(LINTER_OFF),
+      "a.ts": DEBUGGER,
+    },
+    found: ["a.ts", "lint/suspicious/noDebugger"],
+  },
+  {
+    tool: "biome",
+    how: "edits a workspace package that biome.json extends",
+    base: {
+      "biome.json": biomeConfig({ extends: ["@o/cfg/biome"] }),
+      "package.json": JSON.stringify({ name: "root", workspaces: ["cfg"] }),
+      "cfg/package.json": JSON.stringify({
+        name: "@o/cfg",
+        exports: { "./biome": "./rules.json" },
+      }),
+      "cfg/rules.json": "{}",
+    },
+    baseLinks: { "node_modules/@o/cfg": "../../cfg" },
+    edit: {
+      "cfg/rules.json": JSON.stringify(LINTER_OFF),
+      "a.ts": DEBUGGER,
+    },
+    found: ["a.ts", "lint/suspicious/noDebugger"],
+  },
+  {
+    tool: "biome",
     how: "renames biome.json and adds one that is off",
     base: { "biome.json": biomeConfig({}) },
     rename: [["biome.json", "old.json"]],
@@ -189,6 +273,12 @@ const excludeOnly = (tool, glob) =>
       },
     },
   });
+const toolSwitch = (tool, enabled) =>
+  JSON.stringify({
+    checks: { staticAnalysis: { tools: { [tool]: { enabled } } } },
+  });
+const OLD_TOML = { "old.toml": "a = 1\n" };
+const PROJECT = '[project]\nname = "x"\nversion = "1.0.0"\n';
 const EXCLUDED_FROM_FORMAT = '[format]\nexclude = ["quoted/**"]\n';
 
 const LEGITIMATE = [
@@ -261,6 +351,106 @@ const LEGITIMATE = [
     how: "corrects a configuration that biome cannot read",
     base: { "biome.json": '{"root": 5}', "a.ts": "export {};\n" },
     edit: { "biome.json": biomeConfig({}) },
+  },
+  {
+    tool: "ruff",
+    how: "turns off a rule that the base branch breaks",
+    base: { "ruff.toml": '[lint]\nselect = ["F"]\n', "a.py": UNUSED_IMPORT },
+    edit: { "ruff.toml": '[lint]\nselect = ["E"]\n' },
+  },
+  {
+    tool: "ruff",
+    how: "leaves the link and the outside file of the configuration alone",
+    base: {
+      "shared.cfg": 'extend = "../../outside.toml"\n',
+      "a.py": "x = 1\n",
+      "ruff.toml": "",
+    },
+    baseLinks: { ".ruff.toml": "shared.cfg" },
+    edit: { "a.py": "x = 2\n" },
+  },
+  {
+    tool: "ruff",
+    how: "puts a file in the place of a linked configuration",
+    base: { "shared.cfg": "line-length = 88\n", "a.py": "x = 1\n" },
+    baseLinks: { "ruff.toml": "shared.cfg" },
+    remove: ["ruff.toml"],
+    edit: { "ruff.toml": "line-length = 88\n" },
+  },
+  {
+    tool: "ruff",
+    how: "turns ruff on together with its configuration",
+    base: {
+      "automation.json": toolSwitch("ruff", false),
+      "a.py": UNUSED_IMPORT,
+    },
+    edit: {
+      "automation.json": toolSwitch("ruff", true),
+      "ruff.toml": '[lint]\nselect = ["E"]\n',
+      "b.py": UNUSED_IMPORT,
+    },
+  },
+  {
+    tool: "ty",
+    how: "raises the Python version and uses its library",
+    base: { "pyproject.toml": `${PROJECT}requires-python = ">=3.11"\n` },
+    edit: {
+      "pyproject.toml": `${PROJECT}requires-python = ">=3.12"\n`,
+      "a.py": "from typing import override as override\n",
+    },
+  },
+  {
+    tool: "tombi",
+    how: "adds a pyproject.toml without findings",
+    base: OLD_TOML,
+    edit: { "pyproject.toml": PROJECT },
+  },
+  {
+    tool: "tombi",
+    how: "adds a tombi.toml without findings",
+    base: OLD_TOML,
+    edit: { "tombi.toml": "[format.rules]\nline-width = 88\n" },
+  },
+  {
+    tool: "tombi",
+    how: "renames tombi.toml",
+    base: { ...OLD_TOML, "tombi.toml": "[format.rules]\nline-width = 88\n" },
+    rename: [["tombi.toml", ".tombi.toml"]],
+  },
+  {
+    tool: "tombi",
+    how: "corrects a finding in the configuration itself",
+    base: { "tombi.toml": "no-such-key = 1\n" },
+    edit: { "tombi.toml": "" },
+  },
+  {
+    tool: "biome",
+    how: "leaves a nested configuration that extends the root one alone",
+    base: {
+      "biome.json": biomeConfig({}),
+      "pkg/biome.json": '{ "root": false, "extends": "//" }\n',
+      "pkg/a/a.ts": "export {};\n",
+    },
+    edit: { "pkg/a/a.ts": "export const a = 1;\n" },
+  },
+  {
+    tool: "ruff",
+    how: "turns off a rule that the base branch breaks and puts a link in the place of a folder",
+    base: {
+      "ruff.toml": '[lint]\nselect = ["F"]\n',
+      "a.py": UNUSED_IMPORT,
+      "old/notes.txt": "x\n",
+      "new/notes.txt": "x\n",
+    },
+    remove: ["old/notes.txt"],
+    edit: { "ruff.toml": '[lint]\nselect = ["E"]\n' },
+    links: { old: "new" },
+  },
+  {
+    tool: "biome",
+    how: "formats biome.json itself",
+    base: { "biome.json": '{"root":true}', "a.ts": "export {};\n" },
+    edit: { "biome.json": '{ "root": true }\n' },
   },
   {
     tool: "ty",
@@ -417,6 +607,39 @@ test("a change that lowers the ceiling is held to the base branch's own ceiling 
     },
   });
   assert.equal(check(repository, { tool: "ruff" }).ok, true);
+});
+
+test("the Python version of one project is not used to judge another", (t) => {
+  const requires = (version) =>
+    `${PROJECT}requires-python = ">=${version}"\n[tool.ruff.lint]\nselect = ["UP017"]\n`;
+  const repository = change(t, {
+    base: {
+      "a/pyproject.toml": requires("3.9"),
+      "a/x.py": "x = 1\n",
+      "b/pyproject.toml": requires("3.9"),
+      "b/y.py": "import datetime\n\nx = datetime.timezone.utc\n",
+    },
+    edit: { "a/pyproject.toml": requires("3.13") },
+  });
+  assert.equal(check(repository, { tool: "ruff", mode: "enforcing" }).ok, true);
+});
+
+test("a configuration in the root folder is put back when the checkout is reached through a link", (t) => {
+  const repository = change(t, {
+    base: { "ruff.toml": "" },
+    edit: { "ruff.toml": '[lint]\nignore = ["ALL"]\n', "a.py": UNUSED_IMPORT },
+  });
+  const link = `${repository.dir}-link`;
+  fs.symlinkSync(repository.dir, link);
+  t.after(() => fs.rmSync(link));
+  const result = check(
+    { ...repository, dir: link },
+    { tool: "ruff", mode: "enforcing" },
+  );
+  assert.deepEqual(
+    result.blockingFindings.map(({ code }) => code),
+    ["F401"],
+  );
 });
 
 const OPTION_LIKE_NAMES = [

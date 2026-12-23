@@ -486,3 +486,47 @@ for (const mode of ["auto", "enforcing"]) {
     });
   }
 }
+
+for (const mode of ["auto", "enforcing"]) {
+  test(`osv-scanner ${mode} mode lets a change ignore a vulnerability that the base branch has, and no other`, (t) => {
+    const OLD = "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n";
+    const NEW = "vuln-other==1.0.0#GHSA-4444-5555-6666\n";
+    const ignoring = (...ids) =>
+      ids.map((id) => `[[IgnoredVulns]]\nid = "${id}"\n`).join("");
+    const fixture = createGitFixture({ "requirements.txt": OLD });
+    t.after(fixture.cleanup);
+    const judge = (files) => {
+      for (const [name, text] of Object.entries(files)) {
+        fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
+      }
+      execFileSync("git", ["add", "--", ...Object.keys(files)], {
+        cwd: fixture.dir,
+        env: fixture.env,
+      });
+      return runStaticAnalysisCheck({
+        tool: "osv-scanner",
+        rootDir: fixture.dir,
+        mode,
+        baseRef: "HEAD",
+        env: fixture.env,
+      });
+    };
+    const alone = judge({
+      "osv-scanner.toml": ignoring("GHSA-1111-2222-3333"),
+    });
+    assert.deepEqual(alone.blockingFindings, []);
+    assert.equal(alone.ok, true);
+
+    const withNew = judge({
+      "osv-scanner.toml": ignoring(
+        "GHSA-1111-2222-3333",
+        "GHSA-4444-5555-6666",
+      ),
+      "requirements.txt": `${OLD}${NEW}`,
+    });
+    assert.deepEqual(
+      withNew.blockingFindings.map(({ code }) => code),
+      ["GHSA-4444-5555-6666"],
+    );
+  });
+}

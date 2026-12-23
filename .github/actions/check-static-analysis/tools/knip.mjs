@@ -25,6 +25,7 @@ import {
   repoPrefix,
   withBaseTree,
 } from "./git-snapshots.mjs";
+import { parseJsonConfig, parseManifest } from "./json-config.mjs";
 import {
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
@@ -59,29 +60,6 @@ const BUILTIN_IMPORT_PATTERN =
   /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
 /** Anything else that loads a module. A word in a comment or string also counts. */
 const MODULE_LOAD_PATTERN = /\b(?:import|require)\b|\bfrom\s*["'`]/u;
-
-const JSON_STRING = String.raw`("(?:\\.|[^"\\])*")`;
-const COMMENTS_PATTERN = new RegExp(
-  String.raw`${JSON_STRING}|\/\/[^\n]*|\/\*[\s\S]*?\*\/`,
-  "gu",
-);
-const TRAILING_COMMAS_PATTERN = new RegExp(
-  String.raw`${JSON_STRING}|,(?=\s*[}\]])`,
-  "gu",
-);
-
-function parseJsonConfig(content) {
-  return parseManifest(
-    content
-      .toString()
-      .replace(COMMENTS_PATTERN, "$1")
-      .replace(TRAILING_COMMAS_PATTERN, "$1"),
-  );
-}
-
-function parseManifest(content) {
-  return JSON.parse(content.toString().replace(/^\uFEFF/u, ""));
-}
 
 /**
  * One field of a `package.json`, serialized for comparison: `undefined` when the file is
@@ -416,7 +394,8 @@ function judgeTree(judged, isConfigEdited) {
   });
 }
 
-const isWildcardEntry = (entry) => /[*?[(!]/u.test(entry);
+const isWildcardEntry = (entry) =>
+  /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));
 
 function withoutNamedEntries({ entry, workspaces, ...config }) {
   return {
@@ -517,8 +496,8 @@ export function checkKnip(ctx) {
       return judge(ctx);
     }
     const configuration = {
+      tool: "knip",
       changedConfig: edited,
-      scanBase: (baseDir) => runKnip(baseDir, env),
       readChange: (own) => ({
         clearedByNamedEntries: findClearedByNamedEntries(rootDir, env, own),
       }),

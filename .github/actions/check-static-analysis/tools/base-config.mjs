@@ -1,65 +1,87 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
+
 import { warn } from "./baseline.mjs";
 import {
   BASE_FILE_UNREADABLE,
   deferTerminationSignals,
-  readBaseFile,
+  readBaseEntry,
+  repoPrefix,
   SKIP_DIRS_PATTERN,
-  withBaseTree,
 } from "./git-snapshots.mjs";
 
-const QUOTED_PATTERN = /["']([^"'\n]+)["']/gu;
-
-function readOnBase(rootDir, { resolvedBaseRef, baseRef }, file) {
-  const content = readBaseFile(rootDir, resolvedBaseRef, file);
-  if (content !== BASE_FILE_UNREADABLE) return content;
-  throw new Error(
-    `cannot read ${file} on ${baseRef} as a regular file, and a change is not judged by its own configuration alone`,
-  );
+function openBaseBranch(rootDir, snapshot) {
+  const { resolvedBaseRef, baseRef, changedAll, renames } = snapshot;
+  const prefix = repoPrefix(rootDir) ?? "";
+  return {
+    listFiles: snapshot.listBaseTreeFiles,
+    contains: (file) => !path.posix.join(prefix, file).startsWith("../"),
+    changedFiles: [...new Set([...changedAll, ...renames.keys()])].map((file) =>
+      path.posix.relative(prefix, file),
+    ),
+    read: (file) => {
+      const entry = readBaseEntry(
+        rootDir,
+        resolvedBaseRef,
+        path.posix.join(prefix, file),
+      );
+      if (entry !== BASE_FILE_UNREADABLE) return { file, ...entry };
+      throw new Error(
+        `cannot read ${file} on ${baseRef}, and a change is not judged by its own configuration alone. Fix: fetch ${baseRef} in full, then run again`,
+      );
+    },
+  };
 }
 
-function listExtendedOnBase(rootDir, snapshot, { isConfig, extendsPattern }) {
-  const extended = new Set();
-  if (!extendsPattern) return extended;
-  const pending = snapshot.listBaseTreeFiles(isConfig);
-  for (const file of pending) {
-    const text = String(readOnBase(rootDir, snapshot, file) ?? "");
-    const names = [...text.matchAll(extendsPattern)].flatMap(([, value]) =>
-      [...value.matchAll(QUOTED_PATTERN)].map(([, name]) => name),
-    );
-    for (const name of names) {
-      const target = path.posix.join(path.posix.dirname(file), name);
-      if (extended.has(target)) continue;
-      extended.add(target);
+function listConfigSources(base, { isConfig, listExtended = () => [] }) {
+  const sources = new Set();
+  const visited = new Set();
+  const readText = (file) => String(base.read(file).content ?? "");
+  const pending = base
+    .listFiles(isConfig)
+    .map((file) => ({ file, readAs: file }));
+  for (const { file, readAs } of pending) {
+    const { link, content } = base.read(file);
+    const folder = path.posix.dirname(file);
+    const targets =
+      link === undefined
+        ? listExtended({
+            file: readAs,
+            text: String(content ?? ""),
+            folders: [...new Set([folder, path.posix.dirname(readAs)])],
+            listOnBase: base.listFiles,
+            readTextOnBase: readText,
+          }).map((target) => ({ file: target, readAs: target }))
+        : [{ file: path.posix.join(folder, link), readAs }];
+    for (const target of targets) {
+      const visit = JSON.stringify(target);
+      if (visited.has(visit) || !base.contains(target.file)) continue;
+      visited.add(visit);
+      sources.add(target.file);
       pending.push(target);
     }
   }
-  return extended;
+  return sources;
 }
 
-function listChangedConfig(rootDir, snapshot, tool) {
-  if (!snapshot.resolvedBaseRef || !snapshot.changedAll) return [];
-  const extended = listExtendedOnBase(rootDir, snapshot, tool);
-  const changed = new Set([...snapshot.changedAll, ...snapshot.renames.keys()]);
-  return [...changed]
+function listChangedConfig(base, tool) {
+  const sources = listConfigSources(base, tool);
+  return base.changedFiles
     .filter(
       (file) =>
-        extended.has(file) ||
+        sources.has(file) ||
         (tool.isConfig(file) && !SKIP_DIRS_PATTERN.test(file)),
     )
-    .map((file) => ({
-      file,
-      name: file,
-      content: readOnBase(rootDir, snapshot, file),
-    }));
+    .map((file) => ({ name: file, ...base.read(file) }));
 }
 
 function assertNoLinkedFolder(rootDir, file) {
   const folders = path.posix.dirname(file).split("/");
   for (const depth of folders.keys()) {
     const folder = folders.slice(0, depth + 1).join("/");
+    if (folder === ".") continue;
     const stat = fs.lstatSync(path.join(rootDir, folder), {
       throwIfNoEntry: false,
     });
@@ -71,31 +93,38 @@ function assertNoLinkedFolder(rootDir, file) {
   }
 }
 
-function replaceFile(abs, content) {
+function replaceFile(abs, { content, link }) {
   const head = fs.lstatSync(abs, { throwIfNoEntry: false });
-  const link = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
+  const headLink = head?.isSymbolicLink() ? fs.readlinkSync(abs) : undefined;
   const bytes = head?.isFile() ? fs.readFileSync(abs) : undefined;
   const createdDir =
     content === null
       ? undefined
       : fs.mkdirSync(path.dirname(abs), { recursive: true });
-  fs.rmSync(abs, { force: true });
-  if (content !== null) fs.writeFileSync(abs, content);
+  if (head?.isDirectory()) fs.rmdirSync(abs);
+  else fs.rmSync(abs, { force: true });
+  if (link !== undefined) fs.symlinkSync(link, abs);
+  else if (content !== null) fs.writeFileSync(abs, content);
   return () => {
     fs.rmSync(createdDir ?? abs, { recursive: true, force: true });
-    if (link !== undefined) fs.symlinkSync(link, abs);
+    if (head?.isDirectory()) fs.mkdirSync(abs);
+    if (headLink !== undefined) fs.symlinkSync(headLink, abs);
     if (bytes !== undefined) fs.writeFileSync(abs, bytes, { mode: head.mode });
   };
 }
 
-export function withFilesReplaced(rootDir, contents, run) {
+const removalsFirst = (one, other) =>
+  Number(other.content === null) - Number(one.content === null);
+
+export function withFilesReplaced(rootDir, entries, run) {
   const replaced = [];
   deferTerminationSignals();
   let outcome;
   try {
-    for (const { file, content } of contents) {
+    for (const entry of entries.toSorted(removalsFirst)) {
+      const { file } = entry;
       assertNoLinkedFolder(rootDir, file);
-      const restore = replaceFile(path.join(rootDir, file), content);
+      const restore = replaceFile(path.join(rootDir, file), entry);
       replaced.push({ file, restore });
     }
     outcome = { ok: true, value: run() };
@@ -117,17 +146,6 @@ export function withFilesReplaced(rootDir, contents, run) {
   }
   if (!outcome.ok) throw outcome.error;
   return outcome.value;
-}
-
-function failsOnUnchangedBase(rootDir, { resolvedBaseRef }, scanBase) {
-  return withBaseTree(rootDir, resolvedBaseRef, (baseDir) => {
-    try {
-      scanBase(baseDir);
-      return false;
-    } catch {
-      return true;
-    }
-  });
 }
 
 export const findingKey = ({ file, line, code, message }) =>
@@ -182,17 +200,72 @@ function requireBoth(own, base, files, baseRef) {
   };
 }
 
+function attempt(run) {
+  try {
+    return { result: run() };
+  } catch (error) {
+    return { error };
+  }
+}
+
+function judgeUnchangedBase({
+  rootDir,
+  snapshot,
+  base,
+  changed,
+  baseCtx,
+  judge,
+}) {
+  const entries = new Map(
+    [...changed, ...base.changedFiles.map(base.read)]
+      .filter(({ isSubmodule }) => !isSubmodule)
+      .map((entry) => [entry.file, entry]),
+  );
+  return withFilesReplaced(rootDir, [...entries.values()], () =>
+    attempt(() =>
+      judge({
+        ...baseCtx,
+        mode: "enforcing",
+        maxFindings: undefined,
+        snapshot: {
+          ...baseCtx.snapshot,
+          repoFiles: snapshot.listBaseTreeFiles(() => true),
+        },
+      }),
+    ),
+  );
+}
+
+function withoutFindingsOfBase(ctx, tool, result, judgeBase) {
+  const { baseRef, atCurrentPaths } = ctx.snapshot;
+  const { result: onBase, error } = judgeBase();
+  if (error) {
+    warn(
+      ctx,
+      `${tool}: ${baseRef} itself could not be checked, so findings that it already has also count: ${error.message}`,
+    );
+    return result;
+  }
+  return evaluateStaticAnalysisRatchet({
+    tool,
+    mode: "auto",
+    findings: result.blockingFindings,
+    baseFindings: atCurrentPaths(onBase.blockingFindings),
+  });
+}
+
 export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
   const { rootDir, snapshot, exclusionsOf, limitsOnBase } = ctx;
-  const changed =
-    tool.changedConfig ?? listChangedConfig(rootDir, snapshot, tool);
+  if (!snapshot.resolvedBaseRef || !snapshot.changedAll) return judge(ctx);
+  const base = openBaseBranch(rootDir, snapshot);
+  const changed = tool.changedConfig ?? listChangedConfig(base, tool);
   if (changed.length === 0) return judge(ctx);
   const settingsOf = (side) =>
     exclusionsOf
       ? { snapshot: { ...snapshot, exclusions: exclusionsOf[side] } }
       : {};
   const own = judge({ ...ctx, ...settingsOf("head") });
-  if ((limitsOnBase ?? ctx).mode === "advisory") return own;
+  if (ctx.isOffOnBase || (limitsOnBase ?? ctx).mode === "advisory") return own;
   const baseCtx = {
     ...ctx,
     ...settingsOf("base"),
@@ -200,12 +273,14 @@ export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
     hasBaseConfig: true,
     ...tool.readChange?.(own),
   };
+  const judgeBase = () =>
+    judgeUnchangedBase({ rootDir, snapshot, base, changed, baseCtx, judge });
   const files = changed.map(({ name }) => name).join(", ");
-  let base;
-  try {
-    base = withFilesReplaced(rootDir, changed, () => judge(baseCtx));
-  } catch (error) {
-    if (!failsOnUnchangedBase(rootDir, snapshot, tool.scanBase)) {
+  const { result: withBase, error } = withFilesReplaced(rootDir, changed, () =>
+    attempt(() => judge(baseCtx)),
+  );
+  if (error) {
+    if (!judgeBase().error) {
       throw new Error(
         `with ${files} as on ${snapshot.baseRef}: ${error.message}`,
         { cause: error },
@@ -217,5 +292,11 @@ export function judgeWithOwnAndBaseConfig(ctx, tool, judge) {
     );
     return own;
   }
-  return requireBoth(own, base, files, snapshot.baseRef);
+  const isComparedWithBase =
+    baseCtx.mode === "auto" && baseCtx.maxFindings === undefined;
+  const introduced =
+    withBase.ok || isComparedWithBase
+      ? withBase
+      : withoutFindingsOfBase(ctx, tool.tool, withBase, judgeBase);
+  return requireBoth(own, introduced, files, snapshot.baseRef);
 }

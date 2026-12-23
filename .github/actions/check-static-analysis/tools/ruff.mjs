@@ -200,7 +200,7 @@ function parseTomlTableHeader(line) {
  * @param {string} content
  * @returns {Map<string, string>}
  */
-function parseTomlStringEntries(content) {
+export function parseTomlStringEntries(content) {
   const entries = new Map();
   let section = "";
   let openQuote = "";
@@ -269,7 +269,7 @@ export function parseRequiresPythonTargetVersion(pyprojectContent) {
  * @param {string} filePath
  * @returns {string | null}
  */
-function readRegularFile(filePath) {
+export function readRegularFile(filePath) {
   if (!fs.statSync(filePath, { throwIfNoEntry: false })?.isFile()) return null;
   return fs.readFileSync(filePath, "utf8");
 }
@@ -299,6 +299,9 @@ function expandExtendPath(rawPath, env) {
   );
 }
 
+const ruffKeyPrefix = (file) =>
+  path.basename(file) === "pyproject.toml" ? "tool.ruff." : "";
+
 /**
  * Return true if Ruff reads a Python version from `configPath` or any config it `extend`s.
  * @param {string} configPath
@@ -314,8 +317,7 @@ function configSetsPythonVersion(configPath, env, visited = new Set()) {
   if (content === null) return false;
   visited.add(resolved);
 
-  const prefix =
-    path.basename(resolved) === "pyproject.toml" ? "tool.ruff." : "";
+  const prefix = ruffKeyPrefix(resolved);
   const entries = parseTomlStringEntries(content);
   if (entries.get(`${prefix}target-version`)) return true;
   if (prefix && entries.get("project.requires-python")) return true;
@@ -530,6 +532,7 @@ function resolveJudgedInvocation(cwd, file, judged) {
   const { standardsDir, env, changedMinor } = judged;
   const inv = resolveRuffInvocation(cwd, standardsDir, env);
   const isRaised =
+    inv.configPath !== "" &&
     changedMinor !== undefined &&
     changedMinor > readTargetMinor(cwd, file, inv, env);
   return isRaised
@@ -546,7 +549,14 @@ export function checkRuff(ctx) {
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "ruff",
     isConfig: (file) => /(?:^|\/)(?:\.?ruff[^/]*|pyproject)\.toml$/u.test(file),
-    extendsPattern: /^\s*extend\s*=\s*(.+)$/gmu,
+    listExtended: ({ file, text, folders }) => {
+      const extended = parseTomlStringEntries(text).get(
+        `${ruffKeyPrefix(file)}extend`,
+      );
+      return extended === undefined
+        ? []
+        : folders.map((folder) => path.posix.join(folder, extended));
+    },
     isUnusedSuppression: ({ code, message }) =>
       code === "RUF100" && message.includes("(non-enabled: "),
     readChange: () => ({

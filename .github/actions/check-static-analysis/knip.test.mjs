@@ -223,6 +223,7 @@ for (const [how, config] of [
   ["ignores the file", { ignore: ["src/lib.mjs"] }],
   ["leaves the file out of project", { project: ["src/index.mjs"] }],
   ["names the file with a wildcard entry", { entry: ["src/*.mjs"] }],
+  ["names the file with a range entry", { entry: ["src/{a..z}ib.mjs"] }],
   [
     "ignores the file and names it",
     { entry: ["src/index.mjs", "src/lib.mjs"], ignore: ["src/lib.mjs"] },
@@ -245,6 +246,47 @@ for (const [how, config] of [
     );
   });
 }
+
+test("a change can't turn the base run off with a tool configuration that fails", () => {
+  const files = {
+    ...KNIP_FIXTURE,
+    ".gitignore": "node_modules\n",
+    "package.json": JSON.stringify({
+      name: "knip-fixture",
+      type: "module",
+      devDependencies: { vite: "1.0.0" },
+    }),
+    "vite.config.mjs":
+      'import { defineConfig } from "vite";\nexport default defineConfig({});\n',
+  };
+  const installed = {
+    "node_modules/vite/package.json": JSON.stringify({
+      name: "vite",
+      version: "1.0.0",
+      type: "module",
+      main: "index.js",
+    }),
+    "node_modules/vite/index.js":
+      "export const defineConfig = (config) => config;\n",
+  };
+  assert.throws(
+    () =>
+      knipAfter(files, (dir) =>
+        writeFiles(dir, {
+          ...installed,
+          "src/dead.mjs": "export const dead = 1;\n",
+          "vite.config.mjs": 'throw new Error("broken on purpose");\n',
+          "knip.json": JSON.stringify({
+            ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+            ignore: ["src/dead.mjs"],
+            ignoreDependencies: ["vite"],
+            vite: false,
+          }),
+        }),
+      ),
+    /with knip\.json as on HEAD: /u,
+  );
+});
 
 test("a change that deletes the knip configuration is judged by the one it deletes", () => {
   const { result } = knipAfter(KNIP_FIXTURE, (dir) => {
@@ -350,6 +392,16 @@ test("naming a file that knip can't follow as an entry, as the finding says, cle
     }),
   );
   assert.deepEqual(named.result.blockingFindings, []);
+  const inProduction = knipAfter(KNIP_FIXTURE, (dir) =>
+    writeFiles(dir, {
+      ...script,
+      "knip.json": JSON.stringify({
+        ...JSON.parse(KNIP_FIXTURE["knip.json"]),
+        entry: ["src/index.mjs", "src/loaded.mjs!"],
+      }),
+    }),
+  );
+  assert.deepEqual(inProduction.result.blockingFindings, []);
 
   const inWorkspace = {
     ...KNIP_FIXTURE,

@@ -60,7 +60,9 @@ export function runFileScopedRatchet(params) {
     resolveFullTargets = (files) => files,
   } = params;
   const { exclusions = [] } = snapshot;
-  const toolFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
+  const toolFiles = snapshot.repoFiles.filter(
+    (p) => filePattern.test(p) && fs.existsSync(path.join(params.rootDir, p)),
+  );
   const excludedFiles = new Set(
     toolFiles.filter((p) => isExcluded(exclusions, p)),
   );
@@ -90,14 +92,8 @@ export function runFileScopedRatchet(params) {
 }
 
 export function runConfiguredFileScopedRatchet(ctx, tool) {
-  const { filePattern, isUnusedSuppression, scanDir } = tool;
-  const targetsOnBase = () =>
-    ctx.snapshot.listBaseTreeFiles((p) => filePattern.test(p)).slice(0, 1);
-  const configuration = {
-    ...tool,
-    scanBase: (baseDir) => scanDir(baseDir, targetsOnBase(), ctx),
-  };
-  return judgeWithOwnAndBaseConfig(ctx, configuration, (judged) => {
+  const { isUnusedSuppression, scanDir } = tool;
+  return judgeWithOwnAndBaseConfig(ctx, tool, (judged) => {
     const isExpected = judged.hasBaseConfig && isUnusedSuppression;
     return runFileScopedRatchet({
       ...tool,

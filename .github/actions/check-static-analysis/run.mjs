@@ -240,6 +240,12 @@ function readExclusions(tool, env) {
     : requireStaticAnalysisExclusions(JSON.parse(raw), `${tool}-exclude`);
 }
 
+const isSwitchedOff = ({ enabled = true } = {}) => !enabled;
+
+const isForcedOn = (tool, env, explicitKeys) =>
+  explicitKeys.has(`${tool}-enabled`) &&
+  env[`STATIC_ANALYSIS_ENABLED_${envKeyForTool(tool)}`] === "true";
+
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
@@ -290,6 +296,9 @@ function executeBatchTool(tool, shared) {
       mode,
       maxFindings,
       limitsOnBase,
+      isOffOnBase:
+        !isForcedOn(tool, shared.env, shared.explicitKeys) &&
+        isSwitchedOff(shared.limitSources.base.automation.tools[tool]),
       snapshot: { ...shared.snapshot, exclusions },
       exclusionsOf: {
         base: exclusionsWith(shared.limitSources.base),
@@ -328,11 +337,8 @@ export function resolveActiveStaticAnalysisTools(requestedTools, opts = {}) {
       return false;
     }
     if (String(detectResults[tool]) === "false") return false;
-    if (explicitKeys.has(`${tool}-enabled`) && envEnabled === "true") {
-      return true;
-    }
-    const configured = automationCfg.tools[tool];
-    if (configured && "enabled" in configured && !configured.enabled) {
+    if (isForcedOn(tool, env, explicitKeys)) return true;
+    if (isSwitchedOff(automationCfg.tools[tool])) {
       return false;
     }
     return true;

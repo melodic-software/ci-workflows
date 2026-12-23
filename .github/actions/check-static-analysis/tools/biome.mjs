@@ -12,6 +12,7 @@ import {
   runConfiguredFileScopedRatchet,
 } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
+import { parseJsonConfig } from "./json-config.mjs";
 import {
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
@@ -165,12 +166,48 @@ export function checkBiome(ctx) {
 const BIOME_CONFIG_PATTERN =
   /(?:^|\/)(?:\.?biome[^/]*\.jsonc?|\.gitignore|\.ignore|\.editorconfig)$|\.grit$/u;
 
+const JSON_PATTERN = /\.jsonc?$/u;
+const PACKAGE_NAME_PATTERN = /^(?:@[^/]+\/)?[^./][^/]*/u;
+
+function parseOrEmpty(text) {
+  try {
+    return parseJsonConfig(text) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function listWorkspaceConfig(specifier, { listOnBase, readTextOnBase }) {
+  const [name] = PACKAGE_NAME_PATTERN.exec(specifier) ?? [];
+  if (name === undefined) return [];
+  return listOnBase((file) => path.posix.basename(file) === "package.json")
+    .filter((file) => parseOrEmpty(readTextOnBase(file)).name === name)
+    .map((file) => path.posix.join(path.posix.dirname(file), "/"))
+    .flatMap((folder) =>
+      listOnBase(
+        (file) =>
+          JSON_PATTERN.test(file) &&
+          (folder === "./" || file.startsWith(folder)),
+      ),
+    );
+}
+
+function listExtendedByBiome({ text, folders, ...base }) {
+  return [parseOrEmpty(text).extends ?? []]
+    .flat()
+    .filter((specifier) => typeof specifier === "string")
+    .flatMap((specifier) => [
+      ...folders.map((folder) => path.posix.join(folder, specifier)),
+      ...listWorkspaceConfig(specifier, base),
+    ]);
+}
+
 function scanBiome(ctx) {
   const { env, standardsDir, includePlugins } = ctx;
   return runConfiguredFileScopedRatchet(ctx, {
     tool: "biome",
     isConfig: (file) => BIOME_CONFIG_PATTERN.test(file),
-    extendsPattern: /"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")/gu,
+    listExtended: listExtendedByBiome,
     isUnusedSuppression: ({ code }) => code === "suppressions/unused",
     filePattern: BIOME_FILE_PATTERN,
     emptyMessage: "No JS/TS files found",
