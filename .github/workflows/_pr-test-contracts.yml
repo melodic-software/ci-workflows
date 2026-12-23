@@ -204,9 +204,6 @@ jobs:
           - name: Validate automation capability prompts and manifests
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core run validate:prompts
-          - name: Type-check run-automation-core native TypeScript modules
-            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
-            run: npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json
           - name: Test repin-actions-lock's advance with the pinned gh-actions-lock
             if: ${{ !contains(inputs.skipped, ',selector-contract,') && !contains(inputs.skipped, ',repin-actions-lock,') }}
             env:

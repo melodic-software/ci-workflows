@@ -406,7 +406,7 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
   const ghOut = path.join(dir, "github-output");
   fs.writeFileSync(ghOut, "", "utf8");
 
-  await checkTrustedTriggerMain({
+  const options = {
     env: {
       EVENT_NAME: "workflow_dispatch",
       EVENT_PATH: eventPath,
@@ -425,7 +425,7 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
         "require-kind": "human",
       }),
     },
-    github: async (_method, apiPath) => {
+    github: async (_method: string, apiPath: string) => {
       if (apiPath.includes("/contents/automation.json")) {
         return JSON.stringify({
           triggers: {
@@ -443,7 +443,8 @@ test("check-trusted-trigger merges options-json, payload-file, and automation.js
       }
       return {};
     },
-  });
+  };
+  await checkTrustedTriggerMain(options);
   const outText = fs.readFileSync(ghOut, "utf8");
   assert.match(outText, /proceed<<[^\n]+\ntrue\n/u);
   assert.match(outText, /switch-name<<[^\n]+\nREMOTE_SWITCH_ENABLED\n/u);

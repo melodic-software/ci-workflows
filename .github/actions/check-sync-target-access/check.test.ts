@@ -15,7 +15,7 @@ test("checkSyncTargetAccess allows reachable targets and blocks unreachable or i
     ),
     0,
   );
-  assert.deepEqual(out, []);
+  assert.equal(out.length, 0);
 
   assert.equal(
     checkSyncTargetAccess(

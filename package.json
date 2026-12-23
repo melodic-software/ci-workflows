@@ -20,12 +20,12 @@
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",
-    "typecheck": "npm --prefix packages/automation-core run typecheck",
+    "typecheck": "npm --prefix packages/automation-core run typecheck && tsc --noEmit -p tsconfig.json",
     "test:scripts": "node --test '.github/scripts/**/*.test.{cjs,mjs,ts}'",
     "test:actions": "node --test '.github/actions/**/*.test.{cjs,mjs,ts}'",
     "test:hooks": "node --test '.lefthook/**/*.test.{cjs,mjs,ts}'",
     "test:shell": "node .github/scripts/run-shell-tests.ts",
-    "verify": "npm --prefix packages/automation-core run verify && npx --no-install tsc --noEmit -p .github/actions/run-automation-core/tsconfig.json && npm run test:scripts && npm run test:actions && npm run test:hooks && npm run test:shell"
+    "verify": "npm run typecheck && npm test && npm --prefix packages/automation-core run validate:prompts && npm run test:scripts && npm run test:actions && npm run test:hooks && npm run test:shell"
   },
   "description": "Test dependencies for the node --test suites under .github/scripts, and the check-graphql-operations action's runtime.",
   "devDependencies": {

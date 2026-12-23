@@ -6,7 +6,8 @@ test-cmd: "npm run test:scripts && npm run test:actions && npm run test:hooks"
 requires: {}
 check-cmd: >-
   biome ci --config-path=fixtures/typescript/good/biome.json --error-on-warnings fixtures/typescript/good &&
-  biome ci --config-path=biome.json --error-on-warnings .github/scripts .github/actions .lefthook packages/automation-core
+  biome ci --config-path=biome.json --error-on-warnings .github/scripts .github/actions .lefthook packages/automation-core &&
+  npm run typecheck
 fix-cmd: >-
   biome format --write --config-path=fixtures/typescript/good/biome.json fixtures/typescript/good &&
   biome format --write --config-path=biome.json .github/scripts .github/actions .lefthook packages/automation-core
