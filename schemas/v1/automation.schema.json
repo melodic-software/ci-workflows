@@ -572,6 +572,15 @@
       "$ref": "#/$defs/stageExecutionConfig",
       "properties": { "mode": { "$ref": "#/$defs/specVerifyMode" } }
     },
+    "stageProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workType": { "$ref": "#/$defs/workType" },
+        "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
+        "workload": { "$ref": "#/$defs/kebabCase" }
+      }
+    },
     "stageExecutionConfig": {
       "type": "object",
       "additionalProperties": false,
@@ -579,15 +588,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -663,15 +664,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -716,15 +709,7 @@
         "enabled": { "type": "boolean" },
         "harness": { "$ref": "#/$defs/harnessId" },
         "provider": { "$ref": "#/$defs/kebabCase" },
-        "profile": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "workType": { "$ref": "#/$defs/workType" },
-            "capabilityTier": { "$ref": "#/$defs/capabilityTier" },
-            "workload": { "$ref": "#/$defs/kebabCase" }
-          }
-        },
+        "profile": { "$ref": "#/$defs/stageProfile" },
         "command": {
           "type": "array",
           "minItems": 1,
@@ -782,10 +767,11 @@
     "staticAnalysisToolConfig": {
       "type": "object",
       "additionalProperties": false,
-      "dependentSchemas": { "reason": { "$ref": "#/$defs/switchedOff" } },
+      "if": { "required": ["reason"], "properties": { "reason": true } },
+      "then": { "required": ["enabled"], "properties": { "enabled": { "const": false } } },
       "properties": {
         "enabled": { "type": "boolean" },
-        "reason": { "type": "string" },
+        "reason": { "$ref": "#/$defs/checkOffReason" },
         "mode": { "enum": ["auto", "enforcing", "advisory"] },
         "includePlugins": { "type": "boolean" },
         "exclude": {
@@ -795,22 +781,23 @@
         }
       }
     },
-    "switchedOff": {
-      "type": "object",
-      "required": ["enabled", "reason"],
-      "properties": {
-        "enabled": { "const": false },
-        "reason": {
-          "type": "string",
-          "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
-          "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
-        }
-      }
+    "checkOffReason": {
+      "type": "string",
+      "pattern": "^(?:outside-limit|false-positive|owner-keep): \\S.*https?://\\S",
+      "description": "Why the check is off: `<category>: <why>: <link to the evidence>`. The categories are in `standards/review/code-quality.md` of melodic-software/standards, under \"Lint exclusions instead of fixes\"."
     },
     "checkSwitch": {
       "oneOf": [
         { "type": "boolean" },
-        { "$ref": "#/$defs/switchedOff", "type": "object", "unevaluatedProperties": false }
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "reason"],
+          "properties": {
+            "enabled": { "const": false },
+            "reason": { "$ref": "#/$defs/checkOffReason" }
+          }
+        }
       ]
     },
     "staticAnalysisExclusion": {
