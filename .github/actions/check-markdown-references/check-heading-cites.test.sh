@@ -8,8 +8,9 @@ trap 'rm -rf -- "$repo"' EXIT
 
 git -C "$repo" init -q
 printf '\xef\xbb\xbf# Real Heading\n' >"$repo/cited.md"
-# shellcheck disable=SC2016 # The backticks are Markdown.
-printf 'See `cited.md` "Real Heading".\n' >"$repo/source.md"
+cat >"$repo/source.md" <<'MARKDOWN'
+See `cited.md` "Real Heading".
+MARKDOWN
 git -C "$repo" add -A
 
 for locale in C C.UTF-8; do
