@@ -35,15 +35,11 @@ const SELF_REPO_FULL_NAME = "melodic-software/ci-workflows";
 const CANONICAL_REVIEW_WORKFLOW_REFS = new Set([
   CANONICAL_REVIEW_WORKFLOW_REF,
   "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/heads/main",
-  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@stable",
-  "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@refs/tags/stable",
 ]);
 const SELF_REVIEW_WORKFLOW_PATHS = new Set([
   ...CANONICAL_REVIEW_WORKFLOW_REFS,
   ".github/workflows/review-pull-request.yml@main",
   ".github/workflows/review-pull-request.yml@refs/heads/main",
-  ".github/workflows/review-pull-request.yml@stable",
-  ".github/workflows/review-pull-request.yml@refs/tags/stable",
 ]);
 
 /** Build the canonical workflow-run-scoped review state artifact name. */
@@ -138,7 +134,7 @@ function checkPriorRunIdentity(
     return "prior workflow run does not belong to pull request";
   }
   if (!referencesCanonicalReviewWorkflow(run, repository)) {
-    return "prior workflow run does not pin canonical review-pull-request.yml (@main or @stable)";
+    return "prior workflow run does not pin canonical review-pull-request.yml@main";
   }
   return "";
 }
