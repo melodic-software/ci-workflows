@@ -15,6 +15,7 @@ from unittest import mock
 import publish
 import runtime
 from test_bump import NOW
+from test_helpers import publish_context
 
 
 def _sample_row() -> dict[str, Any]:
@@ -37,19 +38,6 @@ def _sample_pin() -> dict[str, Any]:
         "targets": "jq=1.8.2",
         "paths": ["pins.yaml"],
     }
-
-
-def _make_context(out: Path, hooks: publish.PublishHooks) -> publish.PublishContext:
-    return publish.PublishContext(
-        out=out,
-        repo="o/r",
-        base="b" * 40,
-        app_slug="melodic-ai",
-        workflow_url="https://run",
-        results={"policy": "policy.yaml", "prNotes": []},
-        base_branch="main",
-        hooks=hooks,
-    )
 
 
 class PublishRecoveryAndThrottleTest(unittest.TestCase):
@@ -86,7 +74,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                 branch_restricts_updates=lambda *_: True,
                 arm_auto_merge=lambda *_: events.append("arm"),
             )
-            ctx = _make_context(Path(tmp), hooks)
+            ctx = publish_context(Path(tmp), hooks)
             with (
                 mock.patch.object(
                     publish.github_pr,
@@ -136,7 +124,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                 delete_ref=delete_mock,
                 branch_restricts_updates=lambda *_: True,
             )
-            ctx = _make_context(Path(tmp), hooks)
+            ctx = publish_context(Path(tmp), hooks)
             with self.assertRaisesRegex(runtime.BumpError, "transient HTTP 500"):
                 publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
         delete_mock.assert_not_called()
@@ -155,7 +143,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                 delete_ref=delete_mock,
                 branch_restricts_updates=lambda *_: True,
             )
-            ctx = _make_context(Path(tmp), hooks)
+            ctx = publish_context(Path(tmp), hooks)
             with self.assertRaisesRegex(runtime.BumpError, "but expected"):
                 publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
         delete_mock.assert_not_called()
@@ -183,7 +171,7 @@ class PublishRecoveryAndThrottleTest(unittest.TestCase):
                 delete_ref=delete_mock,
                 branch_restricts_updates=lambda *_: True,
             )
-            ctx = _make_context(Path(tmp), hooks)
+            ctx = publish_context(Path(tmp), hooks)
             with self.assertRaisesRegex(runtime.BumpError, "moved from"):
                 publish.publish_bump(_sample_pin(), [_sample_row()], ctx)
         delete_mock.assert_not_called()

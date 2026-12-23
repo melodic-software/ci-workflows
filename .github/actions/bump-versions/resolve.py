@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -41,7 +42,14 @@ def list_releases(
     now: dt.datetime,
     ctx: RunContext | None = None,
 ) -> list[Release]:
-    return source_type(source).list(source, policy, now, ctx or RunContext())
+    """The source's releases, read once per run: tools naming one source, such as a CI pin and
+    its convention mirrors, choose from the same list. A failed read is not kept."""
+    run_ctx = ctx or RunContext()
+    listed: dict[str, list[Release]] = run_ctx.state("releases", dict)
+    key = json.dumps(source, sort_keys=True)
+    if key not in listed:
+        listed[key] = source_type(source).list(source, policy, now, run_ctx)
+    return list(listed[key])
 
 
 def date_tags(

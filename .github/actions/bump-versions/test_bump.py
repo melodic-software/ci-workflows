@@ -17,6 +17,7 @@ from typing import Any, ClassVar
 from unittest import mock
 
 import pins
+import prepare
 import runtime
 import sources
 from test_helpers import require_non_none as _require
@@ -465,15 +466,15 @@ class ToolIsolationTest(unittest.TestCase):
                 raise KeyError("realm")
             row["outcome"] = "current"
 
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
-            mock.patch.object(bump, "bot_prs", return_value=[]),
-        ):
-            _, rows = bump.prepare_bump("a", ["a"], tools, policy, NOW, Path(tmp), True)
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=lambda _: [])
+            run = prepare.PrepareContext(
+                policy, NOW, Path(tmp), dry_run=True, hooks=hooks
+            )
+            _, rows = bump.prepare_bump("a", ["a"], tools, run)
             self.assertEqual(rows[0]["outcome"], "failed")
             self.assertEqual(rows[0]["detail"], "KeyError: 'realm'")
-            _, rows = bump.prepare_bump("b", ["b"], tools, policy, NOW, Path(tmp), True)
+            _, rows = bump.prepare_bump("b", ["b"], tools, run)
             self.assertEqual(rows[0]["outcome"], "current")
 
 
@@ -520,14 +521,16 @@ class MajorSplitTest(unittest.TestCase):
         def prs(branch: str) -> list[dict[str, Any]]:
             return (stale or {}).get(branch, [])
 
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
-            mock.patch.object(bump, "bot_prs", side_effect=prs),
-        ):
-            return bump.prepare_bump(
-                "g", names, tools, {"tools": tools}, NOW, Path(tmp), True, taken
+        with tempfile.TemporaryDirectory() as tmp:
+            run = prepare.PrepareContext(
+                policy={"tools": tools},
+                now=NOW,
+                out=Path(tmp),
+                dry_run=True,
+                taken=taken,
+                hooks=prepare.PrepareHooks(resolve_tool=resolve, bot_prs=prs),
             )
+            return bump.prepare_bump("g", names, tools, run)
 
     def test_major_and_minor_become_two_bumps(self) -> None:
         bumps, rows = self.run_group(

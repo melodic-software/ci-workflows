@@ -14,7 +14,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bump
+import publish
 import runtime
+from test_helpers import publish_context
 
 DISARMED = subprocess.CompletedProcess([], 0, "", "")
 
@@ -127,22 +129,20 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
             "sha": sha,
             "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat(),
         }
+        hooks = publish.PublishHooks(
+            own_prs=lambda *_: [open_pr], branch_tip=lambda *_: tip
+        )
         rows = [{"tool": "x", "current": "1.0.0", "target": "1.0.1"}]
         for name, (comments, waiting) in cases.items():
             with (
                 self.subTest(name),
-                mock.patch.object(bump, "own_prs", return_value=[open_pr]),
-                mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(
-                    runtime, "run", side_effect=make_fake_run(comments)
-                ) as run,
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+                mock.patch.object(runtime, "run", side_effect=make_fake_run(comments)),
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
             ):
                 pin = {"branch": "b", "name": "n", "targets": "t"}
-                bump.publish_bump(
-                    pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
-                )
-                armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
+                bump.publish_bump(pin, rows, publish_context(Path(), hooks))
+                merges = [c.args[0] for c in run_raw.call_args_list]
+                armed = [args for args in merges if "--auto" in args]
                 expected_armed = (
                     [
                         [

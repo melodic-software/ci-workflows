@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 from unittest import mock
 
+import resolve
 import runtime
 import sources
 from sources import (
@@ -30,6 +31,40 @@ from sources import (
 )
 from test_bump import NOW, POLICY, THIRD, bump, release
 from test_helpers import require_non_none as _require
+
+
+class ListedOncePerRunTest(unittest.TestCase):
+    """Tools that name one source read its releases once per run."""
+
+    SOURCE: ClassVar[dict[str, Any]] = {"type": "github-release", "repo": "o/tool"}
+    REPLY = (
+        '[{"tag_name": "1.2.0", "draft": false, "prerelease": false,'
+        ' "published_at": "2026-11-01T00:00:00Z"}]'
+    )
+
+    def list(self, source: dict[str, Any], ctx: runtime.RunContext) -> list[str]:
+        return [r.version for r in bump.list_releases(source, POLICY, NOW, ctx=ctx)]
+
+    def test_one_source_is_read_once_and_another_is_read_again(self) -> None:
+        ctx = runtime.RunContext()
+        reordered = dict(reversed(self.SOURCE.items()))
+        with mock.patch.object(runtime, "run", return_value=self.REPLY) as run:
+            self.assertEqual(self.list(self.SOURCE, ctx), ["1.2.0"])
+            self.assertEqual(self.list(reordered, ctx), ["1.2.0"])
+            self.assertEqual(run.call_count, 1)
+            self.assertEqual(ctx.api_calls["rest"], 1)
+            self.list({**self.SOURCE, "perPage": 10}, ctx)
+            self.assertEqual(run.call_count, 2)
+            self.list(self.SOURCE, runtime.RunContext())
+            self.assertEqual(run.call_count, 3)
+
+    def test_a_failed_read_does_not_fail_the_next_tool(self) -> None:
+        ctx = runtime.RunContext()
+        replies = [runtime.BumpError("HTTP 502"), self.REPLY]
+        with mock.patch.object(runtime, "run", side_effect=replies):
+            with self.assertRaisesRegex(bump.BumpError, "HTTP 502"):
+                self.list(self.SOURCE, ctx)
+            self.assertEqual(self.list(self.SOURCE, ctx), ["1.2.0"])
 
 
 class DotnetChannelTest(unittest.TestCase):
@@ -428,7 +463,8 @@ SOURCE = SourceType(
                 "source": {"type": "acme-test", "package": "widget"},
             }
             row: dict[str, Any] = {"tool": "widget"}
-            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp) / "work")
+            run = resolve.ResolveContext(POLICY, NOW)
+            edits = bump.resolve_tool(row, tool, Path(tmp) / "work", run)
             self.assertEqual(row["outcome"], "resolved")
             self.assertEqual(row["target"], "2.0.0")
             self.assertEqual(

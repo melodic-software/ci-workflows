@@ -20,6 +20,9 @@ const readWorkflow = (name) =>
   parseWorkflow(fs.readFileSync(path.join(workflowsDir, name), "utf8"));
 const queueWorkflow = readWorkflow("pr-automerge-dependabot-queue.yml");
 const reusable = readWorkflow("pr-automerge-dependabot.yml");
+const job = queueWorkflow.jobs["automerge-dependabot-prs"];
+const step = (name) => job.steps.find((candidate) => candidate.name === name);
+const queueEnv = step("Queue in-tier Dependabot pull requests").env;
 
 const DEPENDABOT_ID = 49699333;
 const WEB_FLOW_ID = 19864447;
@@ -309,8 +312,8 @@ async function runWithFakes({
       APP_SLUG: "melodic-release",
       GITHUB_WORKSPACE: workspace,
       PUBLISHER_ALLOWLIST: '["actions/*","github/*","anthropics/*"]',
-      PACKAGE_AUTO_MERGE: "true",
-      REVIEW_ONLY_DEPENDENCIES: "[]",
+      PACKAGE_AUTO_MERGE: queueEnv.PACKAGE_AUTO_MERGE,
+      REVIEW_ONLY_DEPENDENCIES: queueEnv.REVIEW_ONLY_DEPENDENCIES,
       REVIEW_ONLY_LOCKFILE: reviewOnlyLockfile,
     },
   });
@@ -366,7 +369,7 @@ test("a leftover synced copy is ignored in favor of standards' policy", async ()
 });
 
 test("with no readable standards policy, every pull request is left alone, a synced copy notwithstanding", async () => {
-  const { counts, appCalls, notices } = await runWithFakes({
+  const { counts, appCalls, notices, reads } = await runWithFakes({
     pulls: [appArmedPull(7), dependabotPull(8)],
     syncedCopy: DEFAULT_TIER_POLICY,
     standardsPolicy: { failure: "the standards policy could not be read" },
@@ -377,6 +380,7 @@ test("with no readable standards policy, every pull request is left alone, a syn
     [["disablePullRequestAutoMerge", "PR_7"]],
   );
   assert.match(notices[0], /the standards policy could not be read/u);
+  assert.equal(reads.length, 1, "only the open pull requests are read");
 });
 
 for (const [label, sourceControl] of [
@@ -755,9 +759,6 @@ test("a failed listing warns, marks failed, and does not throw", async () => {
   assert.match(failures[0], /Could not list open pull requests: boom/u);
 });
 
-const job = queueWorkflow.jobs["automerge-dependabot-prs"];
-const step = (name) => job.steps.find((candidate) => candidate.name === name);
-
 test("the queue runs on workflow_run, daily safety schedule, and dispatch with a preflight gate and no merge_group trigger", () => {
   assert.deepEqual(Object.keys(queueWorkflow.on).sort(), [
     "schedule",
@@ -860,15 +861,18 @@ test("a failed mint fails the job with a diagnostic error and the queue step doe
 });
 
 test("the queue's tier inputs match the reusable's SSOT defaults", () => {
-  const env = step("Queue in-tier Dependabot pull requests").env;
   const inputs = reusable.on.workflow_call.inputs;
   assert.equal(
-    env.PUBLISHER_ALLOWLIST ?? "",
+    queueEnv.PUBLISHER_ALLOWLIST ?? "",
     inputs["publisher-allowlist"].default,
   );
   assert.equal(
-    env.PACKAGE_AUTO_MERGE,
+    queueEnv.PACKAGE_AUTO_MERGE,
     String(inputs["package-auto-merge"].default),
+  );
+  assert.equal(
+    queueEnv.REVIEW_ONLY_DEPENDENCIES,
+    inputs["review-only-dependencies"].default,
   );
 });
 
@@ -898,10 +902,7 @@ Signed-off-by: dependabot[bot] <support@github.com>`;
 };
 
 test("the queue holds a transitive package of a configured review-only lockfile for review", async () => {
-  assert.equal(
-    step("Queue in-tier Dependabot pull requests").env.REVIEW_ONLY_LOCKFILE,
-    undefined,
-  );
+  assert.equal(queueEnv.REVIEW_ONLY_LOCKFILE, undefined);
   const lockfileText = JSON.stringify({
     packages: {
       "": { dependencies: { ajv: "8.20.0" } },

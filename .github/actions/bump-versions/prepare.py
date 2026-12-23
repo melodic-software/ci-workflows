@@ -87,7 +87,7 @@ def run_hooks(
 
 def changed_paths() -> list[str]:
     """Tracked files the bump rewrote; a bump never adds a file."""
-    return runtime.run(["git", "diff", "--name-only"]).split()
+    return runtime.run(["git", "diff", "--name-only", "-z"]).split("\0")[:-1]
 
 
 def apply_bump(

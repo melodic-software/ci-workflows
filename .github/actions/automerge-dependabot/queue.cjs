@@ -234,6 +234,24 @@ function logMergeSuccess(core, pr, strategyName, outcome) {
   core.info(`${verb} #${pr.number} at ${pr.head.sha} (${strategyName}).`);
 }
 
+async function skipReason({ prQuery, pr, inputs, policyFailure }) {
+  if (policyFailure) return policyFailure;
+  const commits = await listPrCommits(prQuery);
+  const updates = parseCommitMetadata(
+    commits.at(-1)?.commit?.message,
+    pr.head.ref,
+  );
+  if (updates === null)
+    return "its head commit carries no readable Dependabot metadata";
+  return gateFailure({
+    pr,
+    updates,
+    listCommits: async () => commits,
+    listComments: listPrComments(prQuery),
+    inputs,
+  });
+}
+
 async function queueOne({
   github,
   app,
@@ -246,24 +264,7 @@ async function queueOne({
 }) {
   const ops = createMergeOps(app);
   const prQuery = { github, context: { repo }, pullNumber: pr.number };
-  const commits = await listPrCommits(prQuery);
-  const updates = parseCommitMetadata(
-    commits.at(-1)?.commit?.message,
-    pr.head.ref,
-  );
-  let reason = policyFailure;
-  if (!reason) {
-    reason =
-      updates === null
-        ? "its head commit carries no readable Dependabot metadata"
-        : await gateFailure({
-            pr,
-            updates,
-            listCommits: async () => commits,
-            listComments: listPrComments(prQuery),
-            inputs,
-          });
-  }
+  const reason = await skipReason({ prQuery, pr, inputs, policyFailure });
   if (reason) {
     core.notice(`#${pr.number} left alone: ${reason}.`);
     // Only a push by someone without write access turns auto-merge off, so an earlier arm stays:

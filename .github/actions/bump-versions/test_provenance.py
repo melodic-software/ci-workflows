@@ -134,10 +134,12 @@ class ProvenanceDropTest(unittest.TestCase):
         now = dt.datetime.now(dt.UTC).isoformat()
         with (
             mock.patch.object(runtime, "run") as run,
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
         ):
             bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
         run.assert_not_called()
+        run_raw.assert_called_once()
+        self.assertIn("--disable-auto", run_raw.call_args.args[0])
         self.assertFalse(pin["autoMerge"])
         self.assertEqual(
             pin["detail"],
