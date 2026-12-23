@@ -629,7 +629,6 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   );
   for (const [lane, scope] of [
     ["test-contracts", "python"],
-    ["pr-audit-workflows", "zizmor"],
     ["pr-run-checks-go", "go"],
   ]) {
     assert.deepEqual(
@@ -782,10 +781,6 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     parsedTestContracts.jobs?.["test-contracts"]?.["runs-on"],
     "ubuntu-24.04-arm",
   );
-  assert.equal(
-    parsedCiWorkflow.jobs?.["pr-audit-workflows"]?.with?.runner,
-    "ubuntu-24.04-arm",
-  );
 });
 
 function yamlFilesUnder(directory) {
@@ -846,10 +841,10 @@ test("reusable workflows never recommend broad secret inheritance", () => {
 
 test("root CI runs this repository's own test suite in a gating lane", () => {
   const laneStart = ciWorkflow.indexOf("\n  test-contracts:");
-  const laneEnd = ciWorkflow.indexOf("\n  pr-audit-workflows:");
+  const laneEnd = ciWorkflow.indexOf("\n  pr-run-checks-go:");
   assert.ok(
     laneStart !== -1 && laneEnd > laneStart,
-    "pr-require-checks.yml must declare the test-execution lane before the zizmor lane",
+    "pr-require-checks.yml must declare the test-execution lane before the Go lane",
   );
   const lane = ciWorkflow.slice(laneStart, laneEnd);
   assert.match(lane, /uses: \$\/\.github\/workflows\/_pr-test-contracts\.yml/u);

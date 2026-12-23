@@ -566,31 +566,16 @@ test("outside a pull request the checkout's own config applies", () => {
   assert.equal(findConfig({}).file, "");
 });
 
-test("the pr-require-checks.yml zizmor gate is as wide as the lane's audit scope", () => {
-  const ci = read(".github", "workflows", "pr-require-checks.yml");
-  const filter = ci
-    .slice(ci.indexOf("\n            zizmor:\n"))
-    .split(/\n {12}[#\w]/u)[1];
-
-  assert.match(
-    ci,
-    /uses: \$\/\.github\/workflows\/pr-audit-workflows\.yml\n {4}with:\n {6}paths: \.github\n/u,
-    "the zizmor lane is expected to audit .github (fixtures/ fail --strict-collection)",
-  );
-  assert.match(
-    filter ?? "",
-    /^ {14}\*\*\/action\.yml$/mu,
-    "the gate must cover every composite action the lane audits",
-  );
-});
-
-test("no caller job in this repository grants the removed SARIF permission", () => {
+test("this repository audits .github inside run-checks, since fixtures/ fail --strict-collection", () => {
   const ci = parseWorkflow(
     read(".github", "workflows", "pr-require-checks.yml"),
   );
-  assert.deepEqual(ci.jobs["pr-audit-workflows"].permissions, {
-    contents: "read",
+  const { permissions, with: inputs } = ci.jobs["pr-run-checks"];
+  assert.equal(String(inputs["run-zizmor"]), "true");
+  assert.deepEqual(JSON.parse(inputs["options-json"]), {
+    "zizmor-paths": ".github",
   });
+  assert.deepEqual(permissions, { contents: "read", "pull-requests": "read" });
 });
 
 test("the reusable pins checkout by SHA and lets no zizmor step pass on error", () => {
