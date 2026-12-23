@@ -12,6 +12,8 @@ const GITHUB_API_VERSION = "2022-11-28";
 const ACTIONS_PRODUCT_QUERY = "actions";
 const HTTP_NOT_FOUND = 404;
 const HTTP_NO_CONTENT = 204;
+const MAX_REPO_PAGES = 50;
+const NEXT_LINK_PATTERN = /<([^>]+)>;\s*rel="next"/u;
 
 export interface GitHubClientConfig {
   readonly token: string;
@@ -29,6 +31,9 @@ export interface GitHubBudgetClient {
     enterprise: string,
     utcNow: Date,
   ): Promise<unknown>;
+  listOrgRepositoryVisibility(
+    organization: string,
+  ): Promise<Readonly<Record<string, string>>>;
   readOrgRunnerState(organization: string): Promise<OrgRunnerState>;
   applySpilloverPatches(
     organization: string,
@@ -43,12 +48,40 @@ interface VariableResponse {
   readonly value?: string;
 }
 
+interface OrgRepositoryResponse {
+  readonly name?: string;
+  readonly full_name?: string;
+  readonly private?: boolean;
+  readonly visibility?: string;
+}
+
+interface JsonResponseResult {
+  readonly status: number;
+  readonly data: unknown;
+  readonly nextUrl: string | undefined;
+}
+
+function parseNextLinkHeader(linkHeader: string | null): string | undefined {
+  if (linkHeader === null || linkHeader.trim().length === 0) {
+    return undefined;
+  }
+  const match = NEXT_LINK_PATTERN.exec(linkHeader);
+  return match?.[1];
+}
+
+function buildRequestUrl(baseUrl: string, pathOrUrl: string): string {
+  if (pathOrUrl.startsWith("https://") || pathOrUrl.startsWith("http://")) {
+    return pathOrUrl;
+  }
+  return `${baseUrl}${pathOrUrl}`;
+}
+
 async function requestJson(
   config: GitHubClientConfig,
   method: string,
-  apiPath: string,
+  pathOrUrl: string,
   body?: unknown,
-): Promise<{ readonly status: number; readonly data: unknown }> {
+): Promise<JsonResponseResult> {
   const fetcher = config.fetchImpl ?? fetch;
   const baseUrl = (config.apiBaseUrl ?? DEFAULT_API_BASE_URL).replace(
     /\/+$/u,
@@ -64,23 +97,45 @@ async function requestJson(
     headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);
   }
-  const response = await fetcher(`${baseUrl}${apiPath}`, init);
+  const response = await fetcher(buildRequestUrl(baseUrl, pathOrUrl), init);
   if (response.status === HTTP_NOT_FOUND && method === "GET") {
-    return { status: response.status, data: null };
+    return { status: response.status, data: null, nextUrl: undefined };
   }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     throw Object.assign(
       new Error(
-        `${method} ${apiPath.split("?")[0]} failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`,
+        `${method} ${pathOrUrl.split("?")[0]} failed with HTTP ${response.status}${detail ? `: ${detail.slice(0, 200)}` : ""}`,
       ),
       { status: response.status },
     );
   }
   if (response.status === HTTP_NO_CONTENT) {
-    return { status: response.status, data: null };
+    return { status: response.status, data: null, nextUrl: undefined };
   }
-  return { status: response.status, data: await response.json() };
+  return {
+    status: response.status,
+    data: await response.json(),
+    nextUrl: parseNextLinkHeader(response.headers.get("link")),
+  };
+}
+
+function recordRepositoryVisibility(
+  map: Record<string, string>,
+  repo: OrgRepositoryResponse,
+): void {
+  const visibility =
+    typeof repo.visibility === "string" && repo.visibility.trim().length > 0
+      ? repo.visibility.trim().toLowerCase()
+      : repo.private
+        ? "private"
+        : "public";
+  if (typeof repo.name === "string" && repo.name.trim().length > 0) {
+    map[repo.name.trim()] = visibility;
+  }
+  if (typeof repo.full_name === "string" && repo.full_name.trim().length > 0) {
+    map[repo.full_name.trim()] = visibility;
+  }
 }
 
 async function readOrgVariable(
@@ -148,6 +203,39 @@ export function createGitHubBudgetClient(
         `/enterprises/${encodedEnt}/settings/billing/usage?${query}`,
       );
       return response.data;
+    },
+
+    async listOrgRepositoryVisibility(
+      organization: string,
+    ): Promise<Readonly<Record<string, string>>> {
+      const encodedOrg = encodeURIComponent(organization);
+      const visibilityMap: Record<string, string> = {};
+      let nextPath: string | undefined =
+        `/orgs/${encodedOrg}/repos?per_page=100&type=all`;
+
+      for (
+        let page = 0;
+        page < MAX_REPO_PAGES && nextPath !== undefined;
+        page += 1
+      ) {
+        const response = await requestJson(config, "GET", nextPath);
+        if (!Array.isArray(response.data)) {
+          throw new Error(
+            `GET /orgs/${organization}/repos returned non-array payload`,
+          );
+        }
+        for (const repo of response.data as OrgRepositoryResponse[]) {
+          recordRepositoryVisibility(visibilityMap, repo);
+        }
+        nextPath = response.nextUrl;
+      }
+
+      if (nextPath !== undefined) {
+        throw new Error(
+          `GET /orgs/${organization}/repos exceeded ${MAX_REPO_PAGES} pages`,
+        );
+      }
+      return Object.freeze(visibilityMap);
     },
 
     async readOrgRunnerState(organization: string): Promise<OrgRunnerState> {

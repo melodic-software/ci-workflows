@@ -9,6 +9,7 @@ import {
   buildSimulatedBillingSummary,
   computeElapsedDaysInMonth,
   extrapolateMonthlySpend,
+  UnresolvedRepositoryVisibilityError,
 } from "./billing.ts";
 import { main, parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
 import {
@@ -146,14 +147,16 @@ describe("policy loading and HOSTED_* immutability validation", () => {
 });
 
 describe("itemized enterprise billing aggregator", () => {
-  test("filters strictly to private Actions rows and computes 30-day extrapolation", () => {
+  test("tracks included allowance spend from grossAmount even when discountAmount == grossAmount and netAmount == 0", () => {
     const payload = {
       usageItems: [
         {
           product: "Actions",
           quantity: 1000,
           unitType: "Minutes",
-          netAmount: 120.5,
+          grossAmount: 120.5,
+          discountAmount: 120.5,
+          netAmount: 0,
           repositoryName: "private-core",
           repositoryVisibility: "private",
         },
@@ -161,14 +164,17 @@ describe("itemized enterprise billing aggregator", () => {
           product: "Actions",
           quantity: 500,
           unitType: "Minutes",
-          grossAmount: 60,
-          discountAmount: 10,
+          grossAmount: 134.5,
+          discountAmount: 134.5,
+          netAmount: 0,
           repositoryName: "private-api",
         },
         {
           product: "Actions",
           quantity: 4000,
           unitType: "Minutes",
+          grossAmount: 779.41,
+          discountAmount: 779.41,
           netAmount: 0,
           repositoryName: "public-oss",
           repositoryVisibility: "public",
@@ -177,6 +183,7 @@ describe("itemized enterprise billing aggregator", () => {
           product: "Packages",
           quantity: 50,
           unitType: "GB",
+          grossAmount: 25,
           netAmount: 25,
           repositoryName: "private-core",
           repositoryVisibility: "private",
@@ -190,19 +197,48 @@ describe("itemized enterprise billing aggregator", () => {
       repositoryVisibilityByName: { "private-api": "private" },
     });
 
-    assert.equal(summary.privateSpendUsd, 170.5);
+    assert.equal(summary.privateSpendUsd, 255);
+    assert.equal(summary.privateNetOverageUsd, 0);
     assert.equal(summary.privateMinutes, 1500);
     assert.equal(summary.privateRowCount, 2);
     assert.equal(summary.publicExcludedRowCount, 1);
     assert.equal(summary.nonActionsExcludedRowCount, 1);
-    assert.equal(summary.utilizationPercent, 56.8333);
-    assert.equal(summary.remainingBudgetUsd, 129.5);
+    assert.equal(summary.utilizationPercent, 85);
+    assert.equal(summary.remainingBudgetUsd, 45);
     assert.equal(summary.elapsedDaysInMonth, 15);
-    assert.equal(summary.projected30DaySpendUsd, 341);
+    assert.equal(summary.projected30DaySpendUsd, 510);
     assert.deepEqual(summary.spendByRepository, {
       "private-core": 120.5,
-      "private-api": 50,
+      "private-api": 134.5,
     });
+  });
+
+  test("fails closed with UnresolvedRepositoryVisibilityError when Actions row visibility cannot be resolved", () => {
+    const payload = {
+      usageItems: [
+        {
+          product: "Actions",
+          quantity: 500,
+          unitType: "Minutes",
+          grossAmount: 40,
+          discountAmount: 40,
+          netAmount: 0,
+          repositoryName: "mystery-repo",
+        },
+      ],
+    };
+
+    assert.throws(
+      () =>
+        aggregatePrivateActionsBilling(payload, {
+          policy: DEFAULT_POLICY,
+          utcNow: MID_MONTH_UTC,
+          repositoryVisibilityByName: { "known-public": "public" },
+        }),
+      (error: unknown) =>
+        error instanceof UnresolvedRepositoryVisibilityError &&
+        error.repositories.includes("mystery-repo"),
+    );
   });
 
   test("computeElapsedDaysInMonth and extrapolateMonthlySpend clamp day 1 safely", () => {
@@ -596,13 +632,54 @@ function buildMockGitHubResponse(method: string, url: string): Response {
             product: "Actions",
             quantity: 5000,
             unitType: "Minutes",
-            netAmount: 260,
+            grossAmount: 260,
+            discountAmount: 260,
+            netAmount: 0,
             repositoryName: "private-repo",
-            repositoryVisibility: "private",
+          },
+          {
+            product: "Actions",
+            quantity: 9000,
+            unitType: "Minutes",
+            grossAmount: 500,
+            discountAmount: 500,
+            netAmount: 0,
+            repositoryName: "public-repo",
           },
         ],
       }),
       { status: 200 },
+    );
+  }
+  if (method === "GET" && url.includes("/orgs/melodic-software/repos")) {
+    if (url.includes("page=2")) {
+      return new Response(
+        JSON.stringify([
+          {
+            name: "private-repo",
+            full_name: "melodic-software/private-repo",
+            private: true,
+            visibility: "private",
+          },
+        ]),
+        { status: 200 },
+      );
+    }
+    return new Response(
+      JSON.stringify([
+        {
+          name: "public-repo",
+          full_name: "melodic-software/public-repo",
+          private: false,
+          visibility: "public",
+        },
+      ]),
+      {
+        status: 200,
+        headers: {
+          link: '<https://api.example.test/orgs/melodic-software/repos?per_page=100&type=all&page=2>; rel="next"',
+        },
+      },
     );
   }
   if (method === "GET" && url.includes("/actions/variables/")) {
@@ -619,6 +696,9 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     const fakeClient: GitHubBudgetClient = {
       async fetchEnterpriseActionsUsage() {
         return { usageItems: [] };
+      },
+      async listOrgRepositoryVisibility() {
+        return {};
       },
       async readOrgRunnerState() {
         return { roleValues: tierRoleValues(TIER_0_ID) };
@@ -652,6 +732,9 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     const fakeClient: GitHubBudgetClient = {
       async fetchEnterpriseActionsUsage() {
         return { usageItems: [] };
+      },
+      async listOrgRepositoryVisibility() {
+        return {};
       },
       async readOrgRunnerState() {
         return { roleValues: tierRoleValues(TIER_0_ID) };
@@ -743,6 +826,99 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
           ),
       ),
       true,
+    );
+  });
+
+  test("live mode fails closed with zero writes when repository visibility cannot be resolved", async () => {
+    let applyCalled = 0;
+    const client: GitHubBudgetClient = {
+      async fetchEnterpriseActionsUsage() {
+        return {
+          usageItems: [
+            {
+              product: "Actions",
+              quantity: 5000,
+              unitType: "Minutes",
+              grossAmount: 260,
+              discountAmount: 260,
+              netAmount: 0,
+              repositoryName: "unlisted-private-repo",
+            },
+          ],
+        };
+      },
+      async listOrgRepositoryVisibility() {
+        return { "other-repo": "public" };
+      },
+      async readOrgRunnerState() {
+        return {
+          activeTierId: TIER_1_ID,
+          roleValues: tierRoleValues(TIER_1_ID),
+        };
+      },
+      async applySpilloverPatches() {
+        applyCalled += 1;
+        return 3;
+      },
+      async dispatchFreshWorkflow() {},
+    };
+
+    const options = parseCliOptionsFromEnv({
+      DRY_RUN: "false",
+      ENTERPRISE_SLUG: "melodic-ent",
+      ORGANIZATION_NAME: "melodic-software",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+    });
+    const result = await runFailoverCli(options, client);
+    assert.equal(result.decision.failClosed, true);
+    assert.equal(result.decision.nextTierId, TIER_1_ID);
+    assert.equal(result.appliedPatchCount, 0);
+    assert.equal(applyCalled, 0);
+    assert.match(
+      result.decision.alerts[0]?.message ?? "",
+      /unknown-repository-visibility/u,
+    );
+  });
+
+  test("live mode fails closed with zero writes when reading org runner state fails", async () => {
+    let applyCalled = 0;
+    const client: GitHubBudgetClient = {
+      async fetchEnterpriseActionsUsage() {
+        return { usageItems: [] };
+      },
+      async listOrgRepositoryVisibility() {
+        return {};
+      },
+      async readOrgRunnerState() {
+        throw new Error(
+          "GET /orgs/melodic-software/actions/variables failed with HTTP 500",
+        );
+      },
+      async applySpilloverPatches() {
+        applyCalled += 1;
+        return 3;
+      },
+      async dispatchFreshWorkflow() {},
+    };
+
+    const options = parseCliOptionsFromEnv({
+      DRY_RUN: "false",
+      ENTERPRISE_SLUG: "melodic-ent",
+      ORGANIZATION_NAME: "melodic-software",
+      UTC_NOW: MID_MONTH_UTC.toISOString(),
+    });
+    const result = await runFailoverCli(options, client);
+    assert.equal(result.decision.failClosed, true);
+    assert.equal(
+      result.decision.reason,
+      TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR,
+    );
+    assert.deepEqual(result.decision.patches, []);
+    assert.equal(result.appliedPatchCount, 0);
+    assert.equal(applyCalled, 0);
+    assert.match(
+      result.decision.alerts[0]?.message ?? "",
+      /org-state-unavailable/u,
     );
   });
 

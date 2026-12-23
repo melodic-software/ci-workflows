@@ -150,6 +150,7 @@ export interface EnterpriseUsageItem {
 
 export interface BillingSummary {
   readonly privateSpendUsd: number;
+  readonly privateNetOverageUsd: number;
   readonly privateMinutes: number;
   readonly privateRowCount: number;
   readonly publicExcludedRowCount: number;

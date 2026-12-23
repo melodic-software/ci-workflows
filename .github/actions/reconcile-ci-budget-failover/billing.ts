@@ -12,11 +12,25 @@ const VISIBILITY_INTERNAL = "internal";
 const MINUTES_UNIT_PATTERN = /^minutes?$/iu;
 const CURRENCY_PRECISION = 10_000;
 
+export class UnresolvedRepositoryVisibilityError extends Error {
+  readonly repositories: readonly string[];
+
+  constructor(repositories: readonly string[]) {
+    super(
+      `Unable to resolve repository visibility for Actions usage rows: ${repositories.join(", ")}`,
+    );
+    this.name = "UnresolvedRepositoryVisibilityError";
+    this.repositories = Object.freeze([...repositories]);
+  }
+}
+
 export interface BillingAggregationOptions {
   readonly policy: FailoverPolicy;
   readonly utcNow: Date;
   readonly repositoryVisibilityByName?: Readonly<Record<string, string>>;
 }
+
+type RowVisibilityClass = "private" | "public" | "unknown";
 
 function roundCurrency(value: number): number {
   return Math.round(value * CURRENCY_PRECISION) / CURRENCY_PRECISION;
@@ -46,9 +60,26 @@ function isActionsProduct(item: EnterpriseUsageItem): boolean {
   return product === ACTIONS_PRODUCT;
 }
 
+function buildNormalizedVisibilityMap(
+  visibilityLookup?: Readonly<Record<string, string>>,
+): ReadonlyMap<string, string> {
+  const normalized = new Map<string, string>();
+  if (visibilityLookup === undefined) {
+    return normalized;
+  }
+  for (const [name, visibility] of Object.entries(visibilityLookup)) {
+    const trimmedName = name.trim().toLowerCase();
+    const trimmedVisibility = visibility.trim().toLowerCase();
+    if (trimmedName.length > 0 && trimmedVisibility.length > 0) {
+      normalized.set(trimmedName, trimmedVisibility);
+    }
+  }
+  return normalized;
+}
+
 function resolveRepositoryVisibility(
   item: EnterpriseUsageItem,
-  visibilityLookup?: Readonly<Record<string, string>>,
+  normalizedLookup: ReadonlyMap<string, string>,
 ): string | undefined {
   if (typeof item.isPrivate === "boolean") {
     return item.isPrivate ? VISIBILITY_PRIVATE : VISIBILITY_PUBLIC;
@@ -57,53 +88,58 @@ function resolveRepositoryVisibility(
   if (typeof explicit === "string" && explicit.trim().length > 0) {
     return explicit.trim().toLowerCase();
   }
-  const repoName = item.repositoryName?.trim();
-  if (repoName && visibilityLookup) {
-    const mapped = visibilityLookup[repoName];
-    if (typeof mapped === "string" && mapped.trim().length > 0) {
-      return mapped.trim().toLowerCase();
-    }
+  const repoName = item.repositoryName?.trim().toLowerCase();
+  if (!repoName) {
+    return undefined;
   }
-  return undefined;
+  const direct = normalizedLookup.get(repoName);
+  if (direct !== undefined) {
+    return direct;
+  }
+  const orgName = item.organizationName?.trim().toLowerCase();
+  return orgName ? normalizedLookup.get(`${orgName}/${repoName}`) : undefined;
 }
 
-function isPrivateRepositoryRow(
+function classifyRepositoryVisibility(
   item: EnterpriseUsageItem,
-  visibilityLookup?: Readonly<Record<string, string>>,
-): boolean {
-  const visibility = resolveRepositoryVisibility(item, visibilityLookup);
+  normalizedLookup: ReadonlyMap<string, string>,
+): RowVisibilityClass {
+  const visibility = resolveRepositoryVisibility(item, normalizedLookup);
   if (visibility === VISIBILITY_PUBLIC) {
-    return false;
+    return "public";
   }
   if (visibility === VISIBILITY_PRIVATE || visibility === VISIBILITY_INTERNAL) {
-    return true;
+    return "private";
   }
-  return false;
+  return "unknown";
 }
 
-function extractRowSpendUsd(item: EnterpriseUsageItem): number {
+function extractRowConsumedBudgetUsd(item: EnterpriseUsageItem): number {
+  if (
+    typeof item.grossAmount === "number" &&
+    Number.isFinite(item.grossAmount)
+  ) {
+    return Math.max(0, item.grossAmount);
+  }
+  const hasUnitPricing =
+    typeof item.quantity === "number" &&
+    Number.isFinite(item.quantity) &&
+    typeof item.pricePerUnit === "number" &&
+    Number.isFinite(item.pricePerUnit);
+  if (hasUnitPricing) {
+    return Math.max(0, (item.quantity ?? 0) * (item.pricePerUnit ?? 0));
+  }
   if (typeof item.netAmount === "number" && Number.isFinite(item.netAmount)) {
     return Math.max(0, item.netAmount);
   }
-  const hasGross =
-    typeof item.grossAmount === "number" && Number.isFinite(item.grossAmount);
-  if (hasGross) {
-    const discount =
-      typeof item.discountAmount === "number" &&
-      Number.isFinite(item.discountAmount)
-        ? item.discountAmount
-        : 0;
-    return Math.max(0, (item.grossAmount ?? 0) - discount);
+  return 0;
+}
+
+function extractRowNetOverageUsd(item: EnterpriseUsageItem): number {
+  if (typeof item.netAmount === "number" && Number.isFinite(item.netAmount)) {
+    return Math.max(0, item.netAmount);
   }
-  const quantity =
-    typeof item.quantity === "number" && Number.isFinite(item.quantity)
-      ? item.quantity
-      : 0;
-  const unitPrice =
-    typeof item.pricePerUnit === "number" && Number.isFinite(item.pricePerUnit)
-      ? item.pricePerUnit
-      : 0;
-  return Math.max(0, quantity * unitPrice);
+  return 0;
 }
 
 function extractRowMinutes(item: EnterpriseUsageItem): number {
@@ -138,9 +174,14 @@ export function aggregatePrivateActionsBilling(
 ): BillingSummary {
   const items = extractUsageItems(payload);
   const primaryTier = getPrimaryTier(options.policy);
+  const normalizedLookup = buildNormalizedVisibilityMap(
+    options.repositoryVisibilityByName,
+  );
   const spendByRepository: Record<string, number> = {};
+  const unresolvedRepos = new Set<string>();
 
   let privateSpendUsd = 0;
+  let privateNetOverageUsd = 0;
   let privateMinutes = 0;
   let privateRowCount = 0;
   let publicExcludedRowCount = 0;
@@ -151,20 +192,34 @@ export function aggregatePrivateActionsBilling(
       nonActionsExcludedRowCount += 1;
       continue;
     }
-    if (!isPrivateRepositoryRow(item, options.repositoryVisibilityByName)) {
+    const visibilityClass = classifyRepositoryVisibility(
+      item,
+      normalizedLookup,
+    );
+    if (visibilityClass === "public") {
       publicExcludedRowCount += 1;
       continue;
     }
-    const rowSpend = extractRowSpendUsd(item);
-    const rowMinutes = extractRowMinutes(item);
+    if (visibilityClass === "unknown") {
+      unresolvedRepos.add(
+        item.repositoryName?.trim() || "(missing-repository)",
+      );
+      continue;
+    }
+    const rowSpend = extractRowConsumedBudgetUsd(item);
     privateSpendUsd += rowSpend;
-    privateMinutes += rowMinutes;
+    privateNetOverageUsd += extractRowNetOverageUsd(item);
+    privateMinutes += extractRowMinutes(item);
     privateRowCount += 1;
 
     const repoKey = item.repositoryName?.trim() || "unknown-private-repo";
     spendByRepository[repoKey] = roundCurrency(
       (spendByRepository[repoKey] ?? 0) + rowSpend,
     );
+  }
+
+  if (unresolvedRepos.size > 0) {
+    throw new UnresolvedRepositoryVisibilityError([...unresolvedRepos].sort());
   }
 
   const normalizedSpend = roundCurrency(privateSpendUsd);
@@ -183,6 +238,7 @@ export function aggregatePrivateActionsBilling(
 
   return Object.freeze({
     privateSpendUsd: normalizedSpend,
+    privateNetOverageUsd: roundCurrency(privateNetOverageUsd),
     privateMinutes: roundCurrency(privateMinutes),
     privateRowCount,
     publicExcludedRowCount,
@@ -209,6 +265,9 @@ export function buildSimulatedBillingSummary(
   const elapsedDaysInMonth = computeElapsedDaysInMonth(utcNow);
   return Object.freeze({
     privateSpendUsd: normalizedSpend,
+    privateNetOverageUsd: roundCurrency(
+      Math.max(0, normalizedSpend - primaryTier.monthlyBudgetUsd),
+    ),
     privateMinutes: 0,
     privateRowCount: 0,
     publicExcludedRowCount: 0,

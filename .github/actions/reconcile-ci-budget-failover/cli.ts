@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import {
   aggregatePrivateActionsBilling,
   buildSimulatedBillingSummary,
+  UnresolvedRepositoryVisibilityError,
 } from "./billing.ts";
 import {
   createGitHubBudgetClient,
@@ -168,6 +169,37 @@ export function parseCliOptionsFromEnv(
   };
 }
 
+async function resolveVisibilityLookup(
+  options: CliRunOptions,
+  client: GitHubBudgetClient,
+): Promise<Readonly<Record<string, string>> | undefined> {
+  if (options.repositoryVisibilityByName !== undefined) {
+    return options.repositoryVisibilityByName;
+  }
+  if (options.organization === undefined) {
+    return undefined;
+  }
+  return client.listOrgRepositoryVisibility(options.organization);
+}
+
+function classifyBillingFetchError(error: unknown): {
+  readonly errorCode: string;
+  readonly errorMessage: string;
+} {
+  if (error instanceof UnresolvedRepositoryVisibilityError) {
+    return {
+      errorCode: "unknown-repository-visibility",
+      errorMessage: error.message,
+    };
+  }
+  const status =
+    typeof (error as { status?: unknown })?.status === "number"
+      ? `http-${String((error as { status: number }).status)}`
+      : "billing-fetch-error";
+  const message = error instanceof Error ? error.message : String(error);
+  return { errorCode: status, errorMessage: message };
+}
+
 async function resolveBillingSnapshot(
   options: CliRunOptions,
   policy: FailoverPolicy,
@@ -198,23 +230,41 @@ async function resolveBillingSnapshot(
       options.enterprise,
       options.utcNow,
     );
+    const repositoryVisibilityByName = await resolveVisibilityLookup(
+      options,
+      client,
+    );
     const summary = aggregatePrivateActionsBilling(payload, {
       policy,
       utcNow: options.utcNow,
-      ...(options.repositoryVisibilityByName !== undefined
-        ? { repositoryVisibilityByName: options.repositoryVisibilityByName }
+      ...(repositoryVisibilityByName !== undefined
+        ? { repositoryVisibilityByName }
         : {}),
     });
     return { ok: true, summary };
   } catch (error) {
-    const status =
-      typeof (error as { status?: unknown })?.status === "number"
-        ? `http-${String((error as { status: number }).status)}`
-        : "billing-fetch-error";
-    const message = error instanceof Error ? error.message : String(error);
-    return { ok: false, errorCode: status, errorMessage: message };
+    const classified = classifyBillingFetchError(error);
+    return { ok: false, ...classified };
   }
 }
+
+type RunnerStateResolution =
+  | {
+      readonly ok: true;
+      readonly currentTierId: string;
+      readonly currentRoleValues: Partial<
+        Record<SpilloverRoleVariable, string>
+      >;
+    }
+  | {
+      readonly ok: false;
+      readonly currentTierId: string;
+      readonly currentRoleValues: Partial<
+        Record<SpilloverRoleVariable, string>
+      >;
+      readonly errorCode: string;
+      readonly errorMessage: string;
+    };
 
 function resolveBudgetClient(
   options: CliRunOptions,
@@ -238,10 +288,7 @@ async function resolveCurrentRunnerState(
   options: CliRunOptions,
   primaryTierId: string,
   client: GitHubBudgetClient | undefined,
-): Promise<{
-  readonly currentTierId: string;
-  readonly currentRoleValues: Partial<Record<SpilloverRoleVariable, string>>;
-}> {
+): Promise<RunnerStateResolution> {
   const defaultState = {
     currentTierId: options.currentTierId ?? primaryTierId,
     currentRoleValues: options.currentRoleValues,
@@ -251,11 +298,12 @@ async function resolveCurrentRunnerState(
     options.organization !== undefined &&
     options.simulatedSpendUsd === undefined;
   if (!shouldReadLiveOrgState || options.organization === undefined) {
-    return defaultState;
+    return { ok: true, ...defaultState };
   }
   try {
     const liveState = await client.readOrgRunnerState(options.organization);
     return {
+      ok: true,
       currentTierId:
         options.currentTierId ?? liveState.activeTierId ?? primaryTierId,
       currentRoleValues: {
@@ -263,8 +311,14 @@ async function resolveCurrentRunnerState(
         ...options.currentRoleValues,
       },
     };
-  } catch {
-    return defaultState;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      ok: false,
+      ...defaultState,
+      errorCode: "org-state-unavailable",
+      errorMessage: `Failed to read live organization runner state: ${message}`,
+    };
   }
 }
 
@@ -320,7 +374,7 @@ export async function runFailoverCli(
   const policy = loadFailoverPolicy(options.policyPath);
   const primaryTier = getPrimaryTier(policy);
   const client = resolveBudgetClient(options, clientOverride);
-  const { currentTierId, currentRoleValues } = await resolveCurrentRunnerState(
+  const runnerState = await resolveCurrentRunnerState(
     options,
     primaryTier.id,
     client,
@@ -331,13 +385,19 @@ export async function runFailoverCli(
     options.targetTierId === undefined;
   const effectiveDryRun = options.dryRun || isSimulatedWithoutOverride;
 
-  const billing = await resolveBillingSnapshot(options, policy, client);
+  const billing: BillingSnapshot = runnerState.ok
+    ? await resolveBillingSnapshot(options, policy, client)
+    : {
+        ok: false,
+        errorCode: runnerState.errorCode,
+        errorMessage: runnerState.errorMessage,
+      };
   const manualOverride = buildManualOverride(options);
 
   const decision = evaluateFailoverTransition({
     policy,
-    currentTierId,
-    currentRoleValues,
+    currentTierId: runnerState.currentTierId,
+    currentRoleValues: runnerState.currentRoleValues,
     utcNow: options.utcNow,
     billing,
     tierUsage: options.tierUsage,
