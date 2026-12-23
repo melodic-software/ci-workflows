@@ -95,6 +95,7 @@ export type {
   PrContractChecksConfig,
   PrContractDraftPolicy,
   PrContractLinkageMode,
+  PrContractTitleMode,
   ProviderId,
   RatchetMode,
   Rejection,
