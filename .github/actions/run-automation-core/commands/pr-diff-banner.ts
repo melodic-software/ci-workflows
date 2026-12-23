@@ -2,6 +2,7 @@
  * Git-backed full-blob verification of generated-banner synced plugin copies.
  */
 
+import { isUtf8 } from "node:buffer";
 import { execFileSync } from "node:child_process";
 
 import {
@@ -44,14 +45,14 @@ function createGitBlobReader(cwd: string): (oid: string) => string | null {
     if (!FULL_GIT_OID_RE.test(oid)) return null;
     if (cache.has(oid)) return cache.get(oid) ?? null;
     try {
-      const content = execFileSync("git", ["cat-file", "-p", oid], {
+      const bytes = execFileSync("git", ["cat-file", "-p", oid], {
         cwd,
-        encoding: "utf8",
         maxBuffer: MAX_BLOB_BYTES,
         timeout: GIT_TIMEOUT_MS,
         stdio: ["ignore", "pipe", "ignore"],
         env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
       });
+      const content = isUtf8(bytes) ? bytes.toString("utf8") : null;
       cache.set(oid, content);
       return content;
     } catch {

@@ -12,7 +12,7 @@ const {
   readCallers,
   readTree,
 } = require("./caller-breaks.cjs");
-const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const STANDARDS_POLICY_PATH = "components/runner-policy/policy.json";
 const DOWNLOAD_STANDARDS = join(
@@ -284,7 +284,7 @@ function parseAt(revision, path, label) {
   const source = readAt(revision, path);
   if (source === null) return null;
   try {
-    return parseWorkflow(source);
+    return parseWorkflowDocument(source);
   } catch (error) {
     throw new SurfaceCheckError(
       `${path} at the ${label} could not be parsed: ${error.message}`,

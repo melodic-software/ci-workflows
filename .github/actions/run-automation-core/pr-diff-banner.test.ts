@@ -30,11 +30,11 @@ function git(cwd: string, args: readonly string[]): string {
 function writeRepoFile(
   repoDir: string,
   relPath: string,
-  content: string,
+  content: string | Buffer,
 ): void {
   const abs = path.join(repoDir, relPath);
   mkdirSync(path.dirname(abs), { recursive: true });
-  writeFileSync(abs, content, "utf8");
+  writeFileSync(abs, content);
 }
 
 test("partition-pr-diff verifies full git blobs outside generated banners and keeps off-hunk diverged or unrelated files reviewable", async () => {
@@ -92,6 +92,18 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
         repoDir,
         "plugins/animation/scripts/pydeps.py",
         `#!/usr/bin/env python3\n${pyBanner}\n${py.slice("#!/usr/bin/env python3\n".length)}`,
+      );
+
+      const legacyCopy = `# GENERATED from lib/legacy.sh by sync.sh.\n# \u00e8\n${py}`;
+      writeRepoFile(
+        repoDir,
+        "lib/legacy.sh",
+        Buffer.from(`# \u00e9\n${py}`, "latin1"),
+      );
+      writeRepoFile(
+        repoDir,
+        "plugins/legacy/lib/legacy.sh",
+        Buffer.from(legacyCopy, "latin1"),
       );
 
       git(repoDir, ["add", "."]);
@@ -168,8 +180,8 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
       totalFiles: number;
       reviewableFiles: number;
     };
-    assert.equal(summary.totalFiles, 7);
-    assert.equal(summary.reviewableFiles, 4);
+    assert.equal(summary.totalFiles, 9);
+    assert.equal(summary.reviewableFiles, 6);
 
     const manifest = JSON.parse(
       readFileSync(path.join(ctxDir, "manifest.json"), "utf8"),
@@ -181,8 +193,10 @@ test("partition-pr-diff verifies full git blobs outside generated banners and ke
     };
 
     assert.deepEqual([...manifest.required_files_reviewed].sort(), [
+      "lib/legacy.sh",
       "lib/prerequisites.mjs",
       "lib/pydeps.py",
+      "plugins/legacy/lib/legacy.sh",
       "plugins/sneaky/lib/prerequisites.mjs",
       "plugins/unrelated/foo/prerequisites.mjs",
     ]);

@@ -2,8 +2,6 @@
  * Zero-LLM deterministic `analyze-telemetry` subcommand for `run-automation-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
 import process from "node:process";
 
 import {
@@ -13,7 +11,7 @@ import {
   validateTelemetrySummaryV1,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readOptionalPayload } from "./shared.ts";
+import { readOptionalPayload, writePrettyJsonFile } from "./shared.ts";
 import {
   normalizeExtendedTelemetrySample,
   optionalFiniteNumber,
@@ -65,8 +63,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   }
   const outputFile = stringField(payload.outputFile).trim();
   if (outputFile !== "") {
-    mkdirSync(path.dirname(outputFile), { recursive: true });
-    writeFileSync(outputFile, `${JSON.stringify(summary, null, 2)}\n`, "utf8");
+    writePrettyJsonFile(outputFile, summary);
   }
   return {
     outputs: {

@@ -11,6 +11,7 @@ import {
   parseGitDiffRaw,
 } from "#automation-core";
 import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   evaluateV3TrustTier,
@@ -20,6 +21,7 @@ import {
   readVerifiedCommitUpdates,
   type StandardsDependabotPolicy,
 } from "./dependabot-commit-metadata.ts";
+import { toNonEmptyStrings } from "./payload.ts";
 import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 interface ReviewOnlyEntry {
@@ -52,18 +54,6 @@ const TIER_SEVERITY: Readonly<
   "manual-review": 2,
   "not-dependabot": 3,
 };
-
-function asObjectRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function readStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((v): v is string => typeof v === "string" && v !== "")
-    : [];
-}
 
 /** Read review-only dependencies and optional v3 trustTiers from the standards policy. */
 function readStandardsPolicy(
@@ -197,7 +187,7 @@ function handleClassifyDependabotTier(
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
-  const rawOverrides = asObjectRecord(payload.overrides);
+  const rawOverrides = asRecord(payload.overrides) ?? {};
   const standardsPolicy = readStandardsPolicy(payload);
   const mergedPolicy: MergedDependabotPolicy = {
     autoTierEnabled:
@@ -207,15 +197,15 @@ function handleClassifyDependabotTier(
     reviewOnlyDependencies: [
       ...config.dependabot.reviewOnlyDependencies,
       ...(standardsPolicy?.reviewOnly ?? []),
-      ...readStringArray(rawOverrides.reviewOnlyDependencies),
+      ...toNonEmptyStrings(rawOverrides.reviewOnlyDependencies),
     ],
     protectedPathPrefixes: [
       ...config.dependabot.protectedPathPrefixes,
-      ...readStringArray(rawOverrides.protectedPathPrefixes),
+      ...toNonEmptyStrings(rawOverrides.protectedPathPrefixes),
     ],
   };
 
-  const prRec = asObjectRecord(payload.pr);
+  const prRec = asRecord(payload.pr) ?? {};
   const classifyOpts: ClassifyUpdateOptions = {
     authorLogin: String(
       prRec.authorLogin ??

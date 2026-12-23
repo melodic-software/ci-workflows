@@ -62,39 +62,28 @@ async function loadNodeModule(specifier: string): Promise<unknown> {
   }
 }
 
+async function loadDefaultExport<T extends object>(
+  specifier: string,
+): Promise<T | undefined> {
+  const loaded = (await loadNodeModule(specifier)) as T | { default?: T };
+  return typeof loaded === "function"
+    ? loaded
+    : (loaded as { default?: T }).default;
+}
+
+type AjvConstructor = new (opts: Record<string, unknown>) => AjvInstanceLike;
+
 async function createDefaultSchemaValidator(): Promise<SchemaValidateFn> {
-  const ajv2020Module = (await loadNodeModule("ajv/dist/2020.js")) as
-    | { default?: new (opts: Record<string, unknown>) => AjvInstanceLike }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => AjvInstanceLike);
-  const ajvLegacyModule = (await loadNodeModule("ajv")) as
-    | { default?: new (opts: Record<string, unknown>) => AjvInstanceLike }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => AjvInstanceLike);
-
   const Ajv2020Ctor =
-    typeof ajv2020Module === "function" ? ajv2020Module : ajv2020Module.default;
-  const AjvLegacyCtor =
-    typeof ajvLegacyModule === "function"
-      ? ajvLegacyModule
-      : ajvLegacyModule.default;
-
+    await loadDefaultExport<AjvConstructor>("ajv/dist/2020.js");
+  const AjvLegacyCtor = await loadDefaultExport<AjvConstructor>("ajv");
   if (Ajv2020Ctor === undefined || AjvLegacyCtor === undefined) {
     throw new Error("Ajv module constructors unavailable");
   }
 
-  let addFormatsFn: ((instance: unknown) => void) | undefined;
-  try {
-    const formatsMod = (await loadNodeModule("ajv-formats")) as
-      | ((instance: unknown) => void)
-      | { default?: (instance: unknown) => void };
-    addFormatsFn =
-      typeof formatsMod === "function" ? formatsMod : formatsMod.default;
-  } catch {
-    addFormatsFn = undefined;
-  }
+  const addFormatsFn = await loadDefaultExport<(instance: unknown) => void>(
+    "ajv-formats",
+  ).catch(() => undefined);
 
   const ajv2020 = new Ajv2020Ctor({ allErrors: true, strict: false });
   const ajvDraft07 = new AjvLegacyCtor({ allErrors: true, strict: false });

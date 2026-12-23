@@ -218,3 +218,17 @@ test("checks.ratchets.contextBudgets preserves exact byte/line limits and reject
     );
   }
 });
+
+test("every ratchet left out of checks.ratchets keeps its shipped default", () => {
+  const defaults = DEFAULT_AUTOMATION_CONFIG.checks.ratchets;
+  const { ratchets } = loadConfigStrict({
+    schemaVersion: 1,
+    checks: { ratchets: {} },
+  }).checks;
+  assert.deepEqual(ratchets, defaults);
+  assert.equal(
+    ratchets.maxWorkflowInputsByFile,
+    defaults.maxWorkflowInputsByFile,
+  );
+  assert.equal(ratchets.contextBudgets, defaults.contextBudgets);
+});

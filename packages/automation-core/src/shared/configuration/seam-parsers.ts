@@ -31,7 +31,7 @@ const AUTH_MODES = new Set<AuthMode>([
   "self-hosted-none",
 ]);
 
-function readStringMap(
+export function readStringMap(
   raw: unknown,
   fallback: Readonly<Record<string, string>>,
   path: string,
@@ -88,14 +88,11 @@ export function parseSecretsSeam(
       { allowed: SECRET_PROVIDERS, message: "Unknown secrets provider" },
       rejections,
     ) ?? defaults.provider;
-  const credentialModesRaw = isPlainObject(raw.credentialModes)
-    ? raw.credentialModes
-    : undefined;
   const credentialModes: Record<string, AuthMode> = {
     ...defaults.credentialModes,
   };
-  if (credentialModesRaw !== undefined) {
-    for (const [key, value] of Object.entries(credentialModesRaw)) {
+  if (isPlainObject(raw.credentialModes)) {
+    for (const [key, value] of Object.entries(raw.credentialModes)) {
       if (typeof value === "string" && AUTH_MODES.has(value as AuthMode)) {
         credentialModes[key] = value as AuthMode;
       } else {
@@ -106,6 +103,12 @@ export function parseSecretsSeam(
         });
       }
     }
+  } else if (raw.credentialModes !== undefined) {
+    rejections.push({
+      path: "secrets.credentialModes",
+      message: "Expected credentialModes to be an object",
+      code: "invalid-object",
+    });
   }
   const command = readOptionalStringArray(
     raw,

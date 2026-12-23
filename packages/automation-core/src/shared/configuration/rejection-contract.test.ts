@@ -6,7 +6,7 @@ import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
-import { parseAutomationConfig } from "./index.ts";
+import { loadConfigStrict, parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {
   const outcome = parseAutomationConfig({ schemaVersion: 1, ...config });
@@ -198,4 +198,51 @@ test("a capability and its activities take exactly the keys of the schema, and b
     ]);
     assert.equal(validate({ schemaVersion: 1, ...config }), false);
   }
+});
+
+test("values the schema forbids are rejected by name instead of falling back to the default", () => {
+  assert.deepEqual(
+    rejectionsFor({
+      checks: { customChecks: [{ id: "a", command: "b", mode: "enforce" }] },
+      secrets: { credentialModes: "oauth-secret" },
+      execution: { harnesses: ["claude-cod"], promptOverrides: { triage: 1 } },
+      investigation: { enabled: "false" },
+      implementation: { inlineRefine: true },
+      simplification: { cadence: { kind: "x" }, trigger: "x" },
+    }),
+    [
+      'checks.customChecks[0].mode | Expected "advisory" or "enforcing" | invalid-enum',
+      "secrets.credentialModes | Expected credentialModes to be an object | invalid-object",
+      'execution.harnesses | Unknown harness id "claude-cod" | invalid-enum',
+      "execution.promptOverrides.triage | Expected string | invalid-string",
+      "investigation.enabled | Expected boolean value | invalid-boolean",
+      "implementation.inlineRefine | Expected inlineRefine to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply | invalid-object",
+      'simplification.cadence.kind | Expected "commit-count", "merge-count", or "interval-hours" | invalid-enum',
+      'simplification.trigger | Expected "pre-review", "post-merge-count", or "post-merge-interval" | invalid-enum',
+    ],
+  );
+  assert.deepEqual(rejectionsFor({ simplification: { cadence: [] } }), [
+    "simplification.cadence | Expected cadence to be an object | invalid-object",
+  ]);
+});
+
+test("a configured implementation.inlineRefine.enabled reaches the resolved config", () => {
+  const { implementation } = loadConfigStrict({
+    schemaVersion: 1,
+    implementation: { inlineRefine: { enabled: true } },
+  });
+  assert.deepEqual(implementation, { inlineRefine: { enabled: true } });
+});
+
+test("loadConfigStrict accepts every form of its input and still rejects a document with an option name", () => {
+  const jsonText = JSON.stringify({ schemaVersion: 1 });
+  assert.deepEqual(loadConfigStrict({ jsonText }), loadConfigStrict(jsonText));
+  assert.equal(
+    loadConfigStrict({ sourcePath: "x.json", env: {} }).policy.path,
+    "x.json",
+  );
+  assert.throws(
+    () => loadConfigStrict({ schemaVersion: 1, env: {} }),
+    /Unknown top-level key "env"/u,
+  );
 });

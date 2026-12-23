@@ -68,6 +68,13 @@ export interface LoadConfigInput {
   readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
+const LOAD_CONFIG_INPUT_KEYS: readonly string[] = [
+  "raw",
+  "jsonText",
+  "sourcePath",
+  "env",
+] satisfies (keyof LoadConfigInput)[];
+
 export type ConfigLoadResult =
   | {
       readonly ok: true;
@@ -116,10 +123,7 @@ function decodeRawInput(
   }
   if (
     isPlainObject(input) &&
-    !("raw" in input) &&
-    !("jsonText" in input) &&
-    !("sourcePath" in input) &&
-    !("env" in input)
+    !LOAD_CONFIG_INPUT_KEYS.some((key) => key in input)
   ) {
     return { raw: input, options: { raw: input } };
   }
@@ -250,11 +254,11 @@ export function loadConfig(
 export function loadConfigStrict(
   input: LoadConfigInput | Readonly<Record<string, unknown>> | string,
 ): ResolvedAutomationConfig {
-  const options: LoadConfigInput =
-    typeof input === "string"
-      ? { jsonText: input }
-      : isPlainObject(input) && "raw" in input
-        ? (input as LoadConfigInput)
-        : { raw: input };
-  return loadConfig(options);
+  if (typeof input === "string") return loadConfig(input);
+  const keys = isPlainObject(input) ? Object.keys(input) : [];
+  const isLoadInput =
+    keys.includes("raw") ||
+    (keys.length > 0 &&
+      keys.every((key) => LOAD_CONFIG_INPUT_KEYS.includes(key)));
+  return loadConfig(isLoadInput ? input : { raw: input });
 }
