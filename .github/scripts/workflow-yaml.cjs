@@ -10,18 +10,52 @@ class WorkflowYamlError extends Error {
   }
 }
 
-const RESERVED_INDICATOR = /^[&*!%?@`]/u;
+const ANCHOR_INDICATOR = "&";
+const ALIAS_INDICATOR = "*";
+const MERGE_KEY_LITERAL = "<<";
+const UNSUPPORTED_INDICATOR = /^[!%?@`]/u;
+const ANCHOR_TOKEN_BEFORE_SPACE = /^&[^\s,[\]{}]+(?=\s)/u;
+const ANCHOR_PREFIX = /^&([^\s,[\]{}]+)(?:\s+(.*))?$/u;
+const ALIAS_NODE = /^\*([^\s,[\]{}]+)$/u;
 const DOCUMENT_MARKER = /^(?:---|\.\.\.)(?:\s|$)/u;
 const SEQUENCE_ITEM = /^-(?:\s|$)/u;
 const QUOTE = /^["']/u;
 const FLOW_START = /^[[{]/u;
 const FLOW_END = /^[\]}]/u;
 const FLOW_TOKEN_START = /[[{,:]/u;
-const MERGE_KEY = /^<<\s*:/u;
+const MERGE_KEY = /^<<\s*:(?:\s|$)/u;
+const QUOTED_KEY_COLON = /^\s*:(?:\s|$)/u;
 const PLAIN_KEY = /^([^\s:#][^:#]*?)\s*:(?:\s+(.*))?$/u;
 const BLOCK_SCALAR_HEADER = /^([|>])((?:[+-]|[1-9])*)$/u;
 const INTEGER = /^[+-]?(?:[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+)$/u;
 const FLOAT = /^[+-]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][+-]?[0-9]+)?$/u;
+
+class ScalarAnchorRegistry {
+  constructor() {
+    this.anchors = new Map();
+  }
+
+  define(name, value, lineNumber) {
+    if (this.anchors.has(name)) {
+      throw new WorkflowYamlError(
+        `duplicate anchor '${ANCHOR_INDICATOR}${name}'`,
+        lineNumber,
+      );
+    }
+    this.anchors.set(name, value);
+    return value;
+  }
+
+  resolve(name, lineNumber) {
+    if (this.anchors.has(name)) {
+      return this.anchors.get(name);
+    }
+    throw new WorkflowYamlError(
+      `undefined alias '${ALIAS_INDICATOR}${name}'`,
+      lineNumber,
+    );
+  }
+}
 
 /**
  * Resolve a plain scalar with the YAML 1.2 core schema, which is the schema the
@@ -76,10 +110,21 @@ function closingQuote(text) {
   return -1;
 }
 
+function anchorPrefixLength(text, index) {
+  if (text[index] !== ANCHOR_INDICATOR) return 0;
+  const match = ANCHOR_TOKEN_BEFORE_SPACE.exec(text.slice(index));
+  return match === null ? 0 : match[0].length;
+}
+
 /** Each character outside quoted spans, with its index. A quote that never closes comes last, marked `true`. */
 function* unquoted(text, inFlow = true) {
   let atTokenStart = true;
   for (let index = 0; index < text.length; index += 1) {
+    const anchorLength = atTokenStart ? anchorPrefixLength(text, index) : 0;
+    if (anchorLength > 0) {
+      index += anchorLength - 1;
+      continue;
+    }
     const char = text[index];
     const end =
       atTokenStart && QUOTE.test(char) ? closingQuote(text.slice(index)) : 0;
@@ -134,8 +179,60 @@ function closingBracket(text, lineNumber) {
   return -1;
 }
 
-function parseScalar(text, lineNumber) {
-  const trimmed = text.trim();
+function splitAnchorPrefix(text, lineNumber) {
+  const match = ANCHOR_PREFIX.exec(text);
+  if (match === null) {
+    throw new WorkflowYamlError(`invalid anchor '${text}'`, lineNumber);
+  }
+  const name = match[1];
+  const valueText = (match[2] ?? "").trim();
+  if (valueText === "") {
+    throw new WorkflowYamlError(
+      `non-scalar anchor '${ANCHOR_INDICATOR}${name}' is not supported`,
+      lineNumber,
+    );
+  }
+  return { name, valueText };
+}
+
+function validateAnchoredScalarTarget(anchorName, valueText, lineNumber) {
+  if (FLOW_START.test(valueText)) {
+    throw new WorkflowYamlError(
+      `non-scalar anchor '${ANCHOR_INDICATOR}${anchorName}' is not supported`,
+      lineNumber,
+    );
+  }
+  if (valueText.startsWith(ANCHOR_INDICATOR)) {
+    throw new WorkflowYamlError(
+      "multiple anchors on a single scalar are not supported",
+      lineNumber,
+    );
+  }
+  if (valueText.startsWith(ALIAS_INDICATOR)) {
+    const aliasMatch = ALIAS_NODE.exec(valueText);
+    const aliasName = aliasMatch === null ? valueText : aliasMatch[1];
+    if (aliasName === anchorName) {
+      throw new WorkflowYamlError(
+        `circular alias '${ALIAS_INDICATOR}${anchorName}' in anchor '${ANCHOR_INDICATOR}${anchorName}'`,
+        lineNumber,
+      );
+    }
+    throw new WorkflowYamlError(
+      `anchor '${ANCHOR_INDICATOR}${anchorName}' cannot alias '${valueText}'`,
+      lineNumber,
+    );
+  }
+}
+
+function parseAliasNode(text, lineNumber, anchors) {
+  const match = ALIAS_NODE.exec(text);
+  if (match === null) {
+    throw new WorkflowYamlError(`invalid alias '${text}'`, lineNumber);
+  }
+  return anchors.resolve(match[1], lineNumber);
+}
+
+function parseLiteralScalar(trimmed, lineNumber) {
   if (trimmed.startsWith('"') || trimmed.startsWith("'")) {
     if (closingQuote(trimmed) !== trimmed.length - 1) {
       throw new WorkflowYamlError("unterminated quote", lineNumber);
@@ -144,7 +241,7 @@ function parseScalar(text, lineNumber) {
       ? unescapeDoubleQuoted(trimmed.slice(1, -1), lineNumber)
       : trimmed.slice(1, -1).replaceAll("''", "'");
   }
-  if (RESERVED_INDICATOR.test(trimmed)) {
+  if (UNSUPPORTED_INDICATOR.test(trimmed)) {
     throw new WorkflowYamlError(
       `unsupported node indicator in '${trimmed}'`,
       lineNumber,
@@ -153,15 +250,51 @@ function parseScalar(text, lineNumber) {
   return resolvePlain(trimmed);
 }
 
-function parseFlow(text, lineNumber) {
+function parseScalar(text, lineNumber, anchors) {
   const trimmed = text.trim();
-  if (!FLOW_START.test(trimmed)) return parseScalar(trimmed, lineNumber);
+  if (trimmed.startsWith(ALIAS_INDICATOR)) {
+    return parseAliasNode(trimmed, lineNumber, anchors);
+  }
+  if (trimmed.startsWith(ANCHOR_INDICATOR)) {
+    const { name, valueText } = splitAnchorPrefix(trimmed, lineNumber);
+    validateAnchoredScalarTarget(name, valueText, lineNumber);
+    const value = parseLiteralScalar(valueText, lineNumber);
+    return anchors.define(name, value, lineNumber);
+  }
+  return parseLiteralScalar(trimmed, lineNumber);
+}
+
+function parseFlowKey(rawKey, lineNumber, anchors) {
+  const trimmed = rawKey.trim();
+  if (trimmed === MERGE_KEY_LITERAL) {
+    throw new WorkflowYamlError("merge keys are not supported", lineNumber);
+  }
+  if (trimmed.startsWith(ANCHOR_INDICATOR)) {
+    throw new WorkflowYamlError(
+      "anchored mapping keys are not supported",
+      lineNumber,
+    );
+  }
+  if (trimmed.startsWith(ALIAS_INDICATOR)) {
+    throw new WorkflowYamlError(
+      "aliased mapping keys are not supported",
+      lineNumber,
+    );
+  }
+  return String(parseFlow(trimmed, lineNumber, anchors));
+}
+
+function parseFlow(text, lineNumber, anchors) {
+  const trimmed = text.trim();
+  if (!FLOW_START.test(trimmed)) {
+    return parseScalar(trimmed, lineNumber, anchors);
+  }
   if (closingBracket(trimmed, lineNumber) !== trimmed.length - 1) {
     throw new WorkflowYamlError("text after a flow collection", lineNumber);
   }
   const entries = splitFlowEntries(trimmed.slice(1, -1));
   if (trimmed.startsWith("[")) {
-    return entries.map((entry) => parseFlow(entry, lineNumber));
+    return entries.map((entry) => parseFlow(entry, lineNumber, anchors));
   }
   const mapping = {};
   for (const entry of entries) {
@@ -172,11 +305,15 @@ function parseFlow(text, lineNumber) {
         lineNumber,
       );
     }
-    const key = String(parseFlow(entry.slice(0, separator), lineNumber));
+    const key = parseFlowKey(entry.slice(0, separator), lineNumber, anchors);
     if (Object.hasOwn(mapping, key)) {
       throw new WorkflowYamlError(`duplicate key '${key}'`, lineNumber);
     }
-    setKey(mapping, key, parseFlow(entry.slice(separator + 1), lineNumber));
+    setKey(
+      mapping,
+      key,
+      parseFlow(entry.slice(separator + 1), lineNumber, anchors),
+    );
   }
   return mapping;
 }
@@ -203,29 +340,83 @@ const setKey = (mapping, key, value) =>
   });
 
 function parseInline(reader, text, lineNumber, minIndent) {
-  const inline = stripComment(text, FLOW_START.test(text)).trim();
-  return FLOW_START.test(inline)
-    ? parseFlow(reader.takeFlow(inline, lineNumber, minIndent), lineNumber)
-    : parseScalar(inline, lineNumber);
+  const inline = stripComment(text, FLOW_START.test(text.trimStart())).trim();
+  if (FLOW_START.test(inline)) {
+    return parseFlow(
+      reader.takeFlow(inline, lineNumber, minIndent),
+      lineNumber,
+      reader.anchors,
+    );
+  }
+  return parseScalar(inline, lineNumber, reader.anchors);
+}
+
+function classifyAnchoredLine(text, lineNumber) {
+  const anchorMatch = ANCHOR_TOKEN_BEFORE_SPACE.exec(text);
+  if (anchorMatch === null) {
+    if (PLAIN_KEY.test(text)) {
+      throw new WorkflowYamlError(
+        "anchored mapping keys are not supported",
+        lineNumber,
+      );
+    }
+    return { kind: "scalar" };
+  }
+  const remainder = text.slice(anchorMatch[0].length).trimStart();
+  if (FLOW_START.test(remainder)) return { kind: "scalar" };
+  if (remainder.startsWith('"') || remainder.startsWith("'")) {
+    const end = closingQuote(remainder);
+    if (end < 0) throw new WorkflowYamlError("unterminated quote", lineNumber);
+    if (QUOTED_KEY_COLON.test(remainder.slice(end + 1))) {
+      throw new WorkflowYamlError(
+        "anchored mapping keys are not supported",
+        lineNumber,
+      );
+    }
+    return { kind: "scalar" };
+  }
+  if (PLAIN_KEY.test(remainder)) {
+    throw new WorkflowYamlError(
+      "anchored mapping keys are not supported",
+      lineNumber,
+    );
+  }
+  return { kind: "scalar" };
 }
 
 /** Decide whether a line opens a mapping entry or is a bare scalar node. */
 function classifyLine(text, lineNumber) {
   if (FLOW_START.test(text)) return { kind: "scalar" };
+  if (text.startsWith(ANCHOR_INDICATOR)) {
+    return classifyAnchoredLine(text, lineNumber);
+  }
   if (text.startsWith('"') || text.startsWith("'")) {
     const end = closingQuote(text);
     if (end < 0) throw new WorkflowYamlError("unterminated quote", lineNumber);
     const after = text.slice(end + 1);
-    if (!/^\s*:(?:\s|$)/u.test(after)) return { kind: "scalar" };
+    if (!QUOTED_KEY_COLON.test(after)) return { kind: "scalar" };
     return {
       kind: "key",
-      key: String(parseScalar(text.slice(0, end + 1), lineNumber)),
+      key: String(parseLiteralScalar(text.slice(0, end + 1), lineNumber)),
       inline: after.replace(/^\s*:\s*/u, ""),
     };
   }
   const match = PLAIN_KEY.exec(text);
   if (!match) return { kind: "scalar" };
-  return { kind: "key", key: match[1], inline: match[2] ?? "" };
+  const key = match[1];
+  if (key.startsWith(ALIAS_INDICATOR)) {
+    throw new WorkflowYamlError(
+      "aliased mapping keys are not supported",
+      lineNumber,
+    );
+  }
+  if (UNSUPPORTED_INDICATOR.test(key)) {
+    throw new WorkflowYamlError(
+      `unsupported node indicator in '${key}'`,
+      lineNumber,
+    );
+  }
+  return { kind: "key", key, inline: match[2] ?? "" };
 }
 
 /**
@@ -256,6 +447,7 @@ class Reader {
     this.lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
     this.consumed = new Array(this.lines.length).fill(false);
     this.index = 0;
+    this.anchors = new ScalarAnchorRegistry();
     for (const [index, line] of this.lines.entries()) {
       // YAML 1.2 ends a line at a lone CR, and 1.1 also at the other three, so the runner can read
       // structure where this line shows a comment: https://yaml.org/spec/1.2.2/#54-line-break-characters
@@ -352,6 +544,21 @@ class Reader {
   }
 }
 
+function parseBlockScalarNode(reader, rawInline, lineNumber, parentIndent) {
+  const inline = stripComment(
+    rawInline,
+    FLOW_START.test(rawInline.trimStart()),
+  ).trim();
+  const blockScalar = parseBlockScalarSpec(inline);
+  if (blockScalar === null) return { matched: false, value: null };
+  const value = reader.takeBlockScalar(blockScalar.header, parentIndent);
+  if (blockScalar.anchorName === null) return { matched: true, value };
+  return {
+    matched: true,
+    value: reader.anchors.define(blockScalar.anchorName, value, lineNumber),
+  };
+}
+
 function parseNode(reader, indent) {
   const line = reader.peek();
   if (line === null || line.indent < indent) return null;
@@ -363,6 +570,8 @@ function parseNode(reader, indent) {
     return parseMapping(reader, indent);
   }
   reader.take();
+  const block = parseBlockScalarNode(reader, line.text, line.number, indent);
+  if (block.matched) return block.value;
   return parseInline(reader, line.text, line.number, indent);
 }
 
@@ -388,8 +597,16 @@ function parseSequence(reader, indent) {
       );
       continue;
     }
-    const contentIndent = indent + 1 + (rest.length - rest.trimStart().length);
-    reader.lines[reader.index] = " ".repeat(contentIndent) + rest.trimStart();
+    const inlineRest = rest.trimStart();
+    if (parseBlockScalarSpec(stripComment(inlineRest, false).trim()) !== null) {
+      reader.take();
+      items.push(
+        parseBlockScalarNode(reader, inlineRest, line.number, indent).value,
+      );
+      continue;
+    }
+    const contentIndent = indent + 1 + (rest.length - inlineRest.length);
+    reader.lines[reader.index] = " ".repeat(contentIndent) + inlineRest;
     items.push(parseNode(reader, contentIndent));
   }
   return items;
@@ -430,25 +647,40 @@ function parseMapping(reader, indent) {
   return mapping;
 }
 
-function parseEntryValue(reader, rawInline, line, indent) {
-  const inline = stripComment(rawInline).trim();
-  const header = BLOCK_SCALAR_HEADER.exec(inline);
-  if (header) {
-    const indicators = header[2];
-    const explicitIndent = /[1-9]/u.exec(indicators);
-    return reader.takeBlockScalar(
-      {
-        style: header[1],
-        chomp: indicators.includes("+")
-          ? "keep"
-          : indicators.includes("-")
-            ? "strip"
-            : "clip",
-        indent: explicitIndent === null ? null : Number(explicitIndent[0]),
-      },
-      indent,
-    );
+function parseBlockScalarSpec(inline) {
+  let anchorName = null;
+  let headerCandidate = inline;
+  if (inline.startsWith(ANCHOR_INDICATOR)) {
+    const match = ANCHOR_PREFIX.exec(inline);
+    if (match === null || !match[2]) return null;
+    anchorName = match[1];
+    headerCandidate = match[2].trim();
   }
+  const header = BLOCK_SCALAR_HEADER.exec(headerCandidate);
+  if (header === null) return null;
+  const indicators = header[2];
+  const explicitIndent = /[1-9]/u.exec(indicators);
+  return {
+    anchorName,
+    header: {
+      style: header[1],
+      chomp: indicators.includes("+")
+        ? "keep"
+        : indicators.includes("-")
+          ? "strip"
+          : "clip",
+      indent: explicitIndent === null ? null : Number(explicitIndent[0]),
+    },
+  };
+}
+
+function parseEntryValue(reader, rawInline, line, indent) {
+  const block = parseBlockScalarNode(reader, rawInline, line.number, indent);
+  if (block.matched) return block.value;
+  const inline = stripComment(
+    rawInline,
+    FLOW_START.test(rawInline.trimStart()),
+  ).trim();
   if (inline !== "") {
     return parseInline(reader, rawInline, line.number, indent + 1);
   }
