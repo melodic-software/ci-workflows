@@ -137,9 +137,7 @@ export function buildStepContext(
         : step.useDefaultPayloadFile === true
           ? String(base.payloadFile ?? "")
           : "",
-    ...(step.payload !== undefined
-      ? { payload: step.payload }
-      : { payload: undefined }),
+    payload: step.payload,
   };
 }
 

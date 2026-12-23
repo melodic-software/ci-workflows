@@ -137,6 +137,19 @@ function rateLimitWindows(messages) {
   return windows;
 }
 
+function count(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
+function tokenUsage(usage) {
+  return present([
+    ["input", count(usage.input_tokens)],
+    ["output", count(usage.output_tokens)],
+    ["cacheRead", count(usage.cache_read_input_tokens)],
+    ["cacheCreation", count(usage.cache_creation_input_tokens)],
+  ]);
+}
+
 function readLegLog(logFilePath) {
   const none = { usage: null, windows: null };
   if (!logFilePath || !fs.existsSync(logFilePath)) return none;
@@ -147,17 +160,9 @@ function readLegLog(logFilePath) {
   } catch {
     return none;
   }
-  const count = (value) =>
-    Number.isSafeInteger(value) && value >= 0 ? value : null;
-  const usage = leg?.usage ?? {};
   const limits = leg?.rate_limits ?? {};
   return {
-    usage: present([
-      ["input", count(usage.input_tokens)],
-      ["output", count(usage.output_tokens)],
-      ["cacheRead", count(usage.cache_read_input_tokens)],
-      ["cacheCreation", count(usage.cache_creation_input_tokens)],
-    ]),
+    usage: tokenUsage(leg?.usage ?? {}),
     windows: present(
       RATE_LIMIT_WINDOWS.filter((window) =>
         RATE_LIMIT_STATUSES.includes(limits[window]?.status),
@@ -178,8 +183,7 @@ function readLegLog(logFilePath) {
   };
 }
 
-function readRunRecord(executionFilePath) {
-  const messages = readMessages(executionFilePath) ?? [];
+function runRecordFromMessages(messages) {
   const result = resultOf(messages);
   const turns = result?.num_turns;
   const usage = result?.modelUsage;
@@ -187,8 +191,7 @@ function readRunRecord(executionFilePath) {
   const duration = result?.duration_ms;
   return {
     turns: Number.isInteger(turns) && turns >= 0 ? turns : null,
-    durationMs:
-      Number.isSafeInteger(duration) && duration >= 0 ? duration : null,
+    durationMs: count(duration),
     costUsd:
       typeof cost === "number" && Number.isFinite(cost) && cost >= 0
         ? cost
@@ -202,19 +205,14 @@ function readRunRecord(executionFilePath) {
   };
 }
 
-function readExecutionUsage(executionFilePath) {
-  const messages = readMessages(executionFilePath) ?? [];
-  const result = resultOf(messages);
-  const usage = result?.usage;
+function readRunRecord(executionFilePath) {
+  return runRecordFromMessages(readMessages(executionFilePath) ?? []);
+}
+
+function executionUsageFromMessages(messages) {
+  const usage = resultOf(messages)?.usage;
   if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
-  const count = (value) =>
-    Number.isSafeInteger(value) && value >= 0 ? value : null;
-  return present([
-    ["input", count(usage.input_tokens)],
-    ["output", count(usage.output_tokens)],
-    ["cacheRead", count(usage.cache_read_input_tokens)],
-    ["cacheCreation", count(usage.cache_creation_input_tokens)],
-  ]);
+  return tokenUsage(usage);
 }
 
 function stopReasonFromMessages(messages) {
@@ -236,10 +234,6 @@ function stopReasonFromMessages(messages) {
     }
   }
   return null;
-}
-
-function readStopReason(executionFilePath) {
-  return stopReasonFromMessages(readMessages(executionFilePath));
 }
 
 const MAX_MODELS = 8;
@@ -512,6 +506,7 @@ module.exports = {
   creditStopResetsAt,
   FAILURE_CLASSES,
   FALLBACK_REASONS,
+  executionUsageFromMessages,
   failedShellCalls,
   isCreditStop,
   runContext,
@@ -522,13 +517,11 @@ module.exports = {
   MAX_MODELS,
   MODEL_PATTERN,
   rateLimitWindows,
-  readExecutionUsage,
   readLegLog,
   readMessages,
   readRunRecord,
-  readStopReason,
+  runRecordFromMessages,
   recordText,
-  STOP_REASON_PATTERN,
   stopReasonFromMessages,
   WINDOW_PATTERN,
 };

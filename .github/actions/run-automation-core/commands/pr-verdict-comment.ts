@@ -10,7 +10,7 @@ import {
   sanitizeJudgeProvenance,
 } from "#automation-core/presentation";
 import { asRecord } from "./auto-merge-snapshot.ts";
-import { writeTextFile } from "./payload.ts";
+import { readTrimmedString, writeTextFile } from "./payload.ts";
 import {
   buildFindingLines,
   buildPolicyReasonLines,
@@ -142,10 +142,6 @@ export function verdictCommentMeta(
     security_findings: String(verdict.securityFindingsCount ?? "unknown"),
     security_provenance: String(verdict.securityProvenance || "none"),
   };
-}
-
-function readTrimmedString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
 }
 
 function renderStickyCommentBody(options: {

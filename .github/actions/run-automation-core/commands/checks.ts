@@ -2,18 +2,18 @@
  * Checks and stage-summary subcommands for `run-automation-core`.
  */
 
+import { assertSoundStageReport } from "#automation-core/capabilities/pull-request-review";
+import { evaluateChecksOutcome } from "#automation-core/checks";
+import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
+import { renderStageStepSummary } from "#automation-core/presentation";
+import { sanitizeClosedToken } from "#automation-core/telemetry";
 import {
-  assertSoundStageReport,
   type CheckSeverity,
   REMEDIATION_KINDS,
   type RemediationKind,
-  renderStageStepSummary,
   type StageFinding,
   type StageReport,
-  sanitizeClosedToken,
-} from "#automation-core";
-import { evaluateChecksOutcome } from "#automation-core/checks";
-import { DEFAULT_CONFIG_PATH } from "#automation-core/config";
+} from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./shared.ts";
 

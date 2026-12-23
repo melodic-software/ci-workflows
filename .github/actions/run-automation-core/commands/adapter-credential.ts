@@ -11,6 +11,7 @@ import {
   mapCredentialKindToAuthMode,
 } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
+import { readTrimmedString } from "./payload.ts";
 
 const PAID_PROVIDER_KEYS: ReadonlySet<string> = new Set([
   "ANTHROPIC_API_KEY",
@@ -55,16 +56,8 @@ export function resolveAdapterCredentialSelection(params: {
     provider: meta.id,
     ...(authMode !== undefined ? { authMode } : {}),
   });
-  const explicitEnv =
-    typeof params.explicitEnvVar === "string" &&
-    params.explicitEnvVar.trim() !== ""
-      ? params.explicitEnvVar.trim()
-      : "";
-  const explicitSecret =
-    typeof params.explicitSecretName === "string" &&
-    params.explicitSecretName.trim() !== ""
-      ? params.explicitSecretName.trim()
-      : "";
+  const explicitEnv = readTrimmedString(params.explicitEnvVar);
+  const explicitSecret = readTrimmedString(params.explicitSecretName);
 
   if (isFallback && meta.id === "anthropic") {
     const sourceEnv = explicitEnv || "FALLBACK_CLAUDE_CODE_OAUTH_TOKEN";

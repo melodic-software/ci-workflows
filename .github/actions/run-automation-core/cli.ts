@@ -2,7 +2,6 @@
  * Thin CLI dispatcher for `.github/actions/run-automation-core/action.yml`.
  */
 
-import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
@@ -26,11 +25,10 @@ import {
 
 export { loadWorkspaceConfig, resolvePromptOrSchemaFile };
 
-type SyncCommandHandler = (ctx: CommandExecutionContext) => CommandResult;
-type AsyncCommandHandler = (
+type CommandHandler = (
   ctx: CommandExecutionContext,
-) => Promise<CommandResult>;
-type CommandEntry = readonly [string, SyncCommandHandler | AsyncCommandHandler];
+) => CommandResult | Promise<CommandResult>;
+type CommandEntry = readonly [string, CommandHandler];
 
 interface LazyModuleSpec {
   readonly specifier: string;
@@ -50,7 +48,7 @@ function buildModuleIndex(
   return Object.freeze(index);
 }
 
-const SYNC_MODULE_SPECS = buildModuleIndex([
+const COMMAND_MODULE_SPECS = buildModuleIndex([
   [
     "./commands/config.ts",
     "CONFIG_COMMANDS",
@@ -170,9 +168,6 @@ const SYNC_MODULE_SPECS = buildModuleIndex([
     ],
   ],
   ["./commands/adapters.ts", "ADAPTER_SYNC_COMMANDS", ["resolve-adapter"]],
-]);
-
-const ASYNC_MODULE_SPECS = buildModuleIndex([
   ["./commands/telemetry.ts", "TELEMETRY_ASYNC_COMMANDS", ["emit-telemetry"]],
   [
     "./commands/adapters.ts",
@@ -186,60 +181,16 @@ const ASYNC_MODULE_SPECS = buildModuleIndex([
   ],
 ]);
 
-const syncCommandsCache = new Map<string, SyncCommandHandler>();
-const asyncCommandsCache = new Map<string, AsyncCommandHandler>();
-const localRequire = createRequire(import.meta.url);
-
-function loadSyncHandler(command: string): SyncCommandHandler | undefined {
-  const cached = syncCommandsCache.get(command);
-  if (cached) return cached;
-  const spec = SYNC_MODULE_SPECS[command];
-  if (!spec) return undefined;
-  const mod = localRequire(spec.specifier) as Record<
-    string,
-    readonly CommandEntry[]
-  >;
-  const entries = mod[spec.exportName] ?? [];
-  for (const [name, fn] of entries) {
-    syncCommandsCache.set(name, fn as SyncCommandHandler);
-  }
-  return syncCommandsCache.get(command);
-}
-
-async function loadAsyncHandler(
+async function loadHandler(
   command: string,
-): Promise<AsyncCommandHandler | undefined> {
-  const cached = asyncCommandsCache.get(command);
-  if (cached) return cached;
-  const spec = ASYNC_MODULE_SPECS[command];
+): Promise<CommandHandler | undefined> {
+  const spec = COMMAND_MODULE_SPECS[command];
   if (!spec) return undefined;
   const mod = (await import(spec.specifier)) as Record<
     string,
     readonly CommandEntry[]
   >;
-  const entries = mod[spec.exportName] ?? [];
-  for (const [name, fn] of entries) {
-    asyncCommandsCache.set(name, fn as AsyncCommandHandler);
-  }
-  return asyncCommandsCache.get(command);
-}
-
-async function loadSyncHandlerAsync(
-  command: string,
-): Promise<SyncCommandHandler | undefined> {
-  const cached = syncCommandsCache.get(command);
-  if (cached) return cached;
-  const spec = SYNC_MODULE_SPECS[command];
-  if (!spec) return undefined;
-  const mod = (await import(spec.specifier)) as Record<
-    string,
-    readonly CommandEntry[]
-  >;
-  const entries = mod[spec.exportName] ?? [];
-  for (const [name, fn] of entries) {
-    syncCommandsCache.set(name, fn as SyncCommandHandler);
-  }
-  return syncCommandsCache.get(command);
+  return mod[spec.exportName]?.find(([name]) => name === command)?.[1];
 }
 
 export type CommandParams = Partial<CommandExecutionContext> & {
@@ -261,23 +212,6 @@ function buildContext(params: CommandParams): CommandExecutionContext {
   };
 }
 
-export function executeCommand(params: CommandParams): CommandResult {
-  const ctx = buildContext(params);
-  if (ctx.command === "batch") {
-    const steps = readBatchSteps(ctx.payloadFile, ctx.payload);
-    const executed = steps.map((step) => {
-      const res = executeCommand(buildStepContext(ctx, step));
-      return { id: step.id, command: step.command, ...res };
-    });
-    return finalizeBatchResult(executed);
-  }
-  const handler = loadSyncHandler(ctx.command);
-  if (!handler) {
-    throw new Error(`unknown run-automation-core command: ${ctx.command}`);
-  }
-  return handler(ctx);
-}
-
 export async function executeCommandAsync(
   params: CommandParams,
 ): Promise<CommandResult> {
@@ -291,15 +225,11 @@ export async function executeCommandAsync(
     }
     return finalizeBatchResult(executed);
   }
-  const asyncHandler = await loadAsyncHandler(ctx.command);
-  if (asyncHandler) {
-    return asyncHandler(ctx);
-  }
-  const syncHandler = await loadSyncHandlerAsync(ctx.command);
-  if (!syncHandler) {
+  const handler = await loadHandler(ctx.command);
+  if (!handler) {
     throw new Error(`unknown run-automation-core command: ${ctx.command}`);
   }
-  return syncHandler(ctx);
+  return handler(ctx);
 }
 
 const AUTOMATION_CORE_OPTION_SPECS = [

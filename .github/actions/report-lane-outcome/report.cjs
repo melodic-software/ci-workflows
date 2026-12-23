@@ -7,17 +7,24 @@ const {
 const {
   CLASS_PATTERN,
   classifyExecutionFile,
+  executionUsageFromMessages,
   failedShellCalls,
   FALLBACK_REASONS,
   laneReport,
-  readExecutionUsage,
   readLegLog,
   readMessages,
-  readRunRecord,
-  readStopReason,
   recordText,
   runContext,
+  runRecordFromMessages,
+  stopReasonFromMessages,
 } = require("./classify.cjs");
+
+const TOKEN_OUTPUTS = [
+  ["input", "input_tokens"],
+  ["output", "output_tokens"],
+  ["cacheRead", "cache_read_tokens"],
+  ["cacheCreation", "cache_creation_tokens"],
+];
 
 function emitTelemetryOutputs(
   core,
@@ -25,36 +32,17 @@ function emitTelemetryOutputs(
   executionUsage,
   { stopReason = null, fallbackReason = "" } = {},
 ) {
-  const telemetryUsage =
-    runRecord.usage || executionUsage
-      ? {
-          input: runRecord.usage?.input ?? executionUsage?.input,
-          output: runRecord.usage?.output ?? executionUsage?.output,
-          cacheRead: runRecord.usage?.cacheRead ?? executionUsage?.cacheRead,
-          cacheCreation:
-            runRecord.usage?.cacheCreation ?? executionUsage?.cacheCreation,
-        }
-      : null;
+  const usage = { ...executionUsage, ...runRecord.usage };
   if (runRecord.durationMs !== null) {
     core.setOutput("duration_ms", String(runRecord.durationMs));
   }
   if (runRecord.costUsd !== null) {
     core.setOutput("cost_usd", String(runRecord.costUsd));
   }
-  if (telemetryUsage?.input !== undefined) {
-    core.setOutput("input_tokens", String(telemetryUsage.input));
-  }
-  if (telemetryUsage?.output !== undefined) {
-    core.setOutput("output_tokens", String(telemetryUsage.output));
-  }
-  if (telemetryUsage?.cacheRead !== undefined) {
-    core.setOutput("cache_read_tokens", String(telemetryUsage.cacheRead));
-  }
-  if (telemetryUsage?.cacheCreation !== undefined) {
-    core.setOutput(
-      "cache_creation_tokens",
-      String(telemetryUsage.cacheCreation),
-    );
+  for (const [field, output] of TOKEN_OUTPUTS) {
+    if (usage[field] !== undefined) {
+      core.setOutput(output, String(usage[field]));
+    }
   }
   if (stopReason !== null) {
     core.setOutput("stop_reason", stopReason);
@@ -110,6 +98,35 @@ const REPORT_OUTCOME_OPTION_SPECS = [
   },
 ];
 
+function failureHeadline({ failureClass, lane, outcome }) {
+  if (failureClass === "rate-limit") {
+    const skipped = /review/iu.test(lane) ? "AI review" : lane;
+    return (
+      `${skipped} skipped: usage limit reached; re-run after it resets ` +
+      `(${lane} exited with: ${outcome}, rate-limit). `
+    );
+  }
+  if (failureClass === "max-turns") {
+    return (
+      `${lane} stopped: turn budget used ` +
+      `(${lane} exited with: ${outcome}, max-turns); ` +
+      "the work is too big for one run, split it. "
+    );
+  }
+  if (failureClass === "credential-stop") {
+    return (
+      `${lane} output withheld: the credential scan matched its log or structured output; ` +
+      `inspect the run (${lane} exited with: ${outcome}, credential-stop). `
+    );
+  }
+  const signal = /security/iu.test(lane) ? "security" : "code-quality";
+  return (
+    `${lane} exited with: ${outcome}, ${failureClass} ` +
+    `(infrastructure error, not a ${signal} signal, e.g. usage limit, ` +
+    "OIDC failure, SDK crash, or is_error result). "
+  );
+}
+
 function reportLaneOutcome({
   core,
   env: rawEnv = process.env,
@@ -142,15 +159,16 @@ function reportLaneOutcome({
   const outcome = env.LANE_OUTCOME ?? "";
   const lane = env.LANE_NAME ?? "Claude review";
   const executionFile = env.EXECUTION_FILE ?? "";
+  const messages = readMessages(executionFile);
   const runRecord = {
-    ...readRunRecord(executionFile),
+    ...runRecordFromMessages(messages ?? []),
     ...readLegLog(env.LOG_FILE ?? ""),
   };
   const laneId = env.LANE_ID ?? "";
   const credential = env.CREDENTIAL ?? "";
   const executionUsage =
-    laneId !== "" ? readExecutionUsage(executionFile) : null;
-  const stopReason = laneId !== "" ? readStopReason(executionFile) : null;
+    laneId !== "" ? executionUsageFromMessages(messages ?? []) : null;
+  const stopReason = laneId !== "" ? stopReasonFromMessages(messages) : null;
   emitTelemetryOutputs(core, runRecord, executionUsage, {
     stopReason,
     fallbackReason: laneId !== "" ? fallbackReason : "",
@@ -222,7 +240,7 @@ function reportLaneOutcome({
       const failedShell =
         env.DETECT_FAILED_SHELL === "true"
           ? failedShellCalls(
-              readMessages(executionFile),
+              messages,
               minShellCalls === "" ? undefined : Number(minShellCalls),
             )
           : 0;
@@ -270,29 +288,11 @@ function reportLaneOutcome({
     ? known
     : classified.failureClass;
 
-  const signal = /security/iu.test(lane) ? "security" : "code-quality";
   const { before } = report(outcome, failureClass);
-  const skipped = /review/iu.test(lane) ? "AI review" : lane;
   const annotate =
     laneId !== "" && env.HANDOFF === "true" ? core.notice : core.error;
   annotate(
-    failureClass === "rate-limit"
-      ? `${skipped} skipped: usage limit reached; re-run after it resets ` +
-          `(${lane} exited with: ${outcome}, rate-limit). ` +
-          `${before}Last SDK result: ${reviewDetail}`
-      : failureClass === "max-turns"
-        ? `${lane} stopped: turn budget used ` +
-          `(${lane} exited with: ${outcome}, max-turns); ` +
-          "the work is too big for one run, split it. " +
-          `${before}Last SDK result: ${reviewDetail}`
-        : failureClass === "credential-stop"
-          ? `${lane} output withheld: the credential scan matched its log or structured output; ` +
-            `inspect the run (${lane} exited with: ${outcome}, credential-stop). ` +
-            `${before}Last SDK result: ${reviewDetail}`
-          : `${lane} exited with: ${outcome}, ${failureClass} ` +
-            `(infrastructure error, not a ${signal} signal, e.g. usage limit, ` +
-            "OIDC failure, SDK crash, or is_error result). " +
-            `${before}Last SDK result: ${reviewDetail}`,
+    `${failureHeadline({ failureClass, lane, outcome })}${before}Last SDK result: ${reviewDetail}`,
   );
 
   core.setOutput("failure_class", failureClass);

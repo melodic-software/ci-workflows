@@ -135,6 +135,34 @@ async function readRawConfigText(response) {
   return "";
 }
 
+async function githubGet({
+  url,
+  accept,
+  route,
+  token,
+  fetchImpl,
+  budgetDir,
+  budgetTokenName,
+}) {
+  const response = await fetchImpl(url, {
+    method: "GET",
+    headers: {
+      Accept: accept,
+      Authorization: `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  recordApiBudgetReading({
+    dir: budgetDir,
+    tokenName: budgetTokenName,
+    status: response.status,
+    headers: response.headers,
+    route,
+  });
+  return response;
+}
+
 async function fetchAutomationConfig({
   baseUrl,
   repository,
@@ -146,22 +174,14 @@ async function fetchAutomationConfig({
 }) {
   for (const configPath of AUTOMATION_CONFIG_PATHS) {
     const url = `${baseUrl}/repos/${repository}/contents/${configPath}?ref=${encodedBranch}`;
-    const response = await fetchImpl(url, {
-      method: "GET",
-      headers: {
-        Accept: "application/vnd.github.raw+json",
-        Authorization: `Bearer ${token}`,
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-
-    recordApiBudgetReading({
-      dir: budgetDir,
-      tokenName: budgetTokenName,
-      status: response.status,
-      headers: response.headers,
+    const response = await githubGet({
+      url,
+      accept: "application/vnd.github.raw+json",
       route: CONTENTS_ROUTE,
+      token,
+      fetchImpl,
+      budgetDir,
+      budgetTokenName,
     });
 
     if (response.status === 404) {
@@ -624,21 +644,14 @@ export async function resolveCodeqlScan(options) {
   }
 
   const url = `${baseUrl}/repos/${repository}/code-scanning/analyses?ref=refs/heads/${encodedBranch}&per_page=100`;
-  const response = await fetchImpl(url, {
-    method: "GET",
-    headers: {
-      Accept: "application/vnd.github+json",
-      Authorization: `Bearer ${token}`,
-      "X-GitHub-Api-Version": "2022-11-28",
-    },
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-
-  recordApiBudgetReading({
-    dir: budgetDir,
-    tokenName: budgetTokenName,
-    status: response.status,
-    headers: response.headers,
+  const response = await githubGet({
+    url,
+    accept: "application/vnd.github+json",
+    route: ANALYSES_ROUTE,
+    token,
+    fetchImpl,
+    budgetDir,
+    budgetTokenName,
   });
 
   const { rateLimitRemaining, belowBudget } = evaluateRateLimitBudget(
@@ -661,12 +674,7 @@ export async function resolveCodeqlScan(options) {
       message,
       repository,
     );
-    return {
-      shouldRun: decision.shouldRun,
-      skipReason: decision.skipReason,
-      matrix,
-      rateLimitRemaining,
-    };
+    return { ...decision, matrix, rateLimitRemaining };
   }
 
   const payload = await response.json();
@@ -682,12 +690,7 @@ export async function resolveCodeqlScan(options) {
     nowMs: now(),
   });
 
-  return {
-    shouldRun: decision.shouldRun,
-    skipReason: decision.skipReason,
-    matrix,
-    rateLimitRemaining,
-  };
+  return { ...decision, matrix, rateLimitRemaining };
 }
 
 export async function main(rawEnv = process.env) {

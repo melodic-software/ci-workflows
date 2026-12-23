@@ -11,8 +11,7 @@ import type {
   ReviewDecision,
   ReviewThreadIR,
 } from "#automation-core";
-
-const SHA40_RE = /^[0-9a-f]{40}$/iu;
+import { SHA_PATTERN } from "#automation-core/types";
 
 export const READY_MERGE_STATE_STATUSES = new Set([
   "CLEAN",
@@ -246,13 +245,13 @@ function validateHeadBinding(
     return true;
   }
   let hasMismatch = false;
-  if (isGraphQlPayload && !SHA40_RE.test(normalizedHeadSha)) {
+  if (isGraphQlPayload && !SHA_PATTERN.test(normalizedHeadSha)) {
     reasons.push("Expected 40-hex headSha is missing or invalid");
     hasMismatch = true;
   }
   const oidMismatch =
     headRefOid !== "" &&
-    SHA40_RE.test(normalizedHeadSha) &&
+    SHA_PATTERN.test(normalizedHeadSha) &&
     headRefOid.toLowerCase() !== normalizedHeadSha.toLowerCase();
   if ((isGraphQlPayload && headRefOid === "") || oidMismatch) {
     reasons.push("Pull request headRefOid does not match expected headSha");
