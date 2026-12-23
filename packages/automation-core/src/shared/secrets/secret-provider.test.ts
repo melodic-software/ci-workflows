@@ -48,6 +48,54 @@ test("collectSecretValues recursively extracts nested structured fields while pr
   assert.equal(values.includes("oidc-token-broker"), false);
 });
 
+test("collectSecretValues collects every header and environment value, whatever its name", () => {
+  const values = collectSecretValues({
+    value: "main-secret",
+    extraEnv: { scope: "env-secret-1", keyId: "env-secret-2" },
+    headers: { type: "header-secret-1", scheme: "Token header-secret-2" },
+    metadata: { scope: "read-only", keyId: "public-key-id" },
+  });
+  assert.deepEqual([...values].sort(), [
+    "Token header-secret-2",
+    "env-secret-1",
+    "env-secret-2",
+    "header-secret-1",
+    "header-secret-2",
+    "main-secret",
+  ]);
+});
+
+test("the token broker accepts plain HTTP only for an allowed exact loopback host", async () => {
+  const exchange = (brokerUrl: string, allowInsecureLocalHttp: boolean) =>
+    resolveSecretCredential({
+      provider: "oidc-token-broker",
+      authMode: "oauth-secret",
+      envVar: "API_KEY",
+      secretName: "API_KEY",
+      brokerUrl,
+      oidcToken: "oidc-jwt",
+      allowInsecureLocalHttp,
+      fetchFn: async (url) => ({
+        ok: true,
+        status: 200,
+        text: async () => `token-from ${url}`,
+      }),
+    });
+
+  for (const host of ["[::1]", "127.0.0.1", "localhost"]) {
+    const url = `http://${host}:8080/token`;
+    assert.equal((await exchange(url, true)).value, `token-from ${url}`);
+    await assert.rejects(() => exchange(url, false), {
+      code: "SECRET_BROKER_URL_INVALID",
+    });
+  }
+  for (const host of ["[::2]", "[::ffff:127.0.0.1]", "127.0.0.2"]) {
+    await assert.rejects(() => exchange(`http://${host}:8080/token`, true), {
+      code: "SECRET_BROKER_URL_INVALID",
+    });
+  }
+});
+
 test("resolveSecretCredential resolves env provider for plaintext, JSON, and self-hosted-none", async () => {
   const plain = await resolveSecretCredential({
     provider: "env",

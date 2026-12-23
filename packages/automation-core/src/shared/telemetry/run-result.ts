@@ -51,7 +51,7 @@ export interface BuildRunResultInput {
   readonly capability?: string | undefined;
   readonly stage: string;
   readonly partition?: AgentExecutionPartition | undefined;
-  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+  readonly status: AgentExecutionResult["status"];
   readonly failureClass?: FailureClass | undefined;
   readonly harness: HarnessId;
   readonly provider: ProviderId | string;

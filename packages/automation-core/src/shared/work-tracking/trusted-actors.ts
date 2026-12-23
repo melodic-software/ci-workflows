@@ -76,6 +76,7 @@ export function classifyActorTrust(
   }
   const normalizedLogin = actor.login.trim().toLowerCase();
   if (
+    normalizedLogin !== "" &&
     options.trustedUsers?.some(
       (user) => user.trim().toLowerCase() === normalizedLogin,
     )

@@ -2,10 +2,34 @@
  * SSRF-guarded OTLP HTTP telemetry exporter with clean domain error reporting.
  */
 
+import dns from "node:dns";
 import { lookup as dnsLookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
+  301, 302, 303, 307, 308,
+]);
+/** Ports the Fetch standard refuses: https://fetch.spec.whatwg.org/#port-blocking */
+const BLOCKED_PORTS: ReadonlySet<number> = new Set([
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
+  87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
+  139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
+  540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723,
+  2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+  6679, 6697, 10080,
+]);
+/** Headers that belong to the connection, so a caller's value is not sent. */
+const CLIENT_OWNED_HEADERS = [
+  "content-length",
+  "expect",
+  "host",
+  "keep-alive",
+  "transfer-encoding",
+  "upgrade",
+] as const;
 const BLOCKED_METADATA_HOSTS: ReadonlySet<string> = new Set([
   "169.254.169.254",
   "metadata.google.internal",
@@ -190,26 +214,44 @@ export function validateOtlpEndpoint(
   );
 }
 
-/** Validates an OTLP endpoint URL and verifies every DNS-resolved IP against SSRF blocklists. */
-export async function resolveAndValidateOtlpEndpoint(
+interface ResolveOtlpEndpointOptions extends ValidateOtlpEndpointOptions {
+  readonly lookupFn?: OtlpLookupFn | undefined;
+}
+
+interface CheckedOtlpEndpoint {
+  readonly url: URL;
+  /** Empty when the URL names an IP address, which needs no lookup. */
+  readonly addresses: readonly OtlpLookupAddress[];
+}
+
+function settleBefore<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+    work.then(resolve, reject);
+  });
+}
+
+async function resolveCheckedEndpoint(
   rawEndpoint: string,
-  options?: ValidateOtlpEndpointOptions & {
-    readonly lookupFn?: OtlpLookupFn | undefined;
-  },
-): Promise<URL> {
+  options: ResolveOtlpEndpointOptions,
+  signal?: AbortSignal,
+): Promise<CheckedOtlpEndpoint> {
   const endpointUrl = validateOtlpEndpoint(rawEndpoint, options);
   const bareHost = normalizeHost(endpointUrl.hostname);
   if (isIP(bareHost) !== 0) {
-    return endpointUrl;
+    return { url: endpointUrl, addresses: [] };
   }
   const allowLocal =
-    Boolean(options?.allowInsecureLocalHttp) && bareHost === "localhost";
+    Boolean(options.allowInsecureLocalHttp) && bareHost === "localhost";
   const lookupFn: OtlpLookupFn =
-    options?.lookupFn ??
+    options.lookupFn ??
     ((hostname) => dnsLookup(hostname, { all: true, verbatim: true }));
   let records: readonly OtlpLookupAddress[];
   try {
-    records = await lookupFn(bareHost);
+    const lookup = lookupFn(bareHost);
+    records = await (signal ? settleBefore(lookup, signal) : lookup);
   } catch {
     throw new OtlpEndpointError(
       "OTLP_ENDPOINT_SSRF_BLOCKED",
@@ -230,26 +272,110 @@ export async function resolveAndValidateOtlpEndpoint(
       );
     }
   }
-  return endpointUrl;
+  return { url: endpointUrl, addresses: records };
+}
+
+/** Validates an OTLP endpoint URL and verifies every DNS-resolved IP against SSRF blocklists. */
+export async function resolveAndValidateOtlpEndpoint(
+  rawEndpoint: string,
+  options?: ResolveOtlpEndpointOptions,
+): Promise<URL> {
+  return (await resolveCheckedEndpoint(rawEndpoint, options ?? {})).url;
+}
+
+/** Answers for the endpoint host with its checked addresses. Any other host, such as a proxy, resolves as usual. */
+function lookupChecked({
+  url,
+  addresses,
+}: CheckedOtlpEndpoint): LookupFunction {
+  const endpointHost = normalizeHost(url.hostname);
+  return (hostname, options, callback) => {
+    const [first] = addresses;
+    if (first === undefined || normalizeHost(hostname) !== endpointHost) {
+      dns.lookup(hostname, options, callback);
+    } else if (options.all) {
+      callback(null, [...addresses]);
+    } else {
+      callback(null, first.address, first.family);
+    }
+  };
+}
+
+/** Trims, joins and rejects header values the way `fetch` does. */
+function toRequestHeaders(
+  headers: Readonly<Record<string, string>>,
+): Record<string, string> {
+  const normalized = new Headers(headers);
+  for (const name of CLIENT_OWNED_HEADERS) {
+    normalized.delete(name);
+  }
+  if (!normalized.has("user-agent")) {
+    normalized.set("user-agent", "node");
+  }
+  return Object.fromEntries(normalized);
+}
+
+/** Sends the request with `node:http`, because `fetch` cannot be given the address to connect to. */
+function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
+  const send = endpoint.url.protocol === "https:" ? httpsRequest : httpRequest;
+  return async (url, { method, headers, body, signal }) => {
+    if (BLOCKED_PORTS.has(Number(endpoint.url.port))) {
+      throw new OtlpEndpointError(
+        "OTLP_EXPORT_FAILED",
+        `OTLP endpoint port ${endpoint.url.port} is blocked`,
+      );
+    }
+    const requestOptions = {
+      method,
+      headers: toRequestHeaders(headers),
+      signal,
+      lookup: lookupChecked(endpoint),
+    };
+    const answer = new Promise<number>((resolve, reject) => {
+      const request = send(url, requestOptions, (response) => {
+        response.on("error", () => undefined).resume();
+        resolve(response.statusCode ?? 0);
+      });
+      request.on("error", (cause) => {
+        reject(new Error("OTLP export request failed", { cause }));
+      });
+      request.on("close", () => {
+        reject(new Error("OTLP export request closed without a response"));
+      });
+      request.end(body === undefined ? undefined : Buffer.from(body));
+    });
+    const status = await settleBefore(answer, signal);
+    if (REDIRECT_STATUSES.has(status)) {
+      throw new OtlpEndpointError(
+        "OTLP_EXPORT_FAILED",
+        "OTLP endpoint answered with a redirect",
+      );
+    }
+    return { ok: status >= 200 && status < 300, status };
+  };
 }
 
 /** Exports an OTLP telemetry payload over HTTP POST with strict endpoint validation, DNS guard, and no redirects. */
 export async function exportOtlpPayload(
   options: ExportOtlpOptions,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {
-  const endpointUrl = await resolveAndValidateOtlpEndpoint(options.endpoint, {
-    allowInsecureLocalHttp: options.allowInsecureLocalHttp,
-    lookupFn: options.lookupFn,
-  });
-  const fetchFn = options.fetchFn ?? ((url, init) => fetch(url, init));
-  const response = await fetchFn(endpointUrl.toString(), {
+  const signal = AbortSignal.timeout(
+    options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS,
+  );
+  const endpoint = await resolveCheckedEndpoint(
+    options.endpoint,
+    options,
+    signal,
+  );
+  const fetchFn = options.fetchFn ?? sendToChecked(endpoint);
+  const response = await fetchFn(endpoint.url.toString(), {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(options.headers ?? {}),
     },
     body: JSON.stringify(options.payload),
-    signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS),
+    signal,
     redirect: "error",
   });
   return Object.freeze({ ok: response.ok, status: response.status });

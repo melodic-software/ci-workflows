@@ -88,6 +88,22 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
   assert.equal(direct?.comment.id, "2");
 });
 
+test("a blank allowlist entry never trusts an actor without a login", () => {
+  const trustedUsers = ["", "  ", "Alice"];
+  assert.equal(
+    classifyActorTrust({ login: "" }, { trustedUsers }),
+    "untrusted",
+  );
+  assert.equal(
+    classifyActorTrust({ login: " " }, { trustedUsers }),
+    "untrusted",
+  );
+  assert.equal(
+    classifyActorTrust({ login: "alice" }, { trustedUsers }),
+    "allowlisted-user",
+  );
+});
+
 test("issue and comment normalizers read REST and GraphQL author and link fields", () => {
   const rest = {
     id: 5,
