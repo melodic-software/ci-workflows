@@ -1,0 +1,43 @@
+name: Report Outside Line
+description: >-
+  Keeps one open issue per group of version-bump tools that has a release
+  outside the line its policy entry allows and past its cooldown. Opens the
+  issue, comments only when a new release appears, and closes it when a complete
+  look at the group finds none. Give it the outputs of a full run: after a run
+  limited to some tools, it would close the issues of the others. The caller's
+  job needs `issues: write`.
+
+inputs:
+  outside-line:
+    description: The `outside-line` output of bump-versions prepare.
+    required: true
+  unfinished-groups:
+    description: >-
+      The `unfinished-groups` output of the same step. The issue of such a group
+      is neither closed nor changed.
+    required: true
+  labels:
+    description: >-
+      Comma-separated labels for a new issue. The first one also narrows the
+      search for open issues, so keep it on them.
+    required: false
+    default: ""
+  github-token:
+    description: 'Token with `issues: write` on the repository.'
+    required: false
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Open, update or close the issues
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        OUTSIDE_LINE: ${{ inputs.outside-line }}
+        UNFINISHED_GROUPS: ${{ inputs.unfinished-groups }}
+        LABELS: ${{ inputs.labels }}
+      with:
+        github-token: ${{ inputs.github-token }}
+        script: >-
+          await require(require("node:path").join(process.env.ACTION_PATH, "report.cjs")).run({ github, context, core });
