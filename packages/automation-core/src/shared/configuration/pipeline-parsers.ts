@@ -13,6 +13,7 @@ import type {
   ResolvedAutomationConfig,
 } from "./types.ts";
 import {
+  DEFAULT_THEN_APPLIES,
   isPlainObject,
   readOptionalBoolean,
   readOptionalEnum,
@@ -178,8 +179,13 @@ export function parseChecksConfig(
     readOptionalStringArray(raw, "languages", "checks", rejections) ??
     defaults.languages;
   const tools =
-    readOptionalStringArray(raw, "tools", "checks", rejections) ??
-    defaults.tools;
+    readOptionalStringArray(
+      raw,
+      "tools",
+      "checks",
+      rejections,
+      `Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: ${DEFAULT_THEN_APPLIES}`,
+    ) ?? defaults.tools;
   const staticAnalysis = parseStaticAnalysisChecksConfig(
     raw.staticAnalysis,
     rejections,
