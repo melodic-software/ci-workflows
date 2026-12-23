@@ -14,10 +14,6 @@
       "maxLines": 4059,
       "reason": "Legacy Claude CLI test suite pending split"
     },
-    ".github/scripts/check-managed-files-sync.test.cjs": {
-      "maxLines": 1025,
-      "reason": "Legacy managed-files-sync test suite pending split"
-    },
     ".github/scripts/pr-automerge-dependabot.test.cjs": {
       "maxLines": 1273,
       "reason": "Legacy Dependabot automerge test suite pending split"
