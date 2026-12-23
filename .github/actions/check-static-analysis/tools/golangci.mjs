@@ -125,8 +125,8 @@ function runGolangciInModule({
     cwd: moduleCwd,
     env: { ...env, PWD: moduleCwd },
     findingsExitCodes: [1],
-    parse: ({ stdout }) => {
-      assertValidJsonPayload("golangci", stdout, "object");
+    parse: ({ stdout, stderr }) => {
+      assertValidJsonPayload("golangci", stdout, "object", stderr);
       return parseGolangciJsonFindings(stdout, moduleCwd).map((finding) => ({
         ...finding,
         file: repositoryPath(moduleDir, finding.file),

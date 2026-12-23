@@ -139,3 +139,36 @@ test("a tool that could not finish fails the step in advisory mode and says how 
   assert.match(step.stderr, /ruff: Fix: correct the cause/u);
   assert.match(step.stderr, /ruff: Not a fix: /u);
 });
+
+function withFakeTool(name, script, run) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-guard-one-"));
+  try {
+    fs.writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\n${script}\n`, {
+      mode: 0o755,
+    });
+    return run({ ...env, PATH: `${bin}:${env.PATH}` });
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
+}
+
+const checkWith = (tool, toolEnv) =>
+  runStaticAnalysisCheck({
+    tool,
+    rootDir: repo.dir,
+    mode: "enforcing",
+    standardsDir,
+    env: toolEnv,
+  });
+
+for (const tool of ["ast-grep", "golangci", "osv-scanner"]) {
+  test(`${tool} names the reason when it crashes without output`, () => {
+    const crash = "echo 'RangeError: allocation failed' >&2; exit 1";
+    withFakeTool(FAILING_RUNS[tool].binary ?? tool, crash, (toolEnv) =>
+      assert.throws(
+        () => checkWith(tool, toolEnv),
+        /empty output instead of valid JSON: RangeError: allocation failed/u,
+      ),
+    );
+  });
+}
