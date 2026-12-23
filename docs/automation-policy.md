@@ -121,7 +121,7 @@ All lane execution obeys single-source switch precedence in `standards/component
   | `HOSTED_BUILD` | Longer jobs that hold a credential, and containers |
 
   - Write `runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}` with the role you need. A public repository's platform checks keep literal labels such as `windows-2025`.
-  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles always stay on GitHub.
+  - `LIGHT`, `BUILD` and `AGENT` may move to another provider, so they hold no write permission except `issues` and `pull-requests`, no stored secret and, apart from `AGENT`, no deployment environment. The hosted roles are for GitHub-hosted runners only. The organization variable is the default, and a repository variable of the same name overrides it. In a repository that is not public, `check-runner-roles` refuses a value for them that is not a GitHub-hosted Ubuntu label.
   - A repository that needs another size for its shared checks passes `runner-role: LIGHT` to `run-checks.yml`.
   - `run-checks` enforces this on every run in this organization (`check-runner-roles`). A repository of another owner does not receive the role variables, so the check skips it. In a repository that is not public it also fails when a role variable is missing or a hosted role leaves GitHub.
 - **Zero-LLM Strictness**: `admit-work-items.yml` and `analyze-telemetry.yml` accept zero model credentials (`allowedSecrets: {}`) and perform zero reasoning calls.
