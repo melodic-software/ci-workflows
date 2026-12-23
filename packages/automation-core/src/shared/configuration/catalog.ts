@@ -56,6 +56,10 @@ export const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>> = {
   "openai-compatible-http": "openai-compatible",
 };
 
+export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(
+  Object.keys(HARNESS_PROVIDER_MAP) as HarnessId[],
+);
+
 export { MODEL_CATALOG_UPDATED_AT };
 
 export const MODEL_CATALOG: readonly CatalogModelEntry[] =

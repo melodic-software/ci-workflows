@@ -1,4 +1,8 @@
+import type { StaticAnalysisMode } from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
+
+export const STATIC_ANALYSIS_MODES: ReadonlySet<StaticAnalysisMode> =
+  new Set<StaticAnalysisMode>(["auto", "enforcing", "advisory"]);
 
 /** Structured error thrown by strict configuration loading when validation rejects input. */
 export class ConfigValidationError extends Error {
@@ -20,16 +24,34 @@ export function isPlainObject(
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+export function rejectUnknownKeys(
+  raw: Readonly<Record<string, unknown>>,
+  allowed: ReadonlySet<string>,
+  pathPrefix: string,
+  rejections: Rejection[],
+  label = "configuration property",
+): void {
+  for (const key of Object.keys(raw)) {
+    if (!allowed.has(key)) {
+      rejections.push({
+        path: `${pathPrefix}.${key}`,
+        message: `Unknown ${label} "${key}"`,
+        code: "unknown-property",
+      });
+    }
+  }
+}
+
 export function readOptionalBoolean(
   obj: Readonly<Record<string, unknown>>,
   key: string,
   pathPrefix: string,
   rejections: Rejection[],
 ): boolean | undefined {
-  if (!(key in obj) || obj[key] === undefined) {
+  const value = obj[key];
+  if (value === undefined) {
     return undefined;
   }
-  const value = obj[key];
   if (typeof value !== "boolean") {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -47,10 +69,10 @@ export function readOptionalString(
   pathPrefix: string,
   rejections: Rejection[],
 ): string | undefined {
-  if (!(key in obj) || obj[key] === undefined) {
+  const value = obj[key];
+  if (value === undefined) {
     return undefined;
   }
-  const value = obj[key];
   if (typeof value !== "string" || value.trim().length === 0) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -62,6 +84,24 @@ export function readOptionalString(
   return value.trim();
 }
 
+export function readOptionalEnum<T extends string>(
+  obj: Readonly<Record<string, unknown>>,
+  key: string,
+  pathPrefix: string,
+  spec: { readonly allowed: ReadonlySet<T>; readonly message: string },
+  rejections: Rejection[],
+): T | undefined {
+  const value = readOptionalString(obj, key, pathPrefix, rejections);
+  if (value === undefined) return undefined;
+  if (spec.allowed.has(value as T)) return value as T;
+  rejections.push({
+    path: `${pathPrefix}.${key}`,
+    message: spec.message,
+    code: "invalid-enum",
+  });
+  return undefined;
+}
+
 export function readOptionalPositiveInt(
   obj: Readonly<Record<string, unknown>>,
   key: string,
@@ -69,10 +109,10 @@ export function readOptionalPositiveInt(
   rejections: Rejection[],
   min = 0,
 ): number | undefined {
-  if (!(key in obj) || obj[key] === undefined) {
+  const value = obj[key];
+  if (value === undefined) {
     return undefined;
   }
-  const value = obj[key];
   if (typeof value !== "number" || !Number.isInteger(value) || value < min) {
     rejections.push({
       path: `${pathPrefix}.${key}`,
@@ -90,10 +130,10 @@ export function readOptionalStringArray(
   pathPrefix: string,
   rejections: Rejection[],
 ): readonly string[] | undefined {
-  if (!(key in obj) || obj[key] === undefined) {
+  const value = obj[key];
+  if (value === undefined) {
     return undefined;
   }
-  const value = obj[key];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     rejections.push({
       path: `${pathPrefix}.${key}`,

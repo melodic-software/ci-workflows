@@ -1,15 +1,14 @@
+import type {
+  StaticAnalysisMode,
+  StaticAnalysisToolConfig,
+} from "#shared/kernel/index.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   isPlainObject,
   readOptionalBoolean,
-  readOptionalString,
+  readOptionalEnum,
+  STATIC_ANALYSIS_MODES,
 } from "./validators.ts";
-
-const STATIC_ANALYSIS_MODES = new Set<"auto" | "enforcing" | "advisory">([
-  "auto",
-  "enforcing",
-  "advisory",
-]);
 
 const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "osv-scanner",
@@ -26,22 +25,21 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
 ]);
 
 function parseStaticAnalysisMode(
-  raw: Record<string, unknown>,
-  field: string,
+  raw: Readonly<Record<string, unknown>>,
   path: string,
   rejections: Rejection[],
-): "auto" | "enforcing" | "advisory" | undefined {
-  const value = readOptionalString(raw, field, path, rejections);
-  if (value === undefined) return undefined;
-  if (STATIC_ANALYSIS_MODES.has(value as "auto" | "enforcing" | "advisory")) {
-    return value as "auto" | "enforcing" | "advisory";
-  }
-  rejections.push({
-    path: `${path}.${field}`,
-    message: "Expected staticAnalysis mode to be auto, enforcing, or advisory",
-    code: "invalid-enum",
-  });
-  return undefined;
+): StaticAnalysisMode | undefined {
+  return readOptionalEnum(
+    raw,
+    "mode",
+    path,
+    {
+      allowed: STATIC_ANALYSIS_MODES,
+      message:
+        "Expected staticAnalysis mode to be auto, enforcing, or advisory",
+    },
+    rejections,
+  );
 }
 
 function parseStaticAnalysisToolEntry(
@@ -58,7 +56,7 @@ function parseStaticAnalysisToolEntry(
     return undefined;
   }
   const enabled = readOptionalBoolean(raw, "enabled", path, rejections);
-  const mode = parseStaticAnalysisMode(raw, "mode", path, rejections);
+  const mode = parseStaticAnalysisMode(raw, path, rejections);
   const includePlugins = readOptionalBoolean(
     raw,
     "includePlugins",
@@ -85,14 +83,7 @@ function parseStaticAnalysisToolsMap(
     });
     return undefined;
   }
-  const tools: Record<
-    string,
-    {
-      readonly enabled?: boolean;
-      readonly mode?: "auto" | "enforcing" | "advisory";
-      readonly includePlugins?: boolean;
-    }
-  > = {};
+  const tools: Record<string, StaticAnalysisToolConfig> = {};
   for (const [toolId, entry] of Object.entries(rawTools)) {
     const entryPath = `checks.staticAnalysis.tools.${toolId}`;
     if (!STATIC_ANALYSIS_TOOL_IDS.has(toolId)) {
@@ -125,7 +116,6 @@ export function parseStaticAnalysisChecksConfig(
   }
   const mode = parseStaticAnalysisMode(
     raw,
-    "mode",
     "checks.staticAnalysis",
     rejections,
   );

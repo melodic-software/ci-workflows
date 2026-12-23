@@ -111,16 +111,7 @@ function decodeRawInput(
   readonly options: LoadConfigInput;
 } {
   if (typeof input === "string") {
-    try {
-      return { raw: JSON.parse(input), options: { jsonText: input } };
-    } catch (error) {
-      rejections.push({
-        path: "$",
-        message: `Invalid JSON: ${error instanceof Error ? error.message : String(error)}`,
-        code: "invalid-json",
-      });
-      return { raw: undefined, options: {} };
-    }
+    return decodeRawInput({ jsonText: input }, rejections);
   }
   if (
     isPlainObject(input) &&
