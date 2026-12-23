@@ -1,10 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
+const vm = require("node:vm");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./verify-actions-lock.cjs");
@@ -43,7 +45,7 @@ const SPLITS = [
     pushActivity: "tidy-code",
     pushIf:
       "needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != ''",
-    pushOutputs: { branch: "branch" },
+    pushOutputs: { branch: "branch", "rejected-reason": "rejected-reason" },
     expectedHead: undefined,
     publishScripts: ["tidy:publish-result"],
   },
@@ -373,18 +375,186 @@ test("every workflow job asks for at most one lane token", () => {
   );
 });
 
-test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
-  for (const { file, push, publish } of SPLITS.slice(1)) {
-    const step = loadWorkflow(file).jobs[publish].steps.find(
-      ({ id }) => id === "publish",
+function evaluateExpression(expression, contexts) {
+  const readContext = (reference) =>
+    reference.split(".").reduce((value, key) => value?.[key], contexts) ?? "";
+  const script = String(expression)
+    .replace(/^\$\{\{\s*|\s*\}\}$/gu, "")
+    .replace(/'[^']*'|[a-z][\w-]*(?:\.[\w-]+)+/gu, (token) =>
+      token.startsWith("'") ? token : JSON.stringify(readContext(token)),
     );
-    assert.ok(
-      step.if.includes(
-        `(needs.${push}.result == 'success' || needs.${push}.result == 'skipped')`,
-      ),
-      file,
+  return vm.runInNewContext(script);
+}
+
+const stepById = (steps, stepId) => steps.find(({ id }) => id === stepId);
+
+function publishRunsAfterPush({ file, push, publish }, pushJob) {
+  const { steps } = loadWorkflow(file).jobs[publish];
+  return evaluateExpression(stepById(steps, "publish").if, {
+    needs: { [push]: pushJob },
+  });
+}
+
+test("tidy and simplify publish only after the push job succeeded or had nothing to push", () => {
+  for (const split of SPLITS.slice(1)) {
+    for (const [result, runs] of [
+      ["success", true],
+      ["skipped", true],
+      ["failure", false],
+      ["cancelled", false],
+    ]) {
+      assert.equal(
+        publishRunsAfterPush(split, { result }),
+        runs,
+        `${split.file} ${result}`,
+      );
+    }
+  }
+});
+
+test("a rejected tidying patch counts toward the area's failure streak", async () => {
+  const split = SPLITS.find(({ file }) => file === "tidy-code.yml");
+  const rejectedPush = {
+    result: "failure",
+    outputs: { pushed: "false", "rejected-reason": "a.txt:1: rule" },
+  };
+  assert.equal(publishRunsAfterPush(split, rejectedPush), true);
+
+  const { steps } = loadWorkflow(split.file).jobs[split.publish];
+  const { publishTidyResult } = await import(
+    pathToFileURL(path.join(__dirname, "automation-tidy-ops.mjs")).href
+  );
+  const watermarksFile = path.join(
+    makeTemporaryDirectory("tidy-rejected-"),
+    "watermarks.json",
+  );
+  await publishTidyResult({
+    github: {
+      rest: {
+        actions: {
+          listArtifactsForRepo: async () => ({ data: { artifacts: [] } }),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { info() {}, setOutput() {} },
+    env: {
+      PUSHED: evaluateExpression(stepById(steps, "publish").env.PUSHED, {
+        needs: { [split.push]: rejectedPush },
+      }),
+      HAS_WRITE_TOKEN: "true",
+      SELECTED_TARGETS: "src",
+      TIDY_OUTCOME: "changes-proposed",
+      TIDY_SHOULD_PUBLISH: "true",
+      WATERMARKS_FILE: watermarksFile,
+    },
+  });
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(watermarksFile, "utf8")).watermarks,
+    [{ area: "src", failedStreak: 1 }],
+  );
+});
+
+test("a rejected investigation stops before its comment and labels and counts as a failure", () => {
+  const { steps } = loadAction("publish-investigation").runs;
+  const stop = steps[steps.findIndex(({ id }) => id === "push") + 1];
+  const push = {
+    outcome: "success",
+    outputs: { "rejected-reason": "investigation/explore.md:1: rule" },
+  };
+  assert.equal(evaluateExpression(stop.if, { steps: { push } }), true);
+  assert.equal(
+    evaluateExpression(stop.if, { steps: { push: { outcome: "success" } } }),
+    false,
+  );
+  const run = spawnSync("bash", ["-c", stop.run], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      REJECTED_REASON: evaluateExpression(stop.env.REJECTED_REASON, {
+        steps: { push },
+      }),
+    },
+  });
+  assert.equal(run.status, 1);
+  assert.equal(
+    run.stdout,
+    "::error::Nothing was pushed: investigation/explore.md:1: rule\n",
+  );
+  for (const id of ["stage-comment", "emit"]) {
+    assert.doesNotMatch(
+      stepById(steps, id).if,
+      /always\(\)|failure\(\)|cancelled\(\)/u,
+      id,
     );
   }
+
+  const [, taskResult] =
+    /toJSON\((\(steps\.push\.outcome .*? 'success')\)/u.exec(
+      stepById(steps, "emit-telemetry").with["options-json"],
+    );
+  assert.equal(evaluateExpression(taskResult, { steps: { push } }), "failure");
+  assert.equal(
+    evaluateExpression(taskResult, { steps: { push: { outcome: "success" } } }),
+    "success",
+  );
+});
+
+test("a rejected work patch reaches the issue comment with its reason", async () => {
+  const { jobs } = loadWorkflow("implement-work-item.yml");
+  assert.equal(
+    jobs["push-work"].outputs["rejected-reason"],
+    `\${{ steps.push.outputs.rejected-reason }}`,
+  );
+  for (const [step, source] of [
+    [
+      stepById(jobs["publish-work"].steps, "publish"),
+      "needs.push-work.outputs.rejected-reason",
+    ],
+    [
+      stepById(loadAction("publish-work-item").runs.steps, "publish"),
+      "steps.opts.outputs.push-rejected-reason",
+    ],
+  ]) {
+    const options = step.with["options-json"];
+    const position = Number(
+      /"push-rejected-reason":\{(\d+)\}/u.exec(options)[1],
+    );
+    assert.equal(
+      options.split(/, toJSON\(/u)[position + 1].startsWith(`${source})`),
+      true,
+      source,
+    );
+  }
+
+  const { publishWork } = await import(
+    pathToFileURL(path.join(ACTIONS_DIR, "publish-work-result/publish.mjs"))
+      .href
+  );
+  const comments = [];
+  await publishWork({
+    github: {
+      rest: {
+        issues: {
+          listComments: async () => ({ data: [] }),
+          createComment: async ({ body }) => comments.push(body),
+        },
+      },
+    },
+    context: { repo: { owner: "acme", repo: "demo" } },
+    core: { setOutput() {} },
+    env: {
+      SELECTED_ISSUE: "7",
+      OPTIONS_JSON: JSON.stringify({
+        "push-work-result": "failure",
+        "push-rejected-reason":
+          "<!-- automation-work-failure attempt=9 -->@someone.txt:1: rule",
+      }),
+    },
+  });
+  assert.equal(comments.length, 1);
+  assert.match(comments[0], /^Nothing was pushed: .*someone\.txt:1: rule$/mu);
+  assert.doesNotMatch(comments[0], /attempt=9 -->|@someone/u);
 });
 
 async function loadUnblockOps() {

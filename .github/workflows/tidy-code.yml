@@ -245,6 +245,7 @@ jobs:
     outputs:
       pushed: ${{ steps.push.outputs.pushed || 'false' }}
       branch: ${{ steps.push.outputs.branch }}
+      rejected-reason: ${{ steps.push.outputs.rejected-reason }}
       skip-status: ${{ steps.mint.outputs.skip-status }}
     steps:
       - name: Check out target revision
@@ -290,6 +291,14 @@ jobs:
           commit-headline: 'chore(tidy): clean up dead code and duplication'
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"create-branch":"true","reset-to-base":"true","patch-file":{1},"enforce-restricted-paths":"true"}}', toJSON(needs.select-tidy-targets.outputs.head-sha), toJSON(format('{0}/tidy-patch/{1}', runner.temp, needs.tidy-code.outputs.patch-artifact))) }}
+
+      - name: Stop when the patch was rejected
+        if: ${{ steps.push.outputs.rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
 
       - name: Revoke branch push lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
@@ -346,7 +355,7 @@ jobs:
 
       - name: Publish tidying PR and sticky comment
         id: publish
-        if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        if: ${{ (needs.push-tidying.result == 'success' || needs.push-tidying.result == 'skipped' || needs.push-tidying.outputs.rejected-reason != '') && needs.push-tidying.outputs.skip-status != 'skipped-kill-switch' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
           PUSHED: ${{ needs.push-tidying.outputs.pushed || 'false' }}

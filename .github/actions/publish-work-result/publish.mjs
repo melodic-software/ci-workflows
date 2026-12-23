@@ -129,6 +129,7 @@ async function recordWorkFailure({
     }
   }
 
+  const { sanitizeInlineText } = await import("#automation-core");
   const body = buildFailureComment({
     failureClass,
     attempt,
@@ -137,6 +138,7 @@ async function recordWorkFailure({
     runUrl,
     targetWorkStatus,
     workStatusTransition: transition,
+    rejectedReason: sanitizeInlineText(env.PUSH_REJECTED_REASON || ""),
   });
   await issueClient.rest.issues.createComment({
     ...context.repo,
@@ -167,6 +169,7 @@ function resolvePublishEnv(rawEnv) {
     ["resolve-outcome", "RESOLVE_OUTCOME"],
     ["resolve-failure-class", "RESOLVE_FAILURE_CLASS"],
     ["push-work-result", "PUSH_WORK_RESULT"],
+    ["push-rejected-reason", "PUSH_REJECTED_REASON"],
   ];
   for (const [optKey, envKey] of map) {
     if (

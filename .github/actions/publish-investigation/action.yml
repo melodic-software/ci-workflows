@@ -113,6 +113,15 @@ runs:
         token: ${{ inputs.github-token }}
         options-json: ${{ format('{{"create-branch":"true","max-attempts":"3","stage-dir":{0},"stage-subdir":"investigation","enforce-restricted-paths":"true"}}', toJSON(format('{0}/investigation-staged', runner.temp))) }}
 
+    - name: Stop when the investigation was rejected
+      if: ${{ steps.push.outputs.rejected-reason != '' }}
+      shell: bash
+      env:
+        REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
+      run: |
+        echo "::error::Nothing was pushed: $REJECTED_REASON"
+        exit 1
+
     - name: Stage sticky investigation comment payload
       id: stage-comment
       if: ${{ steps.opts.outputs.run-prune != 'true' && steps.stage.outputs.events != '' }}
@@ -216,4 +225,4 @@ runs:
       continue-on-error: true
       uses: $/.github/actions/publish-stage-telemetry
       with:
-        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON(steps.push.outcome == 'failure' && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}
+        options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"investigation","task-name":"publish-investigation","stage":"investigation","capability":"investigation","task-result":{0},"entity-kind":"issue","entity-id":{1},"parent-traceparent":{2},"artifact-name":{3},"file-stem":{4},"include-rollup":"true","retention-days":"7"}}', toJSON((steps.push.outcome == 'failure' || steps.push.outputs.rejected-reason != '') && 'failure' || 'success'), toJSON(inputs.issue-number), toJSON(inputs.traceparent), toJSON(format('automation-otel-investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt)), toJSON(format('investigation-{0}-{1}-{2}', inputs.issue-number, github.run_id, github.run_attempt))) }}

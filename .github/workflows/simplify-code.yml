@@ -294,6 +294,14 @@ jobs:
           token: ${{ steps.mint.outputs.token }}
           options-json: ${{ format('{{"base-sha":{0},"expected-head-oid":{1},"create-branch":{2},"reset-to-base":{2},"patch-file":{3},"enforce-restricted-paths":"true"}}', toJSON(needs.select-simplify-targets.outputs.head-sha), toJSON(needs.select-simplify-targets.outputs.pr-number != '' && needs.select-simplify-targets.outputs.head-sha || ''), toJSON(needs.select-simplify-targets.outputs.pr-number == ''), toJSON(format('{0}/simplify-patch/{1}', runner.temp, needs.simplify-code.outputs.patch-artifact))) }}
 
+      - name: Stop when the patch was rejected
+        if: ${{ steps.push.outputs.rejected-reason != '' }}
+        env:
+          REJECTED_REASON: ${{ steps.push.outputs.rejected-reason }}
+        run: |
+          echo "::error::Nothing was pushed: $REJECTED_REASON"
+          exit 1
+
       - name: Revoke branch push lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}
         continue-on-error: true

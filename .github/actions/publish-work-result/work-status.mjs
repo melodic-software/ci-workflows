@@ -155,6 +155,7 @@ export function buildFailureComment({
   runUrl,
   targetWorkStatus,
   workStatusTransition,
+  rejectedReason,
 }) {
   const marker = formatFailureMarker({
     failureClass,
@@ -200,6 +201,7 @@ export function buildFailureComment({
   if (nextAfter) lines.push(`- **Next Retry After:** \`${nextAfter}\``);
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
+  if (rejectedReason) lines.push("", `Nothing was pushed: ${rejectedReason}`);
   if (transitionLine) lines.push("", transitionLine);
   return `${lines.join("\n")}\n`;
 }

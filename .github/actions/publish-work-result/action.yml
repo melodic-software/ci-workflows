@@ -18,7 +18,7 @@ inputs:
     required: false
     default: ""
   options-json:
-    description: Optional JSON object carrying `slot-id`, `artifact-name`, `output-dir`, `pushed`, `branch`, `default-branch`, `normalized-body-file`, `summary-payload`, `resolve-outcome`, `resolve-failure-class`, and `push-work-result`.
+    description: Optional JSON object carrying `slot-id`, `artifact-name`, `output-dir`, `pushed`, `branch`, `default-branch`, `normalized-body-file`, `summary-payload`, `resolve-outcome`, `resolve-failure-class`, `push-work-result`, and `push-rejected-reason`.
     required: false
     default: "{}"
 
