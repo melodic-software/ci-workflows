@@ -5,8 +5,8 @@ on:
     inputs:
       repositories:
         description: >-
-          Comma- or whitespace-separated `owner/repo` names of the caller's
-          owner. Every one must be in the App installation, name
+          Comma-separated `owner/repo` names of the caller's owner. Every one
+          must be in the App installation, name
           melodic-software/standards in docs/conventions/source-control.yaml and
           require CI Status on its default branch.
         type: string
@@ -55,11 +55,13 @@ jobs:
     steps:
       - name: Mint a token that only reads pull requests
         id: token
+        continue-on-error: true
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
           private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
+          repositories: ${{ inputs.repositories }}
           permission-pull-requests: read
 
       - name: List repositories with open Dependabot pull requests
@@ -67,7 +69,7 @@ jobs:
         uses: $/.github/actions/automerge-dependabot-fleet
         with:
           operation: list
-          token: ${{ steps.token.outputs.token }}
+          token: ${{ steps.token.outputs.token || github.token }}
           repositories: ${{ inputs.repositories }}
 
   automerge-dependabot-prs:

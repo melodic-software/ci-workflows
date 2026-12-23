@@ -220,7 +220,7 @@ async function handleRepository({ github, core, env, readStandards, sleep }) {
   const { data: about } = await read("read the repository", () =>
     github.rest.repos.get(repo),
   );
-  const isPublic = about.private === false;
+  const isPublic = about.visibility === "public";
   const log = isPublic ? core : SILENT;
   const branch = about.default_branch;
   const policy = await readPolicy({ github, repo, branch, readStandards, env });

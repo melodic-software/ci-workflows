@@ -93,7 +93,7 @@ function fakeCore() {
 }
 
 async function run({
-  repository = { private: false, default_branch: "main" },
+  repository = { visibility: "public", default_branch: "main" },
   rules = [CI_RULE],
   pulls = [pull()],
   message = MINOR,
@@ -295,7 +295,8 @@ test("a dry run changes nothing and says what it would do", async () => {
 });
 
 for (const repository of [
-  { private: true, default_branch: "main" },
+  { visibility: "private", default_branch: "main" },
+  { visibility: "internal", default_branch: "main" },
   { default_branch: "main" },
 ]) {
   for (const [label, options] of [
@@ -321,7 +322,7 @@ for (const repository of [
     ["a wait", { states: [{ mergeStateStatus: "BLOCKED" }] }],
     ["no policy", { sourceControl: "standards_repository: x/y\n" }],
   ]) {
-    test(`with private=${repository.private}, ${label} logs only counts`, async () => {
+    test(`with visibility=${repository.visibility}, ${label} logs only counts`, async () => {
       const { log, requestLog } = await run({
         repository,
         pulls: [pull(4711)],
@@ -403,11 +404,18 @@ test("each repository gets its own token, and a dry run cannot write", () => {
     ),
   );
   assert.equal(workflow.on.workflow_call.inputs["dry-run"].default, true);
-  const list = workflow.jobs["select-repositories"].steps[0].with;
+  const [mint, select] = workflow.jobs["select-repositories"].steps;
+  const list = mint.with;
   assert.equal(list["permission-pull-requests"], "read");
   assert.deepEqual(
     Object.keys(list).filter((key) => key.startsWith("permission-")),
     ["permission-pull-requests"],
+  );
+  assert.match(list.repositories, /^\S+ inputs\.repositories \S+$/u);
+  assert.equal(mint["continue-on-error"], true);
+  assert.match(
+    select.with.token,
+    / steps\.token\.outputs\.token \|\| github\.token /u,
   );
   const job = workflow.jobs["automerge-dependabot-prs"];
   assert.equal(job.strategy["fail-fast"], false);
