@@ -45,14 +45,139 @@ export {
   type StaticAnalysisTool,
 };
 
-function countFindingsByFile(
+function fileRuleKey(item: StaticAnalysisFinding): string {
+  return JSON.stringify([item.file, item.code]);
+}
+
+function fileRuleSourceLineKey(item: StaticAnalysisFinding): string {
+  return JSON.stringify([item.file, item.code, item.sourceLine]);
+}
+
+function countBy(
   findings: readonly StaticAnalysisFinding[],
+  keyOf: (item: StaticAnalysisFinding) => string,
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const item of findings) {
-    counts.set(item.file, (counts.get(item.file) ?? 0) + 1);
+    const key = keyOf(item);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
   return counts;
+}
+
+function findingsWithoutCounterpart(
+  findings: readonly StaticAnalysisFinding[],
+  others: readonly StaticAnalysisFinding[],
+): StaticAnalysisFinding[] {
+  const unmatched = countBy(others, fileRuleSourceLineKey);
+  return findings.filter((item) => {
+    if (item.sourceLine === undefined) return false;
+    const key = fileRuleSourceLineKey(item);
+    const remaining = unmatched.get(key) ?? 0;
+    unmatched.set(key, remaining - 1);
+    return remaining <= 0;
+  });
+}
+
+function relocateMovedFindings(
+  baseFindings: readonly StaticAnalysisFinding[],
+  findings: readonly StaticAnalysisFinding[],
+): readonly StaticAnalysisFinding[] {
+  const arrived = findingsWithoutCounterpart(findings, baseFindings);
+  const currentFiles = new Map<StaticAnalysisFinding, string>();
+  for (const departed of findingsWithoutCounterpart(baseFindings, findings)) {
+    const index = arrived.findIndex(
+      ({ code, sourceLine }) =>
+        code === departed.code && sourceLine === departed.sourceLine,
+    );
+    const [match] = index === -1 ? [] : arrived.splice(index, 1);
+    if (match) currentFiles.set(departed, match.file);
+  }
+  return baseFindings.map((item) => ({
+    ...item,
+    file: currentFiles.get(item) ?? item.file,
+  }));
+}
+
+interface FileRuleRegression {
+  readonly file: string;
+  readonly code: string;
+  readonly baseCount: number;
+  readonly headCount: number;
+}
+
+function findFileRuleRegressions(
+  input: EvaluateStaticAnalysisRatchetInput,
+): Map<string, FileRuleRegression> {
+  const regressions = new Map<string, FileRuleRegression>();
+  if (!Array.isArray(input.baseFindings)) return regressions;
+  const changedFiles = Array.isArray(input.changedFiles)
+    ? new Set(input.changedFiles.map((p) => normalizeFindingPath(p)))
+    : null;
+  const headCounts = countBy(input.findings, fileRuleKey);
+  const baseCounts = countBy(
+    relocateMovedFindings(input.baseFindings, input.findings),
+    fileRuleKey,
+  );
+  for (const item of input.findings) {
+    if (changedFiles !== null && !changedFiles.has(item.file)) continue;
+    const key = fileRuleKey(item);
+    const headCount = headCounts.get(key) ?? 0;
+    const baseCount = baseCounts.get(key) ?? 0;
+    if (headCount > baseCount) {
+      const { file, code } = item;
+      regressions.set(key, { file, code, baseCount, headCount });
+    }
+  }
+  return regressions;
+}
+
+function exceedsCeiling(
+  input: EvaluateStaticAnalysisRatchetInput,
+): input is EvaluateStaticAnalysisRatchetInput & {
+  readonly maxFindings: number;
+} {
+  return (
+    typeof input.maxFindings === "number" &&
+    input.findings.length > input.maxFindings
+  );
+}
+
+const NOT_A_FIX =
+  "Not a fix: an inline ignore, a tool configuration exclusion, a higher maxFindings, or advisory mode.";
+
+function explainBlock(
+  input: EvaluateStaticAnalysisRatchetInput,
+  mode: "auto" | "enforcing",
+  regressions: ReadonlyMap<string, FileRuleRegression>,
+): readonly string[] {
+  if (mode === "enforcing") {
+    return Object.freeze([
+      "Blocked: enforcing mode allows no finding, old or new.",
+      "Fix: correct the cause of every finding marked [error] in this step's log.",
+      NOT_A_FIX,
+    ]);
+  }
+  const lines: string[] = [];
+  if (regressions.size > 0) {
+    lines.push("Blocked: these counts rose against the base branch.");
+    for (const { file, code, baseCount, headCount } of regressions.values()) {
+      lines.push(
+        `  ${file} [${code}]: ${String(baseCount)} before, ${String(headCount)} now`,
+      );
+    }
+    lines.push(
+      "Fix: correct findings of that rule in that file until each count is back to its number before. A finding that moved here from another file can count as new: correct it as part of the move.",
+    );
+  }
+  if (exceedsCeiling(input)) {
+    lines.push(
+      `Blocked: ${String(input.findings.length)} findings in total, and the ceiling (maxFindings) is ${String(input.maxFindings)}, so every one of them is marked [error] in this step's log.`,
+      `Fix: correct findings, those this change caused first, until the total is ${String(input.maxFindings)} or less.`,
+    );
+  }
+  lines.push(NOT_A_FIX);
+  return Object.freeze(lines);
 }
 
 export interface EvaluateStaticAnalysisRatchetInput {
@@ -75,6 +200,7 @@ export interface StaticAnalysisRatchetResult {
   readonly advisoryFindings: readonly (StaticAnalysisFinding & {
     readonly severity: "warning";
   })[];
+  readonly remedy: readonly string[];
   readonly report: StageReport;
   readonly summaryMarkdown: string;
 }
@@ -89,26 +215,15 @@ function partitionRatchetFindings(
   const advisoryFindings: (StaticAnalysisFinding & {
     readonly severity: "warning";
   })[] = [];
-  const ceilingExceeded =
-    mode === "auto" &&
-    typeof input.maxFindings === "number" &&
-    input.findings.length > input.maxFindings;
-  const changedSet = Array.isArray(input.changedFiles)
-    ? new Set(input.changedFiles.map((p) => normalizeFindingPath(p)))
-    : null;
-  const headByFile = countFindingsByFile(input.findings);
-  const baseByFile = Array.isArray(input.baseFindings)
-    ? countFindingsByFile(input.baseFindings)
-    : null;
+  const regressions = findFileRuleRegressions(input);
+  const blocksEverything =
+    mode === "enforcing" || (mode === "auto" && exceedsCeiling(input));
 
   for (const item of input.findings) {
-    const fileInScope = changedSet === null || changedSet.has(item.file);
-    const fileRegressed =
-      mode === "auto" &&
-      baseByFile !== null &&
-      fileInScope &&
-      (headByFile.get(item.file) ?? 0) > (baseByFile.get(item.file) ?? 0);
-    if (mode === "enforcing" || ceilingExceeded || fileRegressed) {
+    if (
+      blocksEverything ||
+      (mode === "auto" && regressions.has(fileRuleKey(item)))
+    ) {
       blockingFindings.push(
         Object.freeze({ ...item, severity: CHECK_SEVERITIES.ERROR }),
       );
@@ -118,7 +233,11 @@ function partitionRatchetFindings(
       );
     }
   }
-  return { blockingFindings, advisoryFindings };
+  const remedy =
+    mode === "advisory" || blockingFindings.length === 0
+      ? Object.freeze([])
+      : explainBlock(input, mode, regressions);
+  return { blockingFindings, advisoryFindings, remedy };
 }
 
 /**
@@ -145,15 +264,14 @@ export function evaluateStaticAnalysisRatchet(
       skipped: true,
       blockingFindings: Object.freeze([]),
       advisoryFindings: Object.freeze([]),
+      remedy: Object.freeze([]),
       report,
       summaryMarkdown: renderStageStepSummary(report),
     });
   }
 
-  const { blockingFindings, advisoryFindings } = partitionRatchetFindings(
-    input,
-    mode,
-  );
+  const { blockingFindings, advisoryFindings, remedy } =
+    partitionRatchetFindings(input, mode);
   const ok = blockingFindings.length === 0;
   const ceilingSuffix =
     typeof input.maxFindings === "number"
@@ -195,7 +313,11 @@ export function evaluateStaticAnalysisRatchet(
     skipped: false,
     blockingFindings: Object.freeze(blockingFindings),
     advisoryFindings: Object.freeze(advisoryFindings),
+    remedy,
     report,
-    summaryMarkdown: renderStageStepSummary(report),
+    summaryMarkdown: renderStageStepSummary({
+      ...report,
+      detailsBody: remedy.join("\n"),
+    }),
   });
 }

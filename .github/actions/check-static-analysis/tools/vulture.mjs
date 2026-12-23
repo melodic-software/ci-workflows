@@ -2,13 +2,11 @@
  * Vulture Python dead-code static-analysis adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
-
 import { parseVultureTextFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { PY_PATTERN } from "./git-snapshots.mjs";
-import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
+import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_VULTURE_VERSION = "2.16";
 
@@ -23,26 +21,21 @@ function runVulture(cwd, targets, env) {
   const cmd = hasCommand("vulture", env)
     ? ["vulture"]
     : ["uvx", `vulture@${PINNED_VULTURE_VERSION}`];
-  const args = [
-    ...cmd.slice(1),
-    "--min-confidence",
-    "80",
-    "--exclude",
-    ".git,node_modules,fixtures,testdata,__pycache__,.venv,vendor",
-    ...targets,
-  ];
-  const res = spawnSync(cmd[0], args, {
+  return runScanner({
+    tool: "vulture",
+    command: [
+      ...cmd,
+      "--min-confidence",
+      "80",
+      "--exclude",
+      ".git,node_modules,fixtures,testdata,__pycache__,.venv,vendor",
+      ...targets,
+    ],
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [3],
+    parse: ({ stdout }) => parseVultureTextFindings(stdout, cwd),
   });
-  assertProcessSucceeded("vulture", res, [0, 3]);
-  const findings = parseVultureTextFindings(res.stdout || "", cwd);
-  if (res.status === 3 && findings.length === 0) {
-    throw new Error("vulture exited 3 without parseable findings");
-  }
-  return findings;
 }
 
 /**

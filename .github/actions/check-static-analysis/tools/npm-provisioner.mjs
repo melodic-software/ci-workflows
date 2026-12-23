@@ -190,6 +190,17 @@ export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   );
 }
 
+const DETAIL_END_LENGTH = 300;
+
+function outputDetail(res) {
+  const text = (res.stderr || res.stdout || "").trim();
+  const detail =
+    text.length > 2 * DETAIL_END_LENGTH
+      ? `${text.slice(0, DETAIL_END_LENGTH)} ... ${text.slice(-DETAIL_END_LENGTH)}`
+      : text;
+  return detail ? `: ${detail}` : "";
+}
+
 /**
  * Validate scanner process completion and fail closed on spawn errors, signals, or unexpected exit codes.
  * @param {string} tool
@@ -204,9 +215,8 @@ export function assertProcessSucceeded(tool, res, allowedExitCodes) {
     throw new Error(`${tool} terminated by signal ${res.signal}`);
   }
   if (res.status === null || !allowedExitCodes.includes(res.status)) {
-    const detail = (res.stderr || res.stdout || "").trim().slice(0, 300);
     throw new Error(
-      `${tool} exited unexpectedly with status ${String(res.status)}${detail ? `: ${detail}` : ""}`,
+      `${tool} exited unexpectedly with status ${String(res.status)}${outputDetail(res)}`,
     );
   }
 }
@@ -254,4 +264,33 @@ export function assertValidJsonPayload(
   if (!okKind) {
     throw new Error(`${tool} produced unexpected JSON root type`);
   }
+}
+
+export function runScanner({
+  tool,
+  command,
+  cwd,
+  env,
+  findingsExitCodes,
+  noFindingsExitCodes = [0],
+  parse,
+}) {
+  const [binary, ...args] = command;
+  const res = spawnSync(binary, args, {
+    cwd,
+    env,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  assertProcessSucceeded(tool, res, [
+    ...noFindingsExitCodes,
+    ...findingsExitCodes,
+  ]);
+  const findings = parse(res);
+  if (!noFindingsExitCodes.includes(res.status) && findings.length === 0) {
+    throw new Error(
+      `${tool} exited ${String(res.status)} without parseable findings${outputDetail(res)}`,
+    );
+  }
+  return findings;
 }

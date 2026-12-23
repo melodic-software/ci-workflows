@@ -2,7 +2,6 @@
  * Hadolint Dockerfile static-analysis adapter for `check-static-analysis`.
  */
 
-import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -10,7 +9,7 @@ import { parseHadolintJsonFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { DOCKERFILE_PATTERN } from "./git-snapshots.mjs";
-import { assertProcessSucceeded, hasCommand } from "./npm-provisioner.mjs";
+import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 /**
  * Resolve repo-local `.hadolint.yaml`/`.hadolint.yml` or fall back to `standards/.hadolint.yaml`.
@@ -44,24 +43,20 @@ function runHadolint(cwd, targets, standardsDir, env) {
     throw new Error("hadolint is not on PATH");
   }
   const configPath = resolveHadolintConfig(cwd, standardsDir);
-  const args = [
-    "-f",
-    "json",
-    ...(configPath ? ["--config", configPath] : []),
-    ...targets,
-  ];
-  const res = spawnSync("hadolint", args, {
+  return runScanner({
+    tool: "hadolint",
+    command: [
+      "hadolint",
+      "-f",
+      "json",
+      ...(configPath ? ["--config", configPath] : []),
+      ...targets,
+    ],
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1],
+    parse: ({ stdout }) => parseHadolintJsonFindings(stdout, cwd),
   });
-  assertProcessSucceeded("hadolint", res, [0, 1]);
-  const findings = parseHadolintJsonFindings(res.stdout || "", cwd);
-  if (res.status === 1 && findings.length === 0) {
-    throw new Error("hadolint exited 1 without parseable findings");
-  }
-  return findings;
 }
 
 /**

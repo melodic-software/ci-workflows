@@ -184,6 +184,12 @@ export function parseRequestedTools(argv, env = process.env) {
   return tools;
 }
 
+const COULD_NOT_COMPARE = Object.freeze([
+  "Blocked: the check could not finish, so nothing was compared.",
+  "Fix: correct the cause named in the error above. If it is a failed download or a missing binary, re-run the job.",
+  "Not a fix: disabling the tool, or advisory mode, which fails on this error too.",
+]);
+
 function buildExecutionErrorResult(tool, mode, error) {
   const message = error instanceof Error ? error.message : String(error);
   return {
@@ -193,8 +199,9 @@ function buildExecutionErrorResult(tool, mode, error) {
     skipped: false,
     blockingFindings: [],
     advisoryFindings: [],
+    remedy: COULD_NOT_COMPARE,
     report: { summary: `execution error: ${message}` },
-    summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n`,
+    summaryMarkdown: `### ${tool} (${mode})\n\n- **Status:** fail\n- **Error:** ${message}\n\n${COULD_NOT_COMPARE.join("\n")}\n`,
     errorMessage: message,
   };
 }
@@ -368,6 +375,8 @@ function writeGitHubOutputs(batch) {
   fs.appendFileSync(process.env.GITHUB_OUTPUT, `${lines.join("\n")}\n`, "utf8");
 }
 
+const MAX_ADVISORY_LINES = 25;
+
 function writeToolBatchSummary(tool, result) {
   if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
     fs.appendFileSync(
@@ -385,10 +394,19 @@ function writeToolBatchSummary(tool, result) {
       `[error] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
     );
   }
-  for (const item of result.advisoryFindings.slice(0, 25)) {
+  for (const line of result.remedy) {
+    process.stderr.write(`${tool}: ${line}\n`);
+  }
+  for (const item of result.advisoryFindings.slice(0, MAX_ADVISORY_LINES)) {
     const loc = item.line ? `:${String(item.line)}` : "";
     process.stdout.write(
       `[advisory] ${item.file}${loc}: [${item.code}] ${item.message}\n`,
+    );
+  }
+  const hiddenAdvisories = result.advisoryFindings.length - MAX_ADVISORY_LINES;
+  if (hiddenAdvisories > 0) {
+    process.stdout.write(
+      `${tool}: ${String(hiddenAdvisories)} more advisory finding(s) not shown\n`,
     );
   }
   process.stdout.write(`${tool} (${result.mode}): ${result.report.summary}.\n`);
@@ -532,6 +550,18 @@ export function resolveStaticAnalysisEnv(env = process.env) {
   });
 }
 
+function runBatchOrExit(opts) {
+  try {
+    return runStaticAnalysisBatch(opts);
+  } catch (error) {
+    const lines = [`[error] ${error.message}`, ...COULD_NOT_COMPARE];
+    process.stderr.write(
+      lines.map((line) => `check-static-analysis: ${line}\n`).join(""),
+    );
+    return process.exit(1);
+  }
+}
+
 function main() {
   const env = resolveStaticAnalysisEnv(process.env);
   const argv = process.argv.slice(2);
@@ -572,7 +602,7 @@ function main() {
     if (explicit) modesByTool[tool] = explicit;
   }
 
-  const batch = runStaticAnalysisBatch({
+  const batch = runBatchOrExit({
     tools: activeTools,
     rootDir: env.ROOT_DIR || process.cwd(),
     env,
@@ -585,7 +615,7 @@ function main() {
     includePlugins: env.INCLUDE_PLUGINS !== "false",
     ratchetConfig:
       env.RATCHET_CONFIG || ".github/static-analysis-ratchets.json",
-    isolateErrors: requestedTools.length > 1,
+    isolateErrors: true,
   });
 
   writeGitHubOutputs(batch);

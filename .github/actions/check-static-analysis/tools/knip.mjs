@@ -11,16 +11,17 @@ import {
   parseKnipJsonFindings,
 } from "#automation-core/checks";
 
+import { warn } from "./baseline.mjs";
 import {
   BASE_FILE_UNREADABLE,
   JS_TS_PATTERN,
   readBaseFile,
-  stageBaseSnapshots,
+  withBaseTree,
 } from "./git-snapshots.mjs";
 import {
-  assertProcessSucceeded,
   assertValidJsonPayload,
   resolveTrustedNpmBinary,
+  runScanner,
 } from "./npm-provisioner.mjs";
 
 const PINNED_KNIP_VERSION = "6.56.2";
@@ -227,15 +228,51 @@ function runKnip(cwd, env) {
     `knip@${PINNED_KNIP_VERSION}`,
     env,
   );
-  const res = spawnSync(cmd[0], [...cmd.slice(1), "--reporter", "json"], {
+  return runScanner({
+    tool: "knip",
+    command: [...cmd, "--reporter", "json", "--no-config-hints"],
     cwd,
     env,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
+    findingsExitCodes: [1],
+    parse: ({ stdout }) => {
+      assertValidJsonPayload("knip", stdout, "object");
+      return parseKnipJsonFindings(stdout, cwd);
+    },
   });
-  assertProcessSucceeded("knip", res, [0, 1]);
-  assertValidJsonPayload("knip", res.stdout || "", "object");
-  return parseKnipJsonFindings(res.stdout || "", cwd);
+}
+
+function linkInstalledPackages(installedDir, targetDir) {
+  fs.mkdirSync(targetDir, { recursive: true });
+  for (const entry of fs.readdirSync(installedDir, { withFileTypes: true })) {
+    const installed = path.join(installedDir, entry.name);
+    const target = path.join(targetDir, entry.name);
+    if (entry.isSymbolicLink()) {
+      fs.symlinkSync(fs.readlinkSync(installed), target);
+    } else if (entry.name.startsWith("@")) {
+      linkInstalledPackages(installed, target);
+    } else {
+      fs.symlinkSync(installed, target);
+    }
+  }
+}
+
+function scanBaseTree(rootDir, snapshot, env) {
+  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
+  const manifests = snapshot.listBaseTreeFiles((p) =>
+    /(?:^|\/)package\.json$/u.test(p),
+  );
+  if (!manifests.includes("package.json")) return [];
+  return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
+    for (const manifest of manifests) {
+      const modules = path.join(path.dirname(manifest), "node_modules");
+      const installedDir = path.join(rootDir, modules);
+      const baseModules = path.join(baseDir, modules);
+      if (fs.existsSync(installedDir) && !fs.existsSync(baseModules)) {
+        linkInstalledPackages(installedDir, baseModules);
+      }
+    }
+    return runKnip(baseDir, env);
+  });
 }
 
 /**
@@ -257,9 +294,7 @@ export function checkKnip(ctx) {
   const configChange = knipConfigChange(rootDir, snapshot);
   if (configChange !== undefined) {
     const reason = `knip runs only with the base branch's knip configuration, and ${configChange}`;
-    (ctx.log ?? ((line) => process.stderr.write(`${line}\n`)))(
-      `[warn] knip: skipped: ${reason}`,
-    );
+    warn(ctx, `knip: skipped: ${reason}`);
     return evaluateStaticAnalysisRatchet({
       tool: "knip",
       findings: [],
@@ -278,32 +313,14 @@ export function checkKnip(ctx) {
     });
   }
   const findings = runKnip(rootDir, env);
-  const changedJs = snapshot.changedAll
-    ? snapshot.changedAll.filter((p) => JS_TS_PATTERN.test(p))
-    : undefined;
-  let baseFindings;
-  const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
-  if (diffBaseRef) {
-    const baseTreeFiles = snapshot.listBaseTreeFiles(() => true);
-    const { tmpDir, staged } = stageBaseSnapshots(
-      rootDir,
-      diffBaseRef,
-      baseTreeFiles,
-    );
-    try {
-      baseFindings =
-        staged.length > 0 && fs.existsSync(path.join(tmpDir, "package.json"))
-          ? runKnip(tmpDir, env)
-          : [];
-    } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  }
+  const baseFindings =
+    mode === "auto" && snapshot.resolvedBaseRef
+      ? snapshot.atCurrentPaths(scanBaseTree(rootDir, snapshot, env))
+      : undefined;
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
     findings,
     ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(changedJs ? { changedFiles: changedJs } : {}),
     ...(maxFindings === undefined ? {} : { maxFindings }),
     mode,
   });
