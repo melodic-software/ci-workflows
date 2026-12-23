@@ -8,7 +8,7 @@ case "${DRAFT_POLICY:-}" in
     ;;
   refuse) ;;
   *)
-    echo "::error::ci-status: draft must be refuse or allow, got '${DRAFT_POLICY:-}'"
+    echo "::error::draft policy: draft must be refuse or allow, got '${DRAFT_POLICY:-}'. Fix: set the \`draft\` input of this step to refuse or allow. Not a fix: removing this step."
     exit 1
     ;;
 esac
@@ -25,5 +25,5 @@ if [[ "${CONTRACT_ONLY:-}" == true ]]; then
   fi
 fi
 
-echo "::error::ci-status: draft pull request; mark it ready for review to pass"
+echo "::error::draft policy: this pull request is a draft, and this check refuses drafts. Fix: finish the work, then mark the pull request ready for review. Not a fix: changing the draft policy."
 exit 1

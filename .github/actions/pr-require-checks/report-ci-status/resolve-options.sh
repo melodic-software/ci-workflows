@@ -9,100 +9,125 @@ fail_on_draft="${FAIL_ON_DRAFT:-true}"
 resolved_results="${RESULTS:-}"
 event_name="${EVENT_NAME:-${GITHUB_EVENT_NAME:-}}"
 max_options_chars=21000
+supported_keys='["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"]'
+lanes_input=needs-status
 
-if [[ -n "${OPTIONS_JSON:-}" ]]; then
-  if ((${#OPTIONS_JSON} > max_options_chars)); then
-    echo "::error::report-ci-status: options-json exceeds ${max_options_chars} characters (got ${#OPTIONS_JSON}); pass compact needs-status and scope-outputs maps."
-    exit 1
-  fi
-  if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-    echo '::error::report-ci-status: options-json must be a JSON object'
-    exit 1
-  fi
-  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","draft","fail-on-draft","needs-status","scope-outputs","scope-job","scope-map","event-sanctioned-skips","event-name"] | join(", ")' <<<"$OPTIONS_JSON")"
-  if [[ -n "$unknown_keys" ]]; then
-    echo "::error::report-ci-status: options-json contains unsupported key(s): ${unknown_keys}"
-    exit 1
-  fi
-  read_report_option() {
-    local key="$1" target="$2" val
-    if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-      val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
-      printf -v "$target" '%s' "$val"
-    fi
-  }
-  read_report_option treat-skipped-as treat_skipped_as
-  read_report_option draft draft
-  read_report_option fail-on-draft fail_on_draft
-  read_report_option event-name event_name
+reject_input() {
+  local problem="$1" fix="$2"
+  echo "::error::CI Status: in the ci-status job's report-ci-status inputs, ${problem}. Fix: ${fix}. Not a fix: removing a lane or this step."
+  exit 1
+}
 
-  if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-    # shellcheck disable=SC2016 # jq variables, not shell expansion
-    resolved_results="$(
-      jq -r --arg event "$event_name" '
-        (."needs-status") as $needs
-        | if ($needs | type) != "object" or ($needs | length) == 0 then
-            error("needs-status must be a non-empty JSON object")
-          else . end
-        | (if has("scope-outputs") and (."scope-outputs" != null) then ."scope-outputs" else null end) as $explicit_scope
-        | if $explicit_scope != null and ($explicit_scope | type) != "object" then
-            error("scope-outputs must be a JSON object")
-          else . end
-        | (if has("scope-map") and (."scope-map" != null) then ."scope-map" else {} end) as $scope_map
-        | if ($scope_map | type) != "object" or ([$scope_map[] | type != "string"] | any) then
-            error("scope-map must be a JSON object of string values")
-          else . end
-        | (if has("event-sanctioned-skips") and (."event-sanctioned-skips" != null) then ."event-sanctioned-skips" else {} end) as $event_skips
-        | if ($event_skips | type) != "object" or ([$event_skips[] | (type != "array") or ([.[] | type != "string"] | any)] | any) then
-            error("event-sanctioned-skips must map event names to arrays of lane names")
-          else . end
-        | (has("scope-job") and (."scope-job" != null) and (."scope-job" != "")) as $scope_job_explicit
-        | (if $scope_job_explicit then (."scope-job" | tostring) else "select-tests" end) as $scope_job
-        | def lane_result($v):
-            if ($v | type) == "string" then $v
-            elif ($v | type) == "object" and (($v.result // "") | type) == "string" then $v.result
-            else error("each needs-status entry must be a result string or object with string .result") end;
-        ($needs | has($scope_job)) as $has_scope_job
-        | (
-            if $has_scope_job then (lane_result($needs[$scope_job]) == "success")
-            elif $scope_job_explicit then false
-            else ($explicit_scope != null)
-            end
-          ) as $scope_ok
-        | (
-            if $explicit_scope != null then $explicit_scope
-            elif $has_scope_job and ($needs[$scope_job] | type) == "object" and (($needs[$scope_job].outputs // null) | type) == "object" then $needs[$scope_job].outputs
-            else {}
-            end
-          ) as $scope_outputs
-        | ($event_skips[$event] // []) as $event_lanes
-        | [
-            $needs | to_entries[] |
-            .key as $lane |
-            lane_result(.value) as $res |
-            if ($res | length) == 0 then error("empty lane result for " + $lane)
-            elif $res == "skipped" then
-              (
-                if ($event_lanes | index($lane)) != null then true
-                elif $scope_ok then
-                  if ($scope_map | has($lane)) then
-                    ($scope_outputs[$scope_map[$lane]] // null) == "false"
-                  else
-                    (($scope_outputs[$lane] // null) == "false")
-                    or (($scope_outputs["run_" + ($lane | gsub("-"; "_"))] // null) == "false")
-                  end
-                else false
+reject_lanes() {
+  local problem="${1#jq: error (at *): }"
+  problem="${problem//'%'/%25}"
+  reject_input "${problem//$'\n'/%0A}" "correct that input. To pass every lane, set \`results: \${{ toJSON(needs) }}\` and remove \`needs-status\` from \`options-json\`"
+}
+
+if [[ -z "${OPTIONS_JSON:-}" ]]; then
+  OPTIONS_JSON='{}'
+fi
+if ((${#OPTIONS_JSON} > max_options_chars)); then
+  reject_input "options-json exceeds ${max_options_chars} characters (got ${#OPTIONS_JSON})" 'pass compact needs-status and scope-outputs maps'
+fi
+if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+  reject_input 'options-json must be a JSON object' 'correct its JSON syntax'
+fi
+unknown_keys="$(jq -r --argjson supported "$supported_keys" 'keys - $supported | join(", ")' <<<"$OPTIONS_JSON")"
+if [[ -n "$unknown_keys" ]]; then
+  reject_input "options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_keys")"
+fi
+read_report_option() {
+  local key="$1" target="$2" val
+  if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+    val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
+    printf -v "$target" '%s' "$val"
+  fi
+}
+read_report_option treat-skipped-as treat_skipped_as
+read_report_option draft draft
+read_report_option fail-on-draft fail_on_draft
+read_report_option event-name event_name
+
+if [[ "$resolved_results" =~ ^[[:space:]]*\{ ]]; then
+  if ! results_object="$(jq -cs 'if length == 1 then .[0] else error("more than one JSON value") end' <<<"$resolved_results" 2>&1)"; then
+    reject_lanes "results must be one JSON object (${results_object})"
+  fi
+  if jq -e '."needs-status" == null' <<<"$OPTIONS_JSON" >/dev/null; then
+    lanes_input=results
+    OPTIONS_JSON="$(jq -cs '.[0] + {"needs-status": .[1]}' <<<"$OPTIONS_JSON $results_object")"
+  fi
+fi
+
+if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
+  # shellcheck disable=SC2016 # jq variables, not shell expansion
+  if ! resolved_results="$(
+    jq -r --arg event "$event_name" --arg input "$lanes_input" '
+      def lane_result($lane; $v):
+        (if ($v | type) == "object" then $v.result else $v end) as $result
+        | if (["success", "failure", "cancelled", "skipped"] | index([$result])) != null then $result
+          else error("\($input) lane \($lane | tojson) must have the result success, failure, cancelled or skipped, got \($result | tojson)") end;
+      (."needs-status") as $needs
+      | if ($needs | type) != "object" or ($needs | length) == 0 then
+          error("\($input) must be a non-empty JSON object")
+        else . end
+      | ([$needs | keys[] | select(test("\\A[A-Za-z_][A-Za-z0-9_-]*\\z") | not)]) as $bad_names
+      | if ($bad_names | length) > 0 then
+          error("\($input) lane \($bad_names[0] | tojson) must be a job id: a letter or _, then letters, digits, _ or -")
+        else . end
+      | (if has("scope-outputs") and (."scope-outputs" != null) then ."scope-outputs" else null end) as $explicit_scope
+      | if $explicit_scope != null and ($explicit_scope | type) != "object" then
+          error("scope-outputs must be a JSON object")
+        else . end
+      | (if has("scope-map") and (."scope-map" != null) then ."scope-map" else {} end) as $scope_map
+      | if ($scope_map | type) != "object" or ([$scope_map[] | type != "string"] | any) then
+          error("scope-map must be a JSON object of string values")
+        else . end
+      | (if has("event-sanctioned-skips") and (."event-sanctioned-skips" != null) then ."event-sanctioned-skips" else {} end) as $event_skips
+      | if ($event_skips | type) != "object" or ([$event_skips[] | (type != "array") or ([.[] | type != "string"] | any)] | any) then
+          error("event-sanctioned-skips must map event names to arrays of lane names")
+        else . end
+      | (has("scope-job") and (."scope-job" != null) and (."scope-job" != "")) as $scope_job_explicit
+      | (if $scope_job_explicit then (."scope-job" | tostring) else "select-tests" end) as $scope_job
+      | ($needs | has($scope_job)) as $has_scope_job
+      | (
+          if $has_scope_job then (lane_result($scope_job; $needs[$scope_job]) == "success")
+          elif $scope_job_explicit then false
+          else ($explicit_scope != null)
+          end
+        ) as $scope_ok
+      | (
+          if $explicit_scope != null then $explicit_scope
+          elif $has_scope_job and ($needs[$scope_job] | type) == "object" and (($needs[$scope_job].outputs // null) | type) == "object" then $needs[$scope_job].outputs
+          else {}
+          end
+        ) as $scope_outputs
+      | ($event_skips[$event] // []) as $event_lanes
+      | [
+          $needs | to_entries[] |
+          .key as $lane |
+          lane_result($lane; .value) as $res |
+          if $res == "skipped" then
+            (
+              if ($event_lanes | index($lane)) != null then true
+              elif $scope_ok then
+                if ($scope_map | has($lane)) then
+                  ($scope_outputs[$scope_map[$lane]] // null) == "false"
+                else
+                  (($scope_outputs[$lane] // null) == "false")
+                  or (($scope_outputs["run_" + ($lane | gsub("-"; "_"))] // null) == "false")
                 end
-              ) as $authorized |
-              if $authorized then "success" else "skipped" end
-            else $res
-            end
-          ] | join(" ")
-      ' <<<"$OPTIONS_JSON"
-    )" || {
-      echo '::error::report-ci-status: invalid scope-aware needs-status configuration'
-      exit 1
-    }
+              else false
+              end
+            ) as $authorized |
+            if $authorized then "success" else "skipped" end
+          else $res
+          end |
+          $lane + "=" + .
+        ] | join(" ")
+    ' <<<"$OPTIONS_JSON" 2>&1
+  )"; then
+    reject_lanes "$resolved_results"
   fi
 fi
 
@@ -121,16 +146,14 @@ resolved_results="$(normalize_results_whitespace "$resolved_results")"
 
 for single_line in "$treat_skipped_as" "$draft" "$fail_on_draft" "$resolved_results"; do
   if [[ "$single_line" == *$'\n'* || "$single_line" == *$'\r'* ]]; then
-    echo '::error::report-ci-status: scalar options must be single-line strings'
-    exit 1
+    reject_input 'treat-skipped-as, draft and fail-on-draft must be single-line strings' 'remove the line break from that value'
   fi
 done
 
 case "$fail_on_draft" in
   true | false) ;;
   *)
-    echo "::error::report-ci-status: fail-on-draft must be true or false, got '${fail_on_draft}'"
-    exit 1
+    reject_input "fail-on-draft must be true or false, got '${fail_on_draft}'" 'set it to true or false'
     ;;
 esac
 

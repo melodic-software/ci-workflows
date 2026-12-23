@@ -8,10 +8,11 @@ description: >-
 inputs:
   results:
     description: >-
-      Whitespace-separated job results, one per aggregated lane, built from
-      `needs.<lane>.result` (for example `join(needs.*.result, ' ')`). Optional
-      when `options-json` supplies `needs-status`; empty without `needs-status`
-      fails closed.
+      `toJSON(needs)`, which lets a failure name each lane. Also accepts
+      whitespace-separated results, each `<lane>=<result>` or bare (for example
+      `join(needs.*.result, ' ')`); a bare result is reported by its position.
+      Optional when `options-json` supplies `needs-status`, which wins over a
+      `toJSON(needs)` value; empty without `needs-status` fails closed.
     required: false
     default: ''
   draft:
@@ -75,5 +76,5 @@ runs:
       if: ${{ !cancelled() && steps.resolve.outputs.fail-on-draft == 'true' && steps.draft.outcome != 'success' }}
       shell: bash
       run: |
-        echo "::error::ci-status: the draft policy failed; see the step above."
+        echo "::error::CI Status: the draft policy failed. Fix: follow the error from the 'Apply the draft policy' step. Not a fix: setting fail-on-draft to false."
         exit 1

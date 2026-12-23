@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+supported_keys='["treat-skipped-as","contract-only","same-repo","status-context","carry-forward-wait-seconds","rerun-contract-only-siblings","rerun-wait-seconds","rerun-created-after","record-pending","yield-to-full-run","yield-wait-seconds","step-name","alias-jobs","rate-limit-wait-seconds","repository","sha"]'
+
+reject_input() {
+  local problem="$1" fix="$2"
+  echo "::error::CI Status: in the ci-status job's lane aggregation inputs, ${problem}. Fix: ${fix}. Not a fix: removing this step."
+  exit 1
+}
+
 if [[ -n "${OPTIONS_JSON:-}" ]]; then
   if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-    echo '::error::options-json must be a JSON object'
-    exit 1
+    reject_input 'options-json must be a JSON object' 'correct its JSON syntax'
   fi
-  unknown_keys="$(jq -r 'keys - ["treat-skipped-as","contract-only","same-repo","status-context","carry-forward-wait-seconds","rerun-contract-only-siblings","rerun-wait-seconds","rerun-created-after","record-pending","yield-to-full-run","yield-wait-seconds","step-name","alias-jobs","rate-limit-wait-seconds","repository","sha"] | join(", ")' <<<"$OPTIONS_JSON")"
+  unknown_keys="$(jq -r --argjson supported "$supported_keys" 'keys - $supported | join(", ")' <<<"$OPTIONS_JSON")"
   if [[ -n "$unknown_keys" ]]; then
-    echo "::error::options-json contains unsupported key(s): ${unknown_keys}"
-    exit 1
+    reject_input "options-json contains unsupported key(s): ${unknown_keys}" 'remove those keys; treat-skipped-as is the only option still in use'
   fi
   read_aggregate_option() {
     local key="$1" target="$2" val
@@ -29,8 +35,7 @@ RECORD_PENDING="${RECORD_PENDING:-false}"
 case "$TREAT_SKIPPED_AS" in
   pass | fail) ;;
   *)
-    echo "::error::treat-skipped-as must be 'pass' or 'fail', got: ${TREAT_SKIPPED_AS}"
-    exit 1
+    reject_input "treat-skipped-as must be 'pass' or 'fail', got: ${TREAT_SKIPPED_AS}" 'set it to pass or fail'
     ;;
 esac
 
@@ -41,35 +46,63 @@ case "$RECORD_PENDING" in
     ;;
   false | '') ;;
   *)
-    echo "::error::record-pending must be 'true' or 'false', got: ${RECORD_PENDING}"
-    exit 1
+    reject_input "record-pending must be 'true' or 'false', got: ${RECORD_PENDING}" 'remove this retired option'
     ;;
 esac
 
-results=()
-read -r -d '' -a results <<<"$RESULTS" || true
-if [[ ${#results[@]} -eq 0 ]]; then
-  echo '::error::results is required.'
-  exit 1
+lanes=()
+read -r -d '' -a lanes <<<"$RESULTS" || true
+if [[ ${#lanes[@]} -eq 0 ]]; then
+  reject_input 'results is empty, so no lane was checked' "list every lane in the job's \`needs\` and pass \`results: \${{ toJSON(needs) }}\`"
 fi
 
+declare -A lanes_by_outcome=()
 lane_number=0
-for r in "${results[@]}"; do
+not_passed_count=0
+for lane in "${lanes[@]}"; do
   lane_number=$((lane_number + 1))
-  case "$r" in
-    success) ;;
-    skipped)
-      if [[ "$TREAT_SKIPPED_AS" == fail ]]; then
-        echo "A lane did not pass (lane ${lane_number} of ${#results[@]}, result: ${r})."
-        exit 1
-      fi
-      ;;
+  name="lane ${lane_number} of ${#lanes[@]}"
+  outcome="$lane"
+  if [[ "$lane" == ?*=* ]]; then
+    name="${lane%%=*}"
+    outcome="${lane#*=}"
+  fi
+  if [[ "$outcome" == success || ("$outcome" == skipped && "$TREAT_SKIPPED_AS" == pass) ]]; then
+    continue
+  fi
+  not_passed_count=$((not_passed_count + 1))
+  case "$outcome" in
+    failure | cancelled | skipped) ;;
     *)
-      echo "A lane did not pass (lane ${lane_number} of ${#results[@]}, result: ${r})."
-      exit 1
+      name+=" (${outcome})"
+      outcome=unknown
       ;;
   esac
+  lanes_by_outcome[$outcome]+="${lanes_by_outcome[$outcome]:+, }${name}"
 done
+
+add_guidance() {
+  local outcome="$1" label="$2" guidance="$3"
+  if [[ -n "${lanes_by_outcome[$outcome]:-}" ]]; then
+    message+="%0A${label}: ${lanes_by_outcome[$outcome]//'%'/%25}. ${guidance}"
+  fi
+}
+
+if ((not_passed_count > 0)); then
+  rule='every lane must succeed'
+  if [[ "$TREAT_SKIPPED_AS" == pass ]]; then
+    rule='every lane must succeed or be skipped'
+  fi
+  run_url="${GITHUB_SERVER_URL:?}/${GITHUB_REPOSITORY:?}/actions/runs/${GITHUB_RUN_ID:?}/attempts/${GITHUB_RUN_ATTEMPT:?}"
+  message="CI Status: ${not_passed_count} of ${#lanes[@]} lanes did not pass. Rule: ${rule}. Logs: ${run_url}"
+  add_guidance failure 'Failed' "Fix: open the lane's log and correct the cause of the error it reports."
+  add_guidance cancelled 'Cancelled' "The lane ran past its timeout-minutes, or its run was stopped. Fix: if it timed out, correct what made it slow or hang. If a newer run replaced this one, read that run. If a person stopped it, run it again once."
+  add_guidance skipped 'Skipped but required' "The lane's \`if:\` was false, or a job it needs did not succeed. Fix: correct that job or condition so the lane runs."
+  add_guidance unknown 'Not a job result' "Fix: pass \`results: \${{ toJSON(needs) }}\` in the ci-status job."
+  message+="%0ANot a fix: re-running until it passes, raising a timeout, removing or skipping a lane, or making it advisory."
+  echo "::error::${message}"
+  exit 1
+fi
 
 if [[ "$TREAT_SKIPPED_AS" == fail ]]; then
   echo 'All lanes passed.'

@@ -188,10 +188,7 @@ test("this exact workflow head is behaviorally dogfooded on native Windows", () 
     /^ {2}pr-run-checks-go:[\s\S]*?uses: \$\/\.github\/workflows\/pr-run-checks-go\.yml[\s\S]*?working-directory: fixtures\/go\/windows-race/mu,
   );
   assert.match(ciWorkflow, /^ {4}needs: \[[^\n]*pr-run-checks-go[^\n]*\]$/mu);
-  assert.match(
-    ciWorkflow,
-    /^ {10}results: [^\n]*\$\{\{ needs\.pr-run-checks-go\.result \}\}[^\n]*$/mu,
-  );
+  assert.match(ciWorkflow, /^ {10}results: \$\{\{ toJSON\(needs\) \}\}$/mu);
   assert.match(windowsFixtureTest, /^\/\/go:build windows$/mu);
   assert.match(windowsFixtureTest, /if !raceDetectorEnabled/u);
 });
