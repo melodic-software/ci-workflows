@@ -305,6 +305,7 @@ jobs:
 
       - name: Publish deduplicated tier-2 architecture proposals
         id: publish
+        if: ${{ steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
         env:
           PROPOSALS_FILE: ${{ steps.filter-payload.outputs.proposals-file }}

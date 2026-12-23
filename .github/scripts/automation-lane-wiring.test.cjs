@@ -238,3 +238,43 @@ test("verify-trigger passes its schedule switch to the gate as true or false", (
     ["true", "false"],
   );
 });
+
+const SKIPPED_MINT = { outputs: { "skip-status": "skipped-kill-switch" } };
+const MINTED = { outputs: { "skip-status": "" } };
+
+test("architecture proposals are published unless the mint step reports the kill switch", () => {
+  const { if: condition } = stepOf(
+    jobsOf("scan-architecture.yml")["publish-proposals"],
+    "Publish deduplicated tier-2 architecture proposals",
+  );
+  assert.deepEqual(
+    [SKIPPED_MINT, MINTED, {}].map((mint) =>
+      evaluate(condition, { steps: { mint } }),
+    ),
+    [false, true, true],
+  );
+});
+
+test("a triage run the kill switch stops renders no summary and reports the task as skipped", () => {
+  const job = jobsOf("triage-work-item.yml")["apply-triage"];
+  const summary = stepOf(job, "Write triage step summary");
+  const telemetry = stepOf(job, "Publish triage trace telemetry");
+  const applied = (value) => ({ outputs: { "triage-applied": value } });
+  const outcomes = [
+    { mint: SKIPPED_MINT },
+    { mint: MINTED, apply: applied("true") },
+    { mint: MINTED, apply: applied("false") },
+    { mint: {} },
+  ].map((steps) => [
+    evaluate(summary.if.replace("!cancelled()", "true"), { steps }),
+    JSON.parse(
+      render(telemetry.with["options-json"], { steps, needs: {}, github: {} }),
+    )["task-result"],
+  ]);
+  assert.deepEqual(outcomes, [
+    [false, "skipped"],
+    [true, "success"],
+    [true, "failure"],
+    [true, "failure"],
+  ]);
+});

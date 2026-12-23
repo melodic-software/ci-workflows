@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -373,6 +374,83 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
     );
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), readyDir);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+function provisionWith(
+  tmp: string,
+  npmScript: readonly string[],
+): { readonly result: string; readonly lockOwner: string | null } {
+  const cleanRoot = createCleanRunnerTree(tmp);
+  const depsCache = path.join(tmp, "deps-cache");
+  const fakeBin = path.join(tmp, "bin");
+  const resultFile = path.join(tmp, "result");
+  mkdirSync(fakeBin, { recursive: true });
+  writeFileSync(resultFile, "");
+  for (const [name, lines] of [
+    ["sleep", ["exec /usr/bin/env PATH=/usr/bin:/bin sleep 0.05"]],
+    ["npm", [`lock=$(echo "${depsCache}"/*.lock)`, ...npmScript, "exit 7"]],
+  ] as const) {
+    writeFileSync(
+      path.join(fakeBin, name),
+      ["#!/usr/bin/env bash", ...lines, ""].join("\n"),
+      { mode: 0o755 },
+    );
+  }
+  const run = spawnSync(
+    "bash",
+    [
+      path.join(
+        cleanRoot,
+        ".github/actions/run-automation-core/ensure-runtime-deps.sh",
+      ),
+    ],
+    {
+      cwd: cleanRoot,
+      encoding: "utf8",
+      env: {
+        PATH: `${fakeBin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+        AUTOMATION_RUNTIME_DEPS_CACHE_DIR: depsCache,
+        RESULT_FILE: resultFile,
+      },
+    },
+  );
+  assert.equal(run.status, 7, run.stderr);
+  const [lock] = readdirSync(depsCache).filter((f) => f.endsWith(".lock"));
+  return {
+    result: readFileSync(resultFile, "utf8"),
+    lockOwner: lock
+      ? readFileSync(path.join(depsCache, lock, "owner"), "utf8")
+      : null,
+  };
+}
+
+test("ensure-runtime-deps.sh keeps its lock fresh for as long as npm ci runs, then releases it", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-refresh-"));
+  try {
+    const { result, lockOwner } = provisionWith(tmp, [
+      "touch -d '5 minutes ago' \"$lock\"",
+      "for _ in {1..200}; do",
+      '  [[ -n "$(find "$lock" -maxdepth 0 -mmin +2)" ]] || { echo fresh >"$RESULT_FILE"; break; }',
+      "  sleep",
+      "done",
+    ]);
+    assert.equal(result, "fresh\n");
+    assert.equal(lockOwner, null);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("ensure-runtime-deps.sh leaves a lock another process took over", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-owner-"));
+  try {
+    const { lockOwner } = provisionWith(tmp, [
+      'rm -rf "$lock" && mkdir "$lock" && echo other >"$lock/owner"',
+    ]);
+    assert.equal(lockOwner, "other\n");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

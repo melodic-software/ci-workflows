@@ -2,7 +2,7 @@
  * Exploration and research investigation subcommands for `run-automation-core`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -16,12 +16,11 @@ import {
 } from "#automation-core";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./shared.ts";
-
-function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === "string" && v !== "");
-}
+import {
+  readPayload,
+  toNonEmptyStrings,
+  writeRequestedOutputFile,
+} from "./payload.ts";
 
 function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
   if (!Array.isArray(raw)) return [];
@@ -32,7 +31,7 @@ function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
     commits.push({
       sha: String(rec.sha ?? ""),
       message: String(rec.message ?? ""),
-      changedPaths: toStringArray(rec.changedPaths),
+      changedPaths: toNonEmptyStrings(rec.changedPaths),
     });
   }
   return commits;
@@ -47,7 +46,9 @@ function handleEvaluateExistingFixPrecheck(
   );
   const result = evaluateDeterministicExistingFixPrecheck({
     workItemId,
-    candidatePaths: toStringArray(payload.candidatePaths ?? payload.targets),
+    candidatePaths: toNonEmptyStrings(
+      payload.candidatePaths ?? payload.targets,
+    ),
     recentDefaultBranchCommits: normalizeCommits(
       payload.recentDefaultBranchCommits ?? payload.recentCommits,
     ),
@@ -150,17 +151,11 @@ function handleRenderInvestigationComment(
         ? payload.summary
         : `Investigation updated (${files.length} file(s), events: ${events.join(", ") || "none"})`,
     recommendations: [
-      ...toStringArray(payload.recommendations),
+      ...toNonEmptyStrings(payload.recommendations),
       ...files.flatMap((f) => describeInvestigationFile(f, payload.summaries)),
     ],
   });
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
+  writeRequestedOutputFile(payload, body);
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -181,7 +176,7 @@ function toInvestigationPhases(raw: unknown): readonly InvestigationPhaseId[] {
     "prototype-spike",
     "verification-plan",
   ]);
-  return toStringArray(raw).filter((p): p is InvestigationPhaseId =>
+  return toNonEmptyStrings(raw).filter((p): p is InvestigationPhaseId =>
     valid.has(p as InvestigationPhaseId),
   );
 }

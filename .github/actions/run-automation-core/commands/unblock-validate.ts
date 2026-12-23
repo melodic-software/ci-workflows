@@ -14,7 +14,9 @@ import {
 } from "#automation-core";
 import { isExplicitTrue } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./shared.ts";
+import { readPayload, toStrings } from "./payload.ts";
+
+export { toStrings as toStringArray };
 
 const DEFAULT_THREAD_REPLY = "Resolved by automation unblock";
 const MAX_THREAD_REPLY_CHARS = 2000;
@@ -66,11 +68,6 @@ export function extractTrustedUnblockCommentBodies(
     bodies.push(String(record.body ?? ""));
   }
   return bodies;
-}
-
-export function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === "string");
 }
 
 export function normalizeReviewThreads(
@@ -262,7 +259,7 @@ export function handleValidateResolvedThreads(
     );
   }
 
-  const trustedSet = new Set(toStringArray(payload.trustedThreadIds));
+  const trustedSet = new Set(toStrings(payload.trustedThreadIds));
   const beforeThreads = normalizeReviewThreads(
     payload.beforeThreads ?? payload.unresolvedThreads,
   );

@@ -5,11 +5,9 @@ import {
   type WipCandidateWorkItem,
   type WorkItemId,
 } from "#automation-core";
+import { toNonEmptyStrings } from "./payload.ts";
 
-export function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === "string" && v !== "");
-}
+export { toNonEmptyStrings as toStringArray };
 
 /** The work item id in a raw payload value; undefined when the value is missing or blank. */
 function toWorkItemId(raw: unknown): WorkItemId | undefined {
@@ -57,7 +55,7 @@ export function normalizeWipCandidates(
         String(rec.state ?? "open").toLowerCase() === "closed"
           ? "closed"
           : "open",
-      labels: toStringArray(rec.labels),
+      labels: toNonEmptyStrings(rec.labels),
       ...(typeof rec.workStatus === "string" && rec.workStatus.trim() !== ""
         ? { workStatus: rec.workStatus.trim() }
         : {}),

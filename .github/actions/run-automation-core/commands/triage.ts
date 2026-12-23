@@ -2,9 +2,6 @@
  * Work-triage, scope admission, and investigation handoff subcommands for `run-automation-core`.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
-import path from "node:path";
-
 import {
   asWorkItemId,
   buildTriageInvestigationHandoffPayload,
@@ -20,13 +17,16 @@ import {
   type TriageNextAction,
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import { readPayload } from "./payload.ts";
+import {
+  readPayload,
+  toNonEmptyStrings,
+  writeRequestedOutputFile,
+} from "./payload.ts";
 import {
   buildWorkItemSnapshot,
   loadWorkspaceScopeFiles,
   normalizeOpenPrRefs,
   normalizeWorkComments,
-  toStringArray,
 } from "./triage-helpers.ts";
 
 const TRIAGE_OUTCOMES = Object.keys({
@@ -73,14 +73,14 @@ function handleEvaluateWorkTriageAdmission(
       title: workItem.title,
       summary: workItem.body,
       ...(Array.isArray(payload.paths)
-        ? { paths: toStringArray(payload.paths) }
+        ? { paths: toNonEmptyStrings(payload.paths) }
         : {}),
     },
     scopeEntries,
   );
   const decision = evaluateWorkTriageAdmission(workItem, {
-    trustedBots: toStringArray(payload.trustedBots),
-    holdLabels: toStringArray(payload.holdLabels),
+    trustedBots: toNonEmptyStrings(payload.trustedBots),
+    holdLabels: toNonEmptyStrings(payload.holdLabels),
     ...(typeof payload.requireAcceptanceCriteria === "boolean"
       ? { requireAcceptanceCriteria: payload.requireAcceptanceCriteria }
       : {}),
@@ -115,7 +115,7 @@ function handleEvaluateWorkTriageDedup(
   const workItem = buildWorkItemSnapshot(payload);
   const comments = normalizeWorkComments(payload.comments);
   const trustedTriage = findTrustedTriageComment(comments, {
-    trustedBots: toStringArray(payload.trustedBots),
+    trustedBots: toNonEmptyStrings(payload.trustedBots),
   });
   const lastTriagedBodySha =
     typeof payload.lastTriagedBodySha === "string" &&
@@ -163,19 +163,13 @@ function handleRenderTriageComment(
     bodySha256: String(payload.bodySha256 ?? ""),
     summary: String(payload.summary ?? "Work item triaged"),
     ...(Array.isArray(payload.reasons)
-      ? { reasons: toStringArray(payload.reasons) }
+      ? { reasons: toNonEmptyStrings(payload.reasons) }
       : {}),
     ...(typeof payload.details === "string"
       ? { details: payload.details }
       : {}),
   });
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, body, "utf8");
-  }
+  writeRequestedOutputFile(payload, body);
   return {
     outputs: {
       "result-json": JSON.stringify({ length: body.length }),
@@ -199,7 +193,9 @@ function handlePreclassifyWorkTriage(
         : {}),
     },
     {
-      trustedBots: toStringArray(payload.trustedOrgBots ?? payload.trustedBots),
+      trustedBots: toNonEmptyStrings(
+        payload.trustedOrgBots ?? payload.trustedBots,
+      ),
     },
   );
   const isTrusted = trustClass !== "untrusted";
@@ -253,7 +249,7 @@ function handleBuildTriageInvestigationHandoff(
       nextAction,
       bodySha256: String(payload.bodySha256 ?? "sha256-pending"),
       ...(Array.isArray(payload.candidatePaths)
-        ? { candidatePaths: toStringArray(payload.candidatePaths) }
+        ? { candidatePaths: toNonEmptyStrings(payload.candidatePaths) }
         : {}),
       summary: String(
         payload.summary ?? `Handoff for ${cmdLabel || nextAction}`,
@@ -262,13 +258,7 @@ function handleBuildTriageInvestigationHandoff(
     ...(traceparent ? { traceparent } : {}),
   };
   const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
-  if (
-    typeof payload.outputFile === "string" &&
-    payload.outputFile.trim() !== ""
-  ) {
-    mkdirSync(path.dirname(payload.outputFile), { recursive: true });
-    writeFileSync(payload.outputFile, encoded, "utf8");
-  }
+  writeRequestedOutputFile(payload, encoded);
   const artifactName =
     typeof payload.artifactName === "string" &&
     payload.artifactName.trim() !== ""

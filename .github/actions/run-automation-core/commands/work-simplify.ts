@@ -18,16 +18,16 @@ import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   readOptionalPayload,
   readPayload,
-  safeResolveWithin,
+  toNonEmptyStrings,
   writeRequestedOutputFile,
-} from "./shared.ts";
+} from "./payload.ts";
+import { safeResolveWithin } from "./shared.ts";
 import { normalizeReviewThreads } from "./unblock-validate.ts";
 import {
   normalizeActiveWork,
   normalizeClaimedWorkIds,
   normalizeOpenWorkPrs,
   normalizeWipCandidates,
-  toStringArray,
 } from "./work-wip-normalize.ts";
 
 const PR_TEMPLATE_CANDIDATE_PATHS = Object.freeze([
@@ -53,13 +53,13 @@ function handleAllocateWipSlots(ctx: CommandExecutionContext): CommandResult {
       : {}),
     maxOpenWorkPullRequests,
     ...(Array.isArray(payload.availableSlotIds)
-      ? { availableSlotIds: toStringArray(payload.availableSlotIds) }
+      ? { availableSlotIds: toNonEmptyStrings(payload.availableSlotIds) }
       : {}),
     ...(Array.isArray(payload.readyLabels)
-      ? { readyLabels: toStringArray(payload.readyLabels) }
+      ? { readyLabels: toNonEmptyStrings(payload.readyLabels) }
       : {}),
     ...(Array.isArray(payload.holdLabels)
-      ? { holdLabels: toStringArray(payload.holdLabels) }
+      ? { holdLabels: toNonEmptyStrings(payload.holdLabels) }
       : {}),
   });
   const first = allocation.allocations[0];
@@ -95,7 +95,7 @@ function handleTriageBotThreads(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const summary = triageBotThreads(
     normalizeReviewThreads(payload.threads),
-    toStringArray(payload.extraTrustedBots),
+    toNonEmptyStrings(payload.extraTrustedBots),
   );
   const totalTriaged =
     summary.autoResolvableBotThreadIds.length +
@@ -175,9 +175,12 @@ function handleResolvePrTemplate(ctx: CommandExecutionContext): CommandResult {
 }
 
 function mergeVerificationNote(raw: string, note: string): string {
-  const verificationHeading = /^(##\s+Verification\b[^\n]*)$/im;
+  const verificationHeading = /^##\s+Verification\b[^\n]*$/im;
   if (verificationHeading.test(raw)) {
-    return raw.replace(verificationHeading, `$1\n\n- ${note}`);
+    return raw.replace(
+      verificationHeading,
+      (heading) => `${heading}\n\n- ${note}`,
+    );
   }
   return `${raw}\n\n## Verification\n- ${note}`;
 }
@@ -188,7 +191,7 @@ function handleNormalizePrBody(ctx: CommandExecutionContext): CommandResult {
   if (!raw && typeof payload.summary === "string" && payload.summary.trim()) {
     raw = resolvePrTemplateMarkdown(undefined, {
       summaryLines: [payload.summary.trim()],
-      fixLines: toStringArray(payload.fixLines),
+      fixLines: toNonEmptyStrings(payload.fixLines),
       verificationLines: [
         String(payload.verificationNote ?? "Verified in CI prior to merge"),
       ],

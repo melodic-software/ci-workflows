@@ -420,3 +420,64 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   assert.equal(satisfied.status, 0, satisfied.stderr);
   assert.equal(fs.existsSync(npmArgsLog), false);
 });
+
+test("install-check-tools.sh keeps a host tool at its floor and replaces one below it", () => {
+  const actionPin = (action) =>
+    String(
+      parseWorkflow(
+        fs.readFileSync(
+          path.join(REPO_ROOT, ".github/actions", action, "action.yml"),
+          "utf8",
+        ),
+      ).inputs.version.default,
+    );
+  const floors = {
+    shellcheck: ["0.10.0", (version) => `version: ${version}`],
+    ruff: [actionPin("ruff"), (version) => `ruff ${version}`],
+    "markdownlint-cli2": [
+      actionPin("markdownlint"),
+      (version) => `markdownlint-cli2 v${version} (markdownlint v0.1.0)`,
+    ],
+    pyright: [actionPin("pyright"), (version) => `pyright ${version}`],
+    pytest: ["9.2.0", (version) => `pytest ${version}`],
+  };
+  const replaced = (versionOf) => {
+    const root = makeTemporaryDirectory("automation-tools-floor-");
+    for (const tool of ["bash", "awk", "dirname"]) {
+      const { stdout } = spawnSync("bash", ["-c", `command -v ${tool}`], {
+        encoding: "utf8",
+      });
+      fs.symlinkSync(stdout.trim(), path.join(root, tool));
+    }
+    for (const [tool, [floor, banner]] of Object.entries(floors)) {
+      fs.writeFileSync(
+        path.join(root, tool),
+        `#!/bin/sh\necho '${banner(versionOf(floor))}'\n`,
+        { mode: 0o755 },
+      );
+    }
+    const { stderr } = spawnSync(path.join(root, "bash"), [INSTALL_SCRIPT], {
+      encoding: "utf8",
+      env: {
+        PATH: root,
+        RUNNER_TEMP: root,
+        AUTOMATION_CHECK_TOOLS: JSON.stringify(Object.keys(floors)),
+      },
+    });
+    return [...stderr.matchAll(/optional check tool '([^']+)'/gu)].map(
+      ([, tool]) => tool,
+    );
+  };
+  assert.deepEqual(
+    replaced((floor) => floor),
+    [],
+  );
+  assert.deepEqual(
+    replaced(() => "0.0.9"),
+    Object.keys(floors),
+  );
+  assert.deepEqual(
+    replaced(() => ""),
+    Object.keys(floors),
+  );
+});

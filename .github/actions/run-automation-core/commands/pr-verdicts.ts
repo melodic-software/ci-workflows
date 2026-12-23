@@ -22,7 +22,12 @@ import {
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
-import { nonBlankString } from "./payload.ts";
+import {
+  nonBlankString,
+  readPayload,
+  toStrings,
+  writeRequestedOutputFile,
+} from "./payload.ts";
 import {
   listPartitions,
   loadPrVerdictArtifacts,
@@ -46,9 +51,7 @@ import {
   normalizePrFiles,
   toCoverageMode,
   toFailureClassMap,
-  toStringArray,
 } from "./pr-verdict-normalize.ts";
-import { readPayload, writeRequestedOutputFile } from "./shared.ts";
 
 const MAX_HIGH_RISK_FILES = 25;
 
@@ -63,13 +66,13 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
     ...(Array.isArray(payload.escalateOn)
-      ? { escalateOn: toStringArray(payload.escalateOn) }
+      ? { escalateOn: toStrings(payload.escalateOn) }
       : {}),
   });
   const skipDecision = shouldSkipSpecVerify({
     files,
     ...(Array.isArray(payload.skipPaths)
-      ? { skipPaths: toStringArray(payload.skipPaths) }
+      ? { skipPaths: toStrings(payload.skipPaths) }
       : {}),
     filesTruncated: Boolean(payload.filesTruncated),
     ...(typeof payload.hasLinkedIssueCriteria === "boolean"
@@ -127,7 +130,7 @@ function handleDetectOpenPrOverlap(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const overlap = detectOpenPrOverlap({
     currentPrNumber: Number(payload.currentPrNumber ?? payload.prNumber ?? 0),
-    changedFiles: toStringArray(payload.changedFiles),
+    changedFiles: toStrings(payload.changedFiles),
     openPrs: normalizeOpenPrList(payload.openPullRequests),
   });
   return {

@@ -35,15 +35,26 @@ fi
 mkdir -p "$cache_root"
 chmod 700 "$cache_root" 2>/dev/null || true
 lock_dir="${cache_dir}.lock"
+lock_owner="${lock_dir}/owner"
+lock_token="$$-${RANDOM}"
 staging_dir=""
-owns_lock=0
+refresh_pid=""
+
+refresh_lock() {
+  while sleep 30 && kill -0 "$$" && [[ "$(cat "$lock_owner" 2>/dev/null)" == "$lock_token" ]]; do
+    touch -c "$lock_dir"
+  done
+}
 
 cleanup() {
+  if [[ -n "$refresh_pid" ]]; then
+    kill "$refresh_pid" 2>/dev/null || true
+  fi
   if [[ -n "$staging_dir" && -d "$staging_dir" ]]; then
     rm -rf "$staging_dir"
   fi
-  if [[ "$owns_lock" == "1" ]]; then
-    rmdir "$lock_dir" 2>/dev/null || rm -rf "$lock_dir"
+  if [[ "$(cat "$lock_owner" 2>/dev/null)" == "$lock_token" ]]; then
+    rm -rf "$lock_dir"
   fi
 }
 trap cleanup EXIT
@@ -51,7 +62,7 @@ trap cleanup EXIT
 attempts=0
 while ! mkdir "$lock_dir" 2>/dev/null; do
   attempts=$((attempts + 1))
-  if [[ "$attempts" -ge 2400 ]]; then
+  if [[ "$attempts" -ge 6000 ]]; then
     echo "Timed out waiting for runtime dependency provisioning lock: ${lock_dir}" >&2
     exit 1
   fi
@@ -60,7 +71,9 @@ while ! mkdir "$lock_dir" 2>/dev/null; do
   fi
   sleep 0.05
 done
-owns_lock=1
+printf '%s\n' "$lock_token" >"$lock_owner"
+refresh_lock >/dev/null 2>&1 &
+refresh_pid=$!
 
 if [[ -f "${cache_dir}/.ready" && -d "${cache_dir}/node_modules/ajv" && -d "${cache_dir}/node_modules/ajv-formats" ]]; then
   printf '%s\n' "$cache_dir"

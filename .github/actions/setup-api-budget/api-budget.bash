@@ -1,10 +1,23 @@
 # shellcheck shell=bash
 
-api_budget_read() {
-  local state=${RUNNER_TEMP:-}/api-budget/${1:-} lines
+api_budget_state_file() {
+  local state=${RUNNER_TEMP:-}/api-budget/${1:-}
   if [[ -z ${RUNNER_TEMP:-} || ! ${1:-} =~ ^[a-z][a-z0-9-]{0,39}$ ]] || ! mkdir -p "${state%/*}" 2>/dev/null; then
     state=/dev/null
   fi
+  printf '%s\n' "$state"
+}
+
+api_budget_where() {
+  local workflow=${GITHUB_WORKFLOW_REF:-}
+  workflow=${workflow%%@*}
+  workflow=${workflow#*/*/}
+  printf '%s\n' "workflow=${workflow:-na} job=${GITHUB_JOB:-na} run=${GITHUB_RUN_ID:-na} attempt=${GITHUB_RUN_ATTEMPT:-na}"
+}
+
+api_budget_read() {
+  local state lines
+  state=$(api_budget_state_file "${1:-}")
   lines=$(awk -v state="$state" -v route="${3:-other}" "$API_BUDGET_ROUTE"'
     function val(k, re) { return (k in h && h[k] ~ re) ? h[k] : "na" }
     function flush() {
@@ -38,7 +51,7 @@ api_budget_wrap_gh() {
   [[ -n ${API_BUDGET_ERR_FD:-} ]] || exec {API_BUDGET_ERR_FD}>&2
   # shellcheck disable=SC2329 # called by the script that sources this file
   gh() {
-    local arg out pool route rc=0
+    local arg out pool rc=0
     pool=$(api_budget_pool "$@")
     api_budget_refuse "$pool" "gh $*" || return 1
     ! api_budget_is_content "$@" || api_budget_count_content
@@ -46,7 +59,6 @@ api_budget_wrap_gh() {
       api_budget_pass "$@"
       return
     fi
-    route=$(api_budget_route "$@")
     for arg; do
       case $arg in
         --silent | --slurp | --paginate)
@@ -60,7 +72,7 @@ api_budget_wrap_gh() {
           }
           api_budget_traced "$out" "$@" || rc=$?
           api_budget_observe "$out" "$pool" "gh $*" || rc=1
-          api_budget_read "$API_BUDGET_GH_TOKEN" "$out" "$route" >/dev/null
+          api_budget_read "$API_BUDGET_GH_TOKEN" "$out" "$(api_budget_route "$@")" >/dev/null
           cat "$out"
           rm -f "$out"
           return "$rc"
@@ -74,7 +86,7 @@ api_budget_wrap_gh() {
     }
     api_budget_traced "$out" api -i "${@:2}" || rc=$?
     api_budget_observe "$out" "$pool" "gh $*" || rc=1
-    api_budget_read "$API_BUDGET_GH_TOKEN" "$out" "$route"
+    api_budget_read "$API_BUDGET_GH_TOKEN" "$out" "$(api_budget_route "$@")"
     rm -f "$out"
     return "$rc"
   }
@@ -110,7 +122,7 @@ api_budget_known_reset() {
 }
 
 api_budget_traced() {
-  local out=$1 log rc=0 skip=0 nl=0 first state=${RUNNER_TEMP:-}/api-budget/${API_BUDGET_GH_TOKEN:-}
+  local out=$1 log rc=0 skip=0 nl=0 first state
   shift
   log=$(mktemp 2>/dev/null) || {
     if [[ $out == - ]]; then command gh "$@"; else command gh "$@" >"$out"; fi
@@ -123,9 +135,7 @@ api_budget_traced() {
     read -r first <"$out" 2>/dev/null
     [[ ! ${first:-} =~ ^HTTP/[0-9.]+\ [0-9]{3} ]] || skip=1
   fi
-  if [[ -z ${RUNNER_TEMP:-} || ! ${API_BUDGET_GH_TOKEN:-} =~ ^[a-z][a-z0-9-]{0,39}$ ]] || ! mkdir -p "${state%/*}" 2>/dev/null; then
-    state=/dev/null
-  fi
+  state=$(api_budget_state_file "${API_BUDGET_GH_TOKEN:-}")
   [[ $(tail -c 1 "$log" | od -An -c) != *'\n'* ]] || nl=1
   awk -v state="$state" -v skip="$skip" -v nl="$nl" "$API_BUDGET_ROUTE"'
     /^\* Request at / { open++; next }
@@ -504,11 +514,9 @@ api_budget_requests_file() {
 }
 
 api_budget_emit_content() {
-  local file=${RUNNER_TEMP:-}/api-budget/content-creation where workflow=${GITHUB_WORKFLOW_REF:-}
+  local file=${RUNNER_TEMP:-}/api-budget/content-creation where
   [[ -n ${RUNNER_TEMP:-} && -s $file ]] || return 0
-  workflow=${workflow%%@*}
-  workflow=${workflow#*/*/}
-  where="workflow=${workflow:-na} job=${GITHUB_JOB:-na} run=${GITHUB_RUN_ID:-na} attempt=${GITHUB_RUN_ATTEMPT:-na}"
+  where=$(api_budget_where)
   sort -n "$file" | awk -v prefix="$(api_budget_prefix api-budget)" -v where="$where" '/^[0-9]+$/ { t[++n] = $1; while (t[n] - t[j + 1] >= 60) j++; if (n - j > max) max = n - j }
     END { if (n) printf "%scontent-creation %s count=%d max-per-minute=%d\n", prefix, where, n, max }'
   return 0
@@ -563,10 +571,8 @@ api_budget_emit_routes() {
 }
 
 api_budget_emit() {
-  local token file where workflow=${GITHUB_WORKFLOW_REF:-}
-  workflow=${workflow%%@*}
-  workflow=${workflow#*/*/}
-  where="workflow=${workflow:-na} job=${GITHUB_JOB:-na} run=${GITHUB_RUN_ID:-na} attempt=${GITHUB_RUN_ATTEMPT:-na}"
+  local token file where
+  where=$(api_budget_where)
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
     [[ -n ${RUNNER_TEMP:-} && -s $file ]] || continue

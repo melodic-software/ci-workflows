@@ -221,7 +221,6 @@ async function main(
   now = () => new Date(),
 ) {
   const config = readEnv(env);
-  const lines = [];
   let verdict;
   if (!(config.hours > 0 && config.hours <= MAX_WINDOW_HOURS)) {
     verdict = { skip: false, reason: "the window is off" };
@@ -259,18 +258,14 @@ async function main(
       },
     });
   }
+  const origin = `run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin})`;
+  let line;
   if (verdict.skip && verdict.probing !== undefined) {
-    lines.push(
-      `::notice title=check-key-credit::${config.keyJob} skips the key: run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin}) is probing the key, ${verdict.probing} minutes ago, inside the ${config.probeMinutes}-minute probe window; the subscription job reviews`,
-    );
+    line = `::notice title=check-key-credit::${config.keyJob} skips the key: ${origin} is probing the key, ${verdict.probing} minutes ago, inside the ${config.probeMinutes}-minute probe window; the subscription job reviews`;
   } else if (verdict.skip) {
-    lines.push(
-      `::notice title=check-key-credit::${config.keyJob} skips the key: the key's credit stop in run ${verdict.origin} (${config.server}/${config.repository}/actions/runs/${verdict.origin}) is inside the ${verdict.hours ?? config.hours}-hour window${verdict.steps ? ` (credit stop ${verdict.steps} in a row)` : ""}; the subscription job reviews`,
-    );
+    line = `::notice title=check-key-credit::${config.keyJob} skips the key: the key's credit stop in ${origin} is inside the ${verdict.hours ?? config.hours}-hour window${verdict.steps ? ` (credit stop ${verdict.steps} in a row)` : ""}; the subscription job reviews`;
   } else {
-    lines.push(
-      `check-key-credit: ${config.keyJob || "the key job"} runs the key: ${verdict.reason}`,
-    );
+    line = `check-key-credit: ${config.keyJob || "the key job"} runs the key: ${verdict.reason}`;
   }
   if (env.GITHUB_OUTPUT) {
     fs.appendFileSync(
@@ -278,7 +273,7 @@ async function main(
       `skip-key=${verdict.skip}\norigin-run=${verdict.skip ? verdict.origin : ""}\nmarker=${config.marker}\nprobing-marker=${verdict.probe ? config.probe : ""}\n`,
     );
   }
-  return { verdict, lines };
+  return { verdict, lines: [line] };
 }
 
 if (require.main === module) {

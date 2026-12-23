@@ -43,6 +43,17 @@ export function writeRequestedOutputFile(
   if (outputFile !== undefined) writeTextFile(outputFile, body);
 }
 
+/** The non-empty strings in a payload list; an empty list for any other value. */
+export function toNonEmptyStrings(raw: unknown): readonly string[] {
+  return toStrings(raw).filter((item) => item !== "");
+}
+
+/** The strings in a payload list, blank ones kept; an empty list for any other value. */
+export function toStrings(raw: unknown): readonly string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string");
+}
+
 export function readPayload(
   payloadFile: string | undefined,
   inlinePayload: unknown = undefined,

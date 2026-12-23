@@ -73,57 +73,45 @@ version_ge() {
 }
 
 tool_satisfies_floor() {
-  local tool="$1"
+  local tool="$1" want="" have=""
   if ! command -v "$tool" >/dev/null 2>&1; then return 1; fi
-  local have=""
   case "$tool" in
     shellcheck)
+      want="0.10.0"
       have="$(shellcheck --version 2>/dev/null | awk '/^version:[[:space:]]*/ { print $2; exit }' || true)"
-      version_ge "$have" "0.10.0"
-      return
       ;;
     shfmt)
-      local want=""
       want="$(read_action_default "$actions_root/shfmt/action.yml" version)"
       have="$(shfmt --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true)"
-      [[ -n "$want" && "${have#v}" == "${want#v}" ]]
-      return
       ;;
     ruff)
-      local want=""
       want="$(read_action_default "$actions_root/ruff/action.yml" version)"
       have="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
-      [[ -n "$want" ]] && version_ge "$have" "$want"
-      return
       ;;
     markdownlint-cli2)
-      local want=""
       want="$(read_action_default "$actions_root/markdownlint/action.yml" version)"
       have="$(markdownlint-cli2 --help 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
-      [[ -n "$want" ]] && version_ge "$have" "$want"
-      return
       ;;
     pyright)
-      local want=""
       want="$(read_action_default "$actions_root/pyright/action.yml" version)"
       have="$(pyright --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
-      [[ -n "$want" ]] && version_ge "$have" "$want"
-      return
       ;;
     pytest)
+      want="$pytest_version"
       have="$(pytest --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
-      version_ge "$have" "$pytest_version"
-      return
       ;;
     biome)
-      local want=""
       want="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
       have="$(biome --version 2>/dev/null | awk 'NR == 1 { print $NF }' || true)"
-      [[ -n "$want" ]] && version_ge "$have" "$want"
-      return
       ;;
     *) return 0 ;;
   esac
+  [[ -n "$want" ]] || return 1
+  if [[ "$tool" == shfmt ]]; then
+    [[ "${have#v}" == "${want#v}" ]]
+  else
+    version_ge "$have" "$want"
+  fi
 }
 
 append_github_path() {

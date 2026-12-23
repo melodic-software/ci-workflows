@@ -224,11 +224,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .standards-src/.node-version
-      - name: Install engine dependencies
-        if: steps.engine.outputs.node == 'true'
-        run: |
-          set -euo pipefail
-          npm ci --prefix .standards-src/distribution --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
 
       - name: Check whether a sync PR is in the merge queue
         id: merge-queue
@@ -238,6 +233,12 @@ jobs:
           branch: chore/standards-sync
           owner: ${{ matrix.repo_owner }}
           repo: ${{ matrix.repo_name }}
+
+      - name: Install engine dependencies
+        if: steps.engine.outputs.node == 'true' && steps.merge-queue.outputs.queued != 'true'
+        run: |
+          set -euo pipefail
+          npm ci --prefix .standards-src/distribution --omit=dev --ignore-scripts --no-audit --no-fund --fetch-retries=8 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=60000
 
       - name: Check out target
         if: steps.merge-queue.outputs.queued != 'true'

@@ -171,3 +171,12 @@ test("admit-work-items takes the id from workItemId, number or id, skips blank i
   assert.equal(outputs["admitted-ids"], '["1","2","3"]');
   assert.equal(outputs["blocked-count"], "1");
 });
+
+test("normalize-pr-body adds a verification note under the heading exactly as written", async () => {
+  const note = "`grep '$1' a | sed s/$&/$$/` prints $` and $'";
+  const { "pr-body": body } = await run("normalize-pr-body", {
+    body: "## Summary\n- a\n\n## Verification\n- old",
+    verificationNote: note,
+  });
+  assert.equal(body, `## Summary\n- a\n\n## Verification\n\n- ${note}\n- old`);
+});

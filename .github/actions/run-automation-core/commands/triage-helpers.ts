@@ -18,11 +18,7 @@ import {
   type WorkItemComment,
   type WorkItemSnapshot,
 } from "#automation-core";
-
-export function toStringArray(raw: unknown): readonly string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((v): v is string => typeof v === "string" && v !== "");
-}
+import { toNonEmptyStrings } from "./payload.ts";
 
 export function buildWorkItemSnapshot(
   payload: Readonly<Record<string, unknown>>,
@@ -44,7 +40,7 @@ export function buildWorkItemSnapshot(
     payload.authorAssociation !== ""
       ? { authorAssociation: payload.authorAssociation }
       : {}),
-    labels: toStringArray(payload.labels),
+    labels: toNonEmptyStrings(payload.labels),
     url: String(payload.url ?? ""),
   };
 }
@@ -121,7 +117,7 @@ export function normalizeOpenPrRefs(
       title: String(rec.title ?? ""),
       headRefName: String(rec.headRefName ?? rec.headRef ?? ""),
       ...(Array.isArray(rec.linkedWorkItemIds)
-        ? { linkedWorkItemIds: toStringArray(rec.linkedWorkItemIds) }
+        ? { linkedWorkItemIds: toNonEmptyStrings(rec.linkedWorkItemIds) }
         : {}),
       isDraft: Boolean(rec.isDraft),
     });

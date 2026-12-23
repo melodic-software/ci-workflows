@@ -1,11 +1,3 @@
-// The pre-upload leak scan for lane artifacts. It runs claude-code-plugins'
-// lib/publish-gate.mjs scanLeak, the rule set every lane upload there runs,
-// over each file an upload is about to send and its relative name. The gate is
-// SCAN_GATE, a path the caller trusts (a checkout of its default branch), or
-// else claude-code-plugins' default-branch tip at scan time, through an
-// anonymous clone (no token, no REST request), never a clone the model ran
-// beside. Either way it must import only node: builtins.
-//
 // A credential format or a hidden assignment withholds the upload; the broad
 // assignment label only warns. A link, a non-regular file, a compressed file,
 // a glob or `!` entry, a gate that cannot be read, or any other fault
