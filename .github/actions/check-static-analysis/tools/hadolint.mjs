@@ -2,33 +2,12 @@
  * Hadolint Dockerfile static-analysis adapter for `check-static-analysis`.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-
 import { parseHadolintJsonFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { DOCKERFILE_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
-
-/**
- * Resolve repo-local `.hadolint.yaml`/`.hadolint.yml` or fall back to `standards/.hadolint.yaml`.
- * @param {string} cwd
- * @param {string} standardsDir
- * @returns {string}
- */
-export function resolveHadolintConfig(cwd, standardsDir) {
-  for (const name of [".hadolint.yaml", ".hadolint.yml"]) {
-    const local = path.join(cwd, name);
-    if (fs.existsSync(local)) return local;
-  }
-  const stdDir = String(standardsDir || "").trim();
-  if (stdDir) {
-    const stdCfg = path.join(stdDir, ".hadolint.yaml");
-    if (fs.existsSync(stdCfg)) return stdCfg;
-  }
-  return "";
-}
+import { requireStandardsConfig } from "./standards-config.mjs";
 
 /**
  * Execute `hadolint -f json` over `targets` in `cwd`.
@@ -42,16 +21,14 @@ function runHadolint(cwd, targets, standardsDir, env) {
   if (!hasCommand("hadolint", env)) {
     throw new Error("hadolint is not on PATH");
   }
-  const configPath = resolveHadolintConfig(cwd, standardsDir);
+  const configPath = requireStandardsConfig(
+    "hadolint",
+    standardsDir,
+    ".hadolint.yaml",
+  );
   return runScanner({
     tool: "hadolint",
-    command: [
-      "hadolint",
-      "-f",
-      "json",
-      ...(configPath ? ["--config", configPath] : []),
-      ...targets,
-    ],
+    command: ["hadolint", "-f", "json", "--config", configPath, ...targets],
     cwd,
     env,
     findingsExitCodes: [1],
@@ -73,7 +50,6 @@ export function checkHadolint(ctx) {
     snapshot,
     filePattern: DOCKERFILE_PATTERN,
     emptyMessage: "No Dockerfiles found",
-    scanDir: (cwd, targets) =>
-      runHadolint(cwd, targets, standardsDir || "", env),
+    scanDir: (cwd, targets) => runHadolint(cwd, targets, standardsDir, env),
   });
 }
