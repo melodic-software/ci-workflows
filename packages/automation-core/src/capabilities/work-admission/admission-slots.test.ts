@@ -54,3 +54,29 @@ test("items fill standard slots below the low-water mark", () => {
     '{"workItemId":"11","state":"admitted","reasonCode":"admitted-conwip-slot","slotId":"slot-2","urgentBypass":false,"priority":"none"}',
   ]);
 });
+
+test("an item is claimed by an open PR that closes it in this repository", () => {
+  const { decisions } = evaluateWorkAdmission({
+    policy: { ...policy, lowWater: 9, highWater: 9 },
+    repository: "example/app",
+    candidates: ["21", "22", "23", "24"].map((id) => ({
+      workItemId: asWorkItemId(id),
+      state: "open",
+      ready: true,
+    })),
+    openPullRequests: [
+      { headRef: "fix/a", body: "Closes #21\nFixes Example/App#22" },
+      { headRef: "fix/b", body: "Closes example/other#23" },
+      { headRef: "dependabot/npm/ajv-8", body: "Fixes #24" },
+    ],
+  });
+  assert.deepEqual(
+    decisions.map((d) => [d.workItemId, d.reasonCode]),
+    [
+      ["21", "active-open-pr"],
+      ["22", "active-open-pr"],
+      ["23", "admitted-conwip-slot"],
+      ["24", "admitted-conwip-slot"],
+    ],
+  );
+});

@@ -105,6 +105,7 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     policy,
     candidates: enrichCandidates(payload.candidates),
     openPullRequests: toAdmissionPrs(payload.openPullRequests),
+    repository: process.env.GITHUB_REPOSITORY,
     ...(Array.isArray(payload.activeWork)
       ? { activeWork: normalizeActiveWork(payload.activeWork) }
       : {}),

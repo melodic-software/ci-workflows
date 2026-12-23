@@ -15,6 +15,7 @@ export {
   type WorkItemComment,
   type WorkItemSnapshot,
 } from "./issue-reader.ts";
+export { PRIORITY_RANK } from "./priority.ts";
 export {
   type ActorIdentity,
   type ActorTrustClassification,

@@ -2,13 +2,14 @@
  * Contracts and occupancy resolution helpers for the zero-I/O Work Admission FSM.
  */
 
+import { isDependencyBotPullRequest } from "#shared/code-hosting/index.ts";
 import {
   asWorkItemId,
   type ResolvedAutomationConfig,
   type StageReport,
   type WorkItemId,
 } from "#shared/kernel/index.ts";
-import { extractClosingIssueNumbers } from "#shared/presentation/index.ts";
+import { extractClosedIssueIds } from "#shared/presentation/index.ts";
 
 export const WORK_ADMISSION_STATES = Object.freeze([
   "admitted",
@@ -86,6 +87,7 @@ export interface EvaluateWorkAdmissionInput {
   readonly readyLabels?: readonly string[] | undefined;
   readonly holdLabels?: readonly string[] | undefined;
   readonly nowIso?: string | undefined;
+  readonly repository?: string | undefined;
 }
 
 export interface WorkAdmissionDecision {
@@ -112,19 +114,12 @@ export interface WorkAdmissionFsmResult {
   readonly summaryMarkdown: string;
 }
 
-export const PRIORITY_RANK: Readonly<Record<AdmissionPriority, number>> = {
-  critical: 0,
-  high: 1,
-  medium: 2,
-  low: 3,
-  none: 4,
-};
-
 const SLOT_BRANCH_PATTERN = /^automation\/(slot-\d+)\b/iu;
 const ISSUE_BRANCH_PATTERN = /(?:^|\/)issue-(\d+)\b/iu;
 
 function extractPrClaimedIds(
   openPullRequests: readonly AdmissionOpenPrInput[],
+  repository: string | undefined,
 ): {
   readonly prWorkIds: Set<WorkItemId>;
   readonly occupiedSlots: Set<string>;
@@ -144,10 +139,11 @@ function extractPrClaimedIds(
     if (issueMatch?.[1]) {
       prWorkIds.add(asWorkItemId(issueMatch[1]));
     }
-    for (const num of extractClosingIssueNumbers(
-      `${pr.title ?? ""}\n${pr.body ?? ""}`,
-    )) {
-      prWorkIds.add(asWorkItemId(String(num)));
+    const prose = isDependencyBotPullRequest({ headRefName: headRef })
+      ? ""
+      : `${pr.title ?? ""}\n${pr.body ?? ""}`;
+    for (const id of extractClosedIssueIds(prose, repository)) {
+      prWorkIds.add(asWorkItemId(id));
     }
     for (const id of pr.workItemIds ?? []) {
       prWorkIds.add(id);
@@ -162,13 +158,17 @@ export function resolveOccupiedState(
   activeWork: readonly AdmissionActiveWorkInput[],
   claimedWorkItemIds: readonly WorkItemId[],
   slotPool: readonly string[],
+  repository?: string,
 ): {
   readonly prWorkIds: ReadonlySet<WorkItemId>;
   readonly claimedIds: Set<WorkItemId>;
   readonly occupiedSlots: Set<string>;
   readonly occupiedCount: number;
 } {
-  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(openPullRequests);
+  const { prWorkIds, occupiedSlots } = extractPrClaimedIds(
+    openPullRequests,
+    repository,
+  );
   const claimedIds = new Set<WorkItemId>(prWorkIds);
   for (const id of claimedWorkItemIds) {
     claimedIds.add(id);

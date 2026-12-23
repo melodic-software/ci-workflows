@@ -30,6 +30,10 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function firstString(...values: readonly unknown[]): string | undefined {
+  return values.find((value) => typeof value === "string");
+}
+
 function normalizeCheckState(rawState: unknown): CheckRunIR["state"] {
   const upper =
     typeof rawState === "string" ? rawState.trim().toUpperCase() : "";
@@ -132,21 +136,20 @@ function normalizeReviewDecision(
   return null;
 }
 
+const MERGE_METHODS: readonly PullRequestMergeMethod[] = [
+  "SQUASH",
+  "MERGE",
+  "REBASE",
+];
+
 function normalizeAutoMergeRequest(
   raw: unknown,
 ): AutoMergeSnapshot | null | undefined {
   if (raw === undefined) return undefined;
-  if (raw === null) return null;
   if (!isRecord(raw)) return null;
   if (typeof raw.enabled === "boolean" && !raw.enabled) return null;
-  const methodRaw =
-    typeof raw.mergeMethod === "string"
-      ? raw.mergeMethod.trim().toUpperCase()
-      : "";
-  const mergeMethod: PullRequestMergeMethod | undefined =
-    methodRaw === "SQUASH" || methodRaw === "MERGE" || methodRaw === "REBASE"
-      ? methodRaw
-      : undefined;
+  const method = firstString(raw.mergeMethod)?.trim().toUpperCase();
+  const mergeMethod = MERGE_METHODS.find((known) => known === method);
   return {
     enabled: true,
     ...(mergeMethod === undefined ? {} : { mergeMethod }),
@@ -185,25 +188,13 @@ export function parseGitHubPrSnapshot(raw: unknown): PrSnapshotIR {
       "Pull request payload requires positive integer number",
     );
   }
-  const headSha =
-    typeof raw.headSha === "string"
-      ? raw.headSha
-      : typeof raw.headRefOid === "string"
-        ? raw.headRefOid
-        : isRecord(raw.head) && typeof raw.head.sha === "string"
-          ? raw.head.sha
-          : "";
+  const head = isRecord(raw.head) ? raw.head : {};
+  const headSha = firstString(raw.headSha, raw.headRefOid, head.sha) ?? "";
   if (headSha.trim().length === 0) {
     throw new BoundaryParseError("Pull request payload requires headSha");
   }
-  const baseRef =
-    typeof raw.baseRef === "string"
-      ? raw.baseRef
-      : typeof raw.baseRefName === "string"
-        ? raw.baseRefName
-        : isRecord(raw.base) && typeof raw.base.ref === "string"
-          ? raw.base.ref
-          : "main";
+  const base = isRecord(raw.base) ? raw.base : {};
+  const baseRef = firstString(raw.baseRef, raw.baseRefName, base.ref) ?? "main";
 
   const autoMergeRequest = normalizeAutoMergeRequest(raw.autoMergeRequest);
   return {

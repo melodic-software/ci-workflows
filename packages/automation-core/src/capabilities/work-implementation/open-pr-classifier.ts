@@ -1,7 +1,11 @@
+import {
+  isDependencyBotPullRequest,
+  isPullRequestFromBot,
+} from "#shared/code-hosting/index.ts";
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import {
   containsNegatedClosingKeyword,
-  extractClosingIssueNumbers,
+  extractClosedIssueIds,
   stripCodeFences,
   stripHtmlComments,
 } from "#shared/presentation/index.ts";
@@ -27,11 +31,7 @@ export interface WipClassificationResult {
   readonly unnamedAutonomousWorkItemIds: ReadonlySet<string>;
 }
 
-const DEPENDENCY_BOT_LOGINS = new Set(["dependabot[bot]", "renovate[bot]"]);
-const DEPENDENCY_BOT_BRANCH_PREFIXES = ["dependabot/", "renovate/"];
-
 const NON_AUTOMATION_BOT_LOGINS = new Set([
-  ...DEPENDENCY_BOT_LOGINS,
   "melodic-standards-sync[bot]",
   "release-please[bot]",
   "pre-commit-ci[bot]",
@@ -40,7 +40,6 @@ const NON_AUTOMATION_BOT_LOGINS = new Set([
 ]);
 
 const NON_AUTOMATION_BOT_BRANCH_PREFIXES = [
-  ...DEPENDENCY_BOT_BRANCH_PREFIXES,
   "standards-sync/",
   "sync-standards/",
   "chore/standards-sync",
@@ -52,28 +51,14 @@ function extractSlotIdFromBranch(headRefName: string): string | undefined {
   return match?.[1]?.toLowerCase();
 }
 
-function isDependencyBotPullRequest(pr: OpenWorkPullRequestInfo): boolean {
-  const login = (pr.authorLogin ?? "").trim().toLowerCase();
-  const branch = pr.headRefName.trim().toLowerCase();
-  return (
-    DEPENDENCY_BOT_LOGINS.has(login) ||
-    DEPENDENCY_BOT_BRANCH_PREFIXES.some((prefix) => branch.startsWith(prefix))
-  );
-}
-
-function isNonAutomationBotPullRequest(pr: OpenWorkPullRequestInfo): boolean {
-  const login = (pr.authorLogin ?? "").trim().toLowerCase();
-  const branch = pr.headRefName.trim().toLowerCase();
-  return (
-    NON_AUTOMATION_BOT_LOGINS.has(login) ||
-    NON_AUTOMATION_BOT_BRANCH_PREFIXES.some((prefix) =>
-      branch.startsWith(prefix),
-    )
-  );
-}
-
 function isAutonomousWorkPullRequest(pr: OpenWorkPullRequestInfo): boolean {
-  if (isNonAutomationBotPullRequest(pr)) {
+  if (
+    isPullRequestFromBot(
+      pr,
+      NON_AUTOMATION_BOT_LOGINS,
+      NON_AUTOMATION_BOT_BRANCH_PREFIXES,
+    )
+  ) {
     return false;
   }
   if (
@@ -90,14 +75,11 @@ function isAutonomousWorkPullRequest(pr: OpenWorkPullRequestInfo): boolean {
   return pr.authorType === "Bot" || login.endsWith("[bot]");
 }
 
-function extractWorkItemIdsFromBody(body: string): readonly string[] {
-  const ids = new Set<string>();
-  for (const ref of extractClosingIssueNumbers(body)) {
-    const numMatch = /#(\d+)$/.exec(ref);
-    if (numMatch?.[1]) {
-      ids.add(numMatch[1]);
-    }
-  }
+function extractWorkItemIdsFromBody(
+  body: string,
+  repository: string | undefined,
+): readonly string[] {
+  const ids = [...extractClosedIssueIds(body, repository)];
   const stripped = stripCodeFences(stripHtmlComments(body));
   for (const line of stripped.split(/\r?\n/)) {
     if (containsNegatedClosingKeyword(line)) {
@@ -105,26 +87,24 @@ function extractWorkItemIdsFromBody(body: string): readonly string[] {
     }
     for (const match of line.matchAll(/\brefs:?\s+#(\d+)\b/giu)) {
       if (match[1]) {
-        ids.add(match[1]);
+        ids.push(match[1]);
       }
     }
     for (const match of line.matchAll(
       /\bwork[-_]item[-_]id:\s*([A-Za-z0-9_.-]+)/giu,
     )) {
       if (match[1]) {
-        ids.add(match[1]);
+        ids.push(match[1]);
       }
     }
   }
-  return [...ids];
+  return ids;
 }
 
 function extractWorkItemIdsFromPullRequest(
   pr: OpenWorkPullRequestInfo,
+  repository: string | undefined,
 ): readonly WorkItemId[] {
-  if (isDependencyBotPullRequest(pr)) {
-    return [];
-  }
   const ids = new Set<string>();
   if (pr.workItemId !== undefined && pr.workItemId.trim().length > 0) {
     ids.add(pr.workItemId.trim());
@@ -139,7 +119,7 @@ function extractWorkItemIdsFromPullRequest(
     ids.add(slotItemBranch[1]);
   }
   if (pr.body !== undefined && pr.body.length > 0) {
-    for (const bodyId of extractWorkItemIdsFromBody(pr.body)) {
+    for (const bodyId of extractWorkItemIdsFromBody(pr.body, repository)) {
       ids.add(bodyId);
     }
   }
@@ -149,10 +129,10 @@ function extractWorkItemIdsFromPullRequest(
 /** Classify currently open work pull requests to derive occupied slots and active work items. */
 export function classifyOpenPullRequestsForWip(
   openPrs: readonly OpenWorkPullRequestInfo[],
+  repository?: string,
 ): WipClassificationResult {
   const occupiedSlotIds = new Set<string>();
   const activeWorkItemIds = new Set<string>();
-  const claimedWorkItemIds = new Set<string>();
   const autonomousWorkItemIds = new Set<string>();
   const unnamedAutonomousWorkItemIds = new Set<string>();
   const activePrNumbers: number[] = [];
@@ -163,10 +143,9 @@ export function classifyOpenPullRequestsForWip(
     if (isDependencyBotPullRequest(pr)) {
       continue;
     }
-    const workItemIds = extractWorkItemIdsFromPullRequest(pr);
+    const workItemIds = extractWorkItemIdsFromPullRequest(pr, repository);
     for (const workItemId of workItemIds) {
       activeWorkItemIds.add(workItemId);
-      claimedWorkItemIds.add(workItemId);
     }
     const slot = pr.slotId?.trim() || extractSlotIdFromBranch(pr.headRefName);
     if (slot !== undefined && slot.length > 0) {
@@ -189,7 +168,7 @@ export function classifyOpenPullRequestsForWip(
     activePrNumbers,
     occupiedSlotIds,
     activeWorkItemIds,
-    claimedWorkItemIds,
+    claimedWorkItemIds: activeWorkItemIds,
     autonomousWorkItemIds,
     unnamedAutonomousCount,
     unnamedAutonomousWorkItemIds,
