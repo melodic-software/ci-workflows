@@ -4,7 +4,7 @@ set -euo pipefail
 GLOBS="${GLOBS:?}"
 CONFIG="${CONFIG:?}"
 ANNOTATIONS="${ANNOTATIONS:-true}"
-VERSION="${VERSION:?}"
+VERSION="${VERSION:-}"
 MATCHER="${MATCHER:-}"
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -39,6 +39,13 @@ if [[ -n "$dynamic_config" ]]; then
   exit 2
 fi
 
+version_source='the version input'
+if [[ -z $VERSION ]]; then
+  VERSION="$(bash "$action_dir/version.sh")" || exit 2
+  version_source='package.json of melodic-software/standards'
+fi
+
+echo "markdownlint: markdownlint-cli2 $VERSION from $version_source"
 echo "markdownlint: config $CONFIG"
 
 if [[ -n "${MARKDOWNLINT_NPM_CACHE_DIR:-}" ]]; then
