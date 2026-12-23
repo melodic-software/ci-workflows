@@ -57,12 +57,13 @@ function resolveGolangciBinary(env) {
   if (hasCommand("golangci-lint", env)) return "golangci-lint";
   const runnerTemp = env.RUNNER_TEMP || "";
   if (runnerTemp) {
-    for (const candidate of [
-      path.join(runnerTemp, "ci-workflows", "bin", "golangci-lint"),
-      path.join(runnerTemp, "ci-workflows", "golangci-lint", "golangci-lint"),
-    ]) {
-      if (fs.existsSync(candidate)) return candidate;
-    }
+    const candidate = path.join(
+      runnerTemp,
+      "ci-workflows",
+      "bin",
+      "golangci-lint",
+    );
+    if (fs.existsSync(candidate)) return candidate;
   }
   throw new Error(
     "golangci-lint binary not found on PATH or RUNNER_TEMP cache",
@@ -82,6 +83,8 @@ function nearestModuleDir(file, moduleDirs) {
   return dir;
 }
 
+const EVERY_PACKAGE = ["./..."];
+
 const COMPARABLE_OUTPUT_ARGS = [
   "--path-mode=abs",
   "--max-issues-per-linter=0",
@@ -98,7 +101,14 @@ function repositoryPath(moduleDir, file) {
   return path.posix.join(moduleDir, file);
 }
 
-function runGolangciInModule({ repoRoot, moduleDir, configPath, binary, env }) {
+function runGolangciInModule({
+  repoRoot,
+  moduleDir,
+  packages,
+  configPath,
+  binary,
+  env,
+}) {
   const moduleCwd = path.join(repoRoot, moduleDir);
   return runScanner({
     tool: "golangci",
@@ -110,7 +120,7 @@ function runGolangciInModule({ repoRoot, moduleDir, configPath, binary, env }) {
       "stdout",
       ...COMPARABLE_OUTPUT_ARGS,
       ...(configPath ? ["--config", configPath] : []),
-      "./...",
+      ...packages,
     ],
     cwd: moduleCwd,
     env: { ...env, PWD: moduleCwd },
@@ -132,7 +142,43 @@ function isGoInput(file) {
   );
 }
 
-function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan }) {
+function listPackageDirs(moduleCwd, env) {
+  return runScanner({
+    tool: "go list",
+    command: ["go", "list", "-e", "-find", "-f", "{{.Dir}}", ...EVERY_PACKAGE],
+    cwd: moduleCwd,
+    env: { ...env, PWD: moduleCwd },
+    findingsExitCodes: [],
+    parse: ({ stdout }) =>
+      stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((dir) => path.relative(moduleCwd, dir)),
+  });
+}
+
+function basePackagesOf({ files, snapshot, baseDir, moduleDirs, env }) {
+  const basePaths = new Map(
+    [...snapshot.renames].map(([basePath, currentPath]) => [
+      currentPath,
+      basePath,
+    ]),
+  );
+  const comparedDirs = new Set(
+    files.map((file) => path.posix.dirname(basePaths.get(file) ?? file)),
+  );
+  return moduleDirs.flatMap((moduleDir) => {
+    const packages = listPackageDirs(path.join(baseDir, moduleDir), env)
+      .filter((dir) => comparedDirs.has(path.posix.join(moduleDir, dir)))
+      .map((dir) => `./${dir}`);
+    return packages.length === 0 ? [] : [{ moduleDir, packages }];
+  });
+}
+
+function scanBaseModules(
+  ctx,
+  { findings, moduleDirs, scannedDirs, scan, selectBaseTargets },
+) {
   const { rootDir, snapshot } = ctx;
   const moduleOf = (item) => nearestModuleDir(item.file, moduleDirs);
   const baseFindings = snapshot
@@ -141,7 +187,13 @@ function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan }) {
         rootDir,
         snapshot.diffBaseRef ?? snapshot.resolvedBaseRef,
         (baseDir) =>
-          scan(baseDir, listModuleDirs(snapshot.listBaseTreeFiles(() => true))),
+          scan(
+            baseDir,
+            selectBaseTargets(
+              listModuleDirs(snapshot.listBaseTreeFiles(() => true)),
+              baseDir,
+            ),
+          ),
       ),
     )
     .filter((item) => scannedDirs.includes(moduleOf(item)));
@@ -199,21 +251,52 @@ export function checkGolangci(ctx) {
 
   const configPath = resolveGolangciConfig(rootDir, standardsDir);
   const binary = resolveGolangciBinary(env);
-  const scan = (repoRoot, dirs) =>
-    dirs.flatMap((moduleDir) =>
-      runGolangciInModule({ repoRoot, moduleDir, configPath, binary, env }),
+  const scan = (repoRoot, targets) =>
+    targets.flatMap((target) =>
+      runGolangciInModule({ repoRoot, ...target, configPath, binary, env }),
     );
-  const findings = scan(rootDir, scannedDirs);
-  const baseFindings =
-    mode === "auto" && changedGo?.length > 0
-      ? scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan })
-      : undefined;
+  const everyPackage = (dirs) =>
+    dirs.map((moduleDir) => ({ moduleDir, packages: EVERY_PACKAGE }));
+  const findings = scan(rootDir, everyPackage(scannedDirs));
+  const evaluate = (baseFindings) =>
+    evaluateStaticAnalysisRatchet({
+      tool: "golangci",
+      findings,
+      ...(baseFindings === undefined ? {} : { baseFindings }),
+      ...(maxFindings === undefined ? {} : { maxFindings }),
+      mode,
+    });
+  if (mode !== "auto" || !changedGo?.length || findings.length === 0) {
+    return evaluate();
+  }
 
-  return evaluateStaticAnalysisRatchet({
-    tool: "golangci",
-    findings,
-    ...(baseFindings === undefined ? {} : { baseFindings }),
-    ...(maxFindings === undefined ? {} : { maxFindings }),
-    mode,
-  });
+  const evaluateAgainst = (selectBaseTargets) =>
+    evaluate(
+      scanBaseModules(ctx, {
+        findings,
+        moduleDirs,
+        scannedDirs,
+        scan,
+        selectBaseTargets,
+      }),
+    );
+  const comparedFiles = [...findings.map(({ file }) => file), ...changedGo];
+  try {
+    const compared = evaluateAgainst((baseModuleDirs, baseDir) =>
+      basePackagesOf({
+        files: comparedFiles,
+        snapshot,
+        baseDir,
+        moduleDirs: baseModuleDirs,
+        env,
+      }),
+    );
+    if (compared.ok) return compared;
+  } catch (error) {
+    warn(
+      ctx,
+      `golangci: scanning only the compared packages on the base branch failed, so the whole module is scanned: ${error.message}`,
+    );
+  }
+  return evaluateAgainst(everyPackage);
 }
