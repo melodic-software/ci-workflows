@@ -7,23 +7,13 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
   assert.deepEqual(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalateOn, [
     "deterministic-failure",
   ]);
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort,
-    "xhigh",
-  );
+  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.escalationEffort, "xhigh");
   assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.maxTurns, 80);
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify,
-    true,
-  );
-  assert.deepEqual(
-    DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn,
-    ["deterministic-failure"],
-  );
-  assert.equal(
-    DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort,
-    "xhigh",
-  );
+  assert.equal(DEFAULT_STAGE_ROUTING["work-implementation"]?.prePushSimplify, true);
+  assert.deepEqual(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalateOn, [
+    "deterministic-failure",
+  ]);
+  assert.equal(DEFAULT_STAGE_ROUTING["pull-request-unblocking"]?.escalationEffort, "xhigh");
   for (const [stage, config] of Object.entries(DEFAULT_STAGE_ROUTING)) {
     assert.equal(
       config.escalateOn === undefined,
@@ -44,15 +34,9 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
     "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
   );
   assert.equal(DEFAULT_STAGE_ROUTING["telemetry-analysis"], undefined);
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.stages["telemetry-analysis"]?.enabled,
-    true,
-  );
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.stages["telemetry-analysis"]?.enabled, true);
   assert.equal(DEFAULT_AUTOMATION_CONFIG.stages["spec-verify"]?.enabled, false);
-  assert.equal(
-    DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled,
-    false,
-  );
+  assert.equal(DEFAULT_AUTOMATION_CONFIG.implementation.inlineRefine.enabled, false);
 });
 
 test("each default stage names its level", () => {
@@ -82,4 +66,13 @@ test("each default stage names its level", () => {
   });
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.effort, "medium");
+});
+
+test("the stage defaults and the routing defaults give each stage the same mode", () => {
+  for (const [stage, { mode }] of Object.entries(DEFAULT_AUTOMATION_CONFIG.stages)) {
+    const routed = DEFAULT_STAGE_ROUTING[stage]?.mode;
+    if (mode !== undefined && routed !== undefined) {
+      assert.equal(mode, routed, stage);
+    }
+  }
 });
