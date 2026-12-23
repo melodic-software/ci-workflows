@@ -5,6 +5,8 @@ set -euo pipefail
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/shell-files.fixture.sh
+source "$action_directory/../_shared/shell-files.fixture.sh"
 repository="$temporary_directory/repository with spaces"
 fake_bin="$temporary_directory/bin"
 captures="$temporary_directory/captures"
@@ -44,24 +46,9 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$repository/raw/untracked.sh"
 printf 'ignored*\nraw/\n' >"$repository/.gitignore"
 printf 'source ~/.bashrc.local\n' >"$repository/dot_bashrc"
 
-mkdir -p -- "$repository/.config/bin" "$repository/raw/bin"
-declare -A extensionless_contents=(
-  ['.config/bin/env-bash']='#!/usr/bin/env bash'
-  ['.config/bin/env-split']='#!/usr/bin/env -S bash -eu'
-  ['.config/bin/posix']='#!/bin/sh'
-  ['.config/bin/crlf']=$'#!/bin/sh\r'
-  ['.config/bin/dash']='#! /bin/dash -e'
-  ['.config/bin/node-tool']='#!/usr/bin/env node'
-  ['.config/bin/zsh-tool']='#!/usr/bin/env zsh'
-  ['.config/bin/late-shebang']=$'\n#!/bin/sh'
-  ['.config/bin/empty']=''
-  ['.config/bin/template.tmpl']='#!/bin/sh'
-  ['raw/bin/untracked-command']='#!/bin/sh'
-)
-for path in "${!extensionless_contents[@]}"; do
-  printf '%s\n' "${extensionless_contents[$path]}" >"$repository/$path"
-done
-ln -s env-bash "$repository/.config/bin/linked"
+write_commands "$repository/.config/bin"
+mkdir -p -- "$repository/raw/bin"
+printf '#!/bin/sh\n' >"$repository/raw/bin/untracked-command"
 
 git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add script.sh nested/tool.bash .gitignore dot_bashrc .config
@@ -142,15 +129,23 @@ assert_not_contains 'default discovery skips raw untracked files' raw/untracked.
 assert_contains 'single-batch invocation passes -d' -d "${captured_args[@]}"
 assert_not_contains 'default discovery skips an extensionless file without a shebang' dot_bashrc "${captured_args[@]}"
 
-shell_commands=(env-bash env-split posix crlf dash)
-other_commands=(node-tool zsh-tool late-shebang empty template.tmpl linked)
-for name in "${shell_commands[@]}"; do
-  assert_contains "default discovery finds the extensionless $name" ".config/bin/$name" "${captured_args[@]}"
-done
-for name in "${other_commands[@]}"; do
-  assert_not_contains "default discovery skips $name" ".config/bin/$name" "${captured_args[@]}"
-done
+assert_only_shell_commands 'default discovery' .config/bin "${captured_args[@]}"
 assert_not_contains 'default discovery skips an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+printf '#!/bin/sh\n' >"$repository/--help"
+git -C "$repository" -c core.autocrlf=false add -- --help
+for batch_size in 40 1; do
+  run_action 0 SHFMT_BATCH_SIZE="$batch_size"
+  batched_args=()
+  for capture in "$captures"/*.args; do
+    mapfile -d '' -t captured_args <"$capture"
+    batched_args+=("${captured_args[@]}")
+    assert_contains "batch size $batch_size ends option parsing" -- "${captured_args[@]}"
+  done
+  assert_option_like_file_is_an_operand --help "${batched_args[@]}"
+done
+git -C "$repository" rm -q --cached -- --help
+rm -f -- "$repository/--help"
 
 run_action 0 EXTRA_GLOBS=$'dot_bash*\r\nscript.sh'
 load_args 1
@@ -162,10 +157,12 @@ if [[ "$(printf '%s\n' "${captured_args[@]}" | grep -cx script.sh)" -ne 1 ]]; th
 fi
 printf 'PASS: a script matched by extra-globs is checked once\n'
 
-run_action 2 EXTRA_GLOBS=':(attr'
-[[ ! -e "$captures/1.args" ]]
-grep -F 'Git-tracked extra discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
-printf 'PASS: an invalid extra pathspec fails closed before shfmt\n'
+for unusable in ':(attr' $'dot_bashrc\nno-such-file'; do
+  run_action 2 EXTRA_GLOBS="$unusable"
+  [[ ! -e "$captures/1.args" ]]
+  grep -F "shfmt: git could not read an 'extra-globs' entry or found no tracked file for it" <<<"$ACTION_OUTPUT" >/dev/null
+done
+printf 'PASS: an invalid or unmatched extra pathspec fails closed before shfmt\n'
 
 run_action 0 EXCLUDE=nested
 load_args 1
@@ -182,7 +179,7 @@ mkdir -p -- "$failing_git_bin"
 printf '#!/usr/bin/env bash\nexit 128\n' >"$failing_git_bin/git"
 chmod +x "$failing_git_bin/git"
 run_action 2 PATH="$failing_git_bin:$fake_bin:$PATH"
-grep -F 'Git-tracked file discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F 'shfmt: git could not list the tracked files' <<<"$ACTION_OUTPUT" >/dev/null
 if grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null; then
   printf 'FAIL: failed git discovery reported an empty set\n' >&2
   exit 1
@@ -191,7 +188,7 @@ fi
 printf 'PASS: failing git discovery exits non-zero\n'
 
 run_action 2 PATHS=does-not-exist
-grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shfmt: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing path discovery exits non-zero\n'
 
@@ -199,6 +196,10 @@ run_action 0 PATHS=raw
 load_args 1
 assert_contains 'explicit roots see untracked files' raw/untracked.sh "${captured_args[@]}"
 assert_contains 'explicit roots find an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+run_action 0 PATHS=.config
+load_args 1
+assert_only_shell_commands 'an explicit root' .config/bin "${captured_args[@]}"
 
 git -C "$repository" rm -rq --cached .config
 

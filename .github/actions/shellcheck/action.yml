@@ -1,7 +1,8 @@
 name: Shellcheck
 description: >-
-  Lint shell scripts with ShellCheck against the caller's rcfile, or
-  standards' when the caller has none.
+  Lint shell scripts (*.sh, *.bash, and files with no extension whose first
+  line is an sh, bash or dash shebang) with ShellCheck against the caller's
+  rcfile, or standards' when the caller has none.
 
 inputs:
   version:

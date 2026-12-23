@@ -5,6 +5,8 @@ set -euo pipefail
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/shell-files.fixture.sh
+source "$action_directory/../_shared/shell-files.fixture.sh"
 repository="$temporary_directory/repository with spaces"
 fake_bin="$temporary_directory/bin"
 captures="$temporary_directory/captures"
@@ -51,24 +53,9 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$repository/raw/untracked.sh"
 printf 'ignored*\nraw/\n' >"$repository/.gitignore"
 printf 'source ignored\n' >"$repository/ignored_extensionless"
 
-mkdir -p -- "$repository/.config/bin" "$repository/raw/bin"
-declare -A extensionless_contents=(
-  ['.config/bin/env-bash']='#!/usr/bin/env bash'
-  ['.config/bin/env-split']='#!/usr/bin/env -S bash -eu'
-  ['.config/bin/posix']='#!/bin/sh'
-  ['.config/bin/crlf']=$'#!/bin/sh\r'
-  ['.config/bin/dash']='#! /bin/dash -e'
-  ['.config/bin/node-tool']='#!/usr/bin/env node'
-  ['.config/bin/zsh-tool']='#!/usr/bin/env zsh'
-  ['.config/bin/late-shebang']=$'\n#!/bin/sh'
-  ['.config/bin/empty']=''
-  ['.config/bin/template.tmpl']='#!/bin/sh'
-  ['raw/bin/untracked-command']='#!/bin/sh'
-)
-for path in "${!extensionless_contents[@]}"; do
-  printf '%s\n' "${extensionless_contents[$path]}" >"$repository/$path"
-done
-ln -s env-bash "$repository/.config/bin/linked"
+write_commands "$repository/.config/bin"
+mkdir -p -- "$repository/raw/bin"
+printf '#!/bin/sh\n' >"$repository/raw/bin/untracked-command"
 
 git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add \
@@ -162,15 +149,16 @@ assert_contains 'default discovery keeps tracked .bash' nested/tool.bash "${capt
 assert_not_contains 'default discovery skips an extensionless file without a shebang' dot_bashrc "${captured_args[@]}"
 assert_not_contains 'default discovery skips raw untracked files' raw/untracked.sh "${captured_args[@]}"
 
-shell_commands=(env-bash env-split posix crlf dash)
-other_commands=(node-tool zsh-tool late-shebang empty template.tmpl linked)
-for name in "${shell_commands[@]}"; do
-  assert_contains "default discovery finds the extensionless $name" ".config/bin/$name" "${captured_args[@]}"
-done
-for name in "${other_commands[@]}"; do
-  assert_not_contains "default discovery skips $name" ".config/bin/$name" "${captured_args[@]}"
-done
+assert_only_shell_commands 'default discovery' .config/bin "${captured_args[@]}"
 assert_not_contains 'default discovery skips an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+printf '#!/bin/sh\n' >"$repository/--help"
+git -C "$repository" -c core.autocrlf=false add -- --help
+run_action 0
+load_args 1
+assert_option_like_file_is_an_operand --help "${captured_args[@]}"
+git -C "$repository" rm -q --cached -- --help
+rm -f -- "$repository/--help"
 
 run_action 0 FILES=$'.config/bin/posix\n.config/bin/node-tool\n.config/bin/gone'
 load_args 1
@@ -241,6 +229,10 @@ load_args 1
 assert_contains 'explicit roots preserve raw untracked discovery' raw/untracked.sh "${captured_args[@]}"
 assert_contains 'explicit roots find an untracked command' raw/bin/untracked-command "${captured_args[@]}"
 
+run_action 0 PATHS=.config
+load_args 1
+assert_only_shell_commands 'an explicit root' .config/bin "${captured_args[@]}"
+
 run_action 0 \
   EXCLUDE=profile \
   EXTRA_GLOBS=$'dot_bash*\ndot bash*'
@@ -260,7 +252,7 @@ printf 'PASS: malformed suppression list fails closed\n'
 
 run_action 2 EXTRA_GLOBS=':(attr'
 [[ ! -e "$captures/1.args" ]]
-grep -F 'Git-tracked extra discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shellcheck: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: invalid extra pathspec fails closed before ShellCheck\n'
 
 run_action 1 EXTRA_GLOBS=dot_bashrc FAKE_STATUS=1
@@ -511,7 +503,7 @@ fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
 run_action 2 PATHS=does-not-exist
-grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shellcheck: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing path discovery exits non-zero\n'
 

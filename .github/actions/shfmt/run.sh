@@ -20,20 +20,21 @@ fi
 
 files=()
 if [[ -z "${paths// /}" ]]; then
-  list_tracked_shell_files 'shfmt: Git-tracked file discovery' files
+  list_tracked_shell_files shfmt files
 else
   path_roots=()
   # read hits EOF without the '' (NUL) delimiter and returns nonzero, hence `|| true`
   # (https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read).
   read -r -d '' -a path_roots <<<"$paths" || true
-  walk_shell_files 'shfmt: path discovery' files "${path_roots[@]}"
+  walk_shell_files shfmt files "${path_roots[@]}"
 fi
 
 extra_pathspecs=()
 read_pathspecs extra_pathspecs "$extra_globs"
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
   extra_files=()
-  list_tracked_files 'shfmt: Git-tracked extra discovery' extra_files "${extra_pathspecs[@]}"
+  collect_paths "shfmt: git could not read an 'extra-globs' entry or found no tracked file for it; its error is above. Correct that Git pathspec where the action is called, or remove it if its files were deleted. Removing it while the files exist is not a fix: nothing would check them." \
+    extra_files git ls-files -z --error-unmatch -- "${extra_pathspecs[@]}"
   mapfile -d '' -t files < <(printf '%s\0' "${files[@]}" "${extra_files[@]}" | sort -zu)
 fi
 
@@ -58,7 +59,7 @@ printf '  %s\n' "${files[@]}"
 # No -i/-ci/-bn: any printer flag makes shfmt ignore the caller's .editorconfig
 # (https://github.com/mvdan/sh/blob/master/cmd/shfmt/shfmt.1.scd).
 if ((${#files[@]} <= batch_size)); then
-  shfmt -d "${files[@]}"
+  shfmt -d -- "${files[@]}"
   exit $?
 fi
 
@@ -74,7 +75,7 @@ run_shfmt() {
   printf '%s\0' "$capture"/*.files | xargs -0 -n 1 -P "$jobs" bash -c '
     list="${!#}"
     mapfile -d "" -t batch <"$list"
-    shfmt -d "${batch[@]}" >"${list%.files}.log" 2>&1
+    shfmt -d -- "${batch[@]}" >"${list%.files}.log" 2>&1
     echo "$?" >"${list%.files}.rc"
   ' _
   for list in "$capture"/*.files; do

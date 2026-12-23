@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 
-SHELL_SHEBANG='^#![[:blank:]]*/([^[:space:]]*/)?(env[[:blank:]]+(-S[[:blank:]]+)?)?(sh|bash|dash)([[:space:]]|$)'
+DIRECTORY_PREFIX='([^[:space:]=]*/)?'
+ENV_OPTION_OR_ASSIGNMENT='(-[^[:space:]]+|[^[:space:]=]+=[^[:space:]]*)[[:blank:]]+'
+SHELL_SHEBANG="^#![[:blank:]]*/$DIRECTORY_PREFIX(env[[:blank:]]+($ENV_OPTION_OR_ASSIGNMENT)*$DIRECTORY_PREFIX)?(sh|bash|dash)([[:space:]]|\$)"
 
 is_shell_file() {
   local first_line=''
@@ -36,37 +38,33 @@ read_pathspecs() {
 }
 
 collect_paths() {
-  local label="$1" into="$2" output
+  local failure="$1" into="$2" output
   shift 2
   output="$(mktemp)"
   if ! "$@" | sort -zu >"$output"; then
     rm -f -- "$output"
-    echo "::error::$label failed."
+    echo "::error::$failure"
     return 2
   fi
   mapfile -d '' -t "$into" <"$output"
   rm -f -- "$output"
 }
 
-list_tracked_files() {
-  local label="$1" into="$2"
-  shift 2
-  collect_paths "$label" "$into" git ls-files -z -- "$@"
-}
-
 list_tracked_shell_files() {
+  local failure="$1: git could not list the tracked files; its error is above. Fix that error: this action needs a readable checkout of the repository. Skipping the check is not a fix."
   local -n tracked_shell_files="$2"
   local -a extensionless_files=()
-  list_tracked_files "$1" tracked_shell_files '*.sh' '*.bash'
-  list_tracked_files "$1" extensionless_files ':(glob,exclude)**/*.*'
+  collect_paths "$failure" tracked_shell_files git ls-files -z -- '*.sh' '*.bash'
+  collect_paths "$failure" extensionless_files git ls-files -z -- ':(glob,exclude)**/*.*'
   keep_shell_files extensionless_files
   tracked_shell_files+=("${extensionless_files[@]}")
 }
 
 walk_shell_files() {
-  local label="$1" into="$2"
+  local failure="$1: find could not search an entry of 'paths'; its error is above. Correct that entry where the action is called. Removing an entry that holds scripts is not a fix: nothing would check them."
+  local into="$2"
   shift 2
-  collect_paths "$label" "$into" find "$@" -type f \
+  collect_paths "$failure" "$into" find "$@" -type f \
     \( -name '*.sh' -o -name '*.bash' -o ! -name '*.*' \) -not -path '*/.git/*' -print0
   keep_shell_files "$into"
 }

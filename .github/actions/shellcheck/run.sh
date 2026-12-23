@@ -106,15 +106,16 @@ if [[ ${#explicit_files[@]} -gt 0 ]]; then
   mapfile -d '' -t normal_files < <(printf '%s\0' "${explicit_files[@]}" | sort -zu)
   keep_shell_files normal_files
 elif [[ -z "${paths//[[:space:]]/}" ]]; then
-  list_tracked_shell_files 'shellcheck: Git-tracked primary discovery' normal_files
+  list_tracked_shell_files shellcheck normal_files
 else
   read -r -a path_roots <<<"$paths"
-  walk_shell_files 'shellcheck: path discovery' normal_files "${path_roots[@]}"
+  walk_shell_files shellcheck normal_files "${path_roots[@]}"
 fi
 
 extra_files=()
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
-  list_tracked_files 'shellcheck: Git-tracked extra discovery' extra_files "${extra_pathspecs[@]}"
+  collect_paths "shellcheck: git could not read an 'extra-globs' entry; its error is above. Correct that Git pathspec where the action is called. Removing it is not a fix: nothing would check its files." \
+    extra_files git ls-files -z -- "${extra_pathspecs[@]}"
   if [[ ${#explicit_files[@]} -gt 0 ]]; then
     declare -A listed_paths=()
     for file in "${explicit_files[@]}"; do
@@ -204,7 +205,7 @@ run_shellcheck() {
     list="${!#}"
     set -- "${@:1:$#-1}"
     mapfile -d "" -t batch <"$list"
-    shellcheck "$@" "${batch[@]}" >"${list%.files}.log" 2>&1
+    shellcheck "$@" -- "${batch[@]}" >"${list%.files}.log" 2>&1
     echo "$?" >"${list%.files}.rc"
   ' _ "${sc_args[@]}"
   for list in "$capture"/*.files; do
