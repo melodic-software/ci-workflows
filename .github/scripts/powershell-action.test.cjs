@@ -104,6 +104,98 @@ test("a missing custom settings path fails and names the fix", () => {
   assert.match(output, /Turning the check off is not a fix\.$/u);
 });
 
+test("a standards commit without the settings file fails and names the fix", () => {
+  const { status, output } = analyze({
+    env: (at) => ({ STANDARDS: at("standards") }),
+  });
+  assert.equal(status, 2);
+  assert.match(
+    output,
+    /^::error::.*repository has no PSScriptAnalyzerSettings\.psd1, and melodic-software\/standards at standards has none either\./u,
+  );
+  assert.match(output, /Restore the file .* `standards-ref` input/u);
+  assert.doesNotMatch(output, /`settings` input/u);
+  assert.match(output, /Turning the check off is not a fix\.$/u);
+});
+
+const stubAnalyzerVersion = "0.0.1";
+const stubAnalyzer = `function Invoke-ScriptAnalyzer {
+    [CmdletBinding()]
+    param([string]$Path, [string]$Settings)
+    Get-Item -Path $Path | Where-Object { (Get-Content -LiteralPath $_ -Raw) -match 'violation' } |
+        ForEach-Object { [pscustomobject]@{ ScriptName = $_.Name; Line = 1; Column = 2; Message = 'planted'; RuleName = 'PSPlanted' } }
+}
+`;
+
+function analyzeTracked(files) {
+  const directory = makeTemporaryDirectory("psscriptanalyzer-tracked-");
+  const modules = path.join(directory, "modules");
+  const stub = path.join(modules, "PSScriptAnalyzer", stubAnalyzerVersion);
+  const repository = path.join(directory, "repository");
+  fs.mkdirSync(stub, { recursive: true });
+  fs.writeFileSync(path.join(stub, "PSScriptAnalyzer.psm1"), stubAnalyzer);
+  fs.writeFileSync(
+    path.join(stub, "PSScriptAnalyzer.psd1"),
+    `@{ ModuleVersion = '${stubAnalyzerVersion}'; RootModule = 'PSScriptAnalyzer.psm1'; FunctionsToExport = 'Invoke-ScriptAnalyzer' }\n`,
+  );
+  for (const [name, content] of Object.entries({
+    [settingsName]: "@{}\n",
+    ...files,
+  })) {
+    const file = path.join(repository, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  for (const args of [
+    ["init", "-q"],
+    ["add", "."],
+  ]) {
+    assert.equal(spawnSync("git", args, { cwd: repository }).status, 0);
+  }
+  const { status, stdout } = spawnSync(
+    "pwsh",
+    [
+      "-NoProfile",
+      "-File",
+      path.join(actionDirectory, "Invoke-Pssa.ps1"),
+      "-Settings",
+      settingsName,
+      "-AnalyzerVersion",
+      stubAnalyzerVersion,
+    ],
+    {
+      cwd: repository,
+      encoding: "utf8",
+      env: { ...process.env, PSModulePath: modules },
+    },
+  );
+  return { status, lines: stdout.trim().split(/\r?\n/u) };
+}
+
+test("findings name each file by its repository path and say what counts as a fix", () => {
+  const { status, lines } = analyzeTracked({
+    "a.ps1": "violation\n",
+    "sub folder/a.ps1": "violation\n",
+    "clean.psm1": "fine\n",
+  });
+  assert.equal(status, 1);
+  assert.deepEqual(lines, [
+    "a.ps1:1:2 planted [PSPlanted]",
+    `${path.join("sub folder", "a.ps1")}:1:2 planted [PSPlanted]`,
+    "",
+    "PSScriptAnalyzer: 2 finding(s) across 3 file(s).",
+    "Fix the code at each location above. Excluding the file, suppressing the rule or changing the settings is not a fix.",
+  ]);
+});
+
+for (const name of ["Deploy[1].ps1", "UPPER.PS1", "Mixed.Psm1"]) {
+  test(`a tracked script named ${name} is analyzed`, () => {
+    const { status, lines } = analyzeTracked({ [name]: "violation\n" });
+    assert.equal(status, 1);
+    assert.equal(lines[0], `${name}:1:2 planted [PSPlanted]`);
+  });
+}
+
 test("PowerShell analysis is single-pass and fails closed on analyzer errors", () => {
   assert.equal(runner.match(/Invoke-ScriptAnalyzer @params/gu)?.length, 1);
   assert.match(runner, /ErrorVariable\s*=\s*'analysisErrors'/u);
