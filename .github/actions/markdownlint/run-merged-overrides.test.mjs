@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import workflowYaml from "../../scripts/workflow-yaml.cjs";
+import { fileURLToPath } from "node:url";
 import {
   findMarkdownlintCli2Dir,
   parseArgs,
@@ -260,10 +260,29 @@ test("refuses executable .markdownlint-cli2.mjs and .markdownlint-cli2.cjs confi
   }
 });
 
+function versionFromStandards() {
+  const runnerTemp = makeTempDir("ml-version-");
+  try {
+    return execFileSync(
+      "bash",
+      [fileURLToPath(new URL("version.sh", import.meta.url))],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          RUNNER_TEMP: runnerTemp,
+          GITHUB_STEP_SUMMARY: "",
+        },
+        timeout: 120_000,
+      },
+    ).trim();
+  } finally {
+    fs.rmSync(runnerTemp, { recursive: true, force: true });
+  }
+}
+
 function installPinnedMarkdownlintCli2() {
-  const { version } = workflowYaml.parseWorkflow(
-    fs.readFileSync(new URL("action.yml", import.meta.url), "utf8"),
-  ).inputs;
+  const version = versionFromStandards();
   const printPackageDir = `
     import { findMarkdownlintCli2Dir } from ${JSON.stringify(new URL("run-merged-overrides.mjs", import.meta.url).href)};
     process.stdout.write(findMarkdownlintCli2Dir());
@@ -273,7 +292,7 @@ function installPinnedMarkdownlintCli2() {
     [
       "--yes",
       "--ignore-scripts",
-      `--package=markdownlint-cli2@${version.default}`,
+      `--package=markdownlint-cli2@${version}`,
       "--",
       "node",
       "--input-type=module",
@@ -284,7 +303,7 @@ function installPinnedMarkdownlintCli2() {
   );
 }
 
-test("the markdownlint-cli2 version the action pins preserves standards overrides behind repo overrides", async () => {
+test("the markdownlint-cli2 version standards pins preserves standards overrides behind repo overrides", async () => {
   const pkgDir = installPinnedMarkdownlintCli2();
 
   const tmp = makeTempDir("ml-live-");

@@ -24,8 +24,9 @@ inputs:
   standards-ref:
     description: >-
       Branch or full commit SHA of melodic-software/standards whose
-      .markdownlint-cli2.jsonc the default path reads (see the download-standards action). Pass the run's
-      resolved SHA so every job reads one commit.
+      .markdownlint-cli2.jsonc the default path reads, and whose package.json
+      names the default version (see the download-standards action). Pass the
+      run's resolved SHA so every job reads one commit.
     default: main
   annotations:
     description: >-
@@ -35,8 +36,11 @@ inputs:
       change to the caller's config. Set false for summary output only.
     default: 'true'
   version:
-    description: Exact markdownlint-cli2 version to run.
-    default: 0.23.3
+    description: >-
+      Exact markdownlint-cli2 version to run. Empty (the default) runs the
+      version that package.json of melodic-software/standards names at
+      `standards-ref`.
+    default: ''
   node-version:
     description: Exact X.Y.Z Node.js version to set up (Linux X64 runners).
     default: 24.21.0

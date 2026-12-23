@@ -427,11 +427,13 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
         ),
       ).inputs.version.default,
     );
+  const standardsCommit = "a".repeat(40);
+  const markdownlintPin = "7.8.9";
   const floors = {
     shellcheck: ["0.10.0", (version) => `version: ${version}`],
     ruff: [actionPin("ruff"), (version) => `ruff ${version}`],
     "markdownlint-cli2": [
-      actionPin("markdownlint"),
+      markdownlintPin,
       (version) => `markdownlint-cli2 v${version} (markdownlint v0.1.0)`,
     ],
     pyright: [actionPin("pyright"), (version) => `pyright ${version}`],
@@ -439,7 +441,19 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   };
   const replaced = (versionOf) => {
     const root = makeTemporaryDirectory("automation-tools-floor-");
-    linkHostTools(root, ["bash", "awk", "dirname"]);
+    const standards = path.join(
+      root,
+      "ci-workflows-standards",
+      standardsCommit,
+    );
+    fs.mkdirSync(standards, { recursive: true });
+    fs.writeFileSync(
+      path.join(standards, "package.json"),
+      JSON.stringify({
+        devDependencies: { "markdownlint-cli2": markdownlintPin },
+      }),
+    );
+    linkHostTools(root, ["bash", "awk", "dirname", "jq", "mkdir"]);
     for (const [tool, [floor, banner]] of Object.entries(floors)) {
       fs.writeFileSync(
         path.join(root, tool),
@@ -451,6 +465,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
       {
         PATH: root,
         RUNNER_TEMP: root,
+        STANDARDS_REF: standardsCommit,
         AUTOMATION_CHECK_TOOLS: JSON.stringify(Object.keys(floors)),
       },
       path.join(root, "bash"),

@@ -9,8 +9,6 @@ prNotes:
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
-  - tool: markdownlint-cli2
-    reason: The markdownlint action follows melodic-software/standards' markdownlint-cli2 pin and never runs ahead of it (.github/actions/markdownlint/action.yml).
   - tool: node
     reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck

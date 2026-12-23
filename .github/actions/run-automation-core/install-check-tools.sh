@@ -89,7 +89,7 @@ tool_satisfies_floor() {
       have="$(ruff --version 2>/dev/null | awk 'NR == 1 { print $2 }' || true)"
       ;;
     markdownlint-cli2)
-      want="$(read_action_default "$actions_root/markdownlint/action.yml" version)"
+      want="$(bash "$actions_root/markdownlint/version.sh" || true)"
       have="$(markdownlint-cli2 --help 2>/dev/null | awk 'NR == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^v?[0-9]+\.[0-9]+/) { print $i; exit } }' || true)"
       ;;
     pyright)
@@ -209,6 +209,12 @@ install_npm_tool() {
   append_github_path "$tool_bin"
 }
 
+install_markdownlint_tool() {
+  local version
+  version="$(bash "$actions_root/markdownlint/version.sh")"
+  install_npm_tool "markdownlint-cli2" "" "markdownlint-cli2" "$version"
+}
+
 install_biome_tool() {
   local version
   version="$(read_pinned_js_constant "$actions_root/check-static-analysis/tools/biome.mjs" PINNED_BIOME_VERSION)"
@@ -267,7 +273,7 @@ for tool in $cleaned; do
     shfmt | typos | shellcheck) ensure_optional_tool "$tool" install_release_tool "$tool" ;;
     ruff) ensure_optional_tool ruff install_ruff_tool ;;
     zip) ensure_optional_tool zip install_zip_tool ;;
-    markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_npm_tool "markdownlint-cli2" "markdownlint" "markdownlint-cli2" ;;
+    markdownlint-cli2) ensure_optional_tool markdownlint-cli2 install_markdownlint_tool ;;
     pyright) ensure_optional_tool pyright install_npm_tool "pyright" "pyright" "pyright" ;;
     pytest) ensure_optional_tool pytest install_pytest_tool ;;
     biome) ensure_optional_tool biome install_biome_tool ;;
