@@ -63,11 +63,7 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
 
 function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const { config } = loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
+  const { config } = loadWorkspaceConfig(ctx);
   const conwip =
     payload.conwip &&
     typeof payload.conwip === "object" &&

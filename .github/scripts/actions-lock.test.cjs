@@ -62,6 +62,11 @@ test("actions.lock exists, parses cleanly, and covers every workflow without sta
 
 test("every self-repo workflow and composite action reference uses $/ instead of ./", () => {
   const offenders = [];
+  const check = (where, uses) => {
+    if (typeof uses === "string" && uses.trim().startsWith("./")) {
+      offenders.push(`${where}: ${uses.trim()}`);
+    }
+  };
 
   for (const workflowPath of listWorkflowFiles(REPO_ROOT)) {
     const workflow = parseWorkflow(
@@ -69,16 +74,9 @@ test("every self-repo workflow and composite action reference uses $/ instead of
     );
     for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
       if (!job || typeof job !== "object") continue;
-      if (typeof job.uses === "string" && job.uses.trim().startsWith("./")) {
-        offenders.push(`${workflowPath} job ${jobId}: ${job.uses.trim()}`);
-      }
+      check(`${workflowPath} job ${jobId}`, job.uses);
       for (const step of flattenSteps(job.steps)) {
-        if (
-          typeof step.uses === "string" &&
-          step.uses.trim().startsWith("./")
-        ) {
-          offenders.push(`${workflowPath} job ${jobId}: ${step.uses.trim()}`);
-        }
+        check(`${workflowPath} job ${jobId}`, step.uses);
       }
     }
   }
@@ -88,9 +86,7 @@ test("every self-repo workflow and composite action reference uses $/ instead of
       fs.readFileSync(path.join(REPO_ROOT, actionPath), "utf8"),
     );
     for (const step of flattenSteps(composite?.runs?.steps)) {
-      if (typeof step.uses === "string" && step.uses.trim().startsWith("./")) {
-        offenders.push(`${actionPath}: ${step.uses.trim()}`);
-      }
+      check(actionPath, step.uses);
     }
   }
 

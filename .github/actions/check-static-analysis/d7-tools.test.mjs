@@ -7,10 +7,8 @@ import { test } from "node:test";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
-import { resolveAstGrepConfig } from "./tools/ast-grep.mjs";
 import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
-import { resolveHadolintConfig } from "./tools/hadolint.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 import { resolveYamllintConfig } from "./tools/yamllint.mjs";
@@ -309,64 +307,161 @@ test("D7 biome keeps a parse error that already exists on base advisory", (t) =>
   }
 });
 
-test("D7 ast-grep resolves its config and blocks a new finding", () => {
-  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-std-"));
-  const { dir, gitEnv } = initFixtureRepo({
-    "src/clean.ts": "export const ready = true;\n",
-  });
-  const fakeBin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-bin-"));
-  try {
-    fs.mkdirSync(path.join(standardsDir, "components", "ast-grep"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(standardsDir, "components", "ast-grep", "sgconfig.yaml"),
-      "ruleDirs: [rules]\n",
-      "utf8",
-    );
-    assert.ok(
-      resolveAstGrepConfig(dir, standardsDir).endsWith("sgconfig.yaml"),
-    );
-    fs.writeFileSync(
-      path.join(fakeBin, "ast-grep"),
-      `#!/usr/bin/env bash
-if grep -q "false" "${dir}/src/clean.ts" 2>/dev/null; then
-  printf '[{"file":"src/clean.ts","ruleId":"no-boolean-literal-equality-ts","message":"Avoid boolean equality","range":{"start":{"line":0,"column":0}}}]\\n'
+const FINDS_PLANTED_UNDER_ORG_RULES = `#!/usr/bin/env bash
+while [[ "$1" != --config ]]; do shift || exit 2; done
+if grep -q org-rules "$2" && grep -q planted "\${@: -1}"; then
+  cat "$(dirname "$0")/finding.json"
   exit 1
 fi
-printf '[]\\n'
-`,
-      { mode: 0o755 },
-    );
-    fs.writeFileSync(
-      path.join(dir, "src", "clean.ts"),
-      "export const x = false;\n",
-    );
-    execFileSync("git", ["add", "src/clean.ts"], {
-      cwd: dir,
-      env: gitEnv,
+printf '[]'
+`;
+
+const FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE = `#!/usr/bin/env bash
+paths=()
+while (($#)); do
+  case "$1" in
+    --) shift; paths+=("$@"); break ;;
+    --config) shift 2 ;;
+    -*) shift ;;
+    *) paths+=("$1"); shift ;;
+  esac
+done
+[[ "\${paths[0]}" == scan ]] || exit 2
+paths=("\${paths[@]:1}")
+((\${#paths[@]})) || paths=(.)
+grep -rqx planted -- "\${paths[@]}" || { printf '[]'; exit 0; }
+cat "$(dirname "$0")/finding.json"
+exit 1
+`;
+
+const STANDARDS_ONLY_TOOLS = [
+  {
+    tool: "ast-grep",
+    standardsConfig: "components/ast-grep/sgconfig.yaml",
+    repositoryConfigs: [
+      "sgconfig.yaml",
+      "sgconfig.yml",
+      ".github/standards/ast-grep/sgconfig.yaml",
+    ],
+    source: "src/flag.ts",
+    finding: {
+      file: "src/flag.ts",
+      ruleId: "planted",
+      message: "planted violation",
+      range: { start: { line: 0, column: 0 } },
+    },
+  },
+  {
+    tool: "hadolint",
+    standardsConfig: ".hadolint.yaml",
+    repositoryConfigs: [".hadolint.yaml", ".hadolint.yml"],
+    source: "Dockerfile",
+    finding: {
+      file: "Dockerfile",
+      line: 1,
+      code: "planted",
+      message: "planted violation",
+      level: "error",
+    },
+  },
+];
+
+function fakeScannerEnv(t, gitEnv, { tool, script, finding }) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  writeFiles(bin, { "finding.json": JSON.stringify([finding]) });
+  fs.writeFileSync(path.join(bin, tool), script, { mode: 0o755 });
+  return { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` };
+}
+
+function changeWithOwnConfigs(t, { tool, source, repositoryConfigs, finding }) {
+  const { dir, gitEnv } = initFixtureRepo({ [source]: "clean\n" });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    [source]: "planted\n",
+    ...Object.fromEntries(repositoryConfigs.map((file) => [file, ""])),
+  });
+  return {
+    tool,
+    rootDir: dir,
+    baseRef: "HEAD",
+    env: fakeScannerEnv(t, gitEnv, {
+      tool,
+      script: FINDS_PLANTED_UNDER_ORG_RULES,
+      finding,
+    }),
+  };
+}
+
+for (const subject of STANDARDS_ONLY_TOOLS) {
+  for (const mode of ["auto", "enforcing"]) {
+    test(`${subject.tool} ${mode} mode blocks a violation in a change that adds its own empty configuration`, (t) => {
+      const standardsDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), "sa-own-config-std-"),
+      );
+      t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+      writeFiles(standardsDir, { [subject.standardsConfig]: "org-rules\n" });
+      const result = runStaticAnalysisCheck({
+        ...changeWithOwnConfigs(t, subject),
+        mode,
+        standardsDir,
+      });
+      assert.equal(result.ok, false);
+      assert.deepEqual(
+        result.blockingFindings.map(({ file, line }) => ({ file, line })),
+        [{ file: subject.source, line: 1 }],
+      );
     });
 
-    const fakeEnv = {
-      ...gitEnv,
-      PATH: `${fakeBin}:${gitEnv.PATH || ""}`,
-    };
-
-    const astRes = runStaticAnalysisCheck({
-      tool: "ast-grep",
-      rootDir: dir,
-      standardsDir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: fakeEnv,
+    test(`${subject.tool} ${mode} mode fails without the standards configuration`, (t) => {
+      assert.throws(
+        () =>
+          runStaticAnalysisCheck({
+            ...changeWithOwnConfigs(t, subject),
+            mode,
+          }),
+        ({ message }) =>
+          message.includes(subject.standardsConfig) &&
+          message.includes("STANDARDS_DIR"),
+      );
     });
-    assert.equal(astRes.ok, false);
-    assert.equal(astRes.blockingFindings[0]?.line, 1);
-  } finally {
+  }
+}
+
+test("ast-grep auto mode blocks a new violation when the change renames a file to an ast-grep option", (t) => {
+  const [{ tool, standardsConfig, source, finding }] = STANDARDS_ONLY_TOOLS;
+  const { dir, gitEnv } = initFixtureRepo({ "src/old.ts": "clean\n" });
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-option-std-"));
+  t.after(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(standardsDir, { recursive: true, force: true });
-    fs.rmSync(fakeBin, { recursive: true, force: true });
-  }
+  });
+  writeFiles(standardsDir, { [standardsConfig]: "org-rules\n" });
+  execFileSync("git", ["mv", "--", "src/old.ts", "--globs=!zz.ts"], {
+    cwd: dir,
+    env: gitEnv,
+  });
+  writeFiles(dir, { [source]: "planted\n" });
+  execFileSync("git", ["add", source], { cwd: dir, env: gitEnv });
+
+  const result = runStaticAnalysisCheck({
+    tool,
+    rootDir: dir,
+    baseRef: "HEAD",
+    mode: "auto",
+    standardsDir,
+    env: fakeScannerEnv(t, gitEnv, {
+      tool,
+      script: FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE,
+      finding,
+    }),
+  });
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.blockingFindings.map(({ file, line }) => ({ file, line })),
+    [{ file: source, line: 1 }],
+  );
 });
 
 test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
@@ -455,7 +550,7 @@ test("createRepoSnapshot refuses a root directory that git reads as its own bare
   }
 });
 
-test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly when no matching files exist", () => {
+test("ty and yamllint resolve standards defaults, and tools skip cleanly when no matching files exist", () => {
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-std-p2-"));
   const { dir } = initFixtureRepo({ "README.md": "# empty\n" });
   try {
@@ -468,11 +563,6 @@ test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly whe
       "utf8",
     );
     fs.writeFileSync(
-      path.join(standardsDir, ".hadolint.yaml"),
-      "ignored: []\n",
-      "utf8",
-    );
-    fs.writeFileSync(
       path.join(standardsDir, ".yamllint.yaml"),
       "extends: default\n",
       "utf8",
@@ -481,10 +571,6 @@ test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly whe
     const tyEnv = buildTyEnv(standardsDir, {});
     assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));
     assert.equal(tyEnv.APPDATA, path.join(standardsDir, "components"));
-    assert.equal(
-      resolveHadolintConfig(dir, standardsDir),
-      path.join(standardsDir, ".hadolint.yaml"),
-    );
     assert.equal(
       resolveYamllintConfig(dir, standardsDir),
       path.join(standardsDir, ".yamllint.yaml"),

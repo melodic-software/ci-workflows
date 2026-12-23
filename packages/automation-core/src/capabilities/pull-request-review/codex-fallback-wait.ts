@@ -7,6 +7,7 @@
 import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
+  SHA_PATTERN,
 } from "#shared/kernel/index.ts";
 
 import {
@@ -26,8 +27,6 @@ export const DEFAULT_POLL_INTERVAL_MS = 15_000;
 export const DEFAULT_MAX_WAIT_MS = 240_000;
 export const DEFAULT_INITIAL_OPEN_GRACE_MS = 20_000;
 export const DEFAULT_REQUEST_ACK_GRACE_MS = 45_000;
-
-const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export type CodexFallbackWaitStage = "code-review" | "security-review";
 
@@ -266,7 +265,7 @@ export function evaluateCodexFallbackWaitStep(
     });
   }
   const headSha = params.headSha.trim().toLowerCase();
-  if (!HEX_40_REGEX.test(headSha)) {
+  if (!SHA_PATTERN.test(headSha)) {
     return Object.freeze({ action: "done", reason: "invalid-head-sha" });
   }
   const comments = Array.isArray(params.comments) ? params.comments : [];

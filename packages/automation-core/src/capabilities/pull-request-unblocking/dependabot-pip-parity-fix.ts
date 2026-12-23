@@ -18,9 +18,7 @@ const EXACT_PIP_VERSION_RE = /^[0-9][0-9A-Za-z.+!-]*$/u;
 const PIP_PIN_RE =
   /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(\[[A-Za-z0-9._,-]+\])?==([0-9][0-9A-Za-z.+!-]*)(\s*#.*)?$/u;
 const REQUIREMENT_LINE_RE =
-  /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?(?:\[[A-Za-z0-9._,-]+\])?==[0-9][0-9A-Za-z.+!-]*(?:[ \t]*;[ \t]*[A-Za-z0-9_.'"<>=!~ ()]+?)?(?:[ \t]+\\)?$/u;
-const PIN_HEAD_RE =
-  /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[^\]]+\])?==([0-9][0-9A-Za-z.+!-]*)/u;
+  /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)(?:\[[A-Za-z0-9._,-]+\])?==([0-9][0-9A-Za-z.+!-]*)(?:[ \t]*;[ \t]*[A-Za-z0-9_.'"<>=!~ ()]+?)?(?:[ \t]+\\)?$/u;
 const HASH_LINE_RE = /^[ \t]+--hash=sha256:[0-9a-f]{64}(?:[ \t]+\\)?$/u;
 const BLANK_OR_COMMENT_RE = /^[ \t]*(?:#.*)?$/u;
 
@@ -40,7 +38,6 @@ interface LockValidationState {
   currentPkg: string;
   currentHasHash: boolean;
   foundExpected: boolean;
-  packageCount: number;
 }
 
 function normalizePipName(name: string): string {
@@ -87,13 +84,11 @@ function consumeLockLine(
     state.currentHasHash = true;
     return true;
   }
-  if (!REQUIREMENT_LINE_RE.test(line)) return false;
-  if (state.currentPkg && !state.currentHasHash) return false;
-  const pinMatch = PIN_HEAD_RE.exec(line);
+  const pinMatch = REQUIREMENT_LINE_RE.exec(line);
   if (!pinMatch) return false;
+  if (state.currentPkg && !state.currentHasHash) return false;
   state.currentPkg = normalizePipName(pinMatch[1] ?? "");
   state.currentHasHash = false;
-  state.packageCount += 1;
   if (state.currentPkg === expectedKey && pinMatch[2] === expectedVersion) {
     state.foundExpected = true;
   }
@@ -111,18 +106,13 @@ function validateHashedRequirementsTxt(
     currentPkg: "",
     currentHasHash: false,
     foundExpected: false,
-    packageCount: 0,
   };
   for (const line of text.replace(/\r\n/gu, "\n").split("\n")) {
     if (!consumeLockLine(line, state, expectedKey, expectedVersion)) {
       return false;
     }
   }
-  return (
-    state.packageCount > 0 &&
-    (!state.currentPkg || state.currentHasHash) &&
-    state.foundExpected
-  );
+  return state.foundExpected && state.currentHasHash;
 }
 
 function moveSinglePipPin(
@@ -233,12 +223,10 @@ async function buildParityPlanForGroup(params: {
   readonly laggingDirs: readonly string[];
   readonly readHeadFile: (repoPath: string) => Promise<string | null>;
 }): Promise<DeterministicDependabotFixPlan | null> {
-  const bumpedIn = await params.readHeadFile(
-    `${params.bumpedDir}/requirements.in`,
-  );
-  const bumpedTxt = await params.readHeadFile(
-    `${params.bumpedDir}/requirements.txt`,
-  );
+  const [bumpedIn, bumpedTxt] = await Promise.all([
+    params.readHeadFile(`${params.bumpedDir}/requirements.in`),
+    params.readHeadFile(`${params.bumpedDir}/requirements.txt`),
+  ]);
   if (bumpedIn === null || bumpedTxt === null) return null;
   const bumpedPins = parsePipPins(bumpedIn);
   if (!bumpedPins) return null;

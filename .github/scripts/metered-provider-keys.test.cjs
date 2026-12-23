@@ -1,13 +1,12 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { switchMatrixOutputs } = require("./switch-matrix-fixtures.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE = path.join(__dirname, "../actions/run-automation-core");
@@ -31,34 +30,8 @@ const PAID_KEYS = [
   ["claude", "HAS_CLAUDE_KEY"],
 ];
 
-/** Runs a script the way its workflow step does and returns the step's outputs. */
-function outputsOf(args, env) {
-  const file = path.join(makeTemporaryDirectory("metered-keys-"), "out.txt");
-  execFileSync("bash", args, {
-    env: {
-      PATH: process.env.PATH,
-      GITHUB_OUTPUT: file,
-      ORG_ON: "true",
-      REPO_ON: "true",
-      ...env,
-    },
-  });
-  return Object.fromEntries(
-    fs
-      .readFileSync(file, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => line.split(/=(.*)/su).slice(0, 2)),
-  );
-}
-
 const reviewHasKey = (provider, env) =>
-  outputsOf([path.join(__dirname, "automation-pr-switch-matrix.sh")], {
-    CODE_PROV: provider,
-    SEC_PROV: provider,
-    SPEC_PROV: provider,
-    ...env,
-  })["code-has-primary-key"];
+  switchMatrixOutputs(provider, env)["code-has-primary-key"];
 
 const switchedTo = (name, value) =>
   value === undefined ? {} : { [name]: value };

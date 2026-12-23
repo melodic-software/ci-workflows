@@ -26,6 +26,8 @@ export const POST_MERGE_REVERTED_LABEL = "post-merge: reverted";
 export const AUTO_REVERT_LABEL = "auto-revert";
 export const BREAK_GLASS_LABEL = "break-glass";
 
+const NO_PUSH_TOKEN_REASON =
+  "recovery has no token that can push a revert, so main needs a fix in a new pull request";
 const REVERT_COMMIT_RE = /^revert\b|This reverts commit [0-9a-f]{7,40}/iu;
 const SUBJECT_PR_SUFFIX_RE = /\s*\(#(\d+)\)$/u;
 const SHA40_RE = /^[0-9a-f]{40}$/u;
@@ -133,6 +135,7 @@ function collectRollbackBlockers(
   culpritIsRevert: boolean,
 ): string[] {
   const reasons = [
+    input.canPushRevert ? null : NO_PUSH_TOKEN_REASON,
     checkEnqueuerTrust(input),
     checkCulpritAge(input),
     culpritIsRevert ? "culprit commit is itself a revert" : null,

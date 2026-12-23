@@ -26,6 +26,16 @@ function writeStages(
   );
 }
 
+async function resolveConfig(dir: string, stage: string, more: object = {}) {
+  const { outputs } = await executeCommandAsync({
+    command: "resolve-config",
+    workspaceDir: dir,
+    stage,
+    ...more,
+  });
+  return outputs;
+}
+
 function clearProviderEnv(t: TestContext): void {
   const saved = process.env.AUTOMATION_PROVIDER;
   delete process.env.AUTOMATION_PROVIDER;
@@ -111,13 +121,7 @@ for (const [name, caps, code, security] of [
     try {
       writeTurnCaps(tmp, caps);
       const capOf = async (stage: string) =>
-        (
-          await executeCommandAsync({
-            command: "resolve-config",
-            workspaceDir: tmp,
-            stage,
-          })
-        ).outputs["max-turns"];
+        (await resolveConfig(tmp, stage))["max-turns"];
       assert.equal(await capOf("code-review"), code);
       assert.equal(await capOf("security-review"), security);
     } finally {
@@ -215,14 +219,9 @@ test("resolve-config sizes default pull-request-unblocking cap at 60 while keepi
   try {
     writeStages(tmp, {});
     const resolveCap = async (stage: string, allowWorkspaceOverride: boolean) =>
-      (
-        await executeCommandAsync({
-          command: "resolve-config",
-          workspaceDir: tmp,
-          stage,
-          allowWorkspaceOverride,
-        })
-      ).outputs["max-turns"];
+      (await resolveConfig(tmp, stage, { allowWorkspaceOverride }))[
+        "max-turns"
+      ];
 
     assert.equal(await resolveCap("pull-request-unblocking", true), "60");
     assert.equal(await resolveCap("pull-request-unblocking", false), "60");
@@ -252,47 +251,32 @@ test("DEFAULT_STAGE_ROUTING is a single SSOT and escalates work-implementation a
       ["work-implementation", "high"],
       ["pull-request-unblocking", "medium"],
     ] as const) {
-      const normal = await executeCommandAsync({
-        command: "resolve-config",
-        workspaceDir: tmp,
-        stage,
-      });
-      assert.equal(normal.outputs.effort, baseEffort, stage);
-      assert.equal(normal.outputs["escalation-effort"], "xhigh", stage);
+      const normal = await resolveConfig(tmp, stage);
+      assert.equal(normal.effort, baseEffort, stage);
+      assert.equal(normal["escalation-effort"], "xhigh", stage);
       assert.deepEqual(
-        JSON.parse(normal.outputs["escalate-on"] ?? "[]"),
+        JSON.parse(normal["escalate-on"] ?? "[]"),
         ["deterministic-failure"],
         stage,
       );
 
-      const escalated = await executeCommandAsync({
-        command: "resolve-config",
-        workspaceDir: tmp,
-        stage,
+      const escalated = await resolveConfig(tmp, stage, {
         payload: { failureReason: "deterministic-failure" },
       });
-      assert.equal(escalated.outputs.effort, "xhigh", `${stage} escalated`);
+      assert.equal(escalated.effort, "xhigh", `${stage} escalated`);
     }
 
-    const telemetry = await executeCommandAsync({
-      command: "resolve-config",
-      workspaceDir: tmp,
-      stage: "telemetry-analysis",
-    });
-    assert.equal(telemetry.outputs["stage-enabled"], "true");
-    assert.equal(telemetry.outputs.prompt, "");
+    const telemetry = await resolveConfig(tmp, "telemetry-analysis");
+    assert.equal(telemetry["stage-enabled"], "true");
+    assert.equal(telemetry.prompt, "");
 
-    const spec = await executeCommandAsync({
-      command: "resolve-config",
-      workspaceDir: tmp,
-      stage: "spec-verify",
-    });
-    assert.equal(spec.outputs["stage-enabled"], "false");
-    assert.equal(spec.outputs["stage-mode"], "enforcing");
-    assert.equal(spec.outputs.effort, "medium");
-    assert.equal(spec.outputs["max-turns"], "35");
+    const spec = await resolveConfig(tmp, "spec-verify");
+    assert.equal(spec["stage-enabled"], "false");
+    assert.equal(spec["stage-mode"], "enforcing");
+    assert.equal(spec.effort, "medium");
+    assert.equal(spec["max-turns"], "35");
     assert.equal(
-      spec.outputs.prompt,
+      spec.prompt,
       "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
     );
   } finally {

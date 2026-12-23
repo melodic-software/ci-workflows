@@ -1,5 +1,6 @@
 import type {
   MutationPartitionRule,
+  MutationTestingConfig,
   ResolvedAutomationConfig,
 } from "#shared/kernel/index.ts";
 import { globMatchesPath, sha256ShortHex } from "#shared/runtime/index.ts";
@@ -77,42 +78,20 @@ export function resolveEffectiveMutationSettings(
   const checkNew = config.checks.mutationTesting;
   const checkLegacy = config.checks.mutation;
 
-  const setupCommand =
-    stageCfg?.setupCommand ??
-    checkNew?.setupCommand ??
-    checkLegacy?.setupCommand;
-  const coveringTestCommand =
-    stageCfg?.coveringTestCommand ??
-    checkNew?.coveringTestCommand ??
-    checkLegacy?.coveringTestCommand;
-  const mutateGlobs = stageCfg?.mutateGlobs ??
-    checkNew?.mutateGlobs ??
-    checkLegacy?.mutateGlobs ?? ["**/*"];
-  const excludePaths =
-    stageCfg?.excludePaths ??
-    checkNew?.excludePaths ??
-    checkLegacy?.excludePaths ??
-    DEFAULT_MUTATION_EXCLUDES;
-  const partitionRules =
-    stageCfg?.partitionRules ??
-    checkNew?.partitionRules ??
-    checkLegacy?.partitionRules ??
-    [];
-  const maxMutants =
-    stageCfg?.maxMutants ??
-    checkNew?.maxMutants ??
-    checkLegacy?.maxMutants ??
-    DEFAULT_MAX_MUTANTS;
+  const pick = <K extends keyof MutationTestingConfig>(
+    key: K,
+  ): MutationTestingConfig[K] =>
+    stageCfg?.[key] ?? checkNew?.[key] ?? checkLegacy?.[key];
+
+  const setupCommand = pick("setupCommand");
+  const coveringTestCommand = pick("coveringTestCommand");
+  const mutateGlobs = pick("mutateGlobs") ?? ["**/*"];
+  const excludePaths = pick("excludePaths") ?? DEFAULT_MUTATION_EXCLUDES;
+  const partitionRules = pick("partitionRules") ?? [];
+  const maxMutants = pick("maxMutants") ?? DEFAULT_MAX_MUTANTS;
   const maxMutantsPerPartition =
-    stageCfg?.maxMutantsPerPartition ??
-    checkNew?.maxMutantsPerPartition ??
-    checkLegacy?.maxMutantsPerPartition ??
-    DEFAULT_MAX_PER_PARTITION;
-  const timeoutMs =
-    stageCfg?.timeoutMs ??
-    checkNew?.timeoutMs ??
-    checkLegacy?.timeoutMs ??
-    DEFAULT_TIMEOUT_MS;
+    pick("maxMutantsPerPartition") ?? DEFAULT_MAX_PER_PARTITION;
+  const timeoutMs = pick("timeoutMs") ?? DEFAULT_TIMEOUT_MS;
 
   return {
     ...(setupCommand === undefined ? {} : { setupCommand }),
@@ -325,6 +304,16 @@ export function partitionMutantCandidates(
   return partitions;
 }
 
+/** First string among the given keys, so agent output may use either naming style. */
+function firstString(
+  record: Readonly<Record<string, unknown>>,
+  ...keys: readonly string[]
+): string | undefined {
+  return keys
+    .map((key) => record[key])
+    .find((value) => typeof value === "string");
+}
+
 /** Normalize raw JSON mutants from `mutation-test.schema.json`. */
 export function normalizeRawMutantCandidates(raw: unknown): {
   readonly mutants: readonly MutantCandidate[];
@@ -336,26 +325,15 @@ export function normalizeRawMutantCandidates(raw: unknown): {
   const obj = raw as Readonly<Record<string, unknown>>;
   const rawMutants = Array.isArray(obj.mutants) ? obj.mutants : [];
   const mutants: MutantCandidate[] = [];
-  for (let i = 0; i < rawMutants.length; i += 1) {
-    const entry = rawMutants[i];
+  for (const entry of rawMutants) {
     if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
       continue;
     }
     const rec = entry as Readonly<Record<string, unknown>>;
     const pathVal = typeof rec.path === "string" ? rec.path : "";
     const lineVal = typeof rec.line === "number" ? Math.trunc(rec.line) : 0;
-    const oldVal =
-      typeof rec.old_string === "string"
-        ? rec.old_string
-        : typeof rec.oldString === "string"
-          ? rec.oldString
-          : "";
-    const newVal =
-      typeof rec.new_string === "string"
-        ? rec.new_string
-        : typeof rec.newString === "string"
-          ? rec.newString
-          : "";
+    const oldVal = firstString(rec, "old_string", "oldString") ?? "";
+    const newVal = firstString(rec, "new_string", "newString") ?? "";
     const explicitInDiff = rec.in_changed_diff ?? rec.inChangedDiff;
     mutants.push({
       id:

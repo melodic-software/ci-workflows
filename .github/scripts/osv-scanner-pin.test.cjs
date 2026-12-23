@@ -62,11 +62,8 @@ test("OSV pin is a complete native release and provenance contract", () => {
   assert.match(pin.verifier.sha256, /^[0-9a-f]{64}$/u);
 });
 
-test("workflow runs the native binary on a caller-selected runner and verifies SLSA", () => {
-  assert.match(workflow, /runner:\n\s+description: Runner label selected/u);
-  assert.match(workflow, /runner:\n[\s\S]*?required: true/u);
-  assert.doesNotMatch(workflow, /runner:\n[\s\S]*?default: ubuntu-24\.04/u);
-  assert.match(workflow, /runs-on: \$\{\{ inputs\.runner \}\}/u);
+test("workflow runs the native binary and verifies SLSA", () => {
+  assert.match(workflow, /runs-on: \$\{\{ vars\.RUNNER_ROLE_BUILD \|\| /u);
   assert.match(workflow, new RegExp(`OSV_VERSION: ${pin.version}`, "u"));
   assert.match(workflow, new RegExp(`OSV_ASSET: ${pin.binary.asset}`, "u"));
   assert.match(workflow, new RegExp(`OSV_SHA256: ${pin.binary.sha256}`, "u"));

@@ -16,7 +16,8 @@
     "#automation-core/presentation": "./packages/automation-core/src/shared/presentation/index.ts",
     "#automation-core/runtime": "./packages/automation-core/src/shared/runtime/index.ts",
     "#automation-core/telemetry": "./packages/automation-core/src/shared/telemetry/index.ts",
-    "#automation-core/capabilities/*": "./packages/automation-core/src/capabilities/*/index.ts"
+    "#automation-core/capabilities/*": "./packages/automation-core/src/capabilities/*/index.ts",
+    "#scripts/merge-action-options": "./.github/scripts/merge-action-options.mts"
   },
   "scripts": {
     "test": "npm --prefix packages/automation-core test",

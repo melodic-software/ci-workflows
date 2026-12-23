@@ -27,6 +27,82 @@ normalize_base_ref() {
   printf '%s' "$raw"
 }
 
+inspect_history() {
+  base_sha="$(git rev-parse --verify --quiet "$base_tracking" || true)"
+  is_shallow="$(git rev-parse --is-shallow-repository)"
+  is_comparable=false
+  if [[ -n "$base_sha" ]] && git merge-base "$base_sha" "$head_sha" >/dev/null 2>&1; then
+    is_comparable=true
+  fi
+  shallow_boundary=""
+  if [[ "$is_shallow" == "true" ]]; then
+    shallow_boundary="$(sort -- "$(git rev-parse --git-path shallow)")"
+  fi
+  failed_attempt=""
+  if [[ -n "${RUNNER_TEMP:-}" ]]; then
+    failed_attempt="$RUNNER_TEMP/ci-workflows-base-fetch/$base_ref/${base_sha:-absent}-$head_sha"
+  fi
+}
+
+fail_fetch() {
+  local cause="$1" fix="$2" message
+  message="::error title=No base to compare with::cannot compare commit $head_sha with the base branch $base_ref: $cause. Every check that needs this comparison fails, because it cannot tell old findings from new ones. Fix: $fix. Not a fix: emptying base-ref or removing the check."
+  if [[ -n "$failed_attempt" ]]; then
+    mkdir -p -- "${failed_attempt%/*}"
+    printf '%s\n' "$message" >"$failed_attempt"
+  fi
+  printf '%s\n' "$message" >&2
+  exit 1
+}
+
+fetch_history() {
+  local status=0
+  git fetch --no-tags "$@" || status=$?
+  inspect_history
+  if [[ "$status" -ne 0 ]]; then
+    fail_fetch "git fetch failed (exit $status)" "re-run the job. If it fails again, correct the cause that git names above, or in the first step of this job that shows this message"
+  fi
+}
+
+authenticate_fetches() {
+  local basic
+  if [[ -n "${GIT_TOKEN:-}" ]]; then
+    basic="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
+    echo "::add-mask::$basic"
+    export GIT_CONFIG_COUNT=1
+    export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader"
+    export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+  fi
+}
+
+fail_unrelated() {
+  fail_fetch "their complete histories share no commit" "recreate the branch from $base_ref, cherry-pick its own commits onto it, and push it"
+}
+
+fetch_until_comparable() {
+  local depth=50 boundary_after_last_round="not fetched" depth_option=()
+  if [[ -z "$base_sha" ]]; then
+    if [[ "$is_shallow" == "true" ]]; then
+      depth_option=("--depth=$depth")
+    fi
+    fetch_history "${depth_option[@]}" origin "refs/heads/$base_ref:$base_tracking"
+  fi
+  while [[ "$is_comparable" != "true" ]]; do
+    if [[ "$is_shallow" != "true" ]]; then
+      fail_unrelated
+    fi
+    fetch_history --depth="$depth" origin "$head_sha"
+    if [[ "$is_comparable" != "true" && "$is_shallow" == "true" ]]; then
+      fetch_history --depth="$depth" origin "$base_sha"
+    fi
+    if [[ "$is_comparable" != "true" && "$shallow_boundary" == "$boundary_after_last_round" ]]; then
+      fail_unrelated
+    fi
+    boundary_after_last_round="$shallow_boundary"
+    depth=$((depth * 2))
+  done
+}
+
 case "$subcommand" in
   fetch)
     base_ref="$(normalize_base_ref "${BASE_REF:-}")"
@@ -34,69 +110,17 @@ case "$subcommand" in
       exit 0
     fi
     base_tracking="refs/remotes/origin/${base_ref}"
-    has_base_ref=false
-    if git rev-parse --verify --quiet "$base_tracking" >/dev/null; then
-      has_base_ref=true
-    fi
-    is_shallow="$(git rev-parse --is-shallow-repository)"
-    if [[ "$has_base_ref" == "true" ]] && {
-      [[ "$is_shallow" != "true" ]] || git merge-base "$base_tracking" HEAD >/dev/null 2>&1
-    }; then
+    head_sha="$(git rev-parse --verify HEAD)"
+    inspect_history
+    if [[ "$is_comparable" == "true" ]]; then
       exit 0
     fi
-    if [[ -n "${GIT_TOKEN:-}" ]]; then
-      basic="$(printf 'x-access-token:%s' "$GIT_TOKEN" | base64 -w0)"
-      echo "::add-mask::$basic"
-      export GIT_CONFIG_COUNT=1
-      export GIT_CONFIG_KEY_0="http.${GITHUB_SERVER_URL:-https://github.com}/.extraheader"
-      export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $basic"
+    if [[ -f "$failed_attempt" ]]; then
+      cat -- "$failed_attempt" >&2
+      exit 1
     fi
-    base_refspec="refs/heads/${base_ref}:${base_tracking}"
-    if [[ "$has_base_ref" != "true" ]]; then
-      if [[ "$is_shallow" == "true" ]]; then
-        git fetch --no-tags --depth=50 origin "$base_refspec"
-      else
-        git fetch --no-tags origin "$base_refspec"
-      fi
-    fi
-    if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]] && ! git merge-base "$base_tracking" HEAD >/dev/null 2>&1; then
-      head_refspec=""
-      pull_ref="$(git for-each-ref --count=1 --points-at=HEAD --format='%(refname)' refs/remotes/pull || true)"
-      if [[ -n "$pull_ref" ]]; then
-        head_refspec="refs/${pull_ref#refs/remotes/}"
-      else
-        while IFS= read -r remote_ref; do
-          if [[ -n "$remote_ref" && "$remote_ref" != "$base_tracking" && "$remote_ref" != "refs/remotes/origin/HEAD" ]]; then
-            head_refspec="refs/heads/${remote_ref#refs/remotes/origin/}"
-            break
-          fi
-        done < <(git for-each-ref --points-at=HEAD --format='%(refname)' refs/remotes/origin)
-        if [[ -z "$head_refspec" ]]; then
-          head_branch="$(git symbolic-ref -q HEAD 2>/dev/null || true)"
-          if [[ -n "$head_branch" ]]; then
-            head_refspec="$head_branch"
-          elif [[ -n "${GITHUB_REF:-}" && "$GITHUB_REF" == refs/* ]]; then
-            head_refspec="$GITHUB_REF"
-          else
-            head_refspec="$(git rev-parse HEAD)"
-          fi
-        fi
-      fi
-      if git rev-parse --verify --quiet HEAD >/dev/null && ! git rev-parse --verify --quiet HEAD^ >/dev/null; then
-        git fetch --no-tags --depth=50 origin "$(git rev-parse HEAD)" ||
-          echo "check-max-file-lines: the server refused the tested commit; deepening from ${head_refspec} instead"
-      fi
-      deepen=50
-      while [[ "$(git rev-parse --is-shallow-repository)" == "true" ]] && ! git merge-base "$base_tracking" HEAD >/dev/null 2>&1; do
-        if ((deepen > 1600)); then
-          break
-        fi
-        git fetch --no-tags --deepen="$deepen" origin "$base_refspec" || break
-        git merge-base "$base_tracking" HEAD >/dev/null 2>&1 && break
-        git fetch --no-tags --deepen="$deepen" origin "$head_refspec" || true
-        deepen=$((deepen * 2))
-      done
-    fi
+    authenticate_fetches
+    fetch_until_comparable
     ;;
   check)
     standards_dir="${STANDARDS_DIR:-}"

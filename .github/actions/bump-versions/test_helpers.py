@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
+import shutil
+import subprocess
+import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 from unittest import mock
 
 import publish
+import runtime
 
 _T = TypeVar("_T")
+
+needs_yq = unittest.skipUnless(
+    shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
+)
 
 
 def require_non_none(value: _T | None) -> _T:
@@ -29,6 +39,57 @@ def publish_context(out: Path, hooks: publish.PublishHooks) -> publish.PublishCo
         base_branch="main",
         hooks=hooks,
     )
+
+
+def sample_row() -> dict[str, Any]:
+    return {
+        "tool": "jq",
+        "current": "1.8.1",
+        "target": "1.8.2",
+        "class": "third-party",
+        "releaseUrl": "https://example.test/jq/1.8.2",
+        "targetCooldown": 3,
+        "verification": "verified",
+        "edits": [{"path": ".jq.version", "old": "1.8.1", "new": "1.8.2"}],
+    }
+
+
+def sample_pin() -> dict[str, Any]:
+    return {
+        "name": "jq",
+        "branch": "version-bump/jq",
+        "targets": "jq=1.8.2",
+        "paths": ["pins.yaml"],
+    }
+
+
+def publish_open_bump(
+    number: int, sha: str, rows: list[dict[str, Any]], fake_run: Callable[..., str]
+) -> tuple[dict[str, Any], list[list[str]]]:
+    """Publish over an unchanged open bump: its pin, and the merge commands that armed it."""
+    marker = "<!-- version-bump-targets: t -->"
+    open_pr = {"number": number, "body": marker, "mergeable": "MERGEABLE"}
+    yesterday = dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+    hooks = publish.PublishHooks(
+        own_prs=lambda *_: [open_pr],
+        branch_tip=lambda *_: {"sha": sha, "date": yesterday.isoformat()},
+    )
+    done = subprocess.CompletedProcess([], 0, "", "")
+    pin = {"branch": "b", "name": "n", "targets": "t"}
+    with (
+        mock.patch.object(runtime, "run", side_effect=fake_run),
+        mock.patch.object(runtime, "run_raw", return_value=done) as run_raw,
+    ):
+        publish.publish_bump(pin, rows, publish_context(Path(), hooks))
+    merges = [c.args[0] for c in run_raw.call_args_list]
+    return pin, [args for args in merges if "--auto" in args]
+
+
+def local_tree_reply(real_run: Any, out: Path) -> str:
+    """The API's reply for a created tree that matches the prepared jq bump's local tree."""
+    index = str(out / "bumps" / "jq" / "index")
+    tree = real_run(["git", "write-tree"], env={"GIT_INDEX_FILE": index}).strip()
+    return json.dumps({"sha": tree})
 
 
 def make_publish_fake_run_raw(
@@ -103,11 +164,7 @@ def make_publish_fake_run(
             head = args[args.index("--head") + 1]
             return bot_pr_json if head == "version-bump/old" else "[]"
         if args[:3] == ["gh", "api", "repos/o/r/git/trees"]:
-            expected = real_run(
-                ["git", "write-tree"],
-                env={"GIT_INDEX_FILE": str(out / "bumps" / "jq" / "index")},
-            ).strip()
-            return json.dumps({"sha": expected})
+            return local_tree_reply(real_run, out)
         if "--paginate" in args:
             return ""
         raise AssertionError(f"unexpected gh run: {args}")

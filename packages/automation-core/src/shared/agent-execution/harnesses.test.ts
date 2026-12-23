@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import {
   type AgentInvocation,
   SecurityGuardError,
@@ -48,6 +49,13 @@ function makeInvocation(overrides?: Partial<AgentInvocation>): AgentInvocation {
     ...overrides,
   };
 }
+
+const isolatedSandbox = (mode: "bwrap" | "external") => ({
+  workspaceDir: process.cwd(),
+  allowNetworkHosts: [],
+  readOnlyPaths: [],
+  mode,
+});
 
 test("the claude-code driver creates a 0700 isolated $HOME and strips ambient credentials", () => {
   const ambient = {
@@ -260,37 +268,9 @@ test("capability translation, D4 manifest subset, and provider credential bindin
   const stageCfg = resolveStageAdapterConfig({
     stage: "code-review",
     config: {
-      schemaVersion: 1,
-      policy: { path: "automation.json" },
-      secrets: { provider: "env", credentialModes: {}, envMapping: {} },
-      workTracking: { provider: "github-issues", statusField: "status" },
-      compute: {
-        agentRunner: "ubuntu-24.04",
-        controlRunner: "ubuntu-slim",
-        tokenBrokerRunner: "ubuntu-slim",
-        harnessRunners: {},
-      },
-      checks: {
-        languages: [],
-        tools: [],
-        ratchets: {
-          maxInlineRunLines: 20,
-          maxInlineScriptLines: 40,
-          maxParams: 5,
-          bidiUnicode: "error",
-          bidiUnicodeExclude: [],
-          noDeepParentTraversal: "error",
-          cantFailTests: "error",
-          contextBudgetsKb: {},
-        },
-        customChecks: [],
-      },
+      ...DEFAULT_AUTOMATION_CONFIG,
       execution: {
-        catalogRef: "main",
-        blockedCapabilityTiers: ["fast"],
-        defaultHarness: "claude-code",
-        harnesses: ["claude-code"],
-        mcpServers: [],
+        ...DEFAULT_AUTOMATION_CONFIG.execution,
         stages: {
           "code-review": {
             harness: "claude-code",
@@ -298,34 +278,7 @@ test("capability translation, D4 manifest subset, and provider credential bindin
             effort: "xhigh",
           },
         },
-        promptOverrides: {},
       },
-      stages: {},
-      pipeline: { executionMode: "parallel", stageOrder: ["code-review"] },
-      capabilities: {},
-      workAdmission: {
-        enabled: true,
-        lowWater: 10,
-        highWater: 25,
-        bypassTags: [],
-        scopeMemoryPaths: [],
-      },
-      investigation: { enabled: true, branchPrefix: "investigate/" },
-      implementation: { inlineRefine: { enabled: true } },
-      simplification: {
-        cadence: { kind: "merge-count", threshold: 5 },
-        trigger: "pre-review",
-        everyMerges: 5,
-        intervalHours: 24,
-      },
-      telemetry: { otel: true, stepSummary: true, sink: "step-summary" },
-      dependabot: {
-        autoTierEnabled: true,
-        reviewOnlyDependencies: [],
-        protectedPathPrefixes: [],
-      },
-      reviewers: { trustedBots: [] },
-      extensions: {},
     },
   });
   assert.equal(stageCfg.harness, "claude-code");
@@ -342,12 +295,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
   const sandboxed = claude.prepareInvocation({
     invocation: makeInvocation({
       blockOutsideReads: true,
-      sandbox: {
-        workspaceDir: process.cwd(),
-        allowNetworkHosts: [],
-        readOnlyPaths: [],
-        mode: "bwrap",
-      },
+      sandbox: isolatedSandbox("bwrap"),
     }),
     promptText: "Inspect workspace.",
   });
@@ -367,12 +315,7 @@ test("claude-code driver enforces sandbox settings and blockOutsideReads", () =>
 
   const external = claude.prepareInvocation({
     invocation: makeInvocation({
-      sandbox: {
-        workspaceDir: process.cwd(),
-        allowNetworkHosts: [],
-        readOnlyPaths: [],
-        mode: "external",
-      },
+      sandbox: isolatedSandbox("external"),
     }),
     promptText: "Inspect workspace externally.",
   });
@@ -447,12 +390,7 @@ function prepareBlockedRead(mode: "bwrap" | "external" = "bwrap") {
   return HARNESS_DRIVERS["claude-code"].prepareInvocation({
     invocation: makeInvocation({
       blockOutsideReads: true,
-      sandbox: {
-        workspaceDir: process.cwd(),
-        allowNetworkHosts: [],
-        readOnlyPaths: [],
-        mode,
-      },
+      sandbox: isolatedSandbox(mode),
     }),
     promptText: "Inspect workspace.",
     baseEnv: { RUNNER_TEMP: "/srv/ignored/_temp" },
@@ -569,12 +507,7 @@ test("claude-code driver denies its own settings, manifest and runner root entri
     const prepared = HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({
         blockOutsideReads,
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: isolatedSandbox("bwrap"),
       }),
       promptText: "Inspect workspace.",
       runnerInstallRoot: runnerRoot,
@@ -618,12 +551,7 @@ test("claude-code driver puts the harness root under RUNNER_TEMP in Actions and 
     HARNESS_DRIVERS["claude-code"].prepareInvocation({
       invocation: makeInvocation({
         blockOutsideReads,
-        sandbox: {
-          workspaceDir: process.cwd(),
-          allowNetworkHosts: [],
-          readOnlyPaths: [],
-          mode: "bwrap",
-        },
+        sandbox: isolatedSandbox("bwrap"),
       }),
       promptText: "Inspect workspace.",
       tempRootDir,

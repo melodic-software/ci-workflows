@@ -94,7 +94,6 @@ async function runGate({
 test("the workflow is reusable only, read-only, and declares no secrets", () => {
   assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
   assert.equal(workflow.on.workflow_call.secrets, undefined);
-  assert.equal(workflow.on.workflow_call.inputs.runner.required, true);
   assert.deepEqual(workflow.permissions, {});
   assert.deepEqual(job.permissions, { contents: "read" });
   assert.doesNotMatch(source, /\$\{\{\s*secrets\./u);

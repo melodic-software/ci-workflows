@@ -20,24 +20,29 @@ const policyWith = (reviewOnly) =>
   JSON.stringify({ autoMerge: { ecosystems: ["npm"], reviewOnly } });
 const HEAD = "a".repeat(40);
 /** A commit as Dependabot makes it through GitHub, by account id. */
-const commitFor = (...names) => ({
+const signedCommit = (message) => ({
   sha: HEAD,
   authorId: 49699333,
   committerId: 19864447,
   verified: true,
   verificationReason: "valid",
-  message: [
-    "build: bump the npm group",
-    "",
-    "---",
-    "updated-dependencies:",
-    ...names.flatMap((name) => [
-      `- dependency-name: ${name}`,
-      "  dependency-type: direct:development",
-    ]),
-    "...",
-  ].join("\n"),
+  message,
 });
+
+const commitFor = (...names) =>
+  signedCommit(
+    [
+      "build: bump the npm group",
+      "",
+      "---",
+      "updated-dependencies:",
+      ...names.flatMap((name) => [
+        `- dependency-name: ${name}`,
+        "  dependency-type: direct:development",
+      ]),
+      "...",
+    ].join("\n"),
+  );
 
 const PATCH = {
   dependencyType: "direct:development",
@@ -248,15 +253,6 @@ const V3_POLICY = JSON.stringify({
   },
 });
 
-const signedCommit = (message) => ({
-  sha: HEAD,
-  authorId: 49699333,
-  committerId: 19864447,
-  verified: true,
-  verificationReason: "valid",
-  message,
-});
-
 test("signed commit metadata classifies grouped Dependabot bumps without payload updateType", async () => {
   const pr = {
     authorLogin: "dependabot[bot]",
@@ -285,14 +281,6 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [platformGroup] },
-    }),
-    "auto-merge-candidate",
-  );
-
   const prodPlatformMinor = signedCommit(
     [
       "chore(deps): bump @modelcontextprotocol/sdk",
@@ -308,14 +296,6 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [prodPlatformMinor] },
-    }),
-    "auto-merge-candidate",
-  );
-
   const communityPatch = signedCommit(
     [
       "chore(deps): bump left-pad",
@@ -329,14 +309,6 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [communityPatch] },
-    }),
-    "review-required",
-  );
-
   const reviewOnlyPatch = signedCommit(
     [
       "chore(deps): bump @microsoft/tui-test",
@@ -350,14 +322,6 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [reviewOnlyPatch] },
-    }),
-    "review-required",
-  );
-
   const mixedMajorGroup = signedCommit(
     [
       "chore(deps): bump the npm-platform group",
@@ -375,14 +339,6 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [mixedMajorGroup] },
-    }),
-    "manual-review",
-  );
-
   const zeroToOneBump = signedCommit(
     [
       "chore(deps): bump @playwright/cli",
@@ -398,13 +354,20 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
       "...",
     ].join("\n"),
   );
-  assert.equal(
-    await tierOf({
-      policy: V3_POLICY,
-      data: { pr, commits: [zeroToOneBump] },
-    }),
-    "manual-review",
-  );
+  for (const [name, commit, expected] of [
+    ["grouped platform patch and minor", platformGroup, "auto-merge-candidate"],
+    ["production platform minor", prodPlatformMinor, "auto-merge-candidate"],
+    ["community patch", communityPatch, "review-required"],
+    ["review-only patch", reviewOnlyPatch, "review-required"],
+    ["group with a major", mixedMajorGroup, "manual-review"],
+    ["zero-to-one minor", zeroToOneBump, "manual-review"],
+  ]) {
+    assert.equal(
+      await tierOf({ policy: V3_POLICY, data: { pr, commits: [commit] } }),
+      expected,
+      name,
+    );
+  }
 
   assert.equal(
     await tierOf({

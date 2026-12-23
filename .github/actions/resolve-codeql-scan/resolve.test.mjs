@@ -43,6 +43,37 @@ function mockResponse({
   };
 }
 
+function mockRawResponse({ text = "", ...rest } = {}) {
+  return {
+    ...mockResponse(rest),
+    async text() {
+      return text;
+    },
+    async json() {
+      return JSON.parse(text);
+    },
+  };
+}
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
+const analysis = (category, commit_sha, ageMs) => ({
+  category,
+  commit_sha,
+  created_at: new Date(NOW_MS - ageMs).toISOString(),
+});
+
+const scan = (options) =>
+  resolveCodeqlScan({
+    token: "test-token",
+    repository: "melodic-software/ci-workflows",
+    headSha: HEAD_SHA,
+    languages: '["actions"]',
+    now: () => NOW_MS,
+    ...options,
+  });
+
 test("buildMatrix assigns autobuild to go and none to all other allowed languages", () => {
   const matrix = buildMatrix([
     "actions",
@@ -89,13 +120,9 @@ test("handles 404 gracefully as no-prior-analysis and records API budget", async
   try {
     let seenUrl = "";
     let seenHeaders = null;
-    const result = await resolveCodeqlScan({
-      token: "test-token",
-      repository: "melodic-software/ci-workflows",
-      headSha: HEAD_SHA,
+    const result = await scan({
       languages: '["actions","go"]',
       budgetDir: tempDir,
-      now: () => NOW_MS,
       fetchImpl: async (url, init) => {
         seenUrl = url;
         seenHeaders = init.headers;
@@ -132,14 +159,10 @@ test("handles 404 gracefully as no-prior-analysis and records API budget", async
 
 test("force=true always runs with skip-reason forced without calling API", async () => {
   let fetchCalled = false;
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
+  const result = await scan({
     languages: '["python"]',
     force: "true",
     minRateLimitRemaining: "9999",
-    now: () => NOW_MS,
     fetchImpl: async () => {
       fetchCalled = true;
       return mockResponse({ remaining: "10" });
@@ -154,13 +177,8 @@ test("force=true always runs with skip-reason forced without calling API", async
 });
 
 test("skips with rate-limit-budget when x-ratelimit-remaining is below threshold", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
+  const result = await scan({
     minRateLimitRemaining: "2000",
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({ status: 200, remaining: "1999", body: [] }),
   });
@@ -170,33 +188,15 @@ test("skips with rate-limit-budget when x-ratelimit-remaining is below threshold
 });
 
 test("skips with unchanged-within-freshness-window when every language matches headSha and age < maxAgeDays", async () => {
-  const twoDaysAgo = new Date(NOW_MS - 2 * 86_400_000).toISOString();
-  const tenDaysAgo = new Date(NOW_MS - 10 * 86_400_000).toISOString();
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
+  const result = await scan({
     languages: '["actions","python"]',
     maxAgeDays: "7",
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({
         body: [
-          {
-            category: "/language:actions",
-            commit_sha: OLD_SHA,
-            created_at: tenDaysAgo,
-          },
-          {
-            category: "/language:actions",
-            commit_sha: HEAD_SHA,
-            created_at: twoDaysAgo,
-          },
-          {
-            category: "language:python",
-            commit_sha: HEAD_SHA,
-            created_at: twoDaysAgo,
-          },
+          analysis("/language:actions", OLD_SHA, 10 * DAY_MS),
+          analysis("/language:actions", HEAD_SHA, 2 * DAY_MS),
+          analysis("language:python", HEAD_SHA, 2 * DAY_MS),
         ],
       }),
   });
@@ -205,28 +205,14 @@ test("skips with unchanged-within-freshness-window when every language matches h
 });
 
 test("runs with stale-analysis when unchanged analysis is >= maxAgeDays old", async () => {
-  const exactlySevenDaysAgo = new Date(NOW_MS - 7 * 86_400_000).toISOString();
-  const fresh = new Date(NOW_MS - 86_400_000).toISOString();
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
+  const result = await scan({
     languages: '["actions","python"]',
     maxAgeDays: "7",
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({
         body: [
-          {
-            category: "/language:actions",
-            commit_sha: HEAD_SHA,
-            created_at: fresh,
-          },
-          {
-            category: "/language:python",
-            commit_sha: HEAD_SHA,
-            created_at: exactlySevenDaysAgo,
-          },
+          analysis("/language:actions", HEAD_SHA, DAY_MS),
+          analysis("/language:python", HEAD_SHA, 7 * DAY_MS),
         ],
       }),
   });
@@ -235,22 +221,11 @@ test("runs with stale-analysis when unchanged analysis is >= maxAgeDays old", as
 });
 
 test("runs with new-commits when latest analysis has a different commit_sha", async () => {
-  const oneHourAgo = new Date(NOW_MS - 3_600_000).toISOString();
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
+  const result = await scan({
     languages: '["javascript-typescript"]',
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({
-        body: [
-          {
-            category: "/language:javascript-typescript",
-            commit_sha: OLD_SHA,
-            created_at: oneHourAgo,
-          },
-        ],
+        body: [analysis("/language:javascript-typescript", OLD_SHA, HOUR_MS)],
       }),
   });
   assert.equal(result.shouldRun, true);
@@ -258,22 +233,11 @@ test("runs with new-commits when latest analysis has a different commit_sha", as
 });
 
 test("runs with missing-language when any requested language lacks a prior analysis", async () => {
-  const oneHourAgo = new Date(NOW_MS - 3_600_000).toISOString();
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
+  const result = await scan({
     languages: '["actions","csharp"]',
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({
-        body: [
-          {
-            category: "/language:actions",
-            commit_sha: HEAD_SHA,
-            created_at: oneHourAgo,
-          },
-        ],
+        body: [analysis("/language:actions", HEAD_SHA, HOUR_MS)],
       }),
   });
   assert.equal(result.shouldRun, true);
@@ -284,10 +248,7 @@ test("throws on unsupported language before calling fetch", async () => {
   let fetchCalled = false;
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
-        token: "test-token",
-        repository: "melodic-software/ci-workflows",
-        headSha: HEAD_SHA,
+      scan({
         languages: '["rust"]',
         fetchImpl: async () => {
           fetchCalled = true;
@@ -302,11 +263,8 @@ test("throws on unsupported language before calling fetch", async () => {
 test("throws on unexpected non-404 API error without leaking token", async () => {
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
+      scan({
         token: "super-secret-token-value",
-        repository: "melodic-software/ci-workflows",
-        headSha: HEAD_SHA,
-        languages: '["actions"]',
         fetchImpl: async () => mockResponse({ status: 500, remaining: "4000" }),
       }),
     (error) => {
@@ -318,11 +276,7 @@ test("throws on unexpected non-404 API error without leaking token", async () =>
 });
 
 test("rate-limit-budget takes precedence over 404 when quota is exhausted", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
+  const result = await scan({
     minRateLimitRemaining: "2000",
     fetchImpl: async () => mockResponse({ status: 404, remaining: "50" }),
   });
@@ -331,12 +285,7 @@ test("rate-limit-budget takes precedence over 404 when quota is exhausted", asyn
 });
 
 test("runs under default 400 floor when GITHUB_TOKEN has limit=1000 and remaining=900", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
-    now: () => NOW_MS,
+  const result = await scan({
     fetchImpl: async () =>
       mockResponse({ status: 200, limit: "1000", remaining: "900", body: [] }),
   });
@@ -346,12 +295,7 @@ test("runs under default 400 floor when GITHUB_TOKEN has limit=1000 and remainin
 });
 
 test("skips under default 400 floor when limit=1000 and remaining=350", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
-    now: () => NOW_MS,
+  const result = await scan({
     fetchImpl: async () =>
       mockResponse({ status: 200, limit: "1000", remaining: "350", body: [] }),
   });
@@ -361,13 +305,8 @@ test("skips under default 400 floor when limit=1000 and remaining=350", async ()
 });
 
 test("clamps unreachable requested floor to half of x-ratelimit-limit (2000 clamped to 500 for limit=1000)", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
+  const result = await scan({
     minRateLimitRemaining: "2000",
-    now: () => NOW_MS,
     fetchImpl: async () =>
       mockResponse({ status: 200, limit: "1000", remaining: "600", body: [] }),
   });
@@ -448,12 +387,8 @@ for (const [status, message] of [
   [404, "Code security is disabled for this repository."],
 ]) {
   test(`skips with code-security-unavailable on HTTP ${status} (${message})`, async () => {
-    const result = await resolveCodeqlScan({
-      token: "test-token",
+    const result = await scan({
       repository: "example/private-repo",
-      headSha: HEAD_SHA,
-      languages: '["actions"]',
-      now: () => NOW_MS,
       fetchImpl: async () =>
         mockResponse({
           status,
@@ -468,12 +403,7 @@ for (const [status, message] of [
 }
 
 test("treats genuine 404 'no analysis found' as no-prior-analysis with shouldRun=true", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
-    repository: "melodic-software/ci-workflows",
-    headSha: HEAD_SHA,
-    languages: '["actions"]',
-    now: () => NOW_MS,
+  const result = await scan({
     fetchImpl: async () =>
       mockResponse({
         status: 404,
@@ -488,11 +418,8 @@ test("treats genuine 404 'no analysis found' as no-prior-analysis with shouldRun
 test("throws on unrelated HTTP 403 permission error without leaking token", async () => {
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
+      scan({
         token: "secret-403-token",
-        repository: "melodic-software/ci-workflows",
-        headSha: HEAD_SHA,
-        languages: '["actions"]',
         fetchImpl: async () =>
           mockResponse({
             status: 403,
@@ -519,13 +446,9 @@ test("uses custom defaultBranch in analyses query and defaults to main when omit
     ["release+stable", "refs/heads/release%2Bstable"],
     ["développement", "refs/heads/d%C3%A9veloppement"],
   ]) {
-    await resolveCodeqlScan({
-      token: "test-token",
+    await scan({
       repository: "example/repo",
-      headSha: HEAD_SHA,
-      languages: '["actions"]',
       defaultBranch: input,
-      now: () => NOW_MS,
       fetchImpl: async (url) => {
         seenUrls.push(url);
         return mockResponse({ status: 200, body: [] });
@@ -561,11 +484,8 @@ test("rejects unsafe defaultBranch values before calling fetch", async () => {
   ]) {
     await assert.rejects(
       () =>
-        resolveCodeqlScan({
-          token: "test-token",
+        scan({
           repository: "example/repo",
-          headSha: HEAD_SHA,
-          languages: '["actions"]',
           defaultBranch: badBranch,
           fetchImpl: async () => {
             fetchCalled = true;
@@ -622,35 +542,6 @@ test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within max
   }
 });
 
-function mockRawResponse({
-  status = 200,
-  text = "",
-  remaining = "4500",
-  limit = "5000",
-  used = "500",
-  reset = "1797800000",
-  resource = "core",
-} = {}) {
-  const headers = new Headers();
-  if (limit !== null) headers.set("x-ratelimit-limit", String(limit));
-  if (remaining !== null)
-    headers.set("x-ratelimit-remaining", String(remaining));
-  if (used !== null) headers.set("x-ratelimit-used", String(used));
-  if (reset !== null) headers.set("x-ratelimit-reset", String(reset));
-  if (resource !== null) headers.set("x-ratelimit-resource", String(resource));
-  return {
-    status,
-    ok: status >= 200 && status < 300,
-    headers,
-    async text() {
-      return text;
-    },
-    async json() {
-      return JSON.parse(text);
-    },
-  };
-}
-
 test("deriveCodeqlLanguages maps checks.languages deterministically and always includes actions", () => {
   assert.deepEqual(deriveCodeqlLanguages([]), ["actions"]);
   assert.deepEqual(deriveCodeqlLanguages(["shell", "markdown", "yaml"]), [
@@ -674,13 +565,10 @@ test("resolves checks.codeql languages and thresholds from automation.json when 
   try {
     for (const rawLang of ["", "auto"]) {
       const seenRequests = [];
-      const result = await resolveCodeqlScan({
-        token: "test-token",
+      const result = await scan({
         repository: "melodic-software/example",
-        headSha: HEAD_SHA,
         languages: rawLang,
         budgetDir: tempDir,
-        now: () => NOW_MS,
         fetchImpl: async (url, init) => {
           seenRequests.push({ url, headers: init.headers });
           if (url.includes("/contents/automation.json")) {
@@ -736,15 +624,11 @@ test("resolves checks.codeql languages and thresholds from automation.json when 
 });
 
 test("explicit caller thresholds override checks.codeql values from automation.json", async () => {
-  const twoDaysAgo = new Date(NOW_MS - 2 * 86_400_000).toISOString();
-  const result = await resolveCodeqlScan({
-    token: "test-token",
+  const result = await scan({
     repository: "melodic-software/example",
-    headSha: HEAD_SHA,
     languages: "",
     minRateLimitRemaining: "500",
     maxAgeDays: "1",
-    now: () => NOW_MS,
     fetchImpl: async (url) => {
       if (url.includes("/contents/automation.json")) {
         return mockRawResponse({
@@ -764,13 +648,7 @@ test("explicit caller thresholds override checks.codeql values from automation.j
       return mockResponse({
         status: 200,
         remaining: "800",
-        body: [
-          {
-            category: "/language:actions",
-            commit_sha: HEAD_SHA,
-            created_at: twoDaysAgo,
-          },
-        ],
+        body: [analysis("/language:actions", HEAD_SHA, 2 * DAY_MS)],
       });
     },
   });
@@ -780,10 +658,8 @@ test("explicit caller thresholds override checks.codeql values from automation.j
 
 test("derives CodeQL languages from checks.languages and falls back to .github/automation.json on 404", async () => {
   const seenUrls = [];
-  const result = await resolveCodeqlScan({
-    token: "test-token",
+  const result = await scan({
     repository: "melodic-software/example",
-    headSha: HEAD_SHA,
     languages: "",
     force: "true",
     defaultBranch: "release/v1",
@@ -823,10 +699,8 @@ test("derives CodeQL languages from checks.languages and falls back to .github/a
 });
 
 test("defaults to [actions] when neither automation.json nor .github/automation.json exists", async () => {
-  const result = await resolveCodeqlScan({
-    token: "test-token",
+  const result = await scan({
     repository: "melodic-software/no-config",
-    headSha: HEAD_SHA,
     languages: "",
     force: "true",
     fetchImpl: async () => mockRawResponse({ status: 404, text: "{}" }),
@@ -841,10 +715,8 @@ test("defaults to [actions] when neither automation.json nor .github/automation.
 test("rejects invalid JSON, unsupported checks.codeql languages, non-404 contents errors, and missing token on auto resolution", async () => {
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
-        token: "test-token",
+      scan({
         repository: "melodic-software/bad-json",
-        headSha: HEAD_SHA,
         languages: "",
         fetchImpl: async () =>
           mockRawResponse({ status: 200, text: "{not valid json" }),
@@ -854,10 +726,8 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
 
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
-        token: "test-token",
+      scan({
         repository: "melodic-software/bad-lang",
-        headSha: HEAD_SHA,
         languages: "",
         fetchImpl: async () =>
           mockRawResponse({
@@ -872,10 +742,9 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
 
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
+      scan({
         token: "super-secret-contents-token",
         repository: "melodic-software/server-err",
-        headSha: HEAD_SHA,
         languages: "",
         fetchImpl: async () => mockRawResponse({ status: 500, text: "{}" }),
       }),
@@ -888,10 +757,9 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
 
   await assert.rejects(
     () =>
-      resolveCodeqlScan({
+      scan({
         token: "",
         repository: "melodic-software/no-token",
-        headSha: HEAD_SHA,
         languages: "",
         force: "true",
       }),

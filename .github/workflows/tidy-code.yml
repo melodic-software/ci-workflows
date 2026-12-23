@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       agent-runner:
-        description: Runner label for autonomous Loop 3 code tidying agent execution. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       control-runner:
-        description: Runner label for target discovery, clone sensing, and PR publication jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       base-branch:
         description: Repository base branch for periodic Loop 3 tidying PRs (`main`).
         type: string
@@ -79,7 +79,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -217,8 +217,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: code-tidying
       role: ${{ needs.select-tidy-targets.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.select-tidy-targets.outputs.use-metered-api-keys }};partitions=1;provider=${{ needs.select-tidy-targets.outputs.provider }}
@@ -236,7 +234,7 @@ jobs:
     name: Push Tidying
     needs: [select-tidy-targets, tidy-code]
     if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.can-publish == 'true' && needs.tidy-code.outputs.patch-artifact != '' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -312,7 +310,7 @@ jobs:
     name: Publish Tidying
     needs: [select-tidy-targets, tidy-code, push-tidying]
     if: ${{ always() && !cancelled() && needs.select-tidy-targets.outputs.should-run == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -392,7 +390,7 @@ jobs:
           task-result: ${{ steps.evaluate.outputs.outcome == 'failed' && 'failure' || (steps.evaluate.outputs.outcome == 'skipped' && 'skipped' || 'success') }}
           entity-kind: ${{ steps.publish.outputs.pr-number != '' && 'pr' || 'repo' }}
           entity-id: ${{ steps.publish.outputs.pr-number || github.run_id }}
-          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7"}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt))) }}
+          options-json: ${{ format('{{"core-engine":"automation","pipeline-name":"tidy-code","task-name":"code-tidying","stage":"code-tidying","capability":"code-tidying","parent-traceparent":{0},"artifact-name":{1},"file-stem":{2},"retention-days":"7","push-result":{3}}}', toJSON(needs.select-tidy-targets.outputs.traceparent), toJSON(format('automation-otel-tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(format('tidy-{0}-{1}', github.run_id, github.run_attempt)), toJSON(needs.push-tidying.result)) }}
 
       - name: Revoke pull-request lane token
         if: ${{ always() && steps.mint.outputs.token != '' }}

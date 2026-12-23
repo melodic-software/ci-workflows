@@ -29,13 +29,23 @@ for home in signer outsider; do
   gpg_in "$T/$home" --quick-generate-key "$home <$home@example.invalid>" ed25519 sign never
 done
 
+fake_node() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\necho %s\n' "$2" >"$1/node"
+  chmod +x "$1/node"
+}
+
+cached_node() {
+  fake_node "$1/node/24.21.0/$2/bin" v24.21.0
+  touch "$1/node/24.21.0/$2.complete"
+}
+
 make_dist() {
   local dist=$1 sums=$2 home=${3:-$T/signer} arch=${4:-x64}
   local pkg=$T/pkg/node-v24.21.0-linux-$arch
   local tarball=node-v24.21.0-linux-$arch.tar.gz
-  mkdir -p "$pkg/bin" "$dist/v24.21.0"
-  printf '#!/bin/sh\necho v24.21.0\n' >"$pkg/bin/node"
-  chmod +x "$pkg/bin/node"
+  mkdir -p "$dist/v24.21.0"
+  fake_node "$pkg/bin" v24.21.0
   tar -czf "$dist/v24.21.0/$tarball" -C "$T/pkg" "node-v24.21.0-linux-$arch"
   if [[ $sums == good ]]; then
     (cd "$dist/v24.21.0" && sha256sum "$tarball" >SHASUMS256.txt)
@@ -51,8 +61,21 @@ run() {
   printf '%s\n' "$pin" >"$T/$c/.node-version"
   : >"$T/$c/path"
   out=$(cd "$T/$c" && env -i PATH="$PATH" RUNNER_OS="$os" RUNNER_ARCH="$arch" RUNNER_TOOL_CACHE="$T/cache-${CACHE:-$c}" \
-    GITHUB_PATH="$T/$c/path" GITHUB_ACTION_PATH="${ACTION_PATH:-}" NODE_DIST_URL="file://$dist" \
+    RUNNER_TEMP="${RELEASE_TEMP:-}" GITHUB_PATH="$T/$c/path" GITHUB_ACTION_PATH="${ACTION_PATH:-}" NODE_DIST_URL="file://$dist" \
     NODE_RELEASE_KEYRING="${KEYRING-$T/signer/pubring.kbx}" bash "${ENTRY:-$SCRIPT}" "$T/$c/.node-version" 2>&1)
+  rc=$?
+  path_line=$(cat "$T/$c/path")
+}
+
+run_ensure() {
+  local c=$1
+  local -a version_file=("$T/ensure-mise/.node-version")
+  shift
+  [[ -z ${ENTRY:-} ]] || version_file=()
+  mkdir -p "$T/$c"
+  : >"$T/$c/path"
+  out=$(env -i RUNNER_OS=Linux RUNNER_ARCH=X64 GITHUB_PATH="$T/$c/path" "$@" \
+    bash "${ENTRY:-$ENSURE}" "${version_file[@]}" 2>&1)
   rc=$?
   path_line=$(cat "$T/$c/path")
 }
@@ -194,121 +217,79 @@ else
   bad "ensure-node.sh is executable" "missing +x on $ENSURE"
 fi
 
-mkdir -p "$T/ensure-mise/home/.local/share/mise/shims" \
-  "$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin" \
-  "$T/ensure-mise/bin"
+mkdir -p "$T/ensure-mise/bin"
 for tool in bash sh dirname tr readlink; do
   ln -s "$(command -v "$tool")" "$T/ensure-mise/bin/$tool"
 done
-printf '#!/bin/sh\necho v24.99.0\n' >"$T/ensure-mise/home/.local/share/mise/shims/node"
-chmod +x "$T/ensure-mise/home/.local/share/mise/shims/node"
-printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin/node"
-chmod +x "$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin/node"
-: >"$T/ensure-mise/path"
-printf '24.21.0\n' >"$T/ensure-mise/.node-version"
-out=$(env -i PATH="$T/ensure-mise/home/.local/share/mise/shims:$T/ensure-mise/bin" HOME="$T/ensure-mise/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/ensure-mise/path" RUNNER_TEMP="$T" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
+fake_node "$T/ensure-mise/home/.local/share/mise/shims" v24.99.0
 want_mise_bin="$T/ensure-mise/home/.local/share/mise/installs/node/24.14.0/bin"
-if [[ $rc -eq 0 && $(cat "$T/ensure-mise/path") == "$want_mise_bin" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+fake_node "$want_mise_bin" v24.14.0
+printf '24.21.0\n' >"$T/ensure-mise/.node-version"
+run_ensure ensure-mise PATH="$T/ensure-mise/home/.local/share/mise/shims:$T/ensure-mise/bin" \
+  HOME="$T/ensure-mise/home" RUNNER_TOOL_CACHE="$T/cache-empty" RUNNER_TEMP="$T"
+if [[ $rc -eq 0 && $path_line == "$want_mise_bin" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
   ok "ensure-node ignores mise/shims and exports immutable mise/installs bin onto GITHUB_PATH"
 else
-  bad "ensure-node ignores mise/shims and exports immutable mise/installs bin" "rc=$rc path=$(cat "$T/ensure-mise/path") out=$out"
+  bad "ensure-node ignores mise/shims and exports immutable mise/installs bin" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/ensure-ws/workspace/bin" \
-  "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin" \
-  "$T/ensure-ws/cache/node/24.21.0/x64/bin"
-printf '#!/bin/sh\necho v24.99.0\n' >"$T/ensure-ws/workspace/bin/node"
-chmod +x "$T/ensure-ws/workspace/bin/node"
+mkdir -p "$T/ensure-ws/cache/node/24.21.0/x64/bin"
+fake_node "$T/ensure-ws/workspace/bin" v24.99.0
 ln -s "$T/ensure-ws/workspace/bin/node" "$T/ensure-ws/cache/node/24.21.0/x64/bin/node"
 touch "$T/ensure-ws/cache/node/24.21.0/x64.complete"
-printf '#!/bin/sh\necho v24.14.0\n' >"$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
-chmod +x "$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin/node"
-: >"$T/ensure-ws/path"
-out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-ws/home" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/ensure-ws/cache" GITHUB_WORKSPACE="$T/ensure-ws/workspace" \
-  GITHUB_PATH="$T/ensure-ws/path" RUNNER_TEMP="$T" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
 want_ws_fallback="$T/ensure-ws/home/.local/share/mise/installs/node/24.14.0/bin"
-if [[ $rc -eq 0 && $(cat "$T/ensure-ws/path") == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
+fake_node "$want_ws_fallback" v24.14.0
+run_ensure ensure-ws PATH="$T/ensure-mise/bin" \
+  HOME="$T/ensure-ws/home" RUNNER_TOOL_CACHE="$T/ensure-ws/cache" GITHUB_WORKSPACE="$T/ensure-ws/workspace" RUNNER_TEMP="$T"
+if [[ $rc -eq 0 && $path_line == "$want_ws_fallback" && $out == *"Using preinstalled node (v24.14.0)"* ]]; then
   ok "ensure-node rejects binaries resolving inside GITHUB_WORKSPACE"
 else
-  bad "ensure-node rejects workspace binaries" "rc=$rc path=$(cat "$T/ensure-ws/path") out=$out"
+  bad "ensure-node rejects workspace binaries" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/ensure-old/bin" "$T/ensure-old/cache/node/24.21.0/x64/bin"
-printf '#!/bin/sh\necho v20.19.0\n' >"$T/ensure-old/bin/node"
-chmod +x "$T/ensure-old/bin/node"
-printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-old/cache/node/24.21.0/x64/bin/node"
-chmod +x "$T/ensure-old/cache/node/24.21.0/x64/bin/node"
-touch "$T/ensure-old/cache/node/24.21.0/x64.complete"
-: >"$T/ensure-old/path"
-out=$(env -i PATH="$T/ensure-old/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/ensure-old/cache" GITHUB_PATH="$T/ensure-old/path" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/ensure-old/path") == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
+fake_node "$T/ensure-old/bin" v20.19.0
+cached_node "$T/ensure-old/cache" x64
+run_ensure ensure-old PATH="$T/ensure-old/bin:$T/ensure-mise/bin" \
+  HOME="$T/ensure-old/empty" RUNNER_TOOL_CACHE="$T/ensure-old/cache"
+if [[ $rc -eq 0 && $path_line == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
   ok "ensure-node rejects preinstalled node < 24.0 and selects tool-cache node"
 else
-  bad "ensure-node rejects node < 24.0" "rc=$rc path=$(cat "$T/ensure-old/path") out=$out"
+  bad "ensure-node rejects node < 24.0" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/ensure-node22/bin"
-printf '#!/bin/sh\necho v22.14.0\n' >"$T/ensure-node22/bin/node"
-chmod +x "$T/ensure-node22/bin/node"
-: >"$T/ensure-node22/path"
-out=$(env -i PATH="$T/ensure-node22/bin:$T/ensure-mise/bin" HOME="$T/ensure-old/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/ensure-old/cache" GITHUB_PATH="$T/ensure-node22/path" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/ensure-node22/path") == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
+fake_node "$T/ensure-node22/bin" v22.14.0
+run_ensure ensure-node22 PATH="$T/ensure-node22/bin:$T/ensure-mise/bin" \
+  HOME="$T/ensure-old/empty" RUNNER_TOOL_CACHE="$T/ensure-old/cache"
+if [[ $rc -eq 0 && $path_line == "$T/ensure-old/cache/node/24.21.0/x64/bin" ]]; then
   ok "ensure-node rejects preinstalled node 22 without native TS type-stripping parity"
 else
-  bad "ensure-node rejects preinstalled node 22" "rc=$rc path=$(cat "$T/ensure-node22/path") out=$out"
+  bad "ensure-node rejects preinstalled node 22" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/preinstalled-path/bin"
-printf '#!/bin/sh\necho v26.14.0\n' >"$T/preinstalled-path/bin/node"
-chmod +x "$T/preinstalled-path/bin/node"
-: >"$T/preinstalled-path/path"
-out=$(env -i PATH="$T/preinstalled-path/bin:$T/ensure-mise/bin" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/cache-empty" GITHUB_PATH="$T/preinstalled-path/path" RUNNER_TEMP="$T" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && -z $(cat "$T/preinstalled-path/path") ]]; then
+fake_node "$T/preinstalled-path/bin" v26.14.0
+run_ensure preinstalled-path PATH="$T/preinstalled-path/bin:$T/ensure-mise/bin" \
+  RUNNER_TOOL_CACHE="$T/cache-empty" RUNNER_TEMP="$T"
+if [[ $rc -eq 0 && -z $path_line ]]; then
   ok "ensure-node reuses supported preinstalled node on PATH without downloading"
 else
-  bad "ensure-node reuses supported preinstalled node on PATH" "rc=$rc path=$(cat "$T/preinstalled-path/path") out=$out"
+  bad "ensure-node reuses supported preinstalled node on PATH" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/dynamic-root/.github/actions/setup-pinned-node" "$T/dynamic-root/cache/node/24.21.0/x64/bin"
+mkdir -p "$T/dynamic-root/.github/actions/setup-pinned-node"
 printf '24.21.0\n' >"$T/dynamic-root/.node-version"
 cp "$ENSURE" "$T/dynamic-root/.github/actions/setup-pinned-node/ensure-node.sh"
-printf '#!/bin/sh\necho v24.21.0\n' >"$T/dynamic-root/cache/node/24.21.0/x64/bin/node"
-chmod +x "$T/dynamic-root/cache/node/24.21.0/x64/bin/node"
-touch "$T/dynamic-root/cache/node/24.21.0/x64.complete"
-: >"$T/dynamic-root/path"
-out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/dynamic-root/empty" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/dynamic-root/cache" GITHUB_PATH="$T/dynamic-root/path" \
-  bash "$T/dynamic-root/.github/actions/setup-pinned-node/ensure-node.sh" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/dynamic-root/path") == "$T/dynamic-root/cache/node/24.21.0/x64/bin" ]]; then
+cached_node "$T/dynamic-root/cache" x64
+ENTRY=$T/dynamic-root/.github/actions/setup-pinned-node/ensure-node.sh \
+  run_ensure dynamic-root PATH="$T/ensure-mise/bin" \
+  HOME="$T/dynamic-root/empty" RUNNER_TOOL_CACHE="$T/dynamic-root/cache"
+if [[ $rc -eq 0 && $path_line == "$T/dynamic-root/cache/node/24.21.0/x64/bin" ]]; then
   ok "ensure-node locates ancestor .node-version dynamically without an explicit path argument"
 else
-  bad "ensure-node locates ancestor .node-version dynamically" "rc=$rc path=$(cat "$T/dynamic-root/path") out=$out"
+  bad "ensure-node locates ancestor .node-version dynamically" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/rc-populate" "$T/rc-temp"
-printf '24.21.0\n' >"$T/rc-populate/.node-version"
-: >"$T/rc-populate/path"
-out=$(cd "$T/rc-populate" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/rc-cache-1" RUNNER_TEMP="$T/rc-temp" \
-  GITHUB_PATH="$T/rc-populate/path" NODE_DIST_URL="file://$T/dist-good" \
-  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-populate/.node-version" 2>&1)
-rc=$?
+mkdir -p "$T/rc-temp"
+RELEASE_TEMP=$T/rc-temp run rc-populate 24.21.0 "$T/dist-good"
 rc_node_dir="$T/rc-temp/ci-workflows-release-cache/node/v24.21.0"
 if [[ $rc -eq 0 && -f "$rc_node_dir/SHASUMS256.txt" && -f "$rc_node_dir/SHASUMS256.txt.sig" &&
   -f "$rc_node_dir/node-v24.21.0-linux-x64.tar.gz" ]]; then
@@ -317,68 +298,42 @@ else
   bad "install-node populates release-cache/node" "rc=$rc out=$out"
 fi
 
-mkdir -p "$T/rc-hit"
-printf '24.21.0\n' >"$T/rc-hit/.node-version"
-: >"$T/rc-hit/path"
-out=$(cd "$T/rc-hit" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/rc-cache-2" RUNNER_TEMP="$T/rc-temp" \
-  GITHUB_PATH="$T/rc-hit/path" NODE_DIST_URL="file://$T/no-such-dist" \
-  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-hit/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/rc-hit/path") == "$T/rc-cache-2/node/24.21.0/x64/bin" &&
-$out == *"Good signature from \"signer <signer@example.invalid>\""* &&
-$out == *"Verified cached node-v24.21.0-linux-x64.tar.gz"* ]]; then
+RELEASE_TEMP=$T/rc-temp run rc-hit 24.21.0 "$T/no-such-dist"
+if [[ $rc -eq 0 && $path_line == "$T/cache-rc-hit/node/24.21.0/x64/bin" &&
+  $out == *"Good signature from \"signer <signer@example.invalid>\""* &&
+  $out == *"Verified cached node-v24.21.0-linux-x64.tar.gz"* ]]; then
   ok "install-node re-verifies gpgv + sha256sum on release-cache hit without network download"
 else
-  bad "install-node re-verifies release-cache hit" "rc=$rc path=$(cat "$T/rc-hit/path") out=$out"
+  bad "install-node re-verifies release-cache hit" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/rc-tamper" "$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0"
+mkdir -p "$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0"
 cp "$rc_node_dir"/* "$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0/"
 printf 'corrupted' >>"$T/rc-temp-tamper/ci-workflows-release-cache/node/v24.21.0/node-v24.21.0-linux-x64.tar.gz"
-printf '24.21.0\n' >"$T/rc-tamper/.node-version"
-: >"$T/rc-tamper/path"
-out=$(cd "$T/rc-tamper" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/rc-cache-tamper" RUNNER_TEMP="$T/rc-temp-tamper" \
-  GITHUB_PATH="$T/rc-tamper/path" NODE_DIST_URL="file://$T/dist-bad" \
-  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-tamper/.node-version" 2>&1)
-rc=$?
-if [[ $rc -ne 0 && -z $(cat "$T/rc-tamper/path") && ! -e "$T/rc-cache-tamper/node/24.21.0/x64.complete" &&
-$out == *"failed verification"* ]]; then
+RELEASE_TEMP=$T/rc-temp-tamper run rc-tamper 24.21.0 "$T/dist-bad"
+if [[ $rc -ne 0 && -z $path_line && ! -e "$T/cache-rc-tamper/node/24.21.0/x64.complete" &&
+  $out == *"failed verification"* ]]; then
   ok "install-node refuses a tampered cached tarball in release-cache before extracting"
 else
-  bad "install-node refuses tampered cached tarball" "rc=$rc path=$(cat "$T/rc-tamper/path") out=$out"
+  bad "install-node refuses tampered cached tarball" "rc=$rc path=$path_line out=$out"
 fi
 
-mkdir -p "$T/rc-recover"
-printf '24.21.0\n' >"$T/rc-recover/.node-version"
-: >"$T/rc-recover/path"
-out=$(cd "$T/rc-recover" && env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 \
-  RUNNER_TOOL_CACHE="$T/rc-cache-recover" RUNNER_TEMP="$T/rc-temp-tamper" \
-  GITHUB_PATH="$T/rc-recover/path" NODE_DIST_URL="file://$T/dist-good" \
-  NODE_RELEASE_KEYRING="$T/signer/pubring.kbx" bash "$SCRIPT" "$T/rc-recover/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/rc-recover/path") == "$T/rc-cache-recover/node/24.21.0/x64/bin" &&
-$out == *"failed verification; downloading fresh copy"* &&
-$out == *"Installed node-v24.21.0-linux-x64.tar.gz"* ]]; then
+RELEASE_TEMP=$T/rc-temp-tamper run rc-recover 24.21.0 "$T/dist-good"
+if [[ $rc -eq 0 && $path_line == "$T/cache-rc-recover/node/24.21.0/x64/bin" &&
+  $out == *"failed verification; downloading fresh copy"* &&
+  $out == *"Installed node-v24.21.0-linux-x64.tar.gz"* ]]; then
   ok "install-node recovers from corrupt release-cache by downloading and re-verifying a fresh copy"
 else
   bad "install-node recovers from corrupt release-cache" "rc=$rc out=$out"
 fi
 
-mkdir -p "$T/ensure-arm64/cache/node/24.21.0/arm64/bin"
-printf '#!/bin/sh\necho v24.21.0\n' >"$T/ensure-arm64/cache/node/24.21.0/arm64/bin/node"
-chmod +x "$T/ensure-arm64/cache/node/24.21.0/arm64/bin/node"
-touch "$T/ensure-arm64/cache/node/24.21.0/arm64.complete"
-: >"$T/ensure-arm64/path"
-out=$(env -i PATH="$T/ensure-mise/bin" HOME="$T/ensure-arm64/empty" RUNNER_OS=Linux RUNNER_ARCH=ARM64 \
-  RUNNER_TOOL_CACHE="$T/ensure-arm64/cache" GITHUB_PATH="$T/ensure-arm64/path" \
-  bash "$ENSURE" "$T/ensure-mise/.node-version" 2>&1)
-rc=$?
-if [[ $rc -eq 0 && $(cat "$T/ensure-arm64/path") == "$T/ensure-arm64/cache/node/24.21.0/arm64/bin" ]]; then
+cached_node "$T/ensure-arm64/cache" arm64
+run_ensure ensure-arm64 PATH="$T/ensure-mise/bin" \
+  HOME="$T/ensure-arm64/empty" RUNNER_ARCH=ARM64 RUNNER_TOOL_CACHE="$T/ensure-arm64/cache"
+if [[ $rc -eq 0 && $path_line == "$T/ensure-arm64/cache/node/24.21.0/arm64/bin" ]]; then
   ok "ensure-node selects arm64 tool-cache node on Linux ARM64"
 else
-  bad "ensure-node selects arm64 tool-cache node on Linux ARM64" "rc=$rc path=$(cat "$T/ensure-arm64/path") out=$out"
+  bad "ensure-node selects arm64 tool-cache node on Linux ARM64" "rc=$rc path=$path_line out=$out"
 fi
 
 report

@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
@@ -26,11 +27,11 @@ const EXPRESSION = /\$\{\{[\s\S]*?\}\}/gu;
 const githubDir = path.join(__dirname, "..");
 const repoRoot = path.join(githubDir, "..");
 
-function yamlFiles(dir, nameFilter) {
+function yamlFiles(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir, { withFileTypes: true })
-    .filter((entry) => !entry.isDirectory() && nameFilter(entry.name))
+    .filter((entry) => !entry.isDirectory() && /\.ya?ml$/u.test(entry.name))
     .map((entry) => path.join(dir, entry.name))
     .sort();
 }
@@ -51,25 +52,7 @@ function walkActionFiles(dir) {
 
 function sourceFiles() {
   const actionFiles = walkActionFiles(path.join(githubDir, "actions"));
-  return [
-    ...yamlFiles(path.join(githubDir, "workflows"), (name) =>
-      /\.ya?ml$/u.test(name),
-    ),
-    ...actionFiles,
-  ];
-}
-
-function flattenSteps(steps) {
-  if (!Array.isArray(steps)) return [];
-  const flat = [];
-  for (const step of steps) {
-    if (Array.isArray(step?.parallel)) {
-      flat.push(...flattenSteps(step.parallel));
-    } else {
-      flat.push(step);
-    }
-  }
-  return flat;
+  return [...yamlFiles(path.join(githubDir, "workflows")), ...actionFiles];
 }
 
 function stepsOf(document) {

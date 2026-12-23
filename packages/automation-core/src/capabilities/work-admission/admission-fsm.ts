@@ -103,7 +103,6 @@ function tryAssignSingleSlot(params: {
   readonly bypassGranted: boolean;
   readonly bypassTags: readonly string[];
   readonly occupiedSlots: Set<string>;
-  readonly claimedIds: Set<WorkItemId>;
   readonly slotPool: readonly string[];
 }): {
   readonly decision: WorkAdmissionDecision;
@@ -122,42 +121,32 @@ function tryAssignSingleSlot(params: {
     isBypass &&
     !params.bypassGranted &&
     params.activeSlots < params.effectiveHighWater + 1;
+  const defer = (reasonCode: AdmissionReasonCode) => ({
+    admitted: false,
+    usedBypass: false,
+    decision: {
+      workItemId: params.candidate.workItemId,
+      state: "deferred-conwip" as const,
+      reasonCode,
+      urgentBypass: isBypass,
+      priority: params.candidate.priority ?? "none",
+    },
+  });
   if (!canFillStandard && !canFillBypass) {
     const reasonCode: AdmissionReasonCode =
       params.occupiedCount > params.effectiveLowWater &&
       params.activeSlots < params.effectiveHighWater
         ? "conwip-above-low-water"
         : "conwip-ceiling-reached";
-    return {
-      admitted: false,
-      usedBypass: false,
-      decision: {
-        workItemId: params.candidate.workItemId,
-        state: "deferred-conwip",
-        reasonCode,
-        urgentBypass: isBypass,
-        priority: params.candidate.priority ?? "none",
-      },
-    };
+    return defer(reasonCode);
   }
   const nextSlot = params.slotPool.find(
     (slot) => !params.occupiedSlots.has(slot),
   );
   if (nextSlot === undefined) {
-    return {
-      admitted: false,
-      usedBypass: false,
-      decision: {
-        workItemId: params.candidate.workItemId,
-        state: "deferred-conwip",
-        reasonCode: "no-free-slot",
-        urgentBypass: isBypass,
-        priority: params.candidate.priority ?? "none",
-      },
-    };
+    return defer("no-free-slot");
   }
   params.occupiedSlots.add(nextSlot);
-  params.claimedIds.add(params.candidate.workItemId);
   const reasonCode: AdmissionReasonCode = isManual
     ? "admitted-explicit-dispatch"
     : canFillStandard
@@ -165,7 +154,7 @@ function tryAssignSingleSlot(params: {
       : "admitted-urgent-bypass";
   return {
     admitted: true,
-    usedBypass: !canFillStandard && canFillBypass,
+    usedBypass: !canFillStandard,
     decision: {
       workItemId: params.candidate.workItemId,
       state: "admitted",
@@ -185,7 +174,6 @@ function assignConwipSlots(params: {
   readonly effectiveHighWater: number;
   readonly bypassTags: readonly string[];
   readonly occupiedSlots: Set<string>;
-  readonly claimedIds: Set<WorkItemId>;
   readonly slotPool: readonly string[];
 }): {
   readonly admitted: WorkAdmissionDecision[];
@@ -205,7 +193,6 @@ function assignConwipSlots(params: {
       bypassGranted,
       bypassTags: params.bypassTags,
       occupiedSlots: params.occupiedSlots,
-      claimedIds: params.claimedIds,
       slotPool: params.slotPool,
     });
     params.decisions.push(step.decision);
@@ -280,7 +267,6 @@ export function evaluateWorkAdmission(
     effectiveHighWater,
     bypassTags: input.policy.bypassTags,
     occupiedSlots: occupied.occupiedSlots,
-    claimedIds: occupied.claimedIds,
     slotPool,
   });
   const countsByState = summarizeAdmissionCounts(decisions);

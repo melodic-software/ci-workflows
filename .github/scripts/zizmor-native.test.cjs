@@ -50,7 +50,6 @@ test("the reusable takes only runner, paths, fail-on-severity, require-lockfile 
     "require-lockfile",
     "validate-workflow-schemas",
   ]);
-  assert.equal(inputs.runner.default, "ubuntu-24.04");
   assert.equal(inputs.paths.default, ".");
   assert.equal(action.inputs.paths.default, inputs.paths.default);
   assert.equal(inputs["fail-on-severity"].default, "low");
@@ -58,7 +57,6 @@ test("the reusable takes only runner, paths, fail-on-severity, require-lockfile 
   assert.equal(inputs["validate-workflow-schemas"].default, "true");
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });
-  assert.equal(workflow.jobs.zizmor["runs-on"], `\${{ inputs.runner }}`);
   assert.equal(step("checkout").with["persist-credentials"], false);
 });
 
@@ -106,17 +104,17 @@ test("the zizmor version and its sha256 live only in the action's input defaults
   );
 });
 
-function runStep(entry, env, cwd) {
+function runScript(script, env, cwd) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "zizmor-step-"));
   try {
     fs.mkdirSync(path.join(root, "tmp"));
     const output = path.join(root, "github-output");
     fs.writeFileSync(output, "");
-    const result = spawnSync("bash", ["-c", entry.run], {
+    const result = spawnSync("bash", [script], {
       cwd: cwd ?? root,
       encoding: "utf8",
       env: {
-        PATH: env.PATH ?? process.env.PATH,
+        PATH: process.env.PATH,
         RUNNER_TEMP: path.join(root, "tmp"),
         GITHUB_OUTPUT: output,
         ...env,
@@ -140,8 +138,7 @@ function runStep(entry, env, cwd) {
 }
 
 test("the caller's config found, else standards', becomes the action's config, and overlays merge cleanly", () => {
-  const resolveEntry = { run: `bash "${resolveEffectiveScriptPath}"` };
-  const own = runStep(resolveEntry, {
+  const own = runScript(resolveEffectiveScriptPath, {
     CALLER_CONFIG: "/base/zizmor.yml",
     STANDARDS_CHECKOUT: "",
   });
@@ -155,7 +152,7 @@ test("the caller's config found, else standards', becomes the action's config, a
       path.join(checkout, ".github", "zizmor.yml"),
       'rules:\n  unpinned-uses:\n    config:\n      policies:\n        "*": hash-pin\n',
     );
-    const fallback = runStep(resolveEntry, {
+    const fallback = runScript(resolveEffectiveScriptPath, {
       CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: checkout,
     });
@@ -165,61 +162,46 @@ test("the caller's config found, else standards', becomes the action's config, a
       path.join(checkout, ".github", "zizmor.yml"),
     );
 
-    const overlayFile = path.join(checkout, "caller-overlay.yaml");
-    fs.writeFileSync(
-      overlayFile,
+    const resolveOverlay = (name, text) => {
+      const file = path.join(checkout, name);
+      fs.writeFileSync(file, text);
+      return runScript(resolveEffectiveScriptPath, {
+        CALLER_CONFIG: file,
+        STANDARDS_CHECKOUT: checkout,
+      });
+    };
+    const merged = resolveOverlay(
+      "caller-overlay.yaml",
       "rules:\n  dangerous-triggers:\n    ignore:\n      - on-pull-request-review.yml\n",
     );
-    const merged = runStep(resolveEntry, {
-      CALLER_CONFIG: overlayFile,
-      STANDARDS_CHECKOUT: checkout,
-    });
     assert.equal(merged.status, 0, merged.log);
     assert.match(merged.log, /merged overlay onto \.github\/zizmor\.yml/u);
 
-    const badOverlay = path.join(checkout, "bad-overlay.yaml");
-    fs.writeFileSync(
-      badOverlay,
+    const rejected = resolveOverlay(
+      "bad-overlay.yaml",
       "rules:\n  dangerous-triggers:\n    disable: true\n",
     );
-    const rejected = runStep(resolveEntry, {
-      CALLER_CONFIG: badOverlay,
-      STANDARDS_CHECKOUT: checkout,
-    });
     assert.notEqual(rejected.status, 0);
 
-    const githubAppOverlay = path.join(checkout, "github-app-overlay.yaml");
-    fs.writeFileSync(
-      githubAppOverlay,
+    const mergedGithubApp = resolveOverlay(
+      "github-app-overlay.yaml",
       "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml:185\n",
     );
-    const mergedGithubApp = runStep(resolveEntry, {
-      CALLER_CONFIG: githubAppOverlay,
-      STANDARDS_CHECKOUT: checkout,
-    });
     assert.equal(mergedGithubApp.status, 0, mergedGithubApp.log);
     assert.match(
       mergedGithubApp.log,
       /merged overlay onto \.github\/zizmor\.yml/u,
     );
 
-    const unpinnedGithubAppOverlay = path.join(
-      checkout,
+    const rejectedUnpinned = resolveOverlay(
       "unpinned-github-app.yaml",
-    );
-    fs.writeFileSync(
-      unpinnedGithubAppOverlay,
       "rules:\n  github-app:\n    ignore:\n      - sync-standards.yml\n",
     );
-    const rejectedUnpinned = runStep(resolveEntry, {
-      CALLER_CONFIG: unpinnedGithubAppOverlay,
-      STANDARDS_CHECKOUT: checkout,
-    });
     assert.notEqual(rejectedUnpinned.status, 0);
     assert.match(rejectedUnpinned.log, /line-pinned/u);
 
     fs.rmSync(path.join(checkout, ".github", "zizmor.yml"));
-    const missing = runStep(resolveEntry, {
+    const missing = runScript(resolveEffectiveScriptPath, {
       CALLER_CONFIG: "",
       STANDARDS_CHECKOUT: checkout,
     });
@@ -247,6 +229,28 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
       basePolicy,
     );
 
+    const find = (cwd, temp, baseSha) =>
+      runScript(
+        resolveConfigScriptPath,
+        {
+          RUNNER_TEMP: temp,
+          BASE_SHA: baseSha,
+          REPOSITORY: "melodic-software/standards",
+          GH_TOKEN: "unused",
+        },
+        cwd,
+      );
+    const resolve = (cwd, temp, callerConfig) =>
+      runScript(
+        resolveEffectiveScriptPath,
+        {
+          RUNNER_TEMP: temp,
+          CALLER_CONFIG: callerConfig,
+          STANDARDS_CHECKOUT: standardsCheckout,
+        },
+        cwd,
+      );
+
     const nonPrWs = path.join(root, "non-pr");
     const nonPrTmp = path.join(root, "non-pr-tmp");
     fs.mkdirSync(path.join(nonPrWs, ".github"), { recursive: true });
@@ -257,16 +261,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
       baseLocalOverlay,
     );
 
-    const foundNonPr = runStep(
-      { run: `bash "${resolveConfigScriptPath}"` },
-      {
-        RUNNER_TEMP: nonPrTmp,
-        BASE_SHA: "",
-        REPOSITORY: "melodic-software/standards",
-        GH_TOKEN: "unused",
-      },
-      nonPrWs,
-    );
+    const foundNonPr = find(nonPrWs, nonPrTmp, "");
     assert.equal(foundNonPr.status, 0, foundNonPr.log);
     assert.equal(foundNonPr.outputs.file, ".github/zizmor.yaml");
     assert.equal(
@@ -274,15 +269,7 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
       ".github/zizmor-local.yaml",
     );
 
-    const resolvedNonPr = runStep(
-      { run: `bash "${resolveEffectiveScriptPath}"` },
-      {
-        RUNNER_TEMP: nonPrTmp,
-        CALLER_CONFIG: foundNonPr.outputs.file,
-        STANDARDS_CHECKOUT: standardsCheckout,
-      },
-      nonPrWs,
-    );
+    const resolvedNonPr = resolve(nonPrWs, nonPrTmp, foundNonPr.outputs.file);
     assert.equal(resolvedNonPr.status, 0, resolvedNonPr.log);
     assert.match(
       resolvedNonPr.log,
@@ -311,118 +298,54 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
         env: gitEnv,
       }).trim();
 
-    const prWs = path.join(root, "pr-base-local");
-    const prTmp = path.join(root, "pr-tmp");
-    fs.mkdirSync(path.join(prWs, ".github"), { recursive: true });
-    fs.mkdirSync(prTmp, { recursive: true });
-    git(prWs, "init", "-q");
-    fs.writeFileSync(path.join(prWs, ".github", "zizmor.yaml"), basePolicy);
-    fs.writeFileSync(
-      path.join(prWs, ".github", "zizmor-local.yaml"),
-      baseLocalOverlay,
-    );
-    git(prWs, "add", "-A");
-    git(prWs, "commit", "-q", "-m", "base");
-    const baseSha = git(prWs, "rev-parse", "HEAD");
-    fs.writeFileSync(
-      path.join(prWs, ".github", "zizmor-local.yaml"),
-      headLocalOverlay,
-    );
-    git(prWs, "add", "-A");
-    git(prWs, "commit", "-q", "-m", "head");
-    const headSha = git(prWs, "rev-parse", "HEAD");
-    const tree = git(prWs, "rev-parse", "HEAD^{tree}");
-    const mergeSha = git(
-      prWs,
-      "commit-tree",
-      tree,
-      "-p",
-      baseSha,
-      "-p",
-      headSha,
-      "-m",
-      "merge",
-    );
-    git(prWs, "checkout", "-q", "--detach", mergeSha);
+    const mergeCheckout = (name, baseFiles, headFiles) => {
+      const cwd = path.join(root, name);
+      const temp = path.join(root, `${name}-tmp`);
+      fs.mkdirSync(path.join(cwd, ".github"), { recursive: true });
+      fs.mkdirSync(temp);
+      const commit = (files, message) => {
+        for (const [file, text] of Object.entries(files)) {
+          fs.writeFileSync(path.join(cwd, ".github", file), text);
+        }
+        git(cwd, "add", "-A");
+        git(cwd, "commit", "-q", "-m", message);
+        return git(cwd, "rev-parse", "HEAD");
+      };
+      git(cwd, "init", "-q");
+      const baseSha = commit(baseFiles, "base");
+      const headSha = commit(headFiles, "head");
+      const tree = git(cwd, "rev-parse", "HEAD^{tree}");
+      const parents = ["-p", baseSha, "-p", headSha];
+      const mergeSha = git(cwd, "commit-tree", tree, ...parents, "-m", "merge");
+      git(cwd, "checkout", "-q", "--detach", mergeSha);
+      return { cwd, temp, baseSha };
+    };
 
-    const foundPr = runStep(
-      { run: `bash "${resolveConfigScriptPath}"` },
-      {
-        RUNNER_TEMP: prTmp,
-        BASE_SHA: baseSha,
-        REPOSITORY: "melodic-software/standards",
-        GH_TOKEN: "unused",
-      },
-      prWs,
+    const pr = mergeCheckout(
+      "pr-base-local",
+      { "zizmor.yaml": basePolicy, "zizmor-local.yaml": baseLocalOverlay },
+      { "zizmor-local.yaml": headLocalOverlay },
     );
+    const foundPr = find(pr.cwd, pr.temp, pr.baseSha);
     assert.equal(foundPr.status, 0, foundPr.log);
-    const resolvedPr = runStep(
-      { run: `bash "${resolveEffectiveScriptPath}"` },
-      {
-        RUNNER_TEMP: prTmp,
-        CALLER_CONFIG: foundPr.outputs.file,
-        STANDARDS_CHECKOUT: standardsCheckout,
-      },
-      prWs,
-    );
+    const resolvedPr = resolve(pr.cwd, pr.temp, foundPr.outputs.file);
     assert.equal(resolvedPr.status, 0, resolvedPr.log);
     const mergedPr = fs.readFileSync(resolvedPr.outputs.config, "utf8");
     assert.match(mergedPr, /sync-standards\.yml:185/u);
     assert.doesNotMatch(mergedPr, /tampered\.yml:999/u);
 
-    const prAddedWs = path.join(root, "pr-added-local");
-    const prAddedTmp = path.join(root, "pr-added-tmp");
-    fs.mkdirSync(path.join(prAddedWs, ".github"), { recursive: true });
-    fs.mkdirSync(prAddedTmp, { recursive: true });
-    git(prAddedWs, "init", "-q");
-    fs.writeFileSync(
-      path.join(prAddedWs, ".github", "zizmor.yaml"),
-      basePolicy,
+    const prAdded = mergeCheckout(
+      "pr-added-local",
+      { "zizmor.yaml": basePolicy },
+      { "zizmor-local.yaml": headLocalOverlay },
     );
-    git(prAddedWs, "add", "-A");
-    git(prAddedWs, "commit", "-q", "-m", "base");
-    const baseSha2 = git(prAddedWs, "rev-parse", "HEAD");
-    fs.writeFileSync(
-      path.join(prAddedWs, ".github", "zizmor-local.yaml"),
-      headLocalOverlay,
-    );
-    git(prAddedWs, "add", "-A");
-    git(prAddedWs, "commit", "-q", "-m", "head");
-    const headSha2 = git(prAddedWs, "rev-parse", "HEAD");
-    const tree2 = git(prAddedWs, "rev-parse", "HEAD^{tree}");
-    const mergeSha2 = git(
-      prAddedWs,
-      "commit-tree",
-      tree2,
-      "-p",
-      baseSha2,
-      "-p",
-      headSha2,
-      "-m",
-      "merge",
-    );
-    git(prAddedWs, "checkout", "-q", "--detach", mergeSha2);
-
-    const foundPrAdded = runStep(
-      { run: `bash "${resolveConfigScriptPath}"` },
-      {
-        RUNNER_TEMP: prAddedTmp,
-        BASE_SHA: baseSha2,
-        REPOSITORY: "melodic-software/standards",
-        GH_TOKEN: "unused",
-      },
-      prAddedWs,
-    );
+    const foundPrAdded = find(prAdded.cwd, prAdded.temp, prAdded.baseSha);
     assert.equal(foundPrAdded.status, 0, foundPrAdded.log);
     assert.equal(foundPrAdded.outputs["local-overlay"], "");
-    const resolvedPrAdded = runStep(
-      { run: `bash "${resolveEffectiveScriptPath}"` },
-      {
-        RUNNER_TEMP: prAddedTmp,
-        CALLER_CONFIG: foundPrAdded.outputs.file,
-        STANDARDS_CHECKOUT: standardsCheckout,
-      },
-      prAddedWs,
+    const resolvedPrAdded = resolve(
+      prAdded.cwd,
+      prAdded.temp,
+      foundPrAdded.outputs.file,
     );
     assert.equal(resolvedPrAdded.status, 0, resolvedPrAdded.log);
     assert.equal(resolvedPrAdded.outputs.config, foundPrAdded.outputs.file);
@@ -433,14 +356,10 @@ test("when caller config is the base config, .github/zizmor-local.yaml is read f
 
     const directTmp = path.join(root, "direct-tmp");
     fs.mkdirSync(directTmp, { recursive: true });
-    const resolvedDirect = runStep(
-      { run: `bash "${resolveEffectiveScriptPath}"` },
-      {
-        RUNNER_TEMP: directTmp,
-        CALLER_CONFIG: foundPrAdded.outputs.file,
-        STANDARDS_CHECKOUT: standardsCheckout,
-      },
-      prAddedWs,
+    const resolvedDirect = resolve(
+      prAdded.cwd,
+      directTmp,
+      foundPrAdded.outputs.file,
     );
     assert.equal(resolvedDirect.status, 0, resolvedDirect.log);
     assert.equal(resolvedDirect.outputs.config, foundPrAdded.outputs.file);
@@ -514,8 +433,8 @@ process.stdout.write(entry);
 `,
       { mode: 0o755 },
     );
-    const result = runStep(
-      { run: `bash "${resolveConfigScriptPath}"` },
+    const result = runScript(
+      resolveConfigScriptPath,
       {
         PATH: `${bin}:${process.env.PATH}`,
         RUNNER_TEMP: path.join(root, "tmp"),

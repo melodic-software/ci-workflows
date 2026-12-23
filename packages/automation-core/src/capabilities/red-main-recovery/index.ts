@@ -4,6 +4,7 @@ export {
   classifyCommitStatus,
   confirmPersistentFailure,
   extractFailingCheckNames,
+  isFailedRunConclusion,
 } from "./culprit-attribution.ts";
 export {
   AUTO_REVERT_LABEL,

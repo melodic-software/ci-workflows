@@ -162,6 +162,9 @@ function legCase({ otelReceiver, extraEnv = {}, legTimeoutMs = 0 } = {}) {
   };
 }
 
+const runQuietly = (leg, deps = {}) =>
+  runLeg(leg.config, { baseEnv: leg.baseEnv, write: () => {}, ...deps });
+
 function tracked() {
   const seen = [];
   return {
@@ -227,9 +230,7 @@ test("a caller who sets nothing gets no receiver, process, file, output or envir
   let started = 0;
   let spawned = 0;
   const { spawn } = require("node:child_process");
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
+  const outcome = await runQuietly(leg, {
     startReceiver: async () => {
       started += 1;
       throw new Error("must not start");
@@ -490,20 +491,14 @@ test("the receiver stops on a success, a failed leg, a timeout and a spawn failu
   for (const { name, extraEnv, legTimeoutMs } of paths) {
     const leg = legCase({ otelReceiver: true, extraEnv, legTimeoutMs });
     const { seen, startReceiver } = tracked();
-    await runLeg(leg.config, {
-      baseEnv: leg.baseEnv,
-      write: () => {},
-      startReceiver,
-    });
+    await runQuietly(leg, { startReceiver });
     assert.equal(seen.length, 1, name);
     assert.equal(await refused(seen[0]), true, name);
   }
   const leg = legCase({ otelReceiver: true });
   const { seen, startReceiver } = tracked();
   await assert.rejects(
-    runLeg(leg.config, {
-      baseEnv: leg.baseEnv,
-      write: () => {},
+    runQuietly(leg, {
       startReceiver,
       spawn: () => {
         throw new Error("spawn failed");
@@ -519,10 +514,7 @@ test("a failed leg keeps its telemetry and its own class", async () => {
     otelReceiver: true,
     extraEnv: { FAKE_BODY: SPANS, FAKE_EXIT: "1" },
   });
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
-  });
+  const outcome = await runQuietly(leg);
   assert.notEqual(outcome.outputs["lane-class"], "");
   assert.equal(
     fs.readFileSync(outcome.outputs["otel-file"], "utf8"),
@@ -532,9 +524,7 @@ test("a failed leg keeps its telemetry and its own class", async () => {
 
 test("a receiver that cannot start warns and leaves the leg to run without telemetry", async () => {
   const leg = legCase({ otelReceiver: true });
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
+  const outcome = await runQuietly(leg, {
     startReceiver: () => Promise.reject(new Error("EADDRNOTAVAIL")),
   });
   assert.equal(outcome.outputs["lane-class"], "");
@@ -546,9 +536,7 @@ test("a receiver that cannot start warns and leaves the leg to run without telem
 
 test("a receiver that fails to stop warns and leaves the leg's outcome alone", async () => {
   const leg = legCase({ otelReceiver: true });
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
+  const outcome = await runQuietly(leg, {
     startReceiver: async () => ({
       endpoint: "http://127.0.0.1:9",
       stop: () => Promise.reject(new Error("stop failed")),
@@ -566,10 +554,7 @@ test("telemetry holding the leg's credential is never written", async () => {
       FAKE_BODY: JSON.stringify({ resourceSpans: [{ note: KEY }] }),
     },
   });
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
-  });
+  const outcome = await runQuietly(leg);
   assert.equal(outcome.outputs["otel-file"], "");
   assert.match(outcome.telemetryWarning, /held a credential/u);
   assert.equal(fs.existsSync(path.join(leg.dir, "otel.jsonl")), false);
@@ -583,10 +568,7 @@ test("a path the leg planted is not followed", async () => {
   const target = path.join(leg.dir, "target.txt");
   fs.writeFileSync(target, "untouched");
   fs.symlinkSync(target, path.join(leg.dir, "otel.jsonl"));
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
-  });
+  const outcome = await runQuietly(leg);
   assert.equal(outcome.outputs["otel-file"], "");
   assert.match(outcome.telemetryWarning, /could not be kept/u);
   assert.equal(fs.readFileSync(target, "utf8"), "untouched");
@@ -594,10 +576,7 @@ test("a path the leg planted is not followed", async () => {
 
 test("a leg that exports nothing warns and sets no file", async () => {
   const leg = legCase({ otelReceiver: true });
-  const outcome = await runLeg(leg.config, {
-    baseEnv: leg.baseEnv,
-    write: () => {},
-  });
+  const outcome = await runQuietly(leg);
   assert.equal(outcome.outputs["otel-file"], "");
   assert.match(outcome.telemetryWarning, /got nothing/u);
   assert.equal(fs.existsSync(path.join(leg.dir, "otel.jsonl")), false);

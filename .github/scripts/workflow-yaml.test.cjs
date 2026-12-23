@@ -127,6 +127,41 @@ flow-mapping: {}
   });
 });
 
+test("a flow collection may span lines, hold comments and sit in a sequence", () => {
+  const document = parseWorkflow(`on:
+  push:
+    branches: [ # reviewed branches
+      main,
+
+      # release branches
+      'release/#*', # quoted hash
+      "a]b",
+    ]
+    tags: [v1] # trailing
+matrix:
+  include:
+    - { os: linux, shards: [1,
+        2] }
+    - {
+        os: windows,
+      }
+  exclude: {
+    os: mac
+  }
+after: 1
+`);
+  assert.deepEqual(document, {
+    on: {
+      push: { branches: ["main", "release/#*", "a]b"], tags: ["v1"] },
+    },
+    matrix: {
+      include: [{ os: "linux", shards: [1, 2] }, { os: "windows" }],
+      exclude: { os: "mac" },
+    },
+    after: 1,
+  });
+});
+
 test("a sequence may sit at its key's own column or be indented past it", () => {
   const flush = parseWorkflow("paths:\n- a\n- b\n");
   const indented = parseWorkflow("paths:\n  - a\n  - b\n");
@@ -173,7 +208,15 @@ test("constructs outside the subset are rejected rather than approximated", () =
   rejects("a:\n\tb: 1\n", /tab indentation/u);
   rejects("a: 1\na: 2\n", /duplicate key 'a'/u);
   rejects("a: 'unterminated\n", /unterminated quote/u);
-  rejects("a: [1, 2\n", /must close on the line it opens/u);
+  rejects("a: [1, 2\n", /unclosed flow collection/u);
+  rejects("[1, 2\n", /unclosed flow collection/u);
+  rejects("a: [1,\nb: 2]\n", /unclosed flow collection/u);
+  rejects("a:\n  - [1,\n  - 2]\n", /unclosed flow collection/u);
+  rejects("a: ['1,\n  2']\n", /unterminated quote/u);
+  rejects("a: [1, 2}\n", /unbalanced flow collection/u);
+  rejects("a: [1] [2]\n", /text after a flow collection/u);
+  rejects("a: [[1] [2]]\n", /text after a flow collection/u);
+  rejects("a: [[1] 2]\n", /text after a flow collection/u);
   rejects('a: "\\q"\n', /unsupported escape/u);
 });
 

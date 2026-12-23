@@ -4,13 +4,13 @@ on:
   workflow_call:
     inputs:
       agent-runner:
-        description: Runner label for read-only mutant generation, partition execution, and survivor triage. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       control-runner:
-        description: Runner label for control-plane planning, SHA-256 chain verification, and report publication. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       head-sha:
         description: Head commit SHA bounding the diff scoped for mutation testing.
         type: string
@@ -73,7 +73,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -179,8 +179,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: mutation-testing
       role: ${{ needs.resolve-mutation-plan.outputs.role }}
       stage-flags: primary=true;metered=${{ needs.resolve-mutation-plan.outputs.use-metered-api-keys || 'false' }};partitions=1;provider=${{ needs.resolve-mutation-plan.outputs.provider || 'claude' }}
@@ -202,7 +200,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_build-mutation-partitions.yml
     with:
-      runner: ${{ inputs.control-runner }}
       base-sha: ${{ needs.resolve-mutation-plan.outputs.base-sha }}
       head-sha: ${{ needs.resolve-mutation-plan.outputs.head-sha }}
       config-path: ${{ needs.resolve-mutation-plan.outputs.config-path }}
@@ -216,7 +213,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix: ${{ fromJSON(needs.build-mutation-partitions.outputs.partition-matrix) }}
-    runs-on: ${{ inputs.agent-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
     timeout-minutes: 25
     cache-mode: none
     permissions:
@@ -272,7 +269,7 @@ jobs:
     name: Resolve Survivor Triage Context
     needs: [resolve-mutation-plan, build-mutation-partitions, run-mutation-partition]
     if: ${{ needs.build-mutation-partitions.outputs.partition-count != '' && needs.build-mutation-partitions.outputs.partition-count != '0' && needs.run-mutation-partition.result == 'success' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -337,8 +334,6 @@ jobs:
       contents: read
     uses: $/.github/workflows/_partitioned-agent-stage.yml
     with:
-      agent-runner: ${{ inputs.agent-runner }}
-      control-runner: ${{ inputs.control-runner }}
       stage: mutation-testing
       role: ${{ needs.resolve-mutation-plan.outputs.role }}
       partition-matrix: ${{ format('{{"partition":[{{"id":"t01","partition_id":"pt01","artifact":{0},"max_turns":{1}}}]}}', toJSON(needs.resolve-survivor-triage.outputs.triage-context-artifact), toJSON(needs.resolve-mutation-plan.outputs.max-turns)) }}
@@ -357,7 +352,7 @@ jobs:
     name: Verify Chain & Publish Survivor Report
     needs: [resolve-mutation-plan, generate-mutants, build-mutation-partitions, run-mutation-partition, resolve-survivor-triage, triage-survivors]
     if: ${{ always() && !cancelled() && needs.resolve-mutation-plan.outputs.enabled == 'true' && needs.build-mutation-partitions.outputs.partition-count != '' && needs.build-mutation-partitions.outputs.partition-count != '0' }}
-    runs-on: ${{ inputs.control-runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

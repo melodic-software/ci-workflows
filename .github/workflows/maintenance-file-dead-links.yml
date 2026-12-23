@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label for dead-links download and issue rollup jobs. Required with no default.
+        description: Ignored. Each job names its own runner role.
         type: string
-        required: true
+        default: ''
       workflow-run-id:
         description: Upstream link-check workflow_run ID containing the dead-links artifact.
         type: string
@@ -36,7 +36,7 @@ jobs:
   download-dead-links:
     name: Download Dead Links
     if: ${{ inputs.workflow-run-conclusion == 'success' || inputs.workflow-run-conclusion == 'failure' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -69,7 +69,7 @@ jobs:
     name: Update The Dead-Link Rollup Issue
     needs: [download-dead-links]
     if: ${{ needs.download-dead-links.outputs.found == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

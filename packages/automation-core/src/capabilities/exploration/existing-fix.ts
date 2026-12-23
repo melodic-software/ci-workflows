@@ -46,9 +46,9 @@ export interface ExplorationScopePlan {
   readonly excludedResponsibilities: readonly string[];
 }
 
-function commitMentionsItem(message: string, workItemId: string): boolean {
+function buildMentionPattern(workItemId: string): RegExp {
   const escaped = workItemId.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(?:#|\\b)${escaped}\\b`, "i").test(message);
+  return new RegExp(`(?:#|\\b)${escaped}\\b`, "i");
 }
 
 /**
@@ -58,17 +58,13 @@ function commitMentionsItem(message: string, workItemId: string): boolean {
 export function evaluateDeterministicExistingFixPrecheck(
   input: DeterministicExistingFixPrecheckInput,
 ): DeterministicExistingFixPrecheckResult {
-  const matchingCommits = input.recentDefaultBranchCommits.filter((commit) => {
-    if (commitMentionsItem(commit.message, input.workItemId)) {
-      return true;
-    }
-    if (input.candidatePaths.length === 0) {
-      return false;
-    }
-    return commit.changedPaths.some((path) =>
-      input.candidatePaths.includes(path),
-    );
-  });
+  const mentionPattern = buildMentionPattern(input.workItemId);
+  const candidatePaths = new Set(input.candidatePaths);
+  const matchingCommits = input.recentDefaultBranchCommits.filter(
+    (commit) =>
+      mentionPattern.test(commit.message) ||
+      commit.changedPaths.some((path) => candidatePaths.has(path)),
+  );
 
   if (matchingCommits.length === 0) {
     return {

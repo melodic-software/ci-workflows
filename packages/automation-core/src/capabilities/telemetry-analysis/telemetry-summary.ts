@@ -98,13 +98,10 @@ function summarizeStageSamples(
 export function computePerStageKpis(
   samples: readonly TelemetrySampleExtended[],
 ): readonly TelemetryStageKpi[] {
-  const byStage = new Map<string, TelemetrySampleExtended[]>();
-  for (const sample of samples) {
-    const key = sample.stageId.trim() || "unknown";
-    const list = byStage.get(key) ?? [];
-    list.push(sample);
-    byStage.set(key, list);
-  }
+  const byStage = Map.groupBy(
+    samples,
+    (sample) => sample.stageId.trim() || "unknown",
+  );
   const stages = [...byStage.entries()].map(([stageId, entries]) =>
     summarizeStageSamples(stageId, entries),
   );
@@ -164,19 +161,13 @@ function buildSingleStageRemediations(
   return items;
 }
 
-function classifyStageRemediations(
-  stages: readonly TelemetryStageKpi[],
-): TelemetryRemediationRecommendation[] {
-  return stages.flatMap(buildSingleStageRemediations);
-}
-
 /** Deterministically classify telemetry anomalies into canonical `remediationKind` recommendations. */
 export function classifyTelemetryRemediation(params: {
   readonly stages: readonly TelemetryStageKpi[];
   readonly rework: TelemetrySummaryRework;
   readonly holdCount: number;
 }): readonly TelemetryRemediationRecommendation[] {
-  const recommendations = classifyStageRemediations(params.stages);
+  const recommendations = params.stages.flatMap(buildSingleStageRemediations);
   const { reworkRate } = params.rework;
   if (reworkRate >= 0.3) {
     recommendations.push({

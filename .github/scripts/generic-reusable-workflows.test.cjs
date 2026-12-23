@@ -22,7 +22,7 @@ const GENERIC_WORKFLOWS = [
   "post-merge-detect-silent-revert.yml",
 ];
 
-test("all 5 promoted generic reusable workflows enforce <= 7 inputs, explicit runner, zero comments, and zero fromJSON", () => {
+test("all 5 promoted generic reusable workflows enforce <= 7 inputs, zero comments, and zero fromJSON", () => {
   for (const name of GENERIC_WORKFLOWS) {
     const raw = fs.readFileSync(
       path.join(REPO_ROOT, ".github/workflows", name),
@@ -34,16 +34,6 @@ test("all 5 promoted generic reusable workflows enforce <= 7 inputs, explicit ru
     assert.ok(
       keys.length <= 7,
       `${name} has ${keys.length} inputs (max 7): ${keys.join(", ")}`,
-    );
-    assert.equal(
-      inputs.runner?.required,
-      true,
-      `${name} runner must be required`,
-    );
-    assert.equal(
-      inputs.runner?.default,
-      undefined,
-      `${name} runner must have no default`,
     );
     assert.doesNotMatch(
       raw,

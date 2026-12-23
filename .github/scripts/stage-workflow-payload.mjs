@@ -71,7 +71,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "zizmor-config": blankAsSkipped(env.ZIZMOR_CONFIG),
       zizmor: blankAsSkipped(env.ZIZMOR),
       "actions-lock": blankAsSkipped(env.ACTIONS_LOCK),
-      "hosted-runners": blankAsSkipped(env.HOSTED_RUNNERS),
+      "runner-roles": blankAsSkipped(env.RUNNER_ROLES),
       "workflow-policies": blankAsSkipped(env.WORKFLOW_POLICIES),
       biome: env.BIOME,
       ruff: env.RUFF,

@@ -47,7 +47,7 @@ export function normalizeFindingPath(rawPath: string, rootDir = ""): string {
   return normalized.replace(/^\.\//u, "");
 }
 
-function safeJsonParse(text: string): unknown {
+export function safeJsonParse(text: string): unknown {
   const trimmed = String(text || "").trim();
   if (!trimmed) return null;
   try {

@@ -26,6 +26,10 @@ function compareWorkItemIds(left: WorkItemId, right: WorkItemId): number {
   return left.localeCompare(right);
 }
 
+function priorityRank(candidate: AdmissionCandidateInput): number {
+  return PRIORITY_RANK[candidate.priority ?? "none"] ?? PRIORITY_RANK.none;
+}
+
 /** Deduplicate candidates by `workItemId`, keeping highest-priority / explicit dispatch entry. */
 export function deduplicateAdmissionCandidates(
   candidates: readonly AdmissionCandidateInput[],
@@ -37,13 +41,23 @@ export function deduplicateAdmissionCandidates(
       byId.set(candidate.workItemId, candidate);
       continue;
     }
-    const existingPriority = PRIORITY_RANK[existing.priority ?? "none"] ?? 4;
-    const nextPriority = PRIORITY_RANK[candidate.priority ?? "none"] ?? 4;
-    if (candidate.explicitManualDispatch || nextPriority < existingPriority) {
+    if (
+      candidate.explicitManualDispatch ||
+      priorityRank(candidate) < priorityRank(existing)
+    ) {
       byId.set(candidate.workItemId, candidate);
     }
   }
   return [...byId.values()];
+}
+
+function hasAnyLabel(
+  labels: readonly string[],
+  wanted: readonly string[],
+): boolean {
+  if (wanted.length === 0) return false;
+  const wantedSet = new Set(wanted.map((w) => w.trim().toLowerCase()));
+  return labels.some((label) => wantedSet.has(label.trim().toLowerCase()));
 }
 
 /** Return true if any label matches configured CONWIP bypass tags. */
@@ -51,9 +65,7 @@ export function hasBypassTag(
   labels: readonly string[],
   bypassTags: readonly string[],
 ): boolean {
-  if (bypassTags.length === 0) return false;
-  const lowerTags = new Set(bypassTags.map((t) => t.trim().toLowerCase()));
-  return labels.some((label) => lowerTags.has(label.trim().toLowerCase()));
+  return hasAnyLabel(labels, bypassTags);
 }
 
 function matchesTargetScope(
@@ -97,10 +109,7 @@ function isCandidateReady(
   if (candidate.ready !== undefined) return Boolean(candidate.ready);
   if (candidate.workStatus?.trim().toLowerCase() === "agent-ready") return true;
   if (readyLabels.length === 0) return true;
-  const labelSet = new Set(
-    (candidate.labels ?? []).map((l) => l.trim().toLowerCase()),
-  );
-  return readyLabels.some((r) => labelSet.has(r.trim().toLowerCase()));
+  return hasAnyLabel(candidate.labels ?? [], readyLabels);
 }
 
 function hasCooldownActive(
@@ -124,8 +133,8 @@ export function sortAdmissionCandidates(
     const leftBypass = hasBypassTag(left.labels ?? [], bypassTags) ? 0 : 1;
     const rightBypass = hasBypassTag(right.labels ?? [], bypassTags) ? 0 : 1;
     if (leftBypass !== rightBypass) return leftBypass - rightBypass;
-    const leftPrio = PRIORITY_RANK[left.priority ?? "none"] ?? 4;
-    const rightPrio = PRIORITY_RANK[right.priority ?? "none"] ?? 4;
+    const leftPrio = priorityRank(left);
+    const rightPrio = priorityRank(right);
     if (leftPrio !== rightPrio) return leftPrio - rightPrio;
     return compareWorkItemIds(left.workItemId, right.workItemId);
   });

@@ -29,6 +29,29 @@ function write(name, text) {
   return file;
 }
 
+function runDropInStep(name, document) {
+  const [, dropIn] = action.runs.steps;
+  const bin = path.join(root, `bin-${name}`);
+  fs.mkdirSync(bin, { recursive: true });
+  const log = path.join(root, `${name}.log`);
+  const written = path.join(root, `${name}.out`);
+  fs.writeFileSync(
+    path.join(bin, "sudo"),
+    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${log}"\n[ "$1" = tee ] && cat >"${written}"\nexit 0\n`,
+    { mode: 0o755 },
+  );
+  const run = spawnSync("bash", ["-c", dropIn.run], {
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      GITHUB_ACTION_PATH: __dirname,
+      DROP_IN_FILE: write(`step-${name}.json`, JSON.stringify(document)),
+      DROP_IN_NAME: "50-source-control",
+    },
+    encoding: "utf8",
+  });
+  return { run, log, written };
+}
+
 test("a pluginConfigs-only object passes and prints as JSON", () => {
   const verdict = readDropIn(
     write("ok.json", JSON.stringify(OPTIONS)),
@@ -82,24 +105,7 @@ test("the drop-in step writes only managed-settings.d/<name>.json, root-owned 64
   assert.equal(action.inputs["drop-in-name"].default, "");
   assert.doesNotMatch(dropIn.run, /managed-settings\.json/u);
 
-  const bin = path.join(root, "bin");
-  fs.mkdirSync(bin, { recursive: true });
-  const log = path.join(root, "sudo.log");
-  const written = path.join(root, "tee.out");
-  fs.writeFileSync(
-    path.join(bin, "sudo"),
-    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${log}"\n[ "$1" = tee ] && cat >"${written}"\nexit 0\n`,
-    { mode: 0o755 },
-  );
-  const run = spawnSync("bash", ["-c", dropIn.run], {
-    env: {
-      PATH: `${bin}:${process.env.PATH}`,
-      GITHUB_ACTION_PATH: __dirname,
-      DROP_IN_FILE: write("in.json", JSON.stringify(OPTIONS)),
-      DROP_IN_NAME: "50-source-control",
-    },
-    encoding: "utf8",
-  });
+  const { run, log, written } = runDropInStep("ok", OPTIONS);
   assert.equal(run.status, 0, run.stdout + run.stderr);
   const calls = fs.readFileSync(log, "utf8").trim().split("\n");
   const target = "/etc/claude-code/managed-settings.d/50-source-control.json";
@@ -114,28 +120,9 @@ test("the drop-in step writes only managed-settings.d/<name>.json, root-owned 64
 });
 
 test("a refused drop-in writes nothing", () => {
-  const [, dropIn] = action.runs.steps;
-  const log = path.join(root, "refused.log");
-  const bin = path.join(root, "bin-refused");
-  fs.mkdirSync(bin, { recursive: true });
-  fs.writeFileSync(
-    path.join(bin, "sudo"),
-    `#!/usr/bin/env bash\nprintf '%s\\n' "$*" >>"${log}"\n`,
-    {
-      mode: 0o755,
-    },
-  );
-  const run = spawnSync("bash", ["-c", dropIn.run], {
-    env: {
-      PATH: `${bin}:${process.env.PATH}`,
-      GITHUB_ACTION_PATH: __dirname,
-      DROP_IN_FILE: write(
-        "refused.json",
-        JSON.stringify({ ...OPTIONS, apiKeyHelper: "x" }),
-      ),
-      DROP_IN_NAME: "50-source-control",
-    },
-    encoding: "utf8",
+  const { run, log } = runDropInStep("refused", {
+    ...OPTIONS,
+    apiKeyHelper: "x",
   });
   assert.equal(run.status, 1);
   assert.match(

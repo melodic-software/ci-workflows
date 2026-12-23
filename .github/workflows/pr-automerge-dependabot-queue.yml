@@ -23,7 +23,7 @@ jobs:
         || (github.event.workflow_run.conclusion == 'success'
           && github.event.workflow_run.head_repository.full_name == github.repository
           && startsWith(github.event.workflow_run.head_branch, 'dependabot/'))) }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -41,7 +41,7 @@ jobs:
     name: Automerge Dependabot Prs
     needs: check-preflight
     if: ${{ needs.check-preflight.outputs.has-open-dependabot-prs == 'true' }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     environment:

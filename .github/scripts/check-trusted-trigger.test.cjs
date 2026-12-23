@@ -1,22 +1,22 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
 
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-
-const REPO_ROOT = path.join(__dirname, "..", "..");
-const ACTION_DIR = path.join(
+const {
   REPO_ROOT,
-  ".github",
-  "actions",
-  "check-trusted-trigger",
-);
-
-const moduleUrl = (name) => pathToFileURL(path.join(ACTION_DIR, name)).href;
+  RUN_ID,
+  SHA_MAIN,
+  createFakeGitHub,
+  makeListFile,
+  moduleUrl,
+  parseOutputs,
+} = require("./check-trusted-trigger-fixtures.cjs");
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const ACTORS = {
   human: { id: 101, kind: "human", login: "owner-user" },
@@ -26,58 +26,15 @@ const ACTORS = {
 };
 
 const STRANGER = { id: 999901, type: "User", login: "stranger" };
-const SHA_MAIN = "1".repeat(40);
-const RUN_ID = "50000001";
+const GITHUB_ACTIONS_BOT_ID = 41898282;
 
-function parseOutputs(text) {
-  const out = {};
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = /^([A-Za-z0-9_-]+)<<(.+)$/u.exec(lines[i]);
-    if (!match) continue;
-    const [, key, delim] = match;
-    const body = [];
-    for (i += 1; i < lines.length && lines[i] !== delim; i += 1) {
-      body.push(lines[i]);
-    }
-    out[key] = body.join("\n");
-  }
-  return out;
-}
-
-function makeListFile(dir) {
-  const listPath = path.join(dir, "trusted-actors.json");
-  fs.writeFileSync(
-    listPath,
-    JSON.stringify({ version: 1, actors: Object.values(ACTORS) }),
-  );
-  return listPath;
-}
-
-function createFakeGitHub(routes, { GitHubError, onRequest } = {}) {
-  return async (method, apiPath, body) => {
-    onRequest?.({ method, apiPath, body });
-    const key = `${method} ${apiPath}`;
-    if (!(key in routes)) {
-      if (GitHubError) {
-        throw new GitHubError(404, key);
-      }
-      const err = new Error(`404 ${key}`);
-      err.name = "GitHubError";
-      err.status = 404;
-      throw err;
-    }
-    const entry = routes[key];
-    const value = typeof entry === "function" ? await entry(body) : entry;
-    if (value instanceof Error) throw value;
-    const cloned = structuredClone(value);
-    const link = value?.[Symbol.for("github.link")];
-    if (link && cloned !== null && typeof cloned === "object") {
-      Object.defineProperty(cloned, Symbol.for("github.link"), { value: link });
-    }
-    return cloned;
-  };
-}
+const runRoute = (actorId, attempt = 1) => ({
+  [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
+    id: Number(RUN_ID),
+    run_attempt: attempt,
+    triggering_actor: { id: actorId },
+  },
+});
 
 test("check-trusted-trigger GraphQL and config app-field resolution and fail-closed errors", async () => {
   const dir = makeTemporaryDirectory("ctt-app-field-");
@@ -195,7 +152,7 @@ test("check-trusted-trigger GraphQL and config app-field resolution and fail-clo
 
 test("evaluateActors admits human, app field_added via GraphQL, bot-sender attempt 1, and trusted workflow_run; rejects strangers/bots", async () => {
   const dir = makeTemporaryDirectory("ctt-actors-");
-  const listPath = makeListFile(dir);
+  const listPath = makeListFile(dir, ACTORS);
   const { GitHubError } = await import(moduleUrl("github-client.mjs"));
   const { loadTrustedList, main } = await import(
     moduleUrl("check-trusted-trigger.mjs")
@@ -203,11 +160,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   loadTrustedList(listPath);
 
   const baseRoutes = {
-    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-      id: Number(RUN_ID),
-      run_attempt: 1,
-      triggering_actor: { id: ACTORS.human.id },
-    },
+    ...runRoute(ACTORS.human.id),
   };
 
   async function runCase({
@@ -283,11 +236,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
   assert.equal(humanOut.reason, "ok");
 
   const appRoutes = {
-    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-      id: Number(RUN_ID),
-      run_attempt: 1,
-      triggering_actor: { id: ACTORS.lanesApp.id },
-    },
+    ...runRoute(ACTORS.lanesApp.id),
     "POST /graphql": {
       data: {
         repository: {
@@ -374,11 +323,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
       status: "identical",
     },
-    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-      id: Number(RUN_ID),
-      run_attempt: 1,
-      triggering_actor: { id: 41898282 },
-    },
+    ...runRoute(GITHUB_ACTIONS_BOT_ID),
   };
   const wrEvent = {
     repository: { default_branch: "main" },
@@ -416,16 +361,12 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName: "issues",
     event: {
       action: "opened",
-      sender: { id: 41898282, type: "Bot" },
+      sender: { id: GITHUB_ACTIONS_BOT_ID, type: "Bot" },
       issue: { number: 7 },
     },
-    botSenderIds: "41898282",
+    botSenderIds: String(GITHUB_ACTIONS_BOT_ID),
     routes: {
-      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-        id: Number(RUN_ID),
-        run_attempt: 1,
-        triggering_actor: { id: 41898282 },
-      },
+      ...runRoute(GITHUB_ACTIONS_BOT_ID),
     },
   });
   assert.equal(botAttempt1.proceed, "true");
@@ -434,17 +375,13 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     eventName: "issues",
     event: {
       action: "opened",
-      sender: { id: 41898282, type: "Bot" },
+      sender: { id: GITHUB_ACTIONS_BOT_ID, type: "Bot" },
       issue: { number: 7 },
     },
-    botSenderIds: "41898282",
+    botSenderIds: String(GITHUB_ACTIONS_BOT_ID),
     runAttempt: "2",
     routes: {
-      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-        id: Number(RUN_ID),
-        run_attempt: 2,
-        triggering_actor: { id: 41898282 },
-      },
+      ...runRoute(GITHUB_ACTIONS_BOT_ID, 2),
     },
   });
   assert.equal(botAttempt2.proceed, "false");
@@ -475,11 +412,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     },
     appLabel: "agent-ready",
     routes: {
-      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-        id: Number(RUN_ID),
-        run_attempt: 1,
-        triggering_actor: { id: ACTORS.deniedBot.id },
-      },
+      ...runRoute(ACTORS.deniedBot.id),
     },
   });
   assert.equal(deniedAppRerunner.proceed, "false");
@@ -729,11 +662,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     [`GET /repos/acme/repo/compare/${SHA_MAIN}...${SHA_MAIN}`]: {
       status: "identical",
     },
-    [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-      id: Number(RUN_ID),
-      run_attempt: 1,
-      triggering_actor: { id: 41898282 },
-    },
+    ...runRoute(GITHUB_ACTIONS_BOT_ID),
   };
   const schedDefaultDenied = await runCase({
     eventName: "schedule",
@@ -787,11 +716,7 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
     event: schedEvent,
     routes: {
       ...schedRoutes,
-      [`GET /repos/acme/repo/actions/runs/${RUN_ID}`]: {
-        id: Number(RUN_ID),
-        run_attempt: 2,
-        triggering_actor: { id: STRANGER.id },
-      },
+      ...runRoute(STRANGER.id, 2),
     },
     allowSchedule: "true",
     triggerRef: "refs/heads/main",
@@ -803,8 +728,6 @@ test("evaluateActors admits human, app field_added via GraphQL, bot-sender attem
 });
 
 test("verify-trigger.yml switch script handles expected values, opt-ins, and opt-outs", () => {
-  const { execFileSync } = require("node:child_process");
-  const { parseWorkflow } = require("./workflow-yaml.cjs");
   const dir = makeTemporaryDirectory("verify-trigger-switches-");
   const wf = parseWorkflow(
     fs.readFileSync(

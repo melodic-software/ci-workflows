@@ -8,9 +8,7 @@ prNotes:
 
 exceptions:
   - tool: actionlint
-    reason: The kjanat/actionlint fork's version numbers overlap upstream's, so its pins carry attestation-source-digest, the release tag's commit, which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256 and the attestation inputs move together by hand.
-  - tool: markdownlint-cli2
-    reason: The markdownlint action follows melodic-software/standards' markdownlint-cli2 pin and never runs ahead of it (.github/actions/markdownlint/action.yml).
+    reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
   - tool: node
     reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck
@@ -279,7 +277,7 @@ tools:
     cooldownDays: 1
     line: major
     file: .github/actions/repin-actions-lock/action.yml
-    version: .inputs.version.default
+    version: .runs.steps[0].env.RELOCK_VERSION
     source: {type: github-release, repo: github/gh-actions-lock, tagPrefix: v}
     verify:
       attestation:
@@ -287,7 +285,7 @@ tools:
         signerWorkflow: github/gh-actions-lock/.github/workflows/release.yml
         assets: [linux-amd64, linux-arm64]
     fields:
-      - path: .inputs.sha256.default
+      - path: .runs.steps[0].env.RELOCK_SHA256
         digest: {assetFile: linux-amd64}
       - path: .runs.steps[0].env.RELOCK_SHA256_ARM64
         digest: {assetFile: linux-arm64}

@@ -31,6 +31,18 @@ const SHA_B = "2".repeat(40);
 const SHA_C = "3".repeat(40);
 const SHA_D = "4".repeat(40);
 
+const STRICT = {
+  requireAllWorkflows: true,
+  allowLocalActions: false,
+  requireLockfile: true,
+};
+const checkoutRecord = {
+  ref: "v7.0.1",
+  commit: `sha1-${SHA_A}`,
+  owner_id: 44036562,
+  repo_id: 197814629,
+};
+
 function writeFiles(root, files) {
   for (const [relativePath, content] of Object.entries(files)) {
     const target = path.join(root, relativePath);
@@ -93,6 +105,24 @@ function lockYaml({ workflows, dependencies, version = "v0.0.3" }) {
   return `${lines.join("\n")}\n`;
 }
 
+function checkoutLock() {
+  return lockYaml({
+    workflows: {
+      ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
+    },
+    dependencies: { [`actions/checkout@${SHA_A}`]: checkoutRecord },
+  });
+}
+
+function assertFinding(result, ...parts) {
+  assert.ok(
+    result.findings.some((f) =>
+      parts.every((part) => f.message.includes(part)),
+    ),
+    JSON.stringify(result.findings),
+  );
+}
+
 test("absent actions.lock skips cleanly in auto-detecting mode and fails when required", () => {
   const root = makeFixture({
     ".github/workflows/pr-check.yml": `name: PR Check
@@ -144,12 +174,7 @@ jobs:
         ],
       },
       dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
+        [`actions/checkout@${SHA_A}`]: checkoutRecord,
         [`github/codeql-action@${SHA_B}`]: {
           ref: "v4.39.5",
           commit: `sha1-${SHA_B}`,
@@ -234,25 +259,11 @@ jobs:
 
   const strict = verifyActionsLock({
     repoRoot: root,
-    requireAllWorkflows: true,
-    allowLocalActions: false,
-    requireLockfile: true,
+    ...STRICT,
   });
   assert.equal(strict.status, "failed");
-  assert.ok(
-    strict.findings.some((f) =>
-      f.message.includes("pr-require-checks.yml is missing from"),
-    ),
-    JSON.stringify(strict.findings),
-  );
-  assert.ok(
-    strict.findings.some((f) =>
-      f.message.includes(
-        "local action ref must use '$/...' instead of './...'",
-      ),
-    ),
-    JSON.stringify(strict.findings),
-  );
+  assertFinding(strict, "pr-require-checks.yml is missing from");
+  assertFinding(strict, "local action ref must use '$/...' instead of './...'");
 });
 
 test("stale SHA mismatch fails when workflow ref changes or commit diverges from pinned SHA", () => {
@@ -265,35 +276,13 @@ jobs:
     steps:
       - uses: actions/checkout@${SHA_B}
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const bumped = verifyActionsLock({ repoRoot: bumpedWorkflowRoot });
   assert.equal(bumped.status, "failed");
-  assert.ok(
-    bumped.findings.some((f) =>
-      f.message.includes(`actions/checkout@${SHA_B}`),
-    ),
-    JSON.stringify(bumped.findings),
-  );
-  assert.ok(
-    bumped.findings.some((f) =>
-      f.message.includes(`actions/checkout@${SHA_A}`),
-    ),
-    JSON.stringify(bumped.findings),
-  );
+  assertFinding(bumped, `actions/checkout@${SHA_B}`);
+  assertFinding(bumped, `actions/checkout@${SHA_A}`);
 
   const mismatchedCommitRoot = makeFixture({
     ".github/workflows/pr-check.yml": `name: PR Check
@@ -310,10 +299,8 @@ jobs:
       },
       dependencies: {
         [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
+          ...checkoutRecord,
           commit: `sha1-${SHA_B}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
         },
       },
     }),
@@ -321,12 +308,7 @@ jobs:
 
   const mismatched = verifyActionsLock({ repoRoot: mismatchedCommitRoot });
   assert.equal(mismatched.status, "failed");
-  assert.ok(
-    mismatched.findings.some((f) =>
-      f.message.includes("does not match its pinned SHA"),
-    ),
-    JSON.stringify(mismatched.findings),
-  );
+  assertFinding(mismatched, "does not match its pinned SHA");
 });
 
 test("deleted onboarded workflow fails with stale workflow error", () => {
@@ -336,24 +318,14 @@ test("deleted onboarded workflow fails with stale workflow error", () => {
         ".github/workflows/deleted-workflow.yml": [`actions/checkout@${SHA_A}`],
       },
       dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
+        [`actions/checkout@${SHA_A}`]: checkoutRecord,
       },
     }),
   });
 
   const result = verifyActionsLock({ repoRoot: root });
   assert.equal(result.status, "failed");
-  assert.ok(
-    result.findings.some((f) =>
-      f.message.includes("deleted-workflow.yml', which does not exist on disk"),
-    ),
-    JSON.stringify(result.findings),
-  );
+  assertFinding(result, "deleted-workflow.yml', which does not exist on disk");
 });
 
 test("orphaned dependency fails even when all workflows match", () => {
@@ -371,12 +343,7 @@ jobs:
         ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
       },
       dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
+        [`actions/checkout@${SHA_A}`]: checkoutRecord,
         [`actions/orphan@${SHA_B}`]: {
           ref: "v1.0.0",
           commit: `sha1-${SHA_B}`,
@@ -389,14 +356,7 @@ jobs:
 
   const result = verifyActionsLock({ repoRoot: root });
   assert.equal(result.status, "failed");
-  assert.ok(
-    result.findings.some(
-      (f) =>
-        f.message.includes("orphaned dependencies") &&
-        f.message.includes(`actions/orphan@${SHA_B}`),
-    ),
-    JSON.stringify(result.findings),
-  );
+  assertFinding(result, "orphaned dependencies", `actions/orphan@${SHA_B}`);
 });
 
 test("a lock hidden in a comment behind carriage returns fails instead of verifying the one shown", () => {
@@ -474,12 +434,7 @@ jobs:
           owner_id: 44036562,
           repo_id: 215566462,
         },
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
+        [`actions/checkout@${SHA_A}`]: checkoutRecord,
         [`actions/setup-node@${SHA_C}`]: {
           ref: "v7.1.0",
           commit: `sha1-${SHA_C}`,
@@ -496,29 +451,14 @@ jobs:
 
   const missingNestedRoot = makeFixture({
     ...files,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
   const missingNested = verifyActionsLock({ repoRoot: missingNestedRoot });
   assert.equal(missingNested.status, "failed");
-  assert.ok(
-    missingNested.findings.some(
-      (f) =>
-        f.message.includes(`actions/cache@${SHA_B}`) &&
-        f.message.includes(`actions/setup-node@${SHA_C}`),
-    ),
-    JSON.stringify(missingNested.findings),
+  assertFinding(
+    missingNested,
+    `actions/cache@${SHA_B}`,
+    `actions/setup-node@${SHA_C}`,
   );
 });
 
@@ -592,19 +532,7 @@ jobs:
       - uses: "   "
       - uses: actions/checkout@${SHA_A}
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const result = verifyActionsLock({ repoRoot: root });
@@ -632,19 +560,7 @@ jobs:
     steps:
       - uses: $/.github/actions/yaml-only
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const consumer = verifyActionsLock({ repoRoot: root });
@@ -652,18 +568,12 @@ jobs:
 
   const strict = verifyActionsLock({
     repoRoot: root,
-    requireAllWorkflows: true,
-    allowLocalActions: false,
-    requireLockfile: true,
+    ...STRICT,
   });
   assert.equal(strict.status, "failed");
-  assert.ok(
-    strict.findings.some((f) =>
-      f.message.includes(
-        "self-repo action not found: $/.github/actions/yaml-only",
-      ),
-    ),
-    JSON.stringify(strict.findings),
+  assertFinding(
+    strict,
+    "self-repo action not found: $/.github/actions/yaml-only",
   );
 });
 
@@ -679,19 +589,7 @@ jobs:
     steps:
       - uses: actions/checkout@${SHA_A}
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const single = verifyActionsLock({ repoRoot: leadingMarkerRoot });
@@ -709,27 +607,12 @@ jobs:
 ---
 name: Second Document
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const multi = verifyActionsLock({ repoRoot: multiDocRoot });
   assert.equal(multi.status, "failed");
-  assert.ok(
-    multi.findings.some((f) => f.message.includes("document markers")),
-    JSON.stringify(multi.findings),
-  );
+  assertFinding(multi, "document markers");
 });
 
 test("unsupported YAML anchors fail closed with the offline parser subset hint", () => {
@@ -745,19 +628,7 @@ jobs:
     steps:
       - uses: actions/checkout@${SHA_A}
 `,
-    ".github/workflows/actions.lock": lockYaml({
-      workflows: {
-        ".github/workflows/pr-check.yml": [`actions/checkout@${SHA_A}`],
-      },
-      dependencies: {
-        [`actions/checkout@${SHA_A}`]: {
-          ref: "v7.0.1",
-          commit: `sha1-${SHA_A}`,
-          owner_id: 44036562,
-          repo_id: 197814629,
-        },
-      },
-    }),
+    ".github/workflows/actions.lock": checkoutLock(),
   });
 
   const result = verifyActionsLock({ repoRoot: root });
@@ -830,39 +701,29 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
 test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", () => {
   const root = makeTemporaryDirectory("verify-actions-lock-node24-");
   const entry = path.join(path.dirname(ACTION_FILE), "index.cjs");
-  const skipped = spawnSync(process.execPath, [entry], {
-    encoding: "utf8",
-    env: {
-      PATH: "",
-      INPUT_ROOT: root,
-      INPUT_LOCKFILE: ".github/workflows/actions.lock",
-      "INPUT_REQUIRE-ALL-WORKFLOWS": "false",
-      "INPUT_ALLOW-LOCAL-ACTIONS": "true",
-      "INPUT_REQUIRE-LOCKFILE": "false",
-    },
+  const runEntry = (env) =>
+    spawnSync(process.execPath, [entry], {
+      encoding: "utf8",
+      env: { PATH: "", INPUT_ROOT: root, ...env },
+    });
+  const skipped = runEntry({
+    INPUT_LOCKFILE: ".github/workflows/actions.lock",
+    "INPUT_REQUIRE-ALL-WORKFLOWS": "false",
+    "INPUT_ALLOW-LOCAL-ACTIONS": "true",
+    "INPUT_REQUIRE-LOCKFILE": "false",
   });
   assert.equal(skipped.status, 0, skipped.stdout + skipped.stderr);
   assert.match(skipped.stdout, /verification skipped/u);
 
-  const required = spawnSync(process.execPath, [entry], {
-    encoding: "utf8",
-    env: {
-      PATH: "",
-      INPUT_ROOT: root,
-      REQUIRE_LOCKFILE: "false",
-      "INPUT_REQUIRE-LOCKFILE": "true",
-    },
+  const required = runEntry({
+    REQUIRE_LOCKFILE: "false",
+    "INPUT_REQUIRE-LOCKFILE": "true",
   });
   assert.equal(required.status, 1, required.stdout + required.stderr);
   assert.match(required.stdout, /actions\.lock is missing;/u);
 
-  const whenEligibleEmpty = spawnSync(process.execPath, [entry], {
-    encoding: "utf8",
-    env: {
-      PATH: "",
-      INPUT_ROOT: root,
-      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
-    },
+  const whenEligibleEmpty = runEntry({
+    "INPUT_REQUIRE-LOCKFILE": "when-eligible",
   });
   assert.equal(
     whenEligibleEmpty.status,
@@ -871,19 +732,12 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
   );
   assert.match(whenEligibleEmpty.stdout, /verification skipped/u);
 
-  fs.mkdirSync(path.join(root, ".github", "workflows"), { recursive: true });
-  fs.writeFileSync(
-    path.join(root, ".github", "workflows", "ci.yml"),
-    "name: CI\non: push\njobs:\n  call:\n    uses: org/repo/.github/workflows/reusable.yml@main\n",
-    "utf8",
-  );
-  const whenEligibleReusableOnly = spawnSync(process.execPath, [entry], {
-    encoding: "utf8",
-    env: {
-      PATH: "",
-      INPUT_ROOT: root,
-      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
-    },
+  writeFiles(root, {
+    ".github/workflows/ci.yml":
+      "name: CI\non: push\njobs:\n  call:\n    uses: org/repo/.github/workflows/reusable.yml@main\n",
+  });
+  const whenEligibleReusableOnly = runEntry({
+    "INPUT_REQUIRE-LOCKFILE": "when-eligible",
   });
   assert.equal(
     whenEligibleReusableOnly.status,
@@ -891,18 +745,12 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
     whenEligibleReusableOnly.stdout + whenEligibleReusableOnly.stderr,
   );
 
-  fs.writeFileSync(
-    path.join(root, ".github", "workflows", "deploy.yml"),
-    "name: Deploy\non: push\njobs:\n  run:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v7\n",
-    "utf8",
-  );
-  const whenEligibleMissing = spawnSync(process.execPath, [entry], {
-    encoding: "utf8",
-    env: {
-      PATH: "",
-      INPUT_ROOT: root,
-      "INPUT_REQUIRE-LOCKFILE": "when-eligible",
-    },
+  writeFiles(root, {
+    ".github/workflows/deploy.yml":
+      "name: Deploy\non: push\njobs:\n  run:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v7\n",
+  });
+  const whenEligibleMissing = runEntry({
+    "INPUT_REQUIRE-LOCKFILE": "when-eligible",
   });
   assert.equal(
     whenEligibleMissing.status,

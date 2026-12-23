@@ -12,17 +12,23 @@ import type {
   ValidatePartitionReviewParams,
 } from "./verdict-types.ts";
 
-export const CODE_VERDICT_PRIORITY = Object.freeze({
-  fail: 4,
-  "changes-requested": 3,
-  escalate: 2,
-  pass: 1,
-});
-
-export const SECURITY_VERDICT_PRIORITY = Object.freeze({
-  fail: 3,
-  escalate: 2,
-  pass: 1,
+const LANE_VERDICT_PRIORITY: Readonly<
+  Record<
+    ValidatePartitionReviewParams["lane"],
+    Readonly<Record<string, number>>
+  >
+> = Object.freeze({
+  "code-review": Object.freeze({
+    fail: 4,
+    "changes-requested": 3,
+    escalate: 2,
+    pass: 1,
+  }),
+  "security-review": Object.freeze({
+    fail: 3,
+    escalate: 2,
+    pass: 1,
+  }),
 });
 
 /** Normalize a repository-relative path for set comparison. */
@@ -82,13 +88,14 @@ export function validatePartitionReviewOutput({
     );
   }
 
-  const allowed =
-    lane === "code-review" ? CODE_VERDICT_PRIORITY : SECURITY_VERDICT_PRIORITY;
   const verdict = String(data.verdict ?? "");
   const findings = Object.freeze(
     Array.isArray(data.findings) ? data.findings : [],
   );
-  if (!Object.hasOwn(allowed, verdict) || verdict === "fail") {
+  if (
+    !Object.hasOwn(LANE_VERDICT_PRIORITY[lane], verdict) ||
+    verdict === "fail"
+  ) {
     if (lane === "security-review" && verdict === "fail") {
       return Object.freeze({
         ok: true,
@@ -115,7 +122,6 @@ export function reducePartitionLane(params: {
   readonly verdictsByPartition: Readonly<
     Record<string, PartitionVerdictEntry | null>
   >;
-  readonly priorityTable: Readonly<Record<string, number>>;
   readonly headSha: string;
   readonly expectedCoverageMode: CoverageMode;
   readonly failureReasons: string[];
@@ -125,7 +131,6 @@ export function reducePartitionLane(params: {
     lane,
     partitions,
     verdictsByPartition,
-    priorityTable,
     headSha,
     expectedCoverageMode,
     failureReasons,
@@ -139,6 +144,7 @@ export function reducePartitionLane(params: {
       hasNonMissingFailure: true,
     };
   }
+  const priorityTable = LANE_VERDICT_PRIORITY[lane];
   let worstPriority = 0;
   let laneVerdict = "skip";
   let hasNonMissingFailure = false;

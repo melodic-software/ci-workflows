@@ -18,6 +18,18 @@ const SAMPLE_ACTION = `inputs:
     default: 1.0.0
 `;
 
+const SC2086_RUN = {
+  status: 1,
+  stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n",
+  stderr: "",
+};
+const fakeSpawn =
+  (lint = SC2086_RUN) =>
+  (command: string) =>
+    command === "shellcheck"
+      ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" }
+      : lint;
+
 test("extractors parse shellcheck-version default and shellcheck --version output", () => {
   assert.equal(extractExpectedShellcheckVersion(SAMPLE_ACTION), "0.11.0");
   assert.equal(
@@ -39,16 +51,7 @@ test("verifyActionlintShellcheck succeeds when version matches and fixture trigg
         written = data;
       },
       writeStdout: (chunk) => stdout.push(chunk),
-      spawn: (command) => {
-        if (command === "shellcheck") {
-          return { status: 0, stdout: "version: 0.11.0\n", stderr: "" };
-        }
-        return {
-          status: 1,
-          stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n",
-          stderr: "",
-        };
-      },
+      spawn: fakeSpawn(),
     },
   );
   assert.equal(rc, 0);
@@ -83,10 +86,7 @@ test("verifyActionlintShellcheck fails on version mismatch or passing fixture", 
         readFileSync: () => SAMPLE_ACTION,
         writeFileSync: () => {},
         writeStdout: (c) => passOut.push(c),
-        spawn: (command) =>
-          command === "shellcheck"
-            ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" }
-            : { status: 0, stdout: "", stderr: "" },
+        spawn: fakeSpawn({ status: 0, stdout: "", stderr: "" }),
       },
     ),
     1,
@@ -105,14 +105,7 @@ test("verifyActionlintShellcheck uses a unique temp directory and cleans it up w
         fs.writeFileSync(targetPath, data, "utf8");
       },
       writeStdout: () => {},
-      spawn: (command) =>
-        command === "shellcheck"
-          ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" }
-          : {
-              status: 1,
-              stdout: "shellcheck.yml:10:1: SC2086 [shellcheck]\n",
-              stderr: "",
-            },
+      spawn: fakeSpawn(),
     },
   );
   assert.equal(rc, 0);

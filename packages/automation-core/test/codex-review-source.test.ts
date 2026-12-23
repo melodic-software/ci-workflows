@@ -4,14 +4,17 @@ import {
   type CodexCommentInput,
   evaluateCodexFallbackForStage,
   evaluateCodexFallbackWaitStep,
-  reducePrPipelineVerdicts,
 } from "../src/capabilities/pull-request-review/index.ts";
 import {
   CODEX_BOT_USER_ID,
   CODEX_BOT_USER_LOGIN,
 } from "../src/shared/kernel/index.ts";
+import {
+  findingsCountOf,
+  HEAD_SHA as HEAD,
+  reduceReviewLane,
+} from "./reduce-lane.ts";
 
-const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const CODEX = { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN };
 const SUMMARY = "<!-- codex-pull-request-review-summary -->";
@@ -75,24 +78,9 @@ function reduce(
   comments: readonly CodexCommentInput[],
   isSameRepo = true,
 ) {
-  const isCode = lane === "code-review";
-  return reducePrPipelineVerdicts({
-    headSha: HEAD,
-    ctxResult: "success",
-    stage: lane,
-    runCodeReview: isCode,
-    runSecurityReview: !isCode,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions: [{ id: "01", partitionId: "p01" }],
-    expectedCoverageMode: "full",
+  return reduceReviewLane(lane, LEGS, {
     isSameRepo,
-    codexFallback: {
-      ...TRUSTED,
-      comments,
-      ...(isCode ? { codeLegOutcomes: LEGS } : { securityLegOutcomes: LEGS }),
-    },
+    codexFallback: { ...TRUSTED, comments },
   });
 }
 
@@ -184,12 +172,8 @@ for (const lane of LANES) {
 
   test(`${lane} counts no findings only when every Codex state agrees`, () => {
     const resolved = review(true, false);
-    const count = (...bodies: string[]) => {
-      const result = reduce(lane, posted(bodies));
-      return lane === "code-review"
-        ? result.codeFindingsCount
-        : result.securityFindingsCount;
-    };
+    const count = (...bodies: string[]) =>
+      findingsCountOf(lane, reduce(lane, posted(bodies)));
     assert.equal(count(summary(CLEAN), note(CLEAN)), 0);
     assert.equal(count(summary(resolved), note(CLEAN)), null);
     assert.equal(count(summary(CLEAN), note(resolved)), null);

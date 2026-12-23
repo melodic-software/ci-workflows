@@ -78,6 +78,11 @@ export function normalizePolicyPath(rawPath: string): string {
   return cleaned;
 }
 
+/** Order paths shallowest first, then alphabetically. */
+export function comparePathsByDepth(a: string, b: string): number {
+  return a.split("/").length - b.split("/").length || a.localeCompare(b);
+}
+
 /**
  * Extract sorted unique ancestor directories touched by PR diff paths.
  * Root directory is omitted because repository-level policy lives at `docs/review/policy.md`.
@@ -94,12 +99,7 @@ export function extractTouchedDirectories(
       dirs.add(parts.slice(0, depth).join("/"));
     }
   }
-  return Object.freeze(
-    [...dirs].sort((a, b) => {
-      const depthDiff = a.split("/").length - b.split("/").length;
-      return depthDiff !== 0 ? depthDiff : a.localeCompare(b);
-    }),
-  );
+  return Object.freeze([...dirs].sort(comparePathsByDepth));
 }
 
 /**
@@ -117,9 +117,7 @@ export function detectPolicySelfEdit(
       matched.push(normalized);
     }
   }
-  const unique = [...new Set(matched)].sort((a, b) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
+  const unique = [...new Set(matched)].sort();
   if (unique.length === 0) {
     return Object.freeze({
       policySelfEdit: false,
@@ -134,6 +132,13 @@ export function detectPolicySelfEdit(
   });
 }
 
+function policyPathOrDefault(
+  raw: string | undefined,
+  fallback: string,
+): string {
+  return normalizePolicyPath(raw ?? "") || fallback;
+}
+
 /**
  * Build an ordered base-branch policy discovery plan scoped strictly to
  * directories touched by the PR diff.
@@ -142,19 +147,18 @@ export function buildPolicyDiscoveryPlan(params: {
   readonly changedFiles: readonly string[];
   readonly config?: Partial<PolicyCascadeConfig> | undefined;
 }): PolicyDiscoveryPlan {
-  const orgDefaultsPath =
-    normalizePolicyPath(
-      params.config?.orgDefaultsPath ?? DEFAULT_ORG_DEFAULTS_PATH,
-    ) || DEFAULT_ORG_DEFAULTS_PATH;
-  const repoPolicyPath =
-    normalizePolicyPath(
-      params.config?.repoPolicyPath ?? DEFAULT_REPO_POLICY_PATH,
-    ) || DEFAULT_REPO_POLICY_PATH;
-  const fallbackThreatModelPath =
-    normalizePolicyPath(
-      params.config?.fallbackThreatModelPath ??
-        DEFAULT_FALLBACK_THREAT_MODEL_PATH,
-    ) || DEFAULT_FALLBACK_THREAT_MODEL_PATH;
+  const orgDefaultsPath = policyPathOrDefault(
+    params.config?.orgDefaultsPath,
+    DEFAULT_ORG_DEFAULTS_PATH,
+  );
+  const repoPolicyPath = policyPathOrDefault(
+    params.config?.repoPolicyPath,
+    DEFAULT_REPO_POLICY_PATH,
+  );
+  const fallbackThreatModelPath = policyPathOrDefault(
+    params.config?.fallbackThreatModelPath,
+    DEFAULT_FALLBACK_THREAT_MODEL_PATH,
+  );
   const rawNested = (
     params.config?.nestedFilename ?? DEFAULT_NESTED_FILENAME
   ).trim();

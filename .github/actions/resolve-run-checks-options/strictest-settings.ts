@@ -44,11 +44,15 @@ const strictestOf =
 const strictestMode = strictestOf(MODES_BY_STRICTNESS);
 
 const lowestCeiling: Merge = (base, head, key) => {
-  if (settingOf(head, COMMENT_SCOPE_KEY) !== "repo") {
-    return settingOf(base, key);
-  }
   const ceilings = [settingOf(base, key), settingOf(head, key)];
-  return ceilings.includes("") ? "" : String(Math.min(...ceilings.map(Number)));
+  if (settingOf(base, COMMENT_SCOPE_KEY) === "repo") {
+    if (settingOf(head, COMMENT_SCOPE_KEY) !== "repo") {
+      return settingOf(base, key);
+    }
+    if (ceilings.includes("")) return "";
+  }
+  const limits = ceilings.filter((ceiling) => ceiling !== "").map(Number);
+  return limits.length === 0 ? "" : String(Math.min(...limits));
 };
 
 const isSameEntry = (entry: string, baseEntry: string): boolean =>

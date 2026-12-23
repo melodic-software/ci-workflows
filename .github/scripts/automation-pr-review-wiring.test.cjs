@@ -1,23 +1,35 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
+
+const parsedFiles = new Map();
+
+function readYaml(relativePath) {
+  if (!parsedFiles.has(relativePath)) {
+    parsedFiles.set(
+      relativePath,
+      parseWorkflow(
+        fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8"),
+      ),
+    );
+  }
+  return parsedFiles.get(relativePath);
+}
+
+const readWorkflow = (name) => readYaml(`workflows/${name}`);
+const readAction = (name) => readYaml(`actions/${name}/action.yml`);
 
 async function loadEsm(name) {
   return import(pathToFileURL(path.join(__dirname, name)).href);
 }
 
-test("review-pull-request.yml and commit-investigation action wire required payload env vars for overlap, verdict, and event summary steps", async (t) => {
-  const reviewWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/review-pull-request.yml"),
-      "utf8",
-    ),
-  );
+test("review-pull-request.yml and commit-investigation action wire required payload env vars for overlap, verdict, and event summary steps", async () => {
+  const reviewWf = readWorkflow("review-pull-request.yml");
   assert.equal(
     reviewWf.jobs["resolve-pr-context"].uses,
     "$/" + ".github/workflows/_resolve-pr-context.yml",
@@ -28,18 +40,8 @@ test("review-pull-request.yml and commit-investigation action wire required payl
     ).uses,
     "$/" + ".github/actions/publish-pr-verdict",
   );
-  const resolveWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
-      "utf8",
-    ),
-  );
-  const verdictAction = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
-      "utf8",
-    ),
-  );
+  const resolveWf = readWorkflow("_resolve-pr-context.yml");
+  const verdictAction = readAction("publish-pr-verdict");
   const overlapStep = resolveWf.jobs["resolve-pr-context"].steps.find(
     (s) => s.name === "Stage open PR overlap payload",
   );
@@ -71,12 +73,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
     `\${{ runner.temp }}/pr-review-summary-payload.json`,
   );
 
-  const invAction = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/publish-investigation/action.yml"),
-      "utf8",
-    ),
-  );
+  const invAction = readAction("publish-investigation");
   const emitStep = invAction.runs.steps.find((s) => s.id === "emit");
   assert.ok(emitStep?.env, "expected investigation emit step env");
   assert.equal(
@@ -86,10 +83,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
 
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
   const outputs = {};
-  const tmpDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "publish-verdict-summary-"),
-  );
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("publish-verdict-summary-");
   const summaryFile = path.join(tmpDir, "summary.json");
   await prOps.publishPrVerdict({
     github: {},
@@ -123,12 +117,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
 });
 
 test("review-pull-request.yml always blocks reads outside the checkout on the code, security and spec legs", () => {
-  const reviewWf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/review-pull-request.yml"),
-      "utf8",
-    ),
-  );
+  const reviewWf = readWorkflow("review-pull-request.yml");
   for (const jobId of ["review-code", "review-security", "verify-spec"]) {
     assert.match(
       String(reviewWf.jobs[jobId]?.with?.["options-json"] ?? ""),
@@ -139,18 +128,10 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
 });
 
 test("review-pull-request.yml gives each review stage its own turn cap", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/review-pull-request.yml"),
-      "utf8",
-    ),
-  );
-  const { outputs, steps } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
-      "utf8",
-    ),
-  ).jobs["resolve-pr-context"];
+  const { jobs } = readWorkflow("review-pull-request.yml");
+  const { outputs, steps } = readWorkflow("_resolve-pr-context.yml").jobs[
+    "resolve-pr-context"
+  ];
   const stageConfigsWith = steps.find(({ id }) => id === "stage-configs").with;
   const configs = JSON.parse(
     stageConfigsWith["payload-json"] ??
@@ -179,15 +160,13 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
 });
 
 async function fetchMetaWithClosingIssues(
-  t,
   graphql,
   body = "PR body",
   baseRef = "main",
   eventEnv = {},
 ) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "closing-issues-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("closing-issues-");
   const warnings = [];
   const infos = [];
   const { payload, ...eventVars } = eventEnv;
@@ -341,9 +320,8 @@ const UNTRUSTED_ISSUES = {
 };
 
 for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
-  test(`fetchPrMetadataAndThreads ignores a closing issue when ${name}`, async (t) => {
+  test(`fetchPrMetadataAndThreads ignores a closing issue when ${name}`, async () => {
     const { meta, infos } = await fetchMetaWithClosingIssues(
-      t,
       closingIssues([trustedIssue(9, overrides)]),
     );
     assert.deepEqual(meta.linkedIssues, []);
@@ -352,10 +330,9 @@ for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
   });
 }
 
-test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async (t) => {
+test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async () => {
   const { meta, warnings, infos, metaFile, tmpDir } =
     await fetchMetaWithClosingIssues(
-      t,
       closingIssues([
         ...ACCEPTED_ISSUES,
         trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
@@ -382,9 +359,8 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
   );
 });
 
-test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async (t) => {
+test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async () => {
   const { meta, infos } = await fetchMetaWithClosingIssues(
-    t,
     closingIssues([trustedIssue(3)], 11),
   );
   assert.deepEqual(meta.linkedIssues, [
@@ -394,8 +370,8 @@ test("fetchPrMetadataAndThreads logs when a pull request closes more issues than
   assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
 });
 
-test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async (t) => {
-  const { meta, warnings } = await fetchMetaWithClosingIssues(t, async () => {
+test("fetchPrMetadataAndThreads warns and records no linked issues when the closing-issue read fails", async () => {
+  const { meta, warnings } = await fetchMetaWithClosingIssues(async () => {
     throw new Error("HTTP 502");
   });
   assert.deepEqual(meta.linkedIssues, []);
@@ -426,9 +402,8 @@ const CLOSING_BODIES = {
 };
 
 for (const [body, listed] of Object.entries(CLOSING_BODIES)) {
-  test(`fetchPrMetadataAndThreads warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async (t) => {
+  test(`fetchPrMetadataAndThreads warns when GitHub lists no linked issue for ${JSON.stringify(body)}`, async () => {
     const { meta, warnings } = await fetchMetaWithClosingIssues(
-      t,
       async () => UNREADABLE_CLOSING_ISSUES,
       body,
     );
@@ -460,9 +435,8 @@ const NON_CLOSING_BODIES = [
 ];
 
 for (const body of NON_CLOSING_BODIES) {
-  test(`fetchPrMetadataAndThreads does not warn for ${JSON.stringify(body)}`, async (t) => {
+  test(`fetchPrMetadataAndThreads does not warn for ${JSON.stringify(body)}`, async () => {
     const { warnings } = await fetchMetaWithClosingIssues(
-      t,
       async () => UNREADABLE_CLOSING_ISSUES,
       body,
     );
@@ -470,9 +444,8 @@ for (const body of NON_CLOSING_BODIES) {
   });
 }
 
-test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async (t) => {
+test("fetchPrMetadataAndThreads does not warn when the base is not the default branch", async () => {
   const { warnings } = await fetchMetaWithClosingIssues(
-    t,
     async () => UNREADABLE_CLOSING_ISSUES,
     "Fixes #12",
     "stack/one",
@@ -480,10 +453,9 @@ test("fetchPrMetadataAndThreads does not warn when the base is not the default b
   assert.deepEqual(warnings, []);
 });
 
-test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async (t) => {
+test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue", async () => {
   for (const overrides of [{}, { authorAssociation: "NONE" }]) {
     const { warnings } = await fetchMetaWithClosingIssues(
-      t,
       closingIssues([trustedIssue(12, overrides)]),
       "Fixes #12 and fixes #13",
     );
@@ -491,7 +463,7 @@ test("fetchPrMetadataAndThreads does not warn when GitHub lists a linked issue",
   }
 });
 
-test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async (t) => {
+test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear time", async () => {
   const units = [
     "`",
     "~",
@@ -511,7 +483,6 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
   for (const unit of units) {
     const before = process.threadCpuUsage();
     await fetchMetaWithClosingIssues(
-      t,
       async () => UNREADABLE_CLOSING_ISSUES,
       unit.repeat(Math.ceil(65536 / unit.length)),
     );
@@ -560,18 +531,10 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
 });
 
 test("the metadata and verdict steps compare the event's base branch, and publish-pr-verdict skips redundant checkout", () => {
-  const resolveSteps = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
-      "utf8",
-    ),
-  ).jobs["resolve-pr-context"].steps;
-  const verdictSteps = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
-      "utf8",
-    ),
-  ).runs.steps;
+  const resolveSteps = readWorkflow("_resolve-pr-context.yml").jobs[
+    "resolve-pr-context"
+  ].steps;
+  const verdictSteps = readAction("publish-pr-verdict").runs.steps;
   const resolveCheckout = resolveSteps.find(
     (s) => s.name === "Check out trusted base branch",
   );
@@ -615,24 +578,9 @@ test("the metadata and verdict steps compare the event's base branch, and publis
 });
 
 test("the review run records the base branch it checked and passes it to the merge job", () => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/review-pull-request.yml"),
-      "utf8",
-    ),
-  );
-  const resolveJobs = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/_resolve-pr-context.yml"),
-      "utf8",
-    ),
-  ).jobs;
-  const steps = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/publish-pr-verdict/action.yml"),
-      "utf8",
-    ),
-  ).runs.steps;
+  const { jobs } = readWorkflow("review-pull-request.yml");
+  const resolveJobs = readWorkflow("_resolve-pr-context.yml").jobs;
+  const steps = readAction("publish-pr-verdict").runs.steps;
   assert.equal(
     resolveJobs["resolve-pr-context"].outputs["base-ref"],
     `\${{ steps.fetch.outputs.base-ref }}`,
@@ -662,10 +610,9 @@ test("the review run records the base branch it checked and passes it to the mer
   assert.ok(mergeOpts.includes("needs.resolve-pr-context.outputs.base-ref"));
 });
 
-async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
+async function publishForBase(eventBase, liveBase, extraEnv = {}) {
   const prOps = await loadEsm("automation-pr-review-ops.mjs");
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "publish-base-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("publish-base-");
   const commentOut = path.join(tmpDir, "comment.md");
   fs.writeFileSync(commentOut, "verdict");
   const writes = [];
@@ -724,9 +671,8 @@ async function publishForBase(t, eventBase, liveBase, extraEnv = {}) {
   return { writes, outputs, exported, failed };
 }
 
-test("publishPrVerdict fails without writing when the event names another base branch", async (t) => {
+test("publishPrVerdict fails without writing when the event names another base branch", async () => {
   const { writes, outputs, failed } = await publishForBase(
-    t,
     "feat/parent",
     "main",
   );
@@ -743,9 +689,8 @@ test("publishPrVerdict fails without writing when the event names another base b
   assert.match(failed[0], /base branch of #7 changed/u);
 });
 
-test("publishPrVerdict publishes when the event's base branch is still current", async (t) => {
+test("publishPrVerdict publishes when the event's base branch is still current", async () => {
   const { writes, outputs, exported, failed } = await publishForBase(
-    t,
     "main",
     "main",
   );
@@ -755,16 +700,16 @@ test("publishPrVerdict publishes when the event's base branch is still current",
   assert.deepEqual(failed, []);
 });
 
-test("publishPrVerdict publishes when the run has no pull request event", async (t) => {
-  const { writes, outputs, failed } = await publishForBase(t, null, "main");
+test("publishPrVerdict publishes when the run has no pull request event", async () => {
+  const { writes, outputs, failed } = await publishForBase(null, "main");
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
   assert.deepEqual(failed, []);
 });
 
-test("publishPrVerdict checks a dispatched run against the base branch its review read", async (t) => {
+test("publishPrVerdict checks a dispatched run against the base branch its review read", async () => {
   const dispatched = (reviewedBase, liveBase) =>
-    publishForBase(t, null, liveBase, { REVIEWED_BASE_REF: reviewedBase });
+    publishForBase(null, liveBase, { REVIEWED_BASE_REF: reviewedBase });
   const moved = await dispatched("feat/parent", "main");
   assert.deepEqual(moved.writes, []);
   assert.equal(moved.outputs["pipeline-outcome"], "fail");
@@ -778,14 +723,8 @@ test("publishPrVerdict checks a dispatched run against the base branch its revie
   assert.equal(unknown.outputs["pipeline-outcome"], "pass");
 });
 
-const fetchMetaForBase = (
-  t,
-  eventHasPr,
-  eventBaseRef,
-  liveBaseRef,
-  extra = {},
-) =>
-  fetchMetaWithClosingIssues(t, closingIssues([]), "PR body", liveBaseRef, {
+const fetchMetaForBase = (eventHasPr, eventBaseRef, liveBaseRef, extra = {}) =>
+  fetchMetaWithClosingIssues(closingIssues([]), "PR body", liveBaseRef, {
     payload:
       eventHasPr === "true"
         ? { pull_request: { base: { ref: eventBaseRef } } }
@@ -793,9 +732,8 @@ const fetchMetaForBase = (
     ...extra,
   });
 
-test("fetchPrMetadataAndThreads stops a review whose event names another base branch", async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "event-base-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+test("fetchPrMetadataAndThreads stops a review whose event names another base branch", async () => {
+  const tmpDir = makeTemporaryDirectory("event-base-");
   const META_FILE = path.join(tmpDir, "meta.json");
   for (const [eventBase, liveBase] of [
     ["feat/parent", "main"],
@@ -805,7 +743,7 @@ test("fetchPrMetadataAndThreads stops a review whose event names another base br
     ["Main", "main"],
   ]) {
     await assert.rejects(
-      fetchMetaForBase(t, "true", eventBase, liveBase, { META_FILE }),
+      fetchMetaForBase("true", eventBase, liveBase, { META_FILE }),
       /base branch of #7 changed/u,
       `${eventBase} -> ${liveBase}`,
     );
@@ -817,14 +755,13 @@ test("fetchPrMetadataAndThreads stops a review whose event names another base br
   }
 });
 
-test("fetchPrMetadataAndThreads reviews when the event's base branch is still current or the run has no pull request event", async (t) => {
+test("fetchPrMetadataAndThreads reviews when the event's base branch is still current or the run has no pull request event", async () => {
   for (const [eventHasPr, eventBase, liveBase] of [
     ["true", "main", "main"],
     ["true", "feat/parent", "feat/parent"],
     ["false", "", "feat/parent"],
   ]) {
     const { meta, outputs } = await fetchMetaForBase(
-      t,
       eventHasPr,
       eventBase,
       liveBase,
@@ -834,13 +771,8 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
   }
 });
 
-test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async (t) => {
-  const { jobs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/review-pull-request.yml"),
-      "utf8",
-    ),
-  );
+test("review-pull-request.yml soft-fails verify-spec only in advisory mode and reduces from verify-spec outcome", async () => {
+  const { jobs } = readWorkflow("review-pull-request.yml");
   const verifyOpts = String(jobs["verify-spec"]?.with?.["options-json"] ?? "");
   assert.match(verifyOpts, /"soft-fail":\{9\}/u);
   assert.ok(
@@ -878,8 +810,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   const { reducePrPipelineVerdicts } = await import(
     "#automation-core/capabilities/pull-request-review"
   );
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "advisory-spec-"));
-  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const tmpDir = makeTemporaryDirectory("advisory-spec-");
   const summaryFile = path.join(tmpDir, "partition-summary.json");
   fs.writeFileSync(
     summaryFile,

@@ -37,8 +37,6 @@ jobs:
       issues: read
     cache-mode: none
     uses: $/.github/workflows/verify-trigger.yml
-    with:
-      runner: ubuntu-slim
 
   resolve-dispatch-head:
     name: Resolve Dispatch Head
@@ -48,7 +46,7 @@ jobs:
       && vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true'
       && (github.event_name == 'pull_request' || needs.verify-trigger.outputs.proceed == 'true') }}
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -83,8 +81,6 @@ jobs:
       pull-requests: write
     uses: $/.github/workflows/review-pull-request.yml
     with:
-      agent-runner: ubuntu-24.04
-      control-runner: ubuntu-slim
       pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}
       head-sha: ${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}
       options-json: ${{ format('{{"stage":"{0}","role":"reviews","config-path":"automation.json","broker-url":"{1}","broker-audience":"{2}"}}', inputs.stage || 'all', vars.LANES_BROKER_URL, vars.LANES_BROKER_AUDIENCE) }}
@@ -110,6 +106,5 @@ jobs:
     cache-mode: none
     uses: $/.github/workflows/pr-automerge-version-bump.yml
     with:
-      runner: ubuntu-slim
       pr-number: ${{ needs.resolve-dispatch-head.outputs.pr-number }}
       app-slug: melodic-release

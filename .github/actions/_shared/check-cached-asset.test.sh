@@ -20,6 +20,13 @@ assert_eq() {
   fi
 }
 
+assert_outputs() {
+  local out_file=$1 hit=$2 restore=$3 save=$4 label=$5
+  assert_eq "$hit" "$(awk -F= '$1=="hit"{print $2}' "$out_file")" "$label (hit)"
+  assert_eq "$restore" "$(awk -F= '$1=="should-restore"{print $2}' "$out_file")" "$label (should-restore)"
+  assert_eq "$save" "$(awk -F= '$1=="should-save"{print $2}' "$out_file")" "$label (should-save)"
+}
+
 ASSET_BODY="release-binary-payload"
 ASSET_SHA=$(printf '%s' "$ASSET_BODY" | sha256sum | awk '{print $1}')
 ARM64_BODY="arm64-release-binary-payload"
@@ -67,13 +74,7 @@ run_case() {
     DEFAULT_BRANCH="$default_branch" \
     bash "$CHECK_SH"
 
-  local got_hit got_restore got_save
-  got_hit=$(awk -F= '$1=="hit"{print $2}' "$out_file")
-  got_restore=$(awk -F= '$1=="should-restore"{print $2}' "$out_file")
-  got_save=$(awk -F= '$1=="should-save"{print $2}' "$out_file")
-  assert_eq "$exp_hit" "$got_hit" "$label (hit)"
-  assert_eq "$exp_restore" "$got_restore" "$label (should-restore)"
-  assert_eq "$exp_save" "$got_save" "$label (should-save)"
+  assert_outputs "$out_file" "$exp_hit" "$exp_restore" "$exp_save" "$label"
 }
 
 run_case "pull_request miss" miss pull_request refs/pull/42/merge main false true false
@@ -107,9 +108,7 @@ env -u EVENT_NAME \
   GITHUB_REF="refs/heads/main" \
   DEFAULT_BRANCH="main" \
   bash "$CHECK_SH"
-assert_eq "false" "$(awk -F= '$1=="hit"{print $2}' "$fallback_out")" "GITHUB_EVENT_NAME fallback (hit)"
-assert_eq "true" "$(awk -F= '$1=="should-restore"{print $2}' "$fallback_out")" "GITHUB_EVENT_NAME fallback (should-restore)"
-assert_eq "true" "$(awk -F= '$1=="should-save"{print $2}' "$fallback_out")" "GITHUB_EVENT_NAME fallback (should-save)"
+assert_outputs "$fallback_out" false true true "GITHUB_EVENT_NAME fallback"
 
 arm_dir=$(mktemp -d "$TMP/arm64.XXXXXX")
 mkdir -p "$arm_dir/cache"
@@ -129,9 +128,7 @@ env \
   GITHUB_REF="refs/heads/main" \
   DEFAULT_BRANCH="main" \
   bash "$CHECK_SH"
-assert_eq "true" "$(awk -F= '$1=="hit"{print $2}' "$arm_out")" "ARM64 asset hit (hit)"
-assert_eq "false" "$(awk -F= '$1=="should-restore"{print $2}' "$arm_out")" "ARM64 asset hit (should-restore)"
-assert_eq "false" "$(awk -F= '$1=="should-save"{print $2}' "$arm_out")" "ARM64 asset hit (should-save)"
+assert_outputs "$arm_out" true false false "ARM64 asset hit"
 
 echo "check-cached-asset tests: PASS=$PASS FAIL=$FAIL"
 [[ "$FAIL" -eq 0 ]]

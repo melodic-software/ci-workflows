@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import http from "node:http";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { asWorkItemId, SoundnessViolationError } from "#shared/kernel/index.ts";
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   appendLifecycleEventJsonl,
   buildAutomationSpanAttributes,
@@ -20,14 +20,6 @@ import {
   sha256Hex,
   validateOtlpEndpoint,
 } from "./index.ts";
-
-interface JsonObject {
-  readonly [key: string]: unknown;
-}
-
-type SchemaValidator = ((data: unknown) => boolean) & {
-  errors?: readonly JsonObject[] | null | undefined;
-};
 
 function findRepoRoot(startDir: string): string {
   let current = startDir;
@@ -47,40 +39,13 @@ function findRepoRoot(startDir: string): string {
   throw new Error(`Unable to locate repository root from ${startDir}`);
 }
 
-function createValidator(schemaPath: string): SchemaValidator {
-  const require = createRequire(import.meta.url);
-  const mod = require("ajv/dist/2020.js") as
-    | {
-        default?: new (
-          opts: JsonObject,
-        ) => {
-          addFormat?: (name: string, validator: RegExp) => void;
-          compile: (schema: JsonObject) => SchemaValidator;
-        };
-      }
-    | (new (
-        opts: JsonObject,
-      ) => {
-        addFormat?: (name: string, validator: RegExp) => void;
-        compile: (schema: JsonObject) => SchemaValidator;
-      });
-  const AjvConstructor = typeof mod === "function" ? mod : mod?.default;
-  if (AjvConstructor === undefined) {
-    throw new Error(
-      "Ajv 2020 constructor is required for telemetry schema tests",
-    );
-  }
-  const ajv = new AjvConstructor({ allErrors: true, strict: false });
-  if (ajv.addFormat !== undefined) {
-    ajv.addFormat("uri", /^https?:\/\/\S+$/u);
-    ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  }
-  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8")) as JsonObject;
-  return ajv.compile(schema);
-}
-
 const repoRoot = findRepoRoot(import.meta.dirname);
 const schemasDir = path.join(repoRoot, "schemas", "v1");
+
+function assertMatchesSchema(file: string, value: unknown): void {
+  const validate = compileSchemaFromFile(path.join(schemasDir, file));
+  assert.equal(validate(value), true, JSON.stringify(validate.errors));
+}
 
 test("otel-telemetry derives W3C traceparents, emits automation.* attributes without factory.*, and matches otel-span schema", () => {
   const trace = deriveTraceContext({
@@ -133,14 +98,7 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
     attributes: attrs,
   });
 
-  const validateSpan = createValidator(
-    path.join(schemasDir, "otel-span.schema.json"),
-  );
-  assert.equal(
-    validateSpan(spanRecord),
-    true,
-    JSON.stringify(validateSpan.errors),
-  );
+  assertMatchesSchema("otel-span.schema.json", spanRecord);
 });
 
 test("buildRunResult builds valid run-result.v1.json, enforces judged provenance, and preserves #1456 limits/problems", () => {
@@ -248,14 +206,7 @@ test("buildRunResult builds valid run-result.v1.json, enforces judged provenance
   assert.equal(result.discloseLimits?.maxTurns, true);
   assert.deepEqual(result.harnessProblems, ["Tool stderr warning"]);
 
-  const validateResult = createValidator(
-    path.join(schemasDir, "agent-execution-result.schema.json"),
-  );
-  assert.equal(
-    validateResult(result),
-    true,
-    JSON.stringify(validateResult.errors),
-  );
+  assertMatchesSchema("agent-execution-result.schema.json", result);
 });
 
 test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJSON", async () => {
@@ -288,18 +239,9 @@ test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJ
 
     const outPath = path.join(tempDir, "lifecycle-event.v1.jsonl");
     await appendLifecycleEventJsonl(outPath, event);
-    const parsed = JSON.parse(
-      fs.readFileSync(outPath, "utf8").trim(),
-    ) as JsonObject;
+    const parsed: unknown = JSON.parse(fs.readFileSync(outPath, "utf8").trim());
 
-    const validateEvent = createValidator(
-      path.join(schemasDir, "lifecycle-event.schema.json"),
-    );
-    assert.equal(
-      validateEvent(parsed),
-      true,
-      JSON.stringify(validateEvent.errors),
-    );
+    assertMatchesSchema("lifecycle-event.schema.json", parsed);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -311,30 +253,18 @@ test("deriveTraceContext derives distinct spanIds per (stage, legId/partition) w
     runAttempt: 1,
     stage: "pr-context",
   });
-  const codeP01 = deriveTraceContext({
-    traceparent: parent.traceparent,
-    runId: "50570376267",
-    runAttempt: 1,
-    stage: "code-review",
-    legId: "p01-primary",
-    deriveChildSpan: true,
-  });
-  const codeP02 = deriveTraceContext({
-    traceparent: parent.traceparent,
-    runId: "50570376267",
-    runAttempt: 1,
-    stage: "code-review",
-    legId: "p02-primary",
-    deriveChildSpan: true,
-  });
-  const secP01 = deriveTraceContext({
-    traceparent: parent.traceparent,
-    runId: "50570376267",
-    runAttempt: 1,
-    stage: "security-review",
-    legId: "p01-primary",
-    deriveChildSpan: true,
-  });
+  const child = (stage: string, legId: string) =>
+    deriveTraceContext({
+      traceparent: parent.traceparent,
+      runId: "50570376267",
+      runAttempt: 1,
+      stage,
+      legId,
+      deriveChildSpan: true,
+    });
+  const codeP01 = child("code-review", "p01-primary");
+  const codeP02 = child("code-review", "p02-primary");
+  const secP01 = child("security-review", "p01-primary");
 
   assert.equal(codeP01.traceId, parent.traceId);
   assert.equal(codeP02.traceId, parent.traceId);
@@ -395,14 +325,7 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
     dispatchMetadata: { entityKind: "pr", entityId: "22639" },
   });
   assert.equal("workItemRef" in event, false);
-  const validateEvent = createValidator(
-    path.join(schemasDir, "lifecycle-event.schema.json"),
-  );
-  assert.equal(
-    validateEvent(event),
-    true,
-    JSON.stringify(validateEvent.errors),
-  );
+  assertMatchesSchema("lifecycle-event.schema.json", event);
 });
 
 test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when opted in", async () => {

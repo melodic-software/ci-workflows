@@ -36,7 +36,7 @@ fail() {
 engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 
 if ! dest_paths="$(
-  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   fail "could not resolve managed destination paths for $REPOSITORY"
 fi
@@ -45,7 +45,7 @@ read_path_set managed_set "$dest_paths"
 ((${#managed_set[@]} > 0)) || fail "$REPOSITORY is not a sync-manifest target at this SHA"
 
 if ! retired_paths="$(
-  bash "$engine" retired-paths --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" retired-paths --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   fail "could not resolve retired destination paths for $REPOSITORY"
 fi
@@ -88,6 +88,9 @@ check_lock_only_advances() {
   for wf in "${added_managed_workflows[@]}"; do
     extra_args+=(--added-workflow "$wf")
   done
+  for wf in "${deleted_retired_paths[@]}"; do
+    extra_args+=(--retired-workflow "$wf")
+  done
   if ! changes="$(GH_TOKEN="$lock_changes_token" node "$actions/repin-actions-lock/lock-changes.cjs" \
     --official "$STANDARDS_ROOT/components/dependabot-policy/policy.json" --wait \
     --root "$sources" "${extra_args[@]}" \
@@ -103,6 +106,7 @@ git diff --name-status -z --no-renames "$BASE_REF...$HEAD_REF" >"$scratch/diff" 
 mapfile -d '' -t diff_fields <"$scratch/diff"
 lock_modified=false
 added_managed_workflows=()
+deleted_retired_paths=()
 i=0
 while ((i < ${#diff_fields[@]})); do
   status="${diff_fields[i]}"
@@ -124,8 +128,11 @@ while ((i < ${#diff_fields[@]})); do
       fi
       ;;
     D)
-      [[ -n "${retired_set[$path]+x}" ]] ||
+      if [[ -n "${retired_set[$path]+x}" ]]; then
+        deleted_retired_paths+=("$path")
+      else
         problems+=("$path: deleted; sync never deletes")
+      fi
       ;;
     *) problems+=("$path: change type $status; sync only adds or modifies files") ;;
   esac
@@ -138,7 +145,7 @@ GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" 
   fail "could not check out $HEAD_REF into a scratch worktree"
 
 if ! bash "$engine" apply --source-root "$STANDARDS_ROOT" \
-  --target "$REPOSITORY" --target-root "$worktree" >/dev/null; then
+  --target "${REPOSITORY,,}" --target-root "$worktree" >/dev/null; then
   problems+=("sync-manifest apply at $STANDARDS_SHA failed on the PR head")
 elif ! GIT_LFS_SKIP_SMUDGE=1 git -C "$worktree" -c core.fileMode=true status --porcelain -z \
   --untracked-files=all --ignored=matching >"$scratch/status"; then

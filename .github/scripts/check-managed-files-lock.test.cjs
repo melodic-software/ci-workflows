@@ -576,3 +576,29 @@ esac
   });
   assertRejected(rejectedUnmanaged, "lines outside dependencies changed");
 });
+
+test("a sync PR that renames a managed workflow may rename it in actions.lock", () => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const renamed = ".github/workflows/on-review.yml";
+  const entry = (name) =>
+    lock().replace("dependencies:\n", `    '${name}': []\ndependencies:\n`);
+  const engine = (paths) => `#!/usr/bin/env bash
+case $1 in
+  dest-paths) printf '%s\\n' managed.txt '${renamed}' ;;
+  retired-paths) printf '%s\\n' ${paths} ;;
+  apply) while (($#)); do [[ $1 == --target-root ]] && echo v2 >"$2/managed.txt"; shift; done ;;
+esac
+`;
+  const change = {
+    before: entry(retired),
+    after: entry(renamed),
+    targetFiles: { [retired]: "on: push\n" },
+    headFiles: { [retired]: null, [renamed]: "on: push\n" },
+  };
+  const result = verify({ ...change, engine: engine(`'${retired}'`) });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assertRejected(
+    verify({ ...change, engine: engine("''") }),
+    "lines outside dependencies changed",
+  );
+});

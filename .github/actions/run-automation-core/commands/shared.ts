@@ -6,15 +6,15 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import {
-  applyVerifierRoutingPolicy,
+  type CapabilityTier,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
   DEFAULT_STAGE_ROUTING,
   loadConfig,
   type ResolvedAutomationConfig,
-  requireCatalogModel,
 } from "#automation-core/config";
 import { writeGithubOutputs } from "#automation-core/runtime";
+import levels from "../levels.json" with { type: "json" };
 import type { CommandExecutionContext } from "./batch.ts";
 
 export { DEFAULT_STAGE_ROUTING };
@@ -32,14 +32,7 @@ export const CONFIG_PROBE_CANDIDATES = Object.freeze([
   ".github/automation.json",
 ]);
 
-export const BALANCED_CLAUDE_MODEL = requireCatalogModel({
-  tier: "balanced",
-  harness: "claude-code",
-}).id;
-export const FRONTIER_CLAUDE_MODEL = requireCatalogModel({
-  tier: "frontier",
-  harness: "claude-code",
-}).id;
+export const MODEL_BY_LEVEL: Readonly<Record<CapabilityTier, string>> = levels;
 
 export function writeOutputs(
   outputs: Readonly<Record<string, string>>,
@@ -98,23 +91,14 @@ export function resolvePromptOrSchemaFile(
   );
 }
 
-export interface VerifierPromotionSummary {
-  readonly stage: string;
-  readonly fromTier: string;
-  readonly toTier: string;
-  readonly reason: string;
-}
-
 export interface WorkspaceConfigResult {
   readonly config: ResolvedAutomationConfig;
   readonly source: string;
-  readonly promotions: readonly VerifierPromotionSummary[];
 }
 
 const BUNDLED_CONFIG_RESULT: WorkspaceConfigResult = Object.freeze({
   config: DEFAULT_AUTOMATION_CONFIG,
   source: "defaults",
-  promotions: [],
 });
 
 export function loadWorkspaceConfig(
@@ -122,7 +106,6 @@ export function loadWorkspaceConfig(
     CommandExecutionContext,
     "workspaceDir" | "configPath" | "allowWorkspaceOverride"
   >,
-  options: { readonly promoteStaleVerifiers?: boolean | undefined } = {},
 ): WorkspaceConfigResult {
   if (!ctx.allowWorkspaceOverride) {
     return BUNDLED_CONFIG_RESULT;
@@ -147,48 +130,10 @@ export function loadWorkspaceConfig(
     return BUNDLED_CONFIG_RESULT;
   }
   const raw = readFileSync(resolvedPath, "utf8");
-  const baseConfig = loadConfig({ jsonText: raw, sourcePath: chosenSource });
-  if (!options.promoteStaleVerifiers) {
-    return {
-      config: baseConfig,
-      source: chosenSource,
-      promotions: [],
-    };
-  }
-  const verifierRouting = applyVerifierRoutingPolicy(
-    baseConfig.execution.stages,
-    {
-      minimumTier: "balanced",
-    },
-  );
   return {
-    config: {
-      ...baseConfig,
-      execution: {
-        ...baseConfig.execution,
-        stages: verifierRouting.stages,
-      },
-    },
+    config: loadConfig({ jsonText: raw, sourcePath: chosenSource }),
     source: chosenSource,
-    promotions: verifierRouting.promotions.map((entry) => ({
-      stage: entry.stageId,
-      fromTier: entry.previousTier,
-      toTier: entry.promotedTier,
-      reason: entry.reason,
-    })),
   };
-}
-
-/** `loadWorkspaceConfig`, promoting stale verifiers when the step or its payload asks for it. */
-export function loadPromotableWorkspaceConfig(
-  ctx: CommandExecutionContext,
-  payload: Readonly<Record<string, unknown>>,
-): WorkspaceConfigResult {
-  return loadWorkspaceConfig(ctx, {
-    promoteStaleVerifiers: Boolean(
-      ctx.promoteStaleVerifiers || payload.promoteStaleVerifiers,
-    ),
-  });
 }
 
 export {

@@ -191,25 +191,24 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   assert.equal(classification.hasGateThreshold, false);
   assert.equal(classification.actionableGapCount, 1);
 
+  const classifiedSurvivors = classification.diffScopedSurvivors.map((s) => ({
+    mutantId: s.mutantId,
+    disposition: s.disposition,
+  }));
   const classLink = buildClassificationChainLink({
     mergeDigest: mergeReceipt.chainDigest,
-    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
-      mutantId: s.mutantId,
-      disposition: s.disposition,
-    })),
+    classifiedSurvivors,
   });
 
-  const validVerify = verifyMutationChain({
+  const chain = {
     generation: gen,
     mutants: validList,
     partitionReceipts: [partReceipt],
     mergeReceipt,
     classification: classLink,
-    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
-      mutantId: s.mutantId,
-      disposition: s.disposition,
-    })),
-  });
+    classifiedSurvivors,
+  };
+  const validVerify = verifyMutationChain(chain);
   assert.equal(validVerify.valid, true, validVerify.errors.join("; "));
 
   const report = renderMutationSummaryReport({
@@ -224,15 +223,8 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
 
   const tamperedReceipt = { ...partReceipt, partitionGitDiffClean: false };
   const tamperedVerify = verifyMutationChain({
-    generation: gen,
-    mutants: validList,
+    ...chain,
     partitionReceipts: [tamperedReceipt],
-    mergeReceipt,
-    classification: classLink,
-    classifiedSurvivors: classification.diffScopedSurvivors.map((s) => ({
-      mutantId: s.mutantId,
-      disposition: s.disposition,
-    })),
   });
   assert.equal(tamperedVerify.valid, false);
   assert.ok(tamperedVerify.errors.length >= 2);

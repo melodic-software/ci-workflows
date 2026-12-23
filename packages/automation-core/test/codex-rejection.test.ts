@@ -1,44 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { reducePrPipelineVerdicts } from "../src/capabilities/pull-request-review/index.ts";
+import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 
-const HEAD_SHA = "a".repeat(40);
 const BOT = { id: 7, login: "codex-bot[bot]", type: "Bot" };
 const SUMMARY = "<!-- codex-pull-request-review-summary -->";
 const LIMIT_TEXT =
   "skipped (AI providers rate-limited/credit-stopped and fallback unavailable)";
 
-function degradedReasons(
-  lane: "code-review" | "security-review",
-  body: string | null,
-) {
-  const isCode = lane === "code-review";
+function degradedReasons(lane: ReviewLane, body: string | null) {
   const legs = [
     { leg: "primary", result: "failure", failureClass: "rate-limit" },
   ];
-  const params = {
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: lane,
-    runCodeReview: isCode,
-    runSecurityReview: !isCode,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
-    partitions: [{ id: "01", partitionId: "p01" }],
-    expectedCoverageMode: "full" as const,
-    isSameRepo: true,
+  return reduceReviewLane(lane, legs, {
     securitySensitive: false,
-    codeVerdictsByPartition: {},
-    securityVerdictsByPartition: {},
     codexFallback: {
       expectedBotUserId: BOT.id,
       expectedBotLogin: BOT.login,
       comments: body === null ? [] : [{ id: 1, user: BOT, body }],
-      ...(isCode ? { codeLegOutcomes: legs } : { securityLegOutcomes: legs }),
     },
-  };
-  return reducePrPipelineVerdicts(params).degradedReasons;
+  }).degradedReasons;
 }
 
 const CLEAN = {

@@ -1,5 +1,5 @@
-import { sha256Hex } from "#shared/runtime/index.ts";
 import {
+  computeChainDigest,
   computeClassificationPayloadHash,
   computeGenerationPayloadHash,
   computeMergePayloadHash,
@@ -37,8 +37,10 @@ function verifyPartitionsAndOutcomes(
       );
     }
     const expectedPayload = computePartitionPayloadHash(receipt);
-    const expectedChain = sha256Hex(
-      `execution|${receipt.previousDigest}|${expectedPayload}`,
+    const expectedChain = computeChainDigest(
+      "execution",
+      receipt.previousDigest,
+      expectedPayload,
     );
     if (
       receipt.payloadHash !== expectedPayload ||
@@ -94,8 +96,10 @@ export function verifyMutationChain(
     input.generation.headSha,
     input.mutants,
   );
-  const expectedGenChain = sha256Hex(
-    `generation|${GENESIS_CHAIN_DIGEST}|${expectedGenPayload}`,
+  const expectedGenChain = computeChainDigest(
+    "generation",
+    GENESIS_CHAIN_DIGEST,
+    expectedGenPayload,
   );
   if (
     input.generation.previousDigest !== GENESIS_CHAIN_DIGEST ||
@@ -110,14 +114,14 @@ export function verifyMutationChain(
   const partitionDigests = [...input.partitionReceipts]
     .sort((a, b) => a.partitionIndex - b.partitionIndex)
     .map((r) => r.chainDigest);
-  const expectedMergePayload = computeMergePayloadHash(partitionDigests, {
-    totalEvaluated: input.mergeReceipt.totalEvaluated,
-    killedCount: input.mergeReceipt.killedCount,
-    survivedCount: input.mergeReceipt.survivedCount,
-    allPartitionsGitDiffClean: input.mergeReceipt.allPartitionsGitDiffClean,
-  });
-  const expectedMergeChain = sha256Hex(
-    `merge|${partitionDigests.join(",")}|${expectedMergePayload}`,
+  const expectedMergePayload = computeMergePayloadHash(
+    partitionDigests,
+    input.mergeReceipt,
+  );
+  const expectedMergeChain = computeChainDigest(
+    "merge",
+    partitionDigests.join(","),
+    expectedMergePayload,
   );
   if (
     !input.mergeReceipt.allPartitionsGitDiffClean ||
@@ -132,8 +136,10 @@ export function verifyMutationChain(
   const expectedClassPayload = computeClassificationPayloadHash(
     input.classifiedSurvivors,
   );
-  const expectedClassChain = sha256Hex(
-    `classification|${input.mergeReceipt.chainDigest}|${expectedClassPayload}`,
+  const expectedClassChain = computeChainDigest(
+    "classification",
+    input.mergeReceipt.chainDigest,
+    expectedClassPayload,
   );
   if (
     input.classification.previousDigest !== input.mergeReceipt.chainDigest ||

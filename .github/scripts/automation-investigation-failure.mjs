@@ -14,15 +14,6 @@ function sanitizeFailureToken(raw) {
     .slice(0, 120);
 }
 
-export function buildInvestigationRunUrl(context) {
-  const serverUrl = String(context?.serverUrl || "").replace(/\/+$/u, "");
-  const owner = context?.repo?.owner;
-  const repo = context?.repo?.repo;
-  const runId = context?.runId;
-  if (!serverUrl || !owner || !repo || !runId) return "";
-  return `${serverUrl}/${owner}/${repo}/actions/runs/${runId}`;
-}
-
 export function buildInvestigationFailureComment({
   commandLabel,
   runExplore,

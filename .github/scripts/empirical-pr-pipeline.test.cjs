@@ -183,29 +183,22 @@ test("detect-silent-revert run-scan.sh skips gracefully when default script is a
     REPO_ROOT,
     ".github/actions/detect-silent-revert/run-scan.sh",
   );
-  const defaultSkip = spawnSync("bash", [script], {
-    cwd: emptyRepo,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      SCRIPT_PATH: "scripts/check-silent-revert.sh",
-      SCAN_MODE: "commit",
-      SCAN_TARGET: "HEAD",
-    },
-  });
+  const runScan = (scriptPath) =>
+    spawnSync("bash", [script], {
+      cwd: emptyRepo,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        SCRIPT_PATH: scriptPath,
+        SCAN_MODE: "commit",
+        SCAN_TARGET: "HEAD",
+      },
+    });
+  const defaultSkip = runScan("scripts/check-silent-revert.sh");
   assert.equal(defaultSkip.status, 0, defaultSkip.stderr);
   assert.match(defaultSkip.stdout, /skipping gracefully/u);
 
-  const customMissing = spawnSync("bash", [script], {
-    cwd: emptyRepo,
-    encoding: "utf8",
-    env: {
-      PATH: process.env.PATH,
-      SCRIPT_PATH: "scripts/custom-detector.sh",
-      SCAN_MODE: "commit",
-      SCAN_TARGET: "HEAD",
-    },
-  });
+  const customMissing = runScan("scripts/custom-detector.sh");
   assert.notEqual(customMissing.status, 0);
 });
 
@@ -511,6 +504,8 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
         WORKFLOW_NAME: "PR Require Checks",
         RUN_ID: "300",
         HEAD_SHA: shaReg,
+        BROKER_URL: "https://broker.example.invalid",
+        BROKER_AUDIENCE: "lanes",
       },
     });
     return outputs;
@@ -613,6 +608,8 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
         WORKFLOW_NAME: "PR Require Checks",
         RUN_ID: "400",
         HEAD_SHA: shaDirectReg,
+        BROKER_URL: "https://broker.example.invalid",
+        BROKER_AUDIENCE: "lanes",
       },
     });
     return outputs;

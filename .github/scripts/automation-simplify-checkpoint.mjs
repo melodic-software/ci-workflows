@@ -2,7 +2,6 @@ import zlib from "node:zlib";
 
 export const SIMPLIFY_CHECKPOINT_ARTIFACT_NAME =
   "automation-simplify-checkpoint";
-const CHECKPOINT_ARTIFACT_NAMES = new Set([SIMPLIFY_CHECKPOINT_ARTIFACT_NAME]);
 const CHECKPOINT_STATUSES = new Set(["clean", "max-turns", "failed", "opened"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const STRICT_ISO_UTC_PATTERN =
@@ -100,20 +99,14 @@ export function extractFirstJsonFromZip(raw) {
   return JSON.parse(decoded.toString("utf8"));
 }
 
-function isTrustedCheckpointArtifact(artifact, baseBranch, acceptedNames) {
-  if (!artifact || artifact.expired || !acceptedNames.has(artifact.name)) {
+function isTrustedCheckpointArtifact(artifact, baseBranch, artifactName) {
+  if (!artifact || artifact.expired || artifact.name !== artifactName) {
     return false;
   }
   const run = artifact.workflow_run;
   if (!run || typeof run !== "object") return false;
   const repoId = run.repository_id;
-  if (
-    typeof repoId !== "number" ||
-    !Number.isSafeInteger(repoId) ||
-    repoId <= 0
-  ) {
-    return false;
-  }
+  if (!Number.isSafeInteger(repoId) || repoId <= 0) return false;
   if (run.head_repository_id !== repoId) return false;
   return String(run.head_branch || "") === baseBranch;
 }
@@ -142,7 +135,6 @@ export async function readLatestTrustedArtifactJson({
   context,
   core,
   artifactName,
-  acceptedNames = new Set([artifactName]),
   baseBranch = "main",
 }) {
   if (
@@ -162,9 +154,7 @@ export async function readLatestTrustedArtifactJson({
       });
       const artifacts = listRes?.data?.artifacts || [];
       latest = artifacts
-        .filter((a) =>
-          isTrustedCheckpointArtifact(a, baseBranch, acceptedNames),
-        )
+        .filter((a) => isTrustedCheckpointArtifact(a, baseBranch, artifactName))
         .sort((a, b) => {
           const timeDiff =
             (Date.parse(b.created_at || "") || 0) -
@@ -207,7 +197,6 @@ export async function readLatestSimplifyCheckpoint({
     context,
     core,
     artifactName: SIMPLIFY_CHECKPOINT_ARTIFACT_NAME,
-    acceptedNames: CHECKPOINT_ARTIFACT_NAMES,
     baseBranch,
   });
   if (!parsed) return null;

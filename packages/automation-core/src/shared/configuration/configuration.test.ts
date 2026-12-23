@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "#shared/runtime/automation-schema.fixture.ts";
 import { DEFAULT_TRUSTED_BOT_LOGINS } from "#shared/work-tracking/index.ts";
 import {
-  applyVerifierRoutingPolicy,
   CAPABILITY_TIERS,
   ConfigValidationError,
   DEFAULT_AUTOMATION_CONFIG,
@@ -14,16 +16,23 @@ import {
   DEFAULT_STAGE_ROUTING,
   loadConfig,
   loadConfigStrict,
-  MODEL_CATALOG,
-  MODEL_CATALOG_UPDATED_AT,
   parseAutomationConfig,
-  requireCatalogModel,
-  resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveStageGrants,
   validateStageEscalation,
-  validateStageModel,
 } from "./index.ts";
+
+const validate = compileAutomationSchema();
+
+function assertConfigRejected(
+  section: Readonly<Record<string, unknown>>,
+  pattern: RegExp,
+): void {
+  assert.throws(
+    () => loadConfigStrict({ schemaVersion: 1, ...section }),
+    pattern,
+  );
+}
 
 test("the default reviewer bots match the logins trusted by default", () => {
   assert.deepEqual(
@@ -34,7 +43,12 @@ test("the default reviewer bots match the logins trusted by default", () => {
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");
-  assert.deepEqual(CAPABILITY_TIERS, ["frontier", "balanced", "fast"]);
+  assert.deepEqual(CAPABILITY_TIERS, [
+    "frontier",
+    "strong",
+    "balanced",
+    "fast",
+  ]);
   assert.equal(
     DEFAULT_STAGE_ROUTING.triage?.profile?.capabilityTier,
     "balanced",
@@ -52,15 +66,8 @@ test("canonical defaults use automation.json and never default any stage to fast
   }
   assert.equal(loadConfig().schemaVersion, 1);
   assert.equal(loadConfig().pipeline.executionMode, "parallel");
-  let repoRoot = import.meta.dirname;
-  while (
-    repoRoot !== path.dirname(repoRoot) &&
-    !existsSync(path.join(repoRoot, "automation.json"))
-  ) {
-    repoRoot = path.dirname(repoRoot);
-  }
   const repoAutomationJson = readFileSync(
-    path.join(repoRoot, "automation.json"),
+    path.join(findRepoRoot(), "automation.json"),
     "utf8",
   );
   assert.doesNotThrow(() => loadConfigStrict(repoAutomationJson));
@@ -182,71 +189,36 @@ test("loader enforces canonical automation.json and rejects unknown top-level se
   );
 });
 
-test("routing validation separates stage model and escalation checks cleanly", () => {
-  const switches = resolveEffectiveSwitches({
-    OPENAI_PROVIDER_DISABLED: "true",
-  });
+test("an empty escalateOn list is rejected", () => {
   const rejections: { path: string; message: string; code: string }[] = [];
-
-  validateStageModel(
-    "code-review",
-    {
-      enabled: true,
-      profile: { capabilityTier: "balanced" },
-      effort: "medium",
-      model: "gpt-5",
-    },
-    switches,
-    rejections,
-  );
-  assert.equal(rejections.length, 1);
-  assert.equal(rejections[0]?.code, "disabled-provider-model");
-
   validateStageEscalation(
     "code-review",
-    {
-      enabled: true,
-      escalateOn: [],
-    },
+    { enabled: true, escalateOn: [] },
     rejections,
   );
-  assert.equal(rejections.length, 2);
+  assert.deepEqual(
+    rejections.map(({ code }) => code),
+    ["empty-escalation-triggers"],
+  );
 });
 
-test("applyVerifierRoutingPolicy returns promotions and violations purely without callbacks", () => {
-  const balancedAnthropic = requireCatalogModel({
-    tier: "balanced",
-    provider: "anthropic",
-  });
-  const frontierAnthropic = requireCatalogModel({
-    tier: "frontier",
-    provider: "anthropic",
-  });
-  const result = applyVerifierRoutingPolicy(
-    {
-      ...DEFAULT_AUTOMATION_CONFIG.execution.stages,
-      "code-review": {
-        enabled: true,
-        profile: { capabilityTier: "fast" },
-        effort: "medium",
-        model: balancedAnthropic.id,
+test("each level keeps its own name", () => {
+  for (const capabilityTier of CAPABILITY_TIERS) {
+    const config = loadConfigStrict({
+      schemaVersion: 1,
+      execution: {
+        stages: { "pull-request-unblocking": { profile: { capabilityTier } } },
       },
-    },
-    {
-      minimumTier: "balanced",
-      requireDistinctVerifierProvider: true,
-      implementerModelId: frontierAnthropic.id,
-    },
-  );
+    });
+    assert.equal(
+      config.execution.stages["pull-request-unblocking"]?.profile
+        ?.capabilityTier,
+      capabilityTier,
+    );
+  }
+});
 
-  assert.equal(
-    result.stages["code-review"]?.profile?.capabilityTier,
-    "balanced",
-  );
-  assert.equal(result.promotions.length, 1);
-  assert.equal(result.violations.length, 1);
-  assert.equal(result.violations[0]?.code, "same-provider-verifier");
-
+test("work-implementation may open pull requests and use a metered key", () => {
   const grants = resolveStageGrants(
     "work-implementation",
     DEFAULT_AUTOMATION_CONFIG,
@@ -254,46 +226,6 @@ test("applyVerifierRoutingPolicy returns promotions and violations purely withou
   );
   assert.equal(grants.meteredApiKeysEnabled, true);
   assert.ok(grants.allowedEffects.includes("pull-request-write"));
-  assert.equal(
-    resolveCatalogModel({ tier: "balanced", provider: "anthropic" })?.id,
-    balancedAnthropic.id,
-  );
-});
-
-test("MODEL_CATALOG wires synced catalog-data entries and requireCatalogModel fails closed", () => {
-  assert.match(MODEL_CATALOG_UPDATED_AT, /^\d{4}-\d{2}-\d{2}$/u);
-  assert.ok(MODEL_CATALOG.length > 0);
-
-  for (const tier of ["frontier", "balanced", "fast"] as const) {
-    const entry = requireCatalogModel({ tier, provider: "anthropic" });
-    assert.equal(entry.provider, "anthropic");
-    assert.equal(entry.tier, tier);
-    assert.equal(entry.defaultMaxContextTokens, 1_000_000);
-    assert.equal(entry.supportsEffort, true);
-    assert.equal(
-      resolveCatalogModel({ tier, harness: "claude-code" })?.id,
-      entry.id,
-    );
-    assert.equal(resolveCatalogModel({ tier })?.id, entry.id);
-  }
-
-  assert.throws(
-    () => requireCatalogModel({ tier: "balanced", harness: "claude-code" }, []),
-    /No catalog model matched/u,
-  );
-  assert.throws(
-    () =>
-      requireCatalogModel({ tier: "frontier", provider: "anthropic" }, [
-        {
-          id: "only-fast",
-          provider: "ollama",
-          tier: "fast",
-          supportsEffort: false,
-          defaultMaxContextTokens: 131_072,
-        },
-      ]),
-    /No catalog model matched/u,
-  );
 });
 
 test("execution.stages overrides survive default merging and retain provider, command, and prompt", () => {
@@ -315,9 +247,6 @@ test("execution.stages overrides survive default merging and retain provider, co
     }),
   );
   assert.equal(withoutTopLevel.ok, true);
-  if (!withoutTopLevel.ok) {
-    return;
-  }
   const stage = withoutTopLevel.config.execution.stages["code-review"];
   assert.equal(stage?.enabled, false);
   assert.equal(stage?.harness, "codex-cli");
@@ -349,9 +278,6 @@ test("execution.stages overrides survive default merging and retain provider, co
     }),
   );
   assert.equal(withTopLevelOverride.ok, true);
-  if (!withTopLevelOverride.ok) {
-    return;
-  }
   const merged = withTopLevelOverride.config.execution.stages["code-review"];
   assert.equal(merged?.harness, "codex-cli");
   assert.equal(merged?.provider, "custom-command");
@@ -593,25 +519,21 @@ test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse
   ]);
   assert.equal(merged.execution.stages["code-review"]?.maxTurns, 25);
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        execution: {
-          policy: { blockedCapabilityTiers: ["not-a-tier"] },
-        },
-      }),
+  assertConfigRejected(
+    {
+      execution: {
+        policy: { blockedCapabilityTiers: ["not-a-tier"] },
+      },
+    },
     /execution\.policy\.blockedCapabilityTiers/u,
   );
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        execution: {
-          policy: "invalid",
-        },
-      }),
+  assertConfigRejected(
+    {
+      execution: {
+        policy: "invalid",
+      },
+    },
     /execution\.policy/u,
   );
 });
@@ -635,16 +557,14 @@ test("checks.ratchets.bidiUnicodeExclude parses string globs and defaults to emp
     "sources/**",
   ]);
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: {
-          ratchets: {
-            bidiUnicodeExclude: "courses/**",
-          },
+  assertConfigRejected(
+    {
+      checks: {
+        ratchets: {
+          bidiUnicodeExclude: "courses/**",
         },
-      }),
+      },
+    },
     /checks\.ratchets\.bidiUnicodeExclude/u,
   );
 });
@@ -678,16 +598,14 @@ test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknow
     false,
   );
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: {
-          staticAnalysis: {
-            tools: { "not-a-tool": { enabled: false } },
-          },
+  assertConfigRejected(
+    {
+      checks: {
+        staticAnalysis: {
+          tools: { "not-a-tool": { enabled: false } },
         },
-      }),
+      },
+    },
     /checks\.staticAnalysis\.tools\.not-a-tool/u,
   );
 });
@@ -732,45 +650,30 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
   assert.equal(configured.checks.runChecks?.hadolintMode, "advisory");
   assert.equal(configured.checks.runChecks?.tombi, false);
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: {
-          runChecks: {
-            tyMode: "invalid-mode",
-          },
+  assertConfigRejected(
+    {
+      checks: {
+        runChecks: {
+          tyMode: "invalid-mode",
         },
-      }),
+      },
+    },
     /checks\.runChecks\.tyMode/u,
   );
 
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: {
-          runChecks: {
-            unknownKnob: true,
-          },
+  assertConfigRejected(
+    {
+      checks: {
+        runChecks: {
+          unknownKnob: true,
         },
-      }),
+      },
+    },
     /checks\.runChecks\.unknownKnob/u,
   );
 });
 
 test("incremental stage configuration parses on both stages and execution.stages and validates against automation.schema.json", () => {
-  let repoRoot = import.meta.dirname;
-  while (
-    repoRoot !== path.dirname(repoRoot) &&
-    !existsSync(path.join(repoRoot, "schemas/v1/automation.schema.json"))
-  ) {
-    repoRoot = path.dirname(repoRoot);
-  }
-  const validate = compileSchemaFromFile(
-    path.join(repoRoot, "schemas/v1/automation.schema.json"),
-  );
-
   const validDoc = {
     schemaVersion: 1,
     stages: {
@@ -867,44 +770,29 @@ test("incremental stage configuration parses on both stages and execution.stages
     }),
     false,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        stages: {
-          "code-review": {
-            incremental: { enabled: true, followUpMode: "invalid" },
-          },
+  assertConfigRejected(
+    {
+      stages: {
+        "code-review": {
+          incremental: { enabled: true, followUpMode: "invalid" },
         },
-      }),
+      },
+    },
     /stages\.code-review\.incremental\.followUpMode/u,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        stages: {
-          "code-review": {
-            incremental: { enabled: true, unknownField: 1 },
-          },
+  assertConfigRejected(
+    {
+      stages: {
+        "code-review": {
+          incremental: { enabled: true, unknownField: 1 },
         },
-      }),
+      },
+    },
     /stages\.code-review\.incremental\.unknownField/u,
   );
 });
 
 test("checks.codeql and checks.prContract parse, validate against schema, and reject invalid fields", () => {
-  let repoRoot = import.meta.dirname;
-  while (
-    repoRoot !== path.dirname(repoRoot) &&
-    !existsSync(path.join(repoRoot, "schemas/v1/automation.schema.json"))
-  ) {
-    repoRoot = path.dirname(repoRoot);
-  }
-  const validate = compileSchemaFromFile(
-    path.join(repoRoot, "schemas/v1/automation.schema.json"),
-  );
-
   const validDoc = {
     schemaVersion: 1,
     checks: {
@@ -959,36 +847,28 @@ test("checks.codeql and checks.prContract parse, validate against schema, and re
     }),
     false,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { codeql: { languages: ["actions", "actions"] } },
-      }),
+  assertConfigRejected(
+    {
+      checks: { codeql: { languages: ["actions", "actions"] } },
+    },
     /checks\.codeql\.languages\[1\]/u,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { codeql: { maxAgeDays: 0 } },
-      }),
+  assertConfigRejected(
+    {
+      checks: { codeql: { maxAgeDays: 0 } },
+    },
     /checks\.codeql\.maxAgeDays/u,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { prContract: { draft: "maybe" } },
-      }),
+  assertConfigRejected(
+    {
+      checks: { prContract: { draft: "maybe" } },
+    },
     /checks\.prContract\.draft/u,
   );
-  assert.throws(
-    () =>
-      loadConfigStrict({
-        schemaVersion: 1,
-        checks: { prContract: { unknownKey: true } },
-      }),
+  assertConfigRejected(
+    {
+      checks: { prContract: { unknownKey: true } },
+    },
     /checks\.prContract\.unknownKey/u,
   );
 });

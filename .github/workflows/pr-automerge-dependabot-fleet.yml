@@ -16,9 +16,9 @@ on:
         type: boolean
         default: true
       runner:
-        description: Runner label selected by the caller.
+        description: Ignored. Each job names its own runner role.
         type: string
-        default: ubuntu-slim
+        default: ''
       environment:
         description: >-
           Caller-repository environment that holds the App secrets. Restrict its
@@ -42,7 +42,7 @@ concurrency:
 jobs:
   select-repositories:
     name: Select Repositories
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 5
     cache-mode: none
     environment:
@@ -76,7 +76,7 @@ jobs:
     name: Automerge (${{ matrix.repository }})
     needs: select-repositories
     if: ${{ needs.select-repositories.outputs.has-work == 'true' }}
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 10
     cache-mode: none
     environment:

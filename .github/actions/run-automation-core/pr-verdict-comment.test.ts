@@ -116,20 +116,21 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
       ],
     };
 
+    const commentContext = {
+      highRiskFiles: [".github/workflows/deploy.yml"],
+      overlapFindings: {
+        matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
+      },
+      partitionCount: "2",
+      coverageMode: "full",
+      riskTier: "high",
+      riskScore: "80",
+    };
     renderVerdictCommentIfRequested(
       {
         commentOutFile,
         artifactOutFile,
-        commentContext: {
-          highRiskFiles: [".github/workflows/deploy.yml"],
-          overlapFindings: {
-            matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
-          },
-          partitionCount: "2",
-          coverageMode: "full",
-          riskTier: "high",
-          riskScore: "80",
-        },
+        commentContext,
       },
       reduced,
       headSha,
@@ -205,16 +206,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
         {
           commentOutFile: disabledCommentFile,
           artifactOutFile: disabledArtifactFile,
-          commentContext: {
-            highRiskFiles: [".github/workflows/deploy.yml"],
-            overlapFindings: {
-              matches: [{ prNumber: 88, overlappingFiles: ["src/auth.ts"] }],
-            },
-            partitionCount: "2",
-            coverageMode: "full",
-            riskTier: "high",
-            riskScore: "80",
-          },
+          commentContext,
         },
         reduced,
         headSha,

@@ -332,8 +332,6 @@ test("the weekly scan reads all history with read-only access and uploads nothin
   assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
   const { inputs } = workflow.on.workflow_call;
   assert.deepEqual(Object.keys(inputs), ["runner"]);
-  assert.equal(inputs.runner.required, true);
-  assert.equal(inputs.runner.default, undefined);
   assert.deepEqual(workflow.permissions, {});
   const { scan } = workflow.jobs;
   assert.deepEqual(scan.permissions, { contents: "read" });

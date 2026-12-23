@@ -8,6 +8,7 @@
 import { stripBiDiControlChars } from "#shared/presentation/index.ts";
 import {
   type BreakGlassEvaluationResult,
+  comparePathsByDepth,
   normalizePolicyPath,
   type PolicySelfEditResult,
 } from "./policy-discovery.ts";
@@ -93,10 +94,7 @@ function filterAndSortNestedPolicies(
     });
   }
   return Object.freeze(
-    [...deduped.values()].sort((a, b) => {
-      const depthDiff = a.path.split("/").length - b.path.split("/").length;
-      return depthDiff !== 0 ? depthDiff : a.path.localeCompare(b.path);
-    }),
+    [...deduped.values()].sort((a, b) => comparePathsByDepth(a.path, b.path)),
   );
 }
 

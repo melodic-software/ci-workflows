@@ -13,6 +13,10 @@ const ACTION_DIR = path.join(__dirname, "..", "actions", "osv-scanner");
 const INSTALL_SCRIPT = path.join(ACTION_DIR, "install.sh");
 const SCAN_SCRIPT = path.join(ACTION_DIR, "scan.sh");
 
+const BINARY_BODY = "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
+const PROVENANCE_BODY = '{"predicateType":"slsa"}\n';
+const VERIFIER_BODY = "#!/usr/bin/env bash\nexit 0\n";
+
 function sha256(content) {
   return createHash("sha256").update(content).digest("hex");
 }
@@ -28,13 +32,9 @@ function runInstall(overrides = {}) {
   fs.mkdirSync(assetsDir);
   fs.writeFileSync(outputPath, "");
 
-  const binaryBody =
-    overrides.binaryBody ??
-    "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
-  const provenanceBody =
-    overrides.provenanceBody ?? '{"predicateType":"slsa"}\n';
-  const verifierBody =
-    overrides.verifierBody ?? "#!/usr/bin/env bash\nexit 0\n";
+  const binaryBody = overrides.binaryBody ?? BINARY_BODY;
+  const provenanceBody = overrides.provenanceBody ?? PROVENANCE_BODY;
+  const verifierBody = overrides.verifierBody ?? VERIFIER_BODY;
 
   fs.writeFileSync(path.join(assetsDir, "osv-scanner_linux_amd64"), binaryBody);
   fs.writeFileSync(path.join(assetsDir, "osv-scanner_linux_arm64"), binaryBody);
@@ -94,6 +94,21 @@ cp "${assetsDir}/$asset" "$out"
   };
 }
 
+function runInstallFromOptions(options, env = {}) {
+  return runInstall({
+    env: {
+      OSV_VERSION: "",
+      OSV_ASSET: "",
+      OSV_SHA256: "",
+      OSV_PROVENANCE_SHA256: "",
+      SLSA_VERIFIER_VERSION: "",
+      SLSA_VERIFIER_SHA256: "",
+      OPTIONS_JSON: JSON.stringify(options),
+      ...env,
+    },
+  });
+}
+
 function runScan(overrides = {}) {
   const dir = makeTemporaryDirectory("osv-scan-");
   const argsFile = path.join(dir, "args.txt");
@@ -146,34 +161,20 @@ test("install.sh rejects unsupported runners and malformed SHA-256 pins", () => 
 });
 
 test("install.sh verifies Linux ARM64 assets and SLSA verifier pins", () => {
-  const binaryBody = "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
-  const provenanceBody = '{"predicateType":"slsa"}\n';
-  const verifierBody = "#!/usr/bin/env bash\nexit 0\n";
-  const arm64 = runInstall({
-    binaryBody,
-    provenanceBody,
-    verifierBody,
-    env: {
-      RUNNER_ARCH: "ARM64",
-      OSV_VERSION: "",
-      OSV_ASSET: "",
-      OSV_SHA256: "",
-      OSV_PROVENANCE_SHA256: "",
-      SLSA_VERIFIER_VERSION: "",
-      SLSA_VERIFIER_SHA256: "",
-      OPTIONS_JSON: JSON.stringify({
-        "osv-version": "2.5.1",
-        "osv-asset": "osv-scanner_linux_amd64",
-        "osv-sha256": "0".repeat(64),
-        "osv-arm64-asset": "osv-scanner_linux_arm64",
-        "osv-arm64-sha256": sha256(binaryBody),
-        "osv-provenance-sha256": sha256(provenanceBody),
-        "slsa-verifier-version": "2.7.1",
-        "slsa-verifier-sha256": "1".repeat(64),
-        "slsa-verifier-arm64-sha256": sha256(verifierBody),
-      }),
+  const arm64 = runInstallFromOptions(
+    {
+      "osv-version": "2.5.1",
+      "osv-asset": "osv-scanner_linux_amd64",
+      "osv-sha256": "0".repeat(64),
+      "osv-arm64-asset": "osv-scanner_linux_arm64",
+      "osv-arm64-sha256": sha256(BINARY_BODY),
+      "osv-provenance-sha256": sha256(PROVENANCE_BODY),
+      "slsa-verifier-version": "2.7.1",
+      "slsa-verifier-sha256": "1".repeat(64),
+      "slsa-verifier-arm64-sha256": sha256(VERIFIER_BODY),
     },
-  });
+    { RUNNER_ARCH: "ARM64" },
+  );
   assert.equal(arm64.status, 0, arm64.log);
   assert.match(arm64.output, /^binary=.+\/osv-scanner_linux_arm64$/mu);
 });
@@ -190,29 +191,13 @@ test("install.sh verifies checksums, provenance, and binary version before emitt
   assert.equal(wrongVersion.status, 2);
   assert.match(wrongVersion.log, /Expected OSV-Scanner 2\.5\.1/u);
 
-  const binaryBody = "#!/usr/bin/env bash\necho 'osv-scanner version: 2.5.1'\n";
-  const provenanceBody = '{"predicateType":"slsa"}\n';
-  const verifierBody = "#!/usr/bin/env bash\nexit 0\n";
-  const fromOptions = runInstall({
-    binaryBody,
-    provenanceBody,
-    verifierBody,
-    env: {
-      OSV_VERSION: "",
-      OSV_ASSET: "",
-      OSV_SHA256: "",
-      OSV_PROVENANCE_SHA256: "",
-      SLSA_VERIFIER_VERSION: "",
-      SLSA_VERIFIER_SHA256: "",
-      OPTIONS_JSON: JSON.stringify({
-        "osv-version": "2.5.1",
-        "osv-asset": "osv-scanner_linux_amd64",
-        "osv-sha256": sha256(binaryBody),
-        "osv-provenance-sha256": sha256(provenanceBody),
-        "slsa-verifier-version": "2.7.1",
-        "slsa-verifier-sha256": sha256(verifierBody),
-      }),
-    },
+  const fromOptions = runInstallFromOptions({
+    "osv-version": "2.5.1",
+    "osv-asset": "osv-scanner_linux_amd64",
+    "osv-sha256": sha256(BINARY_BODY),
+    "osv-provenance-sha256": sha256(PROVENANCE_BODY),
+    "slsa-verifier-version": "2.7.1",
+    "slsa-verifier-sha256": sha256(VERIFIER_BODY),
   });
   assert.equal(fromOptions.status, 0, fromOptions.log);
   assert.match(fromOptions.output, /^binary=.+\/osv-scanner_linux_amd64$/mu);

@@ -11,7 +11,7 @@ import {
   resolveDiffBaseRef,
   resolveGitBaseRef,
 } from "./tools/git-snapshots.mjs";
-import { knipConfigChange } from "./tools/knip.mjs";
+import { compareKnipConfig } from "./tools/knip.mjs";
 
 const EMPTY_GIT_CONFIG = path.join(
   os.tmpdir(),
@@ -256,7 +256,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
   }
 });
 
-test("knipConfigChange continues to validate against moving refs/remotes/origin/main rather than merge-base", () => {
+test("compareKnipConfig compares with moving refs/remotes/origin/main rather than merge-base", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-knip-moving-base-"));
   try {
     git(dir, ["init", "-q", "-b", "main"]);
@@ -287,7 +287,7 @@ test("knipConfigChange continues to validate against moving refs/remotes/origin/
     git(dir, ["checkout", "-q", "pr-branch"]);
     const snapshot = createRepoSnapshot(dir, "main");
     assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");
-    assert.match(knipConfigChange(dir, snapshot) ?? "", /knip\.json/u);
+    assert.deepEqual(compareKnipConfig(dir, snapshot).edited, ["knip.json"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

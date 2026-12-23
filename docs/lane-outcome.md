@@ -265,9 +265,10 @@ whether or not `credential` is set.
 `publish-stage-telemetry` writes the record when the job's `LANE_RECORD` is
 not `false` and `credential` names a Claude secret; otherwise it
 writes nothing, and no warning. It takes `lane` from `capability`, else
-`lane`, else `stage`; the record `outcome` from `task-result` by the
-[Outcome](#outcome) table; `class` from `failure-class`, or `other` for a
-non-success with none; `handoff`, `fallback.reason`, `turns`, `maxTurns`,
+`lane`, else `stage`; the record `outcome` from `task-result`, or from the
+`push-result` option when that is `failure` or `cancelled` and `task-result`
+is not `failure`, by the [Outcome](#outcome) table; `class` from
+`failure-class`, or `other` for a non-success with none; `handoff`, `fallback.reason`, `turns`, `maxTurns`,
 `durationMs`, `costUsd` and `models` from the matching options; `usage`
 from its token options; and the [run context](#run-context) from the job and
 `parent-traceparent`. It writes no `resets`, `error` or `windows`.
