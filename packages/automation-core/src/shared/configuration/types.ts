@@ -1,6 +1,7 @@
 import type {
   ArchitectureScanningConfig,
   AuthMode,
+  CapabilityActivityPolicy,
   CapabilityGrantPolicy,
   CapabilityTier,
   CodeqlChecksConfig,
@@ -32,6 +33,7 @@ import type {
 export type {
   ArchitectureScanningConfig,
   AuthMode,
+  CapabilityActivityPolicy,
   CapabilityGrantPolicy,
   CapabilityTier,
   CodeqlChecksConfig,

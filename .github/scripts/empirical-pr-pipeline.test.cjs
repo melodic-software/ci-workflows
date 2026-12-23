@@ -511,6 +511,8 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
         WORKFLOW_NAME: "PR Require Checks",
         RUN_ID: "300",
         HEAD_SHA: shaReg,
+        BROKER_URL: "https://broker.example.invalid",
+        BROKER_AUDIENCE: "lanes",
       },
     });
     return outputs;
@@ -613,6 +615,8 @@ test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and col
         WORKFLOW_NAME: "PR Require Checks",
         RUN_ID: "400",
         HEAD_SHA: shaDirectReg,
+        BROKER_URL: "https://broker.example.invalid",
+        BROKER_AUDIENCE: "lanes",
       },
     });
     return outputs;

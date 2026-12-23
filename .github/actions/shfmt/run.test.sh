@@ -5,6 +5,8 @@ set -euo pipefail
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/shell-files.fixture.sh
+source "$action_directory/../_shared/shell-files.fixture.sh"
 repository="$temporary_directory/repository with spaces"
 fake_bin="$temporary_directory/bin"
 captures="$temporary_directory/captures"
@@ -42,9 +44,14 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$repository/script.sh"
 printf '#!/usr/bin/env bash\ntrue\n' >"$repository/nested/tool.bash"
 printf '#!/usr/bin/env bash\ntrue\n' >"$repository/raw/untracked.sh"
 printf 'ignored*\nraw/\n' >"$repository/.gitignore"
+printf 'source ~/.bashrc.local\n' >"$repository/dot_bashrc"
+
+write_commands "$repository/.config/bin"
+mkdir -p -- "$repository/raw/bin"
+printf '#!/bin/sh\n' >"$repository/raw/bin/untracked-command"
 
 git -C "$repository" init -q
-git -C "$repository" -c core.autocrlf=false add script.sh nested/tool.bash .gitignore
+git -C "$repository" -c core.autocrlf=false add script.sh nested/tool.bash .gitignore dot_bashrc .config
 
 reset_captures() {
   rm -f -- "${captures:?}"/*
@@ -61,6 +68,7 @@ run_action() {
     env \
       CAPTURE_DIR="$captures" \
       EXCLUDE='' \
+      EXTRA_GLOBS='' \
       FAKE_STATUS=0 \
       FAKE_STATUS_MATCH='' \
       PATH="$fake_bin:$PATH" \
@@ -119,6 +127,51 @@ assert_contains 'default discovery keeps tracked .sh' script.sh "${captured_args
 assert_contains 'default discovery keeps tracked .bash' nested/tool.bash "${captured_args[@]}"
 assert_not_contains 'default discovery skips raw untracked files' raw/untracked.sh "${captured_args[@]}"
 assert_contains 'single-batch invocation passes -d' -d "${captured_args[@]}"
+assert_not_contains 'default discovery skips an extensionless file without a shebang' dot_bashrc "${captured_args[@]}"
+
+assert_only_shell_commands 'default discovery' .config/bin "${captured_args[@]}"
+assert_not_contains 'default discovery skips an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+printf '#!/bin/sh\n' >"$repository/--help"
+git -C "$repository" -c core.autocrlf=false add -- --help
+for batch_size in 40 1; do
+  run_action 0 SHFMT_BATCH_SIZE="$batch_size"
+  batched_args=()
+  for capture in "$captures"/*.args; do
+    mapfile -d '' -t captured_args <"$capture"
+    batched_args+=("${captured_args[@]}")
+    assert_contains "batch size $batch_size ends option parsing" -- "${captured_args[@]}"
+  done
+  assert_option_like_file_is_an_operand --help "${batched_args[@]}"
+done
+git -C "$repository" rm -q --cached -- --help
+rm -f -- "$repository/--help"
+
+run_action 0 EXTRA_GLOBS=$'dot_bash*\r\nscript.sh'
+load_args 1
+assert_contains 'extra glob selects a file without a shebang' dot_bashrc "${captured_args[@]}"
+assert_contains 'extra glob keeps the discovered scripts' nested/tool.bash "${captured_args[@]}"
+if [[ "$(printf '%s\n' "${captured_args[@]}" | grep -cx script.sh)" -ne 1 ]]; then
+  printf 'FAIL: a script matched by extra-globs is checked more than once\n' >&2
+  exit 1
+fi
+printf 'PASS: a script matched by extra-globs is checked once\n'
+
+run_action 2 EXTRA_GLOBS=':(attr'
+[[ ! -e "$captures/1.args" ]]
+grep -F "shfmt: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: an invalid extra pathspec fails closed before shfmt\n'
+
+run_action 0 EXTRA_GLOBS=$'dot_bashrc\ngone'
+load_args 1
+assert_contains 'an unmatched extra glob keeps the matching ones' dot_bashrc "${captured_args[@]}"
+assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
+
+mkdir -p -- "$repository/empty"
+run_action 0 PATHS=empty EXTRA_GLOBS=gone
+[[ ! -e "$captures/1.args" ]]
+grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
 
 run_action 0 EXCLUDE=nested
 load_args 1
@@ -135,7 +188,7 @@ mkdir -p -- "$failing_git_bin"
 printf '#!/usr/bin/env bash\nexit 128\n' >"$failing_git_bin/git"
 chmod +x "$failing_git_bin/git"
 run_action 2 PATH="$failing_git_bin:$fake_bin:$PATH"
-grep -F 'Git-tracked file discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F 'shfmt: git could not list the tracked files' <<<"$ACTION_OUTPUT" >/dev/null
 if grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null; then
   printf 'FAIL: failed git discovery reported an empty set\n' >&2
   exit 1
@@ -144,13 +197,20 @@ fi
 printf 'PASS: failing git discovery exits non-zero\n'
 
 run_action 2 PATHS=does-not-exist
-grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shfmt: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing path discovery exits non-zero\n'
 
 run_action 0 PATHS=raw
 load_args 1
 assert_contains 'explicit roots see untracked files' raw/untracked.sh "${captured_args[@]}"
+assert_contains 'explicit roots find an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+run_action 0 PATHS=.config
+load_args 1
+assert_only_shell_commands 'an explicit root' .config/bin "${captured_args[@]}"
+
+git -C "$repository" rm -rq --cached .config
 
 run_action 2 SHFMT_JOBS=0
 [[ ! -e "$captures/1.args" ]]
@@ -206,6 +266,7 @@ printf 'PASS: diffs in one batch fail the action when the other batches are clea
 
 grep -F "run: bash \"\$GITHUB_ACTION_PATH/run.sh\"" "$action_directory/action.yml" >/dev/null
 grep -F "SHFMT_BATCH_SIZE: '40'" "$action_directory/action.yml" >/dev/null
+grep -F "EXTRA_GLOBS: \${{ inputs.extra-globs }}" "$action_directory/action.yml" >/dev/null
 grep -F "SHFMT_JOBS: '4'" "$action_directory/action.yml" >/dev/null
 printf 'PASS: action metadata pins the fan-out knobs against the caller environment\n'
 
