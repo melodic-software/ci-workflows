@@ -34,9 +34,7 @@ on:
         description: Propagated W3C `traceparent` for downstream workflows.
         value: ${{ jobs.run-checks.outputs.traceparent }}
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 jobs:
   run-checks:
@@ -170,23 +168,24 @@ jobs:
             with:
               files: ${{ steps.opts.outputs.check-jsonschema-files }}
               builtin-schema: ${{ steps.opts.outputs.check-jsonschema-builtin-schema }}
-      - name: Check max file lines policy
-        id: max_file_lines
-        if: ${{ steps.opts.outputs.max-file-lines == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-max-file-lines
-        with:
-          mode: ${{ steps.opts.outputs.max-file-lines-mode }}
-      - name: Check policy ratchets
-        id: policy_ratchets
-        if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
-        continue-on-error: true
-        timeout-minutes: 8
-        uses: $/.github/actions/check-policy-ratchets
-        with:
-          config-path: ${{ steps.opts.outputs.config-path }}
-          mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
+      - parallel:
+          - name: Check max file lines policy
+            id: max_file_lines
+            if: ${{ steps.opts.outputs.max-file-lines == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-max-file-lines
+            with:
+              mode: ${{ steps.opts.outputs.max-file-lines-mode }}
+          - name: Check policy ratchets
+            id: policy_ratchets
+            if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
+            continue-on-error: true
+            timeout-minutes: 8
+            uses: $/.github/actions/check-policy-ratchets
+            with:
+              config-path: ${{ steps.opts.outputs.config-path }}
+              mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
       - name: Validate configuration files against their schemas
         id: configuration_schemas
         if: ${{ !cancelled() }}
@@ -419,6 +418,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/check-shfmt
+            with:
+              extra-globs: ${{ steps.opts.outputs.shell-globs }}
           - name: Analyze PowerShell with PSScriptAnalyzer
             id: psscriptanalyzer
             if: ${{ steps.opts.outputs.psscriptanalyzer == 'true' && !contains(steps.detect.outputs.skipped, ',psscriptanalyzer,') }}
