@@ -132,6 +132,10 @@ jobs:
               .github/actions/_shared/install-release.sh
               .github/actions/repin-actions-lock/**
               .github/scripts/workflow-yaml.cjs
+            install-claude-code:
+              .github/actions/install-claude-code/**
+              .github/actions/setup-pinned-node/**
+              .github/workflows/_pr-test-contracts.yml
 
   pr-run-checks:
     name: PR Run Checks

@@ -15,6 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { SIGNING_KEY_FINGERPRINT } from "../install-claude-code/install.cjs";
+
 const ACTION_DIR = path.resolve(import.meta.dirname);
 const REPO_ROOT = path.resolve(ACTION_DIR, "../../..");
 
@@ -85,118 +87,135 @@ if (argv[0] === "ci") {
 } else {
   const binDir = path.join(prefixDir, "node_modules", ".bin");
   fs.mkdirSync(binDir, { recursive: true });
-  for (const binName of ["claude", "codex"]) {
-    const target = path.join(binDir, binName);
-    fs.writeFileSync(target, "#!/usr/bin/env bash\\necho ok\\n", { mode: 0o755 });
-  }
+  fs.writeFileSync(path.join(binDir, "codex"), "#!/usr/bin/env bash\\necho ok\\n", { mode: 0o755 });
 }
 `;
   writeFileSync(path.join(fakeBin, "npm"), fakeNpmScript, { mode: 0o755 });
 }
 
-test("install-provider-cli.sh installs the PROVIDER_NAME CLI over one already on PATH and prints its version", () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-cli-"));
+function writeFakeClaudeRelease(fakeBin: string): void {
+  const claude = "#!/usr/bin/env bash\necho 9.9.9-signed\n";
+  const manifest = JSON.stringify({
+    version: "9.9.9",
+    platforms: {
+      [`${process.platform}-${process.arch}`]: {
+        binary: "claude",
+        checksum: createHash("sha256").update(claude).digest("hex"),
+      },
+    },
+  });
+  writeFileSync(
+    path.join(fakeBin, "curl"),
+    `#!/usr/bin/env node
+const args = process.argv.slice(2);
+const url = args.at(-1);
+const body = url.endsWith("/latest")
+  ? "9.9.9"
+  : url.endsWith("/manifest.json")
+    ? ${JSON.stringify(manifest)}
+    : ${JSON.stringify(claude)};
+require("node:fs").writeFileSync(args[args.indexOf("-o") + 1], body);
+`,
+    { mode: 0o755 },
+  );
+  writeFileSync(
+    path.join(fakeBin, "gpg"),
+    [
+      "#!/usr/bin/env bash",
+      '[[ " $* " == *" --verify "* ]] || exit 0',
+      '[[ -z "$FAKE_BAD_SIGNATURE" ]] || exit 1',
+      "echo '[GNUPG:] GOODSIG x'",
+      `echo '[GNUPG:] VALIDSIG ${SIGNING_KEY_FINGERPRINT}'`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+}
+
+function installProviderCli(
+  tmp: string,
+  env: Readonly<Record<string, string>>,
+): { status: number | null; stdout: string; ghPath: string; npmLog: string } {
+  const fakeBin = path.join(tmp, "bin");
+  const npmLog = path.join(tmp, "npm.log");
+  const ghPath = path.join(tmp, "github-path.txt");
+  writeFakeProvisioningBins(
+    fakeBin,
+    npmLog,
+    path.join(REPO_ROOT, "node_modules"),
+  );
+  writeFakeClaudeRelease(fakeBin);
+  writeFileSync(npmLog, "");
+  writeFileSync(ghPath, "");
+  const { GITHUB_OUTPUT: _, ...inherited } = process.env;
+  const run = spawnSync(
+    "bash",
+    [path.join(ACTION_DIR, "install-provider-cli.sh")],
+    {
+      encoding: "utf8",
+      env: {
+        ...inherited,
+        PATH: `${fakeBin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+        AUTOMATION_PROVIDER_CLI_CACHE_DIR: path.join(tmp, "cli-cache"),
+        GITHUB_PATH: ghPath,
+        ...env,
+      },
+    },
+  );
+  return {
+    status: run.status,
+    stdout: run.stdout,
+    ghPath: readFileSync(ghPath, "utf8"),
+    npmLog: readFileSync(npmLog, "utf8"),
+  };
+}
+
+test("install-provider-cli.sh installs the signed Claude Code over one already on PATH, without npm", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-claude-"));
   try {
-    const fakeBin = path.join(tmp, "bin");
-    const cliCache = path.join(tmp, "cli-cache");
-    const npmLog = path.join(tmp, "npm.log");
-    const ghPath = path.join(tmp, "github-path.txt");
-    writeFakeProvisioningBins(
-      fakeBin,
-      npmLog,
-      path.join(REPO_ROOT, "node_modules"),
+    const run = installProviderCli(tmp, {
+      PROVIDER_NAME: "anthropic",
+      HAS_CLAUDE_CREDENTIAL: "true",
+    });
+    assert.equal(run.status, 0, run.stdout);
+    assert.match(run.stdout, /^9\.9\.9-signed$/mu);
+    assert.equal(
+      run.ghPath,
+      `${path.join(tmp, "cli-cache", "anthropic-latest")}\n`,
     );
-
-    const scriptPath = path.join(ACTION_DIR, "install-provider-cli.sh");
-    const nodeDir = path.dirname(process.execPath);
-    const baseEnv = {
-      ...process.env,
-      PATH: `${fakeBin}:${nodeDir}:/usr/bin:/bin`,
-      AUTOMATION_PROVIDER_CLI_CACHE_DIR: cliCache,
-      GITHUB_PATH: ghPath,
-    };
-
-    const anthropicRes = spawnSync("bash", [scriptPath], {
-      encoding: "utf8",
-      env: {
-        ...baseEnv,
-        PROVIDER_NAME: "anthropic",
-        HAS_CLAUDE_CREDENTIAL: "true",
-      },
-    });
-    assert.equal(anthropicRes.status, 0, anthropicRes.stderr);
-    assert.match(anthropicRes.stdout, /^ok$/mu);
-
-    const codexRes = spawnSync("bash", [scriptPath], {
-      encoding: "utf8",
-      env: {
-        ...baseEnv,
-        PROVIDER_NAME: "codex",
-        HAS_OPENAI_KEY: "true",
-        METERED_API_KEYS_ENABLED: "true",
-      },
-    });
-    assert.equal(codexRes.status, 0, codexRes.stderr);
-
-    const ghPathText = readFileSync(ghPath, "utf8");
-    assert.match(ghPathText, /anthropic-latest\/node_modules\/\.bin/u);
-    assert.match(ghPathText, /codex-0\.174\.0\/node_modules\/\.bin/u);
+    assert.equal(run.npmLog, "");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
 });
 
-test("install-provider-cli.sh links @anthropic-ai/claude-code platform native binary under --ignore-scripts", () => {
-  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-claude-native-"));
+test("install-provider-cli.sh fails when the Claude Code signature is bad, and never falls back to npm", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-unsigned-"));
   try {
-    const fakeBin = path.join(tmp, "bin");
-    const cliCache = path.join(tmp, "cli-cache");
-    const ghPath = path.join(tmp, "github-path.txt");
-    mkdirSync(fakeBin, { recursive: true });
-    const osName = process.platform === "darwin" ? "darwin" : "linux";
-    const archName = process.arch === "arm64" ? "arm64" : "x64";
-    const platformPkg = `@anthropic-ai/claude-code-${osName}-${archName}`;
-    const fakeNpm = `#!/usr/bin/env node
-const fs = require("node:fs");
-const path = require("node:path");
-const argv = process.argv.slice(2);
-const prefixDir = argv[argv.indexOf("--prefix") + 1];
-const binDir = path.join(prefixDir, "node_modules", ".bin");
-const stubDir = path.join(prefixDir, "node_modules", "@anthropic-ai", "claude-code", "bin");
-const nativeDir = path.join(prefixDir, "node_modules", ${JSON.stringify(platformPkg)});
-fs.mkdirSync(binDir, { recursive: true });
-fs.mkdirSync(stubDir, { recursive: true });
-fs.mkdirSync(nativeDir, { recursive: true });
-fs.writeFileSync(path.join(stubDir, "claude.exe"), "#!/usr/bin/env bash\\necho stub-not-installed >&2\\nexit 1\\n", { mode: 0o755 });
-fs.symlinkSync("../@anthropic-ai/claude-code/bin/claude.exe", path.join(binDir, "claude"));
-fs.writeFileSync(path.join(nativeDir, "claude"), "#!/usr/bin/env bash\\necho 2.1.347-native\\n", { mode: 0o755 });
-`;
-    writeFileSync(path.join(fakeBin, "npm"), fakeNpm, { mode: 0o755 });
-
-    const scriptPath = path.join(ACTION_DIR, "install-provider-cli.sh");
-    const nodeDir = path.dirname(process.execPath);
-    const res = spawnSync("bash", [scriptPath], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${fakeBin}:${nodeDir}:/usr/bin:/bin`,
-        AUTOMATION_PROVIDER_CLI_CACHE_DIR: cliCache,
-        GITHUB_PATH: ghPath,
-        PROVIDER_NAME: "anthropic",
-        HAS_CLAUDE_CREDENTIAL: "true",
-      },
+    const run = installProviderCli(tmp, {
+      PROVIDER_NAME: "claude",
+      HAS_CLAUDE_CREDENTIAL: "true",
+      FAKE_BAD_SIGNATURE: "1",
     });
-    assert.equal(res.status, 0, res.stderr);
-    const claudeBin = path.join(
-      cliCache,
-      "anthropic-latest",
-      "node_modules",
-      ".bin",
-      "claude",
-    );
-    const ver = spawnSync(claudeBin, ["--version"], { encoding: "utf8" });
-    assert.equal(ver.status, 0, ver.stderr);
-    assert.match(ver.stdout, /2\.1\.347-native/u);
+    assert.equal(run.status, 1);
+    assert.match(run.stdout, /^::error title=install-claude-code::gpg/mu);
+    assert.equal(run.ghPath, "");
+    assert.equal(run.npmLog, "");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("install-provider-cli.sh installs Codex from npm", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-provider-codex-"));
+  try {
+    const run = installProviderCli(tmp, {
+      PROVIDER_NAME: "codex",
+      HAS_OPENAI_KEY: "true",
+      METERED_API_KEYS_ENABLED: "true",
+    });
+    assert.equal(run.status, 0, run.stdout);
+    assert.match(run.ghPath, /codex-[\d.]+\/node_modules\/\.bin/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

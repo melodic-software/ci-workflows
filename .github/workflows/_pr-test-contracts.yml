@@ -231,3 +231,24 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           REPOSITORY: ${{ github.repository }}
         run: node .github/scripts/check-workflow-call-surface.cjs "$BASE_SHA" "$REPOSITORY"
+
+  install-claude-code:
+    name: Install Claude Code
+    if: ${{ !contains(inputs.skipped, ',install-claude-code,') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, windows-2025]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    cache-mode: none
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the latest signed release
+        uses: $/.github/actions/install-claude-code
+      - name: Run the installed CLI from PATH
+        shell: bash
+        run: claude --version
