@@ -13,25 +13,16 @@ import { TIER_KINDS } from "./types.ts";
 
 const DEFAULT_POLICY = loadFailoverPolicy();
 const INCLUDED_ACTIONS_COMPUTE_USD = 300;
-const LABELS_THAT_CANNOT_ADD_BILLING = new Set([
-  "ubuntu-slim",
-  "ubuntu-24.04",
-  "ci-budget-paused",
-]);
+const LABELS_THAT_CANNOT_ADD_BILLING = new Set(["ubuntu-slim", "ubuntu-24.04", "ci-budget-paused"]);
 
 describe("owner's rule: zero extra billing", () => {
   test("no tier can name a machine that can bill", () => {
     assert.deepEqual(Object.values(TIER_KINDS), ["primary-budget", "pause"]);
     const schema = JSON.parse(
-      fs.readFileSync(
-        path.join(import.meta.dirname, "runner-tiers.schema.json"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(import.meta.dirname, "runner-tiers.schema.json"), "utf8"),
     ) as { $defs: Record<string, { properties?: Record<string, unknown> }> };
     assert.deepEqual(
-      Object.values(schema.$defs).flatMap(
-        (definition) => definition.properties?.kind ?? [],
-      ),
+      Object.values(schema.$defs).flatMap((definition) => definition.properties?.kind ?? []),
       [{ const: "primary-budget" }, { const: "pause" }],
     );
 
@@ -39,17 +30,12 @@ describe("owner's rule: zero extra billing", () => {
       DEFAULT_POLICY.tiers.map((tier) => tier.kind),
       ["primary-budget", "pause"],
     );
-    const labels = DEFAULT_POLICY.tiers.flatMap((tier) =>
-      Object.values(tier.roleTargets),
-    );
+    const labels = DEFAULT_POLICY.tiers.flatMap((tier) => Object.values(tier.roleTargets));
     assert.deepEqual(
       labels.filter((label) => !LABELS_THAT_CANNOT_ADD_BILLING.has(label)),
       [],
     );
-    assert.ok(
-      getPrimaryTier(DEFAULT_POLICY).monthlyBudgetUsd <=
-        INCLUDED_ACTIONS_COMPUTE_USD,
-    );
+    assert.ok(getPrimaryTier(DEFAULT_POLICY).monthlyBudgetUsd <= INCLUDED_ACTIONS_COMPUTE_USD);
   });
 
   test("a paid or free-allowance tier is refused", () => {
@@ -72,10 +58,7 @@ describe("owner's rule: zero extra billing", () => {
         roleTargets: getPrimaryTier(DEFAULT_POLICY).roleTargets,
         ...refused,
       });
-      assert.throws(
-        () => validateFailoverPolicy(raw),
-        /is not a supported tier kind/u,
-      );
+      assert.throws(() => validateFailoverPolicy(raw), /is not a supported tier kind/u);
     }
   });
 });

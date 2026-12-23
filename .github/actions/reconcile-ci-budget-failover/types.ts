@@ -13,8 +13,7 @@ export const PROTECTED_HOSTED_ROLE_VARIABLES = [
   "RUNNER_ROLE_HOSTED_BUILD",
 ] as const;
 
-export type ProtectedHostedRoleVariable =
-  (typeof PROTECTED_HOSTED_ROLE_VARIABLES)[number];
+export type ProtectedHostedRoleVariable = (typeof PROTECTED_HOSTED_ROLE_VARIABLES)[number];
 
 export const PROTECTED_HOSTED_ROLE_PREFIX = "RUNNER_ROLE_HOSTED_";
 
@@ -35,8 +34,7 @@ export const TRANSITION_REASONS = {
   HELD_MID_MONTH_MONOTONIC: "held-mid-month-monotonic",
 } as const;
 
-export type TransitionReason =
-  (typeof TRANSITION_REASONS)[keyof typeof TRANSITION_REASONS];
+export type TransitionReason = (typeof TRANSITION_REASONS)[keyof typeof TRANSITION_REASONS];
 
 export const ALERT_SEVERITIES = {
   INFO: "info",
@@ -68,12 +66,9 @@ export const REQUEUE_SKIP_REASONS = {
   MAX_REQUEUES_REACHED: "max-requeues-reached",
 } as const;
 
-type RequeueSkipReason =
-  (typeof REQUEUE_SKIP_REASONS)[keyof typeof REQUEUE_SKIP_REASONS];
+type RequeueSkipReason = (typeof REQUEUE_SKIP_REASONS)[keyof typeof REQUEUE_SKIP_REASONS];
 
-export type SpilloverRoleTargets = Readonly<
-  Record<SpilloverRoleVariable, string>
->;
+export type SpilloverRoleTargets = Readonly<Record<SpilloverRoleVariable, string>>;
 
 interface BaseTierDefinition {
   readonly id: string;

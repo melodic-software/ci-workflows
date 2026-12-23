@@ -28,13 +28,8 @@ interface OrgRunnerState {
 }
 
 export interface GitHubBudgetClient {
-  fetchEnterpriseActionsUsage(
-    enterprise: string,
-    utcNow: Date,
-  ): Promise<unknown>;
-  listOrgRepositoryVisibility(
-    organization: string,
-  ): Promise<Readonly<Record<string, string>>>;
+  fetchEnterpriseActionsUsage(enterprise: string, utcNow: Date): Promise<unknown>;
+  listOrgRepositoryVisibility(organization: string): Promise<Readonly<Record<string, string>>>;
   readOrgRunnerState(organization: string): Promise<OrgRunnerState>;
   applySpilloverPatches(
     organization: string,
@@ -90,10 +85,7 @@ async function requestJson(
   body?: unknown,
 ): Promise<JsonResponseResult> {
   const fetcher = config.fetchImpl ?? fetch;
-  const baseUrl = (config.apiBaseUrl ?? DEFAULT_API_BASE_URL).replace(
-    /\/+$/u,
-    "",
-  );
+  const baseUrl = (config.apiBaseUrl ?? DEFAULT_API_BASE_URL).replace(/\/+$/u, "");
   const headers: Record<string, string> = {
     accept: "application/vnd.github+json",
     authorization: `Bearer ${config.token}`,
@@ -161,9 +153,7 @@ async function readOrgVariable(
     return undefined;
   }
   const { value, updated_at } = response.data as VariableResponse;
-  return typeof value === "string"
-    ? { value, updatedAt: new Date(updated_at ?? "") }
-    : undefined;
+  return typeof value === "string" ? { value, updatedAt: new Date(updated_at ?? "") } : undefined;
 }
 
 async function writeOrgVariable(
@@ -183,25 +173,15 @@ async function writeOrgVariable(
     });
     return;
   }
-  await requestJson(
-    config,
-    "PATCH",
-    `/orgs/${encodedOrg}/actions/variables/${encodedName}`,
-    {
-      name: variableName,
-      value,
-    },
-  );
+  await requestJson(config, "PATCH", `/orgs/${encodedOrg}/actions/variables/${encodedName}`, {
+    name: variableName,
+    value,
+  });
 }
 
-export function createGitHubBudgetClient(
-  config: GitHubClientConfig,
-): GitHubBudgetClient {
+export function createGitHubBudgetClient(config: GitHubClientConfig): GitHubBudgetClient {
   return {
-    async fetchEnterpriseActionsUsage(
-      enterprise: string,
-      utcNow: Date,
-    ): Promise<unknown> {
+    async fetchEnterpriseActionsUsage(enterprise: string, utcNow: Date): Promise<unknown> {
       const year = utcNow.getUTCFullYear();
       const month = utcNow.getUTCMonth() + 1;
       const encodedEnt = encodeURIComponent(enterprise);
@@ -219,19 +199,12 @@ export function createGitHubBudgetClient(
     ): Promise<Readonly<Record<string, string>>> {
       const encodedOrg = encodeURIComponent(organization);
       const visibilityMap: Record<string, string> = {};
-      let nextPath: string | undefined =
-        `/orgs/${encodedOrg}/repos?per_page=100&type=all`;
+      let nextPath: string | undefined = `/orgs/${encodedOrg}/repos?per_page=100&type=all`;
 
-      for (
-        let page = 0;
-        page < MAX_REPO_PAGES && nextPath !== undefined;
-        page += 1
-      ) {
+      for (let page = 0; page < MAX_REPO_PAGES && nextPath !== undefined; page += 1) {
         const response = await requestJson(config, "GET", nextPath);
         if (!Array.isArray(response.data)) {
-          throw new Error(
-            `GET /orgs/${organization}/repos returned non-array payload`,
-          );
+          throw new Error(`GET /orgs/${organization}/repos returned non-array payload`);
         }
         for (const repo of response.data as OrgRepositoryResponse[]) {
           recordRepositoryVisibility(visibilityMap, repo);
@@ -240,9 +213,7 @@ export function createGitHubBudgetClient(
       }
 
       if (nextPath !== undefined) {
-        throw new Error(
-          `GET /orgs/${organization}/repos exceeded ${MAX_REPO_PAGES} pages`,
-        );
+        throw new Error(`GET /orgs/${organization}/repos exceeded ${MAX_REPO_PAGES} pages`);
       }
       return Object.freeze(visibilityMap);
     },
@@ -255,11 +226,7 @@ export function createGitHubBudgetClient(
           roleValues[variableName] = role.value;
         }
       }
-      const activeTier = await readOrgVariable(
-        config,
-        organization,
-        ACTIVE_TIER_VARIABLE,
-      );
+      const activeTier = await readOrgVariable(config, organization, ACTIVE_TIER_VARIABLE);
       if (activeTier === undefined) {
         return { roleValues };
       }
@@ -280,25 +247,13 @@ export function createGitHubBudgetClient(
     ): Promise<number> {
       assertSpilloverOnlyPatches(patches);
       for (const patch of patches) {
-        await writeOrgVariable(
-          config,
-          organization,
-          patch.variable,
-          patch.nextValue,
-        );
+        await writeOrgVariable(config, organization, patch.variable, patch.nextValue);
       }
-      await writeOrgVariable(
-        config,
-        organization,
-        ACTIVE_TIER_VARIABLE,
-        nextTierId,
-      );
+      await writeOrgVariable(config, organization, ACTIVE_TIER_VARIABLE, nextTierId);
       return patches.length;
     },
 
-    async dispatchFreshWorkflow(
-      dispatch: PlannedWorkflowDispatch,
-    ): Promise<void> {
+    async dispatchFreshWorkflow(dispatch: PlannedWorkflowDispatch): Promise<void> {
       const workflowId = encodeURIComponent(String(dispatch.workflowId));
       await requestJson(
         config,

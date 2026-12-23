@@ -13,10 +13,7 @@ import {
   UnresolvedRepositoryVisibilityError,
 } from "./billing.ts";
 import { main, parseCliOptionsFromEnv, runFailoverCli } from "./cli.ts";
-import {
-  createGitHubBudgetClient,
-  type GitHubBudgetClient,
-} from "./github-client.ts";
+import { createGitHubBudgetClient, type GitHubBudgetClient } from "./github-client.ts";
 import {
   assertSpilloverOnlyPatches,
   defaultPolicyPath,
@@ -29,16 +26,9 @@ import {
   ProtectedRoleViolationError,
   validateFailoverPolicy,
 } from "./policy.ts";
-import {
-  buildRequeueKey,
-  findSpendingLimitAnnotation,
-  planFreshEventRequeues,
-} from "./requeue.ts";
+import { buildRequeueKey, findSpendingLimitAnnotation, planFreshEventRequeues } from "./requeue.ts";
 import { evaluateFailoverTransition } from "./state-machine.ts";
-import {
-  renderFailoverStepSummary,
-  serializeGitHubOutputs,
-} from "./summary.ts";
+import { renderFailoverStepSummary, serializeGitHubOutputs } from "./summary.ts";
 import {
   ALERT_CODES,
   ALERT_SEVERITIES,
@@ -66,10 +56,7 @@ function tierRoleValues(tierId: string): Record<SpilloverRoleVariable, string> {
   return { ...tier.roleTargets };
 }
 
-function simulatedSnapshot(
-  spendUsd: number,
-  utcNow = MID_MONTH_UTC,
-): BillingSnapshot {
+function simulatedSnapshot(spendUsd: number, utcNow = MID_MONTH_UTC): BillingSnapshot {
   return {
     ok: true,
     summary: buildSimulatedBillingSummary(spendUsd, DEFAULT_POLICY, utcNow),
@@ -112,10 +99,7 @@ describe("policy loading and HOSTED_* immutability validation", () => {
     assert.ok(firstTier);
     firstTier.roleTargets.RUNNER_ROLE_HOSTED_LIGHT = "external-runner";
 
-    assert.throws(
-      () => validateFailoverPolicy(mutated),
-      ProtectedRoleViolationError,
-    );
+    assert.throws(() => validateFailoverPolicy(mutated), ProtectedRoleViolationError);
   });
 
   test("assertSpilloverOnlyPatches rejects RUNNER_ROLE_HOSTED_LIGHT and RUNNER_ROLE_HOSTED_BUILD", () => {
@@ -155,10 +139,7 @@ describe("policy loading and HOSTED_* immutability validation", () => {
       tiers: [{ ...primary, ...change }, ...rest],
     });
     const cases: ReadonlyArray<readonly [unknown, RegExp]> = [
-      [
-        withPrimary({ protectedReservePercent: 20 }),
-        /protectedReservePercent/u,
-      ],
+      [withPrimary({ protectedReservePercent: 20 }), /protectedReservePercent/u],
       [withPrimary({ hardAlertPercent: 85 }), /hardAlertPercent/u],
       [{ ...raw, extrapolationDays: 32 }, /extrapolationDays/u],
       [{ ...raw, extrapolationDays: 0 }, /extrapolationDays/u],
@@ -172,10 +153,7 @@ describe("policy loading and HOSTED_* immutability validation", () => {
 
   test("rejects malformed policies with PolicyValidationError", () => {
     assert.throws(() => validateFailoverPolicy(null), PolicyValidationError);
-    assert.throws(
-      () => validateFailoverPolicy({ schemaVersion: 99 }),
-      PolicyValidationError,
-    );
+    assert.throws(() => validateFailoverPolicy({ schemaVersion: 99 }), PolicyValidationError);
   });
 });
 
@@ -315,15 +293,11 @@ describe("deterministic failover state machine", () => {
       [...SPILLOVER_ROLE_VARIABLES],
     );
     assert.equal(
-      decision.alerts.some(
-        (a) => a.code === ALERT_CODES.PRIMARY_BUDGET_TRIPPED,
-      ),
+      decision.alerts.some((a) => a.code === ALERT_CODES.PRIMARY_BUDGET_TRIPPED),
       true,
     );
     assert.equal(
-      decision.alerts.some(
-        (a) => a.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED,
-      ),
+      decision.alerts.some((a) => a.code === ALERT_CODES.NON_SECRET_ROLES_PAUSED),
       true,
     );
     assert.equal(decision.hostedRolesUntouched, true);
@@ -368,9 +342,7 @@ describe("deterministic failover state machine", () => {
       assert.equal(decision.changed, true);
       assert.equal(decision.reason, TRANSITION_REASONS.MONTHLY_UTC_RESET);
       assert.equal(
-        decision.alerts.some(
-          (a) => a.code === ALERT_CODES.MONTHLY_UTC_RESET_APPLIED,
-        ),
+        decision.alerts.some((a) => a.code === ALERT_CODES.MONTHLY_UTC_RESET_APPLIED),
         true,
       );
     }
@@ -431,9 +403,7 @@ describe("deterministic failover state machine", () => {
     assert.equal(rollback.reason, TRANSITION_REASONS.MANUAL_OVERRIDE);
     assert.equal(rollback.hostedRolesUntouched, true);
     assert.equal(
-      rollback.patches.every((patch) =>
-        isSpilloverRoleVariable(patch.variable),
-      ),
+      rollback.patches.every((patch) => isSpilloverRoleVariable(patch.variable)),
       true,
     );
 
@@ -448,10 +418,7 @@ describe("deterministic failover state machine", () => {
 
     assert.equal(invalid.nextTierId, PAUSE_ID);
     assert.equal(invalid.failClosed, true);
-    assert.equal(
-      invalid.reason,
-      TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE,
-    );
+    assert.equal(invalid.reason, TRANSITION_REASONS.FAIL_CLOSED_INVALID_OVERRIDE);
     assert.deepEqual(invalid.patches, []);
   });
 
@@ -527,10 +494,7 @@ describe("fresh-event requeue planner", () => {
     assert.equal(plan.skipped.length, 2);
     assert.deepEqual(
       plan.skipped.map((entry) => entry.reason),
-      [
-        REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED,
-        REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED,
-      ],
+      [REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED, REQUEUE_SKIP_REASONS.MAX_REQUEUES_REACHED],
     );
   });
 
@@ -640,10 +604,9 @@ function buildMockGitHubResponse(method: string, url: string): Response {
   if (method === "GET" && url.includes("/actions/variables/")) {
     const name = url.split("/").at(-1) ?? "";
     const value = name === "CI_BUDGET_ACTIVE_TIER" ? TIER_0_ID : "ubuntu-24.04";
-    return new Response(
-      JSON.stringify({ value, updated_at: "2026-06-01T00:05:00Z" }),
-      { status: 200 },
-    );
+    return new Response(JSON.stringify({ value, updated_at: "2026-06-01T00:05:00Z" }), {
+      status: 200,
+    });
   }
   return new Response(null, { status: 204 });
 }
@@ -764,9 +727,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     assert.equal(result.appliedPatchCount, 3);
     assert.equal(result.dispatchedRequeueCount, 1);
 
-    const patchUrls = requests
-      .filter((req) => req.method === "PATCH")
-      .map((req) => req.url);
+    const patchUrls = requests.filter((req) => req.method === "PATCH").map((req) => req.url);
     assert.equal(
       patchUrls.some((url) => url.includes("RUNNER_ROLE_HOSTED_")),
       false,
@@ -779,9 +740,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
       requests.some(
         (req) =>
           req.method === "POST" &&
-          req.url.endsWith(
-            "/actions/workflows/pr-require-checks.yml/dispatches",
-          ),
+          req.url.endsWith("/actions/workflows/pr-require-checks.yml/dispatches"),
       ),
       true,
     );
@@ -830,20 +789,14 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
   });
 
   test("live mode fails closed when the active tier variable has no readable updated_at", async () => {
-    for (const variable of [
-      { value: PAUSE_ID },
-      { value: PAUSE_ID, updated_at: "not a date" },
-    ]) {
+    for (const variable of [{ value: PAUSE_ID }, { value: PAUSE_ID, updated_at: "not a date" }]) {
       const result = await runFailoverCli(
         parseCliOptionsFromEnv(LIVE_JANUARY_SECOND),
         clientWithActiveTierVariable(variable),
       );
       assert.equal(result.decision.failClosed, true);
       assert.equal(result.appliedPatchCount, 0);
-      assert.match(
-        result.decision.alerts[0]?.message ?? "",
-        /org-state-unavailable.*updated_at/u,
-      );
+      assert.match(result.decision.alerts[0]?.message ?? "", /org-state-unavailable.*updated_at/u);
     }
   });
 
@@ -893,10 +846,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     assert.equal(result.decision.nextTierId, PAUSE_ID);
     assert.equal(result.appliedPatchCount, 0);
     assert.equal(applyCalled, 0);
-    assert.match(
-      result.decision.alerts[0]?.message ?? "",
-      /unknown-repository-visibility/u,
-    );
+    assert.match(result.decision.alerts[0]?.message ?? "", /unknown-repository-visibility/u);
   });
 
   test("live mode fails closed with zero writes when reading org runner state fails", async () => {
@@ -909,9 +859,7 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
         return {};
       },
       async readOrgRunnerState() {
-        throw new Error(
-          "GET /orgs/melodic-software/actions/variables failed with HTTP 500",
-        );
+        throw new Error("GET /orgs/melodic-software/actions/variables failed with HTTP 500");
       },
       async applySpilloverPatches() {
         applyCalled += 1;
@@ -928,17 +876,11 @@ describe("CLI orchestration, summary rendering, and GitHub client", () => {
     });
     const result = await runFailoverCli(options, client);
     assert.equal(result.decision.failClosed, true);
-    assert.equal(
-      result.decision.reason,
-      TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR,
-    );
+    assert.equal(result.decision.reason, TRANSITION_REASONS.FAIL_CLOSED_BILLING_ERROR);
     assert.deepEqual(result.decision.patches, []);
     assert.equal(result.appliedPatchCount, 0);
     assert.equal(applyCalled, 0);
-    assert.match(
-      result.decision.alerts[0]?.message ?? "",
-      /org-state-unavailable/u,
-    );
+    assert.match(result.decision.alerts[0]?.message ?? "", /org-state-unavailable/u);
   });
 
   test("main writes GITHUB_OUTPUT and GITHUB_STEP_SUMMARY cleanly", async (t) => {

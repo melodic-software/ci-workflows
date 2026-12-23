@@ -1,8 +1,4 @@
-import {
-  assertSpilloverOnlyPatches,
-  findTierById,
-  getPrimaryTier,
-} from "./policy.ts";
+import { assertSpilloverOnlyPatches, findTierById, getPrimaryTier } from "./policy.ts";
 import {
   ALERT_CODES,
   ALERT_SEVERITIES,
@@ -34,10 +30,7 @@ function resolveTierIndex(policy: FailoverPolicy, tierId: string): number {
   return Math.max(found, 0);
 }
 
-function resolveCurrentTier(
-  policy: FailoverPolicy,
-  currentTierId: string,
-): RunnerTier {
+function resolveCurrentTier(policy: FailoverPolicy, currentTierId: string): RunnerTier {
   return findTierById(policy, currentTierId) ?? getPrimaryTier(policy);
 }
 
@@ -73,15 +66,9 @@ function buildMetrics(
   );
   return Object.freeze({
     privateSpendUsd: billingSummary ? billingSummary.privateSpendUsd : null,
-    utilizationPercent: billingSummary
-      ? billingSummary.utilizationPercent
-      : null,
-    projected30DaySpendUsd: billingSummary
-      ? billingSummary.projected30DaySpendUsd
-      : null,
-    remainingBudgetUsd: billingSummary
-      ? billingSummary.remainingBudgetUsd
-      : null,
+    utilizationPercent: billingSummary ? billingSummary.utilizationPercent : null,
+    projected30DaySpendUsd: billingSummary ? billingSummary.projected30DaySpendUsd : null,
+    remainingBudgetUsd: billingSummary ? billingSummary.remainingBudgetUsd : null,
     protectedReserveUsd,
     utcDateIso: utcNow.toISOString(),
   });
@@ -272,9 +259,7 @@ function isFromEarlierUtcMonth(since: Date | undefined, utcNow: Date): boolean {
   return since !== undefined && utcMonthNumber(since) < utcMonthNumber(utcNow);
 }
 
-export function evaluateFailoverTransition(
-  input: FailoverEvaluationInput,
-): FailoverDecision {
+export function evaluateFailoverTransition(input: FailoverEvaluationInput): FailoverDecision {
   const primaryTier = getPrimaryTier(input.policy);
   const currentTier = resolveCurrentTier(input.policy, input.currentTierId);
 
@@ -336,10 +321,7 @@ export function evaluateFailoverTransition(
 
   const ladder = resolveTierLadder(input.policy, summary, currentIndex);
 
-  const patches = buildSpilloverPatches(
-    ladder.targetTier,
-    input.currentRoleValues,
-  );
+  const patches = buildSpilloverPatches(ladder.targetTier, input.currentRoleValues);
   const changed = currentTier.id !== ladder.targetTier.id || patches.length > 0;
   const heldMonotonicOnPrimaryDip =
     currentIndex > 0 &&
