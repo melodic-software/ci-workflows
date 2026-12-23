@@ -194,7 +194,13 @@ test("long runs without a match stay fast", async () => {
       "a://u:x/".repeat(50000),
       `${`-eyJ${filler(8)}`.repeat(20000)}.${filler(200000)}`,
       "1//".repeat(100000),
+      " ".repeat(200000),
+      `Bearer${" ".repeat(200000)}`,
       "a://.:1?".repeat(50000),
+      "\u200b".repeat(200000),
+      "a\u2014\ufe0f".repeat(66000),
+      "\\".repeat(200000),
+      `${"\\u200b".repeat(33000)}<!--`,
       "a://localhost:1?".repeat(25000),
     ]) {
       const before = process.threadCpuUsage();
@@ -213,6 +219,7 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`Bearer ${filler(7)}`, null],
     [`bearer ${filler(16)}`, "bearer [REDACTED]"],
     [`bearer ${filler(15)}`, null],
+    [`bearer ${filler(6)}%${filler(4)}\\/${filler(4)}`, "bearer [REDACTED]"],
     [`ghp_${filler(8)}`, "[REDACTED]"],
     [`ghp_${filler(7)}`, null],
     [`sk-${filler(12)}`, "[REDACTED]"],
@@ -229,8 +236,16 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`ya29.${filler(15)}`, null],
     [`xoxp-${filler(10)}`, "[REDACTED]"],
     [`xoxp-${filler(9)}`, null],
+    [`xoxc-${filler(10)}`, "[REDACTED]"],
+    [`xoxc-${filler(9)}`, null],
+    [`xoxd-${filler(10)}`, "[REDACTED]"],
+    [`xoxd-${filler(9)}`, null],
+    [`xoxd-${filler(4)}%2B${filler(4)}+/${filler(4)}\\/b%3D==`, "[REDACTED]"],
     [`xapp-${filler(10)}`, "[REDACTED]"],
     [`xapp-${filler(9)}`, null],
+    [`xwfp-${filler(10)}`, "[REDACTED]"],
+    [`xwfp-${filler(9)}`, null],
+    [`xoxe.xoxp-1-${filler(20)}`, "xoxe.[REDACTED]"],
     [`n-eyJ${filler(8)}.b.`, "n-[REDACTED]"],
     [`n-eyJ${filler(7)}.b.`, null],
     [`1//${filler(20)}`, "[REDACTED]"],
@@ -240,6 +255,162 @@ test("each rule holds at its length limit and stays on one line", async () => {
   ];
   for (const [input, expected] of cases) {
     assert.equal(redactSensitiveTokens(input), expected ?? input, input);
+  }
+});
+
+test("a Bearer value is redacted after another Bearer value", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  const [first, second] = [filler(20), `Zz9${filler(5)}`];
+  for (const joint of ["/", "\\/", "%", "=", "+", ".", "-", "_", "~"]) {
+    for (const scheme of ["Bearer", "bearer", "BEARER", "bEaReR"]) {
+      for (const space of [" ", "\u00a0", "\t", "\n", "\u0085", "\\t", "\\n"]) {
+        const next = `${joint}${scheme}${space}${second}`;
+        assert.equal(
+          redactSensitiveTokens(`a bearer ${first}${next}${next} b`),
+          `a bearer [REDACTED]${scheme}${space}[REDACTED]${scheme}${space}[REDACTED] b`,
+        );
+      }
+    }
+  }
+  for (const [input, expected] of [
+    [`Bearer ${first}/Bearer is absent`, "Bearer [REDACTED]Bearer is absent"],
+    [`Bearer ${first}/x-access-token:${second} b`, "Bearer [REDACTED]:[REDACTED] b"],
+    [
+      `x-access-token:ab/Bearer ${first}/x-access-token:${second} b`,
+      "x-access-token:[REDACTED]Bearer [REDACTED]:[REDACTED] b",
+    ],
+    [`Bearer ${first}.Bearer\nnext line`, "Bearer [REDACTED]Bearer\nnext line"],
+  ]) {
+    assert.equal(redactSensitiveTokens(input), expected, input);
+  }
+});
+
+const APP_JWT = [`eyJ${filler(33)}`, "Pq7".repeat(43), "Zx9".repeat(114)];
+const APP_TOKEN = `ghs_1234567_${APP_JWT.join(".")}`;
+const APP_TOKEN_FORMS = {
+  bare: [`a ${APP_TOKEN} b`, "a [REDACTED] b"],
+  "after GH_TOKEN=": [`GH_TOKEN=${APP_TOKEN} b`, "GH_TOKEN=[REDACTED] b"],
+  "in JSON": [
+    JSON.stringify({ token: APP_TOKEN, id: 1 }),
+    JSON.stringify({ token: "[REDACTED]", id: 1 }),
+  ],
+  "after Authorization: token": [
+    `Authorization: token ${APP_TOKEN}\nAccept: x`,
+    "Authorization: token [REDACTED]\nAccept: x",
+  ],
+  "after Bearer": [`Bearer ${APP_TOKEN} b`, "Bearer [REDACTED] b"],
+  "in a query string": [
+    `https://host.example/x?token=${APP_TOKEN}&page=1`,
+    "https://host.example/x?token=[REDACTED]&page=1",
+  ],
+  "in an x-access-token URL": [
+    `https://x-access-token:${APP_TOKEN}@github.com/a/b`,
+    "https://x-access-token:[REDACTED]@github.com/a/b",
+  ],
+  "cut in the payload": [`a ${APP_TOKEN.slice(0, 120)}`, "a [REDACTED]"],
+  "cut in the signature": [`a ${APP_TOKEN.slice(0, 300)}`, "a [REDACTED]"],
+  "with a JWT directly after the prefix": [`a ghs_${APP_JWT.join(".")} b`, "a [REDACTED] b"],
+};
+for (const [form, [input, expected]] of Object.entries(APP_TOKEN_FORMS)) {
+  test(`a GitHub App token is redacted whole ${form}`, async () => {
+    const { redactSensitiveTokens } = await load(COPIES[0]);
+    const output = redactSensitiveTokens(input);
+    assert.equal(output, expected);
+    assert.doesNotMatch(output, /Pq7|Zx9/u);
+  });
+}
+
+test("the GitHub App token rule keeps short tokens hidden and ordinary text whole", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  assert.equal(APP_TOKEN.length, 521);
+  for (const length of [8, 36]) {
+    assert.equal(redactSensitiveTokens(`a ghs_${filler(length)} b`), "a [REDACTED] b");
+  }
+  for (const ordinary of [
+    "ghs_docs.and.more",
+    `checkout of ${"0123abcd".repeat(5)}`,
+    `image@sha256:${"0123abcd".repeat(8)}`,
+    "https://github.com/a/b/actions/runs/12345678901/job/98765432109",
+  ]) {
+    assert.equal(redactSensitiveTokens(ordinary), ordinary);
+  }
+});
+
+const TAIL = "ZZtail".repeat(6);
+const JOINABLE = [
+  `ghp_${TAIL}`,
+  `ghs_1234567_eyJ${TAIL}.${TAIL}.${TAIL}`,
+  `github_pat_${TAIL}`,
+  `sk-${TAIL}`,
+  `AIza${TAIL}`,
+  `eyJ${TAIL}.${TAIL}.${TAIL}`,
+  `ya29.${TAIL}`,
+  `xoxb-${TAIL}`,
+  `xoxc-${TAIL}`,
+  `xwfp-${TAIL}`,
+  `xoxd-${TAIL}%2B${TAIL}`,
+  `hooks.slack.com/services/${TAIL}+${TAIL}`,
+  `1//0${TAIL}_${TAIL}`,
+  `Bearer ${TAIL}`,
+  `x-access-token:${TAIL}`,
+];
+const FORMS = [
+  (text) => text,
+  (text) => text.replaceAll("/", "\\/"),
+  (text) => JSON.stringify(text.replaceAll("/", "\\/")),
+];
+
+test("each of two joined tokens is redacted", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  const unanchored = /^(?:xoxd-|hooks|1\/\/)/u;
+  for (const first of JOINABLE) {
+    for (const second of JOINABLE) {
+      const joints = ["-", ".", "%", "=", "+"];
+      const inside = unanchored.test(second) ? ["", "a", "Zz9"] : [];
+      for (const joint of [...joints, ...inside]) {
+        for (const form of FORMS) {
+          const output = redactSensitiveTokens(form(first + joint + second));
+          assert.doesNotMatch(output, /tail/u, first + joint + second);
+        }
+      }
+    }
+  }
+});
+
+test("overlapping matches become one replacement", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  const jwt = `eyJ${filler(8)}.${filler(8)}.${filler(8)}`;
+  const pat = `ghp_${filler(36)}`;
+  for (const [input, expected] of [
+    [`sk-${filler(8)}-${jwt}`, "[REDACTED]"],
+    [`sk-${filler(12)}-${pat}-${filler(20)}`, "[REDACTED]"],
+    [`AIza${filler(30)}-${pat}-${filler(20)}`, "[REDACTED]"],
+    [`ghs_12345_${jwt}`, "[REDACTED]"],
+    [`eyJ${filler(12)}-${pat}.${filler(8)}.${filler(8)}`, "[REDACTED]"],
+    [`xoxb-${filler(3)}-ghs_${filler(36)}`, "[REDACTED]"],
+    [`1//0${filler(12)}-xoxd-${filler(20)}`, "[REDACTED]"],
+    [`ya29.${filler(20)}.hooks.slack${filler(6)}`, "[REDACTED]"],
+    [`https://a-1//0${filler(24)}:pw@host/x`, "https://a-[REDACTED]:[REDACTED]@host/x"],
+    [`${pat}_://u:${filler(12)}@host/x`, "[REDACTED]://u:[REDACTED]@host/x"],
+    [`x-access-token:${pat}_://u:p'${filler(12)}@host/x`, "x-access-token:[REDACTED]@host/x"],
+    [`word_xoxd-${filler(12)}%2B${filler(12)}`, "word_[REDACTED]"],
+    ...["%", "+", "=", "/", "\\", "\\n"].map((end) => [
+      `ghs_${filler(36)}-xoxd-${filler(6)}${end}`,
+      `[REDACTED]${end}`,
+    ]),
+  ]) {
+    assert.equal(redactSensitiveTokens(`a ${input} b`), `a ${expected} b`);
+  }
+});
+
+test("an x-access-token value continues after an escaped slash", async () => {
+  const { redactSensitiveTokens } = await load(COPIES[0]);
+  for (const slash of ["/", "\\/", "\\\\/"]) {
+    const value = [filler(4), filler(12), filler(12)].join(slash);
+    assert.equal(
+      redactSensitiveTokens(`a x-access-token:${value} b`),
+      "a x-access-token:[REDACTED] b",
+    );
   }
 });
 
@@ -520,6 +691,13 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     "[",
     "\u00e9",
     "\u2028",
+    "\u200b",
+    "\u2014",
+    "\0",
+    "\ud83d",
+    "<!--",
+    "-->",
+    `xoxd-${filler(24)}=`,
     filler(20),
     `ghp_${filler(36)}`,
     ["sk", "ant", filler(20)].join("-"),

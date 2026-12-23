@@ -29,6 +29,7 @@ import {
   type StopReason,
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
+import { redactSensitiveTokens } from "#shared/runtime/index.ts";
 
 import { deriveTraceContext, toNonNegativeInt } from "./otel-telemetry.ts";
 
@@ -73,7 +74,7 @@ export interface BuildRunResultInput {
   readonly recordedAt?: string | undefined;
 }
 
-/** Normalizes and bounds `#1456` `harnessProblems` lines for schema-safe persistence. */
+/** Normalizes, redacts and then bounds `#1456` `harnessProblems` lines for schema-safe persistence. */
 export function sanitizeHarnessProblems(
   problems: readonly string[] | undefined,
 ): readonly string[] | undefined {
@@ -82,7 +83,7 @@ export function sanitizeHarnessProblems(
   }
   const sanitized: string[] = [];
   for (const raw of problems) {
-    const cleaned = stripControlCharacters(raw).trim();
+    const cleaned = redactSensitiveTokens(stripControlCharacters(raw)).trim();
     if (cleaned !== "") {
       sanitized.push(cleaned.slice(0, MAX_HARNESS_PROBLEM_LEN));
     }

@@ -56,7 +56,7 @@ interface ShellCommandResult {
 const MAX_SETUP_DIAGNOSTIC_CHARS = 2000;
 
 function trimDiagnosticOutput(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = redactSensitiveTokens(raw).trim();
   if (trimmed.length <= MAX_SETUP_DIAGNOSTIC_CHARS) {
     return trimmed;
   }
@@ -73,11 +73,11 @@ function formatSetupCommandFailure(partitionId: string, result: ShellCommandResu
   }
   const stderr = trimDiagnosticOutput(result.stderr);
   if (stderr !== "") {
-    detailParts.push(`stderr:\n${redactSensitiveTokens(stderr)}`);
+    detailParts.push(`stderr:\n${stderr}`);
   }
   const stdout = trimDiagnosticOutput(result.stdout);
   if (stdout !== "") {
-    detailParts.push(`stdout:\n${redactSensitiveTokens(stdout)}`);
+    detailParts.push(`stdout:\n${stdout}`);
   }
   const suffix = detailParts.length > 0 ? `\n${detailParts.join("\n")}` : "";
   return `Partition "${partitionId}" setupCommand failed with status ${String(result.status)}${suffix}`;

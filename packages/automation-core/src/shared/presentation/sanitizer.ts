@@ -1,21 +1,10 @@
 import { replaceDelimitedBlocks } from "../runtime/string-scan.ts";
+import { normalizeEmDashes, stripBiDiControlChars } from "../runtime/text-view.ts";
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 
+export { normalizeEmDashes, stripBiDiControlChars };
+
 const ZERO_WIDTH_SPACE = "\u200B";
-const EM_DASH = "\u2014";
-
-const DISALLOWED_CHARS =
-  /(?:[\0\u{61c}\u{200b}-\u{200f}\u{202a}-\u{202e}\u{2060}-\u{2064}\u{2066}-\u{2069}\u{feff}\u{e0000}-\u{e007f}]|[\u{fe00}-\u{fe0f}]|[\u{e0100}-\u{e01ef}])/gu;
-
-/** Remove BiDi override, zero-width, and invisible tag characters from untrusted input. */
-export function stripBiDiControlChars(text: string): string {
-  return text.replaceAll(DISALLOWED_CHARS, "");
-}
-
-/** Normalize Unicode em dashes to ASCII hyphens. */
-export function normalizeEmDashes(text: string): string {
-  return text.replaceAll(EM_DASH, "-");
-}
 
 /** Insert a zero-width separator after `@` before handles so GitHub mentions cannot ping users. */
 export function neutralizeMentions(text: string): string {
