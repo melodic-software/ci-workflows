@@ -376,7 +376,7 @@ tools:
   ruff:
     class: third-party
     group: ruff
-    line: major
+    line: any-minor
     file: .github/actions/ruff/action.yml
     version: .inputs.version.default
     source: {type: pypi, package: ruff}
@@ -384,7 +384,7 @@ tools:
   ruff-convention:
     class: third-party
     group: ruff
-    line: major
+    line: any-minor
     file: docs/conventions/ecosystems/python.yaml
     version: '.["tool-pin"].ruff'
     source: {type: pypi, package: ruff}
@@ -530,15 +530,6 @@ tools:
     file: .github/actions/check-static-analysis/tools/knip.mjs
     version: {regex: '^const PINNED_KNIP_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
     source: {type: npm, package: knip}
-
-  ruff-static-analysis:
-    class: third-party
-    trustTier: ecosystem
-    group: ruff
-    line: major
-    file: .github/actions/check-static-analysis/tools/ruff.mjs
-    version: {regex: '^const PINNED_RUFF_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)";$'}
-    source: {type: pypi, package: ruff}
 
   tombi-static-analysis:
     class: third-party
