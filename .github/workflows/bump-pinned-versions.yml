@@ -66,7 +66,7 @@ jobs:
             | ((.tools // "") == "" and .["dry-run"] != true) as $full
             | {
                 "prepare-options": ({only: .tools, "dry-run", osslsigncode, policy} | tojson),
-                "issue-labels": (.["issue-labels"] // "recurring"),
+                "issue-labels": (if (.["issue-labels"] // "") == "" then "recurring" else .["issue-labels"] end),
                 "full-run": $full,
                 report: (.["report-failure"] != false and ($full or $event == "schedule"))
               }
@@ -120,9 +120,11 @@ jobs:
           failed: ${{ needs.bump.result != 'success' }}
           labels: ${{ needs.bump.outputs.issue-labels || 'recurring' }}
           body: >-
-            The scheduled version bump failed or deferred records, so the
-            locks it should move did not move. The job summary names each
-            record and its reason.
+            The version bump did not finish, so some pins may not have moved.
+            Fix: open the run below and fix the cause that its job summary
+            names for each failed or deferred record. If it has no summary, fix
+            the cause that the first failed step prints. Not a fix: closing this
+            issue, or removing a tool from the policy file.
       - name: Open, update or close the issue of each group outside its line
         if: ${{ !cancelled() && needs.bump.outputs.full-run == 'true' && needs.bump.outputs.outside-line != '' }}
         uses: $/.github/actions/report-outside-line

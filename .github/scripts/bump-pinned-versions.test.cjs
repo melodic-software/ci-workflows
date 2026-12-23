@@ -6,6 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
@@ -43,14 +44,23 @@ const readOptions = (options, event = "schedule") =>
     EVENT_NAME: event,
   });
 
-function reports({ event = "schedule", output = "", cancelled = false }) {
-  const expression = /^\$\{\{([\s\S]*)\}\}$/u.exec(report.if)[1];
-  return new Function("cancelled", "needs", "github", `return ${expression}`)(
-    () => cancelled,
-    { bump: { outputs: { report: output } } },
-    { event_name: event },
+const decide = (expression, contexts, cancelled = false) =>
+  evaluate(expression.replaceAll("cancelled()", String(cancelled)), contexts);
+
+const reports = ({ event = "schedule", output = "", cancelled = false }) =>
+  decide(
+    report.if,
+    {
+      needs: { bump: { outputs: { report: output } } },
+      github: { event_name: event },
+    },
+    cancelled,
   );
-}
+
+const FAILURE_STEP = "Open, update or close the bump failure issue";
+const GROUPS_STEP =
+  "Open, update or close the issue of each group outside its line";
+const FINISH_STEP = "Publish the bumps and report the run";
 
 test("a caller passes one options input and the App key by name, and grants no more than three scopes", () => {
   const { inputs, secrets } = workflow.on.workflow_call;
@@ -89,6 +99,7 @@ test("a run from any ref but main fails before it checks anything out", () => {
     /^::error::Version bump may run only from refs\/heads\/main; got refs\/heads\/topic\./u,
   );
   assert.equal(step(bump, "Check out").with.ref, "main");
+  assert.equal(step(bump, "Check out").with["persist-credentials"], false);
 });
 
 test("omitted and null options leave every default to bump-versions", () => {
@@ -125,6 +136,59 @@ test("the options reach bump-versions under its own names", () => {
     policy: "tools/policy.yaml",
   });
   assert.equal(outputs["issue-labels"], "dependencies, recurring");
+  assert.equal(
+    step(bump, "prepare").with["options-json"],
+    `\${{ steps.options.outputs.prepare-options }}`,
+  );
+});
+
+test("both kinds of issue get the same labels, also when the option is empty or was never read", () => {
+  assert.equal(
+    readOptions({ "issue-labels": "" }).outputs["issue-labels"],
+    "recurring",
+  );
+  const labels = (name, value) =>
+    evaluate(step(report, name).with.labels, {
+      needs: { bump: { outputs: { "issue-labels": value } } },
+    });
+  assert.equal(labels(FAILURE_STEP, "a, b"), "a, b");
+  assert.equal(labels(GROUPS_STEP, "a, b"), "a, b");
+  assert.equal(labels(FAILURE_STEP, ""), "recurring");
+});
+
+test("the bump job hands on what its own steps wrote", () => {
+  const written = Object.keys(readOptions({}).outputs);
+  const from = (id, name) => [name, `\${{ steps.${id}.outputs.${name} }}`];
+  assert.deepEqual(
+    bump.outputs,
+    Object.fromEntries([
+      ...written
+        .filter((name) => name !== "prepare-options")
+        .map((name) => from("options", name)),
+      from("prepare", "outside-line"),
+      from("prepare", "unfinished-groups"),
+    ]),
+  );
+});
+
+test("finish runs after every prepare that started, and publishes with the App token", () => {
+  const finish = step(bump, FINISH_STEP);
+  const runs = (outcome, cancelled) =>
+    decide(finish.if, { steps: { prepare: { outcome } } }, cancelled);
+  assert.equal(runs("success"), true);
+  assert.equal(runs("failure"), true);
+  assert.equal(runs("skipped"), false);
+  assert.equal(runs("success", true), false);
+  assert.match(finish.if, /cancelled\(\)/u);
+  assert.equal(finish.with.token, `\${{ steps.app-token.outputs.token }}`);
+  assert.deepEqual(
+    JSON.parse(
+      evaluate(finish.with["options-json"], {
+        steps: { "app-token": { outputs: { "app-slug": "melodic-ai" } } },
+      }),
+    ),
+    { "app-slug": "melodic-ai" },
+  );
 });
 
 for (const [name, options, problem] of [
@@ -178,11 +242,33 @@ test("a scheduled run that died before it read its options is still reported", (
   assert.equal(reports({ event: "workflow_dispatch", output: "true" }), true);
 });
 
+test("the failure issue closes only when the bump job succeeded", () => {
+  const failed = (result) =>
+    evaluate(step(report, FAILURE_STEP).with.failed, {
+      needs: { bump: { result } },
+    });
+  assert.equal(failed("success"), false);
+  assert.equal(failed("failure"), true);
+  assert.equal(failed("cancelled"), true);
+});
+
 test("issues outside the line are touched only after a full run that got through prepare", () => {
-  const issues = step(
-    report,
-    "Open, update or close the issue of each group outside its line",
-  );
-  assert.match(issues.if, /outputs\.full-run == 'true'/u);
-  assert.match(issues.if, /outputs\.outside-line != ''/u);
+  const groups = step(report, GROUPS_STEP);
+  const touches = (full, outside, cancelled) =>
+    decide(
+      groups.if,
+      {
+        needs: {
+          bump: { outputs: { "full-run": full, "outside-line": outside } },
+        },
+      },
+      cancelled,
+    );
+  assert.equal(touches("true", "[]"), true);
+  assert.equal(touches("false", "[]"), false);
+  assert.equal(touches("true", ""), false);
+  assert.equal(touches("true", "[]", true), false);
+  assert.match(groups.if, /cancelled\(\)/u);
+  for (const name of ["outside-line", "unfinished-groups"])
+    assert.equal(groups.with[name], `\${{ needs.bump.outputs.${name} }}`);
 });

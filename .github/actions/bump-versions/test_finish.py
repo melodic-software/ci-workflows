@@ -102,7 +102,8 @@ class FinishTests(unittest.TestCase):
         ]
         self.out.mkdir()
         (self.out / "results.json").write_text(
-            json.dumps({"tools": tools, "bumps": []}), encoding="utf-8"
+            json.dumps({"policy": "policy.yaml", "tools": tools, "bumps": []}),
+            encoding="utf-8",
         )
         run = self.run_command("prepare", {"policy": "policy.yaml"})
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -111,7 +112,9 @@ class FinishTests(unittest.TestCase):
             for line in self.output.read_text(encoding="utf-8").splitlines()
         )
         self.assertEqual(outputs["prepared-count"], "0")
-        self.assertEqual(json.loads(outputs["outside-line"]), [ready])
+        self.assertEqual(
+            json.loads(outputs["outside-line"]), [{**ready, "policy": "policy.yaml"}]
+        )
         self.assertEqual(json.loads(outputs["unfinished-groups"]), ["python", "yq"])
 
     def test_publishes_then_reports_with_a_token(self) -> None:

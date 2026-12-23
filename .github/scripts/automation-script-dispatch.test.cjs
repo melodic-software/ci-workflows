@@ -7,6 +7,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
@@ -114,10 +115,8 @@ test("a payload script runs on the pinned Node when an older one comes first on 
 
 test("the action finds the pinned Node for exactly the shell scripts that run node", () => {
   const [ensure] = readYaml(path.join(ACTION_DIR, "action.yml")).runs.steps;
-  const condition = /^\$\{\{([\s\S]*)\}\}$/u.exec(ensure.if)[1];
-  const runsFor = new Function("inputs", "startsWith", `return ${condition}`);
   const finds = (script, runner = "bash") =>
-    runsFor({ runner, script }, (text, start) => text.startsWith(start));
+    evaluate(ensure.if, { inputs: { runner, script } });
   const scripts = fs
     .readFileSync(path.join(ACTION_DIR, "dispatch-bash.sh"), "utf8")
     .match(/[\w-]+\.sh\b/gu);
@@ -143,6 +142,20 @@ test("the embedded-script check runs on the pinned Node when an older one comes 
   assert.equal(outputs.at(-1), `ran on ${PINNED}\n`);
 });
 
+const findsPinnedNode = (run) => /setup-pinned-node\/[\w-]+\.sh/u.test(run);
+const isOneCommand = (run) =>
+  /^bash "?[^\s"]*setup-pinned-node\/[\w-]+\.sh"?(?: "[^"]*")?$/u.test(
+    run.trim(),
+  );
+
+test("a step that finds the pinned Node and does anything else is told apart", () => {
+  const find = "bash .github/actions/setup-pinned-node/ensure-node.sh";
+  for (const run of [find, `${find}\n`, `${find} "$VERSION_FILE"`])
+    assert.equal(isOneCommand(run), true, run);
+  for (const rest of ["\nnode x", " && node x", "; node x", " | node x"])
+    assert.equal(isOneCommand(`${find}${rest}`), false, rest);
+});
+
 test("no step finds the pinned Node and uses it, because GITHUB_PATH counts from the next step on", () => {
   const files = fs
     .globSync(["workflows/*.yml", "actions/**/action.yml"], { cwd: GITHUB_DIR })
@@ -151,11 +164,7 @@ test("no step finds the pinned Node and uses it, because GITHUB_PATH counts from
     const { jobs, runs } = readYaml(path.join(GITHUB_DIR, file));
     return [runs, ...Object.values(jobs ?? {})]
       .flatMap((owner) => flattenSteps(owner?.steps ?? []))
-      .filter(
-        ({ run }) =>
-          /setup-pinned-node\/[\w-]+\.sh/u.test(run) &&
-          run.trim().includes("\n"),
-      )
+      .filter(({ run }) => findsPinnedNode(run) && !isOneCommand(run))
       .map(({ name }) => `${file}: ${name}`);
   });
   assert.ok(files.length > 100);

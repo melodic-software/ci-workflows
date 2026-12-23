@@ -31,8 +31,8 @@ count_waiting() {
 }
 
 list_outside_line() {
-  jq -c '[.tools[] | select(.outsideLinePastCooldown)
-    | {tool, group, file, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
+  jq -c '.policy as $policy | [.tools[] | select(.outsideLinePastCooldown)
+    | {tool, group, file, policy: $policy, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
 }
 
 list_unfinished_groups() {

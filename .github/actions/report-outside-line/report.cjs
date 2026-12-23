@@ -15,21 +15,17 @@ const WORDING = {
     "This issue closes itself when a run finds no such release for the group.",
   closed: "No such release for this group any more",
 };
-const ADVICE = [
-  "Fix: read the release notes, then widen or remove `line` in the tool's entry of the version-bump policy file, so that the next run opens the pull request, or move the pin by hand.",
-  "Not a fix: closing this issue (the next run opens it again), a longer cooldown, or deleting the policy entry. To stay on the present line, say why here and leave the issue open.",
-].join("\n\n");
 
-const releaseList = (rows) =>
-  rows
-    .map(
-      ({ tool, file, outsideLinePastCooldown }) =>
-        `- \`${tool}\` ${outsideLinePastCooldown}, pinned in \`${file}\``,
-    )
-    .join("\n");
+const releaseLine = ({ tool, file, outsideLinePastCooldown }) =>
+  `- \`${tool}\` ${outsideLinePastCooldown}, pinned in \`${file}\``;
 
-const issueBody = (releases) =>
-  `The policy's \`line\` keeps the version bump from taking these releases, and each is past its cooldown:\n\n${releases}\n\n${ADVICE}`;
+const issueBody = (releases, policy) =>
+  [
+    `\`line\` in \`${policy}\` keeps the version bump from taking these releases, and each is past its cooldown:`,
+    releases.join("\n"),
+    "Fix: read the release notes, then move the pin by hand in one pull request, version and checksums together, and leave `line` as it is. Choose a wider `line` only if the tool should take every such release from now on without this review.",
+    "Not a fix: removing `line` (it allows every release), a longer cooldown, deleting the policy entry, or closing this issue (the next run opens it again). To stay on the present line, say why here and leave the issue open.",
+  ].join("\n\n");
 
 const issueFor = (issues, group) => {
   const marker = markerFor(`${MARKER_ID}${group}`);
@@ -43,14 +39,18 @@ function trackedGroups(issues) {
   );
 }
 
-async function names(github, repo, issue, releases) {
-  if (issue.body.includes(releases)) return true;
+async function namesAll(github, repo, issue, releases) {
+  const allIn = (texts) =>
+    releases.every((release) =>
+      texts.some((text) => String(text ?? "").includes(release)),
+    );
+  if (allIn([issue.body])) return true;
   const comments = await github.paginate(github.rest.issues.listComments, {
     ...repo,
     issue_number: issue.number,
     per_page: 100,
   });
-  return comments.some(({ body }) => String(body ?? "").includes(releases));
+  return allIn([issue.body, ...comments.map(({ body }) => body)]);
 }
 
 async function run({ github, context, core, env = process.env }) {
@@ -75,12 +75,14 @@ async function run({ github, context, core, env = process.env }) {
     });
 
   for (const [group, rows] of outside) {
-    const releases = releaseList(rows);
+    const releases = rows.map(releaseLine);
     const issue = issueFor(issues, group);
     const settled =
       issue &&
-      (unfinished.has(group) || (await names(github, repo, issue, releases)));
-    if (!settled) await report(group, true, issueBody(releases));
+      (unfinished.has(group) ||
+        (await namesAll(github, repo, issue, releases)));
+    if (!settled)
+      await report(group, true, issueBody(releases, rows[0].policy));
   }
   for (const group of trackedGroups(issues)) {
     if (!outside.has(group) && !unfinished.has(group))

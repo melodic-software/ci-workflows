@@ -17,6 +17,7 @@ const row = (over) => ({
   tool: "node",
   group: "node",
   file: ".node-version",
+  policy: "bumps/policy.yaml",
   current: "24.21.0",
   outsideLinePastCooldown: "26.15.0",
   ...over,
@@ -78,8 +79,9 @@ test("one issue per group names every release, its pin, the fix and what is no f
   assert.deepEqual(labels, ["recurring"]);
   assert.match(body, /- `node` 26\.15\.0, pinned in `\.node-version`/u);
   assert.match(body, /- `node-image` 26\.15\.0, pinned in `Dockerfile`/u);
-  assert.match(body, /Fix: /u);
-  assert.match(body, /Not a fix: /u);
+  assert.match(body, /`line` in `bumps\/policy\.yaml` keeps/u);
+  assert.match(body, /\n\nFix: .*move the pin by hand.*leave `line` as it is/u);
+  assert.match(body, /\n\nNot a fix: removing `line`/u);
   assert.match(body, /Reported by run: https:\/\/github\.com\/o\/r\/actions/u);
   assert.doesNotMatch(body, /Failed run|next run passes/u);
 });
@@ -92,6 +94,19 @@ test("an open issue gets a comment only when a new release appears", async () =>
   assert.deepEqual(await report(newer), [["comment", 1]]);
   assert.match(comments[0].body, /26\.16\.0/u);
   assert.deepEqual(await report(newer), []);
+});
+
+test("releases that the issue or a comment already names draw no comment", async () => {
+  const { issues, report } = tracker();
+  const [a, b, c] = ["a", "b", "c"].map((tool) => row({ tool }));
+  const newerB = row({ tool: "b", outsideLinePastCooldown: "26.16.0" });
+  await report([a, b, c]);
+  assert.deepEqual(await report([a, c]), []);
+  assert.deepEqual(await report([c, b, a]), []);
+  issues[0].body = issues[0].body.replaceAll("\n", "\r\n");
+  assert.deepEqual(await report([a, b, c]), []);
+  assert.deepEqual(await report([newerB]), [["comment", 1]]);
+  assert.deepEqual(await report([a, newerB, c]), []);
 });
 
 test("an issue closes when a complete look at its group finds nothing", async () => {
