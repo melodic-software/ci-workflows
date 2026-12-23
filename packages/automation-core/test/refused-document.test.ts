@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reducePrPipelineVerdicts } from "../src/capabilities/pull-request-review/index.ts";
+import { HEAD_SHA, type ReviewLane, reduceReviewLane } from "./reduce-lane.ts";
 import { apiError, runLeg, toolCall, toolResult } from "./run-leg.ts";
-
-const HEAD_SHA = "a".repeat(40);
 
 const REFUSED = [
   toolCall("doc-1", "StructuredOutput"),
@@ -145,32 +144,17 @@ test("spec-verify holds after a refused document and still degrades on a plain l
 });
 
 function reduceReview(
-  lane: "code-review" | "security-review",
+  lane: ReviewLane,
   legClasses: readonly (string | undefined)[],
 ) {
-  const isCode = lane === "code-review";
   const legs = legClasses.map((failureClass, index) => ({
     leg: index === 0 ? "primary" : "fallback",
     result: "failure",
     handoff: index === 0,
     ...(failureClass !== undefined ? { failureClass } : {}),
   }));
-  return reducePrPipelineVerdicts({
-    headSha: HEAD_SHA,
-    ctxResult: "success",
-    stage: lane,
-    runCodeReview: isCode,
-    runSecurityReview: !isCode,
-    runSpecVerify: false,
-    specEnabled: false,
-    specSkip: true,
+  return reduceReviewLane(lane, legs, {
     securitySensitive: false,
-    partitions: [{ id: "01", partitionId: "p01" }],
-    expectedCoverageMode: "full",
-    isSameRepo: true,
-    codexFallback: isCode
-      ? { codeLegOutcomes: legs }
-      : { securityLegOutcomes: legs },
     degradation: { isSameRepo: true },
   });
 }
