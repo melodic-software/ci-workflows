@@ -409,6 +409,48 @@ test("tidy and simplify publish only after the push job succeeded or had nothing
   }
 });
 
+test("tidy and simplify telemetry carries the result of the push job", async () => {
+  const { resolveTelemetryEnv } = await import(
+    pathToFileURL(
+      path.join(ACTIONS_DIR, "publish-stage-telemetry/stage-payload.mjs"),
+    ).href
+  );
+  for (const { file, push, publish } of SPLITS.slice(1)) {
+    const options = stepById(
+      loadWorkflow(file).jobs[publish].steps,
+      "emit-telemetry",
+    ).with["options-json"];
+    const position = Number(/"push-result":\{(\d+)\}/u.exec(options)[1]);
+    assert.equal(
+      options.split(/, toJSON\(/u)[position + 1].replace(/\).*$/u, ""),
+      `needs.${push}.result`,
+      file,
+    );
+  }
+  const taskResultOf = (taskResult, pushResult) =>
+    resolveTelemetryEnv({
+      TASK_RESULT: taskResult,
+      OPTIONS_JSON: JSON.stringify({ "push-result": pushResult }),
+    }).TASK_RESULT;
+  for (const [taskResult, pushResult, reported] of [
+    ["success", "failure", "failure"],
+    ["success", "cancelled", "cancelled"],
+    ["success", "success", "success"],
+    ["success", "skipped", "success"],
+    ["skipped", "skipped", "skipped"],
+    ["skipped", "failure", "failure"],
+    ["failure", "cancelled", "failure"],
+    ["failure", "success", "failure"],
+    ["success", undefined, "success"],
+  ]) {
+    assert.equal(
+      taskResultOf(taskResult, pushResult),
+      reported,
+      `${taskResult} with push ${pushResult}`,
+    );
+  }
+});
+
 test("a rejected tidying patch counts toward the area's failure streak", async () => {
   const split = SPLITS.find(({ file }) => file === "tidy-code.yml");
   const rejectedPush = {

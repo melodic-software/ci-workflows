@@ -36,10 +36,12 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case telemetry options (task-name,
-      lane, capability, core-engine, failure-class, handoff, handoff-reason,
+      lane, capability, core-engine, push-result, failure-class, handoff, handoff-reason,
       provider, provider-system, harness, credential, artifact-name, file-stem,
       include-rollup, write-summary, retention-days, parent-traceparent, etc.).
-      Explicit top-level inputs override values in this object.
+      Explicit top-level inputs override values in this object, except that a
+      `push-result` of `failure` or `cancelled` replaces any `task-result` other
+      than `failure`.
     required: false
     default: '{}'
 
@@ -77,6 +79,7 @@ runs:
         PARTITION_ID: ''
         CORE_ENGINE: automation
         TASK_RESULT: ${{ inputs.task-result }}
+        PUSH_RESULT: ''
         FAILURE_CLASS: ''
         HANDOFF: ''
         HANDOFF_REASON: ''
