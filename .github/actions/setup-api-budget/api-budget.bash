@@ -479,35 +479,59 @@ api_budget_emit_stops() {
   return 0
 }
 
+api_budget_writes_notices() { [[ ${API_BUDGET_FORMAT:-plain} == notice ]]; }
+
+api_budget_prefix() {
+  if api_budget_writes_notices; then
+    printf '::notice title=%s::' "$1"
+  elif [[ $1 == api-budget ]]; then
+    printf 'api-budget: '
+  else
+    printf '%s ' "$1"
+  fi
+}
+
+api_budget_requests_file() {
+  local file=${RUNNER_TEMP:-}/api-budget/$1
+  [[ -n ${RUNNER_TEMP:-} && $1 =~ ^[a-z][a-z0-9-]{0,39}$ ]] || return 1
+  if [[ -s $file ]]; then
+    printf '%s\n' "$file"
+  elif api_budget_writes_notices; then
+    echo /dev/null
+  else
+    return 1
+  fi
+}
+
 api_budget_emit_content() {
   local file=${RUNNER_TEMP:-}/api-budget/content-creation where workflow=${GITHUB_WORKFLOW_REF:-}
   [[ -n ${RUNNER_TEMP:-} && -s $file ]] || return 0
   workflow=${workflow%%@*}
   workflow=${workflow#*/*/}
   where="workflow=${workflow:-na} job=${GITHUB_JOB:-na} run=${GITHUB_RUN_ID:-na} attempt=${GITHUB_RUN_ATTEMPT:-na}"
-  sort -n "$file" | awk -v where="$where" '/^[0-9]+$/ { t[++n] = $1; while (t[n] - t[j + 1] >= 60) j++; if (n - j > max) max = n - j }
-    END { if (n) printf "api-budget: content-creation %s count=%d max-per-minute=%d\n", where, n, max }'
+  sort -n "$file" | awk -v prefix="$(api_budget_prefix api-budget)" -v where="$where" '/^[0-9]+$/ { t[++n] = $1; while (t[n] - t[j + 1] >= 60) j++; if (n - j > max) max = n - j }
+    END { if (n) printf "%scontent-creation %s count=%d max-per-minute=%d\n", prefix, where, n, max }'
   return 0
 }
 
 api_budget_emit_calls() {
-  local token file
+  local token file zeros=0
+  ! api_budget_writes_notices || zeros=1
   for token; do
-    file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
-    awk '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++; next }
+    file=$(api_budget_requests_file "$token") || continue
+    awk -v prefix="$(api_budget_prefix api-calls)" -v zeros="$zeros" '$1 != 304 { n++ } $1 == 304 { m++ } $6 == "graphql" || $2 == "graphql" { g++; next }
       $1 == 304 { next }
       (NF == 6 || NF == 7) && $6 == "core" && $5 ~ /^[0-9]+$/ { c[$5]++; next }
       { u++ }
       END {
-        if (n + m + g == 0) exit
-        printf "api-calls %s=%d", token, n
-        if (m > 0) printf " not-modified=%d", m
-        if (g > 0) printf " graphql=%d", g
+        if (!zeros && n + m + g == 0) exit
+        printf "%s%s=%d", prefix, token, n
+        if (zeros || m > 0) printf " not-modified=%d", m
+        if (zeros || g > 0) printf " graphql=%d", g
         for (t in c) { for (i = k++; i > 0 && e[i] + 0 > t + 0; i--) e[i + 1] = e[i]; e[i + 1] = t }
         for (i = 1; i <= k; i++) by = by (i > 1 ? "," : "") e[i] ":" c[e[i]]
         if (by != "") printf " core-by-reset=%s", by
-        if (u > 0) printf " core-unread=%d", u
+        if (zeros ? NR : u > 0) printf " core-unread=%d", u
         printf "\n"
       }' token="$token" "$file"
   done
@@ -515,23 +539,23 @@ api_budget_emit_calls() {
 }
 
 api_budget_emit_routes() {
-  local token file
+  local token file zeros=0
+  ! api_budget_writes_notices || zeros=1
   for token; do
-    file=${RUNNER_TEMP:-}/api-budget/$token
-    [[ -n ${RUNNER_TEMP:-} && $token =~ ^[a-z][a-z0-9-]{0,39}$ && -s $file ]] || continue
+    file=$(api_budget_requests_file "$token") || continue
     awk "$API_BUDGET_ROUTE"' $1 == 304 { next }
       { r = "other" }
       $1 == "request" && NF >= 2 { r = $NF }
       $1 != "request" && NF == 7 { r = $7 }
       { if (!api_route_ok(r)) r = "other"; n[r]++ }
       END { for (r in n) print n[r], r }' "$file" | LC_ALL=C sort -k1,1nr -k2,2 |
-      awk -v head="api-routes $token" '
+      awk -v head="$(api_budget_prefix api-routes)$token" -v zeros="$zeros" '
         { add = " " $2 "=" $1 }
         !full && NR <= 15 && length(head line add) + 16 <= 1000 { line = line add; next }
         { full = 1; rest += $1 }
         END {
-          if (!NR) exit
-          if (rest > 0) printf "%s%s rest=%d\n", head, line, rest
+          if (!zeros && !NR) exit
+          if (zeros || rest > 0) printf "%s%s rest=%d\n", head, line, rest
           else printf "%s%s\n", head, line
         }'
   done
@@ -546,7 +570,7 @@ api_budget_emit() {
   for token; do
     file=${RUNNER_TEMP:-}/api-budget/$token
     [[ -n ${RUNNER_TEMP:-} && -s $file ]] || continue
-    awk -v token="$token" -v where="$where" '
+    awk -v prefix="$(api_budget_prefix api-budget)" -v token="$token" -v where="$where" '
       NF == 6 || NF == 7 { n++; s[n] = $1; l[n] = $2; r[n] = $3; u[n] = $4; t[n] = $5; res[n] = $6 }
       function line(i,   j, cost) {
         cost = "na"
@@ -554,8 +578,8 @@ api_budget_emit() {
           for (j = 1; j < i; j++) if (t[j] == t[i] && res[j] == res[i] && u[j] != "na") break
           if (j < i && u[i] + 0 >= u[j] + 0) cost = u[i] - u[j]
         }
-        printf "api-budget: token=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
-          token, where, l[i], r[i], u[i], t[i], res[i], cost
+        printf "%stoken=%s %s limit=%s remaining=%s used=%s reset=%s resource=%s cost=%s\n",
+          prefix, token, where, l[i], r[i], u[i], t[i], res[i], cost
       }
       END {
         for (i = 1; i <= n; i++) last[res[i], t[i]] = i

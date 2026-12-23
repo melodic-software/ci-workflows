@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -181,3 +187,78 @@ test("rate-limits.json loads valid defaults and rejects malformed overrides", ()
       false,
     );
   }));
+
+function emitFrom(dir, format) {
+  const res = spawnSync(
+    "bash",
+    [
+      "-c",
+      `. "$1"
+      api_budget_emit_calls github-token unused-app
+      api_budget_emit_routes github-token unused-app
+      api_budget_emit github-token unused-app
+      api_budget_emit_content`,
+      "emit",
+      join(ACTION_DIR, "api-budget.bash"),
+    ],
+    {
+      env: {
+        PATH: process.env.PATH,
+        RUNNER_TEMP: dir,
+        GITHUB_WORKFLOW_REF: "o/r/.github/workflows/ci.yml@refs/heads/main",
+        GITHUB_JOB: "lint",
+        GITHUB_RUN_ID: "7",
+        GITHUB_RUN_ATTEMPT: "1",
+        ...(format ? { API_BUDGET_FORMAT: format } : {}),
+      },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(res.status, 0, res.stderr);
+  return res.stdout.trimEnd().split("\n");
+}
+
+function recordOneCall(dir) {
+  mkdirSync(join(dir, "api-budget"));
+  writeFileSync(
+    join(dir, "api-budget", "github-token"),
+    "200 5000 4990 10 1800000000 core user\n",
+  );
+  writeFileSync(join(dir, "api-budget", "content-creation"), "1000\n1010\n");
+}
+
+const CONTEXT = "workflow=.github/workflows/ci.yml job=lint run=7 attempt=1";
+const READING =
+  "limit=5000 remaining=4990 used=10 reset=1800000000 resource=core cost=na";
+
+test("the library writes plain lines without zeros by default", () =>
+  withTempDir((dir) => {
+    recordOneCall(dir);
+    const plain = [
+      "api-calls github-token=1 core-by-reset=1800000000:1",
+      "api-routes github-token user=1",
+      `api-budget: token=github-token ${CONTEXT} ${READING}`,
+      `api-budget: content-creation ${CONTEXT} count=2 max-per-minute=2`,
+    ];
+    assert.deepEqual(emitFrom(dir), plain);
+    assert.deepEqual(emitFrom(dir, "plain"), plain);
+  }));
+
+test("API_BUDGET_FORMAT=notice writes annotations with every field, unused tokens included", () =>
+  withTempDir((dir) => {
+    recordOneCall(dir);
+    assert.deepEqual(emitFrom(dir, "notice"), [
+      "::notice title=api-calls::github-token=1 not-modified=0 graphql=0 core-by-reset=1800000000:1 core-unread=0",
+      "::notice title=api-calls::unused-app=0 not-modified=0 graphql=0",
+      "::notice title=api-routes::github-token user=1 rest=0",
+      "::notice title=api-routes::unused-app rest=0",
+      `::notice title=api-budget::token=github-token ${CONTEXT} ${READING}`,
+      `::notice title=api-budget::content-creation ${CONTEXT} count=2 max-per-minute=2`,
+    ]);
+  }));
+
+test("report mode reads the library's plain lines whatever format the job sets", () => {
+  const action = readFileSync(join(ACTION_DIR, "action.yml"), "utf8");
+  const reportStep = action.slice(action.indexOf("id: report"));
+  assert.match(reportStep, /^ {8}API_BUDGET_FORMAT: plain$/mu);
+});

@@ -20,7 +20,12 @@ inputs:
 
 outputs:
   script-path:
-    description: Absolute path to api-budget.bash (set in `setup` mode).
+    description: >-
+      Absolute path to api-budget.bash (set in `setup` mode), the one copy of
+      the library. Any later step of the job can source it, in any repository.
+      Its `api_budget_emit*` functions write plain log lines and leave out
+      zeros; `API_BUDGET_FORMAT: notice` makes them write
+      `::notice title=api-calls::` style annotations with every field.
     value: ${{ steps.setup.outputs.script-path }}
   rate-guard-path:
     description: Absolute path to rate-guard.mjs (set in `setup` mode).
@@ -52,6 +57,7 @@ runs:
         TOKENS: ${{ inputs.tokens }}
         OUTSIDE: ${{ inputs.outside }}
         EMIT_CALLS_OUTPUT: "true"
+        API_BUDGET_FORMAT: plain
       run: bash "$GITHUB_ACTION_PATH/../_shared/report-api-budget.sh"
 
     - name: Reject unknown mode
