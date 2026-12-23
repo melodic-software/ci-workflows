@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { executeCommandAsync } from "./cli.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -14,37 +14,39 @@ function makeTempDir(prefix: string): string {
 }
 
 function createSchemaValidator(schemaFile: string): (data: unknown) => boolean {
-  const require = createRequire(import.meta.url);
-  const mod = require("ajv/dist/2020.js") as
-    | {
-        default?: new (
-          opts: Record<string, unknown>,
-        ) => {
-          addFormat?: (name: string, validator: RegExp) => void;
-          compile: (
-            schema: Record<string, unknown>,
-          ) => (data: unknown) => boolean;
-        };
-      }
-    | (new (
-        opts: Record<string, unknown>,
-      ) => {
-        addFormat?: (name: string, validator: RegExp) => void;
-        compile: (
-          schema: Record<string, unknown>,
-        ) => (data: unknown) => boolean;
-      });
-  const AjvConstructor = typeof mod === "function" ? mod : mod?.default;
-  if (AjvConstructor === undefined) {
-    throw new Error("Ajv 2020 constructor is required");
-  }
-  const ajv = new AjvConstructor({ allErrors: true, strict: false });
-  ajv.addFormat?.("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat?.("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  ajv.addFormat("uri", /^https?:\/\/\S+$/u);
+  ajv.addFormat("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
   const schema = JSON.parse(
     readFileSync(path.join(REPO_ROOT, "schemas/v1", schemaFile), "utf8"),
   ) as Record<string, unknown>;
   return ajv.compile(schema);
+}
+
+function readJsonl(file: string): Record<string, unknown>[] {
+  return readFileSync(file, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+interface SpanRecord {
+  readonly resourceSpans: readonly {
+    readonly scopeSpans: readonly {
+      readonly spans: readonly {
+        readonly attributes: readonly {
+          readonly key: string;
+          readonly value: Record<string, unknown>;
+        }[];
+      }[];
+    }[];
+  }[];
+}
+
+function spanAttributes(record: Record<string, unknown> | undefined) {
+  const span = (record as SpanRecord | undefined)?.resourceSpans[0]
+    ?.scopeSpans[0]?.spans[0];
+  return new Map(span?.attributes.map(({ key, value }) => [key, value]));
 }
 
 test("emit-telemetry leaves an empty base branch out of the lifecycle record", async () => {
@@ -74,10 +76,7 @@ test("emit-telemetry leaves an empty base branch out of the lifecycle record", a
         lifecycleOutputFile,
       },
     });
-    const [event] = readFileSync(lifecycleOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    const [event] = readJsonl(lifecycleOutputFile);
     assert.ok(event);
     const meta = event.dispatchMetadata as Record<string, unknown>;
     assert.equal(Object.hasOwn(meta, "baseRef"), false);
@@ -135,10 +134,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
       "lifecycle-event.schema.json",
     );
 
-    const otelRecords = readFileSync(otelOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const otelRecords = readJsonl(otelOutputFile);
     assert.equal(otelRecords.length, 2);
 
     const [spanRecord, telemetryLifecycleEvent] = otelRecords;
@@ -147,24 +143,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
     assert.equal(validateSpan(spanRecord), true);
     assert.equal(validateLifecycle(telemetryLifecycleEvent), true);
 
-    const resourceSpans = spanRecord.resourceSpans as Array<
-      Record<string, unknown>
-    >;
-    const scopeSpans = (resourceSpans[0]?.scopeSpans ?? []) as Array<
-      Record<string, unknown>
-    >;
-    const spans = (scopeSpans[0]?.spans ?? []) as Array<
-      Record<string, unknown>
-    >;
-    const span = spans[0];
-    const spanAttrs = new Map(
-      (
-        (span?.attributes as Array<{
-          key: string;
-          value: Record<string, unknown>;
-        }>) ?? []
-      ).map((attr) => [attr.key, attr.value]),
-    );
+    const spanAttrs = spanAttributes(spanRecord);
     assert.deepEqual(spanAttrs.get("automation.turns_used"), { intValue: "7" });
     assert.deepEqual(spanAttrs.get("automation.max_turns"), { intValue: "25" });
     assert.deepEqual(spanAttrs.get("automation.cost_usd"), {
@@ -187,10 +166,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
       { intValue: "1500" },
     );
 
-    const [lifecycleEvent] = readFileSync(lifecycleOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const [lifecycleEvent] = readJsonl(lifecycleOutputFile);
     assert.ok(lifecycleEvent);
     assert.equal(validateLifecycle(lifecycleEvent), true);
     assert.deepEqual(lifecycleEvent, telemetryLifecycleEvent);
@@ -222,10 +198,7 @@ test("emit-telemetry round-trips usage, costUsd, turns, maxTurns, models, and sa
         lifecycleOutputFile: secretLifecycleFile,
       },
     });
-    const [secretEvent] = readFileSync(secretLifecycleFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const [secretEvent] = readJsonl(secretLifecycleFile);
     assert.ok(secretEvent);
     assert.equal(
       (secretEvent.dispatchMetadata as Record<string, unknown>).credential,
@@ -290,30 +263,11 @@ test("report-harness-problems reads run-result.v1.json and publishes only a coun
     const validateLifecycle = createSchemaValidator(
       "lifecycle-event.schema.json",
     );
-    const [spanRecord, lifecycleRecord] = readFileSync(otelOutputFile, "utf8")
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    const [spanRecord, lifecycleRecord] = readJsonl(otelOutputFile);
     assert.equal(validateSpan(spanRecord), true);
     assert.equal(validateLifecycle(lifecycleRecord), true);
 
-    const resourceSpans = spanRecord?.resourceSpans as Array<
-      Record<string, unknown>
-    >;
-    const scopeSpans = (resourceSpans[0]?.scopeSpans ?? []) as Array<
-      Record<string, unknown>
-    >;
-    const spans = (scopeSpans[0]?.spans ?? []) as Array<
-      Record<string, unknown>
-    >;
-    const spanAttrs = new Map(
-      (
-        (spans[0]?.attributes as Array<{
-          key: string;
-          value: Record<string, unknown>;
-        }>) ?? []
-      ).map((attr) => [attr.key, attr.value]),
-    );
+    const spanAttrs = spanAttributes(spanRecord);
     assert.deepEqual(spanAttrs.get("automation.harness_problems_count"), {
       intValue: "2",
     });
