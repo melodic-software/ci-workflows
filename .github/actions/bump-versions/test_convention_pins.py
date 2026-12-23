@@ -20,7 +20,6 @@ OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
 CONVENTIONS = REPO / "docs" / "conventions" / "ecosystems"
 NOT_CI_PINS = {
     "go": "the module's go.mod; CI sets up the caller's go-version-file",
-    "dotnet-sdk": "the root global.json, which no CI action pins",
 }
 UNRELEASED = "99.99.99"
 VERSION = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?!\.?\d)")

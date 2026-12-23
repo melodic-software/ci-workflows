@@ -19,6 +19,8 @@ from typing import Any
 from unittest import mock
 
 import pins
+import prepare
+import resolve as resolve_mod
 import runtime
 import sources
 from sources import winget_pkgs
@@ -458,10 +460,12 @@ class WingetSourceTest(WingetCase):
         now = dt.datetime.now(dt.UTC).isoformat()
         with (
             mock.patch.object(runtime, "run") as run,
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
         ):
             bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
         run.assert_not_called()
+        run_raw.assert_called_once()
+        self.assertIn("--disable-auto", run_raw.call_args.args[0])
         self.assertFalse(pin["autoMerge"])
 
     @unittest.skipUnless(
@@ -508,7 +512,8 @@ class WingetSourceTest(WingetCase):
             tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(runtime, "run_raw", side_effect=gh_include(winget_api)),
         ):
-            edits = bump.resolve_tool(row, tool, POLICY, NOW, Path(tmp), ctx=self.ctx)
+            run = resolve_mod.ResolveContext(POLICY, NOW, ctx=self.ctx)
+            edits = bump.resolve_tool(row, tool, Path(tmp), run)
         self.assertEqual(
             self.ctx.api_calls["rest"],
             1,
@@ -551,9 +556,8 @@ class WingetSourceTest(WingetCase):
             pinned = Path(tool["file"]).read_text(encoding="utf-8")
             file.write_text(pinned.replace("1.8.1", "1.8.2"), encoding="utf-8")
             row: dict[str, Any] = {"tool": "w/jqlang.jq"}
-            bump.resolve_tool(
-                row, {**tool, "file": str(file)}, POLICY, NOW, Path(tmp), ctx=self.ctx
-            )
+            run = resolve_mod.ResolveContext(POLICY, NOW, ctx=self.ctx)
+            bump.resolve_tool(row, {**tool, "file": str(file)}, Path(tmp), run)
         self.assertEqual(self.ctx.api_calls["rest"], 0)
         self.assertEqual(row["outcome"], "current")
 
@@ -724,13 +728,14 @@ class DeferredOutcomeTest(WingetCase):
         with (
             tempfile.TemporaryDirectory() as out,
             mock.patch.object(runtime, "run_raw", side_effect=throttled(response)),
-            mock.patch.object(bump, "bot_prs", return_value=[]),
             contextlib.redirect_stderr(io.StringIO()),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            _, rows = bump.prepare_bump(
-                "jq", list(jq), jq, POLICY, NOW, Path(out), True
+            hooks = prepare.PrepareHooks(bot_prs=lambda _: [])
+            run = prepare.PrepareContext(
+                POLICY, NOW, Path(out), dry_run=True, hooks=hooks
             )
+            _, rows = bump.prepare_bump("jq", list(jq), jq, run)
         return rows[0]
 
     def summary(self, row: dict[str, Any]) -> tuple[int, str]:
@@ -798,14 +803,12 @@ class ChangedManifestTest(unittest.TestCase):
                 )
             ]
 
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
-            mock.patch.object(bump, "bot_prs", return_value=[]),
-        ):
-            return bump.prepare_bump(
-                "w", names, tools, {"tools": tools}, NOW, Path(tmp), True
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=lambda _: [])
+            run = prepare.PrepareContext(
+                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
             )
+            return bump.prepare_bump("w", names, tools, run)
 
     def test_a_changed_manifest_patch_gets_its_own_bump(self) -> None:
         bumps, rows = self.prepare()
@@ -887,6 +890,7 @@ class ChangedManifestTest(unittest.TestCase):
             self.assertEqual(pin["autoMerge"], armed)
             if not armed:
                 run.assert_not_called()
+                run_raw.assert_called_once()
                 self.assertIn("--disable-auto", run_raw.call_args.args[0])
                 self.assertIn(
                     "the release changes Installer count, Installers", pin["detail"]

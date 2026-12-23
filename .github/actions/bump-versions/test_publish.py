@@ -20,6 +20,7 @@ from test_bump import DISARMED, NOW, bump, init_temp_git_repo
 from test_helpers import (
     make_publish_fake_run,
     make_publish_fake_run_raw,
+    publish_context,
 )
 
 
@@ -87,10 +88,12 @@ class PublishGuardTest(unittest.TestCase):
         ):
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": recent})
             run.assert_not_called()
+            run_raw.assert_called_once()
             self.assertIn("--disable-auto", run_raw.call_args.args[0])
             self.assertFalse(row["autoMerge"])
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": old})
-            run.assert_called_once()
+            self.assertEqual(run_raw.call_count, 2)
+            self.assertIn("--auto", run_raw.call_args.args[0])
             self.assertTrue(row["autoMerge"])
 
     def test_author_dated_sources_wait_from_first_sighting(self) -> None:
@@ -124,7 +127,7 @@ class PublishGuardTest(unittest.TestCase):
     def test_release_source_arms_at_once(self) -> None:
         row = {"pr": 9, "tagCooldown": 0}
         now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(runtime, "run") as run:
+        with mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run:
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
             self.assertIn("--auto", run.call_args.args[0])
@@ -139,6 +142,7 @@ class PublishGuardTest(unittest.TestCase):
         ):
             bump.arm_auto_merge(row, [], "o/r", {"sha": "a" * 40, "date": now})
             run.assert_not_called()
+            run_raw.assert_called_once()
             self.assertIn("--disable-auto", run_raw.call_args.args[0])
         self.assertFalse(row["autoMerge"])
         self.assertEqual(
@@ -186,7 +190,7 @@ class PublishGuardTest(unittest.TestCase):
         row = {"pr": 9, "tagCooldown": 0}
         rows = [{"current": "0.24.2", "target": "0.25.0"}]
         now = dt.datetime.now(dt.UTC).isoformat()
-        with mock.patch.object(runtime, "run") as run:
+        with mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run:
             bump.arm_auto_merge(row, rows, "o/r", {"sha": "a" * 40, "date": now})
             run.assert_called_once()
             self.assertIn("--auto", run.call_args.args[0])
@@ -313,13 +317,15 @@ class PublishPathTest(unittest.TestCase):
             os.chdir(repo_dir)
             self.addCleanup(os.chdir, prev)
             with mock.patch.object(runtime, "run", side_effect=fake_run):
+                spec = publish.CommitSpec(
+                    out=out,
+                    repo="o/r",
+                    base=base,
+                    title="chore(deps): bump jq to 1.1.0",
+                    policy_path=".github/version-bump/policy.yaml",
+                )
                 commit = bump.signed_commit(
-                    {"name": "jq", "paths": ["pins.yaml"]},
-                    out,
-                    "o/r",
-                    base,
-                    "chore(deps): bump jq to 1.1.0",
-                    ".github/version-bump/policy.yaml",
+                    {"name": "jq", "paths": ["pins.yaml"]}, spec
                 )
 
             self.assertEqual(commit, {"sha": created_sha, "date": created_date})
@@ -355,6 +361,7 @@ class PublishPathTest(unittest.TestCase):
             prepared.mkdir(parents=True)
             (prepared / "0").write_bytes(b'version: "1.1.0"\n')
             real_run = runtime.run
+            spec = publish.CommitSpec(out, "o/r", base, "t", "p")
 
             prev = Path.cwd()
             os.chdir(repo_dir)
@@ -371,9 +378,7 @@ class PublishPathTest(unittest.TestCase):
                 mock.patch.object(runtime, "run", side_effect=bad_tree),
                 self.assertRaisesRegex(bump.BumpError, "differs from the local tree"),
             ):
-                bump.signed_commit(
-                    {"name": "jq", "paths": ["pins.yaml"]}, out, "o/r", base, "t", "p"
-                )
+                bump.signed_commit({"name": "jq", "paths": ["pins.yaml"]}, spec)
 
             def unsigned_commit(args: list[str], **kwargs: Any) -> str:
                 if args[0] != "gh":
@@ -401,9 +406,7 @@ class PublishPathTest(unittest.TestCase):
                     bump.BumpError, "unsigned or not committed by GitHub"
                 ),
             ):
-                bump.signed_commit(
-                    {"name": "jq", "paths": ["pins.yaml"]}, out, "o/r", base, "t", "p"
-                )
+                bump.signed_commit({"name": "jq", "paths": ["pins.yaml"]}, spec)
 
     def test_update_ref_sends_graphql_mutation_with_expected_oids(self) -> None:
         with mock.patch.object(
@@ -477,7 +480,6 @@ class PublishPathTest(unittest.TestCase):
             "verification": "verified",
             "edits": [{"path": ".jq.version", "old": "1.8.1", "new": "1.8.2"}],
         }
-        results = {"policy": "policy.yaml", "prNotes": ["note 1"]}
         commit = {"sha": "c" * 40, "date": NOW.isoformat()}
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -488,27 +490,18 @@ class PublishPathTest(unittest.TestCase):
                 "targets": "jq=1.8.2",
                 "paths": ["pins.yaml"],
             }
-            with (
-                mock.patch.object(bump, "own_prs", return_value=[]),
-                mock.patch.object(bump, "branch_tip", return_value=None),
-                mock.patch.object(bump, "signed_commit", return_value=commit) as sc,
-                mock.patch.object(bump, "update_ref") as ur,
-                mock.patch.object(bump, "arm_auto_merge") as arm,
-                mock.patch.object(
-                    runtime, "run", return_value="https://github.com/o/r/pull/17\n"
-                ) as run,
-            ):
-                bump.publish_bump(
-                    pin,
-                    [row],
-                    out,
-                    "o/r",
-                    "b" * 40,
-                    "melodic-ai",
-                    "https://run",
-                    results,
-                    "main",
-                )
+            sc, ur, arm = mock.Mock(return_value=commit), mock.Mock(), mock.Mock()
+            hooks = publish.PublishHooks(
+                own_prs=lambda *_: [],
+                branch_tip=lambda *_: None,
+                signed_commit=sc,
+                update_ref=ur,
+                arm_auto_merge=arm,
+            )
+            with mock.patch.object(
+                runtime, "run", return_value="https://github.com/o/r/pull/17\n"
+            ) as run:
+                bump.publish_bump(pin, [row], publish_context(out, hooks))
             sc.assert_called_once()
             ur.assert_called_once_with("o/r", "version-bump/jq", "0" * 40, "c" * 40)
             self.assertEqual(pin["outcome"], "pr-opened")
@@ -530,31 +523,63 @@ class PublishPathTest(unittest.TestCase):
                 "targets": "jq=1.8.2",
                 "paths": ["pins.yaml"],
             }
+            ur, arm = mock.Mock(), mock.Mock()
+            hooks = publish.PublishHooks(
+                own_prs=lambda *_: [existing],
+                branch_tip=lambda *_: old_tip,
+                signed_commit=lambda *_: commit,
+                update_ref=ur,
+                arm_auto_merge=arm,
+            )
             with (
-                mock.patch.object(bump, "own_prs", return_value=[existing]),
-                mock.patch.object(bump, "branch_tip", return_value=old_tip),
-                mock.patch.object(bump, "signed_commit", return_value=commit),
-                mock.patch.object(bump, "update_ref") as ur,
-                mock.patch.object(bump, "arm_auto_merge") as arm,
                 mock.patch.object(runtime, "run", return_value="") as run,
                 mock.patch.object(runtime, "run_raw", return_value=DISARMED),
             ):
-                bump.publish_bump(
-                    pin2,
-                    [row],
-                    out,
-                    "o/r",
-                    "b" * 40,
-                    "melodic-ai",
-                    "https://run",
-                    results,
-                    "main",
-                )
+                bump.publish_bump(pin2, [row], publish_context(out, hooks))
             ur.assert_called_once_with("o/r", "version-bump/jq", "e" * 40, "c" * 40)
             self.assertEqual(pin2["outcome"], "pr-updated")
             self.assertEqual(pin2["pr"], 17)
             self.assertEqual(run.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
             arm.assert_called_once_with(pin2, [row], "o/r", commit)
+
+    def test_an_already_open_bump_records_its_groups_failure_before_the_hold(
+        self,
+    ) -> None:
+        marker = "<!-- version-bump-targets: jq=1.8.2 -->\n"
+        open_pr = {"number": 17, "body": marker, "mergeable": "MERGEABLE"}
+        hooks = publish.PublishHooks(
+            own_prs=lambda *_: [open_pr],
+            branch_tip=lambda *_: {"sha": "e" * 40, "date": NOW.isoformat()},
+        )
+
+        def publish_with(edit: mock.Mock) -> dict[str, Any]:
+            pin = {
+                "name": "jq",
+                "branch": "version-bump/jq",
+                "targets": "jq=1.8.2",
+                "failedTools": ["jq-convention"],
+            }
+            with (
+                mock.patch.object(publish.github_pr, "unreviewed_lanes") as lanes,
+                mock.patch.object(runtime, "run", edit),
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as raw,
+            ):
+                lanes.return_value = []
+                with contextlib.suppress(bump.BumpError):
+                    bump.publish_bump(pin, [], publish_context(Path(), hooks))
+            self.assertIn("--disable-auto", raw.call_args.args[0])
+            return pin
+
+        edit = mock.Mock(return_value="")
+        self.assertFalse(publish_with(edit)["autoMerge"])
+        self.assertEqual(edit.call_args.args[0][:4], ["gh", "pr", "edit", "17"])
+        self.assertEqual(
+            edit.call_args.kwargs["input_text"],
+            f"{marker}<!-- version-bump-failed-tools: jq-convention -->\n",
+        )
+
+        unwritten = mock.Mock(side_effect=bump.BumpError("gh pr edit failed"))
+        self.assertFalse(publish_with(unwritten)["autoMerge"])
 
     @unittest.skipUnless(shutil.which("git"), "needs git")
     def test_main_publish_end_to_end_opens_bump_closes_stale_and_isolates_failure(

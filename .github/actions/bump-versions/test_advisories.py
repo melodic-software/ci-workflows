@@ -11,6 +11,8 @@ from unittest import mock
 
 import advisories
 import pins
+import prepare
+import resolve as resolve_mod
 import runtime
 import sources
 from advisories import Package
@@ -213,14 +215,12 @@ class AdvisoryBypassTest(unittest.TestCase):
             pin = pins.YqLinePin(Path("f"), row["tool"])
             return [pins.PinEdit(pin, row["current"], row["target"], 1)]
 
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
-            mock.patch.object(bump, "bot_prs", return_value=[]),
-        ):
-            bumps, rows = bump.prepare_bump(
-                "g", ["gh", "tag"], tools, {"tools": tools}, NOW, Path(tmp), True, ()
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=lambda _: [])
+            run = prepare.PrepareContext(
+                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
             )
+            bumps, rows = bump.prepare_bump("g", ["gh", "tag"], tools, run)
         own = next(b for b in bumps if b["name"] == "gh")
         self.assertEqual(own["split"], "security-fix")
         self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"gh": "gh", "tag": "g"})
@@ -252,7 +252,8 @@ class AdvisoryBypassTest(unittest.TestCase):
             pin = Path(tmp, "pin.txt")
             pin.write_text("gh=2.96.0\n", encoding="utf-8")
             pinned = {**tool, "file": str(pin), "version": {"regex": r"^gh=([0-9.]+)$"}}
-            bump.resolve_tool(row, pinned, POLICY, NOW, Path(tmp) / "work")
+            run = resolve_mod.ResolveContext(POLICY, NOW)
+            bump.resolve_tool(row, pinned, Path(tmp) / "work", run)
         return row, gh
 
     def test_resolve_reads_advisories_only_while_the_cooldown_holds_a_release(
@@ -319,18 +320,15 @@ class AdvisoryBypassTest(unittest.TestCase):
                 )
             row["outcome"] = "current"
 
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(bump, "resolve_tool", side_effect=resolve),
-            mock.patch.object(
-                bump,
-                "bot_prs",
-                side_effect=lambda b: [{"number": 7}] if b.endswith("/gh") else [],
-            ) as prs,
-        ):
-            bumps, rows = bump.prepare_bump(
-                "g", ["gh", "tag"], tools, {"tools": tools}, NOW, Path(tmp), True, ()
+        prs = mock.Mock(
+            side_effect=lambda b: [{"number": 7}] if b.endswith("/gh") else []
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=prs)
+            run = prepare.PrepareContext(
+                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
             )
+            bumps, rows = bump.prepare_bump("g", ["gh", "tag"], tools, run)
         self.assertEqual(rows[0]["outcome"], "failed")
         self.assertNotIn("version-bump/gh", [c.args[0] for c in prs.call_args_list])
         self.assertNotIn(

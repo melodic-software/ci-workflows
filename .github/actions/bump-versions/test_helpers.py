@@ -7,6 +7,8 @@ from pathlib import Path
 from typing import Any, TypeVar
 from unittest import mock
 
+import publish
+
 _T = TypeVar("_T")
 
 
@@ -14,6 +16,19 @@ def require_non_none(value: _T | None) -> _T:
     if value is None:
         raise AssertionError("expected non-None value")
     return value
+
+
+def publish_context(out: Path, hooks: publish.PublishHooks) -> publish.PublishContext:
+    return publish.PublishContext(
+        out=out,
+        repo="o/r",
+        base="b" * 40,
+        app_slug="melodic-ai",
+        workflow_url="https://run",
+        results={"policy": "policy.yaml", "prNotes": []},
+        base_branch="main",
+        hooks=hooks,
+    )
 
 
 def make_publish_fake_run_raw(

@@ -3,7 +3,10 @@ description: Lint GitHub Actions workflow files with actionlint.
 
 inputs:
   version:
-    description: Exact kjanat/actionlint release version to install.
+    description: >-
+      Exact kjanat/actionlint release version to install. Linux ARM64 runners
+      install only the default, whose ARM64 digest this action pins; another
+      version fails its checksum there.
     default: 1.17.0
   sha256:
     description: >-
@@ -14,6 +17,7 @@ inputs:
     description: >-
       Exact ShellCheck version used by actionlint for embedded bash/sh `run:`
       scripts. Kept in lockstep with the standalone ShellCheck action.
+      Linux ARM64 runners install only the default, as with `version`.
     default: 0.11.0
   shellcheck-sha256:
     description: >-

@@ -13,8 +13,10 @@ from typing import Any, ClassVar
 from unittest import mock
 
 import pins
+import publish
 import runtime
 from test_bump import DISARMED, NOW, SCRIPT, THIRD, bump
+from test_helpers import publish_context
 
 
 class StandardsCooldownTest(unittest.TestCase):
@@ -332,6 +334,9 @@ class LaneGateTest(unittest.TestCase):
             "sha": sha,
             "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat(),
         }
+        hooks = publish.PublishHooks(
+            own_prs=lambda *_: [open_pr], branch_tip=lambda *_: tip
+        )
         for (name, (comments, waiting)), (kind, rows) in (
             (c, r) for c in cases.items() for r in rowsets.items()
         ):
@@ -349,16 +354,13 @@ class LaneGateTest(unittest.TestCase):
 
             with (
                 self.subTest(name, rows=kind),
-                mock.patch.object(bump, "own_prs", return_value=[open_pr]),
-                mock.patch.object(bump, "branch_tip", return_value=tip),
-                mock.patch.object(runtime, "run", side_effect=fake_run) as run,
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED),
+                mock.patch.object(runtime, "run", side_effect=fake_run),
+                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
             ):
                 pin = {"branch": "b", "name": "n", "targets": "t"}
-                bump.publish_bump(
-                    pin, rows, Path(), "o/r", "base", "app", "u", {}, "main"
-                )
-                armed = [c.args[0] for c in run.call_args_list if "--auto" in c.args[0]]
+                bump.publish_bump(pin, rows, publish_context(Path(), hooks))
+                merges = [c.args[0] for c in run_raw.call_args_list]
+                armed = [args for args in merges if "--auto" in args]
                 if waiting is None:
                     command = [
                         "gh",
@@ -386,8 +388,7 @@ class LaneGateTest(unittest.TestCase):
         pin = {"pr": 9}
         with (
             mock.patch.object(bump, "unreviewed_lanes", return_value=["claude-review"]),
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED),
-            mock.patch.object(runtime, "run") as run,
+            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
         ):
             bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": fresh})
             self.assertFalse(pin["autoMerge"])
@@ -396,7 +397,7 @@ class LaneGateTest(unittest.TestCase):
             ):
                 bump.arm_auto_merge(pin, [], "o/r", {"sha": "a" * 40, "date": stale})
             self.assertNotIn(
-                "--auto", [a for c in run.call_args_list for a in c.args[0]]
+                "--auto", [a for c in run_raw.call_args_list for a in c.args[0]]
             )
 
     def test_an_already_open_bump_still_unknown_says_so(self) -> None:
@@ -406,14 +407,12 @@ class LaneGateTest(unittest.TestCase):
             "mergeable": "UNKNOWN",
         }
         pin = {"branch": "b", "name": "n", "targets": "t"}
-        with (
-            mock.patch.object(bump, "own_prs", return_value=[open_pr]),
-            mock.patch.object(
-                bump, "branch_tip", return_value={"sha": "a" * 40, "date": "x"}
-            ),
-            mock.patch.object(bump, "arm_auto_merge"),
-        ):
-            bump.publish_bump(pin, [], Path(), "o/r", "base", "app", "u", {}, "main")
+        hooks = publish.PublishHooks(
+            own_prs=lambda *_: [open_pr],
+            branch_tip=lambda *_: {"sha": "a" * 40, "date": "x"},
+            arm_auto_merge=lambda *_: None,
+        )
+        bump.publish_bump(pin, [], publish_context(Path(), hooks))
         self.assertEqual(pin["outcome"], "already-open")
         self.assertEqual(
             pin["detail"], f"mergeable still UNKNOWN after {bump.MERGEABLE_TRIES} reads"

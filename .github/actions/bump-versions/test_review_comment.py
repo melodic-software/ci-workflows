@@ -79,10 +79,7 @@ class ReviewCommentGateTest(unittest.TestCase):
     def arm(
         self, *bodies: str, login: str = "github-actions[bot]"
     ) -> tuple[dict[str, Any], list[list[str]]]:
-        calls: list[list[str]] = []
-
         def fake_run(args: list[str], **_: Any) -> str:
-            calls.append(args)
             if "--paginate" not in args:
                 return ""
             comments = [{"user": {"login": login}, "body": body} for body in bodies]
@@ -95,13 +92,14 @@ class ReviewCommentGateTest(unittest.TestCase):
 
         bump: dict[str, Any] = {"pr": 11}
         tip = {"sha": SHA, "date": dt.datetime.now(dt.UTC).isoformat()}
-        disarmed = subprocess.CompletedProcess([], 0, "", "")
+        merged = subprocess.CompletedProcess([], 0, "", "")
         with (
             mock.patch.object(runtime, "run", side_effect=fake_run),
-            mock.patch.object(runtime, "run_raw", return_value=disarmed),
+            mock.patch.object(runtime, "run_raw", return_value=merged) as run_raw,
         ):
             github_pr.arm_auto_merge(bump, [], "o/r", tip)
-        return bump, [c for c in calls if "--auto" in c]
+        calls = [c.args[0] for c in run_raw.call_args_list]
+        return bump, [args for args in calls if "--auto" in args]
 
     def test_arms_on_a_clean_review_of_the_current_commit(self) -> None:
         cases: list[dict[str, Any]] = [

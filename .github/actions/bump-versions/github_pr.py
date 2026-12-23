@@ -19,6 +19,7 @@ from runtime import BumpError, RunContext, parse_date
 
 TARGETS_MARKER = re.compile(r"<!-- version-bump-targets: (.*?) -->")
 TAG_COOLDOWN_MARKER = re.compile(r"<!-- version-bump-tag-cooldown: (\d+) -->")
+FAILED_TOOLS_MARKER = re.compile(r"<!-- version-bump-failed-tools: (.*?) -->\n?")
 MERGEABLE_TRIES = 5
 MERGEABLE_WAIT = 3.0
 REVIEW_LANES = ("claude-review", "claude-security-review")
@@ -84,6 +85,13 @@ def manifest_table(rows: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+def failed_tools_marker(failed: list[str]) -> str:
+    """The body line that holds a bump whose group had a tool fail, or nothing."""
+    return (
+        f"<!-- version-bump-failed-tools: {', '.join(failed)} -->\n" if failed else ""
+    )
+
+
 def pr_body(
     bump: dict[str, Any],
     rows: list[dict[str, Any]],
@@ -136,7 +144,24 @@ Files:
 - Opened by {workflow_url}
 
 <!-- version-bump-targets: {bump["targets"]} -->{cooldown_marker}
-"""
+{failed_tools_marker(bump.get("failedTools", []))}"""
+
+
+def sync_failed_tools(pr: dict[str, Any], failed: list[str], repo: str) -> None:
+    """Rewrite an open pull request's failed-tools line when this run's failures differ, so
+    arm_reviewed_pr, which sees only the pull request, holds what arm_auto_merge holds."""
+    body = str(pr.get("body") or "")
+    recorded = FAILED_TOOLS_MARKER.search(body)
+    if (recorded.group(1) if recorded else "") == ", ".join(failed):
+        return
+    marker = failed_tools_marker(failed)
+    text = FAILED_TOOLS_MARKER.sub("", body)
+    if marker and not text.endswith("\n"):
+        text += "\n"
+    runtime.run(
+        ["gh", "pr", "edit", str(pr["number"]), "-R", repo, "--body-file", "-"],
+        input_text=text + marker,
+    )
 
 
 def bot_prs(branch: str, repo: str | None = None) -> list[dict[str, Any]]:
@@ -394,12 +419,7 @@ def arm_auto_merge(
     if wait and _within_tag_cooldown(tip["date"], wait, dt.datetime.now(dt.UTC)):
         _hold(bump, repo, TAG_COOLDOWN_HOLD)
         return
-    runtime.run(
-        [
-            *["gh", "pr", "merge", str(bump["pr"]), "-R", repo, "--auto", "--squash"],
-            *["--match-head-commit", tip["sha"]],
-        ]
-    )
+    _merge_or_arm(bump["pr"], repo, tip["sha"])
     bump["autoMerge"] = True
 
 
@@ -487,6 +507,12 @@ def arm_reviewed_pr(
         return {
             "armed": False,
             "reason": "PR has manifestChanges and awaits human review",
+        }
+    failed = FAILED_TOOLS_MARKER.search(body)
+    if failed:
+        return {
+            "armed": False,
+            "reason": f"{failed.group(1)} failed in the last run; waits for the whole group",
         }
     head_sha = str(pr.get("headRefOid") or "")
     lanes_fn = check_lanes or unreviewed_lanes
