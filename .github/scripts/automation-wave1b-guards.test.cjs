@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 async function loadEsm(relPath) {
   return await import(pathToFileURL(path.join(__dirname, relPath)).href);
@@ -102,7 +103,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
       runId: 30,
     },
     core: { setOutput: () => {}, info: (m) => infos.push(m) },
-    env: { PAYLOAD_FILE: queuePayloadFile, RUN_ATTEMPT: "1" },
+    env: { PAYLOAD_FILE: queuePayloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     now: () => Date.parse("2026-12-13T18:00:00Z"),
   });
 
@@ -161,6 +162,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
     env: {
       EXPLICIT_ISSUE: "20",
       IS_MANUAL_DISPATCH: "false",
+      STANDARDS_DIR,
       PAYLOAD_FILE: explicitClosedDepFile,
       RUN_ATTEMPT: "1",
     },
@@ -276,6 +278,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
       core: { setOutput: () => {}, info: () => {} },
       env: {
         HAS_READ_TOKEN: "false",
+        STANDARDS_DIR,
         PAYLOAD_FILE: path.join(tmpDir, "admit.json"),
       },
     }),
@@ -291,6 +294,7 @@ test("private brokerless runs avoid forbidden pulls.list calls safely across all
     core: { setOutput: () => {}, info: () => {} },
     env: {
       HAS_READ_TOKEN: "false",
+      STANDARDS_DIR,
       PAYLOAD_FILE: path.join(tmpDir, "telemetry.json"),
     },
   });

@@ -17,6 +17,7 @@ export function trustedListPath(env, given) {
   );
 }
 
+const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const ACTOR_KEYS = ["id", "kind", "login"];
 const KINDS = new Set(["human", "bot"]);
 
@@ -55,3 +56,16 @@ export function loadTrustedList(listPath) {
   }
   return { ids, humans, logins };
 }
+
+export function readTrustedList(env, warn) {
+  try {
+    return loadTrustedList(trustedListPath(env, env.TRUSTED_ACTORS_PATH));
+  } catch (error) {
+    warn(`Trusted accounts could not be read: ${error.message || error}`);
+    return { ids: new Set(), humans: new Set(), logins: new Map() };
+  }
+}
+
+export const isTrustedAccount = ({ id, association }, ids) =>
+  MEMBER_ASSOCIATIONS.has(String(association ?? "").toUpperCase()) ||
+  ids.has(id);

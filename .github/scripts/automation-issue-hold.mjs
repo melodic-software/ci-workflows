@@ -52,8 +52,9 @@ export async function readIssueHold({
   number,
   author,
   association,
+  trustedList,
 }) {
-  if (isTrustedAuthor(author, association)) return { reason: "" };
+  if (isTrustedAuthor(author, association, trustedList)) return { reason: "" };
   const data =
     typeof github?.graphql === "function"
       ? await github.graphql(ISSUE_CHANGES_QUERY, {

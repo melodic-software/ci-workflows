@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const SAME_REPO = { full_name: "acme/demo", id: 10 };
 const FORK_REPO = { full_name: "visitor/demo", id: 99 };
@@ -57,6 +58,7 @@ async function sameRepoOutput(t, { apiHead = SAME_REPO, payload, env = {} }) {
       HEAD_SHA: "a".repeat(40),
       RUN_ATTEMPT: "1",
       GITHUB_REPOSITORY_ID: "10",
+      STANDARDS_DIR,
       META_FILE: path.join(tmpDir, "meta.json"),
       THREADS_FILE: path.join(tmpDir, "threads.json"),
       ...env,

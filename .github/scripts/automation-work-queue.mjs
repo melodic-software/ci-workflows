@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import process from "node:process";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
 import {
@@ -14,13 +15,13 @@ import {
 export { getCandidateSkipReason, parseLatestFailureMarker };
 
 export const WORK_READY_ISSUES_QUERY =
-  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
+  "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { issues(states: OPEN, first: 100, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } } }";
 
 export const WORK_EXPLICIT_ISSUE_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { number body author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation blockedBy(first: 20) { nodes { number state } } labels(first: 25) { nodes { name } } issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } comments(last: 30) { totalCount nodes { body author { __typename login } } } } } }";
 
 export const WORK_ISSUE_COMMENTS_QUERY =
-  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
+  "query($owner: String!, $repo: String!, $number: Int!, $cursor: String) { repository(owner: $owner, name: $repo) { issue(number: $number) { comments(last: 100, before: $cursor) { pageInfo { hasPreviousPage startCursor } nodes { databaseId author { __typename login ... on User { databaseId } ... on Bot { databaseId } } authorAssociation editor { __typename login } lastEditedAt createdAt body bodyText } } } } }";
 
 const MAX_ISSUE_COMMENT_PAGES = 10;
 
@@ -122,12 +123,16 @@ export async function isPrivateRepoWithoutReadToken({
 }
 
 /** An outsider's fork can hold neither an issue nor a slot. `repo` is null for a deleted fork. */
-const isOutsidersFork = ({ head, user, author_association }, repo) =>
+const isOutsidersFork = (
+  { head, user, author_association },
+  repo,
+  trustedList,
+) =>
   head?.repo?.full_name?.toLowerCase() !==
     `${repo.owner}/${repo.repo}`.toLowerCase() &&
-  !isTrustedAuthor(user, author_association);
+  !isTrustedAuthor(user, author_association, trustedList);
 
-export async function listAllOpenPullRequests(github, repo) {
+export async function listAllOpenPullRequests(github, repo, trustedList) {
   const openPullRequests = [];
   for (let page = 1; page <= MAX_OPEN_PR_PAGES; page += 1) {
     const prs = await withBoundedRetry(() =>
@@ -140,7 +145,7 @@ export async function listAllOpenPullRequests(github, repo) {
     );
     const batch = prs?.data || [];
     for (const pr of batch) {
-      if (isOutsidersFork(pr, repo)) continue;
+      if (isOutsidersFork(pr, repo, trustedList)) continue;
       openPullRequests.push({
         number: pr.number,
         body: pr.body || "",
@@ -252,7 +257,7 @@ export async function fetchReadyOpenIssueNodes(github, repo) {
 }
 
 /** Logs and returns whether an issue waits for a person. */
-export async function isIssueHeld({ github, repo, core, item }) {
+export async function isIssueHeld({ github, repo, core, item, trustedList }) {
   const { reason } = await withBoundedRetry(() =>
     readIssueHold({
       github,
@@ -260,6 +265,7 @@ export async function isIssueHeld({ github, repo, core, item }) {
       number: item.number,
       author: item.author ?? item.user,
       association: item.authorAssociation ?? item.author_association,
+      trustedList,
     }),
   ).catch((error) => ({
     reason: `its changes could not be read (${error.message})`,
@@ -279,6 +285,7 @@ async function resolveExplicitCandidate({
   isManualDispatch,
   core,
   nowMs,
+  trustedList,
 }) {
   if (isManualDispatch) {
     const issue = (
@@ -367,6 +374,7 @@ async function resolveExplicitCandidate({
       repo,
       core,
       item: { ...item, number: issueNumber },
+      trustedList,
     })
   ) {
     return [];
@@ -398,7 +406,12 @@ export async function fetchCandidateQueue({
   if (explicitRaw !== "" && !/^[1-9][0-9]*$/u.test(explicitRaw)) {
     throw new Error("issue-number must be a positive integer.");
   }
-  const openPullRequests = await listAllOpenPullRequests(github, context.repo);
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
+  const openPullRequests = await listAllOpenPullRequests(
+    github,
+    context.repo,
+    trustedList,
+  );
   const activeWork = [];
   try {
     const currentRun = await withBoundedRetry(() =>
@@ -451,6 +464,7 @@ export async function fetchCandidateQueue({
       isManualDispatch,
       core,
       nowMs,
+      trustedList,
     });
   } else {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
@@ -474,7 +488,15 @@ export async function fetchCandidateQueue({
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
         continue;
       }
-      if (await isIssueHeld({ github, repo: context.repo, core, item })) {
+      if (
+        await isIssueHeld({
+          github,
+          repo: context.repo,
+          core,
+          item,
+          trustedList,
+        })
+      ) {
         continue;
       }
       candidates.push({

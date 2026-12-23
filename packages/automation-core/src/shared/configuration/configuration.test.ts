@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
-import { DEFAULT_TRUSTED_BOT_LOGINS } from "#shared/work-tracking/index.ts";
 import {
   applyVerifierRoutingPolicy,
   CAPABILITY_TIERS,
@@ -24,13 +23,6 @@ import {
   validateStageEscalation,
   validateStageModel,
 } from "./index.ts";
-
-test("the default reviewer bots match the logins trusted by default", () => {
-  assert.deepEqual(
-    DEFAULT_AUTOMATION_CONFIG.reviewers.trustedBots,
-    DEFAULT_TRUSTED_BOT_LOGINS,
-  );
-});
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");

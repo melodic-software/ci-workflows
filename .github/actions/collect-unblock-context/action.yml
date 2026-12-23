@@ -23,7 +23,8 @@ inputs:
   standards-dir:
     description: >-
       Checkout of melodic-software/standards, whose trusted-actor list says who
-      may ask Codex for a review. When empty, our own apps cannot.
+      may ask Codex for a review and whose review threads count. When empty,
+      only organization members count, and our own apps cannot ask.
     required: false
     default: ''
   github-token:

@@ -401,7 +401,7 @@ outputs:
     description: Machine-readable reason emitted by `preclassify-work-triage`.
     value: ${{ steps.run.outputs.preclassify-reason }}
   trusted-org-author:
-    description: "`true` when author is a verified trusted org member or org bot."
+    description: "`true` when the author is an organization member or a listed person."
     value: ${{ steps.run.outputs.trusted-org-author }}
   trusted-actor-reason:
     description: Machine-readable actor trust decision.

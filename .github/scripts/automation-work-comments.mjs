@@ -2,10 +2,11 @@ import {
   normalizeBotBaseLogin,
   TRUSTED_ORG_BOT_BASE_LOGINS,
 } from "#automation-core/code-hosting";
+import { isTrustedAccount } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { OUTCOME_COMMENT_MARKER } from "../actions/publish-work-result/work-status.mjs";
 
-const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
-const TRUSTED_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
+const WORKFLOW_BOT = "github-actions";
+const LANE_BOTS = new Set(TRUSTED_ORG_BOT_BASE_LOGINS);
 /** Written by a caller's own triage, and by earlier lanes on issues still open. */
 const OTHER_CONTENT_MARKERS =
   /^<!--\s*(?:factory-intake-triage|intake-triage\s+refinement|factory-dossier-summary|factory-work-outcome)(?:\s[^>\r\n]*)?-->/u;
@@ -16,25 +17,30 @@ function readActor(actor) {
   return {
     type: actor?.__typename ?? actor?.type ?? "",
     login: normalizeBotBaseLogin(actor?.login),
+    id: actor?.databaseId ?? actor?.id,
   };
 }
 
-function trustKindOf(author, association) {
-  if (author.type === "Bot" && TRUSTED_BOTS.has(author.login)) return "org-bot";
-  if (
-    author.type === "User" &&
-    author.login !== "" &&
-    TRUSTED_ASSOCIATIONS.has(association)
-  ) {
-    return "org-member";
+function trustKindOf({ type, login, id }, association, { ids, humans }) {
+  if (type === "Bot") {
+    return LANE_BOTS.has(login) &&
+      (login === WORKFLOW_BOT || isTrustedAccount({ id }, ids))
+      ? "org-bot"
+      : "";
   }
-  return "";
+  return type === "User" &&
+    login !== "" &&
+    isTrustedAccount({ id, association }, humans)
+    ? "org-member"
+    : "";
 }
 
-/** An owner, a member or one of our own lanes. */
-export const isTrustedAuthor = (author, association) =>
-  trustKindOf(readActor(author), String(association ?? "").toUpperCase()) !==
-  "";
+/** An owner, a member, a listed person or one of our own lanes. */
+export const isTrustedAuthor = (author, association, trustedList) =>
+  trustKindOf(readActor(author), association, trustedList) !== "";
+
+export const isTrustedPerson = (author, association, trustedList) =>
+  trustKindOf(readActor(author), association, trustedList) === "org-member";
 
 /** Text by an outsider as GitHub shows it, with a note where it shows less. */
 const asShown = (corePkg, body, bodyText) =>
@@ -48,14 +54,15 @@ const countOf = (text, part) => text.split(part).length - 1;
  * shows them in any other issue. Our bots hide their own markers in HTML
  * comments: those get a line in the log instead of a note.
  */
-export function readIssueText(corePkg, issue, core, current) {
+export function readIssueText(corePkg, issue, core, trustedList, current) {
   const { title, body, bodyText } = current ?? {
     ...issue,
     bodyText: issue.body_text,
   };
   const trustKind = trustKindOf(
     readActor(issue.user),
-    String(issue.author_association ?? "").toUpperCase(),
+    issue.author_association,
+    trustedList,
   );
   if (trustKind === "org-member") {
     return { title: title || "", body: body || "" };
@@ -72,10 +79,11 @@ export function readIssueText(corePkg, issue, core, current) {
 }
 
 /** A comment's text for a triage or investigation agent, by the same rule. */
-export const readCommentText = (corePkg, comment) =>
+export const readCommentText = (corePkg, comment, trustedList) =>
   isTrustedAuthor(
     comment.author ?? comment.user,
     comment.authorAssociation ?? comment.author_association,
+    trustedList,
   )
     ? comment.body || ""
     : asShown(corePkg, comment.body, comment.bodyText);
@@ -91,11 +99,31 @@ function isUneditedOrSelfEdited(comment, author) {
   return editor.type === author.type && editor.login === author.login;
 }
 
+function isLaneContent(body, corePkg) {
+  const text = corePkg.stripBiDiControlChars(body).trimStart();
+  const markers = [
+    OUTCOME_COMMENT_MARKER,
+    corePkg.formatStickyMarker("work-triage"),
+    corePkg.formatStickyMarker("research"),
+  ];
+  return (
+    !RECORD_MARKERS.test(text) &&
+    (OTHER_CONTENT_MARKERS.test(text) ||
+      markers.some((marker) => text.startsWith(marker)))
+  );
+}
+
 /**
  * Picks the comments that triage and investigation agents see: those by owners,
- * members, our own lanes and whoever opened the issue.
+ * members, our own lanes and whoever opened the issue. Every workflow can post
+ * as `github-actions`, so its comments count only as lane content.
  */
-export function selectReporterContextComments(rawComments, issueAuthor) {
+export function selectReporterContextComments(
+  rawComments,
+  issueAuthor,
+  corePkg,
+  trustedList,
+) {
   const reporter = readActor(issueAuthor);
   return rawComments.filter((comment) => {
     if (!comment) return false;
@@ -104,12 +132,17 @@ export function selectReporterContextComments(rawComments, issueAuthor) {
       author.login !== "" &&
       author.type === reporter.type &&
       author.login === reporter.login;
+    const trustKind = trustKindOf(
+      author,
+      comment.authorAssociation ?? comment.author_association,
+      trustedList,
+    );
     return (
       (isReporter ||
-        isTrustedAuthor(
-          comment.author ?? comment.user,
-          comment.authorAssociation ?? comment.author_association,
-        )) &&
+        (trustKind !== "" &&
+          (trustKind === "org-member" ||
+            author.login !== WORKFLOW_BOT ||
+            isLaneContent(comment.body ?? "", corePkg)))) &&
       isUneditedOrSelfEdited(comment, author)
     );
   });
@@ -119,21 +152,7 @@ export function selectReporterContextComments(rawComments, issueAuthor) {
  * Picks the issue comments the work agent may act on: those by owners and
  * members, and the content our own lanes post. `rawComments` is oldest first.
  */
-export function selectWorkContextComments(rawComments, corePkg) {
-  const contentMarkers = [
-    OUTCOME_COMMENT_MARKER,
-    corePkg.formatStickyMarker("work-triage"),
-    corePkg.formatStickyMarker("research"),
-  ];
-  const isLaneContent = (body) => {
-    const text = corePkg.stripBiDiControlChars(body).trimStart();
-    return (
-      !RECORD_MARKERS.test(text) &&
-      (OTHER_CONTENT_MARKERS.test(text) ||
-        contentMarkers.some((marker) => text.startsWith(marker)))
-    );
-  };
-
+export function selectWorkContextComments(rawComments, corePkg, trustedList) {
   const eligible = [];
   for (const comment of rawComments) {
     const actor = comment?.author ?? comment?.user;
@@ -141,11 +160,11 @@ export function selectWorkContextComments(rawComments, corePkg) {
     const association = String(
       comment?.authorAssociation ?? comment?.author_association ?? "",
     ).toUpperCase();
-    const trustKind = trustKindOf(author, association);
+    const trustKind = trustKindOf(author, association, trustedList);
     if (!trustKind || !isUneditedOrSelfEdited(comment, author)) continue;
     let body = String(comment.body ?? "");
     if (trustKind === "org-bot") {
-      if (!isLaneContent(body)) continue;
+      if (!isLaneContent(body, corePkg)) continue;
       body = body.replace(/(?:\n---)?\n<sub>.*<\/sub>\s*$/iu, "");
     }
     if (corePkg.sanitizeBoundedWorkItemComment(body) === "") continue;
@@ -165,16 +184,11 @@ export function selectWorkContextComments(rawComments, corePkg) {
       .map((comment, index) => ({
         id: String(index),
         authorLogin: comment.author,
-        authorAssociation: comment.author_association,
+        authorTrusted: true,
         createdAt: comment.created_at,
         body: comment.body,
       }))
       .reverse(),
-    {
-      trustedBots: eligible
-        .filter(({ trust_kind }) => trust_kind === "org-bot")
-        .map(({ author }) => author),
-    },
   );
   return {
     comments: selected

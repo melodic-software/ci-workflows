@@ -19,6 +19,7 @@ const {
   selectLatestChangesRequestedReviews,
 } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -51,6 +52,7 @@ test("collectUnblockContext short-circuits fail-closed on non-positive or non-in
       },
       env: {
         PR_NUMBER: badPr,
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
       },
     });
@@ -498,6 +500,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
       MAX_ROUNDS: "4",
       INPUT_PIPELINE_OUTCOME: "",
       TRIGGER_EVENT: "workflow_dispatch",
+      STANDARDS_DIR,
       EVAL_PAYLOAD_FILE: payloadFile,
     },
   });
@@ -716,6 +719,7 @@ test("collectUnblockContext unpacks OPTIONS_JSON for reduced action surface", as
       core: { info: () => {}, setOutput: () => {} },
       env: {
         PR_NUMBER: "42",
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
         OPTIONS_JSON: JSON.stringify({
           "unblock-enabled": "true",
@@ -782,6 +786,7 @@ test("collectUnblockContext queries PR author and normalizes GraphQL bot logins 
       env: {
         PR_NUMBER: "43",
         UNBLOCK_ENABLED: "true",
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
       },
     });
@@ -844,6 +849,7 @@ test("collectUnblockContext queries id, isInMergeQueue, and autoMergeRequest.mer
         env: {
           PR_NUMBER: "90",
           UNBLOCK_ENABLED: "true",
+          STANDARDS_DIR,
           EVAL_PAYLOAD_FILE: payloadFile,
         },
       });

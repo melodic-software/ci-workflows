@@ -5,7 +5,6 @@
 import {
   asWorkItemId,
   buildTriageInvestigationHandoffPayload,
-  classifyActorTrust,
   evaluateWorkTriageAdmission,
   evaluateWorkTriageDeduplication,
   findTrustedTriageComment,
@@ -79,7 +78,6 @@ function handleEvaluateWorkTriageAdmission(
     scopeEntries,
   );
   const decision = evaluateWorkTriageAdmission(workItem, {
-    trustedBots: toNonEmptyStrings(payload.trustedBots),
     holdLabels: toNonEmptyStrings(payload.holdLabels),
     ...(typeof payload.requireAcceptanceCriteria === "boolean"
       ? { requireAcceptanceCriteria: payload.requireAcceptanceCriteria }
@@ -114,9 +112,7 @@ function handleEvaluateWorkTriageDedup(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const comments = normalizeWorkComments(payload.comments);
-  const trustedTriage = findTrustedTriageComment(comments, {
-    trustedBots: toNonEmptyStrings(payload.trustedBots),
-  });
+  const trustedTriage = findTrustedTriageComment(comments);
   const lastTriagedBodySha =
     typeof payload.lastTriagedBodySha === "string" &&
     payload.lastTriagedBodySha !== ""
@@ -185,20 +181,7 @@ function handlePreclassifyWorkTriage(
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const pre = preclassifyWorkTriage(workItem);
-  const trustClass = classifyActorTrust(
-    {
-      login: workItem.authorLogin,
-      ...(workItem.authorAssociation !== undefined
-        ? { authorAssociation: workItem.authorAssociation }
-        : {}),
-    },
-    {
-      trustedBots: toNonEmptyStrings(
-        payload.trustedOrgBots ?? payload.trustedBots,
-      ),
-    },
-  );
-  const isTrusted = trustClass !== "untrusted";
+  const trusted = workItem.authorTrusted === true;
   const deterministicFeature =
     pre.workType === "feature" &&
     workItem.labels.some((l) => l.toLowerCase() === "feature");
@@ -206,14 +189,13 @@ function handlePreclassifyWorkTriage(
     outputs: {
       "result-json": JSON.stringify({
         ...pre,
-        trustClass,
-        trusted: isTrusted,
+        trusted,
         deterministicFeature,
       }),
       "deterministic-feature": String(deterministicFeature),
       "preclassify-reason": `workType=${pre.workType}, tier=${pre.recommendedTier}`,
-      "trusted-org-author": String(isTrusted),
-      "trusted-actor-reason": trustClass,
+      "trusted-org-author": String(trusted),
+      "trusted-actor-reason": trusted ? "trusted" : "untrusted",
     },
     summaryMarkdown: "",
   };

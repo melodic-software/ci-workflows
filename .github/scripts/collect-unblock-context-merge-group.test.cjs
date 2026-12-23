@@ -11,6 +11,7 @@ const {
   collectUnblockContext,
 } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const SHA_A = "a".repeat(40);
 
@@ -104,6 +105,7 @@ test("PR_UNBLOCK_CONTEXT_QUERY queries mergeable/mergeStateStatus and collectUnb
       core: { info: () => {}, setOutput: () => {} },
       env: {
         PR_NUMBER: "22430",
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
         OPTIONS_JSON: JSON.stringify({
           "unblock-enabled": "true",
@@ -257,6 +259,7 @@ test("collectUnblockContext skips merge_group fallback when PR-head checks alrea
       core: { info: () => {}, setOutput: () => {} },
       env: {
         PR_NUMBER: "42",
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
         OPTIONS_JSON: JSON.stringify({
           "unblock-enabled": "true",

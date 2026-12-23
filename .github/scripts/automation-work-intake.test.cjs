@@ -7,15 +7,14 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const {
+  LANES_BOT: LANES,
+  STANDARDS_DIR,
+} = require("./trusted-list-fixture.cjs");
 
 const loadEsm = (file) =>
   import(pathToFileURL(path.join(__dirname, file)).href);
 
-const LANES = {
-  __typename: "Bot",
-  login: "melodic-automation-lanes",
-  databaseId: 337595936,
-};
 const OUTSIDER = { __typename: "User", login: "someone" };
 const MEMBER = { __typename: "User", login: "member" };
 const WORK_STATUS = { name: "Work status" };
@@ -103,7 +102,11 @@ function githubWith(issue, { pulls = [], unreadable = false } = {}) {
             body: issue.body,
             body_text: issue.bodyText,
             labels: [],
-            user: { type: issue.author.__typename, login: issue.author.login },
+            user: {
+              type: issue.author.__typename,
+              login: issue.author.login,
+              id: issue.author.databaseId,
+            },
             author_association: issue.authorAssociation,
           },
         }),
@@ -131,6 +134,7 @@ async function runStep(file, name, issue, options, env = {}) {
       setOutput() {},
     },
     env: {
+      STANDARDS_DIR,
       PAYLOAD_FILE: payload,
       CONTEXT_DIR: dir,
       SELECTED_ISSUE: "7",

@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const reconcile = require("../actions/reconcile-auto-merge/reconcile.mjs");
 
 async function loadEsm(relPath) {
@@ -116,6 +117,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
         RUN_ATTEMPT: "1",
         GITHUB_REPOSITORY_ID: "10",
         EVENT_HAS_PR: "false",
+        STANDARDS_DIR,
         META_FILE: path.join(tmpDir, "meta.json"),
         THREADS_FILE: threadsFile,
       },
@@ -189,6 +191,7 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
       PIPELINE_OUTCOME: "pass",
       VERIFY_HOLD: "false",
       HEAD_SHA: "c".repeat(40),
+      STANDARDS_DIR,
       PAYLOAD_FILE: payloadFile,
     },
   });
@@ -290,6 +293,7 @@ test("the unblock context holds the prompt and only shortened, redacted job logs
     payloadFile: evalPayload,
   });
   stageWorkflowPayload("unblock-stage-context", {
+    STANDARDS_DIR,
     EVAL_PAYLOAD_FILE: evalPayload,
     UNBLOCK_PROMPT: evalRes.outputs["unblock-prompt"],
     CONTEXT_DIR: contextDir,
@@ -417,6 +421,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
   );
 
   runPrPayloadAction("pr-overlap-payload", {
+    STANDARDS_DIR,
     META_FILE: metaFile,
     RAW_FILE: rawFile,
     OVERLAP_OPEN_PRS_FILE: openPrsFile,
@@ -758,6 +763,7 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
         GITHUB_REPOSITORY: "melodic-software/ci-workflows",
         OTEL_FILE: path.join(legOtel, "telemetry.jsonl"),
         LIFECYCLE_FILE: path.join(legOtel, "lifecycle-event.v1.jsonl"),
+        STANDARDS_DIR,
         PAYLOAD_FILE: path.join(legOtel, "payload.json"),
         AUTOMATION_RUN_RESULT_FILE: runResultFile,
       },

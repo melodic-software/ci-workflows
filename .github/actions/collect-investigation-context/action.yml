@@ -51,6 +51,12 @@ runs:
         payload-file: ${{ runner.temp }}/${{ inputs.mode }}-precheck-input.json
         write-summary: 'false'
 
+    - name: Download standards
+      id: standards
+      if: ${{ steps.precheck.outputs.existing-fix-pivot != 'true' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
     - name: Stage issue investigation context
       id: stage
       if: ${{ steps.precheck.outputs.existing-fix-pivot != 'true' }}
@@ -61,6 +67,7 @@ runs:
         INVESTIGATION_BRANCH: ${{ inputs.investigation-branch }}
         RUN_ATTEMPT: ${{ github.run_attempt }}
         CONTEXT_DIR: ${{ runner.temp }}/${{ inputs.mode }}-context
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
       with:
         github-token: ${{ inputs.github-token }}
         script: investigation:stage-context

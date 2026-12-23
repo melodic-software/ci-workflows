@@ -653,7 +653,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
         title: "Fix bug",
         body: "## Acceptance Criteria\n- [ ] Passes unit tests\n",
         authorLogin: "maintainer",
-        authorAssociation: "OWNER",
+        authorTrusted: true,
         labels: ["bug"],
         scopeFiles: { "SCOPE.md": "## Legacy Scope\nIgnore legacy foo.\n" },
       },
@@ -682,7 +682,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
         body: "Design new module",
         labels: ["feature"],
         authorLogin: "maintainer",
-        authorAssociation: "MEMBER",
+        authorTrusted: true,
       },
     });
     assert.equal(preRes.outputs["deterministic-feature"], "true");

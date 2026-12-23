@@ -7,11 +7,11 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { LANES_BOT, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 const loadEsm = (relPath) =>
   import(pathToFileURL(path.join(__dirname, relPath)).href);
 
-const LANES_BOT = { __typename: "Bot", login: "melodic-automation-lanes" };
 const OWNER = { __typename: "User", login: "owner" };
 
 /** An unedited GraphQL comment node from the repository owner. */
@@ -65,7 +65,12 @@ async function stage(nodes, github = {}) {
     },
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { info() {}, setOutput() {} },
-    env: { SELECTED_ISSUE: "7", RUN_ATTEMPT: "1", CONTEXT_DIR: contextDir },
+    env: {
+      SELECTED_ISSUE: "7",
+      RUN_ATTEMPT: "1",
+      CONTEXT_DIR: contextDir,
+      STANDARDS_DIR,
+    },
   });
   return JSON.parse(
     fs.readFileSync(path.join(contextDir, "context.json"), "utf8"),

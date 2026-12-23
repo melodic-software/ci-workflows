@@ -7,6 +7,7 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -57,6 +58,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
     },
     core: { setOutput: () => {}, info: () => {} },
     env: {
+      STANDARDS_DIR,
       PAYLOAD_FILE: admitPayload,
       RUN_ATTEMPT: "1",
       TARGETS: "packages/automation-core",
@@ -110,6 +112,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
       LOOKBACK_DAYS: "14",
       RUN_ID: "10",
       RUN_ATTEMPT: "1",
+      STANDARDS_DIR,
       PAYLOAD_FILE: telemetryPayload,
     },
     now: () => Date.parse("2026-12-13T18:00:00Z"),
@@ -352,7 +355,7 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
       runId: 20,
     },
     core: { setOutput: () => {}, info: () => {} },
-    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
+    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     now: () => Date.parse("2026-12-13T18:00:00Z"),
   });
 
@@ -502,7 +505,7 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
       runId: 10,
     },
     core: { setOutput: () => {}, info: () => {} },
-    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload },
+    env: { LOOKBACK_DAYS: "14", PAYLOAD_FILE: telemetryPayload, STANDARDS_DIR },
     now: () => Date.parse("2026-12-13T18:00:00Z"),
   });
   const telemetryDoc = JSON.parse(fs.readFileSync(telemetryPayload, "utf8"));

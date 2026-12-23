@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  classifyActorTrust,
   computeWorkItemBodySha256,
   findLatestStickyWorkComment,
   findTrustedTriageComment,
   hasHumanHoldLabel,
-  isTrustedActor,
   normalizeGitHubIssueComment,
   normalizeGitHubIssueSnapshot,
   parseWorkItemId,
@@ -41,20 +39,7 @@ test("issue reader normalizes opaque WorkItemId and rejects malformed payloads",
   assert.throws(() => normalizeGitHubIssueSnapshot("invalid"));
 });
 
-test("actor trust filters untrusted comments and reads canonical triage sticky markers", () => {
-  for (const [authorAssociation, trust] of [
-    ["OWNER", "owner"],
-    ["MEMBER", "member"],
-    ["COLLABORATOR", "untrusted"],
-    ["CONTRIBUTOR", "untrusted"],
-    ["NONE", "untrusted"],
-  ] as const) {
-    assert.equal(
-      classifyActorTrust({ login: "bob", authorAssociation }),
-      trust,
-    );
-  }
-  assert.equal(isTrustedActor({ login: "github-actions[bot]" }), true);
+test("only comments marked trusted are selected or read for a triage marker", () => {
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-human"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-session"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready"]), false);
@@ -80,7 +65,17 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
       body: "Please ping @reviewer about \u202Ethis issue\u2014thanks",
       created_at: "2026-12-13T02:00:00Z",
     }),
-  ];
+    normalizeGitHubIssueComment({
+      id: 4,
+      user: { login: "guest" },
+      author_association: "MEMBER",
+      body: "<!-- automation-work-triage -->\nNot marked trusted",
+      created_at: "2026-12-13T03:00:00Z",
+    }),
+  ].map((comment) => ({
+    ...comment,
+    authorTrusted: ["2", "3"].includes(comment.id),
+  }));
 
   const selected = selectWorkItemComments(comments);
   assert.equal(selected.length, 2);
@@ -94,22 +89,6 @@ test("actor trust filters untrusted comments and reads canonical triage sticky m
 
   const direct = findLatestStickyWorkComment(comments, "work-triage");
   assert.equal(direct?.comment.id, "2");
-});
-
-test("a blank allowlist entry never trusts an actor without a login", () => {
-  const trustedUsers = ["", "  ", "Alice"];
-  assert.equal(
-    classifyActorTrust({ login: "" }, { trustedUsers }),
-    "untrusted",
-  );
-  assert.equal(
-    classifyActorTrust({ login: " " }, { trustedUsers }),
-    "untrusted",
-  );
-  assert.equal(
-    classifyActorTrust({ login: "alice" }, { trustedUsers }),
-    "allowlisted-user",
-  );
 });
 
 test("issue and comment normalizers read REST and GraphQL author and link fields", () => {

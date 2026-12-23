@@ -57,9 +57,13 @@ test("work triage admission, preclassification, and handoff preserve #1454/#1456
     labels: ["agent-ready"],
   });
 
-  const admission = evaluateWorkTriageAdmission(issue);
+  const admission = evaluateWorkTriageAdmission({
+    ...issue,
+    authorTrusted: true,
+  });
   assert.equal(admission.admitted, true);
   assert.equal(admission.outcome, "ready");
+  assert.equal(evaluateWorkTriageAdmission(issue).outcome, "untrusted-author");
 
   const pre = preclassifyWorkTriage(issue);
   assert.equal(pre.workType, "security");

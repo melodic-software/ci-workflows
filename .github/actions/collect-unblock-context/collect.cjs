@@ -1,8 +1,13 @@
 "use strict";
 
 const fs = require("node:fs");
+const {
+  createCodexRequestCheck,
+  isCodex,
+  isTrustedAccount,
+  readTrustedList,
+} = require("./codex-request.mjs");
 
-const FEEDBACK_ASSOC = new Set(["OWNER", "MEMBER"]);
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set([
   "failure",
@@ -35,7 +40,7 @@ const PR_UNBLOCK_CONTEXT_QUERY = `query($owner: String!, $repo: String!, $number
         pageInfo { hasNextPage }
         nodes {
           id isResolved path line
-          comments(first: 1) { nodes { author { __typename login } authorAssociation body pullRequestReview { submittedAt } } }
+          comments(first: 1) { nodes { author { __typename login ... on User { databaseId } } authorAssociation body pullRequestReview { submittedAt } } }
         }
       }
     }
@@ -59,9 +64,16 @@ function parseConfiguredBots(rawJson) {
   return new Set(configuredBots.map(baseBotLogin).filter(Boolean));
 }
 
-function isTrustedFeedback({ login, isBot, association, feedbackBots }) {
+function isTrustedFeedback({
+  id,
+  login,
+  isBot,
+  association,
+  feedbackBots,
+  people = new Set(),
+}) {
   return (
-    FEEDBACK_ASSOC.has(String(association || "").toUpperCase()) ||
+    isTrustedAccount({ id, association }, people) ||
     (Boolean(isBot) && feedbackBots.has(baseBotLogin(login)))
   );
 }
@@ -87,16 +99,21 @@ function countPushedRounds(commitNodes, prNumber) {
   ).length;
 }
 
-function filterUnresolvedThreads(rawThreads, { configuredBots, feedbackBots }) {
+function filterUnresolvedThreads(
+  rawThreads,
+  { configuredBots, feedbackBots, people },
+) {
   return (rawThreads || [])
     .filter((thread) => {
       if (!thread || thread.isResolved) return false;
       const first = thread.comments?.nodes?.[0];
       return isTrustedFeedback({
+        id: first?.author?.databaseId,
         login: first?.author?.login,
         isBot: first?.author?.__typename === "Bot",
         association: first?.authorAssociation,
         feedbackBots,
+        people,
       });
     })
     .map((thread) => {
@@ -360,15 +377,17 @@ async function collectMergeGroupFailingChecks({
   return [];
 }
 
-function selectLatestChangesRequestedReviews(allReviews, feedbackBots) {
+function selectLatestChangesRequestedReviews(allReviews, feedbackBots, people) {
   const latestByReviewer = new Map();
   for (const review of allReviews || []) {
     if (
       !isTrustedFeedback({
+        id: review.user?.id,
         login: review.user?.login,
         isBot: review.user?.type === "Bot",
         association: review.author_association,
         feedbackBots,
+        people,
       })
     ) {
       continue;
@@ -504,9 +523,6 @@ async function keepRequestedCodexReviews({
   ...source
 }) {
   if (authorLogin === "dependabot[bot]") return { threads, reviews };
-  const { createCodexRequestCheck, isCodex } = await import(
-    "./codex-request.mjs"
-  );
   const refusalOf = createCodexRequestCheck(source);
   const keep = async (items, read) => {
     const kept = [];
@@ -596,6 +612,10 @@ async function collectUnblockContext({ github, context, core, env }) {
     effectiveEnv.REVIEWERS_TRUSTED_BOTS,
   );
   const feedbackBots = new Set([...MARKER_BOTS, ...configuredBots]);
+  const trustedList = readTrustedList(effectiveEnv, (message) =>
+    core.warning(message),
+  );
+  const people = trustedList.humans;
 
   const allComments = await github.paginate(github.rest.issues.listComments, {
     ...context.repo,
@@ -623,11 +643,12 @@ async function collectUnblockContext({ github, context, core, env }) {
     core,
     prNumber,
     comments: allComments,
-    env: effectiveEnv,
+    trustedList,
   });
   const unresolvedThreads = filterUnresolvedThreads(requested.threads, {
     configuredBots,
     feedbackBots,
+    people,
   });
 
   const failedHeadSha = String(effectiveEnv.FAILED_HEAD_SHA || "").trim();
@@ -642,6 +663,7 @@ async function collectUnblockContext({ github, context, core, env }) {
   const reviewFindings = selectLatestChangesRequestedReviews(
     requested.reviews,
     feedbackBots,
+    people,
   );
   if (headSha) {
     failingChecks = await collectFailingChecks({
