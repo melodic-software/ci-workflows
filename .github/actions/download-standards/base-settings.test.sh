@@ -139,6 +139,7 @@ expect 'an edit is checked with the base version, then with its own' 0 strict,we
 lint "${pull[@]}" REJECTS=strict
 expect 'an edit that only its own version accepts fails' 1 strict 'merge the edit of .shellcheckrc on its own first'
 [[ $out == *'correct the code instead'* ]] || fail "the notice does not say what to do when the base fails its own settings: $out"
+[[ $out != *queue* ]] || fail "the notice of a pull request talks about the merge queue: $out"
 lint "${pull[@]}" REJECTS=weak
 expect 'an edit that its own version rejects fails' 1 strict,weak
 lint EVENT_NAME=push "GITHUB_SHA=$merge"
@@ -165,8 +166,12 @@ queue=(EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$head" "GITHUB_EVENT
 printf '{"merge_group":{"base_ref":"refs/heads/main"}}\n' >"$event"
 lint "${queue[@]}"
 expect 'settings that an entry ahead loosened are checked after those of the target branch' 0 strict,weak \
-  'first with .shellcheckrc as it is at the tip of main'
+  'This merge group edits .shellcheckrc.'
+[[ $out == *'first with .shellcheckrc as it is at the tip of main'* ]] || fail "the notice does not name the target branch: $out"
 [[ $(wc -l <"$GH_LOG") -eq 1 ]] || fail "a merge group made these requests: $(<"$GH_LOG")"
+lint "${queue[@]}" REJECTS=strict
+expect 'an entry that only the settings of an entry ahead accept is told to wait for that entry' 1 strict \
+  'If your pull request does not touch .shellcheckrc, one ahead of it in the queue does: wait until that one has merged or left the queue, then queue yours again.'
 git -C "$temporary_directory/checkout" fetch -q --depth 1 "file://$ORIGIN" main:refs/remotes/origin/main
 lint "${queue[@]}"
 expect 'a merge group reads a target branch it has without GitHub' 0 strict,weak \

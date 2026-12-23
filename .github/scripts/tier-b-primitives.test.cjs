@@ -65,3 +65,39 @@ test("every Tier B primitive action satisfies input cap (<=7), exact Title Case 
     }
   }
 });
+
+test("the merge queue checks compare with the target branch of the event", () => {
+  const readAction = (name) =>
+    parseWorkflow(
+      fs.readFileSync(
+        path.join(REPO_ROOT, ".github/actions", name, "action.yml"),
+        "utf8",
+      ),
+    );
+  const expression = (text) => `\${{ ${text} }}`;
+  const targetBranch = "github.event.merge_group.base_ref";
+  const entryAhead = "github.event.merge_group.base_sha";
+
+  const { inputs, runs } = readAction("resolve-diff-base");
+  const resolve = runs.steps.find(({ id }) => id === "resolve");
+  assert.equal(
+    inputs["base-ref"].default,
+    expression(`github.base_ref || ${targetBranch}`),
+  );
+  assert.equal(inputs["merge-group-base-sha"].default, expression(entryAhead));
+  assert.equal(resolve.env.BASE_REF, expression("inputs.base-ref"));
+  assert.equal(
+    resolve.env.MERGE_GROUP_BASE_SHA,
+    expression("inputs.merge-group-base-sha"),
+  );
+
+  const scan = readAction("gitleaks").runs.steps.find(({ run }) =>
+    run?.includes("scan.sh"),
+  );
+  assert.equal(scan.env.EVENT_NAME, expression("github.event_name"));
+  assert.equal(scan.env.BASE_REF, expression(targetBranch));
+  assert.equal(
+    scan.env.BASE_SHA,
+    expression(`github.event.pull_request.base.sha || ${entryAhead}`),
+  );
+});

@@ -590,11 +590,14 @@ test("every check with a settings file also uses the settings from before the ch
         run?.includes(script ?? "standards_base_config") &&
         env?.FIND_ONLY !== "true",
     );
+    const comparesQueueEntries = "BASE_REF" in step.env;
     assert.equal(step.env.EVENT_NAME, expression("github.event_name"), name);
     assert.equal(
       step.env.BASE_SHA,
       expression(
-        "github.event.pull_request.base.sha || github.event.merge_group.base_sha",
+        comparesQueueEntries
+          ? "github.event.pull_request.base.sha || github.event.merge_group.base_sha"
+          : "github.event.pull_request.base.sha",
       ),
       name,
     );

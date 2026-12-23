@@ -132,6 +132,7 @@ standards_base_file() {
 
 standards_base_config() {
   local given="$1" source="$3" path base base_name work copy found in_tree=false edit used
+  local subject='This change' queue_help=''
   local base_names=("${@:4}")
   ((${#base_names[@]} > 0)) || base_names=("$given")
   case "${EVENT_NAME:-}" in
@@ -172,7 +173,11 @@ standards_base_config() {
       ;;
     *) return 2 ;;
   esac
-  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If the code fails the old settings without this change too, that edit fails as well, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
+  if [[ $EVENT_NAME == merge_group ]]; then
+    subject='This merge group'
+    queue_help=" If your pull request does not touch $given, one ahead of it in the queue does: wait until that one has merged or left the queue, then queue yours again."
+  fi
+  echo "::notice title=Settings before this change::$subject $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first.$queue_help If the code fails the old settings without this change too, that edit fails as well, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
   printf '%s\n' "$copy"
 }
 
