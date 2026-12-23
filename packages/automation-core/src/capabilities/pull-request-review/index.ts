@@ -90,7 +90,6 @@ export {
   type OpenPrOverlapResult,
   type PrOverlapMatch,
 } from "./overlap-detector.ts";
-export { evaluatePrReadiness, evaluateStackFrontier } from "./pr-readiness.ts";
 export {
   DOCS_ONLY_LOW_RISK_REASON,
   isAllowedDocPath,
@@ -104,7 +103,6 @@ export {
   shouldSkipSecurityReview,
 } from "./security-review-skip.ts";
 export {
-  assertSoundPrVerdict,
   assertSoundSpecVerifyArtifact,
   assertSoundSpecVerifyArtifact as assertSoundSpecVerifyOutput,
   assertSoundStageReport,

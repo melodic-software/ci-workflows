@@ -5,12 +5,9 @@ import type { ResolvedAutomationConfig } from "#shared/kernel/index.ts";
 
 import {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
-  assertSoundPrVerdict,
   assertSoundSpecVerifyArtifact,
   CODEX_CODE_REQUEST_MARKER_PREFIX,
   detectOpenPrOverlap,
-  evaluatePrReadiness,
-  evaluateStackFrontier,
   isSecuritySensitiveChange,
   planStageExecution,
   reducePrPipelineVerdicts,
@@ -432,26 +429,7 @@ test("verdict reducer validates partitions cleanly and enforces spec-verify and 
   assert.ok(CODEX_CODE_REQUEST_MARKER_PREFIX.includes("automation-codex"));
 });
 
-test("PR readiness, frontier, DAG planner, and pipeline runner compose cleanly", async () => {
-  const readySnap = {
-    number: 42,
-    headSha: HEAD_SHA,
-    baseRef: "main",
-    state: "OPEN" as const,
-    isDraft: false,
-    mergeable: "MERGEABLE" as const,
-    reviewDecision: "APPROVED" as const,
-    ownerGatePending: false,
-    hadPreviousPassingCi: true,
-    unresolvedThreads: [],
-    checks: [{ kind: "check" as const, name: "ci", state: "SUCCESS" as const }],
-  };
-  const verdict = assertSoundPrVerdict(
-    readySnap,
-    evaluatePrReadiness(readySnap),
-  );
-  assert.equal(verdict.status, "READY");
-  assert.equal(evaluateStackFrontier([readySnap]).frontierPr, null);
+test("DAG planner and pipeline runner compose cleanly", async () => {
   assert.equal(
     planStageExecution({
       executionMode: "sync",

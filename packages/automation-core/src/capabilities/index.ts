@@ -66,7 +66,6 @@ export type {
 } from "./pull-request-review/index.ts";
 export {
   AUTOMATION_OFF_DETERMINISTIC_PROVENANCE,
-  assertSoundPrVerdict,
   assertSoundSpecVerifyOutput,
   assertSoundStageReport,
   buildReviewStateArtifactName,
@@ -87,9 +86,7 @@ export {
   evaluateCodexFallbackEligibility,
   evaluateCodexFallbackForStage,
   evaluateCodexFallbackWaitStep,
-  evaluatePrReadiness,
   evaluateSecurityCarryForward,
-  evaluateStackFrontier,
   extractCodexReviewStates,
   formatCarriedForwardProvenance,
   hasTrustedCleanCodexSecurityReceipt,

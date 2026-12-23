@@ -1,12 +1,10 @@
 /**
- * Self-checking soundness passes (`statechart` and `spec-verify` invariants).
- * Guarantees no summary or verdict can report green while hiding failing checks, gaps,
- * or unproven criteria.
+ * Self-checking soundness passes (stage-report and `spec-verify` invariants).
+ * Guarantees no stage report or `spec-verify` verdict can report green while hiding
+ * error findings or failing, missing, or unproven criteria.
  */
 
 import {
-  type PrSnapshotIR,
-  type PrVerdict,
   SoundnessViolationError,
   type StageReport,
 } from "#shared/kernel/index.ts";
@@ -14,82 +12,6 @@ import {
 import type { SpecArtifactData } from "./verdict-types.ts";
 
 export { SoundnessViolationError };
-
-const CLEAN_STATES = new Set(["SUCCESS", "SKIPPED", "NEUTRAL"]);
-
-function assertReadySnapshotInvariants(
-  snapshot: PrSnapshotIR,
-  exitCode: number,
-): void {
-  if (exitCode !== 0) {
-    throw new SoundnessViolationError(
-      "ready-exit-code",
-      `READY verdict carried non-zero exitCode ${String(exitCode)}`,
-    );
-  }
-  if (snapshot.state !== "OPEN" || snapshot.isDraft) {
-    throw new SoundnessViolationError(
-      "ready-gate",
-      "READY verdict cannot hide non-OPEN or draft PR",
-    );
-  }
-  if (snapshot.mergeable !== "MERGEABLE") {
-    throw new SoundnessViolationError(
-      "ready-mergeable",
-      `READY verdict cannot hide mergeable=${snapshot.mergeable}`,
-    );
-  }
-  if (snapshot.unresolvedThreads.length > 0) {
-    throw new SoundnessViolationError(
-      "ready-threads",
-      `READY verdict cannot hide ${snapshot.unresolvedThreads.length} unresolved thread(s)`,
-    );
-  }
-  if (
-    snapshot.reviewDecision === "CHANGES_REQUESTED" ||
-    snapshot.reviewDecision === "REVIEW_REQUIRED"
-  ) {
-    throw new SoundnessViolationError(
-      "ready-review",
-      `READY verdict cannot hide reviewDecision=${snapshot.reviewDecision}`,
-    );
-  }
-  if (snapshot.ownerGatePending) {
-    throw new SoundnessViolationError(
-      "ready-owner-gate",
-      "READY verdict cannot hide pending owner gate",
-    );
-  }
-  const unclean = snapshot.checks.find((c) => !CLEAN_STATES.has(c.state));
-  if (unclean) {
-    throw new SoundnessViolationError(
-      "ready-ci",
-      `READY verdict cannot hide non-clean check ${unclean.name} (${unclean.state})`,
-    );
-  }
-}
-
-/**
- * Verify that a verdict does not contradict its underlying PR snapshot.
- */
-export function assertSoundPrVerdict(
-  snapshot: PrSnapshotIR,
-  verdict: PrVerdict,
-): PrVerdict {
-  if (
-    verdict.number !== snapshot.number ||
-    verdict.headSha !== snapshot.headSha
-  ) {
-    throw new SoundnessViolationError(
-      "subject-binding",
-      `verdict (${verdict.number}@${verdict.headSha}) does not match snapshot (${snapshot.number}@${snapshot.headSha})`,
-    );
-  }
-  if (verdict.status === "READY") {
-    assertReadySnapshotInvariants(snapshot, verdict.exitCode as number);
-  }
-  return verdict;
-}
 
 /**
  * Verify that a StageReport never reports `pass` while carrying error findings

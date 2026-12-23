@@ -1,5 +1,5 @@
 /**
- * Pure pull-request pipeline IR and soundness-verdict types.
+ * Pure pull-request pipeline IR types.
  * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
  */
 
@@ -50,64 +50,6 @@ export interface PrSnapshotIR {
   readonly ownerGatePending: boolean;
   readonly isInMergeQueue?: boolean | undefined;
   readonly autoMergeRequest?: AutoMergeSnapshot | null | undefined;
-}
-
-export interface CiClean {
-  readonly status: "clean";
-  readonly checks: readonly (CheckRunIR & {
-    readonly state: "SUCCESS" | "SKIPPED" | "NEUTRAL";
-  })[];
-}
-
-export interface ReadyPrProof {
-  readonly mergeability: "clear";
-  readonly threads: readonly [];
-  readonly ci: CiClean;
-  readonly gate: {
-    readonly state: "OPEN";
-    readonly isDraft: false;
-    readonly ownerGatePending: false;
-    readonly reviewDecision: Exclude<
-      ReviewDecision,
-      "CHANGES_REQUESTED" | "REVIEW_REQUIRED"
-    >;
-  };
-}
-
-export interface ReadyPr {
-  readonly status: "READY";
-  readonly exitCode: 0;
-  readonly number: number;
-  readonly headSha: string;
-  readonly proof: ReadyPrProof;
-}
-
-export type BlockerTier = "conflicts" | "threads" | "ci" | "merge-gate";
-
-export interface BlockedPr {
-  readonly status: "BLOCKED";
-  readonly exitCode: 2 | 3 | 4 | 5;
-  readonly number: number;
-  readonly headSha: string;
-  readonly tier: BlockerTier;
-  readonly reasons: readonly string[];
-  readonly hadPreviousPassingCi: boolean;
-}
-
-export interface WaitingPr {
-  readonly status: "WAITING";
-  readonly exitCode: 6;
-  readonly number: number;
-  readonly headSha: string;
-  readonly pendingChecks: readonly string[];
-  readonly ownerGatePending: boolean;
-}
-
-export type PrVerdict = ReadyPr | BlockedPr | WaitingPr;
-
-export interface StackFrontierVerdict {
-  readonly frontierPr: number | null;
-  readonly verdicts: readonly PrVerdict[];
 }
 
 export interface PullFileIR {
