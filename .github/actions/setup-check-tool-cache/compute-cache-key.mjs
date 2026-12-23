@@ -70,11 +70,7 @@ function readActionRegexField(filePath, pattern, label) {
   return match[1].trim();
 }
 
-/**
- * Read the SHA-256 digests that an `action.yml` pins for Linux ARM64.
- * @param {string} filePath
- * @returns {string}
- */
+/** @type {(filePath: string) => string} */
 function readArm64Digests(filePath) {
   const digests = fs
     .readFileSync(filePath, "utf8")
@@ -114,11 +110,7 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       ]),
     );
 
-  /**
-   * @param {string} action
-   * @param {readonly string[]} inputs
-   * @returns {Record<string, string>}
-   */
+  /** @type {(action: string, inputs: readonly string[]) => Record<string, string>} */
   const releasePins = (action, inputs) => ({
     ...inputPins(action, inputs),
     [`${action}.sha256-arm64`]: readArm64Digests(
