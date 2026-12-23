@@ -2,7 +2,7 @@
 
 const fs = require("node:fs");
 
-const FEEDBACK_ASSOC = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const FEEDBACK_ASSOC = new Set(["OWNER", "MEMBER"]);
 const MARKER_BOTS = new Set(["github-actions", "melodic-automation-lanes"]);
 const FAILING_CONCLUSIONS = new Set([
   "failure",
