@@ -19,16 +19,15 @@ const laneRequests = fs
   .filter((file) => /\.ya?ml$/u.test(file))
   .flatMap((file) => {
     const text = fs.readFileSync(path.join(WORKFLOWS_DIR, file), "utf8");
-    return Object.entries(parseWorkflow(text).jobs ?? {}).flatMap(
-      ([jobId, { steps }]) =>
-        flattenSteps(steps)
-          .filter(({ uses }) => uses?.endsWith("/request-lane-token"))
-          .map(({ with: { lane, activity } }) => ({
-            file,
-            job: `${file}:${jobId}`,
-            lane,
-            activity,
-          })),
+    return Object.entries(parseWorkflow(text).jobs ?? {}).flatMap(([jobId, { steps }]) =>
+      flattenSteps(steps)
+        .filter(({ uses }) => uses?.endsWith("/request-lane-token"))
+        .map(({ with: { lane, activity } }) => ({
+          file,
+          job: `${file}:${jobId}`,
+          lane,
+          activity,
+        })),
     );
   });
 
@@ -43,9 +42,7 @@ test("every lane token request names its own workflow and one fixed activity", (
 
 for (const lane of ["explore", "research"]) {
   test(`${lane}.yml publishes through the activity publish-investigation`, () => {
-    const publish = laneRequests.filter(
-      ({ job }) => job === `${lane}.yml:publish-investigation`,
-    );
+    const publish = laneRequests.filter(({ job }) => job === `${lane}.yml:publish-investigation`);
     assert.deepEqual(
       publish.map((request) => [request.lane, request.activity]),
       [[lane, "publish-investigation"]],
