@@ -59,6 +59,34 @@ if [[ "$resolved_results" =~ ^[[:space:]]*\{ ]]; then
   fi
 fi
 
+list_lanes() {
+  local wanted="$1" lane names=""
+  for lane in $resolved_results; do
+    if [[ "${lane#*=}" == "$wanted" ]]; then
+      names+="${names:+, }${lane%%=*}"
+    fi
+  done
+  printf '%s' "$names"
+}
+
+report_lanes_not_run() {
+  local not_needed not_for_event line="" summary=""
+  not_needed="$(list_lanes not-needed)"
+  not_for_event="$(list_lanes not-run-for-event)"
+  if [[ -n "$not_needed" ]]; then
+    line="${not_needed} (no changed file needs it)"
+    summary="| ${not_needed} | No changed file needs it |"$'\n'
+  fi
+  if [[ -n "$not_for_event" ]]; then
+    line+="${line:+; }${not_for_event} (does not run on ${event_name})"
+    summary+="| ${not_for_event} | Does not run on \`${event_name}\` |"$'\n'
+  fi
+  [[ -n "$line" ]] || return 0
+  echo "::notice title=CI Status::Did not run: ${line}"
+  [[ -n "${GITHUB_STEP_SUMMARY:-}" ]] || return 0
+  printf '### Jobs that did not run\n\n| Job | Reason |\n| --- | --- |\n%s' "$summary" >>"$GITHUB_STEP_SUMMARY"
+}
+
 if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
   # shellcheck disable=SC2016 # jq variables, not shell expansion
   if ! resolved_results="$(
@@ -108,19 +136,16 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
           .key as $lane |
           lane_result($lane; .value) as $res |
           if $res == "skipped" then
-            (
-              if ($event_lanes | index($lane)) != null then true
-              elif $scope_ok then
-                if ($scope_map | has($lane)) then
-                  ($scope_outputs[$scope_map[$lane]] // null) == "false"
-                else
-                  (($scope_outputs[$lane] // null) == "false")
-                  or (($scope_outputs["run_" + ($lane | gsub("-"; "_"))] // null) == "false")
-                end
-              else false
+            if ($event_lanes | index($lane)) != null then "not-run-for-event"
+            elif $scope_ok and (
+              if ($scope_map | has($lane)) then
+                ($scope_outputs[$scope_map[$lane]] // null) == "false"
+              else
+                (($scope_outputs[$lane] // null) == "false")
+                or (($scope_outputs["run_" + ($lane | gsub("-"; "_"))] // null) == "false")
               end
-            ) as $authorized |
-            if $authorized then "success" else "skipped" end
+            ) then "not-needed"
+            else "skipped" end
           else $res
           end |
           $lane + "=" + .
@@ -129,6 +154,9 @@ if jq -e 'has("needs-status") and (."needs-status" != null)' <<<"$OPTIONS_JSON" 
   )"; then
     reject_lanes "$resolved_results"
   fi
+  report_lanes_not_run
+  resolved_results="${resolved_results//=not-needed/=success}"
+  resolved_results="${resolved_results//=not-run-for-event/=success}"
 fi
 
 normalize_results_whitespace() {

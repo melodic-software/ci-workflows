@@ -1,7 +1,8 @@
 name: Report CI Status
 description: >-
   The shared steps of a caller's `ci-status` job in one step: the draft policy,
-  optional scope-aware skip resolution, and pure lane-result aggregation.
+  optional scope-aware skip resolution, and pure lane-result aggregation. Jobs
+  that were allowed to be skipped are listed with the reason.
   Pull-request contract checks run in the standalone `pr-check-contract.yml`
   workflow.
 

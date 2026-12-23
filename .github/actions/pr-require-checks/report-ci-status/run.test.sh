@@ -250,6 +250,38 @@ run_named_lanes_case "a second JSON value fails closed" 1 "results must be one J
 run_named_lanes_case "malformed JSON fails closed" 1 "results must be one JSON object (jq: parse error: " \
   '{"lint":' '{}'
 
+run_not_run_case() {
+  local name="$1" expected_notice="$2" expected_rows="$3" options_json="$4"
+  local summary_file="$temporary_directory/summary" output rows
+  : >"$gh_output"
+  : >"$summary_file"
+  output="$(env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" GITHUB_STEP_SUMMARY="$summary_file" \
+    EVENT_NAME=pull_request OPTIONS_JSON="$options_json" \
+    bash "$script_directory/resolve-options.sh" 2>&1)" || output="exit $?: $output"
+  rows="$(grep '^| [a-z]' "$summary_file" || true)"
+  if [[ "$output" != "$expected_notice" || "$rows" != "$expected_rows" ]]; then
+    echo "FAIL $name: notice '$output', summary rows '$rows'"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
+
+run_not_run_case "a job that no changed file needs is listed with its reason" \
+  "::notice title=CI Status::Did not run: test, audit (no changed file needs it)" \
+  "| test, audit | No changed file needs it |" \
+  '{"needs-status":{"scope":"success","test":"skipped","audit":"skipped"},"scope-job":"scope","scope-outputs":{"code":"false","audit":"false"},"scope-map":{"test":"code"}}'
+run_not_run_case "a job that does not run on this event is listed with its reason" \
+  "::notice title=CI Status::Did not run: test (no changed file needs it); sync (does not run on pull_request)" \
+  $'| test | No changed file needs it |\n| sync | Does not run on `pull_request` |' \
+  '{"needs-status":{"scope":"success","test":"skipped","sync":"skipped"},"scope-job":"scope","scope-outputs":{"test":"false"},"event-sanctioned-skips":{"pull_request":["sync"]}}'
+run_not_run_case "nothing is listed when every job ran" "" "" \
+  '{"needs-status":{"scope":"success","test":"success"},"scope-job":"scope","scope-outputs":{"test":"false"}}'
+run_not_run_case "a skip that no rule allows is not listed as allowed" "" "" \
+  '{"needs-status":{"scope":"success","test":"skipped"},"scope-job":"scope","scope-outputs":{"test":"true"}}'
+run_named_lanes_case "a caller cannot pass its own not-needed result" 1 "Not a job result: test (not-needed)" \
+  "lint=success test=not-needed" '{}'
+
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
 : >"$gh_output"
 if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \

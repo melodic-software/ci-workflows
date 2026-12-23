@@ -151,7 +151,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
     assert.doesNotMatch(comment, /Overlap with PR #88/u);
     assert.match(
       comment,
-      /Full report in the `pr-review-verdict` PR artifact \(1 non-blocking finding\(s\), 1 high-risk file\(s\), 1 overlap\(s\)\)\./u,
+      /Full report in the `pr-review-verdict` PR artifact \(1 more finding\(s\), 1 high-risk file\(s\), 1 overlap\(s\)\)\./u,
     );
 
     assert.equal(artifact.includes("<!--"), false);
@@ -241,6 +241,44 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
       disabledComment,
       /- \[info\] src\/notes\.ts:10 Consider simplifying helper for AC &#35;7/u,
     );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("the sticky comment lists each warning and counts the ones past the limit", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "verdict-warnings-"));
+  const commentOutFile = path.join(tmp, "comment.md");
+  const render = (count: number): string => {
+    renderVerdictCommentIfRequested(
+      { commentOutFile, artifactOutFile: path.join(tmp, "artifact.md") },
+      {
+        ...BASE_REDUCED,
+        codeFindingsCount: count,
+        findingsSummary: Array.from({ length: count }, (_, index) => ({
+          lane: "code",
+          severity: "warning",
+          path: "src/notes.ts",
+          line: index + 1,
+          message: "Unused helper",
+          action: "Remove it",
+        })),
+      },
+      "a1b2c3d4e5f6789012345678901234567890abcd",
+    );
+    return readFileSync(commentOutFile, "utf8");
+  };
+  try {
+    const one = render(1);
+    assert.match(
+      one,
+      /- \[warning\] src\/notes\.ts:1 Unused helper; \*Fix:\* Remove it/u,
+    );
+    assert.doesNotMatch(one, /more finding\(s\)/u);
+
+    const many = render(12);
+    assert.equal(many.match(/- \[warning\]/gu)?.length, 10);
+    assert.match(many, /\(2 more finding\(s\)\)/u);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

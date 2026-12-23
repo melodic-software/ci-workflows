@@ -27,6 +27,7 @@ import {
 export { headingForOutcome, inlineText };
 
 const BLOCKING_SEVERITIES = new Set(["error", "critical", "high"]);
+const MAX_WARNING_LINES = 10;
 
 function parseOverlapMatches(raw: unknown): readonly OverlapItem[] {
   if (Array.isArray(raw)) return raw as readonly OverlapItem[];
@@ -54,17 +55,17 @@ function buildDetailLines(
 function buildArtifactPointerParts(
   reduced: ReducedPipelineVerdicts,
   ctx: NormalizedCommentContext,
-  blockingCount: number,
+  listedCount: number,
 ): string[] {
   const totalFindings = Math.max(
     reduced.findingsSummary.length,
     Number(reduced.codeFindingsCount ?? 0) +
       Number(reduced.securityFindingsCount ?? 0),
   );
-  const nonBlockingFindings = Math.max(0, totalFindings - blockingCount);
+  const unlistedFindings = Math.max(0, totalFindings - listedCount);
   const parts: string[] = [];
-  if (nonBlockingFindings > 0) {
-    parts.push(`${nonBlockingFindings} non-blocking finding(s)`);
+  if (unlistedFindings > 0) {
+    parts.push(`${unlistedFindings} more finding(s)`);
   }
   if (ctx.highRiskFiles.length > 0) {
     parts.push(`${ctx.highRiskFiles.length} high-risk file(s)`);
@@ -82,14 +83,18 @@ function buildStickyDetailLines(
   const blockingFindings = reduced.findingsSummary.filter((f) =>
     BLOCKING_SEVERITIES.has(String(f.severity ?? "").toLowerCase()),
   );
+  const warnings = reduced.findingsSummary
+    .filter((f) => String(f.severity ?? "").toLowerCase() === "warning")
+    .slice(0, MAX_WARNING_LINES);
+  const listedFindings = [...blockingFindings, ...warnings];
   const pointerParts = buildArtifactPointerParts(
     reduced,
     ctx,
-    blockingFindings.length,
+    listedFindings.length,
   );
   return [
     ...buildPolicyReasonLines(reduced),
-    ...blockingFindings.map(formatFindingLine),
+    ...listedFindings.map(formatFindingLine),
     ...(pointerParts.length > 0
       ? [
           `- Full report in the \`pr-review-verdict\` PR artifact (${pointerParts.join(", ")}).`,
