@@ -36,7 +36,7 @@ fail() {
 engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 
 if ! dest_paths="$(
-  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   fail "could not resolve managed destination paths for $REPOSITORY"
 fi
@@ -45,7 +45,7 @@ read_path_set managed_set "$dest_paths"
 ((${#managed_set[@]} > 0)) || fail "$REPOSITORY is not a sync-manifest target at this SHA"
 
 if ! retired_paths="$(
-  bash "$engine" retired-paths --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" retired-paths --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   fail "could not resolve retired destination paths for $REPOSITORY"
 fi
@@ -138,7 +138,7 @@ GIT_LFS_SKIP_SMUDGE=1 git worktree add --quiet --detach "$worktree" "$HEAD_REF" 
   fail "could not check out $HEAD_REF into a scratch worktree"
 
 if ! bash "$engine" apply --source-root "$STANDARDS_ROOT" \
-  --target "$REPOSITORY" --target-root "$worktree" >/dev/null; then
+  --target "${REPOSITORY,,}" --target-root "$worktree" >/dev/null; then
   problems+=("sync-manifest apply at $STANDARDS_SHA failed on the PR head")
 elif ! GIT_LFS_SKIP_SMUDGE=1 git -C "$worktree" -c core.fileMode=true status --porcelain -z \
   --untracked-files=all --ignored=matching >"$scratch/status"; then

@@ -416,7 +416,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
   for (const REPOSITORY of [
     "melodic-software/new-repository",
     "melodic-software/standards-tools",
-    "Melodic-Software/new-repository",
+    "Melodic-Software/New-Repository",
   ]) {
     const unlisted = runScript("run.sh", fixture(), { REPOSITORY });
     assert.equal(unlisted.status, 1, unlisted.stdout + unlisted.stderr);
@@ -432,12 +432,22 @@ test("a repository of the standards owner fails until the manifest lists it", ()
 
     const listed = runScript(
       "run.sh",
-      fixture({ mutateStandards: enroll(REPOSITORY) }),
+      fixture({ mutateStandards: enroll(REPOSITORY.toLowerCase()) }),
       { REPOSITORY },
     );
     assert.equal(listed.status, 0, listed.stdout + listed.stderr);
     assert.match(listed.stdout, /No managed-file hand-edits/u);
   }
+});
+
+test("an enrolled repository is checked whatever the letter case of its name", () => {
+  const REPOSITORY = "Melodic-Software/Target";
+  const handEdit = runScript("run.sh", fixture(), { REPOSITORY });
+  assert.equal(handEdit.status, 1, handEdit.stdout + handEdit.stderr);
+  assert.match(handEdit.stderr, /- managed\/config\.txt/u);
+
+  const sync = verify(fixture(), { REPOSITORY });
+  assert.equal(sync.status, 0, sync.stdout + sync.stderr);
 });
 
 test("the standards repository passes as the source of the managed files", () => {

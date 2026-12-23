@@ -16,7 +16,7 @@ engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 }
 
 if ! dest_paths="$(
-  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" dest-paths --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   echo "::error::failed to resolve managed destination paths for $REPOSITORY"
   exit 1
@@ -84,7 +84,7 @@ fi
 
 declare -A source_of=()
 if mappings="$(
-  bash "$engine" mappings --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+  bash "$engine" mappings --source-root "$STANDARDS_ROOT" --target "${REPOSITORY,,}"
 )"; then
   while IFS='`' read -r _ source _ dest _; do
     [[ -n "$dest" ]] && source_of["$dest"]="$source"
