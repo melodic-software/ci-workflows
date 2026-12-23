@@ -116,32 +116,22 @@ else
   echo "ok options-json overrides defaults including fail-on-draft"
 fi
 
-: >"$gh_output"
-if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" FAIL_ON_DRAFT=maybe RESULTS="success" \
-  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
-  echo "FAIL invalid fail-on-draft must fail"
-  failures=$((failures + 1))
-else
-  echo "ok invalid fail-on-draft fails closed"
-fi
+run_resolve_rejection_case() {
+  local name="$1"
+  shift
+  : >"$gh_output"
+  if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" "$@" \
+    bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
+    echo "FAIL $name: resolve-options must fail"
+    failures=$((failures + 1))
+  else
+    echo "ok $name"
+  fi
+}
 
-: >"$gh_output"
-if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" OPTIONS_JSON='{bad' \
-  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
-  echo "FAIL invalid options-json must fail"
-  failures=$((failures + 1))
-else
-  echo "ok invalid options-json fails closed"
-fi
-
-: >"$gh_output"
-if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" OPTIONS_JSON='{"unknown":1}' \
-  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
-  echo "FAIL unknown options-json key must fail"
-  failures=$((failures + 1))
-else
-  echo "ok unknown options-json key fails closed"
-fi
+run_resolve_rejection_case "invalid fail-on-draft fails closed" FAIL_ON_DRAFT=maybe RESULTS="success"
+run_resolve_rejection_case "invalid options-json fails closed" OPTIONS_JSON='{bad'
+run_resolve_rejection_case "unknown options-json key fails closed" OPTIONS_JSON='{"unknown":1}'
 
 run_scope_case() {
   local name="$1" expected_agg_rc="$2" options_json="$3" event_name="${4:-pull_request}"
@@ -293,15 +283,8 @@ run_named_lanes_case "a caller cannot pass its own not-needed result" 1 "Not a j
   "lint=success test=not-needed" '{}'
 
 oversized_pad="$(printf '%*s' 21050 '' | tr ' ' 'a')"
-: >"$gh_output"
-if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" \
-  OPTIONS_JSON="{\"event-name\":\"${oversized_pad}\"}" \
-  bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
-  echo "FAIL oversized options-json (>21000 chars) must fail closed"
-  failures=$((failures + 1))
-else
-  echo "ok oversized options-json (>21000 chars) fails closed"
-fi
+run_resolve_rejection_case "oversized options-json (>21000 chars) fails closed" \
+  OPTIONS_JSON="{\"event-name\":\"${oversized_pad}\"}"
 
 run_results_normalization_case() {
   local name="$1" raw_results="$2" expected_results="$3" treat_skipped="${4:-pass}" expected_agg_rc="${5:-0}"
@@ -363,38 +346,25 @@ run_results_normalization_case \
   "success * evil=injected" \
   "pass" 1
 
-run_multiline_scalar_rejection_case() {
-  local name="$1"
-  shift
-  : >"$gh_output"
-  if env -i PATH="$PATH" GITHUB_OUTPUT="$gh_output" "$@" \
-    bash "$script_directory/resolve-options.sh" >/dev/null 2>&1; then
-    echo "FAIL $name: multiline scalar must fail closed"
-    failures=$((failures + 1))
-  else
-    echo "ok $name"
-  fi
-}
-
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline TREAT_SKIPPED_AS fails closed" \
   TREAT_SKIPPED_AS=$'fail\nevil=1' RESULTS="success"
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline DRAFT fails closed" \
   DRAFT=$'allow\nevil=1' RESULTS="success"
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "carriage-return DRAFT fails closed" \
   DRAFT=$'allow\revil=1' RESULTS="success"
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline FAIL_ON_DRAFT fails closed" \
   FAIL_ON_DRAFT=$'true\nevil=1' RESULTS="success"
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline options-json treat-skipped-as fails closed" \
   RESULTS="success" OPTIONS_JSON='{"treat-skipped-as":"pass\nevil=1"}'
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline options-json draft fails closed" \
   RESULTS="success" OPTIONS_JSON='{"draft":"allow\nevil=1"}'
-run_multiline_scalar_rejection_case \
+run_resolve_rejection_case \
   "multiline options-json fail-on-draft fails closed" \
   RESULTS="success" OPTIONS_JSON='{"fail-on-draft":"true\nevil=1"}'
 
