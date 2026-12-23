@@ -29,7 +29,7 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       execution: { defaultHarness: "x" },
       pipeline: { executionMode: "x" },
       stages: {
-        work: {
+        "work-triage": {
           mode: "x",
           effort: "x",
           escalationEffort: "x",
@@ -51,12 +51,12 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "workTracking.provider | Unknown workTracking provider | invalid-enum",
       "execution.defaultHarness | Unknown harness id | invalid-enum",
       'pipeline.executionMode | Expected "parallel" or "sync" | invalid-enum',
-      'stages.work.mode | Invalid stage mode "x" | invalid-enum',
-      "stages.work.effort | Invalid effort | invalid-enum",
-      "stages.work.escalationEffort | Invalid escalationEffort | invalid-enum",
-      "stages.work.harness | Unknown harness | invalid-enum",
-      'stages.work.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
-      'stages.work.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
+      'stages.work-triage.mode | Invalid stage mode "x" | invalid-enum',
+      "stages.work-triage.effort | Invalid effort | invalid-enum",
+      "stages.work-triage.escalationEffort | Invalid escalationEffort | invalid-enum",
+      "stages.work-triage.harness | Unknown harness | invalid-enum",
+      'stages.work-triage.incremental.bogus | Unknown incremental option "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
+      'stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
     ],
   );
 });
@@ -111,12 +111,12 @@ test("stage policy inherits every execution stage field, in a stable key order",
   };
   const outcome = parseAutomationConfig({
     schemaVersion: 1,
-    execution: { stages: { custom: inherited } },
-    stages: { custom: { maxMutants: 9 } },
+    execution: { stages: { checks: inherited } },
+    stages: { checks: { maxMutants: 9 } },
   });
   assert.ok(outcome.ok);
   assert.equal(
-    JSON.stringify(outcome.config.stages.custom),
+    JSON.stringify(outcome.config.stages.checks),
     JSON.stringify({ enabled: true, ...inherited, maxMutants: 9 }),
   );
 });

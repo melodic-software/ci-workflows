@@ -166,6 +166,24 @@ export function buildFirstParentRange(params: {
   return cursor === params.baseGreenSha ? Object.freeze(range) : null;
 }
 
+function explainMissingCulprit(
+  range: readonly string[],
+  transitions: readonly string[],
+  untested: readonly string[],
+): string {
+  if (range.length === 0) {
+    return "the failed commit is also the last green commit, so no commit between them can be the cause";
+  }
+  if (transitions.length > 1) {
+    return `ambiguous attribution: ${transitions.length} independent green-to-red transitions`;
+  }
+  if (untested.length > 0) {
+    const candidates = range.map((sha) => sha.slice(0, 12)).join(", ");
+    return `ambiguous attribution: ${range.length} commits since the last green run (${candidates}), and ${untested.length} of them had no run of their own`;
+  }
+  return "no green-to-red first-parent transition found in evidence range";
+}
+
 /**
  * Attribute a unique culprit commit where first-parent status transitions from
  * `green` to `red`. Fails closed (`culpritSha: null`) if zero or multiple transitions exist.
@@ -207,9 +225,6 @@ export function attributeRedMainCulprit(params: {
     culpritSha: null,
     transitions: Object.freeze(transitions),
     untested: Object.freeze(untested),
-    reason:
-      transitions.length > 1
-        ? `ambiguous attribution: ${transitions.length} independent green-to-red transitions`
-        : "no green-to-red first-parent transition found in evidence range",
+    reason: explainMissingCulprit(params.range, transitions, untested),
   });
 }

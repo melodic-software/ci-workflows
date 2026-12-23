@@ -1,6 +1,7 @@
 import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import {
+  acceptedStageEntries,
   buildCanonicalExecutionStages,
   normalizeStageKey,
 } from "./stage-normalization.ts";
@@ -166,13 +167,18 @@ function parseBlockedCapabilityTiers(
 
 function applyStageMap(
   rawMap: unknown,
+  path: string,
   stages: Record<string, StageExecutionConfig>,
   rejections: Rejection[],
 ): void {
   if (!isPlainObject(rawMap)) {
     return;
   }
-  for (const [stageId, value] of Object.entries(rawMap)) {
+  for (const [stageId, value] of acceptedStageEntries(
+    rawMap,
+    path,
+    rejections,
+  )) {
     const canonicalId = normalizeStageKey(stageId);
     stages[canonicalId] = parseSingleExecutionStage(
       stageId,
@@ -233,9 +239,14 @@ export function parseExecutionSeam(
       code: "invalid-object",
     });
   } else {
-    applyStageMap(raw.stageOverrides, stages, rejections);
+    applyStageMap(
+      raw.stageOverrides,
+      "execution.stageOverrides",
+      stages,
+      rejections,
+    );
   }
-  applyStageMap(raw.stages, stages, rejections);
+  applyStageMap(raw.stages, "execution.stages", stages, rejections);
   const promptOverrides: Record<string, string> = {};
   if (isPlainObject(raw.promptOverrides)) {
     for (const [k, v] of Object.entries(raw.promptOverrides)) {

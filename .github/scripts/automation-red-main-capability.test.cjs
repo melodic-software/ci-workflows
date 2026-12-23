@@ -12,6 +12,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CAPABILITY = "recover-red-main";
 const CONTEXT = { repo: { owner: "melodic-software", repo: "demo" } };
+const RUN_EVENTS = ["push", "schedule"];
 
 const loadOps = () =>
   import(
@@ -51,7 +52,7 @@ function makeRepository(config, configPath = "automation.json") {
   return { directory, sha: git(directory, "rev-parse", "HEAD") };
 }
 
-function makeRuntime({ directory, sha }, conclusion, env = {}) {
+function makeRuntime({ directory, sha }, event, conclusion, env = {}) {
   const outputs = {};
   const notices = [];
   const calls = [];
@@ -83,18 +84,21 @@ function makeRuntime({ directory, sha }, conclusion, env = {}) {
       github: {
         rest: {
           actions: {
-            listWorkflowRunsForRepo: record("list-runs", {
-              workflow_runs: [
+            listWorkflowRunsForRepo: async (query) => {
+              calls.push("list-runs");
+              const workflow_runs = [
                 {
                   id: 1,
                   name: "PR Require Checks",
+                  event,
                   head_sha: sha,
                   conclusion,
                   run_attempt: 1,
                   updated_at: "2026-01-02T00:00:00Z",
                 },
-              ],
-            }),
+              ].filter((run) => run.event === query.event);
+              return { data: { workflow_runs } };
+            },
             listJobsForWorkflowRun: record("list-jobs", { jobs: [] }),
           },
           issues: {
@@ -144,12 +148,12 @@ const ACTIVE_CONFIGS = [
   ["missing because there is no automation.json", undefined],
 ];
 
-for (const configPath of [
-  "automation.json",
-  ".github/automation.json",
-  "ci/custom.json",
-]) {
-  test(`recovery stops without any GitHub call when ${configPath} disables the capability`, async () => {
+for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
+  ["automation.json", ".github/automation.json", "ci/custom.json"].map(
+    (configPath) => [event, configPath],
+  ),
+)) {
+  test(`recovery of a ${event} run stops without any GitHub call when ${configPath} disables the capability`, async () => {
     const ops = await loadOps();
     const repository = makeRepository(DISABLED, configPath);
     const env = {
@@ -159,14 +163,14 @@ for (const configPath of [
     };
     const notice = `Red-main recovery skipped: capabilities.recover-red-main.enabled is false in ${configPath} on the default branch.`;
 
-    const assess = makeRuntime(repository, "failure", env);
+    const assess = makeRuntime(repository, event, "failure", env);
     await ops.assessRedMainRecovery(assess.runtime);
     assert.deepEqual(assess.calls, []);
     assert.deepEqual(assess.notices, [notice]);
     assert.equal(assess.outputs["should-revert"], "false");
     assert.equal(assess.outputs.decision, "none");
 
-    const close = makeRuntime(repository, "success", env);
+    const close = makeRuntime(repository, event, "success", env);
     await ops.closeClearedRedMainIssues(close.runtime);
     assert.deepEqual(close.calls, []);
     assert.deepEqual(close.notices, [notice]);
@@ -174,19 +178,22 @@ for (const configPath of [
   });
 }
 
-for (const [label, config] of ACTIVE_CONFIGS) {
-  test(`recovery runs when the capability switch is ${label}`, async () => {
+for (const [event, label, config] of RUN_EVENTS.flatMap((event) =>
+  ACTIVE_CONFIGS.map((active) => [event, ...active]),
+)) {
+  test(`recovery of a ${event} run starts when the capability switch is ${label}`, async () => {
     const ops = await loadOps();
     const repository = makeRepository(config);
 
-    const assess = makeRuntime(repository, "failure");
+    const assess = makeRuntime(repository, event, "failure");
     assess.runtime.github.rest.issues.listForRepo = async () => ({ data: [] });
     await ops.assessRedMainRecovery(assess.runtime);
+    assert.ok(assess.calls.includes("list-jobs"));
     assert.ok(assess.calls.includes("create-issue"));
     assert.deepEqual(assess.notices, []);
     assert.equal(assess.outputs.decision, "fix-forward");
 
-    const close = makeRuntime(repository, "success");
+    const close = makeRuntime(repository, event, "success");
     await ops.closeClearedRedMainIssues(close.runtime);
     assert.ok(close.calls.includes("close-issue"));
     assert.deepEqual(close.notices, []);
@@ -200,7 +207,7 @@ test("recovery fails before any GitHub call when automation.json is invalid", as
     schemaVersion: 1,
     capabilities: { [CAPABILITY]: { enabled: "false" } },
   });
-  const { runtime, calls } = makeRuntime(repository, "failure");
+  const { runtime, calls } = makeRuntime(repository, "schedule", "failure");
   await assert.rejects(ops.assessRedMainRecovery(runtime), {
     name: "ConfigValidationError",
   });

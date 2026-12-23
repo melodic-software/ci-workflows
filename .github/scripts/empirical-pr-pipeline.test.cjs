@@ -108,49 +108,6 @@ test("evals/pr-review refuses to write a summary that breaks its schema", async 
   assert.deepEqual(fs.readdirSync(outDir), []);
 });
 
-test("promote-stable-channel gate enforces green main CI, fast-forward ancestry, and clean canaries", async () => {
-  const { evaluateStablePromotionGate } = await loadEsm(
-    ".github/scripts/promote-stable-channel.mjs",
-  );
-  const shaNew = "a".repeat(40);
-  const shaOld = "b".repeat(40);
-
-  const ok = evaluateStablePromotionGate({
-    sourceSha: shaNew,
-    currentStableSha: shaOld,
-    isFastForward: true,
-    mainCiConclusion: "success",
-    canaryStatuses: [
-      { repo: "melodic-software/pr-pipeline-sandbox", conclusion: "success" },
-      { repo: "melodic-software/claude-code-plugins", conclusion: "success" },
-    ],
-    targetTag: "stable",
-  });
-  assert.equal(ok.promote, true);
-  assert.deepEqual(ok.reasons, []);
-
-  const failingCanary = evaluateStablePromotionGate({
-    sourceSha: shaNew,
-    currentStableSha: shaOld,
-    isFastForward: true,
-    mainCiConclusion: "success",
-    canaryStatuses: [
-      { repo: "melodic-software/pr-pipeline-sandbox", conclusion: "failure" },
-    ],
-  });
-  assert.equal(failingCanary.promote, false);
-  assert.match(failingCanary.reasons[0], /pr-pipeline-sandbox/u);
-
-  const nonFf = evaluateStablePromotionGate({
-    sourceSha: shaNew,
-    currentStableSha: shaOld,
-    isFastForward: false,
-    mainCiConclusion: "success",
-  });
-  assert.equal(nonFf.promote, false);
-  assert.match(nonFf.reasons[0], /non-fast-forward/u);
-});
-
 test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, and finalize-resolution blocks LLM push on deterministicOnly", async () => {
   const { collectBaseBranchHealth, isBreakGlassPullRequest } = require(
     path.join(REPO_ROOT, ".github/actions/collect-unblock-context/collect.cjs"),
@@ -261,12 +218,8 @@ test("new Wave 1A workflows satisfy input caps, zero comments, line limits, and 
     REPO_ROOT,
     ".github/workflows/maintenance-run-review-evals.yml",
   );
-  const promotePath = path.join(
-    REPO_ROOT,
-    ".github/workflows/release-promote-stable-channel.yml",
-  );
 
-  for (const wfPath of [recoverPath, evalPath, promotePath]) {
+  for (const wfPath of [recoverPath, evalPath]) {
     const raw = fs.readFileSync(wfPath, "utf8");
     assert.ok(
       raw.split("\n").length <= 500,

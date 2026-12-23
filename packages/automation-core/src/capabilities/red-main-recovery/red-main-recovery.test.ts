@@ -98,6 +98,28 @@ test("confirmPersistentFailure and attributeRedMainCulprit isolate unique green-
   assert.equal(attr.culpritSha, SHA_CULPRIT);
 });
 
+test("attributeRedMainCulprit names the only commit since the last green run and no commit otherwise", () => {
+  const attribute = (range: readonly string[]) =>
+    attributeRedMainCulprit({
+      baseGreenSha: SHA_GREEN,
+      range,
+      statusesBySha: { [SHA_HEAD]: "red" },
+    });
+
+  assert.equal(attribute([SHA_HEAD]).culpritSha, SHA_HEAD);
+
+  const several = attribute([SHA_MID, SHA_CULPRIT, SHA_HEAD]);
+  assert.equal(several.culpritSha, null);
+  assert.equal(
+    several.reason,
+    `ambiguous attribution: 3 commits since the last green run (${[SHA_MID, SHA_CULPRIT, SHA_HEAD].map((sha) => sha.slice(0, 12)).join(", ")}), and 2 of them had no run of their own`,
+  );
+
+  const none = attribute([]);
+  assert.equal(none.culpritSha, null);
+  assert.match(none.reason, /also the last green commit/u);
+});
+
 test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean applicability", () => {
   const config = resolveRedMainRecoveryConfig({ dailyCap: 2 });
   assert.equal(config.dailyCap, 2);

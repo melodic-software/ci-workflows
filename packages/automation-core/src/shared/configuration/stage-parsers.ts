@@ -19,6 +19,7 @@ import {
   validateStageModel,
 } from "./routing-policy.ts";
 import {
+  acceptedStageEntries,
   buildCanonicalExecutionStages,
   mergeStageMode,
   normalizeStageKey,
@@ -287,7 +288,11 @@ export function parseStageConfigurations(
     return { policyStages, executionStages };
   }
   const overridden = new Set<string>();
-  for (const [stageId, rawStage] of Object.entries(overrides)) {
+  for (const [stageId, rawStage] of acceptedStageEntries(
+    overrides,
+    "stages",
+    rejections,
+  )) {
     const canonicalId = normalizeStageKey(stageId);
     overridden.add(canonicalId);
     const baseExec = executionStages[canonicalId] ?? {};
