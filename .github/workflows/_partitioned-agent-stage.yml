@@ -160,7 +160,6 @@ jobs:
           PRIOR_HANDOFF: ${{ needs.run-primary.outputs.handoff }}
           PRIOR_HANDOFF_REASON: ${{ needs.run-primary.outputs.handoff-reason }}
           PRIOR_FAILURE_CLASS: ${{ needs.run-primary.outputs.failure-class }}
-          USE_API_KEY: ${{ contains(inputs.stage-flags, 'metered=true') }}
           HAS_PRIMARY_KEY: ${{ !contains(inputs.stage-flags, 'primary=false') }}
           PARTITION_MATRIX: ${{ inputs.partition-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}' }}
           OUT_DIR: ${{ runner.temp }}/primary-outputs
@@ -176,7 +175,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix || '{"partition":[{"id":"01","partition_id":"p01","artifact":"","max_turns":""}]}') }}
+      matrix: ${{ fromJSON(needs.select-fallback-partitions.outputs.pending-matrix) }}
     permissions:
       contents: read
     uses: $/.github/workflows/_execute-agent.yml
@@ -185,7 +184,7 @@ jobs:
       stage: ${{ inputs.stage }}
       role: ${{ inputs.role }}
       leg-id: p${{ matrix.partition.id }}-fallback
-      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason || 'limit-stop' }}
+      fallback-reason: ${{ needs.select-fallback-partitions.outputs.fallback-reason }}
       options-json: ${{ format('{{"defaults":{{"allowed-tools":"Read\nGrep\nGlob","disallowed-tools":"Bash\nEdit\nWrite\nWebFetch\nWebSearch","max-turns":"25","trusted-prompts-only":true}},"ctx":{0},"credential-kind":"fallback","provider":"claude","context-artifact":{1},"context-subdir":{2},"max-turns":{3}}}', inputs.options-json || '{}', toJSON(matrix.partition.artifact || ''), toJSON(!contains(format(';{0};', inputs.stage-flags), ';partitions=1;') && matrix.partition.id || ''), toJSON(matrix.partition.max_turns || '')) }}
     secrets:
       AGENT_CREDENTIAL: ${{ secrets.AGENT_CREDENTIAL }}

@@ -19,7 +19,7 @@ jobs:
     permissions: {}
     steps:
       - name: Reject reserved merge-queue head branches on pull requests
-        if: github.event_name == 'pull_request' || github.event_name == 'pull_request_target'
+        if: github.event_name == 'pull_request'
         shell: bash
         env:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}

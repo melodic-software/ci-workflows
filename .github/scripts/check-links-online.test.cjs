@@ -240,6 +240,29 @@ test("direct lychee invocation rejects shell injection and malformed quotes", ()
   assert.equal(malformed.argv, undefined);
 });
 
+test("globs split like extra args: empty adds nothing and malformed quotes fail", () => {
+  const empty = runLycheeStep({ globs: "" });
+  assert.equal(empty.status, 0, empty.log);
+  assert.deepEqual(empty.argv.slice(-2), ["--timeout", "40"]);
+
+  const several = runLycheeStep({
+    extraArgs: "--exclude 'a b'",
+    globs: "'docs/**/*.md' README.md",
+  });
+  assert.equal(several.status, 0, several.log);
+  assert.deepEqual(several.argv.slice(-4), [
+    "--exclude",
+    "a b",
+    "docs/**/*.md",
+    "README.md",
+  ]);
+
+  const malformed = runLycheeStep({ globs: "'unterminated" });
+  assert.equal(malformed.status, 1);
+  assert.equal(malformed.output, "exit_code=2\n");
+  assert.equal(malformed.argv, undefined);
+});
+
 test("every step after the gate runs only when the gate says so", () => {
   for (const step of [checkout, config, installLychee, lychee]) {
     assert.equal(step.if, "steps.gate.outputs.run == 'true'");

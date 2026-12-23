@@ -70,7 +70,7 @@ jobs:
           READ_TOKEN: ${{ github.token }}
           WRITE_TOKEN: ${{ steps.app-token.outputs.token }}
           SOURCE_SHA: ${{ inputs['source-sha'] || github.sha }}
-          TARGET_TAG: ${{ inputs['target-tag'] || 'stable' }}
-          CANARY_REPOS: ${{ inputs['canary-repos'] || 'melodic-software/pr-pipeline-sandbox,melodic-software/claude-code-plugins' }}
+          TARGET_TAG: ${{ inputs['target-tag'] }}
+          CANARY_REPOS: ${{ inputs['canary-repos'] }}
           DRY_RUN: ${{ inputs['dry-run'] && 'true' || 'false' }}
         run: node .github/scripts/promote-stable-channel.mjs

@@ -67,7 +67,7 @@ jobs:
         with:
           inputs-json: ${{ toJSON(inputs) }}
           options-json: ${{ inputs.options-json }}
-          defaults-json: '{"base-ref":"","verify-hold":"false","merge-enabled":"true","is-fork":"false","is-draft":"false","config-path":"automation.json"}'
+          defaults-json: '{"base-ref":"","verify-hold":"false","merge-enabled":"true","is-fork":"false","is-draft":"false"}'
           top-level-only-keys: '["pr-number"]'
 
       - name: Derive trace context

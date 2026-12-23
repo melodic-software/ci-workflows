@@ -366,7 +366,6 @@ jobs:
           PATCH_FILE: ${{ runner.temp }}/pr-full.patch
           SELECT_PAYLOAD: ${{ runner.temp }}/select-paths-payload.json
           PATHS_FILE: ${{ runner.temp }}/paths-to-fetch.nul
-          SKIP_PATCH_FETCH: 'true'
         with:
           runner: bash
           script: automation-pr-diff-stage.sh

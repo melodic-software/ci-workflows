@@ -110,16 +110,12 @@ jobs:
           if [[ -n "$STANDARDS_PATH" ]]; then args+=(--config "${STANDARDS_PATH}/lychee.toml"); fi
           if [[ -n "$CALLER_CONFIG" ]]; then args+=(--config "$CALLER_CONFIG"); fi
           args+=(--host-concurrency 4 --host-request-interval 250ms --max-retries 4 --retry-wait-time 5 --timeout 40)
-          extra=()
-          if [[ -n "$EXTRA_ARGS" ]]; then
-            mapfile -d '' -t extra < <(printf '%s\n' "$EXTRA_ARGS" | xargs -r printf -- '%s\0')
+          split_quoted() {
+            mapfile -d '' -t "$1" < <(printf '%s\n' "$2" | xargs -r printf -- '%s\0')
             wait "$!" || { printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"; exit 1; }
-          fi
-          globs=()
-          if [[ -n "$GLOBS" ]]; then
-            mapfile -d '' -t globs < <(printf '%s\n' "$GLOBS" | xargs -r printf -- '%s\0')
-            wait "$!" || { printf 'exit_code=2\n' >>"$GITHUB_OUTPUT"; exit 1; }
-          fi
+          }
+          split_quoted extra "$EXTRA_ARGS"
+          split_quoted globs "$GLOBS"
           rc=0
           lychee "${args[@]}" "${extra[@]}" "${globs[@]}" || rc=$?
           printf 'exit_code=%s\n' "$rc" >>"$GITHUB_OUTPUT"

@@ -41,7 +41,6 @@ jobs:
       security-events: read
     outputs:
       should-run: ${{ steps.resolve.outputs.should-run }}
-      skip-reason: ${{ steps.resolve.outputs.skip-reason }}
       matrix: ${{ steps.resolve.outputs.matrix }}
     env:
       API_BUDGET_TOKEN: github-token
