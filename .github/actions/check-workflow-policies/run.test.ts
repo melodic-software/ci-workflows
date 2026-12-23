@@ -1,0 +1,222 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test from "node:test";
+
+const RUNNER = path.join(import.meta.dirname, "run.ts");
+const REAL_STANDARDS_ROOT = process.env.REAL_STANDARDS_ROOT ?? "";
+const WORKFLOW = ".github/workflows/pr-require-checks.yml";
+
+const workflowText = (
+  runner: string,
+  group: string,
+): string => `name: PR Require Checks
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: ${group}
+  cancel-in-progress: true
+jobs:
+  check-example:
+    name: Check Example
+    runs-on: ${runner}
+    timeout-minutes: 5
+    steps:
+      - run: 'true'
+`;
+const CANONICAL_GROUP = `\${{ github.workflow }}-\${{ github.event.pull_request.number || github.run_id }}`;
+const FOLLOWS_EVERY_POLICY = workflowText("ubuntu-24.04", CANONICAL_GROUP);
+
+interface RunOptions {
+  readonly workflow: string;
+  readonly standardsRoot: string;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+function checkPolicies({ workflow, standardsRoot, env = {} }: RunOptions) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-policies-"));
+  try {
+    fs.mkdirSync(path.join(root, path.dirname(WORKFLOW)), { recursive: true });
+    fs.writeFileSync(path.join(root, WORKFLOW), workflow);
+    const summary = path.join(root, "summary.md");
+    const { status, stdout } = spawnSync(process.execPath, [RUNNER], {
+      cwd: root,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        MODE: "enforcing",
+        NAMING_OUTCOME: "success",
+        CI_REPOSITORY_VISIBILITY: "public",
+        GITHUB_REPOSITORY: "octo/example",
+        GITHUB_STEP_SUMMARY: summary,
+        STANDARDS_ROOT: standardsRoot,
+        ...env,
+      },
+    });
+    const written = fs.existsSync(summary)
+      ? fs.readFileSync(summary, "utf8")
+      : "";
+    return { status, log: stdout, summary: written };
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function withStubStandards(
+  reports: Readonly<Record<string, string>>,
+  body: (standardsRoot: string) => void,
+): void {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "policy-stubs-"));
+  try {
+    for (const [policy, script] of Object.entries(reports)) {
+      const component = path.join(root, "components", policy);
+      fs.mkdirSync(component, { recursive: true });
+      const manifest = { name: policy, version: "1.0.0" };
+      fs.writeFileSync(
+        path.join(component, "package.json"),
+        JSON.stringify(manifest),
+      );
+      fs.writeFileSync(
+        path.join(component, "package-lock.json"),
+        JSON.stringify({
+          ...manifest,
+          lockfileVersion: 3,
+          packages: { "": manifest },
+        }),
+      );
+      fs.writeFileSync(path.join(component, `${policy}.mjs`), script);
+    }
+    body(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const reportScript = (findings: readonly object[], exitCode: number): string =>
+  `process.stdout.write(${JSON.stringify(JSON.stringify({ findings }))}); process.exitCode = ${String(exitCode)};`;
+const PASSES = reportScript([], 0);
+
+test("a finding fails only in enforcing mode, and both modes name its policy, file and rule", () => {
+  const finding = {
+    rule: "some-rule",
+    file: WORKFLOW,
+    job: "check-example",
+    message: "do this",
+  };
+  const stubs = {
+    "runner-policy": reportScript([finding], 1),
+    "concurrency-policy": reportScript([{ ...finding, level: "info" }], 0),
+  };
+  withStubStandards(stubs, (standardsRoot) => {
+    for (const [mode, level, expected] of [
+      ["enforcing", "error", 1],
+      ["advisory", "warning", 0],
+    ] as const) {
+      const run = checkPolicies({
+        workflow: FOLLOWS_EVERY_POLICY,
+        standardsRoot,
+        env: { MODE: mode },
+      });
+      assert.equal(run.status, expected, run.log);
+      assert.ok(
+        run.log.includes(
+          `::${level} file=${WORKFLOW},title=runner-policy some-rule::job check-example: do this`,
+        ),
+        run.log,
+      );
+      assert.match(run.log, /^concurrency-policy: passed$/mu);
+      assert.match(
+        run.log,
+        /::runner-policy did not pass\. Fix: .* Not a fix: /u,
+      );
+      assert.ok(
+        run.summary.includes(`- ${WORKFLOW}#check-example: some-rule: do this`),
+        run.summary,
+      );
+    }
+  });
+});
+
+test("a policy that cannot run fails enforcing mode and warns in advisory mode", () => {
+  const stubs = {
+    "runner-policy":
+      'process.stderr.write("config is unreadable"); process.exitCode = 2;',
+    "concurrency-policy": PASSES,
+  };
+  withStubStandards(stubs, (standardsRoot) => {
+    for (const root of [standardsRoot, ""]) {
+      const options = { workflow: FOLLOWS_EVERY_POLICY, standardsRoot: root };
+      const enforcing = checkPolicies(options);
+      assert.equal(enforcing.status, 1, enforcing.log);
+      assert.match(enforcing.log, /^runner-policy: could not run: /mu);
+      const advisory = checkPolicies({
+        ...options,
+        env: { MODE: "advisory" },
+      });
+      assert.equal(advisory.status, 0, advisory.log);
+      assert.match(advisory.log, /::warning .*runner-policy/u);
+    }
+  });
+});
+
+test("a failed naming check fails enforcing mode only", () => {
+  const stubs = { "runner-policy": PASSES, "concurrency-policy": PASSES };
+  withStubStandards(stubs, (standardsRoot) => {
+    const options = { workflow: FOLLOWS_EVERY_POLICY, standardsRoot };
+    const failed = { NAMING_OUTCOME: "failure" };
+    assert.equal(checkPolicies(options).status, 0);
+    const enforcing = checkPolicies({ ...options, env: failed });
+    assert.equal(enforcing.status, 1, enforcing.log);
+    assert.match(enforcing.log, /::check-workflow-naming did not pass\./u);
+    const advisory = checkPolicies({
+      ...options,
+      env: { ...failed, MODE: "advisory" },
+    });
+    assert.equal(advisory.status, 0, advisory.log);
+  });
+});
+
+test("an unknown mode fails and says which value to set", () => {
+  const { status, log } = checkPolicies({
+    workflow: FOLLOWS_EVERY_POLICY,
+    standardsRoot: "",
+    env: { MODE: "off" },
+  });
+  assert.equal(status, 1);
+  assert.match(log, /got "off"\. Fix: .*workflowPolicies.* Not a fix: /u);
+});
+
+test("the real policies pass a good workflow and fail a disallowed label and a wrong group", {
+  skip: REAL_STANDARDS_ROOT === "" && "REAL_STANDARDS_ROOT is not set",
+}, () => {
+  const check = (workflow: string, mode: string) =>
+    checkPolicies({
+      workflow,
+      standardsRoot: REAL_STANDARDS_ROOT,
+      env: { MODE: mode },
+    });
+  const good = check(FOLLOWS_EVERY_POLICY, "enforcing");
+  assert.equal(good.status, 0, good.log);
+  for (const [workflow, expected] of [
+    [
+      workflowText("ubuntu-latest", CANONICAL_GROUP),
+      /title=runner-policy explicit-hosted-runner::/u,
+    ],
+    [
+      workflowText("ubuntu-24.04", "one-group"),
+      /title=concurrency-policy concurrency-group-drift::/u,
+    ],
+  ] as const) {
+    const enforcing = check(workflow, "enforcing");
+    assert.equal(enforcing.status, 1, enforcing.log);
+    assert.match(enforcing.log, expected);
+    const advisory = check(workflow, "advisory");
+    assert.equal(advisory.status, 0, advisory.log);
+    assert.match(advisory.log, expected);
+  }
+});

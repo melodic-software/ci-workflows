@@ -117,7 +117,6 @@ const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
   "lychee-offline": true,
   "check-jsonschema": false,
   "max-file-lines": true,
-  "max-file-lines-strict-ratchet": false,
   "policy-ratchets": true,
   "managed-files-guard": false,
   zizmor: false,
@@ -165,9 +164,10 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "check-jsonschema-files": "",
   "check-jsonschema-builtin-schema": "",
   "managed-files-guard-standards-ref": "main",
-  "zizmor-paths": ".github/workflows .github/actions",
+  "zizmor-paths": ".",
   "zizmor-fail-on-severity": "low",
-  "zizmor-require-lockfile": "false",
+  "zizmor-require-lockfile": "when-eligible",
+  "workflow-policies": "advisory",
   traceparent: "",
 };
 

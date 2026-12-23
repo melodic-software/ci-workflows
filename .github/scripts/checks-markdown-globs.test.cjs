@@ -2,6 +2,7 @@
 
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { test } = require("node:test");
@@ -409,12 +410,14 @@ test("run-checks runs its own checks after the parallel group and the policy che
       "parallel",
       "max_file_lines",
       "policy_ratchets",
+      "configuration_schemas",
       "osv_scanner",
       "managed_files_guard",
       "zizmor_config",
       "zizmor",
       "actions_lock",
       "hosted_runners",
+      "workflow_policies",
     ],
   );
 });
@@ -435,7 +438,22 @@ test("each job checks out and sets up Node first, and fails when its checks fail
       `\${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}`,
       name,
     );
-    assert.match(enforce.run, /exit 1$/u, name);
+    for (const [message, expected] of [
+      ["Failed: typos. Fix it.", /::Failed: typos\. Fix it\.$/mu],
+      ["", /::No check outcomes were recorded\. Open /u],
+    ]) {
+      const { status, stdout } = spawnSync("bash", ["-c", enforce.run], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, MESSAGE: message },
+      });
+      assert.equal(status, 1, name);
+      assert.match(stdout, expected, name);
+    }
+    assert.equal(
+      enforce.env.MESSAGE,
+      `\${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}`,
+      name,
+    );
     assert.equal(enforce["continue-on-error"], undefined, name);
   }
 });
@@ -599,4 +617,30 @@ test("dotfiles template paths are appended after the composite default", async (
     BASE_GLOB,
     ...DOTFILES_EXTRA.split(" "),
   ]);
+});
+
+test("every outcome a job stages reaches the evaluation, so a failure counts", async () => {
+  const { stageWorkflowPayload } = await import(
+    pathToFileURL(path.join(__dirname, "stage-workflow-payload.mjs")).href
+  );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "check-outcomes-"));
+  try {
+    for (const [name, { steps }] of Object.entries(checks.jobs)) {
+      const { env } = steps.find((step) => step.id === "stage-outcome");
+      const { CONFIG_PATH, OUTCOME_PAYLOAD, ...outcomes } = env;
+      assert.ok(CONFIG_PATH && OUTCOME_PAYLOAD, name);
+      const payload = path.join(directory, `${name}.json`);
+      stageWorkflowPayload("checks-outcome-payload", {
+        ...Object.fromEntries(
+          Object.keys(outcomes).map((key) => [key, "failure"]),
+        ),
+        OUTCOME_PAYLOAD: payload,
+      });
+      const staged = JSON.parse(fs.readFileSync(payload, "utf8")).outcomes;
+      const failed = Object.values(staged).filter((o) => o === "failure");
+      assert.equal(failed.length, Object.keys(outcomes).length, name);
+    }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true });
+  }
 });

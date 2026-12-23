@@ -54,8 +54,8 @@ export interface RunChecksConfig {
   readonly checkJsonschemaBuiltinSchema?: string | undefined;
   readonly maxFileLines?: boolean | undefined;
   readonly maxFileLinesMode?: StaticAnalysisMode | undefined;
-  readonly maxFileLinesStrictRatchet?: boolean | undefined;
   readonly policyRatchets?: boolean | undefined;
+  readonly workflowPolicies?: "advisory" | "enforcing" | undefined;
   readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
   readonly osvScanner?: boolean | undefined;
   readonly osvScannerMode?: StaticAnalysisMode | undefined;

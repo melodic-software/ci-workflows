@@ -700,7 +700,7 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
         policyRatchets: true,
         policyRatchetsMode: "enforcing",
         maxFileLines: true,
-        maxFileLinesStrictRatchet: true,
+        workflowPolicies: "enforcing",
         shfmt: true,
         typosExclude: "vendor/**",
         typosPaths: ". .changes",

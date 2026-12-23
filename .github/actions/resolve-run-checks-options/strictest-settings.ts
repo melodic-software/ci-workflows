@@ -1,3 +1,4 @@
+import { WORKFLOW_POLICY_MODES } from "#automation-core/config";
 import type { StaticAnalysisExclusion } from "#automation-core/types";
 
 export type Settings = Readonly<Record<string, string>>;
@@ -125,10 +126,6 @@ const filesOfOneSchema: Merge = (base, head, key) =>
 
 export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "biome-include-plugins": { within: "biome", merge: onInEither },
-  "max-file-lines-strict-ratchet": {
-    within: "max-file-lines",
-    merge: onInEither,
-  },
   "markdown-globs": { within: "markdown", merge: pathsInEither(" ") },
   "markdown-extra-globs": { within: "markdown", merge: pathsInEither(" ") },
   "shell-globs": { within: "shell-globs", merge: pathsInEither("\n") },
@@ -173,6 +170,10 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "zizmor-require-lockfile": {
     within: "zizmor",
     merge: strictestOf(["false", "when-eligible", "true"]),
+  },
+  "workflow-policies": {
+    within: "zizmor",
+    merge: strictestOf(WORKFLOW_POLICY_MODES),
   },
   traceparent: { within: "traceparent", merge: keepBase },
 };

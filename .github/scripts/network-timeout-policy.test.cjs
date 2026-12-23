@@ -62,6 +62,11 @@ test("immutable release assets have a bounded exponential retry budget", () => {
       read(".github/actions/check-workflow-naming/install-deps.ts"),
       1,
     ],
+    [
+      "check-workflow-policies npm",
+      read(".github/actions/check-workflow-policies/run.ts"),
+      1,
+    ],
   ]) {
     assert.equal(
       occurrences(content, /--fetch-retries=8 --fetch-retry-mintimeout=1000/gu),

@@ -63,6 +63,7 @@ export {
   validateStageEscalation,
   validateStageModel,
 } from "./routing-policy.ts";
+export { WORKFLOW_POLICY_MODES } from "./run-checks-parsers.ts";
 export {
   parseComputeSeam,
   parseDependabotSection,

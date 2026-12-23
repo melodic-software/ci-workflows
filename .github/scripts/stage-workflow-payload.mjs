@@ -48,6 +48,9 @@ export function stageWorkflowPayload(kind, env = process.env) {
     const outcomes = {
       "change-detection": env.DETECT,
       configuration: env.CONFIGURATION,
+      "automation-config-schema": blankAsSkipped(env.AUTOMATION_CONFIG_SCHEMA),
+      "dependabot-config-schema": blankAsSkipped(env.DEPENDABOT_CONFIG_SCHEMA),
+      "workflow-schemas": blankAsSkipped(env.WORKFLOW_SCHEMAS),
       "comment-lint": env.COMMENT_LINT,
       typos: env.TYPOS,
       gitleaks: env.GITLEAKS,
@@ -69,6 +72,7 @@ export function stageWorkflowPayload(kind, env = process.env) {
       zizmor: blankAsSkipped(env.ZIZMOR),
       "actions-lock": blankAsSkipped(env.ACTIONS_LOCK),
       "hosted-runners": blankAsSkipped(env.HOSTED_RUNNERS),
+      "workflow-policies": blankAsSkipped(env.WORKFLOW_POLICIES),
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,

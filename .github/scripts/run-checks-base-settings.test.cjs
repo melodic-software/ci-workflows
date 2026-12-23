@@ -328,7 +328,7 @@ test("the comment ceiling can only fall, and the scan scope stays the base's", a
   }
 });
 
-test("the zizmor threshold and lockfile rule can tighten but not loosen", async () => {
+test("the workflow audit's options can tighten but not loosen", async () => {
   const zizmor = (options) => runChecks({ zizmor: true, ...options });
   for (const [option, key, looser, stricter] of [
     ["zizmorFailOnSeverity", "zizmor-fail-on-severity", "never", "high"],
@@ -345,6 +345,7 @@ test("the zizmor threshold and lockfile rule can tighten but not loosen", async 
       "when-eligible",
       "true",
     ],
+    ["workflowPolicies", "workflow-policies", "advisory", "enforcing"],
   ]) {
     const loose = zizmor({ [option]: looser });
     const strict = zizmor({ [option]: stricter });
@@ -363,7 +364,7 @@ test("options that have no stricter side come from the base", async () => {
       managedFilesGuardStandardsRef: "old-branch",
     }),
   );
-  assert.equal(outputs["zizmor-paths"], ".github/workflows .github/actions");
+  assert.equal(outputs["zizmor-paths"], ".");
   assert.equal(outputs["managed-files-guard-standards-ref"], "main");
 });
 
@@ -655,7 +656,6 @@ test("no merge rule lets the change replace a stricter base value", async () => 
   const { MERGE_RULES, strictestSettings } = await strictest;
   const strictAndLoose = {
     "biome-include-plugins": ["true", "false"],
-    "max-file-lines-strict-ratchet": ["true", "false"],
     "markdown-globs": ["**/*.md a.tmpl", "**/*.md"],
     "markdown-extra-globs": ["a.tmpl", ""],
     "shell-globs": ["dot_profile", ":(exclude)dot_profile"],
@@ -671,9 +671,10 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "check-jsonschema-files": ["a.yml b.yml", "a.yml"],
     "check-jsonschema-builtin-schema": ["vendor.dependabot", ""],
     "managed-files-guard-standards-ref": ["main", "old-branch"],
-    "zizmor-paths": [".github/workflows .github/actions", "docs"],
+    "zizmor-paths": [".", "docs"],
     "zizmor-fail-on-severity": ["low", "never"],
     "zizmor-require-lockfile": ["true", "false"],
+    "workflow-policies": ["enforcing", "advisory"],
     traceparent: ["00-a", "00-b"],
   };
   assert.deepEqual(

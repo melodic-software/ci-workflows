@@ -67,12 +67,6 @@ jobs:
           options-json: ${{ inputs.options-json }}
           run-managed-files-guard: ${{ inputs.run-managed-files-guard }}
           run-zizmor: ${{ inputs.run-zizmor }}
-      - name: Validate input combination
-        id: configuration
-        if: ${{ steps.opts.outputs.check-jsonschema == 'true' && steps.opts.outputs.check-jsonschema-files == '' }}
-        continue-on-error: true
-        shell: bash
-        run: echo "check-jsonschema is enabled but check-jsonschema-files is empty." >&2 && exit 1
       - name: Derive trace context
         id: trace
         uses: $/.github/actions/run-automation-core
@@ -184,7 +178,6 @@ jobs:
         uses: $/.github/actions/check-max-file-lines
         with:
           mode: ${{ steps.opts.outputs.max-file-lines-mode }}
-          strict-ratchet: ${{ steps.opts.outputs.max-file-lines-strict-ratchet }}
       - name: Check policy ratchets
         id: policy_ratchets
         if: ${{ steps.opts.outputs.policy-ratchets == 'true' }}
@@ -194,6 +187,15 @@ jobs:
         with:
           config-path: ${{ steps.opts.outputs.config-path }}
           mode: ${{ steps.opts.outputs.policy-ratchets-mode }}
+      - name: Validate configuration files against their schemas
+        id: configuration_schemas
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-configuration-schemas
+        with:
+          config-path: ${{ steps.opts.outputs.config-path || 'automation.json' }}
+          workflows: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
       - name: Scan dependencies for known vulnerabilities
         id: osv_scanner
         if: ${{ !cancelled() }}
@@ -248,6 +250,14 @@ jobs:
         uses: $/.github/actions/check-hosted-runners
         with:
           base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+      - name: Check runner, concurrency and naming policies
+        id: workflow_policies
+        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        continue-on-error: true
+        timeout-minutes: 8
+        uses: $/.github/actions/check-workflow-policies
+        with:
+          mode: ${{ steps.opts.outputs.workflow-policies }}
       - name: Stage check outcomes payload
         id: stage-outcome
         if: ${{ !cancelled() }}
@@ -255,7 +265,10 @@ jobs:
         env:
           CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           DETECT: ${{ steps.detect.outcome }}
-          CONFIGURATION: ${{ steps.opts.outcome == 'success' && steps.configuration.outcome || 'failure' }}
+          CONFIGURATION: ${{ steps.opts.outcome == 'success' && 'success' || 'failure' }}
+          AUTOMATION_CONFIG_SCHEMA: ${{ steps.configuration_schemas.outputs.automation-config-outcome || steps.configuration_schemas.outcome }}
+          DEPENDABOT_CONFIG_SCHEMA: ${{ steps.configuration_schemas.outputs.dependabot-config-outcome || steps.configuration_schemas.outcome }}
+          WORKFLOW_SCHEMAS: ${{ steps.configuration_schemas.outputs.workflows-outcome || steps.configuration_schemas.outcome }}
           COMMENT_LINT: ${{ steps.comment_lint.outcome }}
           TYPOS: ${{ steps.typos.outcome }}
           GITLEAKS: ${{ steps.gitleaks.outcome }}
@@ -275,6 +288,7 @@ jobs:
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
+          WORKFLOW_POLICIES: ${{ steps.workflow_policies.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash
@@ -289,7 +303,10 @@ jobs:
       - name: Enforce checks outcome
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
-        run: echo "Checks failed; inspect the step summary table." >&2 && exit 1
+        env:
+          MESSAGE: ${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}
+        run: |-
+          echo "::error title=Checks failed::${MESSAGE:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
       - name: Save shared check tool cache
         if: ${{ always() && !cancelled() && steps.tool_cache.outputs.cache-key != '' }}
         uses: $/.github/actions/setup-check-tool-cache
@@ -456,7 +473,10 @@ jobs:
       - name: Enforce checks outcome
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
-        run: echo "Checks failed; inspect the step summary table." >&2 && exit 1
+        env:
+          MESSAGE: ${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}
+        run: |-
+          echo "::error title=Checks failed::${MESSAGE:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
       - name: Publish checks trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

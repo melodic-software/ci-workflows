@@ -141,6 +141,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: bash .github/actions/check-workflow-naming/run.test.sh
+      - name: Test the workflow policies against the real analyzers
+        if: ${{ !contains(inputs.skipped, ',workflow-naming,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
+        run: node --test .github/actions/check-workflow-policies/run.test.ts
       - name: Check shell formatting
         uses: $/.github/actions/shfmt
       - name: Download standards for zizmor config

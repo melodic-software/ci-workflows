@@ -48,6 +48,7 @@ export interface EvaluateChecksOutcomeParams {
 export interface ChecksOutcomeResult {
   readonly outcome: "success" | "failure";
   readonly failedChecks: readonly string[];
+  readonly failureMessage: string;
   readonly report: StageReport;
   readonly summaryMarkdown: string;
 }
@@ -110,6 +111,10 @@ export function evaluateChecksOutcome({
   return Object.freeze({
     outcome,
     failedChecks: Object.freeze(failedChecks),
+    failureMessage:
+      failedChecks.length === 0
+        ? ""
+        : `Failed: ${failedChecks.join(", ")}. Open the step of each check named here and fix the lines it reports. Not a fix: switching the check off, raising its limit, or adding an exclusion or suppression.`,
     report,
     summaryMarkdown: renderStageStepSummary(report),
   });
