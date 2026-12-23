@@ -114,7 +114,7 @@ work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zizmor.XXXXXX")
 trap 'rm -rf -- "$work"; summary' EXIT
 mkdir -- "$work/cache"
 
-for target in "${targets[@]}"; do collected "$target"; done | sort -zu >"$work/inputs"
+for target in "${targets[@]}"; do collected "$target"; done | LC_ALL=C sort -zu >"$work/inputs"
 mapfile -d '' -t inputs <"$work/inputs"
 if ((${#inputs[@]} == 0)); then
   input_error "paths (${targets[*]}) holds no tracked workflow, action, Dependabot or pre-commit file, so nothing is audited. Fix: correct paths, or add the file to Git. Not a fix: removing the audit"
