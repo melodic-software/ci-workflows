@@ -53,10 +53,7 @@ test("lock-changes names every edit outside the repository's commit and uses", (
       `${SETUP}: sha1-${"a".repeat(40)} -> sha1-${NEW}`,
     ],
     [
-      committed.replace(
-        /('melodic-software[^\n]+\n[^\n]+\n[^\n]+\n\s+repo_id: )7/u,
-        "$18",
-      ),
+      committed.replace(/('melodic-software[^\n]+\n[^\n]+\n[^\n]+\n\s+repo_id: )7/u, "$18"),
       `${CI}: more than its commit and uses changed`,
     ],
     [
@@ -185,22 +182,12 @@ function chainDeclares(claudeDeclares, checkoutDeclares = []) {
 }
 
 test("lock-changes lets a moved entry bring an official composite and the official action it uses", (t) => {
-  const result = compareOfficial(
-    t,
-    officialChain(NEW),
-    ciAlone(OLD),
-    chainDeclares([CHECKOUT]),
-  );
+  const result = compareOfficial(t, officialChain(NEW), ciAlone(OLD), chainDeclares([CHECKOUT]));
   assert.equal(result.status, 0, result.stdout);
 });
 
 test("lock-changes lets a moved entry drop an official composite and the official action it used", (t) => {
-  const result = compareOfficial(
-    t,
-    ciAlone(NEW),
-    officialChain(OLD),
-    ciDeclares([]),
-  );
+  const result = compareOfficial(t, ciAlone(NEW), officialChain(OLD), ciDeclares([]));
   assert.equal(result.status, 0, result.stdout);
 });
 
@@ -226,12 +213,7 @@ test("lock-changes refuses an official chain no changed entry uses, or one its a
     `${CHECKOUT}: added while no changed entry started using it`,
     `${CLAUDE}: added while no changed entry started using it`,
   ]);
-  const undeclared = compareOfficial(
-    t,
-    officialChain(NEW),
-    ciAlone(OLD),
-    chainDeclares([]),
-  );
+  const undeclared = compareOfficial(t, officialChain(NEW), ciAlone(OLD), chainDeclares([]));
   assertRefused(undeclared, [
     `${CLAUDE}: its uses are not what its action file declares at that commit`,
   ]);
@@ -310,9 +292,7 @@ test("lock-changes reads an action's owner and name in any case but its ref exac
   const owner = run("Actions/Checkout@v7");
   assert.equal(owner.status, 0, owner.stdout);
   const ref = run("actions/checkout@V7");
-  assertRefused(ref, [
-    `${CLAUDE}: its uses are not what its action file declares at that commit`,
-  ]);
+  assertRefused(ref, [`${CLAUDE}: its uses are not what its action file declares at that commit`]);
 });
 
 function rekeyed(t, { from = {}, to = {}, options = [], api = {} }) {
@@ -355,9 +335,7 @@ test("lock-changes holds a re-keyed official entry until its release has waited"
     ...rename,
     api: { runs: { "actions/checkout": checked(MINUTE) } },
   });
-  assertRefused(young, [
-    `${CHECKOUT}: its commit is younger than the policy's wait`,
-  ]);
+  assertRefused(young, [`${CHECKOUT}: its commit is younger than the policy's wait`]);
 });
 
 test("lock-changes refuses a re-keyed official entry at another commit", (t) => {
@@ -380,9 +358,7 @@ test("lock-changes refuses removing a key whose other-case twin was already in t
     },
     to: { [CHECKOUT]: checkoutAtTag },
   });
-  assertRefused(result, [
-    "Actions/checkout@v7: removed while the lock still uses it",
-  ]);
+  assertRefused(result, ["Actions/checkout@v7: removed while the lock still uses it"]);
 });
 
 test("lock-changes takes only one removed key as renamed to one added key", (t) => {
@@ -396,10 +372,7 @@ test("lock-changes takes only one removed key as renamed to one added key", (t) 
   assert.equal(result.status, 1, result.stdout);
   const problems = result.stdout.trim().split("\n");
   assert.equal(problems.length, 1, result.stdout);
-  assert.match(
-    problems[0],
-    /^a\w+\/checkout@v7: removed while the lock still uses it$/iu,
-  );
+  assert.match(problems[0], /^a\w+\/checkout@v7: removed while the lock still uses it$/iu);
 });
 
 test("lock-changes refuses removing a still-used entry while an unrelated key of the same name stays", (t) => {
@@ -577,22 +550,15 @@ test("lock-changes reads the ci-workflows actions the lock's workflows use, thro
     before,
     ["--root", root],
     files({
-      "melodic-software/ci-workflows/.github/workflows/r.yml": actionFile([
-        "x/y@v1",
-      ]),
-      "melodic-software/ci-workflows/.github/actions/unlocked": actionFile([
-        "x/y@v1",
-      ]),
+      "melodic-software/ci-workflows/.github/workflows/r.yml": actionFile(["x/y@v1"]),
+      "melodic-software/ci-workflows/.github/actions/unlocked": actionFile(["x/y@v1"]),
     }),
   );
   assert.equal(read.status, 0, read.stdout + read.stderr);
   for (const extra of [
     { "melodic-software/ci-workflows/.github/actions/c": actionFile([]) },
     {
-      "melodic-software/ci-workflows/.github/actions/b": actionFile([
-        SETUP,
-        "x/y@v1",
-      ]),
+      "melodic-software/ci-workflows/.github/actions/b": actionFile([SETUP, "x/y@v1"]),
     },
   ]) {
     const result = compare(t, after, before, ["--root", root], files(extra));
@@ -617,10 +583,7 @@ test("lock-changes refuses a new official entry that names another repository", 
     },
   });
   for (const [repositories, problem] of [
-    [
-      { "actions/checkout": { id: 8 } },
-      "its repository is not the one the lock records",
-    ],
+    [{ "actions/checkout": { id: 8 } }, "its repository is not the one the lock records"],
     [{ "actions/checkout": { owner: { id: 4 } } }, null],
     [{ "actions/checkout": "moved" }, "its repository moved to another name"],
   ]) {
@@ -641,10 +604,7 @@ test("lock-changes refuses a new official entry that names another repository", 
   );
   assert.notEqual(owned, after);
   const result = compareOfficial(t, owned, before, ciDeclares([CHECKOUT]));
-  assert.equal(
-    result.stdout,
-    `${CHECKOUT}: its repository is not the one the lock records\n`,
-  );
+  assert.equal(result.stdout, `${CHECKOUT}: its repository is not the one the lock records\n`);
 });
 
 test("lock-changes refuses an official move to an older commit, or to uses its action file does not declare", (t) => {
@@ -671,11 +631,7 @@ test("lock-changes refuses an official move to an older commit, or to uses its a
       },
       `sha1-${OLD} -> sha1-${target} is not a later commit than the locked one`,
     ],
-    [
-      moved([FOO]),
-      {},
-      "its uses are not what its action file declares at that commit",
-    ],
+    [moved([FOO]), {}, "its uses are not what its action file declares at that commit"],
   ]) {
     const result = compareOfficial(t, after, before, api);
     assert.equal(result.status, 1, result.stderr);
@@ -739,18 +695,9 @@ test("lock-changes refuses a line that another YAML reader could read differentl
 test("lock-changes reads every line shape gh-actions-lock writes", (t) => {
   const committed =
     `# This file is machine-generated by \`gh actions-lock\`.\n${renderLock(COMMITTED)}`
-      .replace(
-        "dependencies:\n",
-        "    '.github/workflows/no-actions.yml': []\ndependencies:\n",
-      )
-      .replaceAll(
-        "        ref: ",
-        "        hostname: 'github.com'\n        ref: ",
-      )
-      .replaceAll(
-        "repo_id: 7",
-        "owner_id: 44036562\n        repo_id: 1277198087",
-      );
+      .replace("dependencies:\n", "    '.github/workflows/no-actions.yml': []\ndependencies:\n")
+      .replaceAll("        ref: ", "        hostname: 'github.com'\n        ref: ")
+      .replaceAll("repo_id: 7", "owner_id: 44036562\n        repo_id: 1277198087");
   const result = compare(t, committed, committed);
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
@@ -774,15 +721,9 @@ test("lock-changes allows adding only declared added-workflow entries using exis
   });
   const rejectedWithoutFlag = compare(t, after);
   assert.equal(rejectedWithoutFlag.status, 1, rejectedWithoutFlag.stderr);
-  assert.equal(
-    rejectedWithoutFlag.stdout,
-    "lines outside dependencies changed\n",
-  );
+  assert.equal(rejectedWithoutFlag.stdout, "lines outside dependencies changed\n");
 
-  const accepted = compare(t, after, renderLock(COMMITTED), [
-    "--added-workflow",
-    added,
-  ]);
+  const accepted = compare(t, after, renderLock(COMMITTED), ["--added-workflow", added]);
   assert.equal(accepted.status, 0, accepted.stdout + accepted.stderr);
 
   const alteredExisting = renderLock({

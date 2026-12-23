@@ -7,10 +7,7 @@ import { after, before, test } from "node:test";
 
 import { runStaticAnalysisCheck } from "./run.mjs";
 
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `sa-osv-gitconfig-${String(process.pid)}`,
-);
+const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-osv-gitconfig-${String(process.pid)}`);
 
 before(() => {
   fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
@@ -149,11 +146,7 @@ test("osv-scanner auto mode skips base scan when no lockfiles changed and emits 
     "README.md": "# initial\n",
   });
   try {
-    fs.writeFileSync(
-      path.join(fixture.dir, "README.md"),
-      "# updated docs only\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(fixture.dir, "README.md"), "# updated docs only\n", "utf8");
     execFileSync("git", ["add", "README.md"], {
       cwd: fixture.dir,
       env: fixture.env,
@@ -292,11 +285,7 @@ test("osv-scanner auto mode blocks newly added vulnerable lockfiles and honors m
     "README.md": "# initial\n",
   });
   try {
-    fs.writeFileSync(
-      path.join(ceilingFixture.dir, "README.md"),
-      "# docs only\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(ceilingFixture.dir, "README.md"), "# docs only\n", "utf8");
     execFileSync("git", ["add", "README.md"], {
       cwd: ceilingFixture.dir,
       env: ceilingFixture.env,
@@ -458,8 +447,7 @@ for (const mode of ["auto", "enforcing"]) {
     test(`osv-scanner ${mode} mode blocks a new vulnerability that the same change hides with ${file}`, (t) => {
       const fixture = createGitFixture({ "requirements.txt": "safe==1.0.0\n" });
       t.after(fixture.cleanup);
-      const write = (name, text) =>
-        fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
+      const write = (name, text) => fs.writeFileSync(path.join(fixture.dir, name), text, "utf8");
       const judge = () => {
         execFileSync("git", ["add", "-A", "--", file, "requirements.txt"], {
           cwd: fixture.dir,
@@ -491,8 +479,7 @@ for (const mode of ["auto", "enforcing"]) {
   test(`osv-scanner ${mode} mode lets a change ignore a vulnerability that the base branch has, and no other`, (t) => {
     const OLD = "vuln-urllib3==1.0.0#GHSA-1111-2222-3333\n";
     const NEW = "vuln-other==1.0.0#GHSA-4444-5555-6666\n";
-    const ignoring = (...ids) =>
-      ids.map((id) => `[[IgnoredVulns]]\nid = "${id}"\n`).join("");
+    const ignoring = (...ids) => ids.map((id) => `[[IgnoredVulns]]\nid = "${id}"\n`).join("");
     const fixture = createGitFixture({ "requirements.txt": OLD });
     t.after(fixture.cleanup);
     const judge = (files) => {
@@ -518,10 +505,7 @@ for (const mode of ["auto", "enforcing"]) {
     assert.equal(alone.ok, true);
 
     const withNew = judge({
-      "osv-scanner.toml": ignoring(
-        "GHSA-1111-2222-3333",
-        "GHSA-4444-5555-6666",
-      ),
+      "osv-scanner.toml": ignoring("GHSA-1111-2222-3333", "GHSA-4444-5555-6666"),
       "requirements.txt": `${OLD}${NEW}`,
     });
     assert.deepEqual(

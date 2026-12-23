@@ -98,12 +98,6 @@ test("is-same-repo judges a run with no pull request event by the API alone", as
     EVENT_HEAD_REPO_FULL_NAME: FORK_REPO.full_name,
     EVENT_HEAD_REPO_ID: String(FORK_REPO.id),
   };
-  assert.equal(
-    await sameRepoOutput({ payload: {}, env: staleForkEnv }),
-    "true",
-  );
-  assert.equal(
-    await sameRepoOutput({ apiHead: FORK_REPO, payload: {} }),
-    "false",
-  );
+  assert.equal(await sameRepoOutput({ payload: {}, env: staleForkEnv }), "true");
+  assert.equal(await sameRepoOutput({ apiHead: FORK_REPO, payload: {} }), "false");
 });

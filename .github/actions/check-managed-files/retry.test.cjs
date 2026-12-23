@@ -36,10 +36,7 @@ function setup({ now } = {}) {
 
 test("each wait is logged with the read, the answer, the retry count and the wait", async () => {
   const { withRetry, logs } = setup();
-  const read = flaky(
-    httpError(503, "Service Unavailable"),
-    httpError(502, "Bad Gateway"),
-  );
+  const read = flaky(httpError(503, "Service Unavailable"), httpError(502, "Bad Gateway"));
   assert.equal(await withRetry(read, "could not read pull request #7"), "ok");
   assert.deepEqual(logs, [
     "could not read pull request #7: HTTP 503 Service Unavailable; retry 1 of 2 in 2 s",
@@ -49,10 +46,7 @@ test("each wait is logged with the read, the answer, the retry count and the wai
 
 test("a read that fails at once logs no retry", async () => {
   const { withRetry, logs } = setup();
-  await assert.rejects(
-    withRetry(flaky(httpError(404, "Not Found")), "read"),
-    ReadError,
-  );
+  await assert.rejects(withRetry(flaky(httpError(404, "Not Found")), "read"), ReadError);
   assert.deepEqual(logs, []);
 });
 
@@ -67,8 +61,7 @@ test("the ReadError keeps the last error as its cause", async () => {
 
 test("a retrier's reads share a 120 s wait budget", async () => {
   const { withRetry, sleeps } = setup();
-  const wait29 = () =>
-    httpError(503, "Service Unavailable", { "retry-after": "29" });
+  const wait29 = () => httpError(503, "Service Unavailable", { "retry-after": "29" });
   assert.equal(await withRetry(flaky(wait29(), wait29()), "read one"), "ok");
   assert.equal(await withRetry(flaky(wait29(), wait29()), "read two"), "ok");
   const third = flaky(wait29());
@@ -87,9 +80,7 @@ test("a retrier's reads share a 120 s wait budget", async () => {
 for (const value of ["", " ", "0", "0x1E", "-5", "1.5"]) {
   test(`Retry-After ${JSON.stringify(value)} falls back to the 2 s backoff`, async () => {
     const { withRetry, sleeps } = setup();
-    const read = flaky(
-      httpError(503, "Service Unavailable", { "retry-after": value }),
-    );
+    const read = flaky(httpError(503, "Service Unavailable", { "retry-after": value }));
     assert.equal(await withRetry(read, "read"), "ok");
     assert.deepEqual(sleeps, [2000]);
   });
@@ -98,9 +89,7 @@ for (const value of ["", " ", "0", "0x1E", "-5", "1.5"]) {
 test("a past Retry-After date falls back to the 2 s backoff", async () => {
   const { withRetry, sleeps } = setup();
   const past = new Date(Date.now() - 60_000).toUTCString();
-  const read = flaky(
-    httpError(503, "Service Unavailable", { "retry-after": past }),
-  );
+  const read = flaky(httpError(503, "Service Unavailable", { "retry-after": past }));
   assert.equal(await withRetry(read, "read"), "ok");
   assert.deepEqual(sleeps, [2000]);
 });
@@ -108,9 +97,7 @@ test("a past Retry-After date falls back to the 2 s backoff", async () => {
 test("a Retry-After date 10 s ahead waits until then", async () => {
   const { withRetry, sleeps } = setup();
   const soon = new Date(Date.now() + 10_000).toUTCString();
-  const read = flaky(
-    httpError(503, "Service Unavailable", { "retry-after": soon }),
-  );
+  const read = flaky(httpError(503, "Service Unavailable", { "retry-after": soon }));
   assert.equal(await withRetry(read, "read"), "ok");
   assert.equal(sleeps.length, 1);
   assert.ok(sleeps[0] > 8000 && sleeps[0] <= 10_000, `waited ${sleeps[0]}`);
@@ -119,9 +106,7 @@ test("a Retry-After date 10 s ahead waits until then", async () => {
 test("a Retry-After date 2 minutes ahead fails without a retry", async () => {
   const { withRetry, sleeps } = setup();
   const late = new Date(Date.now() + 120_000).toUTCString();
-  const read = flaky(
-    httpError(503, "Service Unavailable", { "retry-after": late }),
-  );
+  const read = flaky(httpError(503, "Service Unavailable", { "retry-after": late }));
   await assert.rejects(withRetry(read, "read"), /exceeds the 30 s cap/u);
   assert.equal(read.calls(), 1);
   assert.deepEqual(sleeps, []);
@@ -139,10 +124,7 @@ test("a primary rate limit waits until x-ratelimit-reset and retries once", asyn
       "x-ratelimit-reset": String(reset),
     }),
   );
-  assert.equal(
-    await withRetry(read, "could not read pull request #17482"),
-    "ok",
-  );
+  assert.equal(await withRetry(read, "could not read pull request #17482"), "ok");
   assert.equal(read.calls(), 2);
   assert.deepEqual(sleeps, [300_000]);
   assert.equal(logs.length, 1);
@@ -221,8 +203,7 @@ test("a primary rate limit that persists after waiting fails after 2 attempts", 
 });
 
 test("a secondary rate limit without Retry-After backs off exponentially (60 s, 120 s) and fails after 3 attempts", async () => {
-  const secondary = () =>
-    httpError(403, "You have exceeded a secondary rate limit.");
+  const secondary = () => httpError(403, "You have exceeded a secondary rate limit.");
   const { withRetry, sleeps, logs } = setup({ now: () => FIXED_NOW_MS });
   const read = flaky(secondary(), secondary(), secondary());
   await assert.rejects(withRetry(read, "read"), (error) => {
@@ -255,9 +236,7 @@ test("a 429 or abuse-detection 403 respects Retry-After and succeeds on retry", 
 
 test("a secondary rate limit whose Retry-After exceeds 420 s fails without waiting", async () => {
   const { withRetry, sleeps } = setup({ now: () => FIXED_NOW_MS });
-  const read = flaky(
-    httpError(429, "Too Many Requests", { "retry-after": "600" }),
-  );
+  const read = flaky(httpError(429, "Too Many Requests", { "retry-after": "600" }));
   await assert.rejects(
     withRetry(read, "read"),
     /rate-limit wait 600 s exceeds the 420 s wait budget/u,

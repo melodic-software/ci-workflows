@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
+
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+
 import {
   apiErrorFacts,
   classifyExecutionFailure,
@@ -25,12 +27,7 @@ import {
 
 test("parseAgentStream normalizes Claude Code output into schema-valid canonical events", () => {
   const validateCanonical = compileSchemaFromFile(
-    path.join(
-      findRepoRoot(),
-      "schemas",
-      "v1",
-      "canonical-transcript.schema.json",
-    ),
+    path.join(findRepoRoot(), "schemas", "v1", "canonical-transcript.schema.json"),
   );
 
   const claudeNdjson = [
@@ -92,41 +89,24 @@ test("parseAgentStream normalizes Claude Code output into schema-valid canonical
     findings: [],
   });
   assert.equal(
-    progressParsed.canonicalEvents.filter((ev) => ev.kind === "turn.assistant")
-      .length,
+    progressParsed.canonicalEvents.filter((ev) => ev.kind === "turn.assistant").length,
     2,
   );
 
-  for (const ev of [
-    ...claudeParsed.canonicalEvents,
-    ...progressParsed.canonicalEvents,
-  ]) {
-    assert.equal(
-      validateCanonical(ev),
-      true,
-      JSON.stringify(validateCanonical.errors),
-    );
+  for (const ev of [...claudeParsed.canonicalEvents, ...progressParsed.canonicalEvents]) {
+    assert.equal(validateCanonical(ev), true, JSON.stringify(validateCanonical.errors));
   }
 });
 
 test("split metadata helpers normalize epoch and ISO timestamps and preserve cost/duration nullability", () => {
   assert.equal(normalizeEpochTimestamp(0), null);
   assert.match(normalizeEpochTimestamp(1765656000) ?? "", /^2025-12-13T/u);
-  assert.match(
-    normalizeIsoTimestamp("2026-12-13T18:00:00Z") ?? "",
-    /^2026-12-13T18:00:00/u,
-  );
+  assert.match(normalizeIsoTimestamp("2026-12-13T18:00:00Z") ?? "", /^2026-12-13T18:00:00/u);
   assert.equal(extractResultCostUsd({}), null);
   assert.equal(extractResultCostUsd({ total_cost_usd: 0.12 }), 0.12);
   assert.equal(extractResultDurationMs({ duration_ms: 950 }), 950);
-  assert.match(
-    extractResetsAt({ resetsAt: "2026-12-13T19:00:00Z" }) ?? "",
-    /^2026-12-13T/u,
-  );
-  assert.match(
-    formatLimitsNotice({ maxTurns: true, timeoutMs: 30_000 }, 8),
-    /max_turns=8/u,
-  );
+  assert.match(extractResetsAt({ resetsAt: "2026-12-13T19:00:00Z" }) ?? "", /^2026-12-13T/u);
+  assert.match(formatLimitsNotice({ maxTurns: true, timeoutMs: 30_000 }, 8), /max_turns=8/u);
 });
 
 test("classifyExecutionFailure maps all failure signals into closed FailureClass and StopReason values", () => {
@@ -136,10 +116,7 @@ test("classifyExecutionFailure maps all failure signals into closed FailureClass
   });
   assert.equal(credit.failureClass, "credit-stop");
   assert.equal(credit.stopReason, "budget-exhausted");
-  assert.equal(
-    handoffReasonForFailureClass(credit.failureClass),
-    "credit-stop",
-  );
+  assert.equal(handoffReasonForFailureClass(credit.failureClass), "credit-stop");
 
   const auth = classifyExecutionFailure({
     exitCode: 1,

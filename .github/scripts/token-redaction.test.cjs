@@ -4,9 +4,7 @@ const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const ROOT = path.resolve(__dirname, "../..");
-const COPIES = [
-  "packages/automation-core/src/shared/runtime/token-redaction.ts",
-];
+const COPIES = ["packages/automation-core/src/shared/runtime/token-redaction.ts"];
 const SUMMARIES = [
   "packages/automation-core/src/capabilities/pull-request-review/finding-summary.ts",
 ];
@@ -24,9 +22,7 @@ const TOKENS = [
   `AKIA${"A1".repeat(8)}`,
   `AIza${filler(35)}`,
   JWT,
-  [`eyJ${filler(8)}-_${filler(8)}`, `${filler(8)}_-${filler(8)}`, "-_"].join(
-    ".",
-  ),
+  [`eyJ${filler(8)}-_${filler(8)}`, `${filler(8)}_-${filler(8)}`, "-_"].join("."),
   `ya29.${filler(30)}`,
   `ya29.c.${filler(8)}-_${filler(8)}.${filler(8)}`,
   [`eyJ${filler(20)}`, "", filler(16), filler(30), filler(16)].join("."),
@@ -49,8 +45,7 @@ test("redactSensitiveTokens replaces every token shape and leaves ordinary text"
     redactSensitiveTokens(`https://x-access-token:${value}@github.com/a/b`),
     "https://x-access-token:[REDACTED]@github.com/a/b",
   );
-  const ordinary =
-    "task-runner reads github_path in src/ask-user.ts and checks the bearer token";
+  const ordinary = "task-runner reads github_path in src/ask-user.ts and checks the bearer token";
   assert.equal(redactSensitiveTokens(ordinary), ordinary);
 });
 
@@ -65,14 +60,8 @@ test("URL credentials lose the password and keep the user and host", async () =>
     for (const [input, expected] of [
       [`redis://:${value}@cache:6379`, "redis://:[REDACTED]@cache:6379"],
       [`http://user:${value}@${value}@host/x`, "http://user:[REDACTED]@host/x"],
-      [
-        `mysql://u:a#b?c'd{e}[f]<g>^h|i\`${value}@db/x`,
-        "mysql://u:[REDACTED]@db/x",
-      ],
-      [
-        `"https:\\/\\/user:${value}@host"`,
-        '"https:\\/\\/user:[REDACTED]@host"',
-      ],
+      [`mysql://u:a#b?c'd{e}[f]<g>^h|i\`${value}@db/x`, "mysql://u:[REDACTED]@db/x"],
+      [`"https:\\/\\/user:${value}@host"`, '"https:\\/\\/user:[REDACTED]@host"'],
     ]) {
       assert.equal(redactSensitiveTokens(input), expected, input);
     }
@@ -178,16 +167,10 @@ test("a token beside or inside a credential URL leaves the URL rule working", as
       `x-eyJ${filler(8)}.b.`,
       `ya29.${filler(16)}`,
     ]) {
-      const output = redactSensitiveTokens(
-        `${before}https://user:${value}@host/x`,
-      );
+      const output = redactSensitiveTokens(`${before}https://user:${value}@host/x`);
       assert.ok(output.endsWith("://user:[REDACTED]@host/x"), output);
     }
-    for (const user of [
-      `xapp-1-${filler(12)}`,
-      `n-${JWT}`,
-      `xoxb-${filler(12)}`,
-    ]) {
+    for (const user of [`xapp-1-${filler(12)}`, `n-${JWT}`, `xoxb-${filler(12)}`]) {
       assert.match(
         redactSensitiveTokens(`https://${user}:${value}@host/x`),
         /^https:\/\/(?:n-)?\[REDACTED\]:\[REDACTED\]@host\/x$/u,
@@ -218,10 +201,7 @@ test("long runs without a match stay fast", async () => {
       assert.equal(redactSensitiveTokens(input), input);
       const { user, system } = process.threadCpuUsage(before);
       const cpuMs = (user + system) / 1000;
-      assert.ok(
-        cpuMs < 1000,
-        `${input.slice(0, 8)} took ${cpuMs} ms of CPU time`,
-      );
+      assert.ok(cpuMs < 1000, `${input.slice(0, 8)} took ${cpuMs} ms of CPU time`);
     }
   }
 });
@@ -255,10 +235,7 @@ test("each rule holds at its length limit and stays on one line", async () => {
     [`n-eyJ${filler(7)}.b.`, null],
     [`1//${filler(20)}`, "[REDACTED]"],
     [`1//${filler(19)}`, null],
-    [
-      `hooks.slack.com/services/${filler(8)}`,
-      "hooks.slack.com/services/[REDACTED]",
-    ],
+    [`hooks.slack.com/services/${filler(8)}`, "hooks.slack.com/services/[REDACTED]"],
     [`hooks.slack.com/services/${filler(7)}`, null],
   ];
   for (const [input, expected] of cases) {
@@ -295,10 +272,7 @@ test("a prefix at the end of a JSON string keeps the JSON valid", async () => {
       { a: [`see ${prefix}`, "c"] },
       { [prefix]: "c" },
     ]) {
-      for (const json of [
-        JSON.stringify(value),
-        JSON.stringify(value, null, 2),
-      ]) {
+      for (const json of [JSON.stringify(value), JSON.stringify(value, null, 2)]) {
         assert.deepEqual(JSON.parse(redactSensitiveTokens(json)), value, json);
       }
     }
@@ -309,24 +283,12 @@ test("value rule covers raw line breaks, NBSP, spaced quotes and double-encoded 
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     const value = filler(24);
-    for (const lead of [
-      "\r",
-      "\n",
-      "\r\n",
-      "\u00a0",
-      '" ',
-      '"  ',
-      "' ",
-      '"\t',
-      '" "',
-    ]) {
+    for (const lead of ["\r", "\n", "\r\n", "\u00a0", '" ', '"  ', "' ", '"\t', '" "']) {
       const out = redactSensitiveTokens(`x-access-token:${lead}${value}`);
       assert.ok(!out.includes(value), JSON.stringify(out));
     }
     for (const lead of ['"', '"'.repeat(3), "'"]) {
-      const json = JSON.stringify(
-        JSON.stringify({ a: `x-access-token:${lead}${value}` }),
-      );
+      const json = JSON.stringify(JSON.stringify({ a: `x-access-token:${lead}${value}` }));
       const out = redactSensitiveTokens(json);
       assert.ok(!out.includes(value), out);
       assert.ok(!JSON.parse(JSON.parse(out)).a.includes(value), out);
@@ -399,17 +361,13 @@ test("value rule does not take a second prefix as the value of the first", async
     const value = filler(24);
     for (const lead of ["\n", `${bs(2)}n`, `${bs(1)}u0022`, '"']) {
       assert.equal(
-        redactSensitiveTokens(
-          `x-access-token:${lead}x-access-token:"${value}"`,
-        ),
+        redactSensitiveTokens(`x-access-token:${lead}x-access-token:"${value}"`),
         `x-access-token:${lead}x-access-token:"[REDACTED]"`,
       );
     }
     const twice = (a) => JSON.stringify(JSON.stringify({ a }));
     assert.equal(
-      redactSensitiveTokens(
-        twice(`x-access-token:\nx-access-token:"${value}"`),
-      ),
+      redactSensitiveTokens(twice(`x-access-token:\nx-access-token:"${value}"`)),
       twice('x-access-token:\nx-access-token:"[REDACTED]"'),
     );
   }
@@ -434,9 +392,7 @@ test("value rule redacts the word after an encoded quote and line break", async 
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     assert.equal(
-      redactSensitiveTokens(
-        JSON.stringify('echo "x-access-token:"\necho done'),
-      ),
+      redactSensitiveTokens(JSON.stringify('echo "x-access-token:"\necho done')),
       '"echo \\"x-access-token:\\"\\n[REDACTED] done"',
     );
   }
@@ -444,8 +400,7 @@ test("value rule redacts the word after an encoded quote and line break", async 
 
 test("value rule redacts the word after an escaped control character", async () => {
   const doc = {
-    control:
-      "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
+    control: "x-access-token:\u0001next x-access-token:\bnext x-access-token:\fnext",
   };
   const redacted = {
     control:
@@ -582,9 +537,7 @@ test("redacted JSON still parses (seeded fuzz)", async () => {
     return (seed >>> 16) % n;
   };
   const text = () =>
-    Array.from({ length: 1 + next(8) }, () => pieces[next(pieces.length)]).join(
-      "",
-    );
+    Array.from({ length: 1 + next(8) }, () => pieces[next(pieces.length)]).join("");
   for (const file of COPIES) {
     const { redactSensitiveTokens } = await load(file);
     for (let i = 0; i < 3000; i += 1) {
@@ -615,10 +568,7 @@ test("published findings are redacted before they are cut", async () => {
   for (const file of SUMMARIES) {
     const { summarizeFindings } = await load(file);
     for (const token of TOKENS) {
-      const [plain] = summarizeFindings(
-        [],
-        [{ path: token, message: token, suggestion: token }],
-      );
+      const [plain] = summarizeFindings([], [{ path: token, message: token, suggestion: token }]);
       assert.deepEqual(
         [plain.path, plain.message, plain.action],
         ["[REDACTED]", "[REDACTED]", "[REDACTED]"],
@@ -635,10 +585,7 @@ test("published findings are redacted before they are cut", async () => {
         ],
       );
       for (const text of [cut.path, cut.message, cut.action]) {
-        assert.ok(
-          !text.includes(token.slice(0, 8)),
-          `${file}: ${text.slice(-30)}`,
-        );
+        assert.ok(!text.includes(token.slice(0, 8)), `${file}: ${text.slice(-30)}`);
       }
     }
   }
@@ -681,15 +628,9 @@ test("adapter output scrubbing applies the shared rules", async () => {
     assert.equal(scrubCredentials(`a ${token} b`, undefined), "a [REDACTED] b");
   }
   const value = filler(24);
+  assert.equal(scrubCredentials(`Bearer ${value}`, undefined), "Bearer [REDACTED]");
   assert.equal(
-    scrubCredentials(`Bearer ${value}`, undefined),
-    "Bearer [REDACTED]",
-  );
-  assert.equal(
-    scrubCredentials(
-      `https://x-access-token:${value}@github.com/a/b`,
-      undefined,
-    ),
+    scrubCredentials(`https://x-access-token:${value}@github.com/a/b`, undefined),
     "https://x-access-token:[REDACTED]@github.com/a/b",
   );
   const line = JSON.stringify({ a: `x-access-token:${value}`, b: "c\\d" });
@@ -697,20 +638,14 @@ test("adapter output scrubbing applies the shared rules", async () => {
     a: "x-access-token:[REDACTED]",
     b: "c\\d",
   });
-  const pretty = JSON.stringify(
-    { a: `see x-access-token:${value}\n` },
-    null,
-    2,
-  );
+  const pretty = JSON.stringify({ a: `see x-access-token:${value}\n` }, null, 2);
   assert.deepEqual(JSON.parse(scrubCredentials(pretty, undefined)), {
     a: "see x-access-token:[REDACTED]\n",
   });
 });
 
 test("the automation job log is redacted with the same rules", async () => {
-  const { elideCiLog } = await load(
-    "packages/automation-core/src/shared/runtime/log-elision.ts",
-  );
+  const { elideCiLog } = await load("packages/automation-core/src/shared/runtime/log-elision.ts");
   for (const token of TOKENS) {
     const { text } = elideCiLog(`##[error]failed with ${token}`);
     assert.equal(text, "##[error]failed with [REDACTED]");

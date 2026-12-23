@@ -36,16 +36,8 @@ async function validate(
   try {
     const outputFile = path.join(tmp, "output.json");
     const contextFile = path.join(tmp, "context.json");
-    writeFileSync(
-      outputFile,
-      JSON.stringify({ verification_passed: true, ...output }),
-      "utf8",
-    );
-    writeFileSync(
-      contextFile,
-      JSON.stringify({ unresolvedThreads: THREADS }),
-      "utf8",
-    );
+    writeFileSync(outputFile, JSON.stringify({ verification_passed: true, ...output }), "utf8");
+    writeFileSync(contextFile, JSON.stringify({ unresolvedThreads: THREADS }), "utf8");
     const { outputs } = await executeCommandAsync({
       command: "validate-resolved-threads",
       workspaceDir: tmp,
@@ -80,11 +72,7 @@ for (const [name, output, skipped] of [
     "verification-not-passed",
   ],
   ["the agent asks for a person", { status: "needs-human" }, "needs-human"],
-  [
-    "the agent asks for an interactive session",
-    { status: "needs-session" },
-    "needs-session",
-  ],
+  ["the agent asks for an interactive session", { status: "needs-session" }, "needs-session"],
 ] as const) {
   test(`validate-resolved-threads accepts nothing when ${name}`, async () => {
     assert.deepEqual(await validate({ ...output, resolved_threads: listed }), {

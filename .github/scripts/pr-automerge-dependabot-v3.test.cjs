@@ -5,13 +5,9 @@ const path = require("node:path");
 const test = require("node:test");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
-const {
-  DEPENDABOT_ID,
-  SOURCE_CONTROL_PATH,
-  WEB_FLOW_ID,
-  runEvent,
-  runReviewEvent,
-} = require(path.join(actionDir, "gate.cjs"));
+const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID, runEvent, runReviewEvent } = require(
+  path.join(actionDir, "gate.cjs"),
+);
 
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const HEAD = "a".repeat(40);
@@ -40,10 +36,7 @@ const update = (
 
 const updatesBody = (updates) =>
   updates
-    .map(
-      (u) =>
-        `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`,
-    )
+    .map((u) => `Updates \`${u?.dependencyName}\` from ${u?.prevVersion} to ${u?.newVersion}`)
     .join("\n");
 
 const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
@@ -71,13 +64,7 @@ const v3PolicyText = ({ ecosystems, reviewOnly } = {}) =>
         reviewed: "2026-12-19",
         basis: "platform vendors",
         ecosystems: {
-          "github-actions": [
-            "actions/*",
-            "github/*",
-            "anthropics/*",
-            "microsoft/*",
-            "azure/*",
-          ],
+          "github-actions": ["actions/*", "github/*", "anthropics/*", "microsoft/*", "azure/*"],
           npm: ["@azure/*", "@microsoft/*", "typescript", "react"],
           nuget: ["Microsoft.*", "System.*"],
           "dotnet-sdk": ["*"],
@@ -181,8 +168,7 @@ async function runGate({
         },
       },
     },
-    paginate: async (route) =>
-      route === github.rest.issues.listComments ? comments : commits,
+    paginate: async (route) => (route === github.rest.issues.listComments ? comments : commits),
     graphql: async (query, variables) => {
       if (/enablePullRequestAutoMerge/u.test(query)) {
         armCalls.push({ query, variables });
@@ -302,15 +288,10 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
     ],
     [
       "platform >=1.0 major",
-      update(
-        "actions/checkout",
-        "version-update:semver-major",
-        "github_actions",
-        {
-          prevVersion: "6.0.0",
-          newVersion: "7.0.0",
-        },
-      ),
+      update("actions/checkout", "version-update:semver-major", "github_actions", {
+        prevVersion: "6.0.0",
+        newVersion: "7.0.0",
+      }),
       /actions\/checkout is a major update and awaits a clean AI review verdict/u,
       [],
     ],
@@ -343,38 +324,24 @@ test("v3 trustTiers gates community, >=1.0 major, 0.x->1.0 major, and reviewOnly
 
   for (const [label, depUpdate, expectedReason, reviewOnly] of gatedCases) {
     const policy = v3PolicyText({ reviewOnly });
-    assertSkipped(
-      await runGate({ policy, updates: [depUpdate], comments: [] }),
-      expectedReason,
-    );
+    assertSkipped(await runGate({ policy, updates: [depUpdate], comments: [] }), expectedReason);
     const armed = await runGate({
       policy,
       updates: [depUpdate],
       comments: [aiVerdictComment()],
     });
-    assert.deepEqual(
-      armed.notices,
-      [],
-      `${label} should arm when AI verdict is clean`,
-    );
+    assert.deepEqual(armed.notices, [], `${label} should arm when AI verdict is clean`);
     assert.equal(armed.armCalls.length, 1, `${label} should call arm`);
   }
 });
 
 test("v3 AI verdict rejects findings, hold outcome, degraded provenance, wrong sha, or untrusted author", async () => {
-  const communityUpdate = update(
-    "left-pad",
-    "version-update:semver-patch",
-    "npm_and_yarn",
-  );
+  const communityUpdate = update("left-pad", "version-update:semver-patch", "npm_and_yarn");
   const badVerdicts = [
     ["code finding", aiVerdictComment({ codeFindings: "1" })],
     ["security finding", aiVerdictComment({ securityFindings: "1" })],
     ["outcome hold", aiVerdictComment({ outcome: "hold" })],
-    [
-      "degraded code provenance",
-      aiVerdictComment({ codeProvenance: "degraded-deterministic" }),
-    ],
+    ["degraded code provenance", aiVerdictComment({ codeProvenance: "degraded-deterministic" })],
     [
       "automation-off security provenance",
       aiVerdictComment({ securityProvenance: "automation-off-deterministic" }),
@@ -394,11 +361,7 @@ test("v3 AI verdict rejects findings, hold outcome, degraded provenance, wrong s
     updates: [communityUpdate],
     comments: [aiVerdictComment(), aiVerdictComment({ codeFindings: "1" })],
   });
-  assert.equal(
-    mixed.armCalls.length,
-    0,
-    "mixed clean+dirty verdicts must not arm",
-  );
+  assert.equal(mixed.armCalls.length, 0, "mixed clean+dirty verdicts must not arm");
 });
 
 test("v3 fails closed on 0.x updates with missing or unrecognized updateType", async () => {
@@ -566,9 +529,7 @@ test("runReviewEvent reports the base policy failure for an explicit pull reques
   assert.deepEqual(requested, [
     { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
   ]);
-  assert.deepEqual(notices, [
-    "Auto-merge not armed: the policy is unreadable.",
-  ]);
+  assert.deepEqual(notices, ["Auto-merge not armed: the policy is unreadable."]);
 });
 
 test("runReviewEvent reports an invalid policy for a pull request comment", async () => {
@@ -582,8 +543,5 @@ test("runReviewEvent reports an invalid policy for a pull request comment", asyn
     { owner: "melodic-software", repo: "claude-code-plugins", pull_number: 42 },
   ]);
   assert.equal(notices.length, 1);
-  assert.match(
-    notices[0],
-    /^Auto-merge not armed: .* is not a readable dependabot policy/u,
-  );
+  assert.match(notices[0], /^Auto-merge not armed: .* is not a readable dependabot policy/u);
 });

@@ -77,9 +77,7 @@ test("a leg warns, and still passes, only when no model of the asked family answ
     ]);
     const lines = await captureStdout(() => run(env));
     const outputs = fs.readFileSync(env.GITHUB_OUTPUT, "utf8");
-    const record = JSON.parse(
-      fs.readFileSync(/^log-file=(.+)$/mu.exec(outputs)[1], "utf8"),
-    );
+    const record = JSON.parse(fs.readFileSync(/^log-file=(.+)$/mu.exec(outputs)[1], "utf8"));
     const note = `Asked for model ${asked}, but another family answered: ${answered}`;
     const expectedNotes = expected ? [note] : [];
 

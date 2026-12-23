@@ -8,6 +8,7 @@ import {
   asWorkItemId,
   evaluateWorkAdmission,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { loadWorkspaceConfig, readOptionalPayload } from "./shared.ts";
 import {
@@ -19,9 +20,7 @@ import {
   toStringArray,
 } from "./work-wip-normalize.ts";
 
-function enrichCandidates(
-  rawCandidates: unknown,
-): readonly AdmissionCandidateInput[] {
+function enrichCandidates(rawCandidates: unknown): readonly AdmissionCandidateInput[] {
   const baseList = normalizeWipCandidates(rawCandidates);
   if (!Array.isArray(rawCandidates)) return baseList;
   const rawById = new Map<string, Record<string, unknown>>();
@@ -33,20 +32,17 @@ function enrichCandidates(
   }
   return baseList.map((base) => {
     const raw = rawById.get(base.workItemId);
-    const blockedByIds = toStringArray(raw?.blockedByIds).map((id) =>
-      asWorkItemId(id),
-    );
+    const blockedByIds = toStringArray(raw?.blockedByIds).map((id) => asWorkItemId(id));
     const targets = toStringArray(raw?.targets);
     const cooldownUntilIso =
-      typeof raw?.cooldownUntilIso === "string" &&
-      raw.cooldownUntilIso.trim() !== ""
+      typeof raw?.cooldownUntilIso === "string" && raw.cooldownUntilIso.trim() !== ""
         ? raw.cooldownUntilIso.trim()
         : undefined;
     return {
       ...base,
       ...(blockedByIds.length > 0 ? { blockedByIds } : {}),
       ...(targets.length > 0 ? { targets } : {}),
-      ...(cooldownUntilIso !== undefined ? { cooldownUntilIso } : {}),
+      ...(cooldownUntilIso === undefined ? {} : { cooldownUntilIso }),
     };
   });
 }
@@ -55,10 +51,10 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
   return normalizeOpenWorkPrs(raw).map((pr) => ({
     prNumber: pr.number,
     headRef: pr.headRefName,
-    ...(pr.authorLogin !== undefined ? { authorLogin: pr.authorLogin } : {}),
-    ...(pr.body !== undefined ? { body: pr.body } : {}),
-    ...(pr.slotId !== undefined ? { slotId: pr.slotId } : {}),
-    ...(pr.workItemId !== undefined ? { workItemIds: [pr.workItemId] } : {}),
+    ...(pr.authorLogin === undefined ? {} : { authorLogin: pr.authorLogin }),
+    ...(pr.body === undefined ? {} : { body: pr.body }),
+    ...(pr.slotId === undefined ? {} : { slotId: pr.slotId }),
+    ...(pr.workItemId === undefined ? {} : { workItemIds: [pr.workItemId] }),
   }));
 }
 
@@ -66,16 +62,11 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const conwip =
-    payload.conwip &&
-    typeof payload.conwip === "object" &&
-    !Array.isArray(payload.conwip)
+    payload.conwip && typeof payload.conwip === "object" && !Array.isArray(payload.conwip)
       ? (payload.conwip as Record<string, unknown>)
       : {};
   const policy = {
-    enabled:
-      typeof conwip.enabled === "boolean"
-        ? conwip.enabled
-        : config.workAdmission.enabled,
+    enabled: typeof conwip.enabled === "boolean" ? conwip.enabled : config.workAdmission.enabled,
     lowWater:
       typeof conwip.lowWater === "number" && Number.isFinite(conwip.lowWater)
         ? conwip.lowWater
@@ -113,16 +104,14 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     ...(Array.isArray(payload.claimedIssues)
       ? { claimedWorkItemIds: normalizeClaimedWorkIds(payload.claimedIssues) }
       : {}),
-    ...(maxConcurrent !== undefined ? { maxConcurrent } : {}),
+    ...(maxConcurrent === undefined ? {} : { maxConcurrent }),
     ...(targetsFilter.length > 0 ? { targetsFilter } : {}),
-    ...(scopeFilter !== "" ? { scopeFilter } : {}),
+    ...(scopeFilter === "" ? {} : { scopeFilter }),
     ...(typeof payload.nowIso === "string" ? { nowIso: payload.nowIso } : {}),
   });
   const first = result.admitted[0];
   const primaryReason =
-    first?.reasonCode ??
-    result.decisions[0]?.reasonCode ??
-    "missing-ready-status";
+    first?.reasonCode ?? result.decisions[0]?.reasonCode ?? "missing-ready-status";
   return {
     outputs: {
       "result-json": JSON.stringify(result),

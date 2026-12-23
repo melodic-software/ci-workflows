@@ -1,11 +1,7 @@
-import {
-  DEPENDABOT_USER_LOGIN,
-  type PrSnapshotIR,
-} from "#shared/kernel/index.ts";
+import { DEPENDABOT_USER_LOGIN, type PrSnapshotIR } from "#shared/kernel/index.ts";
 import { hasHumanHoldLabel } from "#shared/work-tracking/index.ts";
 
-export type UnblockTargetMode =
-  "fix-checks" | "resolve-threads" | "rebase" | "none";
+export type UnblockTargetMode = "fix-checks" | "resolve-threads" | "rebase" | "none";
 
 export type BaseBranchHealth = "green" | "red" | "unknown";
 
@@ -42,22 +38,15 @@ export interface UnblockEligibilityDecision {
 const DEFAULT_MAX_UNBLOCK_ATTEMPTS = 3;
 const SAFE_ATTEMPT_KEY_CHARS_RE = /[^a-z0-9._-]/gu;
 
-function isDependabotAuthor(
-  authorLogin: string,
-  isBotAuthor?: boolean,
-): boolean {
+function isDependabotAuthor(authorLogin: string, isBotAuthor?: boolean): boolean {
   const normalized = authorLogin.trim().toLowerCase();
   return (
-    normalized === DEPENDABOT_USER_LOGIN ||
-    (Boolean(isBotAuthor) && normalized === "dependabot")
+    normalized === DEPENDABOT_USER_LOGIN || (Boolean(isBotAuthor) && normalized === "dependabot")
   );
 }
 
 function normalizeAttemptKeySegment(value: string | undefined): string {
-  return (value ?? "")
-    .trim()
-    .toLowerCase()
-    .replaceAll(SAFE_ATTEMPT_KEY_CHARS_RE, "_");
+  return (value ?? "").trim().toLowerCase().replaceAll(SAFE_ATTEMPT_KEY_CHARS_RE, "_");
 }
 
 /**
@@ -80,7 +69,7 @@ export function computeAttemptKey(input: AttemptKeyInput): string {
       : `${head}:merge_group`;
   }
   if (failed !== "" && failed !== head) {
-    const scope = trigger !== "" ? trigger : "failed";
+    const scope = trigger === "" ? "failed" : trigger;
     return `${head}:${scope}:${failed}`;
   }
   return head;
@@ -123,8 +112,7 @@ function evaluateDependabotEligibility(params: {
   readonly isConflicting: boolean;
   readonly isStaleBehind: boolean;
 }): UnblockEligibilityDecision {
-  const { input, maxAttempts, hasFailingCheck, isConflicting, isStaleBehind } =
-    params;
+  const { input, maxAttempts, hasFailingCheck, isConflicting, isStaleBehind } = params;
   const canRunDeterministicOnly =
     Boolean(input.allowDeterministicDependabotFix) &&
     input.attemptCount < maxAttempts &&
@@ -158,18 +146,11 @@ export function evaluateUnblockEligibility(
     return blocker;
   }
 
-  const maxAttempts = Math.max(
-    1,
-    Math.trunc(input.maxAttempts ?? DEFAULT_MAX_UNBLOCK_ATTEMPTS),
-  );
-  const hasFailingCheck = input.snapshot.checks.some(
-    (check) => check.state === "FAILURE",
-  );
+  const maxAttempts = Math.max(1, Math.trunc(input.maxAttempts ?? DEFAULT_MAX_UNBLOCK_ATTEMPTS));
+  const hasFailingCheck = input.snapshot.checks.some((check) => check.state === "FAILURE");
   const mergeStateUpper = (input.mergeStateStatus ?? "").trim().toUpperCase();
-  const isConflicting =
-    input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";
-  const isStaleBehind =
-    Boolean(input.syncStaleBase) && mergeStateUpper === "BEHIND";
+  const isConflicting = input.snapshot.mergeable === "CONFLICTING" || mergeStateUpper === "DIRTY";
+  const isStaleBehind = Boolean(input.syncStaleBase) && mergeStateUpper === "BEHIND";
 
   if (isDependabotAuthor(input.authorLogin, input.isBotAuthor)) {
     return evaluateDependabotEligibility({
@@ -211,7 +192,5 @@ export function evaluateUnblockEligibility(
       reason: "PR branch is behind base branch and stale-base sync is enabled",
     };
   }
-  return rejectUnblock(
-    "No blocking checks, conflicts, or unresolved threads remain",
-  );
+  return rejectUnblock("No blocking checks, conflicts, or unresolved threads remain");
 }

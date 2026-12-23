@@ -33,11 +33,7 @@ test("runCheckGraphqlOperations stages package files, runs npm ci, and executes 
   );
 
   assert.equal(rc, 0);
-  assert.deepEqual(stagedFiles, [
-    "check.cjs",
-    "package-lock.json",
-    "package.json",
-  ]);
+  assert.deepEqual(stagedFiles, ["check.cjs", "package-lock.json", "package.json"]);
   assert.equal(calls.length, 2);
   assert.equal(calls[0]?.command, "npm");
   assert.equal(calls[1]?.command, "node");

@@ -9,6 +9,7 @@ import {
   sanitizeMultilineText,
 } from "#shared/presentation/index.ts";
 import { truncateUtf8ToBytes, utf8ByteLength } from "#shared/runtime/index.ts";
+
 import type { NormalizedFailingCheck } from "./check-normalizer.ts";
 import type { UnblockTargetMode } from "./unblock-eligibility.ts";
 
@@ -45,9 +46,7 @@ export interface UnblockMarkerLookup {
  * `attempt` counts; other markers, such as the rendered comment's card, are
  * skipped, and a comment with no counted marker falls through to older ones.
  */
-export function parseLatestUnblockMarker(
-  commentBodies: readonly string[],
-): UnblockMarkerLookup {
+export function parseLatestUnblockMarker(commentBodies: readonly string[]): UnblockMarkerLookup {
   for (let index = commentBodies.length - 1; index >= 0; index -= 1) {
     const body = commentBodies[index] ?? "";
     for (const match of listStickyMarkers(body, "unblock-pull-request")) {
@@ -65,25 +64,15 @@ export function parseLatestUnblockMarker(
  * Pure 0-I/O unblock prompt builder (CQS-clean: constructs prompt text with D4
  * elided logs and zero disk mutation). Callers persist prompt artifacts separately.
  */
-export function buildUnblockPrompt(
-  input: UnblockPromptInput,
-): UnblockPromptArtifact {
-  const maxBytes = Math.max(
-    512,
-    Math.trunc(input.maxBytes ?? DEFAULT_PROMPT_MAX_BYTES),
-  );
+export function buildUnblockPrompt(input: UnblockPromptInput): UnblockPromptArtifact {
+  const maxBytes = Math.max(512, Math.trunc(input.maxBytes ?? DEFAULT_PROMPT_MAX_BYTES));
   const includedCheckNames: string[] = [];
   const sections: string[] = [
     `Unblock pull request #${input.snapshot.number} at HEAD ${sanitizeInlineText(input.snapshot.headSha)} (base: ${sanitizeInlineText(input.snapshot.baseRef)}, mode: ${input.targetMode}).`,
   ];
 
-  if (
-    input.unresolvedThreadNotes !== undefined &&
-    input.unresolvedThreadNotes.length > 0
-  ) {
-    const items = input.unresolvedThreadNotes.map(
-      (note) => `- ${sanitizeInlineText(note)}`,
-    );
+  if (input.unresolvedThreadNotes !== undefined && input.unresolvedThreadNotes.length > 0) {
+    const items = input.unresolvedThreadNotes.map((note) => `- ${sanitizeInlineText(note)}`);
     sections.push(`## Unresolved review threads\n${items.join("\n")}`);
   }
 
@@ -93,17 +82,13 @@ export function buildUnblockPrompt(
       check.elidedLog.trim().length > 0
         ? sanitizeMultilineText(check.elidedLog)
         : "(no failure log output provided)";
-    const sourceSuffix =
-      check.source === "merge_group" ? " (source: merge_group)" : "";
+    const sourceSuffix = check.source === "merge_group" ? " (source: merge_group)" : "";
     sections.push(
       `## Failing check: ${sanitizeInlineText(check.name)}${sourceSuffix}\n\`\`\`\n${logBlock}\n\`\`\``,
     );
   }
 
-  if (
-    input.extraContext !== undefined &&
-    input.extraContext.trim().length > 0
-  ) {
+  if (input.extraContext !== undefined && input.extraContext.trim().length > 0) {
     sections.push(`## Notes\n${sanitizeMultilineText(input.extraContext)}`);
   }
 
@@ -134,10 +119,7 @@ export function renderUnblockStatusComment(input: {
   readonly links?: readonly StickyCardLink[];
 }): string {
   const stickyOutcome = input.outcome === "resolved" ? "pass" : input.outcome;
-  const render =
-    input.outcome === "resolved"
-      ? renderUnblockStickyComment
-      : renderStickyCard;
+  const render = input.outcome === "resolved" ? renderUnblockStickyComment : renderStickyCard;
   return render({
     capability: "unblock-pull-request",
     heading: `Unblock Pull Request - ${input.outcome}`,
@@ -150,9 +132,7 @@ export function renderUnblockStatusComment(input: {
       attempt: input.attempt,
     },
     summary: input.summary,
-    ...(input.judgeProvenance === undefined
-      ? {}
-      : { judgeProvenance: input.judgeProvenance }),
+    ...(input.judgeProvenance === undefined ? {} : { judgeProvenance: input.judgeProvenance }),
     ...(input.links === undefined ? {} : { links: input.links }),
     detailsSummary: "Unblock attempt details",
     ...(input.details === undefined ? {} : { bulletItems: input.details }),

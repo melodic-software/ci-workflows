@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test, { type TestContext } from "node:test";
+
+import { runBiome } from "./run-biome.ts";
+
+function repository(t: TestContext, standards: Readonly<Record<string, object>>) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "run-biome-")));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const rootDir = path.join(root, "repository");
+  const standardsDir = path.join(root, "standards");
+  const bin = path.join(root, "bin");
+  const rules = path.join(standardsDir, "components", "biome");
+  for (const dir of [rootDir, rules, bin]) fs.mkdirSync(dir, { recursive: true });
+  for (const [file, content] of Object.entries(standards)) {
+    fs.writeFileSync(path.join(rules, file), JSON.stringify(content));
+  }
+  fs.writeFileSync(path.join(rootDir, "biome.json"), JSON.stringify({ root: true }));
+  for (const file of ["kept.ts", "left-out.ts", "notes.md"]) {
+    fs.writeFileSync(path.join(rootDir, file), "");
+  }
+  fs.writeFileSync(
+    path.join(bin, "biome"),
+    `#!${process.execPath}\nconst fs = require("node:fs");\nconst args = process.argv.slice(2);\nif (args.includes("--version")) process.exit(0);\nconst config = args.find((arg) => arg.startsWith("--config-path=")).slice(14);\nfs.writeFileSync(process.env.CALL, JSON.stringify({ args: args.filter((arg) => !arg.startsWith("--config-path=")), extends: JSON.parse(fs.readFileSync(config, "utf8")).extends }));\nprocess.exit(3);\n`,
+    { mode: 0o755 },
+  );
+  const call = path.join(root, "call.json");
+  const env = {
+    ...process.env,
+    PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
+    CALL: call,
+  };
+  execFileSync("git", ["init", "-q"], { cwd: rootDir });
+  execFileSync("git", ["add", "."], { cwd: rootDir });
+  return {
+    rootDir,
+    standardsDir,
+    rules,
+    env,
+    readCall: () => JSON.parse(fs.readFileSync(call, "utf8")),
+  };
+}
+
+test("layers the rules as CI does, passes the chosen script files and returns Biome's status", (t) => {
+  const { rootDir, standardsDir, rules, env, readCall } = repository(t, {
+    "biome.json": {},
+    "biome-complexity.json": {},
+  });
+  const args = ["check", "--write", "--", ":(exclude)left-out.ts"];
+  assert.equal(runBiome({ rootDir, standardsDir, env, args }), 3);
+  assert.deepEqual(readCall(), {
+    args: ["check", "--write", "--no-errors-on-unmatched", "kept.ts"],
+    extends: [
+      path.join(rules, "biome.json"),
+      path.join(rootDir, "biome.json"),
+      path.join(rules, "biome-complexity.json"),
+    ],
+  });
+  assert.deepEqual(
+    fs.readdirSync(rootDir).filter((name) => name.startsWith(".sa-biome-cfg-")),
+    [],
+  );
+});
+
+test("refuses to run without the standards rules or a command", (t) => {
+  const { rootDir, standardsDir, env } = repository(t, {});
+  assert.throws(
+    () => runBiome({ rootDir, standardsDir, env, args: ["check"] }),
+    /set STANDARDS_DIR/u,
+  );
+  assert.throws(() => runBiome({ rootDir, standardsDir, env, args: [] }), /^Error: Usage:/u);
+});

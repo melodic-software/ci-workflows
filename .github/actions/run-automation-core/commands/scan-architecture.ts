@@ -18,13 +18,10 @@ import {
   sealLanePayload,
 } from "#automation-core";
 import { writeIsolatedOutputFile } from "#automation-core/agent-execution";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import {
-  nonBlankString,
-  readCardProvenance,
-  writeTextFile,
-} from "./payload.ts";
+import { nonBlankString, readCardProvenance, writeTextFile } from "./payload.ts";
 import { legPriority } from "./pr-verdict-artifacts.ts";
 import {
   collectJsonFiles,
@@ -83,9 +80,7 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
 
   const outputsDir = nonBlankString(payload.structuredOutputsDir)?.trim();
   if (outputsDir !== undefined) {
-    const winningFiles = selectWinningPartitionFiles(
-      collectJsonFiles(outputsDir),
-    );
+    const winningFiles = selectWinningPartitionFiles(collectJsonFiles(outputsDir));
     for (const file of winningFiles) {
       const partMatch = STRUCTURED_PARTITION_FILE_RE.exec(path.basename(file));
       inputs.push({
@@ -101,9 +96,7 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
   ) {
     inputs.push({
       data: JSON.parse(readFileSync(payload.structuredOutputFile, "utf8")),
-      ...(typeof payload.partition === "string"
-        ? { partition: payload.partition }
-        : {}),
+      ...(typeof payload.partition === "string" ? { partition: payload.partition } : {}),
     });
   }
   if (Array.isArray(payload.structuredOutputFiles)) {
@@ -122,19 +115,14 @@ function collectPartitionOutputs(payload: Readonly<Record<string, unknown>>): {
       if (rec !== null) {
         inputs.push({
           data: rec.output ?? rec,
-          ...(typeof rec.partition === "string"
-            ? { partition: rec.partition }
-            : {}),
+          ...(typeof rec.partition === "string" ? { partition: rec.partition } : {}),
         });
       }
     }
   }
 
   for (const entry of inputs) {
-    const normalized = normalizeArchitectureScanOutput(
-      entry.data,
-      entry.partition,
-    );
+    const normalized = normalizeArchitectureScanOutput(entry.data, entry.partition);
     proposals.push(...normalized.proposals);
     gaps.push(...normalized.gaps);
     harnessProblems.push(...normalized.harnessProblems);
@@ -149,9 +137,7 @@ function readExistingIssues(
     typeof payload.existingIssuesFile === "string" &&
     payload.existingIssuesFile.trim() !== "" &&
     existsSync(payload.existingIssuesFile)
-      ? (JSON.parse(
-          readFileSync(payload.existingIssuesFile, "utf8"),
-        ) as unknown)
+      ? (JSON.parse(readFileSync(payload.existingIssuesFile, "utf8")) as unknown)
       : payload.existingIssues;
 
   if (!Array.isArray(rawList)) return [];
@@ -196,23 +182,15 @@ function writeOptionalSealedEnvelope(
     configSealKey ??
     process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
 
-  if (
-    disclosures.length === 0 ||
-    rawSealKey === undefined ||
-    rawSealKey.trim() === ""
-  ) {
+  if (disclosures.length === 0 || rawSealKey === undefined || rawSealKey.trim() === "") {
     return { file: "", written: false };
   }
 
   const publicKey = parseSealPublicKey(rawSealKey);
   const sealedPayload = buildSealedDisclosuresPayload(disclosures, {
     generatedAt: new Date(ctx.now?.() ?? Date.now()).toISOString(),
-    ...(typeof payload.repository === "string"
-      ? { repository: payload.repository }
-      : {}),
-    ...(typeof payload.workflowRunId === "string"
-      ? { workflowRunId: payload.workflowRunId }
-      : {}),
+    ...(typeof payload.repository === "string" ? { repository: payload.repository } : {}),
+    ...(typeof payload.workflowRunId === "string" ? { workflowRunId: payload.workflowRunId } : {}),
   });
   const envelope = sealLanePayload(JSON.stringify(sealedPayload), publicKey);
   const serializedEnvelope = `${JSON.stringify(envelope, null, 2)}\n`;
@@ -248,9 +226,7 @@ function writeOptionalReportOutputs(
   }
 }
 
-function handleFilterArchitectureDisclosures(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleFilterArchitectureDisclosures(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const stageCfg = config.stages["architecture-scanning"];
@@ -269,32 +245,23 @@ function handleFilterArchitectureDisclosures(
     candidates: filtered.publicProposals,
     existingIssues: readExistingIssues(payload),
     maxOpenIssues:
-      typeof payload.maxOpenIssues === "number"
-        ? payload.maxOpenIssues
-        : stageCfg?.maxOpenIssues,
+      typeof payload.maxOpenIssues === "number" ? payload.maxOpenIssues : stageCfg?.maxOpenIssues,
     maxProposalsPerRun:
       typeof payload.maxProposalsPerRun === "number"
         ? payload.maxProposalsPerRun
         : stageCfg?.maxProposalsPerRun,
     defaultLabels: stageCfg?.labels,
-    ...(typeof payload.headSha === "string"
-      ? { headSha: payload.headSha }
-      : {}),
+    ...(typeof payload.headSha === "string" ? { headSha: payload.headSha } : {}),
   });
 
   const { cardMarkdown, stepSummaryMarkdown } = renderArchitectureSummaryCard({
-    status:
-      filtered.droppedDisclosures.length > 0 && !sealed.written
-        ? "warn"
-        : "pass",
+    status: filtered.droppedDisclosures.length > 0 && !sealed.written ? "warn" : "pass",
     summary: `Filtered ${collected.proposals.length} candidate(s): ${proposalPlan.accepted.length} public proposal(s) queued, ${filtered.droppedDisclosures.length} security disclosure(s) stripped.`,
     accepted: proposalPlan.accepted,
     skippedDuplicatesCount: proposalPlan.skippedDuplicates.length,
     skippedCapacityCount: proposalPlan.skippedCapacityCount,
     droppedSecurityCount: filtered.droppedDisclosures.length,
-    ...(sealed.written
-      ? { sealedArtifactName: "sealed-architecture-disclosures" }
-      : {}),
+    ...(sealed.written ? { sealedArtifactName: "sealed-architecture-disclosures" } : {}),
     telemetryAvailable: payload.telemetryAvailable === true,
     ...readCardProvenance(payload),
   });
@@ -311,12 +278,7 @@ function handleFilterArchitectureDisclosures(
     sealedEnvelopeWritten: sealed.written,
     harnessProblems: collected.harnessProblems,
   };
-  writeOptionalReportOutputs(
-    payload,
-    publicResult,
-    proposalPlan.accepted,
-    cardMarkdown,
-  );
+  writeOptionalReportOutputs(payload, publicResult, proposalPlan.accepted, cardMarkdown);
 
   return {
     outputs: {
@@ -336,6 +298,4 @@ function handleFilterArchitectureDisclosures(
 export const SCAN_ARCHITECTURE_COMMANDS: readonly [
   string,
   (ctx: CommandExecutionContext) => CommandResult,
-][] = [
-  ["filter-architecture-disclosures", handleFilterArchitectureDisclosures],
-];
+][] = [["filter-architecture-disclosures", handleFilterArchitectureDisclosures]];

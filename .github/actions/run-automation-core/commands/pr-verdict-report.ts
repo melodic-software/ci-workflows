@@ -3,10 +3,7 @@
  * shared by `pr-verdict-comment.ts` and payload staging.
  */
 
-import {
-  CODEX_FALLBACK_PROVENANCE,
-  type ReducedPipelineVerdicts,
-} from "#automation-core";
+import { CODEX_FALLBACK_PROVENANCE, type ReducedPipelineVerdicts } from "#automation-core";
 import {
   formatShortSha,
   neutralizeHtmlComments,
@@ -53,9 +50,7 @@ export interface NormalizedCommentContext {
  * numeric HTML entities `&#91;` and `&#93;` are not double-escaped.
  */
 export function inlineText(value: unknown): string {
-  return redactSensitiveTokens(
-    stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "),
-  )
+  return redactSensitiveTokens(stripBiDiControlChars(String(value ?? "")).replaceAll(/\s+/gu, " "))
     .replaceAll("`", "'")
     .replaceAll("<", "&lt;")
     .replaceAll("#", "&#35;")
@@ -79,12 +74,11 @@ function hasPassWarnings(rec: VerdictHeadingInput): boolean {
 
 /** Compute an accurate human heading for a reduced PR verdict outcome. */
 export function headingForOutcome(input: VerdictHeadingInput | string): string {
-  const rec: VerdictHeadingInput =
-    typeof input === "string" ? { pipelineOutcome: input } : input;
+  const rec: VerdictHeadingInput = typeof input === "string" ? { pipelineOutcome: input } : input;
   const outcome = String(rec.pipelineOutcome ?? "fail");
   if (outcome === "hold") return "Pull Request Review On Hold";
   if (outcome !== "pass") return "Pull Request Review Failed";
-  if (rec.specStatus === "hold" || Boolean(rec.verifyHold)) {
+  if (rec.specStatus === "hold" || rec.verifyHold) {
     return "Pull Request Review Passed (Spec Hold)";
   }
   return hasPassWarnings(rec)
@@ -93,9 +87,7 @@ export function headingForOutcome(input: VerdictHeadingInput | string): string {
 }
 
 function reasonLines(label: string, reasons: readonly string[]): string[] {
-  const lines = reasons
-    .slice(0, MAX_REASONS)
-    .map((reason) => `- ${label}: ${inlineText(reason)}`);
+  const lines = reasons.slice(0, MAX_REASONS).map((reason) => `- ${label}: ${inlineText(reason)}`);
   const omitted = reasons.length - lines.length;
   return omitted > 0 ? [...lines, `- (cut) ${omitted} more not shown.`] : lines;
 }
@@ -114,9 +106,7 @@ export function formatFindingLine(
 }
 
 /** One line per finding, then how many the summary left out. */
-export function buildFindingLines(
-  reduced: ReducedPipelineVerdicts,
-): readonly string[] {
+export function buildFindingLines(reduced: ReducedPipelineVerdicts): readonly string[] {
   const findings = reduced.findingsSummary;
   const omittedFindings =
     Number(reduced.codeFindingsCount ?? 0) +
@@ -124,9 +114,7 @@ export function buildFindingLines(
     findings.length;
   return [
     ...findings.map(formatFindingLine),
-    ...(omittedFindings > 0
-      ? [`- (cut) ${omittedFindings} more finding(s) not shown.`]
-      : []),
+    ...(omittedFindings > 0 ? [`- (cut) ${omittedFindings} more finding(s) not shown.`] : []),
   ];
 }
 
@@ -137,9 +125,7 @@ export function formatOverlapLine(match: OverlapItem): string {
   return `- Overlap with PR #${String(match?.prNumber ?? "?")}: ${inlineText(files)}`;
 }
 
-export function buildPolicyReasonLines(
-  reduced: ReducedPipelineVerdicts,
-): string[] {
+export function buildPolicyReasonLines(reduced: ReducedPipelineVerdicts): string[] {
   return [
     ...reasonLines("Failure", reduced.failureReasons),
     ...reasonLines("Hold", reduced.holdReasons),
@@ -148,11 +134,7 @@ export function buildPolicyReasonLines(
   ];
 }
 
-function appendArtifactSection(
-  lines: string[],
-  title: string,
-  items: readonly string[],
-): void {
+function appendArtifactSection(lines: string[], title: string, items: readonly string[]): void {
   if (items.length === 0) return;
   lines.push("", `### ${title}`, "", ...items);
 }
@@ -196,11 +178,7 @@ export function renderVerdictArtifact(params: {
     "High-Risk Files",
     ctx.highRiskFiles.map((filePath) => `- ${inlineText(filePath)}`),
   );
-  appendArtifactSection(
-    lines,
-    "Open PR Overlaps",
-    ctx.overlaps.map(formatOverlapLine),
-  );
+  appendArtifactSection(lines, "Open PR Overlaps", ctx.overlaps.map(formatOverlapLine));
 
   appendArtifactSection(lines, "Findings", buildFindingLines(reduced));
 

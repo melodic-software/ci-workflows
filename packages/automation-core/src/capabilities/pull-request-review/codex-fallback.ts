@@ -15,10 +15,7 @@ import {
   isTrustedCodexCommentAuthor,
   parseCodexReviewStateFromBody,
 } from "./codex-comment-parser.ts";
-import type {
-  CodexFallbackInput,
-  StageLegOutcomeInput,
-} from "./verdict-types.ts";
+import type { CodexFallbackInput, StageLegOutcomeInput } from "./verdict-types.ts";
 
 export type {
   CodexBodyParseResult,
@@ -60,9 +57,7 @@ export interface EvaluateCodexFallbackParams {
   readonly claudeDisabledByFlag?: boolean | undefined;
   readonly legOutcomes?: readonly StageLegOutcomeInput[] | undefined;
   readonly missingPartitionIds: readonly string[];
-  readonly partitionFailureClasses?:
-    | Readonly<Record<string, string | null>>
-    | undefined;
+  readonly partitionFailureClasses?: Readonly<Record<string, string | null>> | undefined;
   readonly totalPartitionCount: number;
 }
 
@@ -92,10 +87,7 @@ function ineligible(reason: string): CodexFallbackEligibilityResult {
   return Object.freeze({ eligible: false, trigger: "", reason });
 }
 
-function eligible(
-  trigger: string,
-  reason: string,
-): CodexFallbackEligibilityResult {
+function eligible(trigger: string, reason: string): CodexFallbackEligibilityResult {
   return Object.freeze({ eligible: true, trigger, reason });
 }
 
@@ -103,19 +95,12 @@ function checkDisabledEligibility(
   executedLegs: readonly StageLegOutcomeInput[],
 ): CodexFallbackEligibilityResult {
   const nonQuota = executedLegs.find(
-    (leg) =>
-      leg.result === "failure" &&
-      !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
+    (leg) => leg.result === "failure" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(legFailureToken(leg)),
   );
   if (nonQuota) {
-    return ineligible(
-      `non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`,
-    );
+    return ineligible(`non-quota leg failure '${legFailureToken(nonQuota) || "unknown"}'`);
   }
-  return eligible(
-    "claude-lanes-disabled",
-    "Claude review skipped by automation/provider switch",
-  );
+  return eligible("claude-lanes-disabled", "Claude review skipped by automation/provider switch");
 }
 
 function checkMultiPartitionEligibility(
@@ -184,17 +169,12 @@ export function evaluateCodexFallbackEligibility(
     (leg) =>
       leg &&
       leg.result !== "skipped" &&
-      (leg.result === "failure" ||
-        isStrictTrue(leg.handoff) ||
-        legFailureToken(leg) !== ""),
+      (leg.result === "failure" || isStrictTrue(leg.handoff) || legFailureToken(leg) !== ""),
   );
 
   if (claudeDisabledByFlag) return checkDisabledEligibility(executedLegs);
   if (totalPartitionCount > 1) {
-    return checkMultiPartitionEligibility(
-      missingPartitionIds,
-      partitionFailureClasses,
-    );
+    return checkMultiPartitionEligibility(missingPartitionIds, partitionFailureClasses);
   }
 
   const singleId = missingPartitionIds[0] ?? "";
@@ -234,13 +214,11 @@ export function codexReviewFoundNothing(
     expectedBotUserId: codexFallback?.expectedBotUserId,
     expectedBotLogin: codexFallback?.expectedBotLogin,
   }).every(({ state }) => {
-    const review =
-      lane === "code-review" ? state?.code_review : state?.security_review;
+    const review = lane === "code-review" ? state?.code_review : state?.security_review;
     if (!review) return false;
     return (
       isStrictFalse(review.has_any_findings) ||
-      (review.has_any_findings === null &&
-        review.has_unresolved_findings === null)
+      (review.has_any_findings === null && review.has_unresolved_findings === null)
     );
   });
 }
@@ -282,14 +260,10 @@ function rejectReviewState(
   }
 
   const stageState =
-    params.lane === "code-review"
-      ? extracted.state.code_review
-      : extracted.state.security_review;
+    params.lane === "code-review" ? extracted.state.code_review : extracted.state.security_review;
   if (stageState === null) return reject("stage state is null");
   if (stageState.commit_sha !== headSha) {
-    return reject(
-      `commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`,
-    );
+    return reject(`commit_sha mismatch (${String(stageState.commit_sha)} != ${headSha})`);
   }
   const unresolved = stageState.has_unresolved_findings;
   if (stageState.status !== "completed") {
@@ -310,10 +284,7 @@ function rejectReviewState(
         baseChangedAt: params.baseChangedAt,
       });
     if (!cleanSecurityReceipt) {
-      return reject(
-        `has_unresolved_findings is ${String(unresolved)}`,
-        isStrictTrue(unresolved),
-      );
+      return reject(`has_unresolved_findings is ${String(unresolved)}`, isStrictTrue(unresolved));
     }
   }
   return extracted.outdated?.includes(params.lane)
@@ -330,12 +301,7 @@ export function evaluateCodexFallbackForStage(
 ): CodexFallbackStageDecision {
   const headSha = params.headSha.trim().toLowerCase();
   if (!SHA_PATTERN.test(headSha)) {
-    return rejectFallback(
-      false,
-      "",
-      null,
-      "invalid headSha for codex-fallback",
-    );
+    return rejectFallback(false, "", null, "invalid headSha for codex-fallback");
   }
 
   const eligibility = evaluateCodexFallbackEligibility(params);
@@ -350,12 +316,9 @@ export function evaluateCodexFallbackForStage(
     baseChangedAt: params.baseChangedAt,
   });
   const rejections = states.flatMap(
-    (extracted) =>
-      rejectReviewState(params, headSha, eligibility.trigger, extracted) ?? [],
+    (extracted) => rejectReviewState(params, headSha, eligibility.trigger, extracted) ?? [],
   );
-  const rejection =
-    rejections.find((decision) => decision.hasUnresolvedFindings) ??
-    rejections[0];
+  const rejection = rejections.find((decision) => decision.hasUnresolvedFindings) ?? rejections[0];
   if (rejection) return rejection;
 
   return Object.freeze({

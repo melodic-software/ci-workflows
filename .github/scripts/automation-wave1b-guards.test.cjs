@@ -64,10 +64,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
     queueParsed.candidates.map((c) => c.number),
     [12, 13],
   );
-  assert.equal(
-    queueParsed.candidates[0].cooldownUntilIso,
-    "2026-12-14T10:00:00Z",
-  );
+  assert.equal(queueParsed.candidates[0].cooldownUntilIso, "2026-12-14T10:00:00Z");
   assert.equal(queueParsed.candidates[1].blockedByCount, 1);
   assert.ok(infos.some((m) => /#10.*large/i.test(m)));
   assert.ok(infos.some((m) => /#11.*max-turns/i.test(m)));
@@ -117,9 +114,7 @@ test("admission honors size:large, max-turns, exhausted attempts, cooldown, and 
     },
     now,
   });
-  const explicitParsed = JSON.parse(
-    fs.readFileSync(explicitClosedDepFile, "utf8"),
-  );
+  const explicitParsed = JSON.parse(fs.readFileSync(explicitClosedDepFile, "utf8"));
   assert.equal(explicitParsed.candidates[0].blockedByCount, 0);
 });
 

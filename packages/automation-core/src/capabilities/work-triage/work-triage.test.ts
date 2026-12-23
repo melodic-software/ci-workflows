@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { asWorkItemId } from "#shared/kernel/index.ts";
 import {
   computeWorkItemBodySha256,
   normalizeGitHubIssueSnapshot,
 } from "#shared/work-tracking/index.ts";
+
 import {
   buildTriageInvestigationHandoffPayload,
   evaluateTriageInvestigationChain,
@@ -37,9 +39,7 @@ test("work triage deduplicates unchanged body and linked open PRs with opaque Wo
 
   const activePr = evaluateWorkTriageDeduplication({
     workItem: issue,
-    openPullRequests: [
-      { number: 55, title: "Addresses #1454", headRefName: "work/item-1454" },
-    ],
+    openPullRequests: [{ number: 55, title: "Addresses #1454", headRefName: "work/item-1454" }],
   });
   assert.equal(activePr.skipTriage, true);
   assert.equal(activePr.reason, "active-open-pr");

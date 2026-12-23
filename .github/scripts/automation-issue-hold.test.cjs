@@ -7,15 +7,10 @@ const { test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const {
-  LANES_BOT,
-  LISTED_PERSON,
-  STANDARDS_DIR,
-} = require("./trusted-list-fixture.cjs");
+const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
-const loadEsm = (file) =>
-  import(pathToFileURL(path.join(__dirname, file)).href);
+const loadEsm = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
 
 const OUTSIDER = {
   author: { __typename: "User", login: "someone" },
@@ -147,36 +142,24 @@ async function runStep(file, name, issue, env, others) {
     },
   });
   const result = JSON.parse(
-    fs.readFileSync(
-      name === "stageWorkContext" ? path.join(dir, "context.json") : payload,
-      "utf8",
-    ),
+    fs.readFileSync(name === "stageWorkContext" ? path.join(dir, "context.json") : payload, "utf8"),
   );
   return { ...result, warnings };
 }
 
 const picks = async (file, name, issue, env) =>
-  (await runStep(file, name, issue, env)).candidates.map(
-    ({ number }) => number,
-  );
+  (await runStep(file, name, issue, env)).candidates.map(({ number }) => number);
 
 const PICKERS = [
   ["the work queue", "automation-work-queue.mjs", "fetchCandidateQueue"],
   ["admission", "automation-admission-ops.mjs", "fetchAdmissionState"],
 ];
-const stage = (issue, env) =>
-  runStep("automation-work-ops.mjs", "stageWorkContext", issue, env);
+const stage = (issue, env) => runStep("automation-work-ops.mjs", "stageWorkContext", issue, env);
 
 for (const [name, issue] of [
   ["whose body changed", issueBy(OUTSIDER, { lastEditedAt: at(4) })],
-  [
-    "whose title changed",
-    issueBy(OUTSIDER, { events: [markedReady(3), renamed(4)] }),
-  ],
-  [
-    "changed in the second it was marked ready",
-    issueBy(OUTSIDER, { lastEditedAt: at(3) }),
-  ],
+  ["whose title changed", issueBy(OUTSIDER, { events: [markedReady(3), renamed(4)] })],
+  ["changed in the second it was marked ready", issueBy(OUTSIDER, { lastEditedAt: at(3) })],
   ["with no record of being marked ready", issueBy(OUTSIDER, { events: [] })],
   [
     "that changed and that only a bot marked ready again",
@@ -198,39 +181,24 @@ for (const [name, issue] of [
       events: [{ ...markedReady(3), issueField: { name: "Priority" } }],
     }),
   ],
-  [
-    "by a deleted account, whose body changed",
-    issueBy({ author: null }, { lastEditedAt: at(4) }),
-  ],
+  ["by a deleted account, whose body changed", issueBy({ author: null }, { lastEditedAt: at(4) })],
   [
     "by a person with one of our bots' names",
-    issueBy(
-      { ...LANES, author: { ...LANES.author, __typename: "User" } },
-      { lastEditedAt: at(4) },
-    ),
+    issueBy({ ...LANES, author: { ...LANES.author, __typename: "User" } }, { lastEditedAt: at(4) }),
   ],
   [
     "by another app with one of our bots' names",
-    issueBy(
-      { ...LANES, author: { ...LANES.author, databaseId: 99 } },
-      { lastEditedAt: at(4) },
-    ),
+    issueBy({ ...LANES, author: { ...LANES.author, databaseId: 99 } }, { lastEditedAt: at(4) }),
   ],
   [
     "by an outside collaborator, whose body changed",
-    issueBy(
-      { ...OUTSIDER, authorAssociation: "COLLABORATOR" },
-      { lastEditedAt: at(4) },
-    ),
+    issueBy({ ...OUTSIDER, authorAssociation: "COLLABORATOR" }, { lastEditedAt: at(4) }),
   ],
 ]) {
   for (const [picker, file, step] of PICKERS) {
     test(`${picker} holds an outsider's issue ${name}`, async () => {
       assert.deepEqual(await picks(file, step, issue), []);
-      assert.deepEqual(
-        await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }),
-        [],
-      );
+      assert.deepEqual(await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }), []);
     });
   }
   test(`the work context refuses an outsider's issue ${name}`, async () => {
@@ -251,19 +219,13 @@ for (const [name, issue] of [
   ["our own lane's changed issue", issueBy(LANES, { lastEditedAt: at(4) })],
   [
     "a listed person's changed issue",
-    issueBy(
-      { author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" },
-      { lastEditedAt: at(4) },
-    ),
+    issueBy({ author: LISTED_PERSON, authorAssociation: "CONTRIBUTOR" }, { lastEditedAt: at(4) }),
   ],
 ]) {
   for (const [picker, file, step] of PICKERS) {
     test(`${picker} offers ${name}`, async () => {
       assert.deepEqual(await picks(file, step, issue), [7]);
-      assert.deepEqual(
-        await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }),
-        [7],
-      );
+      assert.deepEqual(await picks(file, step, issue, { EXPLICIT_ISSUE: "7" }), [7]);
     });
   }
   test(`the work context takes ${name}`, async () => {
@@ -282,10 +244,7 @@ test("the work context uses the text it checked, with notes for hidden text", as
   const shown = "Fix it.\n\nThanks, @someone";
   const context = await stage(issueBy(OUTSIDER, { body, shown }));
   assert.equal(context.title, "Current title");
-  assert.equal(
-    context.body,
-    "Fix it.\n[HTML comment removed]\nThanks, @someone",
-  );
+  assert.equal(context.body, "Fix it.\n[HTML comment removed]\nThanks, @someone");
 });
 
 for (const [picker, file, step] of PICKERS) {
@@ -339,21 +298,12 @@ test("the work context keeps a member's issue as written", async () => {
 
 test("the workflow exempts only an issue that a person named", () => {
   const { jobs } = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/implement-work-item.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/implement-work-item.yml"), "utf8"),
   );
   const [fetch, context] = ["work:fetch-queue", "work:stage-context"].map(
-    (script) =>
-      jobs["select-work-slot"].steps.find(
-        (step) => step.with?.script === script,
-      ).env,
+    (script) => jobs["select-work-slot"].steps.find((step) => step.with?.script === script).env,
   );
-  assert.equal(
-    fetch.IS_MANUAL_DISPATCH,
-    `\${{ github.event_name == 'workflow_dispatch' }}`,
-  );
+  assert.equal(fetch.IS_MANUAL_DISPATCH, `\${{ github.event_name == 'workflow_dispatch' }}`);
   assert.equal(
     fetch.EXPLICIT_ISSUE,
     `\${{ steps.opts.outputs.issue-number || steps.opts.outputs.work-item-id }}`,

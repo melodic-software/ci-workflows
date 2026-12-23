@@ -35,18 +35,11 @@ test("an official action whose tag moved advances to the tag's commit, lightweig
       }),
     ),
   );
-  assert.equal(
-    result.output,
-    "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n",
-  );
+  assert.equal(result.output, "changed=true\nci-workflows-advanced=true\nofficial-advanced=true\n");
 });
 
 test("an advanced lock whose kinds cannot be read fails the step and reports only that it changed", (t) => {
-  const result = advanceOfficial(
-    t,
-    { [CLAUDE]: OLD },
-    { failOfficialCommand: "kinds" },
-  );
+  const result = advanceOfficial(t, { [CLAUDE]: OLD }, { failOfficialCommand: "kinds" });
   assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /could not tell which kinds of entry advanced/u);
   assert.equal(result.output, "changed=true\nfailure-classes=tool-failure\n");
@@ -106,9 +99,7 @@ test("a commit the tag does not point to in the publisher's repository stays out
   assert.ok(
     result.stderr
       .split("\n")
-      .includes(
-        `${CHECKOUT}: sha1-${OLD} -> sha1-${fork} is not the commit its tag points to`,
-      ),
+      .includes(`${CHECKOUT}: sha1-${OLD} -> sha1-${fork} is not the commit its tag points to`),
     result.stderr,
   );
   assert.equal(result.after, renderLock(officialLock({ [CI]: NEW })));
@@ -197,10 +188,7 @@ test("an official tag that only another action uses advances while its user stay
 test("one publisher that cannot be read fails the step while the others advance", (t) => {
   const result = advanceOfficial(t, { [UNREADABLE]: OLD, [CODEQL]: OLD });
   assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stderr,
-    /could not read an official action tag, release or repository/u,
-  );
+  assert.match(result.stderr, /could not read an official action tag, release or repository/u);
   assert.doesNotMatch(result.stdout + result.stderr, /absent|codeql|checkout/u);
   assert.equal(
     result.after,
@@ -245,11 +233,7 @@ test("a blocked official action fails the step, unnamed, while another and ci-wo
 
 test("a rewritten official tag keeps its entry and is reported, unnamed, while the others advance", (t) => {
   for (const category of ["unreachable-pin", "tag-commit-mismatch"]) {
-    const result = advanceOfficial(
-      t,
-      { [CODEQL]: OLD },
-      { rewritten: { [CHECKOUT]: category } },
-    );
+    const result = advanceOfficial(t, { [CODEQL]: OLD }, { rewritten: { [CHECKOUT]: category } });
     assert.equal(result.status, 1, result.stderr);
     assert.match(
       result.stderr,
@@ -292,10 +276,7 @@ test("a rewritten official tag that another action uses keeps both entries while
   assert.equal(
     result.after,
     renderLock(
-      officialLock(
-        { ...entries, [CI]: NEW, [CODEQL]: commits["github/codeql-action"] },
-        uses,
-      ),
+      officialLock({ ...entries, [CI]: NEW, [CODEQL]: commits["github/codeql-action"] }, uses),
     ),
   );
 });
@@ -313,15 +294,10 @@ test("ci-workflows stays while it uses a rewritten official tag, and another off
     },
   );
   assert.equal(result.status, 1, result.stderr);
-  assert.match(
-    result.stderr,
-    /ci-workflows uses an official action that stays/u,
-  );
+  assert.match(result.stderr, /ci-workflows uses an official action that stays/u);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock({ [CODEQL]: commits["github/codeql-action"] }, uses),
-    ),
+    renderLock(officialLock({ [CODEQL]: commits["github/codeql-action"] }, uses)),
   );
 });
 
@@ -345,13 +321,7 @@ test("ci-workflows may bring, move and drop an official tag it uses", (t) => {
   for (const [entries, uses, upstream, expected, expectedUses] of [
     [{ [CHECKOUT]: null }, {}, brought, { [CHECKOUT]: target }, brought],
     [{}, { [CI]: [CHECKOUT] }, brought, { [CHECKOUT]: target }, brought],
-    [
-      {},
-      { [CI]: [CHECKOUT] },
-      { [CI]: { commit: NEW } },
-      { [CHECKOUT]: null },
-      {},
-    ],
+    [{}, { [CI]: [CHECKOUT] }, { [CI]: { commit: NEW } }, { [CHECKOUT]: null }, {}],
   ]) {
     const result = advanceOfficial(t, entries, {
       uses,
@@ -386,12 +356,7 @@ test("an official tag that ci-workflows uses may advance with it after its own s
   assert.equal(result.status, 1, result.stderr);
   assert.equal(
     result.after,
-    renderLock(
-      officialLock(
-        { [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] },
-        uses,
-      ),
-    ),
+    renderLock(officialLock({ [CI]: NEW, [CHECKOUT]: commits["actions/checkout"] }, uses)),
   );
 });
 

@@ -11,10 +11,7 @@ const ZERO_BLOB_OID_RE = /^0+$/u;
 const PLUGIN_SHARED_COPY_RE = /^plugins\/[^/]+\/(.+)$/u;
 const CHANGES_FRAGMENT_RE = /^\.changes\/[^/]+\/[^/]+\.md$/u;
 
-function hasVerifiableBlobPair(
-  oldBlob: string | undefined,
-  newBlob: string | undefined,
-): boolean {
+function hasVerifiableBlobPair(oldBlob: string | undefined, newBlob: string | undefined): boolean {
   if (!oldBlob || !newBlob) return false;
   if (!GIT_BLOB_OID_RE.test(oldBlob) || !GIT_BLOB_OID_RE.test(newBlob)) {
     return false;
@@ -45,10 +42,7 @@ function isSameCopyFamily(a: string, b: string): boolean {
 }
 
 function lookupVerifiedCanonical(
-  verifiedCopyMap:
-    | ReadonlyMap<string, string>
-    | Readonly<Record<string, string>>
-    | undefined,
+  verifiedCopyMap: ReadonlyMap<string, string> | Readonly<Record<string, string>> | undefined,
   copyPath: string,
 ): string | undefined {
   if (!verifiedCopyMap) return undefined;
@@ -70,9 +64,7 @@ function changeShapeKey(entry: DiffFileInput): string {
 }
 
 function blobIdentityKey(entry: DiffFileInput): string {
-  return [entry.oldBlob ?? "", entry.newBlob ?? "", changeShapeKey(entry)].join(
-    "\0",
-  );
+  return [entry.oldBlob ?? "", entry.newBlob ?? "", changeShapeKey(entry)].join("\0");
 }
 
 function extractNormalizedHunkSignature(patchText: string): string {
@@ -99,16 +91,14 @@ function extractNormalizedHunkSignature(patchText: string): string {
     const newStart = Number.parseInt(hunkMatch[3] ?? "0", 10);
     const newCount = hunkMatch[4] ?? "1";
     const suffix = hunkMatch[5] ?? "";
-    if (!hasPriorHunk) {
+    if (hasPriorHunk) {
+      const oldDelta = oldStart - lastOldStart;
+      const newDelta = newStart - lastNewStart;
+      normalized.push(`@@ -+${oldDelta},${oldCount} ++${newDelta},${newCount} @@${suffix}`);
+    } else {
       hasPriorHunk = true;
       initialLineDelta = newStart - oldStart;
       normalized.push(`@@ -0,${oldCount} +0,${newCount} @@${suffix}`);
-    } else {
-      const oldDelta = oldStart - lastOldStart;
-      const newDelta = newStart - lastNewStart;
-      normalized.push(
-        `@@ -+${oldDelta},${oldCount} ++${newDelta},${newCount} @@${suffix}`,
-      );
     }
     lastOldStart = oldStart;
     lastNewStart = newStart;
@@ -122,16 +112,11 @@ function firstHunkOldStart(patchText: string): string | undefined {
   return header === undefined ? undefined : HUNK_HEADER_RE.exec(header)?.[1];
 }
 
-function hasZeroHunkLineShift(
-  anchorPatch: string,
-  candidatePatch: string,
-): boolean {
+function hasZeroHunkLineShift(anchorPatch: string, candidatePatch: string): boolean {
   const anchorStart = firstHunkOldStart(anchorPatch);
   const candidateStart = firstHunkOldStart(candidatePatch);
   if (anchorStart === undefined || candidateStart === undefined) return false;
-  return (
-    Number.parseInt(anchorStart, 10) === Number.parseInt(candidateStart, 10)
-  );
+  return Number.parseInt(anchorStart, 10) === Number.parseInt(candidateStart, 10);
 }
 
 function deduplicateByContentKey<
@@ -159,14 +144,10 @@ function deduplicateByContentKey<
   const repByFile = new Map<string, string>();
   for (const bucket of groups.values()) {
     if (bucket.length < 2) continue;
-    const sorted = [...bucket].sort((a, b) =>
-      compareRepresentativePaths(a.filename, b.filename),
-    );
+    const sorted = [...bucket].sort((a, b) => compareRepresentativePaths(a.filename, b.filename));
     const anchors: T[] = [];
     for (const candidate of sorted) {
-      const matchingAnchor = anchors.find((anchor) =>
-        canGroup(anchor, candidate),
-      );
+      const matchingAnchor = anchors.find((anchor) => canGroup(anchor, candidate));
       if (matchingAnchor) {
         repByFile.set(candidate.filename, matchingAnchor.filename);
       } else {
@@ -200,8 +181,7 @@ export function deduplicateSyncedPluginCopies<
   T extends DiffFileInput & { readonly category: DiffFileCategory },
 >(entries: readonly T[]): readonly T[] {
   return deduplicateByContentKey(entries, (entry) =>
-    entry.category === "reviewable" &&
-    hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
+    entry.category === "reviewable" && hasVerifiableBlobPair(entry.oldBlob, entry.newBlob)
       ? blobIdentityKey(entry)
       : null,
   ).result;
@@ -225,10 +205,7 @@ export function deduplicateIdenticalPatchCopies<
     readonly category: DiffFileCategory;
     readonly patchText: string;
   },
->(
-  entries: readonly T[],
-  options?: DeduplicatePatchCopiesOptions,
-): readonly T[] {
+>(entries: readonly T[], options?: DeduplicatePatchCopiesOptions): readonly T[] {
   const verifiedCopyMap = options?.verifiedCopyMap;
   const seenShapes = new Set<string>();
   const repeatedShapes = new Set<string>();
@@ -248,17 +225,13 @@ export function deduplicateIdenticalPatchCopies<
       return `${shape}\0${hunkBody}`;
     },
     (anchor, candidate) => {
-      if (
-        lookupVerifiedCanonical(verifiedCopyMap, candidate.filename) ===
-        anchor.filename
-      ) {
+      if (lookupVerifiedCanonical(verifiedCopyMap, candidate.filename) === anchor.filename) {
         return true;
       }
       const blobsDiffer =
         hasVerifiableBlobPair(anchor.oldBlob, anchor.newBlob) &&
         hasVerifiableBlobPair(candidate.oldBlob, candidate.newBlob) &&
-        (anchor.oldBlob !== candidate.oldBlob ||
-          anchor.newBlob !== candidate.newBlob);
+        (anchor.oldBlob !== candidate.oldBlob || anchor.newBlob !== candidate.newBlob);
       return (
         !blobsDiffer &&
         isSameCopyFamily(anchor.filename, candidate.filename) &&

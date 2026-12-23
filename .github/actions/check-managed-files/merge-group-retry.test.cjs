@@ -9,13 +9,11 @@ const test = require("node:test");
 
 const { resolveMergeGroup } = require("./merge-group.cjs");
 
-const QUEUE_REF =
-  "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567";
+const QUEUE_REF = "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567";
 
 function workspace(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-group-retry-"));
-  const git = (...args) =>
-    execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
   git("init", "-q");
   git("config", "user.email", "test@example.invalid");
   git("config", "user.name", "test");
@@ -44,12 +42,7 @@ const PR = {
   base: { ref: "main" },
 };
 
-function fakeGithub({
-  get = [PR],
-  pages = [["a.txt"]],
-  list = [[]],
-  commits = [[]],
-} = {}) {
+function fakeGithub({ get = [PR], pages = [["a.txt"]], list = [[]], commits = [[]] } = {}) {
   const calls = { get: 0, paginate: 0, list: 0, commits: 0 };
   const take = (queue, counter) => {
     const answer = queue[Math.min(calls[counter]++, queue.length - 1)];
@@ -186,9 +179,7 @@ for (const [name, error] of [
     assert.equal(github.calls.get, 1);
     assert.deepEqual(result.sleeps, []);
     assert.ok(
-      result.errors.includes(
-        `could not read pull request #7: ${error.message} (1 attempt)`,
-      ),
+      result.errors.includes(`could not read pull request #7: ${error.message} (1 attempt)`),
       result.errors,
     );
   });
@@ -294,17 +285,13 @@ test("pulls.get: a 503 with Retry-After 120 fails without a retry", async () => 
 });
 
 test("pulls.get: two Retry-After 30 answers stop before a minute of waiting", async () => {
-  const wait30 = () =>
-    httpError(503, "Service Unavailable", { "retry-after": "30" });
+  const wait30 = () => httpError(503, "Service Unavailable", { "retry-after": "30" });
   const github = fakeGithub({ get: [wait30(), wait30(), PR] });
   const result = await run(github);
   assert.equal(result.mode, null);
   assert.equal(github.calls.get, 2);
   assert.deepEqual(result.sleeps, [30000]);
-  assert.ok(
-    result.sleeps.reduce((a, b) => a + b, 0) < 60000,
-    `total wait ${result.sleeps}`,
-  );
+  assert.ok(result.sleeps.reduce((a, b) => a + b, 0) < 60000, `total wait ${result.sleeps}`);
   assert.match(result.errors, /\(2 attempts/u);
 });
 
@@ -439,8 +426,7 @@ test("pulls.list: a primary rate limit waits for reset and walks the stack", asy
 });
 
 test("one merge-group run waits at most 120 s across all its reads", async () => {
-  const wait29 = () =>
-    httpError(503, "Service Unavailable", { "retry-after": "29" });
+  const wait29 = () => httpError(503, "Service Unavailable", { "retry-after": "29" });
   const dependabot = {
     ...PR,
     user: { login: "dependabot[bot]", id: 49699333 },

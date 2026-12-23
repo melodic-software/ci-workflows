@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  parseTyConciseFindings,
-  parseYamllintParsableFindings,
-} from "./index.ts";
+import { parseTyConciseFindings, parseYamllintParsableFindings } from "./index.ts";
 
 test("ty lines without a separated message are skipped, and a blank code or line 0 falls back", () => {
   assert.deepEqual(

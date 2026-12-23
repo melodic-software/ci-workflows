@@ -1,16 +1,12 @@
 export const DEFAULT_STANDARDS_REPOSITORY = "melodic-software/standards";
 export const DEFAULT_AUTOMATION_FILE = "automation.json";
-export const DEFAULT_SOURCE_CONTROL_FILE =
-  "docs/conventions/source-control.yaml";
+export const DEFAULT_SOURCE_CONTROL_FILE = "docs/conventions/source-control.yaml";
 const OPT_OUT_VALUES = Object.freeze(["none", "false"]);
 
 const KEY_PREFIX = "standards_repository:";
 
 export function parseStandardsRepositoryFromAutomationJson(automationJsonText) {
-  if (
-    typeof automationJsonText !== "string" ||
-    automationJsonText.trim().length === 0
-  ) {
+  if (typeof automationJsonText !== "string" || automationJsonText.trim().length === 0) {
     return { present: false, value: "" };
   }
   let parsed;
@@ -32,9 +28,7 @@ export function parseStandardsRepositoryFromAutomationJson(automationJsonText) {
     return { present: false, value: "" };
   }
   const value = conventions.standardsRepository.trim();
-  return value.length > 0
-    ? { present: true, value }
-    : { present: false, value: "" };
+  return value.length > 0 ? { present: true, value } : { present: false, value: "" };
 }
 
 export function parseStandardsRepository(yamlText) {
@@ -72,8 +66,7 @@ export function evaluateStandardsOptIn({
   const normalizedOptOut = new Set(
     Array.from(optOutValues, (entry) => String(entry).trim().toLowerCase()),
   );
-  const fromAutomation =
-    parseStandardsRepositoryFromAutomationJson(automationJsonText);
+  const fromAutomation = parseStandardsRepositoryFromAutomationJson(automationJsonText);
   const { present, value } = fromAutomation.present
     ? fromAutomation
     : parseStandardsRepository(yamlText);

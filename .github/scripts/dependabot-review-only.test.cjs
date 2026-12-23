@@ -50,12 +50,7 @@ const PATCH = {
 };
 
 /** The tier that the review workflow's two steps give a Dependabot pull request. */
-async function tierOf({
-  policy = policyWith([]),
-  optIn = "true",
-  data = {},
-  config = {},
-}) {
+async function tierOf({ policy = policyWith([]), optIn = "true", data = {}, config = {} }) {
   const dir = makeTemporaryDirectory("review-only-");
   const at = (name) => path.join(dir, name);
   const write = (name, text) => {
@@ -90,9 +85,7 @@ async function tierOf({
     STANDARDS_OPT_IN: optIn,
     PAYLOAD_FILE: at("payload.json"),
   });
-  const { executeCommandAsync } = await load(
-    "../actions/run-automation-core/cli.ts",
-  );
+  const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");
   const { outputs } = await executeCommandAsync({
     command: "classify-dependabot-tier",
     workspaceDir: dir,
@@ -229,12 +222,7 @@ const V3_POLICY = JSON.stringify({
       autoMergeUpdates: ["patch", "minor", "zero-minor"],
       skipAiReview: true,
       ecosystems: {
-        npm: [
-          "@anthropic-ai/*",
-          "@modelcontextprotocol/*",
-          "@playwright/*",
-          "typescript",
-        ],
+        npm: ["@anthropic-ai/*", "@modelcontextprotocol/*", "@playwright/*", "typescript"],
       },
     },
     ecosystem: {
@@ -381,10 +369,7 @@ test("signed commit metadata classifies grouped Dependabot bumps without payload
 test("dependabot-tier-payload policyError names both automation.json and docs/conventions/source-control.yaml", async () => {
   const dir = makeTemporaryDirectory("dependabot-policy-error-");
   const at = (name) => path.join(dir, name);
-  fs.writeFileSync(
-    at("dependabot.json"),
-    JSON.stringify({ repository: REPOSITORY }),
-  );
+  fs.writeFileSync(at("dependabot.json"), JSON.stringify({ repository: REPOSITORY }));
   fs.writeFileSync(at("raw.tsv"), "");
   const { runPrPayloadAction } = await load("stage-pr-payloads.mjs");
   runPrPayloadAction("dependabot-tier-payload", {

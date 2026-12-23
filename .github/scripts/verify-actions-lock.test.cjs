@@ -12,19 +12,8 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
 const SCRIPT = path.join(__dirname, "verify-actions-lock.cjs");
-const ACTION_FILE = path.join(
-  REPO_ROOT,
-  ".github",
-  "actions",
-  "verify-actions-lock",
-  "action.yml",
-);
-const AUDIT_WORKFLOW_FILE = path.join(
-  REPO_ROOT,
-  ".github",
-  "workflows",
-  "pr-audit-workflows.yml",
-);
+const ACTION_FILE = path.join(REPO_ROOT, ".github", "actions", "verify-actions-lock", "action.yml");
+const AUDIT_WORKFLOW_FILE = path.join(REPO_ROOT, ".github", "workflows", "pr-audit-workflows.yml");
 
 const SHA_A = "1".repeat(40);
 const SHA_B = "2".repeat(40);
@@ -88,12 +77,9 @@ function lockYaml({ workflows, dependencies, version = "v0.0.3" }) {
     for (const [key, rec] of Object.entries(dependencies)) {
       lines.push(`    '${key}':`);
       if (rec.ref !== undefined) lines.push(`        ref: '${rec.ref}'`);
-      if (rec.commit !== undefined)
-        lines.push(`        commit: '${rec.commit}'`);
-      if (rec.owner_id !== undefined)
-        lines.push(`        owner_id: ${rec.owner_id}`);
-      if (rec.repo_id !== undefined)
-        lines.push(`        repo_id: ${rec.repo_id}`);
+      if (rec.commit !== undefined) lines.push(`        commit: '${rec.commit}'`);
+      if (rec.owner_id !== undefined) lines.push(`        owner_id: ${rec.owner_id}`);
+      if (rec.repo_id !== undefined) lines.push(`        repo_id: ${rec.repo_id}`);
       if (Array.isArray(rec.uses)) {
         lines.push("        uses:");
         for (const u of rec.uses) {
@@ -116,9 +102,7 @@ function checkoutLock() {
 
 function assertFinding(result, ...parts) {
   assert.ok(
-    result.findings.some((f) =>
-      parts.every((part) => f.message.includes(part)),
-    ),
+    result.findings.some((f) => parts.every((part) => f.message.includes(part))),
     JSON.stringify(result.findings),
   );
 }
@@ -376,8 +360,7 @@ test("a lock hidden in a comment behind carriage returns fails instead of verify
   const verify = (text) =>
     verifyActionsLock({
       repoRoot: makeFixture({
-        [workflow]:
-          "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n",
+        [workflow]: "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v7\n",
         ".github/workflows/actions.lock": text,
       }),
     });
@@ -455,11 +438,7 @@ jobs:
   });
   const missingNested = verifyActionsLock({ repoRoot: missingNestedRoot });
   assert.equal(missingNested.status, "failed");
-  assertFinding(
-    missingNested,
-    `actions/cache@${SHA_B}`,
-    `actions/setup-node@${SHA_C}`,
-  );
+  assertFinding(missingNested, `actions/cache@${SHA_B}`, `actions/setup-node@${SHA_C}`);
 });
 
 test("corrupt lockfile metadata, missing transitive dep, and path traversal workflow keys fail closed", () => {
@@ -492,10 +471,7 @@ jobs:
   const result = verifyActionsLock({ repoRoot: root });
   assert.equal(result.status, "failed");
   const messages = result.findings.map((f) => f.message).join("\n");
-  assert.match(
-    messages,
-    /not a valid '\.github\/workflows\/<name>\.yml' path/u,
-  );
+  assert.match(messages, /not a valid '\.github\/workflows\/<name>\.yml' path/u);
   assert.match(messages, /sha1-<40-hex> commit/u);
   assert.match(messages, /positive integer owner_id/u);
   assert.match(messages, /positive integer repo_id/u);
@@ -504,8 +480,7 @@ jobs:
 
 test("CLI emits ::error annotations and exits 1 on failure, and exits 2 on invalid boolean env", () => {
   const root = makeFixture({
-    ".github/workflows/actions.lock":
-      "version: 'v0.0.1'\nworkflows: {}\ndependencies: {}\n",
+    ".github/workflows/actions.lock": "version: 'v0.0.1'\nworkflows: {}\ndependencies: {}\n",
   });
 
   const failed = runCli(["--root", root]);
@@ -571,10 +546,7 @@ jobs:
     ...STRICT,
   });
   assert.equal(strict.status, "failed");
-  assertFinding(
-    strict,
-    "self-repo action not found: $/.github/actions/yaml-only",
-  );
+  assertFinding(strict, "self-repo action not found: $/.github/actions/yaml-only");
 });
 
 test("single leading YAML document-start marker passes while multi-document --- still fails closed", () => {
@@ -637,9 +609,7 @@ jobs:
     result.findings.some(
       (f) =>
         f.file === ".github/workflows/pr-check.yml" &&
-        f.message.includes(
-          "rejects YAML anchors, aliases, merge keys, and explicit tags",
-        ),
+        f.message.includes("rejects YAML anchors, aliases, merge keys, and explicit tags"),
     ),
     JSON.stringify(result.findings),
   );
@@ -649,17 +619,9 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
   const workflow = parseWorkflow(fs.readFileSync(AUDIT_WORKFLOW_FILE, "utf8"));
   const steps = workflow.jobs.zizmor.steps;
   const checkout = steps.find((step) => step?.id === "checkout");
-  const verify = steps.find(
-    (step) => step?.uses === "$/.github/actions/verify-actions-lock",
-  );
-  assert.ok(
-    checkout,
-    "pr-audit-workflows.yml checkout step must have id: checkout",
-  );
-  assert.ok(
-    verify,
-    "pr-audit-workflows.yml must invoke $/.github/actions/verify-actions-lock",
-  );
+  const verify = steps.find((step) => step?.uses === "$/.github/actions/verify-actions-lock");
+  assert.ok(checkout, "pr-audit-workflows.yml checkout step must have id: checkout");
+  assert.ok(verify, "pr-audit-workflows.yml must invoke $/.github/actions/verify-actions-lock");
   assert.equal(
     verify.if,
     `\${{ always() && !cancelled() && steps.checkout.outcome == 'success' }}`,
@@ -676,10 +638,7 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
   );
 
   const runChecks = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github", "workflows", "run-checks.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", "run-checks.yml"), "utf8"),
   );
   const inlineVerify = runChecks.jobs["run-checks"].steps.find(
     (step) => step?.uses === "$/.github/actions/verify-actions-lock",
@@ -688,10 +647,7 @@ test("pr-audit-workflows.yml runs verify-actions-lock unconditionally after chec
     inlineVerify,
     "run-checks.yml must invoke $/.github/actions/verify-actions-lock under run-zizmor",
   );
-  assert.match(
-    String(inlineVerify.if ?? ""),
-    /steps\.opts\.outputs\.zizmor == 'true'/u,
-  );
+  assert.match(String(inlineVerify.if ?? ""), /steps\.opts\.outputs\.zizmor == 'true'/u);
   assert.equal(
     inlineVerify.with?.["require-lockfile"],
     `\${{ steps.opts.outputs.zizmor-require-lockfile }}`,
@@ -725,11 +681,7 @@ test("node24 entrypoint honors INPUT_* env vars without PATH node dependency", (
   const whenEligibleEmpty = runEntry({
     "INPUT_REQUIRE-LOCKFILE": "when-eligible",
   });
-  assert.equal(
-    whenEligibleEmpty.status,
-    0,
-    whenEligibleEmpty.stdout + whenEligibleEmpty.stderr,
-  );
+  assert.equal(whenEligibleEmpty.status, 0, whenEligibleEmpty.stdout + whenEligibleEmpty.stderr);
   assert.match(whenEligibleEmpty.stdout, /verification skipped/u);
 
   writeFiles(root, {
@@ -784,9 +736,7 @@ jobs:
     result.findings.some(
       (f) =>
         f.file === ".github/workflows/anchored.yml" &&
-        f.message.includes(
-          "workflow could not be parsed while checking actions.lock eligibility",
-        ),
+        f.message.includes("workflow could not be parsed while checking actions.lock eligibility"),
     ),
     JSON.stringify(result.findings),
   );

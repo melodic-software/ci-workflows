@@ -16,6 +16,7 @@ import {
   type PlannedMutationPartition,
   redactSensitiveTokens,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readPayload, writePrettyJsonFile } from "./payload.ts";
 
@@ -62,10 +63,7 @@ function trimDiagnosticOutput(raw: string): string {
   return `...[truncated]...\n${trimmed.slice(-MAX_SETUP_DIAGNOSTIC_CHARS)}`;
 }
 
-function formatSetupCommandFailure(
-  partitionId: string,
-  result: ShellCommandResult,
-): string {
+function formatSetupCommandFailure(partitionId: string, result: ShellCommandResult): string {
   const detailParts: string[] = [];
   if (result.timedOut) {
     detailParts.push("timedOut=true");
@@ -85,11 +83,7 @@ function formatSetupCommandFailure(
   return `Partition "${partitionId}" setupCommand failed with status ${String(result.status)}${suffix}`;
 }
 
-function runShellCommand(
-  command: string,
-  cwd: string,
-  timeoutMs: number,
-): ShellCommandResult {
+function runShellCommand(command: string, cwd: string, timeoutMs: number): ShellCommandResult {
   const { NODE_TEST_CONTEXT: _omitNodeTestContext, ...childEnv } = process.env;
   const res = spawnSync("sh", ["-c", command], {
     cwd,
@@ -100,10 +94,7 @@ function runShellCommand(
   });
   return {
     status: res.status,
-    timedOut:
-      res.error !== undefined &&
-      "code" in res.error &&
-      res.error.code === "ETIMEDOUT",
+    timedOut: res.error !== undefined && "code" in res.error && res.error.code === "ETIMEDOUT",
     stdout: typeof res.stdout === "string" ? res.stdout : "",
     stderr: typeof res.stderr === "string" ? res.stderr : "",
     errorMessage: res.error instanceof Error ? res.error.message : "",
@@ -125,10 +116,7 @@ function classifyMutantExit(
 
 function toOutcomeRecord(
   mutant: MutantCandidate,
-  result: Pick<
-    MutantOutcomeRecord,
-    "status" | "exitCode" | "durationMs" | "restored"
-  >,
+  result: Pick<MutantOutcomeRecord, "status" | "exitCode" | "durationMs" | "restored">,
 ): MutantOutcomeRecord {
   return {
     mutantId: mutant.id,
@@ -178,11 +166,7 @@ function evaluateSingleMutant(
   let runOutcome: ReturnType<typeof classifyMutantExit>;
   try {
     writeFileSync(absTarget, edit.content, "utf8");
-    const testRes = runShellCommand(
-      spec.coveringTestCommand,
-      workspaceDir,
-      timeoutMs,
-    );
+    const testRes = runShellCommand(spec.coveringTestCommand, workspaceDir, timeoutMs);
     runOutcome = classifyMutantExit(testRes.status, testRes.timedOut);
   } finally {
     writeFileSync(absTarget, originalBytes, "utf8");
@@ -192,15 +176,11 @@ function evaluateSingleMutant(
     status: runOutcome.status,
     exitCode: runOutcome.exitCode,
     durationMs: Math.max(0, nowFn() - startedMs),
-    restored:
-      currentBytes === originalBytes &&
-      isGitDiffQuiet(workspaceDir, mutant.path),
+    restored: currentBytes === originalBytes && isGitDiffQuiet(workspaceDir, mutant.path),
   });
 }
 
-function handleExecuteMutationPartition(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleExecuteMutationPartition(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const specPath = nonBlankString(payload.partitionSpecFile);
   if (specPath === undefined) {
@@ -215,16 +195,9 @@ function handleExecuteMutationPartition(
     );
   }
   if (spec.setupCommand && spec.setupCommand.trim() !== "") {
-    const setupRes = runShellCommand(
-      spec.setupCommand,
-      ctx.workspaceDir,
-      timeoutMs,
-    );
+    const setupRes = runShellCommand(spec.setupCommand, ctx.workspaceDir, timeoutMs);
     if (setupRes.status !== 0 || setupRes.timedOut) {
-      const failureMessage = formatSetupCommandFailure(
-        spec.partitionId,
-        setupRes,
-      );
+      const failureMessage = formatSetupCommandFailure(spec.partitionId, setupRes);
       process.stderr.write(`${failureMessage}\n`);
       throw new Error(failureMessage);
     }

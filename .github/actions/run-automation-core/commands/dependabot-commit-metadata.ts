@@ -70,16 +70,13 @@ function stripMatchingQuotes(raw: string): string {
   if (trimmed.length < 2) return trimmed;
   const first = trimmed[0];
   const last = trimmed.at(-1);
-  const quoted =
-    (first === '"' && last === '"') || (first === "'" && last === "'");
+  const quoted = (first === '"' && last === '"') || (first === "'" && last === "'");
   return quoted ? trimmed.slice(1, -1).trim() : trimmed;
 }
 
 function parseVersionLinks(message: string): Map<string, VersionLink[]> {
   const linked = new Map<string, VersionLink[]>();
-  for (const match of message.matchAll(
-    /^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu,
-  )) {
+  for (const match of message.matchAll(/^Updates `(\S+)` (?:from (\S+) )?to (\S+)$/gmu)) {
     const name = match[1];
     const newVersion = match[3];
     if (!name || !newVersion) continue;
@@ -90,10 +87,7 @@ function parseVersionLinks(message: string): Map<string, VersionLink[]> {
   return linked;
 }
 
-function parseYamlEntryLine(
-  entries: Record<string, string>[],
-  rawLine: string,
-): void {
+function parseYamlEntryLine(entries: Record<string, string>[], rawLine: string): void {
   const line = rawLine.replace(/\r$/u, "");
   const itemMatch = /^- ([a-z-]+): *(.*)$/u.exec(line);
   if (itemMatch?.[1] !== undefined && itemMatch[2] !== undefined) {
@@ -131,14 +125,11 @@ function buildUpdateFromEntry(
   const dependencyName = entry["dependency-name"] ?? "";
   if (!dependencyName) return null;
   const prevVersion = link?.prevVersion || fallbackPrev;
-  const newVersion =
-    entry["dependency-version"] || link?.newVersion || fallbackNew;
+  const newVersion = entry["dependency-version"] || link?.newVersion || fallbackNew;
   const dependencyType = entry["dependency-type"];
   const rawUpdateType = entry["update-type"];
   const updateType =
-    rawUpdateType && VALID_UPDATE_TYPES.has(rawUpdateType)
-      ? rawUpdateType
-      : undefined;
+    rawUpdateType && VALID_UPDATE_TYPES.has(rawUpdateType) ? rawUpdateType : undefined;
   return {
     dependencyName,
     ...(dependencyType ? { dependencyType } : {}),
@@ -178,11 +169,7 @@ export function readVerifiedCommitUpdates(
   headSha: unknown,
 ): ParsedDependabotUpdate[] {
   const commits = (payload.commits ?? []) as readonly DependabotCommit[];
-  if (
-    payload.commitsTruncated ||
-    commits.length === 0 ||
-    commits.at(-1)?.sha !== headSha
-  ) {
+  if (payload.commitsTruncated || commits.length === 0 || commits.at(-1)?.sha !== headSha) {
     return [];
   }
   const allVerified = commits.every(
@@ -193,9 +180,7 @@ export function readVerifiedCommitUpdates(
       commit.verificationReason === "valid",
   );
   if (!allVerified) return [];
-  const perCommit = commits.map((commit) =>
-    parseMessageEntries(commit.message),
-  );
+  const perCommit = commits.map((commit) => parseMessageEntries(commit.message));
   if (perCommit.some((list) => list.length === 0)) return [];
   return perCommit.flat();
 }
@@ -233,7 +218,7 @@ function classifyVersionKind(
   if (prev?.[1] === "0") {
     const nextMinor = next?.[2];
     if (next?.[1] !== "0" || !nextMinor) return "major";
-    return nextMinor !== prev[2] ? "zero-minor" : "patch";
+    return nextMinor === prev[2] ? "patch" : "zero-minor";
   }
   return updateType === "version-update:semver-minor" ? "minor" : "patch";
 }
@@ -267,8 +252,7 @@ export function evaluateV3TrustTier(
     return {
       eligible: false,
       tier: "review-required",
-      reason:
-        "Dependabot branch ref does not identify a recognized package ecosystem",
+      reason: "Dependabot branch ref does not identify a recognized package ecosystem",
     };
   }
   if (
@@ -282,11 +266,7 @@ export function evaluateV3TrustTier(
       reason: `Ecosystem "${ecosystem}" is not in policy autoMerge.ecosystems`,
     };
   }
-  const kind = classifyVersionKind(
-    resolvedUpdateType,
-    update.prevVersion,
-    update.newVersion,
-  );
+  const kind = classifyVersionKind(resolvedUpdateType, update.prevVersion, update.newVersion);
   if (kind === "major" || kind === "") {
     return {
       eligible: false,
@@ -294,11 +274,7 @@ export function evaluateV3TrustTier(
       reason: "Major or unrecognized semver bump requires manual human review",
     };
   }
-  const matchedTier = resolveMatchedTrustTier(
-    policy.trustTiers,
-    ecosystem,
-    update.dependencyName,
-  );
+  const matchedTier = resolveMatchedTrustTier(policy.trustTiers, ecosystem, update.dependencyName);
   const tierConfig = policy.trustTiers[matchedTier];
   const allowedKinds = tierConfig?.autoMergeUpdates ?? [];
   if (tierConfig?.skipAiReview && allowedKinds.includes(kind)) {

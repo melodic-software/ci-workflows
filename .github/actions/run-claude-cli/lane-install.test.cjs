@@ -6,9 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  SIGNING_KEY_FINGERPRINT,
-} = require("../install-claude-code/install.cjs");
+const { SIGNING_KEY_FINGERPRINT } = require("../install-claude-code/install.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const { LaneError, install } = require("./lane.cjs");
 const { root } = require("./lane-test-helpers.cjs");
@@ -22,13 +20,7 @@ const SIGNED = {
 const REPORTED = { status: 0, stdout: "2.1.400 (Claude Code)\n" };
 
 function installWorld(options = {}) {
-  const {
-    input = "latest",
-    binary = BINARY,
-    gpg = SIGNED,
-    cli = REPORTED,
-    missing = "",
-  } = options;
+  const { input = "latest", binary = BINARY, gpg = SIGNED, cli = REPORTED, missing = "" } = options;
   const dir = fs.mkdtempSync(path.join(root, "install-"));
   const output = path.join(dir, "output");
   const commands = [];
@@ -48,8 +40,7 @@ function installWorld(options = {}) {
       fs.writeFileSync(args[args.indexOf("-o") + 1], bodyOf(args.at(-1)));
       return { status: 0 };
     }
-    if (command === "gpg")
-      return args.includes("--verify") ? gpg : { status: 0 };
+    if (command === "gpg") return args.includes("--verify") ? gpg : { status: 0 };
     return cli;
   };
   const env = {
@@ -94,25 +85,14 @@ for (const [name, options, pattern] of [
     { gpg: { status: 1, stdout: "" } },
     /gpg --verify of the release manifest failed/u,
   ],
-  [
-    "a CLI whose --version fails",
-    { cli: { status: 1, stdout: "" } },
-    /--version failed/u,
-  ],
-  [
-    "a version range",
-    { input: "2.1" },
-    /exact major\.minor\.patch, got "2\.1"/u,
-  ],
+  ["a CLI whose --version fails", { cli: { status: 1, stdout: "" } }, /--version failed/u],
+  ["a version range", { input: "2.1" }, /exact major\.minor\.patch, got "2\.1"/u],
   ["no gpg on the runner", { missing: "gpg" }, /gpg --import failed \(ENOENT/u],
   ["no curl on the runner", { missing: "curl" }, /download .* \(ENOENT\)/u],
 ]) {
   test(`install fails closed on ${name}`, () => {
     const world = installWorld(options);
-    assert.throws(
-      world.run,
-      (error) => error instanceof LaneError && pattern.test(error.message),
-    );
+    assert.throws(world.run, (error) => error instanceof LaneError && pattern.test(error.message));
     assert.equal(fs.existsSync(world.output), false);
   });
 }

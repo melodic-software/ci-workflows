@@ -4,26 +4,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 
 function runCli(env: Readonly<Record<string, string>>): void {
-  const res = spawnSync(
-    process.execPath,
-    [path.join(import.meta.dirname, "cli.ts")],
-    {
-      cwd: ROOT,
-      encoding: "utf8",
-      env: { ...process.env, AUTOMATION_WRITE_SUMMARY: "false", ...env },
-    },
-  );
+  const res = spawnSync(process.execPath, [path.join(import.meta.dirname, "cli.ts")], {
+    cwd: ROOT,
+    encoding: "utf8",
+    env: { ...process.env, AUTOMATION_WRITE_SUMMARY: "false", ...env },
+  });
   assert.equal(res.status, 0, res.stderr);
 }
 
 test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and never falls back to workItemRef.id = runId", async () => {
-  const parentTraceparent =
-    "00-0b699b050b699b050b699b050b699b05-6615a8616615a861-01";
+  const parentTraceparent = "00-0b699b050b699b050b699b050b699b05-6615a8616615a861-01";
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "otel-wave2a-"));
   try {
     const emitLeg = async (
@@ -105,17 +101,11 @@ test("emit-telemetry emits unique spanIds per (stage, legId) sharing traceId and
       assert.equal(s.parentSpanId, "6615a8616615a861");
       assert.notEqual(s.spanId, "6615a8616615a861");
       const attrMap = Object.fromEntries(
-        s.attributes.map((a) => [
-          a.key,
-          a.value.stringValue ?? a.value.intValue,
-        ]),
+        s.attributes.map((a) => [a.key, a.value.stringValue ?? a.value.intValue]),
       );
       assert.equal(attrMap["automation.entity.kind"], "pr");
       assert.equal(attrMap["automation.entity.id"], "22639");
-      assert.equal(
-        attrMap["automation.repository"],
-        "melodic-software/claude-code-plugins",
-      );
+      assert.equal(attrMap["automation.repository"], "melodic-software/claude-code-plugins");
     }
     assert.equal(
       new Set(spans.map((s) => s.spanId)).size,
@@ -213,10 +203,7 @@ test("cli.ts exposes entity-kind and entity-id from options-json to a partition 
       }),
       AUTOMATION_PAYLOAD_JSON: JSON.stringify({ partitionSpecFile }),
     });
-    assert.equal(
-      fs.readFileSync(path.join(tmp, "entity.txt"), "utf8"),
-      "repo/9",
-    );
+    assert.equal(fs.readFileSync(path.join(tmp, "entity.txt"), "utf8"), "repo/9");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -230,10 +217,7 @@ test("_execute-agent.yml forwards entity-kind/entity-id and run-checks.yml emits
   assert.match(executeYml, /"entity-kind":/u);
   assert.match(executeYml, /"entity-id":/u);
 
-  const runChecksYml = fs.readFileSync(
-    path.join(ROOT, ".github/workflows/run-checks.yml"),
-    "utf8",
-  );
+  const runChecksYml = fs.readFileSync(path.join(ROOT, ".github/workflows/run-checks.yml"), "utf8");
   const startMatches = runChecksYml.match(/"start-time-ms":/gu) ?? [];
   assert.equal(
     startMatches.length,

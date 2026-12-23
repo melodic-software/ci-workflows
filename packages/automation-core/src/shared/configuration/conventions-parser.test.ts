@@ -2,11 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
-import {
-  loadConfig,
-  parseAutomationConfig,
-  parseConventionsConfig,
-} from "./index.ts";
+
+import { loadConfig, parseAutomationConfig, parseConventionsConfig } from "./index.ts";
 
 const validate = compileAutomationSchema();
 
@@ -52,14 +49,8 @@ test("full conventions block parses losslessly and passes automation.schema.json
   assert.equal(outcome.ok, true);
   assert.deepEqual(outcome.config.conventions, FULL_CONVENTIONS);
   assert.equal(Object.isFrozen(outcome.config.conventions), true);
-  assert.equal(
-    Object.isFrozen(outcome.config.conventions?.sourceControl),
-    true,
-  );
-  assert.equal(
-    Object.isFrozen(outcome.config.conventions?.commentPolicy),
-    true,
-  );
+  assert.equal(Object.isFrozen(outcome.config.conventions?.sourceControl), true);
+  assert.equal(Object.isFrozen(outcome.config.conventions?.commentPolicy), true);
   assert.equal(Object.isFrozen(outcome.config.conventions?.ecosystems), true);
 });
 
@@ -79,29 +70,14 @@ test("partial conventions block keeps only specified fields and preserves raw re
   });
   assert.equal("standardsRepository" in (config.conventions ?? {}), false);
   assert.equal("commentPolicy" in (config.conventions ?? {}), false);
-  assert.equal(
-    "prTitlePattern" in (config.conventions?.sourceControl ?? {}),
-    false,
-  );
+  assert.equal("prTitlePattern" in (config.conventions?.sourceControl ?? {}), false);
 });
 
 const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
   ["non-object conventions", true, "conventions"],
-  [
-    "unknown top-level conventions key",
-    { unknownKey: "x" },
-    "conventions.unknownKey",
-  ],
-  [
-    "empty standardsRepository",
-    { standardsRepository: "" },
-    "conventions.standardsRepository",
-  ],
-  [
-    "non-object sourceControl",
-    { sourceControl: [] },
-    "conventions.sourceControl",
-  ],
+  ["unknown top-level conventions key", { unknownKey: "x" }, "conventions.unknownKey"],
+  ["empty standardsRepository", { standardsRepository: "" }, "conventions.standardsRepository"],
+  ["non-object sourceControl", { sourceControl: [] }, "conventions.sourceControl"],
   [
     "unknown sourceControl key",
     { sourceControl: { extra: true } },
@@ -127,16 +103,8 @@ const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
     { sourceControl: { workspaceEnvironmentDown: "true" } },
     "conventions.sourceControl.workspaceEnvironmentDown",
   ],
-  [
-    "non-object commentPolicy",
-    { commentPolicy: "none" },
-    "conventions.commentPolicy",
-  ],
-  [
-    "unknown commentPolicy key",
-    { commentPolicy: { extra: 1 } },
-    "conventions.commentPolicy.extra",
-  ],
+  ["non-object commentPolicy", { commentPolicy: "none" }, "conventions.commentPolicy"],
+  ["unknown commentPolicy key", { commentPolicy: { extra: 1 } }, "conventions.commentPolicy.extra"],
   [
     "invalid commentPolicy posture",
     { commentPolicy: { posture: "strict" } },
@@ -168,11 +136,7 @@ const INVALID_CASES: readonly (readonly [string, unknown, string])[] = [
     "conventions.commentPolicy.exclude",
   ],
   ["non-object ecosystems", { ecosystems: [] }, "conventions.ecosystems"],
-  [
-    "non-object ecosystem entry",
-    { ecosystems: { node: "24" } },
-    "conventions.ecosystems.node",
-  ],
+  ["non-object ecosystem entry", { ecosystems: { node: "24" } }, "conventions.ecosystems.node"],
 ];
 
 for (const [label, conventions, expectedPath] of INVALID_CASES) {

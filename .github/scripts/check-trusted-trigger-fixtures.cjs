@@ -5,12 +5,7 @@ const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 
 const REPO_ROOT = path.join(__dirname, "..", "..");
-const ACTION_DIR = path.join(
-  REPO_ROOT,
-  ".github",
-  "actions",
-  "check-trusted-trigger",
-);
+const ACTION_DIR = path.join(REPO_ROOT, ".github", "actions", "check-trusted-trigger");
 
 const moduleUrl = (name) => pathToFileURL(path.join(ACTION_DIR, name)).href;
 
@@ -35,10 +30,7 @@ function parseOutputs(text) {
 
 function makeListFile(dir, actors) {
   const listPath = path.join(dir, "trusted-actors.json");
-  fs.writeFileSync(
-    listPath,
-    JSON.stringify({ version: 1, actors: Object.values(actors) }),
-  );
+  fs.writeFileSync(listPath, JSON.stringify({ version: 1, actors: Object.values(actors) }));
   return listPath;
 }
 

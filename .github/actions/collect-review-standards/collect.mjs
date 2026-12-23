@@ -2,17 +2,14 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+
 import {
   DEFAULT_AUTOMATION_FILE,
   DEFAULT_SOURCE_CONTROL_FILE,
   DEFAULT_STANDARDS_REPOSITORY,
   evaluateStandardsOptIn,
 } from "../_shared/standards-opt-in.mjs";
-import {
-  composeReviewCriteria,
-  DEFAULT_CRITERIA_FILE,
-  DEFAULT_OUTPUT_NAME,
-} from "./compose.mjs";
+import { composeReviewCriteria, DEFAULT_CRITERIA_FILE, DEFAULT_OUTPUT_NAME } from "./compose.mjs";
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
@@ -40,29 +37,21 @@ function parseSafeRelativeSegments(relativePath) {
   if (rawSegments.some((segment) => segment === "..")) {
     throw new Error(`Refusing parent traversal path: ${relativePath}`);
   }
-  const segments = rawSegments.filter(
-    (segment) => segment.length > 0 && segment !== ".",
-  );
+  const segments = rawSegments.filter((segment) => segment.length > 0 && segment !== ".");
   if (segments.length === 0) {
     throw new Error(`Relative path resolves to root: ${relativePath}`);
   }
   return segments;
 }
 
-export function readConfinedRegularFile({
-  rootDir,
-  relativePath,
-  required = false,
-} = {}) {
+export function readConfinedRegularFile({ rootDir, relativePath, required = false } = {}) {
   if (typeof rootDir !== "string" || rootDir.trim().length === 0) {
     throw new Error("rootDir must be a non-empty string");
   }
   const segments = parseSafeRelativeSegments(relativePath);
   const resolvedRoot = path.resolve(rootDir);
   const realRoot = fs.realpathSync(resolvedRoot);
-  const rootPrefix = realRoot.endsWith(path.sep)
-    ? realRoot
-    : `${realRoot}${path.sep}`;
+  const rootPrefix = realRoot.endsWith(path.sep) ? realRoot : `${realRoot}${path.sep}`;
 
   let current = resolvedRoot;
   for (let i = 0; i < segments.length; i += 1) {
@@ -73,9 +62,7 @@ export function readConfinedRegularFile({
     } catch (error) {
       if (error?.code === "ENOENT" || error?.code === "ENOTDIR") {
         if (required) {
-          throw new Error(
-            `Required regular file not found: ${relativePath} (under ${rootDir})`,
-          );
+          throw new Error(`Required regular file not found: ${relativePath} (under ${rootDir})`);
         }
         return null;
       }
@@ -91,9 +78,7 @@ export function readConfinedRegularFile({
       }
     } else if (!stat.isDirectory()) {
       if (required) {
-        throw new Error(
-          `Expected directory segment before required file: ${relativePath}`,
-        );
+        throw new Error(`Expected directory segment before required file: ${relativePath}`);
       }
       return null;
     }
@@ -166,9 +151,7 @@ export function stageTrustedFiles({ entries = [], targetDirs = [] } = {}) {
     return { stagedPaths: [], targetDirs: existingDirs };
   }
   if (existingDirs.length === 0) {
-    throw new Error(
-      "No existing target directories available for staging trusted files",
-    );
+    throw new Error("No existing target directories available for staging trusted files");
   }
 
   const stagedPaths = [];
@@ -198,9 +181,7 @@ export function writeGithubOutputs({ outputFile, outputs = {} } = {}) {
   for (const [key, rawValue] of Object.entries(outputs)) {
     const value = String(rawValue ?? "");
     if (MULTILINE_RE.test(key) || MULTILINE_RE.test(value)) {
-      throw new Error(
-        `Refusing to write multiline GITHUB_OUTPUT value for "${key}"`,
-      );
+      throw new Error(`Refusing to write multiline GITHUB_OUTPUT value for "${key}"`);
     }
     lines.push(`${key}=${value}\n`);
   }
@@ -213,12 +194,8 @@ export function writeGithubOutputs({ outputFile, outputs = {} } = {}) {
 
 export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   const repository = String(env.REPOSITORY || "").trim();
-  const automationFile = String(
-    env.AUTOMATION_FILE || DEFAULT_AUTOMATION_FILE,
-  ).trim();
-  const sourceControlFile = String(
-    env.SOURCE_CONTROL_FILE || DEFAULT_SOURCE_CONTROL_FILE,
-  ).trim();
+  const automationFile = String(env.AUTOMATION_FILE || DEFAULT_AUTOMATION_FILE).trim();
+  const sourceControlFile = String(env.SOURCE_CONTROL_FILE || DEFAULT_SOURCE_CONTROL_FILE).trim();
   const automationJsonText = readConfinedRegularFile({
     rootDir: cwd,
     relativePath: automationFile,
@@ -271,9 +248,7 @@ function stageGlossaries({ standardsDir, cwd, targetDirs }) {
     try {
       return action();
     } catch (error) {
-      process.stdout.write(
-        `::notice::The review runs without this glossary: ${error.message}\n`,
-      );
+      process.stdout.write(`::notice::The review runs without this glossary: ${error.message}\n`);
       return fallback;
     }
   };
@@ -313,9 +288,7 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
   const standardsDir = String(env.STANDARDS_DIR || "").trim();
   const standardsSha = String(env.STANDARDS_SHA || "").trim();
   const repository = String(env.REPOSITORY || "").trim();
-  const criteriaFile = String(
-    env.CRITERIA_FILE || DEFAULT_CRITERIA_FILE,
-  ).trim();
+  const criteriaFile = String(env.CRITERIA_FILE || DEFAULT_CRITERIA_FILE).trim();
   const outputName = String(env.OUTPUT_NAME || DEFAULT_OUTPUT_NAME).trim();
   const targetDirs = String(env.TARGET_DIRS || "")
     .split(/\r?\n/u)
@@ -333,9 +306,7 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
       required: true,
     });
     if (orgText.trim().length === 0) {
-      throw new Error(
-        `Standards criteria file ${criteriaFile} is empty in ${standardsDir}`,
-      );
+      throw new Error(`Standards criteria file ${criteriaFile} is empty in ${standardsDir}`);
     }
   }
 
@@ -344,8 +315,7 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
     relativePath: criteriaFile,
     required: false,
   });
-  const isSelfRepo =
-    repository.toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
+  const isSelfRepo = repository.toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
   const { content, mode } = composeReviewCriteria({
     orgText,
     repoText,
@@ -387,10 +357,7 @@ function isEntrypoint() {
     return false;
   }
   try {
-    return (
-      fs.realpathSync(process.argv[1]) ===
-      fs.realpathSync(fileURLToPath(import.meta.url))
-    );
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url));
   } catch {
     return path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
   }

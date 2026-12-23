@@ -19,8 +19,7 @@ const TRANSIENT_ERROR_CODES = new Set([
 ]);
 
 export type HeaderSource =
-  | { get(name: string): string | null | undefined }
-  | Readonly<Record<string, string | undefined>>;
+  { get(name: string): string | null | undefined } | Readonly<Record<string, string | undefined>>;
 
 export interface RetryDecision {
   readonly retry: boolean;
@@ -37,10 +36,7 @@ export interface RetryAttemptEvent {
   readonly error: unknown;
 }
 
-type RetryPredicate = (
-  error: unknown,
-  attempt: number,
-) => boolean | RetryDecision;
+type RetryPredicate = (error: unknown, attempt: number) => boolean | RetryDecision;
 
 export interface RetryOptions {
   readonly maxAttempts?: number;
@@ -62,10 +58,7 @@ export interface RetryOutcome<T> {
   readonly elapsedMs: number;
 }
 
-function readHeader(
-  headers: HeaderSource | undefined,
-  targetName: string,
-): string | undefined {
+function readHeader(headers: HeaderSource | undefined, targetName: string): string | undefined {
   if (headers === undefined) {
     return undefined;
   }
@@ -149,14 +142,8 @@ export function calculateBackoffMs(
   } = {},
 ): number {
   const baseDelayMs = Math.max(0, options.baseDelayMs ?? DEFAULT_BASE_DELAY_MS);
-  const maxDelayMs = Math.max(
-    baseDelayMs,
-    options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
-  );
-  const jitterRatio = Math.max(
-    0,
-    Math.min(1, options.jitterRatio ?? DEFAULT_JITTER_RATIO),
-  );
+  const maxDelayMs = Math.max(baseDelayMs, options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
+  const jitterRatio = Math.max(0, Math.min(1, options.jitterRatio ?? DEFAULT_JITTER_RATIO));
   const randomFn = options.random ?? Math.random;
 
   const exponent = Math.max(0, attempt - 1);
@@ -170,10 +157,7 @@ export function calculateBackoffMs(
 }
 
 /** Abort-aware timer delay that cleans up signal listeners on completion. */
-export function abortableSleep(
-  ms: number,
-  signal?: AbortSignal,
-): Promise<void> {
+export function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(signal.reason);
   }
@@ -273,10 +257,7 @@ export async function withBoundedRetryDetailed<T>(
   operation: (context: RetryOperationContext) => Promise<T>,
   options: RetryOptions = {},
 ): Promise<RetryOutcome<T>> {
-  const maxAttempts = Math.max(
-    1,
-    Math.trunc(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS),
-  );
+  const maxAttempts = Math.max(1, Math.trunc(options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS));
   const maxDelayMs = Math.max(0, options.maxDelayMs ?? DEFAULT_MAX_DELAY_MS);
   const monotonicNs = options.monotonicNs ?? (() => process.hrtime.bigint());
   const nowMs = options.nowMs ?? Date.now;
@@ -306,13 +287,8 @@ export async function withBoundedRetryDetailed<T>(
       if (!decision.retry) {
         throw error;
       }
-      const headerDelay = extractHeaderDelayMs(
-        readHeadersFromError(error),
-        maxDelayMs,
-        nowMs(),
-      );
-      const delayMs =
-        decision.delayMs ?? headerDelay ?? calculateBackoffMs(attempt, options);
+      const headerDelay = extractHeaderDelayMs(readHeadersFromError(error), maxDelayMs, nowMs());
+      const delayMs = decision.delayMs ?? headerDelay ?? calculateBackoffMs(attempt, options);
       const elapsedMs = elapsedMsSince(startNs, monotonicNs);
       options.onRetry?.({
         attempt,

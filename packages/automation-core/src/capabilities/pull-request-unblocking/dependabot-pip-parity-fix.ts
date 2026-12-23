@@ -4,10 +4,7 @@
  */
 
 import type { DeterministicDependabotFixPlan } from "./dependabot-allow-scripts-fix.ts";
-import {
-  type PipDependencyGroup,
-  parsePipDependencyGroups,
-} from "./dependabot-pip-groups.ts";
+import { type PipDependencyGroup, parsePipDependencyGroups } from "./dependabot-pip-groups.ts";
 
 export {
   type PipDependencyGroup,
@@ -47,9 +44,7 @@ function normalizePipName(name: string): string {
 function matchesGlobPattern(pattern: string, name: string): boolean {
   const escaped = pattern
     .split("*")
-    .map((part) =>
-      normalizePipName(part).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"),
-    )
+    .map((part) => normalizePipName(part).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
     .join(".*");
   return new RegExp(`^${escaped}$`, "u").test(normalizePipName(name));
 }
@@ -171,9 +166,7 @@ function planLaggingDirectoryUpdate(params: {
   if (!laggingPins) return null;
 
   for (const [key, bumpedPin] of params.bumpedPins.entries()) {
-    const included = params.group.patterns.some((pattern) =>
-      matchesGlobPattern(pattern, key),
-    );
+    const included = params.group.patterns.some((pattern) => matchesGlobPattern(pattern, key));
     const excluded = params.group.excludePatterns.some((pattern) =>
       matchesGlobPattern(pattern, key),
     );
@@ -182,13 +175,7 @@ function planLaggingDirectoryUpdate(params: {
     if (!hasIdenticalNonTargetPins(params.bumpedPins, laggingPins, key)) {
       continue;
     }
-    if (
-      !validateHashedRequirementsTxt(
-        params.bumpedTxt,
-        bumpedPin.name,
-        bumpedPin.version,
-      )
-    ) {
+    if (!validateHashedRequirementsTxt(params.bumpedTxt, bumpedPin.name, bumpedPin.version)) {
       continue;
     }
     const nextLaggingIn = moveSinglePipPin(
@@ -268,12 +255,9 @@ export async function planPipGroupParityFix(
   for (const group of groups) {
     const bumpedDirs = group.directories.filter(
       (dir) =>
-        changedSet.has(`${dir}/requirements.in`) &&
-        changedSet.has(`${dir}/requirements.txt`),
+        changedSet.has(`${dir}/requirements.in`) && changedSet.has(`${dir}/requirements.txt`),
     );
-    const laggingDirs = group.directories.filter(
-      (dir) => !touchedDirs.has(dir),
-    );
+    const laggingDirs = group.directories.filter((dir) => !touchedDirs.has(dir));
     if (bumpedDirs.length !== 1 || laggingDirs.length === 0) continue;
 
     const bumpedDir = bumpedDirs[0];

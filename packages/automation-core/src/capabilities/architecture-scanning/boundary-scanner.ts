@@ -57,11 +57,7 @@ function collectEdgeViolations(
       detail: `Disallowed deep relative traversal "${edge.targetSpecifier}" (use #shared/* alias)`,
     });
   }
-  if (
-    /(?:^|\/)packages\/(?!automation-core(?:\/|$))[^/]+/u.test(
-      edge.targetSpecifier,
-    )
-  ) {
+  if (/(?:^|\/)packages\/(?!automation-core(?:\/|$))[^/]+/u.test(edge.targetSpecifier)) {
     violations.push({
       rule: "legacy-package-import",
       sourcePath: edge.sourcePath,
@@ -98,10 +94,7 @@ function collectEdgeViolations(
 export function evaluateArchitectureBoundaries(
   input: ArchitectureScanInput,
 ): ArchitectureScanResult {
-  const maxLines = Math.max(
-    1,
-    Math.trunc(input.maxModuleLines ?? DEFAULT_MAX_MODULE_LINES),
-  );
+  const maxLines = Math.max(1, Math.trunc(input.maxModuleLines ?? DEFAULT_MAX_MODULE_LINES));
   const violations: ArchitectureBoundaryViolation[] = [];
 
   for (const edge of input.importEdges) {

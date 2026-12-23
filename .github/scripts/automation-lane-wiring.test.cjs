@@ -8,16 +8,11 @@ const { test } = require("node:test");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
-const {
-  resolveWorkflowOptions,
-} = require("../actions/resolve-workflow-options/resolve.ts");
+const { resolveWorkflowOptions } = require("../actions/resolve-workflow-options/resolve.ts");
 
 const jobsOf = (file) =>
-  parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8"),
-  ).jobs;
-const text = (value) =>
-  value === null || value === undefined ? "" : String(value);
+  parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", file), "utf8")).jobs;
+const text = (value) => (value === null || value === undefined ? "" : String(value));
 const keepBackslashes = (expression) => expression.replaceAll("\\", "\\\\");
 const render = (template, contexts) =>
   String(template).replace(/\$\{\{(?:'[^']*'|[^'])*?\}\}/gu, (expression) =>
@@ -25,10 +20,7 @@ const render = (template, contexts) =>
   );
 const outputsOf = (job, contexts) =>
   Object.fromEntries(
-    Object.entries(job.outputs).map(([name, value]) => [
-      name,
-      render(value, contexts),
-    ]),
+    Object.entries(job.outputs).map(([name, value]) => [name, render(value, contexts)]),
   );
 const stepOf = (job, name) => job.steps.find((step) => step.name === name);
 
@@ -80,8 +72,7 @@ test("the architecture scan agent gets read-only tools, its own prompt and schem
   assert.match(render(scan["stage-flags"], contexts), /;partitions=2;/u);
 
   const inputs = { "options-json": render(scan["options-json"], contexts) };
-  const capability =
-    "packages/automation-core/src/capabilities/architecture-scanning";
+  const capability = "packages/automation-core/src/capabilities/architecture-scanning";
   const expected = {
     "allowed-tools": "Read\nGrep\nGlob",
     "disallowed-tools": "Bash\nEdit\nWrite\nWebFetch\nWebSearch",
@@ -100,9 +91,7 @@ test("the architecture scan agent gets read-only tools, its own prompt and schem
       optionsJson: options,
       defaultsJson: resolve.with["defaults-json"],
     });
-    return Object.fromEntries(
-      Object.keys(expected).map((key) => [key, resolved[key]]),
-    );
+    return Object.fromEntries(Object.keys(expected).map((key) => [key, resolved[key]]));
   });
   assert.deepEqual(effective, [expected, expected]);
 });
@@ -115,13 +104,7 @@ const PUBLISHERS = [
     "publish-simplification",
     "simplify-should-run",
   ],
-  [
-    "tidy-code.yml",
-    "select-tidy-targets",
-    "push-tidying",
-    "publish-tidying",
-    "tidy-should-run",
-  ],
+  ["tidy-code.yml", "select-tidy-targets", "push-tidying", "publish-tidying", "tidy-should-run"],
 ];
 
 test("the pull-request token is minted only with a full broker and no kill switch", () => {
@@ -170,8 +153,7 @@ test("triage leaves skipped reasons empty and acts only on what the apply step p
     ["", "", "", ""],
   );
 
-  const runs = (name, steps) =>
-    evaluate(stepOf(jobs["apply-triage"], name).if, { steps });
+  const runs = (name, steps) => evaluate(stepOf(jobs["apply-triage"], name).if, { steps });
   const killed = {
     mint: { outputs: { "skip-status": "skipped-kill-switch" } },
     handoff: { outputs: { "handoff-artifact-name": "" } },
@@ -218,17 +200,11 @@ test("the unblock context artifact keeps its name", async () => {
     RUN_ATTEMPT: "2",
     GITHUB_OUTPUT: output,
   });
-  assert.equal(
-    fs.readFileSync(output, "utf8"),
-    "artifact-name=automation-unblock-context-7-2\n",
-  );
+  assert.equal(fs.readFileSync(output, "utf8"), "artifact-name=automation-unblock-context-7-2\n");
 });
 
 test("verify-trigger passes its schedule switch to the gate as true or false", () => {
-  const gate = stepOf(
-    jobsOf("verify-trigger.yml")["verify-trigger"],
-    "Check trusted trigger",
-  );
+  const gate = stepOf(jobsOf("verify-trigger.yml")["verify-trigger"], "Check trusted trigger");
   assert.deepEqual(
     [true, false].map((allow) =>
       render(gate.with["allow-schedule"], {
@@ -248,9 +224,7 @@ test("architecture proposals are published unless the mint step reports the kill
     "Publish deduplicated tier-2 architecture proposals",
   );
   assert.deepEqual(
-    [SKIPPED_MINT, MINTED, {}].map((mint) =>
-      evaluate(condition, { steps: { mint } }),
-    ),
+    [SKIPPED_MINT, MINTED, {}].map((mint) => evaluate(condition, { steps: { mint } })),
     [false, true, true],
   );
 });
@@ -267,9 +241,9 @@ test("a triage run the kill switch stops renders no summary and reports the task
     { mint: {} },
   ].map((steps) => [
     evaluate(summary.if.replace("!cancelled()", "true"), { steps }),
-    JSON.parse(
-      render(telemetry.with["options-json"], { steps, needs: {}, github: {} }),
-    )["task-result"],
+    JSON.parse(render(telemetry.with["options-json"], { steps, needs: {}, github: {} }))[
+      "task-result"
+    ],
   ]);
   assert.deepEqual(outcomes, [
     [false, "skipped"],

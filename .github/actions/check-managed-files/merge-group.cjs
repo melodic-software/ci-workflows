@@ -5,15 +5,10 @@
 
 const { execFileSync } = require("node:child_process");
 const { createRetry, ReadError } = require("./retry.cjs");
-const {
-  FILE_LIST_CAP,
-  pullFiles: listPullFiles,
-  writePathList,
-} = require("./pull-files.cjs");
+const { FILE_LIST_CAP, pullFiles: listPullFiles, writePathList } = require("./pull-files.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
-const QUEUE_REF =
-  /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-([0-9]+)-[0-9a-f]{40}$/u;
+const QUEUE_REF = /^(?:refs\/heads\/)?gh-readonly-queue\/.+\/pr-([0-9]+)-[0-9a-f]{40}$/u;
 const MAX_GROUP_PULLS = 50;
 
 function selectMode(pr) {
@@ -159,9 +154,7 @@ async function resolveMergeGroup(input) {
 
     for (const file of groupDiff(args)) {
       if (!covered.has(file)) {
-        problems.push(
-          `${file} changes in the merge group but in none of its pull requests`,
-        );
+        problems.push(`${file} changes in the merge group but in none of its pull requests`);
       }
     }
     if (problems.length === 0) {

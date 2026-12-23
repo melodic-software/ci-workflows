@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   BoundaryParseError,
   buildCreateCommitOnBranchVariables,
@@ -31,10 +32,7 @@ import {
   WEB_FLOW_USER_LOGIN,
 } from "./index.ts";
 
-const stagedEntry = (
-  path: string,
-  overrides: Partial<StagedDiffEntry> = {},
-): StagedDiffEntry => ({
+const stagedEntry = (path: string, overrides: Partial<StagedDiffEntry> = {}): StagedDiffEntry => ({
   oldMode: REGULAR_MODE,
   newMode: REGULAR_MODE,
   status: "M",
@@ -64,9 +62,7 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
     mergeable: "MERGEABLE",
     reviewDecision: "APPROVED",
     checks: [{ name: "ci", kind: "check", state: "SUCCESS" }],
-    unresolvedThreads: [
-      { id: "t1", resolved: false, outdated: false, path: "a.ts" },
-    ],
+    unresolvedThreads: [{ id: "t1", resolved: false, outdated: false, path: "a.ts" }],
     hadPreviousPassingCi: true,
     ownerGatePending: false,
   });
@@ -76,14 +72,8 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(snapshot.unresolvedThreads.length, 1);
 
   assert.match(PR_METADATA_GRAPHQL_QUERY, /\bisInMergeQueue\b/u);
-  assert.match(
-    PR_METADATA_GRAPHQL_QUERY,
-    /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u,
-  );
-  assert.match(
-    ENABLE_PR_AUTO_MERGE_MUTATION,
-    /\$expectedHeadOid:\s*GitObjectID/u,
-  );
+  assert.match(PR_METADATA_GRAPHQL_QUERY, /autoMergeRequest\s*\{\s*mergeMethod\s*\}/u);
+  assert.match(ENABLE_PR_AUTO_MERGE_MUTATION, /\$expectedHeadOid:\s*GitObjectID/u);
 
   const queuedSnapshot = parseGitHubPrSnapshot({
     number: 89,
@@ -112,10 +102,7 @@ test("PR reader normalizes PrSnapshotIR and reads canonical verdict markers", ()
   assert.equal(changeRef.provider, "github");
   assert.equal(changeRef.id, "88");
 
-  assert.throws(
-    () => parseGitHubPrSnapshot({ number: -1 }),
-    BoundaryParseError,
-  );
+  assert.throws(() => parseGitHubPrSnapshot({ number: -1 }), BoundaryParseError);
 
   const comments = [
     {
@@ -204,10 +191,7 @@ test("GraphQL pagination readers fetch multi-page files and commits cleanly", as
 
 test("verified-commit helpers parse raw diffs, enforce restricted automation.json paths, and build GraphQL inputs", () => {
   assert.equal(RESTRICTED_EXACT_PATHS.has("automation.json"), true);
-  assert.match(
-    CREATE_COMMIT_ON_BRANCH_MUTATION,
-    /createCommitOnBranch\(input: \$input\)/,
-  );
+  assert.match(CREATE_COMMIT_ON_BRANCH_MUTATION, /createCommitOnBranch\(input: \$input\)/);
 
   const rawDiff = [
     `:${REGULAR_MODE} ${EXECUTABLE_MODE} ${"a".repeat(40)} ${"b".repeat(40)} M`,
@@ -227,23 +211,15 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
 
   assert.equal(validateStagedEntries([]).ok, false);
   assert.equal(
-    validateStagedEntries([
-      stagedEntry("bad-link", { newMode: SYMLINK_MODE, status: "A" }),
-    ]).ok,
+    validateStagedEntries([stagedEntry("bad-link", { newMode: SYMLINK_MODE, status: "A" })]).ok,
     false,
   );
   assert.equal(
-    validateStagedEntries([
-      stagedEntry("submodule", { newMode: GITLINK_MODE, status: "A" }),
-    ]).ok,
+    validateStagedEntries([stagedEntry("submodule", { newMode: GITLINK_MODE, status: "A" })]).ok,
     false,
   );
 
-  for (const restricted of [
-    "automation.json",
-    ".github/workflows/ci.yml",
-    "../escape.txt",
-  ]) {
+  for (const restricted of ["automation.json", ".github/workflows/ci.yml", "../escape.txt"]) {
     const blocked = validateStagedEntries([stagedEntry(restricted)]);
     assert.equal(blocked.ok, false, `Expected ${restricted} to be blocked`);
     assert.match(blocked.reason, /restricted/);
@@ -268,9 +244,7 @@ test("verified-commit helpers parse raw diffs, enforce restricted automation.jso
   assert.equal(vars.input.fileChanges.deletions?.length, 1);
 
   assert.equal(
-    isExpectedHeadMismatchError(
-      'Expected branch to point to "abc" but it was "def"',
-    ),
+    isExpectedHeadMismatchError('Expected branch to point to "abc" but it was "def"'),
     true,
   );
   assert.equal(isExpectedHeadMismatchError("transient network error"), false);

@@ -50,9 +50,7 @@ function compareLocations(a: DeadLinkLocation, b: DeadLinkLocation): number {
   );
 }
 
-export function extractDeadLinksFromReport(
-  report: Record<string, unknown>,
-): DeadLinkEntry[] {
+export function extractDeadLinksFromReport(report: Record<string, unknown>): DeadLinkEntry[] {
   const errorMap = report.error_map;
   if (!errorMap || typeof errorMap !== "object" || Array.isArray(errorMap)) {
     return [];
@@ -69,8 +67,7 @@ export function extractDeadLinksFromReport(
       if (!raw || typeof raw !== "object" || typeof raw.url !== "string") {
         continue;
       }
-      const statusCode =
-        typeof raw.status?.code === "number" ? raw.status.code : null;
+      const statusCode = typeof raw.status?.code === "number" ? raw.status.code : null;
       const rawDetail =
         typeof raw.status?.details === "string"
           ? raw.status.details
@@ -131,9 +128,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   const artifact = env.ARTIFACT ?? "link-check-online-dead-links";
 
   if (!report) {
-    process.stdout.write(
-      "No readable lychee report: no dead-links artifact.\n",
-    );
+    process.stdout.write("No readable lychee report: no dead-links artifact.\n");
     return 0;
   }
 
@@ -142,17 +137,11 @@ export function main(env: NodeJS.ProcessEnv = process.env): number {
   fs.writeFileSync(deadLinksPath, `${JSON.stringify(deadLinks)}\n`, "utf8");
   const outputPath = env.GITHUB_OUTPUT;
   if (outputPath) {
-    fs.appendFileSync(
-      outputPath,
-      `artifact=${artifact}\ncount=${String(deadLinks.length)}\n`,
-    );
+    fs.appendFileSync(outputPath, `artifact=${artifact}\ncount=${String(deadLinks.length)}\n`);
   }
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = main();
 }

@@ -4,11 +4,7 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
-import {
-  CODEX_BOT_USER_LOGIN,
-  isPlainObject,
-  SHA_PATTERN,
-} from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_LOGIN, isPlainObject, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
@@ -94,9 +90,7 @@ export function isTrustedCodexCommentAuthor(
 
 function parseStageReviewState(
   raw: unknown,
-):
-  | { readonly ok: true; readonly value: CodexStageReviewState | null }
-  | { readonly ok: false } {
+): { readonly ok: true; readonly value: CodexStageReviewState | null } | { readonly ok: false } {
   if (raw === null || raw === undefined) {
     return { ok: true, value: null };
   }
@@ -106,10 +100,7 @@ function parseStageReviewState(
   const hasUnresolved = raw.has_unresolved_findings;
   const status = raw.status;
 
-  if (
-    commitSha !== null &&
-    (typeof commitSha !== "string" || !SHA_PATTERN.test(commitSha))
-  ) {
+  if (commitSha !== null && (typeof commitSha !== "string" || !SHA_PATTERN.test(commitSha))) {
     return { ok: false };
   }
   if (hasAny !== null && hasAny !== undefined && typeof hasAny !== "boolean") {
@@ -178,8 +169,7 @@ function parseCodexStatePayload(payload: string): CodexBodyParseResult {
   }
   if (
     !isPlainObject(parsed) ||
-    (!Object.hasOwn(parsed, "code_review") &&
-      !Object.hasOwn(parsed, "security_review"))
+    (!Object.hasOwn(parsed, "code_review") && !Object.hasOwn(parsed, "security_review"))
   ) {
     return Object.freeze({
       found: true,
@@ -209,9 +199,7 @@ function parseCodexStatePayload(payload: string): CodexBodyParseResult {
 /**
  * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
  */
-export function parseCodexReviewStateFromBody(
-  body: unknown,
-): CodexBodyParseResult {
+export function parseCodexReviewStateFromBody(body: unknown): CodexBodyParseResult {
   if (typeof body !== "string" || body === "") {
     return Object.freeze({ found: false, state: null, error: "" });
   }
@@ -234,8 +222,8 @@ function isTimeAfterBaseChange(
   baseChangedAt: string | null | undefined,
 ): boolean {
   if (baseChangedAt === undefined || baseChangedAt === "") return true;
-  const changedMs = baseChangedAt === null ? NaN : Date.parse(baseChangedAt);
-  return (timeMs ?? NaN) > changedMs;
+  const changedMs = baseChangedAt === null ? Number.NaN : Date.parse(baseChangedAt);
+  return (timeMs ?? Number.NaN) > changedMs;
 }
 
 /**
@@ -265,12 +253,8 @@ function isReviewAfterBaseChange(
       ? [state?.code_review, CODEX_CODE_REVIEW_ROW_REGEX.exec(body)]
       : [state?.security_review, CODEX_SECURITY_REVIEW_ROW_REGEX.exec(body)];
   const isOwnRow =
-    CODEX_REVIEW_SUMMARY_START_REGEX.test(body) &&
-    row?.[1]?.toLowerCase() === review?.status;
-  return isTimeAfterBaseChange(
-    isOwnRow ? Date.parse(row?.[2] ?? "") : null,
-    baseChangedAt,
-  );
+    CODEX_REVIEW_SUMMARY_START_REGEX.test(body) && row?.[1]?.toLowerCase() === review?.status;
+  return isTimeAfterBaseChange(isOwnRow ? Date.parse(row?.[2] ?? "") : null, baseChangedAt);
 }
 
 /**
@@ -289,11 +273,7 @@ export function extractCodexReviewStates(params: {
   const trusted = (Array.isArray(params.comments) ? params.comments : [])
     .map((comment, index) => ({ comment, index }))
     .filter(({ comment }) =>
-      isTrustedCodexCommentAuthor(
-        comment?.user,
-        params.expectedBotUserId,
-        expectedBotLogin,
-      ),
+      isTrustedCodexCommentAuthor(comment?.user, params.expectedBotUserId, expectedBotLogin),
     );
 
   trusted.sort((a, b) => {
@@ -320,8 +300,7 @@ export function extractCodexReviewStates(params: {
           reason: error,
           commentId,
           outdated: CODEX_REVIEW_LANES.filter(
-            (lane) =>
-              !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
+            (lane) => !isReviewAfterBaseChange(body, state, lane, baseChangedAt),
           ),
         }),
       );
@@ -340,10 +319,7 @@ export function extractCodexReviewStates(params: {
   return states;
 }
 
-function hasMatchingSecurityReceiptBody(
-  body: unknown,
-  headSha: string,
-): boolean {
+function hasMatchingSecurityReceiptBody(body: unknown, headSha: string): boolean {
   if (typeof body !== "string" || body === "") return false;
   const commitMatch = CODEX_CLEAN_SECURITY_RECEIPT_REGEX.exec(body);
   const prefix = commitMatch?.[1]?.toLowerCase() ?? "";
@@ -369,11 +345,7 @@ export function hasTrustedCleanCodexSecurityReceipt(params: {
   const comments = Array.isArray(params.comments) ? params.comments : [];
   return comments.some(
     (comment) =>
-      isTrustedCodexCommentAuthor(
-        comment?.user,
-        params.expectedBotUserId,
-        expectedBotLogin,
-      ) &&
+      isTrustedCodexCommentAuthor(comment?.user, params.expectedBotUserId, expectedBotLogin) &&
       isAfterBaseChange(comment, params.baseChangedAt) &&
       hasMatchingSecurityReceiptBody(comment?.body, headSha),
   );

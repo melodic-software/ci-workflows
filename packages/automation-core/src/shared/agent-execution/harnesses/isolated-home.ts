@@ -6,7 +6,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
 import type { AgentInvocation } from "#shared/kernel/index.ts";
+
 import { SAFE_BASE_ENV_KEYS } from "../constants.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 
@@ -24,9 +26,7 @@ export interface IsolatedHomeLayout {
  * Allocates an isolated `0700` home hierarchy outside the user's host `$HOME` so harnesses
  * never inherit local plugins, OAuth sessions, hooks, or global MCP configs.
  */
-export function createIsolatedHomeLayout(
-  tempRootDir?: string,
-): IsolatedHomeLayout {
+export function createIsolatedHomeLayout(tempRootDir?: string): IsolatedHomeLayout {
   const baseTemp = tempRootDir ?? os.tmpdir();
   const rootDir = fs.mkdtempSync(path.join(baseTemp, "automation-harness-"));
   fs.chmodSync(rootDir, 0o700);

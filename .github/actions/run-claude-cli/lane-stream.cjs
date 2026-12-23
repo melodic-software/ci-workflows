@@ -3,10 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 
-const {
-  limitStopFrom,
-  runContext,
-} = require("../report-lane-outcome/classify.cjs");
+const { limitStopFrom, runContext } = require("../report-lane-outcome/classify.cjs");
 const {
   CREDENTIAL_VARIABLES,
   FILE_COMMAND_VARIABLES,
@@ -38,9 +35,7 @@ function traceParent(baseEnv, leg, config) {
   if (traceId === null) return null;
   const parentId = crypto
     .createHash("sha256")
-    .update(
-      `run-claude-cli:${traceId}:${baseEnv.GITHUB_JOB}:${config.lane}:${leg.name}`,
-    )
+    .update(`run-claude-cli:${traceId}:${baseEnv.GITHUB_JOB}:${config.lane}:${leg.name}`)
     .digest("hex")
     .slice(0, 16);
   return `00-${traceId}-${parentId}-01`;
@@ -83,15 +78,11 @@ function settingsArgs(config) {
     settings.sandbox.filesystem = { denyRead: [...denyRead] };
   }
   const permissions = {
-    ...(config.blockOutsideReads
-      ? { blockReadsOutsideWorkingDirectories: true }
-      : {}),
+    ...(config.blockOutsideReads ? { blockReadsOutsideWorkingDirectories: true } : {}),
     ...(denyRead.length > 0 ? { deny: readDenyRules(denyRead) } : {}),
   };
   if (Object.keys(permissions).length > 0) settings.permissions = permissions;
-  return Object.keys(settings).length === 0
-    ? []
-    : ["--settings", JSON.stringify(settings)];
+  return Object.keys(settings).length === 0 ? [] : ["--settings", JSON.stringify(settings)];
 }
 
 function cliArgs(config) {
@@ -154,10 +145,7 @@ function limitsNotice(config) {
     );
   }
   if (limits.length === 0) return "";
-  const stop =
-    limits.length === 1
-      ? limits[0]
-      : `${limits.join(" or ")}, whichever comes first`;
+  const stop = limits.length === 1 ? limits[0] : `${limits.join(" or ")}, whichever comes first`;
   return `This run is stopped at ${stop}. Use what the task needs within that; if it cannot all fit, leave the finished part coherent and say what remains.`;
 }
 
@@ -167,9 +155,7 @@ function promptText(config, file = config.promptFile) {
   const preamble = config.preamble.trim();
   if (preamble === "") return prompt;
   const notice = limitsNotice(config);
-  return notice === ""
-    ? `${preamble}\n\n${prompt}`
-    : `${preamble}\n\n${notice}\n\n${prompt}`;
+  return notice === "" ? `${preamble}\n\n${prompt}` : `${preamble}\n\n${notice}\n\n${prompt}`;
 }
 
 function legCommand(config, readOnly) {
@@ -196,10 +182,7 @@ function limitWatch(deadlineMs) {
     if (type === "assistant" || type === "user") pending = null;
     else if (type === "rate_limit_event") {
       const { resetsAt } = limitStopFrom([message]);
-      pending =
-        resetsAt !== null && Date.parse(resetsAt) > deadlineMs()
-          ? resetsAt
-          : null;
+      pending = resetsAt !== null && Date.parse(resetsAt) > deadlineMs() ? resetsAt : null;
     } else if (
       pending !== null &&
       type === "system" &&
@@ -221,21 +204,14 @@ function parseLine(line) {
 }
 
 function liveValue(value, limit) {
-  const text =
-    typeof value === "string"
-      ? value
-      : (JSON.stringify(value) ?? String(value));
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
   const flat = text.replace(/[\r\n]+/gu, " ");
-  return limit === undefined || flat.length <= limit
-    ? flat
-    : `${flat.slice(0, limit)}...`;
+  return limit === undefined || flat.length <= limit ? flat : `${flat.slice(0, limit)}...`;
 }
 
 function toolCallLine(block, limit) {
   const input =
-    block.input !== null &&
-    typeof block.input === "object" &&
-    !Array.isArray(block.input)
+    block.input !== null && typeof block.input === "object" && !Array.isArray(block.input)
       ? block.input
       : {};
   return [
@@ -272,20 +248,14 @@ function liveView(write, secretValues) {
         lines = [[toolCallLine(block), toolCallLine(block, LIVE_VALUE_CHARS)]];
       }
       for (const [full, shown] of lines) {
-        const held =
-          holdsCredential(full, secretValues) ||
-          holdsCredential(shown, secretValues);
+        const held = holdsCredential(full, secretValues) || holdsCredential(shown, secretValues);
         write(`[turn ${turn}] ${held ? LIVE_WITHHELD : shown}\n`);
       }
     }
   };
 }
 
-function runChild(
-  spawn,
-  [command, args],
-  { env, input, timeoutMs, maxBytes, onLine },
-) {
+function runChild(spawn, [command, args], { env, input, timeoutMs, maxBytes, onLine }) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       env,

@@ -12,6 +12,7 @@ import {
   SYMLINK_MODE,
   validateStagedEntries,
 } from "#automation-core/code-hosting";
+
 import { findContentRejection } from "./content-scan.mjs";
 
 function resetWorkingTree(cwd) {
@@ -82,11 +83,7 @@ export function prepareStagedChanges({
     if (summaryRes.status !== 0) {
       return skip("patch failed git apply --summary");
     }
-    if (
-      new RegExp(`(^|[^0-9])${SYMLINK_MODE}([^0-9]|$)`, "u").test(
-        summaryRes.stdout || "",
-      )
-    ) {
+    if (new RegExp(`(^|[^0-9])${SYMLINK_MODE}([^0-9]|$)`, "u").test(summaryRes.stdout || "")) {
       return skip(`patch contains symlink mode ${SYMLINK_MODE}`);
     }
     const checkRes = spawnSync("git", ["apply", "--check", patchFile], {
@@ -111,11 +108,11 @@ export function prepareStagedChanges({
     execFileSync("git", ["add", stageSubdir], { cwd, stdio: "inherit" });
   }
 
-  const rawDiff = execFileSync(
-    "git",
-    ["diff", "--cached", "--raw", "-z", "--no-renames"],
-    { cwd, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-  );
+  const rawDiff = execFileSync("git", ["diff", "--cached", "--raw", "-z", "--no-renames"], {
+    cwd,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
   if (!rawDiff) return skip();
 
   const entries = parseGitRawCachedDiff(rawDiff);

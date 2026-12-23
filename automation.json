@@ -37,7 +37,6 @@
     "runChecks": {
       "actionlint": false,
       "shellcheck": true,
-      "biome": false,
       "golangci": false,
       "commentLint": true,
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"

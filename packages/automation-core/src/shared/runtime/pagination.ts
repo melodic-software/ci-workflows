@@ -39,14 +39,8 @@ export interface PaginatedResult<T> {
 }
 
 /** Parse RFC 8288 Link header and return the URL marked rel="next", if any. */
-export function parseNextLink(
-  linkHeader: string | null | undefined,
-): string | null {
-  if (
-    linkHeader === undefined ||
-    linkHeader === null ||
-    linkHeader.trim().length === 0
-  ) {
+export function parseNextLink(linkHeader: string | null | undefined): string | null {
+  if (linkHeader === undefined || linkHeader === null || linkHeader.trim().length === 0) {
     return null;
   }
   let cursor = 0;
@@ -107,17 +101,11 @@ function normalizeLimit(raw: number | undefined, fallback: number): number {
  * explicitly reporting cursor loops, missing cursors, or page truncation.
  */
 export async function paginateGraphqlConnection<T>(
-  fetchPage: (
-    after: string | null,
-    pageIndex: number,
-  ) => Promise<GraphqlConnectionPage<T>>,
+  fetchPage: (after: string | null, pageIndex: number) => Promise<GraphqlConnectionPage<T>>,
   options: PaginationOptions = {},
 ): Promise<PaginatedResult<T>> {
   const maxPages = normalizeLimit(options.maxPages, DEFAULT_MAX_PAGES);
-  const maxItems =
-    options.maxItems === undefined
-      ? undefined
-      : normalizeLimit(options.maxItems, 1);
+  const maxItems = options.maxItems === undefined ? undefined : normalizeLimit(options.maxItems, 1);
   const items: T[] = [];
   const seenCursors = new Set<string>();
   let cursor: string | null = null;
@@ -132,11 +120,7 @@ export async function paginateGraphqlConnection<T>(
     if (page.totalCount !== undefined) {
       totalCount = page.totalCount;
     }
-    const { reachedCap, droppedItems } = appendBoundedItems(
-      items,
-      page.nodes,
-      maxItems,
-    );
+    const { reachedCap, droppedItems } = appendBoundedItems(items, page.nodes, maxItems);
     if (!page.pageInfo.hasNextPage && !droppedItems) {
       break;
     }

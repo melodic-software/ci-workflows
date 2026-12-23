@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -16,6 +9,7 @@ import process from "node:process";
 import test from "node:test";
 
 import { unsealLanePayload } from "#automation-core/agent-execution";
+
 import { executeCommandAsync } from "./cli.ts";
 
 interface SchemaValidator {
@@ -132,10 +126,7 @@ test("Draft-07 capability schemas compile cleanly with Ajv and validate structur
     true,
     JSON.stringify(validateMutation.errors),
   );
-  assert.equal(
-    validateMutation({ mode: "invalid", mutants: [], triage: [] }),
-    false,
-  );
+  assert.equal(validateMutation({ mode: "invalid", mutants: [], triage: [] }), false);
 });
 
 test("scan-architecture commands ingest optional telemetry hotspots, strip/seal security disclosures into X25519 envelope, and dedupe Tier 2 proposals", async () => {
@@ -169,10 +160,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
     assert.equal(withoutTelemetry.outputs["telemetry-available"], "false");
     assert.equal(withoutTelemetry.outputs["hotspot-count"], "0");
 
-    const telemetryFile = path.join(
-      tmpDir,
-      ".automation-context/telemetry-summary.v1.json",
-    );
+    const telemetryFile = path.join(tmpDir, ".automation-context/telemetry-summary.v1.json");
     mkdirSync(path.dirname(telemetryFile), { recursive: true });
     writeFileSync(
       telemetryFile,
@@ -197,10 +185,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
     const outDir = path.join(tmpDir, "arch-outputs");
     mkdirSync(outDir, { recursive: true });
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-architecture-scanning-p01-primary-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-architecture-scanning-p01-primary-1.json"),
       JSON.stringify({
         proposals: [
           {
@@ -218,10 +203,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
       }),
     );
     writeFileSync(
-      path.join(
-        outDir,
-        "automation-structured-output-architecture-scanning-p01-fallback-1.json",
-      ),
+      path.join(outDir, "automation-structured-output-architecture-scanning-p01-fallback-1.json"),
       JSON.stringify({
         proposals: [
           {
@@ -246,8 +228,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
           },
           {
             title: "Authentication bypass in OIDC verifier",
-            summary:
-              "Attacker could forge claims due to CWE-345 signature skip.",
+            summary: "Attacker could forge claims due to CWE-345 signature skip.",
             rationale: "Critical security vulnerability.",
             target_paths: ["src/auth/oidc.ts"],
             evidence: ["src/auth/oidc.ts:91"],
@@ -264,13 +245,8 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
     );
 
     const { publicKey, privateKey } = generateKeyPairSync("x25519");
-    const publicPem = publicKey
-      .export({ type: "spki", format: "pem" })
-      .toString();
-    const sealedOutputFile = path.join(
-      tmpDir,
-      "sealed/disclosures-envelope.v1.json",
-    );
+    const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+    const sealedOutputFile = path.join(tmpDir, "sealed/disclosures-envelope.v1.json");
 
     const filteredRes = await executeCommandAsync({
       command: "filter-architecture-disclosures",
@@ -299,19 +275,14 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
     const proposals = JSON.parse(filteredRes.outputs["proposals-json"] ?? "[]");
     assert.equal(proposals.length, 1);
     assert.equal(proposals[0]?.issueTitle, "Split shallow config adapter");
-    assert.match(
-      proposals[0]?.issueBody ?? "",
-      /<!-- automation-scan-architecture -->/,
-    );
+    assert.match(proposals[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
     assert.doesNotMatch(
       filteredRes.outputs["result-json"] ?? "",
       /OIDC verifier|CWE-345|plaintext API key/i,
     );
 
     const envelope = JSON.parse(readFileSync(sealedOutputFile, "utf8"));
-    const plaintext = JSON.parse(
-      unsealLanePayload(envelope, privateKey).toString("utf8"),
-    );
+    const plaintext = JSON.parse(unsealLanePayload(envelope, privateKey).toString("utf8"));
     assert.equal(plaintext.disclosureCount, 2);
     assert.match(JSON.stringify(plaintext.disclosures), /CWE-345/);
     assert.match(JSON.stringify(plaintext.disclosures), /plaintext API key/);
@@ -385,10 +356,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
       payload: { baseSha, headSha },
     });
     assert.equal(resolveRes.outputs["mutation-has-gate"], "false");
-    assert.equal(
-      resolveRes.outputs["mutation-covering-command"],
-      "node --test src/math.test.mjs",
-    );
+    assert.equal(resolveRes.outputs["mutation-covering-command"], "node --test src/math.test.mjs");
     assert.equal(resolveRes.outputs["eligible-file-count"], "1");
 
     const partRes = await executeCommandAsync({
@@ -439,10 +407,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
     assert.equal(partRes.outputs["rejected-mutant-count"], "1");
     assert.equal(partRes.outputs["partition-count"], "1");
 
-    const specFile = path.join(
-      partRes.outputs["partitions-dir"] ?? "",
-      "partition-00.v1.json",
-    );
+    const specFile = path.join(partRes.outputs["partitions-dir"] ?? "", "partition-00.v1.json");
     const receiptFile = path.join(tmpDir, "receipt-00.v1.json");
 
     const execRes = await executeCommandAsync({
@@ -501,10 +466,7 @@ test("mutation-testing commands run consumer suite, enforce per-partition git di
     });
     assert.equal(mergeRes.outputs["chain-valid"], "true");
     assert.equal(mergeRes.outputs["actionable-gaps-count"], "1");
-    assert.match(
-      mergeRes.outputs["comment-body"] ?? "",
-      /<!-- automation-run-mutation-tests -->/,
-    );
+    assert.match(mergeRes.outputs["comment-body"] ?? "", /<!-- automation-run-mutation-tests -->/);
     assert.match(
       mergeRes.outputs["comment-body"] ?? "",
       /Assert.*isPositive\(0\)|assert\.equal\(isPositive\(0\), false\)/,
@@ -631,10 +593,7 @@ test("build-mutation-partitions seals only budget-retained mutants so capped run
 
     const partitionsDir = partRes.outputs["partitions-dir"] ?? "";
     const genDoc = JSON.parse(
-      readFileSync(
-        path.join(partitionsDir, "generation-chain.v1.json"),
-        "utf8",
-      ),
+      readFileSync(path.join(partitionsDir, "generation-chain.v1.json"), "utf8"),
     ) as {
       readonly mutants: readonly { readonly id: string }[];
       readonly rejectedMutants: readonly {
@@ -681,9 +640,7 @@ test("execute-mutation-partition surfaces redacted stdout and stderr when setupC
     const { commitAll } = createRepo(tmpDir);
     commitAll("base");
 
-    const syntheticPat = ["ghp", "1234567890abcdef1234567890abcdef1234"].join(
-      "_",
-    );
+    const syntheticPat = ["ghp", "1234567890abcdef1234567890abcdef1234"].join("_");
     const specPath = path.join(tmpDir, "partition-00.v1.json");
     writeFileSync(
       specPath,
@@ -740,14 +697,8 @@ test("mutation planning keeps changed files whose diff is large or whose name is
     }),
   );
   const baseSha = commitAll("base");
-  writeFileSync(
-    path.join(tmpDir, "src/caf\u00e9.mjs"),
-    "export const a = 1;\n",
-  );
-  writeFileSync(
-    path.join(tmpDir, "src/large.mjs"),
-    "// filler line\n".repeat(200_000),
-  );
+  writeFileSync(path.join(tmpDir, "src/caf\u00e9.mjs"), "export const a = 1;\n");
+  writeFileSync(path.join(tmpDir, "src/large.mjs"), "// filler line\n".repeat(200_000));
   const headSha = commitAll("head");
 
   const scope = await executeCommandAsync({
@@ -756,10 +707,7 @@ test("mutation planning keeps changed files whose diff is large or whose name is
     payload: { baseSha, headSha },
   });
   const context = JSON.parse(scope.outputs["result-json"] ?? "");
-  assert.deepEqual(context.changedFiles, [
-    "src/caf\u00e9.mjs",
-    "src/large.mjs",
-  ]);
+  assert.deepEqual(context.changedFiles, ["src/caf\u00e9.mjs", "src/large.mjs"]);
   assert.equal(context.diffExcerpt.length, 48_000);
 
   const planned = await executeCommandAsync({

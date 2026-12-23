@@ -33,9 +33,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
     isOutdated: false,
     path: `src/f${i}.ts`,
     comments: {
-      nodes: [
-        { body: "ok", author: { __typename: "Bot", login: "cursor-bugbot" } },
-      ],
+      nodes: [{ body: "ok", author: { __typename: "Bot", login: "cursor-bugbot" } }],
     },
   }));
   const secondPageNodes = [
@@ -55,9 +53,7 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
     },
   ];
 
-  for (const [label, fn] of [
-    ["automation-pr-review-ops", autoPrOps.fetchPrMetadataAndThreads],
-  ]) {
+  for (const [label, fn] of [["automation-pr-review-ops", autoPrOps.fetchPrMetadataAndThreads]]) {
     const tmpDir = makeTemporaryDirectory(`pr-cursor-${label}-`);
     const threadsFile = path.join(tmpDir, "threads.json");
     const calls = [];
@@ -134,20 +130,9 @@ test("automation-pr-review-ops cursor-paginates reviewThreads past 100 entries",
       },
     });
     const parsed = JSON.parse(fs.readFileSync(threadsFile, "utf8"));
-    assert.equal(
-      parsed.threads.length,
-      101,
-      `${label}: expected 101 threads across 2 pages`,
-    );
-    assert.equal(
-      parsed.threads[100].id,
-      "PRRT_101",
-      `${label}: missed page-2 thread`,
-    );
-    assert.equal(
-      calls.filter((c) => c.query.includes("reviewThreads")).length,
-      2,
-    );
+    assert.equal(parsed.threads.length, 101, `${label}: expected 101 threads across 2 pages`);
+    assert.equal(parsed.threads[100].id, "PRRT_101", `${label}: missed page-2 thread`);
+    assert.equal(calls.filter((c) => c.query.includes("reviewThreads")).length, 2);
   }
 });
 
@@ -179,10 +164,7 @@ test("reconcile.mjs fetchState paginates reviewThreads beyond 100", async () => 
           };
         }
         assert.equal(vars.cursor, "cur-2");
-        assert.match(
-          query,
-          /reviewThreads\(first:\s*100,\s*after:\s*\$cursor\)/u,
-        );
+        assert.match(query, /reviewThreads\(first:\s*100,\s*after:\s*\$cursor\)/u);
         return {
           repository: {
             pullRequest: {
@@ -250,10 +232,7 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
       GITHUB_OUTPUT: ghOut,
     });
     const outputs = fs.readFileSync(ghOut, "utf8");
-    for (const line of [
-      `run-spec-verify=${expected}`,
-      `spec-verify-skip=${expectedSkip}`,
-    ]) {
+    for (const line of [`run-spec-verify=${expected}`, `spec-verify-skip=${expectedSkip}`]) {
       assert.match(outputs, new RegExp(`^${line}$`, "mu"), tier);
     }
   }
@@ -262,8 +241,7 @@ test("pr-plan-stages turns spec-verify off for every Dependabot review tier and 
 test("the unblock context holds the prompt and only shortened, redacted job logs", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const tmpDir = makeTemporaryDirectory("unblock-context-");
   const evalPayload = path.join(tmpDir, "eval.json");
@@ -300,14 +278,8 @@ test("the unblock context holds the prompt and only shortened, redacted job logs
     RUN_ATTEMPT: "1",
     GITHUB_OUTPUT: path.join(tmpDir, "output"),
   });
-  const context = fs.readFileSync(
-    path.join(contextDir, "context.json"),
-    "utf8",
-  );
-  const prompt = fs.readFileSync(
-    path.join(contextDir, "unblock-context.md"),
-    "utf8",
-  );
+  const context = fs.readFileSync(path.join(contextDir, "context.json"), "utf8");
+  const prompt = fs.readFileSync(path.join(contextDir, "unblock-context.md"), "utf8");
   const [check] = JSON.parse(context).failingChecks;
   assert.match(check.elidedLog, /unused import[\s\S]*exit code 1/u);
   assert.equal("rawLog" in check || "annotations" in check, false);
@@ -316,19 +288,14 @@ test("the unblock context holds the prompt and only shortened, redacted job logs
 });
 
 test("partitioned-leg-ops selects only incomplete handoff partitions", async () => {
-  const { selectPendingPartitionsPlan } = await loadEsm(
-    "partitioned-leg-ops.mjs",
-  );
+  const { selectPendingPartitionsPlan } = await loadEsm("partitioned-leg-ops.mjs");
   const tmpDir = makeTemporaryDirectory("part-ops-");
   const outDir = path.join(tmpDir, "out");
   const otelDir = path.join(tmpDir, "otel");
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(otelDir, { recursive: true });
   fs.writeFileSync(
-    path.join(
-      outDir,
-      "automation-structured-output-code-review-p1-primary-1.json",
-    ),
+    path.join(outDir, "automation-structured-output-code-review-p1-primary-1.json"),
     "{}",
     "utf8",
   );
@@ -393,8 +360,7 @@ test("partitioned-leg-ops selects only incomplete handoff partitions", async () 
 test("stage-pr-payloads parses -z NUL git diff raw output and builds valid render-verdict-comment payload", async () => {
   const { runPrPayloadAction } = await loadEsm("stage-pr-payloads.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const tmpDir = makeTemporaryDirectory("stage-pr-nul-");
   const metaFile = path.join(tmpDir, "meta.json");
@@ -427,10 +393,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     OVERLAP_PAYLOAD: overlapPayloadFile,
   });
   const overlapInput = JSON.parse(fs.readFileSync(overlapPayloadFile, "utf8"));
-  assert.deepEqual(overlapInput.changedFiles, [
-    "src/alpha.ts",
-    "src/new[id].ts",
-  ]);
+  assert.deepEqual(overlapInput.changedFiles, ["src/alpha.ts", "src/new[id].ts"]);
 
   const overlapRes = await executeCommandAsync({
     command: "detect-open-pr-overlap",
@@ -455,8 +418,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
           severity: "info",
           path: "src/a.ts",
           line: 4,
-          message:
-            "n\n\n</details>\n![x](https://example.com/p) ![y]\u200B(https://example.com/q)",
+          message: "n\n\n</details>\n![x](https://example.com/p) ![y]\u200B(https://example.com/q)",
           action: `check g\u200Bhp_${"Ab1".repeat(12)}`,
         },
       ],
@@ -472,10 +434,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     workspaceDir: tmpDir,
     payloadFile: commentPayloadFile,
   });
-  assert.match(
-    commentRes.outputs["comment-body"] ?? "",
-    /Pull Request Review Passed/,
-  );
+  assert.match(commentRes.outputs["comment-body"] ?? "", /Pull Request Review Passed/);
   for (const line of [
     "- Failure: &#91;f&#93;(u) \\*a\\_b\\* \\\\",
     "- Hold: &#91;h&#93;(u)",
@@ -487,9 +446,7 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
     assert.ok(commentRes.outputs["comment-body"]?.includes(line), line);
   }
   assert.equal(
-    (commentRes.outputs["comment-body"] ?? "")
-      .split("\n")
-      .filter((l) => l === "- Hold: h").length,
+    (commentRes.outputs["comment-body"] ?? "").split("\n").filter((l) => l === "- Hold: h").length,
     19,
   );
   assert.match(
@@ -504,12 +461,9 @@ test("stage-pr-payloads parses -z NUL git diff raw output and builds valid rende
 });
 
 test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-telemetry", async () => {
-  const { selectPendingPartitionsPlan } = await loadEsm(
-    "partitioned-leg-ops.mjs",
-  );
+  const { selectPendingPartitionsPlan } = await loadEsm("partitioned-leg-ops.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const tmpDir = makeTemporaryDirectory("part-v1-");
   const outDir = path.join(tmpDir, "out");
@@ -531,10 +485,7 @@ test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-tel
       handoff: true,
       handoffReason: "credit-stop",
       runAttempt: 1,
-      lifecycleOutputFile: path.join(
-        otelDir,
-        "automation-otel-code-review-p1-primary-1.jsonl",
-      ),
+      lifecycleOutputFile: path.join(otelDir, "automation-otel-code-review-p1-primary-1.jsonl"),
     },
   });
 
@@ -553,9 +504,7 @@ test("partitioned-leg-ops reads canonical LifecycleEvent v1 NDJSON from emit-tel
 });
 
 test("partitioned-leg-ops honors stageFlags provider and single-partition fallback semantics", async () => {
-  const { selectPendingPartitionsPlan } = await loadEsm(
-    "partitioned-leg-ops.mjs",
-  );
+  const { selectPendingPartitionsPlan } = await loadEsm("partitioned-leg-ops.mjs");
   const planAfter = (overrides) =>
     selectPendingPartitionsPlan({
       stage: "code-review",
@@ -608,8 +557,7 @@ test("partitioned-leg-ops honors stageFlags provider and single-partition fallba
 test("automation-unblock-ops omits roundMarker on first agent-failed retry (#1457) and renders sticky comment", async () => {
   const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const tmpDir = makeTemporaryDirectory("unblock-agent-fail-");
   const commentPayload = path.join(tmpDir, "comment-payload.json");
@@ -651,10 +599,7 @@ test("automation-unblock-ops omits roundMarker on first agent-failed retry (#145
   assert.equal(outputs["unblock-status"], "agent-failed");
   const commentInput = JSON.parse(fs.readFileSync(commentPayload, "utf8"));
   assert.equal(commentInput.marker, "");
-  assert.match(
-    commentInput.pushFailureMarker,
-    /automation-unblock-push-failures: 1/,
-  );
+  assert.match(commentInput.pushFailureMarker, /automation-unblock-push-failures: 1/);
 
   const commentRes = await executeCommandAsync({
     command: "render-unblock-comment",
@@ -667,17 +612,13 @@ test("automation-unblock-ops omits roundMarker on first agent-failed retry (#145
 test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.json into sticky PR verdict card without leaking secrets", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const tmpDir = makeTemporaryDirectory("e2e-judge-prov-");
   const headSha = "e".repeat(40);
   const outDir = path.join(tmpDir, "outputs");
   const otelDir = path.join(tmpDir, "otel");
-  const legOtel = path.join(
-    otelDir,
-    "automation-otel-code-review-p01-primary-1",
-  );
+  const legOtel = path.join(otelDir, "automation-otel-code-review-p01-primary-1");
   fs.mkdirSync(outDir, { recursive: true });
   fs.mkdirSync(legOtel, { recursive: true });
 
@@ -698,38 +639,26 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
   const githubOutput = path.join(tmpDir, "github.out");
   fs.writeFileSync(githubEnv, "");
   fs.writeFileSync(githubOutput, "");
-  const normRes = spawnSync(
-    "bash",
-    [path.join(__dirname, "agent-stage-normalize-outputs.sh")],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_ENV: githubEnv,
-        GITHUB_OUTPUT: githubOutput,
-        ADAPTER_STEP_OUTCOME: "success",
-        ADAPTER_OUTCOME: "success",
-        ADAPTER_EXEC_FILE: runResultFile,
-        LANE_MESSAGES_FILE: "",
-        LANE_LEG_JOB_ID: "code-review-p01-primary",
-      },
+  const normRes = spawnSync("bash", [path.join(__dirname, "agent-stage-normalize-outputs.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_ENV: githubEnv,
+      GITHUB_OUTPUT: githubOutput,
+      ADAPTER_STEP_OUTCOME: "success",
+      ADAPTER_OUTCOME: "success",
+      ADAPTER_EXEC_FILE: runResultFile,
+      LANE_MESSAGES_FILE: "",
+      LANE_LEG_JOB_ID: "code-review-p01-primary",
     },
-  );
+  });
   assert.equal(normRes.status, 0, normRes.stderr);
   const envText = fs.readFileSync(githubEnv, "utf8");
-  assert.match(
-    envText,
-    /AUTOMATION_RUN_RESULT_FILE<<[^\n]+\n.*run-result\.v1\.json/,
-  );
+  assert.match(envText, /AUTOMATION_RUN_RESULT_FILE<<[^\n]+\n.*run-result\.v1\.json/);
 
   const stagedTelemetry = spawnSync(
     process.execPath,
-    [
-      path.join(
-        __dirname,
-        "../actions/publish-stage-telemetry/stage-payload.mjs",
-      ),
-    ],
+    [path.join(__dirname, "../actions/publish-stage-telemetry/stage-payload.mjs")],
     {
       encoding: "utf8",
       env: {
@@ -774,10 +703,7 @@ test("stage-pr-payloads forwards judgeProvenance end-to-end from run-result.v1.j
   );
   for (const stage of ["code-review", "security-review"]) {
     fs.writeFileSync(
-      path.join(
-        outDir,
-        `automation-structured-output-${stage}-p01-primary-1.json`,
-      ),
+      path.join(outDir, `automation-structured-output-${stage}-p01-primary-1.json`),
       JSON.stringify({
         head_sha: headSha,
         coverage_mode: "full",
@@ -879,8 +805,7 @@ test("pr-plan-stages skips review stages on pull_request when the caller workflo
   const baseEnv = {
     ...PLAN_ALL_STAGES,
     DEPENDABOT_TIER: "not-dependabot",
-    WORKFLOW_REF:
-      "melodic-software/demo/.github/workflows/pr-review.yml@refs/pull/42/merge",
+    WORKFLOW_REF: "melodic-software/demo/.github/workflows/pr-review.yml@refs/pull/42/merge",
     BROKER_URL: "https://broker.example/token",
     BROKER_AUDIENCE: "lanes-token-broker",
   };

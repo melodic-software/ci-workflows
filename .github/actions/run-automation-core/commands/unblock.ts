@@ -22,12 +22,10 @@ import {
   resolveConflictAction,
   resolveStaleBaseSyncMode,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload, writeRequestedOutputFile } from "./shared.ts";
-import {
-  buildMergeGroupExtraContext,
-  buildUnblockChecks,
-} from "./unblock-checks.ts";
+import { buildMergeGroupExtraContext, buildUnblockChecks } from "./unblock-checks.ts";
 import {
   extractTrustedUnblockCommentBodies,
   handleValidateResolvedThreads,
@@ -50,10 +48,7 @@ function toPrState(raw: unknown): PrSnapshotIR["state"] {
   return "OPEN";
 }
 
-function toMergeableState(
-  raw: unknown,
-  mergeStateStatus?: unknown,
-): MergeableState {
+function toMergeableState(raw: unknown, mergeStateStatus?: unknown): MergeableState {
   const s = String(raw ?? "UNKNOWN").toUpperCase();
   if (s === "MERGEABLE" || s === "CONFLICTING") return s;
   if (String(mergeStateStatus ?? "").toUpperCase() === "DIRTY") {
@@ -65,14 +60,8 @@ function toMergeableState(
 function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const headSha = String(payload.headSha ?? "");
-  const reviewOnHold = isReviewOnHold(
-    toVerdictComments(payload.comments),
-    headSha,
-  );
-  const { checks, rawLogsByCheckName } = buildUnblockChecks(
-    payload.failingChecks,
-    reviewOnHold,
-  );
+  const reviewOnHold = isReviewOnHold(toVerdictComments(payload.comments), headSha);
+  const { checks, rawLogsByCheckName } = buildUnblockChecks(payload.failingChecks, reviewOnHold);
   const normalizedChecks = normalizeFailingChecks(checks, rawLogsByCheckName);
   const work = reviewOnHold
     ? { ...payload, comments: [], reviewFindings: [], unresolvedThreads: [] }
@@ -95,15 +84,11 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const mergeGroupBaseSha = String(payload.mergeGroupBaseSha ?? "").trim();
   const mergeStateStatus = String(payload.mergeStateStatus ?? "").trim();
   const staleBaseSyncMode = resolveStaleBaseSyncMode(
-    typeof payload.staleBaseSync === "string"
-      ? payload.staleBaseSync
-      : undefined,
+    typeof payload.staleBaseSync === "string" ? payload.staleBaseSync : undefined,
     triggerEvent,
   );
   const conflictAction = resolveConflictAction(
-    typeof payload.conflictAction === "string"
-      ? payload.conflictAction
-      : undefined,
+    typeof payload.conflictAction === "string" ? payload.conflictAction : undefined,
   );
   const attemptKey = computeAttemptKey({
     headSha,
@@ -117,9 +102,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   const commentBodies = extractTrustedUnblockCommentBodies(payload.comments);
   const markerLookup = parseLatestUnblockMarker(commentBodies);
   const priorRounds = Math.max(
-    typeof payload.pushedUnblockRounds === "number"
-      ? payload.pushedUnblockRounds
-      : 0,
+    typeof payload.pushedUnblockRounds === "number" ? payload.pushedUnblockRounds : 0,
     markerLookup.attempt ?? 0,
   );
   const labels = toStringArray(payload.labels);
@@ -167,9 +150,9 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   ) {
     status = "already-attempted-head";
     reason =
-      attemptKey !== headSha.trim().toLowerCase()
-        ? `Unblock already attempted for ${attemptKey}`
-        : `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`;
+      attemptKey === headSha.trim().toLowerCase()
+        ? `Unblock already attempted on HEAD ${headSha.slice(0, 7)}`
+        : `Unblock already attempted for ${attemptKey}`;
   } else if (reviewOnHold && checks.length === 0) {
     reason = `Pull request review is on hold for HEAD ${headSha.slice(0, 7)}`;
   } else {
@@ -177,9 +160,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       snapshot,
       labels,
       authorLogin: String(payload.authorLogin ?? ""),
-      ...(typeof payload.authorIsBot === "boolean"
-        ? { isBotAuthor: payload.authorIsBot }
-        : {}),
+      ...(typeof payload.authorIsBot === "boolean" ? { isBotAuthor: payload.authorIsBot } : {}),
       attemptCount: priorRounds,
       maxAttempts: maxRounds,
       trustedBots: toStringArray(payload.configuredReviewerBots),
@@ -203,17 +184,11 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       !alreadyHeld &&
       priorRounds >= maxRounds &&
       decision.reason.startsWith("Unblock attempt cap");
-    status = eligible
-      ? "eligible"
-      : shouldEscalate
-        ? "escalate-max-rounds"
-        : "skipped";
+    status = eligible ? "eligible" : shouldEscalate ? "escalate-max-rounds" : "skipped";
   }
 
   const nextRound = eligible ? priorRounds + 1 : priorRounds;
-  const marker = attemptKey
-    ? formatUnblockRoundMarker(attemptKey, nextRound)
-    : "";
+  const marker = attemptKey ? formatUnblockRoundMarker(attemptKey, nextRound) : "";
 
   const hasAgentWork =
     snapshot.checks.some((check) => check.state === "FAILURE") ||
@@ -245,19 +220,15 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
     failedRunId,
     failedHeadSha,
     mergeGroupBaseSha,
-    hasMergeGroupChecks: normalizedChecks.some(
-      (check) => check.source === "merge_group",
-    ),
+    hasMergeGroupChecks: normalizedChecks.some((check) => check.source === "merge_group"),
   });
   const promptArtifact = eligible
     ? buildUnblockPrompt({
         snapshot,
         targetMode,
         failingChecks: normalizedChecks,
-        ...(threadNotes.length > 0
-          ? { unresolvedThreadNotes: threadNotes }
-          : {}),
-        ...(extraContext !== undefined ? { extraContext } : {}),
+        ...(threadNotes.length > 0 ? { unresolvedThreadNotes: threadNotes } : {}),
+        ...(extraContext === undefined ? {} : { extraContext }),
       })
     : undefined;
   const unblockPrompt = promptArtifact?.promptText ?? "";
@@ -292,9 +263,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       "unblock-marker": marker,
       "unblock-prompt": unblockPrompt,
       "stale-base-should-merge": String(staleBasePlan.shouldMerge),
-      "stale-base-plan-json": staleBasePlan.shouldMerge
-        ? JSON.stringify(staleBasePlan)
-        : "",
+      "stale-base-plan-json": staleBasePlan.shouldMerge ? JSON.stringify(staleBasePlan) : "",
     },
     summaryMarkdown: eligible
       ? ""
@@ -307,9 +276,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-function handleRenderUnblockComment(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleRenderUnblockComment(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const outcome = String(payload.outcome ?? payload.status ?? "info");
   const heading =
@@ -321,19 +288,14 @@ function handleRenderUnblockComment(
       ? String(payload.sha ?? payload.headSha)
       : undefined;
   const detailsLines = [
-    typeof payload.branch === "string" && payload.branch
-      ? `Branch: \`${payload.branch}\``
-      : "",
-    typeof payload.verificationCommand === "string" &&
-    payload.verificationCommand
+    typeof payload.branch === "string" && payload.branch ? `Branch: \`${payload.branch}\`` : "",
+    typeof payload.verificationCommand === "string" && payload.verificationCommand
       ? `Verification: \`${payload.verificationCommand}\``
       : "",
     typeof payload.escalationReason === "string" && payload.escalationReason
       ? `Escalation: ${payload.escalationReason}`
       : "",
-    ...(Array.isArray(payload.bulletItems)
-      ? payload.bulletItems.map((b) => String(b))
-      : []),
+    ...(Array.isArray(payload.bulletItems) ? payload.bulletItems.map((b) => String(b)) : []),
   ].filter(Boolean);
   const markerNote = [payload.marker, payload.pushFailureMarker]
     .filter((m): m is string => typeof m === "string" && m.trim() !== "")
@@ -342,18 +304,14 @@ function handleRenderUnblockComment(
   const rendered = renderUnblockStickyComment({
     heading,
     outcome,
-    ...(sha !== undefined ? { sha } : {}),
-    ...(typeof payload.summary === "string"
-      ? { summary: payload.summary }
-      : {}),
+    ...(sha === undefined ? {} : { sha }),
+    ...(typeof payload.summary === "string" ? { summary: payload.summary } : {}),
     meta: {
       status: String(payload.status ?? outcome),
       round: Number(payload.round ?? 0),
       ...(sha ? { sha } : {}),
     },
-    ...(detailsLines.length > 0
-      ? { detailsSummary: "Details", bulletItems: detailsLines }
-      : {}),
+    ...(detailsLines.length > 0 ? { detailsSummary: "Details", bulletItems: detailsLines } : {}),
   });
   const body = markerNote ? `${rendered}\n${markerNote}` : rendered;
 

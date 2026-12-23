@@ -25,16 +25,12 @@ function decompressed(body, encoding) {
     return Promise.reject(new Refused(415, "unsupported content encoding"));
   }
   return new Promise((resolve, reject) => {
-    zlib.gunzip(
-      body,
-      { maxOutputLength: MAX_TELEMETRY_BYTES },
-      (error, out) => {
-        if (error === null) resolve(out);
-        else if (error.code === "ERR_BUFFER_TOO_LARGE") {
-          reject(new Refused(413, "request too large"));
-        } else reject(new Refused(400, "request is not gzip"));
-      },
-    );
+    zlib.gunzip(body, { maxOutputLength: MAX_TELEMETRY_BYTES }, (error, out) => {
+      if (error === null) resolve(out);
+      else if (error.code === "ERR_BUFFER_TOO_LARGE") {
+        reject(new Refused(413, "request too large"));
+      } else reject(new Refused(400, "request is not gzip"));
+    });
   });
 }
 
@@ -61,9 +57,7 @@ function stripUserIdAttributes(root) {
     }
     for (const [key, value] of Object.entries(node)) {
       if (key === "attributes" && Array.isArray(value)) {
-        const filtered = value.filter(
-          (entry) => !isStrippedOtlpAttribute(entry),
-        );
+        const filtered = value.filter((entry) => !isStrippedOtlpAttribute(entry));
         if (filtered.length !== value.length) {
           node[key] = filtered;
           stripped = true;
@@ -84,11 +78,7 @@ function lineOf(text, field) {
   } catch {
     throw new Refused(400, "request is not JSON");
   }
-  if (
-    request === null ||
-    typeof request !== "object" ||
-    Array.isArray(request)
-  ) {
+  if (request === null || typeof request !== "object" || Array.isArray(request)) {
     throw new Refused(400, "request is not a JSON object");
   }
   const items = request[field];
@@ -134,10 +124,7 @@ function readBody(request) {
  * bind. `stop()` never rejects and resolves to `{ text, dropped }`: the JSONL
  * kept, and how many requests the size limit turned away.
  */
-function startOtlpReceiver({
-  createServer = http.createServer,
-  graceMs = CLOSE_GRACE_MS,
-} = {}) {
+function startOtlpReceiver({ createServer = http.createServer, graceMs = CLOSE_GRACE_MS } = {}) {
   const lines = [];
   let kept = 0;
   let dropped = 0;

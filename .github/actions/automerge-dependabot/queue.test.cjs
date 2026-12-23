@@ -62,10 +62,7 @@ async function runCapabilityScenario({
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "queue-cap-"));
   const scPath = path.join(workspace, SOURCE_CONTROL_PATH);
   fs.mkdirSync(path.dirname(scPath), { recursive: true });
-  fs.writeFileSync(
-    scPath,
-    "standards_repository: melodic-software/standards\n",
-  );
+  fs.writeFileSync(scPath, "standards_repository: melodic-software/standards\n");
 
   const appCalls = [];
   const warnings = [];

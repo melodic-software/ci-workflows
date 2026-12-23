@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import process from "node:process";
+
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import { isTrustedAuthor } from "./automation-work-comments.mjs";
@@ -29,8 +30,7 @@ const MAX_ISSUE_COMMENT_PAGES = 10;
 
 const MAX_OPEN_PR_PAGES = 20;
 const OPEN_PR_PAGE_SIZE = 100;
-const CONTEXT_ARTIFACT_PATTERN =
-  /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
+const CONTEXT_ARTIFACT_PATTERN = /^automation-work-context-([1-9][0-9]*)-([1-9][0-9]*)$/u;
 
 export async function withBoundedRetry(fn) {
   for (let attempt = 1; attempt <= 4; attempt += 1) {
@@ -40,8 +40,7 @@ export async function withBoundedRetry(fn) {
       const status = error.status;
       const headers = error.response?.headers || {};
       const rateLimited =
-        status === 429 ||
-        (status === 403 && headers["x-ratelimit-remaining"] === "0");
+        status === 429 || (status === 403 && headers["x-ratelimit-remaining"] === "0");
       const retryable = rateLimited || (status >= 500 && status <= 599);
       if (!retryable || attempt === 4) throw error;
       const retryAfter = Number(headers["retry-after"] || 0);
@@ -58,21 +57,13 @@ export async function withBoundedRetry(fn) {
   }
 }
 
-export async function resolveActiveRunIssueNumber(
-  github,
-  repo,
-  runId,
-  core,
-  runAttempt = 1,
-) {
+export async function resolveActiveRunIssueNumber(github, repo, runId, core, runAttempt = 1) {
   if (typeof github?.rest?.actions?.listWorkflowRunArtifacts !== "function") {
     return -runId;
   }
   const parsedAttempt = Number.parseInt(String(runAttempt ?? ""), 10);
   const expectedAttempt =
-    Number.isSafeInteger(parsedAttempt) && parsedAttempt > 0
-      ? parsedAttempt
-      : 1;
+    Number.isSafeInteger(parsedAttempt) && parsedAttempt > 0 ? parsedAttempt : 1;
   try {
     const res = await withBoundedRetry(() =>
       github.rest.actions.listWorkflowRunArtifacts({
@@ -138,18 +129,12 @@ export async function listActiveWork({ github, context, core }) {
       });
     }
   } catch (error) {
-    core?.info?.(
-      `Skipping active workflow-run CONWIP check: ${error?.message || error}`,
-    );
+    core?.info?.(`Skipping active workflow-run CONWIP check: ${error?.message || error}`);
   }
   return activeWork;
 }
 
-export async function isPrivateRepoWithoutReadToken({
-  github,
-  context,
-  env = process.env,
-}) {
+export async function isPrivateRepoWithoutReadToken({ github, context, env = process.env }) {
   if (env.HAS_READ_TOKEN !== "false") {
     return false;
   }
@@ -157,9 +142,7 @@ export async function isPrivateRepoWithoutReadToken({
     return false;
   }
   try {
-    const res = await withBoundedRetry(() =>
-      github.rest.repos.get({ ...context.repo }),
-    );
+    const res = await withBoundedRetry(() => github.rest.repos.get({ ...context.repo }));
     return res?.data?.private === true;
   } catch {
     return false;
@@ -167,13 +150,8 @@ export async function isPrivateRepoWithoutReadToken({
 }
 
 /** An outsider's fork can hold neither an issue nor a slot. `repo` is null for a deleted fork. */
-const isOutsidersFork = (
-  { head, user, author_association },
-  repo,
-  trustedList,
-) =>
-  head?.repo?.full_name?.toLowerCase() !==
-    `${repo.owner}/${repo.repo}`.toLowerCase() &&
+const isOutsidersFork = ({ head, user, author_association }, repo, trustedList) =>
+  head?.repo?.full_name?.toLowerCase() !== `${repo.owner}/${repo.repo}`.toLowerCase() &&
   !isTrustedAuthor(user, author_association, trustedList);
 
 export async function listAllOpenPullRequests(github, repo, trustedList) {
@@ -319,9 +297,7 @@ export async function isIssueHeld({ github, repo, core, item, trustedList }) {
     reason: `its changes could not be read (${error.message})`,
   }));
   if (reason) {
-    core?.warning?.(
-      `Work item #${item.number} is held for a person: ${reason}.`,
-    );
+    core?.warning?.(`Work item #${item.number} is held for a person: ${reason}.`);
   }
   return reason !== "";
 }
@@ -341,9 +317,7 @@ async function resolveExplicitCandidate({
         github.rest.issues.get({ ...repo, issue_number: explicitNumber }),
       )
     ).data;
-    const labels = (issue.labels || []).map((l) =>
-      typeof l === "string" ? l : l.name || "",
-    );
+    const labels = (issue.labels || []).map((l) => (typeof l === "string" ? l : l.name || ""));
     return [
       {
         number: issue.number,
@@ -370,12 +344,7 @@ async function resolveExplicitCandidate({
     labels = readLabelNames(gqlIssue.labels?.nodes);
     size = readIssueSize(gqlIssue, labels);
     if (size !== "large") {
-      latestFailure = await readLatestFailure(
-        github,
-        repo,
-        explicitNumber,
-        gqlIssue.comments,
-      );
+      latestFailure = await readLatestFailure(github, repo, explicitNumber, gqlIssue.comments);
     }
   } else {
     const issue = (
@@ -436,28 +405,14 @@ export async function fetchCandidateQueue({
     throw new Error("issue-number must be a positive integer.");
   }
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const openPullRequests = await listAllOpenPullRequests(
-    github,
-    context.repo,
-    trustedList,
-  );
+  const openPullRequests = await listAllOpenPullRequests(github, context.repo, trustedList);
   const activeWork = await listActiveWork({ github, context, core });
   let candidates = [];
   const isManualDispatch =
     String(env.IS_MANUAL_DISPATCH || "")
       .trim()
       .toLowerCase() === "true";
-  if (explicitRaw !== "") {
-    candidates = await resolveExplicitCandidate({
-      github,
-      repo: context.repo,
-      explicitNumber: Number(explicitRaw),
-      isManualDispatch,
-      core,
-      nowMs,
-      trustedList,
-    });
-  } else {
+  if (explicitRaw === "") {
     const issues = await fetchReadyOpenIssueNodes(github, context.repo);
     for (const item of issues) {
       const workStatus = readIssueField(item, "work status");
@@ -469,12 +424,7 @@ export async function fetchCandidateQueue({
       const latestFailure =
         size === "large"
           ? null
-          : await readLatestFailure(
-              github,
-              context.repo,
-              item.number,
-              item.comments,
-            );
+          : await readLatestFailure(github, context.repo, item.number, item.comments);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       if (skipReason) {
         core?.info?.(`Skipping work item #${item.number}: ${skipReason}.`);
@@ -503,6 +453,16 @@ export async function fetchCandidateQueue({
         ...(latestFailure ? { latestFailure } : {}),
       });
     }
+  } else {
+    candidates = await resolveExplicitCandidate({
+      github,
+      repo: context.repo,
+      explicitNumber: Number(explicitRaw),
+      isManualDispatch,
+      core,
+      nowMs,
+      trustedList,
+    });
   }
   const payload = {
     candidates,

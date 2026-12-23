@@ -28,31 +28,15 @@ test("D7 ruff ignores a preset in the repository and composes extend-select with
       "ruff.toml": "line-length = 100\n",
       ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
     });
-    const composedInv = resolveRuffInvocation(
-      consumerDir,
-      standardsDir,
-      process.env,
-    );
+    const composedInv = resolveRuffInvocation(consumerDir, standardsDir, process.env);
     assert.equal(composedInv.configPath, path.join(consumerDir, "ruff.toml"));
     assert.deepEqual(composedInv.extendSelect, ["C901", "PLR0913"]);
 
-    const noLocalCfgDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "sa-ruff-nolocal-"),
-    );
+    const noLocalCfgDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-nolocal-"));
     try {
-      fs.writeFileSync(
-        path.join(standardsDir, "ruff.toml"),
-        "line-length = 88\n",
-      );
-      const fallbackInv = resolveRuffInvocation(
-        noLocalCfgDir,
-        standardsDir,
-        process.env,
-      );
-      assert.equal(
-        fallbackInv.configPath,
-        path.join(standardsDir, "ruff.toml"),
-      );
+      fs.writeFileSync(path.join(standardsDir, "ruff.toml"), "line-length = 88\n");
+      const fallbackInv = resolveRuffInvocation(noLocalCfgDir, standardsDir, process.env);
+      assert.equal(fallbackInv.configPath, path.join(standardsDir, "ruff.toml"));
       assert.deepEqual(fallbackInv.extendSelect, ["C901", "PLR0913"]);
     } finally {
       fs.rmSync(noLocalCfgDir, { recursive: true, force: true });
@@ -127,9 +111,7 @@ for (const [source, files] of [
         env: gitEnv,
       });
       assert.equal(res.ok, false);
-      assert.ok(
-        res.blockingFindings.some((f) => f.code.includes("useMaxParams")),
-      );
+      assert.ok(res.blockingFindings.some((f) => f.code.includes("useMaxParams")));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -171,13 +153,10 @@ function blockedByStandardsUnder(t, rootFile, changedRootFile = rootFile) {
 }
 
 test("biome applies the standards rules under a root file that only sets the scope", (t) => {
-  assert.deepEqual(
-    blockedByStandardsUnder(t, { files: { includes: ["src/**"] } }),
-    [
-      "src/report.ts lint/complexity/useMaxParams",
-      "src/report.ts lint/suspicious/noConsole",
-    ],
-  );
+  assert.deepEqual(blockedByStandardsUnder(t, { files: { includes: ["src/**"] } }), [
+    "src/report.ts lint/complexity/useMaxParams",
+    "src/report.ts lint/suspicious/noConsole",
+  ]);
 });
 
 test("biome lets a root file change the standards rules but not the complexity preset", (t) => {
@@ -203,10 +182,7 @@ test("biome keeps a standards rule for the change that turns it off in the root 
       { files },
       { files, linter: { rules: { suspicious: { noConsole: "off" } } } },
     ),
-    [
-      "src/report.ts lint/complexity/useMaxParams",
-      "src/report.ts lint/suspicious/noConsole",
-    ],
+    ["src/report.ts lint/complexity/useMaxParams", "src/report.ts lint/suspicious/noConsole"],
   );
 });
 
@@ -258,9 +234,7 @@ test("biome compares a renamed file with its old path", () => {
 });
 
 function layeredConfigLeftovers(dir) {
-  return fs
-    .readdirSync(dir)
-    .filter((name) => name.startsWith(".sa-biome-cfg-"));
+  return fs.readdirSync(dir).filter((name) => name.startsWith(".sa-biome-cfg-"));
 }
 
 test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", (t) => {
@@ -299,9 +273,7 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
     });
     assert.equal(res.ok, false);
     assert.ok(
-      res.blockingFindings.some(
-        (f) => f.file === "src/ok.ts" && f.code.includes("useMaxParams"),
-      ),
+      res.blockingFindings.some((f) => f.file === "src/ok.ts" && f.code.includes("useMaxParams")),
     );
     assert.deepEqual(
       [...res.blockingFindings, ...res.advisoryFindings].filter((f) =>
@@ -446,11 +418,7 @@ const STANDARDS_ONLY_TOOLS = [
   },
 ];
 
-function fakeScannerEnv(
-  t,
-  gitEnv,
-  { tool, script, finding, output = JSON.stringify([finding]) },
-) {
+function fakeScannerEnv(t, gitEnv, { tool, script, finding, output = JSON.stringify([finding]) }) {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
   t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
   writeFiles(bin, { findings: output });
@@ -480,9 +448,7 @@ function changeWithOwnConfigs(t, subject) {
 for (const subject of STANDARDS_ONLY_TOOLS) {
   for (const mode of ["auto", "enforcing"]) {
     test(`${subject.tool} ${mode} mode blocks a violation in a change that adds its own empty configuration`, (t) => {
-      const standardsDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), "sa-own-config-std-"),
-      );
+      const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-own-config-std-"));
       t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
       writeFiles(standardsDir, { [subject.standardsConfig]: "org-rules\n" });
       const result = runStaticAnalysisCheck({
@@ -505,8 +471,7 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
             mode,
           }),
         ({ message }) =>
-          message.includes(subject.standardsConfig) &&
-          message.includes("STANDARDS_DIR"),
+          message.includes(subject.standardsConfig) && message.includes("STANDARDS_DIR"),
       );
     });
   }
@@ -552,9 +517,7 @@ test("biome prefers root standards biome.jsonc over root:false component config 
   const { dir, gitEnv } = initFixtureRepo({
     "package.json": JSON.stringify({ name: "no-biome-cfg", type: "module" }),
   });
-  const standardsDir = fs.mkdtempSync(
-    path.join(os.tmpdir(), "sa-d7-biomeroot-"),
-  );
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-d7-biomeroot-"));
   try {
     fs.mkdirSync(path.join(standardsDir, "components", "biome"), {
       recursive: true,
@@ -641,11 +604,7 @@ test("ty resolves standards defaults, and tools skip cleanly when no matching fi
     fs.mkdirSync(path.join(standardsDir, "components", "ty"), {
       recursive: true,
     });
-    fs.writeFileSync(
-      path.join(standardsDir, "components", "ty", "ty.toml"),
-      "[rules]\n",
-      "utf8",
-    );
+    fs.writeFileSync(path.join(standardsDir, "components", "ty", "ty.toml"), "[rules]\n", "utf8");
 
     const tyEnv = buildTyEnv(standardsDir, {});
     assert.equal(tyEnv.XDG_CONFIG_HOME, path.join(standardsDir, "components"));

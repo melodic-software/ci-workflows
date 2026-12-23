@@ -10,23 +10,17 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflowsDir = path.join(__dirname, "..", "workflows");
-const actionDir = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "install-subprocess-isolation",
-);
+const actionDir = path.join(__dirname, "..", "actions", "install-subprocess-isolation");
 const COMPOSITE = "$/.github/actions/install-subprocess-isolation";
 const FAIL_CLOSED =
   "::error::bubblewrap or socat is not installed; Claude Code cannot scrub its subprocess environment";
 
 const steps = (file) =>
-  Object.values(
-    parseWorkflow(fs.readFileSync(path.join(workflowsDir, file), "utf8")).jobs,
-  ).flatMap((job) => job.steps ?? []);
+  Object.values(parseWorkflow(fs.readFileSync(path.join(workflowsDir, file), "utf8")).jobs).flatMap(
+    (job) => job.steps ?? [],
+  );
 
-const isolationSteps = (file) =>
-  steps(file).filter((step) => step.uses === COMPOSITE);
+const isolationSteps = (file) => steps(file).filter((step) => step.uses === COMPOSITE);
 
 const LANES = {
   "_execute-agent.yml": [1, "true"],
@@ -37,11 +31,7 @@ test("every lane job installs through the composite", () => {
     const found = isolationSteps(file);
     assert.equal(found.length, count, file);
     for (const step of found)
-      assert.equal(
-        step.with?.["remove-sudo"],
-        removeSudo,
-        `${file}: ${step.name}`,
-      );
+      assert.equal(step.with?.["remove-sudo"], removeSudo, `${file}: ${step.name}`);
   }
 });
 
@@ -59,25 +49,18 @@ test("no workflow installs bubblewrap or socat with its own apt-get line", () =>
   const inline = fs
     .readdirSync(workflowsDir)
     .filter((file) => /\.ya?ml$/.test(file))
-    .filter((file) =>
-      INLINE_APT.test(fs.readFileSync(path.join(workflowsDir, file), "utf8")),
-    );
+    .filter((file) => INLINE_APT.test(fs.readFileSync(path.join(workflowsDir, file), "utf8")));
   assert.deepEqual(inline, []);
 });
 
 test("every isolation step's limit holds the whole apt budget", () => {
   const action = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8");
-  const budget = Number(
-    /budget-seconds:[\s\S]*?default: "(\d+)"/.exec(action)?.[1],
-  );
+  const budget = Number(/budget-seconds:[\s\S]*?default: "(\d+)"/.exec(action)?.[1]);
   assert.ok(budget > 0, "action.yml declares a budget");
   for (const file of Object.keys(LANES)) {
     for (const step of isolationSteps(file)) {
       const budgetUsed = Number(step.with?.["budget-seconds"] ?? budget);
-      assert.ok(
-        budgetUsed + 10 <= step["timeout-minutes"] * 60,
-        `${file}: ${step.name}`,
-      );
+      assert.ok(budgetUsed + 10 <= step["timeout-minutes"] * 60, `${file}: ${step.name}`);
     }
   }
 });
@@ -126,44 +109,33 @@ function run({ apt, preinstalled = [], budget = "540" }) {
   }
   const log = path.join(root, "log");
   fs.writeFileSync(log, "");
-  const result = spawnSync(
-    path.join(bin, "bash"),
-    [path.join(actionDir, "install.sh")],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: bin,
-        BUDGET_SECONDS: budget,
-        FAKE_LOG: log,
-        FAKE_BIN: bin,
-        FAKE_STATE: state,
-        FAKE_APT: apt,
-      },
+  const result = spawnSync(path.join(bin, "bash"), [path.join(actionDir, "install.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: bin,
+      BUDGET_SECONDS: budget,
+      FAKE_LOG: log,
+      FAKE_BIN: bin,
+      FAKE_STATE: state,
+      FAKE_APT: apt,
     },
-  );
+  });
   return {
     status: result.status,
     stdout: result.stdout,
     calls: fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean),
-    installed:
-      fs.existsSync(path.join(bin, "bwrap")) &&
-      fs.existsSync(path.join(bin, "socat")),
+    installed: fs.existsSync(path.join(bin, "bwrap")) && fs.existsSync(path.join(bin, "socat")),
   };
 }
 
 const aptCalls = (calls) => calls.filter((c) => c.startsWith("apt-get "));
-const updates = (calls) =>
-  calls.filter((c) => / update /.test(` ${c} `)).length;
+const updates = (calls) => calls.filter((c) => / update /.test(` ${c} `)).length;
 
 test("fresh image lists install without an index refresh", () => {
   const r = run({ apt: "lists" });
   assert.equal(r.status, 0, r.stdout);
   assert.equal(r.installed, true);
-  assert.equal(
-    aptCalls(r.calls).length,
-    1,
-    `one apt-get call, got: ${r.calls}`,
-  );
+  assert.equal(aptCalls(r.calls).length, 1, `one apt-get call, got: ${r.calls}`);
   assert.equal(updates(r.calls), 0);
 });
 
@@ -172,11 +144,7 @@ test("stale image lists fall back to update and install, repairing dpkg once", (
   assert.equal(r.status, 0, r.stdout);
   assert.equal(r.installed, true);
   assert.deepEqual(
-    r.calls.map((c) =>
-      c
-        .split(" ")
-        .find((w) => ["install", "update", "--configure"].includes(w)),
-    ),
+    r.calls.map((c) => c.split(" ").find((w) => ["install", "update", "--configure"].includes(w))),
     ["install", "--configure", "update", "install"],
   );
 });

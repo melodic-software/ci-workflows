@@ -10,21 +10,16 @@ const DEFAULT_WINDOW_HOURS = 1;
 const DEFAULT_PROBE_MINUTES = 15;
 const MAX_STEP_HOURS = 24;
 const MAX_PROBE_MINUTES = 1440;
-const WORKFLOW_REF =
-  /^[\w.-]+\/[\w.-]+\/\.github\/workflows\/([\w.-]+\.ya?ml)@/u;
+const WORKFLOW_REF = /^[\w.-]+\/[\w.-]+\/\.github\/workflows\/([\w.-]+\.ya?ml)@/u;
 const SECRET = /^[A-Z][A-Z0-9_]{0,99}$/u;
 const RESET_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/u;
 
 function recordBudget(response, runnerTemp) {
   if (!runnerTemp) return;
-  const values = ["limit", "remaining", "used", "reset", "resource"].map(
-    (key) => {
-      const value = String(response.headers?.get?.(`x-ratelimit-${key}`) ?? "");
-      return (key === "resource" ? /^[a-z_]+$/u : /^\d+$/u).test(value)
-        ? value
-        : "na";
-    },
-  );
+  const values = ["limit", "remaining", "used", "reset", "resource"].map((key) => {
+    const value = String(response.headers?.get?.(`x-ratelimit-${key}`) ?? "");
+    return (key === "resource" ? /^[a-z_]+$/u : /^\d+$/u).test(value) ? value : "na";
+  });
   try {
     const dir = path.join(runnerTemp, "api-budget");
     fs.mkdirSync(dir, { recursive: true });
@@ -81,12 +76,11 @@ function stepMs(baseMs, steps) {
 
 function backoff(stops, probes, baseMs, probeMs) {
   let steps = 0;
-  let counted = -Infinity;
+  let counted = Number.NEGATIVE_INFINITY;
   for (const [index, stop] of stops.entries()) {
-    const previous = index > 0 ? stops[index - 1].created : -Infinity;
+    const previous = index > 0 ? stops[index - 1].created : Number.NEGATIVE_INFINITY;
     const worked = probes.some(
-      (probe) =>
-        probe.created > previous && probe.created + probeMs < stop.created,
+      (probe) => probe.created > previous && probe.created + probeMs < stop.created,
     );
     if (worked) steps = 0;
     if (steps === 0 || stop.created >= counted + stepMs(baseMs, steps)) {
@@ -99,8 +93,8 @@ function backoff(stops, probes, baseMs, probeMs) {
 
 function parseReset(text) {
   const value = String(text ?? "").trim();
-  const ms = RESET_AT.test(value) ? Date.parse(value) : NaN;
-  return Number.isFinite(ms) ? ms : -Infinity;
+  const ms = RESET_AT.test(value) ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
 }
 
 function judgeMarkers(artifacts, name, sinceMs) {
@@ -113,9 +107,7 @@ function judgeMarkers(artifacts, name, sinceMs) {
 async function read(listArtifacts, name, what) {
   try {
     const artifacts = await listArtifacts(name);
-    return Array.isArray(artifacts)
-      ? { artifacts }
-      : { reason: `the ${what} list was not a list` };
+    return Array.isArray(artifacts) ? { artifacts } : { reason: `the ${what} list was not a list` };
   } catch (error) {
     return { reason: `the ${what}s were not read (${error.message})` };
   }
@@ -128,16 +120,12 @@ async function decide({
   probe = null,
   probeSinceMs = 0,
   nowMs = 0,
-  resetMs = -Infinity,
+  resetMs = Number.NEGATIVE_INFINITY,
 }) {
   const listed = await read(listArtifacts, name, "marker");
   if (!listed.artifacts) return { skip: false, reason: listed.reason };
   const after = resetMs + 1;
-  const verdict = judgeMarkers(
-    listed.artifacts,
-    name,
-    Math.max(sinceMs, after),
-  );
+  const verdict = judgeMarkers(listed.artifacts, name, Math.max(sinceMs, after));
   if (verdict.skip) return verdict;
   const stops = markers(listed.artifacts, name, after);
   const stop = stops.at(-1);
@@ -149,7 +137,7 @@ async function decide({
   }
   const { steps, windowMs } = backoff(
     stops,
-    markers(probes.artifacts, probe, -Infinity),
+    markers(probes.artifacts, probe, Number.NEGATIVE_INFINITY),
     nowMs - sinceMs,
     nowMs - probeSinceMs,
   );
@@ -201,8 +189,7 @@ function readEnv(env) {
   return {
     keyJob,
     hours,
-    probeMinutes:
-      probeMinutes > 0 && probeMinutes <= MAX_PROBE_MINUTES ? probeMinutes : 0,
+    probeMinutes: probeMinutes > 0 && probeMinutes <= MAX_PROBE_MINUTES ? probeMinutes : 0,
     repository,
     marker: valid ? markerName(key) : "",
     probe: valid ? probeName(key) : "",
@@ -215,11 +202,7 @@ function readEnv(env) {
   };
 }
 
-async function main(
-  env = process.env,
-  fetchImpl = globalThis.fetch,
-  now = () => new Date(),
-) {
+async function main(env = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
   const config = readEnv(env);
   let verdict;
   if (!(config.hours > 0 && config.hours <= MAX_WINDOW_HOURS)) {
@@ -280,9 +263,7 @@ if (require.main === module) {
   main()
     .then(({ lines }) => process.stdout.write(`${lines.join("\n")}\n`))
     .catch(() => {
-      process.stdout.write(
-        "check-key-credit: the check failed; the key runs\n",
-      );
+      process.stdout.write("check-key-credit: the check failed; the key runs\n");
     });
 }
 

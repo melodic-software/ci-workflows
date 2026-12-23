@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+
 import { upsertStickyComment } from "#automation-core/code-hosting";
+
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
 import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
@@ -16,9 +18,7 @@ import { fetchIssueComments } from "./automation-work-queue.mjs";
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
 const TRUNCATION_SUFFIX = "\n[text after this point removed]";
-const INVESTIGATION_SUMMARY_MARKERS = [
-  "<!-- automation-investigation-summary -->",
-];
+const INVESTIGATION_SUMMARY_MARKERS = ["<!-- automation-investigation-summary -->"];
 
 export function truncateCommentBody(raw) {
   const text = typeof raw === "string" ? raw : "";
@@ -29,12 +29,7 @@ export function truncateCommentBody(raw) {
   return `${text.slice(0, cut)}${TRUNCATION_SUFFIX}`;
 }
 
-export async function stageInvestigationContext({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function stageInvestigationContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const issue = (
     await github.rest.issues.get({
@@ -44,18 +39,9 @@ export async function stageInvestigationContext({
     })
   ).data;
   const corePkg = await import("#automation-core");
-  const rawComments = await fetchIssueComments(
-    github,
-    context.repo,
-    issueNumber,
-  );
+  const rawComments = await fetchIssueComments(github, context.repo, issueNumber);
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const comments = selectReporterContextComments(
-    rawComments,
-    issue.user,
-    corePkg,
-    trustedList,
-  )
+  const comments = selectReporterContextComments(rawComments, issue.user, corePkg, trustedList)
     .slice(-MAX_COMMENTS)
     .map((c) => {
       const author = c.author ?? c.user;
@@ -104,10 +90,7 @@ export function stageInvestigationFiles({ core, env = process.env }) {
     if (!fs.existsSync(full)) continue;
     const payload = JSON.parse(fs.readFileSync(full, "utf8"));
     if (payload.existing_fix_detected === true) pivot = true;
-    if (
-      typeof payload.markdown === "string" &&
-      payload.markdown.trim() !== ""
-    ) {
+    if (typeof payload.markdown === "string" && payload.markdown.trim() !== "") {
       fs.writeFileSync(
         path.join(env.STAGE_DIR, targetName),
         `${payload.markdown.trim()}\n`,
@@ -125,11 +108,7 @@ export function stageInvestigationFiles({ core, env = process.env }) {
   core.setOutput("summaries", JSON.stringify(summaries));
 }
 
-export async function postInvestigationComment({
-  github,
-  context,
-  env = process.env,
-}) {
+export async function postInvestigationComment({ github, context, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   if (!env.COMMENT_OUT || !fs.existsSync(env.COMMENT_OUT)) return;
   const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
@@ -143,12 +122,7 @@ export async function postInvestigationComment({
   });
 }
 
-export async function emitInvestigationEvents({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function emitInvestigationEvents({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const rawEvents = (env.EVENTS || "").split(",").filter(Boolean);
   const exploreFailureClass = String(env.EXPLORE_FAILURE_CLASS || "")
@@ -206,10 +180,7 @@ export async function emitInvestigationEvents({
       });
       labelsAdded.push(...newlyAdded);
     }
-    if (
-      investigationFailedEmpty &&
-      typeof github?.rest?.issues?.createComment === "function"
-    ) {
+    if (investigationFailedEmpty && typeof github?.rest?.issues?.createComment === "function") {
       const failureBody = buildInvestigationFailureComment({
         commandLabel: env.COMMAND_LABEL,
         runExplore,
@@ -232,11 +203,7 @@ export async function emitInvestigationEvents({
         );
       }
     }
-    if (
-      env.COMMAND_LABEL &&
-      env.COMMAND_LABEL !== "prune" &&
-      env.COMMAND_LABEL !== "all"
-    ) {
+    if (env.COMMAND_LABEL && env.COMMAND_LABEL !== "prune" && env.COMMAND_LABEL !== "all") {
       try {
         await github.rest.issues.removeLabel({
           ...context.repo,
@@ -296,12 +263,7 @@ export async function emitInvestigationEvents({
   }
 }
 
-export async function pruneInvestigationBranch({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function pruneInvestigationBranch({ github, context, core, env = process.env }) {
   let pruned = "false";
   try {
     await github.rest.git.deleteRef({

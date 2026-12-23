@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { extractTelemetryHotspots } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString } from "./payload.ts";
 import {
@@ -41,9 +42,7 @@ function readOptionalTelemetryText(
     }
   }
   const candidates = [
-    typeof payload.telemetrySummaryFile === "string"
-      ? payload.telemetrySummaryFile
-      : undefined,
+    typeof payload.telemetrySummaryFile === "string" ? payload.telemetrySummaryFile : undefined,
     configuredPath,
     ".automation-context/telemetry-summary.v1.json",
     "telemetry-summary.v1.json",
@@ -82,19 +81,13 @@ function resolvePartitionSummary(rawPartition: string): {
   return { label: trimmed, partitionCount: 1 };
 }
 
-function handlePrepareArchitectureContext(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handlePrepareArchitectureContext(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const stageCfg = config.stages["architecture-scanning"];
   const telemetryEnabled = stageCfg?.telemetrySummaryEnabled ?? true;
   const rawTelemetry = telemetryEnabled
-    ? readOptionalTelemetryText(
-        ctx.workspaceDir,
-        payload,
-        stageCfg?.telemetrySummaryPath,
-      )
+    ? readOptionalTelemetryText(ctx.workspaceDir, payload, stageCfg?.telemetrySummaryPath)
     : undefined;
   const telemetryHotspots = extractTelemetryHotspots(rawTelemetry);
 
@@ -109,8 +102,7 @@ function handlePrepareArchitectureContext(
     schemaVersion: 1,
     stage: "architecture-scanning",
     partition: partInfo.label,
-    repository:
-      typeof payload.repository === "string" ? payload.repository : undefined,
+    repository: typeof payload.repository === "string" ? payload.repository : undefined,
     headSha: typeof payload.headSha === "string" ? payload.headSha : undefined,
     config: {
       maxOpenIssues,

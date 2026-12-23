@@ -13,15 +13,11 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 
 async function loadEsm(relFromRepoRoot) {
-  return await import(
-    pathToFileURL(path.join(REPO_ROOT, relFromRepoRoot)).href
-  );
+  return await import(pathToFileURL(path.join(REPO_ROOT, relFromRepoRoot)).href);
 }
 
 test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds, eliminates regex FPs, and emits OTel evals artifact", async () => {
-  const { runPrReviewOutcomeEvals } = await loadEsm(
-    "evals/pr-review/evaluate.mjs",
-  );
+  const { runPrReviewOutcomeEvals } = await loadEsm("evals/pr-review/evaluate.mjs");
   const outDir = makeTemporaryDirectory("eval-pr-review-");
   const { summary, otelRecord } = runPrReviewOutcomeEvals({
     outDir,
@@ -46,29 +42,19 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
   const validateSummary = compileSchemaFromFile(
     path.join(REPO_ROOT, "schemas/v1/eval-summary.schema.json"),
   );
-  const emitted = JSON.parse(
-    fs.readFileSync(path.join(outDir, "eval-summary.v1.json"), "utf8"),
-  );
-  assert.equal(
-    validateSummary(emitted),
-    true,
-    JSON.stringify(validateSummary.errors),
-  );
+  const emitted = JSON.parse(fs.readFileSync(path.join(outDir, "eval-summary.v1.json"), "utf8"));
+  assert.equal(validateSummary(emitted), true, JSON.stringify(validateSummary.errors));
   assert.equal(validateSummary({ ...emitted, recall: 1.5 }), false);
   assert.equal(fs.existsSync(path.join(outDir, "otel-evals.jsonl")), true);
-  const spanAttrs =
-    otelRecord.resourceSpans[0].scopeSpans[0].spans[0].attributes;
-  const attribute = (key) =>
-    spanAttrs.find((a) => a.key === key)?.value?.stringValue;
+  const spanAttrs = otelRecord.resourceSpans[0].scopeSpans[0].spans[0].attributes;
+  const attribute = (key) => spanAttrs.find((a) => a.key === key)?.value?.stringValue;
   assert.equal(attribute("automation.capability"), "evals");
   assert.equal(summary.mode, "deterministic");
   assert.equal(attribute("automation.provider"), "deterministic");
 });
 
 test("evals/pr-review refuses a mode it does not implement and offers only the ones it does", async () => {
-  const { EVAL_MODES, runPrReviewOutcomeEvals } = await loadEsm(
-    "evals/pr-review/evaluate.mjs",
-  );
+  const { EVAL_MODES, runPrReviewOutcomeEvals } = await loadEsm("evals/pr-review/evaluate.mjs");
   const outDir = makeTemporaryDirectory("eval-pr-review-mode-");
   assert.throws(
     () => runPrReviewOutcomeEvals({ outDir, mode: "unsupported" }),
@@ -78,16 +64,11 @@ test("evals/pr-review refuses a mode it does not implement and offers only the o
 
   const workflow = parseWorkflow(
     fs.readFileSync(
-      path.join(
-        REPO_ROOT,
-        ".github/workflows/maintenance-run-review-evals.yml",
-      ),
+      path.join(REPO_ROOT, ".github/workflows/maintenance-run-review-evals.yml"),
       "utf8",
     ),
   );
-  assert.deepEqual(workflow.on.workflow_dispatch.inputs.mode.options, [
-    ...EVAL_MODES,
-  ]);
+  assert.deepEqual(workflow.on.workflow_dispatch.inputs.mode.options, [...EVAL_MODES]);
 });
 
 test("evals/pr-review refuses to write a summary that breaks its schema", async () => {
@@ -102,10 +83,7 @@ test("evals/pr-review refuses to write a summary that breaks its schema", async 
   );
 
   const outDir = makeTemporaryDirectory("eval-pr-review-invalid-");
-  assert.throws(
-    () => runPrReviewOutcomeEvals({ outDir, commitSha: "not-a-sha" }),
-    /\/commitSha/u,
-  );
+  assert.throws(() => runPrReviewOutcomeEvals({ outDir, commitSha: "not-a-sha" }), /\/commitSha/u);
   assert.deepEqual(fs.readdirSync(outDir), []);
 });
 
@@ -113,9 +91,7 @@ test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, a
   const { collectBaseBranchHealth, isBreakGlassPullRequest } = require(
     path.join(REPO_ROOT, ".github/actions/collect-unblock-context/collect.cjs"),
   );
-  const { computeUnblockResolution } = await loadEsm(
-    ".github/scripts/automation-unblock-ops.mjs",
-  );
+  const { computeUnblockResolution } = await loadEsm(".github/scripts/automation-unblock-ops.mjs");
 
   const redHealth = await collectBaseBranchHealth({
     github: {
@@ -154,10 +130,7 @@ test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, a
     }),
     true,
   );
-  assert.equal(
-    isBreakGlassPullRequest({ labels: [], headRef: "feat/normal" }),
-    false,
-  );
+  assert.equal(isBreakGlassPullRequest({ labels: [], headRef: "feat/normal" }), false);
 
   const depSkipped = computeUnblockResolution({
     unblockEligible: "true",
@@ -180,10 +153,7 @@ test("collect-unblock-context classifies baseBranchHealth and break-glass PRs, a
 
 test("detect-silent-revert run-scan.sh skips gracefully when default script is absent and fails closed on missing custom path", () => {
   const emptyRepo = makeTemporaryDirectory("silent-revert-skip-");
-  const script = path.join(
-    REPO_ROOT,
-    ".github/actions/detect-silent-revert/run-scan.sh",
-  );
+  const script = path.join(REPO_ROOT, ".github/actions/detect-silent-revert/run-scan.sh");
   const runScan = (scriptPath) =>
     spawnSync("bash", [script], {
       cwd: emptyRepo,
@@ -204,21 +174,12 @@ test("detect-silent-revert run-scan.sh skips gracefully when default script is a
 });
 
 test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-red-main keeps its inputs", () => {
-  const recoverPath = path.join(
-    REPO_ROOT,
-    ".github/workflows/recover-red-main.yml",
-  );
-  const evalPath = path.join(
-    REPO_ROOT,
-    ".github/workflows/maintenance-run-review-evals.yml",
-  );
+  const recoverPath = path.join(REPO_ROOT, ".github/workflows/recover-red-main.yml");
+  const evalPath = path.join(REPO_ROOT, ".github/workflows/maintenance-run-review-evals.yml");
 
   for (const wfPath of [recoverPath, evalPath]) {
     const raw = fs.readFileSync(wfPath, "utf8");
-    assert.ok(
-      raw.split("\n").length <= 500,
-      `${path.basename(wfPath)} must be <= 500 lines`,
-    );
+    assert.ok(raw.split("\n").length <= 500, `${path.basename(wfPath)} must be <= 500 lines`);
     const doc = parseWorkflow(raw);
     for (const [jobId, job] of Object.entries(doc.jobs ?? {})) {
       assert.ok(
@@ -236,16 +197,11 @@ test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-re
     "close-cleared",
     "options-json",
   ]);
-  assert.equal(
-    recoverDoc.on.workflow_call.inputs["close-cleared"].type,
-    "boolean",
-  );
+  assert.equal(recoverDoc.on.workflow_call.inputs["close-cleared"].type, "boolean");
 });
 
 test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifier, evaluate-semantic-classifier, and evaluate-red-main-recovery", async () => {
-  const { executeCommandAsync } = await loadEsm(
-    ".github/actions/run-automation-core/cli.ts",
-  );
+  const { executeCommandAsync } = await loadEsm(".github/actions/run-automation-core/cli.ts");
   const tmpDir = makeTemporaryDirectory("policy-classifier-cli-");
   const contextDir = path.join(tmpDir, "ctx");
   const headSha = "f".repeat(40);
@@ -287,12 +243,8 @@ test("run-automation-core exposes resolve-policy-cascade, plan-semantic-classifi
 });
 
 test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve-workflow-options exposes semantic-classifier-json, and owner-threat-model stages classifier-context.json", async () => {
-  const { executeCommandAsync } = await loadEsm(
-    ".github/actions/run-automation-core/cli.ts",
-  );
-  const { runPrPayloadAction } = await loadEsm(
-    ".github/scripts/stage-pr-payloads.mjs",
-  );
+  const { executeCommandAsync } = await loadEsm(".github/actions/run-automation-core/cli.ts");
+  const { runPrPayloadAction } = await loadEsm(".github/scripts/stage-pr-payloads.mjs");
   const rwoAction = fs.readFileSync(
     path.join(REPO_ROOT, ".github/actions/resolve-workflow-options/action.yml"),
     "utf8",
@@ -369,11 +321,7 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
     "utf8",
   );
   const rawFile = path.join(tmpDir, "pr-raw.tsv");
-  fs.writeFileSync(
-    rawFile,
-    "M\tdocs/review/policy.md\nM\tsrc/app.ts\n",
-    "utf8",
-  );
+  fs.writeFileSync(rawFile, "M\tdocs/review/policy.md\nM\tsrc/app.ts\n", "utf8");
   runPrPayloadAction("owner-threat-model", {
     CONTEXT_DIR: contextDir,
     META_FILE: metaFile,
@@ -388,15 +336,11 @@ test("resolve-config merges nested stages.merge-risk.semanticClassifier, resolve
   assert.equal(staged.prNumber, 42);
   assert.equal(staged.files.length, 1);
   assert.equal(staged.policyGovernance.policySelfEdit, true);
-  assert.deepEqual(staged.policyGovernance.policySelfEditPaths, [
-    "docs/review/policy.md",
-  ]);
+  assert.deepEqual(staged.policyGovernance.policySelfEditPaths, ["docs/review/policy.md"]);
 });
 
 test("assessRedMainRecovery preserves requireConfirmedRerun on attempt 1 and collects per-run failing checks", async () => {
-  const { assessRedMainRecovery } = await loadEsm(
-    ".github/scripts/automation-red-main-ops.mjs",
-  );
+  const { assessRedMainRecovery } = await loadEsm(".github/scripts/automation-red-main-ops.mjs");
   const repoDir = makeTemporaryDirectory("red-main-assess-");
   const git = (...args) => {
     const r = spawnSync(

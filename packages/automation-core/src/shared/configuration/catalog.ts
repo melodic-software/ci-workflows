@@ -1,9 +1,4 @@
-import type {
-  CapabilityTier,
-  EffortLevel,
-  HarnessId,
-  ProviderId,
-} from "./types.ts";
+import type { CapabilityTier, EffortLevel, HarnessId, ProviderId } from "./types.ts";
 
 export const CAPABILITY_TIERS: readonly CapabilityTier[] = [
   "frontier",
@@ -21,20 +16,14 @@ export const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>> = {
   frontier: 4,
 };
 
-export const EFFORT_ESCALATION: readonly EffortLevel[] = [
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-];
+export const EFFORT_ESCALATION: readonly EffortLevel[] = ["low", "medium", "high", "xhigh"];
 
 export function higherEffort(
   escalation: EffortLevel | undefined,
   effort: EffortLevel | undefined,
 ): EffortLevel | undefined {
   if (escalation === undefined || effort === undefined) return escalation;
-  return EFFORT_ESCALATION.indexOf(effort) >
-    EFFORT_ESCALATION.indexOf(escalation)
+  return EFFORT_ESCALATION.indexOf(effort) > EFFORT_ESCALATION.indexOf(escalation)
     ? effort
     : escalation;
 }
@@ -52,12 +41,8 @@ export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(
 );
 
 /** Parse a capability tier token, mapping the legacy alias `"standard"` to `"balanced"`. */
-export function normalizeCapabilityTier(
-  tier: string,
-): CapabilityTier | undefined {
-  return tier === "standard"
-    ? "balanced"
-    : CAPABILITY_TIERS.find((known) => known === tier);
+export function normalizeCapabilityTier(tier: string): CapabilityTier | undefined {
+  return tier === "standard" ? "balanced" : CAPABILITY_TIERS.find((known) => known === tier);
 }
 
 /** Resolve preferred capability tier rank comparison cleanly without `"fast"` default fallback. */

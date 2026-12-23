@@ -2,10 +2,7 @@ import type { WorkItemId } from "#shared/kernel/index.ts";
 import { trimChar } from "#shared/runtime/index.ts";
 
 export type InvestigationPhaseId =
-  | "problem-framing"
-  | "architecture-options"
-  | "prototype-spike"
-  | "verification-plan";
+  "problem-framing" | "architecture-options" | "prototype-spike" | "verification-plan";
 
 export interface InvestigationPhaseSpec {
   readonly id: InvestigationPhaseId;
@@ -54,10 +51,7 @@ export function buildInvestigationBranchName(
   workItemId: WorkItemId,
   branchPrefix = DEFAULT_BRANCH_PREFIX,
 ): string {
-  const safeId = trimChar(
-    workItemId.toLowerCase().replaceAll(/[^a-z0-9_-]+/g, "-"),
-    "-",
-  );
+  const safeId = trimChar(workItemId.toLowerCase().replaceAll(/[^a-z0-9_-]+/g, "-"), "-");
   return `${branchPrefix}${safeId.length > 0 ? safeId : "unknown"}`;
 }
 
@@ -102,10 +96,7 @@ export function planInvestigationPhases(input: {
   return {
     workItemId: input.workItemId,
     ownerCapability: "research",
-    branchName: buildInvestigationBranchName(
-      input.workItemId,
-      input.branchPrefix,
-    ),
+    branchName: buildInvestigationBranchName(input.workItemId, input.branchPrefix),
     phases,
     excludedExplorationWork: input.explorationCompleted,
     needsPrototypeActionable: needsPrototype,

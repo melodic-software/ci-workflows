@@ -10,6 +10,7 @@ import {
   type DependabotClassificationResult,
   parseGitDiffRaw,
 } from "#automation-core";
+
 import { handleEvaluateAutoMerge } from "./auto-merge-eval.ts";
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
@@ -46,9 +47,7 @@ interface ClassifyUpdateOptions {
   readonly ecosystem: string;
 }
 
-const TIER_SEVERITY: Readonly<
-  Record<DependabotClassificationResult["tier"], number>
-> = {
+const TIER_SEVERITY: Readonly<Record<DependabotClassificationResult["tier"], number>> = {
   "auto-merge-candidate": 0,
   "review-required": 1,
   "manual-review": 2,
@@ -61,9 +60,7 @@ function readStandardsPolicy(
 ): StandardsDependabotPolicy | undefined {
   try {
     const repository = (payload.repository as string).toLowerCase();
-    const policy = JSON.parse(
-      readFileSync(String(payload.policyFile ?? ""), "utf8"),
-    ) as {
+    const policy = JSON.parse(readFileSync(String(payload.policyFile ?? ""), "utf8")) as {
       autoMerge: {
         reviewOnly: readonly ReviewOnlyEntry[];
         ecosystems?: readonly string[];
@@ -103,9 +100,7 @@ function resolveChangedPaths(payload: Record<string, unknown>): string[] {
     : [];
   if (fromFiles.length > 0) return fromFiles;
   if (typeof payload.rawFile === "string" && existsSync(payload.rawFile)) {
-    return parseGitDiffRaw(readFileSync(payload.rawFile, "utf8")).map(
-      (entry) => entry.path,
-    );
+    return parseGitDiffRaw(readFileSync(payload.rawFile, "utf8")).map((entry) => entry.path);
   }
   return [];
 }
@@ -115,13 +110,11 @@ function classifySingleUpdate(
   opts: ClassifyUpdateOptions,
 ): DependabotClassificationResult {
   const resolvedUpdateType = update.updateType ?? opts.defaultUpdateType;
-  const resolvedDependencyType =
-    update.dependencyType ?? opts.defaultDependencyType;
+  const resolvedDependencyType = update.dependencyType ?? opts.defaultDependencyType;
   const base = classifyDependabotPr(
     {
       authorLogin: opts.authorLogin,
-      ...(typeof opts.rawAuthorId === "number" ||
-      typeof opts.rawAuthorId === "string"
+      ...(typeof opts.rawAuthorId === "number" || typeof opts.rawAuthorId === "string"
         ? { authorId: opts.rawAuthorId }
         : {}),
       dependencyName: update.dependencyName,
@@ -145,22 +138,11 @@ function classifySingleUpdate(
   const isReviewOnly = opts.mergedPolicy.reviewOnlyDependencies.some(
     (dep) => dep.trim().toLowerCase() === depLower,
   );
-  if (
-    !opts.mergedPolicy.autoTierEnabled ||
-    isReviewOnly ||
-    !opts.standardsPolicy
-  ) {
+  if (!opts.mergedPolicy.autoTierEnabled || isReviewOnly || !opts.standardsPolicy) {
     return base;
   }
-  const v3 = evaluateV3TrustTier(
-    opts.standardsPolicy,
-    opts.ecosystem,
-    update,
-    resolvedUpdateType,
-  );
-  return v3
-    ? { tier: v3.tier, reason: v3.reason, touchedProtectedPaths: [] }
-    : base;
+  const v3 = evaluateV3TrustTier(opts.standardsPolicy, opts.ecosystem, update, resolvedUpdateType);
+  return v3 ? { tier: v3.tier, reason: v3.reason, touchedProtectedPaths: [] } : base;
 }
 
 function selectStrictestDecision(
@@ -182,9 +164,7 @@ function selectStrictestDecision(
   return canTrustAuto ? strictest : fallback;
 }
 
-function handleClassifyDependabotTier(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleClassifyDependabotTier(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const rawOverrides = asRecord(payload.overrides) ?? {};
@@ -208,36 +188,22 @@ function handleClassifyDependabotTier(
   const prRec = asRecord(payload.pr) ?? {};
   const classifyOpts: ClassifyUpdateOptions = {
     authorLogin: String(
-      prRec.authorLogin ??
-        payload.authorLogin ??
-        payload.dependabotLogin ??
-        DEPENDABOT_USER_LOGIN,
+      prRec.authorLogin ?? payload.authorLogin ?? payload.dependabotLogin ?? DEPENDABOT_USER_LOGIN,
     ),
     rawAuthorId: prRec.authorId ?? payload.authorId,
-    defaultDependencyType: String(
-      payload.dependencyType ?? "direct:production",
-    ),
-    defaultUpdateType: String(
-      payload.updateType ?? "version-update:semver-major",
-    ),
+    defaultDependencyType: String(payload.dependencyType ?? "direct:production"),
+    defaultUpdateType: String(payload.updateType ?? "version-update:semver-major"),
     changedPaths: resolveChangedPaths(payload),
     mergedPolicy,
     standardsPolicy,
-    ecosystem: extractDependabotEcosystem(
-      prRec.headRef ?? payload.headRef ?? "",
-    ),
+    ecosystem: extractDependabotEcosystem(prRec.headRef ?? payload.headRef ?? ""),
   };
   const updates = readVerifiedCommitUpdates(payload, prRec.headSha);
   const dependencyName = String(payload.dependencyName ?? prRec.title ?? "");
   const candidates =
     updates.length > 0
       ? updates.map((update) => classifySingleUpdate(update, classifyOpts))
-      : [
-          classifySingleUpdate(
-            { dependencyName },
-            { ...classifyOpts, standardsPolicy: undefined },
-          ),
-        ];
+      : [classifySingleUpdate({ dependencyName }, { ...classifyOpts, standardsPolicy: undefined })];
   const decision = selectStrictestDecision(
     candidates,
     Boolean(standardsPolicy && updates.length > 0),
@@ -247,9 +213,7 @@ function handleClassifyDependabotTier(
     outputs: {
       "result-json": JSON.stringify(decision),
       "dependabot-tier": decision.tier,
-      "dependabot-skip-ai-review": String(
-        decision.tier === "auto-merge-candidate",
-      ),
+      "dependabot-skip-ai-review": String(decision.tier === "auto-merge-candidate"),
       "dependabot-reasons": decision.reason,
     },
     summaryMarkdown: "",

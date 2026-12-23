@@ -4,17 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import type { AgentInvocation } from "#shared/kernel/index.ts";
+
 import {
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,
   withTraceContext,
 } from "./index.ts";
 
-function makeInvocation(
-  workingDir: string,
-  overrides?: Partial<AgentInvocation>,
-): AgentInvocation {
+function makeInvocation(workingDir: string, overrides?: Partial<AgentInvocation>): AgentInvocation {
   return {
     promptPath: "",
     workingDir,
@@ -57,17 +56,16 @@ async function withTempRoot(
   }
 }
 
-const successExecutor =
-  (fields: Readonly<Record<string, unknown>>) => async () => ({
-    exitCode: 0,
-    stderr: "",
-    stdout: JSON.stringify({
-      type: "result",
-      subtype: "success",
-      num_turns: 1,
-      ...fields,
-    }),
-  });
+const successExecutor = (fields: Readonly<Record<string, unknown>>) => async () => ({
+  exitCode: 0,
+  stderr: "",
+  stdout: JSON.stringify({
+    type: "result",
+    subtype: "success",
+    num_turns: 1,
+    ...fields,
+  }),
+});
 
 function dirtyAfterFirstStatus(dirtyStatus: string, otherStdout = "") {
   let statusCalls = 0;
@@ -154,14 +152,8 @@ test("7-step pipeline scrubs recursive AGENT_CREDENTIAL BEFORE parsing/writing a
         report.outcome.durationMs >= 0,
     );
 
-    const writtenTranscript = fs.readFileSync(
-      report.outcome.transcriptPath,
-      "utf8",
-    );
-    const writtenOutput = fs.readFileSync(
-      report.outcome.structuredOutputPath ?? "",
-      "utf8",
-    );
+    const writtenTranscript = fs.readFileSync(report.outcome.transcriptPath, "utf8");
+    const writtenOutput = fs.readFileSync(report.outcome.structuredOutputPath ?? "", "utf8");
     const writtenOtel = fs.readFileSync(report.outcome.otelFile ?? "", "utf8");
 
     for (const secret of [
@@ -253,9 +245,7 @@ test("workspace patch validator detects read-only violations and exports diff pa
       });
       assert.equal(report.runResult.status, status, problem);
       assert.equal(report.outcome.patchPath, undefined);
-      assert.deepEqual(report.runResult.harnessProblems, [
-        `Read-only stage ${problem}`,
-      ]);
+      assert.deepEqual(report.runResult.harnessProblems, [`Read-only stage ${problem}`]);
     }
 
     const rwReport = await pipeline.run({
@@ -297,18 +287,12 @@ test("the exported patch of a write stage includes files the stage created", asy
     });
     await gitExecutor(["init", "--quiet"], repo);
     const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-    await gitExecutor(
-      [...identity, "commit", "--quiet", "--allow-empty", "-m", "base"],
-      repo,
-    );
+    await gitExecutor([...identity, "commit", "--quiet", "--allow-empty", "-m", "base"], repo);
     const succeed = successExecutor({ result: "done" });
     const pipeline = createExecutionPipeline({
       processExecutor: async () => {
         fs.writeFileSync(path.join(repo, "created.ts"), "created\n");
-        fs.writeFileSync(
-          path.join(repo, ".automation-context", "input.txt"),
-          "context\n",
-        );
+        fs.writeFileSync(path.join(repo, ".automation-context", "input.txt"), "context\n");
         return succeed();
       },
     });
@@ -367,9 +351,7 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
       outputDir,
       promptText: "Explore repo.",
       timeoutMs: 120_000,
-      gitExecutor: dirtyAfterFirstStatus(
-        "?? .automation-context/harness-problems.jsonl\n",
-      ),
+      gitExecutor: dirtyAfterFirstStatus("?? .automation-context/harness-problems.jsonl\n"),
     });
 
     assert.equal(report.runResult.stopReason, "max-turns");
@@ -397,9 +379,7 @@ test("mid-run .automation-context/harness-problems.jsonl merges into run-result.
 test("the OTel span and the run result share a trace when the trace step is absent and the traceparent is invalid", async () => {
   await withTempRoot("auto-trace-", async (tempRoot, outputDir) => {
     const pipeline = createExecutionPipeline({
-      middlewares: DEFAULT_EXECUTION_MIDDLEWARES.filter(
-        (step) => step !== withTraceContext,
-      ),
+      middlewares: DEFAULT_EXECUTION_MIDDLEWARES.filter((step) => step !== withTraceContext),
       processExecutor: successExecutor({ result: "done" }),
     });
     const report = await pipeline.run({
@@ -412,9 +392,7 @@ test("the OTel span and the run result share a trace when the trace step is abse
       outputDir,
       promptText: "Explore repo.",
     });
-    const { resourceSpans } = JSON.parse(
-      fs.readFileSync(report.outcome.otelFile ?? "", "utf8"),
-    );
+    const { resourceSpans } = JSON.parse(fs.readFileSync(report.outcome.otelFile ?? "", "utf8"));
     const span = resourceSpans[0].scopeSpans[0].spans[0];
     assert.equal(span.traceId, report.runResult.traceId);
     assert.equal(span.spanId, report.runResult.spanId);
@@ -435,9 +413,7 @@ test("a failed OTLP export is reported in the outcome and run-result.v1.json", a
 
     const expected = ["OTLP export warning: OTLP endpoint must use https"];
     assert.deepEqual(outcome.harnessProblems, expected);
-    const written = JSON.parse(
-      fs.readFileSync(path.join(outputDir, "run-result.v1.json"), "utf8"),
-    );
+    const written = JSON.parse(fs.readFileSync(path.join(outputDir, "run-result.v1.json"), "utf8"));
     assert.deepEqual(written.harnessProblems, expected);
     assert.equal(written.artifacts.otelPath, outcome.otelFile);
   });

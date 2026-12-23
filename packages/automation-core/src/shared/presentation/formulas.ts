@@ -10,8 +10,7 @@ const CHARACTER_REFERENCE = /&(?!(?:lt|gt|amp);)(?:#|[a-z][a-z0-9]{0,30};)/iu;
 const mayHideText = (formula: string): boolean => {
   const rest = formula.replace(
     /\\(?:([a-z]+)|\\(?!\*?[ \t\n]*\[)|[{}_%$&#|,;: ])/giu,
-    (command, name) =>
-      name === undefined || FORMULA_COMMANDS.has(name) ? " " : command,
+    (command, name) => (name === undefined || FORMULA_COMMANDS.has(name) ? " " : command),
   );
   return /[\\%]/u.test(rest) || CHARACTER_REFERENCE.test(formula);
 };

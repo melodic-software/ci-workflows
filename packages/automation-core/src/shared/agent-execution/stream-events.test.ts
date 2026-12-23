@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { SAFE_BASE_ENV_KEYS, STRIPPED_PROVIDER_ENV_KEYS } from "./constants.ts";
 import { parseAgentStream } from "./stream-parser.ts";
 
@@ -53,9 +54,7 @@ test("Claude events keep their order, sequence and JSON key order", () => {
 
 test("the harness environment allowlist holds no provider credential key", () => {
   assert.deepEqual(
-    SAFE_BASE_ENV_KEYS.filter((key) =>
-      STRIPPED_PROVIDER_ENV_KEYS.includes(key),
-    ),
+    SAFE_BASE_ENV_KEYS.filter((key) => STRIPPED_PROVIDER_ENV_KEYS.includes(key)),
     [],
   );
 });

@@ -23,22 +23,10 @@ function runYamllint(cwd, targets, standardsDir, env) {
   const cmd = hasCommand("yamllint", env)
     ? ["yamllint"]
     : ["uvx", `yamllint@${PINNED_YAMLLINT_VERSION}`];
-  const configPath = requireStandardsConfig(
-    "yamllint",
-    standardsDir,
-    ".yamllint.yaml",
-  );
+  const configPath = requireStandardsConfig("yamllint", standardsDir, ".yamllint.yaml");
   return runScanner({
     tool: "yamllint",
-    command: [
-      ...cmd,
-      "-f",
-      "parsable",
-      "--config-file",
-      configPath,
-      "--",
-      ...targets,
-    ],
+    command: [...cmd, "-f", "parsable", "--config-file", configPath, "--", ...targets],
     cwd,
     env,
     findingsExitCodes: [1, 2],

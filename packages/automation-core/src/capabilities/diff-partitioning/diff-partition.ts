@@ -91,9 +91,7 @@ export interface PartitionPrDiffResult {
 function collectClassifiedFiles(
   files: readonly DiffFileInput[],
   patchesByPath: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
-  verifiedCopyMap?:
-    | ReadonlyMap<string, string>
-    | Readonly<Record<string, string>>,
+  verifiedCopyMap?: ReadonlyMap<string, string> | Readonly<Record<string, string>>,
 ): {
   readonly allFiles: readonly ClassifiedDiffFile[];
   readonly prePatchReviewableCount: number;
@@ -134,23 +132,16 @@ function collectClassifiedFiles(
       patchBytes: patchText ? utf8ByteLength(patchText) : 0,
     });
   }
-  const blobDeduped = deduplicateSyncedPluginCopies(
-    Object.freeze([...deduped.values()]),
-  );
-  const prePatchReviewableCount = blobDeduped.filter(
-    (f) => f.category === "reviewable",
-  ).length;
+  const blobDeduped = deduplicateSyncedPluginCopies(Object.freeze([...deduped.values()]));
+  const prePatchReviewableCount = blobDeduped.filter((f) => f.category === "reviewable").length;
   const allFiles = deduplicateIdenticalPatchCopies(blobDeduped, {
     verifiedCopyMap,
   });
   return { allFiles, prePatchReviewableCount };
 }
 
-function buildDedupedSummary(
-  allFiles: readonly ClassifiedDiffFile[],
-): DedupedSummary {
-  const filesIn = (category: DiffFileCategory) =>
-    allFiles.filter((f) => f.category === category);
+function buildDedupedSummary(allFiles: readonly ClassifiedDiffFile[]): DedupedSummary {
+  const filesIn = (category: DiffFileCategory) => allFiles.filter((f) => f.category === category);
   const namesIn = (category: DiffFileCategory) =>
     Object.freeze(filesIn(category).map((f) => f.filename));
   const renamesIn = (category: DiffFileCategory) =>
@@ -199,8 +190,7 @@ function buildTier1Partitions(
     reviewable
       .map((f) => f.patchText)
       .filter(Boolean)
-      .join("") ||
-    "# No reviewable text diff lines (see manifest.json deduped_summary).\n";
+      .join("") || "# No reviewable text diff lines (see manifest.json deduped_summary).\n";
   return Object.freeze([
     finalizePartition({
       index: 1,
@@ -277,9 +267,7 @@ export function partitionPrDiff({
         : reviewable.filter((f) => f.riskTier === "A");
     const missing = scope.find((f) => f.changes > 0 && !f.patchText);
     if (missing) {
-      throw new Error(
-        `missing unified diff patch for reviewable file '${missing.filename}'`,
-      );
+      throw new Error(`missing unified diff patch for reviewable file '${missing.filename}'`);
     }
   }
 

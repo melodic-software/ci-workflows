@@ -11,8 +11,7 @@ const context = {
   runId: 42,
 };
 const TITLE = "Review the release of node outside its allowed line";
-const marker = (group) =>
-  `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
+const marker = (group) => `<!-- report-failure-issue: version-bump-outside-line: ${group} -->`;
 const row = (over) => ({
   tool: "node",
   group: "node",
@@ -26,8 +25,7 @@ const row = (over) => ({
 function tracker(issues = []) {
   const comments = [];
   const writes = [];
-  const listForRepo = () =>
-    issues.filter((issue) => (issue.state ?? "open") === "open");
+  const listForRepo = () => issues.filter((issue) => (issue.state ?? "open") === "open");
   const listComments = ({ issue_number: number }) =>
     comments.filter((comment) => comment.issue_number === number);
   const github = {

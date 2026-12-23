@@ -1,11 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -127,13 +121,8 @@ test("analyze-telemetry CLI emits validated telemetry-summary.v1.json and sticky
     assert.equal(doc.schemaVersion, 1);
     assert.equal(doc.remediations[0]?.remediationKind, "harness-fix");
     assert.equal(doc.remediations[1]?.id, "rem-classifier-fp-cost-risk");
-    assert.equal(
-      doc.semanticClassifierCalibration?.effectiveFalsePositiveRate,
-      0.5,
-    );
-    assert.deepEqual(doc.semanticClassifierCalibration?.blockedAxes, [
-      "cost-risk",
-    ]);
+    assert.equal(doc.semanticClassifierCalibration?.effectiveFalsePositiveRate, 0.5);
+    assert.deepEqual(doc.semanticClassifierCalibration?.blockedAxes, ["cost-risk"]);
     assert.match(res.summaryMarkdown, /<!-- automation-analyze-telemetry -->/);
     assert.match(res.summaryMarkdown, /Semantic Classifier Calibration/u);
   } finally {
@@ -201,10 +190,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
       },
     });
     assert.equal(intervalSimplify.outputs["simplify-should-run"], "true");
-    assert.equal(
-      intervalSimplify.outputs["simplify-trigger"],
-      "post-merge-interval",
-    );
+    assert.equal(intervalSimplify.outputs["simplify-trigger"], "post-merge-interval");
 
     const cfgCadenceDir = path.join(tmp, "custom-cadence");
     mkdirSync(cfgCadenceDir, { recursive: true });
@@ -229,10 +215,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
       },
     });
     assert.equal(preservedInterval.outputs["simplify-should-run"], "false");
-    assert.match(
-      preservedInterval.outputs["simplify-reason"] ?? "",
-      /47h remaining/,
-    );
+    assert.match(preservedInterval.outputs["simplify-reason"] ?? "", /47h remaining/);
     const ctx = JSON.parse(readFileSync(contextFile, "utf8")) as {
       advisory_clones: readonly { advisoryOnly: boolean }[];
     };
@@ -263,10 +246,7 @@ export function ${name}(limitCount, initialMs, seedArg) {
     assert.equal(evalSimplify.outputs["simplify-should-publish"], "true");
     assert.equal(evalSimplify.outputs["files-simplified-count"], "1");
     assert.ok(readFileSync(prBodyFile, "utf8").split("\n").length <= 40);
-    assert.match(
-      readFileSync(stickyFile, "utf8"),
-      /<!-- automation-simplify-code -->/,
-    );
+    assert.match(readFileSync(stickyFile, "utf8"), /<!-- automation-simplify-code -->/);
 
     const evalTidy = await executeCommandAsync({
       command: "tidy-code",

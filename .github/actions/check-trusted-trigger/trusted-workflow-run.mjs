@@ -28,8 +28,7 @@ const KNOWN_WORKFLOW_RUN_CONCLUSIONS = new Set([
 const EVENT_NAME_TOKEN = /^[a-z][a-z0-9_]{0,39}$/;
 const WORKFLOW_FILE_PATH = /^\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml$/;
 
-const isWorkflowPath = (token) =>
-  WORKFLOW_FILE_PATH.test(token) && !token.includes("..");
+const isWorkflowPath = (token) => WORKFLOW_FILE_PATH.test(token) && !token.includes("..");
 
 function parseTokens(raw, isValid, { allowEmpty = false } = {}) {
   const tokens = splitTokens(String(raw ?? ""));
@@ -57,8 +56,7 @@ async function verifyRunActor({
       rerunnerId === ACTIONS_BOT_ID ||
       rerunnerId === MERGE_QUEUE_BOT_ID);
   const rerunTrusted =
-    pool.has(rerunnerId) ||
-    (rerunnerId === lanesAppId && list.ids.has(rerunnerId));
+    pool.has(rerunnerId) || (rerunnerId === lanesAppId && list.ids.has(rerunnerId));
   if (deniedIds.has(rerunnerId) || !(firstAttemptTrusted || rerunTrusted)) {
     throw new Stop("untrusted-rerunner");
   }
@@ -105,15 +103,11 @@ async function requireMatchingUpstreamJob({
   );
   const passed =
     matched.length > 0 &&
-    matched.some(
-      (job) =>
-        job.status === "completed" && allowedConclusions.has(job.conclusion),
-    ) &&
+    matched.some((job) => job.status === "completed" && allowedConclusions.has(job.conclusion)) &&
     matched.every(
       (job) =>
         job.status === "completed" &&
-        (allowedConclusions.has(job.conclusion) ||
-          job.conclusion === "skipped"),
+        (allowedConclusions.has(job.conclusion) || job.conclusion === "skipped"),
     );
   if (!passed) {
     throw new Stop("upstream-job-skipped");
@@ -136,9 +130,8 @@ export async function checkTrustedWorkflowRun({
   runAttempt,
 }) {
   const allowedPaths = parseTokens(trustedWorkflowRunPath, isWorkflowPath);
-  const allowedConclusions = parseTokens(
-    trustedWorkflowRunConclusions ?? "success",
-    (token) => KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token),
+  const allowedConclusions = parseTokens(trustedWorkflowRunConclusions ?? "success", (token) =>
+    KNOWN_WORKFLOW_RUN_CONCLUSIONS.has(token),
   );
   const allowedEvents = parseTokens(
     trustedWorkflowRunEvents,
@@ -164,10 +157,7 @@ export async function checkTrustedWorkflowRun({
   ) {
     throw new Stop("untrusted-actor");
   }
-  const upstream = await readOrRefuse(
-    github,
-    `/repos/${repository}/actions/runs/${run.id}`,
-  );
+  const upstream = await readOrRefuse(github, `/repos/${repository}/actions/runs/${run.id}`);
   if (
     String(upstream.id) !== String(run.id) ||
     upstream.repository?.full_name !== repository ||
@@ -237,13 +227,7 @@ export async function checkScheduleTrigger({
     if (!SHA.test(sha)) {
       throw new Stop("untrusted-actor");
     }
-    await requireOnDefaultBranch(
-      github,
-      repository,
-      defaultBranch,
-      sha,
-      "untrusted-actor",
-    );
+    await requireOnDefaultBranch(github, repository, defaultBranch, sha, "untrusted-actor");
   }
   await verifyRunActor({
     github,

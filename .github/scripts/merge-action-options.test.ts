@@ -30,13 +30,9 @@ import {
 } from "./merge-action-options.mts";
 
 const require = createRequire(import.meta.url);
-const {
-  readConfig: readClaudeConfig,
-} = require("../actions/run-claude-cli/lane-config.cjs");
+const { readConfig: readClaudeConfig } = require("../actions/run-claude-cli/lane-config.cjs");
 const selectCredential = require("../actions/select-model-credential/select.cjs");
-const {
-  reportLaneOutcome,
-} = require("../actions/report-lane-outcome/report.cjs");
+const { reportLaneOutcome } = require("../actions/report-lane-outcome/report.cjs");
 
 const SCRIPTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(SCRIPTS_DIR, "../..");
@@ -47,19 +43,10 @@ test("parseOptionsObject accepts JSON objects and rejects invalid or non-object 
     a: "b",
     n: 2,
   });
-  assert.throws(
-    () => parseOptionsObject("{bad", "options-json"),
-    /valid JSON/u,
-  );
+  assert.throws(() => parseOptionsObject("{bad", "options-json"), /valid JSON/u);
   assert.throws(() => parseOptionsObject("[]", "options-json"), /JSON object/u);
-  assert.throws(
-    () => parseOptionsObject('"str"', "options-json"),
-    /JSON object/u,
-  );
-  assert.throws(
-    () => parseOptionsObject("null", "options-json"),
-    /JSON object/u,
-  );
+  assert.throws(() => parseOptionsObject('"str"', "options-json"), /JSON object/u);
+  assert.throws(() => parseOptionsObject("null", "options-json"), /JSON object/u);
 });
 
 test("stringifyOptionValue normalizes strings, booleans, numbers, and JSON values", () => {
@@ -163,11 +150,7 @@ test("loadOptionsOverlay rejects forbidden secret keys in options-json and paylo
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "merge-action-secret-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const payloadFile = path.join(dir, "secret.json");
-  fs.writeFileSync(
-    payloadFile,
-    JSON.stringify({ "api-key": "sk-not-allowed" }),
-    "utf8",
-  );
+  fs.writeFileSync(payloadFile, JSON.stringify({ "api-key": "sk-not-allowed" }), "utf8");
 
   assert.throws(
     () =>
@@ -191,15 +174,7 @@ test("loadOptionsOverlay rejects forbidden secret keys in options-json and paylo
 test("shell CLI safely quotes multiline values and single quotes and evaluates cleanly in bash", () => {
   const multiline = "line one\nline 'two' with $VAR and `backticks`";
   const output = runMergeCli(
-    [
-      "--shell",
-      "--map",
-      "paths=PATHS=.",
-      "--map",
-      "extra-globs=EXTRA_GLOBS=",
-      "--forbid",
-      "token",
-    ],
+    ["--shell", "--map", "paths=PATHS=.", "--map", "extra-globs=EXTRA_GLOBS=", "--forbid", "token"],
     {
       PATHS: ".",
       EXTRA_GLOBS: "",
@@ -209,10 +184,7 @@ test("shell CLI safely quotes multiline values and single quotes and evaluates c
       }),
     },
   );
-  assert.equal(
-    output,
-    `PATHS=${shellQuote("src docs")}\nEXTRA_GLOBS=${shellQuote(multiline)}\n`,
-  );
+  assert.equal(output, `PATHS=${shellQuote("src docs")}\nEXTRA_GLOBS=${shellQuote(multiline)}\n`);
 
   const probe = execFileSync(
     "bash",
@@ -233,14 +205,10 @@ test("shell CLI safely quotes multiline values and single quotes and evaluates c
 });
 
 test("CLI exits non-zero on invalid JSON or forbidden secret keys", () => {
-  const badJson = spawnSync(
-    process.execPath,
-    [SCRIPT_PATH, "--shell", "--map", "paths=PATHS=."],
-    {
-      env: { PATH: process.env.PATH, OPTIONS_JSON: "{broken" },
-      encoding: "utf8",
-    },
-  );
+  const badJson = spawnSync(process.execPath, [SCRIPT_PATH, "--shell", "--map", "paths=PATHS=."], {
+    env: { PATH: process.env.PATH, OPTIONS_JSON: "{broken" },
+    encoding: "utf8",
+  });
   assert.equal(badJson.status, 2);
   assert.match(badJson.stderr, /valid JSON/u);
 
@@ -304,10 +272,7 @@ test("all 16 Wave 2D-2 composite actions and verify-trigger.yml declare options-
     "utf8",
   );
   assert.match(verifyTrigger, /^ {6}options-json:/mu);
-  assert.match(
-    verifyTrigger,
-    /options-json: \$\{\{ inputs\.options-json \}\}/u,
-  );
+  assert.match(verifyTrigger, /options-json: \$\{\{ inputs\.options-json \}\}/u);
 });
 
 test("check-static-analysis merges options-json with legacy override and rejects token", () => {
@@ -477,14 +442,8 @@ test("publish-stage-telemetry merges options-json and derives file-stem paths", 
   });
   assert.equal(resolved.PIPELINE_NAME, "review-pull-request");
   assert.equal(resolved.TASK_NAME, "explicit-task");
-  assert.equal(
-    resolved.PAYLOAD_FILE,
-    "/tmp/runner/telemetry-payload-code-review-1.json",
-  );
-  assert.equal(
-    resolved.ROLLUP_FILE,
-    "/tmp/runner/automation-telemetry-code-review-1/rollup.jsonl",
-  );
+  assert.equal(resolved.PAYLOAD_FILE, "/tmp/runner/telemetry-payload-code-review-1.json");
+  assert.equal(resolved.ROLLUP_FILE, "/tmp/runner/automation-telemetry-code-review-1/rollup.jsonl");
   assert.equal(resolved.RETENTION_DAYS, "3");
   const payload = buildTelemetryPayload(resolved);
   assert.equal(payload.pipelineName, "review-pull-request");
@@ -689,25 +648,21 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
   assert.match(fs.readFileSync(outFile, "utf8"), /auto-merge-reason=fork-pr/u);
   assert.match(fs.readFileSync(sumFile, "utf8"), /PR #77/u);
 
-  const zizmorCheck = spawnSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/zizmor/run.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        HOME: dir,
-        ZIZMOR: "/bin/true",
-        VERSION: "9.9.9",
-        PATHS: ".github/workflows .github/actions",
-        FAIL_ON_SEVERITY: "low",
-        PERSONA: "regular",
-        DEGRADED_FAILS: "false",
-        ZIZMOR_TOKEN: "tok",
-        OPTIONS_JSON: JSON.stringify({ "fail-on-severity": "invalid-level" }),
-      },
-      encoding: "utf8",
+  const zizmorCheck = spawnSync("bash", [path.join(REPO_ROOT, ".github/actions/zizmor/run.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: dir,
+      ZIZMOR: "/bin/true",
+      VERSION: "9.9.9",
+      PATHS: ".github/workflows .github/actions",
+      FAIL_ON_SEVERITY: "low",
+      PERSONA: "regular",
+      DEGRADED_FAILS: "false",
+      ZIZMOR_TOKEN: "tok",
+      OPTIONS_JSON: JSON.stringify({ "fail-on-severity": "invalid-level" }),
     },
-  );
+    encoding: "utf8",
+  });
   assert.equal(zizmorCheck.status, 2);
   assert.match(zizmorCheck.stdout, /got 'invalid-level'/u);
 
@@ -755,10 +710,7 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
       env: {
         PATH: `${shimDir}:${process.env.PATH ?? ""}`,
         HOME: dir,
-        GITHUB_ACTION_PATH: path.join(
-          REPO_ROOT,
-          ".github/actions/bump-versions",
-        ),
+        GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
         GITHUB_OUTPUT: bumpGhOut,
         BUMP_COMMAND: "prepare",
         BUMP_POLICY: ".github/version-bump/policy.yaml",
@@ -796,28 +748,21 @@ test("bash tool actions and preflight merge OPTIONS_JSON cleanly", (t) => {
     const toolPath = execFileSync("which", [tool], { encoding: "utf8" }).trim();
     fs.symlinkSync(toolPath, path.join(armBinDir, tool));
   }
-  const armRun = spawnSync(
-    "bash",
-    [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")],
-    {
-      env: {
-        PATH: armBinDir,
-        HOME: dir,
-        GITHUB_ACTION_PATH: path.join(
-          REPO_ROOT,
-          ".github/actions/bump-versions",
-        ),
-        GITHUB_OUTPUT: bumpGhOut,
-        BUMP_COMMAND: "arm",
-        BUMP_OUT: ".work/version-bump",
-        OPTIONS_JSON: JSON.stringify({
-          "pr-number": 2534,
-          "app-slug": "melodic-version-bumps",
-        }),
-      },
-      encoding: "utf8",
+  const armRun = spawnSync("bash", [path.join(REPO_ROOT, ".github/actions/bump-versions/run.sh")], {
+    env: {
+      PATH: armBinDir,
+      HOME: dir,
+      GITHUB_ACTION_PATH: path.join(REPO_ROOT, ".github/actions/bump-versions"),
+      GITHUB_OUTPUT: bumpGhOut,
+      BUMP_COMMAND: "arm",
+      BUMP_OUT: ".work/version-bump",
+      OPTIONS_JSON: JSON.stringify({
+        "pr-number": 2534,
+        "app-slug": "melodic-version-bumps",
+      }),
     },
-  );
+    encoding: "utf8",
+  });
   assert.equal(armRun.status, 0, armRun.stderr);
   const armArgs = fs.readFileSync(armArgsFile, "utf8").trim().split("\n");
   assert.deepEqual(armArgs.slice(-5), [

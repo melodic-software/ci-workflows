@@ -8,46 +8,20 @@ const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const test = require("node:test");
 
-const installer = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "_shared",
-  "install-release.sh",
-);
-const prependCiBin = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "_shared",
-  "prepend-ci-bin.sh",
-);
+const installer = path.join(__dirname, "..", "actions", "_shared", "install-release.sh");
+const prependCiBin = path.join(__dirname, "..", "actions", "_shared", "prepend-ci-bin.sh");
 
 function bashPath(value) {
   if (process.platform !== "win32") return value;
   const normalized = path.resolve(value).replaceAll("\\", "/");
-  return normalized.replace(
-    /^([A-Za-z]):/u,
-    (_, drive) => `/${drive.toLowerCase()}`,
-  );
+  return normalized.replace(/^([A-Za-z]):/u, (_, drive) => `/${drive.toLowerCase()}`);
 }
 
 function bashExecutable() {
   if (process.platform !== "win32") return "bash";
   const candidates = [
-    path.join(
-      process.env.ProgramFiles || "C:\\Program Files",
-      "Git",
-      "bin",
-      "bash.exe",
-    ),
-    path.join(
-      process.env.LOCALAPPDATA || "",
-      "Programs",
-      "Git",
-      "bin",
-      "bash.exe",
-    ),
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Git", "bin", "bash.exe"),
+    path.join(process.env.LOCALAPPDATA || "", "Programs", "Git", "bin", "bash.exe"),
   ];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
   assert.ok(found, "Git Bash is required to test install-release.sh");
@@ -55,10 +29,7 @@ function bashExecutable() {
 }
 
 function sha256(file) {
-  return crypto
-    .createHash("sha256")
-    .update(fs.readFileSync(file))
-    .digest("hex");
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
 function writeExecutable(file, source) {
@@ -91,10 +62,7 @@ done
 cp -- "$MOCK_CURL_SOURCE" "$out"
 `,
   );
-  writeExecutable(
-    path.join(shadow, "fixture-tool"),
-    "#!/usr/bin/env bash\nexit 91\n",
-  );
+  writeExecutable(path.join(shadow, "fixture-tool"), "#!/usr/bin/env bash\nexit 91\n");
   return { root, runnerTemp, mocks, shadow, githubPath, curlLog, versionLog };
 }
 
@@ -148,10 +116,7 @@ function curlCalls(state) {
 }
 
 function assertOnlyBinDir(state) {
-  assert.deepEqual(
-    fs.readdirSync(path.join(state.runnerTemp, "ci-workflows")),
-    ["bin"],
-  );
+  assert.deepEqual(fs.readdirSync(path.join(state.runnerTemp, "ci-workflows")), ["bin"]);
 }
 
 test("raw installs are bounded, exact-path verified, and idempotent", (t) => {
@@ -177,22 +142,12 @@ test("raw installs are bounded, exact-path verified, and idempotent", (t) => {
   assert.equal(secondRun.status, 0, secondRun.stderr);
   assert.match(secondRun.stdout, /raw --version/u);
 
-  assert.equal(
-    fs.readFileSync(state.githubPath, "utf8"),
-    `${bashPath(binDir)}\n`,
-  );
+  assert.equal(fs.readFileSync(state.githubPath, "utf8"), `${bashPath(binDir)}\n`);
   assert.equal(fs.readFileSync(nextGithubPath, "utf8"), "");
   assert.ok(fs.existsSync(path.join(binDir, "fixture-tool")));
-  const versionCalls = fs
-    .readFileSync(state.versionLog, "utf8")
-    .trim()
-    .split(/\r?\n/u);
+  const versionCalls = fs.readFileSync(state.versionLog, "utf8").trim().split(/\r?\n/u);
   assert.equal(versionCalls.length, 2);
-  assert.ok(
-    versionCalls.every((called) =>
-      called.endsWith("/ci-workflows/bin/fixture-tool"),
-    ),
-  );
+  assert.ok(versionCalls.every((called) => called.endsWith("/ci-workflows/bin/fixture-tool")));
   assertOnlyBinDir(state);
 
   const calls = curlCalls(state);
@@ -221,20 +176,11 @@ test("checksummed tar members support stripping before installation", (t) => {
   const state = fixture(t);
   const tree = path.join(state.root, "tree");
   fs.mkdirSync(path.join(tree, "package"), { recursive: true });
-  writeExecutable(
-    path.join(tree, "package", "fixture-tool"),
-    toolSource("tar"),
-  );
+  writeExecutable(path.join(tree, "package", "fixture-tool"), toolSource("tar"));
   const archive = path.join(state.root, "tool.tar.gz");
   const packed = spawnSync(
     bashExecutable(),
-    [
-      "-c",
-      'tar -czf "$1" -C "$2" package/fixture-tool',
-      "--",
-      bashPath(archive),
-      bashPath(tree),
-    ],
+    ["-c", 'tar -czf "$1" -C "$2" package/fixture-tool', "--", bashPath(archive), bashPath(tree)],
     { encoding: "utf8" },
   );
   assert.equal(packed.status, 0, packed.stderr);
@@ -259,11 +205,7 @@ test("a checksum failure stops before extraction or installation", (t) => {
     ARCHIVE_MEMBER: "fixture-tool",
   });
   assert.notEqual(result.status, 0);
-  assert.ok(
-    !fs.existsSync(
-      path.join(state.runnerTemp, "ci-workflows", "bin", "fixture-tool"),
-    ),
-  );
+  assert.ok(!fs.existsSync(path.join(state.runnerTemp, "ci-workflows", "bin", "fixture-tool")));
   assertOnlyBinDir(state);
 });
 
@@ -301,10 +243,7 @@ test("Linux ARM64 selects URL_ARM64, SHA256_ARM64, and ARCHIVE_MEMBER_ARM64 when
   const state = fixture(t);
   const tree = path.join(state.root, "arm64-tree");
   fs.mkdirSync(path.join(tree, "tool-aarch64"), { recursive: true });
-  writeExecutable(
-    path.join(tree, "tool-aarch64", "fixture-tool"),
-    toolSource("arm64-tar"),
-  );
+  writeExecutable(path.join(tree, "tool-aarch64", "fixture-tool"), toolSource("arm64-tar"));
   const archive = path.join(state.root, "tool-arm64.tar.gz");
   const packed = spawnSync(
     bashExecutable(),
@@ -333,9 +272,7 @@ test("Linux ARM64 selects URL_ARM64, SHA256_ARM64, and ARCHIVE_MEMBER_ARM64 when
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /arm64-tar --version/u);
-  assert.ok(
-    curlCalls(state).includes("https://example.invalid/tool-aarch64.tar.gz"),
-  );
+  assert.ok(curlCalls(state).includes("https://example.invalid/tool-aarch64.tar.gz"));
   assertOnlyBinDir(state);
 });
 
@@ -350,10 +287,7 @@ test("Linux ARM64 rejects partial URL_ARM64/SHA256_ARM64 pair before network acc
     URL_ARM64: "https://example.invalid/tool-arm64",
   });
   assert.notEqual(result.status, 0);
-  assert.match(
-    result.stderr,
-    /URL_ARM64 and SHA256_ARM64 must be set together/u,
-  );
+  assert.match(result.stderr, /URL_ARM64 and SHA256_ARM64 must be set together/u);
   assert.ok(!fs.existsSync(state.curlLog));
 });
 
@@ -380,10 +314,7 @@ fi
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /win-raw --version/u);
-  assert.equal(
-    fs.readFileSync(state.githubPath, "utf8"),
-    "C:\\win-path\\bin\n",
-  );
+  assert.equal(fs.readFileSync(state.githubPath, "utf8"), "C:\\win-path\\bin\n");
   assertOnlyBinDir(state);
 });
 
@@ -515,24 +446,12 @@ fi
 
 test("shfmt and gitleaks actions wire Windows X64 SHA-256 parity and install-only", () => {
   const actionsRoot = path.join(__dirname, "..", "actions");
-  const shfmtYml = fs.readFileSync(
-    path.join(actionsRoot, "shfmt", "action.yml"),
-    "utf8",
-  );
-  assert.match(
-    shfmtYml,
-    /13629ce28442ca80b6b5a819f7574ab39e1c28c6e26734ca816c9714e04851df/u,
-  );
+  const shfmtYml = fs.readFileSync(path.join(actionsRoot, "shfmt", "action.yml"), "utf8");
+  assert.match(shfmtYml, /13629ce28442ca80b6b5a819f7574ab39e1c28c6e26734ca816c9714e04851df/u);
   assert.match(shfmtYml, /windows_amd64\.exe/u);
 
-  const gitleaksYml = fs.readFileSync(
-    path.join(actionsRoot, "gitleaks", "action.yml"),
-    "utf8",
-  );
-  assert.match(
-    gitleaksYml,
-    /d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e/u,
-  );
+  const gitleaksYml = fs.readFileSync(path.join(actionsRoot, "gitleaks", "action.yml"), "utf8");
+  assert.match(gitleaksYml, /d29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e/u);
   assert.match(gitleaksYml, /windows_x64\.zip/u);
   assert.match(gitleaksYml, /^ {2}install-only:/mu);
   assert.match(gitleaksYml, /inputs\.install-only != 'true'/u);
@@ -590,9 +509,7 @@ async function runWriterLoop(env, iterations) {
   for (let index = 0; index < iterations; index += 1) {
     const result = await runInstallerAsync(env);
     if (result.status !== 0) {
-      failures.push(
-        `writer iteration ${index} exited ${result.status}: ${result.stderr}`,
-      );
+      failures.push(`writer iteration ${index} exited ${result.status}: ${result.stderr}`);
     }
   }
   return failures;
@@ -640,17 +557,11 @@ test("ASSET_CACHE_DIR reuses a verified download and skips curl on hit", (t) => 
   const hit = run({
     ...env,
     GITHUB_PATH: bashPath(nextGithubPath),
-    TEST_RUNTIME_PATH: bashPath(
-      path.join(state.runnerTemp, "ci-workflows", "bin"),
-    ),
+    TEST_RUNTIME_PATH: bashPath(path.join(state.runnerTemp, "ci-workflows", "bin")),
   });
   assert.equal(hit.status, 0, hit.stderr);
   assert.match(hit.stdout, /cached --version/u);
-  assert.equal(
-    fs.readFileSync(state.curlLog, "utf8"),
-    "",
-    "cache hit must not invoke curl",
-  );
+  assert.equal(fs.readFileSync(state.curlLog, "utf8"), "", "cache hit must not invoke curl");
 });
 
 test("parallel installs never expose ENOENT, ETXTBSY, or decoy PATH fallthrough", async (t) => {
@@ -668,9 +579,7 @@ test("parallel installs never expose ENOENT, ETXTBSY, or decoy PATH fallthrough"
     VERSION_LOG: env.VERSION_LOG,
     PATH: `${binDir}${path.delimiter}${state.shadow}${path.delimiter}${process.env.PATH}`,
   };
-  const writerPromises = Array.from({ length: 4 }, () =>
-    runWriterLoop(env, 12),
-  );
+  const writerPromises = Array.from({ length: 4 }, () => runWriterLoop(env, 12));
   const readerPromises = Array.from({ length: 2 }, () =>
     runReaderLoop(readerEnv, () => writersDone),
   );
@@ -681,15 +590,9 @@ test("parallel installs never expose ENOENT, ETXTBSY, or decoy PATH fallthrough"
 
   const writerFailures = writerResults.flat();
   const readerFailures = readerResults.flatMap((entry) => entry.failures);
-  const totalReads = readerResults.reduce(
-    (sum, entry) => sum + entry.executions,
-    0,
-  );
+  const totalReads = readerResults.reduce((sum, entry) => sum + entry.executions, 0);
 
-  assert.ok(
-    totalReads > 0,
-    "reader must execute installed binary concurrently",
-  );
+  assert.ok(totalReads > 0, "reader must execute installed binary concurrently");
   assert.deepEqual(writerFailures, []);
   assert.deepEqual(readerFailures, []);
   assert.deepEqual(findLeftoverTempFiles(binDir), []);
@@ -706,9 +609,7 @@ test("parallel cold-cache installs atomically populate ASSET_CACHE_DIR and marke
     ASSET_CACHE_DIR: bashPath(cacheDir),
   };
 
-  const results = await Promise.all(
-    Array.from({ length: 6 }, () => runInstallerAsync(env)),
-  );
+  const results = await Promise.all(Array.from({ length: 6 }, () => runInstallerAsync(env)));
   for (const result of results) {
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /cached --version/u);
@@ -757,28 +658,20 @@ test("prepend-ci-bin.sh prepends ci-workflows/bin only when present and absent f
     RUNNER_TEMP: bashPath(runnerTemp),
   });
   assert.equal(prepended.status, 0, prepended.stderr);
-  assert.equal(
-    prepended.stdout,
-    `${bashPath(ciBin)}:${bashPath(fakeBin)}:${bashPath(sysBin)}`,
-  );
+  assert.equal(prepended.stdout, `${bashPath(ciBin)}:${bashPath(fakeBin)}:${bashPath(sysBin)}`);
 
-  const alreadyPresent = runHelper(
-    `${bashPath(fakeBin)}:${bashPath(ciBin)}:${bashPath(sysBin)}`,
-    { RUNNER_TEMP: bashPath(runnerTemp) },
-  );
+  const alreadyPresent = runHelper(`${bashPath(fakeBin)}:${bashPath(ciBin)}:${bashPath(sysBin)}`, {
+    RUNNER_TEMP: bashPath(runnerTemp),
+  });
   assert.equal(alreadyPresent.status, 0, alreadyPresent.stderr);
   assert.equal(
     alreadyPresent.stdout,
     `${bashPath(fakeBin)}:${bashPath(ciBin)}:${bashPath(sysBin)}`,
   );
 
-  const unsetRunnerTemp = runHelper(
-    `${bashPath(fakeBin)}:${bashPath(sysBin)}`,
-    { RUNNER_TEMP: "" },
-  );
+  const unsetRunnerTemp = runHelper(`${bashPath(fakeBin)}:${bashPath(sysBin)}`, {
+    RUNNER_TEMP: "",
+  });
   assert.equal(unsetRunnerTemp.status, 0, unsetRunnerTemp.stderr);
-  assert.equal(
-    unsetRunnerTemp.stdout,
-    `${bashPath(fakeBin)}:${bashPath(sysBin)}`,
-  );
+  assert.equal(unsetRunnerTemp.stdout, `${bashPath(fakeBin)}:${bashPath(sysBin)}`);
 });

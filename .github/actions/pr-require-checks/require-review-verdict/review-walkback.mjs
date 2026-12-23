@@ -29,11 +29,7 @@ function olderCandidateRuns(nonSkipped, latestId) {
     .sort((a, b) => b.id - a.id);
 }
 
-export function resolveVerdictCandidate({
-  latestCheckRun,
-  latest,
-  nonSkipped,
-}) {
+export function resolveVerdictCandidate({ latestCheckRun, latest, nonSkipped }) {
   const latestInfo = inspectCandidateRun({ latestCheckRun, run: latest });
   let sawCancelled = latest.conclusion === "cancelled";
   if (latestInfo.kind !== "verdictless") {

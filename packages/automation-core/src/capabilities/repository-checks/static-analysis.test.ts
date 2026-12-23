@@ -39,10 +39,7 @@ function compare(
 }
 
 test("auto mode blocks a new rule that replaces an old one in the same file", () => {
-  const result = compare(
-    [finding("E501"), finding("E501")],
-    [finding("E501"), finding("S608")],
-  );
+  const result = compare([finding("E501"), finding("E501")], [finding("E501"), finding("S608")]);
   assert.deepEqual(
     result.blockingFindings.map(({ code }) => code),
     ["S608"],

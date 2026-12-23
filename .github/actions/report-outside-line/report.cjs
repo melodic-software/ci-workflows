@@ -11,8 +11,7 @@ const { watch } = require("../report-api-budget/api-budget.cjs");
 const MARKER_ID = "version-bump-outside-line: ";
 const WORDING = {
   run: "Reported by run",
-  closes:
-    "This issue closes itself when a run finds no such release for the group.",
+  closes: "This issue closes itself when a run finds no such release for the group.",
   closed: "No such release for this group any more",
 };
 
@@ -34,16 +33,12 @@ const issueFor = (issues, group) => {
 
 function trackedGroups(issues) {
   const pattern = new RegExp(markerFor(`${MARKER_ID}(.+?)`), "u");
-  return issues.flatMap(
-    (issue) => pattern.exec(String(issue.body ?? ""))?.[1] ?? [],
-  );
+  return issues.flatMap((issue) => pattern.exec(String(issue.body ?? ""))?.[1] ?? []);
 }
 
 async function namesAll(github, repo, issue, releases) {
   const allIn = (texts) =>
-    releases.every((release) =>
-      texts.some((text) => String(text ?? "").includes(release)),
-    );
+    releases.every((release) => texts.some((text) => String(text ?? "").includes(release)));
   if (allIn([issue.body])) return true;
   const comments = await github.paginate(github.rest.issues.listComments, {
     ...repo,
@@ -78,15 +73,11 @@ async function run({ github, context, core, env = process.env }) {
     const releases = rows.map(releaseLine);
     const issue = issueFor(issues, group);
     const settled =
-      issue &&
-      (unfinished.has(group) ||
-        (await namesAll(github, repo, issue, releases)));
-    if (!settled)
-      await report(group, true, issueBody(releases, rows[0].policy));
+      issue && (unfinished.has(group) || (await namesAll(github, repo, issue, releases)));
+    if (!settled) await report(group, true, issueBody(releases, rows[0].policy));
   }
   for (const group of trackedGroups(issues)) {
-    if (!outside.has(group) && !unfinished.has(group))
-      await report(group, false);
+    if (!outside.has(group) && !unfinished.has(group)) await report(group, false);
   }
 }
 

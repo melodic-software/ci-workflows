@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import test from "node:test";
+
 import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+
 import {
   buildTelemetrySummaryV1,
   classifyTelemetryRemediation,
@@ -218,16 +220,12 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   assert.ok(kinds.has("deterministic-check"));
   assert.ok(kinds.has("human-policy"));
 
-  const reworkRem = summary.remediations.find(
-    (r) => r.remediationKind === "deterministic-check",
-  );
+  const reworkRem = summary.remediations.find((r) => r.remediationKind === "deterministic-check");
   assert.equal(reworkRem?.triggerMetric, "reworkRate");
   assert.equal(reworkRem?.observedValue, 0.3333);
   assert.equal(reworkRem?.thresholdValue, 0.3);
 
-  const maxTurnsRem = summary.remediations.find(
-    (r) => r.triggerMetric === "maxTurnsStops",
-  );
+  const maxTurnsRem = summary.remediations.find((r) => r.triggerMetric === "maxTurnsStops");
   assert.equal(maxTurnsRem?.remediationKind, "harness-fix");
   assert.match(maxTurnsRem?.summary ?? "", /maxTurns is undersized/u);
 
@@ -272,11 +270,7 @@ test("computeSemanticClassifierCalibration measures per-axis Tricorder <5% effec
     empty.byAxis.map((entry) => entry.axis),
     ["intent-change", "design-change", "security-critical", "cost-risk"],
   );
-  assert.ok(
-    empty.byAxis.every(
-      (entry) => entry.promotionStatus === "insufficient-data",
-    ),
-  );
+  assert.ok(empty.byAxis.every((entry) => entry.promotionStatus === "insufficient-data"));
 
   const makeFlagged = (
     axis: SemanticClassifierCalibrationSample["axis"],
@@ -298,13 +292,9 @@ test("computeSemanticClassifierCalibration measures per-axis Tricorder <5% effec
     makeFlagged("security-critical", "reverted-or-incident"),
     makeFlagged("security-critical", "human-override"),
     makeFlagged("security-critical", "pending"),
-    ...Array.from({ length: 19 }, () =>
-      makeFlagged("cost-risk", "human-changes-requested"),
-    ),
+    ...Array.from({ length: 19 }, () => makeFlagged("cost-risk", "human-changes-requested")),
     makeFlagged("cost-risk", "merged-clean"),
-    ...Array.from({ length: 19 }, () =>
-      makeFlagged("design-change", "human-changes-requested"),
-    ),
+    ...Array.from({ length: 19 }, () => makeFlagged("design-change", "human-changes-requested")),
     {
       axis: "intent-change",
       mode: "advisory",
@@ -444,13 +434,8 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
       minResolvedFlaggedSamples: 5,
     },
   });
-  assert.equal(
-    rollup.semanticClassifierCalibration?.effectiveFalsePositiveRate,
-    0.2,
-  );
-  assert.deepEqual(rollup.semanticClassifierCalibration?.blockedAxes, [
-    "cost-risk",
-  ]);
+  assert.equal(rollup.semanticClassifierCalibration?.effectiveFalsePositiveRate, 0.2);
+  assert.deepEqual(rollup.semanticClassifierCalibration?.blockedAxes, ["cost-risk"]);
   assert.match(
     renderKpiRollupMarkdown(rollup),
     /Classifier Effective FP Rate \| 20\.0% \(1\/5, target <5%\)/u,
@@ -477,9 +462,7 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
   );
   assert.equal(validate(summary), true, JSON.stringify(validate.errors));
 
-  const fpRem = summary.remediations.find(
-    (r) => r.id === "rem-classifier-fp-cost-risk",
-  );
+  const fpRem = summary.remediations.find((r) => r.id === "rem-classifier-fp-cost-risk");
   assert.equal(fpRem?.remediationKind, "human-policy");
   assert.equal(fpRem?.severity, "high");
   assert.equal(fpRem?.triggerMetric, "effectiveFalsePositiveRate");
@@ -487,12 +470,6 @@ test("computeKpiRollup and buildTelemetrySummaryV1 integrate Tricorder calibrati
   assert.equal(fpRem?.thresholdValue, 0.05);
 
   const report = renderTelemetrySummaryReport(summary);
-  assert.match(
-    report,
-    /Semantic Classifier Calibration \(target FP < 5%, min n=5\)/u,
-  );
-  assert.match(
-    report,
-    /\| cost-risk \| 5 \| 4\/1 \| 1 \| 20\.0% \| hold-advisory \|/u,
-  );
+  assert.match(report, /Semantic Classifier Calibration \(target FP < 5%, min n=5\)/u);
+  assert.match(report, /\| cost-risk \| 5 \| 4\/1 \| 1 \| 20\.0% \| hold-advisory \|/u);
 });

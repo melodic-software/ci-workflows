@@ -10,12 +10,7 @@ const test = require("node:test");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
-const actionDirectory = path.join(
-  repositoryRoot,
-  ".github",
-  "actions",
-  "zizmor",
-);
+const actionDirectory = path.join(repositoryRoot, ".github", "actions", "zizmor");
 const resolveScript = path.join(
   repositoryRoot,
   ".github",
@@ -23,9 +18,7 @@ const resolveScript = path.join(
   "resolve-zizmor-config",
   "resolve-effective-config.sh",
 );
-const actionDoc = parseWorkflow(
-  fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"),
-);
+const actionDoc = parseWorkflow(fs.readFileSync(path.join(actionDirectory, "action.yml"), "utf8"));
 const { inputs } = actionDoc;
 const version = String(inputs.version.default);
 const installStep = actionDoc.runs.steps.find((s) => s.id === "install");
@@ -38,15 +31,7 @@ fs.mkdirSync(runnerTemp);
 
 const standardsCheckout = execFileSync(
   "bash",
-  [
-    path.join(
-      repositoryRoot,
-      ".github",
-      "actions",
-      "download-standards",
-      "checkout.sh",
-    ),
-  ],
+  [path.join(repositoryRoot, ".github", "actions", "download-standards", "checkout.sh")],
   {
     encoding: "utf8",
     env: { ...process.env, RUNNER_TEMP: runnerTemp, GITHUB_STEP_SUMMARY: "" },
@@ -56,15 +41,7 @@ const standardsCheckout = execFileSync(
 
 execFileSync(
   "bash",
-  [
-    path.join(
-      repositoryRoot,
-      ".github",
-      "actions",
-      "_shared",
-      "install-release.sh",
-    ),
-  ],
+  [path.join(repositoryRoot, ".github", "actions", "_shared", "install-release.sh")],
   {
     env: {
       ...process.env,

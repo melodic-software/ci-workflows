@@ -3,14 +3,9 @@
  */
 
 import type { DiscloseLimitsConfig } from "#shared/kernel/index.ts";
-import {
-  buildStageDiscloseLimits,
-  formatLimitsNotice,
-} from "../limits-notice.ts";
-import {
-  type ResolvedMcpServerEntry,
-  selectMcpServersForStage,
-} from "./mcp-config.ts";
+
+import { buildStageDiscloseLimits, formatLimitsNotice } from "../limits-notice.ts";
+import { type ResolvedMcpServerEntry, selectMcpServersForStage } from "./mcp-config.ts";
 import type { PrepareHarnessInput } from "./types.ts";
 
 /**

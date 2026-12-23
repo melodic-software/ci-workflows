@@ -1,11 +1,7 @@
 import { HARNESS_PROVIDER_MAP, PROVIDER_CREDENTIAL_ENV } from "./catalog.ts";
 import { normalizeStageKey } from "./stage-normalization.ts";
 import type { EffectiveSwitches } from "./switches.ts";
-import type {
-  HarnessId,
-  ProviderId,
-  ResolvedAutomationConfig,
-} from "./types.ts";
+import type { HarnessId, ProviderId, ResolvedAutomationConfig } from "./types.ts";
 
 export interface StageGrantResolution {
   readonly stageId: string;
@@ -33,12 +29,10 @@ export function resolveStageGrants(
   switches: EffectiveSwitches,
 ): StageGrantResolution {
   const canonicalId = normalizeStageKey(stageId);
-  const stageExec =
-    config.execution.stages[canonicalId] ?? config.execution.stages[stageId];
+  const stageExec = config.execution.stages[canonicalId] ?? config.execution.stages[stageId];
   const harness = stageExec?.harness ?? config.execution.defaultHarness;
   const provider = HARNESS_PROVIDER_MAP[harness];
-  const credentialEnvVar =
-    config.secrets.envMapping[provider] ?? PROVIDER_CREDENTIAL_ENV[provider];
+  const credentialEnvVar = config.secrets.envMapping[provider] ?? PROVIDER_CREDENTIAL_ENV[provider];
   const configuredEffects =
     config.capabilities[canonicalId]?.allowedEffects ??
     config.capabilities[stageId]?.allowedEffects;

@@ -1,7 +1,4 @@
-import {
-  isDependencyBotPullRequest,
-  isPullRequestFromBot,
-} from "#shared/code-hosting/index.ts";
+import { isDependencyBotPullRequest, isPullRequestFromBot } from "#shared/code-hosting/index.ts";
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
 import {
   containsNegatedClosingKeyword,
@@ -52,13 +49,7 @@ function extractSlotIdFromBranch(headRefName: string): string | undefined {
 }
 
 function isAutonomousWorkPullRequest(pr: OpenWorkPullRequestInfo): boolean {
-  if (
-    isPullRequestFromBot(
-      pr,
-      NON_AUTOMATION_BOT_LOGINS,
-      NON_AUTOMATION_BOT_BRANCH_PREFIXES,
-    )
-  ) {
+  if (isPullRequestFromBot(pr, NON_AUTOMATION_BOT_LOGINS, NON_AUTOMATION_BOT_BRANCH_PREFIXES)) {
     return false;
   }
   if (
@@ -90,9 +81,7 @@ function extractWorkItemIdsFromBody(
         ids.push(match[1]);
       }
     }
-    for (const match of line.matchAll(
-      /\bwork[-_]item[-_]id:\s*([A-Za-z0-9_.-]+)/giu,
-    )) {
+    for (const match of line.matchAll(/\bwork[-_]item[-_]id:\s*([A-Za-z0-9_.-]+)/giu)) {
       if (match[1]) {
         ids.push(match[1]);
       }
@@ -113,8 +102,7 @@ function extractWorkItemIdsFromPullRequest(
   if (issueBranch?.[1]) {
     ids.add(issueBranch[1]);
   }
-  const slotItemBranch =
-    /^work\/slot-\d+\/item-([A-Za-z0-9_.-]+)(?:\/|$)/i.exec(pr.headRefName);
+  const slotItemBranch = /^work\/slot-\d+\/item-([A-Za-z0-9_.-]+)(?:\/|$)/i.exec(pr.headRefName);
   if (slotItemBranch?.[1]) {
     ids.add(slotItemBranch[1]);
   }

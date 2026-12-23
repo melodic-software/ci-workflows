@@ -38,9 +38,7 @@ export function runCheckGraphqlOperations(
   const repoRoot = path.resolve(actionDir, "..", "..", "..");
   const tempBase = env.RUNNER_TEMP?.trim() || os.tmpdir();
   fs.mkdirSync(tempBase, { recursive: true });
-  const workDir = fs.mkdtempSync(
-    path.join(tempBase, "check-graphql-operations."),
-  );
+  const workDir = fs.mkdtempSync(path.join(tempBase, "check-graphql-operations."));
 
   try {
     for (const file of [
@@ -53,15 +51,7 @@ export function runCheckGraphqlOperations(
 
     const install = spawn(
       "npm",
-      [
-        "ci",
-        "--prefix",
-        workDir,
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-        "--include=dev",
-      ],
+      ["ci", "--prefix", workDir, "--ignore-scripts", "--no-audit", "--no-fund", "--include=dev"],
       { env, stdio: "inherit" },
     );
     if (install.status !== 0) return install.status ?? 1;
@@ -86,9 +76,6 @@ export function runCheckGraphqlOperations(
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = runCheckGraphqlOperations();
 }

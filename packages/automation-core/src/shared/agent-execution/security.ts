@@ -4,10 +4,8 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import {
-  type AgentCredential,
-  SecurityGuardError,
-} from "#shared/kernel/index.ts";
+
+import { type AgentCredential, SecurityGuardError } from "#shared/kernel/index.ts";
 import { redactSensitiveTokens } from "#shared/runtime/token-redaction.ts";
 import { collectSecretValues } from "#shared/secrets/index.ts";
 
@@ -39,10 +37,7 @@ function resolveExistingAncestor(targetPath: string): {
 /**
  * Ensures an output file path stays inside `baseDir` and never traverses a symlink escape.
  */
-export function assertSafeSyncOutPath(
-  baseDir: string,
-  candidatePath: string,
-): string {
+export function assertSafeSyncOutPath(baseDir: string, candidatePath: string): string {
   const trimmed = candidatePath.trim();
   if (trimmed === "" || trimmed.includes("\0")) {
     throw new SecurityGuardError(
@@ -50,9 +45,7 @@ export function assertSafeSyncOutPath(
       "output path must be non-empty without null bytes",
     );
   }
-  const realBase = fs.existsSync(baseDir)
-    ? fs.realpathSync(baseDir)
-    : path.resolve(baseDir);
+  const realBase = fs.existsSync(baseDir) ? fs.realpathSync(baseDir) : path.resolve(baseDir);
   const resolvedCandidate = path.isAbsolute(trimmed)
     ? path.resolve(trimmed)
     : path.resolve(realBase, trimmed);
@@ -74,10 +67,7 @@ export function assertSafeSyncOutPath(
     );
   }
 
-  if (
-    fs.existsSync(resolvedCandidate) &&
-    fs.lstatSync(resolvedCandidate).isSymbolicLink()
-  ) {
+  if (fs.existsSync(resolvedCandidate) && fs.lstatSync(resolvedCandidate).isSymbolicLink()) {
     throw new SecurityGuardError(
       "SYMLINK_ESCAPE",
       `output path "${candidatePath}" cannot be a symbolic link`,
@@ -111,11 +101,7 @@ function normalizeSecretsList(
   if (Array.isArray(credentialOrSecrets)) {
     return Object.freeze(
       [
-        ...new Set(
-          credentialOrSecrets.filter(
-            (val) => typeof val === "string" && val.length > 0,
-          ),
-        ),
+        ...new Set(credentialOrSecrets.filter((val) => typeof val === "string" && val.length > 0)),
       ].sort((left, right) => right.length - left.length),
     );
   }
@@ -195,14 +181,6 @@ export function writeIsolatedOutputFile(
   return safePath;
 }
 
-export function writeOutputArtifact(
-  outputDir: string,
-  fileName: string,
-  content: string,
-): string {
-  return writeIsolatedOutputFile(
-    outputDir,
-    path.join(outputDir, fileName),
-    content,
-  );
+export function writeOutputArtifact(outputDir: string, fileName: string, content: string): string {
+  return writeIsolatedOutputFile(outputDir, path.join(outputDir, fileName), content);
 }

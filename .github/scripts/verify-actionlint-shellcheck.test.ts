@@ -26,16 +26,12 @@ const SC2086_RUN = {
 const fakeSpawn =
   (lint = SC2086_RUN) =>
   (command: string) =>
-    command === "shellcheck"
-      ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" }
-      : lint;
+    command === "shellcheck" ? { status: 0, stdout: "version: 0.11.0\n", stderr: "" } : lint;
 
 test("extractors parse shellcheck-version default and shellcheck --version output", () => {
   assert.equal(extractExpectedShellcheckVersion(SAMPLE_ACTION), "0.11.0");
   assert.equal(
-    extractActualShellcheckVersion(
-      "ShellCheck - shell script analysis tool\nversion: 0.11.0\n",
-    ),
+    extractActualShellcheckVersion("ShellCheck - shell script analysis tool\nversion: 0.11.0\n"),
     "0.11.0",
   );
 });
@@ -73,10 +69,7 @@ test("verifyActionlintShellcheck fails on version mismatch or passing fixture", 
     ),
     1,
   );
-  assert.match(
-    mismatchOut.join(""),
-    /Expected ShellCheck 0\.11\.0, got 0\.9\.0/u,
-  );
+  assert.match(mismatchOut.join(""), /Expected ShellCheck 0\.11\.0, got 0\.9\.0/u);
 
   const passOut: string[] = [];
   assert.equal(
@@ -112,10 +105,7 @@ test("verifyActionlintShellcheck uses a unique temp directory and cleans it up w
   assert.equal(writtenPaths.length, 1);
   const [outputPath] = writtenPaths;
   assert.ok(outputPath);
-  assert.notEqual(
-    outputPath,
-    path.join(os.tmpdir(), "actionlint-shellcheck.txt"),
-  );
+  assert.notEqual(outputPath, path.join(os.tmpdir(), "actionlint-shellcheck.txt"));
   const tempDir = path.dirname(outputPath);
   assert.equal(path.dirname(tempDir), os.tmpdir());
   assert.match(path.basename(tempDir), /^actionlint-shellcheck-/u);

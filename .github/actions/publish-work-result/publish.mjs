@@ -48,13 +48,9 @@ async function recordWorkFailure({
     issueNumber,
   });
   const priorMarkers = parseFailureMarkers(
-    comments
-      .filter((c) => isTrustedAutomationBotComment(c))
-      .map((c) => c.body || ""),
+    comments.filter((c) => isTrustedAutomationBotComment(c)).map((c) => c.body || ""),
   );
-  const nonRateLimitMarkers = priorMarkers.filter(
-    (m) => m.failureClass !== "rate-limit",
-  );
+  const nonRateLimitMarkers = priorMarkers.filter((m) => m.failureClass !== "rate-limit");
   const priorAttempts = nonRateLimitMarkers.reduce(
     (max, m, idx) => Math.max(max, m.attempt || 0, idx + 1),
     0,
@@ -88,9 +84,7 @@ async function recordWorkFailure({
     issueAction = "recorded-rate-limit-cooldown";
   } else {
     const escalates = attempt >= INFRA_ESCALATION_ATTEMPT_THRESHOLD;
-    const cooldownMs = escalates
-      ? INFRA_ESCALATED_COOLDOWN_MS
-      : INFRA_FIRST_COOLDOWN_MS;
+    const cooldownMs = escalates ? INFRA_ESCALATED_COOLDOWN_MS : INFRA_FIRST_COOLDOWN_MS;
     nextAfter = new Date(nowMs + cooldownMs).toISOString();
     if (escalates) {
       targetWorkStatus = HOLD_WORK_STATUS_OPTION;
@@ -186,25 +180,18 @@ export async function publishWork({
   const issueRaw = String(env.SELECTED_ISSUE || "").trim();
   const parsedIssue = Number.parseInt(issueRaw, 10);
   const issueNumber =
-    /^[1-9][0-9]*$/u.test(issueRaw) && Number.isSafeInteger(parsedIssue)
-      ? parsedIssue
-      : null;
+    /^[1-9][0-9]*$/u.test(issueRaw) && Number.isSafeInteger(parsedIssue) ? parsedIssue : null;
 
-  const pushWorkFailed =
-    String(env.PUSH_WORK_RESULT || "").trim() === "failure";
+  const pushWorkFailed = String(env.PUSH_WORK_RESULT || "").trim() === "failure";
   const resolveOutcome = String(env.RESOLVE_OUTCOME || "").trim();
-  const filePath = env.ARTIFACT_NAME
-    ? path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME)
-    : "";
+  const filePath = env.ARTIFACT_NAME ? path.join(env.OUTPUT_DIR || "", env.ARTIFACT_NAME) : "";
   const hasArtifact = Boolean(filePath && fs.existsSync(filePath));
 
   if (hasArtifact && !pushWorkFailed) {
     const data = JSON.parse(fs.readFileSync(filePath, "utf8"));
     status = normalizeWorkStatus(data.status);
     const tdd = data.tdd_proof || {};
-    tddVerified = String(
-      !tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix),
-    );
+    tddVerified = String(!tdd.applicable || Boolean(tdd.failed_before_fix && tdd.passed_after_fix));
     tidyDiff = String(Boolean(data.tidy_diff_applied));
     const rawSummary = String(data.summary || "").trim();
     summary = rawSummary;
@@ -228,9 +215,7 @@ export async function publishWork({
           );
         }
         const safeBody = fs.readFileSync(bodyFile, "utf8");
-        const { ensureOpenPullRequest, sanitizePlainTitle } = await import(
-          "#automation-core"
-        );
+        const { ensureOpenPullRequest, sanitizePlainTitle } = await import("#automation-core");
         const { number } = await ensureOpenPullRequest({
           github: prClient,
           repo: context.repo,
@@ -296,10 +281,7 @@ export async function publishWork({
       });
       issueAction = escalationAction(transition, HOLD_WORK_STATUS_OPTION);
     }
-  } else if (
-    issueNumber !== null &&
-    (pushWorkFailed || resolveOutcome !== "skipped")
-  ) {
+  } else if (issueNumber !== null && (pushWorkFailed || resolveOutcome !== "skipped")) {
     const failureClass = pushWorkFailed
       ? "push-work"
       : normalizeFailureClass(env.RESOLVE_FAILURE_CLASS);

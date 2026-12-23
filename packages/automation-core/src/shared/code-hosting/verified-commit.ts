@@ -9,8 +9,7 @@ export const GITLINK_MODE = "160000";
 export const EXECUTABLE_MODE = "100755";
 export const REGULAR_MODE = "100644";
 
-export const RESTRICTED_PATH_PREFIX_REGEX =
-  /^(?:\.github|\.git|\.claude|\.githooks)\//iu;
+export const RESTRICTED_PATH_PREFIX_REGEX = /^(?:\.github|\.git|\.claude|\.githooks)\//iu;
 
 export const RESTRICTED_EXACT_PATHS: ReadonlySet<string> = Object.freeze(
   new Set([".gitmodules", "automation.json", "lefthook.yml", ".lefthook.yml"]),
@@ -96,9 +95,7 @@ export interface CreateCommitOnBranchVariables {
  * Parse `git diff --cached --raw -z --no-renames` output into structured staged entries.
  * Each record has the form `:<oldMode> <newMode> <oldOid> <newOid> <status>\0<path>\0`.
  */
-export function parseGitRawCachedDiff(
-  rawOutput: string,
-): readonly StagedDiffEntry[] {
+export function parseGitRawCachedDiff(rawOutput: string): readonly StagedDiffEntry[] {
   const parts = String(rawOutput || "").split("\0");
   const entries: StagedDiffEntry[] = [];
   for (let i = 0; i + 1 < parts.length; i += 2) {
@@ -107,10 +104,7 @@ export function parseGitRawCachedDiff(
     if (!header || !filePath) {
       continue;
     }
-    const match =
-      /^:([0-7]{6})\s+([0-7]{6})\s+[0-9a-f]+\s+[0-9a-f]+\s+([AMDT])$/u.exec(
-        header,
-      );
+    const match = /^:([0-7]{6})\s+([0-7]{6})\s+[0-9a-f]+\s+[0-9a-f]+\s+([AMDT])$/u.exec(header);
     if (!match) {
       throw new Error(`Unexpected git diff --raw header: ${header}`);
     }
@@ -126,16 +120,11 @@ export function parseGitRawCachedDiff(
   return Object.freeze(entries);
 }
 
-function isBlockedEntryPath(
-  filePath: string,
-  enforceRestricted: boolean,
-): boolean {
+function isBlockedEntryPath(filePath: string, enforceRestricted: boolean): boolean {
   const normalized = filePath.replace(/^\.\//u, "");
   const segments = normalized.split("/");
   const unsafePath =
-    normalized.startsWith("/") ||
-    normalized.includes("\\") ||
-    segments.includes("..");
+    normalized.startsWith("/") || normalized.includes("\\") || segments.includes("..");
   const restrictedPath = enforceRestricted && isRestrictedPath(normalized);
   return unsafePath || restrictedPath;
 }
@@ -232,7 +221,5 @@ export function buildCreateCommitOnBranchVariables(
 /** Detect GitHub GraphQL / REST optimistic-concurrency head-OID mismatch errors. */
 export function isExpectedHeadMismatchError(message: string): boolean {
   const text = String(message || "");
-  return /Expected branch to point to|expectedHeadOid|Update is not a fast forward/iu.test(
-    text,
-  );
+  return /Expected branch to point to|expectedHeadOid|Update is not a fast forward/iu.test(text);
 }

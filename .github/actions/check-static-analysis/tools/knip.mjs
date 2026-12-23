@@ -5,16 +5,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  evaluateStaticAnalysisRatchet,
-  parseKnipJsonFindings,
-} from "#automation-core/checks";
+import { evaluateStaticAnalysisRatchet, parseKnipJsonFindings } from "#automation-core/checks";
 
-import {
-  findingKey,
-  judgeWithOwnAndBaseConfig,
-  withFilesReplaced,
-} from "./base-config.mjs";
+import { findingKey, judgeWithOwnAndBaseConfig, withFilesReplaced } from "./base-config.mjs";
 import { warn } from "./baseline.mjs";
 import {
   BASE_FILE_UNREADABLE,
@@ -26,15 +19,8 @@ import {
   withBaseTree,
 } from "./git-snapshots.mjs";
 import { parseJsonConfig, parseManifest } from "./json-config.mjs";
-import {
-  assertValidJsonPayload,
-  resolveTrustedNpmBinary,
-  runScanner,
-} from "./npm-provisioner.mjs";
-import {
-  installRootPackageDependencies,
-  removeDependencyLinks,
-} from "./package-deps.mjs";
+import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
+import { installRootPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_KNIP_VERSION = "6.57.0";
 const UNUSED_FILE_MESSAGE =
@@ -53,11 +39,9 @@ const KNIP_CONFIG_FILES = [
 ];
 const CODE_CONFIG_PATTERN = /\.[jt]s$/u;
 /** Type-only imports and re-exports, which load nothing when the configuration runs. */
-const TYPE_ONLY_PATTERN =
-  /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
+const TYPE_ONLY_PATTERN = /\b(?:import|export)\s+type\s+[^;"'`]*?\bfrom\s*(["'`])[^"'`\n]*\1/gu;
 /** Imports of Node's own modules, which the change can't edit. */
-const BUILTIN_IMPORT_PATTERN =
-  /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
+const BUILTIN_IMPORT_PATTERN = /\bimport\s+(?:[\w$*{},\s]+?\s+from\s*)?(["'])node:[\w/]+\1/gu;
 /** Anything else that loads a module. A word in a comment or string also counts. */
 const MODULE_LOAD_PATTERN = /\b(?:import|require)\b|\bfrom\s*["'`]/u;
 
@@ -72,9 +56,7 @@ function packageField(content, name) {
   if (content === null) return undefined;
   try {
     const pkg = parseManifest(content);
-    return JSON.stringify(
-      pkg && typeof pkg === "object" ? pkg[name] : undefined,
-    );
+    return JSON.stringify(pkg && typeof pkg === "object" ? pkg[name] : undefined);
   } catch {
     return null;
   }
@@ -113,10 +95,7 @@ function workingFile(rootDir, relPath) {
 function isReachedThroughLink(rootDir, prefix) {
   const depth = prefix.split("/").length - 1;
   const top = path.resolve(rootDir, "../".repeat(depth));
-  return (
-    path.resolve(top, prefix) !== path.resolve(rootDir) ||
-    fs.lstatSync(top).isSymbolicLink()
-  );
+  return path.resolve(top, prefix) !== path.resolve(rootDir) || fs.lstatSync(top).isSymbolicLink();
 }
 
 /**
@@ -132,16 +111,12 @@ function loadsModules(configs) {
       CODE_CONFIG_PATTERN.test(name) &&
       content instanceof Buffer &&
       MODULE_LOAD_PATTERN.test(
-        content
-          .toString()
-          .replace(TYPE_ONLY_PATTERN, " ")
-          .replace(BUILTIN_IMPORT_PATTERN, " "),
+        content.toString().replace(TYPE_ONLY_PATTERN, " ").replace(BUILTIN_IMPORT_PATTERN, " "),
       ),
   );
 }
 
-const USE_JSON_CONFIG =
-  "Fix: delete the code configuration and write its settings to knip.json";
+const USE_JSON_CONFIG = "Fix: delete the code configuration and write its settings to knip.json";
 const listNames = (files) => files.map(({ name }) => name).join(", ");
 
 function withKnipField(manifest, field) {
@@ -169,9 +144,7 @@ export function compareKnipConfig(rootDir, snapshot) {
       "git cannot tell where the checked folder is in the repository. Fix: run the check in a git checkout",
     );
   if (isReachedThroughLink(rootDir, prefix))
-    return refuse(
-      "the checked folder is reached through a symbolic link. Fix: pass its real path",
-    );
+    return refuse("the checked folder is reached through a symbolic link. Fix: pass its real path");
   const read = (name) => ({
     name,
     head: workingFile(rootDir, name),
@@ -179,16 +152,12 @@ export function compareKnipConfig(rootDir, snapshot) {
   });
   const configs = KNIP_CONFIG_FILES.map(read);
   const pkg = read("package.json");
-  const differing = configs.filter(
-    ({ head, base }) => !isSameContent(head, base),
-  );
+  const differing = configs.filter(({ head, base }) => !isSameContent(head, base));
   const irregular = [...differing, pkg].filter(
     ({ head }) => head === NOT_A_REGULAR_FILE || head === DIRECTORY,
   );
   if (irregular.length > 0) {
-    return refuse(
-      `${listNames(irregular)} is not a regular file. Fix: commit it as one`,
-    );
+    return refuse(`${listNames(irregular)} is not a regular file. Fix: commit it as one`);
   }
   const editedCode = differing.filter(
     ({ name, head }) => CODE_CONFIG_PATTERN.test(name) && head !== null,
@@ -199,22 +168,16 @@ export function compareKnipConfig(rootDir, snapshot) {
     );
   }
   const headField = packageField(pkg.head, "knip");
-  if (headField === null)
-    return refuse("package.json is not valid JSON. Fix: correct it");
+  if (headField === null) return refuse("package.json is not valid JSON. Fix: correct it");
   const usesCode = configs.some(
     ({ name, head }) => head !== null && CODE_CONFIG_PATTERN.test(name),
   );
-  if (
-    usesCode &&
-    packageField(pkg.head, "type") !== packageField(pkg.base, "type")
-  ) {
+  if (usesCode && packageField(pkg.head, "type") !== packageField(pkg.base, "type")) {
     return refuse(
       `this change edits the type field of package.json, which decides how the code of the knip configuration loads. ${USE_JSON_CONFIG}`,
     );
   }
-  if (
-    loadsModules(configs.map(({ name, head }) => ({ name, content: head })))
-  ) {
+  if (loadsModules(configs.map(({ name, head }) => ({ name, content: head })))) {
     return refuse(
       `the knip configuration imports modules, and an edit of those would go unseen. ${USE_JSON_CONFIG}`,
     );
@@ -245,15 +208,12 @@ export function compareKnipConfig(rootDir, snapshot) {
  * @returns {boolean}
  */
 function hasExplicitKnipConfig(rootDir) {
-  if (
-    KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, name)))
-  ) {
+  if (KNIP_CONFIG_FILES.some((name) => fs.existsSync(path.join(rootDir, name)))) {
     return true;
   }
   const pkgPath = path.join(rootDir, "package.json");
   return (
-    fs.existsSync(pkgPath) &&
-    typeof packageField(fs.readFileSync(pkgPath), "knip") === "string"
+    fs.existsSync(pkgPath) && typeof packageField(fs.readFileSync(pkgPath), "knip") === "string"
   );
 }
 
@@ -263,11 +223,7 @@ function hasExplicitKnipConfig(rootDir) {
  * @param {NodeJS.ProcessEnv} env
  */
 function runKnip(cwd, env) {
-  const cmd = resolveTrustedNpmBinary(
-    "knip",
-    `knip@${PINNED_KNIP_VERSION}`,
-    env,
-  );
+  const cmd = resolveTrustedNpmBinary("knip", `knip@${PINNED_KNIP_VERSION}`, env);
   return runScanner({
     tool: "knip",
     command: [...cmd, "--reporter", "json", "--no-config-hints"],
@@ -280,23 +236,18 @@ function runKnip(cwd, env) {
     parse: ({ stdout, stderr }) => {
       assertValidJsonPayload("knip", stdout, "object", stderr);
       return parseKnipJsonFindings(stdout, cwd).map((finding) =>
-        finding.code === "files"
-          ? { ...finding, message: UNUSED_FILE_MESSAGE }
-          : finding,
+        finding.code === "files" ? { ...finding, message: UNUSED_FILE_MESSAGE } : finding,
       );
     },
   });
 }
 
 function reportIgnoredSource(ctx) {
-  const ignored = listIgnoredTrackedFiles(ctx.rootDir).filter((file) =>
-    JS_TS_PATTERN.test(file),
-  );
+  const ignored = listIgnoredTrackedFiles(ctx.rootDir).filter((file) => JS_TS_PATTERN.test(file));
   if (ignored.length === 0) return;
   const problem = `a .gitignore rule matches ${String(ignored.length)} tracked file(s), and knip leaves out what .gitignore matches: ${ignored.slice(0, 5).join(", ")}. Fix: change the rule so that it no longer matches them, or remove the files from git if they don't belong there`;
   const isFromThisChange = (ctx.snapshot.changedAll ?? []).some(
-    (file) =>
-      path.posix.basename(file) === ".gitignore" || ignored.includes(file),
+    (file) => path.posix.basename(file) === ".gitignore" || ignored.includes(file),
   );
   if (isFromThisChange) throw new Error(problem);
   warn(ctx, `knip: ${problem}`);
@@ -334,9 +285,7 @@ function copyKnipConfig(rootDir, baseDir) {
 
 function scanBaseTree(rootDir, snapshot, isConfigEdited, env) {
   const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
-  const manifests = snapshot.listBaseTreeFiles((p) =>
-    /(?:^|\/)package\.json$/u.test(p),
-  );
+  const manifests = snapshot.listBaseTreeFiles((p) => /(?:^|\/)package\.json$/u.test(p));
   if (!manifests.includes("package.json")) return [];
   return withBaseTree(rootDir, diffBaseRef, (baseDir) => {
     for (const manifest of manifests) {
@@ -355,18 +304,14 @@ function scanBaseTree(rootDir, snapshot, isConfigEdited, env) {
 function trustedInstallBase(snapshot, env) {
   const branch = env.GITHUB_REF_NAME ?? "";
   const defaultBranch =
-    env.GITHUB_EVENT_NAME === "schedule"
-      ? branch
-      : (env.STATIC_ANALYSIS_DEFAULT_BRANCH ?? "");
+    env.GITHUB_EVENT_NAME === "schedule" ? branch : (env.STATIC_ANALYSIS_DEFAULT_BRANCH ?? "");
   return snapshot.resolvedBaseRef
     ? { ref: snapshot.resolvedBaseRef, branch: snapshot.baseRef, defaultBranch }
     : { ref: "HEAD", branch, defaultBranch };
 }
 
 const isActive = ({ rootDir, mode, maxFindings }) =>
-  mode !== "auto" ||
-  maxFindings !== undefined ||
-  hasExplicitKnipConfig(rootDir);
+  mode !== "auto" || maxFindings !== undefined || hasExplicitKnipConfig(rootDir);
 
 function judgeTree(judged, isConfigEdited) {
   const { rootDir, env, mode, maxFindings, snapshot } = judged;
@@ -384,9 +329,7 @@ function judgeTree(judged, isConfigEdited) {
   );
   const baseFindings =
     mode === "auto" && snapshot.resolvedBaseRef
-      ? snapshot.atCurrentPaths(
-          scanBaseTree(rootDir, snapshot, isConfigEdited, env),
-        )
+      ? snapshot.atCurrentPaths(scanBaseTree(rootDir, snapshot, isConfigEdited, env))
       : undefined;
   return evaluateStaticAnalysisRatchet({
     tool: "knip",
@@ -397,15 +340,12 @@ function judgeTree(judged, isConfigEdited) {
   });
 }
 
-const isWildcardEntry = (entry) =>
-  /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));
+const isWildcardEntry = (entry) => /[*?[(!]|\{[^}]*\.\.[^}]*\}/u.test(entry.replace(/!$/u, ""));
 
 function withoutNamedEntries({ entry, workspaces, ...config }) {
   return {
     ...config,
-    ...(entry === undefined
-      ? {}
-      : { entry: [entry].flat().filter(isWildcardEntry) }),
+    ...(entry === undefined ? {} : { entry: [entry].flat().filter(isWildcardEntry) }),
     ...(workspaces === undefined
       ? {}
       : {
@@ -426,9 +366,7 @@ function findClearedByNamedEntries(rootDir, env, own) {
       ? [
           {
             file,
-            content: JSON.stringify(
-              withoutNamedEntries(parseJsonConfig(content)),
-            ),
+            content: JSON.stringify(withoutNamedEntries(parseJsonConfig(content))),
           },
         ]
       : [];
@@ -438,16 +376,11 @@ function findClearedByNamedEntries(rootDir, env, own) {
   if (field) {
     contents.push({
       file: "package.json",
-      content: withKnipField(
-        manifest,
-        JSON.stringify(withoutNamedEntries(JSON.parse(field))),
-      ),
+      content: withKnipField(manifest, JSON.stringify(withoutNamedEntries(JSON.parse(field)))),
     });
   }
   if (contents.length === 0) return new Set();
-  const remaining = new Set(
-    [...own.blockingFindings, ...own.advisoryFindings].map(findingKey),
-  );
+  const remaining = new Set([...own.blockingFindings, ...own.advisoryFindings].map(findingKey));
   return new Set(
     withFilesReplaced(rootDir, contents, () => runKnip(rootDir, env))
       .map(findingKey)
@@ -471,10 +404,7 @@ export function checkKnip(ctx) {
       skippedReason: "No package.json with JS/TS source files found",
     });
   }
-  const { edited, cannotCompare, refusal } = compareKnipConfig(
-    rootDir,
-    snapshot,
-  );
+  const { edited, cannotCompare, refusal } = compareKnipConfig(rootDir, snapshot);
   if (refusal !== undefined) {
     throw new Error(
       `${refusal}. Not a fix: leaving the knip configuration out, or turning knip off`,

@@ -3,13 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+
 import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "#automation-core";
+
 import { handleAwaitCodexFallback } from "./commands/codex-fallback-wait.ts";
 import { PR_VERDICT_COMMANDS } from "./commands/pr-verdicts.ts";
 
 const HEAD_SHA = "a".repeat(40);
-const at = (minute: number) =>
-  `2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`;
+const at = (minute: number) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00Z`;
 const OUR_BOT = { id: 41_898_282, login: "github-actions[bot]", type: "Bot" };
 const CODEX = {
   id: CODEX_BOT_USER_ID,
@@ -19,9 +20,7 @@ const CODEX = {
 const SECURITY_REQUEST = `@codex security review\n<!-- automation-codex-security-request:${HEAD_SHA} -->`;
 const CODE_REQUEST = `@codex review\n<!-- automation-codex-code-request:${HEAD_SHA} -->`;
 const REQUESTS = [SECURITY_REQUEST, CODE_REQUEST];
-const LIMIT = [
-  { leg: "primary", result: "failure", failureClass: "rate-limit" },
-];
+const LIMIT = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
 
 const reduce = new Map(PR_VERDICT_COMMANDS).get("reduce-pr-verdicts");
 
@@ -59,11 +58,7 @@ const stateOf = (code: Reviewed, security: Reviewed) => {
   return `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: c, security_review: s })} -->`;
 };
 /** Codex edits one summary comment in place; each review's row has its own time. */
-const codexSummary = (
-  minute: number,
-  code: Reviewed = {},
-  security: Reviewed = code,
-) => ({
+const codexSummary = (minute: number, code: Reviewed = {}, security: Reviewed = code) => ({
   ...comment(
     CODEX,
     [
@@ -85,8 +80,7 @@ const receipt = (minute: number) =>
     `<!-- codex-review-receipt:v1 -->\n\n### \u{1F6E1}\u{FE0F} Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${HEAD_SHA}\``,
     minute,
   );
-const ourRequests = (minute: number) =>
-  REQUESTS.map((body) => comment(OUR_BOT, body, minute));
+const ourRequests = (minute: number) => REQUESTS.map((body) => comment(OUR_BOT, body, minute));
 const changed = (minute: number, event = "base_ref_changed") => ({
   event,
   created_at: at(minute),
@@ -259,10 +253,7 @@ test("a result from before the base change doesn't count because the other revie
     answers: [codexSummary(52, { minute: 20 }, { minute: 52 })],
   });
   assert.deepEqual(securityOnly.posted, REQUESTS);
-  assert.deepEqual(
-    [securityOnly.code, securityOnly.security],
-    ["skip", "pass"],
-  );
+  assert.deepEqual([securityOnly.code, securityOnly.security], ["skip", "pass"]);
 });
 
 test("a request that Codex hasn't answered yet isn't sent again", async (t) => {
@@ -312,10 +303,7 @@ for (const [name, newer] of [
     "has rows with another status",
     codexSummary(40).body.replaceAll("✅ **Completed**", "❌ **Failed**"),
   ],
-  [
-    "has rows without a time",
-    codexSummary(40).body.replaceAll(at(40), "recently"),
-  ],
+  ["has rows without a time", codexSummary(40).body.replaceAll(at(40), "recently")],
 ] as const) {
   test(`an older result doesn't count when a newer Codex comment ${name}`, async (t) => {
     const run = await runReview(t, {
@@ -384,9 +372,7 @@ for (const [name, code, security, verdicts] of [
 ] as const) {
   test(`an older open finding in ${name} still fails, without a new request`, async (t) => {
     const run = await runReview(t, {
-      comments: [
-        codexSummary(20, { unresolved: code }, { unresolved: security }),
-      ],
+      comments: [codexSummary(20, { unresolved: code }, { unresolved: security })],
       events: [[changed(30)]],
       answers: [codexSummary(55), codexSummary(55)],
     });
@@ -398,10 +384,7 @@ for (const [name, code, security, verdicts] of [
 test("with an open finding, a request from before the base change still counts", async (t) => {
   const open = codexSummary(20, { unresolved: null }, { unresolved: true });
   const run = await runReview(t, {
-    comments: [
-      ...ourRequests(10),
-      { ...open, body: open.body.replace(HEAD_SHA, "b".repeat(40)) },
-    ],
+    comments: [...ourRequests(10), { ...open, body: open.body.replace(HEAD_SHA, "b".repeat(40)) }],
     events: [[changed(30)]],
     answers: [codexSummary(55), codexSummary(55)],
   });
@@ -428,14 +411,8 @@ for (const [name, world] of [
     "the next page of events is on another host",
     { events: [[], []], nextHost: "https://example.test" },
   ],
-  [
-    "there are more events than are read",
-    { events: Array.from({ length: 51 }, () => []) },
-  ],
-  [
-    "a base change has no time",
-    { events: [[{ event: "base_ref_changed", created_at: null }]] },
-  ],
+  ["there are more events than are read", { events: Array.from({ length: 51 }, () => []) }],
+  ["a base change has no time", { events: [[{ event: "base_ref_changed", created_at: null }]] }],
 ] as const) {
   test(`no Codex result counts and nothing is requested when ${name}`, async (t) => {
     const run = await runReview(t, {

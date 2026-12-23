@@ -124,10 +124,7 @@ export function shouldRunSemanticClassifier(
 export function buildSemanticClassifierContext(
   input: BuildClassifierContextInput,
 ): SemanticClassifierContextPayload {
-  const cap = Math.max(
-    1,
-    Math.trunc(input.maxFilesListed ?? DEFAULT_MAX_FILES_LISTED),
-  );
+  const cap = Math.max(1, Math.trunc(input.maxFilesListed ?? DEFAULT_MAX_FILES_LISTED));
   const listed = input.files.slice(0, cap).map((file) =>
     Object.freeze({
       path: file.filename,
@@ -148,18 +145,14 @@ export function buildSemanticClassifierContext(
       score: input.deterministicAssessment.score,
       tier: input.deterministicAssessment.tier,
       escalateToLlm: input.deterministicAssessment.escalateToLlm,
-      signalIds: Object.freeze(
-        input.deterministicAssessment.signals.map((s) => s.id),
-      ),
+      signalIds: Object.freeze(input.deterministicAssessment.signals.map((s) => s.id)),
       filesAnalyzed: input.deterministicAssessment.filesAnalyzed,
       totalChangedLines: input.deterministicAssessment.totalChangedLines,
       truncated: input.deterministicAssessment.truncated,
     }),
     policyGovernance: Object.freeze({
       policySelfEdit: input.policySelfEdit,
-      policySelfEditPaths: Object.freeze([
-        ...(input.policySelfEditPaths ?? []),
-      ]),
+      policySelfEditPaths: Object.freeze([...(input.policySelfEditPaths ?? [])]),
       breakGlassEligible: input.breakGlassEligible,
       breakGlassReason: (input.breakGlassReason ?? "").trim(),
     }),

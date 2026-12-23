@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import {
-  isTrustedAutomationBotComment,
-  upsertIssueComment,
-} from "#automation-core/code-hosting";
+
+import { isTrustedAutomationBotComment, upsertIssueComment } from "#automation-core/code-hosting";
+
 import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import {
   isTrustedPerson,
@@ -18,27 +17,14 @@ import { fetchIssueComments } from "./automation-work-queue.mjs";
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
 
-const FORBIDDEN_EXACT = new Set([
-  "agent-ready",
-  "provenance: untrusted",
-  "governance-managed",
-]);
-const FORBIDDEN_PREFIXES = [
-  "work-class:",
-  "status:",
-  "merge-path:",
-  "post-merge:",
-];
-const INVESTIGATION_COMMAND_LABELS = new Set([
-  "needs-exploration",
-  "needs-research",
-]);
+const FORBIDDEN_EXACT = new Set(["agent-ready", "provenance: untrusted", "governance-managed"]);
+const FORBIDDEN_PREFIXES = ["work-class:", "status:", "merge-path:", "post-merge:"];
+const INVESTIGATION_COMMAND_LABELS = new Set(["needs-exploration", "needs-research"]);
 
 export function isForbiddenLabel(label) {
   const lower = label.toLowerCase();
   return (
-    FORBIDDEN_EXACT.has(lower) ||
-    FORBIDDEN_PREFIXES.some((prefix) => lower.startsWith(prefix))
+    FORBIDDEN_EXACT.has(lower) || FORBIDDEN_PREFIXES.some((prefix) => lower.startsWith(prefix))
   );
 }
 
@@ -46,12 +32,7 @@ function writeJson(file, value, indent) {
   fs.writeFileSync(file, JSON.stringify(value, null, indent), "utf8");
 }
 
-export async function stageWorkTriageContext({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function stageWorkTriageContext({ github, context, core, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const [corePkg, issueRes, comments, fieldData, threaded] = await Promise.all([
     import("#automation-core"),
@@ -74,22 +55,15 @@ export async function stageWorkTriageContext({
   ]);
   const issue = issueRes.data;
   const trustedList = readTrustedList(env, (message) => core.warning(message));
-  const authorTrusted = isTrustedPerson(
-    issue.user,
-    issue.author_association,
-    trustedList,
+  const authorTrusted = isTrustedPerson(issue.user, issue.author_association, trustedList);
+  const shown = selectReporterContextComments(threaded, issue.user, corePkg, trustedList).slice(
+    0,
+    30,
   );
-  const shown = selectReporterContextComments(
-    threaded,
-    issue.user,
-    corePkg,
-    trustedList,
-  ).slice(0, 30);
   const title = issue.title || "";
   const body = issue.body || "";
   const labels = readLabelNames(issue.labels);
-  const fieldNodes =
-    fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
+  const fieldNodes = fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
   const workStatus = String(
     fieldNodes.find(
       (n) =>
@@ -210,14 +184,7 @@ function loadTriageData(env) {
   return null;
 }
 
-const VALID_ISSUE_TYPES = new Set([
-  "Bug",
-  "Feature",
-  "Task",
-  "Chore",
-  "Docs",
-  "Decision",
-]);
+const VALID_ISSUE_TYPES = new Set(["Bug", "Feature", "Task", "Chore", "Docs", "Decision"]);
 
 const ISSUE_FIELDS_QUERY = `query($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
@@ -236,9 +203,7 @@ const ISSUE_FIELDS_QUERY = `query($owner: String!, $repo: String!) {
 function matchOptionName(options, wanted) {
   if (typeof wanted !== "string" || wanted.trim() === "") return null;
   const norm = wanted.trim().toLowerCase();
-  const found = (options || []).find(
-    (opt) => String(opt?.name || "").toLowerCase() === norm,
-  );
+  const found = (options || []).find((opt) => String(opt?.name || "").toLowerCase() === norm);
   return found ? String(found.name) : null;
 }
 
@@ -261,17 +226,8 @@ function buildOrgFieldValues(nodes, data, workStatus) {
   return values;
 }
 
-async function applyNativeIssueType({
-  github,
-  context,
-  core,
-  issueNumber,
-  issueType,
-}) {
-  if (
-    !VALID_ISSUE_TYPES.has(issueType) ||
-    typeof github.rest?.issues?.update !== "function"
-  ) {
+async function applyNativeIssueType({ github, context, core, issueNumber, issueType }) {
+  if (!VALID_ISSUE_TYPES.has(issueType) || typeof github.rest?.issues?.update !== "function") {
     return;
   }
   try {
@@ -287,39 +243,23 @@ async function applyNativeIssueType({
   }
 }
 
-async function applyOrgIssueFields({
-  github,
-  context,
-  issueNumber,
-  data,
-  workStatus,
-}) {
-  if (
-    typeof github.graphql !== "function" ||
-    typeof github.request !== "function"
-  ) {
+async function applyOrgIssueFields({ github, context, issueNumber, data, workStatus }) {
+  if (typeof github.graphql !== "function" || typeof github.request !== "function") {
     return;
   }
   const res = await github.graphql(ISSUE_FIELDS_QUERY, {
     owner: context.repo.owner,
     repo: context.repo.repo,
   });
-  const values = buildOrgFieldValues(
-    res?.repository?.issueFields?.nodes || [],
-    data,
-    workStatus,
-  );
+  const values = buildOrgFieldValues(res?.repository?.issueFields?.nodes || [], data, workStatus);
   if (values.length === 0) return;
-  await github.request(
-    "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
-    {
-      owner: context.repo.owner,
-      repo: context.repo.repo,
-      issue_number: issueNumber,
-      headers: { "X-GitHub-Api-Version": "2026-03-10" },
-      issue_field_values: values,
-    },
-  );
+  await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
+    owner: context.repo.owner,
+    repo: context.repo.repo,
+    issue_number: issueNumber,
+    headers: { "X-GitHub-Api-Version": "2026-03-10" },
+    issue_field_values: values,
+  });
 }
 
 async function applyNativeIssueTypeAndFields({
@@ -353,12 +293,7 @@ async function applyNativeIssueTypeAndFields({
   });
 }
 
-export async function applyWorkTriage({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+export async function applyWorkTriage({ github, context, core, env = process.env }) {
   const alreadyTriaged = env.ALREADY_TRIAGED === "true";
   const deterministicFeature = env.DETERMINISTIC_FEATURE === "true";
   const trustedOrgAuthor = env.TRUSTED_ORG_AUTHOR === "true";
@@ -370,9 +305,7 @@ export async function applyWorkTriage({
     investigationChainAllowed: false,
     investigationChainReason: "no-investigation-command",
     issueType: "unknown",
-    summary: alreadyTriaged
-      ? "already triaged for current work item content"
-      : "skipped",
+    summary: alreadyTriaged ? "already triaged for current work item content" : "skipped",
     labelsApplied: 0,
   };
   const data = loadTriageData(env);
@@ -392,13 +325,10 @@ export async function applyWorkTriage({
     );
     const labels = [];
     if (allow.size > 0) {
-      const repoLabels = await github.paginate(
-        github.rest.issues.listLabelsForRepo,
-        {
-          ...context.repo,
-          per_page: 100,
-        },
-      );
+      const repoLabels = await github.paginate(github.rest.issues.listLabelsForRepo, {
+        ...context.repo,
+        per_page: 100,
+      });
       const existing = new Set(repoLabels.map((l) => l.name));
       for (const l of Array.isArray(data.labels) ? data.labels : []) {
         if (
@@ -412,24 +342,17 @@ export async function applyWorkTriage({
         }
       }
     }
-    const matchedCmd = labels.filter((l) =>
-      INVESTIGATION_COMMAND_LABELS.has(l),
-    );
+    const matchedCmd = labels.filter((l) => INVESTIGATION_COMMAND_LABELS.has(l));
     out.investigationCommand =
-      matchedCmd.length === 0
-        ? ""
-        : matchedCmd.length === 1
-          ? matchedCmd[0]
-          : "all";
+      matchedCmd.length === 0 ? "" : matchedCmd.length === 1 ? matchedCmd[0] : "all";
     if (out.investigationCommand !== "") {
       if (!trustedOrgAuthor) {
-        out.investigationChainReason =
-          env.TRUSTED_ACTOR_REASON || "untrusted-author-association";
-      } else if (env.INVESTIGATION_ENABLED !== "true") {
-        out.investigationChainReason = "investigation-stage-disabled";
-      } else {
+        out.investigationChainReason = env.TRUSTED_ACTOR_REASON || "untrusted-author-association";
+      } else if (env.INVESTIGATION_ENABLED === "true") {
         out.investigationChainAllowed = true;
         out.investigationChainReason = "trusted-actor-handoff";
+      } else {
+        out.investigationChainReason = "investigation-stage-disabled";
       }
     }
     const labelsToApply = trustedOrgAuthor
@@ -438,11 +361,7 @@ export async function applyWorkTriage({
     const issueNumber = Number(env.ISSUE_NUMBER);
     const investigationAction =
       out.investigationCommand === "needs-research" ? "research" : "explore";
-    if (
-      out.investigationCommand !== "" &&
-      out.investigationChainAllowed &&
-      env.HANDOFF_INPUT
-    ) {
+    if (out.investigationCommand !== "" && out.investigationChainAllowed && env.HANDOFF_INPUT) {
       writeJson(env.HANDOFF_INPUT, {
         issueNumber,
         commandLabel: out.investigationCommand,
@@ -477,9 +396,7 @@ export async function applyWorkTriage({
     out.conwipAdmitted = conwipAdmitted;
     out.summary = sanitizedSummary;
     const escalationReason =
-      typeof data.escalation_reason === "string"
-        ? data.escalation_reason.trim()
-        : "";
+      typeof data.escalation_reason === "string" ? data.escalation_reason.trim() : "";
     const investigationRecommendation =
       out.investigationCommand !== "" && !out.investigationChainAllowed
         ? out.investigationCommand
@@ -501,14 +418,10 @@ export async function applyWorkTriage({
       bodySha256: env.BODY_SHA256 || "",
       reasons: [
         `Type: ${out.issueType}`,
-        ...(typeof data.priority === "string"
-          ? [`Priority: ${data.priority}`]
-          : []),
+        ...(typeof data.priority === "string" ? [`Priority: ${data.priority}`] : []),
         ...(typeof data.size === "string" ? [`Size: ${data.size}`] : []),
         `Labels applied: ${labelsToApply.join(", ") || "none"}`,
-        ...(needsHuman
-          ? [`Escalation: ${escalationReason || "no reason given"}`]
-          : []),
+        ...(needsHuman ? [`Escalation: ${escalationReason || "no reason given"}`] : []),
         ...(!needsHuman && nextAction === "hold-human"
           ? [
               env.SCOPE_EXCLUDED === "true"
@@ -534,15 +447,11 @@ export async function applyWorkTriage({
   core.setOutput("needs-human", String(out.needsHuman));
   core.setOutput("work-admission-admitted", String(out.conwipAdmitted));
   core.setOutput("investigation-command", out.investigationCommand);
-  core.setOutput(
-    "investigation-chain-allowed",
-    String(out.investigationChainAllowed),
-  );
+  core.setOutput("investigation-chain-allowed", String(out.investigationChainAllowed));
   core.setOutput("investigation-chain-reason", out.investigationChainReason);
   core.setOutput("should-comment", String(out.applied));
 
-  const triageLegMissing =
-    env.ENABLED === "true" && !alreadyTriaged && data === null;
+  const triageLegMissing = env.ENABLED === "true" && !alreadyTriaged && data === null;
   const triageFailed = triageLegMissing && env.TRIAGE_RESULT !== "skipped";
   writeJson(env.SUMMARY_PAYLOAD, {
     stageId: `triage-work-item (#${env.ISSUE_NUMBER})`,
@@ -570,11 +479,7 @@ export async function applyWorkTriage({
   });
 }
 
-export async function postWorkTriageComment({
-  github,
-  context,
-  env = process.env,
-}) {
+export async function postWorkTriageComment({ github, context, env = process.env }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
   const body = fs.readFileSync(env.COMMENT_OUT, "utf8");
   const existingId = Number.parseInt(env.EXISTING_COMMENT_ID || "", 10);
@@ -583,8 +488,7 @@ export async function postWorkTriageComment({
     repo: context.repo,
     issueNumber,
     body,
-    existingCommentId:
-      Number.isInteger(existingId) && existingId > 0 ? existingId : null,
+    existingCommentId: Number.isInteger(existingId) && existingId > 0 ? existingId : null,
     tolerateNotFound: true,
   });
 }

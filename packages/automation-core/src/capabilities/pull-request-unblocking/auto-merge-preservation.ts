@@ -4,11 +4,7 @@
  * Zero Node builtins, zero direct I/O.
  */
 
-import {
-  isPlainObject,
-  type PullRequestMergeMethod,
-  SHA_PATTERN,
-} from "#shared/kernel/index.ts";
+import { isPlainObject, type PullRequestMergeMethod, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export interface PrAutoMergeState {
   readonly pullRequestId: string;
@@ -76,18 +72,12 @@ export interface ExecuteAutoMergeRearmInput {
  * Normalize a raw GitHub `PullRequestMergeMethod` enum string (`SQUASH`,
  * `MERGE`, `REBASE`), returning `undefined` for empty or unsupported values.
  */
-export function normalizePullRequestMergeMethod(
-  raw: unknown,
-): PullRequestMergeMethod | undefined {
+export function normalizePullRequestMergeMethod(raw: unknown): PullRequestMergeMethod | undefined {
   if (typeof raw !== "string") {
     return undefined;
   }
   const normalized = raw.trim().toUpperCase();
-  if (
-    normalized === "SQUASH" ||
-    normalized === "MERGE" ||
-    normalized === "REBASE"
-  ) {
+  if (normalized === "SQUASH" || normalized === "MERGE" || normalized === "REBASE") {
     return normalized;
   }
   return undefined;
@@ -123,8 +113,7 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
   const objectEnabled =
     isPlainObject(rawAutoMerge) &&
     (typeof rawAutoMerge.enabled !== "boolean" || rawAutoMerge.enabled);
-  const flagEnabled =
-    typeof raw.autoMergeEnabled === "boolean" && raw.autoMergeEnabled;
+  const flagEnabled = typeof raw.autoMergeEnabled === "boolean" && raw.autoMergeEnabled;
   if (!objectEnabled && !flagEnabled) {
     return { pullRequestId, isInMergeQueue, autoMergeEnabled: false };
   }
@@ -145,9 +134,7 @@ export function snapshotPrAutoMergeState(raw: unknown): PrAutoMergeState {
  * successful unblock push, preserving the exact prior `mergeMethod` and
  * binding to the newly pushed 40-hex head commit OID.
  */
-export function planAutoMergeRearm(
-  input: PlanAutoMergeRearmInput,
-): AutoMergeRearmPlan {
+export function planAutoMergeRearm(input: PlanAutoMergeRearmInput): AutoMergeRearmPlan {
   if (input.state.isInMergeQueue) {
     return {
       shouldRearm: false,
@@ -220,8 +207,7 @@ export async function rearmAutoMergeAfterPush(
     return {
       outcome: "failed",
       ...request,
-      warning:
-        detail.trim() || "Unknown error enabling pull request auto-merge",
+      warning: detail.trim() || "Unknown error enabling pull request auto-merge",
     };
   }
 }

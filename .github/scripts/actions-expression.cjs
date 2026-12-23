@@ -1,7 +1,6 @@
 "use strict";
 
-const str = (value) =>
-  value === null || value === undefined ? "" : String(value);
+const str = (value) => (value === null || value === undefined ? "" : String(value));
 const lower = (value) => str(value).toLowerCase();
 const functions = {
   contains: (haystack, needle) =>
@@ -19,17 +18,7 @@ const functions = {
   always: () => true,
   cancelled: () => false,
 };
-const CONTEXTS = [
-  "github",
-  "inputs",
-  "job",
-  "jobs",
-  "needs",
-  "steps",
-  "vars",
-  "secrets",
-  "env",
-];
+const CONTEXTS = ["github", "inputs", "job", "jobs", "needs", "steps", "vars", "secrets", "env"];
 const CONTEXT_PATH = new RegExp(
   String.raw`\b(${CONTEXTS.join("|")})((?:\.[A-Za-z_][\w-]*)+)`,
   "gu",
@@ -48,15 +37,8 @@ const evaluate = (expression, contexts) => {
           .map((key) => `?.[${JSON.stringify(key)}]`)
           .join("")}`,
     );
-  const run = new Function(
-    ...Object.keys(functions),
-    ...CONTEXTS,
-    `return (${body}) ?? null;`,
-  );
-  return run(
-    ...Object.values(functions),
-    ...CONTEXTS.map((name) => contexts[name]),
-  );
+  const run = new Function(...Object.keys(functions), ...CONTEXTS, `return (${body}) ?? null;`);
+  return run(...Object.values(functions), ...CONTEXTS.map((name) => contexts[name]));
 };
 
 module.exports = { evaluate };

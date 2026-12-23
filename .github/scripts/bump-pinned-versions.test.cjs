@@ -11,10 +11,7 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const workflow = parseWorkflow(
-  fs.readFileSync(
-    path.join(__dirname, "../workflows/bump-pinned-versions.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(__dirname, "../workflows/bump-pinned-versions.yml"), "utf8"),
 );
 const { bump, report } = workflow.jobs;
 const step = (job, id) =>
@@ -39,8 +36,7 @@ function runStep(id, env) {
 
 const readOptions = (options, event = "schedule") =>
   runStep("options", {
-    OPTIONS_JSON:
-      typeof options === "string" ? options : JSON.stringify(options),
+    OPTIONS_JSON: typeof options === "string" ? options : JSON.stringify(options),
     EVENT_NAME: event,
   });
 
@@ -58,8 +54,7 @@ const reports = ({ event = "schedule", output = "", cancelled = false }) =>
   );
 
 const FAILURE_STEP = "Open, update or close the bump failure issue";
-const GROUPS_STEP =
-  "Open, update or close the issue of each group outside its line";
+const GROUPS_STEP = "Open, update or close the issue of each group outside its line";
 const FINISH_STEP = "Publish the bumps and report the run";
 
 test("a caller passes one options input and the App key by name, and grants no more than three scopes", () => {
@@ -106,19 +101,13 @@ test("omitted and null options leave every default to bump-versions", () => {
   const omitted = readOptions({});
   assert.equal(omitted.status, 0, omitted.stderr);
   const { "prepare-options": prepare, ...rest } = omitted.outputs;
-  assert.deepEqual(
-    new Set(Object.values(JSON.parse(prepare))),
-    new Set([null]),
-  );
+  assert.deepEqual(new Set(Object.values(JSON.parse(prepare))), new Set([null]));
   assert.deepEqual(rest, {
     "issue-labels": "recurring",
     "full-run": "true",
     report: "true",
   });
-  assert.deepEqual(
-    readOptions({ tools: null, "dry-run": null }).outputs,
-    omitted.outputs,
-  );
+  assert.deepEqual(readOptions({ tools: null, "dry-run": null }).outputs, omitted.outputs);
 });
 
 test("the options reach bump-versions under its own names", () => {
@@ -143,10 +132,7 @@ test("the options reach bump-versions under its own names", () => {
 });
 
 test("both kinds of issue get the same labels, also when the option is empty or was never read", () => {
-  assert.equal(
-    readOptions({ "issue-labels": "" }).outputs["issue-labels"],
-    "recurring",
-  );
+  assert.equal(readOptions({ "issue-labels": "" }).outputs["issue-labels"], "recurring");
   const labels = (name, value) =>
     evaluate(step(report, name).with.labels, {
       needs: { bump: { outputs: { "issue-labels": value } } },
@@ -162,9 +148,7 @@ test("the bump job hands on what its own steps wrote", () => {
   assert.deepEqual(
     bump.outputs,
     Object.fromEntries([
-      ...written
-        .filter((name) => name !== "prepare-options")
-        .map((name) => from("options", name)),
+      ...written.filter((name) => name !== "prepare-options").map((name) => from("options", name)),
       from("prepare", "outside-line"),
       from("prepare", "unfinished-groups"),
     ]),
@@ -201,15 +185,9 @@ for (const [name, options, problem] of [
   test(`${name} in options-json stops the run and names the problem and the fix`, () => {
     const { status, stdout, outputs } = readOptions(options);
     assert.equal(status, 1);
-    assert.match(
-      stdout,
-      /^::error::bump-pinned-versions\.yml, input options-json: /u,
-    );
+    assert.match(stdout, /^::error::bump-pinned-versions\.yml, input options-json: /u);
     assert.match(stdout, problem);
-    assert.match(
-      stdout,
-      /Fix: correct options-json in the workflow that calls/u,
-    );
+    assert.match(stdout, /Fix: correct options-json in the workflow that calls/u);
     assert.deepEqual(outputs, {});
   });
 }
@@ -220,17 +198,11 @@ test("only a full run can speak for every group, and only a scheduled or full ru
     return [outputs["full-run"], outputs.report];
   };
   const manual = "workflow_dispatch";
-  assert.deepEqual(flags({ tools: "", "dry-run": false }, manual), [
-    "true",
-    "true",
-  ]);
+  assert.deepEqual(flags({ tools: "", "dry-run": false }, manual), ["true", "true"]);
   assert.deepEqual(flags({ tools: "jq" }, manual), ["false", "false"]);
   assert.deepEqual(flags({ "dry-run": true }, manual), ["false", "false"]);
   assert.deepEqual(flags({ tools: "jq" }, "schedule"), ["false", "true"]);
-  assert.deepEqual(flags({ "report-failure": false }, "schedule"), [
-    "true",
-    "false",
-  ]);
+  assert.deepEqual(flags({ "report-failure": false }, "schedule"), ["true", "false"]);
 });
 
 test("a scheduled run that died before it read its options is still reported", () => {

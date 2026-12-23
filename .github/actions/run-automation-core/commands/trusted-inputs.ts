@@ -9,19 +9,12 @@ import { parsePluginDirs } from "./adapter-payload.ts";
 import type { CommandExecutionContext } from "./batch.ts";
 import { liesInside } from "./shared.ts";
 
-type TrustContext = Pick<
-  CommandExecutionContext,
-  "allowWorkspaceOverride" | "workspaceDir"
->;
+type TrustContext = Pick<CommandExecutionContext, "allowWorkspaceOverride" | "workspaceDir">;
 
-function runsTrustedOnly(
-  ctx: TrustContext,
-  payload: Readonly<Record<string, unknown>>,
-): boolean {
+function runsTrustedOnly(ctx: TrustContext, payload: Readonly<Record<string, unknown>>): boolean {
   return (
     !ctx.allowWorkspaceOverride ||
-    (typeof payload.trustedPromptsOnly === "boolean" &&
-      payload.trustedPromptsOnly)
+    (typeof payload.trustedPromptsOnly === "boolean" && payload.trustedPromptsOnly)
   );
 }
 
@@ -42,15 +35,9 @@ export function pluginDirsForRun(
   const roots = agentRoots(ctx.workspaceDir, workingDir);
   return requested.map((dir) => {
     const named = path.resolve(workingDir, dir);
-    const resolved = resolveOrRefuse(
-      named,
-      "trusted-only plugin-dirs entry",
-      dir,
-    );
+    const resolved = resolveOrRefuse(named, "trusted-only plugin-dirs entry", dir);
     if (!statSync(resolved).isDirectory()) {
-      throw new Error(
-        `trusted-only plugin-dirs entry must be a folder: ${dir}`,
-      );
+      throw new Error(`trusted-only plugin-dirs entry must be a folder: ${dir}`);
     }
     if (overlapsRoots(roots, named, resolved)) {
       throw new Error(
@@ -70,8 +57,7 @@ export function assertTrustedRunBinary(
   payload: Readonly<Record<string, unknown>>,
   workingDir: string,
 ): void {
-  const binary =
-    typeof payload.binary === "string" ? payload.binary.trim() : "";
+  const binary = typeof payload.binary === "string" ? payload.binary.trim() : "";
   if (binary === "" || !runsTrustedOnly(ctx, payload)) {
     return;
   }
@@ -86,37 +72,24 @@ export function assertTrustedRunBinary(
   }
   const named = path.resolve(binary);
   const resolved = resolveOrRefuse(named, subject, binary);
-  if (
-    overlapsRoots(agentRoots(ctx.workspaceDir, workingDir), named, resolved)
-  ) {
-    throw new Error(
-      `${subject} must not overlap the checkout or working directory: ${binary}`,
-    );
+  if (overlapsRoots(agentRoots(ctx.workspaceDir, workingDir), named, resolved)) {
+    throw new Error(`${subject} must not overlap the checkout or working directory: ${binary}`);
   }
 }
 
 function agentRoots(workspaceDir: string, workingDir: string): string[] {
   return [workspaceDir, workingDir].flatMap((dir) => [
     path.resolve(dir),
-    resolveOrRefuse(
-      dir,
-      "trusted-only run's checkout or working directory",
-      dir,
-    ),
+    resolveOrRefuse(dir, "trusted-only run's checkout or working directory", dir),
   ]);
 }
 
-function overlapsRoots(
-  roots: readonly string[],
-  named: string,
-  resolved: string,
-): boolean {
+function overlapsRoots(roots: readonly string[], named: string, resolved: string): boolean {
   const ancestors = realAncestors(named);
   return roots.some(
     (root) =>
       [named, resolved].some(
-        (candidate) =>
-          liesInside(root, candidate) || liesInside(candidate, root),
+        (candidate) => liesInside(root, candidate) || liesInside(candidate, root),
       ) || ancestors.some((ancestor) => liesInside(root, ancestor)),
   );
 }
@@ -124,27 +97,18 @@ function overlapsRoots(
 function realAncestors(named: string): string[] {
   const ancestors: string[] = [];
   for (let dir = path.dirname(named); ; dir = path.dirname(dir)) {
-    ancestors.push(
-      resolveOrRefuse(dir, "trusted-only path's parent folder", dir),
-    );
+    ancestors.push(resolveOrRefuse(dir, "trusted-only path's parent folder", dir));
     if (path.dirname(dir) === dir) {
       return ancestors;
     }
   }
 }
 
-function resolveOrRefuse(
-  target: string,
-  subject: string,
-  name: string,
-): string {
+function resolveOrRefuse(target: string, subject: string, name: string): string {
   try {
     return realpathSync.native(target);
   } catch (error) {
-    const code =
-      error instanceof Error && "code" in error
-        ? String(error.code)
-        : "unknown";
+    const code = error instanceof Error && "code" in error ? String(error.code) : "unknown";
     throw new Error(
       code === "ENOENT"
         ? `${subject} must exist: ${name}`

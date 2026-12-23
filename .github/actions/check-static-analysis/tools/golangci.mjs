@@ -5,10 +5,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import {
-  evaluateStaticAnalysisRatchet,
-  parseGolangciJsonFindings,
-} from "#automation-core/checks";
+import { evaluateStaticAnalysisRatchet, parseGolangciJsonFindings } from "#automation-core/checks";
 
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
 import {
@@ -17,11 +14,7 @@ import {
   SKIP_DIRS_PATTERN,
   withBaseTree,
 } from "./git-snapshots.mjs";
-import {
-  assertValidJsonPayload,
-  hasCommand,
-  runScanner,
-} from "./npm-provisioner.mjs";
+import { assertValidJsonPayload, hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 /**
  * Resolve `golangci-lint` config precedence: the complexity preset of the standards checkout, repo
@@ -34,12 +27,7 @@ import {
 export function resolveGolangciConfig(rootDir, standardsDir) {
   const candidates = [
     standardsDir
-      ? path.join(
-          standardsDir,
-          "components",
-          "go-analysis",
-          "golangci-complexity.yml",
-        )
+      ? path.join(standardsDir, "components", "go-analysis", "golangci-complexity.yml")
       : "",
     path.join(rootDir, ".golangci.yml"),
     path.join(rootDir, ".golangci.yaml"),
@@ -57,29 +45,19 @@ function resolveGolangciBinary(env) {
   if (hasCommand("golangci-lint", env)) return "golangci-lint";
   const runnerTemp = env.RUNNER_TEMP || "";
   if (runnerTemp) {
-    const candidate = path.join(
-      runnerTemp,
-      "ci-workflows",
-      "bin",
-      "golangci-lint",
-    );
+    const candidate = path.join(runnerTemp, "ci-workflows", "bin", "golangci-lint");
     if (fs.existsSync(candidate)) return candidate;
   }
-  throw new Error(
-    "golangci-lint binary not found on PATH or RUNNER_TEMP cache",
-  );
+  throw new Error("golangci-lint binary not found on PATH or RUNNER_TEMP cache");
 }
 
 function listModuleDirs(files) {
-  return files
-    .filter((p) => /(?:^|\/)go\.mod$/u.test(p))
-    .map((p) => path.posix.dirname(p));
+  return files.filter((p) => /(?:^|\/)go\.mod$/u.test(p)).map((p) => path.posix.dirname(p));
 }
 
 function nearestModuleDir(file, moduleDirs) {
   let dir = path.posix.dirname(file);
-  while (dir !== "." && !moduleDirs.includes(dir))
-    dir = path.posix.dirname(dir);
+  while (dir !== "." && !moduleDirs.includes(dir)) dir = path.posix.dirname(dir);
   return dir;
 }
 
@@ -101,14 +79,7 @@ function repositoryPath(moduleDir, file) {
   return path.posix.join(moduleDir, file);
 }
 
-function runGolangciInModule({
-  repoRoot,
-  moduleDir,
-  packages,
-  configPath,
-  binary,
-  env,
-}) {
+function runGolangciInModule({ repoRoot, moduleDir, packages, configPath, binary, env }) {
   const moduleCwd = path.join(repoRoot, moduleDir);
   return runScanner({
     tool: "golangci",
@@ -136,10 +107,7 @@ function runGolangciInModule({
 }
 
 function isGoInput(file) {
-  return (
-    !SKIP_DIRS_PATTERN.test(file) &&
-    (GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file))
-  );
+  return !SKIP_DIRS_PATTERN.test(file) && (GO_PATTERN.test(file) || GO_MODULE_PATTERN.test(file));
 }
 
 function listPackageDirs(moduleCwd, env) {
@@ -159,10 +127,7 @@ function listPackageDirs(moduleCwd, env) {
 
 function basePackagesOf({ files, snapshot, baseDir, moduleDirs, env }) {
   const basePaths = new Map(
-    [...snapshot.renames].map(([basePath, currentPath]) => [
-      currentPath,
-      basePath,
-    ]),
+    [...snapshot.renames].map(([basePath, currentPath]) => [currentPath, basePath]),
   );
   const comparedDirs = new Set(
     files.map((file) => path.posix.dirname(basePaths.get(file) ?? file)),
@@ -175,32 +140,21 @@ function basePackagesOf({ files, snapshot, baseDir, moduleDirs, env }) {
   });
 }
 
-function scanBaseModules(
-  ctx,
-  { findings, moduleDirs, scannedDirs, scan, selectBaseTargets },
-) {
+function scanBaseModules(ctx, { findings, moduleDirs, scannedDirs, scan, selectBaseTargets }) {
   const { rootDir, snapshot } = ctx;
   const moduleOf = (item) => nearestModuleDir(item.file, moduleDirs);
   const baseFindings = snapshot
     .atCurrentPaths(
-      withBaseTree(
-        rootDir,
-        snapshot.diffBaseRef ?? snapshot.resolvedBaseRef,
-        (baseDir) =>
-          scan(
-            baseDir,
-            selectBaseTargets(
-              listModuleDirs(snapshot.listBaseTreeFiles(() => true)),
-              baseDir,
-            ),
-          ),
+      withBaseTree(rootDir, snapshot.diffBaseRef ?? snapshot.resolvedBaseRef, (baseDir) =>
+        scan(
+          baseDir,
+          selectBaseTargets(listModuleDirs(snapshot.listBaseTreeFiles(() => true)), baseDir),
+        ),
       ),
     )
     .filter((item) => scannedDirs.includes(moduleOf(item)));
   const isTypecheck = (item) => /^typecheck(?:\/|$)/u.test(item.code);
-  const uncompiledDirs = new Set(
-    baseFindings.filter(isTypecheck).map(moduleOf),
-  );
+  const uncompiledDirs = new Set(baseFindings.filter(isTypecheck).map(moduleOf));
   for (const dir of uncompiledDirs) {
     warn(
       ctx,
@@ -234,9 +188,7 @@ export function checkGolangci(ctx) {
   }
 
   const changedGo = snapshot.changedAll?.filter(isGoInput);
-  const changedModuleDirs = new Set(
-    changedGo?.map((file) => nearestModuleDir(file, moduleDirs)),
-  );
+  const changedModuleDirs = new Set(changedGo?.map((file) => nearestModuleDir(file, moduleDirs)));
   const scannedDirs =
     mode === "auto" && maxFindings === undefined && changedGo
       ? moduleDirs.filter((dir) => changedModuleDirs.has(dir))
@@ -255,8 +207,7 @@ export function checkGolangci(ctx) {
     targets.flatMap((target) =>
       runGolangciInModule({ repoRoot, ...target, configPath, binary, env }),
     );
-  const everyPackage = (dirs) =>
-    dirs.map((moduleDir) => ({ moduleDir, packages: EVERY_PACKAGE }));
+  const everyPackage = (dirs) => dirs.map((moduleDir) => ({ moduleDir, packages: EVERY_PACKAGE }));
   const findings = scan(rootDir, everyPackage(scannedDirs));
   const evaluate = (baseFindings) =>
     evaluateStaticAnalysisRatchet({

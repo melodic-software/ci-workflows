@@ -18,18 +18,8 @@ export function isActiveReviewRun(run) {
   return Boolean(run && ACTIVE_REVIEW_STATUSES.has(String(run.status ?? "")));
 }
 
-export function isEventWaitEligible({
-  eventName,
-  exempt,
-  waitBudgetSeconds,
-  run,
-}) {
-  return (
-    eventName === "pull_request" &&
-    !exempt &&
-    waitBudgetSeconds > 0 &&
-    isActiveReviewRun(run)
-  );
+export function isEventWaitEligible({ eventName, exempt, waitBudgetSeconds, run }) {
+  return eventName === "pull_request" && !exempt && waitBudgetSeconds > 0 && isActiveReviewRun(run);
 }
 
 function formatError(err) {
@@ -58,10 +48,7 @@ function cleanupSubscription(gh, subscriptionId, log) {
 }
 
 function openEventSubscription({ gh, resourceUrl, log }) {
-  if (
-    typeof gh.createEventSubscription !== "function" ||
-    typeof gh.listenEvent !== "function"
-  ) {
+  if (typeof gh.createEventSubscription !== "function" || typeof gh.listenEvent !== "function") {
     return null;
   }
   try {
@@ -103,22 +90,10 @@ function listenOnce({ gh, subscriptionId, sliceSec, log }) {
   }
 }
 
-function listenUntilSettled({
-  gh,
-  now,
-  log,
-  subscriptionId,
-  options,
-  deadlineMs,
-  findLatest,
-}) {
+function listenUntilSettled({ gh, now, log, subscriptionId, options, deadlineMs, findLatest }) {
   let latest = findLatest();
 
-  for (
-    let wakes = 0;
-    wakes < MAX_EVENT_WAKES && isActiveReviewRun(latest);
-    wakes += 1
-  ) {
+  for (let wakes = 0; wakes < MAX_EVENT_WAKES && isActiveReviewRun(latest); wakes += 1) {
     const remainingSec = Math.ceil((deadlineMs - now()) / 1000);
     if (remainingSec <= 0) break;
     const sliceSec =
@@ -136,13 +111,7 @@ function listenUntilSettled({
   return { latest, fallback: false };
 }
 
-function pollUntilSettled({
-  gh,
-  now,
-  deadlineMs,
-  intervalSeconds,
-  findLatest,
-}) {
+function pollUntilSettled({ gh, now, deadlineMs, intervalSeconds, findLatest }) {
   let latest = findLatest();
   const safeInterval = Math.max(1, intervalSeconds);
   while (isActiveReviewRun(latest)) {
@@ -157,13 +126,7 @@ function pollUntilSettled({
   return latest;
 }
 
-export function waitForActiveReviewRun({
-  gh,
-  options,
-  prNumber,
-  initialRun,
-  findLatest,
-}) {
+export function waitForActiveReviewRun({ gh, options, prNumber, initialRun, findLatest }) {
   const now = typeof gh.now === "function" ? () => gh.now() : () => Date.now();
   const log =
     typeof gh.logNotice === "function"

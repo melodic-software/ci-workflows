@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { asWorkItemId } from "#shared/kernel/index.ts";
+
 import {
   planInvestigationCompensation,
   planInvestigationPhases,
@@ -31,9 +33,7 @@ test("research compensation cleans up created branches and emits lifecycle rollb
   });
   assert.equal(comp.safeToRetry, false);
   assert.equal(comp.steps[0]?.action, "delete-investigation-branch");
-  assert.ok(
-    comp.steps.some((step) => step.action === "apply-human-hold-label"),
-  );
+  assert.ok(comp.steps.some((step) => step.action === "apply-human-hold-label"));
 
   const comment = renderInvestigationComment({
     workItemId: asWorkItemId("201"),

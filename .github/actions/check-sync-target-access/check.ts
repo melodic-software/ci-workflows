@@ -16,9 +16,7 @@ export function checkSyncTargetAccess(
     unreachable = null;
   }
   if (!Array.isArray(unreachable)) {
-    writeStdout(
-      "::error::The attest job reported no unreachable-repositories list.\n",
-    );
+    writeStdout("::error::The attest job reported no unreachable-repositories list.\n");
     return 1;
   }
 
@@ -31,9 +29,6 @@ export function checkSyncTargetAccess(
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = checkSyncTargetAccess();
 }

@@ -12,12 +12,7 @@ import {
 } from "../_shared/standards-opt-in.mjs";
 
 const COLLECT_MJS = path.join(import.meta.dirname, "collect.mjs");
-const NAMED_SH = path.join(
-  import.meta.dirname,
-  "..",
-  "download-standards",
-  "named.sh",
-);
+const NAMED_SH = path.join(import.meta.dirname, "..", "download-standards", "named.sh");
 
 function parseGithubOutputs(filePath) {
   const result = {};
@@ -79,8 +74,7 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
     const shValue = shRun.stdout.replace(/\r?\n$/u, "");
     assert.equal(jsParsed.value, shValue, `${label}: parsed value mismatch`);
     const expectedMatch =
-      jsParsed.value.toLowerCase() ===
-      DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
+      jsParsed.value.toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
     assert.equal(
       shRun.status === 0,
       expectedMatch,
@@ -97,9 +91,7 @@ test("parseStandardsRepositoryFromAutomationJson matches download-standards/name
 });
 
 test("collect.mjs opt-in reads automation.json conventions.standardsRepository first and falls back to source-control.yaml", () => {
-  const workspace = fs.mkdtempSync(
-    path.join(os.tmpdir(), "collect-opt-in-dual-"),
-  );
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "collect-opt-in-dual-"));
   try {
     const outputsFile = path.join(workspace, "github-output.txt");
     const writeFile = (rel, content) => {
@@ -115,24 +107,17 @@ test("collect.mjs opt-in reads automation.json conventions.standardsRepository f
         conventions: { standardsRepository: "melodic-software/standards" },
       }),
     );
-    writeFile(
-      "docs/conventions/source-control.yaml",
-      "standards_repository: none\n",
-    );
+    writeFile("docs/conventions/source-control.yaml", "standards_repository: none\n");
     fs.writeFileSync(outputsFile, "", "utf8");
-    const automationWins = spawnSync(
-      process.execPath,
-      [COLLECT_MJS, "opt-in"],
-      {
-        cwd: workspace,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          REPOSITORY: "external-org/demo",
-          GITHUB_OUTPUT: outputsFile,
-        },
+    const automationWins = spawnSync(process.execPath, [COLLECT_MJS, "opt-in"], {
+      cwd: workspace,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        REPOSITORY: "external-org/demo",
+        GITHUB_OUTPUT: outputsFile,
       },
-    );
+    });
     assert.equal(automationWins.status, 0, automationWins.stderr);
     assert.equal(parseGithubOutputs(outputsFile)["opted-in"], "true");
     assert.equal(parseGithubOutputs(outputsFile).reason, "explicit-opt-in");
