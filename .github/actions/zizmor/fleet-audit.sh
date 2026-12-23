@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash
-# Exits 1 when the caller fails the audit it asks for.
 set -euo pipefail
 shopt -s inherit_errexit
 

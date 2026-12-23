@@ -304,9 +304,10 @@ jobs:
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
         env:
-          MESSAGE: ${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}
+          RESULT: ${{ steps.outcome.outputs.result-json }}
         run: |-
-          echo "::error title=Checks failed::${MESSAGE:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
+          message=$(jq -r .failureMessage <<<"$RESULT") || true
+          echo "::error title=Checks failed::${message:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
       - name: Save shared check tool cache
         if: ${{ always() && !cancelled() && steps.tool_cache.outputs.cache-key != '' }}
         uses: $/.github/actions/setup-check-tool-cache
@@ -474,9 +475,10 @@ jobs:
         if: ${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}
         shell: bash
         env:
-          MESSAGE: ${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}
+          RESULT: ${{ steps.outcome.outputs.result-json }}
         run: |-
-          echo "::error title=Checks failed::${MESSAGE:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
+          message=$(jq -r .failureMessage <<<"$RESULT") || true
+          echo "::error title=Checks failed::${message:-No check outcomes were recorded. Open the first failed step of this job and fix what it reports.}" && exit 1
       - name: Publish checks trace telemetry
         id: emit-telemetry
         if: ${{ always() && !cancelled() }}

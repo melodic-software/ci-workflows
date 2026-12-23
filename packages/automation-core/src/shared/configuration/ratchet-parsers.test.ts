@@ -6,7 +6,7 @@ import test from "node:test";
 import {
   compileAutomationSchema,
   findRepoRoot,
-} from "./automation-schema.fixture.ts";
+} from "#shared/runtime/automation-schema.fixture.ts";
 import { DEFAULT_AUTOMATION_CONFIG, loadConfigStrict } from "./index.ts";
 
 const MERGE_WORKFLOW = ".github/workflows/merge-pull-request.yml";

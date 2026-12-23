@@ -438,20 +438,20 @@ test("each job checks out and sets up Node first, and fails when its checks fail
       `\${{ !cancelled() && steps.outcome.outputs.outcome != 'success' }}`,
       name,
     );
-    for (const [message, expected] of [
-      ["Failed: typos. Fix it.", /::Failed: typos\. Fix it\.$/mu],
+    for (const [result, expected] of [
+      ['{"failureMessage":"Failed: typos."}', /::Failed: typos\.$/mu],
       ["", /::No check outcomes were recorded\. Open /u],
     ]) {
       const { status, stdout } = spawnSync("bash", ["-c", enforce.run], {
         encoding: "utf8",
-        env: { PATH: process.env.PATH, MESSAGE: message },
+        env: { PATH: process.env.PATH, RESULT: result },
       });
       assert.equal(status, 1, name);
       assert.match(stdout, expected, name);
     }
-    assert.equal(
-      enforce.env.MESSAGE,
-      `\${{ fromJSON(steps.outcome.outputs.result-json || '{}').failureMessage }}`,
+    assert.deepEqual(
+      enforce.env,
+      { RESULT: `\${{ steps.outcome.outputs.result-json }}` },
       name,
     );
     assert.equal(enforce["continue-on-error"], undefined, name);

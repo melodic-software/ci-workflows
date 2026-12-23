@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compileAutomationSchema } from "./automation-schema.fixture.ts";
+import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
 import {
   FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
   loadConfigStrict,
