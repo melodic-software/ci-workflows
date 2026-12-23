@@ -846,7 +846,7 @@ test("the intake subscription leg after a credit stop writes the contract's succ
       subtype: "success",
       is_error: false,
       num_turns: 5,
-      modelUsage: { "claude-sonnet-5": {} },
+      modelUsage: { sonnet: {} },
     },
   ]);
   const { notices } = await runOutcome({
@@ -900,7 +900,7 @@ test("a key leg that handed off on a credit stop writes the contract's key-leg e
         'API Error: 402 {"type":"error","error":{"type":"billing_error",' +
         '"message":"Your credit balance is too low"},"request_id":"req_fake0000000000000000"}',
       usage: { input_tokens: 0, output_tokens: 0 },
-      modelUsage: { "claude-sonnet-5": {} },
+      modelUsage: { sonnet: {} },
     },
   ]);
   const handedOff = await runOutcome({
@@ -1270,7 +1270,7 @@ test("the fallback leg after a subscription limit stop writes the contract's fal
       subtype: "success",
       is_error: false,
       num_turns: 4,
-      modelUsage: { "claude-sonnet-5": {} },
+      modelUsage: { sonnet: {} },
     },
   ]);
   const { notices } = await runOutcome({
