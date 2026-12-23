@@ -99,6 +99,27 @@ printf '%s\n' "$link" >"$repository/other/source-control.yaml"
 write_pointer other AGENTS.md
 expect 0 "$target" "pointing the convention home at a folder with the line"
 
+printf '%s\n' "$link" >"$repository/other/source-control.yaml"
+write_pointer other AGENTS.md
+write_link 'standards_repository: none'
+expect 1 "$target" "moving the convention home and changing the line in docs/conventions"
+
+git -C "$repository" mv "$link_file" other/source-control.yaml
+write_pointer other AGENTS.md
+expect 1 "$target" "moving the convention home together with the file"
+
+git -C "$repository" mv docs/conventions other/conventions
+ln -s ../other/conventions "$repository/docs/conventions"
+expect 1 "$target" "replacing the folder with a link to another folder"
+
+write_pointer other other/guide.md
+ln -s other/guide.md "$repository/AGENTS.md"
+expect 1 "$target" "linking the instructions to a file outside the root"
+
+printf '# Guide\n' >"$repository/AGENTS.md"
+ln -s AGENTS.md "$repository/CLAUDE.md"
+expect 0 "$target" "linking CLAUDE.md to AGENTS.md"
+
 write_pointer missing CLAUDE.md
 expect 1 "$target" "pointing the convention home at a missing folder"
 
