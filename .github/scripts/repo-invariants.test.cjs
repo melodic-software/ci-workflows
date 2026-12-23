@@ -380,6 +380,22 @@ test("every external uses: ref in workflows and composite actions is SHA-pinned"
   }
 });
 
+test("composite actions install Node only through setup-pinned-node", () => {
+  const offenders = fs
+    .readdirSync(ACTIONS_DIR, { recursive: true })
+    .filter((file) => path.basename(file) === "action.yml")
+    .filter((file) =>
+      fs
+        .readFileSync(path.join(ACTIONS_DIR, file), "utf8")
+        .includes("uses: actions/setup-node@"),
+    );
+  assert.deepEqual(
+    offenders,
+    [],
+    "actions/setup-node overwrites the tool cache without the lock of setup-pinned-node, so a parallel step that runs node fails with 'Text file busy'. Fix: use $/.github/actions/setup-pinned-node. Not a fix: running the steps one after the other.",
+  );
+});
+
 test("every composite action run: step declares an explicit shell", () => {
   const actionFiles = listActionFiles();
   assert.ok(actionFiles.length > 0, "expected at least one action file");
