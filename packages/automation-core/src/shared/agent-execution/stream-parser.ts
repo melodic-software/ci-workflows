@@ -34,8 +34,8 @@ function dispatchParsedObject(
 }
 
 /**
- * Parses scrubbed stdout into canonical transcript events, token/cost telemetry, and candidate structured output. A cut stdout gives a document
- * only when the harness submitted one.
+ * Parses scrubbed stdout into canonical transcript events, token/cost telemetry, and candidate
+ * structured output. A cut stdout gives a document only when the harness submitted one.
  */
 export function parseAgentStream(
   stdout: string,

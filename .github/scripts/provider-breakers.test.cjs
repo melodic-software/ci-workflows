@@ -36,11 +36,8 @@ const configStepOf = (file) =>
     .find((step) => step.with?.command === "resolve-config");
 
 /** Runs a command of the core action; returns its outputs and its step summary. */
-function runCore(command, env, stage = "", config = undefined) {
+function runCore(command, env, stage = "") {
   const dir = makeTemporaryDirectory("provider-breakers-");
-  if (config !== undefined) {
-    fs.writeFileSync(path.join(dir, "automation.json"), JSON.stringify(config));
-  }
   const files = {
     GITHUB_OUTPUT: path.join(dir, "output"),
     GITHUB_STEP_SUMMARY: path.join(dir, "summary"),
