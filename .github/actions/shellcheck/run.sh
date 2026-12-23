@@ -197,6 +197,11 @@ if [[ ${#normal_files[@]} -eq 0 && ${#extra_files[@]} -eq 0 ]]; then
   exit 0
 fi
 
+if [[ "${FIND_ONLY:-false}" == true ]]; then
+  echo 'found=true' >>"${GITHUB_OUTPUT:?}"
+  exit 0
+fi
+
 args=(--rcfile="$rcfile")
 if [[ -n "${severity//[[:space:]]/}" ]]; then
   args+=(--severity="$severity")
