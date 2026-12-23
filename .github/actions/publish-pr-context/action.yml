@@ -78,7 +78,7 @@ runs:
         payload-file: ${{ runner.temp }}/dependabot-tier-payload.json
         write-summary: "false"
 
-    - name: Record whether security-review covers this PR
+    - name: Record whether security-review runs on this PR
       if: ${{ inputs.all-ai-disabled != 'true' && inputs.security-plan-json != '' }}
       uses: $/.github/actions/run-automation-script
       env:

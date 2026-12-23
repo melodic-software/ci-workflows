@@ -223,50 +223,6 @@ test("stage-workflow-payload stages pr-plan-stages DAG payloads cleanly", async 
   ]);
 });
 
-test("security-coverage tells code-review whether security-review covers the pull request", async () => {
-  const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
-  const base = { STAGE: "all", SEC_EN: "true", SEC_SKIP: "false" };
-  const cases = [
-    ["runs", {}, true],
-    ["skipped as docs-only", { SEC_SKIP: "true" }, false],
-    ["disabled in automation.json", { SEC_EN: "false" }, false],
-    ["disabled by a switch", { SEC_DISABLED: "true" }, false],
-    ["not selected", { STAGE: "code-review" }, false],
-    [
-      "earlier pass carried forward",
-      { SEC_CARRIED_FORWARD: "true", SEC_SKIP: "true" },
-      true,
-    ],
-  ];
-  for (const [name, plan, expected] of cases) {
-    const root = makeTemporaryDirectory("security-coverage-");
-    const contextDir = path.join(root, "pr-context");
-    const partitionsDir = path.join(root, "pr-partitions");
-    const manifests = [
-      path.join(contextDir, "manifest.json"),
-      path.join(partitionsDir, "01", "manifest.json"),
-      path.join(partitionsDir, "02", "manifest.json"),
-    ];
-    for (const file of manifests) {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, '{"partition_id":"p"}', "utf8");
-    }
-    stageWorkflowPayload("security-coverage", {
-      SECURITY_PLAN_JSON: JSON.stringify({ ...base, ...plan }),
-      CONTEXT_DIR: contextDir,
-      PARTITIONS_OUT_DIR: partitionsDir,
-      GITHUB_OUTPUT: path.join(root, "output"),
-    });
-    for (const file of manifests) {
-      assert.deepEqual(
-        JSON.parse(fs.readFileSync(file, "utf8")),
-        { partition_id: "p", security_reviewed_separately: expected },
-        name,
-      );
-    }
-  }
-});
-
 test("pr-plan-stages turns spec-verify off for every Dependabot review tier and leaves it on otherwise", async () => {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const tmpDir = makeTemporaryDirectory("plan-stages-tier-");
