@@ -541,6 +541,7 @@ test("createVerifiedCommit with createBranch checks expectedHeadOid only when it
     const commit = (resetToBase) =>
       createVerifiedCommit({
         cwd: dir,
+        standardsDir,
         token: "ghs_test",
         repository: "o/r",
         apiUrl: mock.baseUrl,
