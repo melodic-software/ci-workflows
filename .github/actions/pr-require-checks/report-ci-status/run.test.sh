@@ -70,6 +70,16 @@ run_case "refuse fails a draft full run without a live read" 1 \
   "Fix: finish the work, then mark the pull request ready for review." 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false LIVE_DRAFT=false
 
+run_case "refuse passes a contract re-run after the draft became ready" 0 \
+  "Ready for review now" 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=false
+run_case "refuse fails a contract run while the draft is live" 1 \
+  "ready for review. If this check does not start again by itself after that, re-run it. Not a fix" 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=true
+run_case "refuse fails a contract run that cannot read the draft state" 1 \
+  "::error::draft policy: GitHub did not return this pull request's draft state." 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true GH_FAIL=1
+
 gh_output="$temporary_directory/github-output"
 read_output() {
   local key="$1"
