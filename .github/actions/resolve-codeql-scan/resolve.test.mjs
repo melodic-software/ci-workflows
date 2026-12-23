@@ -295,7 +295,11 @@ for (const [files, expected] of [
 test("skips new commits that change no scanned file, and asks the API once per question", async () => {
   const urls = [];
   const result = await scanAfterCommits({
-    comparison: changed("README.md", "scripts/run.sh"),
+    comparison: changed(
+      "README.md",
+      "scripts/run.sh",
+      ".github/workflows/actions.lock",
+    ),
     urls,
   });
   assert.equal(result.shouldRun, false);
