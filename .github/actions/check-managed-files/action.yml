@@ -226,3 +226,8 @@ runs:
         STANDARDS_ROOT: ${{ github.workspace }}/.managed-files-guard-standards
         LOCK_CHANGES_TOKEN: ${{ inputs.github-token }}
       run: bash "$GITHUB_ACTION_PATH/verify-sync.sh"
+
+    - name: Remove the guard's own checkouts
+      if: ${{ always() }}
+      shell: bash
+      run: rm -rf -- "$GITHUB_WORKSPACE/.managed-files-guard-head" "$GITHUB_WORKSPACE/.managed-files-guard-standards"
