@@ -150,7 +150,7 @@ async function runGate({
     },
   };
   const context = {
-    repo: { owner: "melodic-software", repo: "medley" },
+    repo: { owner: "melodic-software", repo: "claude-code-plugins" },
     payload: {
       pull_request: {
         number: 7,
@@ -283,7 +283,7 @@ test("the standards repository comes from the base commit's source-control.yaml,
   assert.deepEqual(policyReads, [
     {
       owner: "melodic-software",
-      repo: "medley",
+      repo: "claude-code-plugins",
       path: "docs/conventions/source-control.yaml",
       ref: BASE,
       mediaType: { format: "raw" },
@@ -473,7 +473,7 @@ test("own globs come only from the standards policy, never the caller's inputs",
     reviewOnly: "[]",
     ownGlobs: ["melodic-software/*"],
   };
-  const repository = "melodic-software/medley";
+  const repository = "melodic-software/claude-code-plugins";
   assert.match(
     resolvePolicyInputs(caller, undefined, repository).failure,
     /is not a readable dependabot policy/u,
@@ -599,7 +599,7 @@ test("the standards policy's reviewOnly entries for this repository are never ar
         update("tedious", "version-update:semver-patch", "npm_and_yarn"),
       ],
       policy: policyText({
-        reviewOnly: [entry("melodic-software/medley")],
+        reviewOnly: [entry("melodic-software/claude-code-plugins")],
       }),
     }),
     /tedious is a review-only dependency/u,
