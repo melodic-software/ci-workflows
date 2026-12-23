@@ -9,21 +9,47 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
-import { Ajv } from "ajv";
 import { unsealLanePayload } from "#automation-core/agent-execution";
 import { executeCommandAsync } from "./cli.ts";
 
+interface SchemaValidator {
+  (data: unknown): boolean;
+  errors?: unknown;
+}
+
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..");
 
-function createDraft07ValidatorFromPath(schemaPath: string) {
-  return new Ajv({ allErrors: true, strict: false }).compile(
-    JSON.parse(readFileSync(schemaPath, "utf8")),
-  );
+function createDraft07ValidatorFromPath(schemaPath: string): SchemaValidator {
+  const req = createRequire(import.meta.url);
+  const mod = req("ajv") as
+    | { default?: new (opts: Record<string, unknown>) => unknown }
+    | (new (
+        opts: Record<string, unknown>,
+      ) => unknown);
+  const AjvConstructor =
+    typeof mod === "function"
+      ? mod
+      : (mod?.default as new (
+          opts: Record<string, unknown>,
+        ) => {
+          compile: (schema: unknown) => SchemaValidator;
+        });
+  const ajv = new (
+    AjvConstructor as new (
+      opts: Record<string, unknown>,
+    ) => { compile: (schema: unknown) => SchemaValidator }
+  )({
+    allErrors: true,
+    strict: false,
+  });
+  const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as unknown;
+  return ajv.compile(schema);
 }
 
 function createRepo(cwd: string, configName = "empty-gitconfig") {
