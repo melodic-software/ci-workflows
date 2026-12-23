@@ -208,6 +208,9 @@ jobs:
           - name: Test shell scripts
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm run test:shell
+          - name: Test review outcome evals
+            if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            run: node --test 'evals/**/*.test.mjs'
           - name: Test automation-core unit, schema, and architecture suites
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
             run: npm --prefix packages/automation-core test

@@ -112,6 +112,7 @@ export {
   parseAutomationConfig,
   type Rejection,
   resolveEffectiveSwitches,
+  resolveSemanticClassifierConfig,
   resolveStageGrants,
   resolveTierForAdapter,
   type StageGrantResolution,

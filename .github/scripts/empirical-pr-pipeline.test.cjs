@@ -71,8 +71,8 @@ test("evals/pr-review refuses a mode it does not implement and offers only the o
   );
   const outDir = makeTemporaryDirectory("eval-pr-review-mode-");
   assert.throws(
-    () => runPrReviewOutcomeEvals({ outDir, mode: "live" }),
-    /mode must be one of: deterministic; got "live"/u,
+    () => runPrReviewOutcomeEvals({ outDir, mode: "unsupported" }),
+    /mode must be one of: deterministic, live; got "unsupported"/u,
   );
   assert.deepEqual(fs.readdirSync(outDir), []);
 

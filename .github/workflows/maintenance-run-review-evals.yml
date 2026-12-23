@@ -13,11 +13,16 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Evaluation mode; `deterministic` scores the fixtures and calls no model.
+        description: Evaluation mode; `deterministic` scores fixtures, `live` scores recorded verdicts.
         type: choice
-        options: [deterministic]
+        options: [deterministic, live]
         default: deterministic
         required: true
+      verdicts-file:
+        description: Path to recorded verdicts JSON/JSONL file (required when mode is `live`).
+        type: string
+        default: ''
+        required: false
 
 permissions:
   contents: read
@@ -50,6 +55,7 @@ jobs:
       - name: Run PR review outcome evals
         env:
           EVAL_MODE: ${{ inputs.mode || 'deterministic' }}
+          EVAL_VERDICTS_FILE: ${{ inputs['verdicts-file'] || '' }}
           EVAL_OUT_DIR: ${{ runner.temp }}/eval-out
         run: node evals/pr-review/evaluate.mjs --mode "$EVAL_MODE" --out-dir "$EVAL_OUT_DIR"
       - name: Upload eval baseline and OTel artifacts

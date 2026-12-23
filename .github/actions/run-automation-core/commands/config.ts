@@ -12,6 +12,7 @@ import {
   normalizeCapabilityTier,
   normalizeStageKey,
   resolveEffectiveSwitches,
+  resolveSemanticClassifierConfig,
   resolveTierForAdapter,
 } from "#automation-core/config";
 import { renderStageStepSummary } from "#automation-core/presentation";
@@ -61,8 +62,7 @@ function handleResolveConfig(ctx: CommandExecutionContext): CommandResult {
     : undefined;
   const nestedClassifier =
     canonicalStage === "merge-risk-classifier"
-      ? (config.execution.stages["merge-risk"]?.semanticClassifier ??
-        config.stages["merge-risk"]?.semanticClassifier)
+      ? resolveSemanticClassifierConfig(config)
       : undefined;
   const defaults =
     canonicalStage && Object.hasOwn(DEFAULT_STAGE_ROUTING, canonicalStage)

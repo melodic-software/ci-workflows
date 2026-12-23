@@ -45,6 +45,7 @@ export {
   DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
   parsePolicyCascadeConfig,
   parseSemanticClassifierConfig,
+  resolveSemanticClassifierConfig,
 } from "./policy-cascade-parsers.ts";
 export { parseRatchetConfig } from "./ratchet-parsers.ts";
 export {
