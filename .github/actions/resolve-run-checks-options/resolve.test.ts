@@ -95,6 +95,35 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
   });
 });
 
+test("a check that is off with a reason resolves like one that is false", () => {
+  const off = {
+    enabled: false,
+    reason: "outside-limit: another step runs it: https://example.invalid/e",
+  };
+  withTempRepo(
+    {
+      "automation.json": JSON.stringify({
+        schemaVersion: 1,
+        checks: {
+          runChecks: { typos: off, execBit: off },
+          staticAnalysis: { tools: { knip: off } },
+        },
+      }),
+    },
+    (dir) => {
+      const outputs = resolveRunChecksOptions({ rootDir: dir });
+      for (const check of ["typos", "exec-bit", "knip"]) {
+        assert.equal(outputs[check], "false", check);
+      }
+      const reversed = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({ typos: true }),
+      });
+      assert.equal(reversed.typos, "true");
+    },
+  );
+});
+
 test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
   withTempRepo(
     {

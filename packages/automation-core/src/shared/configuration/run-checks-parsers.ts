@@ -3,6 +3,7 @@ import type {
   StaticAnalysisMode,
   StringOrStringArray,
 } from "#shared/kernel/index.ts";
+import { parseCheckSwitch } from "./check-off-reason.ts";
 import type { Rejection } from "./types.ts";
 import {
   isPlainObject,
@@ -10,7 +11,7 @@ import {
   unknownKeyMessage,
 } from "./validators.ts";
 
-const BOOLEAN_KEYS = new Set([
+const CHECK_SWITCH_KEYS = new Set([
   "typos",
   "gitleaks",
   "editorconfig",
@@ -26,6 +27,14 @@ const BOOLEAN_KEYS = new Set([
   "checkJsonschema",
   "maxFileLines",
   "policyRatchets",
+  "tsc",
+  "pyright",
+  "shfmt",
+  "psscriptanalyzer",
+  "dotnetFormat",
+]);
+
+const STATIC_ANALYSIS_KEYS = new Set([
   "osvScanner",
   "biome",
   "biomeIncludePlugins",
@@ -38,11 +47,6 @@ const BOOLEAN_KEYS = new Set([
   "hadolint",
   "yamllint",
   "tombi",
-  "tsc",
-  "pyright",
-  "shfmt",
-  "psscriptanalyzer",
-  "dotnetFormat",
 ]);
 
 const MODE_KEYS = new Set([
@@ -124,13 +128,20 @@ export function parseRunChecksConfig(
   for (const [key, value] of Object.entries(raw)) {
     if (value === undefined) continue;
     const fieldPath = `checks.runChecks.${key}`;
-    if (BOOLEAN_KEYS.has(key)) {
+    if (CHECK_SWITCH_KEYS.has(key)) {
+      const isOn = parseCheckSwitch(value, fieldPath, rejections);
+      if (isOn !== undefined) out[key] = isOn;
+      continue;
+    }
+    if (STATIC_ANALYSIS_KEYS.has(key)) {
       if (typeof value === "boolean") {
         out[key] = value;
       } else {
         rejections.push({
           path: fieldPath,
-          message: "Expected boolean value",
+          message: isPlainObject(value)
+            ? "Expected true or false. Fix: write the object under this tool's name in checks.staticAnalysis.tools, and delete this setting. Not a fix: false without its reason"
+            : "Expected boolean value",
           code: "invalid-boolean",
         });
       }
