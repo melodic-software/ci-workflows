@@ -124,6 +124,31 @@ test("checks that run repository code have their own job", () => {
   );
 });
 
+test("both check jobs add the shipped path filters to the caller's", () => {
+  for (const id of ["run-checks", "run-repo-code-checks"]) {
+    const detect = flatten(job(id).steps).find((step) => step.id === "detect");
+    assert.deepEqual(
+      detect.with,
+      { filters: `\${{ inputs.filters }}`, defaults: "run-checks" },
+      id,
+    );
+  }
+  const { filters } = checks.on.workflow_call.inputs;
+  assert.equal(filters.default, "");
+  assert.notEqual(filters.required, true);
+});
+
+test("the typos and editorconfig checks receive the resolved exclusions", () => {
+  const options = (id) =>
+    flatten(job("run-checks").steps).find((step) => step.id === id).with;
+  assert.deepEqual(options("typos"), {
+    "options-json": `\${{ steps.opts.outputs.typos-options-json }}`,
+  });
+  assert.deepEqual(options("editorconfig"), {
+    exclude: `\${{ steps.opts.outputs.editorconfig-exclude }}`,
+  });
+});
+
 const ALLOWED_ACTIONS = {
   "actions/checkout": (step) =>
     String(step.with?.["persist-credentials"]) === "false",

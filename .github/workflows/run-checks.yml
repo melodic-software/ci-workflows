@@ -8,9 +8,9 @@ on:
         type: string
         required: true
       filters:
-        description: Newline-separated `detect-changes` filter groups. The comment lint, line cap and policy ratchets run whatever the groups say.
+        description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string
-        required: true
+        default: ''
       options-json:
         description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`).
         type: string
@@ -87,6 +87,7 @@ jobs:
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
+          defaults: run-checks
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
@@ -112,6 +113,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/typos
+            with:
+              options-json: ${{ steps.opts.outputs.typos-options-json }}
           - name: Scan for secrets
             id: gitleaks
             if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
@@ -124,6 +127,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
+            with:
+              exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
           - name: Lint shell scripts
             id: shellcheck
             if: ${{ steps.opts.outputs.shellcheck == 'true' && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}
@@ -138,12 +143,6 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/actionlint
-          - name: Check YAML formatting
-            id: yamlfmt
-            if: ${{ steps.opts.outputs.yamlfmt == 'true' && !contains(steps.detect.outputs.skipped, ',yamlfmt,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-yaml-format
           - name: Verify shebang files are executable
             id: exec_bit
             if: ${{ steps.opts.outputs.exec-bit == 'true' && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
@@ -276,7 +275,6 @@ jobs:
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
-          YAMLFMT: ${{ steps.yamlfmt.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash
@@ -351,6 +349,7 @@ jobs:
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
+          defaults: run-checks
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache

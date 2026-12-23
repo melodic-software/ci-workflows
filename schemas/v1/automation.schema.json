@@ -92,6 +92,7 @@
           }
         },
         "tools": {
+          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does. An object of booleans is the older form of `runChecks` toggles.",
           "oneOf": [
             {
               "type": "array",
@@ -118,7 +119,6 @@
                   "ty",
                   "hadolint",
                   "yamllint",
-                  "yamlfmt",
                   "tombi"
                 ]
               }
@@ -786,8 +786,20 @@
       "additionalProperties": false,
       "properties": {
         "typos": { "type": "boolean" },
+        "typosExclude": {
+          "type": "string",
+          "description": "Space-separated globs, in gitignore syntax, that `typos` skips."
+        },
+        "typosPaths": {
+          "type": "string",
+          "description": "Space-separated files or folders that `typos` reads. The default is `.`, which leaves out hidden folders."
+        },
         "gitleaks": { "type": "boolean" },
         "editorconfig": { "type": "boolean" },
+        "editorconfigExclude": {
+          "type": "string",
+          "description": "Space-separated regular expressions of paths that `editorconfig-checker` skips. Write a space inside one as `\\s`."
+        },
         "markdown": { "type": "boolean" },
         "markdownGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "markdownExtraGlobs": { "$ref": "#/$defs/stringOrStringArray" },
@@ -795,7 +807,6 @@
         "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "shellExtraExcludeCodes": { "type": "string" },
         "actionlint": { "type": "boolean" },
-        "yamlfmt": { "type": "boolean" },
         "execBit": { "type": "boolean" },
         "machineSpecificPaths": { "type": "boolean" },
         "machineSpecificPathsExclude": { "type": "string" },

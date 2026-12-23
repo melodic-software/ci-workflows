@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
+  listEntries,
   MODES_BY_STRICTNESS,
   type Settings,
   settingsKeptFromBase,
@@ -44,6 +45,7 @@ const BROKEN_CHECK_GUIDE = `${POLICY_DOC}#when-a-check-itself-is-broken`;
 const VALID_MODES = new Set<CheckMode>(MODES_BY_STRICTNESS);
 const FORBIDDEN_KEYS = new Set(["token", "github-token", "gh-token"]);
 const BASE_MARKDOWN_GLOB = "**/*.md";
+const DEFAULT_TYPOS_PATHS = ".";
 
 const STATIC_ANALYSIS_TOOLS = [
   "osv-scanner",
@@ -81,7 +83,6 @@ export const STANDARDS_READING_CHECKS = [
   "markdown",
   "shellcheck",
   "actionlint",
-  "yamlfmt",
   "lychee-offline",
   "max-file-lines",
   "policy-ratchets",
@@ -104,7 +105,6 @@ const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
   markdown: true,
   shellcheck: true,
   actionlint: true,
-  yamlfmt: false,
   "exec-bit": true,
   "machine-specific-paths": true,
   "eol-renormalize": true,
@@ -149,6 +149,9 @@ const MODE_KEYS = [
 const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "markdown-extra-globs": "",
   "shell-extra-exclude-codes": "",
+  "typos-exclude": "",
+  "typos-paths": DEFAULT_TYPOS_PATHS,
+  "editorconfig-exclude": "",
   "machine-specific-paths-exclude": "",
   "comment-hygiene-exclude": "",
   "comment-lint-scope": "diff",
@@ -356,12 +359,6 @@ function applyAutomationTools(
   layer: Record<string, unknown>,
 ): void {
   const tools = checks.tools;
-  if (Array.isArray(tools)) {
-    if (tools.includes("yamlfmt")) {
-      layer.yamlfmt = true;
-    }
-    return;
-  }
   if (!isRecord(tools)) return;
   for (const [rawKey, flag] of Object.entries(tools)) {
     if (typeof flag !== "boolean") continue;
@@ -637,7 +634,18 @@ function resolveSettings(
   settings["markdown-globs"] = markdownGlobs;
   settings["markdown-extra-globs"] = markdownExtraGlobs;
   settings["shell-globs"] = resolveGlobOption("shell-globs", "\n", layers);
+  settings["typos-paths"] =
+    settings["typos-paths"]?.trim() || DEFAULT_TYPOS_PATHS;
   return settings;
+}
+
+function typosOptions(settings: Settings): Record<string, string> {
+  const paths = settings["typos-paths"] ?? DEFAULT_TYPOS_PATHS;
+  const exclude = settings["typos-exclude"] ?? "";
+  return {
+    ...(paths === DEFAULT_TYPOS_PATHS ? {} : { paths }),
+    ...(exclude === "" ? {} : { exclude }),
+  };
 }
 
 function deriveJobOutputs(settings: Settings): Record<string, string> {
@@ -655,6 +663,10 @@ function deriveJobOutputs(settings: Settings): Record<string, string> {
     String(checks.some((key) => settings[key] === "true"));
   return {
     "shellcheck-options-json": JSON.stringify(shellcheckPayload),
+    "typos-options-json": JSON.stringify(typosOptions(settings)),
+    "editorconfig-exclude": listEntries(
+      settings["editorconfig-exclude"] ?? "",
+    ).join("|"),
     "needs-standards": readsStandards(
       STANDARDS_READING_CHECKS.filter((check) => !inRepoCodeJob(check)),
     ),

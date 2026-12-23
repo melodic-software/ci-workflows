@@ -19,7 +19,6 @@ const BOOLEAN_KEYS = new Set([
   "markdown",
   "shellcheck",
   "actionlint",
-  "yamlfmt",
   "execBit",
   "machineSpecificPaths",
   "eolRenormalize",
@@ -67,6 +66,9 @@ const MODE_KEYS = new Set([
 
 const STRING_KEYS = new Set([
   "shellExtraExcludeCodes",
+  "typosExclude",
+  "typosPaths",
+  "editorconfigExclude",
   "machineSpecificPathsExclude",
   "commentHygieneExclude",
   "lycheeOfflineExclude",

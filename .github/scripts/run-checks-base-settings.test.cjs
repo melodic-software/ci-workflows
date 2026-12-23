@@ -125,10 +125,10 @@ test("a static-analysis tool switched off in the change reaches its runner switc
 
 test("a change that deletes automation.json is judged by the base settings", async () => {
   const { outputs } = await resolveChange(
-    runChecks({ yamlfmt: true, ruffMode: "enforcing" }),
+    runChecks({ checkJsonschema: true, ruffMode: "enforcing" }),
     { "automation.json": null },
   );
-  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["check-jsonschema"], "true");
   assert.equal(outputs["ruff-mode"], "enforcing");
 });
 
@@ -162,12 +162,46 @@ test("an exclusion added in the change does not apply, and one it removes is gon
       ":(exclude)b/",
     ],
     ["lycheeOfflineExclude", "lychee-offline-exclude", "^a/", "^b/"],
+    ["typosExclude", "typos-exclude", "a/**", "b/**"],
+    ["editorconfigExclude", "editorconfig-exclude", "^a/", "^b/"],
   ]) {
     const both = runChecks({ [option]: `${first} ${second}` });
     const one = runChecks({ [option]: first });
     assert.equal(await changedOutput(key, one, both), first, option);
     assert.equal(await changedOutput(key, both, one), first, option);
     assert.equal(await changedOutput(key, runChecks({}), one), "", option);
+  }
+});
+
+test("a typos glob that puts files back holds from either side", async () => {
+  for (const [base, head, effective] of [
+    ["a/* !a/b.md", "a/*", "a/* !a/b.md"],
+    ["a/* !a/b.md", "!a/b.md a/*", "a/* !a/b.md"],
+    ["a/*", "a/* !a/b.md", "a/* !a/b.md"],
+    ["a/* !a/b.md", "", "!a/b.md"],
+    ["a/*", "**", ""],
+  ]) {
+    const exclusions = await changedOutput(
+      "typos-exclude",
+      runChecks({ typosExclude: base }),
+      runChecks({ typosExclude: head }),
+    );
+    assert.equal(exclusions, effective, `${base} -> ${head}`);
+  }
+});
+
+test("the typos paths of the base are still read when the change names fewer", async () => {
+  for (const [base, head, effective] of [
+    [{}, { typosPaths: "docs" }, ". docs"],
+    [{ typosPaths: "" }, { typosPaths: "docs" }, ". docs"],
+    [{ typosPaths: ". .changes" }, {}, ". .changes"],
+    [{ typosPaths: "docs" }, { typosPaths: "docs src" }, "docs src"],
+    [{ typosPaths: "docs" }, { typosPaths: "--force-exclude docs" }, "docs"],
+  ]) {
+    assert.equal(
+      await changedOutput("typos-paths", runChecks(base), runChecks(head)),
+      effective,
+    );
   }
 });
 
@@ -445,17 +479,19 @@ test("the JSON schema check cannot be dropped by moving or deleting its files", 
 test("a base without automation.json holds the change to the shipped defaults", async () => {
   const { outputs, baseSource } = await resolveChange(
     { "README.md": "" },
-    runChecks({ gitleaks: false, yamlfmt: true, ruffMode: "advisory" }),
+    runChecks({ gitleaks: false, checkJsonschema: true, ruffMode: "advisory" }),
   );
   assert.equal(outputs.gitleaks, "true");
-  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["check-jsonschema"], "true");
   assert.equal(outputs["ruff-mode"], "auto");
   assert.match(baseSource, /^the shipped defaults, .* no automation\.json$/u);
 });
 
 test("the base file is found at its second path and at an explicit path", async () => {
-  const loose = settings({ runChecks: { typos: false, yamlfmt: false } });
-  const strict = settings({ runChecks: { yamlfmt: true } });
+  const loose = settings({
+    runChecks: { typos: false, checkJsonschema: false },
+  });
+  const strict = settings({ runChecks: { checkJsonschema: true } });
   for (const [name, configPath] of [
     [".github/automation.json", "automation.json"],
     ["ci/checks.json", "./ci/checks.json"],
@@ -466,7 +502,7 @@ test("the base file is found at its second path and at an explicit path", async 
       { configPath },
     );
     assert.equal(outputs.typos, "true", name);
-    assert.equal(outputs.yamlfmt, "true", name);
+    assert.equal(outputs["check-jsonschema"], "true", name);
   }
 });
 
@@ -497,7 +533,7 @@ test("a base file that is not a JSON object yields to the shipped defaults, so a
 
 test("one invalid base setting leaves the others in force", async () => {
   const intended = {
-    yamlfmt: true,
+    checkJsonschema: true,
     ruffMode: "enforcing",
     lycheeOffline: false,
     machineSpecificPathsExclude: ":(exclude)fixtures/",
@@ -520,10 +556,10 @@ test("one invalid base setting leaves the others in force", async () => {
 
   const { outputs } = await resolveChange(
     runChecks({ ...intended, typos: "sometimes" }),
-    runChecks({ typos: false, yamlfmt: false, ruffMode: "advisory" }),
+    runChecks({ typos: false, checkJsonschema: false, ruffMode: "advisory" }),
   );
   assert.equal(outputs.typos, "true");
-  assert.equal(outputs.yamlfmt, "true");
+  assert.equal(outputs["check-jsonschema"], "true");
   assert.equal(outputs["ruff-mode"], "enforcing");
 });
 
@@ -553,6 +589,9 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "markdown-extra-globs": ["a.tmpl", ""],
     "shell-globs": ["dot_profile", ":(exclude)dot_profile"],
     "shell-extra-exclude-codes": ["", "SC2034"],
+    "typos-exclude": ["a/* !a/b.md", "a/* b/*"],
+    "typos-paths": [". .changes", "."],
+    "editorconfig-exclude": ["", ".*"],
     "machine-specific-paths-exclude": ["", ":(exclude)a/"],
     "comment-hygiene-exclude": ["", ":(exclude)a/"],
     "lychee-offline-exclude": ["", ".*"],

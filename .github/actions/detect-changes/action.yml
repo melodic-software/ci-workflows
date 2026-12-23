@@ -26,9 +26,21 @@ inputs:
       up front: each is valid Actions path-filter syntax but means
       something different (or nothing) under gitignore matching, and `?` /
       `+` silently match FEWER files — the direction that skips a lane that
-      should have run. A group with no usable patterns is treated as
-      relevant, with a warning.
-    required: true
+      should have run. A group left with no patterns after the
+      `defaults` are added is treated as relevant, with a warning. May be
+      empty when `defaults` is set.
+    required: false
+    default: ''
+  defaults:
+    description: >-
+      Filter set this action supplies: `run-checks`, or empty for none.
+      `default-filters.txt` holds one group per `run-checks` check that reads
+      only certain files. A `filters` group with the name of a default adds its
+      patterns to that default and can't narrow it; any other group is reported
+      in `results` as it is. A check with no group in either place always runs;
+      so does one whose group holds `**`.
+    required: false
+    default: ''
 
 outputs:
   results:
@@ -65,6 +77,7 @@ runs:
       env:
         EVENT_NAME: ${{ github.event_name }}
         FILTERS: ${{ inputs.filters }}
+        DEFAULTS: ${{ inputs.defaults }}
         FILES_LIST_PATH: ${{ steps.changed-files.outputs.path }}
         FILES_LIST_FAILED: ${{ steps.changed-files.outputs.failed }}
       run: bash "$GITHUB_ACTION_PATH/match.sh"

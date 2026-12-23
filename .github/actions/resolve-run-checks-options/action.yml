@@ -63,12 +63,24 @@ outputs:
   typos:
     description: Effective boolean toggle (`true` or `false`) for `typos`.
     value: ${{ steps.resolve.outputs.typos }}
+  typos-options-json:
+    description: Compact JSON options object forwarded to `typos`.
+    value: ${{ steps.resolve.outputs.typos-options-json }}
+  typos-exclude:
+    description: Effective space-separated exclusion globs for `typos`.
+    value: ${{ steps.resolve.outputs.typos-exclude }}
+  typos-paths:
+    description: Effective space-separated paths for `typos`.
+    value: ${{ steps.resolve.outputs.typos-paths }}
   gitleaks:
     description: Effective boolean toggle (`true` or `false`) for `gitleaks`.
     value: ${{ steps.resolve.outputs.gitleaks }}
   editorconfig:
     description: Effective boolean toggle (`true` or `false`) for `editorconfig-checker`.
     value: ${{ steps.resolve.outputs.editorconfig }}
+  editorconfig-exclude:
+    description: Effective exclusion regex for `editorconfig-checker`, joined with `|` from the space-separated list.
+    value: ${{ steps.resolve.outputs.editorconfig-exclude }}
   markdown:
     description: Effective boolean toggle (`true` or `false`) for `markdownlint`.
     value: ${{ steps.resolve.outputs.markdown }}
@@ -90,9 +102,6 @@ outputs:
   actionlint:
     description: Effective boolean toggle (`true` or `false`) for `actionlint`.
     value: ${{ steps.resolve.outputs.actionlint }}
-  yamlfmt:
-    description: Effective boolean toggle (`true` or `false`) for `check-yaml-format`.
-    value: ${{ steps.resolve.outputs.yamlfmt }}
   exec-bit:
     description: Effective boolean toggle (`true` or `false`) for `check-exec-bit`.
     value: ${{ steps.resolve.outputs.exec-bit }}

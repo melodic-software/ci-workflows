@@ -49,21 +49,3 @@ test("check-tsc prefers the local tsc, then a lockfile install, then PATH", () =
   );
   assert.equal(tscProject({ path: true }).out, `path ${args}`);
 });
-
-test("check-yaml-format passes the caller's or the discovered config to yamlfmt", () => {
-  const cwd = makeTemporaryDirectory("check-yaml-format-");
-  const stubs = path.join(cwd, "stubs");
-  writeStub(path.join(stubs, "yamlfmt"), 'echo "yamlfmt $*"');
-  fs.writeFileSync(path.join(cwd, ".yamlfmt.yml"), "");
-  const run = (env) =>
-    runAction("check-yaml-format/run.sh", { cwd, stubs, env }).out;
-  assert.equal(
-    run({ PATHS: "a.yml b" }),
-    "yamlfmt -lint -conf .yamlfmt.yml a.yml b\n",
-  );
-  assert.equal(
-    run({ PATHS: "a.yml", CONFIG_FILE: "my.yaml" }),
-    "yamlfmt -lint -conf my.yaml a.yml\n",
-  );
-  assert.equal(run({}), "yamlfmt: no target paths found; skipping.\n");
-});
