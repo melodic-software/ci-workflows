@@ -70,14 +70,6 @@ function readActionRegexField(filePath, pattern, label) {
   return match[1].trim();
 }
 
-/** @type {(filePath: string) => string} */
-function readArm64Digests(filePath) {
-  const digests = fs
-    .readFileSync(filePath, "utf8")
-    .matchAll(/^\s+SHA256_ARM64:\s*([0-9a-f]{64})\s*$/gmu);
-  return [...new Set(Array.from(digests, (match) => match[1]))].join(",");
-}
-
 /**
  * Collect the sorted, deterministic tool pin manifest from `repoRoot`.
  * @param {string} [repoRoot]
@@ -110,17 +102,29 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       ]),
     );
 
-  /** @type {(action: string, inputs: readonly string[]) => Record<string, string>} */
-  const releasePins = (action, inputs) => ({
-    ...inputPins(action, inputs),
-    [`${action}.sha256-arm64`]: readArm64Digests(
-      path.join(actionsDir, action, "action.yml"),
-    ),
-  });
+  const arm64Digests = Object.fromEntries(
+    [
+      "actionlint",
+      "editorconfig-checker",
+      "gitleaks",
+      "shellcheck",
+      "typos",
+      "zizmor",
+    ].map((action) => {
+      const digests = fs
+        .readFileSync(path.join(actionsDir, action, "action.yml"), "utf8")
+        .matchAll(/^\s+SHA256_ARM64:\s*([0-9a-f]{64})\s*$/gmu);
+      return [
+        `${action}.sha256-arm64`,
+        [...new Set(Array.from(digests, (match) => match[1]))].join(","),
+      ];
+    }),
+  );
 
   /** @type {Record<string, string>} */
   const raw = {
-    ...releasePins("actionlint", [
+    ...arm64Digests,
+    ...inputPins("actionlint", [
       "version",
       "sha256",
       "shellcheck-version",
@@ -128,8 +132,8 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
     ]),
     ...inputPins("check-comment-lint", ["python-version"]),
     ...inputPins("check-jsonschema", ["version", "python-version"]),
-    ...releasePins("editorconfig-checker", ["version", "sha256"]),
-    ...releasePins("gitleaks", ["version", "sha256"]),
+    ...inputPins("editorconfig-checker", ["version", "sha256"]),
+    ...inputPins("gitleaks", ["version", "sha256"]),
     "node.version": nodeVersion,
     "osv-scanner.version": String(osvPin.version ?? ""),
     "osv-scanner.binary.sha256": String(osvPin.binary?.sha256 ?? ""),
@@ -155,9 +159,9 @@ export function collectToolPinManifest(repoRoot = resolveRepoRoot()) {
       /'Linux\/ARM64' && '([0-9a-f]{64})'/u,
       "setup-uv ARM64 checksum",
     ),
-    ...releasePins("shellcheck", ["version", "sha256"]),
-    ...releasePins("typos", ["version", "sha256"]),
-    ...releasePins("zizmor", ["version", "sha256"]),
+    ...inputPins("shellcheck", ["version", "sha256"]),
+    ...inputPins("typos", ["version", "sha256"]),
+    ...inputPins("zizmor", ["version", "sha256"]),
   };
 
   /** @type {Record<string, string>} */
