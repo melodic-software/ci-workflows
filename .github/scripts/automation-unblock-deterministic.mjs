@@ -1,11 +1,21 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "#automation-core/code-hosting";
 import { rearmPullRequestAutoMerge } from "./automation-unblock-automerge.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/u;
+
+const CREATE_COMMIT_ON_BRANCH_MUTATION = `mutation CreateVerifiedCommit($input: CreateCommitOnBranchInput!) {
+  createCommitOnBranch(input: $input) {
+    commit {
+      oid
+      signature {
+        isValid
+      }
+    }
+  }
+}`;
 
 function decodeGithubContent(data) {
   if (data?.type !== "file" || typeof data.content !== "string") {

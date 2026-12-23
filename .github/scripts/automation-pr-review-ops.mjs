@@ -4,7 +4,6 @@ import {
   findLatestTrustedStickyComment,
   isTrustedAutomationBotComment,
   listIssueComments,
-  RESOLVE_REVIEW_THREAD_MUTATION,
   upsertIssueComment,
 } from "#automation-core/code-hosting";
 import {
@@ -18,6 +17,14 @@ const PR_REVIEW_THREADS_QUERY =
 
 const OPEN_PRS_OVERLAP_QUERY =
   "query($owner: String!, $repo: String!, $cursor: String) { repository(owner: $owner, name: $repo) { pullRequests(states: OPEN, first: 30, after: $cursor) { pageInfo { hasNextPage endCursor } nodes { number title headRefName isDraft files(first: 100) { nodes { path } } } } } }";
+
+const RESOLVE_REVIEW_THREAD_MUTATION = `
+  mutation($threadId: ID!) {
+    resolveReviewThread(input: { threadId: $threadId }) {
+      thread { id isResolved }
+    }
+  }
+`;
 
 const MAX_REVIEW_THREAD_PAGES = 20;
 const MAX_OPEN_PR_PAGES = 4;
