@@ -14,6 +14,11 @@ import {
   rearmPullRequestAutoMerge,
   resolvePrePushAutoMergeState,
 } from "./automation-unblock-automerge.mjs";
+import {
+  agentOutsideCause,
+  describeOutsideCause,
+  runOutsideCause,
+} from "./automation-unblock-outside-cause.mjs";
 import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
@@ -54,7 +59,7 @@ const RESOLVE_MUTATION = `mutation($threadId: ID!) {
 }`;
 
 const PUSH_FAILURE_MARKER_RE =
-  /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})\s*-->/giu;
+  /<!--\s*automation-unblock-push-failures:\s*(\d+)\s+head=([0-9a-f]{40})(\s+cause=outside)?\s*-->/giu;
 const MARKER_HEAD_RE = /\bhead=([0-9a-f]{40})\b/iu;
 const SHA_RE = /^[0-9a-f]{40}$/u;
 export const MAX_PUSH_FAILURES_PER_HEAD = 2;
@@ -65,10 +70,11 @@ const FAILED_STATUSES = new Set([
 ]);
 const ALLOWED_ESCALATION_LABELS = new Set(["needs-human", "needs-session"]);
 
-export function countPushFailuresForHead(comments, headSha) {
-  if (!SHA_RE.test(headSha)) return 0;
+/** The failed runs recorded for `headSha`, and whether an outside cause stopped every one. */
+function pushFailuresForHead(comments, headSha) {
   let maxCount = 0;
   let occurrences = 0;
+  let allOutside = true;
   for (const comment of comments || []) {
     if (
       !isTrustedAutomationBotComment(comment) ||
@@ -77,13 +83,19 @@ export function countPushFailuresForHead(comments, headSha) {
       continue;
     }
     for (const match of comment.body.matchAll(PUSH_FAILURE_MARKER_RE)) {
-      if (String(match[2] || "").toLowerCase() !== headSha) continue;
-      const parsed = Number.parseInt(match[1] || "0", 10);
-      if (Number.isInteger(parsed) && parsed > maxCount) maxCount = parsed;
+      if (match[2].toLowerCase() !== headSha) continue;
+      maxCount = Math.max(maxCount, Number.parseInt(match[1], 10));
       occurrences += 1;
+      allOutside &&= match[3] !== undefined;
     }
   }
-  return Math.max(maxCount, occurrences);
+  return { count: Math.max(maxCount, occurrences), allOutside };
+}
+
+export function countPushFailuresForHead(comments, headSha) {
+  return SHA_RE.test(headSha)
+    ? pushFailuresForHead(comments, headSha).count
+    : 0;
 }
 
 /** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
@@ -456,6 +468,7 @@ export async function stageUnblockPublish({
   let summary = env.REASON || "Skipped unblock run";
   let verificationCommand = "";
   let escalationReason = "";
+  let outsideCause = "";
 
   if (skippedInMergeQueue) {
     status = "skipped";
@@ -496,19 +509,26 @@ export async function stageUnblockPublish({
         data.status !== "needs-session" &&
         env.CLOSING_FAILED === "true" &&
         data.resolved_threads?.length > 0;
-      if (env.PUSH_REJECTED_REASON) {
-        status = "needs-session";
+      const stopReason =
+        env.PUSH_REJECTED_REASON ||
+        (isMaxTurns && env.PUSHED !== "true"
+          ? "unblock agent exceeded max-turns cap"
+          : "");
+      if (stopReason) {
+        status =
+          data.status === "needs-human" ? "needs-human" : "needs-session";
         escalationReason = escalationReason
-          ? `${env.PUSH_REJECTED_REASON}: ${escalationReason}`
-          : env.PUSH_REJECTED_REASON;
-      } else if (isMaxTurns && env.PUSHED !== "true") {
-        status = "needs-session";
-        escalationReason =
-          escalationReason || "unblock agent exceeded max-turns cap";
+          ? `${stopReason}: ${escalationReason}`
+          : stopReason;
       } else if (data.status === "needs-human") {
         status = "needs-human";
       } else if (data.status === "needs-session") {
         status = "needs-session";
+        outsideCause = agentOutsideCause(data, {
+          targetMode: env.TARGET_MODE,
+          agentOutcome: env.AGENT_OUTCOME,
+          hasPatch,
+        });
       } else if (
         data.status === "fixed" &&
         typeof data.verification_passed === "boolean" &&
@@ -601,11 +621,22 @@ export async function stageUnblockPublish({
         ? markerHeadMatch[1].toLowerCase()
         : "";
     if (targetHeadSha) {
-      const nextCount = countPushFailuresForHead(comments, targetHeadSha) + 1;
-      pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha} -->`;
+      const earlier = pushFailuresForHead(comments, targetHeadSha);
+      const nextCount = earlier.count + 1;
+      const cause = earlier.allOutside
+        ? runOutsideCause({
+            targetMode: env.TARGET_MODE,
+            agentFailed: agentLegFailed,
+            harness: env.HARNESS,
+            failureClass,
+            mintOutcome: env.MINT_OUTCOME,
+          })
+        : "";
+      pushFailureMarker = `<!-- automation-unblock-push-failures: ${nextCount} head=${targetHeadSha}${cause && " cause=outside"} -->`;
       pushFailureCapReached = nextCount >= MAX_PUSH_FAILURES_PER_HEAD;
       if (pushFailureCapReached) {
         status = "needs-session";
+        outsideCause = cause;
         escalationReason = escalationReason
           ? `${escalationReason}; ${pushNote} (${nextCount} attempts on head ${targetHeadSha.slice(0, 7)})`
           : `${pushNote} across ${nextCount} consecutive attempts on head ${targetHeadSha.slice(0, 7)}`;
@@ -615,6 +646,10 @@ export async function stageUnblockPublish({
     }
   }
 
+  if (outsideCause) {
+    status = "outside-cause";
+    summary = describeOutsideCause(outsideCause, summary);
+  }
   const escalationLabel =
     status === "needs-human"
       ? "needs-human"
@@ -627,6 +662,7 @@ export async function stageUnblockPublish({
     (!(pushFailed || closingFailed || agentLegFailed) ||
       pushFailureCapReached ||
       isMaxTurns ||
+      outsideCause !== "" ||
       escalationLabel !== "")
       ? env.MARKER || ""
       : "";
@@ -660,9 +696,11 @@ export async function stageUnblockPublish({
           ? "pass"
           : escalationLabel !== ""
             ? escalationLabel
-            : stageStatus === "skip"
-              ? "skipped"
-              : "fail",
+            : outsideCause !== ""
+              ? "blocked"
+              : stageStatus === "skip"
+                ? "skipped"
+                : "fail",
       status,
       round,
       maxRounds,

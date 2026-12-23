@@ -287,6 +287,7 @@ function handleEvaluateUnblock(ctx: CommandExecutionContext): CommandResult {
       "unblock-round": String(nextRound),
       "unblock-max-rounds": String(maxRounds),
       "unblock-reason": reason,
+      "unblock-target-mode": targetMode,
       "unblock-attempt-key": attemptKey,
       "unblock-marker": marker,
       "unblock-prompt": unblockPrompt,

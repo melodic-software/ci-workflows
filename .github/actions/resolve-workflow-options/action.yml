@@ -420,6 +420,9 @@ outputs:
   switch-flags:
     description: Resolved `switch-flags` option.
     value: ${{ steps.resolve.outputs.switch-flags }}
+  target-mode:
+    description: Resolved `target-mode` option.
+    value: ${{ steps.resolve.outputs.target-mode }}
   targets:
     description: Resolved `targets` option.
     value: ${{ steps.resolve.outputs.targets }}

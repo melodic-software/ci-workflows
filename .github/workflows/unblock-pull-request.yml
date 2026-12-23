@@ -47,7 +47,7 @@ on:
         required: false
     outputs:
       unblock-status:
-        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-session`, `needs-human`, or `skipped`).
+        description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `outside-cause`, `needs-session`, `needs-human`, or `skipped`).
         value: ${{ jobs.publish-unblock.result == 'skipped' && 'skipped' || jobs.publish-unblock.outputs.unblock-status }}
       rounds-attempted:
         description: Current or next unblock round count.
@@ -100,6 +100,7 @@ jobs:
       round: ${{ steps.evaluate.outputs.unblock-round }}
       max-rounds: ${{ steps.evaluate.outputs.unblock-max-rounds }}
       reason: ${{ steps.evaluate.outputs.unblock-reason }}
+      target-mode: ${{ steps.evaluate.outputs.unblock-target-mode }}
       marker: ${{ steps.evaluate.outputs.unblock-marker }}
       head-sha: ${{ steps.collect.outputs.head-sha }}
       head-ref: ${{ steps.collect.outputs.head-ref }}

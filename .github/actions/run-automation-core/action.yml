@@ -304,6 +304,9 @@ outputs:
   unblock-reason:
     description: Human-readable reason for the unblock eligibility outcome.
     value: ${{ steps.run.outputs.unblock-reason }}
+  unblock-target-mode:
+    description: Work of the unblock round (`fix-checks`, `resolve-threads`, `rebase`, or `none`).
+    value: ${{ steps.run.outputs.unblock-target-mode }}
   unblock-attempt-key:
     description: Deduplication key computed for the unblock attempt (`headSha` or `merge_group`-scoped key).
     value: ${{ steps.run.outputs.unblock-attempt-key }}
