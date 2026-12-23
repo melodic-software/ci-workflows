@@ -6,6 +6,7 @@
 
 import type {
   FailureClass,
+  HandoffReason,
   HarnessId,
   StopReason,
 } from "#shared/kernel/index.ts";
@@ -13,7 +14,7 @@ import type {
 export interface ClassifiedExecutionFailure {
   readonly failureClass: FailureClass;
   readonly stopReason: StopReason;
-  readonly handoffReason?: "credit-stop" | "limit-stop" | "auth" | undefined;
+  readonly handoffReason?: HandoffReason | undefined;
   readonly retryable: boolean;
   readonly summary: string;
 }
@@ -103,7 +104,7 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
 /** Maps closed `FailureClass` to optional handoff reason when human/provider intervention is needed. */
 export function handoffReasonForFailureClass(
   failureClass: FailureClass | undefined,
-): "credit-stop" | "limit-stop" | "auth" | undefined {
+): HandoffReason | undefined {
   switch (failureClass) {
     case "credit-stop":
       return "credit-stop";

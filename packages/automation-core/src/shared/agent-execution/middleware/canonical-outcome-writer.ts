@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type {
+  AgentExecutionResult,
   AgentOutcome,
   AgentUsage,
   StopReason,
@@ -58,7 +59,7 @@ function stoppedAtLimitAfterRefusedDocument(
 }
 
 function resolveFailureClassification(ctx: ExecutionContext): {
-  readonly status: "pass" | "fail" | "skip" | "hold" | "error" | "cancelled";
+  readonly status: AgentExecutionResult["status"];
   readonly classified?: ClassifiedExecutionFailure | undefined;
   readonly stopReason: StopReason;
 } {

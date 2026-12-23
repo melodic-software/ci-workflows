@@ -87,7 +87,7 @@ export function sanitizePlainTitle(text: string): string {
 }
 
 function toSafeLine(text: string): string {
-  const clean = stripBiDiControlChars(text).replaceAll(/\r?\n+/g, " ");
+  const clean = stripBiDiControlChars(text).replaceAll(/\r?\n+|\r/g, " ");
   return redactSensitiveTokens(normalizeEmDashes(clean)).trim();
 }
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import dns from "node:dns";
 import http from "node:http";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   exportOtlpPayload,
@@ -249,6 +251,105 @@ test("only the exact loopback addresses are accepted for an allowed localhost", 
     await assert.rejects(() => resolveTo(address, "localhost"), {
       code: "OTLP_ENDPOINT_SSRF_BLOCKED",
     });
+  }
+});
+
+async function listenOnLoopback(handler: http.RequestListener) {
+  const server = http.createServer(handler);
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  const address = server.address();
+  if (address === null || typeof address === "string") {
+    throw new Error("Expected numeric loopback address");
+  }
+  return {
+    port: address.port,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
+
+test("exportOtlpPayload connects to the checked address without a second lookup", async (t) => {
+  const received: unknown[] = [];
+  const server = await listenOnLoopback(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received.push({
+      method: req.method,
+      url: req.url,
+      host: req.headers.host,
+      contentType: req.headers["content-type"],
+      apiKey: req.headers["x-api-key"],
+      body: JSON.parse(Buffer.concat(chunks).toString("utf8")),
+    });
+    res.writeHead(503).end("busy");
+  });
+  const secondLookup = t.mock.method(dns, "lookup", () => {
+    throw new Error("the host was looked up again");
+  });
+  try {
+    const result = await exportOtlpPayload({
+      endpoint: `http://localhost:${server.port}/v1/traces?tenant=a`,
+      payload: { text: "\u00e9 \u2713" },
+      headers: { "x-api-key": "key-1" },
+      allowInsecureLocalHttp: true,
+      lookupFn: async () => [{ address: "127.0.0.1", family: 4 }],
+    });
+    assert.deepEqual(result, { ok: false, status: 503 });
+    assert.deepEqual(received, [
+      {
+        method: "POST",
+        url: "/v1/traces?tenant=a",
+        host: `localhost:${server.port}`,
+        contentType: "application/json",
+        apiKey: "key-1",
+        body: { text: "\u00e9 \u2713" },
+      },
+    ]);
+    assert.equal(secondLookup.mock.callCount(), 0);
+  } finally {
+    await server.close();
+  }
+});
+
+test("exportOtlpPayload applies timeoutMs to the DNS lookup", async () => {
+  let fetched = false;
+  await assert.rejects(
+    exportOtlpPayload({
+      endpoint: "https://collector.example.com/v1/traces",
+      payload: {},
+      timeoutMs: 20,
+      lookupFn: async () => {
+        await delay(500);
+        return [{ address: "93.184.216.34", family: 4 }];
+      },
+      fetchFn: async () => {
+        fetched = true;
+        return { ok: true, status: 200 };
+      },
+    }),
+    { code: "OTLP_ENDPOINT_SSRF_BLOCKED" },
+  );
+  assert.equal(fetched, false);
+});
+
+test("exportOtlpPayload applies timeoutMs to a server that never answers", async () => {
+  const server = await listenOnLoopback(() => undefined);
+  try {
+    await assert.rejects(
+      exportOtlpPayload({
+        endpoint: `http://127.0.0.1:${server.port}/v1/traces`,
+        payload: {},
+        timeoutMs: 100,
+        allowInsecureLocalHttp: true,
+      }),
+      { name: "TimeoutError" },
+    );
+  } finally {
+    await server.close();
   }
 });
 

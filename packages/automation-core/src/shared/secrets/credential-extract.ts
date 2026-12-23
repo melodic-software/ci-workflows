@@ -59,6 +59,7 @@ function walkSecretValue(
   seen: WeakSet<object>,
   target: Set<string>,
   minimumLength: number,
+  skippedKeys?: ReadonlySet<string>,
 ): void {
   if (typeof value === "string") {
     addTokenVariants(target, value, minimumLength);
@@ -70,21 +71,22 @@ function walkSecretValue(
   seen.add(value);
   if (Array.isArray(value)) {
     for (const item of value) {
-      walkSecretValue(item, seen, target, minimumLength);
+      walkSecretValue(item, seen, target, minimumLength, skippedKeys);
     }
     return;
   }
   for (const [key, entry] of Object.entries(value)) {
-    if (NON_SECRET_METADATA_KEYS.has(key)) {
+    if (skippedKeys?.has(key)) {
       continue;
     }
-    walkSecretValue(entry, seen, target, minimumLength);
+    walkSecretValue(entry, seen, target, minimumLength, skippedKeys);
   }
 }
 
 /**
  * Recursively collects all sensitive secret string values from a structured `AgentCredential`
  * (including nested `extraEnv`, `headers`, `metadata`, arrays, and Bearer-stripped token variants).
+ * Only `metadata` has descriptor keys to skip; `extraEnv` and `headers` keys are caller-chosen names.
  */
 export function collectSecretValues(
   credential: AgentCredential | unknown,
@@ -102,7 +104,13 @@ export function collectSecretValues(
   }
   walkSecretValue(record.extraEnv, seen, collected, 1);
   walkSecretValue(record.headers, seen, collected, 1);
-  walkSecretValue(record.metadata, seen, collected, 4);
+  walkSecretValue(
+    record.metadata,
+    seen,
+    collected,
+    4,
+    NON_SECRET_METADATA_KEYS,
+  );
 
   return Object.freeze(
     [...collected].sort((left, right) => right.length - left.length),

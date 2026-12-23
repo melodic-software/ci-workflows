@@ -33,6 +33,7 @@ import {
   sanitizeInlineText,
   sanitizeLinkUrl,
   sanitizeMultilineText,
+  sanitizePlainTitle,
   shouldExpandStickyDetails,
   stripBiDiControlChars,
   stripCodeFences,
@@ -78,6 +79,13 @@ test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and tabl
     "https://github.com/org/repo/actions/runs/1",
   );
   assert.equal(sanitizeLinkUrl("javascript:alert(1)"), undefined);
+});
+
+test("single-line slots collapse every Markdown line ending, including a lone carriage return", () => {
+  assert.equal(sanitizeInlineText("a\r## b"), "a ## b");
+  assert.equal(sanitizePlainTitle("a\rb"), "a b");
+  assert.equal(escapeMarkdownTableCell("a\r| b"), "a \\| b");
+  assert.equal(sanitizeInlineText("a\r\nb\n\nc\r\n\r\nd"), "a b c  d");
 });
 
 test("stripHtmlComments and stripCodeFences operate independently", () => {
