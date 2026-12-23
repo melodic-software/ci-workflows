@@ -242,7 +242,7 @@ jobs:
           require-lockfile: ${{ steps.opts.outputs.zizmor-require-lockfile }}
       - name: Check runner roles
         id: runner_roles
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.repository_owner == 'melodic-software' }}
         continue-on-error: true
         timeout-minutes: 5
         uses: $/.github/actions/check-runner-roles
