@@ -461,6 +461,7 @@ jobs:
           context-artifact: ${{ steps.fetch.outputs.context-artifact }}
           partitions-artifact: ${{ steps.fetch.outputs.partitions-artifact }}
           partition-count: ${{ steps.partition.outputs.partition-count || '1' }}
+          security-plan-json: ${{ format('{{"STAGE":{0},"SEC_EN":{1},"SEC_SKIP":{2},"SEC_CARRIED_FORWARD":{3},"SEC_DISABLED":{4}}}', toJSON(steps.opts.outputs.stage), toJSON(steps.stage-configs.outputs.sec-stage-enabled), toJSON(steps.risk.outputs.security-review-skip), toJSON(steps.incremental.outputs.security-carried-forward || 'false'), toJSON(steps.cred.outputs.sec-claude-disabled)) }}
       - name: Plan enabled review stages
         id: plan
         uses: $/.github/actions/run-automation-script
