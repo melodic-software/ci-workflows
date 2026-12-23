@@ -54,6 +54,12 @@ outputs:
   official-advanced:
     description: "'true' when an official action's tag entry moved."
     value: ${{ steps.run.outputs.official-advanced }}
+  failure-classes:
+    description: >-
+      Why the step failed, space-separated: `missing-ref`, `untrusted-tag`,
+      `lock-mismatch`, `api-error` or `tool-failure`. It names no entry, so a
+      public log may show it. Empty when nothing failed.
+    value: ${{ steps.run.outputs.failure-classes }}
 
 runs:
   using: composite
