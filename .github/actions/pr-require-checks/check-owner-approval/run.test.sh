@@ -2,6 +2,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repository="$(git -C "$here" rev-parse --show-toplevel)"
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "$scratch"' EXIT
 failures=0
@@ -15,6 +16,7 @@ cat >"$scratch/bin/gh" <<'STUB'
 set -euo pipefail
 call="$*"
 case "$call" in
+  *owner-paths.json*) answer=list-on-base ;;
   *mergeQueue*) answer=queue ;;
   *isTruncated*) answer=settings ;;
   *graphql*) answer=pull ;;
@@ -53,6 +55,11 @@ change() {
   printf '{"permission":"write"}' >"$fixtures/permission-member.json"
   printf '{"merge_base_commit":{"sha":"%s"}}' "$older" >"$fixtures/compare.json"
   jq -c '{data: {repository: {pullRequest: .}}}' <<<"$(pull 7 "$@")" >"$fixtures/pull.json"
+  list_on_base "$here/owner-paths.json"
+}
+
+list_on_base() {
+  jq -Rsc '{data: {repository: {base: {__typename: "Commit"}, list: {text: ., isTruncated: false}}}}' <"$1" >"$fixtures/list-on-base.json"
 }
 
 queue() {
@@ -90,14 +97,49 @@ expect 'the review policy waits in every repository' 1 '(review-policy)' REPOSIT
 jq -c '.data.repository.pullRequest.files.nodes[0].path = "docs/review/a\nb.md"' "$fixtures/pull.json" >"$scratch/pull.json"
 mv "$scratch/pull.json" "$fixtures/pull.json"
 expect 'a file name with a line break waits too' 1 '(review-policy)' REPOSITORY=melodic-software/other
+while IFS= read -r file; do
+  change "$file"
+  expect "the review reads $file, so it waits in every repository" 1 '(review-policy)' REPOSITORY=melodic-software/other
+done < <(cd "$repository" && node --input-type=module -e '
+  import { DEFAULT_POLICY_CASCADE_CONFIG as policy } from "#automation-core/config";
+  import { DEFAULT_CRITERIA_FILE } from "./.github/actions/collect-review-standards/compose.mjs";
+  console.log([DEFAULT_CRITERIA_FILE, policy.repoPolicyPath, policy.fallbackThreatModelPath, policy.nestedFilename, "src/a/" + policy.nestedFilename].join("\n"));
+' || echo unread)
 change docs/reviews/policy.md
 expect 'a similar folder name does not wait' 0 'nothing that waits'
 change .github/workflows/nested/merge-pull-request.yml
 expect 'a single star and a plain path stay in their folder' 0 'nothing that waits'
 
+change .github/approved-ceiling-raises.txt
+expect 'the approved ceiling raises of the plugin repository wait' 1 '(merge-gate)' REPOSITORY=melodic-software/claude-code-plugins
+
 change infra/rulesets/main.json
 expect "a repository's own path waits" 1 "infra/rulesets/main.json (ownerApprovalPaths in automation.json), $waits" OWNER_APPROVAL_PATHS='["infra/**"]'
 expect "a repository's own list adds to the shared one" 0 'nothing that waits'
+expect 'two stars at the start also match the root folder' 1 'infra/rulesets/main.json' OWNER_APPROVAL_PATHS='["**/infra/**/main.json"]'
+
+jq 'del(.repositories["melodic-software/ci-workflows"], .settings)
+  | .settings = {tokens: ["capabilities"]}' "$here/owner-paths.json" >"$scratch/shortened.json"
+change "$gate"
+expect 'a pull request cannot shorten the list that judges it' 1 "$gate (merge-gate)" OWNER_PATHS_FILE="$scratch/shortened.json"
+list_on_base "$scratch/shortened.json"
+expect 'a longer list in the pull request counts at once' 1 "$gate (merge-gate)"
+echo '{"data":{"repository":{"base":{"__typename":"Commit"},"list":null}}}' >"$fixtures/list-on-base.json"
+expect 'the first merge has no list on the base branch' 1 "$gate (merge-gate)"
+expect 'the first merge uses the list of the pull request alone' 0 'nothing that waits' OWNER_PATHS_FILE="$scratch/shortened.json"
+unread_base='the list of owner paths on main could not be read'
+for answer in '{"data":{"repository":{"base":null,"list":null}}}' \
+  '{"data":{"repository":{"base":{"__typename":"Commit"}}}}' \
+  '{"data":{"repository":{"base":{"__typename":"Commit"},"list":{"text":"{}","isTruncated":true}}}}' \
+  '{"data":{"repository":{"base":{"__typename":"Commit"},"list":{"text":"{","isTruncated":false}}}}'; do
+  echo "$answer" >"$fixtures/list-on-base.json"
+  expect "the answer $answer for the list on the base branch stops the check" 1 "$unread_base"
+done
+list_on_base <(echo '{}')
+expect 'an incomplete list on the base branch stops the check' 1 'the list of owner paths could not be read'
+rm "$fixtures/list-on-base.json"
+expect 'an unreadable list on the base branch stops the check' 1 "$unread_base" REPOSITORY=Melodic-Software/CI-Workflows
+expect 'another repository runs the list of main already' 0 'nothing that waits' REPOSITORY=melodic-software/other
 
 change "$gate" "$(review APPROVED "$head")"
 expect 'an approval of the current commit releases it' 0 'owner approved commit 111111111111 of #7'
@@ -138,7 +180,29 @@ change automation.json
 settings '{"checks":{"languages":["go"],"prContract":{"draft":"allow"}}}' '{"checks":{"languages":["shell"],"prContract":{"draft":"allow"}}}'
 expect 'an unrelated setting passes' 0 'nothing that waits'
 settings '{"stages":{"code-review":{"enabled":true}}}' '{"stages":{"code-review":{"enabled":false}}}'
-expect 'a review setting waits' 1 'stages.code-review in automation.json (review-policy)'
+expect 'a review setting waits' 1 'stages in automation.json (lanes)'
+expect 'a setting that the pull request takes off the list still waits' 1 'stages in automation.json (lanes)' OWNER_PATHS_FILE="$scratch/shortened.json"
+for lane in '{"capabilities":{"implement-work-item":{"enabled":true}}}' \
+  '{"stages":{"work-implementation":{"enabled":true}}}' \
+  '{"execution":{"stages":{"work-implementation":{"enabled":true}}}}'; do
+  settings '{}' "$lane"
+  for name in ci-workflows standards; do
+    expect "the lane setting $lane of $name waits" 1 "$waits" REPOSITORY="melodic-software/$name"
+  done
+done
+while IFS= read -r alias; do
+  for place in '{stages: .}' '{execution: {stages: .}}' '{execution: {stageOverrides: .}}'; do
+    settings '{}' "$(jq -nc --arg alias "$alias" "{(\$alias): {enabled: false}} | $place")"
+    expect "the other stage name $alias in $place waits" 1 "$waits"
+  done
+done < <(cd "$repository" && node --input-type=module -e '
+  import { ACCEPTED_STAGE_NAMES, normalizeStageKey } from "./packages/automation-core/src/shared/configuration/stage-normalization.ts";
+  console.log([...ACCEPTED_STAGE_NAMES].filter((name) => normalizeStageKey(name) !== name).join("\n"));
+' || echo unread)
+change .github/automation.json
+settings '{}' '{"stages":{"mergeRisk":{"enabled":false}}}'
+expect 'the other place of the settings file waits' 1 'stages in .github/automation.json (lanes)'
+change automation.json
 settings '{"checks":{"prContract":{"ownerApprovalPaths":["a"]}}}' '{}'
 expect 'taking a path out of the own list waits' 1 'checks.prContract in automation.json (merge-gate)'
 for after in '' '{' '{"stages":1}'; do
@@ -173,11 +237,20 @@ done
 expect 'an unreadable own list stops the check' 1 "$unreadable" OWNER_APPROVAL_PATHS='['
 expect 'an own list that never arrived stops the check' 1 "$unreadable" OWNER_APPROVAL_PATHS=
 
-while IFS= read -r pattern; do
-  if [[ -z "$(git -C "$here" ls-files ":(top,glob)$pattern" ":(top,glob)$pattern/*")" ]]; then
-    echo "FAIL: no file of this repository matches the listed path $pattern"
-    failures=$((failures + 1))
-  fi
-done < <(jq -r '.repositories["melodic-software/ci-workflows"], .everyRepository | .[][]' "$here/owner-paths.json")
+dead_paths() {
+  local name="$1" root="$2" pattern
+  while IFS= read -r pattern; do
+    if [[ -z "$(git -C "$root" ls-files ":(top,glob)$pattern" ":(top,glob)$pattern/*")" ]]; then
+      echo "FAIL: no file of $name matches its listed path $pattern"
+      failures=$((failures + 1))
+    fi
+  done < <(jq -r --arg name "$name" '.repositories[$name][][]' "$here/owner-paths.json")
+}
+dead_paths melodic-software/ci-workflows "$repository"
+if [[ -n "${REAL_STANDARDS_ROOT:-}" ]]; then
+  dead_paths melodic-software/standards "$REAL_STANDARDS_ROOT"
+else
+  echo 'REAL_STANDARDS_ROOT unset: skipped the listed paths of melodic-software/standards.'
+fi
 
 [[ "$failures" -eq 0 ]]

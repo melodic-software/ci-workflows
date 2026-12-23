@@ -36,6 +36,8 @@ const PR_CONTRACT_STRING_KEYS = new Set([
 
 const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types", "ownerApprovalPaths"]);
 
+const OWNER_APPROVAL_PATH = /^(?!!|\.{0,2}\/)[^?{}[\]\\]*[^?{}[\]\\/]$/u;
+
 function parseCodeqlLanguageItem(
   item: unknown,
   index: number,
@@ -180,6 +182,21 @@ function parseNonEmptyStringArray(
   return items;
 }
 
+function rejectUnmatchablePaths(
+  paths: readonly string[],
+  fieldPath: string,
+  rejections: Rejection[],
+): void {
+  for (const [index, item] of paths.entries()) {
+    if (OWNER_APPROVAL_PATH.test(item)) continue;
+    rejections.push({
+      path: `${fieldPath}[${index}]`,
+      message: `"${item}" matches no file, so it protects nothing. Fix: write the path from the root of the repository, without a leading "/", "./" or "!" and without a "/" at the end, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner`,
+      code: "invalid-path-pattern",
+    });
+  }
+}
+
 function parsePrContractSpecialField(
   key: string,
   value: unknown,
@@ -252,6 +269,7 @@ function parsePrContractField(
   if (PR_CONTRACT_STRING_ARRAY_KEYS.has(key)) {
     const parsed = parseNonEmptyStringArray(value, fieldPath, rejections);
     if (parsed !== undefined) out[key] = parsed;
+    if (key === "ownerApprovalPaths") rejectUnmatchablePaths(parsed ?? [], fieldPath, rejections);
     return;
   }
   rejections.push({

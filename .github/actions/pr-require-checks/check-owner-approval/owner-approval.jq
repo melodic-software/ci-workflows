@@ -9,18 +9,25 @@ def checked_list:
   then . else error("the list of owner paths does not have its expected form") end;
 
 def glob_regex:
-  "^" + ([match("\\*\\*|\\*|[^*]+"; "g").string
-    | if . == "**" then ".*" elif . == "*" then "[^/]*" else gsub("(?<c>[^A-Za-z0-9_/-])"; "\\\(.c)") end] | add) + "$";
+  "^" + ([match("\\*\\*/|\\*\\*|\\*|[^*]+"; "g").string
+    | if . == "**/" then "(.*/)?" elif . == "**" then ".*" elif . == "*" then "[^/]*" else gsub("(?<c>[^A-Za-z0-9_/-])"; "\\\(.c)") end] | add) + "$";
 
 def flatten_capabilities: to_entries | map(.key as $capability | .value[] | {capability: $capability, entry: .});
 
-def path_rules($repository; $own):
-  [(.everyRepository, .repositories[$repository | ascii_downcase] // {} | flatten_capabilities[]),
-    ($own[] | {capability: "ownerApprovalPaths in automation.json", entry: .})]
-  | map(.regex = (.entry | glob_regex));
+def rules($repository; $own):
+  map(checked_list)
+  | {settings: map(.settings | flatten_capabilities[]) | unique,
+     paths: (map((.everyRepository, .repositories[$repository | ascii_downcase] // {}) | flatten_capabilities[])
+       + ($own | map({capability: "ownerApprovalPaths in automation.json", entry: .})) | unique
+       | map(.regex = (.entry | glob_regex)))};
+
+def lists_on_base:
+  .data.repository
+  | select(.base.__typename == "Commit" and has("list"))
+  | if .list == null then [] elif .list.isTruncated == false then [.list.text | fromjson] else empty end;
 
 def held_paths($rules):
-  [.[] as $path | $rules[] | .regex as $regex | select($path | test($regex; "p"))
+  [.[] as $path | $rules.paths[] | .regex as $regex | select($path | test($regex; "p"))
     | {capability, what: $path}];
 
 def parsed_settings:
@@ -28,9 +35,9 @@ def parsed_settings:
   elif .isTruncated == false and (.text | type) == "string" then (.text | try fromjson catch "unreadable")
   else "unreadable" end;
 
-def held_settings($before; $after; $path):
+def held_settings($rules; $before; $after; $path):
   ($before | parsed_settings) as $old | ($after | parsed_settings) as $new
-  | .settings | flatten_capabilities
+  | $rules.settings
   | map((.entry / ".") as $key
       | select($new == "unreadable" or ($old | try getpath($key) catch "unreadable") != ($new | try getpath($key) catch "unreadable"))
       | {capability, what: "\(.entry) in \($path)"});

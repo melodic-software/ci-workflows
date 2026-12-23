@@ -7,6 +7,8 @@ action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$action_directory/../gate-helpers.sh"
 
 APPROVAL_PHRASE=/owner-approve
+LIST_REPOSITORY=melodic-software/ci-workflows
+LIST_PATH=.github/actions/pr-require-checks/check-owner-approval/owner-paths.json
 OWNER_PATHS_FILE="${OWNER_PATHS_FILE:-$action_directory/owner-paths.json}"
 
 reading=""
@@ -49,13 +51,23 @@ base_branch="${BASE_REF:-}"
 base_branch="${base_branch#refs/heads/}"
 [[ -n "$base_branch" ]] || stop 'the event names no base branch' 'run this action on a pull_request or merge_group event'
 
-rules="$scratch/rules.json"
-if ! jq -L "$action_directory" -c --arg repository "$REPOSITORY" --argjson own "${OWNER_APPROVAL_PATHS-[]}" \
-  'include "owner-approval"; checked_list | path_rules($repository; $own)' <"$OWNER_PATHS_FILE" >"$rules" || [[ ! -s "$rules" ]]; then
-  stop 'the list of owner paths could not be read' 'repair owner-paths.json in pr-require-checks/check-owner-approval of melodic-software/ci-workflows, or checks.prContract.ownerApprovalPaths in automation.json on the base branch'
+repository_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}")
+lists_on_base="$scratch/lists-on-base.json"
+echo '[]' >"$lists_on_base"
+if [[ "${REPOSITORY,,}" == "$LIST_REPOSITORY" ]]; then
+  reading="the list of owner paths on ${base_branch}"
+  gh_api POST graphql -f query="query(\$owner: String!, \$name: String!, \$base: String!, \$list: String!) { repository(owner: \$owner, name: \$name) { base: object(expression: \$base) { __typename } list: object(expression: \$list) { ... on Blob { text isTruncated } } } }" \
+    "${repository_variables[@]}" -f base="refs/heads/${base_branch}" -f list="refs/heads/${base_branch}:${LIST_PATH}"
+  jq -L "$action_directory" -ce 'include "owner-approval"; lists_on_base' <"$gh_stdout" >"$lists_on_base"
+  reading=""
 fi
 
-repository_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}")
+rules="$scratch/rules.json"
+if ! jq -L "$action_directory" -c --arg repository "$REPOSITORY" --argjson own "${OWNER_APPROVAL_PATHS-[]}" --slurpfile base "$lists_on_base" \
+  'include "owner-approval"; [., $base[0][]] | rules($repository; $own)' <"$OWNER_PATHS_FILE" >"$rules" || [[ ! -s "$rules" ]]; then
+  stop 'the list of owner paths could not be read' "repair owner-paths.json in pr-require-checks/check-owner-approval of ${LIST_REPOSITORY}, or checks.prContract.ownerApprovalPaths in automation.json on the base branch"
+fi
+
 if [[ "$queued" == true ]]; then
   query="query(\$owner: String!, \$name: String!, \$branch: String!) { repository(owner: \$owner, name: \$name) { mergeQueue(branch: \$branch) { entries(first: 100) { totalCount nodes { position pullRequest { number headRefOid changedFiles files(first: 100) { nodes { path changeType } } reviews(last: 100) { nodes { state body lastEditedAt author { __typename login } commit { oid } } } } } } } } }"
   pull_variables=(-f branch="$base_branch")
@@ -96,8 +108,8 @@ changed_settings() {
     merge_base="$(jq -re .merge_base_commit.sha <"$gh_stdout")"
     gh_api POST graphql -f query="query(\$owner: String!, \$name: String!, \$before: String!, \$after: String!) { repository(owner: \$owner, name: \$name) { before: object(expression: \$before) { ... on Blob { text isTruncated } } after: object(expression: \$after) { ... on Blob { text isTruncated } } } }" \
       "${repository_variables[@]}" -f before="${merge_base}:${file}" -f after="${head}:${file}"
-    jq -L "$action_directory" -c --slurpfile read "$gh_stdout" --arg path "$file" \
-      'include "owner-approval"; $read[0].data.repository as $files | held_settings($files.before; $files.after; $path)' <"$OWNER_PATHS_FILE" >>"$held"
+    jq -L "$action_directory" -c --slurpfile rules "$rules" --arg path "$file" \
+      'include "owner-approval"; .data.repository | held_settings($rules[0]; .before; .after; $path)' <"$gh_stdout" >>"$held"
     reading=""
   done < <(jq -r '.[] | select(. == "automation.json" or . == ".github/automation.json")' <"$paths")
 }

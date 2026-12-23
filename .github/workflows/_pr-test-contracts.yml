@@ -143,6 +143,11 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
         run: bash .github/actions/check-managed-files/standards-link.test.sh
+      - name: Test that every owner path of standards matches a file
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/pr-require-checks/check-owner-approval/run.test.sh
       - name: Test which files the line cap blocks
         if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
         env:

@@ -1,25 +1,12 @@
 {
   "everyRepository": {
-    "review-policy": ["docs/review/**"]
+    "review-policy": ["**/REVIEW-POLICY.md", "REVIEW.md", "docs/review/**"]
   },
   "settings": {
-    "review-policy": [
-      "reviewers",
-      "policyCascade",
-      "stages.code-review",
-      "stages.security-review",
-      "stages.merge-risk",
-      "stages.spec-verify",
-      "execution.stages.code-review",
-      "execution.stages.security-review",
-      "capabilities.review-pull-request"
-    ],
-    "merge-gate": [
-      "checks.prContract",
-      "stages.merge",
-      "stages.pull-request-merging",
-      "capabilities.merge-pull-request"
-    ]
+    "review-policy": ["policyCascade", "reviewers"],
+    "merge-gate": ["checks.prContract", "dependabot"],
+    "lanes": ["execution.stageOverrides", "execution.stages", "stages"],
+    "tokens": ["capabilities"]
   },
   "repositories": {
     "melodic-software/ci-workflows": {
@@ -38,12 +25,16 @@
       ],
       "tokens": [".github/actions/request-lane-token/**"]
     },
+    "melodic-software/claude-code-plugins": {
+      "merge-gate": [".github/approved-ceiling-raises.txt"]
+    },
     "melodic-software/standards": {
-      "review-policy": ["REVIEW.md", "standards/review/**"],
+      "review-policy": ["standards/review/**"],
       "merge-gate": [
-        "components/dependabot-automerge/**",
+        ".github/workflows/pr-automerge-*.yml",
         "components/dependabot-policy/**",
-        "components/pr-check-contract/**"
+        "components/pr-check-contract/**",
+        "distribution/select-dependabot-fleet.sh"
       ],
       "tokens": ["components/trusted-actors/**"]
     }

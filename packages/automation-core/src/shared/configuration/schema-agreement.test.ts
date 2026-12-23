@@ -23,6 +23,11 @@ const capability = (entry: object) => ({
 });
 const activity = (entry: unknown) => capability({ activities: { comment: entry } });
 
+const ownerPaths = (...paths: readonly string[]) => ({
+  ...VERSION_1,
+  checks: { prContract: { ownerApprovalPaths: paths } },
+});
+
 const rejectedPaths = (config: object) => {
   const outcome = parseAutomationConfig({ raw: config });
   return outcome.ok ? [] : outcome.rejections.map(({ path }) => path);
@@ -63,6 +68,14 @@ const ACCEPTED: Readonly<Record<string, object>> = {
     ...VERSION_1,
     implementation: { inlineRefine: { enabled: true } },
   },
+  "owner paths with each supported glob": ownerPaths(
+    "tokens.json",
+    ".github/a b/*.json",
+    "Broker*.cs",
+    "infra/**",
+    "**/roles/**",
+    "**",
+  ),
   "conventions configuration": {
     ...VERSION_1,
     conventions: {
@@ -259,6 +272,10 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
     { ...VERSION_1, checks: { tools: { biome: true } } },
     'Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: deleting the setting, because the default then applies',
   ],
+  "an owner path that matches no file": [
+    ownerPaths("./infra/**"),
+    '"./infra/**" matches no file, so it protects nothing. Fix: write the path from the root of the repository, without a leading "/", "./" or "!" and without a "/" at the end, and use only "*" (within a folder) and "**" (across folders). Write one entry per alternative instead of "?", "{a,b}" or "[ab]". Not a fix: deleting it, because its files then no longer wait for the owner',
+  ],
   "a section that is not an object": [
     { ...VERSION_1, implementation: true },
     "Expected implementation to be an object, found true. Fix: write its settings in braces, as schemas/v1/automation.schema.json in melodic-software/ci-workflows names them. Not a fix: deleting it, because none of its settings then apply",
@@ -268,6 +285,24 @@ const MESSAGES: Readonly<Record<string, readonly [object, string]>> = {
 for (const [name, [config, message]] of Object.entries(MESSAGES)) {
   test(`the message for ${name} gives the fix and what does not count as one`, () => {
     assert.deepEqual(messagesFor(config), [message]);
+  });
+}
+
+for (const path of [
+  "/infra/**",
+  "./infra/**",
+  "../infra/**",
+  "!infra/**",
+  "infra/",
+  "infra/?.json",
+  "infra/{a,b}.json",
+  "infra/[ab].json",
+  "infra\\a.json",
+]) {
+  test(`the loader rejects the owner path ${path}, which matches no file`, () => {
+    assert.deepEqual(rejectedPaths(ownerPaths("infra/**", path)), [
+      "checks.prContract.ownerApprovalPaths[1]",
+    ]);
   });
 }
 
