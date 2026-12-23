@@ -414,7 +414,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
     "melodic-software/standards-tools",
     "Melodic-Software/New-Repository",
   ]) {
-    const unlisted = runScript("run.sh", fixture(), { REPOSITORY });
+    const unlisted = spawnScript(fixture(), "run.sh", { REPOSITORY });
     assert.equal(unlisted.status, 1, unlisted.stdout + unlisted.stderr);
     assert.ok(
       unlisted.stderr.startsWith(`::error::${REPOSITORY} is not listed`),
@@ -426,9 +426,9 @@ test("a repository of the standards owner fails until the manifest lists it", ()
     );
     assert.match(unlisted.stderr, /%0ANot a fix: turning this check off/u);
 
-    const listed = runScript(
-      "run.sh",
+    const listed = spawnScript(
       fixture({ mutateStandards: enroll(REPOSITORY.toLowerCase()) }),
+      "run.sh",
       { REPOSITORY },
     );
     assert.equal(listed.status, 0, listed.stdout + listed.stderr);
@@ -438,7 +438,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
 
 test("an enrolled repository is checked whatever the letter case of its name", () => {
   const REPOSITORY = "Melodic-Software/Target";
-  const handEdit = runScript("run.sh", fixture(), { REPOSITORY });
+  const handEdit = spawnScript(fixture(), "run.sh", { REPOSITORY });
   assert.equal(handEdit.status, 1, handEdit.stdout + handEdit.stderr);
   assert.match(handEdit.stderr, /- managed\/config\.txt/u);
 
@@ -447,7 +447,7 @@ test("an enrolled repository is checked whatever the letter case of its name", (
 });
 
 test("the standards repository passes as the source of the managed files", () => {
-  const result = runScript("run.sh", fixture(), {
+  const result = spawnScript(fixture(), "run.sh", {
     REPOSITORY: "melodic-software/standards",
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -460,7 +460,7 @@ test("a repository of another owner is a no-op, also when it is called standards
     "someone-else/target",
     "melodic-software-fork/standards",
   ]) {
-    const result = runScript("run.sh", fixture(), { REPOSITORY });
+    const result = spawnScript(fixture(), "run.sh", { REPOSITORY });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(
       result.stdout,
