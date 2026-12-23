@@ -77,14 +77,12 @@
         "mergedDeployments",
         "deploymentFrequencyPerDay",
         "leadTimeMedianMs",
-        "changeFailureRate",
         "mttrMedianMs"
       ],
       "properties": {
         "mergedDeployments": { "type": "integer", "minimum": 0 },
         "deploymentFrequencyPerDay": { "type": "number", "minimum": 0 },
         "leadTimeMedianMs": { "type": "number", "minimum": 0 },
-        "changeFailureRate": { "type": "number", "minimum": 0, "maximum": 1 },
         "mttrMedianMs": { "type": "number", "minimum": 0 }
       }
     },

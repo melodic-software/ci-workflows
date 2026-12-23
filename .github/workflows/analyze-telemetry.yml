@@ -34,9 +34,6 @@ on:
       remediations-count:
         description: Count of deterministic remediation candidates emitted.
         value: ${{ jobs.analyze-telemetry.outputs.remediations-count || '0' }}
-      change-failure-rate:
-        description: Deterministic DORA change failure rate (`0` to `1`).
-        value: ${{ jobs.analyze-telemetry.outputs.change-failure-rate || '0' }}
       rework-rate:
         description: Deterministic rework rate (`0` to `1`).
         value: ${{ jobs.analyze-telemetry.outputs.rework-rate || '0' }}
@@ -74,7 +71,6 @@ jobs:
     outputs:
       runs-analyzed: ${{ steps.analyze.outputs.runs-analyzed }}
       remediations-count: ${{ steps.analyze.outputs.remediations-count }}
-      change-failure-rate: ${{ steps.analyze.outputs.change-failure-rate }}
       rework-rate: ${{ steps.analyze.outputs.rework-rate }}
       summary-artifact: ${{ steps.collect.outputs.artifact-name }}
       traceparent: ${{ steps.emit-telemetry.outputs.traceparent || steps.trace.outputs.traceparent }}

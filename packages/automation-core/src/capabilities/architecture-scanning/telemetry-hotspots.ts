@@ -2,7 +2,7 @@ import { sanitizeInlineText } from "#shared/presentation/index.ts";
 
 export interface TelemetryHotspot {
   readonly name: string;
-  readonly kind: "workflow" | "stage" | "delivery" | "rework";
+  readonly kind: "workflow" | "stage" | "rework";
   readonly severity: "high" | "medium" | "low";
   readonly signal: string;
 }
@@ -47,19 +47,6 @@ function collectMetricHotspots(
   root: Readonly<Record<string, unknown>>,
   hotspots: TelemetryHotspot[],
 ): void {
-  const dora = isRecord(root.dora) ? root.dora : undefined;
-  const failureRate =
-    (dora ? readNumber(dora, "changeFailureRate") : undefined) ??
-    readNumber(root, "changeFailureRate");
-  if (failureRate !== undefined && failureRate > 0.1) {
-    hotspots.push({
-      name: "delivery-change-failure-rate",
-      kind: "delivery",
-      severity: severityFromRatio(failureRate),
-      signal: `Change failure rate ${(failureRate * 100).toFixed(1)}% highlights verification/architecture seam fragility`,
-    });
-  }
-
   const rework = isRecord(root.rework) ? root.rework : undefined;
   const revertRate =
     (rework ? readNumber(rework, "revertRate") : undefined) ??

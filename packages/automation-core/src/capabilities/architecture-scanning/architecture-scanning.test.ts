@@ -139,9 +139,10 @@ test("extractTelemetryHotspots loads optional telemetry-summary.v1.json and degr
     ],
   });
   assert.equal(present.available, true);
-  assert.equal(present.hotspots.length, 4);
+  assert.equal(present.hotspots.length, 3);
   assert.match(present.advisoryMarkdown, /code-review/);
   assert.doesNotMatch(present.advisoryMarkdown, /research/);
+  assert.doesNotMatch(present.advisoryMarkdown, /change-failure-rate/);
 });
 
 test("planArchitectureProposals deduplicates existing issues, honors ceilings, and formats summary card", () => {

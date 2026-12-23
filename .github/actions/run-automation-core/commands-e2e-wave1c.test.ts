@@ -172,7 +172,6 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
       telemetryFile,
       JSON.stringify({
         schemaVersion: 1,
-        dora: { changeFailureRate: 0.22 },
         stages: [{ stage: "code-review", failureRate: 0.3, failures: 6 }],
       }),
     );
@@ -187,7 +186,7 @@ test("scan-architecture commands ingest optional telemetry hotspots, strip/seal 
       },
     });
     assert.equal(withTelemetry.outputs["telemetry-available"], "true");
-    assert.equal(withTelemetry.outputs["hotspot-count"], "2");
+    assert.equal(withTelemetry.outputs["hotspot-count"], "1");
 
     const outDir = path.join(tmpDir, "arch-outputs");
     mkdirSync(outDir, { recursive: true });

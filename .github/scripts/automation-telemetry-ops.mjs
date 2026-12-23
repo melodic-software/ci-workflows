@@ -122,7 +122,6 @@ function buildSingleRunSample({
   sortMs,
   baseBranches,
   windowEndIso,
-  failedDefaultShas,
   openFailureStartByKey,
   lastFailedShaByBranchStage,
 }) {
@@ -151,9 +150,6 @@ function buildSingleRunSample({
       );
       openFailureStartByKey.delete(recoveryKey);
     }
-  }
-  if (status === "fail" && isDefaultBranch && headSha !== "") {
-    failedDefaultShas.add(headSha);
   }
 
   let fixupCommitCount = !unblockAttempt && runAttempt > 1 ? runAttempt - 1 : 0;
@@ -200,7 +196,6 @@ function buildWorkflowRunSamples({
   windowEndIso,
 }) {
   const samples = [];
-  const failedDefaultShas = new Set();
   const openFailureStartByKey = new Map();
   const lastFailedShaByBranchStage = new Map();
   for (const { run, sortMs } of completedRuns) {
@@ -210,16 +205,15 @@ function buildWorkflowRunSamples({
         sortMs,
         baseBranches,
         windowEndIso,
-        failedDefaultShas,
         openFailureStartByKey,
         lastFailedShaByBranchStage,
       }),
     );
   }
-  return { samples, failedDefaultShas };
+  return samples;
 }
 
-function buildMergedPullSamples({ mergedPulls, failedDefaultShas }) {
+function buildMergedPullSamples(mergedPulls) {
   const samples = [];
   for (const { pr } of mergedPulls) {
     const title = String(pr.title || "").trim();
@@ -230,9 +224,6 @@ function buildMergedPullSamples({ mergedPulls, failedDefaultShas }) {
     );
     const isRevertOrHotfix =
       REVERT_OR_HOTFIX_TITLE_PATTERN.test(title) || hasRegressionLabel;
-    const mergeSha = String(pr.merge_commit_sha || "").trim();
-    const changeFailed =
-      (mergeSha !== "" && failedDefaultShas.has(mergeSha)) || isRevertOrHotfix;
     const leadTimeMs = durationBetweenMs(pr.created_at, pr.merged_at);
     const fixupCommitCount = FIXUP_TITLE_PATTERN.test(title) ? 1 : 0;
     samples.push({
@@ -245,7 +236,6 @@ function buildMergedPullSamples({ mergedPulls, failedDefaultShas }) {
       outputTokens: 0,
       cacheReadTokens: 0,
       mergedDeployment: true,
-      changeFailed,
       leadTimeMs,
       ...(isRevertOrHotfix ? { recoveryTimeMs: leadTimeMs } : {}),
       ...(fixupCommitCount > 0 ? { fixupCommitCount } : {}),
@@ -303,12 +293,12 @@ export async function collectTelemetryRuns({
     windowStartMs,
     windowStartIso,
   });
-  const { samples: runSamples, failedDefaultShas } = buildWorkflowRunSamples({
+  const runSamples = buildWorkflowRunSamples({
     completedRuns,
     baseBranches,
     windowEndIso,
   });
-  const prSamples = buildMergedPullSamples({ mergedPulls, failedDefaultShas });
+  const prSamples = buildMergedPullSamples(mergedPulls);
   const samples = [...runSamples, ...prSamples];
 
   const outputFile = String(env.SUMMARY_OUTPUT_FILE || "").trim();

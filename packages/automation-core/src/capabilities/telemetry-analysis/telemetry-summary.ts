@@ -173,31 +173,21 @@ function classifyStageRemediations(
 /** Deterministically classify telemetry anomalies into canonical `remediationKind` recommendations. */
 export function classifyTelemetryRemediation(params: {
   readonly stages: readonly TelemetryStageKpi[];
-  readonly dora: TelemetrySummaryDora;
   readonly rework: TelemetrySummaryRework;
   readonly holdCount: number;
 }): readonly TelemetryRemediationRecommendation[] {
   const recommendations = classifyStageRemediations(params.stages);
-  if (
-    params.rework.reworkRate >= 0.3 ||
-    params.dora.changeFailureRate >= 0.15
-  ) {
-    const rate = Math.max(
-      params.rework.reworkRate,
-      params.dora.changeFailureRate,
-    );
+  const { reworkRate } = params.rework;
+  if (reworkRate >= 0.3) {
     recommendations.push({
       id: "rem-detcheck-repo",
       stageId: "repository",
       remediationKind: "deterministic-check",
-      severity: rate >= 0.4 ? "high" : "medium",
-      triggerMetric:
-        params.rework.reworkRate >= params.dora.changeFailureRate
-          ? "reworkRate"
-          : "changeFailureRate",
-      observedValue: rate,
-      thresholdValue: 0.15,
-      summary: `Repository rework/CFR reached ${(rate * 100).toFixed(1)}%; codify recurring failure modes as deterministic checks.`,
+      severity: reworkRate >= 0.4 ? "high" : "medium",
+      triggerMetric: "reworkRate",
+      observedValue: reworkRate,
+      thresholdValue: 0.3,
+      summary: `Repository rework reached ${(reworkRate * 100).toFixed(1)}%; codify recurring failure modes as deterministic checks.`,
     });
   }
   if (params.holdCount >= 2) {
@@ -240,12 +230,10 @@ export function buildTelemetrySummaryV1(
       (baseRollup.delivery.mergedDeployments / safeLookbackDays).toFixed(4),
     ),
     leadTimeMedianMs: baseRollup.delivery.leadTimeMedianMs,
-    changeFailureRate: baseRollup.delivery.changeFailureRate,
     mttrMedianMs: baseRollup.delivery.mttrMedianMs,
   };
   const remediations = classifyTelemetryRemediation({
     stages,
-    dora,
     rework: baseRollup.rework,
     holdCount: baseRollup.holdCount,
   });

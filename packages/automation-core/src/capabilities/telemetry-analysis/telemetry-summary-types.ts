@@ -71,7 +71,6 @@ export interface TelemetrySummaryDora {
   readonly mergedDeployments: number;
   readonly deploymentFrequencyPerDay: number;
   readonly leadTimeMedianMs: number;
-  readonly changeFailureRate: number;
   readonly mttrMedianMs: number;
 }
 
