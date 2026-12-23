@@ -8,11 +8,11 @@ description: >-
   checkout (see the download-standards action). When no changed file is of a
   type the lint reads, the step passes without installing anything. Otherwise
   the caller repository's own comment settings at the merge base choose the
-  level, over the organization policy: the repository's
-  `docs/conventions/comment-policy.org.yaml` or, without one, the policy in the
-  standards checkout when its `docs/conventions/source-control.yaml` sets
-  `standards_repository: melodic-software/standards`. A repository with neither
-  takes no organization policy. `off` ends the step without installing anything, `report` prints
+  level, over the organization policy: the one in the standards checkout when the
+  repository's `docs/conventions/source-control.yaml` sets
+  `standards_repository: melodic-software/standards`, else the repository's own
+  `docs/conventions/comment-policy.org.yaml`. A repository with neither takes no
+  organization policy. `off` ends the step without installing anything, `report` prints
   findings and passes, `block` fails on a finding.
 
 inputs:
