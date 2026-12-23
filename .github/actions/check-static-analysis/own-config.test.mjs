@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
@@ -431,7 +432,10 @@ for (const { tool, name, bad } of OPTION_LIKE_NAMES) {
   test(`${tool} reads a file named like an option as a file`, (t) => {
     const other = `bad${path.extname(name)}`;
     const repository = change(t, { edit: { [name]: bad, [other]: bad } });
-    const result = check(repository, { tool });
+    const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-named-"));
+    t.after(() => fs.rmSync(standardsDir, { recursive: true, force: true }));
+    writeFiles(standardsDir, { ".yamllint.yaml": "extends: default\n" });
+    const result = check(repository, { tool, standardsDir });
     assert.deepEqual(
       [...new Set(result.blockingFindings.map(({ file }) => file))].sort(),
       [name, other].sort(),

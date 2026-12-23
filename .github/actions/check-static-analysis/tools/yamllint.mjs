@@ -2,35 +2,14 @@
  * yamllint YAML static-analysis adapter for `check-static-analysis`.
  */
 
-import fs from "node:fs";
-import path from "node:path";
-
 import { parseYamllintParsableFindings } from "#automation-core/checks";
 
 import { runFileScopedRatchet } from "./file-scoped.mjs";
 import { YAML_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
+import { requireStandardsConfig } from "./standards-config.mjs";
 
 const PINNED_YAMLLINT_VERSION = "1.38.0";
-
-/**
- * Resolve repo-local `.yamllint` / `.yamllint.yaml` / `.yamllint.yml` or fall back to `standards/.yamllint.yaml`.
- * @param {string} cwd
- * @param {string} standardsDir
- * @returns {string}
- */
-export function resolveYamllintConfig(cwd, standardsDir) {
-  for (const name of [".yamllint", ".yamllint.yaml", ".yamllint.yml"]) {
-    const local = path.join(cwd, name);
-    if (fs.existsSync(local)) return local;
-  }
-  const stdDir = String(standardsDir || "").trim();
-  if (stdDir) {
-    const stdCfg = path.join(stdDir, ".yamllint.yaml");
-    if (fs.existsSync(stdCfg)) return stdCfg;
-  }
-  return "";
-}
 
 /**
  * Execute `yamllint -f parsable` over `targets` in `cwd`.
@@ -44,14 +23,19 @@ function runYamllint(cwd, targets, standardsDir, env) {
   const cmd = hasCommand("yamllint", env)
     ? ["yamllint"]
     : ["uvx", `yamllint@${PINNED_YAMLLINT_VERSION}`];
-  const configPath = resolveYamllintConfig(cwd, standardsDir);
+  const configPath = requireStandardsConfig(
+    "yamllint",
+    standardsDir,
+    ".yamllint.yaml",
+  );
   return runScanner({
     tool: "yamllint",
     command: [
       ...cmd,
       "-f",
       "parsable",
-      ...(configPath ? ["-c", configPath] : []),
+      "--config-file",
+      configPath,
       "--",
       ...targets,
     ],
@@ -76,7 +60,6 @@ export function checkYamllint(ctx) {
     snapshot,
     filePattern: YAML_PATTERN,
     emptyMessage: "No YAML files found",
-    scanDir: (cwd, targets) =>
-      runYamllint(cwd, targets, standardsDir || "", env),
+    scanDir: (cwd, targets) => runYamllint(cwd, targets, standardsDir, env),
   });
 }
