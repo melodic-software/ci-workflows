@@ -59,7 +59,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
     timeout-minutes: 15
     cache-mode: none
     permissions:
