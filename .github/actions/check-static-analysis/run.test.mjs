@@ -892,6 +892,7 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
 
 test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod exists, and go is missing", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));
+  const noGoBinDir = path.join(dir, "no-go-bin");
   const fakeBinDir = path.join(dir, "fake-bin");
   const probeScript = path.join(import.meta.dirname, "probe-tools.sh");
   const gitEnv = {
@@ -899,10 +900,20 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
     GIT_CONFIG_NOSYSTEM: "1",
   };
+  const resolveBinary = (name) =>
+    execFileSync("bash", ["-c", 'command -v "$1"', "_", name], {
+      encoding: "utf8",
+    }).trim();
+  fs.mkdirSync(noGoBinDir, { recursive: true });
+  const bashBin = resolveBinary("bash");
+  fs.symlinkSync(process.execPath, path.join(noGoBinDir, "node"));
+  for (const name of ["bash", "dirname", "git", "grep", "head"]) {
+    fs.symlinkSync(resolveBinary(name), path.join(noGoBinDir, name));
+  }
   const runProbe = (envOverrides) => {
     const outFile = path.join(dir, "probe-out");
     fs.writeFileSync(outFile, "", "utf8");
-    execFileSync("bash", [probeScript], {
+    execFileSync(bashBin, [probeScript], {
       cwd: dir,
       env: {
         ...gitEnv,
@@ -915,10 +926,6 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     });
     return fs.readFileSync(outFile, "utf8");
   };
-  const pathWithoutGo = (process.env.PATH ?? "")
-    .split(path.delimiter)
-    .filter((entry) => entry && !fs.existsSync(path.join(entry, "go")))
-    .join(path.delimiter);
 
   try {
     execFileSync("git", ["init", "-q"], { cwd: dir, env: gitEnv });
@@ -932,12 +939,12 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
       env: gitEnv,
     });
 
-    const missingGo = runProbe({ PATH: pathWithoutGo });
+    const missingGo = runProbe({ PATH: noGoBinDir });
     assert.match(missingGo, /^needs-go=true$/mu);
     assert.match(missingGo, /^go-mod-path=tools\/statusline\/go\.mod$/mu);
 
     const skippedByDetect = runProbe({
-      PATH: pathWithoutGo,
+      PATH: noGoBinDir,
       DETECT_RESULTS: JSON.stringify({ golangci: "false" }),
     });
     assert.match(skippedByDetect, /^needs-go=false$/mu);
@@ -948,7 +955,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
     fs.writeFileSync(fakeGo, "#!/usr/bin/env bash\nexit 0\n");
     fs.chmodSync(fakeGo, 0o755);
     const preinstalledGo = runProbe({
-      PATH: `${fakeBinDir}${path.delimiter}${pathWithoutGo}`,
+      PATH: `${fakeBinDir}${path.delimiter}${noGoBinDir}`,
     });
     assert.match(preinstalledGo, /^needs-go=false$/mu);
     assert.match(preinstalledGo, /^go-mod-path=$/mu);
@@ -958,7 +965,7 @@ test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod 
       "module example.com/root\n\ngo 1.24.0\n",
     );
     execFileSync("git", ["add", "go.mod"], { cwd: dir, env: gitEnv });
-    const prefersRoot = runProbe({ PATH: pathWithoutGo });
+    const prefersRoot = runProbe({ PATH: noGoBinDir });
     assert.match(prefersRoot, /^needs-go=true$/mu);
     assert.match(prefersRoot, /^go-mod-path=go\.mod$/mu);
   } finally {
