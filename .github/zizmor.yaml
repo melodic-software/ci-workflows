@@ -5,4 +5,4 @@ rules:
       - pr-automerge-dependabot-queue.yml
   github-app:
     ignore:
-      - sync-standards.yml:149
+      - sync-standards.yml:145
