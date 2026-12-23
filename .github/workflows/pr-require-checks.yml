@@ -91,6 +91,7 @@ jobs:
               .github/**
               .lefthook/**
               .node-version
+              .npmrc
               docs/conventions/ecosystems/**
               evals/**
               fixtures/composite-action/**
