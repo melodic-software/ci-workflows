@@ -1,14 +1,14 @@
 name: Check Comment Lint
 description: >-
-  Re-run the code-tidying comment lint over a pull request's diff, so a commit
-  that skipped the git hook is judged too. Resolves
-  melodic-software/claude-code-plugins `main` to one commit and sparse-checks
-  out `plugins/code-tidying` anonymously into $RUNNER_TEMP, the same code the
-  lefthook remote runs. The caller repository's own comment settings at the
-  merge base choose the level: `off` ends the step without installing
-  anything, `report` prints findings and passes, `block` fails on a finding.
-  Sets up Python with venv support and installs the pinned pygments into a
-  virtual environment only when the level is `report` or `block`.
+  Run the comment lint of melodic-software/standards
+  (`components/lefthook/comment-lint`, the engine the lefthook remote runs) over
+  a pull request's diff, so a commit that skipped the git hook is judged too.
+  The engine and its hash-pinned pygments come from the job's standards
+  checkout (see the download-standards action). When no changed file is of a
+  type the lint reads, the step passes without installing anything. Otherwise
+  the caller repository's own comment settings at the merge base choose the
+  level: `off` ends the step without installing anything, `report` prints
+  findings and passes, `block` fails on a finding.
 
 inputs:
   head-sha:
@@ -50,35 +50,41 @@ runs:
         COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" fetch
 
+    - name: Check out the comment lint engine
+      id: standards
+      if: ${{ inputs.scope == 'repo' || (inputs.head-sha != '' && inputs.base-ref != '') }}
+      uses: $/.github/actions/download-standards
+
     - name: Read the comment policy at the merge base
       id: prepare
       shell: bash
       env:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         COMMENT_LINT_SCOPE: ${{ inputs.scope }}
         COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" prepare
 
     - name: Check preinstalled Python for comment lint
       id: python-probe
-      if: ${{ steps.prepare.outputs.lint-sha != '' }}
+      if: ${{ steps.prepare.outputs.level != '' }}
       shell: bash
       run: bash "$GITHUB_ACTION_PATH/ensure-python.sh"
 
     - name: Set up Python for comment lint
-      if: ${{ steps.prepare.outputs.lint-sha != '' && steps.python-probe.outputs.needs-setup == 'true' }}
+      if: ${{ steps.prepare.outputs.level != '' && steps.python-probe.outputs.needs-setup == 'true' }}
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ inputs.python-version }}
 
-    - name: Lint the comments the change adds
-      if: ${{ steps.prepare.outputs.lint-sha != '' }}
+    - name: Lint the comments
+      if: ${{ steps.prepare.outputs.level != '' }}
       shell: bash
       env:
         HEAD_SHA: ${{ inputs.head-sha }}
         BASE_REF: ${{ inputs.base-ref }}
-        LINT_SHA: ${{ steps.prepare.outputs.lint-sha }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         COMMENT_LINT_SCOPE: ${{ inputs.scope }}
         COMMENT_LINT_MAX_FINDINGS: ${{ inputs.max-findings }}
       run: bash "$GITHUB_ACTION_PATH/run.sh" lint

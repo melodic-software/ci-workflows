@@ -218,7 +218,12 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
   assert.deepEqual(
     ownDownloads,
     {
-      "run-checks": ["max_file_lines", "policy_ratchets", "osv_scanner"],
+      "run-checks": [
+        "comment_lint",
+        "max_file_lines",
+        "policy_ratchets",
+        "osv_scanner",
+      ],
       "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
     },
     "checks that start their own download are found",
