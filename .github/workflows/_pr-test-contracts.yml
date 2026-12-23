@@ -133,6 +133,15 @@ jobs:
         env:
           REAL_STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         run: node --test .github/actions/check-workflow-policies/run.test.ts
+      - name: Download standards for the comment policy test
+        id: comment-policy-standards
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        uses: $/.github/actions/download-standards
+      - name: Test where the comment lint reads its policy
+        if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+        env:
+          REAL_STANDARDS_ROOT: ${{ steps.comment-policy-standards.outputs.path }}
+        run: bash .github/actions/check-comment-lint/policy-source.test.sh
       - name: Download standards for zizmor config
         id: zizmor-standards
         if: ${{ !contains(inputs.skipped, ',zizmor-fleet,') }}
