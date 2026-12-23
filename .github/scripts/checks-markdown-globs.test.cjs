@@ -620,7 +620,7 @@ test("dotfiles template paths are appended after the composite default", async (
   ]);
 });
 
-test("workflow policies that do not finish fail the job only in enforcing mode", () => {
+test("workflow policies that do not finish fail the job unless the mode is advisory", () => {
   const { steps } = job("run-checks");
   const staged = steps.find((step) => step.id === "stage-outcome").env
     .WORKFLOW_POLICIES;
@@ -631,6 +631,7 @@ test("workflow policies that do not finish fail the job only in enforcing mode",
     ["advisory", "failure", "skipped", true],
     ["advisory", "success", "success", false],
     ["enforcing", "failure", "failure", false],
+    ["enforcng", "failure", "failure", false],
     ["enforcing", "success", "success", false],
     ["advisory", "skipped", "skipped", false],
   ]) {
