@@ -25,10 +25,8 @@ import {
 const PINNED_BIOME_VERSION = "2.6.11";
 
 /**
- * Resolve the trusted `biome` command and the configuration files to layer, where a later file
- * wins: the standards rules, the repository's root file, the standards complexity preset. The
- * preset comes last so that a pull request cannot weaken it. Without a root file, the root file
- * of the standards checkout applies instead, which extends the standards rules itself.
+ * Resolve the trusted `biome` command and the configuration files to layer; a later file wins.
+ * The complexity preset is last so that a rule in the repository's root file cannot weaken it.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @param {NodeJS.ProcessEnv} env
@@ -66,7 +64,6 @@ export function resolveBiomeInvocation(rootDir, standardsDir, env) {
   return { cmd, configPaths };
 }
 
-/** @param {readonly string[]} candidates */
 const firstExisting = (candidates) =>
   candidates.find((p) => p && fs.existsSync(p)) ?? "";
 
