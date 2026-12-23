@@ -197,6 +197,8 @@ jobs:
             run: npm run test:scripts
           - name: Test composite actions
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}
+            env:
+              ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
             run: npm run test:actions
           - name: Test git hooks
             if: ${{ !contains(inputs.skipped, ',selector-contract,') }}

@@ -1,0 +1,69 @@
+name: Detect Dead Suppressions
+description: >-
+  Finds the ShellCheck `disable` directives and zizmor ignores that hide no
+  finding in the checked-out repository. Neither tool reports them. The action
+  switches every suppression off in a copy of the tracked files, then switches
+  them back on in groups to see which findings each one hides. An ignore in
+  a complete zizmor configuration file is not judged, because such a file can
+  serve other repositories. A file that a tool cannot read is not judged either,
+  and the log names it. Reports only: a dead suppression does not fail the step,
+  and a tool that cannot run does.
+
+inputs:
+  token:
+    description: GitHub token for zizmor's online audits, which need no permission beyond reading public repositories.
+    default: ${{ github.token }}
+
+outputs:
+  found:
+    description: '`true` when at least one suppression hides no finding, else `false`.'
+    value: ${{ steps.detect.outputs.found }}
+  body:
+    description: Markdown issue text that lists the dead suppressions and how to remove them, or empty.
+    value: ${{ steps.detect.outputs.body }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read the repository's shell file settings
+      id: settings
+      uses: $/.github/actions/resolve-run-checks-options
+
+    - name: Install ShellCheck
+      uses: $/.github/actions/shellcheck
+      with:
+        install-only: 'true'
+
+    - name: Install zizmor
+      id: zizmor
+      uses: $/.github/actions/zizmor
+      with:
+        install-only: 'true'
+
+    - name: Find the repository's zizmor config
+      id: caller
+      uses: $/.github/actions/resolve-zizmor-config
+      with:
+        repository: ${{ github.repository }}
+
+    - name: Check out standards
+      id: standards
+      uses: $/.github/actions/download-standards
+
+    - name: Find the shared zizmor config
+      id: base
+      uses: $/.github/actions/resolve-zizmor-config
+      with:
+        standards-checkout: ${{ steps.standards.outputs.path }}
+
+    - name: Detect suppressions that hide no finding
+      id: detect
+      shell: bash
+      env:
+        SHELL_GLOBS: ${{ steps.settings.outputs.shell-globs }}
+        ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
+        ZIZMOR_BASE_CONFIG: ${{ steps.base.outputs.config }}
+        ZIZMOR_CALLER_CONFIG: ${{ steps.caller.outputs.file }}
+        ZIZMOR_LOCAL_OVERLAY: ${{ steps.caller.outputs.local-overlay }}
+        ZIZMOR_TOKEN: ${{ inputs.token }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"
