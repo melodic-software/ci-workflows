@@ -65,6 +65,12 @@ export function parseSealPublicKey(rawKey: string | KeyObject): KeyObject {
   return parsed;
 }
 
+function deriveSealKey(sharedSecret: Buffer, salt: Buffer): Buffer {
+  return Buffer.from(
+    crypto.hkdfSync("sha256", sharedSecret, salt, SEAL_HKDF_INFO, 32),
+  );
+}
+
 /** Encrypts plaintext via ephemeral X25519 ECDH + HKDF-SHA256 + AES-256-GCM. */
 export function sealLanePayload(
   plaintext: string | Buffer,
@@ -78,9 +84,7 @@ export function sealLanePayload(
   });
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
-  const derivedKey = Buffer.from(
-    crypto.hkdfSync("sha256", sharedSecret, salt, SEAL_HKDF_INFO, 32),
-  );
+  const derivedKey = deriveSealKey(sharedSecret, salt);
   const cipher = crypto.createCipheriv("aes-256-gcm", derivedKey, iv);
   cipher.setAAD(SEAL_HKDF_INFO);
 
@@ -119,14 +123,9 @@ export function unsealLanePayload(
     type: "spki",
   });
   const sharedSecret = crypto.diffieHellman({ privateKey, publicKey: epk });
-  const derivedKey = Buffer.from(
-    crypto.hkdfSync(
-      "sha256",
-      sharedSecret,
-      Buffer.from(envelope.salt, "base64"),
-      SEAL_HKDF_INFO,
-      32,
-    ),
+  const derivedKey = deriveSealKey(
+    sharedSecret,
+    Buffer.from(envelope.salt, "base64"),
   );
   const decipher = crypto.createDecipheriv(
     "aes-256-gcm",

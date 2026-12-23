@@ -123,19 +123,7 @@ export function isKnownBotAccount(login: string): boolean {
   if (KNOWN_AUTOMATION_BOT_LOGINS.has(normalized)) {
     return true;
   }
-  if (
-    Object.values(BOT_ACTORS).some(
-      (actor) => actor.login.toLowerCase() === normalized,
-    )
-  ) {
-    return true;
-  }
-  return Object.values(GITHUB_BOT_ACCOUNTS).some(
-    (entry) =>
-      typeof entry === "object" &&
-      entry !== null &&
-      "login" in entry &&
-      typeof entry.login === "string" &&
-      entry.login.toLowerCase() === normalized,
+  return Object.values(BOT_ACTORS).some(
+    (actor) => actor.login.toLowerCase() === normalized,
   );
 }

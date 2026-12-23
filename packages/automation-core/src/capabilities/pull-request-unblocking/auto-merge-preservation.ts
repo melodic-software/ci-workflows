@@ -4,7 +4,10 @@
  * Zero Node builtins, zero direct I/O.
  */
 
-import type { PullRequestMergeMethod } from "#shared/kernel/index.ts";
+import {
+  type PullRequestMergeMethod,
+  SHA_PATTERN,
+} from "#shared/kernel/index.ts";
 
 export interface PrAutoMergeState {
   readonly pullRequestId: string;
@@ -67,8 +70,6 @@ export interface ExecuteAutoMergeRearmInput {
   readonly newHeadOid: string;
   readonly port: AutoMergeRearmPort;
 }
-
-const FULL_SHA_RE = /^[0-9a-f]{40}$/iu;
 
 function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -177,7 +178,7 @@ export function planAutoMergeRearm(
     };
   }
   const expectedHeadOid = input.newHeadOid.trim().toLowerCase();
-  if (!FULL_SHA_RE.test(expectedHeadOid)) {
+  if (!SHA_PATTERN.test(expectedHeadOid)) {
     return {
       shouldRearm: false,
       reason: "Missing valid 40-hex new head commit OID for auto-merge re-arm",
@@ -206,30 +207,22 @@ export async function rearmAutoMergeAfterPush(
   if (!plan.shouldRearm) {
     return { outcome: "skipped", reason: plan.reason };
   }
+  const request: AutoMergeRearmInput = {
+    pullRequestId: plan.pullRequestId,
+    mergeMethod: plan.mergeMethod,
+    expectedHeadOid: plan.expectedHeadOid,
+  };
   try {
-    await input.port.enableAutoMerge({
-      pullRequestId: plan.pullRequestId,
-      mergeMethod: plan.mergeMethod,
-      expectedHeadOid: plan.expectedHeadOid,
-    });
+    await input.port.enableAutoMerge(request);
     return {
       outcome: "rearmed",
-      pullRequestId: plan.pullRequestId,
-      mergeMethod: plan.mergeMethod,
-      expectedHeadOid: plan.expectedHeadOid,
+      ...request,
     };
   } catch (error) {
-    const detail =
-      error instanceof Error
-        ? error.message
-        : typeof error === "string"
-          ? error
-          : String(error);
+    const detail = error instanceof Error ? error.message : String(error);
     return {
       outcome: "failed",
-      pullRequestId: plan.pullRequestId,
-      mergeMethod: plan.mergeMethod,
-      expectedHeadOid: plan.expectedHeadOid,
+      ...request,
       warning:
         detail.trim() || "Unknown error enabling pull request auto-merge",
     };

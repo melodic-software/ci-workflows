@@ -4,7 +4,7 @@
  * Zero Node builtins, zero I/O, zero hardcoded numeric GitHub user IDs.
  */
 
-import { CODEX_BOT_USER_LOGIN } from "#shared/kernel/index.ts";
+import { CODEX_BOT_USER_LOGIN, SHA_PATTERN } from "#shared/kernel/index.ts";
 
 export const DEFAULT_CODEX_BOT_LOGIN = CODEX_BOT_USER_LOGIN;
 
@@ -18,7 +18,6 @@ const CODEX_SECURITY_REVIEW_ROW_REGEX =
   /^\| \S+ \*\*Security Review\*\* \| \S+ \*\*(\w+)\*\*(?: since)? <relative-time datetime="([^"]+)">/mu;
 const CODEX_CLEAN_SECURITY_RECEIPT_REGEX =
   /^<!--\s*codex-review-receipt:v1\s*-->\s*#+ [^\n\w]*Codex Security Review[^\S\n]*\n\s*Security review completed\. No security issues were found in this pull request\.\s+\*\*Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/u;
-const HEX_40_REGEX = /^[0-9a-f]{40}$/iu;
 
 export interface CodexCommentAuthor {
   readonly id?: unknown;
@@ -109,7 +108,7 @@ function parseStageReviewState(
 
   if (
     commitSha !== null &&
-    (typeof commitSha !== "string" || !HEX_40_REGEX.test(commitSha))
+    (typeof commitSha !== "string" || !SHA_PATTERN.test(commitSha))
   ) {
     return { ok: false };
   }
@@ -138,10 +137,8 @@ function isWhitespaceChar(ch: string | undefined): boolean {
   return ch !== undefined && /\s/u.test(ch);
 }
 
-function extractCodexStateBlocks(
-  body: string,
-): readonly { readonly raw: string; readonly payload: string }[] {
-  const blocks: { readonly raw: string; readonly payload: string }[] = [];
+function extractCodexStatePayloads(body: string): readonly string[] {
+  const payloads: string[] = [];
   let cursor = 0;
   while (cursor < body.length) {
     const start = body.indexOf("<!--", cursor);
@@ -162,32 +159,16 @@ function extractCodexStateBlocks(
     const payloadStart = pos + 1;
     const closeIdx = body.indexOf("-->", payloadStart);
     if (closeIdx < 0) break;
-    blocks.push({
-      raw: body.slice(start, closeIdx + 3),
-      payload: body.slice(payloadStart, closeIdx),
-    });
+    payloads.push(body.slice(payloadStart, closeIdx));
     cursor = closeIdx + 3;
   }
-  return blocks;
+  return payloads;
 }
 
-/**
- * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
- */
-export function parseCodexReviewStateFromBody(
-  body: unknown,
-): CodexBodyParseResult {
-  if (typeof body !== "string" || body === "") {
-    return Object.freeze({ found: false, state: null, error: "" });
-  }
-  const blocks = extractCodexStateBlocks(body);
-  if (blocks.length === 0) {
-    return Object.freeze({ found: false, state: null, error: "" });
-  }
-  const latestRaw = blocks[blocks.length - 1]?.payload.trim() ?? "";
+function parseCodexStatePayload(payload: string): CodexBodyParseResult {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(latestRaw);
+    parsed = JSON.parse(payload.trim());
   } catch {
     return Object.freeze({
       found: true,
@@ -223,6 +204,22 @@ export function parseCodexReviewStateFromBody(
     }),
     error: "",
   });
+}
+
+/**
+ * Parse the latest `<!-- codex-review-state:v1 {...} -->` JSON block in a comment body.
+ */
+export function parseCodexReviewStateFromBody(
+  body: unknown,
+): CodexBodyParseResult {
+  if (typeof body !== "string" || body === "") {
+    return Object.freeze({ found: false, state: null, error: "" });
+  }
+  const latestPayload = extractCodexStatePayloads(body).at(-1);
+  if (latestPayload === undefined) {
+    return Object.freeze({ found: false, state: null, error: "" });
+  }
+  return parseCodexStatePayload(latestPayload);
 }
 
 function commentTimestampMs(comment: CodexCommentInput): number | null {
@@ -314,8 +311,8 @@ export function extractCodexReviewStates(params: {
   for (const { comment } of trusted.reverse()) {
     const body = String(comment.body ?? "");
     const commentId = comment.id ?? null;
-    for (const block of [...extractCodexStateBlocks(body)].reverse()) {
-      const { state, error } = parseCodexReviewStateFromBody(block.raw);
+    for (const payload of [...extractCodexStatePayloads(body)].reverse()) {
+      const { state, error } = parseCodexStatePayload(payload);
       states.push(
         Object.freeze({
           ok: state !== null,
@@ -368,7 +365,7 @@ export function hasTrustedCleanCodexSecurityReceipt(params: {
   const headSha = String(params.headSha ?? "")
     .trim()
     .toLowerCase();
-  if (!HEX_40_REGEX.test(headSha)) return false;
+  if (!SHA_PATTERN.test(headSha)) return false;
 
   const expectedBotLogin = params.expectedBotLogin ?? DEFAULT_CODEX_BOT_LOGIN;
   const comments = Array.isArray(params.comments) ? params.comments : [];

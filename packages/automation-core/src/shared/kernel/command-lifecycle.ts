@@ -5,7 +5,7 @@
  */
 
 import type { StopReason } from "./domain-values.ts";
-import { err, ok } from "./result.ts";
+import { ok } from "./result.ts";
 import type { Result } from "./types.ts";
 
 export const COMMAND_LIFECYCLE_STATES = Object.freeze([
@@ -203,5 +203,3 @@ export function transitionCommandLifecycle(
     }),
   );
 }
-
-export { err };

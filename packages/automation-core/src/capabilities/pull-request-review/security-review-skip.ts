@@ -62,9 +62,9 @@ function hasCleanRepoRelativePath(rawPath: string): boolean {
   return !segments.some((seg) => seg === "" || seg === "." || seg === "..");
 }
 
-function hasRenameSource(file: SecurityReviewFileInput): boolean {
-  return (
-    (file.oldFilename ?? "") !== "" || (file.previousFilename ?? "") !== ""
+function renameSources(file: SecurityReviewFileInput): readonly string[] {
+  return [file.oldFilename ?? "", file.previousFilename ?? ""].filter(
+    (name) => name !== "",
   );
 }
 
@@ -93,23 +93,7 @@ export function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
   if (!ALLOWED_DOC_FILE_MODES.has(newMode)) return false;
   if (oldMode === "000000" && newMode === "000000") return false;
   if (!isAllowedDocPath(file.filename)) return false;
-  if (
-    file.oldFilename !== undefined &&
-    file.oldFilename !== null &&
-    file.oldFilename !== "" &&
-    !isAllowedDocPath(file.oldFilename)
-  ) {
-    return false;
-  }
-  if (
-    file.previousFilename !== undefined &&
-    file.previousFilename !== null &&
-    file.previousFilename !== "" &&
-    !isAllowedDocPath(file.previousFilename)
-  ) {
-    return false;
-  }
-  return true;
+  return renameSources(file).every(isAllowedDocPath);
 }
 
 /**
@@ -124,7 +108,8 @@ export function isAllowedTestOnlyDeltaFile(
   if (!file || typeof file !== "object") return false;
   if (file.isBinary || file.isSubmodule) return false;
   if (String(file.status ?? "").trim() !== "M") return false;
-  if (hasRenameSource(file) || !hasUnchangedTestMode(file)) return false;
+  if (renameSources(file).length > 0 || !hasUnchangedTestMode(file))
+    return false;
   const filename = file.filename;
   if (!hasCleanRepoRelativePath(filename)) return false;
   if (NEVER_SKIP_SECURITY_PATTERNS.some((re) => re.test(filename))) {
@@ -161,11 +146,7 @@ export function isSecuritySensitiveChange(params: {
 }): boolean {
   if (params.filesTruncated || params.files.length === 0) return true;
   return params.files
-    .flatMap((file) => [
-      file.filename,
-      file.oldFilename ?? "",
-      file.previousFilename ?? "",
-    ])
+    .flatMap((file) => [file.filename, ...renameSources(file)])
     .some(
       (name) =>
         GITHUB_DIRECTORY_PATTERN.test(name) || SECURITY_PATH_PATTERN.test(name),
