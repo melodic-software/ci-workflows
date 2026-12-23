@@ -23,7 +23,7 @@ run_in_batches() {
     mapfile -d "" -t batch <"$list"
     "$@" -- "${batch[@]}" >"${list%.files}.log" 2>&1
     echo "$?" >"${list%.files}.rc"
-  ' _ "${command[@]}"
+  ' _ "${command[@]}" || true
   for list in "$capture"/*.files; do
     log="${list%.files}.log"
     [[ ! -f "$log" ]] || cat -- "$log"

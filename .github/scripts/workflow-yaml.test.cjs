@@ -172,6 +172,7 @@ quoted: 'a # b' # note
 plain: a, 'b # note
 flow: [don't, 'x, y', it's] # note
 keys: { "x:y": 1, 'a: b': "c:d", "e":'f' }
+colon: [x:'b, c', host:'8080]
 `);
   assert.deepEqual(document, {
     name: "Don't stop",
@@ -179,6 +180,7 @@ keys: { "x:y": 1, 'a: b': "c:d", "e":'f' }
     plain: "a, 'b",
     flow: ["don't", "x, y", "it's"],
     keys: { "x:y": 1, "a: b": "c:d", e: "f" },
+    colon: ["x:'b", "c'", "host:'8080"],
   });
 });
 
