@@ -43,8 +43,6 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     customChecks: [],
   },
   execution: {
-    catalogRef: "standards/components/model-routing/levels.json",
-    blockedCapabilityTiers: [],
     defaultHarness: "claude-code",
     harnesses: ["claude-code"],
     mcpServers: [],
