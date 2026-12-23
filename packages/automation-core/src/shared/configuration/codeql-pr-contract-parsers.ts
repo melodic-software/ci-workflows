@@ -17,11 +17,14 @@ const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
   "python",
 ]);
 
-const PR_CONTRACT_ENUMS: Readonly<Record<string, readonly string[]>> = {
-  draft: ["allow", "refuse"] satisfies PrContractDraftPolicy[],
-  titleMode: ["enforce", "off"] satisfies PrContractTitleMode[],
-  linkageMode: ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[],
-};
+const PR_CONTRACT_ENUMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["draft", ["allow", "refuse"] satisfies PrContractDraftPolicy[]],
+  ["titleMode", ["enforce", "off"] satisfies PrContractTitleMode[]],
+  [
+    "linkageMode",
+    ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[],
+  ],
+]);
 
 const PR_CONTRACT_BOOLEAN_KEYS = new Set([
   "enforceHoldLabel",
@@ -193,7 +196,7 @@ function parsePrContractSpecialField(
   rejections: Rejection[],
 ): boolean {
   const fieldPath = `checks.prContract.${key}`;
-  const allowed = PR_CONTRACT_ENUMS[key];
+  const allowed = PR_CONTRACT_ENUMS.get(key);
   if (allowed !== undefined) {
     if (typeof value === "string" && allowed.includes(value)) {
       out[key] = value;

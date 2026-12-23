@@ -93,6 +93,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
     [{ requireScope: "false" }, /checks\.prContract\.requireScope/u],
     [{ doNotMergeLabel: "" }, /checks\.prContract\.doNotMergeLabel/u],
     [{ linkageLabel: "" }, /checks\.prContract\.linkageLabel/u],
+    [{ constructor: "off" }, /checks\.prContract\.constructor/u],
     [{ titleMode: "advisory" }, /checks\.prContract\.titleMode/u],
     [{ linkageMode: "strict" }, /checks\.prContract\.linkageMode/u],
     [{ issueRefPattern: "" }, /checks\.prContract\.issueRefPattern/u],

@@ -157,7 +157,6 @@ organization_convention="$standards_directory/$standards_sha/components/commit-c
 mkdir -p "$(dirname "$organization_convention")"
 organization_pattern='^((build|chore|ci|docs|feat|fix|perf|refactor|revert|security|style|test)(\(.+\))?!?: .+|Merge .+|Revert ".+)'
 set_organization_convention() {
-  # shellcheck disable=SC2016 # The backticks are a literal value of the file.
   printf "dialect: posix-ere\nsubject_pattern: '%s'\npr_title_pattern: Same as \`subject_pattern\`.\n" "$1" >"$organization_convention"
 }
 set_organization_convention "$organization_pattern"

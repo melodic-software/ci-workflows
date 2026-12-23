@@ -1,11 +1,9 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2154 # run.sh sets pr_response, TITLE_MODE and REQUIRE_SCOPE.
 
 OWN_CONVENTION=docs/conventions/source-control.yaml
 ORG_CONVENTION=components/commit-convention/commit-convention.yml
 
 convention_pattern() {
-  # shellcheck disable=SC2016 # The backticks are a literal value of the file.
   yq -p=yaml -o=json '.' | jq -r '
     [.pr_title_pattern, .subject_pattern]
     | map(select(. != null and . != "Same as `subject_pattern`."))
@@ -13,18 +11,14 @@ convention_pattern() {
 }
 
 is_posix_ere() {
-  local status=0
-  [[ "$1" != *'(?'* && ! "$1" =~ \\[a-zA-Z0-9] ]] || return 1
-  # shellcheck disable=SC2319 # Status 2 is an invalid expression; 1 is only "no match".
-  [[ '' =~ $1 ]] 2>/dev/null || status=$?
-  [[ "$status" -ne 2 ]]
+  local or_empty="^\$|$1"
+  [[ "$1" != *'(?'* && ! "$1" =~ \\[a-zA-Z0-9] && '' =~ $or_empty ]] 2>/dev/null
 }
 
-# shellcheck disable=SC2016 # The backticks are Markdown code spans in a message.
 set_type_rule() {
   local alternation="$1" scope='(\([^)]+\))?' scope_hint
   scope_hint='an optional scope may follow the type, e.g. `feat(api): add the widget endpoint`'
-  if [[ "$REQUIRE_SCOPE" == true ]]; then
+  if [[ "${REQUIRE_SCOPE:-false}" == true ]]; then
     scope='\([^)]+\)'
     scope_hint='a scope is REQUIRED, e.g. `feat(api): add the widget endpoint`'
   fi
@@ -46,7 +40,7 @@ set_convention_rule() {
 }
 
 resolve_title_rule() {
-  local pattern standards
+  local response="$1" pattern standards
   if [[ -n "${TYPES+set}" ]]; then
     pattern="$(tr ',' '\n' <<<"$TYPES" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | paste -sd '|' - || true)"
     if [[ -z "$pattern" ]]; then
@@ -57,7 +51,7 @@ resolve_title_rule() {
     return
   fi
 
-  if pattern="$(jq -r '.data.repository.convention.text // ""' <"$pr_response" | convention_pattern 2>/dev/null)" && is_posix_ere "$pattern"; then
+  if pattern="$(jq -r '.data.repository.convention.text // ""' <"$response" | convention_pattern 2>/dev/null)" && is_posix_ere "$pattern"; then
     if [[ -n "$pattern" ]]; then
       set_convention_rule "$pattern" "$OWN_CONVENTION"
       return
@@ -74,10 +68,7 @@ resolve_title_rule() {
   set_convention_rule "$pattern" "melodic-software/standards ${ORG_CONVENTION}"
 }
 
-title_follows_rule() {
-  [[ "$TITLE_MODE" == off || "$1" =~ $title_regex ]]
-}
-
 title_problem() {
-  printf '%s: "%s". %s' "$title_fault" "$(escape_annotation "$1")" "$title_fix"
+  [[ "${TITLE_MODE:-enforce}" == off || "$1" =~ $title_regex ]] ||
+    printf '%s: "%s". %s' "$title_fault" "$(escape_annotation "$1")" "$title_fix"
 }

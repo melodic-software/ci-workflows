@@ -257,10 +257,7 @@ jq -r '.labels[].name' <"$pr_json" >"$scratch/labels.txt"
 
 title_result=skipped
 if [[ "$TITLE_MODE" == enforce ]]; then
-  # shellcheck disable=SC2310 # resolve_title_rule returns each failure itself.
-  if ! resolve_title_rule; then
-    exit 1
-  fi
+  resolve_title_rule "$pr_response"
   title_result=pass
 fi
 do_not_merge_result=pass
@@ -295,10 +292,10 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     hold_unreadable "the merge queue of '$(escape_annotation "$merge_group_branch")' (pull request #${PR_NUMBER} absent from it, or its entries or their labels incomplete)"
   else
     while IFS= read -r -d '' entry_pos && IFS= read -r -d '' entry_number && IFS= read -r -d '' entry_title; do
-      # shellcheck disable=SC2310 # One comparison; its status is the answer.
-      if ! title_follows_rule "$entry_title"; then
+      entry_problem="$(title_problem "$entry_title")"
+      if [[ -n "$entry_problem" ]]; then
         title_result=fail
-        echo "::error::check-contract: queued pull request #${entry_number} (position ${entry_pos}) title $(title_problem "$entry_title")"
+        echo "::error::check-contract: queued pull request #${entry_number} (position ${entry_pos}) title ${entry_problem}"
       fi
     done < <(jq -j '.[] | "\(.position)\u0000\(.number)\u0000\(.title)\u0000"' <"$queue_entries_json")
 
@@ -330,10 +327,10 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   exit 0
 fi
 
-# shellcheck disable=SC2310 # One comparison; its status is the answer.
-if ! title_follows_rule "$pr_title"; then
+pr_title_problem="$(title_problem "$pr_title")"
+if [[ -n "$pr_title_problem" ]]; then
   title_result=fail
-  echo "::error::check-contract: the PR title $(title_problem "$pr_title")"
+  echo "::error::check-contract: the PR title ${pr_title_problem}"
 fi
 
 if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
