@@ -21,252 +21,162 @@ function b64(text) {
   return Buffer.from(text, "utf8").toString("base64");
 }
 
-test("unblock:sync-stale-base skips merge cleanly when live isInMergeQueue is true", async () => {
-  const { syncStaleBaseBranch } = await loadEsm("automation-unblock-ops.mjs");
-  let mergeCalled = false;
-  let rearmCalled = false;
-  const outputs = {};
-  const infoMessages = [];
-  const plan = {
-    shouldMerge: true,
-    targetBranch: "feat/queued",
-    sourceRef: BASE_SHA,
-    commitMessage: "chore(unblock): merge main into feat/queued for PR #77",
-    conflictAction: "escalate",
-    hasAgentWork: true,
-  };
+const CONTEXT = { repo: { owner: "acme", repo: "demo" } };
 
+function recordingCore() {
+  const outputs = {};
+  const infos = [];
+  const warnings = [];
+  const core = {
+    info: (message) => infos.push(message),
+    warning: (message) => warnings.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = String(value);
+    },
+  };
+  return { core, outputs, infos, warnings };
+}
+
+async function runStaleSync({
+  prNumber,
+  targetBranch,
+  commitMessage = `chore(unblock): merge main into ${targetBranch}`,
+  pullRequest,
+  rearm = () => ({}),
+}) {
+  const { syncStaleBaseBranch } = await loadEsm("automation-unblock-ops.mjs");
+  const mergeCalls = [];
+  const rearmCalls = [];
+  const stateReads = [];
+  const { core, ...recorded } = recordingCore();
   await syncStaleBaseBranch({
     github: {
       graphql: async (query, variables) => {
         if (/enablePullRequestAutoMerge/u.test(query)) {
-          rearmCalled = true;
-          return {};
+          rearmCalls.push(variables);
+          return rearm(variables);
         }
-        assert.match(query, /\bisInMergeQueue\b/u);
-        assert.deepEqual(variables, {
-          owner: "acme",
-          repo: "demo",
-          number: 77,
-        });
+        stateReads.push({ query, variables });
         return {
           repository: {
-            pullRequest: {
-              id: "PR_kwDO77",
-              isInMergeQueue: true,
-              autoMergeRequest: { mergeMethod: "SQUASH" },
-            },
+            pullRequest: { id: `PR_kwDO${prNumber}`, ...pullRequest },
           },
         };
       },
       rest: {
         repos: {
-          merge: async () => {
-            mergeCalled = true;
+          merge: async (params) => {
+            mergeCalls.push(params);
             return { status: 201, data: { sha: NEW_SHA } };
           },
         },
       },
     },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info: (msg) => infoMessages.push(msg),
-      warning() {},
-      setOutput: (k, v) => {
-        outputs[k] = String(v);
-      },
-    },
+    context: CONTEXT,
+    core,
     env: {
-      PR_NUMBER: "77",
-      STALE_BASE_PLAN_JSON: JSON.stringify(plan),
+      PR_NUMBER: String(prNumber),
+      STALE_BASE_PLAN_JSON: JSON.stringify({
+        shouldMerge: true,
+        targetBranch,
+        sourceRef: BASE_SHA,
+        commitMessage,
+        conflictAction: "escalate",
+        hasAgentWork: true,
+      }),
     },
   });
+  return { ...recorded, mergeCalls, rearmCalls, stateReads };
+}
 
-  assert.equal(mergeCalled, false);
-  assert.equal(rearmCalled, false);
+const rearmed = ({ pullRequestId, mergeMethod }) => ({
+  enablePullRequestAutoMerge: {
+    pullRequest: {
+      id: pullRequestId,
+      autoMergeRequest: { enabledAt: "2026-12-21T15:00:00Z", mergeMethod },
+    },
+  },
+});
+
+test("unblock:sync-stale-base skips merge cleanly when live isInMergeQueue is true", async () => {
+  const { outputs, infos, mergeCalls, rearmCalls, stateReads } =
+    await runStaleSync({
+      prNumber: 77,
+      targetBranch: "feat/queued",
+      commitMessage: "chore(unblock): merge main into feat/queued for PR #77",
+      pullRequest: {
+        isInMergeQueue: true,
+        autoMergeRequest: { mergeMethod: "SQUASH" },
+      },
+    });
+
+  assert.equal(stateReads.length, 1);
+  assert.match(stateReads[0].query, /\bisInMergeQueue\b/u);
+  assert.deepEqual(stateReads[0].variables, {
+    owner: "acme",
+    repo: "demo",
+    number: 77,
+  });
+  assert.equal(mergeCalls.length, 0);
+  assert.equal(rearmCalls.length, 0);
   assert.equal(outputs["stale-base-outcome"], "skipped");
   assert.equal(outputs["stale-base-verdict"], "exit-no-work");
   assert.equal(outputs["stale-base-commit-sha"], "");
   assert.match(outputs["stale-base-message"], /merge queue/u);
-  assert.ok(infoMessages.some((m) => /merge queue/u.test(m)));
+  assert.ok(infos.some((m) => /merge queue/u.test(m)));
 });
 
 test("unblock:sync-stale-base re-arms enablePullRequestAutoMerge with exact prior mergeMethod across SQUASH, MERGE, and REBASE", async () => {
-  const { syncStaleBaseBranch } = await loadEsm("automation-unblock-ops.mjs");
-  const plan = {
-    shouldMerge: true,
-    targetBranch: "feat/automerge",
-    sourceRef: BASE_SHA,
-    commitMessage: "chore(unblock): merge main into feat/automerge for PR #88",
-    conflictAction: "escalate",
-    hasAgentWork: true,
-  };
-
   for (const method of ["SQUASH", "MERGE", "REBASE"]) {
-    const rearmCalls = [];
-    const outputs = {};
-    await syncStaleBaseBranch({
-      github: {
-        graphql: async (query, variables) => {
-          if (/enablePullRequestAutoMerge/u.test(query)) {
-            rearmCalls.push({ query, variables });
-            return {
-              enablePullRequestAutoMerge: {
-                pullRequest: {
-                  id: variables.pullRequestId,
-                  autoMergeRequest: {
-                    enabledAt: "2026-12-21T15:00:00Z",
-                    mergeMethod: variables.mergeMethod,
-                  },
-                },
-              },
-            };
-          }
-          return {
-            repository: {
-              pullRequest: {
-                id: "PR_kwDO88",
-                isInMergeQueue: false,
-                autoMergeRequest: { mergeMethod: method },
-              },
-            },
-          };
-        },
-        rest: {
-          repos: {
-            merge: async () => ({ status: 201, data: { sha: NEW_SHA } }),
-          },
-        },
+    const { outputs, rearmCalls } = await runStaleSync({
+      prNumber: 88,
+      targetBranch: "feat/automerge",
+      commitMessage:
+        "chore(unblock): merge main into feat/automerge for PR #88",
+      pullRequest: {
+        isInMergeQueue: false,
+        autoMergeRequest: { mergeMethod: method },
       },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        info() {},
-        warning() {},
-        setOutput: (k, v) => {
-          outputs[k] = String(v);
-        },
-      },
-      env: {
-        PR_NUMBER: "88",
-        STALE_BASE_PLAN_JSON: JSON.stringify(plan),
-      },
+      rearm: rearmed,
     });
 
     assert.equal(outputs["stale-base-outcome"], "merged");
     assert.equal(outputs["stale-base-verdict"], "exit-synced");
     assert.equal(outputs["stale-base-commit-sha"], NEW_SHA);
-    assert.equal(rearmCalls.length, 1);
-    assert.deepEqual(rearmCalls[0].variables, {
-      pullRequestId: "PR_kwDO88",
-      mergeMethod: method,
-      expectedHeadOid: NEW_SHA,
-    });
+    assert.deepEqual(rearmCalls, [
+      {
+        pullRequestId: "PR_kwDO88",
+        mergeMethod: method,
+        expectedHeadOid: NEW_SHA,
+      },
+    ]);
   }
 });
 
 test("unblock:sync-stale-base does NOT enable auto-merge when autoMergeRequest was null before push", async () => {
-  const { syncStaleBaseBranch } = await loadEsm("automation-unblock-ops.mjs");
-  let rearmCalled = false;
-  const outputs = {};
-  const plan = {
-    shouldMerge: true,
+  const { outputs, rearmCalls } = await runStaleSync({
+    prNumber: 89,
     targetBranch: "feat/no-automerge",
-    sourceRef: BASE_SHA,
-    commitMessage: "chore(unblock): merge main into feat/no-automerge",
-    conflictAction: "escalate",
-    hasAgentWork: true,
-  };
-
-  await syncStaleBaseBranch({
-    github: {
-      graphql: async (query) => {
-        if (/enablePullRequestAutoMerge/u.test(query)) {
-          rearmCalled = true;
-          return {};
-        }
-        return {
-          repository: {
-            pullRequest: {
-              id: "PR_kwDO89",
-              isInMergeQueue: false,
-              autoMergeRequest: null,
-            },
-          },
-        };
-      },
-      rest: {
-        repos: {
-          merge: async () => ({ status: 201, data: { sha: NEW_SHA } }),
-        },
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      warning() {},
-      setOutput: (k, v) => {
-        outputs[k] = String(v);
-      },
-    },
-    env: {
-      PR_NUMBER: "89",
-      STALE_BASE_PLAN_JSON: JSON.stringify(plan),
-    },
+    pullRequest: { isInMergeQueue: false, autoMergeRequest: null },
   });
 
   assert.equal(outputs["stale-base-outcome"], "merged");
   assert.equal(outputs["stale-base-verdict"], "exit-synced");
-  assert.equal(rearmCalled, false);
+  assert.equal(rearmCalls.length, 0);
 });
 
 test("unblock:sync-stale-base logs a clear warning on re-arm failure without failing or discarding the pushed commit", async () => {
-  const { syncStaleBaseBranch } = await loadEsm("automation-unblock-ops.mjs");
-  const warnings = [];
-  const outputs = {};
-  const plan = {
-    shouldMerge: true,
+  const { outputs, warnings } = await runStaleSync({
+    prNumber: 90,
     targetBranch: "feat/rearm-fail",
-    sourceRef: BASE_SHA,
-    commitMessage: "chore(unblock): merge main into feat/rearm-fail",
-    conflictAction: "escalate",
-    hasAgentWork: true,
-  };
-
-  await syncStaleBaseBranch({
-    github: {
-      graphql: async (query) => {
-        if (/enablePullRequestAutoMerge/u.test(query)) {
-          throw new Error(
-            "Pull request auto merge is disabled by branch protection",
-          );
-        }
-        return {
-          repository: {
-            pullRequest: {
-              id: "PR_kwDO90",
-              isInMergeQueue: false,
-              autoMergeRequest: { mergeMethod: "SQUASH" },
-            },
-          },
-        };
-      },
-      rest: {
-        repos: {
-          merge: async () => ({ status: 201, data: { sha: NEW_SHA } }),
-        },
-      },
+    pullRequest: {
+      isInMergeQueue: false,
+      autoMergeRequest: { mergeMethod: "SQUASH" },
     },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      warning: (msg) => warnings.push(msg),
-      setOutput: (k, v) => {
-        outputs[k] = String(v);
-      },
-    },
-    env: {
-      PR_NUMBER: "90",
-      STALE_BASE_PLAN_JSON: JSON.stringify(plan),
+    rearm: () => {
+      throw new Error(
+        "Pull request auto merge is disabled by branch protection",
+      );
     },
   });
 
@@ -284,7 +194,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
   );
   const { stageUnblockPublish } = await loadEsm("automation-unblock-ops.mjs");
 
-  const queuedOutputs = {};
+  const { core, outputs: queuedOutputs } = recordingCore();
   await dispatchAutomationScript("unblock:snapshot-auto-merge", {
     github: {
       graphql: async () => ({
@@ -297,14 +207,8 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
         },
       }),
     },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      warning() {},
-      setOutput: (k, v) => {
-        queuedOutputs[k] = String(v);
-      },
-    },
+    context: CONTEXT,
+    core,
     env: { PR_NUMBER: "101" },
   });
   assert.deepEqual(queuedOutputs, {
@@ -324,7 +228,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
         paginate: async () => [],
         rest: { issues: { listComments: async () => ({ data: [] }) } },
       },
-      context: { repo: { owner: "acme", repo: "demo" } },
+      context: CONTEXT,
       core: {
         info() {},
         setOutput: (k, v) => {
@@ -356,106 +260,68 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
-  for (const method of ["SQUASH", "MERGE", "REBASE"]) {
-    const gqlCalls = [];
-    const rearmOutputs = {};
+  const rearm = async ({ prNumber, enabled, method, graphql }) => {
+    const { core, ...recorded } = recordingCore();
     await dispatchAutomationScript("unblock:rearm-automerge", {
-      github: {
-        graphql: async (query, variables) => {
-          gqlCalls.push({ query, variables });
-          return {
-            enablePullRequestAutoMerge: {
-              pullRequest: {
-                id: variables.pullRequestId,
-                autoMergeRequest: {
-                  enabledAt: "2026-12-21T15:01:00Z",
-                  mergeMethod: variables.mergeMethod,
-                },
-              },
-            },
-          };
-        },
-      },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        info() {},
-        warning() {},
-        setOutput: (k, v) => {
-          rearmOutputs[k] = String(v);
-        },
-      },
+      github: { graphql },
+      context: CONTEXT,
+      core,
       env: {
-        PR_NUMBER: "102",
-        PR_NODE_ID: "PR_kwDO102",
-        AUTO_MERGE_ENABLED: "true",
+        PR_NUMBER: String(prNumber),
+        PR_NODE_ID: `PR_kwDO${prNumber}`,
+        AUTO_MERGE_ENABLED: enabled,
         AUTO_MERGE_METHOD: method,
         NEW_HEAD_SHA: NEW_SHA,
       },
     });
-    assert.equal(rearmOutputs["auto-merge-rearmed"], "true");
-    assert.equal(gqlCalls.length, 1);
-    assert.deepEqual(gqlCalls[0].variables, {
-      pullRequestId: "PR_kwDO102",
-      mergeMethod: method,
-      expectedHeadOid: NEW_SHA,
+    return recorded;
+  };
+
+  for (const method of ["SQUASH", "MERGE", "REBASE"]) {
+    const gqlCalls = [];
+    const { outputs } = await rearm({
+      prNumber: 102,
+      enabled: "true",
+      method,
+      graphql: async (_query, variables) => {
+        gqlCalls.push(variables);
+        return rearmed(variables);
+      },
     });
+    assert.equal(outputs["auto-merge-rearmed"], "true");
+    assert.deepEqual(gqlCalls, [
+      {
+        pullRequestId: "PR_kwDO102",
+        mergeMethod: method,
+        expectedHeadOid: NEW_SHA,
+      },
+    ]);
   }
 
   let calledWhenDisabled = false;
-  const disabledOutputs = {};
-  await dispatchAutomationScript("unblock:rearm-automerge", {
-    github: {
-      graphql: async () => {
-        calledWhenDisabled = true;
-        return {};
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      warning() {},
-      setOutput: (k, v) => {
-        disabledOutputs[k] = String(v);
-      },
-    },
-    env: {
-      PR_NUMBER: "103",
-      PR_NODE_ID: "PR_kwDO103",
-      AUTO_MERGE_ENABLED: "false",
-      AUTO_MERGE_METHOD: "",
-      NEW_HEAD_SHA: NEW_SHA,
+  const disabled = await rearm({
+    prNumber: 103,
+    enabled: "false",
+    method: "",
+    graphql: async () => {
+      calledWhenDisabled = true;
+      return {};
     },
   });
   assert.equal(calledWhenDisabled, false);
-  assert.equal(disabledOutputs["auto-merge-rearmed"], "false");
+  assert.equal(disabled.outputs["auto-merge-rearmed"], "false");
 
-  const rearmWarnings = [];
-  const failedOutputs = {};
-  await dispatchAutomationScript("unblock:rearm-automerge", {
-    github: {
-      graphql: async () => {
-        throw new Error("Resource not accessible by integration");
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      warning: (msg) => rearmWarnings.push(msg),
-      setOutput: (k, v) => {
-        failedOutputs[k] = String(v);
-      },
-    },
-    env: {
-      PR_NUMBER: "104",
-      PR_NODE_ID: "PR_kwDO104",
-      AUTO_MERGE_ENABLED: "true",
-      AUTO_MERGE_METHOD: "MERGE",
-      NEW_HEAD_SHA: NEW_SHA,
+  const failed = await rearm({
+    prNumber: 104,
+    enabled: "true",
+    method: "MERGE",
+    graphql: async () => {
+      throw new Error("Resource not accessible by integration");
     },
   });
-  assert.equal(failedOutputs["auto-merge-rearmed"], "false");
-  assert.equal(rearmWarnings.length, 1);
-  assert.match(rearmWarnings[0], /Resource not accessible by integration/u);
+  assert.equal(failed.outputs["auto-merge-rearmed"], "false");
+  assert.equal(failed.warnings.length, 1);
+  assert.match(failed.warnings[0], /Resource not accessible by integration/u);
 });
 
 test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after commit while tolerating re-arm failure", async () => {
@@ -464,57 +330,48 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
   );
   const tmpDir = makeTemporaryDirectory("unblock-det-automerge-");
   try {
-    const queuedFile = path.join(tmpDir, "queued.json");
-    fs.writeFileSync(
-      queuedFile,
-      JSON.stringify({
-        prNumber: 201,
-        prNodeId: "PR_kwDO201",
-        authorLogin: "dependabot[bot]",
-        isCrossRepository: false,
-        isInMergeQueue: true,
-        autoMergeRequest: { enabled: true, mergeMethod: "SQUASH" },
-        headRef: "dependabot/npm/a",
-        baseRef: "main",
-        headSha: OLD_SHA,
-        failingChecks: [{ name: "Check", conclusion: "failure" }],
-        unresolvedThreadCount: 0,
-      }),
-      "utf8",
-    );
-    const queuedOut = {};
+    const writePayload = (name, overrides) => {
+      const file = path.join(tmpDir, name);
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          authorLogin: "dependabot[bot]",
+          isCrossRepository: false,
+          baseRef: "main",
+          headSha: OLD_SHA,
+          failingChecks: [{ name: "Check", conclusion: "failure" }],
+          unresolvedThreadCount: 0,
+          ...overrides,
+        }),
+        "utf8",
+      );
+      return file;
+    };
+
+    const queued = recordingCore();
     await applyDeterministicDependabotFix({
       github: {},
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        info() {},
-        warning() {},
-        setOutput: (k, v) => {
-          queuedOut[k] = String(v);
-        },
+      context: CONTEXT,
+      core: queued.core,
+      env: {
+        EVAL_PAYLOAD_FILE: writePayload("queued.json", {
+          prNumber: 201,
+          prNodeId: "PR_kwDO201",
+          isInMergeQueue: true,
+          autoMergeRequest: { enabled: true, mergeMethod: "SQUASH" },
+          headRef: "dependabot/npm/a",
+        }),
       },
-      env: { EVAL_PAYLOAD_FILE: queuedFile },
     });
-    assert.equal(queuedOut["deterministic-fix-outcome"], "skipped");
+    assert.equal(queued.outputs["deterministic-fix-outcome"], "skipped");
 
-    const enabledFile = path.join(tmpDir, "enabled.json");
-    fs.writeFileSync(
-      enabledFile,
-      JSON.stringify({
-        prNumber: 202,
-        prNodeId: "PR_kwDO202",
-        authorLogin: "dependabot[bot]",
-        isCrossRepository: false,
-        isInMergeQueue: false,
-        autoMergeRequest: { enabled: true, mergeMethod: "REBASE" },
-        headRef: "dependabot/npm/b",
-        baseRef: "main",
-        headSha: OLD_SHA,
-        failingChecks: [{ name: "Check", conclusion: "failure" }],
-        unresolvedThreadCount: 0,
-      }),
-      "utf8",
-    );
+    const enabledFile = writePayload("enabled.json", {
+      prNumber: 202,
+      prNodeId: "PR_kwDO202",
+      isInMergeQueue: false,
+      autoMergeRequest: { enabled: true, mergeMethod: "REBASE" },
+      headRef: "dependabot/npm/b",
+    });
     const pkgBefore = `${JSON.stringify(
       {
         name: "ci",
@@ -531,8 +388,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
       },
     });
     const rearmCalls = [];
-    const warnings = [];
-    const appliedOut = {};
+    const { core, outputs: appliedOut, warnings } = recordingCore();
     await applyDeterministicDependabotFix({
       github: {
         rest: {
@@ -564,14 +420,8 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
           return { createCommitOnBranch: { commit: { oid: NEW_SHA } } };
         },
       },
-      context: { repo: { owner: "acme", repo: "demo" } },
-      core: {
-        info() {},
-        warning: (msg) => warnings.push(msg),
-        setOutput: (k, v) => {
-          appliedOut[k] = String(v);
-        },
-      },
+      context: CONTEXT,
+      core,
       env: { EVAL_PAYLOAD_FILE: enabledFile },
     });
     assert.equal(appliedOut["deterministic-fix-outcome"], "applied");
@@ -668,7 +518,7 @@ test("unblock:snapshot-auto-merge writes empty state for an invalid PR number an
           throw new Error("boom");
         },
       },
-      context: { repo: { owner: "acme", repo: "demo" } },
+      context: CONTEXT,
       core: {
         warning: (message) => calls.push(message),
         setOutput: (name, value) => calls.push([name, value]),

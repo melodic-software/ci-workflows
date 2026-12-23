@@ -9,9 +9,12 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const actionDir = path.join(__dirname, "..", "actions", "automerge-dependabot");
-const { SOURCE_CONTROL_PATH, parseCommitMetadata } = require(
-  path.join(actionDir, "gate.cjs"),
-);
+const {
+  DEPENDABOT_ID,
+  SOURCE_CONTROL_PATH,
+  WEB_FLOW_ID,
+  parseCommitMetadata,
+} = require(path.join(actionDir, "gate.cjs"));
 const SYNCED_COPY_PATH = ".github/standards/dependabot-policy/policy.json";
 const NAMES_STANDARDS = "standards_repository: melodic-software/standards\n";
 const { runQueue } = require(path.join(actionDir, "queue.cjs"));
@@ -24,8 +27,6 @@ const job = queueWorkflow.jobs["automerge-dependabot-prs"];
 const step = (name) => job.steps.find((candidate) => candidate.name === name);
 const queueEnv = step("Queue in-tier Dependabot pull requests").env;
 
-const DEPENDABOT_ID = 49699333;
-const WEB_FLOW_ID = 19864447;
 const HEAD = "a".repeat(40);
 
 const SINGLE_MESSAGE = `build: bump actions/setup-dotnet in /.github/actions/dotnet-format
@@ -240,11 +241,7 @@ async function runWithFakes({
     write(SOURCE_CONTROL_PATH, sourceControl);
   }
   if (syncedCopy !== undefined) write(SYNCED_COPY_PATH, syncedCopy);
-  if (lockfileText !== undefined) {
-    const lockfile = path.join(workspace, reviewOnlyLockfile);
-    fs.mkdirSync(path.dirname(lockfile), { recursive: true });
-    fs.writeFileSync(lockfile, lockfileText);
-  }
+  if (lockfileText !== undefined) write(reviewOnlyLockfile, lockfileText);
   const reads = [];
   const appCalls = [];
   const notices = [];
@@ -328,6 +325,13 @@ async function runWithFakes({
   };
 }
 
+function assertOnlyDisarmed(appCalls) {
+  assert.deepEqual(
+    appCalls.map((call) => [call.mutation, call.variables.id]),
+    [["disablePullRequestAutoMerge", "PR_7"]],
+  );
+}
+
 test("standards' policy sets the publishers the queue arms", async () => {
   const { counts, notices, standardsReads } = await runWithFakes({
     standardsPolicy: {
@@ -374,10 +378,7 @@ test("with no readable standards policy, every pull request is left alone, a syn
     standardsPolicy: { failure: "the standards policy could not be read" },
   });
   assert.deepEqual(counts, { queued: 0, skipped: 2, failed: 0 });
-  assert.deepEqual(
-    appCalls.map((call) => [call.mutation, call.variables.id]),
-    [["disablePullRequestAutoMerge", "PR_7"]],
-  );
+  assertOnlyDisarmed(appCalls);
   assert.match(notices[0], /the standards policy could not be read/u);
   assert.equal(reads.length, 1, "only the open pull requests are read");
 });
@@ -395,10 +396,7 @@ for (const [label, sourceControl] of [
     });
     assert.equal(standardsReads.length, 0);
     assert.deepEqual(counts, { queued: 0, skipped: 2, failed: 0 });
-    assert.deepEqual(
-      appCalls.map((call) => [call.mutation, call.variables.id]),
-      [["disablePullRequestAutoMerge", "PR_7"]],
-    );
+    assertOnlyDisarmed(appCalls);
     assert.match(
       notices[0],
       /#7 left alone: docs\/conventions\/source-control\.yaml names .*, not melodic-software\/standards, so no dependabot policy is read/u,
@@ -425,10 +423,7 @@ test("an armed pull request is disarmed when the standards policy is malformed",
     policy: "{",
   });
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.deepEqual(
-    appCalls.map((call) => [call.mutation, call.variables.id]),
-    [["disablePullRequestAutoMerge", "PR_7"]],
-  );
+  assertOnlyDisarmed(appCalls);
   assert.match(
     notices[0],
     /#7 left alone: .*is not a readable dependabot policy/u,
@@ -441,10 +436,7 @@ test("a source-control.yaml that cannot be read leaves pull requests alone and d
     sourceControlIsDirectory: true,
   });
   assert.deepEqual(counts, { queued: 0, skipped: 2, failed: 0 });
-  assert.deepEqual(
-    appCalls.map((call) => [call.mutation, call.variables.id]),
-    [["disablePullRequestAutoMerge", "PR_7"]],
-  );
+  assertOnlyDisarmed(appCalls);
   assert.match(
     notices[0],
     /#7 left alone: .*source-control\.yaml could not be read: EISDIR/u,
@@ -593,10 +585,7 @@ test("an armed pull request whose new head fails the gate is disarmed, not armed
     commits: { 7: [forgedCommit()] },
   });
   assert.deepEqual(counts, { queued: 0, skipped: 1, failed: 0 });
-  assert.deepEqual(
-    appCalls.map((call) => [call.mutation, call.variables.id]),
-    [["disablePullRequestAutoMerge", "PR_7"]],
-  );
+  assertOnlyDisarmed(appCalls);
 });
 
 test("an armed pull request without readable metadata is disarmed", async () => {
