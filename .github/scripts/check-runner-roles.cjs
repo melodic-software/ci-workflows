@@ -32,15 +32,6 @@ const PLATFORM_LABELS = new Set([
   "windows-2025",
   "macos-26",
 ]);
-/** Accepted until every repository names roles; `strict` refuses them. */
-const TRANSITION_TEXTS = new Set([
-  "ubuntu-24.04",
-  "ubuntu-slim",
-  `\${{ inputs.runner }}`,
-  `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
-  `\${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
-  `\${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`,
-]);
 const RETIRED_INPUTS = ["runner", "agent-runner", "control-runner"];
 const MODEL_SECRETS = new Set([
   "AGENT_CREDENTIAL",
@@ -76,19 +67,19 @@ function matrixValues(job, key) {
   ].filter((value) => value !== undefined);
 }
 
-/** Whether `runs-on` needs no role: a public platform check, or old text. */
-function isAcceptedLabel(job, text, { isPublic, strict }) {
+/** Whether `runs-on` needs no role: a public repository's platform check. */
+function isPlatformCheck(job, text, isPublic) {
+  if (!isPublic) return false;
   const matrixKey = MATRIX_LABEL.exec(text)?.[1];
   const labels = matrixKey ? matrixValues(job, matrixKey) : [text];
   const accepted = (label) =>
-    (isPublic && PLATFORM_LABELS.has(label)) ||
-    (isPublic && matrixKey !== undefined && label === FALLBACK) ||
-    (!strict && TRANSITION_TEXTS.has(label));
+    PLATFORM_LABELS.has(label) ||
+    (matrixKey !== undefined && label === FALLBACK);
   return labels.length > 0 && labels.every(accepted);
 }
 
 /** The role `runs-on` names, null when it needs none, or a `problem`. */
-function readRole(job, context) {
+function readRole(job, isPublic) {
   const text = typeof job["runs-on"] === "string" ? job["runs-on"] : "";
   const named = NAMED_ROLE.exec(text);
   const chosen = CHOSEN_ROLE.exec(text);
@@ -107,7 +98,7 @@ function readRole(job, context) {
           problem: `names unknown runner role '${label}'; use one of ${ROLE_NAMES.join(", ")}`,
         };
   }
-  if (isAcceptedLabel(job, text, context)) return { role: null };
+  if (isPlatformCheck(job, text, isPublic)) return { role: null };
   return {
     problem: `has runs-on ${JSON.stringify(job["runs-on"])}, which names no runner role; write \${{ vars.RUNNER_ROLE_<ROLE> || '${FALLBACK}' }}`,
   };
@@ -189,13 +180,12 @@ function roleProblems(workflow, job, { label, traits }) {
   return problems;
 }
 
-function callProblems(job, { strict }) {
+function callProblems(job) {
   const passed = isMap(job.with) ? job.with : {};
   const role = passed["runner-role"];
-  const retired =
-    strict && SHARED_WORKFLOW.test(job.uses)
-      ? RETIRED_INPUTS.filter((name) => Object.hasOwn(passed, name))
-      : [];
+  const retired = SHARED_WORKFLOW.test(job.uses)
+    ? RETIRED_INPUTS.filter((name) => Object.hasOwn(passed, name))
+    : [];
   return [
     ...(role === undefined || ROLES.has(role)
       ? []
@@ -209,9 +199,9 @@ function callProblems(job, { strict }) {
   ];
 }
 
-function jobProblems(workflow, job, context) {
-  if (typeof job.uses === "string") return callProblems(job, context);
-  const { problem, role } = readRole(job, context);
+function jobProblems(workflow, job, isPublic) {
+  if (typeof job.uses === "string") return callProblems(job);
+  const { problem, role } = readRole(job, isPublic);
   if (problem) return [problem];
   return role === null ? [] : roleProblems(workflow, job, role);
 }
@@ -242,7 +232,7 @@ function jobLine(source, jobId) {
   return index < 0 ? undefined : index + 1;
 }
 
-function workflowFindings(root, file, context) {
+function workflowFindings(root, file, isPublic) {
   const source = fs.readFileSync(path.join(root, file), "utf8");
   let workflow;
   try {
@@ -251,7 +241,7 @@ function workflowFindings(root, file, context) {
     return [{ file, message: `Could not be parsed: ${error.message}` }];
   }
   return Object.entries(workflow?.jobs ?? {}).flatMap(([jobId, job]) =>
-    jobProblems(workflow, job, context).map((problem) => ({
+    jobProblems(workflow, job, isPublic).map((problem) => ({
       file,
       line: jobLine(source, jobId),
       message: `Job '${jobId}' ${problem}.`,
@@ -263,7 +253,7 @@ function workflowFindings(root, file, context) {
  * Check the runner role of every job under `<root>/.github/workflows`, and the
  * role variables of a repository that is not public.
  */
-function checkRunnerRoles({ root, isPublic, variables = {}, strict = false }) {
+function checkRunnerRoles({ root, isPublic, variables = {} }) {
   const directory = path.join(root, WORKFLOWS_DIRECTORY);
   const files = fs.existsSync(directory)
     ? fs
@@ -276,10 +266,7 @@ function checkRunnerRoles({ root, isPublic, variables = {}, strict = false }) {
       message,
     })),
     ...files.flatMap((name) =>
-      workflowFindings(root, `${WORKFLOWS_DIRECTORY}/${name}`, {
-        isPublic,
-        strict,
-      }),
+      workflowFindings(root, `${WORKFLOWS_DIRECTORY}/${name}`, isPublic),
     ),
   ];
   return { findings, checkedWorkflows: files.length };
