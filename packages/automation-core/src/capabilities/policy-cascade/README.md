@@ -4,7 +4,7 @@ Pure, zero-I/O hierarchical review policy discovery, fail-closed policy self-edi
 
 ## Precedence (Strictly from the Default Branch)
 
-1. Organization defaults (`standards/review/policy-defaults.md`)
+1. Organization defaults (`standards/review/policy-defaults.md` on `main` of `melodic-software/standards`), for repositories whose `docs/conventions/source-control.yaml` at the pull request's base commit uses those standards
 2. Repository policy (`docs/review/policy.md`, falling back to `docs/review/owner-threat-model.md`)
 3. Nested directory policies (`<dir>/REVIEW-POLICY.md`) scoped strictly to directories touched by the PR diff.
 
