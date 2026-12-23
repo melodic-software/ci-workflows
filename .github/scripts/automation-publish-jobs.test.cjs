@@ -705,3 +705,54 @@ for (const [
     }
   });
 }
+
+const readYaml = (file) => parseWorkflow(fs.readFileSync(file, "utf8"));
+
+function listStepScopes() {
+  const jobs = fs
+    .readdirSync(WORKFLOWS_DIR)
+    .filter((file) => file.endsWith(".yml"))
+    .flatMap((file) =>
+      Object.entries(readYaml(path.join(WORKFLOWS_DIR, file)).jobs ?? {}).map(
+        ([id, job]) => ({
+          label: `${file} ${id}`,
+          scope: job,
+          steps: job.steps ?? [],
+        }),
+      ),
+    );
+  const actions = fs
+    .readdirSync(ACTIONS_DIR)
+    .filter((name) => fs.existsSync(path.join(ACTIONS_DIR, name, "action.yml")))
+    .map((name) => {
+      const scope = readYaml(path.join(ACTIONS_DIR, name, "action.yml"));
+      return { label: name, scope, steps: scope.runs.steps ?? [] };
+    });
+  return [...jobs, ...actions];
+}
+
+function listAutomationScriptReads({ label, scope, steps }) {
+  const ids = flattenSteps(steps)
+    .filter(({ id, uses }) => id && /run-automation-script(@|$)/.test(uses))
+    .map(({ id }) => id);
+  const reads = JSON.stringify(scope).matchAll(
+    /steps\.([\w-]+)\.outputs\.([\w-]+)/g,
+  );
+  return [...reads]
+    .filter(([, id]) => ids.includes(id))
+    .map(([text, , output]) => ({ label: `${label}: ${text}`, output }));
+}
+
+test("every output read from run-automation-script is one it declares", () => {
+  const declared = readYaml(
+    path.join(ACTIONS_DIR, "run-automation-script", "action.yml"),
+  ).outputs;
+  const reads = listStepScopes().flatMap(listAutomationScriptReads);
+  assert.ok(reads.length > 0);
+  assert.deepEqual(
+    reads
+      .filter(({ output }) => !Object.hasOwn(declared, output))
+      .map(({ label }) => label),
+    [],
+  );
+});
