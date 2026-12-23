@@ -49,7 +49,13 @@ def _fake_resolver(specs: dict[str, dict[str, Any]]) -> Any:
         if spec.get("securityBypass"):
             row["securityBypass"] = spec["securityBypass"]
         row["outcome"] = "resolved"
-        return [pins.PinEdit(Path(tool["file"]), row["current"], row["target"])]
+        return [
+            pins.PinEdit(
+                pins.RegexPin(Path(tool["file"]), r"(.+)"),
+                row["current"],
+                row["target"],
+            )
+        ]
 
     return resolve
 
