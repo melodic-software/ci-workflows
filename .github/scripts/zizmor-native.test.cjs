@@ -41,10 +41,9 @@ const resolveConfigScript = read(
 const steps = workflow.jobs.zizmor.steps;
 const step = (id) => steps.find((entry) => entry?.id === id);
 
-test("the reusable takes only runner, paths, fail-on-severity, require-lockfile and validate-workflow-schemas, and grants contents: read", () => {
+test("the reusable takes only paths, fail-on-severity, require-lockfile and validate-workflow-schemas, and grants contents: read", () => {
   const inputs = workflow.on.workflow_call.inputs;
   assert.deepEqual(Object.keys(inputs), [
-    "runner",
     "paths",
     "fail-on-severity",
     "require-lockfile",
@@ -527,9 +526,7 @@ test("workflows and actions uphold the native zizmor and OSV contracts", () => {
   assert.match(zizmorAction, /sha256:/u);
   assert.match(zizmorAction, /install-release\.sh/u);
   assert.doesNotMatch(zizmorRun, /\bdocker\b/u);
-  assert.match(auditWorkflow, /\brunner:/u);
   assert.match(auditWorkflow, /\bvalidate-workflow-schemas:/u);
   assert.doesNotMatch(auditWorkflow, /upload-sarif|security-events/u);
-  assert.match(osvWorkflow, /\brunner:/u);
   assert.doesNotMatch(osvWorkflow, /\bdocker\b/u);
 });

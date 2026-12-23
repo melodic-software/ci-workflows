@@ -181,13 +181,12 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
 test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
     "admit-work-items.yml": {
-      inputs: ["runner", "issue-number", "work-item-id", "options-json"],
+      inputs: ["issue-number", "work-item-id", "options-json"],
       secrets: [],
       permissions: { contents: "read", "id-token": "write", issues: "write" },
     },
     "analyze-telemetry.yml": {
       inputs: [
-        "runner",
         "lookback-days",
         "broker-url",
         "broker-audience",
@@ -203,14 +202,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
       },
     },
     "simplify-code.yml": {
-      inputs: [
-        "agent-runner",
-        "control-runner",
-        "pr-number",
-        "base-branch",
-        "role",
-        "options-json",
-      ],
+      inputs: ["pr-number", "base-branch", "role", "options-json"],
       secrets: [
         "AGENT_CREDENTIAL",
         "CLAUDE_CODE_OAUTH_TOKEN",
@@ -220,13 +212,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
       permissions: { contents: "read", "id-token": "write" },
     },
     "tidy-code.yml": {
-      inputs: [
-        "agent-runner",
-        "control-runner",
-        "base-branch",
-        "role",
-        "options-json",
-      ],
+      inputs: ["base-branch", "role", "options-json"],
       secrets: [
         "AGENT_CREDENTIAL",
         "CLAUDE_CODE_OAUTH_TOKEN",

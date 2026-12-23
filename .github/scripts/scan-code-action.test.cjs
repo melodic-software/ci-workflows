@@ -329,9 +329,7 @@ test("the weekly scan reads all history with read-only access and uploads nothin
     ".github/workflows/maintenance-scan-secrets-and-code.yml",
   );
   const workflow = parseWorkflow(fs.readFileSync(file, "utf8"));
-  assert.deepEqual(Object.keys(workflow.on), ["workflow_call"]);
-  const { inputs } = workflow.on.workflow_call;
-  assert.deepEqual(Object.keys(inputs), ["runner"]);
+  assert.deepEqual(workflow.on, { workflow_call: null });
   assert.deepEqual(workflow.permissions, {});
   const { scan } = workflow.jobs;
   assert.deepEqual(scan.permissions, { contents: "read" });

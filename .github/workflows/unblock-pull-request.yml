@@ -3,14 +3,6 @@ name: Unblock Pull Request
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
-      control-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       pr-number:
         description: Positive integer pull request number to remediate.
         type: string

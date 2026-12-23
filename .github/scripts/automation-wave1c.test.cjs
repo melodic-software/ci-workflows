@@ -16,19 +16,8 @@ async function loadMjs(fileName) {
 }
 
 test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contracts 1:1 with retention bounds", () => {
-  const expectedArchInputs = [
-    "agent-runner",
-    "control-runner",
-    "role",
-    "options-json",
-  ];
-  const expectedMutationInputs = [
-    "agent-runner",
-    "control-runner",
-    "head-sha",
-    "role",
-    "options-json",
-  ];
+  const expectedArchInputs = ["role", "options-json"];
+  const expectedMutationInputs = ["head-sha", "role", "options-json"];
   const expectedSecrets = [
     "AGENT_CREDENTIAL",
     "CLAUDE_API_KEY",

@@ -3,10 +3,6 @@ name: Verify Trigger
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       allow-schedule:
         description: When true, permit scheduled workflow runs on the repository default branch.
         type: boolean
