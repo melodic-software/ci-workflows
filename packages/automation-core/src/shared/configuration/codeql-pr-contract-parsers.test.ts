@@ -61,6 +61,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
       issueRefPattern: "#[0-9]+",
       prTemplatePath: ".github/PULL_REQUEST_TEMPLATE.md",
       rateLimitWaitSeconds: 0,
+      ownerApprovalPaths: ["infra/rulesets/**"],
     },
     rejections,
   );
@@ -68,6 +69,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
   assert.equal(valid?.rateLimitWaitSeconds, 0);
   assert.equal(valid?.allowForks, true);
   assert.deepEqual(valid?.exemptAuthors, []);
+  assert.deepEqual(valid?.ownerApprovalPaths, ["infra/rulesets/**"]);
   assert.equal(valid?.titleMode, "off");
   assert.equal(valid?.linkageMode, "off");
 
@@ -79,6 +81,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
     [{ enforceHoldLabel: "true" }, /checks\.prContract\.enforceHoldLabel/u],
     [{ allowForks: "true" }, /checks\.prContract\.allowForks/u],
     [{ holdLabel: "" }, /checks\.prContract\.holdLabel/u],
+    [{ ownerApprovalPaths: "**" }, /checks\.prContract\.ownerApprovalPaths/u],
     [{ types: [""] }, /checks\.prContract\.types\[0\]/u],
     [{ requireScope: "false" }, /checks\.prContract\.requireScope/u],
     [{ doNotMergeLabel: "" }, /checks\.prContract\.doNotMergeLabel/u],

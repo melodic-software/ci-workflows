@@ -20,9 +20,7 @@ export interface StaticAnalysisToolConfig {
 
 export interface StaticAnalysisChecksConfig {
   readonly mode?: StaticAnalysisMode | undefined;
-  readonly tools?:
-    | Readonly<Record<string, StaticAnalysisToolConfig>>
-    | undefined;
+  readonly tools?: Readonly<Record<string, StaticAnalysisToolConfig>> | undefined;
 }
 
 export type StringOrStringArray = string | readonly string[];
@@ -90,8 +88,7 @@ export interface RunChecksConfig {
   readonly commentLintMaxFindings?: string | number | undefined;
 }
 
-export type CodeqlLanguage =
-  "actions" | "csharp" | "go" | "javascript-typescript" | "python";
+export type CodeqlLanguage = "actions" | "csharp" | "go" | "javascript-typescript" | "python";
 
 export interface CodeqlChecksConfig {
   readonly languages?: readonly CodeqlLanguage[] | undefined;
@@ -118,4 +115,5 @@ export interface PrContractChecksConfig {
   readonly issueRefPattern?: string | undefined;
   readonly prTemplatePath?: string | undefined;
   readonly rateLimitWaitSeconds?: number | undefined;
+  readonly ownerApprovalPaths?: readonly string[] | undefined;
 }

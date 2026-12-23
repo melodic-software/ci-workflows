@@ -84,6 +84,9 @@ assert_failure_text "a held pull request waits for a person" \
 assert_failure_text "a held merge group waits for a person" \
   "::error::check-pr-contract: a pull request in this merge group: $hold_text" \
   env CONTRACT_OUTCOME=failure HOLD_RESULT=fail PULL_REQUEST_URL= bash "$REPORT"
+assert_failure_text "a change that waits for the owner is not a contract failure" \
+  "::error::check-pr-contract: $pull_request_url: the change waits for the owner's approval, or that could not be decided; the errors above say which. Fix: do what each error above says. An agent reports that the pull request waits, and never approves it. Not a fix: removing this check or an entry of its list." \
+  env CONTRACT_OUTCOME=success HOLD_RESULT=pass OWNER_OUTCOME=failure PULL_REQUEST_URL="$pull_request_url" bash "$REPORT"
 assert_failure_text "a contract failure without a hold points at each error" \
   "::error::check-pr-contract: $pull_request_url: $contract_text" \
   env CONTRACT_OUTCOME=failure HOLD_RESULT=pass PULL_REQUEST_URL="$pull_request_url" bash "$REPORT"
@@ -183,7 +186,8 @@ case "${STUB_GH_MODE:-}" in
       "linkageMode": "off",
       "issueRefPattern": "#[0-9]+",
       "prTemplatePath": ".github/PULL_REQUEST_TEMPLATE.md",
-      "rateLimitWaitSeconds": 120
+      "rateLimitWaitSeconds": 120,
+      "ownerApprovalPaths": ["infra/a, b/**", "tokens.json"]
     }
   }
 }
@@ -264,6 +268,7 @@ assert_eq "loads exempt-authors from base-branch automation.json" "exempt-author
 assert_eq "loads enforce-hold-label from base-branch automation.json" "enforce-hold-label=true" "$(grep '^enforce-hold-label=' <<<"$out")"
 assert_eq "loads allow-forks from base-branch automation.json" "allow-forks=true" "$(grep '^allow-forks=' <<<"$out")"
 expected_contract_json='{"hold-label":"hold-me","title-mode":"off","types":"feat,fix,chore","require-scope":true,"do-not-merge-label":"wip-hold","linkage-label":"missing-issue","linkage-mode":"off","issue-ref-pattern":"#[0-9]+","pr-template-path":".github/PULL_REQUEST_TEMPLATE.md","rate-limit-wait-seconds":120}'
+assert_eq "passes the repository's own owner paths on" 'owner-approval-paths=["infra/a, b/**","tokens.json"]' "$(grep '^owner-approval-paths=' <<<"$out")"
 assert_eq "translates all checks.prContract keys into contract-options-json" "contract-options-json=${expected_contract_json}" "$(grep '^contract-options-json=' <<<"$out")"
 
 out="$(run_remote_resolve full-root env REPOSITORY=melodic-software/example BASE_REF=main DRAFT=allow ENFORCE_HOLD_LABEL=false ALLOW_FORKS=false EXEMPT_AUTHORS='custom[bot]' OPTIONS_JSON='{"linkage-mode":"advisory","hold-label":"override-hold"}')"
@@ -291,6 +296,7 @@ expected_defaults='draft=allow
 exempt-authors=dependabot[bot],melodic-standards-sync[bot]
 enforce-hold-label=true
 allow-forks=false
+owner-approval-paths=[]
 contract-options-json={}'
 assert_eq "a repository without prContract gets every shared default" "$expected_defaults" "$(grep -v '^api-calls ' <<<"$out")"
 
@@ -313,7 +319,7 @@ assert_eq "SKIP_REMOTE_CONFIG skips remote fetch" "draft=allow" "$(grep '^draft=
 assert_eq "SKIP_REMOTE_CONFIG makes zero gh calls" "" "$(cat "$gh_log")"
 
 assert_failure_text "an unsupported prContract key names the base-branch file to correct" \
-  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageLabel, linkageMode, issueRefPattern, prTemplatePath, rateLimitWaitSeconds. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
+  "::error::check-pr-contract: invalid automation.json at melodic-software/example@main: checks.prContract contains unsupported key(s): bogusKey; supported keys: draft, exemptAuthors, enforceHoldLabel, allowForks, holdLabel, titleMode, types, requireScope, doNotMergeLabel, linkageLabel, linkageMode, issueRefPattern, prTemplatePath, rateLimitWaitSeconds, ownerApprovalPaths. Fix: open a pull request that corrects automation.json. This check reads the copy on main, so it stays red on that pull request too, and an organization owner has to merge it. Not a fix: removing this check." \
   run_remote_resolve unknown-key env REPOSITORY=melodic-software/example BASE_REF=main
 assert_failure_text "an unreadable automation.json says to re-run first" \
   "::error::check-pr-contract: failed to read automation.json from melodic-software/example@main (HTTP 500): boom. Fix: re-run this job. If it fails again with HTTP 401 or 403, give its token contents: read; with HTTP 5xx, wait until https://www.githubstatus.com reports no incident. Not a fix: removing this check." \
@@ -354,7 +360,10 @@ ALLOW_FORKS: ${{ inputs.allow-forks }}
  exempt-authors: ${{ steps.resolve.outputs.exempt-authors }}
  enforce-hold-label: ${{ steps.resolve.outputs.enforce-hold-label }}
  allow-forks: ${{ steps.resolve.outputs.allow-forks }}
-if: ${{ !cancelled() && (steps.contract.outcome != 'success' || steps.draft.outcome != 'success') }}
+if: ${{ !cancelled() && !(steps.contract.outcome == 'success' && steps.draft.outcome == 'success' && steps.owner.outcome == 'success') }}
+uses: $/.github/actions/pr-require-checks/check-owner-approval
+owner-approval-paths: ${{ steps.resolve.outputs.owner-approval-paths }}
+OWNER_OUTCOME: ${{ steps.owner.outcome }}
 CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
 HOLD_RESULT: ${{ steps.contract.outputs.hold }}
 PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}

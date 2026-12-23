@@ -4,6 +4,8 @@ description: >-
   runs `check-contract` (fail-closed fork-PR guard, Conventional Commits title,
   do-not-merge label, issue linkage, hold label) and the draft policy
   (`allow` or `refuse`) without running code-CI jobs or carry-forward scripts.
+  Then runs `check-owner-approval` with the further paths of
+  `checks.prContract.ownerApprovalPaths`.
 
 inputs:
   draft:
@@ -108,11 +110,20 @@ runs:
         CONTRACT_ONLY: 'true'
       run: bash "$GITHUB_ACTION_PATH/../report-ci-status/draft.sh"
 
-    - name: Fail on contract or draft policy failure
-      if: ${{ !cancelled() && (steps.contract.outcome != 'success' || steps.draft.outcome != 'success') }}
+    - name: Check for the owner's approval
+      id: owner
+      continue-on-error: true
+      uses: $/.github/actions/pr-require-checks/check-owner-approval
+      with:
+        token: ${{ inputs.token }}
+        owner-approval-paths: ${{ steps.resolve.outputs.owner-approval-paths }}
+
+    - name: Fail on contract, draft policy or owner approval failure
+      if: ${{ !cancelled() && !(steps.contract.outcome == 'success' && steps.draft.outcome == 'success' && steps.owner.outcome == 'success') }}
       shell: bash
       env:
         CONTRACT_OUTCOME: ${{ steps.contract.outcome }}
         HOLD_RESULT: ${{ steps.contract.outputs.hold }}
+        OWNER_OUTCOME: ${{ steps.owner.outcome }}
         PULL_REQUEST_URL: ${{ github.event.pull_request.html_url }}
       run: bash "$GITHUB_ACTION_PATH/report-failure.sh"

@@ -1,0 +1,31 @@
+name: Check Owner Approval
+description: >-
+  Fail while a pull request changes a path or an `automation.json` setting of
+  `owner-paths.json` and no repository administrator has approved its current
+  head commit. On `merge_group`, every entry at or ahead of the queued pull
+  request is judged.
+
+inputs:
+  owner-approval-paths:
+    description: >-
+      JSON array of further path globs that wait for the owner in this
+      repository. `*` stays within a folder, `**` does not.
+    default: '[]'
+  token:
+    description: Token with `contents` read and `pull-requests` read.
+    default: ${{ github.token }}
+
+runs:
+  using: composite
+  steps:
+    - name: Check for the owner's approval
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        REPOSITORY: ${{ github.repository }}
+        EVENT_NAME: ${{ github.event_name }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        MERGE_GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        OWNER_APPROVAL_PATHS: ${{ inputs.owner-approval-paths }}
+      run: bash "$GITHUB_ACTION_PATH/run.sh"

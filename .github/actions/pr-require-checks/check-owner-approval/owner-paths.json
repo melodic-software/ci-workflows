@@ -1,0 +1,51 @@
+{
+  "everyRepository": {
+    "review-policy": ["docs/review/**"]
+  },
+  "settings": {
+    "review-policy": [
+      "reviewers",
+      "policyCascade",
+      "stages.code-review",
+      "stages.security-review",
+      "stages.merge-risk",
+      "stages.spec-verify",
+      "execution.stages.code-review",
+      "execution.stages.security-review",
+      "capabilities.review-pull-request"
+    ],
+    "merge-gate": [
+      "checks.prContract",
+      "stages.merge",
+      "stages.pull-request-merging",
+      "capabilities.merge-pull-request"
+    ]
+  },
+  "repositories": {
+    "melodic-software/ci-workflows": {
+      "merge-gate": [
+        ".github/actions/automerge-dependabot*/**",
+        ".github/actions/check-merge-kill-switch/**",
+        ".github/actions/enable-sync-automerge/**",
+        ".github/actions/pr-require-checks/**",
+        ".github/actions/reconcile-auto-merge/**",
+        ".github/workflows/merge-pull-request.yml",
+        ".github/workflows/pr-automerge-*.yml",
+        ".github/workflows/pr-check-contract*.yml",
+        ".github/workflows/pr-verify-branch-origin.yml",
+        "packages/automation-core/src/capabilities/merge-risk-classifier/**",
+        "packages/automation-core/src/capabilities/pull-request-merging/**"
+      ],
+      "tokens": [".github/actions/request-lane-token/**"]
+    },
+    "melodic-software/standards": {
+      "review-policy": ["REVIEW.md", "standards/review/**"],
+      "merge-gate": [
+        "components/dependabot-automerge/**",
+        "components/dependabot-policy/**",
+        "components/pr-check-contract/**"
+      ],
+      "tokens": ["components/trusted-actors/**"]
+    }
+  }
+}

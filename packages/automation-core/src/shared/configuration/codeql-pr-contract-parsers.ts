@@ -34,7 +34,7 @@ const PR_CONTRACT_STRING_KEYS = new Set([
   "prTemplatePath",
 ]);
 
-const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types"]);
+const PR_CONTRACT_STRING_ARRAY_KEYS = new Set(["exemptAuthors", "types", "ownerApprovalPaths"]);
 
 function parseCodeqlLanguageItem(
   item: unknown,

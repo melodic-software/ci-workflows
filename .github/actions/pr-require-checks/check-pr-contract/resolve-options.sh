@@ -83,7 +83,8 @@ else
     "linkageMode",
     "issueRefPattern",
     "prTemplatePath",
-    "rateLimitWaitSeconds"
+    "rateLimitWaitSeconds",
+    "ownerApprovalPaths"
   ] as $supported |
   ($c | keys - $supported) as $unknown |
   if ($unknown | length) > 0 then
@@ -101,13 +102,13 @@ else
         else error("checks.prContract." + $k + " must be a boolean")
         end
       else null end;
-    def str_array_csv($k):
+    def str_array($k):
       if ($c | has($k)) then
-        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then
-          ($c[$k] | join(","))
+        if ($c[$k] | type == "array") and ([$c[$k][] | (type == "string") and (length > 0)] | all) then $c[$k]
         else error("checks.prContract." + $k + " must be an array of non-empty strings")
         end
       else null end;
+    def str_array_csv($k): str_array($k) | if . == null then null else join(",") end;
     def enum_val($k; $allowed):
       if ($c | has($k)) then
         if ($c[$k] | type == "string") and ($allowed | index($c[$k]) != null) then $c[$k]
@@ -135,7 +136,8 @@ else
       "linkage-mode": enum_val("linkageMode"; ["advisory", "enforce", "off"]),
       "issue-ref-pattern": non_empty_str("issueRefPattern"),
       "pr-template-path": non_empty_str("prTemplatePath"),
-      "rate-limit-wait-seconds": rate_wait
+      "rate-limit-wait-seconds": rate_wait,
+      "owner-approval-paths": str_array("ownerApprovalPaths")
     } | with_entries(select(.value != null))
   end
 end
@@ -260,12 +262,13 @@ case "$allow_forks" in
     ;;
 esac
 
-contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"])')"
+contract_options_json="$(jq -cn --argjson cfg "$config_options_json" --argjson opt "$options_json" '($cfg + ($opt | with_entries(select(.value != null)))) | del(.draft, .["exempt-authors"], .["enforce-hold-label"], .["allow-forks"], .["owner-approval-paths"])')"
 
 {
   printf 'draft=%s\n' "$draft"
   printf 'exempt-authors=%s\n' "$exempt_authors"
   printf 'enforce-hold-label=%s\n' "$enforce_hold_label"
   printf 'allow-forks=%s\n' "$allow_forks"
+  printf 'owner-approval-paths=%s\n' "$(jq -c '.["owner-approval-paths"] // []' <<<"$config_options_json")"
   printf 'contract-options-json=%s\n' "$contract_options_json"
 } >>"${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
