@@ -274,8 +274,8 @@ function runKnip(cwd, env) {
     cwd,
     env,
     findingsExitCodes: [1],
-    parse: ({ stdout }) => {
-      assertValidJsonPayload("knip", stdout, "object");
+    parse: ({ stdout, stderr }) => {
+      assertValidJsonPayload("knip", stdout, "object", stderr);
       return parseKnipJsonFindings(stdout, cwd).map((finding) =>
         finding.code === "files"
           ? { ...finding, message: UNUSED_FILE_MESSAGE }

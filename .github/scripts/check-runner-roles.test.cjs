@@ -424,10 +424,9 @@ test("this repository's workflows pass", () => {
 
 test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
   const directory = path.join(REPO_ROOT, ".github/workflows");
-  const transitionFiles = new Set(["on-ci-budget-failover.yml"]);
   const violations = fs
     .readdirSync(directory)
-    .filter((name) => /\.ya?ml$/u.test(name) && !transitionFiles.has(name))
+    .filter((name) => /\.ya?ml$/u.test(name))
     .sort()
     .flatMap((name) => {
       const workflow = parseWorkflow(
