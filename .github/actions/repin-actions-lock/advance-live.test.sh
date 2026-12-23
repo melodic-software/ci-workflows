@@ -123,8 +123,8 @@ cd "$target"
 advance() {
   : >"$tmp/output"
   env \
-    RELOCK_VERSION="$(yq '.inputs.version.default' "$script_dir/action.yml")" \
-    RELOCK_SHA256="$(yq '.inputs.sha256.default' "$script_dir/action.yml")" \
+    RELOCK_VERSION="$(yq '.runs.steps[0].env.RELOCK_VERSION' "$script_dir/action.yml")" \
+    RELOCK_SHA256="$(yq '.runs.steps[0].env.RELOCK_SHA256' "$script_dir/action.yml")" \
     RELOCK_SHA256_ARM64="$(yq '.runs.steps[0].env.RELOCK_SHA256_ARM64' "$script_dir/action.yml")" \
     RELOCK_OFFICIAL_POLICY="$tmp/policy.json" \
     RELOCK_MANAGED_WORKFLOWS="${1:-}" \

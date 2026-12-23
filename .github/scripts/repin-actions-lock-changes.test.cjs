@@ -819,3 +819,26 @@ test("lock-changes allows adding only declared added-workflow entries using exis
     new RegExp(`some/action@${"c".repeat(40)}: absent -> sha1-${NEW}`, "u"),
   );
 });
+
+test("lock-changes lets only a declared retired workflow leave, with what only it used", (t) => {
+  const retired = ".github/workflows/on-review-hosted.yml";
+  const before = renderLock({
+    workflows: { ...COMMITTED.workflows, [retired]: [CI, CLAUDE] },
+    dependencies: { ...COMMITTED.dependencies, [CLAUDE]: { commit: OLD } },
+  });
+  const options = ["--official", POLICY];
+  const after = renderLock(COMMITTED);
+  const undeclared = compare(t, after, before, options);
+  assert.equal(undeclared.status, 1, undeclared.stderr);
+  assert.match(undeclared.stdout, /^lines outside dependencies changed$/mu);
+
+  options.push("--retired-workflow", retired);
+  const declared = compare(t, after, before, options);
+  assert.equal(declared.status, 0, declared.stdout + declared.stderr);
+
+  const other = renderLock({
+    ...COMMITTED,
+    workflows: { [retired]: [CI, CLAUDE] },
+  });
+  assert.equal(compare(t, other, before, options).status, 1);
+});
