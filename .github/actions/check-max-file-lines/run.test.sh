@@ -29,6 +29,26 @@ init_repo() {
   git -C "$dir" config user.email "ci-test@example.invalid"
 }
 
+shallow_workspace() {
+  local dir="$1" pull_ref="pull/$2/merge"
+  init_repo "$dir"
+  git -C "$dir" remote add origin "file://$origin_repo"
+  git -C "$dir" fetch -q --no-tags --depth=1 origin "refs/$pull_ref:refs/remotes/$pull_ref"
+  git -C "$dir" checkout -q --detach "refs/remotes/$pull_ref"
+}
+
+fetch_and_expect_m0() {
+  local dir="$1" label="$2" base_ref="${3:-main}" actual_mb
+  (
+    cd "$dir"
+    env -u GITHUB_REF BASE_REF="$base_ref" bash "$action_dir/run.sh" fetch
+  )
+  actual_mb="$(git -C "$dir" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+  if [[ "$actual_mb" != "$m0_sha" ]]; then
+    fail "expected $label merge-base $m0_sha, got: ${actual_mb:-<none>}"
+  fi
+}
+
 run_check() {
   local repo="$1" mode="$2" base_ref="$3"
   rm -f -- "$capture_file"
@@ -100,62 +120,30 @@ merge_sha="$(git -C "$origin_repo" rev-parse HEAD)"
 git -C "$origin_repo" update-ref refs/pull/1/merge "$merge_sha"
 git -C "$origin_repo" checkout -q main
 for i in $(seq 1 60); do
-  printf 'v%s\n' "$i" >"$origin_repo/a.txt"
-  git -C "$origin_repo" add -A
-  git -C "$origin_repo" commit -qm "M$i"
+  git -C "$origin_repo" commit -q --allow-empty -m "M$i"
 done
 
 ws_shallow="$temporary_directory/ws-shallow"
-init_repo "$ws_shallow"
-git -C "$ws_shallow" remote add origin "file://$origin_repo"
-git -C "$ws_shallow" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
-git -C "$ws_shallow" checkout -q --detach refs/remotes/pull/1/merge
-(
-  cd "$ws_shallow"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
-actual_mb="$(git -C "$ws_shallow" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
-if [[ "$actual_mb" != "$m0_sha" ]]; then
-  fail "expected shallow fetch merge-base $m0_sha, got: ${actual_mb:-<none>}"
-fi
+shallow_workspace "$ws_shallow" 1
+fetch_and_expect_m0 "$ws_shallow" 'shallow fetch'
 
 echo 'case: fetch still deepens when origin/main already exists at depth=1 without merge-base'
 ws_prefetched="$temporary_directory/ws-prefetched"
-init_repo "$ws_prefetched"
-git -C "$ws_prefetched" remote add origin "file://$origin_repo"
-git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
-git -C "$ws_prefetched" checkout -q --detach refs/remotes/pull/1/merge
+shallow_workspace "$ws_prefetched" 1
 git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/heads/main:refs/remotes/origin/main
-(
-  cd "$ws_prefetched"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
-actual_mb_prefetched="$(git -C "$ws_prefetched" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
-if [[ "$actual_mb_prefetched" != "$m0_sha" ]]; then
-  fail "expected prefetched shallow fetch merge-base $m0_sha, got: ${actual_mb_prefetched:-<none>}"
-fi
+fetch_and_expect_m0 "$ws_prefetched" 'prefetched shallow fetch'
 
 echo 'case: fetch finds the merge-base when GitHub replaced the pull merge commit after checkout'
 git -C "$origin_repo" config uploadpack.allowAnySHA1InWant true
 git -C "$origin_repo" update-ref refs/pull/2/merge "$merge_sha"
 ws_replaced="$temporary_directory/ws-replaced"
-init_repo "$ws_replaced"
-git -C "$ws_replaced" remote add origin "file://$origin_repo"
-git -C "$ws_replaced" fetch -q --no-tags --depth=1 origin refs/pull/2/merge:refs/remotes/pull/2/merge
-git -C "$ws_replaced" checkout -q --detach refs/remotes/pull/2/merge
+shallow_workspace "$ws_replaced" 2
 git -C "$origin_repo" checkout -q --detach main
 git -C "$origin_repo" merge -q --no-ff -m 'Merge P1 into M60' "$p1_sha"
 git -C "$origin_repo" update-ref refs/pull/2/merge HEAD
 git -C "$origin_repo" update-ref -d refs/pull/1/merge
 git -C "$origin_repo" checkout -q main
-(
-  cd "$ws_replaced"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
-actual_mb_replaced="$(git -C "$ws_replaced" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
-if [[ "$actual_mb_replaced" != "$m0_sha" ]]; then
-  fail "expected replaced pull merge fetch merge-base $m0_sha, got: ${actual_mb_replaced:-<none>}"
-fi
+fetch_and_expect_m0 "$ws_replaced" 'replaced pull merge fetch'
 git -C "$origin_repo" update-ref refs/pull/1/merge "$merge_sha"
 git -C "$origin_repo" config --unset uploadpack.allowAnySHA1InWant
 
@@ -163,32 +151,15 @@ echo 'case: fetch on a full clone does not turn the repository shallow'
 ws_full="$temporary_directory/ws-full"
 git clone -q --branch pr "file://$origin_repo" "$ws_full"
 git -C "$ws_full" update-ref -d refs/remotes/origin/main
-(
-  cd "$ws_full"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
+fetch_and_expect_m0 "$ws_full" 'full clone'
 if [[ "$(git -C "$ws_full" rev-parse --is-shallow-repository)" != "false" ]]; then
   fail "expected full clone to remain non-shallow after fetch"
-fi
-actual_mb_full="$(git -C "$ws_full" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
-if [[ "$actual_mb_full" != "$m0_sha" ]]; then
-  fail "expected full clone merge-base $m0_sha, got: ${actual_mb_full:-<none>}"
 fi
 
 echo 'case: merge_group refs/heads/main base-ref normalizes to main for fetch and check'
 ws_mg="$temporary_directory/ws-merge-group"
-init_repo "$ws_mg"
-git -C "$ws_mg" remote add origin "file://$origin_repo"
-git -C "$ws_mg" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
-git -C "$ws_mg" checkout -q --detach refs/remotes/pull/1/merge
-(
-  cd "$ws_mg"
-  env -u GITHUB_REF BASE_REF=refs/heads/main bash "$action_dir/run.sh" fetch
-)
-actual_mb_mg="$(git -C "$ws_mg" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
-if [[ "$actual_mb_mg" != "$m0_sha" ]]; then
-  fail "expected merge_group refs/heads/main fetch merge-base $m0_sha, got: ${actual_mb_mg:-<none>}"
-fi
+shallow_workspace "$ws_mg" 1
+fetch_and_expect_m0 "$ws_mg" 'merge_group refs/heads/main fetch' refs/heads/main
 run_check "$repo_del" auto refs/heads/main
 captured="$(<"$capture_file")"
 if [[ "$captured" != *'"--mode","enforcing"'* || "$captured" != *'"--base-ref","origin/main"'* ]]; then
