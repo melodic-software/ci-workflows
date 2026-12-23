@@ -373,7 +373,7 @@ export function deferTerminationSignals() {
  * @param {string} resolvedBaseRef
  * @param {readonly string[]} files
  * @param {ReadonlyMap<string, string>} renames
- * @param {(staged: string[]) => T} scan
+ * @param {(staged: string[], pathOnBase: (file: string) => string) => T} scan
  * @returns {T}
  */
 export function withBaseContentInPlace(
@@ -386,6 +386,7 @@ export function withBaseContentInPlace(
   const basePaths = new Map(
     [...renames].map(([basePath, currentPath]) => [currentPath, basePath]),
   );
+  const pathOnBase = (file) => basePaths.get(file) ?? file;
   const realRoot = fs.realpathSync(rootDir);
   /** @type {{ abs: string; head: Buffer }[]} */
   const swapped = [];
@@ -408,7 +409,7 @@ export function withBaseContentInPlace(
       }
       const res = spawnSync(
         "git",
-        ["show", `${resolvedBaseRef}:${basePaths.get(rel) ?? rel}`],
+        ["show", `${resolvedBaseRef}:${pathOnBase(rel)}`],
         {
           cwd: rootDir,
           encoding: "buffer",
@@ -421,7 +422,7 @@ export function withBaseContentInPlace(
       fs.writeFileSync(abs, res.stdout);
       staged.push(rel);
     }
-    outcome = { ok: true, value: scan(staged) };
+    outcome = { ok: true, value: scan(staged, pathOnBase) };
   } catch (error) {
     outcome = { ok: false, error };
   }
