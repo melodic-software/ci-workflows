@@ -3,6 +3,10 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import {
+  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  requireStaticAnalysisExclusions,
+} from "#automation-core/config";
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
@@ -11,6 +15,7 @@ import {
   type Settings,
   settingsKeptFromBase,
   strictestSettings,
+  writeExclusions,
 } from "./strictest-settings.ts";
 
 export type CheckMode = (typeof MODES_BY_STRICTNESS)[number];
@@ -393,6 +398,7 @@ function applyAutomationStaticAnalysis(
     if (key === "biome" && typeof entry.includePlugins === "boolean") {
       layer["biome-include-plugins"] = entry.includePlugins;
     }
+    if (entry.exclude !== undefined) layer[`${key}-exclude`] = entry.exclude;
   }
 }
 
@@ -497,6 +503,27 @@ function resolveGlobOption(
   return "";
 }
 
+function resolveExclusions(tool: string, layers: ResolutionLayers): string {
+  const key = `${tool}-exclude`;
+  if (Object.hasOwn(layers.options, key)) {
+    return writeExclusions(
+      requireStaticAnalysisExclusions(
+        layers.options[key],
+        `options-json "${key}"`,
+      ),
+    );
+  }
+  if (Object.hasOwn(layers.automation, key)) {
+    return writeExclusions(
+      requireStaticAnalysisExclusions(
+        layers.automation[key],
+        `automation.json checks.staticAnalysis.tools.${tool}.exclude`,
+      ),
+    );
+  }
+  return "";
+}
+
 function resolveMarkdownGlobs(layers: ResolutionLayers): {
   readonly markdownGlobs: string;
   readonly markdownExtraGlobs: string;
@@ -559,6 +586,8 @@ function buildStaticAnalysisOptionsJson(
   for (const tool of tools) {
     payload[`${tool}-enabled`] = settings[tool] ?? "false";
     payload[`${tool}-mode`] = settings[`${tool}-mode`] ?? "auto";
+    const exclusions = settings[`${tool}-exclude`];
+    if (exclusions) payload[`${tool}-exclude`] = exclusions;
   }
   return JSON.stringify(payload);
 }
@@ -628,6 +657,10 @@ function resolveSettings(
       continue;
     }
     settings[key] = resolveStringOption(key, defaultValue, layers);
+  }
+
+  for (const tool of FILE_SCOPED_STATIC_ANALYSIS_TOOLS) {
+    settings[`${tool}-exclude`] = resolveExclusions(tool, layers);
   }
 
   const { markdownGlobs, markdownExtraGlobs } = resolveMarkdownGlobs(layers);
@@ -720,12 +753,21 @@ function resolveBaseSettings(
   baseRef: string,
   configPath: string,
   settingsFrom: SettingsFromLayer,
+  head: Settings,
 ): BaseSettings {
   const shippedDefaults = { settings: settingsFrom({}), layer: {} };
   const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
   if (!base) {
+    const headExclusions = FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => [
+      `${tool}-exclude`,
+      head[`${tool}-exclude`] ?? "",
+    ]);
     return {
       ...shippedDefaults,
+      settings: {
+        ...shippedDefaults.settings,
+        ...Object.fromEntries(headExclusions),
+      },
       source: `the shipped defaults, because the base branch has no ${configPath}`,
       warning: "",
     };
@@ -780,7 +822,7 @@ export function resolveRunChecks(
   const base =
     baseRef === ""
       ? undefined
-      : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom);
+      : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom, head);
   const settings = base ? strictestSettings(base.settings, head) : head;
   const setByName = { ...base?.layer, ...options };
   const removedConfigs = Object.entries(DETECTING_CONFIG_FILES)

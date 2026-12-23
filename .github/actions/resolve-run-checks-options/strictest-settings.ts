@@ -1,3 +1,5 @@
+import type { StaticAnalysisExclusion } from "#automation-core/types";
+
 export type Settings = Readonly<Record<string, string>>;
 
 type Merge = (base: Settings, head: Settings, key: string) => string;
@@ -69,6 +71,24 @@ const exclusionsWithinBase =
       .filter((entry) => inBase.some((baseEntry) => isWithin(entry, baseEntry)))
       .join(separator);
   };
+
+export const writeExclusions = (
+  exclusions: readonly StaticAnalysisExclusion[],
+): string => (exclusions.length === 0 ? "" : JSON.stringify(exclusions));
+
+const readExclusions = (value: string): StaticAnalysisExclusion[] =>
+  value === "" ? [] : (JSON.parse(value) as StaticAnalysisExclusion[]);
+
+const exclusionsWithGlobInBase: Merge = (base, head, key) => {
+  const baseGlobs = new Set(
+    readExclusions(settingOf(base, key)).map(({ glob }) => glob),
+  );
+  return writeExclusions(
+    readExclusions(settingOf(head, key)).filter(({ glob }) =>
+      baseGlobs.has(glob),
+    ),
+  );
+};
 
 const isReinclusion = (entry: string): boolean => entry.startsWith("!");
 
@@ -162,6 +182,12 @@ function mergeRule(key: string, headValue: string): MergeRule {
   if (key.endsWith("-mode")) {
     return { within: key.slice(0, -"-mode".length), merge: strictestMode };
   }
+  if (key.endsWith("-exclude")) {
+    return {
+      within: key.slice(0, -"-exclude".length),
+      merge: exclusionsWithGlobInBase,
+    };
+  }
   if (headValue === "true" || headValue === "false") {
     return { within: key, merge: onInEither };
   }
@@ -186,6 +212,9 @@ const canonical = (value: string): string =>
     .sort()
     .join(" ");
 
+const quoted = (value: string): string =>
+  value.startsWith("[") ? value : JSON.stringify(value);
+
 export function settingsKeptFromBase(
   effective: Settings,
   head: Settings,
@@ -198,6 +227,6 @@ export function settingsKeptFromBase(
     )
     .map(
       (key) =>
-        `${key} is ${JSON.stringify(settingOf(effective, key))}, not ${JSON.stringify(settingOf(head, key))}`,
+        `${key} is ${quoted(settingOf(effective, key))}, not ${quoted(settingOf(head, key))}`,
     );
 }

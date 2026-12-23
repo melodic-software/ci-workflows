@@ -30,7 +30,8 @@ inputs:
   options-json:
     description: >-
       Optional JSON object carrying kebab-case static-analysis options (tool,
-      tools, mode, per-tool enabled/mode flags, biome-include-plugins,
+      tools, mode, per-tool enabled/mode flags, per-tool exclude lists of
+      `{"glob", "reason"}` objects, biome-include-plugins,
       ratchet-config, base-ref). Secrets such as token must be passed as
       dedicated inputs.
     required: false

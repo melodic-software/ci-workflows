@@ -7,23 +7,32 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { evaluateStaticAnalysisRatchet } from "#automation-core/checks";
+import { globMatchesPath } from "#automation-core/runtime";
 
 import { SKIP_DIRS_PATTERN, withBaseContentInPlace } from "./git-snapshots.mjs";
 
+const isExcluded = (exclusions, file) =>
+  exclusions.some(({ glob }) => globMatchesPath(glob, file));
+
 /**
- * Changed files that match `filePattern`, still exist and sit outside skipped directories,
+ * Changed files that match `filePattern`, still exist and sit outside skipped directories and exclusions,
  * or `null` when the run has no diff.
  * @param {string} rootDir
- * @param {readonly string[] | null | undefined} changedAll
+ * @param {{ readonly changedAll?: readonly string[] | null; readonly exclusions?: readonly import("#automation-core/types").StaticAnalysisExclusion[] }} snapshot
  * @param {RegExp} filePattern
  * @returns {string[] | null}
  */
-export function collectChangedMatching(rootDir, changedAll, filePattern) {
+export function collectChangedMatching(
+  rootDir,
+  { changedAll, exclusions = [] },
+  filePattern,
+) {
   if (!changedAll) return null;
   return changedAll.filter(
     (p) =>
       !SKIP_DIRS_PATTERN.test(p) &&
       filePattern.test(p) &&
+      !isExcluded(exclusions, p) &&
       fs.existsSync(path.join(rootDir, p)),
   );
 }
@@ -36,14 +45,34 @@ export function collectChangedMatching(rootDir, changedAll, filePattern) {
  *   readonly rootDir: string;
  *   readonly mode: "auto" | "enforcing" | "advisory";
  *   readonly maxFindings: number | undefined;
- *   readonly snapshot: { readonly resolvedBaseRef: string; readonly diffBaseRef?: string; readonly renames: ReadonlyMap<string, string>; readonly repoFiles: readonly string[]; readonly changedAll: readonly string[] | null };
+ *   readonly snapshot: { readonly resolvedBaseRef: string; readonly diffBaseRef?: string; readonly renames: ReadonlyMap<string, string>; readonly repoFiles: readonly string[]; readonly changedAll: readonly string[] | null; readonly exclusions?: readonly import("#automation-core/types").StaticAnalysisExclusion[] };
  *   readonly filePattern: RegExp;
  *   readonly emptyMessage: string;
  *   readonly resolveFullTargets?: (matchingFiles: string[]) => string[];
  *   readonly scanDir: (cwd: string, targets: readonly string[]) => any[];
  * }} params
  */
-export function runFileScopedRatchet({
+export function runFileScopedRatchet(params) {
+  const { filePattern, snapshot } = params;
+  const { exclusions = [] } = snapshot;
+  const toolFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
+  return {
+    ...evaluateFiles({
+      ...params,
+      matchingFiles: toolFiles.filter((p) => !isExcluded(exclusions, p)),
+      scanDir: (cwd, targets) =>
+        params
+          .scanDir(cwd, targets)
+          .filter(({ file }) => !isExcluded(exclusions, file)),
+    }),
+    exclusions: exclusions.map((exclusion) => ({
+      ...exclusion,
+      fileCount: toolFiles.filter((p) => isExcluded([exclusion], p)).length,
+    })),
+  };
+}
+
+function evaluateFiles({
   tool,
   rootDir,
   mode,
@@ -51,10 +80,10 @@ export function runFileScopedRatchet({
   snapshot,
   filePattern,
   emptyMessage,
+  matchingFiles,
   resolveFullTargets,
   scanDir,
 }) {
-  const matchingFiles = snapshot.repoFiles.filter((p) => filePattern.test(p));
   if (matchingFiles.length === 0) {
     return evaluateStaticAnalysisRatchet({
       tool,
@@ -66,7 +95,7 @@ export function runFileScopedRatchet({
 
   const changedMatching = collectChangedMatching(
     rootDir,
-    snapshot.changedAll,
+    snapshot,
     filePattern,
   );
   const useDiffScopedScan =

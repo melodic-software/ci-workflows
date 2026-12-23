@@ -76,6 +76,10 @@ export {
   parseStageConfigurations,
 } from "./stage-parsers.ts";
 export {
+  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  requireStaticAnalysisExclusions,
+} from "./static-analysis-parsers.ts";
+export {
   CONFIGURATION_SWITCH_DEFINITIONS,
   CONFIGURATION_SWITCH_NAMES,
   type EffectiveSwitches,

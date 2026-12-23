@@ -5,10 +5,16 @@
 
 import type { StaticAnalysisMode } from "./ratchet-types.ts";
 
+export interface StaticAnalysisExclusion {
+  readonly glob: string;
+  readonly reason: string;
+}
+
 export interface StaticAnalysisToolConfig {
   readonly enabled?: boolean | undefined;
   readonly mode?: StaticAnalysisMode | undefined;
   readonly includePlugins?: boolean | undefined;
+  readonly exclude?: readonly StaticAnalysisExclusion[] | undefined;
 }
 
 export interface StaticAnalysisChecksConfig {

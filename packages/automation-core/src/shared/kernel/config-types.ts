@@ -11,6 +11,7 @@ import type {
   PrContractLinkageMode,
   RunChecksConfig,
   StaticAnalysisChecksConfig,
+  StaticAnalysisExclusion,
   StaticAnalysisToolConfig,
   StringOrStringArray,
 } from "./checks-config-types.ts";
@@ -43,6 +44,7 @@ export type {
   RatchetMode,
   RunChecksConfig,
   StaticAnalysisChecksConfig,
+  StaticAnalysisExclusion,
   StaticAnalysisMode,
   StaticAnalysisToolConfig,
   StringOrStringArray,

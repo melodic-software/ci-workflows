@@ -144,7 +144,7 @@ function exceedsCeiling(
 }
 
 const NOT_A_FIX =
-  "Not a fix: an inline ignore, a tool configuration exclusion, a higher maxFindings, or advisory mode.";
+  "Not a fix: an inline ignore, an exclusion in the tool's configuration or automation.json, a higher maxFindings, or advisory mode.";
 
 function explainBlock(
   input: EvaluateStaticAnalysisRatchetInput,

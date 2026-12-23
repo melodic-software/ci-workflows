@@ -506,6 +506,77 @@ test("the base file is found at its second path and at an explicit path", async 
   }
 });
 
+const toolExclusions = (entries, tool = "yamllint") => ({
+  "automation.json": settings({
+    staticAnalysis: { tools: { [tool]: { exclude: entries } } },
+  }),
+});
+const template = { glob: "template.yaml", reason: "a Go template" };
+
+async function yamllintExclusions(baseFiles, headFiles) {
+  const { outputs } = await resolveChange(baseFiles, headFiles);
+  return JSON.parse(staticAnalysis(outputs)["yamllint-exclude"] ?? "[]");
+}
+
+test("a tool exclusion applies when both sides list its glob", async () => {
+  const both = toolExclusions([template, { glob: "**", reason: "all" }]);
+  const reworded = { ...template, reason: "rendered by chezmoi" };
+  for (const [base, head, effective] of [
+    [[template], both, [template]],
+    [[template], toolExclusions([reworded]), [reworded]],
+    [[template], toolExclusions([]), []],
+    [[template], runChecks({}), []],
+    [[], toolExclusions([template]), []],
+  ]) {
+    assert.deepEqual(
+      await yamllintExclusions(toolExclusions(base), head),
+      effective,
+    );
+  }
+});
+
+test("a tool exclusion that a change adds is named as waiting for the merge", async () => {
+  const { keptFromBase } = await resolveChange(
+    runChecks({}),
+    toolExclusions([template]),
+  );
+  assert.deepEqual(keptFromBase, [
+    `yamllint-exclude is "", not [{"glob":"template.yaml","reason":"a Go template"}]`,
+  ]);
+});
+
+test("a base without automation.json takes the change's tool exclusions, an invalid base takes none", async () => {
+  const head = toolExclusions([template]);
+  assert.deepEqual(await yamllintExclusions({ "README.md": "" }, head), [
+    template,
+  ]);
+  assert.deepEqual(
+    await yamllintExclusions({ "automation.json": "{" }, head),
+    [],
+  );
+});
+
+test("a tool exclusion without a reason stops the run, in the change and in options-json", async () => {
+  for (const exclusion of [
+    { glob: "template.yaml" },
+    { glob: "template.yaml", reason: "  " },
+    { glob: " ", reason: "a Go template" },
+    { ...template, note: "x" },
+    "template.yaml",
+  ]) {
+    await assert.rejects(
+      resolveChange(runChecks({}), toolExclusions([exclusion])),
+      /^ConfigValidationError: automation\.json checks\.staticAnalysis\.tools\.yamllint\.exclude\[0\]: .*Fix: .*Not a fix: /u,
+    );
+    await assert.rejects(
+      resolveChange({}, runChecks({}), {
+        optionsJson: JSON.stringify({ "yamllint-exclude": [exclusion] }),
+      }),
+      /options-json "yamllint-exclude"\[0\]: /u,
+    );
+  }
+});
+
 test("options-json from the caller still decides over both sides", async () => {
   const { outputs, keptFromBase } = await resolveChange(
     runChecks({ typos: true }),

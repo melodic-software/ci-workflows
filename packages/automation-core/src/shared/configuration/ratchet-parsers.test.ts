@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "./automation-schema.fixture.ts";
 import { DEFAULT_AUTOMATION_CONFIG, loadConfigStrict } from "./index.ts";
 
 const MERGE_WORKFLOW = ".github/workflows/merge-pull-request.yml";
@@ -71,23 +74,6 @@ const WORKFLOW_KEY_CASES: readonly (readonly [string, boolean])[] = [
   [".github/workflows/nested/merge.yml", false],
   [".github/actions/reconcile-auto-merge/action.yml", false],
 ];
-
-function findRepoRoot(): string {
-  let dir = import.meta.dirname;
-  while (
-    dir !== path.dirname(dir) &&
-    !existsSync(path.join(dir, "automation.json"))
-  ) {
-    dir = path.dirname(dir);
-  }
-  return dir;
-}
-
-function compileAutomationSchema() {
-  return compileSchemaFromFile(
-    path.join(findRepoRoot(), "schemas", "v1", "automation.schema.json"),
-  );
-}
 
 test("the schema and the parser agree on which per-file limit keys are workflow paths", () => {
   const validate = compileAutomationSchema();

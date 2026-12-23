@@ -166,11 +166,7 @@ export function checkBiome(ctx) {
   const { rootDir, env, snapshot, standardsDir } = ctx;
   /** @type {{ readonly cmd: readonly string[]; readonly configPath: string; readonly complexityPath: string } | null} */
   let inv = null;
-  const changed = collectChangedMatching(
-    rootDir,
-    snapshot.changedAll,
-    BIOME_FILE_PATTERN,
-  );
+  const changed = collectChangedMatching(rootDir, snapshot, BIOME_FILE_PATTERN);
   const { links } =
     changed && snapshot.resolvedBaseRef
       ? installTouchedPackageDependencies(
