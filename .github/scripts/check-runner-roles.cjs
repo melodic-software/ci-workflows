@@ -57,14 +57,25 @@ const SECRETS_CONTEXT = /(?<![\w.-])secrets\b(?:\.([A-Za-z_][\w-]*))?/giu;
 const isMap = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Every value a literal matrix gives `key`. */
+const valuesNamed = (map, name) =>
+  Object.keys(map)
+    .filter((key) => key.toLowerCase() === name.toLowerCase())
+    .map((key) => map[key]);
+
 function matrixValues(job, key) {
-  const matrix = isMap(job.strategy?.matrix) ? job.strategy.matrix : {};
-  const include = Array.isArray(matrix.include) ? matrix.include : [];
-  return [
-    ...(Array.isArray(matrix[key]) ? matrix[key] : []),
-    ...include.filter(isMap).map((entry) => entry[key]),
-  ].filter((value) => value !== undefined);
+  const matrix = job.strategy?.matrix;
+  if (!isMap(matrix)) return [];
+  const include = valuesNamed(matrix, "include").flat();
+  const lists = valuesNamed(matrix, key);
+  const isLiteral =
+    include.every(isMap) &&
+    lists.every(Array.isArray) &&
+    [matrix, ...include].every((map) =>
+      Object.keys(map).every((name) => !name.includes("${{")),
+    );
+  return isLiteral
+    ? [...lists.flat(), ...include.flatMap((entry) => valuesNamed(entry, key))]
+    : [];
 }
 
 /** Whether `runs-on` needs no role: a public repository's platform check. */
@@ -72,10 +83,10 @@ function isPlatformCheck(job, text, isPublic) {
   if (!isPublic) return false;
   const matrixKey = MATRIX_LABEL.exec(text)?.[1];
   const labels = matrixKey ? matrixValues(job, matrixKey) : [text];
-  const accepted = (label) =>
-    PLATFORM_LABELS.has(label) ||
-    (matrixKey !== undefined && label === FALLBACK);
-  return labels.length > 0 && labels.every(accepted);
+  return (
+    labels.some((label) => PLATFORM_LABELS.has(label)) &&
+    labels.every((label) => PLATFORM_LABELS.has(label) || label === FALLBACK)
+  );
 }
 
 /** The role `runs-on` names, null when it needs none, or a `problem`. */
@@ -182,9 +193,9 @@ function roleProblems(workflow, job, { label, traits }) {
 
 function callProblems(job) {
   const passed = isMap(job.with) ? job.with : {};
-  const role = passed["runner-role"];
+  const [role] = valuesNamed(passed, "runner-role");
   const retired = SHARED_WORKFLOW.test(job.uses)
-    ? RETIRED_INPUTS.filter((name) => Object.hasOwn(passed, name))
+    ? RETIRED_INPUTS.filter((name) => valuesNamed(passed, name).length > 0)
     : [];
   return [
     ...(role === undefined || ROLES.has(role)

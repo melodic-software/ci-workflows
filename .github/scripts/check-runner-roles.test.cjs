@@ -245,6 +245,46 @@ test("a platform label is for a public repository's platform checks", () => {
   refuses(job("ubuntu-24.04"), /no runner role/u, { isPublic: true });
 });
 
+test("a matrix that names a platform is read in full, whatever its form", () => {
+  const matrix = (...lines) =>
+    job(`\${{ matrix.os }}`, [
+      "strategy:",
+      "  matrix:",
+      ...lines.map((line) => `    ${line}`),
+    ]);
+  const isPublic = true;
+  const include = (entry) => ["include:", `  - ${entry}`];
+  const platforms = "os: [ubuntu-24.04, windows-2025]";
+  accepts(matrix(platforms, ...include("os: macos-26")), { isPublic });
+  accepts(matrix(platforms, ...include("shell: pwsh")), { isPublic });
+  for (const lines of [
+    ["os: [ubuntu-24.04]"],
+    [`os: \${{ fromJSON(inputs.os) }}`, ...include("os: windows-2025")],
+    [`\${{ inputs.key }}: [self-hosted]`, ...include("os: windows-2025")],
+    [platforms, `include: \${{ fromJSON(inputs.more) }}`],
+    [platforms, "include:", `  - \${{ fromJSON(inputs.entry) }}`],
+    [platforms, ...include("OS: self-hosted")],
+    [platforms, "Include:", "  - os: self-hosted"],
+    [platforms, ...include(`\${{ inputs.key }}: self-hosted`)],
+    [platforms, "OS: [self-hosted]"],
+  ])
+    refuses(matrix(...lines), /no runner role/u, { isPublic });
+  refuses(
+    job(`\${{ matrix.os }}`, [
+      "strategy:",
+      `  matrix: \${{ fromJSON(inputs.matrix) }}`,
+    ]),
+    /no runner role/u,
+    { isPublic },
+  );
+});
+
+test("the name of a passed input is read without its case", () => {
+  refuses(call("Runner: ubuntu-24.04"), /passes 'runner'/u);
+  refuses(call("Runner-Role: HUGE"), /unknown runner role 'HUGE'/u);
+  accepts(call("Runner-Role: LIGHT"));
+});
+
 test("a label, an old expression and a passed runner are refused everywhere", () => {
   for (const isPublic of [true, false]) {
     for (const input of ["runner", "agent-runner", "control-runner"])
