@@ -83,6 +83,15 @@ test("scan-architecture.yml and run-mutation-tests.yml match runner-policy contr
     "triage-survivors must use a distinct partition-matrix namespace to avoid structured-output artifact collisions",
   );
   assert.match(triageOpts, /t01/u);
+
+  const stageFilterStep = (archDoc.jobs["publish-proposals"]?.steps ?? []).find(
+    (step) => step.id === "filter-payload",
+  );
+  assert.equal(
+    stageFilterStep?.env?.SEAL_PUBLIC_KEY,
+    `\${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}`,
+    "scan-architecture.yml must pass canonical vars.LANE_TRANSCRIPT_PUBLIC_KEY without legacy aliases",
+  );
 });
 
 test("automation-architecture-ops and automation-mutation-ops publish issues and upsert sticky comments", async () => {

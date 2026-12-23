@@ -240,7 +240,7 @@ jobs:
         env:
           SCAN_PARTITION: ${{ needs.resolve-scan-context.outputs.partition }}
           EXISTING_ISSUES_FILE: ${{ runner.temp }}/existing-arch-issues.json
-          SEAL_PUBLIC_KEY: ${{ vars.SCAN_SEAL_PUBLIC_KEY || vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
+          SEAL_PUBLIC_KEY: ${{ vars.LANE_TRANSCRIPT_PUBLIC_KEY }}
           TELEMETRY_AVAILABLE: ${{ needs.resolve-scan-context.outputs.telemetry-available }}
           RESOLVED_MODEL: ${{ needs.resolve-scan-context.outputs.model }}
           RESOLVED_PROVIDER: ${{ needs.resolve-scan-context.outputs.provider }}

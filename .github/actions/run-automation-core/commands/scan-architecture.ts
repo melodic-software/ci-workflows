@@ -194,7 +194,6 @@ function writeOptionalSealedEnvelope(
   const rawSealKey =
     nonBlankString(payload.sealPublicKey)?.trim() ??
     configSealKey ??
-    process.env.SCAN_SEAL_PUBLIC_KEY ??
     process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
 
   if (
