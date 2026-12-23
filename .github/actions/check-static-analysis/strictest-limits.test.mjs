@@ -1,0 +1,235 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { runStaticAnalysisCheck } from "./run.mjs";
+
+const RUN_PATH = path.join(import.meta.dirname, "run.mjs");
+const RATCHETS = ".github/static-analysis-ratchets.json";
+const ONE_FINDING_PER_FILE = `#!/usr/bin/env bash
+for target in "$@"; do
+  [[ "$target" == *.yml ]] && echo "$target:1:1: [error] syntax error (syntax)"
+done
+exit 1
+`;
+
+const ratchets = (tools) => JSON.stringify({ tools });
+const automation = (mode) =>
+  JSON.stringify({
+    checks: { staticAnalysis: { tools: { yamllint: { mode } } } },
+  });
+
+function repoWithOneOldFinding(t, baseRatchets, baseFiles = {}) {
+  const { dir, gitEnv } = initFixtureRepo({
+    "old.yml": "a: 1\n",
+    ...baseFiles,
+    ...(baseRatchets === undefined ? {} : { [RATCHETS]: baseRatchets }),
+  });
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ratchet-bin-"));
+  fs.writeFileSync(path.join(bin, "yamllint"), ONE_FINDING_PER_FILE, {
+    mode: 0o755,
+  });
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+  });
+  const env = { ...gitEnv, PATH: `${bin}:${gitEnv.PATH ?? ""}` };
+  const check = (baseRef = "main", options = {}) =>
+    runStaticAnalysisCheck({
+      tool: "yamllint",
+      rootDir: dir,
+      baseRef,
+      env,
+      ...options,
+    });
+  const git = (...args) => execFileSync("git", args, { cwd: dir, env });
+  const commit = (files) => {
+    writeFiles(dir, files);
+    git("add", "-A");
+    git("commit", "-q", "-m", "change");
+  };
+  const stepLog = (options = {}) => {
+    const {
+      GITHUB_OUTPUT: _output,
+      GITHUB_STEP_SUMMARY: _summary,
+      ...stepEnv
+    } = env;
+    return spawnSync(process.execPath, [RUN_PATH, "--tool=yamllint"], {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...stepEnv, ROOT_DIR: dir, BASE_REF: "main", ...options },
+    });
+  };
+  return { dir, check, commit, git, stepLog };
+}
+
+test("a change that raises or drops a ceiling is judged by the base branch's ceiling", (t) => {
+  const { dir, check } = repoWithOneOldFinding(
+    t,
+    ratchets({ yamllint: { maxFindings: 0 } }),
+  );
+  for (const [label, change] of [
+    [
+      "raised",
+      () =>
+        writeFiles(dir, {
+          [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }),
+        }),
+    ],
+    [
+      "entry removed",
+      () => writeFiles(dir, { [RATCHETS]: ratchets({ knip: {} }) }),
+    ],
+    ["file removed", () => fs.rmSync(path.join(dir, RATCHETS))],
+  ]) {
+    change();
+    for (const baseRef of ["main", "refs/heads/main"]) {
+      const result = check(baseRef);
+      assert.equal(result.ok, false, label);
+      assert.match(result.report.summary, /\(ceiling 0\)/u, label);
+    }
+  }
+  assert.equal(check("").ok, true, "without a base branch the file rules");
+});
+
+test("a change that lowers a ceiling, or adds one the base branch lacks, is judged by its own", (t) => {
+  for (const baseRatchets of [
+    ratchets({ yamllint: { maxFindings: 5 } }),
+    ratchets({ knip: { maxFindings: 5 } }),
+    undefined,
+  ]) {
+    const { dir, check } = repoWithOneOldFinding(t, baseRatchets);
+    assert.equal(check().ok, true);
+    writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 0 } }) });
+    assert.equal(check().ok, false);
+  }
+});
+
+test("the stricter mode of the base branch and the change wins", (t) => {
+  for (const [base, head, expected] of [
+    ["enforcing", "advisory", "enforcing"],
+    ["advisory", "enforcing", "enforcing"],
+    ["auto", "advisory", "auto"],
+  ]) {
+    const { dir, check } = repoWithOneOldFinding(
+      t,
+      ratchets({ yamllint: { mode: base } }),
+    );
+    writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { mode: head } }) });
+    assert.equal(check().mode, expected);
+  }
+});
+
+test("a mode that only the change sets can't loosen the caller's mode", (t) => {
+  for (const [file, content] of [
+    [RATCHETS, ratchets({ yamllint: { mode: "advisory" } })],
+    ["automation.json", automation("advisory")],
+    [".github/automation.json", automation("advisory")],
+  ]) {
+    const { dir, check, commit } = repoWithOneOldFinding(t);
+    writeFiles(dir, { [file]: content });
+    const result = check("main", { mode: "enforcing" });
+    assert.equal(result.mode, "enforcing", file);
+    assert.equal(result.ok, false, file);
+    commit({});
+    assert.equal(
+      check("main", { mode: "enforcing" }).mode,
+      "advisory",
+      `${file} counts once it is on the base branch`,
+    );
+  }
+});
+
+test("a change that removes a looser mode is judged by the caller's mode at once", (t) => {
+  const { dir, check } = repoWithOneOldFinding(
+    t,
+    ratchets({ yamllint: { mode: "advisory" } }),
+  );
+  fs.rmSync(path.join(dir, RATCHETS));
+  const result = check("main", { mode: "enforcing" });
+  assert.equal(result.mode, "enforcing");
+  assert.deepEqual(result.keptFromBase, []);
+});
+
+test("a ceiling that the base branch lowered later binds only a change to the limits", (t) => {
+  const { check, commit, git, stepLog } = repoWithOneOldFinding(
+    t,
+    ratchets({ yamllint: { maxFindings: 1 } }),
+  );
+  git("switch", "-q", "-c", "topic");
+  commit({ "README.md": "docs\n" });
+  git("switch", "-q", "main");
+  git("rm", "-q", "old.yml");
+  commit({ [RATCHETS]: ratchets({ yamllint: { maxFindings: 0 } }) });
+  git("switch", "-q", "topic");
+  assert.equal(check().ok, true);
+
+  commit({ [RATCHETS]: ratchets({ yamllint: { maxFindings: 1 }, knip: {} }) });
+  assert.equal(check().ok, false);
+  assert.match(
+    stepLog().stderr,
+    /If this change does not loosen it, main was tightened later: update this branch from main\./u,
+  );
+  git("merge", "-q", "-X", "theirs", "-m", "update", "main");
+  assert.equal(check().ok, true, "updating the branch clears it");
+});
+
+test("a base branch that can't be read stops the run and names the cause", (t) => {
+  const { dir, check, commit } = repoWithOneOldFinding(t);
+  assert.throws(
+    () => check("no-such-branch"),
+    /the base branch no-such-branch is not in this clone.* Fetch that branch/u,
+  );
+  fs.mkdirSync(path.join(dir, ".github"));
+  fs.symlinkSync("elsewhere.json", path.join(dir, RATCHETS));
+  commit({});
+  assert.throws(
+    () => check(),
+    /cannot read .*static-analysis-ratchets\.json on main as a regular file/u,
+  );
+});
+
+test("a change can repair a base branch file that is not valid JSON", (t) => {
+  const { dir, check } = repoWithOneOldFinding(t, "{");
+  assert.throws(() => check(), /static-analysis-ratchets\.json is not valid/u);
+  writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 1 } }) });
+  assert.equal(check().ok, true);
+});
+
+test("the log names a kept limit only when that limit decides the result", (t) => {
+  const { dir, stepLog } = repoWithOneOldFinding(
+    t,
+    ratchets({
+      yamllint: { maxFindings: 1, mode: "enforcing" },
+      biome: { maxFindings: 0 },
+    }),
+  );
+  writeFiles(dir, { [RATCHETS]: ratchets({ yamllint: { maxFindings: 5 } }) });
+  const notices = (options) =>
+    stepLog(options)
+      .stderr.split("\n")
+      .filter((line) => line.startsWith("[notice]"));
+  const kept = (limit, advice = "") =>
+    `[notice] yamllint: ${limit}. A change is held to the stricter limit of its base branch, main.${advice}`;
+
+  assert.deepEqual(notices({ STATIC_ANALYSIS_MODE_YAMLLINT: "enforcing" }), []);
+  assert.deepEqual(notices(), [
+    kept(
+      "mode is enforcing, not auto",
+      " If this change does not loosen it, main was tightened later: update this branch from main.",
+    ),
+  ]);
+  assert.deepEqual(
+    notices({
+      STATIC_ANALYSIS_MODE_YAMLLINT: "auto",
+      OPTIONS_JSON: '{"yamllint-mode": "auto"}',
+    }),
+    [kept("maxFindings is 1, not 5")],
+  );
+  fs.rmSync(path.join(dir, "old.yml"));
+  assert.deepEqual(notices(), [], "a skipped tool has no limit to report");
+});

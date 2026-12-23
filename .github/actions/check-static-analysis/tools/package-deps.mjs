@@ -1,8 +1,9 @@
 /**
- * Install the npm dependencies of the packages a diff touches, so `biome` resolves their
- * imports. Each install takes the package's `package.json` and `package-lock.json` from the
- * base branch, and only when the checkout's copies match them byte for byte, so a change to
- * either file keeps that package on the uninstalled path. The install runs outside the
+ * Install the npm dependencies that `biome` (the packages a diff touches) and `knip` (the
+ * root package) resolve. Each install takes the package's `package.json` and
+ * `package-lock.json` from the base branch, and for `biome` only when the checkout's
+ * copies match them byte for byte, so a change to either file keeps that package on the
+ * uninstalled path. The install runs outside the
  * checkout with lifecycle scripts off, no checkout `.npmrc` and a private cache, and only
  * when every locked package comes from the public npm registry with a sha512 integrity
  * hash. The installed `node_modules` is linked into the package directory.
@@ -14,7 +15,12 @@ import path from "node:path";
 
 import { baseFile } from "./git-snapshots.mjs";
 import { buildIsolatedNpmEnv } from "./npm-provisioner.mjs";
-import { lockfileProblem, manifestProblem } from "./package-policy.mjs";
+import {
+  lockfileProblem,
+  manifestProblem,
+  mayDeclareDependencies,
+  packagesChangedInLock,
+} from "./package-policy.mjs";
 
 const ALLOW_SETTINGS = [
   "allow-git",
@@ -101,7 +107,7 @@ function isRegularFile(file) {
 /**
  * @typedef {{ readonly reason: string; readonly link?: string }} InstallOutcome
  *   `reason` is `""` on success
- * @typedef {{ readonly deadline: number; readonly now: () => number; allow?: string[] | null }} InstallRun
+ * @typedef {{ readonly deadline: number; readonly now: () => number; readonly isRootInstall: boolean; allow?: string[] | null }} InstallRun
  *   shared by the packages of one run; `allow` is probed once, on first use
  */
 
@@ -145,13 +151,18 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
       return { reason: `${name} is not a regular file on the base branch` };
     }
     const headPath = path.join(pkgDir, name);
-    if (!isRegularFile(headPath) || !fs.readFileSync(headPath).equals(base)) {
+    if (
+      !run.isRootInstall &&
+      (!isRegularFile(headPath) || !fs.readFileSync(headPath).equals(base))
+    ) {
       return { reason: `${name} differs from the base branch` };
     }
     texts.push(base.toString("utf8"));
   }
   const [manifestText, lockText] = texts;
-  const problem = manifestProblem(manifestText) || lockfileProblem(lockText);
+  const policy = { allowRootFields: run.isRootInstall };
+  const problem =
+    manifestProblem(manifestText, policy) || lockfileProblem(lockText, policy);
   if (problem) return { reason: problem };
   const stageRoot = env.RUNNER_TEMP;
   if (!stageRoot) return { reason: "RUNNER_TEMP is not set" };
@@ -205,12 +216,32 @@ function stageAndLink(rootDir, baseRef, pkg, env, run) {
     };
   }
   const staged = path.join(stageDir, "node_modules");
+  if (run.isRootInstall) {
+    describeChangedPackages(staged, lockText, pkgDir);
+  }
   if (!fs.existsSync(staged)) return { reason: "" };
   if (fs.lstatSync(linkPath, { throwIfNoEntry: false })?.isSymbolicLink()) {
     fs.unlinkSync(linkPath);
   }
   fs.symlinkSync(staged, linkPath, "junction");
   return { reason: "", link: linkPath };
+}
+
+function describeChangedPackages(modulesDir, baseLockText, pkgDir) {
+  const headLock = path.join(pkgDir, "package-lock.json");
+  if (!isRegularFile(headLock)) return;
+  const headLockText = fs.readFileSync(headLock, "utf8");
+  for (const { name, ...locked } of packagesChangedInLock(
+    baseLockText,
+    headLockText,
+  )) {
+    const manifest = path.join(modulesDir, name, "package.json");
+    const installed = isRegularFile(manifest)
+      ? JSON.parse(fs.readFileSync(manifest, "utf8"))
+      : { name };
+    fs.mkdirSync(path.dirname(manifest), { recursive: true });
+    fs.writeFileSync(manifest, JSON.stringify({ ...installed, ...locked }));
+  }
 }
 
 /**
@@ -245,25 +276,57 @@ export function installTouchedPackageDependencies(
   env,
   options = {},
 ) {
+  const present = changedFiles.filter((p) =>
+    fs.existsSync(path.join(rootDir, p)),
+  );
+  return installPackages(
+    rootDir,
+    base,
+    touchedNpmPackages(rootDir, present),
+    env,
+    { ...options, tool: "biome", isRootInstall: false },
+  );
+}
+
+export function installRootPackageDependencies(
+  rootDir,
+  base,
+  env,
+  options = {},
+) {
+  if (fs.existsSync(path.join(rootDir, "node_modules"))) {
+    return { installed: ["."], links: [] };
+  }
+  const manifest = fs.readFileSync(path.join(rootDir, "package.json"), "utf8");
+  if (!mayDeclareDependencies(manifest)) return { installed: [], links: [] };
+  const log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
+  return installPackages(rootDir, base, ["."], env, {
+    ...options,
+    log: (line) =>
+      log(`${line}. Findings about packages and commands may be wrong.`),
+    tool: "knip",
+    isRootInstall: true,
+  });
+}
+
+function installPackages(rootDir, base, packages, env, options) {
+  const { tool, isRootInstall } = options;
   const log = options.log ?? ((line) => process.stderr.write(`${line}\n`));
   if (!base.defaultBranch || base.branch !== base.defaultBranch) {
     log(
-      `[warn] biome: dependencies not installed: the base branch (${base.branch || "none"}) is not the repository's default branch (${base.defaultBranch || "unknown"})`,
+      `[warn] ${tool}: dependencies not installed: the base branch (${base.branch || "none"}) is not the repository's default branch (${base.defaultBranch || "unknown"})`,
     );
     return { installed: [], links: [] };
   }
   const baseRef = base.ref;
   const now = options.now ?? Date.now;
   /** @type {InstallRun} */
-  const run = { deadline: now() + INSTALL_BUDGET_MS, now };
+  const run = { deadline: now() + INSTALL_BUDGET_MS, now, isRootInstall };
   /** @type {string[]} */
   const installed = [];
   /** @type {string[]} */
   const links = [];
-  const present = changedFiles.filter((p) =>
-    fs.existsSync(path.join(rootDir, p)),
-  );
-  for (const pkg of touchedNpmPackages(rootDir, present)) {
+  for (const pkg of packages) {
     /** @type {InstallOutcome} */
     const { reason, link } =
       run.deadline - now() > 0
@@ -271,7 +334,7 @@ export function installTouchedPackageDependencies(
         : { reason: BUDGET_USED_UP };
     if (link) links.push(link);
     if (reason) {
-      log(`[warn] biome: dependencies of ${pkg} not installed: ${reason}`);
+      log(`[warn] ${tool}: dependencies of ${pkg} not installed: ${reason}`);
     } else {
       installed.push(pkg);
     }

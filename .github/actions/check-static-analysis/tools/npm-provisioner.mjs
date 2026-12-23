@@ -207,7 +207,7 @@ function outputDetail(res) {
  * @param {import("node:child_process").SpawnSyncReturns<string>} res
  * @param {readonly number[]} allowedExitCodes
  */
-export function assertProcessSucceeded(tool, res, allowedExitCodes) {
+function assertProcessSucceeded(tool, res, allowedExitCodes) {
   if (res.error) {
     throw new Error(`${tool} failed to execute: ${res.error.message}`);
   }
