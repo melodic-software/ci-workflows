@@ -11,17 +11,50 @@ const WORKFLOWS_DIRECTORY = ".github/workflows";
 const LIGHT_FALLBACK = "ubuntu-slim";
 const STANDARD_FALLBACK = "ubuntu-24.04";
 const SMALL_MACHINE_MINUTES = 15;
+const LIGHT_FALLBACKS = new Set([LIGHT_FALLBACK, STANDARD_FALLBACK]);
+const STANDARD_FALLBACKS = new Set([STANDARD_FALLBACK]);
 const ROLES = new Map([
-  ["LIGHT", { fallback: LIGHT_FALLBACK, small: true }],
-  ["BUILD", { fallback: STANDARD_FALLBACK, containers: true }],
-  ["AGENT", { fallback: STANDARD_FALLBACK, modelSecrets: true }],
+  [
+    "LIGHT",
+    {
+      fallback: LIGHT_FALLBACK,
+      acceptedFallbacks: LIGHT_FALLBACKS,
+      small: true,
+    },
+  ],
+  [
+    "BUILD",
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      containers: true,
+    },
+  ],
+  [
+    "AGENT",
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      modelSecrets: true,
+    },
+  ],
   [
     "HOSTED_LIGHT",
-    { fallback: LIGHT_FALLBACK, small: true, credentials: true },
+    {
+      fallback: LIGHT_FALLBACK,
+      acceptedFallbacks: LIGHT_FALLBACKS,
+      small: true,
+      credentials: true,
+    },
   ],
   [
     "HOSTED_BUILD",
-    { fallback: STANDARD_FALLBACK, containers: true, credentials: true },
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      containers: true,
+      credentials: true,
+    },
   ],
 ]);
 const ROLE_NAMES = [...ROLES.keys()];
@@ -118,7 +151,7 @@ function readRole(job, isPublic) {
       return {
         problem: `names unknown runner role '${label}'; use one of ${ROLE_NAMES.join(", ")}`,
       };
-    if (fallback !== traits.fallback)
+    if (!traits.acceptedFallbacks.has(fallback))
       return {
         problem: `falls back to '${fallback}'; ${label} falls back to '${traits.fallback}'`,
       };

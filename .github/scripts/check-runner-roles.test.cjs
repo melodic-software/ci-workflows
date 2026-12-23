@@ -99,14 +99,16 @@ test("a job names one of the five roles in the exact form", () => {
   );
   refuses(job(`\${{ vars.RUNNER_ROLE_LIGHT }}`), /no runner role/u);
   refuses(job(`["${named("LIGHT")}"]`), /no runner role/u);
-  for (const role of ["LIGHT", "HOSTED_LIGHT"])
+  for (const role of ["LIGHT", "HOSTED_LIGHT"]) {
+    accepts(job(named(role, "ubuntu-24.04")));
     refuses(
-      job(named(role, "ubuntu-24.04")),
+      job(named(role, "ubuntu-latest")),
       new RegExp(
-        `falls back to 'ubuntu-24\\.04'; ${role} falls back to 'ubuntu-slim'`,
+        `falls back to 'ubuntu-latest'; ${role} falls back to 'ubuntu-slim'`,
         "u",
       ),
     );
+  }
   for (const role of ["BUILD", "AGENT", "HOSTED_BUILD"])
     refuses(
       job(named(role, "ubuntu-slim")),
@@ -418,6 +420,32 @@ test("this repository's workflows pass", () => {
     checkRunnerRoles({ root: REPO_ROOT, isPublic: true }).findings,
     [],
   );
+});
+
+test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
+  const directory = path.join(REPO_ROOT, ".github/workflows");
+  const transitionFiles = new Set(["on-ci-budget-failover.yml"]);
+  const violations = fs
+    .readdirSync(directory)
+    .filter((name) => /\.ya?ml$/u.test(name) && !transitionFiles.has(name))
+    .sort()
+    .flatMap((name) => {
+      const workflow = parseWorkflow(
+        fs.readFileSync(path.join(directory, name), "utf8"),
+      );
+      return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
+        const runsOn =
+          typeof target["runs-on"] === "string" ? target["runs-on"] : "";
+        const match =
+          /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
+            runsOn,
+          );
+        return match && match[2] !== "ubuntu-slim"
+          ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
+          : [];
+      });
+    });
+  assert.deepEqual(violations, []);
 });
 
 test("run-checks checks the roles on every run, and keeps variables out of public logs", () => {
