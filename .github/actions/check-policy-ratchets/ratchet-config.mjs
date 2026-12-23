@@ -98,11 +98,12 @@ export function qualifyBaseRef(branch) {
 }
 
 /**
+ * Return git's stdout, or `null` when it fails.
  * @param {string} rootDir
  * @param {readonly string[]} args
  * @returns {string | null}
  */
-function gitOutput(rootDir, args) {
+export function gitOutput(rootDir, args) {
   try {
     return execFileSync("git", args, {
       cwd: rootDir,
@@ -221,28 +222,22 @@ function findingKey(f) {
  * @param {{ readonly blockingFindings: readonly F[]; readonly advisoryFindings: readonly F[] }} headResult
  */
 export function strictestResult(baseResult, headResult) {
-  const blockingKeys = new Set();
-  const blockingFindings = [];
-  for (const f of [
+  const seen = new Set();
+  const takeNew = (findings) =>
+    findings.filter((f) => {
+      const key = findingKey(f);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  const blockingFindings = takeNew([
     ...baseResult.blockingFindings,
     ...headResult.blockingFindings,
-  ]) {
-    const key = findingKey(f);
-    if (blockingKeys.has(key)) continue;
-    blockingKeys.add(key);
-    blockingFindings.push(f);
-  }
-  const advisoryKeys = new Set();
-  const advisoryFindings = [];
-  for (const f of [
+  ]);
+  const advisoryFindings = takeNew([
     ...baseResult.advisoryFindings,
     ...headResult.advisoryFindings,
-  ]) {
-    const key = findingKey(f);
-    if (blockingKeys.has(key) || advisoryKeys.has(key)) continue;
-    advisoryKeys.add(key);
-    advisoryFindings.push(f);
-  }
+  ]);
   return Object.freeze({
     ok: blockingFindings.length === 0,
     blockingFindings: Object.freeze(blockingFindings),
@@ -261,13 +256,10 @@ export function strictestResult(baseResult, headResult) {
  * @returns {Omit<R, "report" | "summaryMarkdown">}
  */
 export function mergeEvaluations(baseResult, headResult) {
-  const merged = strictestResult(baseResult, headResult);
   const { report: _report, summaryMarkdown: _summary, ...rest } = baseResult;
   return Object.freeze({
     ...rest,
-    ok: merged.ok,
-    blockingFindings: merged.blockingFindings,
-    advisoryFindings: merged.advisoryFindings,
+    ...strictestResult(baseResult, headResult),
   });
 }
 

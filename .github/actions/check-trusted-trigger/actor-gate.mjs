@@ -7,13 +7,7 @@ import {
   resolveAppFieldFromConfig,
   resolveAppFieldFromGraphQL,
 } from "./app-field.mjs";
-import {
-  checkRerunner,
-  PR_NUMBER,
-  readRerunner,
-  Stop,
-  stopped,
-} from "./pull-checks.mjs";
+import { checkRerunner, PR_NUMBER, Stop, stopped } from "./pull-checks.mjs";
 import {
   checkScheduleTrigger,
   checkTrustedWorkflowRun,
@@ -61,13 +55,8 @@ async function checkAppLabel({
   ) {
     effectiveField =
       appFieldConfig !== ""
-        ? resolveAppFieldFromConfig(appFieldConfig, appFieldName, Stop)
-        : await resolveAppFieldFromGraphQL(
-            github,
-            repository,
-            appFieldName,
-            Stop,
-          );
+        ? resolveAppFieldFromConfig(appFieldConfig, appFieldName)
+        : await resolveAppFieldFromGraphQL(github, repository, appFieldName);
   }
   const trigger = appTrigger(event, appLabel, effectiveField);
   if (trigger === null) {
@@ -77,14 +66,17 @@ async function checkAppLabel({
     throw new Stop("untrusted-actor");
   }
   console.log(`check-trusted-trigger: ${trigger} from the lanes App`);
-  const rerunnerId = await readRerunner(github, repository, runId, runAttempt);
-  if (deniedIds.has(rerunnerId)) {
-    throw new Stop("untrusted-rerunner");
-  }
-  const isApp = rerunnerId === lanesAppId && list.ids.has(rerunnerId);
-  if (!isApp && !list.humans.has(rerunnerId)) {
-    throw new Stop("untrusted-rerunner");
-  }
+  const pool = list.ids.has(lanesAppId)
+    ? new Set([...list.humans, lanesAppId])
+    : list.humans;
+  await checkRerunner({
+    github,
+    repository,
+    runId,
+    runAttempt,
+    pool,
+    deniedIds,
+  });
   return { ...stopped("ok"), proceed: "true" };
 }
 
@@ -96,9 +88,9 @@ export async function evaluateActors({
   list,
   deniedIds,
   requireKind,
-  lanesAppId,
-  appLabel,
-  appField,
+  lanesAppId = null,
+  appLabel = "",
+  appField = null,
   appFieldName = null,
   appFieldConfig = "",
   botSenderIds = new Set(),
@@ -152,11 +144,19 @@ export async function evaluateActors({
   ) {
     throw new Stop("no-pr");
   }
-  if (
-    eventName !== "push" &&
-    Number.isInteger(event.sender?.id) &&
-    deniedIds.has(event.sender.id)
-  ) {
+  const pool = requireKind === "human" ? list.humans : list.ids;
+  if (eventName === "push") {
+    await checkRerunner({
+      github,
+      repository,
+      runId,
+      runAttempt,
+      pool,
+      deniedIds,
+    });
+    return { ...stopped("ok"), proceed: "true" };
+  }
+  if (isListed(deniedIds, event.sender)) {
     throw new Stop("bot-actor");
   }
   if (
@@ -192,17 +192,14 @@ export async function evaluateActors({
       runAttempt,
     });
   }
-  const pool = requireKind === "human" ? list.humans : list.ids;
   if (
-    eventName !== "push" &&
     !isListed(pool, event.sender) &&
     !(event.sender?.type === "Bot" && isListed(botSenderIds, event.sender))
   ) {
     throw new Stop("untrusted-actor");
   }
-  const first = String(runAttempt) === "1" && eventName !== "push";
   const rerunPool =
-    first && botSenderIds.has(event.sender?.id)
+    String(runAttempt) === "1" && botSenderIds.has(event.sender?.id)
       ? new Set([...pool, event.sender.id])
       : pool;
   await checkRerunner({

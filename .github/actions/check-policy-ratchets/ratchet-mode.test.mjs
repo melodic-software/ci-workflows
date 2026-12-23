@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { evaluatePolicyRatchets } from "#automation-core/checks";
+
 import { resolveRunChecksOptions } from "../resolve-run-checks-options/resolve.ts";
 import { runPolicyRatchets } from "./run.mjs";
 import { withRepo } from "./test-repo.mjs";
@@ -216,3 +218,48 @@ test("checks.runChecks.policyRatchetsMode takes precedence over checks.ratchets.
     },
   );
 });
+
+for (const [label, headRatchets, calls] of [
+  [
+    "a head that keeps the ratchets is not evaluated again",
+    { maxParams: 3 },
+    1,
+  ],
+  ["a head that changes the ratchets is evaluated too", { maxParams: 2 }, 2],
+]) {
+  test(`with a changed file, ${label}`, () => {
+    withRepo(
+      {
+        "automation.json": automationJson({ ratchets: { maxParams: 3 } }),
+        "src/a.mjs": ONE_PARAM,
+      },
+      {
+        "automation.json": automationJson({ ratchets: headRatchets }),
+        "src/a.mjs": FOUR_PARAMS,
+      },
+      (dir) => {
+        const evaluated = [];
+        const result = runPolicyRatchets({
+          rootDir: dir,
+          baseRef: "main",
+          engine: {
+            source: "automation-core",
+            cliPath: "",
+            collectGitBinaryPaths: null,
+            evaluatePolicyRatchets(input) {
+              evaluated.push(input.ratchets.maxParams);
+              return evaluatePolicyRatchets(input);
+            },
+          },
+        });
+        assert.equal(result.ok, false);
+        assert.deepEqual(
+          result.blockingFindings.map((f) => [f.rule, f.file]),
+          [["max-params", "src/a.mjs"]],
+        );
+        assert.match(result.summaryMarkdown, /1 blocking ratchet violation/u);
+        assert.equal(evaluated.length, calls);
+      },
+    );
+  });
+}

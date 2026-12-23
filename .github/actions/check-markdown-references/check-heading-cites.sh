@@ -147,9 +147,8 @@ function extract_prose_cites(path, lineno, line,   work, m, t, sp, url_pos) {
     m = substr(work, RSTART, RLENGTH)
     work = substr(work, RSTART + RLENGTH)
     sp = index(m, " \"")
-    if (sp < 1) continue
     t = substr(m, 1, sp - 1)
-    if (t ~ /^https?:\/\// || t ~ /^\/\//) continue
+    if (t ~ /^\/\//) continue
     url_pos = index(line, t " \"")
     if (url_pos > 3 && substr(line, url_pos - 3, 3) == "://") continue
     work = add_cite_from_match(path, lineno, t, m, work)
@@ -173,7 +172,6 @@ function quoted(m,   q1) {
   return substr(m, q1 + 1, length(m) - q1 - 1)
 }
 function add_cite(path, lineno, t, a) {
-  if (substr(t, 1, 1) == "<") return
   gsub(/\\`/, "`", a)
   ncites++
   cite_file[ncites] = path

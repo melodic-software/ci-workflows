@@ -44,27 +44,14 @@ export async function evaluateTrigger({
   list,
   deniedIds = new Set(),
   prNumber,
-  lanesAppId = null,
   requirePr = "true",
   requireKind = "",
-  appLabel = "",
-  appField = null,
-  appFieldName = null,
-  appFieldConfig = "",
-  botSenderIds = new Set(),
-  trustedWorkflowRunPath = "",
-  trustedWorkflowRunJob = "",
-  trustedWorkflowRunConclusions = "success",
-  trustedWorkflowRunEvents = "",
-  allowSchedule = false,
-  ref = "",
-  sha = "",
-  issueAuthor = false,
   runId = "",
   runAttempt = "",
   github,
   sleep = defaultSleep,
   attemptTimeoutMs,
+  ...actorOptions
 }) {
   const { ids } = list;
   if (
@@ -83,22 +70,9 @@ export async function evaluateTrigger({
       list,
       deniedIds,
       requireKind,
-      lanesAppId,
-      appLabel,
-      appField,
-      appFieldName,
-      appFieldConfig,
-      botSenderIds,
-      trustedWorkflowRunPath,
-      trustedWorkflowRunJob,
-      trustedWorkflowRunConclusions,
-      trustedWorkflowRunEvents,
-      allowSchedule,
-      ref,
-      sha,
-      issueAuthor,
       runId,
       runAttempt,
+      ...actorOptions,
     });
   }
   if (requirePr !== "true") {
@@ -136,11 +110,7 @@ export async function evaluateTrigger({
   if (baseSha === "") {
     throw new Stop("untrusted-base");
   }
-  if (
-    actors.some(
-      (actor) => Number.isInteger(actor?.id) && deniedIds.has(actor.id),
-    )
-  ) {
+  if (actors.some((actor) => isListed(deniedIds, actor))) {
     throw new Stop("bot-actor");
   }
   if (!actors.every((actor) => isListed(ids, actor))) {
@@ -260,7 +230,7 @@ function extractAutomationTriggerDefaults(doc) {
     doc?.triggers ??
     doc?.verifyTrigger ??
     doc?.capabilities?.["verify-trigger"]?.options;
-  if (!section || typeof section !== "object" || Array.isArray(section)) {
+  if (!isPlainObject(section)) {
     return {};
   }
   const out = {};
@@ -406,7 +376,7 @@ export function resolveTrustedTriggerEnv(rawEnv, remoteFallback = {}) {
     env: rawEnv,
     specs: TRIGGER_OPTION_SPECS,
     forbiddenKeys: ["github-token"],
-    ...(Object.keys(fallbackOptions).length > 0 ? { fallbackOptions } : {}),
+    fallbackOptions,
   });
 }
 
@@ -419,13 +389,11 @@ export async function main({
   let env = rawEnv;
   let result;
   try {
-    let initialEnv;
     try {
-      initialEnv = resolveTrustedTriggerEnv(rawEnv);
+      env = resolveTrustedTriggerEnv(rawEnv);
     } catch {
       throw new Stop("list-unreadable");
     }
-    env = initialEnv;
     let event;
     try {
       event = JSON.parse(readFileSync(env.EVENT_PATH, "utf8"));
@@ -440,10 +408,7 @@ export async function main({
       });
     const localDefaults = loadAutomationTriggerDefaults(rawEnv);
     let remoteDefaults = {};
-    if (
-      resolveConfigPathFromEnv(env) !== "" &&
-      Object.keys(localDefaults).length === 0
-    ) {
+    if (Object.keys(localDefaults).length === 0) {
       remoteDefaults = await loadRemoteAutomationTriggerDefaults(
         env,
         event,

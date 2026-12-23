@@ -94,19 +94,14 @@ const GIT_ENV = {
   GIT_CONFIG_NOSYSTEM: "1",
 };
 
-function trackedSources(root, paths, excluded) {
+function trackedSources(root, paths) {
   return execFileSync("git", ["-C", root, "ls-files", "-z", "--", ...paths], {
     encoding: "utf8",
     env: GIT_ENV,
     maxBuffer: 64 * 1024 * 1024,
   })
     .split("\0")
-    .filter(
-      (file) =>
-        SOURCE.test(file) &&
-        !TEST_FILE.test(file) &&
-        !excluded.some((prefix) => file.startsWith(prefix)),
-    );
+    .filter((file) => SOURCE.test(file) && !TEST_FILE.test(file));
 }
 
 function readAllowlist(text) {
@@ -230,13 +225,16 @@ function pythonValue(at, scope) {
   return scope.complete && end ? chain.body : null;
 }
 
+function interpolate(out, expression, scope, after) {
+  const value = IDENTIFIER.test(expression) ? resolve(scope, expression) : null;
+  return value ?? placeholder(out, scope, after);
+}
+
 function substitute(out, expression, scope, after) {
-  const inner = /^\$\{([^{].*)\}$/s.exec(expression)?.[1].trim();
-  if (!scope.shell && inner && IDENTIFIER.test(inner)) {
-    const value = resolve(scope, inner);
-    if (value !== null) return value;
-  }
-  return placeholder(out, scope, after);
+  const inner = scope.shell
+    ? null
+    : /^\$\{([^{].*)\}$/s.exec(expression)?.[1].trim();
+  return interpolate(out, inner ?? "", scope, after);
 }
 
 function readLiteral(text, start, scope, prefix = "") {
@@ -314,13 +312,10 @@ function readChain(text, start, scope) {
     }
     const length = expressionLength(text, j);
     const expression = text.slice(j, j + length).trim();
-    const value = IDENTIFIER.test(expression)
-      ? resolve(scope, expression)
-      : null;
     const after = text
       .slice(j + length, j + length + 64)
       .replace(/^\s*\+\s*[`'"]?/, "");
-    body += value ?? placeholder(body, scope, after);
+    body += interpolate(body, expression, scope, after);
     i = j + length;
   }
 }
@@ -459,10 +454,7 @@ function readPythonLiteral(text, literal, scope, prefix) {
         text.slice(end, literal.bodyEnd) +
         (next ? text.slice(next.bodyStart, next.bodyEnd) : "")
       ).slice(0, 64);
-      const value = IDENTIFIER.test(expression)
-        ? resolve(scope, expression)
-        : null;
-      out += value ?? placeholder(out, scope, after);
+      out += interpolate(out, expression, scope, after);
       i = end;
     } else {
       out += c;
@@ -616,7 +608,7 @@ function check({ root, paths, schema, allowlist = "" }) {
   const failures = [...listed.errors];
   const diagnostics = [];
   const excluded = [...listed.excluded.keys()];
-  const all = trackedSources(root, paths, []);
+  const all = trackedSources(root, paths);
   for (const [prefix, reason] of listed.excluded) {
     if (!all.some((file) => file.startsWith(prefix))) {
       failures.push(
@@ -628,7 +620,8 @@ function check({ root, paths, schema, allowlist = "" }) {
   let validated = 0;
   let unparsed = 0;
   let senders = 0;
-  for (const file of trackedSources(root, paths, excluded)) {
+  for (const file of all) {
+    if (excluded.some((prefix) => file.startsWith(prefix))) continue;
     if (
       !fs.lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()
     ) {

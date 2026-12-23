@@ -300,11 +300,13 @@ class Verifier:
             value = self._digest_manifest(spec)
         else:
             raise BumpError("a digest names no asset, url, download, oci or manifest")
-        if "unverified" not in self.verify and any(
-            k in spec for k in ("asset", "url", "oci", "manifest")
-        ):
+        if any(k in spec for k in ("asset", "url", "oci", "manifest")):
             self.crypto_verified = True
         return apply_case(value, spec.get("case"))
+
+    def _require_release_sum(self, file: Path, name: str) -> None:
+        if file_digest(file, "sha256") != lookup_sum(self.checksums(), name, "sha256"):
+            raise BumpError(f"{name} does not match the release checksums")
 
     def manifest_value(self, path: str) -> str:
         """One string from the release's JSON manifest, whose bytes the checksums cover."""
@@ -316,10 +318,7 @@ class Verifier:
                 )
             name = policy_mod.fill(spec["asset"], self.release.version)
             file = self.download_asset(name)
-            if file_digest(file, "sha256") != lookup_sum(
-                self.checksums(), name, "sha256"
-            ):
-                raise BumpError(f"{name} does not match the release checksums")
+            self._require_release_sum(file, name)
             self.manifest = json.loads(file.read_text(encoding="utf-8"))
         value: Any = self.manifest
         for key in path.strip(".").split("."):
@@ -362,8 +361,7 @@ class Verifier:
             raise BumpError(
                 f"{name}: Authenticode check failed against {spec['subject']}"
             )
-        if file_digest(file, "sha256") != lookup_sum(self.checksums(), name, "sha256"):
-            raise BumpError(f"{name} does not match the release checksums")
+        self._require_release_sum(file, name)
         self.notes.append(f"Authenticode signer checked: {spec['subject']}")
         self.crypto_verified = True
 

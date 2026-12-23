@@ -3,11 +3,13 @@
 // A merge_group payload carries no pull request, so the guard maps the group to the ones it holds:
 // https://docs.github.com/en/webhooks/webhook-events-and-payloads#merge_group
 
-const fs = require("node:fs");
-const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRetry, ReadError } = require("./retry.cjs");
-const { FILE_LIST_CAP, pullFiles: listPullFiles } = require("./pull-files.cjs");
+const {
+  FILE_LIST_CAP,
+  pullFiles: listPullFiles,
+  writePathList,
+} = require("./pull-files.cjs");
 const verifySyncCommits = require("./sync-commits.cjs");
 
 const { dependabotMode } = verifySyncCommits;
@@ -168,8 +170,7 @@ async function resolveMergeGroup(input) {
       if (sync) return "sync";
       if (checked.length === 0) return "skip";
       for (const { number, files } of checked) {
-        const body = files.map((file) => `${file}\0`).join("");
-        fs.writeFileSync(path.join(pathsDir, `pr-${number}`), body);
+        writePathList(pathsDir, number, files);
       }
       return "hand-edit";
     }

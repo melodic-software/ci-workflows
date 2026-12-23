@@ -2,6 +2,14 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import process from "node:process";
 
+import {
+  API_POOLS,
+  entryOf,
+  poolOf,
+} from "../setup-api-budget/rate-limits.mjs";
+
+export { API_POOLS, entryOf, poolOf };
+
 const require = createRequire(import.meta.url);
 const apiBudget = require("../report-api-budget/api-budget.cjs");
 
@@ -19,14 +27,6 @@ export const SIGNALS = Object.freeze({
 export const MAX_RESET = 999_999_999_999;
 export const SERVER_RETRY_BUDGET_MS = 60_000;
 const MAX_WAIT_BUDGET_SECONDS = 1200;
-
-export const API_POOLS = Object.freeze([
-  "github-token",
-  "lanes-app",
-  "graphql",
-  "owner-token",
-  "content-creation",
-]);
 
 const SHARES = {
   plan: 0.7,
@@ -68,20 +68,6 @@ export function apiLimits({ resolvedPath = process.env.RESOLVED_CONFIG } = {}) {
     ]),
   );
 }
-
-export function poolOf(url) {
-  const path = String(url).replace(/^[a-z]+:\/\/[^/]+/i, "");
-  if (path.endsWith("/graphql") || path.includes("/graphql?")) return "graphql";
-  if (/^(\/api\/v3)?\/search\/code([/?]|$)/.test(path)) return "code_search";
-  return /^(\/api\/v3)?\/search\//.test(path) ? "search" : "core";
-}
-
-export const entryOf = (pool, token = process.env.API_BUDGET_TOKEN) =>
-  pool === "graphql"
-    ? "graphql"
-    : API_POOLS.includes(token)
-      ? token
-      : "github-token";
 
 function headerObject(headers) {
   if (!headers) return {};

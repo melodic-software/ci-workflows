@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { isFault } from "./github-client.mjs";
-import { Stop } from "./pull-checks.mjs";
+import { isPlainObject, Stop } from "./pull-checks.mjs";
 
 const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
 
@@ -26,33 +26,21 @@ export const ISSUE_FIELDS_QUERY = `query($owner: String!, $name: String!) {
 export function parseAppLabels(appLabel) {
   return String(appLabel ?? "")
     .split(/[\s,]+/)
-    .map((s) => s.trim())
     .filter(Boolean);
 }
 
-function resolveFieldEntry(status, optionName, ErrorCtor) {
+function resolveFieldEntry(status, optionName) {
   const rawFieldId = String(status?.["field-id"] ?? "");
   const fieldId = NUMERIC_ID.test(rawFieldId) ? rawFieldId : null;
-  const options =
-    status?.options &&
-    typeof status.options === "object" &&
-    !Array.isArray(status.options)
-      ? status.options
-      : null;
-  let optionId = null;
-  if (options) {
-    for (const [id, name] of Object.entries(options)) {
-      if (NUMERIC_ID.test(id) && name === optionName) {
-        optionId = id;
-        break;
-      }
-    }
-  }
+  const options = isPlainObject(status?.options) ? status.options : {};
+  const optionId = Object.keys(options).find(
+    (id) => NUMERIC_ID.test(id) && options[id] === optionName,
+  );
   if (!fieldId || !optionId) {
     console.log(
       "check-trusted-trigger: app-field-config missing valid field-id or configured option",
     );
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   return { id: fieldId, option: optionId };
 }
@@ -68,7 +56,7 @@ function unquoteYamlKey(raw) {
   return trimmed;
 }
 
-function parseYamlFieldConfig(text, appFieldName, ErrorCtor) {
+function parseYamlFieldConfig(text, appFieldName) {
   const targets = new Set([appFieldName.name]);
   if (appFieldName.name === "Work status") targets.add("issue-status");
   const lines = text.split(/\r?\n/);
@@ -118,50 +106,45 @@ function parseYamlFieldConfig(text, appFieldName, ErrorCtor) {
     console.log(
       "check-trusted-trigger: YAML app-field-config missing configured section or option",
     );
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   return { id: fieldId, option: optionId };
 }
 
-export function resolveAppFieldFromConfig(
-  configPath,
-  appFieldName,
-  ErrorCtor = Stop,
-) {
+export function resolveAppFieldFromConfig(configPath, appFieldName) {
   if (!configPath || !appFieldName?.name || !appFieldName?.option) {
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   let text;
   try {
     text = readFileSync(configPath, "utf8");
   } catch {
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   if (configPath.endsWith(".json")) {
     let doc;
     try {
       doc = JSON.parse(text);
     } catch {
-      throw new ErrorCtor("list-unreadable");
+      throw new Stop("list-unreadable");
     }
     const status =
       doc?.issueFields?.[appFieldName.name] ??
       doc?.fields?.[appFieldName.name] ??
       (appFieldName.name === "Work status" ? doc?.issueStatus : null);
-    return resolveFieldEntry(status, appFieldName.option, ErrorCtor);
+    return resolveFieldEntry(status, appFieldName.option);
   }
-  return parseYamlFieldConfig(text, appFieldName, ErrorCtor);
+  return parseYamlFieldConfig(text, appFieldName);
 }
 
 export async function resolveAppFieldFromGraphQL(
   github,
   repository,
   appFieldName,
-  ErrorCtor = Stop,
 ) {
   const [owner, name] = repository.split("/");
   if (!owner || !name) {
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   let answer;
   try {
@@ -170,11 +153,11 @@ export async function resolveAppFieldFromGraphQL(
       variables: { owner, name },
     });
   } catch (error) {
-    throw new ErrorCtor("list-unreadable", isFault(error));
+    throw new Stop("list-unreadable", isFault(error));
   }
   const nodes = answer?.data?.repository?.issueFields?.nodes;
   if (!Array.isArray(nodes)) {
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   const field = nodes.find(
     (node) =>
@@ -187,7 +170,7 @@ export async function resolveAppFieldFromGraphQL(
   const fieldId = String(field?.fullDatabaseId ?? "");
   const optionId = String(option?.fullDatabaseId ?? "");
   if (!NUMERIC_ID.test(fieldId) || !NUMERIC_ID.test(optionId)) {
-    throw new ErrorCtor("list-unreadable");
+    throw new Stop("list-unreadable");
   }
   return { id: fieldId, option: optionId };
 }
