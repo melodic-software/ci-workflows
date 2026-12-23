@@ -78,9 +78,6 @@ test("parseRequiresPythonTargetVersion maps PEP 440 [project].requires-python fl
 test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", () => {
   const repoDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-pyver-"));
   try {
-    fs.mkdirSync(path.join(repoDir, ".github", "standards", "ruff"), {
-      recursive: true,
-    });
     fs.writeFileSync(
       path.join(repoDir, "pyproject.toml"),
       '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
@@ -89,23 +86,6 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
     fs.writeFileSync(
       path.join(repoDir, "ruff.toml"),
       '[lint]\nselect = ["I"]\n',
-      "utf8",
-    );
-    const extendTarget = path
-      .relative(
-        path.join(repoDir, ".github", "standards", "ruff"),
-        path.join(repoDir, "ruff.toml"),
-      )
-      .replaceAll("\\", "/");
-    fs.writeFileSync(
-      path.join(
-        repoDir,
-        ".github",
-        "standards",
-        "ruff",
-        "ruff-complexity.toml",
-      ),
-      `extend = "${extendTarget}"\n`,
       "utf8",
     );
     assert.equal(

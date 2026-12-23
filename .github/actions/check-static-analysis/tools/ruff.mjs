@@ -338,17 +338,6 @@ export function resolveRuffTargetVersion(rootDir, configPath, env) {
  * @param {string} standardsDir
  */
 function selectRuffConfig(rootDir, standardsDir) {
-  const syncedComplexity = path.join(
-    rootDir,
-    ".github",
-    "standards",
-    "ruff",
-    "ruff-complexity.toml",
-  );
-  if (fs.existsSync(syncedComplexity)) {
-    return { configPath: syncedComplexity, extendSelect: [] };
-  }
-
   const repoRuff = path.join(rootDir, "ruff.toml");
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   const hasPyprojectRuff =
@@ -389,8 +378,9 @@ function selectRuffConfig(rootDir, standardsDir) {
 }
 
 /**
- * Resolve `ruff` trusted command, preferring synced `.github/standards/ruff/ruff-complexity.toml`
- * when present, or composing `--config <consumer-config> --extend-select C901,PLR0913` when downloaded.
+ * Resolve `ruff` trusted command, composing `--config <consumer-config> --extend-select C901,PLR0913`
+ * when standards is downloaded. A preset inside `rootDir` is ignored, so a pull request cannot
+ * replace the one that judges it.
  * @param {string} rootDir
  * @param {string} standardsDir
  * @param {NodeJS.ProcessEnv} env
