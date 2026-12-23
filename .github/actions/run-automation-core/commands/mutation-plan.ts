@@ -2,7 +2,7 @@
  * Mutation config resolution and partition planning subcommands.
  */
 
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -25,13 +25,15 @@ import {
   writePrettyJsonFile,
 } from "./shared.ts";
 
-function listGitPaths(workspaceDir: string, args: readonly string[]): readonly string[] {
+function readGit(workspaceDir: string, args: readonly string[]): string {
   return execFileSync("git", ["-C", workspaceDir, ...args], {
     encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-  })
-    .split("\0")
-    .filter(Boolean);
+    maxBuffer: Number.POSITIVE_INFINITY,
+  });
+}
+
+function listGitPaths(workspaceDir: string, args: readonly string[]): readonly string[] {
+  return readGit(workspaceDir, args).split("\0").filter(Boolean);
 }
 
 function extractChangedFilesAndLines(
@@ -48,23 +50,15 @@ function extractChangedFilesAndLines(
     return { files, diffExcerpt };
   }
   const rangeArgs = baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
-  try {
-    const files = listGitPaths(workspaceDir, [
-      "diff",
-      "--name-only",
-      "--diff-filter=AM",
-      "-z",
-      ...rangeArgs,
-    ]);
-    const diff = spawnSync(
-      "git",
-      ["-C", workspaceDir, "diff", "--unified=1", "--no-color", ...rangeArgs],
-      { encoding: "utf8", maxBuffer: 2 * 1024 * 1024 },
-    );
-    return { files, diffExcerpt: (diff.stdout ?? "").slice(0, 48_000) };
-  } catch {
-    return { files: [], diffExcerpt: "" };
-  }
+  const files = listGitPaths(workspaceDir, [
+    "diff",
+    "--name-only",
+    "--diff-filter=AM",
+    "-z",
+    ...rangeArgs,
+  ]);
+  const diff = readGit(workspaceDir, ["diff", "--unified=1", "--no-color", ...rangeArgs]);
+  return { files, diffExcerpt: diff.slice(0, 48_000) };
 }
 
 function handleResolveMutationConfig(ctx: CommandExecutionContext): CommandResult {
