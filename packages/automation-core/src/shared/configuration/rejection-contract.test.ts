@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
+import { findRepoRoot } from "./automation-schema.fixture.ts";
 import { parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {
@@ -18,7 +21,7 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
         runChecks: { biome: "x" },
         codeql: { minRateLimitRemaining: -1 },
         prContract: { allowForks: "x" },
-        ratchets: { inlineRunLines: 0, maxParams: 0, functionParams: 3 },
+        ratchets: { maxInlineRunLines: 0, maxParams: 0 },
       },
       telemetry: { sink: "x" },
       secrets: { provider: "x" },
@@ -41,7 +44,7 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "checks.runChecks.biome | Expected boolean value | invalid-boolean",
       "checks.codeql.minRateLimitRemaining | Expected integer >= 0 | invalid-integer",
       "checks.prContract.allowForks | Expected boolean value | invalid-boolean",
-      "checks.ratchets.inlineRunLines | Expected integer >= 1 | invalid-integer",
+      "checks.ratchets.maxInlineRunLines | Expected integer >= 1 | invalid-integer",
       "checks.ratchets.maxParams | Expected integer >= 1 | invalid-integer",
       'telemetry.sink | Expected "step-summary", "jsonl-artifact", or "otlp-http" | invalid-enum',
       "secrets.provider | Unknown secrets provider | invalid-enum",
@@ -55,6 +58,33 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       'stages.work.incremental.bogus | Unknown incremental option "bogus" | unknown-property',
       'stages.work.semanticClassifier.bogus | Unknown configuration property "bogus" | unknown-property',
     ],
+  );
+});
+
+test("checks and checks.ratchets take exactly the keys of the schema and reject others by name", () => {
+  const schemaDirectory = path.join(findRepoRoot(), "schemas/v1");
+  const readSchema = (file: string) =>
+    JSON.parse(readFileSync(path.join(schemaDirectory, file), "utf8"));
+  const rejectedKeys = (config: Readonly<Record<string, unknown>>) => {
+    const outcome = parseAutomationConfig({ schemaVersion: 1, checks: config });
+    return outcome.ok
+      ? []
+      : outcome.rejections
+          .filter(({ code }) => code === "unknown-property")
+          .map(({ path: rejected }) => rejected);
+  };
+  const withKeysOf = (properties: object, misspelled: string) =>
+    Object.fromEntries(
+      [...Object.keys(properties), misspelled].map((key) => [key, undefined]),
+    );
+  const { checks } = readSchema("automation.schema.json").properties;
+  const ratchets = readSchema("ratchet-overrides.schema.json");
+  assert.deepEqual(rejectedKeys(withKeysOf(checks.properties, "runCheck")), [
+    "checks.runCheck",
+  ]);
+  assert.deepEqual(
+    rejectedKeys({ ratchets: withKeysOf(ratchets.properties, "maxParam") }),
+    ["checks.ratchets.maxParam"],
   );
 });
 

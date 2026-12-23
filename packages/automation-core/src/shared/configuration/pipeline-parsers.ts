@@ -18,8 +18,23 @@ import {
   readOptionalEnum,
   readOptionalString,
   readOptionalStringArray,
+  rejectUnknownKeys,
 } from "./validators.ts";
 
+const CHECKS_KEYS: ReadonlySet<string> = new Set([
+  "languages",
+  "tools",
+  "staticAnalysis",
+  "runChecks",
+  "codeql",
+  "prContract",
+  "affectedTestCommand",
+  "mutation",
+  "mutationTesting",
+  "ratchets",
+  "customChecks",
+  "statefulVerification",
+]);
 const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
 const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
 const TELEMETRY_SINKS = new Set<
@@ -158,6 +173,7 @@ export function parseChecksConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(raw, CHECKS_KEYS, "checks", rejections, "checks property");
   const languages =
     readOptionalStringArray(raw, "languages", "checks", rejections) ??
     defaults.languages;
