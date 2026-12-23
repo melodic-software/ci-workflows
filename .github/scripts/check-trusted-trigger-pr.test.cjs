@@ -5,17 +5,19 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
 
+const {
+  ACTION_DIR,
+  REPO_ROOT,
+  RUN_ID,
+  SHA_MAIN,
+  createFakeGitHub,
+  makeListFile,
+  moduleUrl,
+  parseOutputs,
+} = require("./check-trusted-trigger-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const REPO_ROOT = path.join(__dirname, "..", "..");
-const ACTION_DIR = path.join(
-  REPO_ROOT,
-  ".github",
-  "actions",
-  "check-trusted-trigger",
-);
 const BUDGET_LIBRARY = path.join(
   REPO_ROOT,
   ".github",
@@ -23,65 +25,16 @@ const BUDGET_LIBRARY = path.join(
   "setup-api-budget",
 );
 
-const moduleUrl = (name) => pathToFileURL(path.join(ACTION_DIR, name)).href;
-
 const ACTORS = {
   human: { id: 101, kind: "human", login: "owner-user" },
   lanesApp: { id: 201, kind: "bot", login: "automation-lanes[bot]" },
 };
 
-const SHA_MAIN = "1".repeat(40);
 const SHA_PR = "2".repeat(40);
-const RUN_ID = "50000001";
-
-function parseOutputs(text) {
-  const out = {};
-  const lines = text.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = /^([A-Za-z0-9_-]+)<<(.+)$/u.exec(lines[i]);
-    if (!match) continue;
-    const [, key, delim] = match;
-    const body = [];
-    for (i += 1; i < lines.length && lines[i] !== delim; i += 1) {
-      body.push(lines[i]);
-    }
-    out[key] = body.join("\n");
-  }
-  return out;
-}
-
-function makeListFile(dir) {
-  const listPath = path.join(dir, "trusted-actors.json");
-  fs.writeFileSync(
-    listPath,
-    JSON.stringify({ version: 1, actors: Object.values(ACTORS) }),
-  );
-  return listPath;
-}
-
-function createFakeGitHub(routes, { GitHubError, onRequest } = {}) {
-  return async (method, apiPath, body) => {
-    onRequest?.({ method, apiPath, body });
-    const key = `${method} ${apiPath}`;
-    if (!(key in routes)) {
-      if (GitHubError) {
-        throw new GitHubError(404, key);
-      }
-      const err = new Error(`404 ${key}`);
-      err.name = "GitHubError";
-      err.status = 404;
-      throw err;
-    }
-    const entry = routes[key];
-    const value = typeof entry === "function" ? await entry(body) : entry;
-    if (value instanceof Error) throw value;
-    return structuredClone(value);
-  };
-}
 
 test("evaluateTrigger require-pr=true validates PR fork, base branch, author, GraphQL fallback, and CLI + report-api-budget integration", async () => {
   const dir = makeTemporaryDirectory("ctt-pr-cli-");
-  const listPath = makeListFile(dir);
+  const listPath = makeListFile(dir, ACTORS);
   const { createGitHub, GitHubError } = await import(
     moduleUrl("github-client.mjs")
   );
@@ -392,20 +345,13 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
       },
     );
     assert.equal(cli.status, 0, cli.stderr);
-    assert.equal(
-      parseOutputs(fs.readFileSync(cliOutPath, "utf8")).proceed,
-      "false",
-    );
-    assert.equal(
-      parseOutputs(fs.readFileSync(cliOutPath, "utf8")).reason,
-      "no-pr",
-    );
+    const cliOut = parseOutputs(fs.readFileSync(cliOutPath, "utf8"));
+    assert.equal(cliOut.proceed, "false");
+    assert.equal(cliOut.reason, "no-pr");
 
     const prevExitCode = process.exitCode;
     process.exitCode = undefined;
     try {
-      const rateStopOut = path.join(dir, "rate-stop-out");
-      fs.writeFileSync(rateStopOut, "");
       const rateLimitGitHub = createGitHub({
         token: "test-token",
         apiUrl: "https://api.example",
@@ -430,49 +376,33 @@ test("evaluateTrigger require-pr=true validates PR fork, base branch, author, Gr
           });
         },
       });
-      await main({
-        env: {
-          RUNNER_TEMP: runnerTemp,
-          API_BUDGET_TOKEN: "github-token",
-          EVENT_NAME: "workflow_dispatch",
-          EVENT_PATH: eventPath,
-          PR_NUMBER: "42",
-          REPOSITORY: "acme/repo",
-          TRUSTED_ACTORS_PATH: listPath,
-          FAULT_REASON: "true",
-          GITHUB_RUN_ID: RUN_ID,
-          GITHUB_RUN_ATTEMPT: "1",
-          GITHUB_OUTPUT: rateStopOut,
-        },
-        github: rateLimitGitHub,
-      });
-      assert.equal(process.exitCode, undefined);
-      const firstRateOut = parseOutputs(fs.readFileSync(rateStopOut, "utf8"));
+      const runRateStopped = async (name) => {
+        const rateStopOut = path.join(dir, name);
+        fs.writeFileSync(rateStopOut, "");
+        await main({
+          env: {
+            RUNNER_TEMP: runnerTemp,
+            API_BUDGET_TOKEN: "github-token",
+            EVENT_NAME: "workflow_dispatch",
+            EVENT_PATH: eventPath,
+            PR_NUMBER: "42",
+            REPOSITORY: "acme/repo",
+            TRUSTED_ACTORS_PATH: listPath,
+            FAULT_REASON: "true",
+            GITHUB_RUN_ID: RUN_ID,
+            GITHUB_RUN_ATTEMPT: "1",
+            GITHUB_OUTPUT: rateStopOut,
+          },
+          github: rateLimitGitHub,
+        });
+        assert.equal(process.exitCode, undefined);
+        return parseOutputs(fs.readFileSync(rateStopOut, "utf8"));
+      };
+      const firstRateOut = await runRateStopped("rate-stop-out");
       assert.equal(firstRateOut.proceed, "false");
       assert.equal(firstRateOut.reason, "read-fault");
 
-      const secondRateStopOut = path.join(dir, "rate-stop-out-2");
-      fs.writeFileSync(secondRateStopOut, "");
-      await main({
-        env: {
-          RUNNER_TEMP: runnerTemp,
-          API_BUDGET_TOKEN: "github-token",
-          EVENT_NAME: "workflow_dispatch",
-          EVENT_PATH: eventPath,
-          PR_NUMBER: "42",
-          REPOSITORY: "acme/repo",
-          TRUSTED_ACTORS_PATH: listPath,
-          FAULT_REASON: "true",
-          GITHUB_RUN_ID: RUN_ID,
-          GITHUB_RUN_ATTEMPT: "1",
-          GITHUB_OUTPUT: secondRateStopOut,
-        },
-        github: rateLimitGitHub,
-      });
-      assert.equal(process.exitCode, undefined);
-      const secondRateOut = parseOutputs(
-        fs.readFileSync(secondRateStopOut, "utf8"),
-      );
+      const secondRateOut = await runRateStopped("rate-stop-out-2");
       assert.equal(secondRateOut.proceed, "false");
       assert.equal(secondRateOut.reason, "read-fault");
     } finally {

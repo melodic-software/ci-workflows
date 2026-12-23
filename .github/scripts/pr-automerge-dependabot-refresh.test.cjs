@@ -6,7 +6,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
-const { DEPENDABOT_ID, SOURCE_CONTROL_PATH } = require(
+const { DEPENDABOT_ID, SOURCE_CONTROL_PATH, WEB_FLOW_ID } = require(
   path.join(__dirname, "../actions/automerge-dependabot/gate.cjs"),
 );
 const { runQueue } = require(
@@ -77,7 +77,7 @@ async function runStaleRefreshCase(behindBy) {
           {
             sha: HEAD,
             author: { id: DEPENDABOT_ID },
-            committer: { id: 19864447 },
+            committer: { id: WEB_FLOW_ID },
             commit: {
               message: COMMIT_MESSAGE,
               verification: { verified: true, reason: "valid" },
