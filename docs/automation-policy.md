@@ -79,6 +79,10 @@ To change a setting that is held, merge that edit alone first: it is judged by t
 - Narrowing any other exclusion: keep the broad entry beside the narrow one, then remove it.
 - Deleting the files that `check-jsonschema` validates: switch it off, then delete them.
 
+### A change must work for every current caller
+
+Callers follow `@main`, so a merge here is live at once. When a workflow or `action.yml` changes, `check-workflow-call-surface.cjs` compares it with the callers on `main`: this repository, the templates in `melodic-software/standards`, and every public repository. It fails when the change stops one: a permission the calling job does not grant (nested calls included), an input, secret, output, file or required check that is gone, a new required input or secret, or a value of the wrong type. It also fails when a caller cannot be read. Make the change work for old callers first, then update the callers, then remove the old way. Workflows that a private repository wrote itself are not covered, because the log here is public. Option names inside `options-json`, and changes in what a check does, are not covered either.
+
 ### When a check itself is broken
 
 1. Fix the check where it lives: this repository for an action, `melodic-software/standards` for its rules. Callers on `@main` use the fix on their next run.

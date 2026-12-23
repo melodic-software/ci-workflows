@@ -87,6 +87,8 @@ FAKE_STATUS=1 run .markdownlint-cli2.jsonc
 run docs/.markdownlint-cli2.jsonc
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: markdownlint-cli2 ran"
+[[ "$out" == *"::error::config file not found: docs/.markdownlint-cli2.jsonc. Fix: "*"Not a fix: "* ]] ||
+  fail "missing custom config: unexpected message ($out)"
 
 git -C "$standards" rm -q .markdownlint-cli2.jsonc
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop config'

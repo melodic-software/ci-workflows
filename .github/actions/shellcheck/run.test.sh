@@ -169,6 +169,16 @@ run_action 0 PATHS=empty EXTRA_GLOBS=does-not-match
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: empty primary and extra discovery exits cleanly\n'
 
+find_output="$temporary_directory/find-output"
+run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" RCFILE=absent.shellcheckrc
+[[ ! -e "$captures/1.args" && "$(<"$find_output")" == found=true ]]
+printf 'PASS: a search reports the shell scripts without reading settings or running ShellCheck\n'
+: >"$find_output"
+run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" PATHS=empty
+[[ ! -s "$find_output" ]]
+grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+printf 'PASS: a search without shell scripts reports none\n'
+
 run_action 0 EXTRA_GLOBS=$'*.sh\ndot_bash*'
 load_args 1
 assert_contains 'overlap keeps normal file in strict lane' script.sh "${captured_args[@]}"

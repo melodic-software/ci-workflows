@@ -566,8 +566,10 @@ test("every check with a settings file also uses the settings from before the ch
     const { runs } = parseWorkflow(
       fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
     );
-    const step = runs.steps.find(({ run }) =>
-      run?.includes(script ?? "standards_base_config"),
+    const step = runs.steps.find(
+      ({ run, env }) =>
+        run?.includes(script ?? "standards_base_config") &&
+        env?.FIND_ONLY !== "true",
     );
     assert.equal(step.env.EVENT_NAME, expression("github.event_name"), name);
     assert.equal(

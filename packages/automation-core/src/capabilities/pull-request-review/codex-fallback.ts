@@ -343,9 +343,7 @@ function rejectReviewState(
 export function evaluateCodexFallbackForStage(
   params: EvaluateCodexFallbackParams,
 ): CodexFallbackStageDecision {
-  const headSha = String(params.headSha ?? "")
-    .trim()
-    .toLowerCase();
+  const headSha = params.headSha.trim().toLowerCase();
   if (!HEX_40_REGEX.test(headSha)) {
     return rejectFallback(
       false,
