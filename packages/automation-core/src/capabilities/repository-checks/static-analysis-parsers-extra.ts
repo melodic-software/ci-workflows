@@ -6,25 +6,9 @@
 import {
   normalizeFindingPath,
   type StaticAnalysisFinding,
+  type StaticAnalysisTool,
+  safeJsonParse,
 } from "./static-analysis-parsers.ts";
-
-function safeJsonParse(text: string): unknown {
-  const trimmed = String(text || "").trim();
-  if (!trimmed) return null;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    const startIdx = trimmed.search(/[{[]/u);
-    if (startIdx > 0) {
-      try {
-        return JSON.parse(trimmed.slice(startIdx));
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
-}
 
 const GOLANGCI_RULE_PREFIX = /^[A-Za-z][\w-]*(?=: )/u;
 
@@ -92,16 +76,43 @@ function splitFileLineColPrefix(prefix: string): {
   const lineStr = prefix.slice(prevColon + 1, lastColon);
   if (!/^\d+$/u.test(lineStr)) return null;
   const file = prefix.slice(0, prevColon);
-  if (file.length === 0) return null;
   return { file, line: Number.parseInt(lineStr, 10) };
 }
 
-function parseTyConciseLine(trimmed: string): {
+interface ParsedLineFinding {
   readonly file: string;
   readonly line: number;
   readonly code: string;
   readonly message: string;
-} | null {
+}
+
+function collectLineFindings(params: {
+  readonly tool: StaticAnalysisTool;
+  readonly text: string;
+  readonly rootDir: string;
+  readonly parseLine: (trimmed: string) => ParsedLineFinding | null;
+}): readonly StaticAnalysisFinding[] {
+  const { tool, text, rootDir, parseLine } = params;
+  const findings: StaticAnalysisFinding[] = [];
+  for (const rawLine of String(text || "").split(/\r?\n/u)) {
+    const parsed = parseLine(rawLine.trim());
+    if (!parsed) continue;
+    findings.push(
+      Object.freeze({
+        tool,
+        file: normalizeFindingPath(parsed.file, rootDir),
+        ...(Number.isInteger(parsed.line) && parsed.line > 0
+          ? { line: parsed.line }
+          : {}),
+        code: parsed.code || tool,
+        message: parsed.message,
+      }),
+    );
+  }
+  return Object.freeze(findings);
+}
+
+function parseTyConciseLine(trimmed: string): ParsedLineFinding | null {
   const marker = /:[ \t]+(?:error|warning)\[/u.exec(trimmed);
   if (!marker) return null;
   const loc = splitFileLineColPrefix(trimmed.slice(0, marker.index));
@@ -110,12 +121,7 @@ function parseTyConciseLine(trimmed: string): {
   const codeEnd = trimmed.indexOf("]", codeStart);
   if (codeEnd <= codeStart) return null;
   const afterBracket = trimmed.slice(codeEnd + 1);
-  if (
-    afterBracket.length === 0 ||
-    (afterBracket[0] !== " " && afterBracket[0] !== "\t")
-  ) {
-    return null;
-  }
+  if (!/^[ \t]/u.test(afterBracket)) return null;
   const message = afterBracket.trim();
   if (message.length === 0) return null;
   return {
@@ -133,23 +139,12 @@ export function parseTyConciseFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const findings: StaticAnalysisFinding[] = [];
-  for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const parsed = parseTyConciseLine(rawLine.trim());
-    if (!parsed) continue;
-    findings.push(
-      Object.freeze({
-        tool: "ty" as const,
-        file: normalizeFindingPath(parsed.file, rootDir),
-        ...(Number.isInteger(parsed.line) && parsed.line > 0
-          ? { line: parsed.line }
-          : {}),
-        code: parsed.code || "ty",
-        message: parsed.message || "ty diagnostic",
-      }),
-    );
-  }
-  return Object.freeze(findings);
+  return collectLineFindings({
+    tool: "ty",
+    text,
+    rootDir,
+    parseLine: parseTyConciseLine,
+  });
 }
 
 /**
@@ -185,23 +180,13 @@ export function parseHadolintJsonFindings(
   return Object.freeze(findings);
 }
 
-function parseYamllintParsableLine(trimmed: string): {
-  readonly file: string;
-  readonly line: number;
-  readonly code: string;
-  readonly message: string;
-} | null {
+function parseYamllintParsableLine(trimmed: string): ParsedLineFinding | null {
   const marker = /:[ \t]+\[(?:error|warning)\]/u.exec(trimmed);
   if (!marker) return null;
   const loc = splitFileLineColPrefix(trimmed.slice(0, marker.index));
   if (!loc) return null;
   const afterLevel = trimmed.slice(marker.index + marker[0].length);
-  if (
-    afterLevel.length === 0 ||
-    (afterLevel[0] !== " " && afterLevel[0] !== "\t")
-  ) {
-    return null;
-  }
+  if (!/^[ \t]/u.test(afterLevel)) return null;
   const body = afterLevel.trim();
   if (!body.endsWith(")")) return null;
   const openParen = body.lastIndexOf("(");
@@ -209,13 +194,7 @@ function parseYamllintParsableLine(trimmed: string): {
   const code = body.slice(openParen + 1, -1).trim();
   if (code.length === 0 || code.includes(")")) return null;
   const beforeParen = body.slice(0, openParen);
-  if (
-    beforeParen.length === 0 ||
-    (beforeParen[beforeParen.length - 1] !== " " &&
-      beforeParen[beforeParen.length - 1] !== "\t")
-  ) {
-    return null;
-  }
+  if (!/[ \t]$/u.test(beforeParen)) return null;
   const message = beforeParen.trim();
   if (message.length === 0) return null;
   return { file: loc.file, line: loc.line, code, message };
@@ -238,23 +217,12 @@ export function parseYamllintParsableFindings(
   text: string,
   rootDir = "",
 ): readonly StaticAnalysisFinding[] {
-  const findings: StaticAnalysisFinding[] = [];
-  for (const rawLine of String(text || "").split(/\r?\n/u)) {
-    const parsed = parseYamllintParsableLine(rawLine.trim());
-    if (!parsed) continue;
-    findings.push(
-      Object.freeze({
-        tool: "yamllint" as const,
-        file: normalizeFindingPath(parsed.file, rootDir),
-        ...(Number.isInteger(parsed.line) && parsed.line > 0
-          ? { line: parsed.line }
-          : {}),
-        code: parsed.code || "yamllint",
-        message: parsed.message || "yamllint diagnostic",
-      }),
-    );
-  }
-  return Object.freeze(findings);
+  return collectLineFindings({
+    tool: "yamllint",
+    text,
+    rootDir,
+    parseLine: parseYamllintParsableLine,
+  });
 }
 
 /**

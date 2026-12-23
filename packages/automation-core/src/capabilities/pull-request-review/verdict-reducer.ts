@@ -16,10 +16,8 @@ import {
 import { summarizeFindings } from "./finding-summary.ts";
 import { selectReducedJudgeProvenance } from "./judge-provenance.ts";
 import {
-  CODE_VERDICT_PRIORITY,
   normalizeReviewedPath,
   reducePartitionLane,
-  SECURITY_VERDICT_PRIORITY,
   validatePartitionReviewOutput,
 } from "./partition-verdict.ts";
 import {
@@ -47,7 +45,6 @@ function resolvePartitionedReviewStage(params: {
   readonly verdictsByPartition: Readonly<
     Record<string, PartitionVerdictEntry | null>
   >;
-  readonly priorityTable: Readonly<Record<string, number>>;
   readonly headSha: string;
   readonly expectedCoverageMode: CoverageMode;
   readonly failureReasons: string[];
@@ -62,7 +59,6 @@ function resolvePartitionedReviewStage(params: {
     lane: params.lane,
     partitions: params.partitions,
     verdictsByPartition: params.verdictsByPartition,
-    priorityTable: params.priorityTable,
     headSha: params.headSha,
     expectedCoverageMode: params.expectedCoverageMode,
     failureReasons: laneFailureReasons,
@@ -119,20 +115,22 @@ function evaluateReviewStages(
   let verifyHold = false;
   let specBlocking = true;
 
+  const sharedStageParams = {
+    partitions: params.partitions,
+    headSha: params.headSha,
+    expectedCoverageMode: params.expectedCoverageMode,
+    failureReasons: params.failureReasons,
+    codexFallback: params.codexFallback,
+    degradation: params.degradation,
+    isSameRepo: params.effectiveIsSameRepo,
+  };
   if (params.runCodeReview) {
     const resolved = resolvePartitionedReviewStage({
+      ...sharedStageParams,
       lane: "code-review",
-      partitions: params.partitions,
       verdictsByPartition: params.codeVerdictsByPartition,
-      priorityTable: CODE_VERDICT_PRIORITY,
-      headSha: params.headSha,
-      expectedCoverageMode: params.expectedCoverageMode,
-      failureReasons: params.failureReasons,
       degradedReasons: params.degradedReasons,
       findingsOut: params.codeFindings,
-      codexFallback: params.codexFallback,
-      degradation: params.degradation,
-      isSameRepo: params.effectiveIsSameRepo,
     });
     codeVerdict = resolved.verdict;
     codeProvenance = resolved.provenance;
@@ -145,18 +143,11 @@ function evaluateReviewStages(
   if (params.runSecurityReview) {
     const securityDegradedReasons: string[] = [];
     const resolved = resolvePartitionedReviewStage({
+      ...sharedStageParams,
       lane: "security-review",
-      partitions: params.partitions,
       verdictsByPartition: params.securityVerdictsByPartition,
-      priorityTable: SECURITY_VERDICT_PRIORITY,
-      headSha: params.headSha,
-      expectedCoverageMode: params.expectedCoverageMode,
-      failureReasons: params.failureReasons,
       degradedReasons: securityDegradedReasons,
       findingsOut: params.securityFindings,
-      codexFallback: params.codexFallback,
-      degradation: params.degradation,
-      isSameRepo: params.effectiveIsSameRepo,
     });
     if (resolved.stoppedAtLimit && params.securitySensitive) {
       securityVerdict = "hold";
@@ -301,6 +292,15 @@ export function reducePrPipelineVerdicts({
         })
       : failedContextStageState(ctxResult, failureReasons);
 
+  const {
+    codeVerdict,
+    codeProvenance,
+    securityVerdict,
+    securityProvenance,
+    specStatus,
+    specProvenance,
+    specBlocking,
+  } = stageState;
   let verifyHold = stageState.verifyHold;
   const isDependabotAutoSkip =
     (dependabotTier === "auto-merge-candidate" || dependabotTier === "auto") &&
@@ -324,15 +324,15 @@ export function reducePrPipelineVerdicts({
 
   const hasFail =
     ctxResult !== "success" ||
-    stageState.codeVerdict === "changes-requested" ||
-    stageState.codeVerdict === "fail" ||
-    stageState.securityVerdict === "fail" ||
-    (stageState.specStatus === "fail" && stageState.specBlocking);
+    codeVerdict === "changes-requested" ||
+    codeVerdict === "fail" ||
+    securityVerdict === "fail" ||
+    (specStatus === "fail" && specBlocking);
   const hasHold =
     verifyHold ||
-    stageState.codeVerdict === "escalate" ||
-    stageState.securityVerdict === "escalate" ||
-    stageState.securityVerdict === "hold";
+    codeVerdict === "escalate" ||
+    securityVerdict === "escalate" ||
+    securityVerdict === "hold";
   const pipelineOutcome = hasFail ? "fail" : hasHold ? "hold" : "pass";
   const findingsCount = (
     lane: "code-review" | "security-review",
@@ -345,42 +345,42 @@ export function reducePrPipelineVerdicts({
       : findings.length;
 
   const judgeProvenance = selectReducedJudgeProvenance({
-    codeVerdict: stageState.codeVerdict,
-    codeProvenance: stageState.codeProvenance,
-    securityVerdict: stageState.securityVerdict,
-    securityProvenance: stageState.securityProvenance,
-    specStatus: stageState.specStatus,
-    specProvenance: stageState.specProvenance,
+    codeVerdict,
+    codeProvenance,
+    securityVerdict,
+    securityProvenance,
+    specStatus,
+    specProvenance,
     judgeProvenanceByStage,
   });
 
   return Object.freeze({
-    codeVerdict: stageState.codeVerdict,
-    codeProvenance: stageState.codeProvenance,
-    securityVerdict: stageState.securityVerdict,
-    securityProvenance: stageState.securityProvenance,
+    codeVerdict,
+    codeProvenance,
+    securityVerdict,
+    securityProvenance,
     securitySkipReason:
       !runSecurityReview && securitySkipReason ? securitySkipReason : "",
-    specStatus: stageState.specStatus,
-    specProvenance: stageState.specProvenance,
+    specStatus,
+    specProvenance,
     verifyHold,
     pipelineOutcome,
-    shouldSetFailed: pipelineOutcome === "fail" || pipelineOutcome === "hold",
+    shouldSetFailed: pipelineOutcome !== "pass",
     failureReasons: Object.freeze(failureReasons),
     holdReasons: Object.freeze(holdReasons),
     degradedReasons: Object.freeze(degradedReasons),
     advisoryReasons: Object.freeze(advisoryReasons),
     codeFindingsCount: findingsCount(
       "code-review",
-      stageState.codeProvenance,
+      codeProvenance,
       codeFindings,
     ),
     securityFindingsCount:
-      stageState.securityVerdict === "hold"
+      securityVerdict === "hold"
         ? null
         : findingsCount(
             "security-review",
-            stageState.securityProvenance,
+            securityProvenance,
             securityFindings,
           ),
     findingsSummary: summarizeFindings(securityFindings, codeFindings),

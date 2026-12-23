@@ -107,40 +107,24 @@ function verifySingleAllowScriptsSwap(
   oldKey: string,
   newKey: string,
 ): boolean {
-  const allKeys = new Set([
-    ...Object.keys(beforeObj),
-    ...Object.keys(afterObj),
-  ]);
-  for (const key of allKeys) {
-    if (key === "allowScripts") continue;
-    if (canonicalJson(beforeObj[key]) !== canonicalJson(afterObj[key])) {
-      return false;
-    }
-  }
-  const beforeScripts = beforeObj.allowScripts;
-  const afterScripts = afterObj.allowScripts;
-  if (!isPlainObject(beforeScripts) || !isPlainObject(afterScripts)) {
-    return false;
-  }
-  const gone = Object.keys(beforeScripts).filter(
-    (key) => !Object.hasOwn(afterScripts, key),
-  );
-  const added = Object.keys(afterScripts).filter(
-    (key) => !Object.hasOwn(beforeScripts, key),
-  );
-  if (gone.length !== 1 || added.length !== 1) return false;
-  if (gone[0] !== oldKey || added[0] !== newKey) return false;
+  const scripts = beforeObj.allowScripts;
   if (
-    canonicalJson(beforeScripts[oldKey]) !== canonicalJson(afterScripts[newKey])
+    !isPlainObject(scripts) ||
+    !Object.hasOwn(scripts, oldKey) ||
+    Object.hasOwn(scripts, newKey)
   ) {
     return false;
   }
-  return Object.keys(beforeScripts)
-    .filter((key) => key !== oldKey)
-    .every(
-      (key) =>
-        canonicalJson(beforeScripts[key]) === canonicalJson(afterScripts[key]),
-    );
+  const expected = {
+    ...beforeObj,
+    allowScripts: Object.fromEntries(
+      Object.entries(scripts).map(([key, value]) => [
+        key === oldKey ? newKey : key,
+        value,
+      ]),
+    ),
+  };
+  return canonicalJson(expected) === canonicalJson(afterObj);
 }
 
 function collectDriftedAllowScripts(

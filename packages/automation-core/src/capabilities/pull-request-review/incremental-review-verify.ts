@@ -5,6 +5,7 @@
 
 import { type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
 
+import { isPlainObject } from "./codex-comment-parser.ts";
 import {
   CANONICAL_REVIEW_WORKFLOW_REF,
   CARRIED_FORWARD_PROVENANCE_PREFIX,
@@ -58,10 +59,6 @@ export function buildReviewStateArtifactName(
 /** Build explicit carried-forward provenance bound to the 12-hex origin SHA. */
 export function formatCarriedForwardProvenance(originSha: string): string {
   return `${CARRIED_FORWARD_PROVENANCE_PREFIX}${originSha.slice(0, 12).toLowerCase()}`;
-}
-
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function isValidMergeRiskTier(value: unknown): value is MergeRiskTier {
@@ -187,7 +184,7 @@ export function verifyPriorReviewRun(
 }
 
 function isValidPartitionEntry(entry: unknown): entry is ReviewStatePartition {
-  if (!isPlainRecord(entry)) return false;
+  if (!isPlainObject(entry)) return false;
   return (
     typeof entry.partition_id === "string" &&
     entry.partition_id.trim() !== "" &&
@@ -202,7 +199,7 @@ function isValidPartitionEntry(entry: unknown): entry is ReviewStatePartition {
 }
 
 function isValidStageSnapshot(raw: unknown): boolean {
-  if (!isPlainRecord(raw)) return false;
+  if (!isPlainObject(raw)) return false;
   return (
     typeof raw.verdict === "string" &&
     typeof raw.provenance === "string" &&
@@ -261,7 +258,7 @@ export function validatePriorReviewState(
   const fail = (reason: string): PriorReviewStateValidationResult =>
     Object.freeze({ valid: false, reason, state: null });
 
-  if (!isPlainRecord(params.state)) {
+  if (!isPlainObject(params.state)) {
     return fail("review state payload is not an object");
   }
   const rec = params.state;

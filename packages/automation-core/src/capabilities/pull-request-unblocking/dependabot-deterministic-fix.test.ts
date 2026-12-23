@@ -122,9 +122,58 @@ describe("planAllowScriptsPinFix", () => {
       null,
     );
   });
+
+  it("returns null when the manifest already holds both the old and the new pin", () => {
+    assert.equal(
+      planAllowScriptsPinFix(
+        makePackageJson("2.1.353", {
+          "@anthropic-ai/claude-code@2.1.352": true,
+          "@anthropic-ai/claude-code@2.1.353": true,
+        }),
+        makePackageLock("2.1.353"),
+      ),
+      null,
+    );
+  });
 });
 
 describe("planPipGroupParityFix", () => {
+  it("accepts only a lock file in which the moved package is pinned and hashed", async () => {
+    const planWithLock = async (lock: string) => {
+      const files: Record<string, string> = {
+        "lib/media-render/requirements.in": "playwright==1.66.1\n",
+        "lib/media-render/requirements.txt": lock,
+        "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
+        "plugins/explainer-video/requirements.txt": makeReqTxt("1.66.0"),
+      };
+      const plan = await planPipGroupParityFix({
+        dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
+        changedFiles: [
+          "lib/media-render/requirements.in",
+          "lib/media-render/requirements.txt",
+        ],
+        readHeadFile: async (repoPath) => files[repoPath] ?? null,
+      });
+      return plan !== null;
+    };
+    const hash = `    --hash=sha256:${HASH_A}`;
+    assert.deepEqual(
+      await Promise.all(
+        [
+          `Playwright[x,y]==1.66.1 ; python_version >= '3.12' \\\n${hash}\n`,
+          "",
+          "playwright==1.66.1\n",
+          `${hash}\nplaywright==1.66.1 \\\n${hash}\n`,
+          `playwright==1.66.10 \\\n${hash}\n`,
+          `greenlet==3.5.6\nplaywright==1.66.1 \\\n${hash}\n`,
+          `playwright==1.66.1 \\\n${hash}\ngreenlet==3.5.6\n`,
+          `playwright[x y]==1.66.1 \\\n${hash}\n`,
+        ].map(planWithLock),
+      ),
+      [true, false, false, false, false, false, false, false],
+    );
+  });
+
   it("parses pip group-by dependency-name multi-directory groups", () => {
     assert.deepEqual(parsePipDependencyGroups(PLAYWRIGHT_DEPENDABOT_YML), [
       {
