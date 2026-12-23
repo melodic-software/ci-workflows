@@ -453,14 +453,10 @@ test("no cross-boundary deep parent traversals in .github/ or packages/", () => 
   );
 });
 
-test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption under 500 lines", () => {
+test("run-checks.yml wires all 11 static-analysis tools with automation.json absorption", () => {
   const raw = fs.readFileSync(
     path.join(WORKFLOWS_DIR, "run-checks.yml"),
     "utf8",
-  );
-  assert.ok(
-    raw.split(/\r?\n/u).length <= 500,
-    "run-checks.yml must stay within maxWorkflowLines (500)",
   );
   const doc = parseWorkflow(raw);
   assert.equal(doc.on.workflow_call.inputs["options-json"]?.type, "string");

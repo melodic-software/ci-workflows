@@ -1,8 +1,9 @@
-import { normalizeBaseBranch } from "../check-policy-ratchets/base-ref.mjs";
+import path from "node:path";
+
 import {
-  normalizeConfigPath,
+  normalizeBaseBranch,
   qualifyBaseRef,
-} from "../check-policy-ratchets/ratchet-config.mjs";
+} from "../check-policy-ratchets/base-ref.mjs";
 import {
   BASE_FILE_UNREADABLE,
   readBaseFile,
@@ -11,6 +12,24 @@ import {
 export interface BaseDocument {
   readonly source: string;
   readonly text: string;
+}
+
+export function normalizeConfigPath(rawPath: string): string {
+  const raw = rawPath.trim();
+  if (!raw) return "";
+  const normalized = path.posix.normalize(raw.replaceAll("\\", "/"));
+  if (
+    normalized === "." ||
+    normalized === ".." ||
+    normalized.startsWith("../") ||
+    normalized.endsWith("/") ||
+    path.posix.isAbsolute(normalized)
+  ) {
+    throw new Error(
+      `config-path ${raw} must be a repository-relative path to a file. Fix: write it from the repository root, as in .github/automation.json. Not a fix: copying the settings to another file.`,
+    );
+  }
+  return normalized;
 }
 
 export function isOnBaseBranch(

@@ -24,7 +24,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
         runChecks: { biome: "x" },
         codeql: { minRateLimitRemaining: -1 },
         prContract: { allowForks: "x" },
-        ratchets: { maxInlineRunLines: 0, maxParams: 0 },
       },
       telemetry: { sink: "x" },
       secrets: { provider: "x" },
@@ -47,8 +46,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       "checks.runChecks.biome | Expected boolean value | invalid-boolean",
       "checks.codeql.minRateLimitRemaining | Expected integer >= 0 | invalid-integer",
       "checks.prContract.allowForks | Expected boolean value | invalid-boolean",
-      "checks.ratchets.maxInlineRunLines | Expected integer >= 1 | invalid-integer",
-      "checks.ratchets.maxParams | Expected integer >= 1 | invalid-integer",
       'telemetry.sink | Expected "step-summary", "jsonl-artifact", or "otlp-http" | invalid-enum',
       "secrets.provider | Unknown secrets provider | invalid-enum",
       "workTracking.provider | Unknown workTracking provider | invalid-enum",
@@ -64,31 +61,36 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
   );
 });
 
-test("checks and checks.ratchets take exactly the keys of the schema and reject others by name", () => {
-  const schemaDirectory = path.join(findRepoRoot(), "schemas/v1");
-  const readSchema = (file: string) =>
-    JSON.parse(readFileSync(path.join(schemaDirectory, file), "utf8"));
-  const rejectedKeys = (config: Readonly<Record<string, unknown>>) => {
-    const outcome = parseAutomationConfig({ schemaVersion: 1, checks: config });
-    return outcome.ok
-      ? []
-      : outcome.rejections
-          .filter(({ code }) => code === "unknown-property")
-          .map(({ path: rejected }) => rejected);
-  };
-  const withKeysOf = (properties: object, misspelled: string) =>
-    Object.fromEntries(
-      [...Object.keys(properties), misspelled].map((key) => [key, undefined]),
-    );
-  const { checks } = readSchema("automation.schema.json").properties;
-  const ratchets = readSchema("ratchet-overrides.schema.json");
-  assert.deepEqual(rejectedKeys(withKeysOf(checks.properties, "runCheck")), [
-    "checks.runCheck",
-  ]);
+test("checks takes exactly the keys of the schema and rejects others by name", () => {
+  const { checks } = JSON.parse(
+    readFileSync(
+      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
+      "utf8",
+    ),
+  ).properties;
+  const outcome = parseAutomationConfig({
+    schemaVersion: 1,
+    checks: Object.fromEntries(
+      [...Object.keys(checks.properties), "runCheck"].map((key) => [
+        key,
+        undefined,
+      ]),
+    ),
+  });
+  assert.equal(outcome.ok, false);
   assert.deepEqual(
-    rejectedKeys({ ratchets: withKeysOf(ratchets.properties, "maxParam") }),
-    ["checks.ratchets.maxParam"],
+    outcome.rejections.map(({ path: rejected, code }) => [rejected, code]),
+    [["checks.runCheck", "unknown-property"]],
   );
+});
+
+test("the loader leaves checks.ratchets to the ratchet engine: it neither validates nor resolves it", () => {
+  const outcome = parseAutomationConfig({
+    schemaVersion: 1,
+    checks: { ratchets: { maxParams: 0, futureRatchet: true } },
+  });
+  assert.ok(outcome.ok);
+  assert.equal("ratchets" in outcome.config.checks, false);
 });
 
 test("stage policy inherits every execution stage field, in a stable key order", () => {

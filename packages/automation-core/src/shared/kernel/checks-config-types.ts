@@ -3,7 +3,7 @@
  * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
  */
 
-import type { StaticAnalysisMode } from "./ratchet-types.ts";
+export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 
 export interface StaticAnalysisExclusion {
   readonly glob: string;
