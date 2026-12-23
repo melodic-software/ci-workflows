@@ -32,6 +32,9 @@ jobs:
       - name: Prove a broken composite pwsh block fails
         if: ${{ !contains(inputs.skipped, ',powershell,') }}
         run: pwsh -File .github/scripts/Invoke-CompositeRunPssa.test.ps1
+      - name: Prove the PowerShell formatting fix changes layout only
+        if: ${{ !contains(inputs.skipped, ',powershell,') }}
+        run: pwsh -File .github/scripts/Invoke-PssaFix.test.ps1
       - name: Resolve heading citations
         if: ${{ !contains(inputs.skipped, ',reference-integrity,') }}
         uses: $/.github/actions/check-markdown-references

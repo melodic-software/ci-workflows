@@ -16,14 +16,15 @@
     Linux pwsh.
 
 .PARAMETER Path
-    Files and/or directories to analyze. Directories are searched recursively.
-    Empty (the default) runs git-tracked discovery over the whole repo; pass
-    explicit paths to opt into a raw filesystem walk of exactly those paths.
+    Files and/or directories to analyze, so a list of files can follow -File.
+    Directories are searched recursively. A .psd1 file is analyzed only when it
+    is named here. Empty (the default) runs git-tracked discovery over the whole
+    repo; pass explicit paths to opt into a raw filesystem walk of exactly those
+    paths.
 
 .PARAMETER Settings
-    Path to the PSScriptAnalyzerSettings.psd1 ruleset. Callers pass
-    -Settings explicitly. The fallback default only resolves if a ruleset sits
-    next to this script.
+    Path to the PSScriptAnalyzerSettings.psd1 ruleset. CI passes it explicitly.
+    When omitted, PSScriptAnalyzerSettings.psd1 in the current directory.
 
 .PARAMETER ExcludePath
     Path substrings to skip (matched against forward-slash-normalized full
@@ -35,16 +36,25 @@
     gate on zero files. Only takes effect when the analyzer is installed.
 
 .PARAMETER AnalyzerVersion
-    Required exact PSScriptAnalyzer version. Default 1.25.0, which resolves an
-    Import-Module assembly-version mismatch on newer pwsh 7.4.x
-    (PSScriptAnalyzer issue #2106 / PR #2107).
+    Required exact PSScriptAnalyzer version. Defaults to the analyzer-version
+    input default of the action.yml beside this script.
+
+.PARAMETER RequireAnalyzer
+    When set, exit 2 if PSScriptAnalyzer is not installed, instead of a warning
+    and exit 0.
+
+.PARAMETER Fix
+    Before the analysis, apply the indentation, whitespace and brace rules of
+    the settings to the files. No other rule is applied, because corrections
+    such as PSUseSingularNouns rename functions.
 
 .OUTPUTS
-    Exit 0: no findings (or PSScriptAnalyzer not installed — see note below),
-            or no files to analyze when -FailOnNoFiles is not set.
+    Exit 0: no findings, no files to analyze when -FailOnNoFiles is not set, or
+            PSScriptAnalyzer not installed when -RequireAnalyzer is not set.
     Exit 1: findings present (printed to the host), or no files found when
             -FailOnNoFiles is set.
-    Exit 2: configuration or analyzer/engine failure.
+    Exit 2: configuration or analyzer/engine failure. The other files are still
+            analyzed and their findings printed.
 
 .NOTES
     Upstream issue #1708 makes PSUseCorrectCasing intermittently crash the
@@ -54,12 +64,14 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Position = 0)]
+    [Parameter(Position = 0, ValueFromRemainingArguments)]
     [string[]]$Path = @(),
-    [string]$Settings = (Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'),
+    [string]$Settings,
     [string[]]$ExcludePath = @(),
     [switch]$FailOnNoFiles,
-    [string]$AnalyzerVersion = '1.25.0'
+    [string]$AnalyzerVersion,
+    [switch]$RequireAnalyzer,
+    [switch]$Fix
 )
 
 Set-StrictMode -Version 3.0
@@ -90,16 +102,95 @@ function Test-PathExcluded {
     return $false
 }
 
+function Get-FormattingSetting {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [hashtable]$Ruleset
+    )
+
+    $configured = $Ruleset['Rules'] ?? @{}
+    $formatting = @{ IncludeRules = @(); Rules = @{} }
+    foreach ($rule in 'PSUseConsistentIndentation', 'PSUseConsistentWhitespace',
+        'PSPlaceOpenBrace', 'PSPlaceCloseBrace') {
+        if ($configured.ContainsKey($rule) -and $rule -notin $Ruleset['ExcludeRules']) {
+            $formatting.IncludeRules += $rule
+            $formatting.Rules[$rule] = $configured[$rule]
+        }
+    }
+    return $formatting
+}
+
+function Update-FileFormat {
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$File,
+
+        [Parameter(Mandatory)]
+        [hashtable]$Formatting
+    )
+
+    $utf8 = [System.Text.UTF8Encoding]::new($false, $true)
+    $reader = [System.IO.StreamReader]::new($File, $utf8, $true)
+    try {
+        $text = $reader.ReadToEnd()
+        $encoding = $reader.CurrentEncoding
+    } finally {
+        $reader.Dispose()
+    }
+    if (-not $text.Trim()) {
+        return $false
+    }
+    $formatted = Invoke-Formatter -ScriptDefinition $text -Settings $Formatting -ErrorAction Stop
+    if ($formatted -ceq $text -or -not $PSCmdlet.ShouldProcess($File)) {
+        return $false
+    }
+    [System.IO.File]::WriteAllText($File, $formatted, $encoding)
+    return $true
+}
+
+if (-not $AnalyzerVersion) {
+    $metadata = Join-Path $PSScriptRoot 'action.yml'
+    $pattern = '(?m)^  analyzer-version:\r?\n(?:    .*\r?\n)*?    default: ([0-9]+(?:\.[0-9]+)+)\r?$'
+    if (-not (Test-Path -LiteralPath $metadata -PathType Leaf) -or
+        (Get-Content -LiteralPath $metadata -Raw) -notmatch $pattern) {
+        Write-Error ("$metadata has no version at inputs.analyzer-version.default. Restore that default, or pass " +
+            '-AnalyzerVersion.') -ErrorAction Continue
+        exit 2
+    }
+    $AnalyzerVersion = $Matches[1]
+}
+$installCommand = "Install-PSResource PSScriptAnalyzer -Version $AnalyzerVersion"
+
 $module = Get-Module -ListAvailable -Name PSScriptAnalyzer |
     Where-Object { $_.Version -eq [version]$AnalyzerVersion } |
     Select-Object -First 1
 if (-not $module) {
+    if ($RequireAnalyzer) {
+        Write-Error ("PSScriptAnalyzer $AnalyzerVersion is not installed, so nothing was analyzed. Install it with " +
+            "'$installCommand'. Dropping -RequireAnalyzer is not a fix.") -ErrorAction Continue
+        exit 2
+    }
     Write-Warning "PSScriptAnalyzer $AnalyzerVersion not installed — skipping (CI is the authoritative gate)."
     exit 0
 }
 
-if (-not (Test-Path -LiteralPath $Settings)) {
-    Write-Error "Settings file not found: $Settings" -ErrorAction Continue
+if (-not $Settings) {
+    $Settings = Join-Path $PWD.Path 'PSScriptAnalyzerSettings.psd1'
+}
+if (-not (Test-Path -LiteralPath $Settings -PathType Leaf)) {
+    Write-Error ("Settings file not found: $Settings. Run from the repository root, or pass the ruleset with " +
+        '-Settings.') -ErrorAction Continue
+    exit 2
+}
+try {
+    $ruleset = Import-PowerShellDataFile -LiteralPath $Settings
+} catch {
+    Write-Error "Settings file $Settings cannot be read: $($_.Exception.Message) Correct the file." `
+        -ErrorAction Continue
     exit 2
 }
 
@@ -107,7 +198,8 @@ $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
     $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1'
     if ($LASTEXITCODE -ne 0) {
-        Write-Error 'git ls-files failed — not a git checkout?' -ErrorAction Continue
+        Write-Error ('git ls-files failed. Run this inside a Git checkout, or pass the files with ' +
+            '-Path.') -ErrorAction Continue
         exit 2
     }
     foreach ($rel in ($raw -join "`n") -split "`0" | Where-Object { $_ }) {
@@ -121,21 +213,23 @@ if ($Path.Count -eq 0) {
             $candidates.Add((Resolve-Path -LiteralPath $entry).Path)
         } elseif (Test-Path -LiteralPath $entry -PathType Container) {
             Get-ChildItem -LiteralPath $entry -Recurse -Force -File |
+                Where-Object Extension -NE '.psd1' |
                 ForEach-Object { $candidates.Add($_.FullName) }
         } else {
-            Write-Error "Path not found: $entry" -ErrorAction Continue
+            Write-Error "Path not found: $entry. Correct the path given to -Path." -ErrorAction Continue
             exit 2
         }
     }
 }
 $files = @($candidates | Where-Object {
-        [System.IO.Path]::GetExtension($_) -in '.ps1', '.psm1' -and
+        [System.IO.Path]::GetExtension($_) -in '.ps1', '.psm1', '.psd1' -and
         -not (Test-PathExcluded -FullPath $_ -Patterns $ExcludePath)
     })
 
 if ($files.Count -eq 0) {
     if ($FailOnNoFiles) {
-        Write-Error 'No .ps1/.psm1 files matched, but -FailOnNoFiles is set.' -ErrorAction Continue
+        Write-Error ('No .ps1/.psm1 files matched, but -FailOnNoFiles is set. Correct -Path or -ExcludePath. ' +
+            'Dropping -FailOnNoFiles is not a fix while the repository has PowerShell files.') -ErrorAction Continue
         exit 1
     }
     Write-Output 'No .ps1/.psm1 files to analyze.'
@@ -145,13 +239,29 @@ if ($files.Count -eq 0) {
 try {
     Import-Module PSScriptAnalyzer -RequiredVersion $AnalyzerVersion -ErrorAction Stop
 } catch {
-    Write-Error "Import-Module failed: $($_.Exception.Message)" -ErrorAction Continue
+    Write-Error ("Import-Module failed: $($_.Exception.Message) Reinstall the analyzer with " +
+        "'$installCommand -Reinstall'.") -ErrorAction Continue
     exit 2
 }
 
 $findingCount = 0
+$failedFiles = [System.Collections.Generic.HashSet[string]]::new()
+
+$formatting = Get-FormattingSetting -Ruleset $ruleset
 
 foreach ($file in $files) {
+    $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
+    if ($Fix -and $formatting.IncludeRules) {
+        try {
+            if (Update-FileFormat -File $file -Formatting $formatting) {
+                Write-Output "Formatted $location"
+            }
+        } catch {
+            Write-Output "PSScriptAnalyzer could not format ${location}: $($_.Exception.Message)"
+            [void]$failedFiles.Add($file)
+        }
+    }
+    $findings = @()
     $analysisErrors = @()
     $params = @{
         Path          = [WildcardPattern]::Escape($file)
@@ -162,16 +272,12 @@ foreach ($file in $files) {
     try {
         $findings = @(Invoke-ScriptAnalyzer @params)
     } catch {
-        Write-Error "PSScriptAnalyzer failed for ${file}: $($_.Exception.Message)" -ErrorAction Continue
-        exit 2
+        $analysisErrors = @($_)
     }
-    if ($analysisErrors) {
-        $analysisErrors | ForEach-Object {
-            Write-Output "PSScriptAnalyzer error for ${file}: $($_.Exception.Message)"
-        }
-        exit 2
+    $analysisErrors | Where-Object { $_ } | ForEach-Object {
+        Write-Output "PSScriptAnalyzer error for ${location}: $($_.Exception.Message)"
+        [void]$failedFiles.Add($file)
     }
-    $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
     $findings | ForEach-Object {
         Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName)
     }
@@ -183,6 +289,16 @@ if ($findingCount -gt 0) {
     Write-Output "PSScriptAnalyzer: $findingCount finding(s) across $($files.Count) file(s)."
     Write-Output ('Fix the code at each location above. Excluding the file, suppressing the rule or ' +
         'changing the settings is not a fix.')
+}
+if ($failedFiles.Count -gt 0) {
+    Write-Output ''
+    Write-Output ("PSScriptAnalyzer failed on $($failedFiles.Count) of $($files.Count) file(s), named above, so " +
+        'the check is incomplete. Correct what the error names. A NullReferenceException can be an intermittent ' +
+        'analyzer bug (https://github.com/PowerShell/PSScriptAnalyzer/issues/1867): run the check again. ' +
+        'Excluding the file or turning a rule off is not a fix.')
+    exit 2
+}
+if ($findingCount -gt 0) {
     exit 1
 }
 

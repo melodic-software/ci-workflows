@@ -1,0 +1,114 @@
+#Requires -Version 7.4
+[CmdletBinding()]
+param()
+
+Set-StrictMode -Version 3.0
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+
+$root = Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')
+$runner = Join-Path $root '.github/actions/psscriptanalyzer/Invoke-Pssa.ps1'
+$scratch = Join-Path ([System.IO.Path]::GetTempPath()) "pssa-fix-$([guid]::NewGuid())"
+$utf8 = [System.Text.UTF8Encoding]::new($false)
+$utf8Bom = [System.Text.UTF8Encoding]::new($true)
+$latin1 = [System.Text.Encoding]::Latin1
+
+$indented = "function Get-Greeting {`n    Write-Output 'é'`n}`n"
+$unindented = $indented.Replace('    ', '')
+$plural = "function Get-Items {`n  if (`$true) { Write-Output 1,2 }`n}`n"
+$bracesOff = "function Get-Greeting`n{`n    Write-Output 'é'`n}`n"
+
+$cases = @(
+    @{ Name = 'indentation.ps1'; Encoding = $utf8; Before = $unindented; After = $indented }
+    @{ Name = 'braces.ps1'; Encoding = $utf8; Before = $bracesOff; After = $indented }
+    @{
+        Name     = 'plural-function-name.ps1'
+        Encoding = $utf8
+        Before   = $plural
+        After    = $plural.Replace('  if', '    if').Replace('1,2', '1, 2')
+    }
+    @{ Name = 'clean-bom.ps1'; Encoding = $utf8Bom; Before = $indented; After = $indented }
+    @{ Name = 'bom.ps1'; Encoding = $utf8Bom; Before = $unindented; After = $indented }
+    @{
+        Name     = 'clean-crlf.ps1'
+        Encoding = $utf8
+        Before   = $indented.Replace("`n", "`r`n")
+        After    = $indented.Replace("`n", "`r`n")
+    }
+    @{
+        Name     = 'crlf.ps1'
+        Encoding = $utf8
+        Before   = $bracesOff.Replace("`n", "`r`n")
+        After    = $indented.Replace("`n", "`r`n")
+    }
+    @{ Name = 'not-utf8.ps1'; Encoding = $latin1; Before = $unindented; After = $unindented }
+)
+
+function Get-EncodedByte {
+    [CmdletBinding()]
+    [OutputType([byte[]])]
+    param(
+        [Parameter(Mandatory)]
+        [System.Text.Encoding]$Encoding,
+
+        [Parameter(Mandatory)]
+        [string]$Text
+    )
+
+    return [byte[]]($Encoding.GetPreamble() + $Encoding.GetBytes($Text))
+}
+
+$failures = 0
+try {
+    New-Item -ItemType Directory -Path $scratch | Out-Null
+    Copy-Item -LiteralPath (Join-Path $root 'PSScriptAnalyzerSettings.psd1') -Destination $scratch
+    foreach ($case in $cases) {
+        $before = Get-EncodedByte -Encoding $case.Encoding -Text $case.Before
+        [System.IO.File]::WriteAllBytes((Join-Path $scratch $case.Name), $before)
+    }
+
+    Push-Location -LiteralPath $scratch
+    try {
+        $output = & pwsh -NoProfile -File $runner -RequireAnalyzer -Fix @($cases.Name) 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    } finally {
+        Pop-Location
+    }
+
+    foreach ($case in $cases) {
+        $expected = Get-EncodedByte -Encoding $case.Encoding -Text $case.After
+        $actual = [System.IO.File]::ReadAllBytes((Join-Path $scratch $case.Name))
+        if ([Convert]::ToHexString($actual) -ne [Convert]::ToHexString($expected)) {
+            $failures++
+            Write-Output "FAIL: $($case.Name) after -Fix is:`n$($case.Encoding.GetString($actual))"
+        }
+    }
+    foreach ($expected in @(
+            '(?m)^Formatted indentation\.ps1\r?$'
+            '(?m)^plural-function-name\.ps1:1:10 .*\[PSUseSingularNouns\]\r?$'
+            '(?m)^PSScriptAnalyzer could not format not-utf8\.ps1: '
+        )) {
+        if ($output -notmatch $expected) {
+            $failures++
+            Write-Output "FAIL: the output does not match $expected"
+        }
+    }
+    if ($output -match 'Formatted clean') {
+        $failures++
+        Write-Output 'FAIL: a clean file was rewritten'
+    }
+    if ($exitCode -ne 2) {
+        $failures++
+        Write-Output "FAIL: exit $exitCode, want 2 for the file that could not be formatted"
+    }
+    if ($failures) {
+        Write-Output $output
+    }
+} finally {
+    Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if ($failures) {
+    exit 1
+}
+Write-Output 'Invoke-PssaFix: all assertions passed.'
