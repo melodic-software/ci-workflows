@@ -20,7 +20,7 @@
         "environment": "github-iac-production",
         "event_name": "workflow_dispatch",
         "workflow": "Release Deploy",
-        "runner_environment": "self-hosted",
+        "runner_environment": "github-hosted",
         "actor_id": "153232337",
         "run_attempt": "1"
       }

@@ -149,6 +149,13 @@ for operator in '*' '?' '.'; do
   grep -F 'bundled Pulumi OIDC policy contract is invalid' "$stderr" >/dev/null
 done
 
+jq '.personalAllowPolicies[0].rules.runner_environment = "any"' \
+  "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
+reset_valid_fixtures
+TEST_ACTION_PATH="$invalid_action_path" \
+  expect_failure 'bundled contract rejects an unknown runner environment'
+grep -F 'bundled Pulumi OIDC policy contract is invalid' "$stderr" >/dev/null
+
 reset_valid_fixtures
 jq -cn '{deployment:{resources:[{urn:"urn:pulumi:production::project::pulumi:pulumi:Stack::project-production"}]}}' >"$state"
 run_guard
@@ -164,6 +171,11 @@ grep -F 'do not exactly match' "$stderr" >/dev/null
 reset_valid_fixtures
 jq_edit "$policy" '.policies[0].rules.workflow = "Release Deploy V2"'
 expect_failure 'near-match workflow claim fails closed'
+grep -F 'do not exactly match' "$stderr" >/dev/null
+
+reset_valid_fixtures
+jq_edit "$policy" '.policies[0].rules.runner_environment |= (if . == "github-hosted" then "self-hosted" else "github-hosted" end)'
+expect_failure 'live policy for the other runner environment fails closed'
 grep -F 'do not exactly match' "$stderr" >/dev/null
 
 reset_valid_fixtures
