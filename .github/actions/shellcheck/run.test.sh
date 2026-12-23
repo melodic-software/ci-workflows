@@ -5,6 +5,8 @@ set -euo pipefail
 action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/shell-files.fixture.sh
+source "$action_directory/../_shared/shell-files.fixture.sh"
 repository="$temporary_directory/repository with spaces"
 fake_bin="$temporary_directory/bin"
 captures="$temporary_directory/captures"
@@ -51,9 +53,13 @@ printf '#!/usr/bin/env bash\ntrue\n' >"$repository/raw/untracked.sh"
 printf 'ignored*\nraw/\n' >"$repository/.gitignore"
 printf 'source ignored\n' >"$repository/ignored_extensionless"
 
+write_commands "$repository/.config/bin"
+mkdir -p -- "$repository/raw/bin"
+printf '#!/bin/sh\n' >"$repository/raw/bin/untracked-command"
+
 git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add \
-  .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore
+  .shellcheckrc script.sh nested/tool.bash dot_bashrc 'dot bash profile' .gitignore .config
 
 reset_captures() {
   rm -f -- "${captures:?}"/*
@@ -140,8 +146,35 @@ load_args 1
 [[ ! -e "$captures/2.args" ]]
 assert_contains 'default discovery keeps tracked .sh' script.sh "${captured_args[@]}"
 assert_contains 'default discovery keeps tracked .bash' nested/tool.bash "${captured_args[@]}"
-assert_not_contains 'default discovery skips extensionless files' dot_bashrc "${captured_args[@]}"
+assert_not_contains 'default discovery skips an extensionless file without a shebang' dot_bashrc "${captured_args[@]}"
 assert_not_contains 'default discovery skips raw untracked files' raw/untracked.sh "${captured_args[@]}"
+
+assert_only_shell_commands 'default discovery' .config/bin "${captured_args[@]}"
+assert_not_contains 'default discovery skips an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+printf '#!/bin/sh\n' >"$repository/--help"
+git -C "$repository" -c core.autocrlf=false add -- --help
+run_action 0
+load_args 1
+assert_option_like_file_is_an_operand --help "${captured_args[@]}"
+git -C "$repository" rm -q --cached -- --help
+rm -f -- "$repository/--help"
+
+run_action 0 FILES=$'.config/bin/posix\n.config/bin/node-tool\n.config/bin/gone'
+load_args 1
+assert_contains 'explicit list checks a listed extensionless script' .config/bin/posix "${captured_args[@]}"
+assert_not_contains 'explicit list skips a listed node script' .config/bin/node-tool "${captured_args[@]}"
+assert_not_contains 'explicit list skips a deleted extensionless path' .config/bin/gone "${captured_args[@]}"
+
+run_action 0 EXTRA_GLOBS=$'dot_bash*\n.config/bin/posix' EXTRA_EXCLUDE_CODES=SC1090
+load_args 1
+assert_contains 'a shebang file named by extra-globs stays in the strict lane' .config/bin/posix "${captured_args[@]}"
+load_args 2
+assert_not_contains 'a shebang file named by extra-globs leaves the extra lane' .config/bin/posix "${captured_args[@]}"
+
+run_action 0 EXCLUDE=.config
+load_args 1
+assert_not_contains 'path exclusion drops a discovered command' .config/bin/posix "${captured_args[@]}"
 
 run_action 0 \
   EXTRA_GLOBS=$'dot_bash*\ndot bash*' \
@@ -167,6 +200,7 @@ assert_contains 'extra-only discovery keeps scoped suppressions' --exclude=SC109
 run_action 0 PATHS=empty EXTRA_GLOBS=does-not-match
 [[ ! -e "$captures/1.args" ]]
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT" does-not-match
 printf 'PASS: empty primary and extra discovery exits cleanly\n'
 
 find_output="$temporary_directory/find-output"
@@ -178,6 +212,20 @@ run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" PATHS=empty
 [[ ! -s "$find_output" ]]
 grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: a search without shell scripts reports none\n'
+
+run_action 0 EXTRA_GLOBS=$'dot_bash*\ngone-100%\nraw/untracked.sh\r\n:(exclude)*.sh'
+load_args 2
+assert_contains 'an unmatched extra glob keeps the matching ones' dot_bashrc "${captured_args[@]}"
+assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT" gone-100%25 raw/untracked.sh
+
+run_action 0 FILES=script.sh EXTRA_GLOBS='dot_bash*'
+assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT"
+
+run_action 0 FIND_ONLY=true GITHUB_OUTPUT="$find_output" PATHS=empty EXTRA_GLOBS=gone
+assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT" gone
+run_action 0 FIND_ONLY=false EXTRA_GLOBS=gone
+assert_unmatched_globs_warned shellcheck "$ACTION_OUTPUT"
+printf 'PASS: the search warns, so the check after it does not repeat the warning\n'
 
 run_action 0 EXTRA_GLOBS=$'*.sh\ndot_bash*'
 load_args 1
@@ -194,6 +242,11 @@ assert_not_contains 'extra discovery does not include ignored untracked files' i
 run_action 0 PATHS=raw
 load_args 1
 assert_contains 'explicit roots preserve raw untracked discovery' raw/untracked.sh "${captured_args[@]}"
+assert_contains 'explicit roots find an untracked command' raw/bin/untracked-command "${captured_args[@]}"
+
+run_action 0 PATHS=.config
+load_args 1
+assert_only_shell_commands 'an explicit root' .config/bin "${captured_args[@]}"
 
 run_action 0 \
   EXCLUDE=profile \
@@ -214,7 +267,7 @@ printf 'PASS: malformed suppression list fails closed\n'
 
 run_action 2 EXTRA_GLOBS=':(attr'
 [[ ! -e "$captures/1.args" ]]
-grep -F 'Git-tracked extra discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shellcheck: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: invalid extra pathspec fails closed before ShellCheck\n'
 
 run_action 1 EXTRA_GLOBS=dot_bashrc FAKE_STATUS=1
@@ -329,7 +382,7 @@ run_action 0 SHELLCHECK_JOBS='' SHELLCHECK_CPU_MAX_FILE="$temporary_directory/mi
 grep -F "across $unquoted_jobs process(es)" <<<"$ACTION_OUTPUT" >/dev/null
 printf 'PASS: unset jobs follow the cgroup CPU quota, capped at 4\n'
 
-run_action 0 SHELLCHECK_BATCH_SIZE=1 SHELLCHECK_JOBS=2 EXTRA_GLOBS=dot_bashrc
+run_action 0 SHELLCHECK_BATCH_SIZE=1 SHELLCHECK_JOBS=2 EXCLUDE=.config EXTRA_GLOBS=dot_bashrc
 [[ -e "$captures/3.args" && ! -e "$captures/4.args" ]]
 batch_files=()
 for invocation in 1 2; do
@@ -343,6 +396,7 @@ assert_contains 'single-file batches cover nested/tool.bash' nested/tool.bash "$
 load_args 3
 assert_contains 'extra lane starts only after the standard batches finish' dot_bashrc "${captured_args[@]}"
 
+git -C "$repository" rm -rq --cached .config
 mkdir -p -- "$repository/fanout"
 for i in $(seq -w 1 85); do
   printf '#!/usr/bin/env bash\ntrue\n' >"$repository/fanout/f$i.sh"
@@ -464,7 +518,7 @@ fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
 run_action 2 PATHS=does-not-exist
-grep -F 'path discovery failed' <<<"$ACTION_OUTPUT" >/dev/null
+grep -F "shellcheck: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing path discovery exits non-zero\n'
 

@@ -44,6 +44,8 @@ fi
 
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+# shellcheck source=../_shared/shell-files.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/shell-files.sh"
 # shellcheck source=../download-standards/lib.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 find_only="${FIND_ONLY:-false}"
@@ -88,10 +90,7 @@ else
 fi
 
 extra_pathspecs=()
-while IFS= read -r pathspec || [[ -n "$pathspec" ]]; do
-  pathspec="${pathspec%$'\r'}"
-  [[ -z "${pathspec//[[:space:]]/}" ]] || extra_pathspecs+=("$pathspec")
-done <<<"$extra_globs"
+read_pathspecs extra_pathspecs "$extra_globs"
 
 if [[ -n "${extra_exclude_codes//[[:space:]]/}" && ${#extra_pathspecs[@]} -eq 0 ]]; then
   echo '::error::shellcheck: extra-exclude-codes requires at least one extra-globs entry.'
@@ -102,49 +101,21 @@ if [[ -n "${extra_exclude_codes//[[:space:]]/}" && ! "$extra_exclude_codes" =~ ^
   exit 2
 fi
 
-discover_tracked_files() {
-  local label="$1" output
-  shift
-  output="$(mktemp)"
-  if ! git ls-files -z -- "$@" >"$output"; then
-    rm -f -- "$output"
-    echo "::error::shellcheck: Git-tracked $label discovery failed."
-    return 2
-  fi
-  git_files=()
-  mapfile -d '' -t git_files <"$output"
-  rm -f -- "$output"
-}
-
 normal_files=()
 if [[ ${#explicit_files[@]} -gt 0 ]]; then
-  mapfile -d '' -t normal_files < <(
-    for file in "${explicit_files[@]}"; do
-      if [[ "$file" == *.sh || "$file" == *.bash ]]; then
-        printf '%s\0' "$file"
-      fi
-    done | sort -zu
-  )
+  mapfile -d '' -t normal_files < <(printf '%s\0' "${explicit_files[@]}" | sort -zu)
+  keep_shell_files normal_files
 elif [[ -z "${paths//[[:space:]]/}" ]]; then
-  discover_tracked_files primary '*.sh' '*.bash'
-  normal_files=("${git_files[@]}")
+  list_tracked_shell_files shellcheck normal_files
 else
   read -r -a path_roots <<<"$paths"
-  walked="$(mktemp)"
-  if ! find "${path_roots[@]}" -type f \( -name '*.sh' -o -name '*.bash' \) \
-    -not -path '*/.git/*' -print0 | sort -z >"$walked"; then
-    rm -f -- "$walked"
-    echo '::error::shellcheck: path discovery failed.'
-    exit 2
-  fi
-  mapfile -d '' -t normal_files <"$walked"
-  rm -f -- "$walked"
+  walk_shell_files shellcheck normal_files "${path_roots[@]}"
 fi
 
 extra_files=()
 if [[ ${#extra_pathspecs[@]} -gt 0 ]]; then
-  discover_tracked_files extra "${extra_pathspecs[@]}"
-  extra_files=("${git_files[@]}")
+  list_extra_files shellcheck extra_files "${extra_pathspecs[@]}"
+  [[ "${FIND_ONLY:-}" == false ]] || warn_unmatched_globs shellcheck "${extra_pathspecs[@]}"
   if [[ ${#explicit_files[@]} -gt 0 ]]; then
     declare -A listed_paths=()
     for file in "${explicit_files[@]}"; do
@@ -234,7 +205,7 @@ run_shellcheck() {
     list="${!#}"
     set -- "${@:1:$#-1}"
     mapfile -d "" -t batch <"$list"
-    shellcheck "$@" "${batch[@]}" >"${list%.files}.log" 2>&1
+    shellcheck "$@" -- "${batch[@]}" >"${list%.files}.log" 2>&1
     echo "$?" >"${list%.files}.rc"
   ' _ "${sc_args[@]}"
   for list in "$capture"/*.files; do
