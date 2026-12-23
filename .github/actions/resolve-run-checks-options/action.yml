@@ -232,6 +232,9 @@ outputs:
   psscriptanalyzer:
     description: Effective boolean toggle (`true` or `false`) for `psscriptanalyzer`.
     value: ${{ steps.resolve.outputs.psscriptanalyzer }}
+  psscriptanalyzer-exclude:
+    description: JSON list of `{"glob", "rule", "reason"}` objects that `psscriptanalyzer` leaves out.
+    value: ${{ steps.resolve.outputs.psscriptanalyzer-exclude }}
   dotnet-format:
     description: Effective boolean toggle (`true` or `false`) for `dotnet-format`.
     value: ${{ steps.resolve.outputs.dotnet-format }}

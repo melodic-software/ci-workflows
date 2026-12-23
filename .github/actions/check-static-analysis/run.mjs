@@ -287,7 +287,9 @@ function executeBatchTool(tool, shared) {
       ...(automation.tools[tool]?.exclude ?? []).filter(
         (entry) =>
           typeof entry?.glob === "string" &&
-          !exclusions.some(({ glob }) => glob === entry.glob),
+          !exclusions.some(
+            ({ glob, rule }) => glob === entry.glob && rule === entry.rule,
+          ),
       ),
     ];
     const result = runner({
@@ -439,6 +441,15 @@ function writeKeptLimits(tool, { ok, keptFromBase = [] }, baseRef) {
   }
 }
 
+function writeExclusions(tool, exclusions) {
+  for (const { glob, rule, reason, fileCount } of exclusions) {
+    const subject = rule === undefined ? "" : `${JSON.stringify(rule)} in `;
+    process.stdout.write(
+      `${tool}: left out ${subject}${String(fileCount)} file(s) that match ${JSON.stringify(glob)}, because ${JSON.stringify(reason)}\n`,
+    );
+  }
+}
+
 function writeToolBatchSummary(tool, result) {
   if (process.env.GITHUB_STEP_SUMMARY && result.summaryMarkdown) {
     fs.appendFileSync(
@@ -449,11 +460,6 @@ function writeToolBatchSummary(tool, result) {
   }
   if (result.errorMessage) {
     process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
-  }
-  for (const { glob, reason, fileCount } of result.exclusions ?? []) {
-    process.stdout.write(
-      `${tool}: left out ${String(fileCount)} file(s) that match ${JSON.stringify(glob)}, because ${JSON.stringify(reason)}\n`,
-    );
   }
   for (const item of result.blockingFindings) {
     const loc = item.line ? `:${String(item.line)}` : "";
@@ -486,6 +492,7 @@ function writeBatchSummaries(batch) {
   for (const tool of batch.orderedTools) {
     const result = batch.resultsByTool[tool];
     writeKeptLimits(tool, result, batch.snapshot.baseRef);
+    writeExclusions(tool, result.exclusions ?? []);
     writeToolBatchSummary(tool, result);
   }
 }

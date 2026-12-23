@@ -31,6 +31,13 @@ inputs:
       Path substrings to skip, space-separated (e.g. intentionally-bad
       fixtures). The .git directory is always skipped.
     default: ''
+  exclusions:
+    description: >-
+      JSON list of `{"glob", "rule", "reason"}` objects, as in `exclude` under
+      `checks.staticAnalysis.tools.psscriptanalyzer` of `automation.json`.
+      Without `rule` the files are not analyzed; with it only that rule is left
+      out in them. Globs start at the repository root.
+    default: ''
   fail-on-no-files:
     description: >-
       Fail (exit 1) when no .ps1/.psm1/.psd1 files are found besides the
@@ -77,6 +84,7 @@ runs:
         STANDARDS: ''
         SETTINGS: ${{ steps.base-settings.outputs.path }}
         EXCLUDE: ${{ inputs.exclude }}
+        EXCLUSIONS: ${{ inputs.exclusions }}
         FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
         REQUIRED: ${{ inputs.analyzer-version }}
         ACTION_PATH: ${{ github.action_path }}
@@ -98,6 +106,7 @@ runs:
         STANDARDS: ${{ steps.standards.outputs.path }}
         SETTINGS: ${{ inputs.settings }}
         EXCLUDE: ${{ inputs.exclude }}
+        EXCLUSIONS: ${{ inputs.exclusions }}
         FAIL_ON_NO_FILES: ${{ inputs.fail-on-no-files }}
         REQUIRED: ${{ inputs.analyzer-version }}
         ACTION_PATH: ${{ github.action_path }}

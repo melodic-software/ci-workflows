@@ -30,6 +30,11 @@
     Path substrings to skip (matched against forward-slash-normalized full
     paths). The .git directory is always skipped.
 
+.PARAMETER Exclusion
+    JSON list of objects with a glob, a reason and an optional rule. Without a
+    rule the files are not analyzed; with one, only that rule is left out in
+    them. Globs start at the current directory, and **/ matches any depth.
+
 .PARAMETER FailOnNoFiles
     When set, exit 1 if no .ps1/.psm1/.psd1 files are found, instead of exit 0.
     Discovery does not count the -Settings file. A tripwire for
@@ -69,6 +74,7 @@ param(
     [string[]]$Path = @(),
     [string]$Settings,
     [string[]]$ExcludePath = @(),
+    [string]$Exclusion,
     [switch]$FailOnNoFiles,
     [string]$AnalyzerVersion,
     [switch]$RequireAnalyzer,
@@ -101,6 +107,64 @@ function Test-PathExcluded {
         }
     }
     return $false
+}
+
+function ConvertTo-PathPattern {
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]
+        [string]$Glob
+    )
+
+    $escaped = [regex]::Escape(($Glob -replace '\\', '/' -replace '^\./'))
+    $pattern = $escaped.Replace('\*\*/', '(?:.*/)?').Replace('\*\*', '.*').Replace('\*', '[^/]*').Replace('\?', '[^/]')
+    return "^$pattern`$"
+}
+
+function ConvertFrom-ExclusionList {
+    [CmdletBinding()]
+    [OutputType([hashtable])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyString()]
+        [string]$Json
+    )
+
+    foreach ($entry in ($Json.Trim() ? ($Json | ConvertFrom-Json -AsHashtable -NoEnumerate) : @())) {
+        if ($entry -isnot [hashtable] -or -not "$($entry['glob'])".Trim() -or -not "$($entry['reason'])".Trim()) {
+            throw 'an entry has no glob or no reason'
+        }
+        @{
+            Glob    = $entry.glob
+            Rule    = $entry['rule']
+            Reason  = $entry.reason
+            Pattern = ConvertTo-PathPattern -Glob $entry.glob
+            Files   = [System.Collections.Generic.HashSet[string]]::new()
+        }
+    }
+}
+
+function Test-LeftOut {
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)]
+        [AllowEmptyCollection()]
+        [hashtable[]]$Exclusions,
+
+        [Parameter(Mandatory)]
+        [string]$Location,
+
+        [string]$Rule
+    )
+
+    $relative = $Location -replace '\\', '/'
+    $matching = @($Exclusions | Where-Object {
+            (-not $_.Rule -or $_.Rule -ceq $Rule) -and $relative -cmatch $_.Pattern
+        })
+    $matching | ForEach-Object { [void]$_.Files.Add($relative) }
+    return $matching.Count -gt 0
 }
 
 function Get-FormattingSetting {
@@ -209,6 +273,14 @@ try {
     exit 2
 }
 
+try {
+    $exclusions = @(ConvertFrom-ExclusionList -Json $Exclusion)
+} catch {
+    Write-Error ("The exclusions cannot be used: $($_.Exception.Message). Pass a JSON list of objects with a glob " +
+        'and a reason, and a rule to leave out one rule only. A placeholder reason is not a fix.') -ErrorAction Continue
+    exit 2
+}
+
 $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
     $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.ps[md]1'
@@ -268,6 +340,9 @@ $formatting = Get-FormattingSetting -Ruleset $ruleset
 
 foreach ($file in $files) {
     $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
+    if (Test-LeftOut -Exclusions $exclusions -Location $location) {
+        continue
+    }
     $parseErrors = @(Get-ParseError -File $file)
     if ($parseErrors) {
         $parseErrors | ForEach-Object {
@@ -304,12 +379,20 @@ foreach ($file in $files) {
         Write-Output "PSScriptAnalyzer error for ${location}: $($_.Exception.Message)"
         [void]$failedFiles.Add($file)
     }
+    $findings = @($findings | Where-Object {
+            -not (Test-LeftOut -Exclusions $exclusions -Location $location -Rule $_.RuleName)
+        })
     $findings | ForEach-Object {
         Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName)
     }
     $findingCount += $findings.Count
 }
 
+$exclusions | ForEach-Object {
+    $subject = $_.Rule ? "$($_.Rule | ConvertTo-Json) in " : ''
+    Write-Output ("PSScriptAnalyzer: left out $subject$($_.Files.Count) file(s) that match " +
+        "$($_.Glob | ConvertTo-Json), because $($_.Reason | ConvertTo-Json)")
+}
 if ($findingCount -gt 0) {
     Write-Output ''
     Write-Output "PSScriptAnalyzer: $findingCount finding(s) across $($files.Count) file(s)."

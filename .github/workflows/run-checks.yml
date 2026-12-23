@@ -423,6 +423,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/psscriptanalyzer
+            with:
+              exclusions: ${{ steps.opts.outputs.psscriptanalyzer-exclude }}
           - name: Check .NET formatting
             id: dotnet_format
             if: ${{ steps.opts.outputs.dotnet-format == 'true' && !contains(steps.detect.outputs.skipped, ',dotnet-format,') }}

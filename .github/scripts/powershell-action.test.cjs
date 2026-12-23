@@ -58,7 +58,7 @@ function analyze({ callerFiles = [], standardsFiles = [], env }) {
   );
   fs.writeFileSync(
     at("action", "Invoke-Pssa.ps1"),
-    "param($Path, $Settings, $ExcludePath, $FailOnNoFiles, $AnalyzerVersion)\nWrite-Output $Settings\nexit 0\n",
+    "param($Path, $Settings, $ExcludePath, $Exclusion, $FailOnNoFiles, $AnalyzerVersion)\nWrite-Output $Settings\nexit 0\n",
   );
   const { status, stdout } = spawnSync(
     "pwsh",
@@ -215,6 +215,69 @@ test("a script that does not parse is a finding, except for a module that is not
   assert.equal(status, 1);
   assert.match(lines[0], /^broken\.ps1:1:\d+ .+ \[MissingEndCurlyBrace\]$/u);
   assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 3 file(s)."));
+});
+
+const analyzeWithExclusions = (exclusions, files) =>
+  runPssa({
+    files: { [settingsName]: "@{}\n", ...files },
+    args: [...stubArgs, "-Exclusion", exclusions],
+  });
+
+test("an exclusion leaves out whole files, or one rule in them, and the log says why", () => {
+  const files = {
+    ".hooks/a.ps1": "violation\n",
+    "gen/deep/b.ps1": "violation\n",
+    "gen/c.ps1": "violation\n",
+    "gen+/d.ps1": "violation\n",
+  };
+  for (const [exclusion, judged, notice] of [
+    [
+      { glob: "gen/**", reason: "generated" },
+      [".hooks/a.ps1", "gen+/d.ps1"],
+      'left out 2 file(s) that match "gen/**", because "generated"',
+    ],
+    [
+      { glob: "**/*.ps1", rule: "PSPlanted", reason: "the owner" },
+      [],
+      'left out "PSPlanted" in 4 file(s) that match "**/*.ps1", because "the owner"',
+    ],
+    [
+      { glob: "gen/*.ps1", rule: "PSPlanted", reason: "x" },
+      [".hooks/a.ps1", "gen+/d.ps1", "gen/deep/b.ps1"],
+      'left out "PSPlanted" in 1 file(s) that match "gen/*.ps1", because "x"',
+    ],
+    [
+      { glob: "**", rule: "PSOther", reason: "x" },
+      [".hooks/a.ps1", "gen+/d.ps1", "gen/c.ps1", "gen/deep/b.ps1"],
+      'left out "PSOther" in 0 file(s) that match "**", because "x"',
+    ],
+  ]) {
+    const { status, lines } = analyzeWithExclusions(
+      JSON.stringify([exclusion]),
+      files,
+    );
+    const found = lines
+      .filter((line) => line.endsWith("[PSPlanted]"))
+      .map((line) => line.split(":")[0].replaceAll("\\", "/"));
+    assert.deepEqual(found.sort(), judged);
+    assert.ok(lines.includes(`PSScriptAnalyzer: ${notice}`), lines.join("\n"));
+    assert.equal(status, judged.length === 0 ? 0 : 1);
+  }
+});
+
+test("an exclusion list that cannot be used stops the check", () => {
+  for (const exclusions of [
+    "not json",
+    '[{"glob":"**"}]',
+    '[{"glob":"**","reason":" "}]',
+    '["**"]',
+  ]) {
+    const { status, stderr } = analyzeWithExclusions(exclusions, {
+      "a.ps1": "fine\n",
+    });
+    assert.equal(status, 2, exclusions);
+    assert.match(stderr, /exclusions cannot be used/u);
+  }
 });
 
 test("a named folder is searched for all three PowerShell file types", () => {

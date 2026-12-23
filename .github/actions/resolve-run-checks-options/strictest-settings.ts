@@ -84,13 +84,15 @@ export const writeExclusions = (
 const readExclusions = (value: string): StaticAnalysisExclusion[] =>
   value === "" ? [] : (JSON.parse(value) as StaticAnalysisExclusion[]);
 
-const exclusionsWithGlobInBase: Merge = (base, head, key) => {
-  const baseGlobs = new Set(
-    readExclusions(settingOf(base, key)).map(({ glob }) => glob),
-  );
+const staticAnalysisExclusionsWithinBase: Merge = (base, head, key) => {
+  const inBase = readExclusions(settingOf(base, key));
   return writeExclusions(
-    readExclusions(settingOf(head, key)).filter(({ glob }) =>
-      baseGlobs.has(glob),
+    readExclusions(settingOf(head, key)).filter(({ glob, rule }) =>
+      inBase.some(
+        (entry) =>
+          entry.glob === glob &&
+          (entry.rule === undefined || entry.rule === rule),
+      ),
     ),
   );
 };
@@ -190,7 +192,7 @@ function mergeRule(key: string, headValue: string): MergeRule {
   if (key.endsWith("-exclude")) {
     return {
       within: key.slice(0, -"-exclude".length),
-      merge: exclusionsWithGlobInBase,
+      merge: staticAnalysisExclusionsWithinBase,
     };
   }
   if (headValue === "true" || headValue === "false") {

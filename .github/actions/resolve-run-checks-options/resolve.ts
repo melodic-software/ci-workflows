@@ -4,7 +4,7 @@ import process from "node:process";
 import { pathToFileURL } from "node:url";
 
 import {
-  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  CHECKS_WITH_EXCLUSIONS,
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
@@ -669,7 +669,7 @@ function resolveSettings(
     settings[key] = resolveStringOption(key, defaultValue, layers);
   }
 
-  for (const tool of FILE_SCOPED_STATIC_ANALYSIS_TOOLS) {
+  for (const tool of CHECKS_WITH_EXCLUSIONS) {
     settings[`${tool}-exclude`] = resolveExclusions(tool, layers);
   }
 
@@ -768,7 +768,7 @@ function resolveBaseSettings(
   const shippedDefaults = { settings: settingsFrom({}), layer: {} };
   const base = readBaseDocument(rootDir, baseRef, configCandidates(configPath));
   if (!base) {
-    const headExclusions = FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => [
+    const headExclusions = CHECKS_WITH_EXCLUSIONS.map((tool) => [
       `${tool}-exclude`,
       head[`${tool}-exclude`] ?? "",
     ]);

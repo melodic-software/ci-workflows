@@ -47,7 +47,9 @@ When an explicit `config-path` names a file that does not exist, the first probe
 
 **Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 
-A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
+A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`), and `psscriptanalyzer`, takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
+
+**One rule off, or a ratchet for it:** add `rule` to an `exclude` entry, spelled as the log prints it in brackets. The tool still reads the files and leaves out only that rule: `"ast-grep": { "exclude": [{ "glob": "**", "rule": "no-boolean-literal-equality-js", "reason": "..." }] }`. The glob `**` switches the rule off. A list of the files that break it today is a ratchet: every other file must pass, and an entry goes when its file is clean.
 
 **Runs without a change:** on `schedule` and `workflow_dispatch`, `osv-scanner` in `auto` mode fails on any finding, and the comment lint judges the whole repository. It fails above `checks.runChecks.commentLintMaxFindings`. When that is unset it only lists its findings, unless the repository sets `commentLintScope` to `repo`: then any finding fails.
 
@@ -64,7 +66,7 @@ A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or
 On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `automation.json` from the tip of the base branch and applies the stricter side of each setting:
 
 - A check runs if either side enables it, and the stricter of the two modes applies.
-- An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob`; when the base branch has no config file, the change's own entries apply.
+- An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob` and `rule`, and an entry can be narrowed to one `rule` at once; when the base branch has no config file, the change's own entries apply.
 - The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
 - The ceilings and modes in `.github/static-analysis-ratchets.json` also take the stricter side.
 - A check the base leaves off takes all its settings from the change that turns it on.

@@ -7,6 +7,7 @@ export type StaticAnalysisMode = "auto" | "enforcing" | "advisory";
 
 export interface StaticAnalysisExclusion {
   readonly glob: string;
+  readonly rule?: string | undefined;
   readonly reason: string;
 }
 

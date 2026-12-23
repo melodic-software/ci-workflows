@@ -31,6 +31,7 @@ $analysis = @{
     Path            = $paths
     Settings        = $settings
     ExcludePath     = $exclude
+    Exclusion       = $env:EXCLUSIONS
     FailOnNoFiles   = $failOnNoFiles
     AnalyzerVersion = $env:REQUIRED
 }
