@@ -2,7 +2,10 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
-if [[ -n "${OPTIONS_JSON:-}" ]]; then
+# shellcheck source=../gate-helpers.sh
+source "${BASH_SOURCE[0]%/*}/../gate-helpers.sh"
+
+if [[ -n "${OPTIONS_JSON:-}" && "$OPTIONS_JSON" != '{}' ]]; then
   if ! jq -e 'type == "object"' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
     echo '::error::check-contract: options-json must be a JSON object'
     exit 1
@@ -12,27 +15,20 @@ if [[ -n "${OPTIONS_JSON:-}" ]]; then
     echo "::error::check-contract: options-json contains unsupported key(s): ${unknown_keys}"
     exit 1
   fi
-  read_contract_option() {
-    local key="$1" target="$2" val
-    if jq -e --arg k "$key" 'has($k) and (.[$k] != null)' <<<"$OPTIONS_JSON" >/dev/null 2>&1; then
-      val="$(jq -r --arg k "$key" '.[$k] | tostring' <<<"$OPTIONS_JSON")"
-      printf -v "$target" '%s' "$val"
-    fi
-  }
-  read_contract_option repository REPOSITORY
-  read_contract_option pr-number PR_NUMBER
-  read_contract_option types TYPES
-  read_contract_option require-scope REQUIRE_SCOPE
-  read_contract_option do-not-merge-label DO_NOT_MERGE_LABEL
-  read_contract_option enforce-hold-label ENFORCE_HOLD_LABEL
-  read_contract_option hold-label HOLD_LABEL
-  read_contract_option exempt-authors EXEMPT_AUTHORS
-  read_contract_option allow-forks ALLOW_FORKS
-  read_contract_option linkage-label LINKAGE_LABEL
-  read_contract_option linkage-mode LINKAGE_MODE
-  read_contract_option issue-ref-pattern ISSUE_REF_PATTERN
-  read_contract_option pr-template-path PR_TEMPLATE_PATH
-  read_contract_option rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
+  read_json_option "$OPTIONS_JSON" repository REPOSITORY
+  read_json_option "$OPTIONS_JSON" pr-number PR_NUMBER
+  read_json_option "$OPTIONS_JSON" types TYPES
+  read_json_option "$OPTIONS_JSON" require-scope REQUIRE_SCOPE
+  read_json_option "$OPTIONS_JSON" do-not-merge-label DO_NOT_MERGE_LABEL
+  read_json_option "$OPTIONS_JSON" enforce-hold-label ENFORCE_HOLD_LABEL
+  read_json_option "$OPTIONS_JSON" hold-label HOLD_LABEL
+  read_json_option "$OPTIONS_JSON" exempt-authors EXEMPT_AUTHORS
+  read_json_option "$OPTIONS_JSON" allow-forks ALLOW_FORKS
+  read_json_option "$OPTIONS_JSON" linkage-label LINKAGE_LABEL
+  read_json_option "$OPTIONS_JSON" linkage-mode LINKAGE_MODE
+  read_json_option "$OPTIONS_JSON" issue-ref-pattern ISSUE_REF_PATTERN
+  read_json_option "$OPTIONS_JSON" pr-template-path PR_TEMPLATE_PATH
+  read_json_option "$OPTIONS_JSON" rate-limit-wait-seconds RATE_LIMIT_WAIT_SECONDS
 fi
 
 TYPES="${TYPES-build,chore,ci,docs,feat,fix,perf,refactor,revert,security,style,test}"
@@ -99,12 +95,9 @@ write_contract_summary() {
   } >>"$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 }
 
-escape_annotation() {
-  local text="$1"
-  text="${text//'%'/%25}"
-  text="${text//$'\r'/%0D}"
-  text="${text//$'\n'/%0A}"
-  printf '%s' "$text"
+report_results() {
+  emit_results "${@:2}"
+  write_contract_summary "$@"
 }
 
 require_pattern() {
@@ -162,16 +155,14 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       hold_result=fail
     fi
-    emit_results skipped fail skipped "$hold_result"
-    write_contract_summary "merge_group" skipped fail skipped "$hold_result"
+    report_results "merge_group" skipped fail skipped "$hold_result"
     exit 1
   fi
   merge_group_branch="${BASH_REMATCH[2]}"
   PR_NUMBER="${BASH_REMATCH[3]}"
 elif [[ -z "${PR_NUMBER//[[:space:]]/}" ]]; then
   echo '::notice::check-contract: no pull request in this event; nothing to check'
-  emit_results skipped skipped skipped skipped
-  write_contract_summary "no pull request" skipped skipped skipped skipped
+  report_results "no pull request" skipped skipped skipped skipped
   exit 0
 fi
 
@@ -185,8 +176,7 @@ require_pattern rate-limit-wait-seconds "${RATE_LIMIT_WAIT_SECONDS:-60}" '^(0|[1
 check_fork_pr_guard
 check_reserved_branch_guard
 if [[ "$fork_result" == fail || "$reserved_branch_result" == fail ]]; then
-  emit_results skipped skipped skipped skipped
-  write_contract_summary "PR #${PR_NUMBER}" skipped skipped skipped skipped
+  report_results "PR #${PR_NUMBER}" skipped skipped skipped skipped
   exit 1
 fi
 
@@ -329,8 +319,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     fi
   fi
 
-  emit_results "$title_result" "$do_not_merge_result" skipped "$hold_result"
-  write_contract_summary "merge_group PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" skipped "$hold_result"
+  report_results "merge_group PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" skipped "$hold_result"
   if [[ "$title_result" == fail || "$do_not_merge_result" == fail || "$hold_result" == fail ]]; then
     echo "::error::check-contract: queued pull request #${PR_NUMBER} fails the contract; the merge queue removes it. Fix it and re-queue to merge."
     exit 1
@@ -966,8 +955,7 @@ else
   fi
 fi
 
-emit_results "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
-write_contract_summary "PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
+report_results "PR #${PR_NUMBER}" "$title_result" "$do_not_merge_result" "$linkage_result" "$hold_result"
 
 if [[ "$linkage_result" == fail && "$LINKAGE_MODE" == advisory ]]; then
   echo '::notice::check-contract: issue linkage is advisory in this repository; the step does not fail on it.'

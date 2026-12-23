@@ -1,11 +1,15 @@
+import {
+  extractQueueScope,
+  isPlainObject,
+  isPositiveInt,
+} from "../merge-queue.mjs";
+
 const VERDICT_MARKER = "<!-- automation-review-pull-request -->";
 const VERDICT_V1_RE =
   /^<!-- automation-review-pull-request:v1 ([^\r\n]+) -->$/u;
 const VERDICT_TOKEN_RE = /^[A-Za-z0-9_-]+=[^ \t\r\n<>]+$/u;
 const CARRIED_FORWARD_RE = /^carried-forward:[0-9a-f]{12}$/u;
 const ISO_UTC_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u;
-const MERGE_GROUP_REF_RE =
-  /^(?:refs\/heads\/)?gh-readonly-queue\/(.+)\/pr-([0-9]+)-[0-9a-f]{40}$/u;
 
 const DETERMINISTIC_SKIP_PROVENANCES = new Set([
   "automation-off-deterministic",
@@ -37,14 +41,6 @@ const ALLOWED_OPTION_KEYS = new Set([
   "verify-trigger-check-name",
   "wait-budget-seconds",
 ]);
-
-export function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-export function isPositiveInt(value) {
-  return typeof value === "number" && Number.isInteger(value) && value > 0;
-}
 
 function normalizeBranch(branch) {
   return String(branch ?? "").replace(/^refs\/heads\//u, "");
@@ -168,51 +164,14 @@ export function parseOptions(optionsJson, env = process.env) {
   };
 }
 
-export function parseMergeGroupRef(ref) {
-  const match = MERGE_GROUP_REF_RE.exec(String(ref ?? ""));
-  if (!match) return null;
-  return { branch: match[1], ownPr: Number(match[2]) };
-}
-
-function isValidQueueNode(node) {
-  return (
-    isPlainObject(node) &&
-    isPositiveInt(node.position) &&
-    isPlainObject(node.pullRequest) &&
-    isPositiveInt(node.pullRequest.number)
-  );
-}
-
 export function extractMergeQueuePrs(queuePayload, ownPr) {
-  if (!isPlainObject(queuePayload) || (queuePayload.errors?.length ?? 0) > 0) {
-    return null;
-  }
-  const entries = queuePayload.data?.repository?.mergeQueue?.entries;
-  if (!isPlainObject(entries) || !Array.isArray(entries.nodes)) return null;
-  if (
-    !Number.isInteger(entries.totalCount) ||
-    entries.totalCount < 0 ||
-    entries.totalCount !== entries.nodes.length ||
-    !entries.nodes.every(isValidQueueNode)
-  ) {
-    return null;
-  }
-  const ownMatches = entries.nodes.filter(
-    (n) => n.pullRequest.number === ownPr,
-  );
-  if (ownMatches.length !== 1) return null;
-  const ownPos = ownMatches[0].position;
-  return entries.nodes
-    .filter((n) => n.position <= ownPos)
-    .sort(
-      (a, b) =>
-        a.position - b.position || a.pullRequest.number - b.pullRequest.number,
-    )
-    .map((n) => ({
-      position: n.position,
-      prNumber: n.pullRequest.number,
-      ownPos,
-    }));
+  const scope = extractQueueScope(queuePayload, ownPr);
+  if (!scope) return null;
+  return scope.entries.map((n) => ({
+    position: n.position,
+    prNumber: n.pullRequest.number,
+    ownPos: scope.ownPos,
+  }));
 }
 
 function validateDimensionVerdict({

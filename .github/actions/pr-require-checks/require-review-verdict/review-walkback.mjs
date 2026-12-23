@@ -1,4 +1,4 @@
-import { isPositiveInt } from "./verdict-schema.mjs";
+import { isPositiveInt } from "../merge-queue.mjs";
 
 export const MAX_WALKBACK_RUNS = 20;
 

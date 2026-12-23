@@ -6,7 +6,6 @@ RATE_LIMIT_WAITED=0
 GH_API_ATTEMPTS=3
 GH_API_RETRY_BASE_SECONDS="${GH_API_RETRY_BASE_SECONDS:-4}"
 [[ "$GH_API_RETRY_BASE_SECONDS" =~ ^[0-8]$ ]] || GH_API_RETRY_BASE_SECONDS=4
-GH_API_RESEND=false
 GH_API_RETRY_ERRORS=true
 GH_HTTP_STATUS=""
 GH_MESSAGE=""
@@ -22,11 +21,11 @@ fi
 source "${BASH_SOURCE[0]%/*}/../report-api-budget/api-budget.bash" 2>/dev/null || true
 
 gh_api_count() {
-  local status="${3:-na}" requests="${4:-1}" resource=na route=other i
+  local status="${2:-na}" requests="${3:-1}" resource=na route=other i
   [[ -n "$gh_api_calls_dir" ]] || return 0
   [[ "$status" =~ ^[0-9]{3}$ ]] || status=na
   [[ "$requests" =~ ^[1-9][0-9]{0,4}$ ]] || requests=1
-  if [[ "$2" == graphql ]]; then
+  if [[ "$1" == graphql ]]; then
     resource=graphql
     route=graphql
   fi
@@ -157,7 +156,7 @@ gh_api_once() {
   if [[ -z "$count_status" ]]; then
     count_status="$GH_HTTP_STATUS"
   fi
-  gh_api_count "$method" "$path" "$count_status" "$count_requests"
+  gh_api_count "$path" "$count_status" "$count_requests"
   return "$status"
 }
 
@@ -197,7 +196,7 @@ gh_api_resendable() {
         done
         return 0
       fi
-      [[ "$GH_API_RESEND" == true ]]
+      return 1
       ;;
     *) return 1 ;;
   esac
