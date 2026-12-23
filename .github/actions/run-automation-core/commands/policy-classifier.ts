@@ -337,6 +337,7 @@ function handleEvaluateRedMainRecovery(
       typeof payload.revertAppliesCleanly === "boolean"
         ? payload.revertAppliesCleanly
         : null,
+    canPushRevert: Boolean(payload.canPushRevert),
   });
   const shouldRevert = decision.decision === "auto-revert" && !config.dryRun;
   const plan =

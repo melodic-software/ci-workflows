@@ -20,6 +20,20 @@ const FAILED_CONCLUSIONS = new Set([
   "action_required",
 ]);
 
+const FAILED_RUN_CONCLUSIONS: ReadonlySet<string> = new Set([
+  "failure",
+  "timed_out",
+  "startup_failure",
+]);
+
+/**
+ * Whether a whole workflow run failed. A run that was cancelled, skipped, neutral,
+ * stale or waiting for approval says nothing about the commit.
+ */
+export function isFailedRunConclusion(conclusion: string): boolean {
+  return FAILED_RUN_CONCLUSIONS.has(conclusion);
+}
+
 const AGGREGATE_GATE_NAMES = new Set(["CI Status", "ci-status"]);
 
 /**

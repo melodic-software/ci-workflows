@@ -66,6 +66,8 @@ export interface RecoveryDecisionInput {
   readonly alreadyDecided: boolean;
   readonly platformFaultReason?: string | undefined;
   readonly revertAppliesCleanly: boolean | null;
+  /** Whether the caller can get a token that may push the revert branch. */
+  readonly canPushRevert: boolean;
 }
 
 export interface RecoveryDecisionResult {

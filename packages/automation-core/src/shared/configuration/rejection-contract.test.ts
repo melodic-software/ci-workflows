@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
+import {
+  compileAutomationSchema,
+  findRepoRoot,
+} from "#shared/runtime/automation-schema.fixture.ts";
 import { parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {
@@ -147,4 +150,49 @@ test("capability switches keep an explicit false, leave a missing value out, and
       "capabilities.run-checks.enabled | Expected boolean value | invalid-boolean",
     ],
   );
+});
+
+test("a capability and its activities take exactly the keys of the schema, and both reject a misspelled switch", () => {
+  const { properties } = JSON.parse(
+    readFileSync(
+      path.join(findRepoRoot(), "schemas/v1/automation.schema.json"),
+      "utf8",
+    ),
+  ).$defs.capabilityPolicy;
+  const withCapability = (entry: object) => ({
+    capabilities: { "recover-red-main": entry },
+  });
+  const withActivity = (entry: object) =>
+    withCapability({ activities: { "push-red-main-revert": entry } });
+  const everyKeyOf = (schemaProperties: object) =>
+    Object.fromEntries(
+      Object.keys(schemaProperties).map((key) => [key, undefined]),
+    );
+  for (const config of [
+    withCapability(everyKeyOf(properties)),
+    withActivity(
+      everyKeyOf(properties.activities.additionalProperties.properties),
+    ),
+  ]) {
+    assert.ok(parseAutomationConfig({ schemaVersion: 1, ...config }).ok);
+  }
+
+  const validate = compileAutomationSchema();
+  for (const [config, where, label] of [
+    [
+      withCapability({ enable: false }),
+      "capabilities.recover-red-main",
+      "capability property",
+    ],
+    [
+      withActivity({ enable: false, effect: "branch-push" }),
+      "capabilities.recover-red-main.activities.push-red-main-revert",
+      "activity property",
+    ],
+  ] as const) {
+    assert.deepEqual(rejectionsFor(config), [
+      `${where}.enable | Unknown ${label} "enable". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property`,
+    ]);
+    assert.equal(validate({ schemaVersion: 1, ...config }), false);
+  }
 });

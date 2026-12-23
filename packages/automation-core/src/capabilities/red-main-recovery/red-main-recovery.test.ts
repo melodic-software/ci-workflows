@@ -10,6 +10,7 @@ import {
   evaluateClearedDemotionIssues,
   extractFailingCheckNames,
   extractRedMainRevertCulprit,
+  isFailedRunConclusion,
   isRevertCommit,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
@@ -142,6 +143,7 @@ test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean a
     revertsInLast24h: 0,
     alreadyDecided: false,
     revertAppliesCleanly: true,
+    canPushRevert: true,
   });
   assert.equal(autoRevert.decision, "auto-revert");
 
@@ -158,6 +160,7 @@ test("decideRedMainRecovery enforces caps, age limits, revert loops, and clean a
     revertsInLast24h: 0,
     alreadyDecided: false,
     revertAppliesCleanly: true,
+    canPushRevert: true,
   });
   assert.equal(isRevertCommit("revert: undo prior change"), true);
   assert.equal(revertLoop.decision, "escalate-human");
@@ -200,4 +203,48 @@ test("evaluateClearedDemotionIssues closes issues whose failing SHA is an ancest
   });
   assert.deepEqual(result.clearedIssueNumbers, [10]);
   assert.deepEqual(result.remainingIssueNumbers, [11]);
+});
+
+const REVERTIBLE_CULPRIT = {
+  culprit: {
+    sha: SHA_CULPRIT,
+    message: "feat: tighten cache (#412)",
+    mergedAt: "2026-12-22T10:00:00Z",
+  },
+  trustedEnqueuers: [],
+  config: DEFAULT_RED_MAIN_RECOVERY_CONFIG,
+  nowIso: "2026-12-22T11:00:00Z",
+  revertsInLast24h: 0,
+  alreadyDecided: false,
+  revertAppliesCleanly: true,
+};
+const NO_PUSH_TOKEN =
+  "recovery has no token that can push a revert, so main needs a fix in a new pull request";
+
+test("a culprit is fixed forward when recovery cannot push a revert", () => {
+  assert.equal(
+    decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: true })
+      .decision,
+    "auto-revert",
+  );
+  assert.deepEqual(
+    decideRedMainRecovery({ ...REVERTIBLE_CULPRIT, canPushRevert: false }),
+    { decision: "fix-forward", reasons: [NO_PUSH_TOKEN] },
+  );
+});
+
+test("isFailedRunConclusion accepts only the conclusions of a run that failed", () => {
+  for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
+    assert.equal(isFailedRunConclusion(conclusion), true, conclusion);
+  }
+  for (const conclusion of [
+    "success",
+    "cancelled",
+    "skipped",
+    "neutral",
+    "stale",
+    "action_required",
+  ]) {
+    assert.equal(isFailedRunConclusion(conclusion), false, conclusion);
+  }
 });
