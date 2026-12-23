@@ -313,6 +313,13 @@ for (const [name, options, reason] of [
     /a comment by stranger/u,
   ],
   [
+    "a stranger asked it by the name of its app",
+    {
+      comments: [post(STRANGER, "@chatgpt-codex-connector review")],
+    },
+    /a comment by stranger/u,
+  ],
+  [
     "a stranger asked and then a member did",
     {
       comments: [post(STRANGER, ASK, 5), post(MEMBER, ASK, 6)],
@@ -410,11 +417,13 @@ for (const [name, options, reason] of [
 }
 
 test("a member's new request counts after an earlier Codex review", async () => {
-  const run = await collect({
-    comments: [post(MEMBER, ASK, 9)],
-    reviews: [post(CODEX, "### Codex Review", 8)],
-  });
-  assert.equal(run.threads, 1);
+  for (const ask of [ASK, "@chatgpt-codex-connector review"]) {
+    const run = await collect({
+      comments: [post(MEMBER, ask, 9)],
+      reviews: [post(CODEX, "### Codex Review", 8)],
+    });
+    assert.equal(run.threads, 1, ask);
+  }
 });
 
 test("a missing trusted list is reported", async () => {

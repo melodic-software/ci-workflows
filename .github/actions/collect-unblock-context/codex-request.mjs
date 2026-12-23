@@ -7,7 +7,7 @@ const CODEX_LOGIN = "chatgpt-codex-connector";
 const WORKFLOW_BOT_LOGIN = "github-actions";
 const OWN_APP_PREFIX = "melodic-";
 const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
-const CODEX_MENTION = /@codex(?![\w-])/iu;
+const CODEX_MENTION = /@(?:chatgpt-codex-connector|codex)(?![\w-])/iu;
 const LANE_REQUEST =
   /^@codex (?:security )?review\n<!-- automation-codex-(?:code|security)-request:[0-9a-f]{40} -->$/u;
 
