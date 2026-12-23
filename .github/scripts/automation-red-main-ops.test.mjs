@@ -96,6 +96,8 @@ async function assess({ dir, runs, failed }) {
       WORKFLOW_NAME: CHECK,
       RUN_ID: String(failed.id),
       HEAD_SHA: failed.head_sha,
+      BROKER_URL: "https://broker.example.invalid",
+      BROKER_AUDIENCE: "lanes",
     },
   });
   return { outputs, issue: created[0].body };

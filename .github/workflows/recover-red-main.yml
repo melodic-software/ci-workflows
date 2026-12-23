@@ -118,6 +118,8 @@ jobs:
           WORKFLOW_NAME: ${{ inputs.workflow-name }}
           RUN_ID: ${{ inputs.run-id }}
           HEAD_SHA: ${{ inputs.head-sha || github.sha }}
+          BROKER_URL: ${{ steps.opts.outputs.broker-url }}
+          BROKER_AUDIENCE: ${{ steps.opts.outputs.broker-audience }}
           OPTIONS_JSON: ${{ inputs.options-json }}
         with:
           github-token: ${{ github.token }}

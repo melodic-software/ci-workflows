@@ -16,6 +16,7 @@ import {
   evaluateClearedDemotionIssues,
   extractFailingCheckNames,
   extractRedMainRevertCulprit,
+  isFailedRunConclusion,
   POST_MERGE_REVERTED_LABEL,
   planSignedRevert,
   resolveRedMainRecoveryConfig,
@@ -310,6 +311,7 @@ function buildFailureConfirmation({
   targetEvidence,
   headChecks,
   requireConfirmedRerun,
+  canPushRevert,
 }) {
   if (!requireConfirmedRerun) {
     return {
@@ -321,7 +323,9 @@ function buildFailureConfirmation({
   if (!targetEvidence?.firstAttempt || !targetEvidence?.latestAttempt) {
     return {
       confirmed: false,
-      reason: "awaiting rerun confirmation before auto-revert",
+      reason: canPushRevert
+        ? "awaiting rerun confirmation before auto-revert"
+        : "no re-run of the failed workflow completed",
       overlappingChecks: [],
     };
   }
@@ -339,6 +343,7 @@ async function evaluateCulpritPlan({
   commits,
   culpritSha,
   config,
+  canPushRevert,
   targetRun,
   headChecks,
 }) {
@@ -375,6 +380,7 @@ async function evaluateCulpritPlan({
     revertsInLast24h,
     alreadyDecided,
     revertAppliesCleanly: revertTree.ok,
+    canPushRevert,
   });
   const plan =
     decisionResult.decision === "auto-revert"
@@ -406,6 +412,7 @@ function parseAssessInputs(env) {
       .trim()
       .toLowerCase(),
     config,
+    canPushRevert: Boolean(env.BROKER_URL && env.BROKER_AUDIENCE),
   };
 }
 
@@ -471,6 +478,7 @@ async function resolveRedMainAttribution({
   targetEvidence,
   headChecks,
   config,
+  canPushRevert,
 }) {
   const runOf = (sha) =>
     sha === headSha
@@ -515,6 +523,7 @@ async function resolveRedMainAttribution({
       targetEvidence,
       headChecks,
       requireConfirmedRerun: config.requireConfirmedRerun,
+      canPushRevert,
     }),
   };
 }
@@ -553,8 +562,15 @@ export async function assessRedMainRecovery({
     core.setOutput("decision", "none");
     return;
   }
-  const { repoDir, branch, workflowName, runId, headSha, config } =
-    parseAssessInputs(env);
+  const {
+    repoDir,
+    branch,
+    workflowName,
+    runId,
+    headSha,
+    config,
+    canPushRevert,
+  } = parseAssessInputs(env);
   if (!SHA40_RE.test(headSha)) {
     core.setOutput("should-revert", "false");
     core.setOutput("decision", "none");
@@ -571,6 +587,19 @@ export async function assessRedMainRecovery({
       runId,
       headSha,
     });
+  const isRequestedRun = runId > 0 ? targetRun?.id === runId : true;
+  if (
+    isRequestedRun &&
+    targetRun?.conclusion &&
+    !isFailedRunConclusion(targetRun.conclusion)
+  ) {
+    const reason = `run ${targetRun.id} did not fail (conclusion: ${targetRun.conclusion})`;
+    core.notice(`Red-main recovery skipped: ${reason}.`);
+    core.setOutput("should-revert", "false");
+    core.setOutput("decision", "none");
+    core.setOutput("reason", reason);
+    return;
+  }
   const { commits, attribution, confirmation } =
     await resolveRedMainAttribution({
       github,
@@ -583,6 +612,7 @@ export async function assessRedMainRecovery({
       targetEvidence,
       headChecks,
       config,
+      canPushRevert,
     });
 
   const evaluated =
@@ -595,6 +625,7 @@ export async function assessRedMainRecovery({
           commits,
           culpritSha: attribution.culpritSha,
           config,
+          canPushRevert,
           targetRun,
           headChecks,
         })
