@@ -174,6 +174,10 @@ jobs:
           activity: unblock
           pr-number: ${{ inputs.pr-number }}
           allow-kill-switch-skip: 'true'
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
       - name: Collect PR failures and unresolved threads
         id: collect
         uses: $/.github/actions/collect-unblock-context
@@ -181,6 +185,7 @@ jobs:
           pr-number: ${{ inputs.pr-number }}
           eval-payload-file: ${{ runner.temp }}/unblock-eval-payload.json
           options-json: ${{ format('{{"max-rounds":"3","unblock-enabled":{0},"pipeline-outcome":{1},"reviewers-trusted-bots":{2},"failed-run-id":{3},"failed-head-sha":{4},"trigger-event":{5},"merge-group-base-sha":{6},"stale-base-sync":{7},"conflict-action":{8}}}', toJSON(steps.config.outputs.stage-enabled), toJSON(steps.opts.outputs.pipeline-outcome), toJSON(steps.config.outputs.reviewers-trusted-bots), toJSON(steps.opts.outputs.failed-run-id), toJSON(steps.opts.outputs.failed-head-sha), toJSON(steps.opts.outputs.trigger-event), toJSON(steps.opts.outputs.merge-group-base-sha), toJSON(steps.opts.outputs.stale-base-sync), toJSON(steps.opts.outputs.conflict-action)) }}
+          standards-dir: ${{ steps.standards.outputs.path }}
           github-token: ${{ steps.mint.outputs.token || github.token }}
       - name: Evaluate unblock eligibility
         id: evaluate
