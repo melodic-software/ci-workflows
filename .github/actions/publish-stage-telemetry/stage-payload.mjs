@@ -67,7 +67,7 @@ function parseNonNegInt(raw) {
   const trimmed = (raw || "").trim();
   if (!/^\d+$/u.test(trimmed)) return null;
   const value = Number.parseInt(trimmed, 10);
-  return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  return Number.isSafeInteger(value) ? value : null;
 }
 
 /**
@@ -81,7 +81,14 @@ function parseNonNegNumber(raw) {
     return null;
   }
   const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 ? value : null;
+  return Number.isFinite(value) ? value : null;
+}
+
+function assignTrimmed(payload, env, pairs) {
+  for (const [envKey, prop] of pairs) {
+    const val = (env[envKey] || "").trim();
+    if (val) payload[prop] = val;
+  }
 }
 
 function assignTelemetryContextFields(payload, env) {
@@ -93,9 +100,7 @@ function assignTelemetryContextFields(payload, env) {
   const runId = encodeURIComponent((env.RUN_ID || "1").trim() || "1");
   const defaultRunUrl = `${repoBase}/actions/runs/${runId}`;
   const runUrl = (env.RUN_URL || "").trim() || defaultRunUrl;
-  if (runUrl) {
-    payload.runUrl = runUrl;
-  }
+  payload.runUrl = runUrl;
 
   const explicitEntityUrl = (env.ENTITY_URL || "").trim();
   const entityId = (env.ENTITY_ID || "").trim();
@@ -110,22 +115,15 @@ function assignTelemetryContextFields(payload, env) {
       derivedEntityUrl = runUrl;
     }
   }
-  if (derivedEntityUrl) {
-    payload.entityUrl = derivedEntityUrl;
-  }
+  payload.entityUrl = derivedEntityUrl;
 
-  for (const [envKey, prop] of [
+  assignTrimmed(payload, env, [
     ["RUNNER_OS", "runner"],
     ["WORK_TYPE", "workType"],
     ["PROVIDER", "provider"],
     ["PROVIDER_SYSTEM", "providerSystem"],
     ["HARNESS", "harness"],
-  ]) {
-    const val = (env[envKey] || "").trim();
-    if (val) {
-      payload[prop] = val;
-    }
-  }
+  ]);
 }
 
 const TELEMETRY_OPTION_SPECS = [
@@ -197,12 +195,6 @@ export function resolveTelemetryEnv(rawEnv) {
     stem !== ""
   ) {
     merged.ROLLUP_FILE = `${runnerTemp}/automation-telemetry-${stem}/rollup.jsonl`;
-  } else if (
-    merged.INCLUDE_ROLLUP === "false" &&
-    rawEnv.INCLUDE_ROLLUP !== "true" &&
-    !rawEnv.ROLLUP_FILE
-  ) {
-    merged.ROLLUP_FILE = "";
   }
   return merged;
 }
@@ -244,7 +236,7 @@ export function buildTelemetryPayload(rawEnv) {
       : "failure";
 
   const stage = env.STAGE || "automation";
-  const capability = (env.CAPABILITY || env.LANE || env.STAGE || stage).trim();
+  const capability = (env.CAPABILITY || env.LANE || stage).trim();
   const payload = {
     pipelineName: env.PIPELINE_NAME || "automation",
     taskName: env.TASK_NAME || capability || "stage",
@@ -282,28 +274,18 @@ export function buildTelemetryPayload(rawEnv) {
   } else if (rawHandoff === "false") {
     payload.handoff = false;
   }
-  const handoffReason = (env.HANDOFF_REASON || "").trim();
-  if (handoffReason) {
-    payload.handoffReason = handoffReason;
-  }
-  const fallbackReason = (env.FALLBACK_REASON || "").trim();
-  if (fallbackReason) {
-    payload.fallbackReason = fallbackReason;
-  }
-  const stopReason = (env.STOP_REASON || "").trim();
-  if (stopReason) {
-    payload.stopReason = stopReason;
-  }
+  assignTrimmed(payload, env, [
+    ["HANDOFF_REASON", "handoffReason"],
+    ["FALLBACK_REASON", "fallbackReason"],
+    ["STOP_REASON", "stopReason"],
+  ]);
   if (env.ENTITY_KIND) {
     payload.entityKind = env.ENTITY_KIND;
   }
   if (env.ENTITY_ID) {
     payload.entityId = env.ENTITY_ID;
   }
-  const baseRef = (env.TELEMETRY_BASE_REF || "").trim();
-  if (baseRef) {
-    payload.baseRef = baseRef;
-  }
+  assignTrimmed(payload, env, [["TELEMETRY_BASE_REF", "baseRef"]]);
   assignTelemetryContextFields(payload, env);
   if (env.CREDENTIAL) {
     payload.credentialSecretName = env.CREDENTIAL;
@@ -317,32 +299,18 @@ export function buildTelemetryPayload(rawEnv) {
   if (Number.isFinite(maxTurns)) {
     payload.maxTurns = maxTurns;
   }
-  if (env.EFFORT && env.EFFORT.trim() !== "") {
-    payload.effort = env.EFFORT.trim();
-  }
-  if (startTimeMs !== null) {
-    payload.startTimeMs = startTimeMs;
-  }
-  if (durationMs !== null) {
-    payload.durationMs = durationMs;
-  }
-  if (inputTokens !== null) {
-    payload.inputTokens = inputTokens;
-  }
-  if (outputTokens !== null) {
-    payload.outputTokens = outputTokens;
-  }
-  if (cacheReadTokens !== null) {
-    payload.cacheReadTokens = cacheReadTokens;
-  }
-  if (cacheCreationTokens !== null) {
-    payload.cacheCreationTokens = cacheCreationTokens;
-  }
-  if (costUsd !== null) {
-    payload.costUsd = costUsd;
-  }
-  if (harnessProblemsCount !== null) {
-    payload.harnessProblemsCount = harnessProblemsCount;
+  assignTrimmed(payload, env, [["EFFORT", "effort"]]);
+  for (const [prop, value] of Object.entries({
+    startTimeMs,
+    durationMs,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheCreationTokens,
+    costUsd,
+    harnessProblemsCount,
+  })) {
+    if (value !== null) payload[prop] = value;
   }
   if (
     env.ENTITY_KIND === "pr" ||

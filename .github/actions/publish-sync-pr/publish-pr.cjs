@@ -165,18 +165,14 @@ async function createSyncCommit({ github, core, owner, repo, env, api }) {
   const cwd = env.TARGET_PATH;
   const entries = [];
   for (const change of treeChanges(cwd, env.BASE_TREE, env.PREPARED_TREE)) {
-    if (change.mode === "160000") {
-      entries.push({
-        path: change.path,
-        mode: change.mode,
-        type: "commit",
-        sha: change.deleted ? null : change.dstSha,
-      });
-      continue;
-    }
-    const entry = { path: change.path, mode: change.mode, type: "blob" };
-    if (change.deleted) {
-      entries.push({ ...entry, sha: null });
+    const isGitlink = change.mode === "160000";
+    const entry = {
+      path: change.path,
+      mode: change.mode,
+      type: isGitlink ? "commit" : "blob",
+    };
+    if (change.deleted || isGitlink) {
+      entries.push({ ...entry, sha: change.deleted ? null : change.dstSha });
       continue;
     }
     const content = capturedGit(

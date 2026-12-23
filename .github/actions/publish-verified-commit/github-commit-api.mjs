@@ -45,18 +45,27 @@ export async function restRequest({ apiUrl, token, method, endpoint, body }) {
   return { status: response.status, ok: response.ok, data };
 }
 
+export async function repoRequest(ctx, method, path, body) {
+  return restRequest({
+    apiUrl: ctx.apiUrl,
+    token: ctx.token,
+    method,
+    endpoint: `repos/${ctx.owner}/${ctx.repo}/${path}`,
+    body,
+  });
+}
+
 /**
  * Read remote branch head SHA, returning `null` if the branch does not exist (`404`).
  * @param {{ readonly apiUrl: string; readonly token: string; readonly owner: string; readonly repo: string; readonly branch: string }} ctx
  * @returns {Promise<string | null>}
  */
 export async function readRemoteBranchSha(ctx) {
-  const res = await restRequest({
-    apiUrl: ctx.apiUrl,
-    token: ctx.token,
-    method: "GET",
-    endpoint: `repos/${ctx.owner}/${ctx.repo}/git/ref/heads/${encodeRefPath(ctx.branch)}`,
-  });
+  const res = await repoRequest(
+    ctx,
+    "GET",
+    `git/ref/heads/${encodeRefPath(ctx.branch)}`,
+  );
   if (res.status === 404) return null;
   if (!res.ok) {
     throw new Error(
@@ -137,12 +146,11 @@ export async function executeCreateCommitOnBranch({
  * @returns {Promise<string>}
  */
 export async function executeVerifiedRestCommit(params) {
-  const parentRes = await restRequest({
-    apiUrl: params.apiUrl,
-    token: params.token,
-    method: "GET",
-    endpoint: `repos/${params.owner}/${params.repo}/git/commits/${params.parentSha}`,
-  });
+  const parentRes = await repoRequest(
+    params,
+    "GET",
+    `git/commits/${params.parentSha}`,
+  );
   if (!parentRes.ok) {
     throw new Error(
       `Failed to read parent commit ${params.parentSha} (${String(parentRes.status)})`,
@@ -152,12 +160,9 @@ export async function executeVerifiedRestCommit(params) {
   /** @type {{ path: string; mode: string; type: string; sha: string | null }[]} */
   const treeEntries = [];
   for (const add of params.additions) {
-    const blobRes = await restRequest({
-      apiUrl: params.apiUrl,
-      token: params.token,
-      method: "POST",
-      endpoint: `repos/${params.owner}/${params.repo}/git/blobs`,
-      body: { content: add.contents, encoding: "base64" },
+    const blobRes = await repoRequest(params, "POST", "git/blobs", {
+      content: add.contents,
+      encoding: "base64",
     });
     if (!blobRes.ok || !blobRes.data?.sha) {
       throw new Error(
@@ -179,12 +184,9 @@ export async function executeVerifiedRestCommit(params) {
       sha: null,
     });
   }
-  const treeRes = await restRequest({
-    apiUrl: params.apiUrl,
-    token: params.token,
-    method: "POST",
-    endpoint: `repos/${params.owner}/${params.repo}/git/trees`,
-    body: { base_tree: baseTreeSha, tree: treeEntries },
+  const treeRes = await repoRequest(params, "POST", "git/trees", {
+    base_tree: baseTreeSha,
+    tree: treeEntries,
   });
   if (!treeRes.ok || !treeRes.data?.sha) {
     throw new Error(`Failed to create tree (${String(treeRes.status)})`);
@@ -192,28 +194,21 @@ export async function executeVerifiedRestCommit(params) {
   const message = params.body
     ? `${params.headline}\n\n${params.body}`
     : params.headline;
-  const commitRes = await restRequest({
-    apiUrl: params.apiUrl,
-    token: params.token,
-    method: "POST",
-    endpoint: `repos/${params.owner}/${params.repo}/git/commits`,
-    body: {
-      message,
-      tree: String(treeRes.data.sha),
-      parents: [params.parentSha],
-    },
+  const commitRes = await repoRequest(params, "POST", "git/commits", {
+    message,
+    tree: String(treeRes.data.sha),
+    parents: [params.parentSha],
   });
   if (!commitRes.ok || !commitRes.data?.sha) {
     throw new Error(`Failed to create commit (${String(commitRes.status)})`);
   }
   const newSha = String(commitRes.data.sha);
-  const patchRes = await restRequest({
-    apiUrl: params.apiUrl,
-    token: params.token,
-    method: "PATCH",
-    endpoint: `repos/${params.owner}/${params.repo}/git/refs/heads/${encodeRefPath(params.branch)}`,
-    body: { sha: newSha, force: Boolean(params.force) },
-  });
+  const patchRes = await repoRequest(
+    params,
+    "PATCH",
+    `git/refs/heads/${encodeRefPath(params.branch)}`,
+    { sha: newSha, force: Boolean(params.force) },
+  );
   if (!patchRes.ok) {
     throw new Error(
       `Failed to update refs/heads/${params.branch} (${String(patchRes.status)}): ${String(patchRes.data?.message || "")}`,
