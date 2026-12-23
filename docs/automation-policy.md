@@ -57,7 +57,7 @@ On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `au
 
 A base with no config file counts as the shipped defaults. An invalid base setting counts as its shipped default, and a base file that is not a JSON object counts as the shipped defaults throughout; both print a warning. The run fails when the base branch cannot be fetched or its config is not a regular file. Without a base branch (push or schedule runs) the working-tree config applies alone. The run prints a notice naming each setting it kept.
 
-The comment lint, line cap and policy ratchets also ignore the caller's `filters`, since each picks its own files.
+`run-checks` skips a check when no changed file matches its group in `.github/actions/detect-changes/default-filters.txt`. The caller's `filters` can add patterns to a group but not narrow it, and a check with no group always runs. The comment lint, line cap and policy ratchets ignore the caller's `filters` too, since each picks its own files.
 
 The limits in section 2 apply here too: `options-json` in the calling workflow still overrides both sides, and a change can edit that workflow. A check that passed against a looser base stays green after the pull request is retargeted, unless the caller re-runs on `edited` or uses a merge queue.
 

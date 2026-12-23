@@ -1,51 +1,86 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-filters_config="${FILTERS:?FILTERS is required}"
 event_name="${EVENT_NAME:?EVENT_NAME is required}"
 github_output="${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 files_list_path="${FILES_LIST_PATH:-}"
 files_list_failed="${FILES_LIST_FAILED:-}"
+defaults="${DEFAULTS:-}"
+action_directory="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
+case "$defaults" in
+  '')
+    filters_config="${FILTERS:?FILTERS is required}"
+    default_filters=''
+    ;;
+  run-checks)
+    filters_config="${FILTERS:-}"
+    default_filters="$(<"$action_directory/default-filters.txt")"
+    ;;
+  *)
+    echo "::error::detect-changes: defaults '${defaults}' is not a known filter set. Fix: set defaults to 'run-checks', or leave it out and declare the groups in filters. Not a fix: an empty filter group."
+    exit 1
+    ;;
+esac
 
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 
 names=()
 group_files=()
-current_file=""
-while IFS= read -r line; do
-  line="${line%$'\r'}"
-  trimmed="${line#"${line%%[![:space:]]*}"}"
-  trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-  [[ -n "$trimmed" && "$trimmed" != \#* ]] || continue
-  if [[ "$trimmed" == *: ]]; then
-    if [[ "$line" =~ ^[[:space:]] ]]; then
-      echo "::error::Indented line '${trimmed}' ends in ':' — group headers must be unindented and patterns must not end in ':'."
-      exit 1
+
+index_of_group() {
+  local index
+  for index in "${!names[@]}"; do
+    if [[ "${names[$index]}" == "$1" ]]; then
+      echo "$index"
+      return
     fi
-    name="${trimmed%:}"
-    if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
-      echo "::error::Invalid filter group name '${name}': use letters, digits, '_' and '-' only, starting with a letter or digit."
-      exit 1
-    fi
-    for existing in "${names[@]}"; do
-      if [[ "$existing" == "$name" ]]; then
+  done
+}
+
+add_groups() {
+  local line trimmed name index current_file="" declared=","
+  while IFS= read -r line; do
+    line="${line%$'\r'}"
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    [[ -n "$trimmed" && "$trimmed" != \#* ]] || continue
+    if [[ "$trimmed" == *: ]]; then
+      if [[ "$line" =~ ^[[:space:]] ]]; then
+        echo "::error::Indented line '${trimmed}' ends in ':' — group headers must be unindented and patterns must not end in ':'."
+        exit 1
+      fi
+      name="${trimmed%:}"
+      if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
+        echo "::error::Invalid filter group name '${name}': use letters, digits, '_' and '-' only, starting with a letter or digit."
+        exit 1
+      fi
+      if [[ "$declared" == *",${name},"* ]]; then
         echo "::error::Duplicate filter group '${name}'."
         exit 1
       fi
-    done
-    names+=("$name")
-    current_file="$scratch/patterns-${#names[@]}"
-    : >"$current_file"
-    group_files+=("$current_file")
-    continue
-  fi
-  if [[ -z "$current_file" ]]; then
-    echo "::error::Pattern '${trimmed}' appears before any 'name:' group header."
-    exit 1
-  fi
-  printf '%s\n' "$trimmed" >>"$current_file"
-done <<<"$filters_config"
+      declared+="${name},"
+      index="$(index_of_group "$name")"
+      if [[ -z "$index" ]]; then
+        index="${#names[@]}"
+        names+=("$name")
+        group_files+=("$scratch/patterns-$index")
+        : >"${group_files[$index]}"
+      fi
+      current_file="${group_files[$index]}"
+      continue
+    fi
+    if [[ -z "$current_file" ]]; then
+      echo "::error::Pattern '${trimmed}' appears before any 'name:' group header."
+      exit 1
+    fi
+    printf '%s\n' "$trimmed" >>"$current_file"
+  done <<<"$1"
+}
+
+add_groups "$filters_config"
+add_groups "$default_filters"
 
 if [[ "${#names[@]}" -eq 0 ]]; then
   echo '::error::filters declared no groups; each group is a line ending in a colon followed by its patterns.'

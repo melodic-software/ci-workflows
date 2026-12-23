@@ -11,7 +11,7 @@ output_file="$temporary_directory/github-output"
 log_file="$temporary_directory/log"
 
 run_case() {
-  local expected_status="$1" event_name="$2" files_list_failed="$3" files_list_path="$4" filters="$5"
+  local expected_status="$1" event_name="$2" files_list_failed="$3" files_list_path="$4" filters="$5" defaults="${6:-}"
   local actual_status
   : >"$output_file"
   set +e
@@ -19,6 +19,7 @@ run_case() {
     GITHUB_OUTPUT="$output_file" \
     EVENT_NAME="$event_name" \
     FILTERS="$filters" \
+    DEFAULTS="$defaults" \
     FILES_LIST_PATH="$files_list_path" \
     FILES_LIST_FAILED="$files_list_failed" \
     bash "$script_directory/match.sh" >"$log_file" 2>&1
@@ -45,6 +46,16 @@ expect_log() {
   local expected="$1"
   if ! grep -qF -- "$expected" "$log_file"; then
     echo "FAIL: expected log to contain '$expected', got:"
+    cat "$log_file"
+    failures=$((failures + 1))
+  fi
+}
+
+expect_group() {
+  local group="$1" value="$2"
+  if ! grep -qF -- "\"${group}\":\"${value}\"" "$output_file"; then
+    echo "FAIL: expected group '$group' to be '$value', got:"
+    cat "$output_file"
     cat "$log_file"
     failures=$((failures + 1))
   fi
@@ -204,6 +215,67 @@ expect_log 'Changed-file listing unavailable'
 echo 'case: merge_group missing file-listing path fails open to relevant everywhere'
 run_case 0 merge_group false "$temporary_directory/does-not-exist.txt" "$two_groups"
 expect_results '{"markdown":"true","powershell":"true"}'
+
+echo 'case: an empty caller list uses the run-checks defaults'
+run_case 0 pull_request false "$files_markdown" '' run-checks
+expect_group markdown true
+expect_group ruff false
+expect_group osv-scanner false
+
+echo 'case: a caller group with the name of a default adds its patterns and keeps the default ones'
+template_group=$'markdown:\n  notes/*.txt'
+files_notes="$temporary_directory/files-notes.txt"
+printf '%s\n' 'notes/today.txt' >"$files_notes"
+run_case 0 pull_request false "$files_notes" "$template_group" run-checks
+expect_group markdown true
+run_case 0 pull_request false "$files_markdown" "$template_group" run-checks
+expect_group markdown true
+run_case 0 pull_request false "$files_notes" '' run-checks
+expect_group markdown false
+
+echo 'case: a change to only the settings of a check runs it'
+for settings_change in '.markdownlint-cli2.jsonc markdown' 'services/api/ruff.toml ruff' \
+  '.golangci.yml golangci' 'automation.json tombi' '.github/automation.json dotnet-format' \
+  '.github/workflows/pr-require-checks.yml psscriptanalyzer' \
+  '.github/workflows/_pr-run-checks.yml osv-scanner' \
+  'eng/dotnet-analysis/rules.globalconfig dotnet-format'; do
+  printf '%s\n' "${settings_change% *}" >"$temporary_directory/files-settings.txt"
+  run_case 0 pull_request false "$temporary_directory/files-settings.txt" '' run-checks
+  expect_group "${settings_change##* }" true
+done
+
+echo 'case: a PowerShell file counts in any letter case'
+printf '%s\n' 'tools/Run.PS1' >"$temporary_directory/files-powershell.txt"
+run_case 0 pull_request false "$temporary_directory/files-powershell.txt" '' run-checks
+expect_group psscriptanalyzer true
+
+echo 'case: a caller group with any other name passes through beside the defaults'
+lane_group=$'deploy-lane:\n  infra/**\nretired-check:\n  **/*.yml'
+printf '%s\n' 'infra/main.bicep' >"$temporary_directory/files-infra.txt"
+run_case 0 pull_request false "$temporary_directory/files-infra.txt" "$lane_group" run-checks
+expect_results '{"deploy-lane":"true","retired-check":"false","markdown":"false"'
+
+echo 'case: the defaults fail open like caller groups'
+run_case 0 pull_request true '' '' run-checks
+expect_group ruff true
+run_case 0 push false '' '' run-checks
+expect_group ruff true
+
+echo 'case: caller patterns are still validated beside the defaults'
+run_case 1 pull_request false "$files_markdown" $'markdown:\n  !docs/**' run-checks
+expect_log "uses '!' negation"
+
+echo 'case: a caller that repeats a group beside the defaults is a configuration error'
+run_case 1 pull_request false "$files_markdown" $'markdown:\n  a/**\nmarkdown:\n  b/**' run-checks
+expect_log 'Duplicate filter group'
+
+echo 'case: an unknown default set is a configuration error'
+run_case 1 pull_request false "$files_markdown" "$two_groups" run-check
+expect_log "defaults 'run-check' is not a known filter set. Fix:"
+
+echo 'case: an empty caller list without defaults is a configuration error'
+run_case 1 pull_request false "$files_markdown" ''
+expect_log 'FILTERS is required'
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures test(s) failed."

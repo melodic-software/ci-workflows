@@ -8,9 +8,9 @@ on:
         type: string
         required: true
       filters:
-        description: Newline-separated `detect-changes` filter groups. The comment lint, line cap and policy ratchets run whatever the groups say.
+        description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string
-        required: true
+        default: ''
       options-json:
         description: Optional JSON object carrying kebab-case `run-checks` options (overrides `automation.json`).
         type: string
@@ -87,6 +87,7 @@ jobs:
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
+          defaults: run-checks
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
@@ -344,6 +345,7 @@ jobs:
         uses: $/.github/actions/detect-changes
         with:
           filters: ${{ inputs.filters }}
+          defaults: run-checks
       - name: Restore shared check tool cache
         id: tool_cache
         uses: $/.github/actions/setup-check-tool-cache
