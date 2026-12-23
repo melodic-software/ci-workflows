@@ -39,6 +39,28 @@ run_check() {
   )
 }
 
+runner_temp="$temporary_directory/runner-temp"
+fetch_log="$temporary_directory/fetches"
+shim_directory="$temporary_directory/bin"
+mkdir -p -- "$runner_temp" "$shim_directory"
+cat >"$shim_directory/git" <<SH
+#!/usr/bin/env bash
+if [[ "\$1" == fetch ]]; then
+  printf '%s\n' "\$*" >>"$fetch_log"
+fi
+exec "$(command -v git)" "\$@"
+SH
+chmod +x "$shim_directory/git"
+
+run_fetch() {
+  local workspace="$1" base_ref="$2"
+  fetch_status=0
+  : >"$fetch_log"
+  PATH="$shim_directory:$PATH" RUNNER_TEMP="$runner_temp" BASE_REF="$base_ref" \
+    env -C "$workspace" bash "$action_dir/run.sh" fetch || fetch_status=$?
+  mapfile -t fetches <"$fetch_log"
+}
+
 echo 'case: PR deleting .github/max-file-lines.json cannot downgrade auto mode to advisory'
 repo_del="$temporary_directory/repo-del"
 init_repo "$repo_del"
@@ -110,10 +132,7 @@ init_repo "$ws_shallow"
 git -C "$ws_shallow" remote add origin "file://$origin_repo"
 git -C "$ws_shallow" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
 git -C "$ws_shallow" checkout -q --detach refs/remotes/pull/1/merge
-(
-  cd "$ws_shallow"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
+run_fetch "$ws_shallow" main
 actual_mb="$(git -C "$ws_shallow" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
 if [[ "$actual_mb" != "$m0_sha" ]]; then
   fail "expected shallow fetch merge-base $m0_sha, got: ${actual_mb:-<none>}"
@@ -126,10 +145,7 @@ git -C "$ws_prefetched" remote add origin "file://$origin_repo"
 git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
 git -C "$ws_prefetched" checkout -q --detach refs/remotes/pull/1/merge
 git -C "$ws_prefetched" fetch -q --no-tags --depth=1 origin refs/heads/main:refs/remotes/origin/main
-(
-  cd "$ws_prefetched"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
+run_fetch "$ws_prefetched" main
 actual_mb_prefetched="$(git -C "$ws_prefetched" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
 if [[ "$actual_mb_prefetched" != "$m0_sha" ]]; then
   fail "expected prefetched shallow fetch merge-base $m0_sha, got: ${actual_mb_prefetched:-<none>}"
@@ -148,10 +164,7 @@ git -C "$origin_repo" merge -q --no-ff -m 'Merge P1 into M60' "$p1_sha"
 git -C "$origin_repo" update-ref refs/pull/2/merge HEAD
 git -C "$origin_repo" update-ref -d refs/pull/1/merge
 git -C "$origin_repo" checkout -q main
-(
-  cd "$ws_replaced"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
+run_fetch "$ws_replaced" main
 actual_mb_replaced="$(git -C "$ws_replaced" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
 if [[ "$actual_mb_replaced" != "$m0_sha" ]]; then
   fail "expected replaced pull merge fetch merge-base $m0_sha, got: ${actual_mb_replaced:-<none>}"
@@ -159,14 +172,97 @@ fi
 git -C "$origin_repo" update-ref refs/pull/1/merge "$merge_sha"
 git -C "$origin_repo" config --unset uploadpack.allowAnySHA1InWant
 
+echo 'case: fetch reaches a merge base 60 commits below a tested commit whose pull ref moved after checkout'
+git -C "$origin_repo" checkout -q -b long-pr "$m0_sha"
+for i in $(seq 1 60); do
+  git -C "$origin_repo" commit -q --allow-empty -m "L$i"
+done
+git -C "$origin_repo" update-ref refs/pull/3/merge HEAD
+ws_moved="$temporary_directory/ws-moved"
+init_repo "$ws_moved"
+git -C "$ws_moved" remote add origin "file://$origin_repo"
+git -C "$ws_moved" fetch -q --no-tags --depth=1 origin refs/pull/3/merge:refs/remotes/pull/3/merge
+git -C "$ws_moved" checkout -q --detach refs/remotes/pull/3/merge
+ws_fifty="$temporary_directory/ws-fifty"
+init_repo "$ws_fifty"
+git -C "$ws_fifty" remote add origin "file://$origin_repo"
+git -C "$ws_fifty" fetch -q --no-tags --depth=50 origin refs/pull/3/merge:refs/remotes/pull/3/merge
+git -C "$ws_fifty" checkout -q --detach refs/remotes/pull/3/merge
+git -C "$origin_repo" update-ref refs/pull/3/merge "$merge_sha"
+git -C "$origin_repo" branch short "$m0_sha"
+git -C "$origin_repo" checkout -q main
+git -C "$origin_repo" branch -qD long-pr
+run_fetch "$ws_moved" main
+actual_mb_moved="$(git -C "$ws_moved" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_moved" != "$m0_sha" ]]; then
+  fail "expected moved pull ref fetch merge-base $m0_sha, got: ${actual_mb_moved:-<none>}"
+fi
+
+echo 'case: fetch goes on when the first round finds the checkout as deep as it asks for'
+run_fetch "$ws_fifty" short
+actual_mb_fifty="$(git -C "$ws_fifty" merge-base refs/remotes/origin/short HEAD 2>/dev/null || true)"
+if [[ "$actual_mb_fifty" != "$m0_sha" ]]; then
+  fail "expected 50-commit checkout fetch merge-base $m0_sha, got: ${actual_mb_fifty:-<none>}"
+fi
+
+echo 'case: a later step in the job does not fetch again once the merge base is present'
+run_fetch "$ws_moved" main
+if [[ "${#fetches[@]}" -ne 0 ]]; then
+  fail "expected no fetch when the merge base is present, got: ${fetches[*]}"
+fi
+
+expect_fetch_failure() {
+  local label="$1" workspace="$2" base_ref="$3" log="$temporary_directory/$1.log"
+  run_fetch "$workspace" "$base_ref" >"$log" 2>&1
+  if [[ "$fetch_status" -eq 0 ]]; then
+    fail "$label: expected the fetch to fail"
+  fi
+  if [[ "$(<"$log")" != *"::error"*"$base_ref"*"Fix: "*"Not a fix: "* ]]; then
+    fail "$label: expected a message with a fix, got: $(<"$log")"
+  fi
+}
+
+expect_recorded_failure() {
+  local label="$1" workspace="$2" base_ref="$3"
+  expect_fetch_failure "$label-again" "$workspace" "$base_ref"
+  if [[ "${#fetches[@]}" -ne 0 ]]; then
+    fail "$label: expected a later step to fail without a fetch, got: ${fetches[*]}"
+  fi
+  if [[ "$(grep '^::error' "$temporary_directory/$label.log")" != "$(<"$temporary_directory/$label-again.log")" ]]; then
+    fail "$label: expected a later step to repeat the message, got: $(<"$temporary_directory/$label-again.log")"
+  fi
+}
+
+echo 'case: fetch stops when a round adds no commits, and later steps fail at once'
+git -C "$origin_repo" checkout -q --orphan unrelated
+git -C "$origin_repo" commit -qm 'U1'
+git -C "$origin_repo" checkout -q main
+ws_unrelated="$temporary_directory/ws-unrelated"
+init_repo "$ws_unrelated"
+git -C "$ws_unrelated" remote add origin "file://$origin_repo"
+git -C "$ws_unrelated" fetch -q --no-tags --depth=1 origin "$merge_sha:refs/remotes/pull/1/merge"
+git -C "$ws_unrelated" fetch -q --no-tags --depth=1 origin refs/heads/unrelated:refs/remotes/pull/4/merge
+git -C "$ws_unrelated" checkout -q --detach refs/remotes/pull/4/merge
+expect_fetch_failure unrelated "$ws_unrelated" main
+if [[ "${#fetches[@]}" -gt 7 ]]; then
+  fail "expected the fetch to stop once the history of main is complete, got: ${fetches[*]}"
+fi
+expect_recorded_failure unrelated "$ws_unrelated" main
+
+echo 'case: a base branch that cannot be fetched fails once per tested commit'
+expect_fetch_failure missing "$ws_unrelated" gone
+expect_recorded_failure missing "$ws_unrelated" gone
+git -C "$ws_unrelated" commit -q --allow-empty -m 'U2'
+expect_fetch_failure missing-new-commit "$ws_unrelated" gone
+if [[ "${#fetches[@]}" -eq 0 ]]; then
+  fail 'expected a new tested commit to be fetched for again'
+fi
+
 echo 'case: fetch on a full clone does not turn the repository shallow'
 ws_full="$temporary_directory/ws-full"
 git clone -q --branch pr "file://$origin_repo" "$ws_full"
 git -C "$ws_full" update-ref -d refs/remotes/origin/main
-(
-  cd "$ws_full"
-  env -u GITHUB_REF BASE_REF=main bash "$action_dir/run.sh" fetch
-)
+run_fetch "$ws_full" main
 if [[ "$(git -C "$ws_full" rev-parse --is-shallow-repository)" != "false" ]]; then
   fail "expected full clone to remain non-shallow after fetch"
 fi
@@ -181,10 +277,7 @@ init_repo "$ws_mg"
 git -C "$ws_mg" remote add origin "file://$origin_repo"
 git -C "$ws_mg" fetch -q --no-tags --depth=1 origin refs/pull/1/merge:refs/remotes/pull/1/merge
 git -C "$ws_mg" checkout -q --detach refs/remotes/pull/1/merge
-(
-  cd "$ws_mg"
-  env -u GITHUB_REF BASE_REF=refs/heads/main bash "$action_dir/run.sh" fetch
-)
+run_fetch "$ws_mg" refs/heads/main
 actual_mb_mg="$(git -C "$ws_mg" merge-base refs/remotes/origin/main HEAD 2>/dev/null || true)"
 if [[ "$actual_mb_mg" != "$m0_sha" ]]; then
   fail "expected merge_group refs/heads/main fetch merge-base $m0_sha, got: ${actual_mb_mg:-<none>}"
