@@ -163,12 +163,7 @@ test("an unreadable commit list fails", async () => {
   );
 });
 
-function runScript(script, fx, overrides = {}) {
-  const result = spawnScript(fx, script, overrides);
-  return { ...result, worktrees: git(fx.target, "worktree", "list") };
-}
-
-const verify = (fx, overrides) => runScript("verify-sync.sh", fx, overrides);
+const verify = (fx, overrides) => spawnScript(fx, "verify-sync.sh", overrides);
 
 function assertRejected(result, sha, ...fragments) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -184,7 +179,8 @@ test("a faithful sync's content passes and leaves no scratch worktree", () => {
   const result = verify(fx);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`main@${fx.sha} exactly`, "u"));
-  assert.equal(result.worktrees.split("\n").length, 1, result.worktrees);
+  const worktrees = git(fx.target, "worktree", "list");
+  assert.equal(worktrees.split("\n").length, 1, worktrees);
 });
 
 test("a sync PR replaying older standards content than main fails", () => {
@@ -370,7 +366,7 @@ test("a target the manifest does not manage fails", () => {
 
 test("a hand-edit points at the sync workflow, not a label", () => {
   const fx = fixture();
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /managed\/config\.txt/u);
   assert.match(result.stderr, /opened by the sync workflow/u);
@@ -385,7 +381,7 @@ test("deleting only a managed file fails the hand-edit check", () => {
       fs.rmSync(path.join(target, "managed/config.txt"));
     },
   });
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /- managed\/config\.txt/u);
   assert.doesNotMatch(result.stderr, /managed\/tool\.sh/u);
@@ -401,7 +397,7 @@ test("renaming a managed file reports its old path", () => {
       write(target, "other/config.txt", body);
     },
   });
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /- managed\/config\.txt/u);
 });
@@ -445,7 +441,7 @@ test("a Dependabot PR with one foreign commit fails the hand-edit check on a man
   ]);
   assert.equal(selected, "hand-edit");
   assert.ok(warnings.includes(`commit ${foreign}: author id 12345`), warnings);
-  const result = runScript("run.sh", fixture());
+  const result = spawnScript(fixture(), "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /managed\/config\.txt/u);
 });

@@ -72,8 +72,23 @@ function policy(contract) {
   });
 }
 
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.invalid",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.invalid",
+};
+
 function git(cwd, args) {
-  execFileSync("git", args, { cwd, stdio: "pipe" });
+  return execFileSync("git", args, {
+    cwd,
+    env: gitEnv,
+    stdio: "pipe",
+    encoding: "utf8",
+  }).trim();
 }
 
 function write(root, file, content) {
@@ -81,39 +96,33 @@ function write(root, file, content) {
   fs.writeFileSync(path.join(root, file), content);
 }
 
-function standards(policyText) {
+const standardsRepositories = new Map();
+
+function standardsRepository(policyText) {
+  const known = standardsRepositories.get(policyText);
+  if (known) return known;
   const root = makeTemporaryDirectory("surface-standards-");
-  const upstream = path.join(root, "standards");
-  fs.mkdirSync(upstream);
-  git(upstream, ["init", "-q", "-b", "main"]);
-  git(upstream, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
-  git(upstream, ["config", "commit.gpgsign", "false"]);
-  write(upstream, "README.md", "standards\n");
+  git(root, ["init", "-q", "-b", "main"]);
+  git(root, ["config", "uploadpack.allowAnySHA1InWant", "true"]);
+  write(root, "README.md", "standards\n");
   if (policyText !== null) {
-    write(upstream, "components/runner-policy/policy.json", policyText);
+    write(root, "components/runner-policy/policy.json", policyText);
   }
-  git(upstream, ["add", "-A"]);
-  git(upstream, [
-    "-c",
-    "user.name=t",
-    "-c",
-    "user.email=t@example.invalid",
-    "commit",
-    "-q",
-    "-m",
-    "standards",
-  ]);
-  const sha = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: upstream,
-    encoding: "utf8",
-  }).trim();
-  fs.mkdirSync(path.join(root, "temp"));
+  git(root, ["add", "-A"]);
+  git(root, ["commit", "-q", "-m", "standards"]);
+  const repository = { root, sha: git(root, ["rev-parse", "HEAD"]) };
+  standardsRepositories.set(policyText, repository);
+  return repository;
+}
+
+function standards(policyText) {
+  const { root, sha } = standardsRepository(policyText);
   return {
     sha,
     env: {
-      RUNNER_TEMP: path.join(root, "temp"),
+      RUNNER_TEMP: makeTemporaryDirectory("surface-runner-"),
       STANDARDS_REF: "main",
-      STANDARDS_URL: `file://${upstream}`,
+      STANDARDS_URL: `file://${root}`,
     },
   };
 }
@@ -130,8 +139,11 @@ function github(callers) {
     [`${OWNER}/secret`, true],
     ...Object.keys(callers).map((name) => [`${OWNER}/${name}`, false]),
   ].map(([full_name, isPrivate], id) => ({
-    ...{ id, full_name, visibility: isPrivate ? "private" : "public" },
-    ...{ archived: false, default_branch: "main" },
+    id,
+    full_name,
+    visibility: isPrivate ? "private" : "public",
+    archived: false,
+    default_branch: "main",
   }));
   write(root, "list.json", JSON.stringify([list]));
   write(
@@ -148,16 +160,7 @@ function github(callers) {
     }
     git(directory, ["init", "-q", "-b", "main"]);
     git(directory, ["add", "-A"]);
-    const identity = [
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.invalid",
-    ];
-    git(directory, [
-      ...[...identity, "-c", "commit.gpgsign=false"],
-      ...["commit", "-q", "-m", "caller"],
-    ]);
+    git(directory, ["commit", "-q", "-m", "caller"]);
   }
   return {
     PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
@@ -175,9 +178,6 @@ function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
   git(root, ["init", "-q", "-b", "main"]);
-  git(root, ["config", "user.email", "test@example.invalid"]);
-  git(root, ["config", "user.name", "test"]);
-  git(root, ["config", "commit.gpgsign", "false"]);
   const commit = (files, message) => {
     for (const [file, content] of Object.entries(files)) {
       if (content === null) fs.rmSync(path.join(root, file), { force: true });

@@ -35,9 +35,8 @@ test("the marker is named for the key's secret, whichever workflow and job run i
   assert.equal(NAME, "key-credit-stop-REVIEWS_CLAUDE_API_KEY");
   assert.notEqual(markerName("INTAKE_CLAUDE_API_KEY"), NAME);
   const named = async (extra) => {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    await main(env(dir, extra), fakeFetch([]).fetchImpl, now);
-    return /^marker=(.*)$/mu.exec(output(dir))[1];
+    const { written } = await runGate([], extra);
+    return /^marker=(.*)$/mu.exec(written)[1];
   };
   assert.equal(
     await named({
@@ -213,14 +212,27 @@ function fakeFetch(routes) {
 const ARTIFACTS =
   /^https:\/\/api\.example\/repos\/o\/r\/actions\/artifacts\?name=key-credit-stop-REVIEWS_CLAUDE_API_KEY&per_page=100$/u;
 const now = () => new Date(NOW);
-const output = (dir) => fs.readFileSync(path.join(dir, "output"), "utf8");
+
+async function runGate(routes, extra) {
+  const dir = makeTemporaryDirectory("check-key-credit-");
+  const { urls, fetchImpl } = fakeFetch(routes);
+  const { verdict, lines } = await main(env(dir, extra), fetchImpl, now);
+  const written = fs.readFileSync(path.join(dir, "output"), "utf8");
+  return { dir, urls, verdict, lines, written };
+}
+
+const outputText = ({
+  skip = false,
+  origin = "",
+  marker = NAME,
+  probing = "",
+} = {}) =>
+  `skip-key=${skip}\norigin-run=${origin}\nmarker=${marker}\nprobing-marker=${probing}\n`;
 
 test("main skips on a marker in the window with one call, reads no run or job list, and says which run", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
+  const { urls, written, dir, verdict, lines } = await runGate([
     [ARTIFACTS, { artifacts: [marker(98, 1), marker(97, 7)] }],
   ]);
-  const { verdict, lines } = await main(env(dir), fetchImpl, now);
   assert.deepEqual(verdict, { skip: true, origin: "98" });
   assert.equal(urls.length, 1);
   assert.match(urls[0], ARTIFACTS);
@@ -230,10 +242,7 @@ test("main skips on a marker in the window with one call, reads no run or job li
     lines[0],
     /^::notice title=check-key-credit::claude-review-key skips the key: the key's credit stop in run 98 \(https:\/\/example\/o\/r\/actions\/runs\/98\) is inside the 6-hour window/u,
   );
-  assert.equal(
-    output(dir),
-    `skip-key=true\norigin-run=98\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText({ skip: true, origin: "98" }));
   assert.equal(
     fs.readFileSync(path.join(dir, "api-budget", "github-token"), "utf8"),
     "200 1000 999 1 1 core repos/{repo}/actions/artifacts\n",
@@ -245,19 +254,16 @@ test("main runs the key with one call when no credit-stop marker counts", async 
     workflow_run: { id: 98, repository_id: 1, head_repository_id: 2 },
   });
   for (const artifacts of [[], [fork]]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([[ARTIFACTS, { artifacts }]]);
-    const { verdict, lines } = await main(env(dir), fetchImpl, now);
+    const { urls, written, verdict, lines } = await runGate([
+      [ARTIFACTS, { artifacts }],
+    ]);
     assert.equal(verdict.skip, false, JSON.stringify(artifacts));
     assert.equal(urls.length, 1);
     assert.match(
       lines[0],
       /^check-key-credit: claude-review-key runs the key: no credit-stop marker in the window$/u,
     );
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
-    );
+    assert.equal(written, outputText());
   }
 });
 
@@ -270,16 +276,11 @@ test("main runs the key on a refused read, an unreadable ref or a window of 0, s
     [{ WORKFLOW_REF: "nonsense", KEY_SECRET: "" }, 0, ""],
     [{ GITHUB_TOKEN: "" }, 0, NAME],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([]);
-    const { verdict, lines } = await main(env(dir, extra), fetchImpl, now);
+    const { urls, written, verdict, lines } = await runGate([], extra);
     assert.equal(verdict.skip, false, JSON.stringify(extra));
     assert.equal(urls.length, calls, JSON.stringify(extra));
     assert.match(lines[0], /^check-key-credit: .* runs the key: /u);
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${name}\nprobing-marker=\n`,
-    );
+    assert.equal(written, outputText({ marker: name }));
   }
 });
 
@@ -298,12 +299,10 @@ test("the probing marker is named apart from the credit-stop marker", () => {
 });
 
 test("a fresh probing marker after the credit stop skips the key, citing the probing run", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
+  const { urls, written, verdict, lines } = await runGate([
     [ARTIFACTS, { artifacts: [marker(90, 7)] }],
     [PROBES, { artifacts: [probe(95, 5)] }],
   ]);
-  const { verdict, lines } = await main(env(dir), fetchImpl, now);
   assert.equal(verdict.skip, true);
   assert.equal(verdict.origin, "95");
   assert.deepEqual(
@@ -314,76 +313,53 @@ test("a fresh probing marker after the credit stop skips the key, citing the pro
     lines[0],
     /^::notice title=check-key-credit::claude-review-key skips the key: run 95 \(https:\/\/example\/o\/r\/actions\/runs\/95\) is probing the key, 5 minutes ago, inside the 15-minute probe window/u,
   );
-  assert.equal(
-    output(dir),
-    `skip-key=true\norigin-run=95\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText({ skip: true, origin: "95" }));
 });
 
 test("the first gate after the window ends passes the key and names the probing marker to upload", async () => {
   for (const probes of [[], [probe(80, 7.5 * 60)]]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([
+    const { urls, written, verdict } = await runGate([
       [ARTIFACTS, { artifacts: [marker(90, 7)] }],
       [PROBES, { artifacts: probes }],
     ]);
-    const { verdict } = await main(env(dir), fetchImpl, now);
     assert.equal(verdict.skip, false, JSON.stringify(probes));
     assert.equal(urls.length, 2);
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=${PROBE}\n`,
-    );
+    assert.equal(written, outputText({ probing: PROBE }));
   }
 });
 
 test("an expired probing marker after the credit stop runs the key and writes no new probe", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
+  const { urls, written, verdict, lines } = await runGate([
     [ARTIFACTS, { artifacts: [marker(90, 7)] }],
     [PROBES, { artifacts: [probe(95, 20)] }],
   ]);
-  const { verdict, lines } = await main(env(dir), fetchImpl, now);
   assert.equal(verdict.skip, false);
   assert.equal(urls.length, 2);
   assert.match(
     lines[0],
     /^check-key-credit: claude-review-key runs the key: run 95 probed the key after its credit stop with no new credit stop$/u,
   );
-  assert.equal(
-    output(dir),
-    `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText());
 });
 
 test("a credit-stop marker in the window still skips, with one call and no probe", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
+  const { urls, written, verdict } = await runGate([
     [ARTIFACTS, { artifacts: [marker(98, 1)] }],
     [PROBES, { artifacts: [probe(95, 5)] }],
   ]);
-  const { verdict } = await main(env(dir), fetchImpl, now);
   assert.deepEqual(verdict, { skip: true, origin: "98" });
   assert.equal(urls.length, 1);
-  assert.equal(
-    output(dir),
-    `skip-key=true\norigin-run=98\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText({ skip: true, origin: "98" }));
 });
 
 test("a healthy key, with no credit-stop marker in retention, reads once and writes no probe", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
+  const { urls, written, verdict } = await runGate([
     [ARTIFACTS, { artifacts: [] }],
     [PROBES, { artifacts: [probe(95, 5)] }],
   ]);
-  const { verdict } = await main(env(dir), fetchImpl, now);
   assert.equal(verdict.skip, false);
   assert.equal(urls.length, 1);
-  assert.equal(
-    output(dir),
-    `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText());
 });
 
 test("a failed probing-marker read runs the key and writes no probe", async () => {
@@ -399,21 +375,15 @@ test("a failed probing-marker read runs the key and writes no probe", async () =
       "check-key-credit: claude-review-key runs the key: the probing marker list was not a list",
     ],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
     const routes = [
       [ARTIFACTS, { artifacts: [marker(90, 7)] }],
       ...extraRoutes,
     ];
-    const { urls, fetchImpl } = fakeFetch(routes);
-    const { verdict, lines } = await main(env(dir), fetchImpl, now);
+    const { urls, written, verdict, lines } = await runGate(routes);
     assert.equal(verdict.skip, false, label);
     assert.equal(urls.length, 2, label);
     assert.equal(lines[0], expectedLine, label);
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
-      label,
-    );
+    assert.equal(written, outputText(), label);
   }
 });
 
@@ -421,24 +391,22 @@ test("a fork's probing marker, or a probe window of 0 or out of range, never ski
   const fork = probe(95, 5, {
     workflow_run: { id: 95, repository_id: 1, head_repository_id: 2 },
   });
-  for (const [extra, probes, calls, written] of [
+  for (const [extra, probes, calls, probing] of [
     [{}, [fork], 2, PROBE],
     [{ PROBE_MINUTES: "0" }, [probe(95, 5)], 1, ""],
     [{ PROBE_MINUTES: "1441" }, [probe(95, 5)], 1, ""],
     [{ PROBE_MINUTES: "abc" }, [probe(95, 5)], 1, ""],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([
-      [ARTIFACTS, { artifacts: [marker(90, 7)] }],
-      [PROBES, { artifacts: probes }],
-    ]);
-    const { verdict } = await main(env(dir, extra), fetchImpl, now);
+    const { urls, written, verdict } = await runGate(
+      [
+        [ARTIFACTS, { artifacts: [marker(90, 7)] }],
+        [PROBES, { artifacts: probes }],
+      ],
+      extra,
+    );
     assert.equal(verdict.skip, false, JSON.stringify(extra));
     assert.equal(urls.length, calls, JSON.stringify(extra));
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=${written}\n`,
-    );
+    assert.equal(written, outputText({ probing }));
   }
 });
 
@@ -449,44 +417,25 @@ test("an empty window or probe window is the 1-hour and 15-minute default; 0 sta
     [" ", true],
     ["0", false],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([
-      [ARTIFACTS, { artifacts: [marker(98, 0.5)] }],
-    ]);
-    const { verdict } = await main(
-      env(dir, { WINDOW_HOURS: window }),
-      fetchImpl,
-      now,
+    const { urls, verdict } = await runGate(
+      [[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]],
+      { WINDOW_HOURS: window },
     );
     assert.equal(verdict.skip, skip, JSON.stringify(window));
     assert.equal(urls.length, skip ? 1 : 0, JSON.stringify(window));
   }
-  const PROBE = /actions\/artifacts\?name=key-credit-probing-/u;
-  for (const [probe, skip] of [
+  for (const [probeMinutes, skip] of [
     ["", true],
     ["0", false],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { fetchImpl } = fakeFetch([
-      [ARTIFACTS, { artifacts: [marker(98, 1.5)] }],
+    const { verdict } = await runGate(
       [
-        PROBE,
-        {
-          artifacts: [
-            {
-              ...marker(99, 10 / 60),
-              name: probeName(SECRET),
-            },
-          ],
-        },
+        [ARTIFACTS, { artifacts: [marker(98, 1.5)] }],
+        [PROBES, { artifacts: [probe(99, 10)] }],
       ],
-    ]);
-    const { verdict } = await main(
-      env(dir, { WINDOW_HOURS: "", PROBE_MINUTES: probe }),
-      fetchImpl,
-      now,
+      { WINDOW_HOURS: "", PROBE_MINUTES: probeMinutes },
     );
-    assert.equal(verdict.skip, skip, JSON.stringify(probe));
+    assert.equal(verdict.skip, skip, JSON.stringify(probeMinutes));
   }
 });
 
@@ -585,15 +534,12 @@ const seconds = (hoursAgo) => at(hoursAgo).replace(/\.\d{3}Z$/u, "Z");
 const CHAIN = [marker(91, 6), marker(92, 5), marker(93, 3)];
 
 test("main skips inside the backed-off window, naming the step, with the two calls it already made", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
-    [ARTIFACTS, { artifacts: CHAIN }],
-    [PROBES, { artifacts: [] }],
-  ]);
-  const { verdict, lines } = await main(
-    env(dir, { WINDOW_HOURS: "1" }),
-    fetchImpl,
-    now,
+  const { urls, written, verdict, lines } = await runGate(
+    [
+      [ARTIFACTS, { artifacts: CHAIN }],
+      [PROBES, { artifacts: [] }],
+    ],
+    { WINDOW_HOURS: "1" },
   );
   assert.deepEqual(verdict, { skip: true, origin: "93", steps: 3, hours: 4 });
   assert.equal(urls.length, 2);
@@ -601,32 +547,23 @@ test("main skips inside the backed-off window, naming the step, with the two cal
     lines[0],
     /^::notice title=check-key-credit::claude-review-key skips the key: the key's credit stop in run 93 \(https:\/\/example\/o\/r\/actions\/runs\/93\) is inside the 4-hour window \(credit stop 3 in a row\); the subscription job reviews$/u,
   );
-  assert.equal(
-    output(dir),
-    `skip-key=true\norigin-run=93\nmarker=${NAME}\nprobing-marker=\n`,
-  );
+  assert.equal(written, outputText({ skip: true, origin: "93" }));
 });
 
 test("main probes the key once the backed-off window ends", async () => {
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { fetchImpl } = fakeFetch([
+  const { written, verdict } = await runGate(
     [
-      ARTIFACTS,
-      { artifacts: [marker(91, 7.5), marker(92, 6.5), marker(93, 4.5)] },
+      [
+        ARTIFACTS,
+        { artifacts: [marker(91, 7.5), marker(92, 6.5), marker(93, 4.5)] },
+      ],
+      [PROBES, { artifacts: [] }],
     ],
-    [PROBES, { artifacts: [] }],
-  ]);
-  const { verdict } = await main(
-    env(dir, { WINDOW_HOURS: "1" }),
-    fetchImpl,
-    now,
+    { WINDOW_HOURS: "1" },
   );
   assert.equal(verdict.skip, false);
   assert.equal(verdict.probe, true);
-  assert.equal(
-    output(dir),
-    `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=${PROBE}\n`,
-  );
+  assert.equal(written, outputText({ probing: PROBE }));
 });
 
 test("reset-at counts only the credit stops after it", async () => {
@@ -640,32 +577,21 @@ test("reset-at counts only the credit stops after it", async () => {
     ["", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
     ["2026", { skip: true, origin: "93", steps: 3, hours: 4 }, 2],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { urls, fetchImpl } = fakeFetch([
-      [ARTIFACTS, { artifacts: CHAIN }],
-      [PROBES, { artifacts: [] }],
-    ]);
-    const { verdict } = await main(
-      env(dir, { WINDOW_HOURS: "1", RESET_AT: resetAt }),
-      fetchImpl,
-      now,
+    const { urls, verdict } = await runGate(
+      [
+        [ARTIFACTS, { artifacts: CHAIN }],
+        [PROBES, { artifacts: [] }],
+      ],
+      { WINDOW_HOURS: "1", RESET_AT: resetAt },
     );
-    assert.equal(verdict.skip, expected.skip, resetAt);
     for (const [key, value] of Object.entries(expected)) {
-      if (key !== "reason")
-        assert.equal(verdict[key], value, `${resetAt} ${key}`);
+      assert.equal(verdict[key], value, `${resetAt} ${key}`);
     }
-    if (expected.reason) assert.equal(verdict.reason, expected.reason);
     assert.equal(urls.length, calls, resetAt);
   }
-  const dir = makeTemporaryDirectory("check-key-credit-");
-  const { urls, fetchImpl } = fakeFetch([
-    [ARTIFACTS, { artifacts: [marker(98, 0.5)] }],
-  ]);
-  const { verdict } = await main(
-    env(dir, { WINDOW_HOURS: "1", RESET_AT: seconds(0.25) }),
-    fetchImpl,
-    now,
+  const { urls, verdict } = await runGate(
+    [[ARTIFACTS, { artifacts: [marker(98, 0.5)] }]],
+    { WINDOW_HOURS: "1", RESET_AT: seconds(0.25) },
   );
   assert.equal(verdict.skip, false);
   assert.equal(urls.length, 1);
@@ -681,21 +607,14 @@ test("a failed read inside the backed-off window tries the key, never a longer s
     [[ARTIFACTS, {}]],
     [],
   ]) {
-    const dir = makeTemporaryDirectory("check-key-credit-");
-    const { fetchImpl } = fakeFetch(routes);
-    const { verdict, lines } = await main(
-      env(dir, { WINDOW_HOURS: "1" }),
-      fetchImpl,
-      now,
-    );
+    const { written, verdict, lines } = await runGate(routes, {
+      WINDOW_HOURS: "1",
+    });
     assert.equal(verdict.skip, false, JSON.stringify(routes.length));
     assert.match(
       lines[0],
       /^check-key-credit: claude-review-key runs the key: the (probing )?marker/u,
     );
-    assert.equal(
-      output(dir),
-      `skip-key=false\norigin-run=\nmarker=${NAME}\nprobing-marker=\n`,
-    );
+    assert.equal(written, outputText());
   }
 });

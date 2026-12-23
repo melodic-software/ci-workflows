@@ -436,8 +436,7 @@ test("broken links fail the job and every list reaches the summary", () => {
 });
 
 test("timeouts and accepted 429 and 5xx responses are listed without failing the job", () => {
-  const { error_map: _broken, ...rest } = recorded;
-  const passing = { ...rest, errors: 0, error_map: {} };
+  const passing = { ...recorded, errors: 0, error_map: {} };
   const { status, summary } = runReport(JSON.stringify(passing), "0");
   assert.equal(status, 0);
   assert.equal(section(summary, "Broken links"), "");

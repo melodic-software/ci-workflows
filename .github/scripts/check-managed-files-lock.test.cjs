@@ -1,39 +1,24 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { execFileSync, spawnSync } = require("node:child_process");
+const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const {
+  TARGET,
+  actionDir,
+  git,
+  gitEnv,
+} = require("./check-managed-files-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
-const verifySync = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "check-managed-files",
-  "verify-sync.sh",
-);
+const verifySync = path.join(actionDir, "verify-sync.sh");
 
-const TARGET = "melodic-software/target";
 const LOCK = ".github/workflows/actions.lock";
 const OLD = "1".repeat(40);
 const NEW = "2".repeat(40);
-
-const env = {
-  ...process.env,
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  GIT_AUTHOR_NAME: "fixture",
-  GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-  GIT_COMMITTER_NAME: "fixture",
-  GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-};
-
-function git(cwd, ...args) {
-  return execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
-}
 
 function commit(cwd, message) {
   git(cwd, "add", "--all");
@@ -50,22 +35,18 @@ const CI_UNMERGED = commit(ciWorkflows, "never merged");
 git(ciWorkflows, "branch", "pull-request");
 
 const actions = makeTemporaryDirectory("managed-files-actions-");
-const checkoutRepo = path.join(actions, "checkout.git");
-fs.mkdirSync(checkoutRepo);
-git(checkoutRepo, "init", "--quiet", "--initial-branch=main");
-const CHECKOUT_TAG = commit(checkoutRepo, "v7");
-git(checkoutRepo, "tag", "v7");
+function actionRepo(name, tag) {
+  const root = path.join(actions, `${name}.git`);
+  fs.mkdirSync(root);
+  git(root, "init", "--quiet", "--initial-branch=main");
+  const sha = commit(root, tag);
+  git(root, "tag", tag);
+  return { root, sha };
+}
+const { root: checkoutRepo, sha: CHECKOUT_TAG } = actionRepo("checkout", "v7");
 const CHECKOUT_UNTAGGED = commit(checkoutRepo, "not released");
-const cacheRepo = path.join(actions, "cache.git");
-fs.mkdirSync(cacheRepo);
-git(cacheRepo, "init", "--quiet", "--initial-branch=main");
-const CACHE_TAG = commit(cacheRepo, "v6");
-git(cacheRepo, "tag", "v6");
-const fooRepo = path.join(actions, "foo.git");
-fs.mkdirSync(fooRepo);
-git(fooRepo, "init", "--quiet", "--initial-branch=main");
-const FOO_TAG = commit(fooRepo, "v1");
-git(fooRepo, "tag", "v1");
+const { sha: CACHE_TAG } = actionRepo("cache", "v6");
+const { sha: FOO_TAG } = actionRepo("foo", "v1");
 
 function lock({
   ci = CI_OLD,
@@ -116,6 +97,12 @@ const RELEASES = {
   "actions/cache/releases/tags/v6": released(30),
 };
 
+const compositeAction = (uses) => ({
+  content: Buffer.from(
+    `runs:\n  steps:\n${uses.map((key) => `    - uses: ${key}\n`).join("")}`,
+  ).toString("base64"),
+});
+
 function githubApi({
   repositories = REPOSITORIES,
   releases = RELEASES,
@@ -124,11 +111,7 @@ function githubApi({
   ciPathUses = {},
 } = {}) {
   const replies = {};
-  const ciFile = ciUses && {
-    content: Buffer.from(
-      `runs:\n  steps:\n${ciUses.map((key) => `    - uses: ${key}\n`).join("")}`,
-    ).toString("base64"),
-  };
+  const ciFile = ciUses && compositeAction(ciUses);
   for (const [name, found] of Object.entries(repositories)) {
     replies[name] =
       found === "moved"
@@ -142,11 +125,7 @@ function githubApi({
   for (const [dir, uses] of Object.entries(ciPathUses)) {
     replies[
       `melodic-software/ci-workflows/contents/${dir}/action.yml?ref=${CI_NEW}`
-    ] = `${JSON.stringify({
-      content: Buffer.from(
-        `runs:\n  steps:\n${uses.map((key) => `    - uses: ${key}\n`).join("")}`,
-      ).toString("base64"),
-    })}\n200`;
+    ] = `${JSON.stringify(compositeAction(uses))}\n200`;
   }
   for (const [path, status] of Object.entries(compares)) {
     replies[`${path}?per_page=1`] = `${JSON.stringify({ status })}\n200`;
@@ -240,7 +219,7 @@ function verify({
     cwd: target,
     encoding: "utf8",
     env: {
-      ...env,
+      ...gitEnv,
       PATH: `${bin}${path.delimiter}${process.env.PATH}`,
       GIT_CONFIG_COUNT: "2",
       GIT_CONFIG_KEY_0: `url.${upstream}.insteadOf`,
