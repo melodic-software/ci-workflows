@@ -35,9 +35,10 @@ test("evals/pr-review outcome suite validates fixtures, hits baseline thresholds
   assert.ok(summary.casesEvaluated >= 15);
   assert.equal(summary.recall, 1);
   assert.equal(summary.precision, 1);
-  assert.ok(
-    summary.regexOnlyFalsePositives >= 3,
-    "expected keyword-trap clean controls to demonstrate regex-only FP reduction",
+  assert.equal(
+    summary.regexOnlyFalsePositives,
+    1,
+    "expected routine doc/test keyword traps to avoid regex escalation while preserving genuine code-path trap for semantic disambiguation",
   );
   const { compileSchemaFromFile } = await loadEsm(
     "packages/automation-core/src/shared/runtime/index.ts",

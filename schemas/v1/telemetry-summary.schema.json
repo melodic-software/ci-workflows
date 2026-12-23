@@ -105,6 +105,9 @@
     "devexLatency": { "$ref": "#/$defs/devexLatency" },
     "reviewRounds": { "$ref": "#/$defs/reviewRounds" },
     "evalBaselines": { "$ref": "#/$defs/evalBaselines" },
+    "semanticClassifierCalibration": {
+      "$ref": "#/$defs/semanticClassifierCalibration"
+    },
     "stages": {
       "type": "array",
       "items": { "$ref": "#/$defs/stageKpi" }
@@ -249,6 +252,140 @@
         "lastRunAt": { "type": ["string", "null"], "format": "date-time" },
         "runCount": { "type": "integer", "minimum": 0 },
         "failingSuites": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "semanticCalibrationAxis": {
+      "type": "string",
+      "enum": [
+        "intent-change",
+        "design-change",
+        "security-critical",
+        "cost-risk"
+      ]
+    },
+    "semanticClassifierPromotionStatus": {
+      "type": "string",
+      "enum": ["insufficient-data", "ready-for-enforcing", "hold-advisory"]
+    },
+    "semanticClassifierAxisCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "axis",
+        "evaluatedTotal",
+        "flaggedTotal",
+        "advisoryHoldTotal",
+        "enforcingHoldTotal",
+        "pendingTotal",
+        "resolvedFlaggedTotal",
+        "truePositives",
+        "falsePositives",
+        "trueNegatives",
+        "falseNegatives",
+        "humanOverrideCount",
+        "effectiveFalsePositiveRate",
+        "precision",
+        "recall",
+        "promotionStatus"
+      ],
+      "properties": {
+        "axis": { "$ref": "#/$defs/semanticCalibrationAxis" },
+        "evaluatedTotal": { "type": "integer", "minimum": 0 },
+        "flaggedTotal": { "type": "integer", "minimum": 0 },
+        "advisoryHoldTotal": { "type": "integer", "minimum": 0 },
+        "enforcingHoldTotal": { "type": "integer", "minimum": 0 },
+        "pendingTotal": { "type": "integer", "minimum": 0 },
+        "resolvedFlaggedTotal": { "type": "integer", "minimum": 0 },
+        "truePositives": { "type": "integer", "minimum": 0 },
+        "falsePositives": { "type": "integer", "minimum": 0 },
+        "trueNegatives": { "type": "integer", "minimum": 0 },
+        "falseNegatives": { "type": "integer", "minimum": 0 },
+        "humanOverrideCount": { "type": "integer", "minimum": 0 },
+        "effectiveFalsePositiveRate": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "precision": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "promotionStatus": {
+          "$ref": "#/$defs/semanticClassifierPromotionStatus"
+        }
+      }
+    },
+    "semanticClassifierCalibration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxEffectiveFpRate",
+        "minResolvedFlaggedSamples",
+        "evaluatedTotal",
+        "skippedTotal",
+        "flaggedTotal",
+        "advisoryHoldTotal",
+        "enforcingHoldTotal",
+        "pendingTotal",
+        "resolvedFlaggedTotal",
+        "truePositives",
+        "falsePositives",
+        "trueNegatives",
+        "falseNegatives",
+        "humanOverrideCount",
+        "effectiveFalsePositiveRate",
+        "precision",
+        "recall",
+        "overallWithinThreshold",
+        "readyAxes",
+        "blockedAxes",
+        "byAxis"
+      ],
+      "properties": {
+        "maxEffectiveFpRate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "minResolvedFlaggedSamples": { "type": "integer", "minimum": 1 },
+        "evaluatedTotal": { "type": "integer", "minimum": 0 },
+        "skippedTotal": { "type": "integer", "minimum": 0 },
+        "flaggedTotal": { "type": "integer", "minimum": 0 },
+        "advisoryHoldTotal": { "type": "integer", "minimum": 0 },
+        "enforcingHoldTotal": { "type": "integer", "minimum": 0 },
+        "pendingTotal": { "type": "integer", "minimum": 0 },
+        "resolvedFlaggedTotal": { "type": "integer", "minimum": 0 },
+        "truePositives": { "type": "integer", "minimum": 0 },
+        "falsePositives": { "type": "integer", "minimum": 0 },
+        "trueNegatives": { "type": "integer", "minimum": 0 },
+        "falseNegatives": { "type": "integer", "minimum": 0 },
+        "humanOverrideCount": { "type": "integer", "minimum": 0 },
+        "effectiveFalsePositiveRate": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "precision": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "recall": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "overallWithinThreshold": { "type": ["boolean", "null"] },
+        "readyAxes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/semanticCalibrationAxis" }
+        },
+        "blockedAxes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/semanticCalibrationAxis" }
+        },
+        "byAxis": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/semanticClassifierAxisCalibration" }
+        }
       }
     }
   }

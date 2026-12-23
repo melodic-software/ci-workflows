@@ -6,10 +6,23 @@ export {
   computeDoraMetrics,
   computeKpiRollup,
   computeReworkMetrics,
+  computeSemanticClassifierCalibration,
+  DEFAULT_MIN_CALIBRATION_SAMPLES,
+  DEFAULT_TRICORDER_MAX_FP_RATE,
   type DoraDeliverySummary,
   type KpiRollupSummary,
   type KpiRunSample,
+  parseSemanticClassifierCalibrationSample,
   type ReworkSummary,
+  SEMANTIC_CALIBRATION_AXES,
+  SEMANTIC_CLASSIFIER_PR_RESOLUTIONS,
+  type SemanticCalibrationAxis,
+  type SemanticClassifierAxisCalibration,
+  type SemanticClassifierCalibrationOptions,
+  type SemanticClassifierCalibrationSample,
+  type SemanticClassifierCalibrationSummary,
+  type SemanticClassifierPromotionStatus,
+  type SemanticClassifierPrResolution,
 } from "./kpi-metrics.ts";
 export { renderTelemetrySummaryReport } from "./telemetry-report.ts";
 export {
