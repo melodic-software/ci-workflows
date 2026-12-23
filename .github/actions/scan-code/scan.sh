@@ -18,6 +18,7 @@ rule_files=(
   LICENSE
   ':(glob)**/security/**/*.yaml'
   ':(exclude,glob)**/*.test.yaml'
+  ':(exclude)generic/nginx'
   ':(exclude)generic/secrets'
   ':(exclude)yaml/github-actions/security/github-actions-mutable-action-tag.yaml'
 )

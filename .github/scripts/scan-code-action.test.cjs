@@ -20,6 +20,7 @@ const RULE_FILES = {
   "python/lang/security/audit/eval-detected.py": "eval(x)\n",
   "python/lang/security/audit/eval-detected.test.yaml": "not: a rule\n",
   "python/lang/correctness/useless-comparison.yaml": "rules: []\n",
+  "generic/nginx/security/request-host-used.yaml": "rules: []\n",
   "generic/secrets/security/detected-token.yaml": "rules: []\n",
   "yaml/github-actions/security/github-actions-mutable-action-tag.yaml":
     "rules: []\n",
