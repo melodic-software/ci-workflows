@@ -4,9 +4,9 @@ on:
   workflow_call:
     inputs:
       runner-role:
-        description: Runner role for both check jobs.
+        description: Runner role for both check jobs. Defaults to `LIGHT`; pass `BUILD` for a larger runner (for example, repositories that need a preinstalled Go toolchain, containers, or heavier builds).
         type: string
-        default: BUILD
+        default: LIGHT
       filters:
         description: Newline-separated `detect-changes` filter groups, added to the shipped `default-filters.txt`. Name a check only to run it on more files. The comment lint, line cap and policy ratchets run whatever the groups say.
         type: string

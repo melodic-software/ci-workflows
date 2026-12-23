@@ -111,6 +111,13 @@ runs:
       with:
         python-version: '3.14.11'
 
+    - name: Set up Go for golangci
+      if: ${{ steps.probe.outputs.needs-go == 'true' }}
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: ${{ steps.probe.outputs.go-mod-path }}
+        cache: false
+
     - name: Install verified golangci-lint
       if: ${{ steps.probe.outputs.needs-golangci == 'true' }}
       shell: bash
