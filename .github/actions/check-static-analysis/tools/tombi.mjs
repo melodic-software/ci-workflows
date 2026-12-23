@@ -4,11 +4,17 @@
 
 import { parseTombiGithubFindings } from "#automation-core/checks";
 
-import { runFileScopedRatchet } from "./file-scoped.mjs";
+import { runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { TOML_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_TOMBI_VERSION = "1.12.1";
+const TOMBI_CONFIG_FILES = [
+  "tombi.toml",
+  ".tombi.toml",
+  ".config/tombi.toml",
+  "pyproject.toml",
+];
 
 /**
  * Execute `tombi lint --offline --diagnostics-format github` over `targets` in `cwd`.
@@ -29,6 +35,7 @@ function runTombi(cwd, targets, env) {
       "--offline",
       "--diagnostics-format",
       "github",
+      "--",
       ...targets,
     ],
     cwd,
@@ -44,15 +51,11 @@ function runTombi(cwd, targets, env) {
  * @param {Record<string, any>} ctx
  */
 export function checkTombi(ctx) {
-  const { rootDir, env, mode, maxFindings, snapshot } = ctx;
-  return runFileScopedRatchet({
+  return runConfiguredFileScopedRatchet(ctx, {
     tool: "tombi",
-    rootDir,
-    mode,
-    maxFindings,
-    snapshot,
+    isConfig: (file) => TOMBI_CONFIG_FILES.includes(file),
     filePattern: TOML_PATTERN,
     emptyMessage: "No TOML files found",
-    scanDir: (cwd, targets) => runTombi(cwd, targets, env),
+    scanDir: (cwd, targets) => runTombi(cwd, targets, ctx.env),
   });
 }

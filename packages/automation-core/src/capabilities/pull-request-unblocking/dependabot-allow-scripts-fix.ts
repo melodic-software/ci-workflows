@@ -3,6 +3,8 @@
  * Dependabot pull requests.
  */
 
+import { isPlainObject } from "#shared/kernel/index.ts";
+
 const DEPENDENCY_SECTIONS = [
   "dependencies",
   "devDependencies",
@@ -34,10 +36,6 @@ interface DriftedAllowScript {
   readonly name: string;
   readonly from: string;
   readonly to: string;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 function parseJsonObject(text: string): ParsedPackageManifest | null {

@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
-const REPORTED = ["obj/restored.json", "obj/tracked.json", "src/a.js"];
+const REPORTED = [
+  ":/obj/restored.json",
+  "obj/restored.json",
+  "obj/tracked.json",
+  "src/a.js",
+];
 
 const FAKE_BIOME = `#!/usr/bin/env node
 const diagnostics = ${JSON.stringify(REPORTED)}.map((file) => ({
@@ -24,6 +29,7 @@ test("a finding in a file that git ignores is left out, and one in a tracked fil
   const { dir, gitEnv } = initFixtureRepo({
     "src/a.js": "a\n",
     "obj/tracked.json": "{}\n",
+    ":/obj/restored.json": "{}\n",
   });
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ignored-bin-"));
   t.after(() => {
@@ -41,6 +47,7 @@ test("a finding in a file that git ignores is left out, and one in a tracked fil
   });
 
   assert.deepEqual(result.blockingFindings.map(({ file }) => file).sort(), [
+    ":/obj/restored.json",
     "obj/tracked.json",
     "src/a.js",
   ]);

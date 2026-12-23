@@ -3,6 +3,8 @@
 set -euo pipefail
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+# shellcheck source=../download-standards/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
@@ -25,12 +27,7 @@ REPORT_PATH="${REPORT_PATH:-}"
 ANNOTATIONS="${ANNOTATIONS:-true}"
 
 if [[ $CONFIG == _typos.toml ]]; then
-  checkout="$(bash "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/checkout.sh")" || exit 2
-  if [[ ! -f $checkout/_typos.toml ]]; then
-    echo "::error::melodic-software/standards at ${checkout##*/} has no _typos.toml" >&2
-    exit 2
-  fi
-  CONFIG="$checkout/_typos.toml"
+  CONFIG="$(standards_own_file _typos.toml)"
 elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
   echo "::error::config file not found: $CONFIG. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. To use the shared file from melodic-software/standards, leave that input out. Not a fix: an empty file at that path." >&2
   exit 2
