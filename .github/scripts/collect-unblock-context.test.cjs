@@ -121,6 +121,20 @@ test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict
   );
 });
 
+const thread = (id, typename, login, association = "NONE") => ({
+  id,
+  isResolved: false,
+  comments: {
+    nodes: [
+      {
+        author: { __typename: typename, login },
+        authorAssociation: association,
+        body: "Check the null case",
+      },
+    ],
+  },
+});
+
 for (const [name, login, typename, association, read] of [
   ["an organization member", "member", "User", "MEMBER", true],
   ["our lanes app", "melodic-automation-lanes", "Bot", "NONE", true],
@@ -136,21 +150,7 @@ for (const [name, login, typename, association, read] of [
       "claude",
     ]);
     const threads = filterUnresolvedThreads(
-      [
-        {
-          id: "T_1",
-          isResolved: false,
-          comments: {
-            nodes: [
-              {
-                author: { __typename: typename, login },
-                authorAssociation: association,
-                body: "Check the null case",
-              },
-            ],
-          },
-        },
-      ],
+      [thread("T_1", typename, login, association)],
       { configuredBots: new Set(["claude"]), feedbackBots },
     );
     const reviews = selectLatestChangesRequestedReviews(
@@ -174,80 +174,13 @@ test("filterUnresolvedThreads marks autoResolvable only for configured bots and 
   const threads = filterUnresolvedThreads(
     [
       {
-        id: "T_resolved",
+        ...thread("T_resolved", "Bot", "cursor-bugbot[bot]"),
         isResolved: true,
-        path: "a.ts",
-        line: 1,
-        comments: {
-          nodes: [
-            {
-              author: { __typename: "Bot", login: "cursor-bugbot[bot]" },
-              authorAssociation: "NONE",
-              body: "already fixed",
-            },
-          ],
-        },
       },
-      {
-        id: "T_configured_bot",
-        isResolved: false,
-        path: "b.ts",
-        line: 10,
-        comments: {
-          nodes: [
-            {
-              author: { __typename: "Bot", login: "cursor-bugbot[bot]" },
-              authorAssociation: "NONE",
-              body: "null deref",
-            },
-          ],
-        },
-      },
-      {
-        id: "T_marker_only_bot",
-        isResolved: false,
-        path: "c.ts",
-        line: 12,
-        comments: {
-          nodes: [
-            {
-              author: { __typename: "Bot", login: "github-actions[bot]" },
-              authorAssociation: "NONE",
-              body: "workflow notice",
-            },
-          ],
-        },
-      },
-      {
-        id: "T_owner",
-        isResolved: false,
-        path: "d.ts",
-        line: 20,
-        comments: {
-          nodes: [
-            {
-              author: { __typename: "User", login: "owner-user" },
-              authorAssociation: "OWNER",
-              body: "rename variable",
-            },
-          ],
-        },
-      },
-      {
-        id: "T_external",
-        isResolved: false,
-        path: "e.ts",
-        line: 30,
-        comments: {
-          nodes: [
-            {
-              author: { __typename: "User", login: "driveby" },
-              authorAssociation: "NONE",
-              body: "untrusted",
-            },
-          ],
-        },
-      },
+      thread("T_configured_bot", "Bot", "cursor-bugbot[bot]"),
+      thread("T_marker_only_bot", "Bot", "github-actions[bot]"),
+      thread("T_owner", "User", "owner-user", "OWNER"),
+      thread("T_external", "User", "driveby"),
     ],
     { configuredBots, feedbackBots },
   );
@@ -268,11 +201,11 @@ test("filterUnresolvedThreads never lets the lane close our own bots' threads", 
     author: { __typename: "Bot", login: "github-actions" },
     body: "workflow notice",
   };
-  const [thread] = filterUnresolvedThreads(
+  const [found] = filterUnresolvedThreads(
     [{ id: "T_1", isResolved: false, comments: { nodes: [comment] } }],
     { configuredBots, feedbackBots: configuredBots },
   );
-  assert.equal(thread.autoResolvable, false);
+  assert.equal(found.autoResolvable, false);
 });
 
 test("selectLatestChangesRequestedReviews keeps only active trusted changes-requested reviews and caps at 5", () => {
