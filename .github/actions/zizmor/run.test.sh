@@ -42,7 +42,9 @@ chmod +x "$fake_bin/zizmor"
 
 workspace="$temporary_directory/workspace"
 mkdir -p -- "$workspace/.github/workflows"
+printf 'on: push\n' >"$workspace/.github/workflows/planted.yml"
 git -C "$workspace" init -q
+git -C "$workspace" add -A
 
 stage() {
   printf '%s\n' "$2" >"$scenario/$1.rc"
@@ -232,18 +234,24 @@ run_lane CONFIG="$temporary_directory/zizmor.yml"
 
 reset
 run_lane PATHS='.github/workflows .github/actions'
-[[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"-- .github/workflows" ]] || fail 'an absent .github/actions is skipped'
-mkdir -p -- "$workspace/.github/actions"
+[[ $rc -eq 0 && "$(cat "$scenario/calls")" == *"-- .github/workflows/planted.yml" ]] || fail 'an absent .github/actions is skipped'
+mkdir -p -- "$workspace/.github/actions/a"
+: >"$workspace/.github/actions/a/action.yml"
+git -C "$workspace" add -A
 reset
 run_lane PATHS='.github/workflows .github/actions'
-[[ "$(cat "$scenario/calls")" == *"-- .github/workflows .github/actions" ]] || fail 'a present .github/actions is audited'
-rmdir -- "$workspace/.github/actions"
+[[ "$(cat "$scenario/calls")" == *"-- .github/actions/a/action.yml .github/workflows/planted.yml" ]] || fail 'a present .github/actions is audited'
+git -C "$workspace" rm -rqf .github/actions
 reset
 run_lane PATHS='missing-dir'
 [[ "$(cat "$scenario/calls")" == *"-- missing-dir" ]] || fail 'a caller path that does not exist still reaches zizmor'
 reset
 run_lane PATHS=' '
 [[ $rc -eq 2 && $(wc -l <"$scenario/calls") -eq 0 ]] || fail 'paths with no input fail before zizmor runs'
+mkdir -p -- "$workspace/docs"
+reset
+run_lane PATHS=docs
+[[ $rc -eq 2 && ! -s "$scenario/calls" && "$out" == *'::error title=zizmor input::paths (docs) holds no tracked workflow'*'Fix: '*'Not a fix: '* ]] || fail 'paths without a file to audit fail before zizmor runs and name the fix'
 
 cat >"$workspace/.github/workflows/ignores.yml" <<'EOF'
 on: push
@@ -290,10 +298,13 @@ plant_scope_tree() {
   for file in .github/workflows/ci.yml .github/workflows/other.yaml .github/actions/a/action.yml \
     .github/actions/b/action.yaml .github/dependabot.yml .github/notes.yml \
     plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml \
-    tools/action.yml docs/workflows/x.yml; do
+    tools/action.yml docs/workflows/x.yml .pre-commit-config.yaml .pre-commit-hooks.yaml \
+    plugins/p/.pre-commit-config.yaml plugins/p/dependabot.yml; do
     case $file in
       */action.y*ml) body=$'name: A\ndescription: d\nruns:\n  using: composite\n  steps:\n    - run: "true"\n      shell: bash' ;;
       */dependabot.yml) body=$'version: 2\nupdates: []' ;;
+      *.pre-commit-config.yaml) body=$'repos:\n  - repo: local\n    hooks:\n      - id: x\n        name: x\n        entry: x\n        language: system' ;;
+      *.pre-commit-hooks.yaml) body=$'- id: x\n  name: x\n  entry: x\n  language: system' ;;
       *) body=$'on: push\npermissions: {}\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: "true"' ;;
     esac
     mkdir -p -- "$root/$(dirname -- "$file")"
@@ -312,11 +323,11 @@ flagged() {
 }
 reset
 got=$(flagged .)
-[[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml plugins/p/fixtures/case/repo/action.yml tools/action.yml" ]] || fail 'paths . (a Git root) checks its own workflows and every action and dependabot file'
+[[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml .pre-commit-config.yaml .pre-commit-hooks.yaml plugins/p/fixtures/case/repo/action.yml tools/action.yml" ]] || fail 'paths . (a Git root) checks its own workflow, dependabot and pre-commit files and every action'
 got=$(flagged .github)
 [[ "$got" == ".github/actions/a/action.yml .github/actions/b/action.yaml .github/dependabot.yml .github/workflows/ci.yml .github/workflows/other.yaml" ]] || fail 'paths .github checks only what lies under it'
 got=$(flagged plugins)
-[[ "$got" == "plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml" ]] || fail 'a directory that is not a Git root checks its nested fixture repository workflows'
+[[ "$got" == "plugins/p/.pre-commit-config.yaml plugins/p/dependabot.yml plugins/p/fixtures/case/repo/.github/workflows/ci.yml plugins/p/fixtures/case/repo/action.yml" ]] || fail 'a directory that is not a Git root checks its nested fixture repository workflows'
 got=$(flagged tools/action.yml)
 [[ "$got" == "tools/action.yml" ]] || fail 'a file input is checked itself'
 
@@ -325,7 +336,7 @@ cp -- "$scope/.github/workflows/ci.yml" "$scope/.github/workflows/ü \"x.yml"
 git -C "$scope" add -f .gitignore '.github/workflows/ü "x.yml'
 reset
 got=$(flagged .)
-[[ "$(cat "$scenario/calls")" == *'-- . .github/workflows/ci.yml .github/workflows/ü "x.yml' ]] || fail 'zizmor is given each tracked workflow that .gitignore names, because it skips ignored files in a directory'
+[[ "$(cat "$scenario/calls")" == *'-- .github/actions/a/action.yml '*' .github/workflows/ci.yml '*' .github/workflows/ü "x.yml '* ]] || fail 'zizmor is given the tracked files by name, never a directory whose ignore rules it would apply'
 [[ "$got" == *'.github/workflows/ü "x.yml'* ]] || fail 'the reason check reads a workflow whose name Git quotes'
 
 live="$temporary_directory/live"
@@ -447,13 +458,37 @@ EOF
 plant "$hidden" evil.yml <"$live/findings/.github/workflows/planted.yml"
 git -C "$hidden" init -q
 git -C "$hidden" add -A
-printf '.github/workflows/evil.yml\n' >"$hidden/.gitignore"
-offline "$hidden" .
-[[ "$(jq length "$live/out.json")" == 0 ]] || fail 'zizmor now reads ignored files in a directory: drop tracked_but_ignored from run.sh'
-rc=0
-out="$(cd "$hidden" && env ZIZMOR="$live/offline-zizmor" VERSION="$version" PATHS=. FAIL_ON_SEVERITY=low \
-  RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
-[[ $rc -eq 1 && "$out" == *'file=.github/workflows/evil.yml,'*'result=findings'* ]] || fail 'a tracked workflow that .gitignore names is still audited'
+audit_hidden() {
+  rc=0
+  out="$(cd "$hidden" && env ZIZMOR="$live/offline-zizmor" VERSION="$version" PATHS="$1" FAIL_ON_SEVERITY=low \
+    RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
+  errors=$(sed -nE 's|^::error file=(\./)?|file=|p' <<<"$out" | sort)
+}
+audit_hidden .
+unhidden=$errors
+[[ $rc -eq 1 && "$unhidden" == *'file=.github/workflows/evil.yml,'* ]] || fail 'a dangerous workflow is reported when nothing ignores it'
+audited_once() {
+  audit_hidden "$1"
+  [[ $rc -eq 1 && "$errors" == "$unhidden" ]] || fail "paths $1: a tracked workflow is audited once although it is hidden by $2"
+}
+for rule in 'evil.yml' $'evil.yml\t' '{evil,other}.yml'; do
+  printf '%s\n' "$rule" >"$hidden/.gitignore"
+  audited_once . "the .gitignore rule $(printf '%q' "$rule")"
+done
+mv -- "$hidden/.gitignore" "$hidden/rules.txt"
+ln -s rules.txt "$hidden/.gitignore"
+audited_once . 'a symlinked .gitignore'
+rm -- "$hidden/.gitignore"
+printf 'evil.yml\n' >"$hidden/.github/workflows/.gitignore"
+for input in . .github .github/workflows; do
+  audited_once "$input" '.github/workflows/.gitignore'
+done
+rm -- "$hidden/.github/workflows/.gitignore"
+mkdir -p -- "$hidden/node_modules/x"
+printf 'node_modules/\n' >"$hidden/.gitignore"
+printf 'runs: [\n' >"$hidden/node_modules/x/action.yml"
+audit_hidden .
+[[ $rc -eq 1 && "$errors" == "$unhidden" ]] || fail 'an untracked action in an ignored directory is not read'
 
 if ((failures != 0)); then
   printf '%s check(s) failed\n' "$failures"
