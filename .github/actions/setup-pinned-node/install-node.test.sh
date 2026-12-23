@@ -177,6 +177,39 @@ else
   bad "a major-only pin is refused" "rc=$rc out=$out"
 fi
 
+mkdir -p "$T/one-tar"
+cat >"$T/one-tar/tar" <<TAR
+#!/bin/sh
+mkdir "$T/one-tar/busy" || exit 2
+sleep 2
+"$(type -P tar)" "\$@"
+rc=\$?
+rmdir "$T/one-tar/busy"
+exit \$rc
+TAR
+chmod +x "$T/one-tar/tar"
+concurrent_install() {
+  PATH="$T/one-tar:$PATH" CACHE=concurrent run "$1" 24.21.0 "$T/dist-good"
+  printf '%s\n' "$out" >"$T/$1/out"
+  return "$rc"
+}
+concurrent_install concurrent-a &
+first=$!
+concurrent_install concurrent-b &
+second=$!
+wait "$first"
+first_rc=$?
+wait "$second"
+second_rc=$?
+installed=$(cat "$T/concurrent-a/out" "$T/concurrent-b/out" | grep -c '^Installed node-v24.21.0')
+if [[ $first_rc -eq 0 && $second_rc -eq 0 && $installed -eq 1 &&
+  -s $T/concurrent-a/path && $(<"$T/concurrent-a/path") == "$(<"$T/concurrent-b/path")" ]]; then
+  ok "two installs into one empty cache extract once and both succeed"
+else
+  bad "two installs into one empty cache both succeed" \
+    "rc=$first_rc,$second_rc installed=$installed a=$(<"$T/concurrent-a/out") b=$(<"$T/concurrent-b/out")"
+fi
+
 run windows 24.21.0 "$T/dist-good" Windows
 if [[ $rc -ne 0 && -z $path_line && $out == *"Linux X64 and ARM64 runners only, not Windows/X64"* ]]; then
   ok "a non-Linux runner is refused"
@@ -304,7 +337,7 @@ stale_installs="$T/floor-mise/home/.local/share/mise/installs/node"
 fake_node "$stale_installs/24.14.0/bin" v24.14.0
 ln -s 24.14.0 "$stale_installs/24"
 mkdir -p "$T/install-tools"
-for tool in awk bash basenc cp curl cut dirname gpgv gzip mkdir mktemp readlink rm sha256sum sort tar touch tr; do
+for tool in awk bash basenc cp curl cut dirname flock gpgv gzip mkdir mktemp readlink rm sha256sum sort tar touch tr; do
   ln -s "$(type -P "$tool")" "$T/install-tools/$tool"
 done
 make_dist "$T/dist-floor" good "$T/signer" x64 99.0.0
@@ -380,12 +413,31 @@ else
   bad "an explicit node-version wins over node-version-file" "rc=$rc path=$path_line out=$out"
 fi
 
-run_action action-range NODE_VERSION=24 VERSION_FILE=
-if [[ $rc -ne 0 && -z $path_line && $out == *"must pin an exact X.Y.Z version, not '24'"* ]]; then
-  ok "a node-version that is not exact is refused"
-else
-  bad "a node-version that is not exact is refused" "rc=$rc path=$path_line out=$out"
-fi
+fake_node "$T/inexact/bin" v24.99.0
+for allow in false true; do
+  for version in 24 24.x 'lts/*'; do
+    run_action action-range NODE_VERSION="$version" VERSION_FILE= ALLOW_PREINSTALLED="$allow" \
+      PATH="$T/inexact/bin:$PATH"
+    if [[ $rc -ne 0 && -z $path_line &&
+      $out == "::error::setup-pinned-node: the node-version input must be an exact X.Y.Z version, not '$version'. Fix:"* ]]; then
+      ok "node-version '$version' is refused by name with allow-preinstalled $allow"
+    else
+      bad "node-version '$version' is refused with allow-preinstalled $allow" "rc=$rc path=$path_line out=$out"
+    fi
+  done
+done
+
+for version in 26 ''; do
+  printf '%s\n' "$version" >"$T/inexact/.node-version"
+  run_action action-file NODE_VERSION= VERSION_FILE="$T/inexact/.node-version" ALLOW_PREINSTALLED=true \
+    PATH="$T/inexact/bin:$PATH"
+  if [[ $rc -ne 0 && -z $path_line &&
+    $out == "::error::setup-pinned-node: $T/inexact/.node-version must pin an exact X.Y.Z version, not '$version'. Fix:"* ]]; then
+    ok "a version file holding '$version' is refused, not lowered to major 24"
+  else
+    bad "a version file holding '$version' is refused" "rc=$rc path=$path_line out=$out"
+  fi
+done
 
 mkdir -p "$T/rc-temp"
 RELEASE_TEMP=$T/rc-temp run rc-populate 24.21.0 "$T/dist-good"

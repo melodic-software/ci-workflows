@@ -74,7 +74,12 @@ def verify(verifier: RegistryVerifier, _source: dict[str, Any], rel: Release) ->
         name = f"node-{rel.tag}-linux-{arch}.tar.gz"
         archive = verifier.download(f"{base}/{name}")
         if file_digest(archive, "sha256") != lookup_sum(sums, name, "sha256"):
-            raise BumpError(f"{base}/{name} does not match SHASUMS256.txt")
+            raise BumpError(
+                f"{base}/{name} does not match SHASUMS256.txt. Run the bump again in case"
+                " the download was damaged. If it fails again, leave the current version in"
+                " place and report the release at https://github.com/nodejs/node/issues;"
+                " skipping the archive check is not a fix"
+            )
     return (
         "nodejs.org LTS release; SHASUMS256.txt is signed by a Node.js release key and"
         f" matches the linux {' and '.join(LINUX_ARCHITECTURES)} archives"

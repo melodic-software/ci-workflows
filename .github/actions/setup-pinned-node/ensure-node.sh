@@ -158,7 +158,10 @@ if [[ -z $version_file ]]; then
 fi
 read_pinned_version
 floor=24
-if [[ $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+if [[ -r $version_file ]]; then
+  if [[ ! $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    exec bash "$script_dir/install-node.sh" "$version_file"
+  fi
   check_floor "$pinned" "$floor"
   if [[ $floor_met == true ]]; then
     floor=$pinned

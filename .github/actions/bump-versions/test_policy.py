@@ -191,8 +191,6 @@ class StandardsCooldownTest(unittest.TestCase):
 
 
 class LineTest(unittest.TestCase):
-    """`line` names the releases a tool may take."""
-
     def chosen(self, current: str, candidate: str, line: str) -> str | None:
         tool = {**THIRD, "line": line}
         picked = bump.select([release(candidate, 30)], current, POLICY, tool, NOW)
