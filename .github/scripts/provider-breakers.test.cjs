@@ -16,7 +16,7 @@ const WORKFLOWS = path.join(__dirname, "../workflows");
 const jobsOf = (file) =>
   parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8")).jobs;
 
-const BREAKERS = ["ANTHROPIC", "OPENAI", "GOOGLE"].map(
+const BREAKERS = ["ANTHROPIC", "OPENAI"].map(
   (name) => `${name}_PROVIDER_DISABLED`,
 );
 const RUNS_AN_AGENT = /_(?:partitioned-agent-stage|execute-agent)\.yml$/u;
@@ -64,7 +64,7 @@ function runCore(command, env, stage = "") {
   };
 }
 
-test("every lane that runs an agent passes the three breakers to its configuration", () => {
+test("every lane that runs an agent passes both breakers to its configuration", () => {
   assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
@@ -89,10 +89,7 @@ for (const file of LANES) {
       );
       assert.equal(off.summary, unset.summary);
     }
-    const others = resolve({
-      OPENAI_PROVIDER_DISABLED: "true",
-      GOOGLE_PROVIDER_DISABLED: "true",
-    });
+    const others = resolve({ OPENAI_PROVIDER_DISABLED: "true" });
     assert.equal(others.output("stage-enabled"), unset.output("stage-enabled"));
   });
 
