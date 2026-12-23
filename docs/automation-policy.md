@@ -2,15 +2,15 @@
 
 Authoritative runtime policy for `melodic-software/ci-workflows` autonomous repository capabilities. All enforcement logic lives deterministically in `packages/automation-core`; workflows act only as thin caller and runner bindings.
 
-## 1. Three-Tier Autonomy Boundaries
+## 1. What a run may write
 
-The capabilities below each operate within one of three bounded effect tiers:
+The capabilities below each operate within one set of bounded effects:
 
-| Tier | Autonomy Class | Permitted Effects | Capabilities |
-| --- | --- | --- | --- |
-| Tier 0 | Zero-LLM Deterministic | Control, gates, checks, metrics, merge | `verify-trigger`, `run-checks`, `admit-work-items`, `analyze-telemetry`, `merge-pull-request` |
-| Tier 1 | Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
-| Tier 2 | Isolated-Patch Scoped Writes | Patch export in sandbox with control-plane verified commit; issue labels and comments for `triage-work-item` | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
+| Autonomy Class | Permitted Effects | Capabilities |
+| --- | --- | --- |
+| Zero-LLM Deterministic | Control, gates, checks, metrics, merge | `verify-trigger`, `run-checks`, `admit-work-items`, `analyze-telemetry`, `merge-pull-request` |
+| Read-Only AI Critique & Analysis | Structured JSON diagnostics and sticky PR comments | `review-pull-request`, `explore`, `research`, `scan-architecture`, `run-mutation-tests` |
+| Isolated-Patch Scoped Writes | Patch export in sandbox with control-plane verified commit; issue labels and comments for `triage-work-item` | `triage-work-item`, `implement-work-item`, `unblock-pull-request`, `simplify-code`, `tidy-code` |
 
 Agent execution jobs run without write repository tokens. An agent reads text outsiders can write, such as issue bodies and the release notes a Dependabot pull request body quotes, and one steered by that text must not be able to push, merge, close or comment. Only hosted control-plane jobs (`control-runner`) mint short-lived scoped tokens via OIDC (`request-lane-token`) and apply validated patches through `publish-verified-commit` (enforcing symlink, binary, and restricted CI/config path guards). The stale-base sync merges the base branch, or the merge group's base commit after a queue ejection, through GitHub's merges endpoint. That merge does not pass these guards, so a workflow change already on that side reaches the pull request branch unchecked. This is accepted: the change comes from the base side, not from this run's agent patch.
 
