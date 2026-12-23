@@ -9,8 +9,6 @@ prNotes:
 exceptions:
   - tool: actionlint
     reason: The kjanat/actionlint fork's version numbers overlap upstream's, so attestation.json beside the action names the release tag's commit (sourceDigest), which pr-require-checks verifies with the asset's build attestation. The engine has no source for a tag's commit, so version, sha256, both SHA256_ARM64 values and sourceDigest move together by hand.
-  - tool: node
-    reason: .node-version is a standards node-runtime managed file, and the biome and markdownlint node-version defaults must equal it (.github/scripts/node-version-agreement.test.cjs); standards moves it.
   - tool: govulncheck
     reason: .github/actions/run-govulncheck/action.yml pins the module's go.sum hash (module-sum), which the engine has no digest source for. version, module-sum and docs/conventions/ecosystems/go.yaml move together by hand; https://sum.golang.org/lookup/golang.org/x/vuln@v<version> gives the hash.
   - tool: osslsigncode

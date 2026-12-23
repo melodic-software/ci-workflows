@@ -10,6 +10,12 @@ description: >
   and ARM64.
 
 inputs:
+  node-version:
+    description: >-
+      The exact X.Y.Z version. Wins over node-version-file; empty (the default)
+      reads that file.
+    required: false
+    default: ""
   node-version-file:
     description: >-
       The file holding the exact X.Y.Z version. Defaults to this repository's
@@ -30,6 +36,7 @@ runs:
     - name: Install Node
       shell: bash
       env:
+        NODE_VERSION: ${{ inputs.node-version }}
         VERSION_FILE: ${{ inputs.node-version-file }}
         ALLOW_PREINSTALLED: ${{ inputs.allow-preinstalled }}
       run: bash "$GITHUB_ACTION_PATH/run.sh"

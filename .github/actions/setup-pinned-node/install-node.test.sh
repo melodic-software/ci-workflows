@@ -288,6 +288,42 @@ else
   bad "ensure-node locates ancestor .node-version dynamically" "rc=$rc path=$path_line out=$out"
 fi
 
+run_action() {
+  local c=$1
+  shift
+  mkdir -p "$T/$c"
+  : >"$T/$c/path"
+  out=$(env -i PATH="$PATH" RUNNER_OS=Linux RUNNER_ARCH=X64 RUNNER_TEMP="$T/$c" \
+    RUNNER_TOOL_CACHE="$T/dynamic-root/cache" GITHUB_PATH="$T/$c/path" "$@" \
+    bash "$T/dynamic-root/.github/actions/setup-pinned-node/run.sh" 2>&1)
+  rc=$?
+  path_line=$(cat "$T/$c/path")
+}
+
+cp "${SCRIPT%/*}/run.sh" "$SCRIPT" "$T/dynamic-root/.github/actions/setup-pinned-node/"
+run_action action-default NODE_VERSION= VERSION_FILE=
+if [[ $rc -eq 0 && $path_line == "$T/dynamic-root/cache/node/24.21.0/x64/bin" ]]; then
+  ok "with no input, the action sets up the version in its own repository's .node-version"
+else
+  bad "with no input, the action reads its own .node-version" "rc=$rc path=$path_line out=$out"
+fi
+
+mkdir -p "$T/caller"
+printf '24.99.0\n' >"$T/caller/.node-version"
+run_action action-version NODE_VERSION=24.21.0 VERSION_FILE="$T/caller/.node-version"
+if [[ $rc -eq 0 && $path_line == "$T/dynamic-root/cache/node/24.21.0/x64/bin" ]]; then
+  ok "an explicit node-version wins over node-version-file"
+else
+  bad "an explicit node-version wins over node-version-file" "rc=$rc path=$path_line out=$out"
+fi
+
+run_action action-range NODE_VERSION=24 VERSION_FILE=
+if [[ $rc -ne 0 && -z $path_line && $out == *"must pin an exact X.Y.Z version, not '24'"* ]]; then
+  ok "a node-version that is not exact is refused"
+else
+  bad "a node-version that is not exact is refused" "rc=$rc path=$path_line out=$out"
+fi
+
 mkdir -p "$T/rc-temp"
 RELEASE_TEMP=$T/rc-temp run rc-populate 24.21.0 "$T/dist-good"
 rc_node_dir="$T/rc-temp/ci-workflows-release-cache/node/v24.21.0"
