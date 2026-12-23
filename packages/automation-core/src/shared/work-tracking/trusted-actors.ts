@@ -15,14 +15,10 @@ export const TRUSTED_AUTOMATION_ACTORS: readonly string[] = [
   "renovate[bot]",
 ];
 
-const TRUSTED_AUTHOR_ASSOCIATIONS = new Set([
-  "OWNER",
-  "MEMBER",
-  "COLLABORATOR",
-]);
+const TRUSTED_AUTHOR_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 
 export type ActorTrustClassification =
-  "owner" | "collaborator" | "trusted-bot" | "allowlisted-user" | "untrusted";
+  "owner" | "member" | "trusted-bot" | "allowlisted-user" | "untrusted";
 
 export interface ActorIdentity {
   readonly login: string;
@@ -35,7 +31,7 @@ export interface ActorTrustOptions {
   readonly holdLabels?: readonly string[];
 }
 
-/** Check whether a GitHub author_association represents maintainer/collaborator trust. */
+/** Check whether a GitHub author_association is the owner or an organization member. */
 export function isTrustedAuthorAssociation(
   authorAssociation: string | undefined,
 ): boolean {
@@ -68,8 +64,8 @@ export function classifyActorTrust(
   if (association === "OWNER") {
     return "owner";
   }
-  if (association === "MEMBER" || association === "COLLABORATOR") {
-    return "collaborator";
+  if (association === "MEMBER") {
+    return "member";
   }
   if (isTrustedBotLogin(actor.login, options.trustedBots)) {
     return "trusted-bot";

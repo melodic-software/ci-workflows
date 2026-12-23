@@ -3,7 +3,7 @@ description: >-
   Verify C# formatting that the build does not own: whitespace/layout via `dotnet
   format whitespace --verify-no-changes`, and using-directive organization via
   `dotnet format style --diagnostics IDE0055 --verify-no-changes`. The build-time
-  analyzers own code-style (IDExxxx) and code-quality (CAxxxx); these two lanes
+  analyzers own code-style (IDExxxx) and code-quality (CAxxxx); these two checks
   cover only formatting and import ordering, so none of the three double-report.
 
 inputs:

@@ -34,11 +34,7 @@ const NON_CLOSING_MARKDOWN =
   /<!--[\s\S]*?(?:-->|(?![\s\S]))|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*\n)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)/gmu;
 const CLOSING_REFERENCE =
   /(?<!\w)(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)[ \t]{0,20}:?[ \t]{0,20}(?:([\w.-]{1,100}\/[\w.-]{1,100})?#|https:\/\/github\.com\/([\w.-]{1,100}\/[\w.-]{1,100})\/issues\/)(\d{1,10})(?!\w)/giu;
-const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set([
-  "OWNER",
-  "MEMBER",
-  "COLLABORATOR",
-]);
+const TRUSTED_ISSUE_AUTHOR_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const TRUSTED_VERDICT_MARKERS = ["<!-- automation-review-pull-request -->"];
 const NEEDS_SESSION_LABEL = "needs-session";
 const UNBLOCK_NEEDS_SESSION_STATUSES = new Set([
@@ -185,7 +181,7 @@ async function fetchSameRepoClosingIssues(
     const trusted = openNodes.filter((n) => isTrustedIssueBody(n));
     if (trusted.length < openNodes.length) {
       core.info(
-        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an owner, member, or collaborator, or whose edit history is incomplete or includes another account`,
+        `Ignored ${openNodes.length - trusted.length} closing issue(s) for #${pullNumber} whose author is not an organization member, or whose edit history is incomplete or includes another account`,
       );
     }
     return {

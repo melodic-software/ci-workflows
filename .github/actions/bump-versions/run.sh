@@ -23,6 +23,44 @@ fi
 : "${GITHUB_ACTION_PATH:?}"
 
 engine="$GITHUB_ACTION_PATH/bump.py"
+
+count_waiting() {
+  jq '[.bumps[] | select(.outcome == "prepared" or .outcome == "stale-pr")] | length' \
+    "$BUMP_OUT/results.json"
+}
+
+set_publish_args() {
+  : "${BUMP_APP_SLUG:?publish needs app-slug}"
+  publish_args=(--out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG")
+  if [[ -n "${BUMP_MAX_PRS_PER_RUN:-}" ]]; then
+    publish_args+=(--max-prs-per-run "$BUMP_MAX_PRS_PER_RUN")
+  fi
+  if [[ -n "${BUMP_PR_DELAY_SECONDS:-}" ]]; then
+    publish_args+=(--pr-delay-seconds "$BUMP_PR_DELAY_SECONDS")
+  fi
+}
+
+finish() {
+  local waiting publish_status=0 summary_status=0
+  if [[ ! -f "$BUMP_OUT/results.json" ]]; then
+    echo "::error::prepare did not write $BUMP_OUT/results.json, so there is nothing to publish or report." >&2
+    return 1
+  fi
+  echo "results=$BUMP_OUT/results.json" >>"$GITHUB_OUTPUT"
+  if [[ -n "${BUMP_APP_SLUG:-}" ]]; then
+    set_publish_args
+    python3 -B "$engine" publish "${publish_args[@]}" || publish_status=$?
+  else
+    waiting=$(count_waiting)
+    if [[ "$waiting" != 0 ]]; then
+      echo "::error::$waiting bump(s) wait to be published, but finish got no app-slug: mint an App token and pass both." >&2
+      publish_status=1
+    fi
+  fi
+  python3 -B "$engine" summary --out "$BUMP_OUT" || summary_status=$?
+  return "$((publish_status ? publish_status : summary_status))"
+}
+
 case "$BUMP_COMMAND" in
   prepare)
     : "${BUMP_POLICY:?}"
@@ -30,23 +68,18 @@ case "$BUMP_COMMAND" in
     args+=(--out "$BUMP_OUT" --only "${BUMP_ONLY:-}")
     if [[ "${BUMP_DRY_RUN:-false}" == true ]]; then args+=(--dry-run); fi
     python3 -B "$engine" prepare "${args[@]}"
-    count=$(jq '[.bumps[] | select(.outcome == "prepared" or .outcome == "stale-pr")] | length' \
-      "$BUMP_OUT/results.json")
+    count=$(count_waiting)
     echo "prepared-count=$count" >>"$GITHUB_OUTPUT"
     ;;
   publish)
-    : "${BUMP_APP_SLUG:?publish needs app-slug}"
-    args=(--out "$BUMP_OUT" --app-slug "$BUMP_APP_SLUG")
-    if [[ -n "${BUMP_MAX_PRS_PER_RUN:-}" ]]; then
-      args+=(--max-prs-per-run "$BUMP_MAX_PRS_PER_RUN")
-    fi
-    if [[ -n "${BUMP_PR_DELAY_SECONDS:-}" ]]; then
-      args+=(--pr-delay-seconds "$BUMP_PR_DELAY_SECONDS")
-    fi
-    python3 -B "$engine" publish "${args[@]}"
+    set_publish_args
+    python3 -B "$engine" publish "${publish_args[@]}"
     ;;
   summary)
     python3 -B "$engine" summary --out "$BUMP_OUT"
+    ;;
+  finish)
+    finish
     ;;
   arm)
     : "${BUMP_PR_NUMBER:?arm needs pr-number}"

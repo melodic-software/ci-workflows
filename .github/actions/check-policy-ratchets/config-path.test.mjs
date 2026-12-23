@@ -8,8 +8,12 @@ import {
   normalizeConfigPath,
   resolvePolicyConfigPath,
 } from "./ratchet-config.mjs";
-import { runPolicyRatchets } from "./run.mjs";
-import { git, ratchetConfig, withRepo } from "./test-repo.mjs";
+import {
+  git,
+  ratchetConfig,
+  runPolicyRatchets,
+  withRepo,
+} from "./test-repo.mjs";
 
 const REJECTED = ["/abs.json", "..\\x.json", "a/../../x.json", ".", "custom/"];
 

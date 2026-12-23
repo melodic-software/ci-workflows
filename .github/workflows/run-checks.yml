@@ -252,14 +252,16 @@ jobs:
           base-sha: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
       - name: Check runner, concurrency and naming policies
         id: workflow_policies
-        if: ${{ steps.opts.outputs.zizmor == 'true' && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
+        if: ${{ (steps.opts.outputs.zizmor == 'true' || steps.opts.outputs.enforced-policies != '') && !contains(steps.detect.outputs.skipped, ',zizmor,') }}
         continue-on-error: true
         timeout-minutes: 8
         uses: $/.github/actions/check-workflow-policies
         with:
           mode: ${{ steps.opts.outputs.workflow-policies }}
+          policies: ${{ steps.opts.outputs.zizmor != 'true' && steps.opts.outputs.enforced-policies || '' }}
+          enforced-policies: ${{ steps.opts.outputs.enforced-policies }}
       - name: Warn that the advisory policies did not finish
-        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.workflow_policies.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' }}
         shell: bash
         run: >-
           echo "::warning title=Workflow policies::The runner, concurrency and naming policies did not finish, so this run does not judge them. Fix what the policy step above reports, or re-run the job after a download error. Not a fix: removing the check."
@@ -293,7 +295,7 @@ jobs:
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
-          WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
+          WORKFLOW_POLICIES: ${{ steps.opts.outputs.workflow-policies == 'advisory' && steps.opts.outputs.enforced-policies == '' && steps.workflow_policies.outcome == 'failure' && 'skipped' || steps.workflow_policies.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash

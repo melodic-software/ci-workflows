@@ -17,7 +17,7 @@ const DEFAULT_TRIAGE_EXECUTION: StageExecutionConfig = Object.freeze({
 
 const DEFAULT_SPEC_VERIFY_EXECUTION: StageExecutionConfig = Object.freeze({
   enabled: false,
-  profile: Object.freeze({ capabilityTier: "balanced" }),
+  profile: Object.freeze({ capabilityTier: "frontier" }),
   effort: "medium",
   mode: "enforcing",
   skipPaths: Object.freeze(["docs/**", "**/*.md"]),
@@ -71,7 +71,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   }),
   "code-review": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "balanced" }),
+    profile: Object.freeze({ capabilityTier: "frontier" }),
     effort: "medium",
     maxTurns: 35,
     mode: "enforcing",

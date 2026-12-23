@@ -18,7 +18,7 @@ inputs:
     required: false
     default: ''
   leg-id:
-    description: Optional leg or matrix shard identifier included in W3C spanId derivation.
+    description: Optional identifier of the leg, with its partition when the stage is split (for example `p01-primary`), included in W3C spanId derivation.
     required: false
     default: ''
   task-result:

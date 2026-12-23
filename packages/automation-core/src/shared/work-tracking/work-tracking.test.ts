@@ -42,10 +42,18 @@ test("issue reader normalizes opaque WorkItemId and rejects malformed payloads",
 });
 
 test("actor trust filters untrusted comments and reads canonical triage sticky markers", () => {
-  assert.equal(
-    classifyActorTrust({ login: "bob", authorAssociation: "NONE" }),
-    "untrusted",
-  );
+  for (const [authorAssociation, trust] of [
+    ["OWNER", "owner"],
+    ["MEMBER", "member"],
+    ["COLLABORATOR", "untrusted"],
+    ["CONTRIBUTOR", "untrusted"],
+    ["NONE", "untrusted"],
+  ] as const) {
+    assert.equal(
+      classifyActorTrust({ login: "bob", authorAssociation }),
+      trust,
+    );
+  }
   assert.equal(isTrustedActor({ login: "github-actions[bot]" }), true);
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-human"]), true);
   assert.equal(hasHumanHoldLabel(["agent-ready", "needs-session"]), true);

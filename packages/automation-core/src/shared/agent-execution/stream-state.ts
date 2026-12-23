@@ -39,6 +39,7 @@ export interface MutableParseState {
   readonly events: CanonicalTranscriptEvent[];
   readonly textChunks: string[];
   readonly modelsUsed: Set<string>;
+  answeringModel: string | undefined;
   readonly problems: string[];
   readonly documentCallIds: Set<unknown>;
   readonly mainMessageIds: Set<string>;

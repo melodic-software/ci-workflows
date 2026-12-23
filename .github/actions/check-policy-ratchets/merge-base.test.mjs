@@ -4,8 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { runPolicyRatchets } from "./run.mjs";
-import { git, ratchetConfig } from "./test-repo.mjs";
+import { git, ratchetConfig, runPolicyRatchets } from "./test-repo.mjs";
 
 const TWO_PARAMS = "export function ok(a, b) { return a + b; }\n";
 const FOUR_PARAMS =

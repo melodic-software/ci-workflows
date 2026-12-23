@@ -5,11 +5,6 @@ import { tokenizeSourceForClones } from "../src/capabilities/code-tidying/clone-
 import { splitUnifiedDiffByFile } from "../src/capabilities/diff-partitioning/diff-parser.ts";
 import { parseCodexReviewStateFromBody } from "../src/capabilities/pull-request-review/codex-comment-parser.ts";
 import {
-  evaluateEnvScripts,
-  evaluateFunctionParams,
-  evaluateIfFormatPacking,
-  evaluateWorkflowComments,
-  evaluateWorkflowIfComplexity,
   parseTombiGithubFindings,
   parseTyConciseFindings,
   parseVultureTextFindings,
@@ -56,12 +51,6 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
     assert.equal(res.found, false);
   });
 
-  assertLinear("param-scanner", () => {
-    evaluateFunctionParams([
-      { path: "a.ts", content: `function${"\t".repeat(20_000)}!` },
-    ]);
-  });
-
   assertLinear("static-analysis-parsers", () => {
     parseTyConciseFindings(
       `a:0:0:\terror[${"\\:0:0:\terror[\\".repeat(5_000)}`,
@@ -73,45 +62,6 @@ test("automation-core scanners stay linear on adversarial CodeQL ReDoS witnesses
       `::error file=a.toml,line=1,title=tombi\t(${"title=tombi\t((".repeat(5_000)}::msg`,
     );
     parseVultureTextFindings(`a:0:\t${"\t\t".repeat(10_000)}`);
-  });
-
-  assertLinear("workflow-ast-scanner", () => {
-    evaluateEnvScripts([
-      {
-        path: ".github/workflows/ci.yml",
-        content: `env:\n  SCRIPT: |\n    if${"\t".repeat(10_000)}!\n`,
-      },
-    ]);
-    evaluateWorkflowIfComplexity(
-      [
-        {
-          path: ".github/workflows/ci.yml",
-          content: `if:${"\t".repeat(10_000)}\nrun: ${"${{{{a".repeat(5_000)}\nvalue: ${"${{{{a".repeat(5_000)}\n`,
-        },
-      ],
-      2,
-    );
-    evaluateIfFormatPacking(
-      [
-        {
-          path: ".github/workflows/ci.yml",
-          content: `if: ${"format('".repeat(5_000)}\nif: format('${"{0}".repeat(5_000)}')\n`,
-        },
-      ],
-      "error",
-    );
-  });
-
-  assertLinear("workflow-comment-scanner", () => {
-    evaluateWorkflowComments(
-      [
-        {
-          path: ".github/workflows/ci.yml",
-          content: `uses: a/b@${"a".repeat(40)} # v1${".0".repeat(5_000)}!\n`,
-        },
-      ],
-      "error",
-    );
   });
 
   assertLinear("sanitizer", () => {

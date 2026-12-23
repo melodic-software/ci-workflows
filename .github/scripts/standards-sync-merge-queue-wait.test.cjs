@@ -100,7 +100,6 @@ test("all target checkout, PR, and arming steps skip when a sync PR is already q
     "Apply managed components",
     "Build reviewed sync PR body",
     "Compute the prepared sync tree",
-    "Replace the sync branch when the target refuses its update",
     "Open or update reviewed sync PR",
     "Arm auto-merge on the sync PR",
     "Record non-blocking sync handoff",

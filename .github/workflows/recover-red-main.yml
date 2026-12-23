@@ -102,6 +102,7 @@ jobs:
         if: ${{ inputs.close-cleared }}
         uses: $/.github/actions/run-automation-script
         env:
+          AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
         with:
           github-token: ${{ github.token }}
@@ -111,6 +112,7 @@ jobs:
         if: ${{ !inputs.close-cleared }}
         uses: $/.github/actions/run-automation-script
         env:
+          AUTOMATION_CONFIG_PATH: ${{ steps.opts.outputs.config-path }}
           BASE_BRANCH: ${{ steps.opts.outputs.branch }}
           WORKFLOW_NAME: ${{ inputs.workflow-name }}
           RUN_ID: ${{ inputs.run-id }}

@@ -94,7 +94,7 @@ if grep -qE '^!|[?+]' "${group_files[@]}"; then
       exit 1
     fi
     if grep -qE '[?+]' "$file"; then
-      echo "::error::A filter pattern contains '?' or '+'. Both are valid GitHub Actions path-filter syntax but mean something different under this matcher's gitignore rules, and they silently match FEWER files — which would skip a lane that should have run. Rewrite with '*' / '**' globs."
+      echo "::error::A filter pattern contains '?' or '+'. Both are valid GitHub Actions path-filter syntax but mean something different under this matcher's gitignore rules, and they silently match FEWER files — which would skip a job that should have run. Rewrite with '*' / '**' globs."
       exit 1
     fi
   done

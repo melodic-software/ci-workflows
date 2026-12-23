@@ -1,20 +1,20 @@
 name: Aggregate Results
 description: >-
-  Aggregate lane results into one pass/fail gate. Fails naming every lane that
+  Aggregate job results into one pass/fail gate. Fails naming every job that
   does not pass; whether `skipped` passes is the caller's policy.
 
 inputs:
   results:
     description: >-
-      Whitespace-separated job results, one per aggregated lane, each
-      `<lane>=<result>` or a bare result. A bare result is reported by its
+      Whitespace-separated job results, one per aggregated job, each
+      `<job>=<result>` or a bare result. A bare result is reported by its
       position. Empty fails: a gate with nothing to aggregate is a miswired
       `needs` list, not a pass.
     required: true
   treat-skipped-as:
     description: >-
-      Whether a `skipped` lane passes the gate: `pass` or `fail`. Defaults to
-      `pass`. Use `fail` where a skip means a lane that should have run did not.
+      Whether a `skipped` job passes the gate: `pass` or `fail`. Defaults to
+      `pass`. Use `fail` where a skip means a job that should have run did not.
     default: pass
   contract-only:
     description: >-

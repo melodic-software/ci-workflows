@@ -20,12 +20,28 @@ import {
   planSignedRevert,
   resolveRedMainRecoveryConfig,
 } from "#automation-core";
+import { loadWorkspaceConfig } from "../actions/run-automation-core/commands/shared.ts";
 
+const CAPABILITY_ID = "recover-red-main";
 const SHA40_RE = /^[0-9a-f]{40}$/u;
 const DEMOTION_MARKER_PREFIX = "<!-- red-main-demotion sha=";
 const REVERT_BRANCH_RE = /^red-main-revert\/[0-9a-f]{7,40}$/u;
 const ALLOWED_MODES = new Set(["000000", "100644", "100755", "120000"]);
 const MAX_BLOB_BYTES = 32 * 1024 * 1024;
+
+function skipWhenCapabilityDisabled(core, env) {
+  const { config, source } = loadWorkspaceConfig({
+    workspaceDir: env.REPO_DIR || process.cwd(),
+    configPath: String(env.AUTOMATION_CONFIG_PATH || "").trim(),
+    allowWorkspaceOverride: true,
+  });
+  const enabled = config.capabilities[CAPABILITY_ID]?.enabled ?? true;
+  if (enabled) return false;
+  const reason = `capabilities.${CAPABILITY_ID}.enabled is false in ${source} on the default branch`;
+  core.notice(`Red-main recovery skipped: ${reason}.`);
+  core.setOutput("reason", reason);
+  return true;
+}
 
 function gitText(cwd, args) {
   return execFileSync("git", ["-C", cwd, ...args], {
@@ -505,6 +521,11 @@ export async function assessRedMainRecovery({
   core,
   env = process.env,
 }) {
+  if (skipWhenCapabilityDisabled(core, env)) {
+    core.setOutput("should-revert", "false");
+    core.setOutput("decision", "none");
+    return;
+  }
   const { repoDir, branch, workflowName, runId, headSha, config } =
     parseAssessInputs(env);
   if (!SHA40_RE.test(headSha)) {
@@ -736,6 +757,10 @@ export async function closeClearedRedMainIssues({
   core,
   env = process.env,
 }) {
+  if (skipWhenCapabilityDisabled(core, env)) {
+    core.setOutput("closed-count", "0");
+    return;
+  }
   const repoDir = env.REPO_DIR || process.cwd();
   const branch = String(env.BASE_BRANCH || "main").trim() || "main";
   const runsRes = await github.rest.actions.listWorkflowRunsForRepo({

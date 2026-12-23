@@ -17,11 +17,7 @@ remotes:
 pre-commit:
   parallel: true
   commands:
-    biome-complexity:
-      glob: "**/*.{js,cjs,mjs,ts,mts,cts,jsx,tsx}"
-      run: node .lefthook/biome-complexity-staged.mjs {staged_files}
-      fail_text: "Biome complexity ratchet failed (maxAllowedComplexity=15, maxParams=5). Bypass: HOOK_BIOME_COMPLEXITY_ENABLED=false."
     ast-grep:
       glob: "**/*.{js,cjs,mjs,ts,mts,cts,jsx,tsx}"
       run: node .lefthook/ast-grep-staged.mjs {staged_files}
-      fail_text: "ast-grep structural lint failed. Bypass: HOOK_AST_GREP_ENABLED=false."
+      fail_text: "ast-grep found new structural problems, or could not run. Fix: change the code as each file:line message above says. If the output is an ast-grep error instead, fix the cause it names, such as a rule file it cannot read. Not a fix: an ast-grep-ignore comment or switching the hook off."

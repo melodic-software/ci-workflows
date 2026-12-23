@@ -72,6 +72,7 @@ export function parseAgentStream(
     events: [],
     textChunks: [],
     modelsUsed: new Set(),
+    answeringModel: undefined,
     problems: [],
     documentCallIds: new Set(),
     mainMessageIds: new Set(),
@@ -124,7 +125,12 @@ export function parseAgentStream(
     ...(state.documentRefused ? { documentRefused: true } : {}),
     usage: state.usage,
     turnsUsed: state.turnsUsed,
-    modelsUsed: Object.freeze([...state.modelsUsed]),
+    modelsUsed: Object.freeze([
+      ...new Set([
+        ...(state.answeringModel !== undefined ? [state.answeringModel] : []),
+        ...state.modelsUsed,
+      ]),
+    ]),
     costUsd: state.costUsd,
     durationMs: state.durationMs,
     resetsAt: state.resetsAt,

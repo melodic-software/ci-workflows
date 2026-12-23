@@ -4,6 +4,7 @@ packages/automation-core/src/shared/agent-execution/execution-classifier.mts
 .github/actions/report-lane-outcome/classify.cjs
 .github/actions/run-claude-cli/lane-config.cjs
 .github/actions/run-claude-cli/lane-install.cjs
+.github/actions/install-claude-code/install.cjs
 .github/actions/run-claude-cli/lane-judge.cjs
 .github/actions/run-claude-cli/lane-leg.cjs
 .github/actions/run-claude-cli/lane-sandbox.cjs

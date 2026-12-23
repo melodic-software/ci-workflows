@@ -244,3 +244,38 @@ export function parseDependabotSection(
       ) ?? defaults.protectedPathPrefixes,
   };
 }
+
+/** Parse the per-capability `enabled` switches of the `capabilities` section. */
+export function parseCapabilitySwitches(
+  raw: unknown,
+  rejections: Rejection[],
+): ResolvedAutomationConfig["capabilities"] {
+  if (raw === undefined) {
+    return DEFAULT_AUTOMATION_CONFIG.capabilities;
+  }
+  if (!isPlainObject(raw)) {
+    rejections.push({
+      path: "capabilities",
+      message: "Expected capabilities to be an object",
+      code: "invalid-object",
+    });
+    return DEFAULT_AUTOMATION_CONFIG.capabilities;
+  }
+  const switches: [string, { readonly enabled: boolean }][] = [];
+  for (const [id, entry] of Object.entries(raw)) {
+    const path = `capabilities.${id}`;
+    if (!isPlainObject(entry)) {
+      rejections.push({
+        path,
+        message: "Expected capability to be an object",
+        code: "invalid-object",
+      });
+      continue;
+    }
+    const enabled = readOptionalBoolean(entry, "enabled", path, rejections);
+    if (enabled !== undefined) {
+      switches.push([id, { enabled }]);
+    }
+  }
+  return Object.fromEntries(switches);
+}

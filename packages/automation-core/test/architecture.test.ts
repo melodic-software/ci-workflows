@@ -73,10 +73,8 @@ function walkFiles(
   dir: string,
   {
     includeTests = false,
-    skipDirs = [],
   }: {
     readonly includeTests?: boolean;
-    readonly skipDirs?: readonly string[];
   } = {},
 ): string[] {
   if (!existsSync(dir)) return [];
@@ -84,8 +82,7 @@ function walkFiles(
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (skipDirs.includes(full)) continue;
-      out.push(...walkFiles(full, { includeTests, skipDirs }));
+      out.push(...walkFiles(full, { includeTests }));
     } else if (/\.(?:mjs|mts|ts)$/u.test(entry.name)) {
       if (!includeTests && /\.test\.(?:mjs|mts|ts)$/u.test(entry.name))
         continue;
@@ -182,9 +179,8 @@ function auditModuleBoundaries(
   capsRoot: string,
 ): string[] {
   const syncedStandardsRoot = path.join(srcRoot, SYNCED_STANDARDS_DIR_REL);
-  const skipDirs = [syncedStandardsRoot];
   const violations: string[] = [];
-  for (const file of walkFiles(sharedRoot, { skipDirs })) {
+  for (const file of walkFiles(sharedRoot)) {
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     const sharedDir = rel.split("/")[1] ?? "";
     for (const spec of extractImports(readFileSync(file, "utf8"))) {
@@ -213,7 +209,6 @@ function auditModuleBoundaries(
   for (const capName of capDirs) {
     for (const file of walkFiles(path.join(capsRoot, capName), {
       includeTests: true,
-      skipDirs,
     })) {
       const isTestFile = /\.test\.(?:mjs|ts)$/u.test(file);
       const relFile = path.relative(srcRoot, file).replaceAll("\\", "/");
@@ -251,8 +246,7 @@ function auditModuleBoundaries(
 }
 
 function auditCircularImports(srcRoot: string, sharedRoot: string): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
-  const files = walkFiles(srcRoot, { skipDirs });
+  const files = walkFiles(srcRoot);
   const graph = new Map<string, string[]>();
   for (const file of files) {
     const deps: string[] = [];
@@ -296,9 +290,8 @@ function auditCodeHygiene(
   srcRoot: string,
   actionScriptsRoot: string,
 ): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot, { skipDirs })) {
+  for (const file of walkFiles(srcRoot)) {
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     const text = readFileSync(file, "utf8");
     const lines = text.split("\n").length;
@@ -370,9 +363,8 @@ function auditCapabilities(capsRoot: string): string[] {
 }
 
 function auditReadonlyInterfaces(srcRoot: string): string[] {
-  const skipDirs = [path.join(srcRoot, SYNCED_STANDARDS_DIR_REL)];
   const violations: string[] = [];
-  for (const file of walkFiles(srcRoot, { includeTests: false, skipDirs })) {
+  for (const file of walkFiles(srcRoot)) {
     if (!file.endsWith(".ts") && !file.endsWith(".mts")) continue;
     const rel = path.relative(srcRoot, file).replaceAll("\\", "/");
     if (rel.startsWith("shared/agent-execution/")) continue;

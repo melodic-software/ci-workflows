@@ -64,6 +64,16 @@ function isPinnedUses(ref) {
   );
 }
 
+// https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#concurrency
+test("workflows that an organization ruleset can require never cancel a run in progress", () => {
+  for (const name of ["pr-check-contract.yml", "pr-verify-branch-origin.yml"]) {
+    const { concurrency } = parseWorkflow(
+      fs.readFileSync(path.join(WORKFLOWS_DIR, name), "utf8"),
+    );
+    assert.equal(concurrency["cancel-in-progress"], false, name);
+  }
+});
+
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
   const ciStatusJobs = [];
   for (const wfPath of listWorkflowFiles()) {
@@ -525,6 +535,67 @@ test("internal helper workflows (_*.yml) never request OIDC id-token: write or i
           `${rel}#${jobId} must not invoke request-lane-token (${ref}); mint OIDC tokens in a top-level allowlisted workflow job or composite action`,
         );
       }
+    }
+  }
+});
+
+test("every check with a settings file also uses the settings from before the change", () => {
+  const expression = (text) => `\${{ ${text} }}`;
+  const checks = {
+    actionlint: "run.sh",
+    "editorconfig-checker": "run.sh",
+    gitleaks: "scan.sh",
+    psscriptanalyzer: null,
+    shellcheck: "run.sh",
+  };
+  const lookups = fs
+    .readdirSync(ACTIONS_DIR)
+    .filter((name) =>
+      walkFiles(path.join(ACTIONS_DIR, name)).some(
+        (file) =>
+          /\.(?:sh|yml)$/u.test(file) &&
+          !file.endsWith(".test.sh") &&
+          /\bstandards_(?:base_)?config "/u.test(fs.readFileSync(file, "utf8")),
+      ),
+    )
+    .filter((name) => name !== "download-standards");
+  assert.deepEqual(lookups.sort(), Object.keys(checks));
+
+  for (const [name, script] of Object.entries(checks)) {
+    const directory = path.join(ACTIONS_DIR, name);
+    const { runs } = parseWorkflow(
+      fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
+    );
+    const step = runs.steps.find(
+      ({ run, env }) =>
+        run?.includes(script ?? "standards_base_config") &&
+        env?.FIND_ONLY !== "true",
+    );
+    assert.equal(step.env.EVENT_NAME, expression("github.event_name"), name);
+    assert.equal(
+      step.env.BASE_SHA,
+      expression(
+        "github.event.pull_request.base.sha || github.event.merge_group.base_sha",
+      ),
+      name,
+    );
+    assert.equal(step.env.GH_TOKEN, expression("github.token"), name);
+    if (script) {
+      assert.equal(step.env.BASE_SETTINGS, "", name);
+      const text = fs.readFileSync(path.join(directory, script), "utf8");
+      const lookup = text.indexOf("standards_config ");
+      const base = text.indexOf("standards_check_base ");
+      assert.ok(base > 0 && base < lookup, `${name}: base settings run first`);
+    } else {
+      const analysis = runs.steps.find(
+        ({ env }) =>
+          env?.SETTINGS === expression("steps.base-settings.outputs.path"),
+      );
+      assert.equal(
+        analysis.if,
+        expression("steps.base-settings.outputs.path != ''"),
+      );
+      assert.equal(analysis.env.STANDARDS, "");
     }
   }
 });

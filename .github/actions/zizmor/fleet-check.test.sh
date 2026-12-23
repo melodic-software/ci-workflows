@@ -59,6 +59,8 @@ caller octo/unknown-input pr-require-checks.yml pr-audit-workflows.yml '{ path: 
 caller octo/computed-options pr-require-checks.yml run-checks.yml \
   "{ runner: ubuntu-24.04, run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
 mkdir -- "$work/remotes/octo/inline-paths.git/docs"
+remote octo/audit action.yml <<<'name: Root'
+remote octo/inline action.yml <<<'name: Root'
 
 caller octo/bad-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
 remote octo/bad-config .github/zizmor.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
@@ -80,7 +82,7 @@ fleet() {
 
 fleet octo/audit octo/inline octo/inline-paths octo/not-audited
 [[ $rc -eq 0 && "$out" == *'callers=3 failed=0'* ]] || fail 'callers of either reusable are found in any workflow file'
-for expected in 'audit .*-- \.github$' 'inline .*-- \.$' 'inline-paths .*-- docs$'; do
+for expected in 'audit .*-- \.github/workflows/pr-require-checks\.yml$' 'inline .*-- \.github/workflows/_pr-run-checks\.yml action\.yml$' 'inline-paths .*-- docs$'; do
   grep -qE "^$expected" "$work/calls" || fail "the caller's paths, or the reusable's default, reach zizmor: $expected"
 done
 

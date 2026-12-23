@@ -77,6 +77,19 @@ for (const { requiresPython, targetVersion, flagged } of [
   });
 }
 
+test("a missing config names the path, the fix and what is not a fix", () => {
+  const { status, stdout } = spawnSync("bash", [path.join(ACTION, "run.sh")], {
+    cwd: project({ "app.py": APP }),
+    encoding: "utf8",
+    env: { ...process.env, CONFIG: "config/ruff.toml", VERSION },
+  });
+  assert.equal(status, 2);
+  assert.match(
+    stdout,
+    /^::error::ruff: config file not found: config\/ruff\.toml\. Fix: .+ Not a fix: /u,
+  );
+});
+
 const SELECT_UP = '[tool.ruff.lint]\nselect = ["UP"]\n';
 for (const { root, nested, flagged } of [
   { root: ">=3.10", nested: ">=3.12", flagged: true },

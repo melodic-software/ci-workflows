@@ -80,7 +80,7 @@ export function evaluateWorkTriageAdmission(
     return {
       admitted: false,
       outcome: "untrusted-author",
-      reasons: ["Author lacks collaborator trust"],
+      reasons: ["Author is not an organization member"],
       hasAcceptanceCriteria: false,
     };
   }

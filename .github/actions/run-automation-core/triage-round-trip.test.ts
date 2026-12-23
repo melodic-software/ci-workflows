@@ -384,9 +384,11 @@ for (const [
 }
 
 test("the admission check sees the issue author", async () => {
-  for (const [association, state, admitted] of [
+  for (const [association, state, admitted, login = "reporter"] of [
     ["MEMBER", "open", "true"],
     ["NONE", "open", "false"],
+    ["COLLABORATOR", "open", "false"],
+    ["CONTRIBUTOR", "open", "false", "melodic-automation-lanes[bot]"],
     ["MEMBER", "closed", "false"],
   ]) {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
@@ -399,7 +401,7 @@ test("the admission check sees the issue author", async () => {
           labels: [],
           state,
           author_association: association,
-          user: { type: "User", login: "reporter" },
+          user: { type: login.endsWith("[bot]") ? "Bot" : "User", login },
         },
       });
       const admissionFile = path.join(dir, "admission.json");
@@ -423,7 +425,7 @@ test("the admission check sees the issue author", async () => {
       assert.equal(
         res.outputs["triage-admitted"],
         admitted,
-        `${association} ${state}`,
+        `${login} ${association} ${state}`,
       );
     } finally {
       rmSync(dir, { recursive: true, force: true });

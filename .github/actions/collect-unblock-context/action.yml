@@ -20,6 +20,12 @@ inputs:
       `conflict-action`.
     required: false
     default: "{}"
+  standards-dir:
+    description: >-
+      Checkout of melodic-software/standards, whose trusted-actor list says who
+      may ask Codex for a review. When empty, our own apps cannot.
+    required: false
+    default: ''
   github-token:
     description: Optional GitHub token used for API reads (defaults to github.token).
     required: false
@@ -47,6 +53,7 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
         EVAL_PAYLOAD_FILE: ${{ inputs.eval-payload-file }}
         OPTIONS_JSON: ${{ inputs.options-json }}
+        STANDARDS_DIR: ${{ inputs.standards-dir }}
       with:
         github-token: ${{ inputs.github-token }}
         script: |

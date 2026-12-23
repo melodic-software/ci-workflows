@@ -12,7 +12,6 @@
       "packages/automation-core/**/*.mjs",
       "packages/automation-core/**/*.mts",
       "packages/automation-core/**/*.ts",
-      "!packages/automation-core/src/capabilities/repository-checks/standards",
       "!**/node_modules"
     ]
   },

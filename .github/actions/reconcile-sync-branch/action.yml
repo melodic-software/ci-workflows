@@ -1,53 +1,40 @@
 name: Reconcile Sync Branch
 description: >-
-  Delete and replace the standards-sync branch when target repository branch
-  rules forbid updating it in place and the prepared tree differs.
+  Does nothing. publish-sync-pr now updates the branch in place and replaces it
+  only when a branch rule refuses the update. Kept for the callers that still
+  run this step before publish-sync-pr; delete it when none is left.
 
 inputs:
   token:
-    description: Target-scoped GitHub App token used to read rules and delete the sync branch.
-    required: true
+    description: Unused.
+    required: false
   base-sha:
-    description: Commit SHA of the target repository default branch head.
-    required: true
+    description: Unused.
+    required: false
   base-tree:
-    description: Tree SHA of the target repository default branch head.
-    required: true
+    description: Unused.
+    required: false
   branch:
-    description: Sync branch name on the target repository.
-    required: true
+    description: Unused.
+    required: false
   owner:
-    description: Target repository owner login.
-    required: true
+    description: Unused.
+    required: false
   prepared-tree:
-    description: Tree SHA of the prepared sync working tree.
-    required: true
+    description: Unused.
+    required: false
   repo:
-    description: Target repository name.
-    required: true
+    description: Unused.
+    required: false
 
 outputs:
   branch-operation:
-    description: Outcome of branch reconciliation ('kept', 'replaced', or 'closed').
-    value: ${{ steps.replace.outputs.branch-operation }}
+    description: Always 'kept'.
+    value: kept
 
 runs:
   using: composite
   steps:
-    - name: Replace the sync branch when the target refuses its update
-      id: replace
-      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-      env:
-        ACTION_PATH: ${{ github.action_path }}
-        BASE_SHA: ${{ inputs.base-sha }}
-        BASE_TREE: ${{ inputs.base-tree }}
-        BRANCH: ${{ inputs.branch }}
-        OWNER: ${{ inputs.owner }}
-        PREPARED_TREE: ${{ inputs.prepared-tree }}
-        REPO: ${{ inputs.repo }}
-      with:
-        github-token: ${{ inputs.token }}
-        script: |
-          const path = require("node:path");
-          const { reconcileSyncBranch } = require(path.join(process.env.ACTION_PATH, "reconcile-branch.cjs"));
-          await reconcileSyncBranch({ github, core, env: process.env });
+    - name: Leave the branch to publish-sync-pr
+      shell: bash
+      run: echo "publish-sync-pr updates or replaces the sync branch."

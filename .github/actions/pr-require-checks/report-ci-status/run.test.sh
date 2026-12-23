@@ -70,6 +70,16 @@ run_case "refuse fails a draft full run without a live read" 1 \
   "Fix: finish the work, then mark the pull request ready for review." 0 \
   DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=false LIVE_DRAFT=false
 
+run_case "refuse passes a contract re-run after the draft became ready" 0 \
+  "Ready for review now" 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=false
+run_case "refuse fails a contract run while the draft is live" 1 \
+  "ready for review. If this check does not start again by itself after that, re-run it. Not a fix" 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true LIVE_DRAFT=true
+run_case "refuse fails a contract run that cannot read the draft state" 1 \
+  "::error::draft policy: GitHub did not return this pull request's draft state." 1 \
+  DRAFT_POLICY=refuse EVENT_DRAFT=true CONTRACT_ONLY=true GH_FAIL=1
+
 gh_output="$temporary_directory/github-output"
 read_output() {
   local key="$1"
@@ -227,17 +237,17 @@ run_named_lanes_case "toJSON(needs) without needs fails closed" 1 "results must 
 run_named_lanes_case "an empty needs-status is named as the bad input" 1 "needs-status must be a non-empty JSON object" \
   "$(needs_json success success)" '{"needs-status":{}}'
 run_named_lanes_case "an unknown needs-status result names the lane" 1 \
-  'needs-status lane "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
+  'needs-status job "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
   "$(needs_json success success)" '{"needs-status":{"lint":"timed_out"}}'
 run_named_lanes_case "the stated fix for needs-status clears the check" 0 "All jobs passed." \
   "$(needs_json success success)" '{}'
-run_named_lanes_case "a lane without a result is named" 1 'results lane "lint" must have the result' \
+run_named_lanes_case "a lane without a result is named" 1 'results job "lint" must have the result' \
   '{"lint":{"outputs":{}}}' '{}'
-run_named_lanes_case "a lane name with a space fails closed" 1 'needs-status lane "my lane" must be a job id' \
+run_named_lanes_case "a lane name with a space fails closed" 1 'needs-status job "my lane" must be a job id' \
   "" '{"needs-status":{"my lane":"success"}}'
-run_named_lanes_case "a lane name with a line break fails closed" 1 'needs-status lane "a\nb=c" must be a job id' \
+run_named_lanes_case "a lane name with a line break fails closed" 1 'needs-status job "a\nb=c" must be a job id' \
   "" '{"needs-status":{"a\nb=c":"success"}}'
-run_named_lanes_case "a lane name with a separator cannot inject annotation escapes" 1 'needs-status lane "a=%250Ab" must be a job id' \
+run_named_lanes_case "a lane name with a separator cannot inject annotation escapes" 1 'needs-status job "a=%250Ab" must be a job id' \
   "" '{"needs-status":{"a=%0Ab":"success"}}'
 run_named_lanes_case "a bad skip rule is named" 1 "scope-outputs must be a JSON object" \
   "$(needs_json success success)" '{"scope-outputs":[]}'

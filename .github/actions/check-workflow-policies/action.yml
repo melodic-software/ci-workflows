@@ -11,16 +11,28 @@ inputs:
       a policy cannot run; `enforcing` fails on any finding and on any policy
       that cannot run. Any other value fails the step.
     default: advisory
+  policies:
+    description: >-
+      Whitespace-separated policies to check, from `runner-policy`,
+      `concurrency-policy` and `check-workflow-naming`. Empty checks all three;
+      any other name fails the step.
+    default: ''
+  enforced-policies:
+    description: >-
+      Whitespace-separated policies that fail the step as `enforcing` does,
+      whatever `mode` says. Any other name fails the step.
+    default: ''
 
 runs:
   using: composite
   steps:
     - name: Check workflow and action naming
       id: naming
+      if: ${{ inputs.policies == '' || contains(inputs.policies, 'check-workflow-naming') }}
       continue-on-error: true
       uses: $/.github/actions/check-workflow-naming
       with:
-        mode: ${{ inputs.mode }}
+        mode: ${{ contains(inputs.enforced-policies, 'check-workflow-naming') && 'enforcing' || inputs.mode }}
 
     - name: Download the policy sources
       id: standards
@@ -35,6 +47,8 @@ runs:
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
+        POLICIES: ${{ inputs.policies }}
+        ENFORCED_POLICIES: ${{ inputs.enforced-policies }}
         NAMING_OUTCOME: ${{ steps.naming.outcome }}
         STANDARDS_ROOT: ${{ steps.standards.outputs.path }}
         CI_REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}

@@ -15,34 +15,10 @@ import { resolveRuffInvocation } from "./tools/ruff.mjs";
 import { buildTyEnv } from "./tools/ty.mjs";
 import { resolveYamllintConfig } from "./tools/yamllint.mjs";
 
-test("D7 ruff resolves synced complexity preset first and composes extend-select with downloaded standards", () => {
-  const syncedDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-sync-"));
+test("D7 ruff ignores a preset in the repository and composes extend-select with downloaded standards", () => {
   const consumerDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-cons-"));
   const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-std-"));
   try {
-    fs.mkdirSync(path.join(syncedDir, ".github", "standards", "ruff"), {
-      recursive: true,
-    });
-    fs.writeFileSync(
-      path.join(
-        syncedDir,
-        ".github",
-        "standards",
-        "ruff",
-        "ruff-complexity.toml",
-      ),
-      "extend-select = ['C901', 'PLR0913']\n",
-      "utf8",
-    );
-    fs.writeFileSync(path.join(syncedDir, "ruff.toml"), "line-length = 88\n");
-    const syncedInv = resolveRuffInvocation(
-      syncedDir,
-      standardsDir,
-      process.env,
-    );
-    assert.ok(syncedInv.configPath.endsWith("ruff-complexity.toml"));
-    assert.deepEqual(syncedInv.extendSelect, []);
-
     fs.mkdirSync(path.join(standardsDir, "components", "ruff"), {
       recursive: true,
     });
@@ -51,10 +27,10 @@ test("D7 ruff resolves synced complexity preset first and composes extend-select
       "extend-select = ['C901', 'PLR0913']\n",
       "utf8",
     );
-    fs.writeFileSync(
-      path.join(consumerDir, "ruff.toml"),
-      "line-length = 100\n",
-    );
+    writeFiles(consumerDir, {
+      "ruff.toml": "line-length = 100\n",
+      ".github/standards/ruff/ruff-complexity.toml": "[lint]\nselect = []\n",
+    });
     const composedInv = resolveRuffInvocation(
       consumerDir,
       standardsDir,
@@ -85,56 +61,83 @@ test("D7 ruff resolves synced complexity preset first and composes extend-select
       fs.rmSync(noLocalCfgDir, { recursive: true, force: true });
     }
   } finally {
-    fs.rmSync(syncedDir, { recursive: true, force: true });
     fs.rmSync(consumerDir, { recursive: true, force: true });
     fs.rmSync(standardsDir, { recursive: true, force: true });
   }
 });
 
-test("D7 biome complexity layering blocks six-parameter functions on changed files", () => {
-  const { dir, gitEnv } = initFixtureRepo({
-    "biome.json": JSON.stringify({
-      root: true,
-      linter: { enabled: true, rules: { recommended: true } },
-    }),
-    ".github/standards/biome/biome-complexity.json": JSON.stringify({
-      root: false,
-      linter: {
-        rules: {
-          complexity: {
-            useMaxParams: { level: "error", options: { max: 5 } },
-          },
-        },
+const COMPLEXITY_PRESET = JSON.stringify({
+  root: false,
+  linter: {
+    rules: {
+      complexity: {
+        useMaxParams: { level: "error", options: { max: 5 } },
       },
-    }),
-    "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
-  });
-  try {
-    const inv = resolveBiomeInvocation(dir, "", gitEnv);
-    assert.ok(inv.complexityPath.endsWith("biome-complexity.json"));
-
-    fs.writeFileSync(
-      path.join(dir, "src", "ok.ts"),
-      "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n",
-      "utf8",
-    );
-    execFileSync("git", ["add", "src/ok.ts"], { cwd: dir, env: gitEnv });
-
-    const res = runStaticAnalysisCheck({
-      tool: "biome",
-      rootDir: dir,
-      mode: "auto",
-      baseRef: "HEAD",
-      env: gitEnv,
-    });
-    assert.equal(res.ok, false);
-    assert.ok(
-      res.blockingFindings.some((f) => f.code.includes("useMaxParams")),
-    );
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+    },
+  },
 });
+
+function standardsWithBiomePreset(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-biome-std-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFiles(dir, {
+    "components/biome/biome-complexity.json": COMPLEXITY_PRESET,
+  });
+  return dir;
+}
+
+const WEAK_PRESET = ".github/standards/biome/biome-complexity.json";
+
+for (const [source, files] of [
+  ["with no preset of its own", {}],
+  [
+    "whose own weaker preset the root config extends",
+    {
+      "biome.json": JSON.stringify({
+        root: true,
+        extends: [`./${WEAK_PRESET}`],
+      }),
+      [WEAK_PRESET]: JSON.stringify({ root: false }),
+    },
+  ],
+]) {
+  test(`D7 biome blocks six-parameter functions in a repository ${source}`, (t) => {
+    const standardsDir = standardsWithBiomePreset(t);
+    const { dir, gitEnv } = initFixtureRepo({
+      "biome.json": JSON.stringify({ root: true }),
+      "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
+      ...files,
+    });
+    try {
+      assert.equal(
+        resolveBiomeInvocation(dir, standardsDir, gitEnv).complexityPath,
+        path.join(standardsDir, "components", "biome", "biome-complexity.json"),
+      );
+
+      fs.writeFileSync(
+        path.join(dir, "src", "ok.ts"),
+        "export function tooMany(a: number, b: number, c: number, d: number, e: number, f: number): number {\n  return a + b + c + d + e + f;\n}\n",
+        "utf8",
+      );
+      execFileSync("git", ["add", "src/ok.ts"], { cwd: dir, env: gitEnv });
+
+      const res = runStaticAnalysisCheck({
+        tool: "biome",
+        rootDir: dir,
+        mode: "auto",
+        baseRef: "HEAD",
+        standardsDir,
+        env: gitEnv,
+      });
+      assert.equal(res.ok, false);
+      assert.ok(
+        res.blockingFindings.some((f) => f.code.includes("useMaxParams")),
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
 
 for (const mode of ["auto", "enforcing"]) {
   test(`biome ${mode} mode passes a change that only touches files its configuration ignores`, () => {
@@ -183,24 +186,14 @@ test("biome compares a renamed file with its old path", () => {
   }
 });
 
-const COMPLEXITY_PRESET = JSON.stringify({
-  root: false,
-  linter: {
-    rules: {
-      complexity: {
-        useMaxParams: { level: "error", options: { max: 5 } },
-      },
-    },
-  },
-});
-
 function layeredConfigLeftovers(dir) {
   return fs
     .readdirSync(dir)
     .filter((name) => name.startsWith(".sa-biome-cfg-"));
 }
 
-test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", () => {
+test("D7 biome complexity layering honors the repo config's vcs ignore file and files.includes", (t) => {
+  const standardsDir = standardsWithBiomePreset(t);
   const { dir, gitEnv } = initFixtureRepo({
     ".gitignore": "dist/\n",
     "biome.json": JSON.stringify({
@@ -209,7 +202,6 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
       files: { includes: ["src/**"] },
       linter: { enabled: true, rules: { recommended: true } },
     }),
-    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
     "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
     "scripts/workflow.js": "const done = true;\nif (done) return;\n",
   });
@@ -231,6 +223,7 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
       rootDir: dir,
       mode: "auto",
       baseRef: "HEAD",
+      standardsDir,
       env: gitEnv,
     });
     assert.equal(res.ok, false);
@@ -251,13 +244,13 @@ test("D7 biome complexity layering honors the repo config's vcs ignore file and 
   }
 });
 
-test("D7 biome full scan drops diagnostics on its own layered config", () => {
+test("D7 biome full scan drops diagnostics on its own layered config", (t) => {
+  const standardsDir = standardsWithBiomePreset(t);
   const { dir, gitEnv } = initFixtureRepo({
     "biome.json": JSON.stringify({
       root: true,
       linter: { enabled: true, rules: { recommended: true } },
     }),
-    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
     "src/ok.ts": "export function ok(a: number): number {\n  return a;\n}\n",
   });
   try {
@@ -265,6 +258,7 @@ test("D7 biome full scan drops diagnostics on its own layered config", () => {
       tool: "biome",
       rootDir: dir,
       mode: "enforcing",
+      standardsDir,
       env: gitEnv,
     });
     assert.deepEqual(
@@ -279,13 +273,13 @@ test("D7 biome full scan drops diagnostics on its own layered config", () => {
   }
 });
 
-test("D7 biome keeps a parse error that already exists on base advisory", () => {
+test("D7 biome keeps a parse error that already exists on base advisory", (t) => {
+  const standardsDir = standardsWithBiomePreset(t);
   const { dir, gitEnv } = initFixtureRepo({
     "biome.json": JSON.stringify({
       root: true,
       linter: { enabled: true, rules: { recommended: true } },
     }),
-    ".github/standards/biome/biome-complexity.json": COMPLEXITY_PRESET,
     "scripts/workflow.js": "const done = true;\nif (done) return;\n",
   });
   try {
@@ -301,6 +295,7 @@ test("D7 biome keeps a parse error that already exists on base advisory", () => 
       rootDir: dir,
       mode: "auto",
       baseRef: "HEAD",
+      standardsDir,
       env: gitEnv,
     });
     assert.equal(res.ok, true);

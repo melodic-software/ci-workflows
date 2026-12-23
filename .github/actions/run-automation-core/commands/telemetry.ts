@@ -167,6 +167,8 @@ async function handleEmitTelemetry(
     ...(credentialSecretName ? { credentialRef: credentialSecretName } : {}),
     runId,
     model: metrics.primaryModel,
+    responseModel:
+      metrics.outputTokens > 0 ? metrics.effectiveModels[0] : undefined,
     genAiSystem,
     turnsUsed: metrics.turnsUsed,
     ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),

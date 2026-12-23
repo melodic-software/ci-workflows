@@ -260,6 +260,13 @@ outputs:
   workflow-policies:
     description: Effective mode (`advisory` or `enforcing`) for inline `check-workflow-policies`, which runs where `zizmor` runs.
     value: ${{ steps.resolve.outputs.workflow-policies }}
+  enforced-policies:
+    description: >-
+      `runner-policy` when the repository is private or has
+      `.github/runner-policy.json`, here or on the base branch; else empty.
+      `check-workflow-policies` then runs without `zizmor` too and fails on
+      that policy in every mode.
+    value: ${{ steps.resolve.outputs.enforced-policies }}
 
 runs:
   using: composite
@@ -288,4 +295,5 @@ runs:
         RUN_MANAGED_FILES_GUARD: ${{ inputs.run-managed-files-guard }}
         RUN_ZIZMOR: ${{ inputs.run-zizmor }}
         BASE_REF: ${{ inputs.base-ref }}
+        IS_PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
       run: node "$GITHUB_ACTION_PATH/resolve.ts"

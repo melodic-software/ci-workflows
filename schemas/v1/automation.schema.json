@@ -502,17 +502,19 @@
         "allowScopeDeltaCarryForward": { "type": "boolean", "default": true }
       }
     },
+    "escalateOn": {
+      "description": "Triggers that escalate the stage. None of them asks for a person. On `merge-risk`, each entry names a risk signal, such as `security-path` or `billing`; a match shows `escalated=true` in the review step summary and starts nothing. On `work-implementation`, `deterministic-failure` raises the model effort when the workflow run is repeated. Other stages ignore this list.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
     "stagePolicy": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": { "type": "boolean" },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -536,11 +538,7 @@
           "uniqueItems": true,
           "items": { "type": "string", "minLength": 1 }
         },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        }
+        "escalateOn": { "$ref": "#/$defs/escalateOn" }
       }
     },
     "stageExecutionConfig": {
@@ -569,11 +567,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -657,11 +651,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -714,11 +704,7 @@
         "maxTurns": { "type": "integer", "minimum": 1, "maximum": 200 },
         "prompt": { "type": "string", "minLength": 1 },
         "mode": { "enum": ["off", "advisory", "enforcing", "deterministic", "tiered", "llm"] },
-        "escalateOn": {
-          "type": "array",
-          "uniqueItems": true,
-          "items": { "type": "string", "minLength": 1 }
-        },
+        "escalateOn": { "$ref": "#/$defs/escalateOn" },
         "skipPaths": {
           "type": "array",
           "uniqueItems": true,
@@ -859,7 +845,7 @@
         "policyRatchets": { "type": "boolean" },
         "workflowPolicies": {
           "enum": ["advisory", "enforcing"],
-          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails."
+          "description": "Mode of the runner, concurrency and naming policies of melodic-software/standards, which run where the zizmor workflow audit runs. The default, `advisory`, lists findings and never fails on them, except the runner policy in a private repository or one with `.github/runner-policy.json`."
         },
         "policyRatchetsMode": { "enum": ["auto", "enforcing", "advisory"] },
         "osvScanner": { "type": "boolean" },
