@@ -7,7 +7,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
     --forbid 'token' \
-    --map 'paths=PATHS=.github/workflows .github/actions' \
+    --map 'paths=PATHS=.' \
     --map 'fail-on-severity=FAIL_ON_SEVERITY=low' \
     --map 'config=CONFIG=' \
     --map 'persona=PERSONA=regular' \
@@ -84,6 +84,38 @@ done
 if ((${#targets[@]} == 0)); then
   input_error 'paths must name at least one input'
 fi
+for target in "${targets[@]}"; do
+  if [[ -d "$target" ]] && ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
+    input_error "the audit reads tracked files, and $target is not in a Git checkout"
+  fi
+done
+
+# A Git root input collects workflows and dependabot only from its own .github, and action.yml at any depth: https://docs.zizmor.sh/usage/#input-collection
+collected() {
+  local target=$1 prefix=${1%/}/ within=${1%/}/ parents='(^|/)' top file LC_ALL=C
+  shift
+  if [[ -f "$target" ]]; then
+    printf '%s\0' "$target"
+    return
+  fi
+  [[ -d "$target" ]] || return 0
+  [[ "$target" == . ]] && prefix=
+  top=$(git -C "$target" rev-parse --show-toplevel)
+  if [[ "$top" == "$(cd -- "$target" && pwd -P)" ]]; then
+    within=
+    parents='^'
+  fi
+  while IFS= read -r -d '' file; do
+    [[ "$within$file" =~ $parents\.github/(workflows/[^/]+|dependabot)\.ya?ml$|(^|/)action\.ya?ml$ ]] || continue
+    printf '%s\0' "$prefix$file"
+  done < <(git -C "$target" ls-files -z "$@")
+}
+
+mapfile -d '' -t tracked_but_ignored < <(
+  for target in "${targets[@]}"; do
+    [[ -f "$target" ]] || collected "$target" --cached --ignored --exclude-standard
+  done | sort -zu
+)
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zizmor.XXXXXX")
 trap 'rm -rf -- "$work"; summary' EXIT
@@ -99,7 +131,7 @@ audit() {
   local name=$1
   shift
   status=0
-  GH_TOKEN="$token" "$ZIZMOR" "${args[@]}" "$@" -- "${targets[@]}" \
+  GH_TOKEN="$token" "$ZIZMOR" "${args[@]}" "$@" -- "${targets[@]}" "${tracked_but_ignored[@]}" \
     >"$work/$name.json" 2>"$work/$name.err" || status=$?
   cat -- "$work/$name.err" >&2
 }
@@ -208,43 +240,26 @@ reason_less() {
   ' "$1"
 }
 
-# A Git root input collects workflows and dependabot only from its own .github, and action.yml at any depth: https://docs.zizmor.sh/usage/#input-collection
-collected() {
-  local target=$1 prefix=${1%/}/ top kinds
-  if [[ -f "$target" ]]; then
-    printf '%s\n' "$target"
-    return
-  fi
-  [[ -d "$target" ]] || return 0
-  [[ "$target" == . ]] && prefix=
-  kinds='(^|/)\.github/(workflows/[^/]+|dependabot)\.ya?ml$|(^|/)action\.ya?ml$'
-  top=$(git -C "$target" rev-parse --show-toplevel 2>/dev/null) || top=
-  if [[ -n "$top" && "$top" == "$(cd -- "$target" && pwd -P)" ]]; then
-    git -C "$target" ls-files |
-      grep -E '^\.github/(workflows/[^/]+|dependabot)\.ya?ml$|(^|/)action\.ya?ml$' |
-      awk -v prefix="$prefix" '{ print prefix $0 }'
-  else
-    git -C "$target" ls-files | awk -v prefix="$prefix" '{ print prefix $0 }' | grep -E "$kinds"
-  fi
+escape_property() {
+  local value=${1//%/%25}
+  value=${value//$'\r'/%0D}
+  value=${value//$'\n'/%0A}
+  value=${value//:/%3A}
+  printf '%s' "${value//,/%2C}"
 }
 
 reasons_missing=0
-for target in "${targets[@]}"; do
-  if [[ -d "$target" ]] && ! git -C "$target" rev-parse --git-dir >/dev/null 2>&1; then
-    input_error "the reason check reads tracked files, and $target is not in a Git checkout"
-  fi
-done
-while IFS= read -r file; do
+while IFS= read -r -d '' file; do
   while IFS=$'\t' read -r line rules; do
     if [[ "$ANNOTATE_FILES" == true ]]; then
-      where="file=$file,line=$line,title=zizmor ignore without a reason"
+      where="file=$(escape_property "$file"),line=$line,title=zizmor ignore without a reason"
     else
-      where="title=zizmor ignore without a reason $ANNOTATE_REPOSITORY%3A$file%3A$line"
+      where="title=zizmor ignore without a reason $(escape_property "$ANNOTATE_REPOSITORY:$file:$line")"
     fi
     echo "::error $where::$rules needs a reason after ] or on the line above"
     reasons_missing=$((reasons_missing + 1))
   done < <(reason_less "$file")
-done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -u)
+done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -zu)
 
 if [[ "$blocking" == true || "$reasons_missing" -gt 0 ]]; then
   result=findings

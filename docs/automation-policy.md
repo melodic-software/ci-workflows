@@ -47,12 +47,18 @@ When an explicit `config-path` names a file that does not exist, the first probe
 
 **Files the checks leave out:** `checks.runChecks` takes `typosExclude` (globs in gitignore syntax, where a later `!glob` puts files back), `editorconfigExclude` (regular expressions), and `typosPaths` (what `typos` reads, `.` by default; name a hidden folder to include it, as in `. .changes`; a path the checkout lacks is skipped with a notice, and the check fails when none exists). Each is one string with spaces between entries. An exclusion is for files that must keep their exact content, such as vendored sources. To clear a finding, correct the file.
 
+A static-analysis tool that reads single files (not `osv-scanner`, `golangci` or `knip`) takes `exclude` under `checks.staticAnalysis.tools`: `"tombi": { "exclude": [{ "glob": ".chezmoiexternal.toml", "reason": "a Go template, not TOML" }] }`. Globs start at the repository root, and `**/` matches any depth. Each run prints the glob, the reason and how many files it left out.
+
+**Configuration schemas:** `run-checks` always validates `automation.json` against `schemas/v1/automation.schema.json`, and `.github/dependabot.yml` when it exists. No setting turns this off. `checkJsonschemaFiles` is only for other files.
+
+**Workflow audit:** `run-zizmor: true` is the one input a caller needs. It runs zizmor over the whole repository, checks that `actions.lock` is present and fresh when a workflow step uses an external action, validates the workflow files against their schema, and checks runner labels, concurrency and naming against the policies of `melodic-software/standards`. `checks.runChecks.workflowPolicies` sets the mode of those three policies: `advisory` (the default) lists findings and passes, `enforcing` fails on them. New callers use this instead of `pr-audit-workflows.yml`.
+
 ### A change cannot loosen its own checks
 
 On `pull_request` and `merge_group`, `resolve-run-checks-options` also reads `automation.json` from the tip of the base branch and applies the stricter side of each setting:
 
 - A check runs if either side enables it, and the stricter of the two modes applies.
-- An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it.
+- An exclusion counts only when both sides list it. A `:(exclude)` path also counts when it lies inside a folder the base excludes, so it can be narrowed at once. A file glob can be added but not removed. A `!glob` in `typosExclude` counts when either side lists it. Entries of a tool's `exclude` are compared by `glob`; when the base branch has no config file, the change's own entries apply.
 - The comment-lint ceiling can only fall. The comment-lint scope, the JSON schema, the zizmor paths and the managed-files ref come from the base.
 - A check the base leaves off takes all its settings from the change that turns it on.
 - A check found from a config file, such as `tsc` from `tsconfig.json`, stops when a change removes that file, even if the code it reads stays. The run prints a notice. A check the base enables by name keeps running.

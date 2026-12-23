@@ -12,6 +12,10 @@ import { fileURLToPath } from "node:url";
 
 import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 import {
+  FILE_SCOPED_STATIC_ANALYSIS_TOOLS,
+  requireStaticAnalysisExclusions,
+} from "#automation-core/config";
+import {
   mergeActionOptions,
   parseOptionsObject,
 } from "../../scripts/merge-action-options.mts";
@@ -217,6 +221,15 @@ function parseExplicitOptionsKeys(env) {
   return keys;
 }
 
+function readExclusions(tool, env) {
+  const raw = (
+    env[`STATIC_ANALYSIS_EXCLUDE_${envKeyForTool(tool)}`] ?? ""
+  ).trim();
+  return raw === ""
+    ? []
+    : requireStaticAnalysisExclusions(JSON.parse(raw), `${tool}-exclude`);
+}
+
 function executeBatchTool(tool, shared) {
   const runner = TOOL_RUNNERS.get(tool);
   if (!runner) throw new Error(`unsupported tool "${tool}"`);
@@ -250,7 +263,10 @@ function executeBatchTool(tool, shared) {
       env: shared.env,
       mode,
       maxFindings: ratchetCfg.maxFindings,
-      snapshot: shared.snapshot,
+      snapshot: {
+        ...shared.snapshot,
+        exclusions: readExclusions(tool, shared.env),
+      },
       standardsDir: shared.standardsDir,
       includePlugins,
       actionDir: ACTION_DIR,
@@ -387,6 +403,11 @@ function writeToolBatchSummary(tool, result) {
   }
   if (result.errorMessage) {
     process.stderr.write(`[error] ${tool}: ${result.errorMessage}\n`);
+  }
+  for (const { glob, reason, fileCount } of result.exclusions ?? []) {
+    process.stdout.write(
+      `${tool}: left out ${String(fileCount)} file(s) that match ${JSON.stringify(glob)}, because ${JSON.stringify(reason)}\n`,
+    );
   }
   for (const item of result.blockingFindings) {
     const loc = item.line ? `:${String(item.line)}` : "";
@@ -530,6 +551,11 @@ const STATIC_ANALYSIS_OPTION_SPECS = [
     envVar: "STATIC_ANALYSIS_MODE_TOMBI",
     defaultValue: "",
   },
+  ...FILE_SCOPED_STATIC_ANALYSIS_TOOLS.map((tool) => ({
+    key: `${tool}-exclude`,
+    envVar: `STATIC_ANALYSIS_EXCLUDE_${envKeyForTool(tool)}`,
+    defaultValue: "",
+  })),
   {
     key: "ratchet-config",
     envVar: "RATCHET_CONFIG",

@@ -1,3 +1,6 @@
+import { WORKFLOW_POLICY_MODES } from "#automation-core/config";
+import type { StaticAnalysisExclusion } from "#automation-core/types";
+
 export type Settings = Readonly<Record<string, string>>;
 
 type Merge = (base: Settings, head: Settings, key: string) => string;
@@ -70,6 +73,24 @@ const exclusionsWithinBase =
       .join(separator);
   };
 
+export const writeExclusions = (
+  exclusions: readonly StaticAnalysisExclusion[],
+): string => (exclusions.length === 0 ? "" : JSON.stringify(exclusions));
+
+const readExclusions = (value: string): StaticAnalysisExclusion[] =>
+  value === "" ? [] : (JSON.parse(value) as StaticAnalysisExclusion[]);
+
+const exclusionsWithGlobInBase: Merge = (base, head, key) => {
+  const baseGlobs = new Set(
+    readExclusions(settingOf(base, key)).map(({ glob }) => glob),
+  );
+  return writeExclusions(
+    readExclusions(settingOf(head, key)).filter(({ glob }) =>
+      baseGlobs.has(glob),
+    ),
+  );
+};
+
 const isReinclusion = (entry: string): boolean => entry.startsWith("!");
 
 const globExclusionsWithinBase: Merge = (base, head, key) => {
@@ -105,10 +126,6 @@ const filesOfOneSchema: Merge = (base, head, key) =>
 
 export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "biome-include-plugins": { within: "biome", merge: onInEither },
-  "max-file-lines-strict-ratchet": {
-    within: "max-file-lines",
-    merge: onInEither,
-  },
   "markdown-globs": { within: "markdown", merge: pathsInEither(" ") },
   "markdown-extra-globs": { within: "markdown", merge: pathsInEither(" ") },
   "shell-globs": { within: "shell-globs", merge: pathsInEither("\n") },
@@ -154,6 +171,10 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
     within: "zizmor",
     merge: strictestOf(["false", "when-eligible", "true"]),
   },
+  "workflow-policies": {
+    within: "zizmor",
+    merge: strictestOf(WORKFLOW_POLICY_MODES),
+  },
   traceparent: { within: "traceparent", merge: keepBase },
 };
 
@@ -161,6 +182,12 @@ function mergeRule(key: string, headValue: string): MergeRule {
   if (Object.hasOwn(MERGE_RULES, key)) return MERGE_RULES[key] as MergeRule;
   if (key.endsWith("-mode")) {
     return { within: key.slice(0, -"-mode".length), merge: strictestMode };
+  }
+  if (key.endsWith("-exclude")) {
+    return {
+      within: key.slice(0, -"-exclude".length),
+      merge: exclusionsWithGlobInBase,
+    };
   }
   if (headValue === "true" || headValue === "false") {
     return { within: key, merge: onInEither };
@@ -186,6 +213,9 @@ const canonical = (value: string): string =>
     .sort()
     .join(" ");
 
+const quoted = (value: string): string =>
+  value.startsWith("[") ? value : JSON.stringify(value);
+
 export function settingsKeptFromBase(
   effective: Settings,
   head: Settings,
@@ -198,6 +228,6 @@ export function settingsKeptFromBase(
     )
     .map(
       (key) =>
-        `${key} is ${JSON.stringify(settingOf(effective, key))}, not ${JSON.stringify(settingOf(head, key))}`,
+        `${key} is ${quoted(settingOf(effective, key))}, not ${quoted(settingOf(head, key))}`,
     );
 }

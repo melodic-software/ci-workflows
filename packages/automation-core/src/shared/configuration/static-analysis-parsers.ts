@@ -1,9 +1,11 @@
 import type {
+  StaticAnalysisExclusion,
   StaticAnalysisMode,
   StaticAnalysisToolConfig,
 } from "#shared/kernel/index.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
+  ConfigValidationError,
   isPlainObject,
   readOptionalBoolean,
   readOptionalEnum,
@@ -24,6 +26,83 @@ const STATIC_ANALYSIS_TOOL_IDS = new Set([
   "tombi",
 ]);
 
+export const FILE_SCOPED_STATIC_ANALYSIS_TOOLS = [
+  "biome",
+  "ruff",
+  "vulture",
+  "ast-grep",
+  "ty",
+  "hadolint",
+  "yamllint",
+  "tombi",
+] as const;
+
+const hasText = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
+
+function parseStaticAnalysisExclusions(
+  raw: unknown,
+  path: string,
+  rejections: Rejection[],
+): readonly StaticAnalysisExclusion[] {
+  if (!Array.isArray(raw)) {
+    rejections.push({
+      path,
+      message:
+        'Expected an array of {"glob", "reason"} objects. Fix: write one object per glob. Not a fix: a plain list of globs, because each needs its reason',
+      code: "invalid-array",
+    });
+    return [];
+  }
+  return raw.flatMap((entry: unknown, index) => {
+    if (
+      isPlainObject(entry) &&
+      hasText(entry.glob) &&
+      hasText(entry.reason) &&
+      Object.keys(entry).length === 2
+    ) {
+      return [{ glob: entry.glob.trim(), reason: entry.reason.trim() }];
+    }
+    rejections.push({
+      path: `${path}[${String(index)}]`,
+      message:
+        'Expected only "glob" and "reason", neither of them blank. Fix: put the files in "glob" and why the tool cannot read them in "reason". Not a fix: a placeholder reason',
+      code: "invalid-object",
+    });
+    return [];
+  });
+}
+
+export function requireStaticAnalysisExclusions(
+  raw: unknown,
+  path: string,
+): readonly StaticAnalysisExclusion[] {
+  const rejections: Rejection[] = [];
+  const exclusions = parseStaticAnalysisExclusions(raw, path, rejections);
+  if (rejections.length === 0) return exclusions;
+  throw new ConfigValidationError(
+    rejections,
+    rejections.map(({ path: at, message }) => `${at}: ${message}`).join("; "),
+  );
+}
+
+function parseToolExclusions(
+  toolId: string,
+  raw: unknown,
+  path: string,
+  rejections: Rejection[],
+): readonly StaticAnalysisExclusion[] | undefined {
+  if (raw === undefined) return undefined;
+  if ((FILE_SCOPED_STATIC_ANALYSIS_TOOLS as readonly string[]).includes(toolId))
+    return parseStaticAnalysisExclusions(raw, path, rejections);
+  rejections.push({
+    path,
+    message: `${toolId} reads the repository as a whole and takes no exclude list. Fix: remove it and correct what ${toolId} reports. Not a fix: turning ${toolId} off`,
+    code: "unknown-property",
+  });
+  return undefined;
+}
+
 function parseStaticAnalysisMode(
   raw: Readonly<Record<string, unknown>>,
   path: string,
@@ -43,6 +122,7 @@ function parseStaticAnalysisMode(
 }
 
 function parseStaticAnalysisToolEntry(
+  toolId: string,
   raw: unknown,
   path: string,
   rejections: Rejection[],
@@ -63,10 +143,17 @@ function parseStaticAnalysisToolEntry(
     path,
     rejections,
   );
+  const exclude = parseToolExclusions(
+    toolId,
+    raw.exclude,
+    `${path}.exclude`,
+    rejections,
+  );
   return {
     ...(enabled === undefined ? {} : { enabled }),
     ...(mode === undefined ? {} : { mode }),
     ...(includePlugins === undefined ? {} : { includePlugins }),
+    ...(exclude === undefined ? {} : { exclude }),
   };
 }
 
@@ -94,7 +181,12 @@ function parseStaticAnalysisToolsMap(
       });
       continue;
     }
-    const parsed = parseStaticAnalysisToolEntry(entry, entryPath, rejections);
+    const parsed = parseStaticAnalysisToolEntry(
+      toolId,
+      entry,
+      entryPath,
+      rejections,
+    );
     if (parsed !== undefined) tools[toolId] = parsed;
   }
   return tools;

@@ -320,6 +320,14 @@ got=$(flagged plugins)
 got=$(flagged tools/action.yml)
 [[ "$got" == "tools/action.yml" ]] || fail 'a file input is checked itself'
 
+printf '%s\n' .github/workflows/ci.yml '.github/workflows/ü "x.yml' >"$scope/.gitignore"
+cp -- "$scope/.github/workflows/ci.yml" "$scope/.github/workflows/ü \"x.yml"
+git -C "$scope" add -f .gitignore '.github/workflows/ü "x.yml'
+reset
+got=$(flagged .)
+[[ "$(cat "$scenario/calls")" == *'-- . .github/workflows/ci.yml .github/workflows/ü "x.yml' ]] || fail 'zizmor is given each tracked workflow that .gitignore names, because it skips ignored files in a directory'
+[[ "$got" == *'.github/workflows/ü "x.yml'* ]] || fail 'the reason check reads a workflow whose name Git quotes'
+
 live="$temporary_directory/live"
 mkdir -p -- "$live/runner-temp"
 install_log="$live/install.log"
@@ -340,6 +348,8 @@ if ! env RUNNER_TEMP="$live/runner-temp" GITHUB_PATH="$live/github-path" RUNNER_
   exit 1
 fi
 zizmor="$live/runner-temp/ci-workflows/bin/zizmor"
+printf '#!/usr/bin/env bash\nexport ZIZMOR_OFFLINE=true\nexec %q "$@"\n' "$zizmor" >"$live/offline-zizmor"
+chmod +x "$live/offline-zizmor"
 [[ "$("$zizmor" --version)" == "zizmor $version" ]] || fail "the installed binary reports the pinned version $version"
 
 plant() {
@@ -423,6 +433,27 @@ for input in . .github plugins; do
   got=$(flagged "$input")
   [[ -n "$want" && "$got" == "$want" ]] || fail "paths $input: the reason check reads exactly the files zizmor collects"
 done
+
+hidden="$live/hidden"
+plant "$hidden" ok.yml <<'EOF'
+on: push
+permissions: {}
+jobs:
+  j:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: "true"
+EOF
+plant "$hidden" evil.yml <"$live/findings/.github/workflows/planted.yml"
+git -C "$hidden" init -q
+git -C "$hidden" add -A
+printf '.github/workflows/evil.yml\n' >"$hidden/.gitignore"
+offline "$hidden" .
+[[ "$(jq length "$live/out.json")" == 0 ]] || fail 'zizmor now reads ignored files in a directory: drop tracked_but_ignored from run.sh'
+rc=0
+out="$(cd "$hidden" && env ZIZMOR="$live/offline-zizmor" VERSION="$version" PATHS=. FAIL_ON_SEVERITY=low \
+  RUNNER_TEMP="$temporary_directory" ZIZMOR_TOKEN=the-token bash "$run_sh" 2>&1)" || rc=$?
+[[ $rc -eq 1 && "$out" == *'file=.github/workflows/evil.yml,'*'result=findings'* ]] || fail 'a tracked workflow that .gitignore names is still audited'
 
 if ((failures != 0)); then
   printf '%s check(s) failed\n' "$failures"

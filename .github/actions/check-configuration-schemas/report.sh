@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+report() {
+  local outcome="$1" files="$2" schema="$3"
+  [[ "$outcome" == failure ]] || return 0
+  echo "::error title=Configuration schemas::$files does not match $schema, or the validator could not start. The log above names each file, key and rule. Fix: correct that key or value; if the key is unknown, spell it as the schema does or delete it. If the log shows a download error instead, re-run the job. Not a fix: deleting or moving the file, or setting an option in the caller workflow (no option turns this check off)."
+}
+
+report "${AUTOMATION_CONFIG:-}" automation.json 'ci-workflows schemas/v1/automation.schema.json'
+report "${DEPENDABOT_CONFIG:-}" .github/dependabot.yml "the vendor.dependabot schema of check-jsonschema"
+report "${WORKFLOWS:-}" .github/workflows "the vendor.github-workflows schema of check-jsonschema"
+exit 1

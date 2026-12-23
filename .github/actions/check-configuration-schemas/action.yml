@@ -1,0 +1,62 @@
+name: Check Configuration Schemas
+description: >-
+  Validate a repository's automation.json, Dependabot config and, on request,
+  its workflows against their JSON Schemas. Each file kind has its own outcome
+  output. A kind the repository does not have is skipped.
+
+inputs:
+  config-path:
+    description: Repository-relative path to `automation.json`. `.github/automation.json` is checked as well when it exists.
+    default: automation.json
+  workflows:
+    description: "`true` also validates every workflow file under `.github/workflows`."
+    default: 'false'
+
+outputs:
+  automation-config-outcome:
+    description: Outcome (`success`, `failure`, or `skipped`) for `automation.json`.
+    value: ${{ steps.automation_config.outcome }}
+  dependabot-config-outcome:
+    description: Outcome (`success`, `failure`, or `skipped`) for `.github/dependabot.yml`.
+    value: ${{ steps.dependabot_config.outcome }}
+  workflows-outcome:
+    description: Outcome (`success`, `failure`, or `skipped`) for the workflow files.
+    value: ${{ steps.workflows.outcome }}
+
+runs:
+  using: composite
+  steps:
+    - name: Validate the automation config
+      id: automation_config
+      if: ${{ hashFiles(inputs.config-path, '.github/automation.json') != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/check-jsonschema
+      with:
+        files: ${{ inputs.config-path }} .github/automation.json
+
+    - name: Validate the Dependabot config
+      id: dependabot_config
+      if: ${{ hashFiles('.github/dependabot.yml', '.github/dependabot.yaml') != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/check-jsonschema
+      with:
+        builtin-schema: vendor.dependabot
+        files: .github/dependabot.yml .github/dependabot.yaml
+
+    - name: Validate the workflows
+      id: workflows
+      if: ${{ inputs.workflows == 'true' && hashFiles('.github/workflows/*.yml', '.github/workflows/*.yaml') != '' }}
+      continue-on-error: true
+      uses: $/.github/actions/check-jsonschema
+      with:
+        builtin-schema: vendor.github-workflows
+        files: .github/workflows/*.yml .github/workflows/*.yaml
+
+    - name: Report the schema failures
+      if: ${{ contains(steps.*.outcome, 'failure') }}
+      shell: bash
+      env:
+        AUTOMATION_CONFIG: ${{ steps.automation_config.outcome }}
+        DEPENDABOT_CONFIG: ${{ steps.dependabot_config.outcome }}
+        WORKFLOWS: ${{ steps.workflows.outcome }}
+      run: bash "$GITHUB_ACTION_PATH/report.sh"

@@ -10,10 +10,15 @@ import {
   isPlainObject,
   readOptionalPositiveInt,
   readOptionalStringArray,
+  rejectUnknownKeys,
   STATIC_ANALYSIS_MODES,
 } from "./validators.ts";
 
 const RATCHET_MODES = new Set<RatchetMode>(["off", "warn", "error"]);
+const RATCHET_KEYS: ReadonlySet<string> = new Set([
+  "mode",
+  ...Object.keys(DEFAULT_AUTOMATION_CONFIG.checks.ratchets),
+]);
 const WORKFLOW_PATH_RE = /^\.github\/workflows\/[^/\\]+\.ya?ml$/u;
 
 function parseEnforcementMode(
@@ -151,21 +156,21 @@ export function parseRatchetConfig(
     });
     return defaults;
   }
+  rejectUnknownKeys(
+    raw,
+    RATCHET_KEYS,
+    "checks.ratchets",
+    rejections,
+    "ratchet",
+  );
   const readLimit = (key: string, min: number) =>
     readOptionalPositiveInt(raw, key, "checks.ratchets", rejections, min);
   const mode = parseEnforcementMode(raw, rejections);
   const maxInlineRunLines =
-    readLimit("maxInlineRunLines", 1) ??
-    readLimit("inlineRunLines", 1) ??
-    defaults.maxInlineRunLines;
+    readLimit("maxInlineRunLines", 1) ?? defaults.maxInlineRunLines;
   const maxInlineScriptLines =
-    readLimit("maxInlineScriptLines", 1) ??
-    readLimit("inlineScriptLines", 1) ??
-    defaults.maxInlineScriptLines;
-  const maxParams =
-    readLimit("maxParams", 1) ??
-    readLimit("functionParams", 1) ??
-    defaults.maxParams;
+    readLimit("maxInlineScriptLines", 1) ?? defaults.maxInlineScriptLines;
+  const maxParams = readLimit("maxParams", 1) ?? defaults.maxParams;
 
   const bidiUnicode = parseRatchetMode(
     raw,

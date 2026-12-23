@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import process from "node:process";
+import test from "node:test";
+import workflowYaml from "../../scripts/workflow-yaml.cjs";
+
+const ACTION_DIRECTORY = import.meta.dirname;
+const VALIDATOR_DIRECTORY = path.join(
+  path.dirname(ACTION_DIRECTORY),
+  "check-jsonschema",
+);
+const readAction = (directory) =>
+  workflowYaml.parseWorkflow(
+    fs.readFileSync(path.join(directory, "action.yml"), "utf8"),
+  );
+const action = readAction(ACTION_DIRECTORY);
+const validatorVersion = readAction(VALIDATOR_DIRECTORY).inputs.version.default;
+const uvIsMissing = spawnSync("uvx", ["--version"]).status !== 0;
+
+function validate(stepId, files) {
+  const step = action.runs.steps.find(({ id }) => id === stepId);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "configuration-schemas-"));
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    const { status, stdout, stderr } = spawnSync(
+      "bash",
+      [path.join(VALIDATOR_DIRECTORY, "run.sh")],
+      {
+        cwd: root,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          VERSION: validatorVersion,
+          FILES: step.with.files.replace(
+            `\${{ inputs.config-path }}`,
+            action.inputs["config-path"].default,
+          ),
+          BUILTIN: step.with["builtin-schema"] ?? "",
+        },
+      },
+    );
+    return { passed: status === 0, log: stdout + stderr };
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const automationConfig = (checks) =>
+  JSON.stringify({ schemaVersion: 1, checks });
+const dependabotConfig = (key) =>
+  `version: 2\nupdates:\n  - package-ecosystem: npm\n    ${key}: /\n    schedule:\n      interval: weekly\n`;
+const workflowFile = (key) =>
+  `on: push\njobs:\n  check:\n    ${key}: ubuntu-24.04\n    steps:\n      - run: 'true'\n`;
+
+for (const [stepId, file, good, broken] of [
+  [
+    "automation_config",
+    "automation.json",
+    automationConfig({ runChecks: { workflowPolicies: "enforcing" } }),
+    {
+      typoss: automationConfig({ runChecks: { typoss: true } }),
+      runCheck: automationConfig({ runCheck: {} }),
+      maxParam: automationConfig({ ratchets: { maxParam: 5 } }),
+    },
+  ],
+  [
+    "automation_config",
+    ".github/automation.json",
+    automationConfig({}),
+    { runCheck: automationConfig({ runCheck: {} }) },
+  ],
+  [
+    "dependabot_config",
+    ".github/dependabot.yml",
+    dependabotConfig("directory"),
+    { folder: dependabotConfig("folder") },
+  ],
+  [
+    "workflows",
+    ".github/workflows/example.yml",
+    workflowFile("runs-on"),
+    { "run-on": workflowFile("run-on") },
+  ],
+]) {
+  test(`${file}: a valid file passes and a misspelled key fails by name`, {
+    skip: uvIsMissing && "uv is not installed",
+  }, () => {
+    const valid = validate(stepId, { [file]: good });
+    assert.ok(valid.passed, valid.log);
+    for (const [misspelled, text] of Object.entries(broken)) {
+      const { passed, log } = validate(stepId, { [file]: text });
+      assert.equal(passed, false, misspelled);
+      assert.ok(log.includes(path.basename(file)), log);
+      assert.ok(log.includes(misspelled), log);
+    }
+  });
+}
+
+test("each file kind has its own outcome and none can stop the others", () => {
+  const checks = action.runs.steps.filter(({ uses }) => uses !== undefined);
+  assert.deepEqual(
+    Object.values(action.outputs).map(({ value }) => value),
+    checks.map(({ id }) => `\${{ steps.${id}.outcome }}`),
+  );
+  for (const step of checks) assert.equal(step["continue-on-error"], true);
+});
+
+test("the report names only the failed kinds, says how to fix them, and fails", () => {
+  const { status, stdout } = spawnSync(
+    "bash",
+    [path.join(ACTION_DIRECTORY, "report.sh")],
+    {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        AUTOMATION_CONFIG: "success",
+        DEPENDABOT_CONFIG: "failure",
+        WORKFLOWS: "skipped",
+      },
+    },
+  );
+  assert.equal(status, 1);
+  assert.match(
+    stdout,
+    /^::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n$/u,
+  );
+});

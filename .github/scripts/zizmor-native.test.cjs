@@ -51,9 +51,10 @@ test("the reusable takes only runner, paths, fail-on-severity, require-lockfile 
     "validate-workflow-schemas",
   ]);
   assert.equal(inputs.runner.default, "ubuntu-24.04");
-  assert.equal(inputs.paths.default, ".github/workflows .github/actions");
+  assert.equal(inputs.paths.default, ".");
+  assert.equal(action.inputs.paths.default, inputs.paths.default);
   assert.equal(inputs["fail-on-severity"].default, "low");
-  assert.equal(inputs["require-lockfile"].default, "false");
+  assert.equal(inputs["require-lockfile"].default, "when-eligible");
   assert.equal(inputs["validate-workflow-schemas"].default, "true");
   assert.deepEqual(workflow.permissions, { contents: "read" });
   assert.deepEqual(workflow.jobs.zizmor.permissions, { contents: "read" });

@@ -5,10 +5,16 @@
 
 import type { StaticAnalysisMode } from "./ratchet-types.ts";
 
+export interface StaticAnalysisExclusion {
+  readonly glob: string;
+  readonly reason: string;
+}
+
 export interface StaticAnalysisToolConfig {
   readonly enabled?: boolean | undefined;
   readonly mode?: StaticAnalysisMode | undefined;
   readonly includePlugins?: boolean | undefined;
+  readonly exclude?: readonly StaticAnalysisExclusion[] | undefined;
 }
 
 export interface StaticAnalysisChecksConfig {
@@ -48,8 +54,8 @@ export interface RunChecksConfig {
   readonly checkJsonschemaBuiltinSchema?: string | undefined;
   readonly maxFileLines?: boolean | undefined;
   readonly maxFileLinesMode?: StaticAnalysisMode | undefined;
-  readonly maxFileLinesStrictRatchet?: boolean | undefined;
   readonly policyRatchets?: boolean | undefined;
+  readonly workflowPolicies?: "advisory" | "enforcing" | undefined;
   readonly policyRatchetsMode?: StaticAnalysisMode | undefined;
   readonly osvScanner?: boolean | undefined;
   readonly osvScannerMode?: StaticAnalysisMode | undefined;

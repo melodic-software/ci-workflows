@@ -223,6 +223,7 @@ test("run-checks.yml downloads standards before every check that reads it", asyn
         "max_file_lines",
         "policy_ratchets",
         "osv_scanner",
+        "workflow_policies",
       ],
       "run-repo-code-checks": ["psscriptanalyzer", "static_analysis"],
     },

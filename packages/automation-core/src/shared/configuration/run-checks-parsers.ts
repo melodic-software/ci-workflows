@@ -4,7 +4,11 @@ import type {
   StringOrStringArray,
 } from "#shared/kernel/index.ts";
 import type { Rejection } from "./types.ts";
-import { isPlainObject, STATIC_ANALYSIS_MODES } from "./validators.ts";
+import {
+  isPlainObject,
+  STATIC_ANALYSIS_MODES,
+  unknownKeyMessage,
+} from "./validators.ts";
 
 const BOOLEAN_KEYS = new Set([
   "typos",
@@ -21,7 +25,6 @@ const BOOLEAN_KEYS = new Set([
   "lycheeOffline",
   "checkJsonschema",
   "maxFileLines",
-  "maxFileLinesStrictRatchet",
   "policyRatchets",
   "osvScanner",
   "biome",
@@ -68,8 +71,14 @@ const STRING_KEYS = new Set([
   "lycheeOfflineExclude",
   "checkJsonschemaFiles",
   "checkJsonschemaBuiltinSchema",
-  "commentLintScope",
   "commentLintMaxFindings",
+]);
+
+export const WORKFLOW_POLICY_MODES = ["advisory", "enforcing"] as const;
+
+const ENUM_KEYS = new Map<string, readonly string[]>([
+  ["commentLintScope", ["diff", "repo"]],
+  ["workflowPolicies", WORKFLOW_POLICY_MODES],
 ]);
 
 const STRING_OR_ARRAY_KEYS = new Set([
@@ -142,6 +151,19 @@ export function parseRunChecksConfig(
       }
       continue;
     }
+    const allowedValues = ENUM_KEYS.get(key);
+    if (allowedValues !== undefined) {
+      if (typeof value === "string" && allowedValues.includes(value)) {
+        out[key] = value;
+      } else {
+        rejections.push({
+          path: fieldPath,
+          message: `Expected ${allowedValues.map((allowed) => `"${allowed}"`).join(" or ")}`,
+          code: "invalid-enum",
+        });
+      }
+      continue;
+    }
     if (STRING_KEYS.has(key)) {
       if (
         key === "commentLintMaxFindings" &&
@@ -151,19 +173,7 @@ export function parseRunChecksConfig(
       ) {
         out[key] = String(value);
       } else if (typeof value === "string") {
-        if (
-          key === "commentLintScope" &&
-          value !== "diff" &&
-          value !== "repo"
-        ) {
-          rejections.push({
-            path: fieldPath,
-            message: 'Expected "diff" or "repo"',
-            code: "invalid-enum",
-          });
-        } else {
-          out[key] = value;
-        }
+        out[key] = value;
       } else {
         rejections.push({
           path: fieldPath,
@@ -180,7 +190,7 @@ export function parseRunChecksConfig(
     }
     rejections.push({
       path: fieldPath,
-      message: `Unknown runChecks property '${key}'`,
+      message: unknownKeyMessage("runChecks property", key),
       code: "unknown-property",
     });
   }
