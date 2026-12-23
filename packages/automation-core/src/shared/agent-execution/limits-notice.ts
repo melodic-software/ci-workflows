@@ -35,6 +35,25 @@ export function getStagePacingNotice(stage?: string | undefined): string {
   return "Pacing: use the available budget purposefully for verified progress and finish cleanly before turn or timeout exhaustion.";
 }
 
+function timeoutFields(
+  rawTimeoutMs: number | undefined,
+  startMs: number,
+): Pick<DiscloseLimitsConfig, "timeoutMs" | "startedAt" | "deadlineAt"> {
+  if (
+    typeof rawTimeoutMs !== "number" ||
+    !Number.isFinite(rawTimeoutMs) ||
+    rawTimeoutMs <= 0
+  ) {
+    return {};
+  }
+  const timeoutMs = Math.max(1, Math.trunc(rawTimeoutMs));
+  return {
+    timeoutMs,
+    startedAt: new Date(startMs).toISOString(),
+    deadlineAt: new Date(startMs + timeoutMs).toISOString(),
+  };
+}
+
 /**
  * Builds a frozen `DiscloseLimitsConfig` with turn disclosure, resolved timeout/deadline, and stage
  * pacing.
@@ -45,31 +64,18 @@ export function buildStageDiscloseLimits(params: {
   readonly startedAtMs?: number | undefined;
   readonly notice?: string | undefined;
 }): DiscloseLimitsConfig {
-  const hasTimeout =
-    typeof params.timeoutMs === "number" &&
-    Number.isFinite(params.timeoutMs) &&
-    params.timeoutMs > 0;
-  const timeoutMs = hasTimeout
-    ? Math.max(1, Math.trunc(params.timeoutMs as number))
-    : undefined;
   const baseStartMs =
     typeof params.startedAtMs === "number" &&
     Number.isFinite(params.startedAtMs)
       ? Math.trunc(params.startedAtMs)
       : Date.now();
-  const startedAt =
-    timeoutMs !== undefined ? new Date(baseStartMs).toISOString() : undefined;
-  const deadlineAt =
-    timeoutMs !== undefined
-      ? new Date(baseStartMs + timeoutMs).toISOString()
-      : undefined;
   const notice =
     typeof params.notice === "string" && params.notice.trim() !== ""
       ? params.notice.trim()
       : getStagePacingNotice(params.stage);
   return Object.freeze({
     maxTurns: true,
-    ...(timeoutMs !== undefined ? { timeoutMs, startedAt, deadlineAt } : {}),
+    ...timeoutFields(params.timeoutMs, baseStartMs),
     notice,
   });
 }

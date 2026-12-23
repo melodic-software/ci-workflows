@@ -55,6 +55,7 @@ function toAdmissionPrs(raw: unknown): readonly AdmissionOpenPrInput[] {
   return normalizeOpenWorkPrs(raw).map((pr) => ({
     prNumber: pr.number,
     headRef: pr.headRefName,
+    ...(pr.authorLogin !== undefined ? { authorLogin: pr.authorLogin } : {}),
     ...(pr.body !== undefined ? { body: pr.body } : {}),
     ...(pr.slotId !== undefined ? { slotId: pr.slotId } : {}),
     ...(pr.workItemId !== undefined ? { workItemIds: [pr.workItemId] } : {}),
@@ -105,6 +106,7 @@ function handleAdmitWorkItems(ctx: CommandExecutionContext): CommandResult {
     policy,
     candidates: enrichCandidates(payload.candidates),
     openPullRequests: toAdmissionPrs(payload.openPullRequests),
+    repository: process.env.GITHUB_REPOSITORY,
     ...(Array.isArray(payload.activeWork)
       ? { activeWork: normalizeActiveWork(payload.activeWork) }
       : {}),

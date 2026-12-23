@@ -373,3 +373,25 @@ test("the OTel span and the run result share a trace when the trace step is abse
     assert.equal(span.spanId, report.runResult.spanId);
   });
 });
+
+test("a failed OTLP export is reported in the outcome and run-result.v1.json", async () => {
+  await withTempRoot("auto-otlp-fail-", async (tempRoot, outputDir) => {
+    const { outcome } = await createExecutionPipeline({
+      processExecutor: successExecutor({ result: "done" }),
+    }).run({
+      ...EXPLORATION_REQUEST,
+      runId: "gh-run-otlp",
+      invocation: makeInvocation(tempRoot, { stage: "exploration" }),
+      outputDir,
+      otlpEndpoint: "http://collector.example",
+    });
+
+    const expected = ["OTLP export warning: OTLP endpoint must use https"];
+    assert.deepEqual(outcome.harnessProblems, expected);
+    const written = JSON.parse(
+      fs.readFileSync(path.join(outputDir, "run-result.v1.json"), "utf8"),
+    );
+    assert.deepEqual(written.harnessProblems, expected);
+    assert.equal(written.artifacts.otelPath, outcome.otelFile);
+  });
+});
