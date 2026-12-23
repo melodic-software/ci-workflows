@@ -43,7 +43,12 @@ require_within_workspace() {
   exit 2
 }
 
+if [[ -n "${BASE_SETTINGS:-}" ]]; then
+  REPORT_FORMAT=''
+  REPORT_PATH=''
+fi
 given_config="$CONFIG"
+standards_check_base "$CONFIG" .gitleaks.toml .gitleaks.toml
 CONFIG="$(standards_config "$CONFIG" .gitleaks.toml .gitleaks.toml)"
 if [[ ! -f "$CONFIG" || -L "$CONFIG" ]]; then
   echo "::error::gitleaks: config must be a regular, non-symlink file: $CONFIG"
