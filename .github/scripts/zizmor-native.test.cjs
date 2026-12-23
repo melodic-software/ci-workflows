@@ -7,6 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
+const { evaluate } = require("./actions-expression.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
@@ -95,6 +96,38 @@ test("the zizmor version and its sha256 live only in the action's input defaults
     [".github/actions/zizmor/action.yml"],
     `the zizmor version ${version.default} is copied outside the action:\n${pinned.join("\n")}`,
   );
+});
+
+test("install-only installs zizmor without auditing a file", () => {
+  const defaults = Object.fromEntries(
+    Object.entries(action.inputs).map(([name, input]) => [name, String(input.default)]),
+  );
+  const cache = {
+    outputs: { "should-restore": "true", "should-save": "true" },
+  };
+  const stepsWith = (given) =>
+    action.runs.steps
+      .filter(
+        (entry) =>
+          entry.if === undefined ||
+          evaluate(entry.if, {
+            inputs: {
+              ...defaults,
+              "options-json": '{"persona":"regular"}',
+              ...given,
+            },
+            steps: { "zizmor-local": cache, "zizmor-cache": { outputs: {} } },
+          }),
+      )
+      .map(({ name }) => name);
+  const installSteps = [
+    "Check local zizmor release asset",
+    "Restore zizmor release asset",
+    "Install zizmor",
+    "Save zizmor release asset",
+  ];
+  assert.deepEqual(stepsWith({ "install-only": "true" }), installSteps);
+  assert.deepEqual(stepsWith({}), [...installSteps, "Ensure Node for options-json", "Run zizmor"]);
 });
 
 function runScript(script, env, cwd) {

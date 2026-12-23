@@ -105,6 +105,7 @@ jobs:
               **/*_test.*
               **/test_*.py
             zizmor-fleet:
+              .github/actions/detect-dead-suppressions/**
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh
               .github/actions/download-standards/**

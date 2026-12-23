@@ -31,9 +31,20 @@ jobs:
     permissions:
       contents: read
       issues: write
+    outputs:
+      is-weekly-run: ${{ steps.week.outputs.is-weekly-run }}
     env:
       API_BUDGET_TOKEN: github-token
     steps:
+      - name: Check whether the weekly part is due
+        id: week
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [[ "$EVENT_NAME" != schedule || "$(date -u +%u)" == 7 ]]; then
+            echo 'is-weekly-run=true' >>"$GITHUB_OUTPUT"
+          fi
+
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,3 +72,29 @@ jobs:
         uses: $/.github/actions/report-api-budget
         with:
           tokens: github-token
+
+  file-dead-suppressions:
+    name: File Dead Suppressions
+    needs: [file-recurring-issues]
+    if: ${{ !cancelled() && needs.file-recurring-issues.outputs.is-weekly-run == 'true' }}
+    runs-on: ${{ vars.RUNNER_ROLE_BUILD || 'ubuntu-24.04' }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout-ref || github.sha }}
+          persist-credentials: false
+
+      - name: Detect suppressions that hide no finding
+        id: dead
+        uses: $/.github/actions/detect-dead-suppressions
+
+      - name: Open, update or close the issue
+        uses: $/.github/actions/report-dead-suppressions
+        with:
+          found: ${{ steps.dead.outputs.found }}
+          body: ${{ steps.dead.outputs.body }}
