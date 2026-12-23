@@ -231,14 +231,14 @@ export function parseRequiresPythonTargetVersion(pyprojectContent) {
   let lowerMinor = null;
   for (const clause of spec.split(",")) {
     const match =
-      /^(>=|>|==|~=)\s*(\d+)(?:\.(\d+))?(?:\.(?:\d+|\*))?(?:[A-Za-z0-9._+-]*)?$/u.exec(
+      /^(?!===.*\*)(?:>=|>|===?|~=)\s*(\d+)(?:\.(\d+))?(?:\.(?:\d+|\*))?(?:[A-Za-z0-9._+-]*)?$/u.exec(
         clause.trim(),
       );
     if (!match) continue;
-    const major = Number(match[2]);
+    const major = Number(match[1]);
     if (major !== 3) return "";
-    const minor = match[3] === undefined ? 0 : Number(match[3]);
-    lowerMinor = lowerMinor === null ? minor : Math.max(lowerMinor, minor);
+    const minor = match[2] === undefined ? 0 : Number(match[2]);
+    lowerMinor = lowerMinor === null ? minor : Math.min(lowerMinor, minor);
   }
   if (
     lowerMinor === null ||
