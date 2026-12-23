@@ -193,6 +193,32 @@ if [[ "$find_only" == true ]]; then
   exit 0
 fi
 
+# --rcfile leaves .editorconfig settings on, and --norc switches off both
+# (https://github.com/koalaman/shellcheck/blob/v0.12.0/shellcheck.1.md#editorconfig).
+refuse_editorconfig_settings() {
+  local file directory editorconfig match
+  local -a settings=()
+  local -A visited=()
+  for file in "$@"; do
+    [[ "$file" == /* ]] || file="./$file"
+    directory="$file"
+    while [[ "$directory" == */* ]]; do
+      directory="${directory%/*}"
+      [[ -z "${visited["$directory/"]+present}" ]] || break
+      visited["$directory/"]=1
+      editorconfig="$directory/.editorconfig"
+      [[ -f "$editorconfig" ]] || continue
+      while IFS= read -r match; do
+        settings+=("${editorconfig#./}:${match%%:*}")
+      done < <(LC_ALL=C grep -anE '^[^#;=]*shellcheck\.[^=]*=' "$editorconfig")
+    done
+  done
+  ((${#settings[@]} > 0)) || return 0
+  printf '::error::shellcheck: %s changes the ShellCheck rules. Only the rcfile may do that, because this check compares it with the base branch. Fix: delete that line and correct the scripts that then fail. Not a fix: a disable in .shellcheckrc or above the finding, or excluding the script.\n' "${settings[@]}"
+  exit 2
+}
+refuse_editorconfig_settings "${normal_files[@]}" "${extra_files[@]}"
+
 args=(--rcfile="$rcfile")
 if [[ -n "${severity//[[:space:]]/}" ]]; then
   args+=(--severity="$severity")

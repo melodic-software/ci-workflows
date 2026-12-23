@@ -431,6 +431,20 @@ if [[ ${#large_checked[@]} -ne 87 ]]; then
 fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
+printf '[*.sh]\nindent_size = 2\n# shellcheck.disable = SC2086\n' >"$repository/.editorconfig"
+run_action 0 FILES=script.sh
+load_args 1
+assert_contains 'an .editorconfig without ShellCheck settings changes nothing' script.sh "${captured_args[@]}"
+
+printf '[*.sh]\n\t shellcheck.disable = SC2086\n' >"$repository/.editorconfig"
+run_without_tool 2 '::error::shellcheck: .editorconfig:2 changes the ShellCheck rules'
+rm -f -- "$repository/.editorconfig"
+printf '[*]\nshellcheck.disable=all\n' >"$repository/nested/.editorconfig"
+run_without_tool 2 '::error::shellcheck: nested/.editorconfig:2 changes the ShellCheck rules'
+run_action 0 FILES=script.sh
+rm -f -- "$repository/nested/.editorconfig"
+printf 'PASS: ShellCheck settings in an .editorconfig above a checked script are refused\n'
+
 run_without_tool 2 "shellcheck: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'
 
