@@ -82,6 +82,10 @@ case "$subcommand" in
           fi
         fi
       fi
+      if git rev-parse --verify --quiet HEAD >/dev/null && ! git rev-parse --verify --quiet HEAD^ >/dev/null; then
+        git fetch --no-tags --depth=50 origin "$(git rev-parse HEAD)" ||
+          echo "check-max-file-lines: the server refused the tested commit; deepening from ${head_refspec} instead"
+      fi
       deepen=50
       while [[ "$(git rev-parse --is-shallow-repository)" == "true" ]] && ! git merge-base "$base_tracking" HEAD >/dev/null 2>&1; do
         if ((deepen > 1600)); then
