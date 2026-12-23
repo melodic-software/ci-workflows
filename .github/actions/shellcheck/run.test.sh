@@ -431,19 +431,38 @@ if [[ ${#large_checked[@]} -ne 87 ]]; then
 fi
 printf 'PASS: files-from handles lists larger than the 128 KiB env limit (%s bytes)\n' "$large_bytes"
 
-printf '[*.sh]\nindent_size = 2\n# shellcheck.disable = SC2086\n' >"$repository/.editorconfig"
-run_action 0 FILES=script.sh
-load_args 1
-assert_contains 'an .editorconfig without ShellCheck settings changes nothing' script.sh "${captured_args[@]}"
+refuses_editorconfig() {
+  local editorconfig="$1" content="$2" line="$3"
+  shift 3
+  printf '%b' "$content" >"$repository/$editorconfig"
+  run_without_tool 2 "::error::shellcheck: $editorconfig:$line changes the ShellCheck rules" "$@"
+  rm -f -- "$repository/$editorconfig"
+}
 
-printf '[*.sh]\n\t shellcheck.disable = SC2086\n' >"$repository/.editorconfig"
-run_without_tool 2 '::error::shellcheck: .editorconfig:2 changes the ShellCheck rules'
+for content in \
+  '[*.sh]\nindent_size = 2\n# shellcheck.disable = SC2086\n' \
+  'root = true\r\n[*]\r\n' \
+  '; root =\n\tRoot=FALSE\n'; do
+  printf '%b' "$content" >"$repository/.editorconfig"
+  run_action 0 FILES=script.sh
+  load_args 1
+  assert_contains 'an .editorconfig without rule settings changes nothing' script.sh "${captured_args[@]}"
+done
 rm -f -- "$repository/.editorconfig"
+
+refuses_editorconfig .editorconfig '[*.sh]\n\t shellcheck.disable = SC2086\n' 2 FILES=script.sh
+refuses_editorconfig .editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES=nested/tool.bash
+refuses_editorconfig nested/.editorconfig '[*]\nshellcheck.disable=all\n' 2 FILES=nested/tool.bash
+refuses_editorconfig .editorconfig '[*]\nshellcheck.disable=all\n' 2 PATHS=empty EXTRA_GLOBS=dot_bashrc
+for root in 'root =' '\tROOT = yes\r' 'root = true # top' '\v\xc2\xa0root=1'; do
+  refuses_editorconfig .editorconfig "\n$root\n[*]\n" 2 FILES=script.sh
+done
+printf 'PASS: an .editorconfig that changes the ShellCheck rules is refused\n'
+
 printf '[*]\nshellcheck.disable=all\n' >"$repository/nested/.editorconfig"
-run_without_tool 2 '::error::shellcheck: nested/.editorconfig:2 changes the ShellCheck rules'
 run_action 0 FILES=script.sh
 rm -f -- "$repository/nested/.editorconfig"
-printf 'PASS: ShellCheck settings in an .editorconfig above a checked script are refused\n'
+printf 'PASS: an .editorconfig beside other scripts does not stop the check\n'
 
 run_without_tool 2 "shellcheck: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'

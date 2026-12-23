@@ -196,6 +196,8 @@ fi
 # --rcfile leaves .editorconfig settings on, and --norc switches off both
 # (https://github.com/koalaman/shellcheck/blob/v0.12.0/shellcheck.1.md#editorconfig).
 refuse_editorconfig_settings() {
+  local setting='^[^#;=]*shellcheck\.[^=]*=' root='^[^!-~]*[rR][oO][oO][tT][^!-~]*='
+  local valid_root='^[0-9]+:[[:space:]]*root[[:space:]]*=[[:space:]]*(true|false)[[:space:]]*$'
   local file directory editorconfig match
   local -a settings=()
   local -A visited=()
@@ -210,11 +212,11 @@ refuse_editorconfig_settings() {
       [[ -f "$editorconfig" ]] || continue
       while IFS= read -r match; do
         settings+=("${editorconfig#./}:${match%%:*}")
-      done < <(LC_ALL=C grep -anE '^[^#;=]*shellcheck\.[^=]*=' "$editorconfig")
+      done < <(LC_ALL=C grep -anE "$setting|$root" "$editorconfig" | LC_ALL=C grep -aivE "$valid_root")
     done
   done
   ((${#settings[@]} > 0)) || return 0
-  printf '::error::shellcheck: %s changes the ShellCheck rules. Only the rcfile may do that, because this check compares it with the base branch. Fix: delete that line and correct the scripts that then fail. Not a fix: a disable in .shellcheckrc or above the finding, or excluding the script.\n' "${settings[@]}"
+  printf '::error::shellcheck: %s changes the ShellCheck rules: ShellCheck applies `shellcheck.*` keys, and drops the rcfile when `root` is neither true nor false. Only the rcfile may set rules, because this check compares it with the base branch. Fix: delete that line (or write `root = true`) and correct the scripts that then fail. Not a fix: a disable in .shellcheckrc or above the finding, or excluding the script.\n' "${settings[@]}"
   exit 2
 }
 refuse_editorconfig_settings "${normal_files[@]}" "${extra_files[@]}"
