@@ -31,9 +31,7 @@ inspect_history() {
   base_sha="$(git rev-parse --verify --quiet "$base_tracking" || true)"
   is_shallow="$(git rev-parse --is-shallow-repository)"
   is_comparable=false
-  if [[ -n "$base_sha" ]] && {
-    [[ "$is_shallow" != "true" ]] || git merge-base "$base_sha" "$head_sha" >/dev/null 2>&1
-  }; then
+  if [[ -n "$base_sha" ]] && git merge-base "$base_sha" "$head_sha" >/dev/null 2>&1; then
     is_comparable=true
   fi
   shallow_boundary=""
@@ -77,6 +75,10 @@ authenticate_fetches() {
   fi
 }
 
+fail_unrelated() {
+  fail_fetch "their complete histories share no commit" "recreate the branch from $base_ref, cherry-pick its own commits onto it, and push it"
+}
+
 fetch_until_comparable() {
   local depth=50 boundary_after_last_round="not fetched" depth_option=()
   if [[ -z "$base_sha" ]]; then
@@ -86,12 +88,15 @@ fetch_until_comparable() {
     fetch_history "${depth_option[@]}" origin "refs/heads/$base_ref:$base_tracking"
   fi
   while [[ "$is_comparable" != "true" ]]; do
+    if [[ "$is_shallow" != "true" ]]; then
+      fail_unrelated
+    fi
     fetch_history --depth="$depth" origin "$head_sha"
-    if [[ "$is_comparable" != "true" ]]; then
+    if [[ "$is_comparable" != "true" && "$is_shallow" == "true" ]]; then
       fetch_history --depth="$depth" origin "$base_sha"
     fi
     if [[ "$is_comparable" != "true" && "$shallow_boundary" == "$boundary_after_last_round" ]]; then
-      fail_fetch "their complete histories share no commit" "merge $base_ref into the branch and push it, which gives the two a common commit"
+      fail_unrelated
     fi
     boundary_after_last_round="$shallow_boundary"
     depth=$((depth * 2))

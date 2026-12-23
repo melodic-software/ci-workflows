@@ -27,6 +27,7 @@ init_repo() {
   git -C "$dir" -c init.defaultBranch=main init -q
   git -C "$dir" config user.name "CI Test"
   git -C "$dir" config user.email "ci-test@example.invalid"
+  git -C "$dir" config commit.gpgsign false
 }
 
 run_check() {
@@ -197,6 +198,16 @@ actual_mb_moved="$(git -C "$ws_moved" merge-base refs/remotes/origin/main HEAD 2
 if [[ "$actual_mb_moved" != "$m0_sha" ]]; then
   fail "expected moved pull ref fetch merge-base $m0_sha, got: ${actual_mb_moved:-<none>}"
 fi
+if [[ "${#fetches[@]}" -lt 3 ]]; then
+  fail "expected more than one deepening round for a merge base 60 commits down, got: ${fetches[*]}"
+fi
+moved_sha="$(git -C "$ws_moved" rev-parse HEAD)"
+moved_base_sha="$(git -C "$ws_moved" rev-parse refs/remotes/origin/main)"
+for fetch in "${fetches[@]}"; do
+  if [[ "$fetch" == *"$moved_sha"* && ("$fetch" == *"$moved_base_sha"* || "$fetch" == *refs/heads/main*) ]]; then
+    fail "expected separate fetches for the tested commit and the base, got: $fetch"
+  fi
+done
 
 echo 'case: fetch goes on when the first round finds the checkout as deep as it asks for'
 run_fetch "$ws_fifty" short
@@ -233,21 +244,56 @@ expect_recorded_failure() {
   fi
 }
 
-echo 'case: fetch stops when a round adds no commits, and later steps fail at once'
+echo 'case: fetch fails once both histories are complete without a common commit, and later steps fail at once'
 git -C "$origin_repo" checkout -q --orphan unrelated
+git -C "$origin_repo" rm -rqf .
+printf 'own\n' >"$origin_repo/own.txt"
+git -C "$origin_repo" add -A
 git -C "$origin_repo" commit -qm 'U1'
 git -C "$origin_repo" checkout -q main
 ws_unrelated="$temporary_directory/ws-unrelated"
 init_repo "$ws_unrelated"
 git -C "$ws_unrelated" remote add origin "file://$origin_repo"
-git -C "$ws_unrelated" fetch -q --no-tags --depth=1 origin "$merge_sha:refs/remotes/pull/1/merge"
 git -C "$ws_unrelated" fetch -q --no-tags --depth=1 origin refs/heads/unrelated:refs/remotes/pull/4/merge
 git -C "$ws_unrelated" checkout -q --detach refs/remotes/pull/4/merge
 expect_fetch_failure unrelated "$ws_unrelated" main
+expect_recorded_failure unrelated "$ws_unrelated" main
+
+echo 'case: fetch stops when a round adds no commits to a checkout that another ref keeps shallow'
+ws_third_ref="$temporary_directory/ws-third-ref"
+init_repo "$ws_third_ref"
+git -C "$ws_third_ref" remote add origin "file://$origin_repo"
+git -C "$ws_third_ref" fetch -q --no-tags --depth=1 origin "$merge_sha:refs/remotes/pull/1/merge"
+git -C "$ws_third_ref" fetch -q --no-tags --depth=1 origin refs/heads/unrelated:refs/remotes/pull/4/merge
+git -C "$ws_third_ref" checkout -q --detach refs/remotes/pull/4/merge
+rm -rf -- "$runner_temp/ci-workflows-base-fetch"
+expect_fetch_failure third-ref "$ws_third_ref" main
 if [[ "${#fetches[@]}" -gt 7 ]]; then
   fail "expected the fetch to stop once the history of main is complete, got: ${fetches[*]}"
 fi
-expect_recorded_failure unrelated "$ws_unrelated" main
+
+echo 'case: a full clone without a common commit fails without a fetch that would make it shallow'
+ws_full_unrelated="$temporary_directory/ws-full-unrelated"
+git clone -q --branch unrelated "file://$origin_repo" "$ws_full_unrelated"
+rm -rf -- "$runner_temp/ci-workflows-base-fetch"
+expect_fetch_failure full-unrelated "$ws_full_unrelated" main
+if [[ "${#fetches[@]}" -ne 0 || "$(git -C "$ws_full_unrelated" rev-parse --is-shallow-repository)" != "false" ]]; then
+  fail "expected a full clone to stay complete, got: ${fetches[*]}"
+fi
+
+echo 'case: the stated fix for unrelated histories clears the failure'
+git -C "$origin_repo" checkout -q -b recreated main
+git -C "$origin_repo" cherry-pick unrelated >/dev/null
+git -C "$origin_repo" checkout -q main
+ws_recreated="$temporary_directory/ws-recreated"
+init_repo "$ws_recreated"
+git -C "$ws_recreated" remote add origin "file://$origin_repo"
+git -C "$ws_recreated" fetch -q --no-tags --depth=1 origin refs/heads/recreated:refs/remotes/pull/4/merge
+git -C "$ws_recreated" checkout -q --detach refs/remotes/pull/4/merge
+run_fetch "$ws_recreated" main
+if [[ "$fetch_status" -ne 0 ]] || ! git -C "$ws_recreated" merge-base refs/remotes/origin/main HEAD >/dev/null; then
+  fail "expected the recreated branch to have a merge base, got exit $fetch_status"
+fi
 
 echo 'case: a base branch that cannot be fetched fails once per tested commit'
 expect_fetch_failure missing "$ws_unrelated" gone
