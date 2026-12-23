@@ -292,6 +292,11 @@ for (const [label, options, reason] of [
     /ci\.yml is added/u,
   ],
   ["no changed file", { files: [] }, /it changes no file/u],
+  ...[...HOLD_LABELS].map((name) => [
+    `an update with the label ${name}`,
+    { pulls: [pull(7, { ...ARMED, labels: [{ name }] })] },
+    /the label \S+ holds it/u,
+  ]),
 ]) {
   test(`${label} is refused, and an earlier arm is taken back`, async () => {
     const { counts, mutations, log } = await run({
@@ -313,14 +318,6 @@ test("an update that the merge queue removed once is queued again", async () => 
 
 for (const [label, options] of [
   ["a draft", { pulls: [pull(7, { draft: true })] }],
-  [
-    "an update with the label do-not-merge",
-    { pulls: [pull(7, { labels: [{ name: "do-not-merge" }] })] },
-  ],
-  [
-    "an update with the label needs-human",
-    { pulls: [pull(7, { labels: [{ name: "needs-human" }] })] },
-  ],
   [
     "an update that the merge queue removed twice since its last push",
     { timeline: [QUEUE_REMOVAL, QUEUE_REMOVAL] },

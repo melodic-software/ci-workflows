@@ -161,8 +161,6 @@ const queueRefused = ({ timelineItems: { nodes } }) =>
 
 async function waitReason({ github, repo, pr, branch, sleep }) {
   if (pr.draft) return "it is a draft";
-  const hold = pr.labels.find((label) => HOLD_LABELS.has(label.name));
-  if (hold) return `the label ${hold.name} holds it`;
   if (pr.base.ref !== branch) return `it does not target ${branch}`;
   const state = await readMergeState({ github, repo, pr, sleep });
   if (state.isInMergeQueue) return "it is already in the merge queue";
@@ -174,16 +172,23 @@ async function waitReason({ github, repo, pr, branch, sleep }) {
     : `its merge state is ${state.mergeStateStatus}`;
 }
 
+function holdReason(pr) {
+  const hold = pr.labels.find((label) => HOLD_LABELS.has(label.name));
+  return hold ? `the label ${hold.name} holds it` : "";
+}
+
 async function handlePull({ pr, log, policy, dryRun, appSlug, ...target }) {
   const { github, repo } = target;
   const ops = createMergeOps(github);
   const refusal =
+    holdReason(pr) ||
     (await skipReason({
       prQuery: { github, context: { repo }, pullNumber: pr.number },
       pr,
       inputs: policy.inputs,
       policyFailure: policy.failure,
-    })) || (await fileRefusal({ github, repo, pr }));
+    })) ||
+    (await fileRefusal({ github, repo, pr }));
   if (refusal) {
     if (!dryRun) return refusePull({ ops, core: log, pr, reason: refusal });
     log.notice(
