@@ -190,7 +190,7 @@ export function evaluateUnblockEligibility(
       reason: "Failing check run detected on PR",
     };
   }
-  if (input.snapshot.mergeable === "CONFLICTING") {
+  if (isConflicting) {
     return {
       eligible: true,
       targetMode: "rebase",
