@@ -156,7 +156,6 @@ test("the release caches are found", () => {
     "actionlint:save",
     "actionlint:save",
     ...[
-      "check-yaml-format",
       "editorconfig-checker",
       "gitleaks",
       "install-lychee",

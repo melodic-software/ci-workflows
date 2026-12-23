@@ -92,6 +92,7 @@
           }
         },
         "tools": {
+          "description": "The tools that agent lanes install. A list does not switch a check on; `runChecks` does. An object of booleans is the older form of `runChecks` toggles.",
           "oneOf": [
             {
               "type": "array",
@@ -118,7 +119,6 @@
                   "ty",
                   "hadolint",
                   "yamllint",
-                  "yamlfmt",
                   "tombi"
                 ]
               }
@@ -795,7 +795,6 @@
         "shellGlobs": { "$ref": "#/$defs/stringOrStringArray" },
         "shellExtraExcludeCodes": { "type": "string" },
         "actionlint": { "type": "boolean" },
-        "yamlfmt": { "type": "boolean" },
         "execBit": { "type": "boolean" },
         "machineSpecificPaths": { "type": "boolean" },
         "machineSpecificPathsExclude": { "type": "string" },

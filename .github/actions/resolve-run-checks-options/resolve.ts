@@ -81,7 +81,6 @@ export const STANDARDS_READING_CHECKS = [
   "markdown",
   "shellcheck",
   "actionlint",
-  "yamlfmt",
   "lychee-offline",
   "max-file-lines",
   "policy-ratchets",
@@ -104,7 +103,6 @@ const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
   markdown: true,
   shellcheck: true,
   actionlint: true,
-  yamlfmt: false,
   "exec-bit": true,
   "machine-specific-paths": true,
   "eol-renormalize": true,
@@ -356,12 +354,6 @@ function applyAutomationTools(
   layer: Record<string, unknown>,
 ): void {
   const tools = checks.tools;
-  if (Array.isArray(tools)) {
-    if (tools.includes("yamlfmt")) {
-      layer.yamlfmt = true;
-    }
-    return;
-  }
   if (!isRecord(tools)) return;
   for (const [rawKey, flag] of Object.entries(tools)) {
     if (typeof flag !== "boolean") continue;

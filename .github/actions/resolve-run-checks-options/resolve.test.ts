@@ -44,7 +44,6 @@ test("defaults enable standard checks, keep opt-in checks disabled, and emit sta
     assert.equal(out["markdown-globs"], "**/*.md");
     assert.equal(out["markdown-extra-globs"], "");
     assert.equal(out["shell-globs"], "");
-    assert.equal(out.yamlfmt, "false");
     assert.equal(out["check-jsonschema"], "false");
     assert.equal(out["max-file-lines-strict-ratchet"], "false");
     assert.equal(out["policy-ratchets-mode"], "auto");
@@ -85,7 +84,7 @@ test("precedence enforces options-json > automation.json > default and resolves 
       "automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
-          tools: ["yamlfmt"],
+          tools: ["zizmor"],
           ratchets: { mode: "advisory" },
           staticAnalysis: {
             mode: "advisory",
@@ -121,7 +120,11 @@ test("precedence enforces options-json > automation.json > default and resolves 
       const fromAuto = resolveRunChecksOptions({ rootDir: dir });
       assert.equal(fromAuto["config-path"], "automation.json");
       assert.equal(fromAuto.traceparent, "");
-      assert.equal(fromAuto.yamlfmt, "true");
+      assert.equal(
+        fromAuto.zizmor,
+        "false",
+        "a checks.tools list names what agents install and switches no check on",
+      );
       assert.equal(fromAuto["comment-lint"], "false");
       assert.equal(fromAuto["markdown-globs"], "**/*.md docs/extra.md.tmpl");
       assert.equal(fromAuto["shell-globs"], "dot_bashrc\ndot_profile");
@@ -210,14 +213,14 @@ test("no automation.json spelling sets policy-ratchets-mode", () => {
   }
 });
 
-test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () => {
+test("checks.tools boolean map switches checks on and off", () => {
   withTempRepo(
     {
       ".github/automation.json": JSON.stringify({
         schemaVersion: 1,
         checks: {
           tools: {
-            yamlfmt: true,
+            "check-jsonschema": true,
             "golangci-lint": false,
             "markdownlint-cli2": false,
             ty: false,
@@ -228,7 +231,7 @@ test("checks.tools boolean map disables tools and enables yamlfmt cleanly", () =
     },
     (dir) => {
       const out = resolveRunChecksOptions({ rootDir: dir });
-      assert.equal(out.yamlfmt, "true");
+      assert.equal(out["check-jsonschema"], "true");
       assert.equal(out.golangci, "false");
       assert.equal(out.markdown, "false");
       assert.equal(out.ty, "false");

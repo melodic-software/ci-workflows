@@ -32,7 +32,6 @@ export const DEFAULT_PARALLEL_CHECK_IDS: readonly string[] = Object.freeze([
   "ty",
   "hadolint",
   "yamllint",
-  "yamlfmt",
   "tombi",
   "tsc",
   "pyright",

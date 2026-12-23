@@ -19,7 +19,6 @@ const BOOLEAN_KEYS = new Set([
   "markdown",
   "shellcheck",
   "actionlint",
-  "yamlfmt",
   "execBit",
   "machineSpecificPaths",
   "eolRenormalize",

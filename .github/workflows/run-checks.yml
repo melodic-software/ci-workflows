@@ -138,12 +138,6 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/actionlint
-          - name: Check YAML formatting
-            id: yamlfmt
-            if: ${{ steps.opts.outputs.yamlfmt == 'true' && !contains(steps.detect.outputs.skipped, ',yamlfmt,') }}
-            continue-on-error: true
-            timeout-minutes: 8
-            uses: $/.github/actions/check-yaml-format
           - name: Verify shebang files are executable
             id: exec_bit
             if: ${{ steps.opts.outputs.exec-bit == 'true' && !contains(steps.detect.outputs.skipped, ',exec-bit,') }}
@@ -276,7 +270,6 @@ jobs:
           ZIZMOR: ${{ steps.zizmor.outcome }}
           ACTIONS_LOCK: ${{ steps.actions_lock.outcome }}
           HOSTED_RUNNERS: ${{ steps.hosted_runners.outcome }}
-          YAMLFMT: ${{ steps.yamlfmt.outcome }}
           OUTCOME_PAYLOAD: ${{ runner.temp }}/automation-checks-outcome.json
         with:
           runner: bash

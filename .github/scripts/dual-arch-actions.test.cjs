@@ -19,10 +19,9 @@ function readAction(name) {
   );
 }
 
-test("all 9 cached install-release composite actions pin verified Linux ARM64 URLs and SHA-256 digests", () => {
+test("all 8 cached install-release composite actions pin verified Linux ARM64 URLs and SHA-256 digests", () => {
   const actions = [
     { name: "actionlint", expectedInstalls: 2 },
-    { name: "check-yaml-format", expectedInstalls: 1 },
     { name: "editorconfig-checker", expectedInstalls: 1 },
     { name: "gitleaks", expectedInstalls: 1 },
     { name: "install-lychee", expectedInstalls: 1, requireArm64Member: true },

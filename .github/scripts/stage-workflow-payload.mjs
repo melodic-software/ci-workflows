@@ -71,9 +71,6 @@ export function stageWorkflowPayload(kind, env = process.env) {
       ...(env.YAMLLINT !== undefined
         ? { yamllint: env.YAMLLINT || "skipped" }
         : {}),
-      ...(env.YAMLFMT !== undefined
-        ? { yamlfmt: env.YAMLFMT || "skipped" }
-        : {}),
       ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
       ...(env.TSC !== undefined ? { tsc: env.TSC || "skipped" } : {}),
       ...(env.PYRIGHT !== undefined

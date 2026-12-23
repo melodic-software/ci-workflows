@@ -701,7 +701,7 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
         policyRatchetsMode: "enforcing",
         maxFileLines: true,
         maxFileLinesStrictRatchet: true,
-        yamlfmt: true,
+        shfmt: true,
         ty: false,
         hadolint: true,
         hadolintMode: "advisory",
@@ -716,7 +716,7 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
   ]);
   assert.deepEqual(configured.checks.runChecks?.shellGlobs, ["dot_bashrc"]);
   assert.equal(configured.checks.runChecks?.commentLint, false);
-  assert.equal(configured.checks.runChecks?.yamlfmt, true);
+  assert.equal(configured.checks.runChecks?.shfmt, true);
   assert.equal(configured.checks.runChecks?.ty, false);
   assert.equal(configured.checks.runChecks?.hadolintMode, "advisory");
   assert.equal(configured.checks.runChecks?.tombi, false);

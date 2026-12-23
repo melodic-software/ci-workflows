@@ -31,7 +31,6 @@ export interface RunChecksConfig {
   readonly shellGlobs?: StringOrStringArray | undefined;
   readonly shellExtraExcludeCodes?: string | undefined;
   readonly actionlint?: boolean | undefined;
-  readonly yamlfmt?: boolean | undefined;
   readonly execBit?: boolean | undefined;
   readonly machineSpecificPaths?: boolean | undefined;
   readonly machineSpecificPathsExclude?: string | undefined;
