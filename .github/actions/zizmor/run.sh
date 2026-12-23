@@ -7,7 +7,7 @@ if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
     --forbid 'token' \
-    --map 'paths=PATHS=.github/workflows .github/actions' \
+    --map 'paths=PATHS=.' \
     --map 'fail-on-severity=FAIL_ON_SEVERITY=low' \
     --map 'config=CONFIG=' \
     --map 'persona=PERSONA=regular' \

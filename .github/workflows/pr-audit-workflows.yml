@@ -4,7 +4,7 @@ on:
   workflow_call:
     inputs:
       runner:
-        description: Runner label selected by the caller.
+        description: Runner label selected by the caller. A new caller uses `run-checks.yml` with `run-zizmor` instead of this workflow.
         type: string
         default: ubuntu-24.04
       paths:
@@ -13,7 +13,7 @@ on:
           action and Dependabot files under them. A .github/actions entry that
           does not exist in the checkout is skipped.
         type: string
-        default: .github/workflows .github/actions
+        default: .
       fail-on-severity:
         description: >-
           Blocking threshold: one of never, low, medium, or high. The job fails
@@ -26,10 +26,11 @@ on:
         default: low
       require-lockfile:
         description: >-
-          Lockfile presence policy passed to verify-actions-lock: 'false'
-          (default), 'true', or 'when-eligible'.
+          Lockfile presence policy passed to verify-actions-lock: 'false',
+          'true', or 'when-eligible' (default), which needs a lockfile when a
+          workflow step uses an external action.
         type: string
-        default: 'false'
+        default: when-eligible
       validate-workflow-schemas:
         description: >-
           When `'true'` (default), validate `.github/workflows/*.yml` against

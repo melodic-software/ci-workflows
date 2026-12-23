@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+set -euo pipefail
+
+action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+mkdir -- "$work/bin" "$work/runner"
+version=$(yq '.inputs.version.default' "$action_directory/action.yml")
+
+export GIT_CONFIG_GLOBAL="$work/gitconfig" GIT_CONFIG_NOSYSTEM=1
+git config --global user.name fixture
+git config --global user.email fixture@example.com
+git config --global init.defaultBranch main
+git config --global uploadpack.allowAnySHA1InWant true
+git config --global "url.file://$work/remotes/.insteadOf" https://github.com/
+
+cat >"$work/bin/gh" <<'FAKE'
+#!/usr/bin/env bash
+cat -- "${REPOSITORIES:?}"
+FAKE
+cat >"$work/bin/zizmor" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "$1" == --version ]]; then
+  echo "zizmor ${FAKE_VERSION:?}"
+  exit 0
+fi
+echo "$(git remote get-url origin | sed 's|.*/||; s|\.git$||') ${*##*/cache }" >>"${CALLS:?}"
+echo '[]'
+FAKE
+chmod +x "$work/bin/gh" "$work/bin/zizmor"
+
+remote() {
+  local repository=$1 file=$2 directory="$work/remotes/$1.git"
+  mkdir -p -- "$directory/$(dirname -- "$file")"
+  cat >"$directory/$file"
+  git -C "$directory" init -q
+  git -C "$directory" add -A
+  git -C "$directory" commit -qm "$repository"
+}
+
+caller() {
+  local repository=$1 file=$2 reusable=$3 inputs=$4
+  remote "$repository" ".github/workflows/$file" <<YAML
+on: pull_request
+jobs:
+  check:
+    uses: melodic-software/ci-workflows/.github/workflows/$reusable@main
+    with: $inputs
+YAML
+}
+
+remote melodic-software/standards .github/zizmor.yaml <<<'rules: {}'
+caller octo/audit pr-require-checks.yml pr-audit-workflows.yml '{ paths: .github, fail-on-severity: high }'
+caller octo/inline _pr-run-checks.yml run-checks.yml '{ runner: ubuntu-24.04, run-zizmor: true }'
+caller octo/inline-paths pr-require-checks.yml run-checks.yml \
+  "{ runner: ubuntu-24.04, run-zizmor: true, options-json: '{\"zizmor-paths\":\"docs\"}' }"
+caller octo/not-audited pr-require-checks.yml run-checks.yml '{ runner: ubuntu-24.04 }'
+caller octo/unknown-input pr-require-checks.yml pr-audit-workflows.yml '{ path: . }'
+caller octo/computed-options pr-require-checks.yml run-checks.yml \
+  "{ runner: ubuntu-24.04, run-zizmor: true, options-json: '\${{ vars.OPTIONS }}' }"
+mkdir -- "$work/remotes/octo/inline-paths.git/docs"
+
+caller octo/bad-config pr-require-checks.yml pr-audit-workflows.yml '{ paths: . }'
+remote octo/bad-config .github/zizmor.yaml <<<$'rules:\n  dangerous-triggers:\n    disable: true'
+
+failures=0
+fail() {
+  printf 'FAIL: %s\n%s\n' "$1" "$out"
+  failures=$((failures + 1))
+}
+
+fleet() {
+  printf '%s\n' "$@" >"$work/repositories"
+  : >"$work/calls"
+  rc=0
+  out=$(PATH="$work/bin:$PATH" ZIZMOR="$work/bin/zizmor" FAKE_VERSION="$version" CALLS="$work/calls" \
+    REPOSITORIES="$work/repositories" GH_TOKEN=token RUNNER_TEMP="$work/runner" \
+    bash "$action_directory/fleet-check.sh" 2>&1) || rc=$?
+}
+
+fleet octo/audit octo/inline octo/inline-paths octo/not-audited
+[[ $rc -eq 0 && "$out" == *'callers=3 failed=0'* ]] || fail 'callers of either reusable are found in any workflow file'
+for expected in 'audit .*-- \.github$' 'inline .*-- \.$' 'inline-paths .*-- docs$'; do
+  grep -qE "^$expected" "$work/calls" || fail "the caller's paths, or the reusable's default, reach zizmor: $expected"
+done
+
+fleet octo/unknown-input octo/audit
+[[ $rc -eq 1 && "$out" == *'octo/unknown-input passes inputs pr-audit-workflows.yml does not declare: path'* ]] ||
+  fail 'an input the reusable does not declare fails its caller'
+[[ $(wc -l <"$work/calls") -eq 1 ]] || fail 'one failed caller does not stop the next'
+
+fleet octo/computed-options
+[[ $rc -eq 1 && "$out" == *'options this check cannot read'* ]] || fail 'options that are not a JSON literal fail with the way to fix them'
+
+fleet octo/bad-config
+[[ $rc -eq 1 && ! -s "$work/calls" && "$out" == *'does not merge onto standards'* ]] || fail 'a config that does not merge fails its caller before zizmor runs'
+
+fleet octo/not-audited
+[[ $rc -eq 2 && "$out" == *'no public caller'* ]] || fail 'an empty caller list fails'
+
+fleet octo/absent
+[[ $rc -eq 2 && "$out" == *'octo/absent could not be cloned'* ]] || fail 'a repository that cannot be cloned fails'
+
+((failures == 0)) || exit 1
+echo 'all fleet-check cases passed'

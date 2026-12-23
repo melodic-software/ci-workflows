@@ -9,7 +9,7 @@ inputs:
     description: >-
       Whitespace-separated paths to audit. zizmor collects the workflow, action and
       Dependabot files under them. A .github/actions entry that does not exist is skipped.
-    default: .github/workflows .github/actions
+    default: .
   token:
     description: GitHub token for the online audits; only the verified zizmor process sees it.
     default: ${{ github.token }}
