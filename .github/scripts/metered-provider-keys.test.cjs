@@ -23,12 +23,6 @@ const SWITCH_VALUES = [
   ["True", false],
   ["true", true],
 ];
-const PAID_KEYS = [
-  ["codex", "HAS_OPENAI_KEY"],
-  ["openai-compatible", "HAS_OPENAI_KEY"],
-  ["gemini", "HAS_GEMINI_KEY"],
-  ["claude", "HAS_CLAUDE_KEY"],
-];
 
 const reviewHasKey = (provider, env) =>
   switchMatrixOutputs(provider, env)["code-has-primary-key"];
@@ -66,12 +60,10 @@ for (const [value, counts] of SWITCH_VALUES) {
     );
   });
 
-  for (const [provider, hasKey] of PAID_KEYS) {
-    test(`the credential checks count ${hasKey} for ${provider} only when the key is used, switch ${shown}`, () => {
-      const env = { [hasKey]: "true", ...switchedTo("METERED_ON", value) };
-      assert.equal(reviewHasKey(provider, env), String(counts));
-    });
-  }
+  test(`the credential checks count HAS_CLAUDE_KEY only when the key is used, switch ${shown}`, () => {
+    const env = { HAS_CLAUDE_KEY: "true", ...switchedTo("METERED_ON", value) };
+    assert.equal(reviewHasKey("claude", env), String(counts));
+  });
 
   test(`a Claude subscription is used when its API key is not, switch ${value}`, async () => {
     const env = {
@@ -92,25 +84,20 @@ for (const [value, counts] of SWITCH_VALUES) {
       assert.equal(await keyFor("subscription", { ...env, [name]: "x" }), "x");
     }
     const metered = switchedTo("METERED_ON", value);
-    for (const [provider, name] of [
-      ["claude", "HAS_OAUTH"],
-      ["codex", "HAS_BYO"],
-      ["gemini", "HAS_BYO"],
-      ["custom-command", "HAS_CUSTOM"],
-    ]) {
+    for (const name of ["HAS_OAUTH", "HAS_BYO"]) {
       const env = { ...metered, [name]: "true" };
-      assert.equal(reviewHasKey(provider, env), "true", provider);
+      assert.equal(reviewHasKey("claude", env), "true", name);
     }
   });
 }
 
-test("every step that gets a provider API key also gets the switch", () => {
+test("only the step that installs the CLI reads the Claude API key without the switch", () => {
   const workflows = path.join(__dirname, "../workflows");
   const switchesOf = (file) =>
     Object.values(jobsOf(file) ?? {})
       .flatMap(({ steps }) => steps ?? [])
       .filter(({ env }) =>
-        /secrets\.(?:OPENAI|GEMINI)_API_KEY/u.test(JSON.stringify(env ?? {})),
+        /secrets\.CLAUDE_API_KEY/u.test(JSON.stringify(env ?? {})),
       )
       .map(({ name, env }) => [
         file,
@@ -125,6 +112,12 @@ test("every step that gets a provider API key also gets the switch", () => {
       .filter((file) => file.endsWith(".yml"))
       .flatMap(switchesOf),
     [
+      ["_execute-agent.yml", "Ensure provider CLI and credential", []],
+      [
+        "_execute-agent.yml",
+        "Invoke headless agent adapter",
+        ["METERED_API_KEYS_ENABLED"],
+      ],
       [
         "_resolve-pr-context.yml",
         "Check configured switches and credentials",

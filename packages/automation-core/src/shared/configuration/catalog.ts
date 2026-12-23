@@ -41,20 +41,10 @@ export function higherEffort(
 
 export const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>> = {
   anthropic: "ANTHROPIC_API_KEY",
-  openai: "OPENAI_API_KEY",
-  google: "GEMINI_API_KEY",
-  ollama: "OLLAMA_API_KEY",
-  vllm: "VLLM_API_KEY",
-  "openai-compatible": "OPENAI_COMPATIBLE_API_KEY",
-  "custom-command": "CUSTOM_AGENT_TOKEN",
 };
 
 export const HARNESS_PROVIDER_MAP: Readonly<Record<HarnessId, ProviderId>> = {
   "claude-code": "anthropic",
-  "codex-cli": "openai",
-  "gemini-cli": "google",
-  opencode: "openai-compatible",
-  "openai-compatible-http": "openai-compatible",
 };
 
 export const HARNESS_SET: ReadonlySet<HarnessId> = new Set(

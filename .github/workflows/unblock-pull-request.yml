@@ -36,15 +36,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key secret.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key secret.
-        required: false
     outputs:
       unblock-status:
         description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `outside-cause`, `needs-session`, `needs-human`, or `skipped`).
@@ -270,9 +261,6 @@ jobs:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   push-unblock:
     name: Push Unblock
