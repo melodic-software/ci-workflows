@@ -1,115 +1,24 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const path = require("node:path");
 const { test } = require("node:test");
-const { pathToFileURL } = require("node:url");
 
-const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const {
+  agentResult,
+  HEAD_1,
+  LANES_BOT,
+  load,
+  postWithDetails,
+  round,
+  roundMarker,
+} = require("./automation-unblock-publish-harness.cjs");
 
-const load = (file) => import(pathToFileURL(path.join(__dirname, file)).href);
-
-const HEAD_1 = "1".repeat(40);
 const HEAD_2 = "2".repeat(40);
-const LANES_BOT = { type: "Bot", login: "melodic-automation-lanes[bot]" };
-const roundMarker = (sha, attempt) =>
-  `<!-- automation-unblock-pull-request -->\n<!-- automation-unblock-pull-request:v1 sha=${sha} attempt=${attempt} -->`;
-
-/** One run's comment, staged, rendered and posted by the real steps. */
-async function postWithDetails(comments, env, { render = true, deleted } = {}) {
-  const { stageUnblockPublish, publishUnblockUpdate } = await load(
-    "automation-unblock-ops.mjs",
-  );
-  const { executeCommandAsync } = await load(
-    "../actions/run-automation-core/cli.ts",
-  );
-  const dir = makeTemporaryDirectory("unblock-sticky-");
-  const files = {
-    COMMENT_PAYLOAD: path.join(dir, "comment.json"),
-    COMMENT_OUT: path.join(dir, "comment.md"),
-    SUMMARY_PAYLOAD: path.join(dir, "summary.json"),
-  };
-  const outputs = {};
-  const writes = [];
-  const addedLabels = [];
-  const runtime = {
-    github: {
-      paginate: async () => comments,
-      rest: {
-        issues: {
-          listComments() {},
-          addLabels: async ({ labels }) => {
-            addedLabels.push(...labels);
-          },
-          createComment: async ({ body }) => {
-            writes.push("create");
-            comments.push({ id: comments.length + 1, user: LANES_BOT, body });
-          },
-          updateComment: async ({ comment_id, body }) => {
-            if (comment_id === deleted) {
-              throw Object.assign(new Error("Not Found"), { status: 404 });
-            }
-            writes.push(`update ${comment_id}`);
-            comments.find(({ id }) => id === comment_id).body = body;
-          },
-        },
-      },
-    },
-    context: { repo: { owner: "acme", repo: "demo" } },
-    core: {
-      info() {},
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-    },
-  };
-  await stageUnblockPublish({
-    ...runtime,
-    env: { PR_NUMBER: "7", MAX_ROUNDS: "3", ...files, ...env },
-  });
-  if (render) {
-    await executeCommandAsync({
-      command: "render-unblock-comment",
-      workspaceDir: dir,
-      payloadFile: files.COMMENT_PAYLOAD,
-    });
-  }
-  await publishUnblockUpdate({
-    ...runtime,
-    env: {
-      PR_NUMBER: "7",
-      UNBLOCK_STATUS: outputs["unblock-status"],
-      SHOULD_POST: outputs["should-post"],
-      EXISTING_COMMENT_ID: outputs["existing-comment-id"],
-      NEEDS_HUMAN_LABEL: outputs["needs-human-label"],
-      ESCALATION_LABEL: outputs["escalation-label"],
-      COMMENT_OUT: files.COMMENT_OUT,
-      MARKER: outputs["round-marker"],
-      PUSH_FAILURE_MARKER: outputs["push-failure-marker"],
-    },
-  });
-  return { writes, outputs, addedLabels };
-}
 
 async function post(comments, env, opts) {
   return (await postWithDetails(comments, env, opts)).writes;
 }
 
-function agentResult(result) {
-  const folder = makeTemporaryDirectory("unblock-result-");
-  fs.writeFileSync(path.join(folder, "result.json"), JSON.stringify(result));
-  return { ARTIFACT_NAME: "result.json", OUTPUT_DIR: folder };
-}
-
-const round = (sha, attempt, env) => ({
-  ELIGIBLE: "true",
-  EVAL_STATUS: "eligible",
-  ROUND: String(attempt),
-  MARKER: roundMarker(sha, attempt),
-  OLD_HEAD_SHA: sha,
-  ...env,
-});
 const pushed = (sha, attempt) => round(sha, attempt, { PUSHED: "true" });
 const failedPush = (sha, attempt) =>
   round(sha, attempt, { PATCH_NAME: "fix.patch" });
@@ -278,6 +187,39 @@ test("a round that could not close its threads is tried once more", async () => 
   assert.equal(second.outputs["escalation-label"], "needs-session");
 });
 
+for (const [name, env, reason] of [
+  [
+    "a rejected push",
+    {
+      PATCH_NAME: "fix.patch",
+      PUSHED: "false",
+      PUSH_REJECTED_REASON: "restricted workflow path",
+    },
+    "restricted workflow path: the primary design would change",
+  ],
+  [
+    "a used-up turn limit",
+    { AGENT_OUTCOME: "failure", FAILURE_CLASS: "max-turns" },
+    "unblock agent exceeded max-turns cap: the primary design would change",
+  ],
+]) {
+  test(`an owner stop keeps needs-human after ${name}`, async () => {
+    const artifact = agentResult({
+      status: "needs-human",
+      summary: "Stopped.",
+      escalation_reason: "the primary design would change",
+    });
+    const comments = [];
+    const { addedLabels, outputs } = await postWithDetails(
+      comments,
+      round(HEAD_1, 1, { ...artifact, ...env }),
+    );
+    assert.deepEqual(addedLabels, ["needs-human"]);
+    assert.equal(outputs["unblock-status"], "needs-human");
+    assert.ok(comments[0].body.includes(reason), comments[0].body);
+  });
+}
+
 test("escalation routing applies needs-session to mechanical/infra blockers and needs-human only on explicit agent needs-human", async () => {
   const cases = [
     [
@@ -400,7 +342,7 @@ test("escalation routing applies needs-session to mechanical/infra blockers and 
   const agentFailComments = [];
   const agentFailEnv = round(HEAD_1, 1, {
     AGENT_OUTCOME: "failure",
-    FAILURE_CLASS: "infra",
+    FAILURE_CLASS: "shell-failed",
   });
   const firstFail = await postWithDetails(agentFailComments, agentFailEnv);
   assert.equal(firstFail.outputs["unblock-status"], "agent-failed");

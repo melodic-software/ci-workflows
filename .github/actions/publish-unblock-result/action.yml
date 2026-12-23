@@ -22,7 +22,7 @@ inputs:
 
 outputs:
   unblock-status:
-    description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `needs-session`, `needs-human`, or `skipped`).
+    description: Final unblock outcome (`unblocked`, `no-changes`, `agent-failed`, `push-failed`, `closing-failed`, `escalate-max-rounds`, `already-attempted-head`, `outside-cause`, `needs-session`, `needs-human`, or `skipped`).
     value: ${{ steps.publish.outputs.unblock-status }}
   pushed:
     description: '`true` when a verified remediation or base-sync commit was pushed.'
@@ -85,10 +85,12 @@ runs:
         ROUND: ${{ steps.opts.outputs.round }}
         MAX_ROUNDS: ${{ steps.opts.outputs.max-rounds }}
         REASON: ${{ steps.opts.outputs.reason }}
+        TARGET_MODE: ${{ steps.opts.outputs.target-mode }}
         MARKER: ${{ steps.opts.outputs.marker }}
         ARTIFACT_NAME: ${{ steps.opts.outputs.artifact-name }}
         PATCH_NAME: ${{ steps.opts.outputs.patch-name }}
         FAILURE_CLASS: ${{ steps.opts.outputs.failure-class }}
+        HARNESS: ${{ steps.opts.outputs.harness }}
         AGENT_OUTCOME: ${{ steps.opts.outputs.agent-outcome }}
         OUTPUT_DIR: ${{ runner.temp }}/unblock-out
         MINT_OUTCOME: ${{ steps.opts.outputs.mint-outcome }}
