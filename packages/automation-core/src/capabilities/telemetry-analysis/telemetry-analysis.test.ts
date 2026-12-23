@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   buildTelemetrySummaryV1,
   classifyTelemetryRemediation,
@@ -15,26 +15,6 @@ import {
   renderTelemetrySummaryReport,
   validateTelemetrySummaryV1,
 } from "./index.ts";
-
-const require = createRequire(import.meta.url);
-const Ajv2020 = require("ajv/dist/2020.js") as new (
-  opts?: object,
-) => {
-  compile: (schema: object) => {
-    (data: unknown): boolean;
-    errors?: readonly unknown[] | null;
-  };
-};
-const addFormats = require("ajv-formats") as (ajv: object) => void;
-
-const REPO_ROOT = path.resolve(
-  import.meta.dirname,
-  "..",
-  "..",
-  "..",
-  "..",
-  "..",
-);
 
 test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", () => {
   const samples = [
@@ -190,15 +170,9 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   const runtimeCheck = validateTelemetrySummaryV1(summary);
   assert.equal(runtimeCheck.ok, true, runtimeCheck.errors.join("\n"));
 
-  const schema = JSON.parse(
-    fs.readFileSync(
-      path.join(REPO_ROOT, "schemas", "v1", "telemetry-summary.schema.json"),
-      "utf8",
-    ),
-  ) as object;
-  const ajv = new Ajv2020({ allErrors: true, strict: false });
-  addFormats(ajv);
-  const validate = ajv.compile(schema);
+  const validate = compileSchemaFromFile(
+    path.join(findRepoRoot(), "schemas", "v1", "telemetry-summary.schema.json"),
+  );
   const valid = validate(summary);
   assert.equal(valid, true, JSON.stringify(validate.errors));
 

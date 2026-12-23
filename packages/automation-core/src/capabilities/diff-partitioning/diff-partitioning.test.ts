@@ -16,6 +16,20 @@ import {
   verifyBannerOnlyCopyPair,
 } from "./index.ts";
 
+const patchFor = (filePath: string, hunk: string) =>
+  `diff --git a/${filePath} b/${filePath}\n--- a/${filePath}\n+++ b/${filePath}\n${hunk}`;
+
+const modifiedFile = (filename: string, oldBlob: string, newBlob: string) => ({
+  filename,
+  status: "M",
+  oldMode: "100644",
+  newMode: "100644",
+  oldBlob,
+  newBlob,
+  additions: 1,
+  deletions: 1,
+});
+
 test("parseGitDiffRaw, parseGitDiffNumstat, and combineDiffNumstat handle renames and binaries", () => {
   const raw = [
     ":100644 100644 aaaa bbbb R100",
@@ -65,8 +79,7 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
   const tier1 = partitionPrDiff({
     files: [{ filename: "src/app.ts", additions: 3, deletions: 1 }],
     patchesByPath: {
-      "src/app.ts":
-        "diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n@@ -1 +1 @@\n-a\n+b\n",
+      "src/app.ts": patchFor("src/app.ts", "@@ -1 +1 @@\n-a\n+b\n"),
     },
   });
   assert.equal(tier1.tier, 1);
@@ -80,10 +93,7 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
     deletions: 0,
   }));
   const patches35 = Object.fromEntries(
-    files35.map((f) => [
-      f.filename,
-      `diff --git a/${f.filename} b/${f.filename}\n--- a/${f.filename}\n+++ b/${f.filename}\n@@ -1 +1 @@\n+x\n`,
-    ]),
+    files35.map((f) => [f.filename, patchFor(f.filename, "@@ -1 +1 @@\n+x\n")]),
   );
   const tier2 = partitionPrDiff({ files: files35, patchesByPath: patches35 });
   assert.equal(tier2.tier, 2);
@@ -100,7 +110,7 @@ test("partitionPrDiff assigns Tier 1 full, Tier 2 partitioned, and Tier 3 risk-p
   const patches320 = Object.fromEntries(
     files320.map((f) => [
       f.filename,
-      `diff --git a/${f.filename} b/${f.filename}\n--- a/${f.filename}\n+++ b/${f.filename}\n@@ -1 +1 @@\n+x\n`,
+      patchFor(f.filename, "@@ -1 +1 @@\n+x\n"),
     ]),
   );
   const tier3 = partitionPrDiff({ files: files320, patchesByPath: patches320 });
@@ -118,8 +128,6 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   const divergedOldOid = "3333333333333333333333333333333333333333";
   const divergedNewOid = "4444444444444444444444444444444444444444";
   const hunk = "@@ -1,2 +1,2 @@\n-export const v = 1;\n+export const v = 2;\n";
-  const patchFor = (filePath: string) =>
-    `diff --git a/${filePath} b/${filePath}\n--- a/${filePath}\n+++ b/${filePath}\n${hunk}`;
 
   const syncedPaths = Array.from(
     { length: 340 },
@@ -156,7 +164,7 @@ test("selectPathsForPatchFetch and partitionPrDiff deduplicate blob-identical sy
   ]);
 
   const patchesByPath = Object.fromEntries(
-    selection.pathsToFetch.map((p) => [p, patchFor(p)]),
+    selection.pathsToFetch.map((p) => [p, patchFor(p, hunk)]),
   );
   const result = partitionPrDiff({
     files: combined,
@@ -336,8 +344,6 @@ test("selectPathsForPatchFetch and partitionPrDiff collapse banner-shifted synce
 
 test("partitionPrDiff deduplicates identical hunk patches even without git blob OIDs and refuses 1-byte or status differences", () => {
   const hunk = "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 2;\n";
-  const makePatch = (p: string, body = hunk) =>
-    `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n${body}`;
 
   const copies = Array.from(
     { length: 39 },
@@ -365,14 +371,15 @@ test("partitionPrDiff deduplicates identical hunk patches even without git blob 
     },
   ];
   const patchesByPath: Record<string, string> = {
-    "lib/a.mjs": makePatch("lib/a.mjs"),
-    ...Object.fromEntries(copies.map((p) => [p, makePatch(p)])),
-    "plugins/one-byte-diff/lib/a.mjs": makePatch(
+    "lib/a.mjs": patchFor("lib/a.mjs", hunk),
+    ...Object.fromEntries(copies.map((p) => [p, patchFor(p, hunk)])),
+    "plugins/one-byte-diff/lib/a.mjs": patchFor(
       "plugins/one-byte-diff/lib/a.mjs",
       "@@ -10,2 +10,2 @@\n-const x = 1;\n+const x = 3;\n",
     ),
-    "plugins/added-not-modified/lib/a.mjs": makePatch(
+    "plugins/added-not-modified/lib/a.mjs": patchFor(
       "plugins/added-not-modified/lib/a.mjs",
+      hunk,
     ),
   };
 
@@ -400,58 +407,23 @@ test("partitionPrDiff refuses unverified differing-blob copies and unrelated sam
   const copyOld = "3030303030303030303030303030303030303030";
   const copyNew = "4040404040404040404040404040404040404040";
 
-  const makeShiftedPatch = (p: string, start: number) =>
-    [
-      `diff --git a/${p} b/${p}`,
-      `--- a/${p}`,
-      `+++ b/${p}`,
-      `@@ -${start},2 +${start},2 @@`,
-      "-export const v = 1;",
-      "+export const v = 2;",
-      "",
-    ].join("\n");
+  const hunkAt = (start: number) =>
+    `@@ -${start},2 +${start},2 @@\n-export const v = 1;\n+export const v = 2;\n`;
 
   const files = [
-    {
-      filename: "lib/helper.mjs",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-      oldBlob: canonOld,
-      newBlob: canonNew,
-      additions: 1,
-      deletions: 1,
-    },
-    {
-      filename: "plugins/unverified/lib/helper.mjs",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-      oldBlob: copyOld,
-      newBlob: copyNew,
-      additions: 1,
-      deletions: 1,
-    },
-    {
-      filename: "plugins/other/unrelated/helper.mjs",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-      oldBlob: canonOld,
-      newBlob: canonNew,
-      additions: 1,
-      deletions: 1,
-    },
+    modifiedFile("lib/helper.mjs", canonOld, canonNew),
+    modifiedFile("plugins/unverified/lib/helper.mjs", copyOld, copyNew),
+    modifiedFile("plugins/other/unrelated/helper.mjs", canonOld, canonNew),
   ];
   const patchesByPath = {
-    "lib/helper.mjs": makeShiftedPatch("lib/helper.mjs", 10),
-    "plugins/unverified/lib/helper.mjs": makeShiftedPatch(
+    "lib/helper.mjs": patchFor("lib/helper.mjs", hunkAt(10)),
+    "plugins/unverified/lib/helper.mjs": patchFor(
       "plugins/unverified/lib/helper.mjs",
-      12,
+      hunkAt(12),
     ),
-    "plugins/other/unrelated/helper.mjs": makeShiftedPatch(
+    "plugins/other/unrelated/helper.mjs": patchFor(
       "plugins/other/unrelated/helper.mjs",
-      10,
+      hunkAt(10),
     ),
   };
 
@@ -481,37 +453,25 @@ test("verifyBannerOnlyCopyPair validates full-file banner equivalence and reject
   const copyNew = `#!/usr/bin/env bash\n${banner}\nset -euo pipefail\necho new\n`;
 
   assert.equal(extractGeneratedBannerSource(copyNew), "lib/run.sh");
+  const pair = {
+    canonicalPath: "lib/run.sh",
+    copyPath: "plugins/alpha/scripts/run.sh",
+    canonicalOldText: canonicalOld,
+    canonicalNewText: canonicalNew,
+    copyOldText: copyOld,
+    copyNewText: copyNew,
+  };
+  assert.equal(verifyBannerOnlyCopyPair(pair), true);
   assert.equal(
     verifyBannerOnlyCopyPair({
-      canonicalPath: "lib/run.sh",
-      copyPath: "plugins/alpha/scripts/run.sh",
-      canonicalOldText: canonicalOld,
-      canonicalNewText: canonicalNew,
-      copyOldText: copyOld,
-      copyNewText: copyNew,
-    }),
-    true,
-  );
-  assert.equal(
-    verifyBannerOnlyCopyPair({
-      canonicalPath: "lib/run.sh",
-      copyPath: "plugins/alpha/scripts/run.sh",
-      canonicalOldText: canonicalOld,
-      canonicalNewText: canonicalNew,
+      ...pair,
       copyOldText: copyOld.replace("pipefail", "pipefail # diverged"),
       copyNewText: copyNew.replace("pipefail", "pipefail # diverged"),
     }),
     false,
   );
   assert.equal(
-    verifyBannerOnlyCopyPair({
-      canonicalPath: "lib/other.sh",
-      copyPath: "plugins/alpha/scripts/run.sh",
-      canonicalOldText: canonicalOld,
-      canonicalNewText: canonicalNew,
-      copyOldText: copyOld,
-      copyNewText: copyNew,
-    }),
+    verifyBannerOnlyCopyPair({ ...pair, canonicalPath: "lib/other.sh" }),
     false,
   );
 
@@ -535,67 +495,29 @@ test("verifyBannerOnlyCopyPair validates full-file banner equivalence and reject
 test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication drops a 321-file Tier B PR below 301", () => {
   const makeOid = (n: number, suffix: string) =>
     `${n.toString(16).padStart(8, "0")}${suffix.repeat(32)}`;
-  const makePatch = (p: string, start: number) =>
-    [
-      `diff --git a/${p} b/${p}`,
-      `--- a/${p}`,
-      `+++ b/${p}`,
-      `@@ -${start},2 +${start},2 @@`,
-      "-const a = 1;",
-      "+const a = 2;",
-      "",
-    ].join("\n");
+  const hunkAt = (start: number) =>
+    `@@ -${start},2 +${start},2 @@\n-const a = 1;\n+const a = 2;\n`;
 
-  const files: Array<{
-    filename: string;
-    status: string;
-    oldMode: string;
-    newMode: string;
-    oldBlob: string;
-    newBlob: string;
-    additions: number;
-    deletions: number;
-  }> = [];
+  const files: ReturnType<typeof modifiedFile>[] = [];
   const verifiedCopyMap: Record<string, string> = {};
 
   for (let i = 0; i < 40; i += 1) {
     const canon = `lib/shared-${String(i).padStart(2, "0")}.mjs`;
     const copy = `plugins/p0/lib/shared-${String(i).padStart(2, "0")}.mjs`;
     files.push(
-      {
-        filename: canon,
-        status: "M",
-        oldMode: "100644",
-        newMode: "100644",
-        oldBlob: makeOid(i + 1, "a"),
-        newBlob: makeOid(i + 1, "b"),
-        additions: 1,
-        deletions: 1,
-      },
-      {
-        filename: copy,
-        status: "M",
-        oldMode: "100644",
-        newMode: "100644",
-        oldBlob: makeOid(i + 1, "c"),
-        newBlob: makeOid(i + 1, "d"),
-        additions: 1,
-        deletions: 1,
-      },
+      modifiedFile(canon, makeOid(i + 1, "a"), makeOid(i + 1, "b")),
+      modifiedFile(copy, makeOid(i + 1, "c"), makeOid(i + 1, "d")),
     );
     verifiedCopyMap[copy] = canon;
   }
   for (let i = 0; i < 241; i += 1) {
-    files.push({
-      filename: `src/mod-${String(i).padStart(3, "0")}.mjs`,
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-      oldBlob: makeOid(1000 + i, "e"),
-      newBlob: makeOid(1000 + i, "f"),
-      additions: 1,
-      deletions: 1,
-    });
+    files.push(
+      modifiedFile(
+        `src/mod-${String(i).padStart(3, "0")}.mjs`,
+        makeOid(1000 + i, "e"),
+        makeOid(1000 + i, "f"),
+      ),
+    );
   }
 
   const selection = selectPathsForPatchFetch(files);
@@ -604,7 +526,7 @@ test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication dr
 
   const patchesByPath: Record<string, string> = {};
   for (const p of selection.pathsToFetch) {
-    patchesByPath[p] = makePatch(p, p.startsWith("plugins/") ? 12 : 10);
+    patchesByPath[p] = patchFor(p, hunkAt(p.startsWith("plugins/") ? 12 : 10));
   }
 
   const result = partitionPrDiff({
@@ -621,16 +543,11 @@ test("partitionPrDiff preserves Tier 3 coverage when post-fetch deduplication dr
 
   const withMissingTierA = [
     ...files,
-    {
-      filename: ".github/workflows/ci.yml",
-      status: "M",
-      oldMode: "100644",
-      newMode: "100644",
-      oldBlob: makeOid(9999, "1"),
-      newBlob: makeOid(9999, "2"),
-      additions: 1,
-      deletions: 1,
-    },
+    modifiedFile(
+      ".github/workflows/ci.yml",
+      makeOid(9999, "1"),
+      makeOid(9999, "2"),
+    ),
   ];
   assert.throws(
     () =>

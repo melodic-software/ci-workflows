@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
+import { findRepoRoot } from "#shared/runtime/automation-schema.fixture.ts";
+import { compileSchemaFromFile } from "#shared/runtime/index.ts";
 import {
   apiErrorFacts,
   classifyExecutionFailure,
@@ -23,65 +23,15 @@ import {
   scrubCredentials,
 } from "./index.ts";
 
-interface JsonObject {
-  readonly [key: string]: unknown;
-}
-
-type SchemaValidator = ((data: unknown) => boolean) & {
-  errors?: readonly JsonObject[] | null | undefined;
-};
-
-function findRepoRoot(startDir: string): string {
-  let current = startDir;
-  for (let depth = 0; depth < 12; depth += 1) {
-    if (fs.existsSync(path.join(current, "schemas", "v1"))) {
-      return current;
-    }
-    current = path.dirname(current);
-  }
-  throw new Error(`Repo root not found from ${startDir}`);
-}
-
-function tryCanonicalValidator(): SchemaValidator | null {
-  const require = createRequire(import.meta.url);
-  let AjvCtor:
-    | (new (
-        opts: JsonObject,
-      ) => {
-        addFormat?: (name: string, val: RegExp) => void;
-        compile: (schema: JsonObject) => SchemaValidator;
-      })
-    | undefined;
-  try {
-    const mod = require("ajv/dist/2020.js") as
-      | { default?: typeof AjvCtor }
-      | typeof AjvCtor;
-    AjvCtor = typeof mod === "function" ? mod : (mod?.default ?? undefined);
-  } catch {
-    return null;
-  }
-  if (AjvCtor === undefined) {
-    return null;
-  }
-  const ajv = new AjvCtor({ allErrors: true, strict: false });
-  ajv.addFormat?.("uri", /^https?:\/\/\S+$/u);
-  ajv.addFormat?.("date-time", /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/u);
-  const schema = JSON.parse(
-    fs.readFileSync(
-      path.join(
-        findRepoRoot(import.meta.dirname),
-        "schemas",
-        "v1",
-        "canonical-transcript.schema.json",
-      ),
-      "utf8",
-    ),
-  ) as JsonObject;
-  return ajv.compile(schema);
-}
-
 test("parseAgentStream normalizes Claude Code output into schema-valid canonical events", () => {
-  const validateCanonical = tryCanonicalValidator();
+  const validateCanonical = compileSchemaFromFile(
+    path.join(
+      findRepoRoot(),
+      "schemas",
+      "v1",
+      "canonical-transcript.schema.json",
+    ),
+  );
 
   const claudeNdjson = [
     JSON.stringify({ type: "system", model: "claude-opus-4-6" }),
@@ -147,17 +97,15 @@ test("parseAgentStream normalizes Claude Code output into schema-valid canonical
     2,
   );
 
-  if (validateCanonical !== null) {
-    for (const ev of [
-      ...claudeParsed.canonicalEvents,
-      ...progressParsed.canonicalEvents,
-    ]) {
-      assert.equal(
-        validateCanonical(ev),
-        true,
-        JSON.stringify(validateCanonical.errors),
-      );
-    }
+  for (const ev of [
+    ...claudeParsed.canonicalEvents,
+    ...progressParsed.canonicalEvents,
+  ]) {
+    assert.equal(
+      validateCanonical(ev),
+      true,
+      JSON.stringify(validateCanonical.errors),
+    );
   }
 });
 
