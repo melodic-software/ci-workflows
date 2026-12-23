@@ -177,6 +177,23 @@ test("label-outside-actor shouldProcessEvent replaces workflow fromJSON expressi
   );
 });
 
+test("label-outside-actor says a person is no member only when the event shows it", async () => {
+  const { commentBody, readEvent } = await loadEsm(
+    ".github/actions/label-outside-actor/flag.mjs",
+  );
+  const bodyFor = (senderId) =>
+    commentBody(
+      readEvent("issues", {
+        action: "edited",
+        sender: { id: senderId, type: "User" },
+        issue: { number: 7, user: { id: 99 }, author_association: "NONE" },
+      }),
+    );
+  assert.match(bodyFor(99), /is neither an organization member nor on/u);
+  assert.doesNotMatch(bodyFor(98), /neither an organization member/u);
+  assert.match(bodyFor(98), /is not on the trusted-actor list/u);
+});
+
 test("file-recurring-issues files due items and skips covered or future rows", async () => {
   const { fileDue } = await loadEsm(
     ".github/actions/file-recurring-issues/file-due.mjs",

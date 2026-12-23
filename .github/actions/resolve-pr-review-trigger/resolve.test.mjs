@@ -427,6 +427,12 @@ for (const [name, pull, reason] of [
       result.lines.map((line) => /account id (\d+)/u.exec(line)?.[1]),
       reason === "ok" ? [] : [String(OUTSIDER.id)],
     );
+    assert.equal(
+      result.lines.some((line) =>
+        line.includes("neither an organization member"),
+      ),
+      reason === "untrusted-author",
+    );
   });
 }
 
