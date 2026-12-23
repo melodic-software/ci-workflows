@@ -130,7 +130,7 @@ function github(callers) {
     [`${OWNER}/secret`, true],
     ...Object.keys(callers).map((name) => [`${OWNER}/${name}`, false]),
   ].map(([full_name, isPrivate], id) => ({
-    ...{ id, full_name, private: isPrivate },
+    ...{ id, full_name, visibility: isPrivate ? "private" : "public" },
     ...{ archived: false, default_branch: "main" },
   }));
   write(root, "list.json", JSON.stringify([list]));

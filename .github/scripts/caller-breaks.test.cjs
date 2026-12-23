@@ -125,7 +125,11 @@ test("an output that a caller reads must exist", () => {
       },
     },
   });
-  for (const value of ["needs.call.outputs.sha", "needs['call'].outputs.SHA"]) {
+  for (const value of [
+    "needs.call.outputs.sha",
+    "needs['call'].outputs.SHA",
+    "needs.call.outputs['sha']",
+  ]) {
     expectBreak({ ...change, ...reads(value) }, "it has no output 'sha'");
   }
   assert.deepEqual(
@@ -150,17 +154,15 @@ test("a required check name and a required workflow must stay", () => {
     "required check 'Call / Run' is no longer reported",
   ]);
   assert.deepEqual(breaks({ before, after }), []);
-  const on = { workflow_call: {}, pull_request: {} };
-  assert.deepEqual(
-    breaks({
-      before: reusable({ on }),
-      after: reusable(),
-      rules: [{ workflow: FLOW }],
-    }),
-    [
-      `${FLOW}: a ruleset requires it on pull requests, but it no longer runs on them`,
-    ],
-  );
+  const all = { pull_request: {}, merge_group: {} };
+  for (const event of Object.keys(all)) {
+    const { [event]: lost, ...on } = all;
+    const change = { before: reusable({ on: all }), after: reusable({ on }) };
+    expectBreak(
+      { ...change, rules: [{ workflow: FLOW, event }], job: { uses: "./x" } },
+      `a ruleset requires it, but it no longer runs on ${event}`,
+    );
+  }
 });
 
 test("a caller that was already broken does not stop an unrelated change", () => {

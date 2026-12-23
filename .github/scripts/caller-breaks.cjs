@@ -131,7 +131,7 @@ const withDefaultsOptional = (inputs) =>
   new Map(
     [...lower(inputs)].map(([name, spec]) => [
       name,
-      { required: spec.required === true && spec.default === undefined },
+      { required: spec.required && spec.default === undefined },
     ]),
   );
 
@@ -141,7 +141,7 @@ const mismatches = (kind, passed, declared) => [
     .filter((name) => !declared.has(name))
     .map((name) => `it does not accept ${kind} '${name}'`),
   ...[...declared]
-    .filter(([name, spec]) => spec.required === true && !passed.has(name))
+    .filter(([name, spec]) => spec.required && !passed.has(name))
     .map(([name]) => `it requires ${kind} '${name}'`),
 ];
 
@@ -149,7 +149,7 @@ const mismatches = (kind, passed, declared) => [
 function outputsRead(scope, context, id) {
   if (!id) return new Set();
   const pattern = new RegExp(
-    `\\b${context}(?:\\.${id}|\\['${id}'\\])\\.outputs\\.([\\w-]+)`,
+    `\\b${context}(?:\\.${id}|\\['${id}'\\])\\.outputs(?:\\.|\\[')([\\w-]+)`,
     "giu",
   );
   const matches = JSON.stringify(scope).matchAll(pattern);
@@ -285,17 +285,17 @@ class Surface {
         ),
       ),
     );
-    return rules.flatMap(({ context, workflow }) => {
+    return rules.flatMap(({ context, workflow, event }) => {
       if (context) {
         return names.has(context)
           ? []
           : [`required check '${context}' is no longer reported`];
       }
       const on = triggers(this.files.get(workflow));
-      return on.some((name) => name.startsWith("pull_request"))
+      return on.includes(event) || on.includes(`${event}_target`)
         ? []
         : [
-            `${workflow}: a ruleset requires it on pull requests, but it no longer runs on them`,
+            `${workflow}: a ruleset requires it, but it no longer runs on ${event}`,
           ];
     });
   }
@@ -358,17 +358,26 @@ function newBreaks({ before, after, callers, repository }) {
 const api = (path) =>
   JSON.parse(command("gh", ["api", "--paginate", "--slurp", path])).flat();
 
-/** The required checks and required workflows of a repository's default branch. */
+/**
+ * The required checks and required workflows of a repository's default branch.
+ * With a merge queue, a required workflow must run there too, or the queue waits for it.
+ */
 function readRules({ full_name: name, default_branch: branch }, sourceId) {
-  return reading(`the rules of ${name}`, () =>
+  const rules = reading(`the rules of ${name}`, () =>
     api(`repos/${name}/rules/branches/${encodeURIComponent(branch)}`),
-  ).flatMap(({ parameters }) => [
+  );
+  const events = rules.some(({ type }) => type === "merge_queue")
+    ? ["pull_request", "merge_group"]
+    : ["pull_request"];
+  return rules.flatMap(({ parameters }) => [
     ...(parameters?.required_status_checks ?? []).map(({ context }) => ({
       context,
     })),
     ...(parameters?.workflows ?? [])
       .filter((workflow) => workflow.repository_id === sourceId)
-      .map(({ path }) => ({ workflow: path })),
+      .flatMap(({ path }) =>
+        events.map((event) => ({ workflow: path, event })),
+      ),
   ]);
 }
 
@@ -400,7 +409,7 @@ function readCallers({ repository, standards }) {
     const all = api(`orgs/${owner}/repos?type=public&per_page=100`);
     if (all.length === 0) throw new Error("the list is empty");
     return all;
-  }).filter((entry) => entry.private === false && !entry.archived);
+  }).filter((entry) => entry.visibility === "public" && !entry.archived);
   const source = listed.find((entry) => entry.full_name === repository);
   if (!source) {
     throw new CallerReadError(
