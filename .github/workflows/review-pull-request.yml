@@ -182,7 +182,7 @@ jobs:
     name: Publish Pipeline Verdict
     needs: [resolve-pr-context, review-code, review-security, verify-spec, assess-merge-risk]
     if: ${{ always() && !cancelled() && needs.resolve-pr-context.outputs.workflow-modified-skip != 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

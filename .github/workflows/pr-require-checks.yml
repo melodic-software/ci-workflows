@@ -19,7 +19,7 @@ concurrency:
 jobs:
   detect-changes:
     name: Detect Changes
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:
@@ -175,7 +175,7 @@ jobs:
   check-managed-files:
     name: Check Managed Files
     if: ${{ contains(',pull_request,merge_group,', format(',{0},', github.event_name)) }}
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -216,7 +216,7 @@ jobs:
     name: CI Status
     if: ${{ always() }}
     needs: [detect-changes, pr-run-checks, check-managed-files, test-contracts, pr-run-checks-go]
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 12
     cache-mode: none
     permissions:

@@ -35,7 +35,7 @@ jobs:
   enable-auto-merge:
     name: Enable Auto Merge
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.id == 49699333 }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -62,7 +62,7 @@ jobs:
   enable-auto-merge-after-review:
     name: Enable Auto Merge After Review
     if: ${{ github.event_name != 'pull_request' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

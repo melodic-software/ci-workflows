@@ -68,7 +68,7 @@ test("options-json is an optional string and defaults to empty JSON object", () 
 
 const DEFAULT_RUNNER_ROLE = "LIGHT";
 const SMALL_RUNNER_TIMEOUT_MINUTES = 15;
-const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`;
+const RUNNER_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && 'ubuntu-slim' || 'ubuntu-24.04') }}`;
 
 test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runner limit", () => {
   const runnerRoleInput = checks.on.workflow_call.inputs["runner-role"];
@@ -83,6 +83,22 @@ test("runner-role defaults to LIGHT with a BUILD opt-out and fits the small runn
       typeof targetJob["timeout-minutes"] === "number" &&
         targetJob["timeout-minutes"] <= SMALL_RUNNER_TIMEOUT_MINUTES,
       `${name} timeout-minutes must fit the small runner limit`,
+    );
+  }
+  for (const [role, expected] of [
+    ["LIGHT", "ubuntu-slim"],
+    ["HOSTED_LIGHT", "ubuntu-slim"],
+    ["BUILD", "ubuntu-24.04"],
+    ["AGENT", "ubuntu-24.04"],
+    ["HOSTED_BUILD", "ubuntu-24.04"],
+  ]) {
+    assert.equal(
+      evaluate(RUNNER_ROLE_EXPRESSION, {
+        vars: {},
+        inputs: { "runner-role": role },
+      }),
+      expected,
+      `${role} public fallback`,
     );
   }
 });
