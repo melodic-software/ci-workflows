@@ -49,7 +49,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   }),
   research: Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "frontier" }),
+    profile: Object.freeze({ capabilityTier: "strong" }),
     effort: "high",
     maxTurns: 35,
     prompt: "packages/automation-core/src/capabilities/research/research.md",
@@ -58,7 +58,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   }),
   "work-implementation": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "frontier" }),
+    profile: Object.freeze({ capabilityTier: "strong" }),
     effort: "high",
     escalationEffort: "xhigh",
     escalateOn: Object.freeze(["deterministic-failure"]),
@@ -137,7 +137,7 @@ export const DEFAULT_STAGE_ROUTING: Readonly<
   }),
   "architecture-scanning": Object.freeze({
     enabled: true,
-    profile: Object.freeze({ capabilityTier: "frontier" }),
+    profile: Object.freeze({ capabilityTier: "strong" }),
     effort: "high",
     maxTurns: 30,
     prompt:

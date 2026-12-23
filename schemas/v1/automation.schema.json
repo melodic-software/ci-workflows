@@ -186,18 +186,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "catalogRef": { "type": "string", "minLength": 1 },
-        "policy": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "blockedCapabilityTiers": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "$ref": "#/$defs/capabilityTier" }
-            }
-          }
-        },
         "defaultHarness": { "$ref": "#/$defs/harnessId" },
         "harnesses": {
           "type": "array",

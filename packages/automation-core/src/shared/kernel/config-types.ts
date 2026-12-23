@@ -215,8 +215,6 @@ export interface StageExecutionConfig
 }
 
 export interface ExecutionConfig {
-  readonly catalogRef: string;
-  readonly blockedCapabilityTiers: readonly CapabilityTier[];
   readonly defaultHarness: HarnessId;
   readonly harnesses: readonly HarnessId[];
   readonly mcpServers: readonly McpServerConfig[];
