@@ -71,6 +71,7 @@ test("check-policy-ratchets enforces monotonic ratchets, all-10 BiDi/NUL rules, 
         schemaVersion: 1,
         checks: {
           ratchets: {
+            mode: "auto",
             maxInlineRunLines: 4,
             maxParams: 3,
             bidiUnicode: "error",
@@ -157,7 +158,7 @@ test("check-policy-ratchets preserves C# and Bats base snapshots in auto mode", 
       path.join(dir, "automation.json"),
       JSON.stringify({
         schemaVersion: 1,
-        checks: { ratchets: { cantFailTests: "error" } },
+        checks: { ratchets: { mode: "auto", cantFailTests: "error" } },
       }),
     );
     fs.writeFileSync(
@@ -352,6 +353,7 @@ test("check-policy-ratchets includes explicitly budgeted paths in auto-mode base
         schemaVersion: 1,
         checks: {
           ratchets: {
+            mode: "auto",
             contextBudgets: {
               "docs/guide.md": { maxLines: 1 },
             },

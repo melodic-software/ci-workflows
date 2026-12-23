@@ -612,6 +612,7 @@ test("static-analysis parsers handle ty, hadolint, yamllint, and tombi outputs",
 
 test("evaluatePolicyRatchets enforces exact contextBudgets byte and line limits", () => {
   const ratchets = {
+    mode: "auto" as const,
     contextBudgets: {
       "AGENTS.md": { maxBytes: 20, maxLines: 2 },
     },
