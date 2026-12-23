@@ -10,6 +10,7 @@ import {
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
 import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
+import { CHECK_TOGGLES, readCheckDefaults } from "./check-defaults.ts";
 import {
   listEntries,
   MODES_BY_STRICTNESS,
@@ -108,37 +109,10 @@ export const STANDARDS_READING_CHECKS = [
   "yamllint",
 ] as const;
 
-const BOOLEAN_DEFAULTS: Readonly<Record<string, boolean>> = {
-  "comment-lint": true,
-  typos: true,
-  gitleaks: true,
-  editorconfig: true,
-  markdown: true,
-  shellcheck: true,
-  actionlint: true,
-  "exec-bit": true,
-  "machine-specific-paths": true,
-  "eol-renormalize": true,
-  "comment-hygiene": true,
-  "lychee-offline": true,
-  "check-jsonschema": false,
-  "max-file-lines": true,
-  "policy-ratchets": true,
-  "managed-files-guard": false,
-  zizmor: false,
-  "osv-scanner": true,
-  biome: true,
-  "biome-include-plugins": true,
-  ruff: true,
-  golangci: true,
-  knip: true,
-  vulture: true,
-  "ast-grep": true,
-  ty: true,
-  hadolint: true,
-  yamllint: true,
-  tombi: true,
-};
+const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([
+  ...CHECK_TOGGLES.map(camelToKebab),
+  "check-jsonschema",
+]);
 
 const MODE_KEYS = [
   "max-file-lines-mode",
@@ -268,12 +242,7 @@ function normalizeKey(rawKey: string): string {
   const aliased = TOOL_MAP_ALIASES[kebab] ?? kebab;
   if (aliased.endsWith("-enabled")) {
     const base = aliased.slice(0, -"-enabled".length);
-    if (
-      (STATIC_ANALYSIS_TOOLS as readonly string[]).includes(base) ||
-      Object.hasOwn(BOOLEAN_DEFAULTS, base)
-    ) {
-      return base;
-    }
+    if (CHECK_TOGGLE_KEYS.has(base)) return base;
   }
   return aliased;
 }
@@ -455,6 +424,7 @@ function parseJsonLayer(
 interface ResolutionLayers {
   readonly options: Readonly<Record<string, unknown>>;
   readonly automation: Readonly<Record<string, unknown>>;
+  readonly defaults: Readonly<Record<string, unknown>>;
 }
 
 function resolveBooleanOption(
@@ -478,7 +448,10 @@ function resolveModeOption(key: string, layers: ResolutionLayers): CheckMode {
   if (Object.hasOwn(layers.automation, key)) {
     return coerceMode(layers.automation[key], `automation.json "${key}"`);
   }
-  return "auto";
+  return coerceMode(
+    layers.defaults[key] ?? "auto",
+    `check-defaults.json "${key}"`,
+  );
 }
 
 function resolveStringOption(
@@ -616,8 +589,11 @@ function resolveSettings(
   const isEnabledFlag = (value: boolean | string | undefined): boolean =>
     value === "true" || (typeof value === "boolean" && value);
 
-  for (const [key, defaultValue] of Object.entries(BOOLEAN_DEFAULTS)) {
-    let effectiveDefault = defaultValue;
+  for (const key of CHECK_TOGGLE_KEYS) {
+    let effectiveDefault = coerceBoolean(
+      layers.defaults[key] ?? false,
+      `check-defaults.json "${key}"`,
+    );
     if (
       key === "managed-files-guard" &&
       isEnabledFlag(params.runManagedFilesGuard)
@@ -826,8 +802,9 @@ export function resolveRunChecks(
       detectOptionalRepoCodeCheck(rootDir, key),
     ),
   );
+  const defaults = extractAutomationLayer({ checks: readCheckDefaults() });
   const settingsFrom: SettingsFromLayer = (automation) =>
-    resolveSettings({ options, automation }, detectedChecks, params);
+    resolveSettings({ options, automation, defaults }, detectedChecks, params);
 
   const head = settingsFrom(
     extractAutomationLayer(loadAutomationDocument(rootDir, configPath)),

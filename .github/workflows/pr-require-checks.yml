@@ -156,7 +156,7 @@ jobs:
     uses: $/.github/workflows/run-checks.yml
     with:
       run-zizmor: true
-      options-json: '{"zizmor-paths":".github"}'
+      options-json: '{"zizmor-paths":".github","managed-files-guard":false,"ast-grep-mode":"auto","knip-mode":"auto"}'
       filters: |
         markdown:
           .github/**

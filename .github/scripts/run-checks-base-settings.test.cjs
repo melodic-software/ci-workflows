@@ -513,7 +513,7 @@ test("a base without automation.json holds the change to the shipped defaults", 
   );
   assert.equal(outputs.gitleaks, "true");
   assert.equal(outputs["check-jsonschema"], "true");
-  assert.equal(outputs["ruff-mode"], "auto");
+  assert.equal(outputs["ruff-mode"], "enforcing");
   assert.match(baseSource, /^the shipped defaults, .* no automation\.json$/u);
 });
 

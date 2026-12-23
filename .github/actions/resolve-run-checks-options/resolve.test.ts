@@ -124,6 +124,51 @@ test("a check that is off with a reason resolves like one that is false", () => 
   );
 });
 
+test("only a repository that sets no mode or guard takes them from the shared defaults", () => {
+  const guardOn = { "managed-files-guard": true };
+  const osvAndBiome = (
+    checks: unknown,
+    options: unknown = {},
+  ): readonly (string | undefined)[] => {
+    let modes: readonly (string | undefined)[] = [];
+    withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
+      const out = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify(options),
+      });
+      modes = ["osv-scanner-mode", "biome-mode", "managed-files-guard"].map(
+        (key) => out[key],
+      );
+    });
+    return modes;
+  };
+  const enforcing = { staticAnalysis: { mode: "enforcing" } };
+  const biomeOnAuto = {
+    staticAnalysis: { mode: "enforcing", tools: { biome: { mode: "auto" } } },
+    runChecks: { biomeMode: "auto" },
+  };
+  const osvOnAuto = {
+    staticAnalysis: {
+      mode: "enforcing",
+      tools: { "osv-scanner": { enabled: true, mode: "auto" } },
+    },
+    runChecks: { osvScannerMode: "auto" },
+  };
+  for (const [checks, options, expected] of [
+    [enforcing, guardOn, ["enforcing", "enforcing", "true"]],
+    [biomeOnAuto, guardOn, ["enforcing", "auto", "true"]],
+    [osvOnAuto, {}, ["auto", "enforcing", "true"]],
+    [{ runChecks: {} }, {}, ["enforcing", "enforcing", "true"]],
+    [
+      {},
+      { "managed-files-guard": false, "biome-mode": "auto" },
+      ["enforcing", "auto", "false"],
+    ],
+  ] as const) {
+    assert.deepEqual(osvAndBiome(checks, options), expected);
+  }
+});
+
 test("precedence enforces options-json > automation.json > default and resolves config-path/traceparent/shellcheck-options-json", () => {
   withTempRepo(
     {
@@ -516,9 +561,12 @@ test("a tracked PowerShell script switches psscriptanalyzer on, and automation.j
 
 for (const eventName of ["schedule", "workflow_dispatch"]) {
   test(`a ${eventName} run judges the whole repository`, () => {
-    const resolve = (checks: unknown, options: unknown = {}) => {
+    const resolve = (checks: object, options: unknown = {}) => {
       let outputs: Record<string, string> = {};
-      withTempRepo({ "automation.json": JSON.stringify({ checks }) }, (dir) => {
+      const document = {
+        checks: { staticAnalysis: { mode: "auto" }, ...checks },
+      };
+      withTempRepo({ "automation.json": JSON.stringify(document) }, (dir) => {
         outputs = resolveRunChecksOptions({
           rootDir: dir,
           eventName,
@@ -560,7 +608,10 @@ test("a run that judges a change keeps the diff scope and the osv-scanner mode",
   withTempRepo(
     {
       "automation.json": JSON.stringify({
-        checks: { runChecks: { commentLintMaxFindings: 12 } },
+        checks: {
+          staticAnalysis: { mode: "auto" },
+          runChecks: { commentLintMaxFindings: 12 },
+        },
       }),
     },
     (dir) => {
@@ -647,13 +698,16 @@ test("CLI writes single-line and multiline outputs cleanly to GITHUB_OUTPUT", ()
   );
 });
 
-test("managed-files-guard and zizmor default off and support opt-in via inputs or options-json", () => {
+test("managed-files-guard defaults on and zizmor off, an input switches on, and options-json decides", () => {
   withTempRepo({}, (dir) => {
-    const off = resolveRunChecksOptions({ rootDir: dir, optionsJson: "{}" });
-    assert.equal(off["managed-files-guard"], "false");
-    assert.equal(off.zizmor, "false");
-    assert.equal(off["managed-files-guard-standards-ref"], "main");
-    assert.equal(off["zizmor-fail-on-severity"], "low");
+    const defaults = resolveRunChecksOptions({
+      rootDir: dir,
+      optionsJson: "{}",
+    });
+    assert.equal(defaults["managed-files-guard"], "true");
+    assert.equal(defaults.zizmor, "false");
+    assert.equal(defaults["managed-files-guard-standards-ref"], "main");
+    assert.equal(defaults["zizmor-fail-on-severity"], "low");
 
     const onByInputs = resolveRunChecksOptions({
       rootDir: dir,

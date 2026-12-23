@@ -5,6 +5,7 @@ const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
+const { pathToFileURL } = require("node:url");
 const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { flattenSteps } = require("./verify-actions-lock.cjs");
@@ -290,7 +291,6 @@ test("the advisory lanes stay out of ci-status", () => {
 });
 
 test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-review-trigger", async () => {
-  const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
       path.join(
@@ -638,7 +638,7 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
   );
 });
 
-test("pr-require-checks.yml consolidates the hygiene composites into the checks reusable", () => {
+test("pr-require-checks.yml consolidates the hygiene composites into the checks reusable", async () => {
   assert.match(ciWorkflow, /^ {2}pr-run-checks:$/mu);
   assert.match(
     ciWorkflow,
@@ -654,11 +654,23 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
   assert.match(checksJob, /^ {6}contents: read$/mu);
   assert.match(checksJob, /^ {6}pull-requests: read$/mu);
   assert.match(checksJob, /^ {6}run-zizmor: true$/mu);
-  const automationConfig = JSON.parse(
-    fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
+  const { resolveRunChecksOptions } = await import(
+    pathToFileURL(
+      path.join(
+        repositoryRoot,
+        ".github/actions/resolve-run-checks-options/resolve.ts",
+      ),
+    ).href
   );
-  assert.equal(automationConfig.checks?.runChecks?.commentLint, true);
-  assert.equal(automationConfig.checks?.runChecks?.biome, false);
+  const resolved = resolveRunChecksOptions({
+    rootDir: repositoryRoot,
+    optionsJson:
+      parseWorkflow(ciWorkflow).jobs["pr-run-checks"].with["options-json"],
+  });
+  assert.equal(resolved["comment-lint"], "true");
+  assert.equal(resolved.biome, "false");
+  assert.equal(resolved["managed-files-guard"], "false");
+  assert.equal(resolved["ruff-mode"], "enforcing");
 
   for (const job of [
     "hygiene",
