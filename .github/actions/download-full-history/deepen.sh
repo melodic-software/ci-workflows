@@ -15,10 +15,6 @@ if [[ -n "$FETCH_TOKEN" ]]; then
   export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $header"
 fi
 
-if [[ "$FULL_BLOBS" == "true" ]] && git config --get remote.origin.partialclonefilter >/dev/null; then
-  git fetch --no-tags --refetch --no-filter origin '+refs/heads/*:refs/remotes/origin/*' "$(git rev-parse HEAD)"
-fi
-
 if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
   if [[ "$FULL_BLOBS" == "true" ]]; then
     git fetch --prune --unshallow --no-tags --no-filter
@@ -30,6 +26,7 @@ if [[ "$(git rev-parse --is-shallow-repository)" == "true" ]]; then
 fi
 
 if [[ "$FULL_BLOBS" == "true" ]] && git config --get remote.origin.partialclonefilter >/dev/null; then
+  git rev-parse HEAD --all | git fetch --no-tags --refetch --no-filter --stdin origin
   git config --unset-all remote.origin.partialclonefilter
 fi
 

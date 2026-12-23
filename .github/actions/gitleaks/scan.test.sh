@@ -245,19 +245,34 @@ for clone_filter in '--no-filter' '--filter=blob:none'; do
   echo "ok: full-blobs completes a shallow clone made with $clone_filter"
 done
 
+commit_history() {
+  printf '%s\n' "$1" >"$full_repository/history.txt"
+  git -C "$full_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qam "$1 commit"
+}
+
+clone_pull_request() {
+  git clone -q --depth 1 --no-checkout --filter=blob:none "file://$full_repository" "$1"
+  git -C "$1" fetch -q --depth 1 origin +refs/pull/1/merge:refs/remotes/pull/1/merge
+  git -C "$1" checkout -q --detach refs/remotes/pull/1/merge
+}
+
 git -C "$full_repository" checkout -q --detach
-for content in third fourth; do
-  printf '%s\n' "$content" >"$full_repository/history.txt"
-  git -C "$full_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qam "$content commit"
-done
+commit_history third
+commit_history fourth
 git -C "$full_repository" update-ref refs/pull/1/merge HEAD
 git -C "$full_repository" checkout -q -
+commit_history fifth
+
+shallow_pull_clone="$temporary_directory/shallow-pull-clone"
+clone_pull_request "$shallow_pull_clone"
+deepen_clone "$shallow_pull_clone" true
+assert_missing_blobs "$shallow_pull_clone" 0
+echo 'ok: full-blobs completes a shallow pull request checkout behind its base branch'
+
 pull_clone="$temporary_directory/pull-clone"
-git clone -q --depth 1 "file://$full_repository" "$pull_clone"
-git -C "$pull_clone" fetch -q --depth 1 origin +refs/pull/1/merge:refs/remotes/pull/1/merge
-git -C "$pull_clone" checkout -q --detach refs/remotes/pull/1/merge
+clone_pull_request "$pull_clone"
 deepen_clone "$pull_clone" false
-assert_missing_blobs "$pull_clone" 2
+assert_missing_blobs "$pull_clone" 4
 git -C "$pull_clone" remote set-url origin "file://$temporary_directory/unreachable"
 set +e
 deepen_clone "$pull_clone" true
