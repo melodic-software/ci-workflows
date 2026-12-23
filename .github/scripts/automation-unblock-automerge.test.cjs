@@ -443,7 +443,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
 
 test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with least-privilege permissions and variable-bound GraphQL", async () => {
   const { ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, PR_AUTO_MERGE_STATE_QUERY } =
-    await loadEsm("automation-unblock-automerge.mjs");
+    await import("./automation-unblock-automerge.mjs");
 
   assert.doesNotMatch(PR_AUTO_MERGE_STATE_QUERY, /\$\{/u);
   assert.doesNotMatch(ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, /\$\{/u);
