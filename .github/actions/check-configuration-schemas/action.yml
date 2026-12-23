@@ -7,7 +7,7 @@ description: >-
 
 inputs:
   config-path:
-    description: Repository-relative path to `automation.json`. `.github/automation.json` is checked as well when it exists.
+    description: Repository-relative path to the config file. `automation.json` and `.github/automation.json` are checked as well when they exist, because the checks fall back to them.
     default: automation.json
   workflows:
     description: "`true` also validates every workflow file under `.github/workflows`."
@@ -29,11 +29,11 @@ runs:
   steps:
     - name: Validate the automation config
       id: automation_config
-      if: ${{ hashFiles(inputs.config-path, '.github/automation.json') != '' }}
+      if: ${{ hashFiles(inputs.config-path, 'automation.json', '.github/automation.json') != '' }}
       continue-on-error: true
       uses: $/.github/actions/check-jsonschema
       with:
-        files: ${{ inputs.config-path }} .github/automation.json
+        files: ${{ inputs.config-path != 'automation.json' && inputs.config-path || '' }} automation.json .github/automation.json
 
     - name: Ensure Node is available
       if: ${{ steps.automation_config.outcome == 'success' }}

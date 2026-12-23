@@ -38,7 +38,7 @@ function runInRepository(files, command, args, env) {
   }
 }
 
-function validate(stepId, files) {
+function validate(stepId, files, configPath = "") {
   const step = action.runs.steps.find(({ id }) => id === stepId);
   return runInRepository(
     files,
@@ -46,10 +46,7 @@ function validate(stepId, files) {
     [path.join(VALIDATOR_DIRECTORY, "run.sh")],
     {
       VERSION: validatorVersion,
-      FILES: step.with.files.replace(
-        `\${{ inputs.config-path }}`,
-        action.inputs["config-path"].default,
-      ),
+      FILES: step.with.files.replace(/\$\{\{.*\}\}/u, configPath),
       BUILTIN: step.with["builtin-schema"] ?? "",
     },
   );
@@ -155,6 +152,34 @@ test("a config that the lanes can load passes, also when only .github has one", 
   for (const file of ["automation.json", ".github/automation.json"]) {
     const { passed, log } = loadAsLanesDo({ [file]: text });
     assert.ok(passed, log);
+  }
+});
+
+test("automation.json is checked when the config path names an absent file", () => {
+  const step = action.runs.steps.find(({ id }) => id === "automation_config");
+  assert.ok(step.if.includes("'automation.json', '.github/automation.json'"));
+  const { passed, log } = loadAsLanesDo(
+    {
+      "automation.json": '{"schemaVersion":1,"workAdmission":{"lowWater":30}}',
+    },
+    "ci/absent.json",
+  );
+  assert.equal(passed, false);
+  assert.ok(log.startsWith("automation.json: workAdmission.highWater"), log);
+});
+
+test("the schema check reads automation.json and an explicit config path", {
+  skip: uvIsMissing && "uv is not installed",
+}, () => {
+  const broken = automationConfig({ runCheck: {} });
+  for (const file of ["automation.json", "ci/settings.json"]) {
+    const { passed, log } = validate(
+      "automation_config",
+      { [file]: broken },
+      "ci/settings.json",
+    );
+    assert.equal(passed, false);
+    assert.ok(log.includes(file), log);
   }
 });
 

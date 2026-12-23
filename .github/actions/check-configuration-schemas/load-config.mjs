@@ -5,7 +5,7 @@ import process from "node:process";
 import { parseAutomationConfig } from "#automation-core/config";
 
 const files = new Set(
-  [process.env.CONFIG_PATH ?? "", ".github/automation.json"]
+  [process.env.CONFIG_PATH ?? "", "automation.json", ".github/automation.json"]
     .map((file) => path.posix.normalize(file.trim()))
     .filter((file) => file !== "." && existsSync(file)),
 );
