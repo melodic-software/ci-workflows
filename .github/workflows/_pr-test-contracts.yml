@@ -260,7 +260,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the Lua file tracked here
+      - name: Check the tracked fixture
         uses: $/.github/actions/check-lua
-      - name: Test the Lua check with the real tools
+      - name: Test the action with the real tools
         run: bash .github/actions/check-lua/run.test.sh

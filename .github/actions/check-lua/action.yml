@@ -22,7 +22,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Check Lua
+    - name: Check format and correctness
       shell: bash
       env:
         LINT_MODE: ${{ inputs.lint-mode }}

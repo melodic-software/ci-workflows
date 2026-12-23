@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check Lua format and correctness
+      - name: Check format and correctness
         uses: $/.github/actions/check-lua
         with:
           lint-mode: ${{ inputs.lint-mode }}
