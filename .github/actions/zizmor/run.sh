@@ -90,36 +90,35 @@ for target in "${targets[@]}"; do
   fi
 done
 
-# A Git root input collects workflows and dependabot only from its own .github, and action.yml at any depth: https://docs.zizmor.sh/usage/#input-collection
+# zizmor's own directory walk skips what ignore files hide, so the files it would collect are passed by name: https://docs.zizmor.sh/usage/#input-collection
 collected() {
-  local target=$1 prefix=${1%/}/ within=${1%/}/ parents='(^|/)' top file LC_ALL=C
-  shift
-  if [[ -f "$target" ]]; then
+  local target=$1 prefix=${1%/}/ within=${1%/}/ kinds top file LC_ALL=C
+  if [[ ! -d "$target" ]]; then
     printf '%s\0' "$target"
     return
   fi
-  [[ -d "$target" ]] || return 0
   [[ "$target" == . ]] && prefix=
+  kinds='(^|/)(\.github/workflows/[^/]+\.ya?ml|dependabot\.ya?ml|\.pre-commit-(config|hooks)\.yaml|action\.ya?ml)$'
   top=$(git -C "$target" rev-parse --show-toplevel)
   if [[ "$top" == "$(cd -- "$target" && pwd -P)" ]]; then
     within=
-    parents='^'
+    kinds='^(\.github/(workflows/[^/]+|dependabot)\.ya?ml|\.pre-commit-(config|hooks)\.yaml)$|(^|/)action\.ya?ml$'
   fi
-  while IFS= read -r -d '' file; do
-    [[ "$within$file" =~ $parents\.github/(workflows/[^/]+|dependabot)\.ya?ml$|(^|/)action\.ya?ml$ ]] || continue
+  git -C "$target" ls-files -z | while IFS= read -r -d '' file; do
+    [[ "$within$file" =~ $kinds ]] || continue
     printf '%s\0' "$prefix$file"
-  done < <(git -C "$target" ls-files -z "$@")
+  done
 }
-
-mapfile -d '' -t tracked_but_ignored < <(
-  for target in "${targets[@]}"; do
-    [[ -f "$target" ]] || collected "$target" --cached --ignored --exclude-standard
-  done | sort -zu
-)
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/zizmor.XXXXXX")
 trap 'rm -rf -- "$work"; summary' EXIT
 mkdir -- "$work/cache"
+
+for target in "${targets[@]}"; do collected "$target"; done | LC_ALL=C sort -zu >"$work/inputs"
+mapfile -d '' -t inputs <"$work/inputs"
+if ((${#inputs[@]} == 0)); then
+  input_error "paths (${targets[*]}) holds no tracked workflow, action, Dependabot or pre-commit file, so nothing is audited. Fix: correct paths, or add the file to Git. Not a fix: removing the audit"
+fi
 
 args=(--format=json-v1 --strict-collection "--persona=$PERSONA" --color=never --no-progress
   "--cache-dir=$work/cache")
@@ -131,7 +130,7 @@ audit() {
   local name=$1
   shift
   status=0
-  GH_TOKEN="$token" "$ZIZMOR" "${args[@]}" "$@" -- "${targets[@]}" "${tracked_but_ignored[@]}" \
+  GH_TOKEN="$token" "$ZIZMOR" "${args[@]}" "$@" -- "${inputs[@]}" \
     >"$work/$name.json" 2>"$work/$name.err" || status=$?
   cat -- "$work/$name.err" >&2
 }
@@ -249,7 +248,7 @@ escape_property() {
 }
 
 reasons_missing=0
-while IFS= read -r -d '' file; do
+for file in "${inputs[@]}"; do
   while IFS=$'\t' read -r line rules; do
     if [[ "$ANNOTATE_FILES" == true ]]; then
       where="file=$(escape_property "$file"),line=$line,title=zizmor ignore without a reason"
@@ -259,7 +258,7 @@ while IFS= read -r -d '' file; do
     echo "::error $where::$rules needs a reason after ] or on the line above"
     reasons_missing=$((reasons_missing + 1))
   done < <(reason_less "$file")
-done < <(for target in "${targets[@]}"; do collected "$target"; done | sort -zu)
+done
 
 if [[ "$blocking" == true || "$reasons_missing" -gt 0 ]]; then
   result=findings
