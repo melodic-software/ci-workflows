@@ -213,6 +213,40 @@ test("no automation.json spelling sets policy-ratchets-mode", () => {
   }
 });
 
+test("typos and editorconfig options stay empty by default and reach their actions when set", () => {
+  withTempRepo({}, (dir) => {
+    const out = resolveRunChecksOptions({ rootDir: dir });
+    assert.equal(out["typos-exclude"], "");
+    assert.equal(out["typos-paths"], ".");
+    assert.equal(out["typos-options-json"], "{}");
+    assert.equal(out["editorconfig-exclude"], "");
+  });
+  const runChecks = {
+    typosExclude: "vendor/** !vendor/ours.md",
+    typosPaths: ". .changes",
+    editorconfigExclude: "(^|/)fixtures/ \\.dot$",
+  };
+  withTempRepo(
+    { "automation.json": JSON.stringify({ checks: { runChecks } }) },
+    (dir) => {
+      const out = resolveRunChecksOptions({ rootDir: dir });
+      assert.deepEqual(JSON.parse(out["typos-options-json"] ?? ""), {
+        paths: ". .changes",
+        exclude: "vendor/** !vendor/ours.md",
+      });
+      assert.equal(out["editorconfig-exclude"], "(^|/)fixtures/|\\.dot$");
+      const overridden = resolveRunChecksOptions({
+        rootDir: dir,
+        optionsJson: JSON.stringify({
+          "typos-exclude": "",
+          "typos-paths": " ",
+        }),
+      });
+      assert.equal(overridden["typos-options-json"], "{}");
+    },
+  );
+});
+
 test("checks.tools boolean map switches checks on and off", () => {
   withTempRepo(
     {

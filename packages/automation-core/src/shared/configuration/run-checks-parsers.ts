@@ -66,6 +66,9 @@ const MODE_KEYS = new Set([
 
 const STRING_KEYS = new Set([
   "shellExtraExcludeCodes",
+  "typosExclude",
+  "typosPaths",
+  "editorconfigExclude",
   "machineSpecificPathsExclude",
   "commentHygieneExclude",
   "lycheeOfflineExclude",

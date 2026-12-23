@@ -162,12 +162,46 @@ test("an exclusion added in the change does not apply, and one it removes is gon
       ":(exclude)b/",
     ],
     ["lycheeOfflineExclude", "lychee-offline-exclude", "^a/", "^b/"],
+    ["typosExclude", "typos-exclude", "a/**", "b/**"],
+    ["editorconfigExclude", "editorconfig-exclude", "^a/", "^b/"],
   ]) {
     const both = runChecks({ [option]: `${first} ${second}` });
     const one = runChecks({ [option]: first });
     assert.equal(await changedOutput(key, one, both), first, option);
     assert.equal(await changedOutput(key, both, one), first, option);
     assert.equal(await changedOutput(key, runChecks({}), one), "", option);
+  }
+});
+
+test("a typos glob that puts files back holds from either side", async () => {
+  for (const [base, head, effective] of [
+    ["a/* !a/b.md", "a/*", "a/* !a/b.md"],
+    ["a/* !a/b.md", "!a/b.md a/*", "a/* !a/b.md"],
+    ["a/*", "a/* !a/b.md", "a/* !a/b.md"],
+    ["a/* !a/b.md", "", "!a/b.md"],
+    ["a/*", "**", ""],
+  ]) {
+    const exclusions = await changedOutput(
+      "typos-exclude",
+      runChecks({ typosExclude: base }),
+      runChecks({ typosExclude: head }),
+    );
+    assert.equal(exclusions, effective, `${base} -> ${head}`);
+  }
+});
+
+test("the typos paths of the base are still read when the change names fewer", async () => {
+  for (const [base, head, effective] of [
+    [{}, { typosPaths: "docs" }, ". docs"],
+    [{ typosPaths: "" }, { typosPaths: "docs" }, ". docs"],
+    [{ typosPaths: ". .changes" }, {}, ". .changes"],
+    [{ typosPaths: "docs" }, { typosPaths: "docs src" }, "docs src"],
+    [{ typosPaths: "docs" }, { typosPaths: "--force-exclude docs" }, "docs"],
+  ]) {
+    assert.equal(
+      await changedOutput("typos-paths", runChecks(base), runChecks(head)),
+      effective,
+    );
   }
 });
 
@@ -555,6 +589,9 @@ test("no merge rule lets the change replace a stricter base value", async () => 
     "markdown-extra-globs": ["a.tmpl", ""],
     "shell-globs": ["dot_profile", ":(exclude)dot_profile"],
     "shell-extra-exclude-codes": ["", "SC2034"],
+    "typos-exclude": ["a/* !a/b.md", "a/* b/*"],
+    "typos-paths": [". .changes", "."],
+    "editorconfig-exclude": ["", ".*"],
     "machine-specific-paths-exclude": ["", ":(exclude)a/"],
     "comment-hygiene-exclude": ["", ":(exclude)a/"],
     "lychee-offline-exclude": ["", ".*"],

@@ -19,7 +19,7 @@ const EXCLUDED_TREE = /^(:\(exclude\)[^*?[\\]+?)(?:\/(?:\*\*)?)?$/u;
 const settingOf = (settings: Settings, key: string): string =>
   settings[key] ?? "";
 
-function listEntries(value: string, separator = " "): string[] {
+export function listEntries(value: string, separator = " "): string[] {
   return value
     .split(separator === " " ? /\s+/u : separator)
     .map((entry) => entry.trim())
@@ -70,6 +70,19 @@ const exclusionsWithinBase =
       .join(separator);
   };
 
+const isReinclusion = (entry: string): boolean => entry.startsWith("!");
+
+const globExclusionsWithinBase: Merge = (base, head, key) => {
+  const inBase = listEntries(settingOf(base, key));
+  const inHead = listEntries(settingOf(head, key));
+  return [
+    ...inBase.filter((entry) => isReinclusion(entry) || inHead.includes(entry)),
+    ...inHead.filter(
+      (entry) => isReinclusion(entry) && !inBase.includes(entry),
+    ),
+  ].join(" ");
+};
+
 const pathsInEither =
   (separator: string): Merge =>
   (base, head, key) => {
@@ -102,6 +115,12 @@ export const MERGE_RULES: Readonly<Record<string, MergeRule>> = {
   "shell-extra-exclude-codes": {
     within: "shell-globs",
     merge: exclusionsWithinBase(","),
+  },
+  "typos-exclude": { within: "typos", merge: globExclusionsWithinBase },
+  "typos-paths": { within: "typos", merge: pathsInEither(" ") },
+  "editorconfig-exclude": {
+    within: "editorconfig",
+    merge: exclusionsWithinBase(" "),
   },
   "machine-specific-paths-exclude": {
     within: "machine-specific-paths",

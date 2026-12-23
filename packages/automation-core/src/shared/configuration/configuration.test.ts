@@ -702,6 +702,9 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
         maxFileLines: true,
         maxFileLinesStrictRatchet: true,
         shfmt: true,
+        typosExclude: "vendor/**",
+        typosPaths: ". .changes",
+        editorconfigExclude: "^vendor/",
         ty: false,
         hadolint: true,
         hadolintMode: "advisory",
@@ -717,6 +720,9 @@ test("checks.runChecks parses check toggles, globs, modes, and rejects invalid k
   assert.deepEqual(configured.checks.runChecks?.shellGlobs, ["dot_bashrc"]);
   assert.equal(configured.checks.runChecks?.commentLint, false);
   assert.equal(configured.checks.runChecks?.shfmt, true);
+  assert.equal(configured.checks.runChecks?.typosExclude, "vendor/**");
+  assert.equal(configured.checks.runChecks?.typosPaths, ". .changes");
+  assert.equal(configured.checks.runChecks?.editorconfigExclude, "^vendor/");
   assert.equal(configured.checks.runChecks?.ty, false);
   assert.equal(configured.checks.runChecks?.hadolintMode, "advisory");
   assert.equal(configured.checks.runChecks?.tombi, false);

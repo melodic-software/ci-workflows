@@ -113,6 +113,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/typos
+            with:
+              options-json: ${{ steps.opts.outputs.typos-options-json }}
           - name: Scan for secrets
             id: gitleaks
             if: ${{ steps.opts.outputs.gitleaks == 'true' && !contains(steps.detect.outputs.skipped, ',gitleaks,') }}
@@ -125,6 +127,8 @@ jobs:
             continue-on-error: true
             timeout-minutes: 8
             uses: $/.github/actions/editorconfig-checker
+            with:
+              exclude: ${{ steps.opts.outputs.editorconfig-exclude }}
           - name: Lint shell scripts
             id: shellcheck
             if: ${{ steps.opts.outputs.shellcheck == 'true' && !contains(steps.detect.outputs.skipped, ',shellcheck,') }}

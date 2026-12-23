@@ -22,8 +22,11 @@ export type StringOrStringArray = string | readonly string[];
 
 export interface RunChecksConfig {
   readonly typos?: boolean | undefined;
+  readonly typosExclude?: string | undefined;
+  readonly typosPaths?: string | undefined;
   readonly gitleaks?: boolean | undefined;
   readonly editorconfig?: boolean | undefined;
+  readonly editorconfigExclude?: string | undefined;
   readonly markdown?: boolean | undefined;
   readonly markdownGlobs?: StringOrStringArray | undefined;
   readonly markdownExtraGlobs?: StringOrStringArray | undefined;
