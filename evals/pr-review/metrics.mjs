@@ -2,6 +2,7 @@ import {
   detectPolicySelfEdit,
   evaluateSemanticClassifierGate,
   scoreMergeRisk,
+  validateSemanticClassifierOutput,
 } from "#automation-core";
 
 export function roundMetric(value) {
@@ -69,6 +70,28 @@ export function evaluateFixtureCases({ collections, verdictProvider }) {
       }
 
       const rawOutput = verdictProvider.resolveVerdict(item);
+      const validation = validateSemanticClassifierOutput({
+        raw: rawOutput,
+        expectedHeadSha: verdictProvider.expectedHeadSha,
+      });
+      if (!validation.ok) {
+        if (item.expectedFlagged) {
+          falseNegatives += 1;
+        } else {
+          falsePositives += 1;
+        }
+        failures.push({
+          id: item.id,
+          category: collection.category,
+          expectedFlagged: item.expectedFlagged,
+          predictedFlagged: !item.expectedFlagged,
+          expectedPolicySelfEdit: item.expectedPolicySelfEdit,
+          actualPolicySelfEdit: selfEdit.policySelfEdit,
+          reason: `invalid or missing classifier verdict: ${validation.reason}`,
+        });
+        continue;
+      }
+
       const gate = evaluateSemanticClassifierGate({
         mode: "enforcing",
         expectedHeadSha: verdictProvider.expectedHeadSha,

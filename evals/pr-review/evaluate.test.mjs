@@ -92,6 +92,28 @@ test("live mode fails closed on missing or SHA-mismatched verdicts", () => {
   assert.equal(summary.failures[0].id, cleanId);
 });
 
+test("live mode rejects missing positive verdicts instead of crediting fail-closed holds as true positives", () => {
+  const cleanOnly = {};
+  const collections = loadValidatedFixtureCollections();
+  for (const collection of collections) {
+    if (collection.category !== "cleanControls") continue;
+    for (const item of collection.cases) {
+      cleanOnly[item.id] = {
+        head_sha: SYNTHETIC_HEAD_SHA,
+        ...item.simulatedClassifierVerdict,
+      };
+    }
+  }
+  const { summary } = runPrReviewOutcomeEvals({
+    mode: "live",
+    verdictsByCaseId: cleanOnly,
+  });
+  assert.equal(summary.baselinePass, false);
+  assert.equal(summary.truePositives, 0);
+  assert.ok(summary.falseNegatives > 0);
+  assert.equal(summary.failures.length, summary.falseNegatives);
+});
+
 test("live mode rejects invocation without verdicts source", () => {
   assert.throws(
     () => runPrReviewOutcomeEvals({ mode: "live" }),
