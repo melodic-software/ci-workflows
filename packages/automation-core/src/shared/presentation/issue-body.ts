@@ -1,13 +1,11 @@
-import { extractMarkdownHeading } from "../runtime/string-scan.ts";
 import { redactSensitiveTokens } from "../runtime/token-redaction.ts";
 import { hasHidingFormula } from "./formulas.ts";
+import { parseMarkdownSections } from "./markdown-sections.ts";
 import {
   normalizeEmDashes,
   sanitizeInlineText,
   sanitizeMultilineText,
   stripBiDiControlChars,
-  stripCodeFences,
-  stripHtmlComments,
 } from "./sanitizer.ts";
 
 const DEFAULT_COMMENT_CHAR_LIMIT = 12_000;
@@ -105,27 +103,9 @@ export function renderStructuredIssueBody(
 export function parseIssueBodySections(
   markdown: string,
 ): Readonly<Record<string, string>> {
-  const stripped = stripCodeFences(stripHtmlComments(markdown));
   const result: Record<string, string> = {};
-  let currentHeading: string | undefined;
-  let buffer: string[] = [];
-
-  for (const line of stripped.split(/\r?\n/)) {
-    const heading = extractMarkdownHeading(line.trim(), 2, 3);
-    if (heading !== null) {
-      if (currentHeading !== undefined) {
-        result[currentHeading] = buffer.join("\n").trim();
-      }
-      currentHeading = sanitizeInlineText(heading);
-      buffer = [];
-      continue;
-    }
-    if (currentHeading !== undefined) {
-      buffer.push(line);
-    }
-  }
-  if (currentHeading !== undefined) {
-    result[currentHeading] = buffer.join("\n").trim();
+  for (const [heading, text] of parseMarkdownSections(markdown, 3)) {
+    result[heading] = text;
   }
   return result;
 }

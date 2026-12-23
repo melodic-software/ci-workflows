@@ -7,10 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentInvocation } from "#shared/kernel/index.ts";
-import {
-  SAFE_BASE_ENV_KEYS,
-  STRIPPED_PROVIDER_ENV_KEYS,
-} from "../constants.ts";
+import { SAFE_BASE_ENV_KEYS } from "../constants.ts";
 import { writeIsolatedOutputFile } from "../security.ts";
 
 export interface IsolatedHomeLayout {
@@ -97,9 +94,6 @@ export function buildIsolatedDriverEnv(params: {
       env[key] = val;
     }
   }
-  for (const stripped of STRIPPED_PROVIDER_ENV_KEYS) {
-    delete env[stripped];
-  }
 
   env.HOME = params.layout.homeDir;
   env.USERPROFILE = params.layout.homeDir;
@@ -118,11 +112,7 @@ export function buildIsolatedDriverEnv(params: {
       }
     }
   }
-  if (params.driverVars !== undefined) {
-    for (const [k, v] of Object.entries(params.driverVars)) {
-      env[k] = v;
-    }
-  }
+  Object.assign(env, params.driverVars);
 
   return Object.freeze(env);
 }

@@ -8,10 +8,7 @@ import {
   assertAllowedEffectsMatched,
   assertOutsideReadRestrictionSupported,
 } from "../../capabilities.ts";
-import {
-  buildStageDiscloseLimits,
-  formatLimitsNotice,
-} from "../../limits-notice.ts";
+import { buildStageLimits } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
@@ -75,15 +72,10 @@ export const openaiCompatibleHttpDriver: HarnessDriver = Object.freeze({
       }
     }
 
-    const discloseLimits = buildStageDiscloseLimits({
-      stage,
+    const { discloseLimits, limitsNotice } = buildStageLimits(input, stage, {
       maxTurns: false,
-      timeoutMs: input.timeoutMs,
-      startedAtMs: input.startedAtMs,
     });
-    const promptWithLimits =
-      input.promptText +
-      formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
+    const promptWithLimits = input.promptText + limitsNotice;
 
     const requestBody: Record<string, unknown> = {
       model: invocation.model,

@@ -7,7 +7,10 @@ import type {
   HarnessId,
   StopReason,
 } from "#shared/kernel/index.ts";
-import type { CanonicalTranscriptEvent } from "./canonical-transcript.ts";
+import {
+  buildCanonicalEvent,
+  type CanonicalTranscriptEvent,
+} from "./canonical-transcript.ts";
 
 export interface ParsedStreamResult {
   readonly harness: HarnessId;
@@ -49,6 +52,23 @@ export interface MutableParseState {
   durationMs: number | null;
   resetsAt: string | null;
   stopReasonHint: StopReason | undefined;
+}
+
+/** Appends an event with the next sequence number and the harness of this run. */
+export function pushEvent(
+  state: MutableParseState,
+  fields: Omit<
+    Parameters<typeof buildCanonicalEvent>[0],
+    "sequence" | "harness"
+  >,
+): void {
+  state.events.push(
+    buildCanonicalEvent({
+      sequence: state.events.length,
+      harness: state.harness,
+      ...fields,
+    }),
+  );
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {

@@ -3,7 +3,6 @@
  */
 
 import {
-  buildCanonicalEvent,
   buildRateLimitEvent,
   toCanonicalTranscriptUsage,
 } from "./canonical-transcript.ts";
@@ -17,6 +16,7 @@ import {
   asRecord,
   extractUsageFromRecord,
   type MutableParseState,
+  pushEvent,
 } from "./stream-state.ts";
 
 const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
@@ -29,31 +29,23 @@ function recordClaudeAssistantBlock(
   const blockType = typeof block.type === "string" ? block.type : "";
   if (blockType === "text" && typeof block.text === "string") {
     state.textChunks.push(block.text);
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "turn.assistant",
-        role: "assistant",
-        turn: state.turnsUsed,
-        ...(model !== undefined ? { model } : {}),
-        text: block.text,
-      }),
-    );
+    pushEvent(state, {
+      kind: "turn.assistant",
+      role: "assistant",
+      turn: state.turnsUsed,
+      ...(model !== undefined ? { model } : {}),
+      text: block.text,
+    });
     return;
   }
   if (blockType === "tool_use") {
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "tool.call",
-        role: "assistant",
-        turn: state.turnsUsed,
-        ...(typeof block.name === "string" ? { toolName: block.name } : {}),
-        ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
-      }),
-    );
+    pushEvent(state, {
+      kind: "tool.call",
+      role: "assistant",
+      turn: state.turnsUsed,
+      ...(typeof block.name === "string" ? { toolName: block.name } : {}),
+      ...(typeof block.id === "string" ? { toolUseId: block.id } : {}),
+    });
   }
 }
 
@@ -164,21 +156,17 @@ function handleClaudeResult(
       }
     }
   }
-  state.events.push(
-    buildCanonicalEvent({
-      sequence: state.events.length,
-      harness: state.harness,
-      kind: "session.result",
-      usage: toCanonicalTranscriptUsage(usage),
-      costUsd: state.costUsd,
-      durationMs: state.durationMs,
-      ...(typeof obj.result === "string" ? { text: obj.result } : {}),
-      ...(obj.is_error ? { isError: true } : {}),
-      ...(state.stopReasonHint !== undefined
-        ? { stopReason: state.stopReasonHint }
-        : {}),
-    }),
-  );
+  pushEvent(state, {
+    kind: "session.result",
+    usage: toCanonicalTranscriptUsage(usage),
+    costUsd: state.costUsd,
+    durationMs: state.durationMs,
+    ...(typeof obj.result === "string" ? { text: obj.result } : {}),
+    ...(obj.is_error ? { isError: true } : {}),
+    ...(state.stopReasonHint !== undefined
+      ? { stopReason: state.stopReasonHint }
+      : {}),
+  });
 }
 
 /** Handles one parsed JSON event line from Claude Code CLI. */
@@ -192,15 +180,11 @@ export function handleClaudeEvent(
     if (model !== undefined) {
       state.modelsUsed.add(model);
     }
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "session.start",
-        role: "system",
-        ...(model !== undefined ? { model } : {}),
-      }),
-    );
+    pushEvent(state, {
+      kind: "session.start",
+      role: "system",
+      ...(model !== undefined ? { model } : {}),
+    });
     return;
   }
   if (eventType === "assistant") {
@@ -241,14 +225,7 @@ export function handleCodexEvent(
 ): void {
   const eventType = typeof obj.type === "string" ? obj.type : "";
   if (eventType === "thread.started") {
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "session.start",
-        role: "system",
-      }),
-    );
+    pushEvent(state, { kind: "session.start", role: "system" });
     return;
   }
   if (eventType === "turn.started") {
@@ -263,28 +240,20 @@ export function handleCodexEvent(
     const itemType = typeof item.type === "string" ? item.type : "";
     if (itemType === "agent_message" && typeof item.text === "string") {
       state.textChunks.push(item.text);
-      state.events.push(
-        buildCanonicalEvent({
-          sequence: state.events.length,
-          harness: state.harness,
-          kind: "turn.assistant",
-          role: "assistant",
-          turn: state.turnsUsed,
-          text: item.text,
-        }),
-      );
+      pushEvent(state, {
+        kind: "turn.assistant",
+        role: "assistant",
+        turn: state.turnsUsed,
+        text: item.text,
+      });
       return;
     }
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "tool.result",
-        role: "tool",
-        toolName: itemType,
-        ...(typeof item.output === "string" ? { text: item.output } : {}),
-      }),
-    );
+    pushEvent(state, {
+      kind: "tool.result",
+      role: "tool",
+      toolName: itemType,
+      ...(typeof item.output === "string" ? { text: item.output } : {}),
+    });
     return;
   }
   if (eventType === "turn.completed") {
@@ -292,28 +261,16 @@ export function handleCodexEvent(
       state.usage,
       extractUsageFromRecord(obj.usage),
     );
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "session.result",
-        usage: toCanonicalTranscriptUsage(state.usage),
-      }),
-    );
+    pushEvent(state, {
+      kind: "session.result",
+      usage: toCanonicalTranscriptUsage(state.usage),
+    });
     return;
   }
   if (eventType === "error" || eventType === "turn.failed") {
     const message = obj.message ?? asRecord(obj.error)?.message;
     const msg = typeof message === "string" ? message : "Codex execution error";
     state.problems.push(msg);
-    state.events.push(
-      buildCanonicalEvent({
-        sequence: state.events.length,
-        harness: state.harness,
-        kind: "error",
-        isError: true,
-        error: { message: msg },
-      }),
-    );
+    pushEvent(state, { kind: "error", isError: true, error: { message: msg } });
   }
 }

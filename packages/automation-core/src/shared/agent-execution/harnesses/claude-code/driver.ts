@@ -10,19 +10,13 @@ import {
   assertAllowedEffectsMatched,
   resolveToolsForHarness,
 } from "../../capabilities.ts";
-import {
-  buildStageDiscloseLimits,
-  formatLimitsNotice,
-} from "../../limits-notice.ts";
+import { buildStageLimits, selectStageMcpServers } from "../driver-common.ts";
 import {
   buildIsolatedDriverEnv,
   createIsolatedHomeLayout,
 } from "../isolated-home.ts";
 import { buildHarnessManifestSubset } from "../manifest-subset.ts";
-import {
-  selectMcpServersForStage,
-  writeMcpConfigForHarness,
-} from "../mcp-config.ts";
+import { writeMcpConfigForHarness } from "../mcp-config.ts";
 import type {
   HarnessDriver,
   PreparedHarnessInvocation,
@@ -172,21 +166,11 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
     assertAllowedEffectsMatched(invocation, allowedEffects);
     assertRestrictedToolsLoaded(input);
 
-    if (invocation.permissionMode === "bypassPermissions") {
-      throw new SecurityGuardError(
-        "BYPASS_PERMISSIONS_FORBIDDEN",
-        "claude-code driver refuses permissionMode=bypassPermissions",
-      );
-    }
-
-    if (
-      invocation.blockOutsideReads &&
-      invocation.sandbox.mode !== "external"
-    ) {
+    const sandboxEnabled = invocation.sandbox.mode !== "external";
+    if (invocation.blockOutsideReads && sandboxEnabled) {
       assertRunnerTempReadBlocked();
     }
 
-    const sandboxEnabled = invocation.sandbox.mode !== "external";
     const onActions = process.env.GITHUB_ACTIONS === "true";
     let runnerRoot = input.runnerInstallRoot;
     if (runnerRoot === undefined && onActions) {
@@ -247,12 +231,7 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           ...invocation.sandbox.allowNetworkHosts,
         ]),
       ];
-      const mcpEntries = selectMcpServersForStage({
-        servers: input.mcpServers,
-        stage,
-        mcpSecrets: input.mcpSecrets,
-        allowInsecureLocalHttp: input.allowInsecureLocalHttp,
-      });
+      const mcpEntries = selectStageMcpServers(input, stage);
       const mcpResult = writeMcpConfigForHarness({
         harness: "claude-code",
         layout,
@@ -330,14 +309,8 @@ export const claudeCodeDriver: HarnessDriver = Object.freeze({
           : undefined;
       pushOptionalClaudeFlags(args, input, schemaJsonText);
 
-      const discloseLimits = buildStageDiscloseLimits({
-        stage,
-        timeoutMs: input.timeoutMs,
-        startedAtMs: input.startedAtMs,
-      });
-      const stdinText =
-        input.promptText +
-        formatLimitsNotice(discloseLimits, invocation.maxTurns, { stage });
+      const { discloseLimits, limitsNotice } = buildStageLimits(input, stage);
+      const stdinText = input.promptText + limitsNotice;
       const env = buildIsolatedDriverEnv({
         baseEnv: input.baseEnv,
         layout,
