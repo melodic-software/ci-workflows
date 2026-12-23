@@ -2,23 +2,11 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import json
-import subprocess
-import sys
 import unittest
-from collections.abc import Callable
-from pathlib import Path
 from typing import Any
-from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import bump
-import publish
-import runtime
-from test_helpers import publish_context
-
-DISARMED = subprocess.CompletedProcess([], 0, "", "")
+from test_helpers import publish_open_bump
 
 
 def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> str:
@@ -45,13 +33,6 @@ def build_pipeline_verdict(sha: str, fields: dict[str, Any] | None = None) -> st
         f"{opts['extra_body']}"
     )
     return json.dumps(body) + "\n"
-
-
-def make_fake_run(comments: str) -> Callable[..., str]:
-    def fake_run(args: list[str], **_: Any) -> str:
-        return comments if "--paginate" in args else ""
-
-    return fake_run
 
 
 class ReviewPullRequestVerdictGateTest(unittest.TestCase):
@@ -123,26 +104,16 @@ class ReviewPullRequestVerdictGateTest(unittest.TestCase):
                 "claude-review and claude-security-review",
             ),
         }
-        marker = "<!-- version-bump-targets: t -->"
-        open_pr = {"number": 11, "body": marker, "mergeable": "MERGEABLE"}
-        tip = {
-            "sha": sha,
-            "date": (dt.datetime.now(dt.UTC) - dt.timedelta(days=1)).isoformat(),
-        }
-        hooks = publish.PublishHooks(
-            own_prs=lambda *_: [open_pr], branch_tip=lambda *_: tip
-        )
         rows = [{"tool": "x", "current": "1.0.0", "target": "1.0.1"}]
         for name, (comments, waiting) in cases.items():
-            with (
-                self.subTest(name),
-                mock.patch.object(runtime, "run", side_effect=make_fake_run(comments)),
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-            ):
-                pin = {"branch": "b", "name": "n", "targets": "t"}
-                bump.publish_bump(pin, rows, publish_context(Path(), hooks))
-                merges = [c.args[0] for c in run_raw.call_args_list]
-                armed = [args for args in merges if "--auto" in args]
+
+            def fake_run(
+                args: list[str], *, _comments: str = comments, **_: Any
+            ) -> str:
+                return _comments if "--paginate" in args else ""
+
+            with self.subTest(name):
+                pin, armed = publish_open_bump(11, sha, rows, fake_run)
                 expected_armed = (
                     [
                         [

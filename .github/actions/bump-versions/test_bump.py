@@ -8,7 +8,6 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -20,6 +19,7 @@ import pins
 import prepare
 import runtime
 import sources
+from test_helpers import needs_yq
 from test_helpers import require_non_none as _require
 
 SCRIPT = Path(__file__).resolve().parent / "bump.py"
@@ -55,6 +55,61 @@ def init_temp_git_repo(root: Path, files: dict[str, bytes] | None = None) -> str
     else:
         runtime.run([*git, *ident, "commit", "-q", "--allow-empty", "-m", "initial"])
     return runtime.run([*git, "rev-parse", "HEAD"]).strip()
+
+
+def dry_run_prepare(
+    unit: str,
+    tools: dict[str, dict[str, Any]],
+    resolve: Any,
+    prs: Any = lambda _: [],
+    taken: tuple[str, ...] = (),
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Prepare one unit of tools without writing: its bumps and its result rows."""
+    with tempfile.TemporaryDirectory() as tmp:
+        run = prepare.PrepareContext(
+            policy={"tools": tools},
+            now=NOW,
+            out=Path(tmp),
+            dry_run=True,
+            taken=taken,
+            hooks=prepare.PrepareHooks(resolve_tool=resolve, bot_prs=prs),
+        )
+        bumps, rows = bump.prepare_bump(unit, list(tools), tools, run)
+    return bumps, rows
+
+
+def arm_now(
+    pin: dict[str, Any], rows: list[dict[str, Any]]
+) -> tuple[mock.Mock, mock.Mock]:
+    """Arm pin's pull request on a tip committed now, and return the faked run and run_raw."""
+    tip = {"sha": "a" * 40, "date": dt.datetime.now(dt.UTC).isoformat()}
+    with (
+        mock.patch.object(runtime, "run") as run,
+        mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
+    ):
+        bump.arm_auto_merge(pin, rows, "o/r", tip)
+    return run, run_raw
+
+
+class ReviewedLanesCase(unittest.TestCase):
+    """Every AI review lane counts as having reviewed the tip."""
+
+    def setUp(self) -> None:
+        self.enterContext(mock.patch.object(bump, "unreviewed_lanes", return_value=[]))
+
+    def assert_armed(self, pin: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+        run, run_raw = arm_now(pin, rows)
+        run.assert_not_called()
+        run_raw.assert_called_once()
+        self.assertIn("--auto", run_raw.call_args.args[0])
+        self.assertTrue(pin["autoMerge"])
+
+    def assert_disarmed(self, pin: dict[str, Any], rows: list[dict[str, Any]]) -> None:
+        run, run_raw = arm_now(pin, rows)
+        run.assert_not_called()
+        run_raw.assert_called_once()
+        self.assertIn("--disable-auto", run_raw.call_args.args[0])
+        self.assertFalse(pin["autoMerge"])
 
 
 class VersionClassTest(unittest.TestCase):
@@ -275,9 +330,7 @@ class PinShapesTest(unittest.TestCase):
                 before.replace(b"Version = '1.2.3'", b"Version = '1.3.0'"),
             )
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_yq_flow_map_and_json_path_pins_preserve_every_other_byte(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             yml = Path(tmp, "pins.yaml")
@@ -521,16 +574,7 @@ class MajorSplitTest(unittest.TestCase):
         def prs(branch: str) -> list[dict[str, Any]]:
             return (stale or {}).get(branch, [])
 
-        with tempfile.TemporaryDirectory() as tmp:
-            run = prepare.PrepareContext(
-                policy={"tools": tools},
-                now=NOW,
-                out=Path(tmp),
-                dry_run=True,
-                taken=taken,
-                hooks=prepare.PrepareHooks(resolve_tool=resolve, bot_prs=prs),
-            )
-            return bump.prepare_bump("g", names, tools, run)
+        return dry_run_prepare("g", tools, resolve, prs, taken)
 
     def test_major_and_minor_become_two_bumps(self) -> None:
         bumps, rows = self.run_group(

@@ -14,6 +14,7 @@ import pins
 import runtime
 import verify
 from test_bump import NOW, POLICY, bump
+from test_helpers import needs_yq
 
 REPO = Path(__file__).resolve().parents[3]
 OWN_POLICY = REPO / ".github" / "version-bump" / "policy.yaml"
@@ -56,7 +57,7 @@ def localized(tool: dict[str, Any], work: Path) -> dict[str, Any]:
     }
 
 
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+@needs_yq
 class ConventionPinsTest(unittest.TestCase):
     policy: dict[str, Any]
 
@@ -144,7 +145,7 @@ class ConventionPinsTest(unittest.TestCase):
                     self.assertNotRegex(text, mention)
 
 
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+@needs_yq
 class PowerShellInstallHintTest(unittest.TestCase):
     """The bot may move the analyzer version in powershell.yaml's install-hint and nothing else."""
 

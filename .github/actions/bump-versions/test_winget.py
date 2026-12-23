@@ -24,7 +24,16 @@ import resolve as resolve_mod
 import runtime
 import sources
 from sources import winget_pkgs
-from test_bump import DISARMED, NOW, POLICY, SCRIPT, bump, init_temp_git_repo
+from test_bump import (
+    NOW,
+    POLICY,
+    SCRIPT,
+    ReviewedLanesCase,
+    bump,
+    dry_run_prepare,
+    init_temp_git_repo,
+)
+from test_helpers import needs_yq
 
 WINGET = SCRIPT.parent / "fixtures" / "winget"
 EACH_YAML: dict[str, Any] = {
@@ -165,13 +174,11 @@ def winget_index_fetch(
     return dest
 
 
-class WingetCase(unittest.TestCase):
+class WingetCase(ReviewedLanesCase):
     """Per-test RunContext with faked index download and no real waiting; no global reset needed."""
 
     def setUp(self) -> None:
-        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
-        lanes.start()
-        self.addCleanup(lanes.stop)
+        super().setUp()
         self.ctx = runtime.RunContext()
         self.served: dict[str, bytes] = {}
         self.hashes: dict[str, str] = {}
@@ -204,6 +211,13 @@ class WingetCase(unittest.TestCase):
     ) -> sources.Release:
         rels = bump.list_releases(JQ, POLICY, NOW, ctx=ctx or runtime.RunContext())
         return next(r for r in rels if r.version == version)
+
+    def verify_jq(self, rel: sources.Release) -> Any:
+        """The verifier of jq at rel once its registry check has passed."""
+        with tempfile.TemporaryDirectory() as tmp:
+            v = bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx)
+            v.registry()
+        return v
 
 
 class WingetSourceTest(WingetCase):
@@ -334,53 +348,34 @@ class WingetSourceTest(WingetCase):
             "https://github.com/microsoft/winget-pkgs/tree/master/manifests/j/jqlang/jq/1.8.2",
         )
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_verify_records_every_installers_sha256(self) -> None:
         rel = self.jq_release("1.8.2", ctx=self.ctx)
-        with tempfile.TemporaryDirectory() as tmp:
-            v = bump.Verifier({"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx)
-            v.registry()
-        self.assertIn("winget-pkgs: 3 installers", v.verification())
+        self.assertIn("winget-pkgs: 3 installers", self.verify_jq(rel).verification())
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_verify_rejects_an_installer_without_a_sha256(self) -> None:
         unhashed = re.sub(
             r"(?m)^  InstallerSha256: 083B.*\n", "", self.recorded("1.8.2")
         )
         self.serve("1.8.2", unhashed)
         rel = self.jq_release("1.8.2", ctx=self.ctx)
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            self.assertRaisesRegex(bump.BumpError, "InstallerSha256"),
-        ):
-            bump.Verifier(
-                {"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx
-            ).registry()
+        with self.assertRaisesRegex(bump.BumpError, "InstallerSha256"):
+            self.verify_jq(rel)
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_a_manifest_whose_bytes_miss_the_index_sha256_is_rejected(self) -> None:
         path = "manifests/j/jqlang/jq/1.8.2/16cd"
         self.served[path] = (
             self.recorded("1.8.2").replace("jq-windows", "jq-evil").encode()
         )
         rel = self.jq_release("1.8.2", ctx=self.ctx)
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            self.assertRaisesRegex(
-                bump.BumpError,
-                "the source index records"
-                " ba6772d4eb758301073250303826642046012af9120eac5a61d6a73055210c42",
-            ),
+        with self.assertRaisesRegex(
+            bump.BumpError,
+            "the source index records"
+            " ba6772d4eb758301073250303826642046012af9120eac5a61d6a73055210c42",
         ):
-            bump.Verifier(
-                {"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx
-            ).registry()
+            self.verify_jq(rel)
 
     def test_a_manifest_is_read_from_the_cdn_path_the_index_records(self) -> None:
         with mock.patch.object(
@@ -389,9 +384,7 @@ class WingetSourceTest(WingetCase):
             winget_pkgs.load_manifest("jqlang.jq", "1.8.2", self.ctx)
         self.assertEqual(self.fetch.call_args_list[-1].args[0], JQ_182_CDN)
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_an_added_installer_is_a_manifest_change(self) -> None:
         rel = self.jq_release("1.8.2", ctx=self.ctx)
         self.assertEqual(
@@ -399,9 +392,7 @@ class WingetSourceTest(WingetCase):
         )
         self.assertEqual(winget_pkgs.winget_changes(JQ, "1.8.2", rel, self.ctx), [])
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_type_scope_host_and_publisher_changes_are_each_reported(self) -> None:
         self.serve(
             "1.8.2",
@@ -429,9 +420,7 @@ class WingetSourceTest(WingetCase):
             ],
         )
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_installers_swapping_scopes_is_a_change_and_is_not_armed(self) -> None:
         def singleton(x64: str, arm64: str) -> str:
             return (
@@ -457,20 +446,9 @@ class WingetSourceTest(WingetCase):
         )
         pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
         row = {"current": "1.8.1", "target": "1.8.2", "manifestChanges": changes}
-        now = dt.datetime.now(dt.UTC).isoformat()
-        with (
-            mock.patch.object(runtime, "run") as run,
-            mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-        ):
-            bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
-        run.assert_not_called()
-        run_raw.assert_called_once()
-        self.assertIn("--disable-auto", run_raw.call_args.args[0])
-        self.assertFalse(pin["autoMerge"])
+        self.assert_disarmed(pin, [row])
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_same_architecture_installers_reordered_is_no_change(self) -> None:
         user = (
             "- Architecture: x64\n  Scope: user\n  InstallerUrl: https://h.test/a.exe\n"
@@ -489,18 +467,14 @@ class WingetSourceTest(WingetCase):
         rel = self.jq_release("1.8.2", ctx=self.ctx)
         self.assertEqual(winget_pkgs.winget_changes(JQ, "1.8.1", rel, self.ctx), [])
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_a_locked_version_gone_from_the_index_counts_as_changed(self) -> None:
         rel = self.jq_release("1.8.2", ctx=self.ctx)
         changes = winget_pkgs.winget_changes(JQ, "1.5", rel, self.ctx)
         self.assertEqual([c["field"] for c in changes], ["Manifest"])
         self.assertIn("1.5 unreadable: jqlang.jq 1.5 is not in", changes[0]["old"])
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_resolving_a_winget_record_plans_its_edit_and_flags_the_change(
         self,
     ) -> None:
@@ -544,9 +518,7 @@ class WingetSourceTest(WingetCase):
             runtime.gh_json("repos/o/r/tags", ctx=self.ctx)
         self.assertEqual(self.ctx.api_calls["rest"], 2)
 
-    @unittest.skipUnless(
-        shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)"
-    )
+    @needs_yq
     def test_a_record_at_the_newest_version_makes_no_github_request(self) -> None:
         tool = bump.expand_each({"w": {**EACH_YAML, "where": {"updates": "lock"}}})[
             "w/jqlang.jq"
@@ -688,14 +660,11 @@ class WingetRateLimitTest(WingetCase):
         self.fetch.side_effect = limited
         rel = self.jq_release("1.8.2", ctx=self.ctx)
         with (
-            tempfile.TemporaryDirectory() as tmp,
             mock.patch.object(runtime, "run_raw") as gh,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             with self.assertRaisesRegex(bump.RateLimitedError, "HTTP 429"):
-                bump.Verifier(
-                    {"source": JQ}, rel, Path(tmp), POLICY, ctx=self.ctx
-                ).registry()
+                self.verify_jq(rel)
             with self.assertRaises(bump.RateLimitedError):
                 winget_pkgs.winget_rest(COMMITS, self.ctx)
         gh.assert_not_called()
@@ -718,7 +687,7 @@ class WingetRateLimitTest(WingetCase):
         self.assertEqual(json.loads(body)["message"], "Not Found")
 
 
-@unittest.skipUnless(shutil.which("yq"), "needs yq (bump-versions/install-tools.sh)")
+@needs_yq
 class DeferredOutcomeTest(WingetCase):
     """A rate limit that outlasts the backoff defers the record; other errors still fail it."""
 
@@ -774,23 +743,17 @@ class DeferredOutcomeTest(WingetCase):
         self.assertIn("::error::Version bump failed for: w/jqlang.jq", err)
 
 
-class ChangedManifestTest(unittest.TestCase):
+class ChangedManifestTest(ReviewedLanesCase):
     """A bump whose installer manifest changed leaves its group and waits for review."""
 
-    def setUp(self) -> None:
-        lanes = mock.patch.object(bump, "unreviewed_lanes", return_value=[])
-        lanes.start()
-        self.addCleanup(lanes.stop)
-
     def prepare(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        names = ["w/jqlang.jq", "w/MikeFarah.yq"]
         tools = {
             n: {
                 "class": "third-party",
                 "file": "f",
                 "source": {"type": "winget-pkgs", "package": n.removeprefix("w/")},
             }
-            for n in names
+            for n in ("w/jqlang.jq", "w/MikeFarah.yq")
         }
 
         def resolve(row: dict[str, Any], *_: Any, **__: Any) -> list[pins.PinEdit]:
@@ -803,12 +766,7 @@ class ChangedManifestTest(unittest.TestCase):
                 )
             ]
 
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=lambda _: [])
-            run = prepare.PrepareContext(
-                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
-            )
-            return bump.prepare_bump("w", names, tools, run)
+        return dry_run_prepare("w", tools, resolve)
 
     def test_a_changed_manifest_patch_gets_its_own_bump(self) -> None:
         bumps, rows = self.prepare()
@@ -878,23 +836,12 @@ class ChangedManifestTest(unittest.TestCase):
 
     def test_a_changed_manifest_is_never_armed_and_an_unchanged_one_is(self) -> None:
         _, rows = self.prepare()
-        now = dt.datetime.now(dt.UTC).isoformat()
-        for row, armed in ((rows[0], False), (rows[1], True)):
-            pin: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
-            with (
-                self.subTest(row["tool"]),
-                mock.patch.object(runtime, "run") as run,
-                mock.patch.object(runtime, "run_raw", return_value=DISARMED) as run_raw,
-            ):
-                bump.arm_auto_merge(pin, [row], "o/r", {"sha": "a" * 40, "date": now})
-            self.assertEqual(pin["autoMerge"], armed)
-            if not armed:
-                run.assert_not_called()
-                run_raw.assert_called_once()
-                self.assertIn("--disable-auto", run_raw.call_args.args[0])
-                self.assertIn(
-                    "the release changes Installer count, Installers", pin["detail"]
-                )
+        changed: dict[str, Any] = {"pr": 9, "tagCooldown": 0}
+        self.assert_disarmed(changed, [rows[0]])
+        self.assertIn(
+            "the release changes Installer count, Installers", changed["detail"]
+        )
+        self.assert_armed({"pr": 9, "tagCooldown": 0}, [rows[1]])
 
     def test_the_pr_body_tables_old_and_new_values(self) -> None:
         _, rows = self.prepare()
