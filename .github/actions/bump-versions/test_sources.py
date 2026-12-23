@@ -42,20 +42,20 @@ class ListedOncePerRunTest(unittest.TestCase):
         ' "published_at": "2026-11-01T00:00:00Z"}]'
     )
 
-    def list(self, source: dict[str, Any], ctx: runtime.RunContext) -> list[str]:
+    def versions(self, source: dict[str, Any], ctx: runtime.RunContext) -> list[str]:
         return [r.version for r in bump.list_releases(source, POLICY, NOW, ctx=ctx)]
 
     def test_one_source_is_read_once_and_another_is_read_again(self) -> None:
         ctx = runtime.RunContext()
         reordered = dict(reversed(self.SOURCE.items()))
         with mock.patch.object(runtime, "run", return_value=self.REPLY) as run:
-            self.assertEqual(self.list(self.SOURCE, ctx), ["1.2.0"])
-            self.assertEqual(self.list(reordered, ctx), ["1.2.0"])
+            self.assertEqual(self.versions(self.SOURCE, ctx), ["1.2.0"])
+            self.assertEqual(self.versions(reordered, ctx), ["1.2.0"])
             self.assertEqual(run.call_count, 1)
             self.assertEqual(ctx.api_calls["rest"], 1)
-            self.list({**self.SOURCE, "perPage": 10}, ctx)
+            self.versions({**self.SOURCE, "perPage": 10}, ctx)
             self.assertEqual(run.call_count, 2)
-            self.list(self.SOURCE, runtime.RunContext())
+            self.versions(self.SOURCE, runtime.RunContext())
             self.assertEqual(run.call_count, 3)
 
     def test_a_failed_read_does_not_fail_the_next_tool(self) -> None:
@@ -63,8 +63,8 @@ class ListedOncePerRunTest(unittest.TestCase):
         replies = [runtime.BumpError("HTTP 502"), self.REPLY]
         with mock.patch.object(runtime, "run", side_effect=replies):
             with self.assertRaisesRegex(bump.BumpError, "HTTP 502"):
-                self.list(self.SOURCE, ctx)
-            self.assertEqual(self.list(self.SOURCE, ctx), ["1.2.0"])
+                self.versions(self.SOURCE, ctx)
+            self.assertEqual(self.versions(self.SOURCE, ctx), ["1.2.0"])
 
 
 class DotnetChannelTest(unittest.TestCase):
