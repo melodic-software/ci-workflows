@@ -125,54 +125,16 @@ function collectPolicyScanFiles(rootDir, trackedFiles, engine) {
 }
 
 /**
- * Collect explicit target paths from `contextBudgets` and `contextBudgetsKb`
- * across active base/head ratchet configs so baseline snapshots include them.
- * @param {readonly ({ checks?: { ratchets?: { contextBudgets?: Record<string, unknown>; contextBudgetsKb?: Record<string, unknown> } } } | null | undefined)[]} configs
- * @returns {Set<string>}
- */
-function collectExplicitBudgetPaths(configs) {
-  const paths = new Set();
-  for (const config of configs) {
-    const ratchets = config?.checks?.ratchets;
-    for (const map of [ratchets?.contextBudgets, ratchets?.contextBudgetsKb]) {
-      if (!map || typeof map !== "object") continue;
-      for (const key of Object.keys(map)) {
-        paths.add(key.replaceAll("\\", "/").replace(/^\.\//u, ""));
-      }
-    }
-  }
-  return paths;
-}
-
-/**
  * Collect base-ref snapshots for changed tracked files.
  * @param {string} rootDir
  * @param {string} baseRef
  * @param {readonly { readonly path: string; readonly content: string }[]} headFiles
- * @param {ReadonlySet<string>} explicitBudgetPaths
  */
-function collectBaseSnapshot(rootDir, baseRef, headFiles, explicitBudgetPaths) {
+function collectBaseSnapshot(rootDir, baseRef, headFiles) {
   const changedFiles = listChangedTrackedFiles(rootDir, baseRef);
   const changedSet = new Set(changedFiles);
   const baseFiles = [];
   for (const file of headFiles) {
-    const isContextBudgetPath =
-      explicitBudgetPaths.has(file.path) ||
-      file.path === "AGENTS.md" ||
-      file.path === "CLAUDE.md" ||
-      file.path.endsWith("/AGENTS.md") ||
-      /^\.github\/prompts\/[^/]+\.md$/u.test(file.path) ||
-      /^packages\/automation-core\/src\/capabilities\/[^/]+\/[^/]+\.md$/u.test(
-        file.path,
-      );
-    if (
-      !isContextBudgetPath &&
-      !/\.(?:[cm]?[jt]s|[jt]sx|py|go|cs|sh|bash|bats|ps1|ya?ml|json|toml|ini|cfg)$/iu.test(
-        file.path,
-      )
-    ) {
-      continue;
-    }
     if (!changedSet.has(file.path)) {
       baseFiles.push({ path: file.path, content: file.content });
       continue;
@@ -338,12 +300,8 @@ export function runPolicyRatchets(options) {
   const diffBaseRef = resolvedBaseRef
     ? resolveDiffBaseRef(rootDir, resolvedBaseRef)
     : "";
-  const explicitBudgetPaths = collectExplicitBudgetPaths([
-    settings.config,
-    headSettings?.config,
-  ]);
   const baseSnapshot = diffBaseRef
-    ? collectBaseSnapshot(rootDir, diffBaseRef, files, explicitBudgetPaths)
+    ? collectBaseSnapshot(rootDir, diffBaseRef, files)
     : undefined;
   const mutationReport = loadMutationReport(
     rootDir,
