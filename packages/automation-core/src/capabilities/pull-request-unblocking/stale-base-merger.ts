@@ -3,6 +3,8 @@
  * dispatch, and thin REST adapter for `POST /repos/{owner}/{repo}/merges`.
  */
 
+import { SHA_PATTERN } from "#shared/kernel/index.ts";
+
 export type StaleBaseSyncMode = "merge" | "none";
 /**
  * `resolve` publishes the agent's patch as a one-parent commit, so GitHub still merges from the old
@@ -107,8 +109,6 @@ export class StaleBaseMergeError extends Error {
   }
 }
 
-const FULL_SHA_RE = /^[0-9a-f]{40}$/iu;
-
 /**
  * Resolve the configured `stale-base-sync` policy.
  * Defaults to `"merge"` for `merge_group` triggers and `"none"` otherwise so
@@ -177,7 +177,7 @@ export function evaluateStaleBaseSyncPlan(
   const targetBranch = input.headRef.trim();
   const baseRef = input.baseRef.trim();
   const rawMergeGroupBaseSha = (input.mergeGroupBaseSha ?? "").trim();
-  const validMergeGroupBaseSha = FULL_SHA_RE.test(rawMergeGroupBaseSha)
+  const validMergeGroupBaseSha = SHA_PATTERN.test(rawMergeGroupBaseSha)
     ? rawMergeGroupBaseSha.toLowerCase()
     : "";
   const sourceRef = validMergeGroupBaseSha || baseRef;

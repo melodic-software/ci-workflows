@@ -157,7 +157,7 @@ function evaluateValidatedVerdict(params: {
       status: holdStatusForMode(mode),
       humanReviewRequired: true,
       axis: verdict.axis === "none" ? "security-critical" : verdict.axis,
-      confidence: Math.max(verdict.confidence, 1),
+      confidence: 1,
       scopeDeltaChanged: true,
       policySelfEdit: true,
       breakGlassApplied: false,
