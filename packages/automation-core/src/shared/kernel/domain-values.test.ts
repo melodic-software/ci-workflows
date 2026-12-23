@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { EFFORT_ESCALATION } from "#shared/configuration/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
@@ -85,6 +86,10 @@ test("domain-values matches every enum in root schemas/v1/*.schema.json", () => 
   assert.deepEqual(
     (automationDefs.capabilityTier as JsonObject).enum,
     CAPABILITY_TIERS,
+  );
+  assert.deepEqual(
+    (automationDefs.effort as JsonObject).enum,
+    EFFORT_ESCALATION,
   );
   assert.deepEqual((automationDefs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual((automationDefs.authMode as JsonObject).enum, AUTH_MODES);

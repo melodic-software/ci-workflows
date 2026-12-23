@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { EFFORT_LEVELS } from "#shared/kernel/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
@@ -63,17 +62,6 @@ test("invalid enum, boolean, and integer fields keep their exact rejection text 
       'stages.work-triage.semanticClassifier.bogus | Unknown configuration property "bogus". Fix: spell it as schemas/v1/automation.schema.json in melodic-software/ci-workflows does, or delete it. Not a fix: moving it elsewhere in the file | unknown-property',
     ],
   );
-});
-
-test("the schema accepts an effort level exactly when the settings parser does", () => {
-  const validate = compileAutomationSchema();
-  for (const effort of EFFORT_LEVELS) {
-    const config = {
-      schemaVersion: 1,
-      execution: { stages: { "work-triage": { effort } } },
-    };
-    assert.equal(validate(config), parseAutomationConfig(config).ok, effort);
-  }
 });
 
 test("checks and checks.ratchets take exactly the keys of the schema and reject others by name", () => {
