@@ -155,7 +155,9 @@ function findRegressions(input: EvaluateStaticAnalysisRatchetInput): Regressions
     ? new Set(input.changedFiles.map((p) => normalizeFindingPath(p)))
     : null;
   const comparedFindings = input.findings.filter(
-    ({ file }) => changedFiles === null || changedFiles.has(file),
+    (item) =>
+      (changedFiles === null || changedFiles.has(item.file)) &&
+      (input.mode !== "enforcing" || isHeldToBase(input, item)),
   );
   const baseFindings = relocateMovedFindings(input.baseFindings, input.findings);
   const headCounts = countBy(input.findings, fileRuleKey);
@@ -187,6 +189,13 @@ function exceedsCeiling(
   return typeof input.maxFindings === "number" && input.findings.length > input.maxFindings;
 }
 
+function isHeldToBase(
+  { heldToBase }: EvaluateStaticAnalysisRatchetInput,
+  item: StaticAnalysisFinding,
+): boolean {
+  return heldToBase?.(item) ?? false;
+}
+
 const NOT_A_FIX =
   "Not a fix: an inline ignore, an exclusion in the tool's configuration or automation.json, a higher maxFindings, or advisory mode.";
 
@@ -195,14 +204,13 @@ function explainBlock(
   mode: "auto" | "enforcing",
   { counts, measures }: Regressions,
 ): readonly string[] {
-  if (mode === "enforcing") {
-    return Object.freeze([
+  const lines: string[] = [];
+  if (mode === "enforcing" && input.findings.some((item) => !isHeldToBase(input, item))) {
+    lines.push(
       "Blocked: enforcing mode allows no finding, old or new.",
       "Fix: correct the cause of every finding marked [error] in this step's log.",
-      NOT_A_FIX,
-    ]);
+    );
   }
-  const lines: string[] = [];
   if (counts.size > 0) {
     lines.push("Blocked: these counts rose against the base branch.");
     for (const { file, code, baseCount, headCount } of counts.values()) {
@@ -223,7 +231,7 @@ function explainBlock(
       "Fix: simplify that code until each value now is no higher than its value before, for example by moving a self-contained part into a function of its own.",
     );
   }
-  if (exceedsCeiling(input)) {
+  if (mode === "auto" && exceedsCeiling(input)) {
     lines.push(
       `Blocked: ${String(input.findings.length)} findings in total, and the ceiling (maxFindings) is ${String(input.maxFindings)}, so every one of them is marked [error] in this step's log.`,
       `Fix: correct findings, those this change caused first, until the total is ${String(input.maxFindings)} or less.`,
@@ -240,6 +248,7 @@ export interface EvaluateStaticAnalysisRatchetInput {
   readonly changedFiles?: readonly string[];
   readonly maxFindings?: number;
   readonly mode?: "auto" | "enforcing" | "advisory";
+  readonly heldToBase?: (item: StaticAnalysisFinding) => boolean;
   readonly skippedReason?: string;
 }
 
@@ -269,12 +278,14 @@ function partitionRatchetFindings(
     readonly severity: "warning";
   })[] = [];
   const regressions = findRegressions(input);
-  const blocksEverything = mode === "enforcing" || (mode === "auto" && exceedsCeiling(input));
+  const isOverCeiling = mode === "auto" && exceedsCeiling(input);
+  const blocksUncompared = (item: StaticAnalysisFinding) =>
+    isOverCeiling || (mode === "enforcing" && !isHeldToBase(input, item));
 
   for (const item of input.findings) {
     const hasRegressed =
       regressions.counts.has(fileRuleKey(item)) || regressions.measures.has(item);
-    if (blocksEverything || (mode === "auto" && hasRegressed)) {
+    if (blocksUncompared(item) || (mode !== "advisory" && hasRegressed)) {
       blockingFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.ERROR }));
     } else {
       advisoryFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.WARNING }));

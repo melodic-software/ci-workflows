@@ -2,6 +2,7 @@ name: PSScriptAnalyzer
 description: >-
   Run each PSScriptAnalyzer rule exactly once per PowerShell file with
   fail-closed handling, using the caller's settings, or standards' when the caller has none.
+  The custom rules of standards run too, and fail only for a finding that the change adds.
 
 inputs:
   paths:
@@ -22,8 +23,9 @@ inputs:
     default: PSScriptAnalyzerSettings.psd1
   standards-ref:
     description: >-
-      Branch or full commit SHA of melodic-software/standards the settings
-      fall back to (see the download-standards action). Pass the run's
+      Branch or full commit SHA of melodic-software/standards that the custom
+      rules come from, and the settings when the repository has none (see the
+      download-standards action). Pass the run's
       resolved SHA so every job reads one commit.
     default: main
   exclude:
@@ -68,6 +70,20 @@ runs:
         & "$env:ACTION_PATH/Ensure-Pssa.ps1" -AnalyzerVersion $env:REQUIRED
         exit $LASTEXITCODE
 
+    - name: Download standards
+      id: standards
+      uses: $/.github/actions/download-standards
+      with:
+        ref: ${{ inputs.standards-ref }}
+
+    - name: Fetch the base branch to compare the custom rules with
+      shell: bash
+      env:
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        GIT_TOKEN: ${{ github.token }}
+        GITHUB_SERVER_URL: ${{ github.server_url }}
+      run: bash "$GITHUB_ACTION_PATH/../check-max-file-lines/run.sh" fetch
+
     - name: Find the settings from before this change
       id: base-settings
       shell: bash
@@ -88,7 +104,8 @@ runs:
       shell: pwsh
       env:
         PATHS: ${{ inputs.paths }}
-        STANDARDS: ''
+        STANDARDS: ${{ steps.standards.outputs.path }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         SETTINGS: ${{ steps.base-settings.outputs.path }}
         EXCLUDE: ${{ inputs.exclude }}
         EXCLUSIONS: ${{ inputs.exclusions }}
@@ -99,19 +116,13 @@ runs:
         & "$env:ACTION_PATH/Run-Pssa.ps1"
         exit $LASTEXITCODE
 
-    - name: Download the standards settings when the repository has none
-      id: standards
-      if: ${{ inputs.settings == 'PSScriptAnalyzerSettings.psd1' && hashFiles(inputs.settings) == '' }}
-      uses: $/.github/actions/download-standards
-      with:
-        ref: ${{ inputs.standards-ref }}
-
     - name: Analyze
       id: analyze
       shell: pwsh
       env:
         PATHS: ${{ inputs.paths }}
         STANDARDS: ${{ steps.standards.outputs.path }}
+        BASE_REF: ${{ github.base_ref || github.event.merge_group.base_ref }}
         SETTINGS: ${{ inputs.settings }}
         EXCLUDE: ${{ inputs.exclude }}
         EXCLUSIONS: ${{ inputs.exclusions }}

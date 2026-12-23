@@ -107,6 +107,7 @@ export const STANDARDS_READING_CHECKS = [
   "ty",
   "hadolint",
   "yamllint",
+  "psscriptanalyzer",
 ] as const;
 
 const CHECK_TOGGLE_KEYS: ReadonlySet<string> = new Set([

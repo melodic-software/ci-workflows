@@ -58,10 +58,32 @@ function explainFullScan(params) {
     : undefined;
 }
 
+function scanChangedFilesOnBase({ rootDir, snapshot, filePattern, scanDir }) {
+  const { diffBaseRef, renames } = snapshot;
+  const changedFiles = collectChangedMatching(rootDir, snapshot, filePattern);
+  if (!changedFiles || !diffBaseRef) return {};
+  const baseFindings = withBaseContentInPlace(
+    rootDir,
+    diffBaseRef,
+    changedFiles,
+    renames,
+    (staged, pathOf) =>
+      staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
+  );
+  return { baseFindings, changedFiles };
+}
+
 function enforceOnScope(params) {
-  const { tool, rootDir, mode, maxFindings, fullTargets, scanDir } = params;
+  const { tool, rootDir, mode, maxFindings, fullTargets, scanDir, heldToBase } = params;
   const enforce = (findings, scanScope) => ({
-    ...evaluateStaticAnalysisRatchet({ tool, findings, maxFindings, mode }),
+    ...evaluateStaticAnalysisRatchet({
+      tool,
+      findings,
+      maxFindings,
+      mode,
+      heldToBase,
+      ...(heldToBase && findings.some(heldToBase) ? scanChangedFilesOnBase(params) : {}),
+    }),
     scanScope,
   });
   const reason = explainFullScan(params);
@@ -175,18 +197,7 @@ function evaluateFiles(params) {
   const headTargets = useDiffScopedScan ? changedMatching : fullTargets;
   const headFindings = scanDir(rootDir, headTargets);
 
-  let baseFindings;
-  const { diffBaseRef } = snapshot;
-  if (mode === "auto" && changedMatching && diffBaseRef) {
-    baseFindings = withBaseContentInPlace(
-      rootDir,
-      diffBaseRef,
-      changedMatching,
-      snapshot.renames,
-      (staged, pathOf) =>
-        staged.length > 0 ? scanDir(rootDir, staged, { ref: diffBaseRef, pathOf }) : [],
-    );
-  }
+  const { baseFindings } = mode === "auto" ? scanChangedFilesOnBase(params) : {};
 
   return evaluateStaticAnalysisRatchet({
     tool,

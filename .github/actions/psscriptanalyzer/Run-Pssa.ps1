@@ -9,9 +9,11 @@ param()
 Set-StrictMode -Version 3.0
 $ErrorActionPreference = 'Stop'
 
-$settings = $env:STANDARDS ? (Join-Path $env:STANDARDS $env:SETTINGS) : $env:SETTINGS
+$hasSettings = Test-Path -LiteralPath $env:SETTINGS -PathType Leaf
+$usesSharedSettings = -not $hasSettings -and $env:SETTINGS -eq 'PSScriptAnalyzerSettings.psd1'
+$settings = $usesSharedSettings ? (Join-Path $env:STANDARDS $env:SETTINGS) : $env:SETTINGS
 if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
-    $problem = if ($env:STANDARDS) {
+    $problem = if ($usesSharedSettings) {
         "the repository has no $env:SETTINGS, and melodic-software/standards at " +
         "$(Split-Path -Path $env:STANDARDS -Leaf) has none either. Restore the file in " +
         "melodic-software/standards, or set the step's ``standards-ref`` input to a commit that has it."
@@ -27,13 +29,16 @@ if (-not (Test-Path -LiteralPath $settings -PathType Leaf)) {
 $paths = @($env:PATHS -split '\s+' | Where-Object { $_ })
 $exclude = @($env:EXCLUDE -split '\s+' | Where-Object { $_ })
 $failOnNoFiles = $env:FAIL_ON_NO_FILES -eq 'true'
+$base = $env:BASE_REF -replace '^refs/heads/'
 $analysis = @{
-    Path            = $paths
-    Settings        = $settings
-    ExcludePath     = $exclude
-    Exclusion       = $env:EXCLUSIONS
-    FailOnNoFiles   = $failOnNoFiles
-    AnalyzerVersion = $env:REQUIRED
+    Path             = $paths
+    Settings         = $settings
+    CustomRuleFolder = Join-Path $env:STANDARDS 'components/psscriptanalyzer/rules'
+    CustomRuleBase   = $base ? "refs/remotes/origin/$base" : ''
+    ExcludePath      = $exclude
+    Exclusion        = $env:EXCLUSIONS
+    FailOnNoFiles    = $failOnNoFiles
+    AnalyzerVersion  = $env:REQUIRED
 }
 & (Join-Path $PSScriptRoot 'Invoke-Pssa.ps1') @analysis
 exit $LASTEXITCODE
