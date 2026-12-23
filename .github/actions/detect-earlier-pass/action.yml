@@ -1,0 +1,79 @@
+name: Detect Earlier Pass
+description: >-
+  Tell a merge queue run whether the pull request already passed the same
+  checks on the same files, so that the caller can skip its other jobs. The
+  output stays empty, and everything runs, unless all of this holds: the run is
+  the newest one of the same workflow on the pull request's last commit, a
+  trusted actor started it in this repository, it passed at the first attempt
+  within `max-age-minutes`, it tested a commit with the queue's base and the
+  queue's file tree, the pull request changes neither that workflow file nor
+  ever its base branch, the shared workflows and the `live-repositories` have
+  not moved since, and no job was left out. Every read that fails also leaves
+  it empty. It never answers for a push, because `detect-changes` runs every
+  check there and only the relevant ones on a pull request.
+
+  The caller's workflow needs a `run-name` that starts, on a pull request, with
+  `github.sha`, a colon and a space. GitHub sets that name before any job
+  starts, so code of the pull request cannot change it. The caller's CI Status
+  job has to refuse drafts, because a draft skips jobs that the queue runs, and
+  passes this job's id to `report-ci-status` as `earlier-pass-job`.
+
+inputs:
+  skippable-jobs:
+    description: >-
+      Job names, one per line or comma-separated, that the pull request may
+      have skipped because no changed file needs them. Any other skipped job
+      makes everything run. Name the job that runs this action too, because it
+      only runs in the queue, but no other job that the queue would still run.
+      A matrix job goes by its name without the part in parentheses.
+    required: false
+    default: ''
+  max-age-minutes:
+    description: Oldest earlier run that still counts, measured from its start.
+    required: false
+    default: '60'
+  live-repositories:
+    description: >-
+      Repositories whose `main` branch the checks read while they run, one per
+      line or comma-separated. A change there after the earlier run makes
+      everything run.
+    required: false
+    default: melodic-software/standards
+  github-token:
+    description: >-
+      Token of the calling job. It needs `actions: read`, `contents: read` and
+      `pull-requests: read`.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  run-url:
+    description: Address of the earlier run that passed; empty when everything has to run.
+    value: ${{ steps.detect.outputs.run-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download the trusted actor list
+      id: standards
+      if: ${{ github.event_name == 'merge_group' }}
+      continue-on-error: true
+      uses: $/.github/actions/download-standards
+
+    - name: Ensure Node is available
+      continue-on-error: true
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Detect the earlier pass
+      id: detect
+      if: ${{ !cancelled() }}
+      continue-on-error: true
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        STANDARDS_DIR: ${{ steps.standards.outputs.path }}
+        SKIPPABLE_JOBS: ${{ inputs.skippable-jobs }}
+        MAX_AGE_MINUTES: ${{ inputs.max-age-minutes }}
+        LIVE_REPOSITORIES: ${{ inputs.live-repositories }}
+      run: node "$GITHUB_ACTION_PATH/detect.mjs"
