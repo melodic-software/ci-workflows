@@ -5,14 +5,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const { fakeChild } = require("./fake-child.cjs");
-const {
-  CREDENTIAL_VARIABLES,
-  FILE_COMMAND_VARIABLES,
-  runLeg,
-} = require("./lane.cjs");
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { CREDENTIAL_VARIABLES, FILE_COMMAND_VARIABLES, runLeg } = require("./lane.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 
 const KEY = "key-value-for-tests-1234";
 const TOKEN = "oauth-value-for-tests-5678";
@@ -153,9 +147,7 @@ const SESSION_LIMIT = [
     type: "assistant",
     error: "rate_limit",
     message: {
-      content: [
-        { type: "text", text: "You've hit your session limit · resets 3:45pm" },
-      ],
+      content: [{ type: "text", text: "You've hit your session limit · resets 3:45pm" }],
     },
   },
   result({
@@ -171,10 +163,7 @@ const SESSION_LIMIT = [
 function fakeAnswer(dir, leg, messages, exit) {
   if (!messages) return {};
   const file = path.join(dir, `${leg}.jsonl`);
-  fs.writeFileSync(
-    file,
-    messages.map((m) => `${JSON.stringify(m)}\n`).join(""),
-  );
+  fs.writeFileSync(file, messages.map((m) => `${JSON.stringify(m)}\n`).join(""));
   return {
     [`FAKE_${leg}`]: file,
     [`FAKE_${leg}_EXIT`]: String(messages === SUCCESS ? 0 : exit),
@@ -183,8 +172,7 @@ function fakeAnswer(dir, leg, messages, exit) {
 
 function credentialLeg(key, fallback) {
   if (key) return { leg: "api-key", name: KEY_NAME, value: KEY };
-  if (fallback)
-    return { leg: "fallback", name: FALLBACK_NAME, value: FALLBACK_TOKEN };
+  if (fallback) return { leg: "fallback", name: FALLBACK_NAME, value: FALLBACK_TOKEN };
   return { leg: "subscription", name: TOKEN_NAME, value: TOKEN };
 }
 
@@ -352,17 +340,14 @@ function legFile(dir, name, messages) {
 
 function readAction(name) {
   const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
-  return parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "..", name, "action.yml"), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(__dirname, "..", name, "action.yml"), "utf8"));
 }
 
 async function captureStdout(action) {
   const written = [];
   const write = process.stdout.write;
   process.stdout.write = (chunk, ...rest) => {
-    if (typeof chunk !== "string")
-      return write.call(process.stdout, chunk, ...rest);
+    if (typeof chunk !== "string") return write.call(process.stdout, chunk, ...rest);
     written.push(chunk);
     return true;
   };

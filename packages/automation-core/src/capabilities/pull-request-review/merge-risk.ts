@@ -71,24 +71,18 @@ const LARGE_DIFF_FILES = 20;
 const HIGH_COMMIT_COUNT = 50;
 
 function globToRegExp(glob: string): RegExp {
-  const body = glob.replace(
-    /(\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\])/gu,
-    (token) => {
-      if (token === "**/") return "(?:.+/)?";
-      if (token === "**") return ".*";
-      if (token === "*") return "[^/]*";
-      if (token === "?") return "[^/]";
-      return `\\${token}`;
-    },
-  );
+  const body = glob.replace(/(\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\])/gu, (token) => {
+    if (token === "**/") return "(?:.+/)?";
+    if (token === "**") return ".*";
+    if (token === "*") return "[^/]*";
+    if (token === "?") return "[^/]";
+    return `\\${token}`;
+  });
   return new RegExp(`^${body}$`, "u");
 }
 
 export interface ScoreMergeRiskParams {
-  readonly files: readonly Pick<
-    PullFileIR,
-    "filename" | "additions" | "deletions" | "changes"
-  >[];
+  readonly files: readonly Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes">[];
   readonly commitsCount?: number;
   readonly filesTruncated?: boolean;
   readonly commitsTruncated?: boolean;
@@ -96,10 +90,7 @@ export interface ScoreMergeRiskParams {
 }
 
 function collectRiskSignals(params: {
-  readonly files: readonly Pick<
-    PullFileIR,
-    "filename" | "additions" | "deletions" | "changes"
-  >[];
+  readonly files: readonly Pick<PullFileIR, "filename" | "additions" | "deletions" | "changes">[];
   readonly commitsCount: number;
   readonly truncated: boolean;
 }): {
@@ -119,8 +110,7 @@ function collectRiskSignals(params: {
       .map((f) => f.filename)
       .filter(
         (name) =>
-          !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) &&
-          rule.pattern.test(name),
+          !(rule.excludeRoutinePaths && isRoutineDocOrTestPath(name)) && rule.pattern.test(name),
       );
     if (matchedPaths.length > 0) {
       signals.push(
@@ -133,10 +123,7 @@ function collectRiskSignals(params: {
       );
     }
   }
-  if (
-    totalChangedLines > LARGE_DIFF_LINES ||
-    params.files.length > LARGE_DIFF_FILES
-  ) {
+  if (totalChangedLines > LARGE_DIFF_LINES || params.files.length > LARGE_DIFF_FILES) {
     signals.push(
       Object.freeze({
         id: "large-diff",
@@ -161,8 +148,7 @@ function collectRiskSignals(params: {
       Object.freeze({
         id: "truncated-diff",
         weight: 60,
-        reason:
-          "diff or commit pagination hit GitHub API ceiling (fail-closed escalation)",
+        reason: "diff or commit pagination hit GitHub API ceiling (fail-closed escalation)",
         matchedPaths: Object.freeze([]),
       }),
     );
@@ -203,14 +189,10 @@ export function scoreMergeRisk({
     .filter((signal) => escalateSet.has(signal.id))
     .map((signal) => `matched escalateOn rule '${signal.id}'`);
   if (truncated) {
-    escalationReasons.push(
-      "truncated pull request metadata requires LLM review",
-    );
+    escalationReasons.push("truncated pull request metadata requires LLM review");
   }
   if (tier === "critical") {
-    escalationReasons.push(
-      `deterministic risk score ${score} reached critical tier`,
-    );
+    escalationReasons.push(`deterministic risk score ${score} reached critical tier`);
   }
 
   return Object.freeze({
@@ -251,8 +233,7 @@ export function shouldSkipSpecVerify({
 }: ShouldSkipSpecVerifyParams): SpecVerifyDecision {
   const missingLinkedCriteria =
     (typeof hasLinkedIssueCriteria === "boolean" && !hasLinkedIssueCriteria) ||
-    (typeof linkedIssueCriteriaCount === "number" &&
-      linkedIssueCriteriaCount <= 0);
+    (typeof linkedIssueCriteriaCount === "number" && linkedIssueCriteriaCount <= 0);
   if (missingLinkedCriteria) {
     return Object.freeze({
       skip: true,
@@ -273,8 +254,7 @@ export function shouldSkipSpecVerify({
   if (files.length === 0 || skipPaths.length === 0) {
     return Object.freeze({
       skip: false,
-      reason:
-        files.length === 0 ? "no files supplied" : "no skipPaths configured",
+      reason: files.length === 0 ? "no files supplied" : "no skipPaths configured",
       unskippedPaths: Object.freeze(files.map((f) => f.filename)),
     });
   }

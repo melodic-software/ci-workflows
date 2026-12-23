@@ -32,10 +32,8 @@ test("summarizeFindings ranks every schema severity and keeps critical past the 
 });
 
 test("summarizeFindings keeps text at the schema maxLength and marks longer text", () => {
-  const security = readSchema("./security-review.schema.json").properties
-    .findings.items.properties;
-  const code = readSchema("./code-review.schema.json").properties.findings.items
-    .properties;
+  const security = readSchema("./security-review.schema.json").properties.findings.items.properties;
+  const code = readSchema("./code-review.schema.json").properties.findings.items.properties;
   const limit = security.message.maxLength;
   for (const field of [security.remediation, code.message, code.suggestion]) {
     assert.equal(field.maxLength, limit);

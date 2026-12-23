@@ -38,7 +38,7 @@ test("DEFAULT_STAGE_ROUTING sets unhobbled turn backstops, default-on pre-push c
   assert.equal(DEFAULT_STAGE_ROUTING["code-tidying"]?.maxTurns, 35);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.enabled, false);
   assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.maxTurns, 35);
-  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.mode, "enforcing");
+  assert.equal(DEFAULT_STAGE_ROUTING["spec-verify"]?.mode, "advisory");
   assert.equal(
     DEFAULT_STAGE_ROUTING["spec-verify"]?.prompt,
     "packages/automation-core/src/capabilities/pull-request-review/spec-verify.md",
@@ -67,8 +67,8 @@ test("each default stage names its level", () => {
     "triage-work-item": "balanced",
     triage: "balanced",
     exploration: "balanced",
-    research: "frontier",
-    "work-implementation": "frontier",
+    research: "strong",
+    "work-implementation": "strong",
     "code-review": "frontier",
     "security-review": "frontier",
     "spec-verify": "frontier",
@@ -77,7 +77,7 @@ test("each default stage names its level", () => {
     "pull-request-unblocking": "balanced",
     "code-simplification": "balanced",
     "code-tidying": "balanced",
-    "architecture-scanning": "frontier",
+    "architecture-scanning": "strong",
     "mutation-testing": "balanced",
   });
   assert.equal(DEFAULT_STAGE_ROUTING["code-review"]?.effort, "medium");

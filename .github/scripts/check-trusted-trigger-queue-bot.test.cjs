@@ -6,9 +6,7 @@ const test = require("node:test");
 const { pathToFileURL } = require("node:url");
 
 const moduleUrl = (name) =>
-  pathToFileURL(
-    path.join(__dirname, "..", "actions", "check-trusted-trigger", name),
-  ).href;
+  pathToFileURL(path.join(__dirname, "..", "actions", "check-trusted-trigger", name)).href;
 
 const MERGE_QUEUE_BOT_ID = 118344674;
 const HUMAN_ID = 101;
@@ -102,18 +100,12 @@ for (const [name, input] of [
 ]) {
   test(`the merge queue bot may start a ${name} run on its first attempt only`, async () => {
     assert.equal(await reasonFor(input), "ok");
-    assert.equal(
-      await reasonFor({ ...input, runAttempt: "2" }),
-      "untrusted-rerunner",
-    );
+    assert.equal(await reasonFor({ ...input, runAttempt: "2" }), "untrusted-rerunner");
     assert.equal(
       await reasonFor({ ...input, deniedIds: new Set([MERGE_QUEUE_BOT_ID]) }),
       "untrusted-rerunner",
     );
-    assert.equal(
-      await reasonFor({ ...input, actorId: STRANGER_ID }),
-      "untrusted-rerunner",
-    );
+    assert.equal(await reasonFor({ ...input, actorId: STRANGER_ID }), "untrusted-rerunner");
   });
 }
 
@@ -121,10 +113,7 @@ test("the merge queue bot is refused on queue branches, forks and dispatches", a
   for (const [name, input] of [
     ["schedule, queue branch", schedule({ ref: `refs/heads/${QUEUE_BRANCH}` })],
     ["workflow_run, queue branch", workflowRun({ head_branch: QUEUE_BRANCH })],
-    [
-      "workflow_run, fork",
-      workflowRun({ head_repository: { full_name: "fork/repo" } }),
-    ],
+    ["workflow_run, fork", workflowRun({ head_repository: { full_name: "fork/repo" } })],
     [
       "workflow_dispatch",
       {

@@ -49,9 +49,7 @@ export interface StickyCardInput {
   readonly outcome: StickyOutcome | string;
   readonly sha?: string | undefined;
   readonly summary?: string | undefined;
-  readonly meta?:
-    | Readonly<Record<string, string | number | boolean>>
-    | undefined;
+  readonly meta?: Readonly<Record<string, string | number | boolean>> | undefined;
   readonly judgeProvenance?: StickyJudgeProvenance | undefined;
   readonly partitions?: readonly StickyPartitionRow[] | undefined;
   readonly links?: readonly StickyCardLink[] | undefined;
@@ -81,16 +79,12 @@ const EXPANDED_OUTCOMES = new Set([
 /** Truncate a commit SHA or content hash to its short 7-character display prefix. */
 export function formatShortSha(sha: string): string {
   const cleaned = sha.trim().replace(/[^a-fA-F0-9]/g, "");
-  return cleaned.length <= SHORT_SHA_LENGTH
-    ? cleaned
-    : cleaned.slice(0, SHORT_SHA_LENGTH);
+  return cleaned.length <= SHORT_SHA_LENGTH ? cleaned : cleaned.slice(0, SHORT_SHA_LENGTH);
 }
 
 /** Format a heading suffix with the short SHA, or nothing when there is no SHA. */
 export function formatShaSuffix(sha: string | undefined): string {
-  return sha !== undefined && sha.trim().length > 0
-    ? ` (\`${formatShortSha(sha)}\`)`
-    : "";
+  return sha !== undefined && sha.trim().length > 0 ? ` (\`${formatShortSha(sha)}\`)` : "";
 }
 
 /** Format canonical sticky comment marker line for a capability. */
@@ -171,10 +165,7 @@ function scanArbitraryMarker(lines: readonly string[]): StickyMarkerMatch {
 }
 
 /** List every canonical sticky marker for a capability, in body order. */
-export function listStickyMarkers(
-  body: string,
-  capability: string,
-): readonly StickyMarkerMatch[] {
+export function listStickyMarkers(body: string, capability: string): readonly StickyMarkerMatch[] {
   const tag = buildCanonicalTag(capability);
   if (tag === undefined) {
     return [];
@@ -183,17 +174,12 @@ export function listStickyMarkers(
   const markerLine = `<!-- ${tag} -->`;
   const metaRegex = buildMetaRegex(tag);
   return lines.flatMap((line, index) =>
-    line.trim() === markerLine
-      ? [markerMatchAt(lines, index, tag, metaRegex)]
-      : [],
+    line.trim() === markerLine ? [markerMatchAt(lines, index, tag, metaRegex)] : [],
   );
 }
 
 /** Read canonical `<!-- automation-<capability> -->` sticky comment markers. */
-export function readStickyMarker(
-  body: string,
-  capability?: string,
-): StickyMarkerMatch {
+export function readStickyMarker(body: string, capability?: string): StickyMarkerMatch {
   const lines = body.split(/\r?\n/);
   const tag = buildCanonicalTag(capability);
   if (tag === undefined) {
@@ -212,9 +198,7 @@ export function parseStickyCardMeta(
   return readStickyMarker(body, capability).meta;
 }
 
-export function renderLinksLine(
-  links: readonly StickyCardLink[],
-): string | undefined {
+export function renderLinksLine(links: readonly StickyCardLink[]): string | undefined {
   const rendered: string[] = [];
   for (const link of links) {
     const safeUrl = sanitizeLinkUrl(link.url);
@@ -234,10 +218,7 @@ export function renderPartitionTable(
   rows: readonly StickyPartitionRow[],
   formatOutcome: (outcome: string) => string,
 ): readonly string[] {
-  const lines = [
-    "| Partition | Outcome | Findings | Summary |",
-    "| --- | --- | ---: | --- |",
-  ];
+  const lines = ["| Partition | Outcome | Findings | Summary |", "| --- | --- | ---: | --- |"];
   for (const row of rows) {
     lines.push(
       `| ${escapeMarkdownTableCell(row.partition)} | ${formatOutcome(row.outcome)} | ${formatFindingsCell(row.findingsCount)} | ${escapeMarkdownTableCell(row.summary)} |`,
@@ -253,25 +234,18 @@ const MAX_JUDGE_MODEL_LEN = 120;
  * Validate and sanitize an untrusted `judgeProvenance` object, returning
  * `undefined` if required hashes or model identifiers are missing/invalid.
  */
-export function sanitizeJudgeProvenance(
-  raw: unknown,
-): StickyJudgeProvenance | undefined {
+export function sanitizeJudgeProvenance(raw: unknown): StickyJudgeProvenance | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
   const obj = raw as Record<string, unknown>;
-  const catalogRaw =
-    typeof obj.catalogSha === "string" ? obj.catalogSha.trim() : "";
-  const rubricRaw =
-    typeof obj.rubricHash === "string" ? obj.rubricHash.trim() : "";
-  const modelRaw =
-    typeof obj.resolvedModelId === "string" ? obj.resolvedModelId : "";
+  const catalogRaw = typeof obj.catalogSha === "string" ? obj.catalogSha.trim() : "";
+  const rubricRaw = typeof obj.rubricHash === "string" ? obj.rubricHash.trim() : "";
+  const modelRaw = typeof obj.resolvedModelId === "string" ? obj.resolvedModelId : "";
   if (!HEX_SHA_RE.test(catalogRaw) || !HEX_SHA_RE.test(rubricRaw)) {
     return undefined;
   }
-  const resolvedModelId = sanitizeInlineText(modelRaw)
-    .slice(0, MAX_JUDGE_MODEL_LEN)
-    .trim();
+  const resolvedModelId = sanitizeInlineText(modelRaw).slice(0, MAX_JUDGE_MODEL_LEN).trim();
   if (resolvedModelId === "") {
     return undefined;
   }
@@ -282,9 +256,7 @@ export function sanitizeJudgeProvenance(
   };
 }
 
-export function renderProvenanceLine(
-  provenance: StickyJudgeProvenance,
-): string {
+export function renderProvenanceLine(provenance: StickyJudgeProvenance): string {
   const model = sanitizeInlineText(provenance.resolvedModelId);
   const catalog = formatShortSha(provenance.catalogSha);
   const rubric = formatShortSha(provenance.rubricHash);
@@ -294,9 +266,7 @@ export function renderProvenanceLine(
 function renderDetailsBlock(input: StickyCardInput): readonly string[] {
   const bodyParts: string[] = [];
   if (input.bulletItems !== undefined && input.bulletItems.length > 0) {
-    bodyParts.push(
-      ...input.bulletItems.map((item) => `- ${sanitizeInlineText(item)}`),
-    );
+    bodyParts.push(...input.bulletItems.map((item) => `- ${sanitizeInlineText(item)}`));
   }
   if (input.detailsBody !== undefined && input.detailsBody.trim().length > 0) {
     bodyParts.push(sanitizeMultilineText(input.detailsBody));
@@ -304,25 +274,14 @@ function renderDetailsBlock(input: StickyCardInput): readonly string[] {
   if (bodyParts.length === 0) {
     return [];
   }
-  const openTag = shouldExpandStickyDetails(input.outcome)
-    ? "<details open>"
-    : "<details>";
+  const openTag = shouldExpandStickyDetails(input.outcome) ? "<details open>" : "<details>";
   const summaryLabel = sanitizeInlineText(input.detailsSummary ?? "Details");
-  return [
-    openTag,
-    `<summary>${summaryLabel}</summary>`,
-    "",
-    ...bodyParts,
-    "",
-    "</details>",
-  ];
+  return [openTag, `<summary>${summaryLabel}</summary>`, "", ...bodyParts, "", "</details>"];
 }
 
 function boundCommentBody(body: string): string {
   if (body.length <= MAX_COMMENT_LENGTH) return body;
-  const kept = body
-    .slice(0, MAX_COMMENT_LENGTH - CUT_NOTICE.length)
-    .replace(/\p{Surrogate}$/u, "");
+  const kept = body.slice(0, MAX_COMMENT_LENGTH - CUT_NOTICE.length).replace(/\p{Surrogate}$/u, "");
   return `${kept}${CUT_NOTICE}`;
 }
 
@@ -336,25 +295,19 @@ export function renderStickyCard(input: StickyCardInput): string {
   if (input.meta !== undefined && Object.keys(input.meta).length > 0) {
     lines.push(formatStickyMarkerMeta(input.capability, input.meta));
   }
-  lines.push(
-    `### ${sanitizeInlineText(input.heading)}${formatShaSuffix(input.sha)}`,
-  );
+  lines.push(`### ${sanitizeInlineText(input.heading)}${formatShaSuffix(input.sha)}`);
   if (input.summary !== undefined && input.summary.trim().length > 0) {
     lines.push("", sanitizeMultilineText(input.summary));
   }
   if (input.judgeProvenance !== undefined) {
     lines.push("", renderProvenanceLine(input.judgeProvenance));
   }
-  const linksLine =
-    input.links !== undefined ? renderLinksLine(input.links) : undefined;
+  const linksLine = input.links === undefined ? undefined : renderLinksLine(input.links);
   if (linksLine !== undefined) {
     lines.push("", linksLine);
   }
   if (input.partitions !== undefined && input.partitions.length > 0) {
-    lines.push(
-      "",
-      ...renderPartitionTable(input.partitions, escapeMarkdownTableCell),
-    );
+    lines.push("", ...renderPartitionTable(input.partitions, escapeMarkdownTableCell));
   }
   const detailsLines = renderDetailsBlock(input);
   if (detailsLines.length > 0) {
@@ -364,9 +317,7 @@ export function renderStickyCard(input: StickyCardInput): string {
 }
 
 /** Convenience sticky card renderer for pull-request review verdict comments. */
-export function renderPrVerdictComment(
-  input: Omit<StickyCardInput, "capability">,
-): string {
+export function renderPrVerdictComment(input: Omit<StickyCardInput, "capability">): string {
   return renderStickyCard({ ...input, capability: "review-pull-request" });
 }
 
@@ -383,8 +334,6 @@ export function formatUnblockRoundMarker(sha: string, attempt: number): string {
 }
 
 /** Convenience sticky card renderer for pull-request unblock status comments. */
-export function renderUnblockStickyComment(
-  input: Omit<StickyCardInput, "capability">,
-): string {
+export function renderUnblockStickyComment(input: Omit<StickyCardInput, "capability">): string {
   return renderStickyCard({ ...input, capability: UNBLOCK_CAPABILITY });
 }

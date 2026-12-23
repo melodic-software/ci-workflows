@@ -26,8 +26,7 @@ export const COMMAND_LIFECYCLE_TERMINAL_STATES = Object.freeze([
   "handed-off",
   "cancelled",
 ] as const);
-export type CommandLifecycleTerminalState =
-  (typeof COMMAND_LIFECYCLE_TERMINAL_STATES)[number];
+export type CommandLifecycleTerminalState = (typeof COMMAND_LIFECYCLE_TERMINAL_STATES)[number];
 
 export const COMMAND_LIFECYCLE_EVENTS = Object.freeze([
   "prepare",
@@ -68,9 +67,7 @@ export interface LifecycleTransitionError {
   readonly message: string;
 }
 
-const TERMINAL_SET = new Set<CommandLifecycleState>(
-  COMMAND_LIFECYCLE_TERMINAL_STATES,
-);
+const TERMINAL_SET = new Set<CommandLifecycleState>(COMMAND_LIFECYCLE_TERMINAL_STATES);
 
 const TRANSITION_TABLE: Readonly<
   Record<
@@ -128,9 +125,7 @@ export function createCommandLifecycle(params: {
   const commandId = params.commandId.trim();
   const stage = params.stage.trim();
   if (commandId === "" || stage === "" || params.createdAt.trim() === "") {
-    throw new RangeError(
-      "commandId, stage, and createdAt must be non-empty strings",
-    );
+    throw new RangeError("commandId, stage, and createdAt must be non-empty strings");
   }
   return Object.freeze({
     commandId,
@@ -197,8 +192,8 @@ export function transitionCommandLifecycle(
       state: nextState,
       createdAt: snapshot.createdAt,
       updatedAt: transition.at,
-      ...(stopReason !== undefined ? { stopReason } : {}),
-      ...(handoffReason !== undefined ? { handoffReason } : {}),
+      ...(stopReason === undefined ? {} : { stopReason }),
+      ...(handoffReason === undefined ? {} : { handoffReason }),
       history: Object.freeze([...snapshot.history, entry]),
     }),
   );

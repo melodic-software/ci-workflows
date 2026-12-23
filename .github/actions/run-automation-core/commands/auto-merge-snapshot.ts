@@ -13,11 +13,7 @@ import type {
 } from "#automation-core";
 import { SHA_PATTERN } from "#automation-core/types";
 
-export const READY_MERGE_STATE_STATUSES = new Set([
-  "CLEAN",
-  "UNSTABLE",
-  "HAS_HOOKS",
-]);
+export const READY_MERGE_STATE_STATUSES = new Set(["CLEAN", "UNSTABLE", "HAS_HOOKS"]);
 
 export interface ParsedEvalContext {
   readonly snapshot: PrSnapshotIR;
@@ -33,9 +29,7 @@ export interface ParsedEvalContext {
   readonly headBindingFailed: boolean;
 }
 
-export function asRecord(
-  value: unknown,
-): Readonly<Record<string, unknown>> | null {
+export function asRecord(value: unknown): Readonly<Record<string, unknown>> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Readonly<Record<string, unknown>>)
     : null;
@@ -47,12 +41,7 @@ export function isExplicitTrue(value: unknown): boolean {
 
 export function toCheckState(raw: unknown): CheckState {
   const s = String(raw ?? "").toUpperCase();
-  if (
-    s === "SUCCESS" ||
-    s === "SKIPPED" ||
-    s === "NEUTRAL" ||
-    s === "PENDING"
-  ) {
+  if (s === "SUCCESS" || s === "SKIPPED" || s === "NEUTRAL" || s === "PENDING") {
     return s;
   }
   return "FAILURE";
@@ -66,11 +55,7 @@ function toMergeableState(raw: unknown): MergeableState {
 
 function toReviewDecision(raw: unknown): ReviewDecision {
   const s = String(raw ?? "").toUpperCase();
-  if (
-    s === "APPROVED" ||
-    s === "REVIEW_REQUIRED" ||
-    s === "CHANGES_REQUESTED"
-  ) {
+  if (s === "APPROVED" || s === "REVIEW_REQUIRED" || s === "CHANGES_REQUESTED") {
     return s;
   }
   return null;
@@ -168,34 +153,21 @@ function extractThreads(
       typeof conn.totalCount === "number" && Number.isFinite(conn.totalCount)
         ? conn.totalCount
         : null;
-    const countMismatch =
-      totalCount !== null && nodes !== null && totalCount > nodes.length;
+    const countMismatch = totalCount !== null && nodes !== null && totalCount > nodes.length;
     return {
       unresolvedThreads: toUnresolvedThreadList(nodes ?? []),
-      truncated:
-        isExplicitTrue(pageInfo?.hasNextPage) ||
-        nodes === null ||
-        countMismatch,
+      truncated: isExplicitTrue(pageInfo?.hasNextPage) || nodes === null || countMismatch,
     };
   }
   const rawThreads = prRec.unresolvedThreads ?? payload.unresolvedThreads;
   return {
-    unresolvedThreads: Array.isArray(rawThreads)
-      ? toUnresolvedThreadList(rawThreads)
-      : [],
+    unresolvedThreads: Array.isArray(rawThreads) ? toUnresolvedThreadList(rawThreads) : [],
     truncated: false,
   };
 }
 
-function deriveMergeable(
-  rawMergeable: unknown,
-  mergeStateStatus: string,
-): MergeableState {
-  if (
-    rawMergeable !== undefined &&
-    rawMergeable !== null &&
-    String(rawMergeable).trim() !== ""
-  ) {
+function deriveMergeable(rawMergeable: unknown, mergeStateStatus: string): MergeableState {
+  if (rawMergeable !== undefined && rawMergeable !== null && String(rawMergeable).trim() !== "") {
     return toMergeableState(rawMergeable);
   }
   if (mergeStateStatus === "DIRTY") return "CONFLICTING";
@@ -213,23 +185,16 @@ function isForkPullRequest(
   prRec: Readonly<Record<string, unknown>>,
   payload: Readonly<Record<string, unknown>>,
 ): boolean {
-  if (
-    isExplicitTrue(prRec.isCrossRepository) ||
-    isExplicitTrue(payload.isFork)
-  ) {
+  if (isExplicitTrue(prRec.isCrossRepository) || isExplicitTrue(payload.isFork)) {
     return true;
   }
   const baseRepo = asRecord(prRec.baseRepository);
   const headRepo = asRecord(prRec.headRepository);
   const baseName =
-    typeof baseRepo?.nameWithOwner === "string"
-      ? baseRepo.nameWithOwner.trim().toLowerCase()
-      : "";
+    typeof baseRepo?.nameWithOwner === "string" ? baseRepo.nameWithOwner.trim().toLowerCase() : "";
   if (baseName === "") return false;
   const headName =
-    typeof headRepo?.nameWithOwner === "string"
-      ? headRepo.nameWithOwner.trim().toLowerCase()
-      : "";
+    typeof headRepo?.nameWithOwner === "string" ? headRepo.nameWithOwner.trim().toLowerCase() : "";
   return headName === "" || headName !== baseName;
 }
 
@@ -266,15 +231,12 @@ export function buildPrEvaluationContext(
   const isGraphQlPayload = Object.hasOwn(payload, "pullRequest");
   const rawPullRequest = isGraphQlPayload ? payload.pullRequest : payload.pr;
   const prRec = asRecord(rawPullRequest) ?? {};
-  const missingPullRequest =
-    isGraphQlPayload && asRecord(payload.pullRequest) === null;
+  const missingPullRequest = isGraphQlPayload && asRecord(payload.pullRequest) === null;
 
   const rawState = String(prRec.state ?? payload.state ?? "OPEN").toUpperCase();
   const state: PrSnapshotIR["state"] =
     rawState === "CLOSED" || rawState === "MERGED" ? rawState : "OPEN";
-  const mergeStateStatus = String(
-    prRec.mergeStateStatus ?? payload.mergeStateStatus ?? "",
-  )
+  const mergeStateStatus = String(prRec.mergeStateStatus ?? payload.mergeStateStatus ?? "")
     .trim()
     .toUpperCase();
   const explicitHeadSha = String(payload.headSha ?? "").trim();
@@ -302,17 +264,13 @@ export function buildPrEvaluationContext(
   }
   const threadInfo = extractThreads(prRec, payload);
   if (threadInfo.truncated) {
-    extraBlockingReasons.push(
-      "Pull request reviewThreads response was truncated",
-    );
+    extraBlockingReasons.push("Pull request reviewThreads response was truncated");
     hasStructuralBlock = true;
   }
 
   const mergeQueue = asRecord(prRec.mergeQueue);
   const mergeQueueEnabled =
-    (mergeQueue !== null &&
-      typeof mergeQueue.id === "string" &&
-      mergeQueue.id.length > 0) ||
+    (mergeQueue !== null && typeof mergeQueue.id === "string" && mergeQueue.id.length > 0) ||
     Boolean(payload.mergeQueueEnabled);
 
   return {
@@ -322,31 +280,18 @@ export function buildPrEvaluationContext(
       baseRef: String(prRec.baseRef ?? payload.baseRef ?? "main"),
       state,
       isDraft: Boolean(prRec.isDraft ?? payload.isDraft),
-      mergeable: deriveMergeable(
-        prRec.mergeable ?? payload.mergeable,
-        mergeStateStatus,
-      ),
-      reviewDecision: toReviewDecision(
-        prRec.reviewDecision ?? payload.reviewDecision,
-      ),
+      mergeable: deriveMergeable(prRec.mergeable ?? payload.mergeable, mergeStateStatus),
+      reviewDecision: toReviewDecision(prRec.reviewDecision ?? payload.reviewDecision),
       checks: extractCheckRuns(prRec, payload),
       unresolvedThreads: threadInfo.unresolvedThreads,
-      hadPreviousPassingCi: Boolean(
-        prRec.hadPreviousPassingCi ?? payload.hadPreviousPassingCi,
-      ),
-      ownerGatePending: Boolean(
-        prRec.ownerGatePending ?? payload.ownerGatePending,
-      ),
+      hadPreviousPassingCi: Boolean(prRec.hadPreviousPassingCi ?? payload.hadPreviousPassingCi),
+      ownerGatePending: Boolean(prRec.ownerGatePending ?? payload.ownerGatePending),
     },
     labels: labelInfo.labels,
-    pullRequestId: String(
-      prRec.nodeId ?? prRec.id ?? payload.pullRequestId ?? "",
-    ).trim(),
+    pullRequestId: String(prRec.nodeId ?? prRec.id ?? payload.pullRequestId ?? "").trim(),
     normalizedHeadSha,
     mergeStateStatus,
-    autoMergeEnabledOnPr: Boolean(
-      prRec.autoMergeRequest ?? payload.autoMergeRequest,
-    ),
+    autoMergeEnabledOnPr: Boolean(prRec.autoMergeRequest ?? payload.autoMergeRequest),
     inMergeQueue:
       isExplicitTrue(prRec.isInMergeQueue) ||
       Boolean(prRec.mergeQueueEntry ?? payload.mergeQueueEntry),

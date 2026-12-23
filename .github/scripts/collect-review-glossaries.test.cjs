@@ -22,11 +22,7 @@ function writeFile(filePath, content) {
   fs.writeFileSync(filePath, content, "utf8");
 }
 
-function runGlossaryStage({
-  repositoryFiles = {},
-  standardsFiles = {},
-  env = {},
-}) {
+function runGlossaryStage({ repositoryFiles = {}, standardsFiles = {}, env = {} }) {
   const root = makeTemporaryDirectory("collect-glossary-");
   const directories = {};
   for (const name of ["workspace", "standards", "context", "partitions"]) {
@@ -35,10 +31,7 @@ function runGlossaryStage({
   }
   for (const [directory, files] of [
     [directories.workspace, repositoryFiles],
-    [
-      directories.standards,
-      { "REVIEW.md": "# Org Criteria\n", ...standardsFiles },
-    ],
+    [directories.standards, { "REVIEW.md": "# Org Criteria\n", ...standardsFiles }],
   ]) {
     for (const [name, content] of Object.entries(files)) {
       writeFile(path.join(directory, name), content);
@@ -59,10 +52,7 @@ function runGlossaryStage({
     },
   });
   assert.equal(result.status, 0, result.stderr);
-  const [context, partitions] = [
-    directories.context,
-    directories.partitions,
-  ].map((directory) => {
+  const [context, partitions] = [directories.context, directories.partitions].map((directory) => {
     const file = path.join(directory, "glossary.md");
     return fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
   });
@@ -106,10 +96,7 @@ test("a repository that does not use the standards gets only its own glossary", 
     standardsFiles: { [SHARED_GLOSSARY]: "Shared words.\n" },
     env: { OPTED_IN: "false", STANDARDS_DIR: "" },
   });
-  assert.equal(
-    glossary,
-    "<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n",
-  );
+  assert.equal(glossary, "<!-- this repository: GLOSSARY.md -->\n\nOwn words.\n");
   assert.equal(outputs, "criteria-staged=false\ncriteria-mode=none\n");
 });
 
@@ -148,10 +135,7 @@ test("a glossary symlink is refused and does not stop the review", async () => {
   const outside = makeTemporaryDirectory("collect-glossary-link-outside-");
   writeFile(path.join(outside, "secret.md"), "Secret.\n");
   writeFile(path.join(workspace, "REVIEW.md"), "# Repo Criteria\n");
-  fs.symlinkSync(
-    path.join(outside, "secret.md"),
-    path.join(workspace, "GLOSSARY.md"),
-  );
+  fs.symlinkSync(path.join(outside, "secret.md"), path.join(workspace, "GLOSSARY.md"));
   const result = runStage({
     cwd: workspace,
     env: { REPOSITORY: "another-owner/demo", TARGET_DIRS: target },

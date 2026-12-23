@@ -1,9 +1,6 @@
 import path from "node:path";
 
-import {
-  normalizeBaseBranch,
-  qualifyBaseRef,
-} from "../check-policy-ratchets/base-ref.mjs";
+import { normalizeBaseBranch, qualifyBaseRef } from "../check-policy-ratchets/base-ref.mjs";
 import {
   BASE_FILE_UNREADABLE,
   readBaseFile,
@@ -32,11 +29,7 @@ export function normalizeConfigPath(rawPath: string): string {
   return normalized;
 }
 
-export function isOnBaseBranch(
-  rootDir: string,
-  rawBaseRef: string,
-  file: string,
-): boolean {
+export function isOnBaseBranch(rootDir: string, rawBaseRef: string, file: string): boolean {
   const baseRef = qualifyBaseRef(normalizeBaseBranch(rawBaseRef));
   return readBaseFile(rootDir, baseRef, file) !== null;
 }

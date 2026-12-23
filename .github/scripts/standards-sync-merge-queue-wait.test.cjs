@@ -7,38 +7,17 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
-const workflowPath = path.join(
-  __dirname,
-  "..",
-  "workflows",
-  "sync-standards.yml",
-);
+const workflowPath = path.join(__dirname, "..", "workflows", "sync-standards.yml");
 const workflow = fs.readFileSync(workflowPath, "utf8");
 const workflowLines = workflow.split(/\r?\n/u);
 const queueStepIndex = workflowLines.findIndex((line) =>
   line.includes("- name: Check whether a sync PR is in the merge queue"),
 );
-const queueActionDir = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "check-sync-merge-queue",
-);
-const queueScript = fs.readFileSync(
-  path.join(queueActionDir, "check-queue.cjs"),
-  "utf8",
-);
-const { checkSyncMergeQueue } = require(
-  path.join(queueActionDir, "check-queue.cjs"),
-);
+const queueActionDir = path.join(__dirname, "..", "actions", "check-sync-merge-queue");
+const queueScript = fs.readFileSync(path.join(queueActionDir, "check-queue.cjs"), "utf8");
+const { checkSyncMergeQueue } = require(path.join(queueActionDir, "check-queue.cjs"));
 
-const handoffScriptPath = path.join(
-  __dirname,
-  "..",
-  "actions",
-  "record-sync-handoff",
-  "record.ts",
-);
+const handoffScriptPath = path.join(__dirname, "..", "actions", "record-sync-handoff", "record.ts");
 
 function stepIndex(name) {
   return workflowLines.findIndex((line) => line.includes(`- name: ${name}`));
@@ -63,9 +42,7 @@ test("the merge-queue check watches the same branch the PR step pushes", () => {
     workflowLines.slice(queueStepIndex, queueStepIndex + 10).join("\n"),
   )?.[1];
   const prOptions = /options-json: '([^']+)'/u.exec(
-    workflowLines
-      .slice(stepIndex("Open or update reviewed sync PR"))
-      .join("\n"),
+    workflowLines.slice(stepIndex("Open or update reviewed sync PR")).join("\n"),
   )?.[1];
   assert.ok(prOptions, "publish-sync-pr step must pass options-json");
   const prBranch = JSON.parse(prOptions).branch;
@@ -74,23 +51,17 @@ test("the merge-queue check watches the same branch the PR step pushes", () => {
 });
 
 test("the merge-queue check performs no active polling loop and keeps sync timeout at 15 minutes", () => {
-  const block = workflowLines
-    .slice(queueStepIndex, queueStepIndex + 12)
-    .join("\n");
+  const block = workflowLines.slice(queueStepIndex, queueStepIndex + 12).join("\n");
   assert.match(block, /uses: \$\/\.github\/actions\/check-sync-merge-queue/u);
   assert.doesNotMatch(block, /MAX_POLLS|POLL_SECONDS/u);
   assert.doesNotMatch(queueScript, /\bsetTimeout\b/u);
   const syncJob = workflow.slice(workflow.indexOf("\n  sync:\n"));
-  const timeoutMinutes = Number(
-    /^ {4}timeout-minutes: (\d+)$/mu.exec(syncJob)?.[1],
-  );
+  const timeoutMinutes = Number(/^ {4}timeout-minutes: (\d+)$/mu.exec(syncJob)?.[1]);
   assert.equal(timeoutMinutes, 15);
 });
 
 test("the merge-queue check uses the target-scoped App token", () => {
-  const block = workflowLines
-    .slice(queueStepIndex, queueStepIndex + 12)
-    .join("\n");
+  const block = workflowLines.slice(queueStepIndex, queueStepIndex + 12).join("\n");
   assert.match(block, /token: \$\{\{ steps\.token\.outputs\.token \}\}/u);
 });
 
@@ -116,63 +87,52 @@ test("all target checkout, PR, and arming steps skip when a sync PR is already q
 });
 
 async function runQueueCheck({ response }) {
-  const keys = ["OWNER", "REPO", "BRANCH"];
-  const originalValues = Object.fromEntries(
-    keys.map((key) => [key, process.env[key]]),
-  );
-  Object.assign(process.env, {
-    OWNER: "melodic-software",
-    REPO: "claude-code-plugins",
-    BRANCH: "chore/standards-sync",
-  });
   const queries = [];
   const infos = [];
   const warnings = [];
   const failures = [];
   const outputs = {};
   const summaries = [];
-  try {
-    const github = {
-      graphql: async (query, variables) => {
-        queries.push({ query, variables });
-        if (response instanceof Error) throw response;
-        return { repository: { pullRequests: { nodes: response } } };
+  const github = {
+    graphql: async (query, variables) => {
+      queries.push({ query, variables });
+      if (response instanceof Error) throw response;
+      return { repository: { pullRequests: { nodes: response } } };
+    },
+  };
+  const core = {
+    info: (message) => infos.push(message),
+    warning: (message) => warnings.push(message),
+    setFailed: (message) => failures.push(message),
+    setOutput: (name, value) => {
+      outputs[name] = value;
+    },
+    summary: {
+      addRaw(text) {
+        summaries.push(text);
+        return this;
       },
-    };
-    const core = {
-      info: (message) => infos.push(message),
-      warning: (message) => warnings.push(message),
-      setFailed: (message) => failures.push(message),
-      setOutput: (name, value) => {
-        outputs[name] = value;
-      },
-      summary: {
-        addRaw(text) {
-          summaries.push(text);
-          return this;
-        },
-        write: async () => {},
-      },
-    };
-    await checkSyncMergeQueue({ github, core, env: process.env });
-    return { queries, infos, warnings, failures, outputs, summaries };
-  } finally {
-    for (const key of keys) {
-      if (originalValues[key] === undefined) delete process.env[key];
-      else process.env[key] = originalValues[key];
-    }
-  }
+      write: async () => {},
+    },
+  };
+  await checkSyncMergeQueue({
+    github,
+    core,
+    env: {
+      OWNER: "melodic-software",
+      REPO: "claude-code-plugins",
+      BRANCH: "chore/standards-sync",
+    },
+  });
+  return { queries, infos, warnings, failures, outputs, summaries };
 }
 
 const sameRepo = { headRepositoryOwner: { login: "melodic-software" } };
 const queueEvents = (...types) => ({
   timelineItems: { nodes: types.map((__typename) => ({ __typename })) },
 });
-const prUrl =
-  "https://github.com/melodic-software/claude-code-plugins/pull/6383";
-const queued = [
-  { number: 6383, url: prUrl, isInMergeQueue: true, ...sameRepo },
-];
+const prUrl = "https://github.com/melodic-software/claude-code-plugins/pull/6383";
+const queued = [{ number: 6383, url: prUrl, isInMergeQueue: true, ...sameRepo }];
 const open = [{ number: 6383, url: prUrl, isInMergeQueue: false, ...sameRepo }];
 
 test("the query reads url and the latest queue event, which pull-requests read access covers", () => {

@@ -61,8 +61,7 @@ test("reusable workflow_call workflows never collide with caller concurrency gro
     /"ctx":\{0\}[\s\S]*?inputs\.options-json \|\| '\{\}'/u,
   );
 
-  const readScript = (n) =>
-    fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
+  const readScript = (n) => fs.readFileSync(path.join(REPO_ROOT, ".github/scripts", n), "utf8");
   const workQueueWfText = readWorkflow("implement-work-item.yml").text;
   const workQueueOps = readScript("automation-work-queue.mjs");
   assert.doesNotMatch(workQueueWfText, /labels:\s*'agent-ready'/u);

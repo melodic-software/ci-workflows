@@ -62,10 +62,7 @@ function createGitBlobReader(cwd: string): (oid: string) => string | null {
   };
 }
 
-function metadataMatches(
-  canonical: CombinedDiffFile,
-  copy: CombinedDiffFile,
-): boolean {
+function metadataMatches(canonical: CombinedDiffFile, copy: CombinedDiffFile): boolean {
   return (
     canonical.status === copy.status &&
     canonical.oldMode === copy.oldMode &&

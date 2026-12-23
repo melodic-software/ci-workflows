@@ -17,10 +17,7 @@ function editDistance(from: string, to: string): number {
   return previous.at(-1) ?? 0;
 }
 
-export function closestName(
-  name: string,
-  candidates: readonly string[],
-): string | undefined {
+export function closestName(name: string, candidates: readonly string[]): string | undefined {
   const [closest] = candidates
     .map((candidate) => ({
       candidate,

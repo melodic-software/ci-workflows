@@ -6,6 +6,7 @@ import type {
   PrContractLinkageMode,
   PrContractTitleMode,
 } from "#shared/kernel/index.ts";
+
 import type { Rejection } from "./types.ts";
 import { isPlainObject } from "./validators.ts";
 
@@ -20,17 +21,10 @@ const VALID_CODEQL_LANGUAGES = new Set<CodeqlLanguage>([
 const PR_CONTRACT_ENUMS: ReadonlyMap<string, readonly string[]> = new Map([
   ["draft", ["allow", "refuse"] satisfies PrContractDraftPolicy[]],
   ["titleMode", ["enforce", "off"] satisfies PrContractTitleMode[]],
-  [
-    "linkageMode",
-    ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[],
-  ],
+  ["linkageMode", ["advisory", "enforce", "off"] satisfies PrContractLinkageMode[]],
 ]);
 
-const PR_CONTRACT_BOOLEAN_KEYS = new Set([
-  "enforceHoldLabel",
-  "allowForks",
-  "requireScope",
-]);
+const PR_CONTRACT_BOOLEAN_KEYS = new Set(["enforceHoldLabel", "allowForks", "requireScope"]);
 
 const PR_CONTRACT_STRING_KEYS = new Set([
   "holdLabel",
@@ -49,10 +43,7 @@ function parseCodeqlLanguageItem(
   rejections: Rejection[],
 ): CodeqlLanguage | undefined {
   const itemPath = `checks.codeql.languages[${index}]`;
-  if (
-    typeof item !== "string" ||
-    !VALID_CODEQL_LANGUAGES.has(item as CodeqlLanguage)
-  ) {
+  if (typeof item !== "string" || !VALID_CODEQL_LANGUAGES.has(item as CodeqlLanguage)) {
     rejections.push({
       path: itemPath,
       message:
@@ -210,12 +201,7 @@ function parsePrContractSpecialField(
     return true;
   }
   if (key === "rateLimitWaitSeconds") {
-    if (
-      typeof value === "number" &&
-      Number.isInteger(value) &&
-      value >= 0 &&
-      value <= 3600
-    ) {
+    if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 3600) {
       out.rateLimitWaitSeconds = value;
     } else {
       rejections.push({

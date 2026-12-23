@@ -4,8 +4,10 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { asWorkItemId, SoundnessViolationError } from "#shared/kernel/index.ts";
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+
 import {
   appendLifecycleEventJsonl,
   buildAutomationSpanAttributes,
@@ -133,11 +135,7 @@ test("buildRunResult builds valid run-result.v1.json, enforces judged provenance
     SoundnessViolationError,
   );
 
-  const sanitized = sanitizeHarnessProblems([
-    "  line1\nwith-newline  ",
-    "   ",
-    "a".repeat(350),
-  ]);
+  const sanitized = sanitizeHarnessProblems(["  line1\nwith-newline  ", "   ", "a".repeat(350)]);
   assert.equal(sanitized?.length, 2);
   assert.equal(sanitized?.[0], "line1 with-newline");
   assert.equal(sanitized?.[1]?.length, 300);
@@ -231,9 +229,7 @@ test("buildLifecycleEvent and appendLifecycleEventJsonl produce schema-valid NDJ
         runner: "ubuntu-24.04",
         attempt: 1,
       },
-      deepLinks: [
-        { label: "Run", url: "https://github.com/org/repo/actions/runs/3" },
-      ],
+      deepLinks: [{ label: "Run", url: "https://github.com/org/repo/actions/runs/3" }],
       dispatchMetadata: { capability: "work-triage" },
     });
 
@@ -270,8 +266,7 @@ test("deriveTraceContext derives distinct spanIds per (stage, legId/partition) w
   assert.equal(codeP02.traceId, parent.traceId);
   assert.equal(secP01.traceId, parent.traceId);
   assert.equal(
-    new Set([parent.spanId, codeP01.spanId, codeP02.spanId, secP01.spanId])
-      .size,
+    new Set([parent.spanId, codeP01.spanId, codeP02.spanId, secP01.spanId]).size,
     4,
     "parent and every (stage, legId) must have a unique spanId",
   );
@@ -300,10 +295,7 @@ test("buildAutomationSpanAttributes emits entity and repository attributes and b
   });
   assert.equal(attrs["automation.entity.kind"], "pr");
   assert.equal(attrs["automation.entity.id"], "22639");
-  assert.equal(
-    attrs["automation.repository"],
-    "melodic-software/claude-code-plugins",
-  );
+  assert.equal(attrs["automation.repository"], "melodic-software/claude-code-plugins");
 
   const trace = deriveTraceContext({
     runId: "50570376267",
@@ -333,10 +325,7 @@ test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when op
     () => validateOtlpEndpoint("http://169.254.169.254/latest/meta-data"),
     OtlpEndpointError,
   );
-  assert.throws(
-    () => validateOtlpEndpoint("http://10.0.0.5:4318/v1/traces"),
-    OtlpEndpointError,
-  );
+  assert.throws(() => validateOtlpEndpoint("http://10.0.0.5:4318/v1/traces"), OtlpEndpointError);
   assert.throws(
     () => validateOtlpEndpoint("http://collector.example.com/v1/traces"),
     OtlpEndpointError,
@@ -377,10 +366,7 @@ test("otlp-exporter blocks SSRF/metadata hosts and exports over loopback when op
 });
 
 test("telemetry sha256Hex and derived trace context keep their known values", () => {
-  assert.equal(
-    sha256Hex(""),
-    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  );
+  assert.equal(sha256Hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   assert.equal(
     sha256Hex("hello world"),
     "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",

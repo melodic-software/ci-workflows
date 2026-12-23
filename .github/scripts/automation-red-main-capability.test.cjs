@@ -20,9 +20,7 @@ const BROKER = {
 };
 
 const loadOps = () =>
-  import(
-    pathToFileURL(path.join(__dirname, "automation-red-main-ops.mjs")).href
-  );
+  import(pathToFileURL(path.join(__dirname, "automation-red-main-ops.mjs")).href);
 
 function git(directory, ...args) {
   const result = spawnSync(
@@ -131,10 +129,7 @@ const DISABLED = {
 };
 
 const ACTIVE_CONFIGS = [
-  [
-    "true",
-    { schemaVersion: 1, capabilities: { [CAPABILITY]: { enabled: true } } },
-  ],
+  ["true", { schemaVersion: 1, capabilities: { [CAPABILITY]: { enabled: true } } }],
   [
     "missing from the capability",
     {
@@ -154,17 +149,16 @@ const ACTIVE_CONFIGS = [
 ];
 
 for (const [event, configPath] of RUN_EVENTS.flatMap((event) =>
-  ["automation.json", ".github/automation.json", "ci/custom.json"].map(
-    (configPath) => [event, configPath],
-  ),
+  ["automation.json", ".github/automation.json", "ci/custom.json"].map((configPath) => [
+    event,
+    configPath,
+  ]),
 )) {
   test(`recovery of a ${event} run stops without any GitHub call when ${configPath} disables the capability`, async () => {
     const ops = await loadOps();
     const repository = makeRepository(DISABLED, configPath);
     const env = {
-      AUTOMATION_CONFIG_PATH: configPath.startsWith("ci/")
-        ? configPath
-        : "automation.json",
+      AUTOMATION_CONFIG_PATH: configPath.startsWith("ci/") ? configPath : "automation.json",
     };
     const notice = `Red-main recovery skipped: capabilities.recover-red-main.enabled is false in ${configPath} on the default branch.`;
 
@@ -214,12 +208,7 @@ async function assessRevertibleCulprit(attempt, env) {
   git(directory, "commit", "-m", "regression (#2)");
   const redSha = git(directory, "rev-parse", "HEAD");
 
-  const { runtime, outputs } = makeRuntime(
-    { directory, sha: redSha },
-    "push",
-    "failure",
-    env,
-  );
+  const { runtime, outputs } = makeRuntime({ directory, sha: redSha }, "push", "failure", env);
   const run = { name: "PR Require Checks", run_attempt: attempt };
   const jobs = [{ id: 1, name: "Unit Tests", conclusion: "failure" }];
   const issues = [];
@@ -280,8 +269,7 @@ test("recovery reverts a confirmed culprit when it has a broker", async () => {
 
 test("evaluate-red-main-recovery reverts only when the payload says it can push", async () => {
   const { executeCommandAsync } = await import(
-    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts"))
-      .href
+    pathToFileURL(path.join(__dirname, "../actions/run-automation-core/cli.ts")).href
   );
   const [baseGreenSha, sha] = ["1".repeat(40), "2".repeat(40)];
   const evaluate = async (payload) => {
@@ -304,10 +292,7 @@ test("evaluate-red-main-recovery reverts only when the payload says it can push"
     });
     return [outputs["should-revert"], outputs.decision];
   };
-  assert.deepEqual(await evaluate({ canPushRevert: true }), [
-    "true",
-    "auto-revert",
-  ]);
+  assert.deepEqual(await evaluate({ canPushRevert: true }), ["true", "auto-revert"]);
   assert.deepEqual(await evaluate({}), ["false", "fix-forward"]);
 });
 
@@ -321,11 +306,7 @@ for (const conclusion of [
 ]) {
   test(`recovery files no issue for a run that concluded ${conclusion}`, async () => {
     const ops = await loadOps();
-    const { runtime, outputs, notices, calls } = makeRuntime(
-      makeRepository(),
-      "push",
-      conclusion,
-    );
+    const { runtime, outputs, notices, calls } = makeRuntime(makeRepository(), "push", conclusion);
     await ops.assessRedMainRecovery(runtime);
     assert.deepEqual(new Set(calls), new Set(["list-runs"]));
     assert.deepEqual(notices, [
@@ -339,11 +320,7 @@ for (const conclusion of [
 for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
   test(`recovery files an issue for a run that concluded ${conclusion}`, async () => {
     const ops = await loadOps();
-    const { runtime, calls } = makeRuntime(
-      makeRepository(),
-      "push",
-      conclusion,
-    );
+    const { runtime, calls } = makeRuntime(makeRepository(), "push", conclusion);
     runtime.github.rest.issues.listForRepo = async () => ({ data: [] });
     await ops.assessRedMainRecovery(runtime);
     assert.ok(calls.includes("create-issue"));
@@ -352,11 +329,7 @@ for (const conclusion of ["failure", "timed_out", "startup_failure"]) {
 
 test("recovery still files an issue while a re-run of the failed run has no conclusion yet", async () => {
   const ops = await loadOps();
-  const { runtime, outputs, notices, calls } = makeRuntime(
-    makeRepository(),
-    "push",
-    null,
-  );
+  const { runtime, outputs, notices, calls } = makeRuntime(makeRepository(), "push", null);
   const { actions, issues } = runtime.github.rest;
   const listRuns = actions.listWorkflowRunsForRepo;
   actions.listWorkflowRunsForRepo = async (query) => {
@@ -413,21 +386,13 @@ test("recovery fails before any GitHub call when automation.json is invalid", as
 
 test("recover-red-main.yml reads the capability from the default branch checkout and passes the broker to assess", () => {
   const workflow = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/recover-red-main.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/recover-red-main.yml"), "utf8"),
   );
   const { steps } = workflow.jobs["assess-red-main"];
-  const checkouts = steps.filter((step) =>
-    step.uses?.startsWith("actions/checkout@"),
-  );
+  const checkouts = steps.filter((step) => step.uses?.startsWith("actions/checkout@"));
   assert.equal(checkouts.length, 1);
   assert.equal(steps[0], checkouts[0]);
-  assert.match(
-    checkouts[0].with.ref,
-    /^\$\{\{ github\.event\.repository\.default_branch \}\}$/u,
-  );
+  assert.match(checkouts[0].with.ref, /^\$\{\{ github\.event\.repository\.default_branch \}\}$/u);
   assert.equal(checkouts[0].with.repository, undefined);
   assert.equal(checkouts[0].with.path, undefined);
   const { env } = steps.find((step) => step.id === "assess");

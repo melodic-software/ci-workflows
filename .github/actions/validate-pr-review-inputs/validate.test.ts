@@ -23,10 +23,7 @@ test("validatePrReviewInputs emits base-sha and head-sha on valid inputs", (t) =
     },
   );
   assert.equal(rc, 0);
-  assert.equal(
-    fs.readFileSync(out, "utf8"),
-    `base-sha=${BASE_SHA}\nhead-sha=${HEAD_SHA}\n`,
-  );
+  assert.equal(fs.readFileSync(out, "utf8"), `base-sha=${BASE_SHA}\nhead-sha=${HEAD_SHA}\n`);
 });
 
 test("validatePrReviewInputs rejects invalid pr-number, head-sha, or matching base checkout", () => {

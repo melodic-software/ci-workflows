@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+
 import { installStandardsComponent } from "../../scripts/install-standards-component.ts";
 import workflowCommands from "../../scripts/workflow-commands.cjs";
 
@@ -10,8 +11,7 @@ const { escapeData, escapeProperty } = workflowCommands;
 const NAMING_POLICY = "check-workflow-naming";
 const ANALYZED_POLICIES = ["runner-policy", "concurrency-policy"];
 const ALL_POLICIES = [...ANALYZED_POLICIES, NAMING_POLICY];
-const POLICY_DOCS =
-  "https://github.com/melodic-software/standards/tree/main/components";
+const POLICY_DOCS = "https://github.com/melodic-software/standards/tree/main/components";
 
 type Mode = "advisory" | "enforcing";
 
@@ -70,8 +70,7 @@ function analyze(standardsRoot: string, policy: string): PolicyResult {
     : { policy, findings: findings.filter(({ level }) => level !== "info") };
 }
 
-const onOneLine = (text: string): string =>
-  text.trim().replaceAll(/\s*[\r\n]+\s*/gu, " ");
+const onOneLine = (text: string): string => text.trim().replaceAll(/\s*[\r\n]+\s*/gu, " ");
 
 function describe(result: PolicyResult): string[] {
   const { policy, findings, problem, note = "passed" } = result;
@@ -80,9 +79,7 @@ function describe(result: PolicyResult): string[] {
   return [
     `${policy}: ${String(findings.length)} finding(s)`,
     ...findings.map(({ file, job, rule, message }) =>
-      onOneLine(
-        `- ${file}${job === undefined ? "" : `#${job}`}: ${rule}: ${message}`,
-      ),
+      onOneLine(`- ${file}${job === undefined ? "" : `#${job}`}: ${rule}: ${message}`),
     ),
   ];
 }
@@ -95,9 +92,7 @@ function namingResult(outcome: string, enforcing: boolean): PolicyResult {
       problem: "found wrong names or could not run; its own report above says",
     };
   }
-  return enforcing
-    ? base
-    : { ...base, note: "finished; its own report above lists any finding" };
+  return enforcing ? base : { ...base, note: "finished; its own report above lists any finding" };
 }
 
 function printAnnotations(result: PolicyResult, level: string): void {
@@ -160,9 +155,7 @@ function main(): void {
       : { policy, findings: [], problem: `could not run: ${installProblem}` },
   );
   if (selected.includes(NAMING_POLICY)) {
-    results.push(
-      namingResult(process.env.NAMING_OUTCOME ?? "", isEnforced(NAMING_POLICY)),
-    );
+    results.push(namingResult(process.env.NAMING_OUTCOME ?? "", isEnforced(NAMING_POLICY)));
   }
   for (const result of results) {
     process.stdout.write(`${describe(result).join("\n")}\n`);
@@ -186,17 +179,12 @@ function main(): void {
   if (blocking.length > 0) process.exitCode = 1;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     main();
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    process.stdout.write(
-      `::error title=Workflow policies::${escapeData(message)}\n`,
-    );
+    process.stdout.write(`::error title=Workflow policies::${escapeData(message)}\n`);
     process.exitCode = 1;
   }
 }

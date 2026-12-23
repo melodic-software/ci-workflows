@@ -13,13 +13,10 @@ import {
   renderInvestigationComment,
   renderStageStepSummary,
 } from "#automation-core";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import {
-  readPayload,
-  toNonEmptyStrings,
-  writeRequestedOutputFile,
-} from "./payload.ts";
+import { readPayload, toNonEmptyStrings, writeRequestedOutputFile } from "./payload.ts";
 import { readWorkItemId } from "./triage-helpers.ts";
 
 function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
@@ -37,16 +34,12 @@ function normalizeCommits(raw: unknown): readonly MergedCommitRef[] {
   return commits;
 }
 
-function handleEvaluateExistingFixPrecheck(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleEvaluateExistingFixPrecheck(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItemId = readWorkItemId(payload);
   const result = evaluateDeterministicExistingFixPrecheck({
     workItemId,
-    candidatePaths: toNonEmptyStrings(
-      payload.candidatePaths ?? payload.targets,
-    ),
+    candidatePaths: toNonEmptyStrings(payload.candidatePaths ?? payload.targets),
     recentDefaultBranchCommits: normalizeCommits(
       payload.recentDefaultBranchCommits ?? payload.recentCommits,
     ),
@@ -55,13 +48,10 @@ function handleEvaluateExistingFixPrecheck(
     outputs: {
       "result-json": JSON.stringify(result),
       "existing-fix-pivot": String(
-        result.status === "candidate-existing-fix" &&
-          !result.requiresVerificationRun,
+        result.status === "candidate-existing-fix" && !result.requiresVerificationRun,
       ),
       "existing-fix-mode": result.status,
-      "existing-fix-evidence": result.matchingCommits
-        .map((c) => c.sha)
-        .join(","),
+      "existing-fix-evidence": result.matchingCommits.map((c) => c.sha).join(","),
     },
     summaryMarkdown: "",
   };
@@ -104,8 +94,7 @@ function describeInvestigationFile(
   summaries: unknown,
 ): readonly string[] {
   const entry = asRecord(asRecord(summaries)?.[file.fileName]);
-  const summary =
-    typeof entry?.summary === "string" ? entry.summary.trim() : "";
+  const summary = typeof entry?.summary === "string" ? entry.summary.trim() : "";
   const affected = toNonEmptyStrings(entry?.affectedFiles);
   const more = affected.length - MAX_LISTED_FILES;
   return [
@@ -118,9 +107,7 @@ function describeInvestigationFile(
   ];
 }
 
-function handleRenderInvestigationComment(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleRenderInvestigationComment(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItemId = readWorkItemId(payload);
   const files = readStageInvestigationFiles(payload.stageDir, payload.files);
@@ -129,13 +116,9 @@ function handleRenderInvestigationComment(
     : typeof payload.events === "string"
       ? payload.events.split(",").filter(Boolean)
       : [];
-  const rawOutcome = String(
-    payload.outcome ?? (payload.pivot ? "prototype-ready" : "ready"),
-  );
+  const rawOutcome = String(payload.outcome ?? (payload.pivot ? "prototype-ready" : "ready"));
   const outcome: "ready" | "prototype-ready" | "needs-human" | "failed" =
-    rawOutcome === "prototype-ready" ||
-    rawOutcome === "needs-human" ||
-    rawOutcome === "failed"
+    rawOutcome === "prototype-ready" || rawOutcome === "needs-human" || rawOutcome === "failed"
       ? rawOutcome
       : "ready";
   const body = renderInvestigationComment({
@@ -177,18 +160,12 @@ function toInvestigationPhases(raw: unknown): readonly InvestigationPhaseId[] {
   );
 }
 
-function handlePlanInvestigationCompensation(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handlePlanInvestigationCompensation(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItemId = readWorkItemId(payload);
-  const branchName = String(
-    payload.branchName ?? payload.investigationBranch ?? "",
-  );
+  const branchName = String(payload.branchName ?? payload.investigationBranch ?? "");
   const failureReason = String(
-    payload.failureReason ??
-      payload.trackerWriteError ??
-      "investigation compensation triggered",
+    payload.failureReason ?? payload.trackerWriteError ?? "investigation compensation triggered",
   );
   const plan = planInvestigationCompensation({
     workItemId,

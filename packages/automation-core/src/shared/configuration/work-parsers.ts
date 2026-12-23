@@ -34,12 +34,9 @@ export function parseInvestigationConfig(
     return defaults;
   }
   return {
-    enabled:
-      readOptionalBoolean(raw, "enabled", "investigation", rejections) ??
-      defaults.enabled,
+    enabled: readOptionalBoolean(raw, "enabled", "investigation", rejections) ?? defaults.enabled,
     branchPrefix:
-      readOptionalString(raw, "branchPrefix", "investigation", rejections) ??
-      defaults.branchPrefix,
+      readOptionalString(raw, "branchPrefix", "investigation", rejections) ?? defaults.branchPrefix,
   };
 }
 
@@ -51,12 +48,7 @@ export function parseImplementationConfig(
   if (raw === undefined) {
     return defaults;
   }
-  const implementation = readObject(
-    raw,
-    "implementation",
-    "implementation",
-    rejections,
-  );
+  const implementation = readObject(raw, "implementation", "implementation", rejections);
   if (implementation === undefined) {
     return defaults;
   }
@@ -89,12 +81,8 @@ export function parseImplementationConfig(
   return {
     inlineRefine: {
       enabled:
-        readOptionalBoolean(
-          inlineRefine,
-          "enabled",
-          "implementation.inlineRefine",
-          rejections,
-        ) ?? defaults.inlineRefine.enabled,
+        readOptionalBoolean(inlineRefine, "enabled", "implementation.inlineRefine", rejections) ??
+        defaults.inlineRefine.enabled,
     },
   };
 }

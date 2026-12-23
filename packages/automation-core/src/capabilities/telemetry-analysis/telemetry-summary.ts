@@ -5,10 +5,8 @@
  */
 
 import { REMEDIATION_KINDS } from "#shared/kernel/index.ts";
-import {
-  computeKpiRollup,
-  type SemanticClassifierCalibrationSummary,
-} from "./kpi-metrics.ts";
+
+import { computeKpiRollup, type SemanticClassifierCalibrationSummary } from "./kpi-metrics.ts";
 import type {
   BuildTelemetrySummaryInput,
   TelemetryRemediationRecommendation,
@@ -79,8 +77,7 @@ function summarizeStageSamples(
     if (stops.timeout) timeoutStops += 1;
   }
   const executed = rollup.runsTotal - rollup.skipCount;
-  const failureRate =
-    executed <= 0 ? 0 : Number((rollup.failCount / executed).toFixed(4));
+  const failureRate = executed <= 0 ? 0 : Number((rollup.failCount / executed).toFixed(4));
   return {
     stageId,
     runsTotal: rollup.runsTotal,
@@ -105,10 +102,7 @@ function summarizeStageSamples(
 export function computePerStageKpis(
   samples: readonly TelemetrySampleExtended[],
 ): readonly TelemetryStageKpi[] {
-  const byStage = Map.groupBy(
-    samples,
-    (sample) => sample.stageId.trim() || "unknown",
-  );
+  const byStage = Map.groupBy(samples, (sample) => sample.stageId.trim() || "unknown");
   const stages = [...byStage.entries()].map(([stageId, entries]) =>
     summarizeStageSamples(stageId, entries),
   );
@@ -124,11 +118,7 @@ function buildSingleStageRemediations(
   stage: TelemetryStageKpi,
 ): TelemetryRemediationRecommendation[] {
   const items: TelemetryRemediationRecommendation[] = [];
-  if (
-    stage.authStops >= 1 ||
-    stage.quotaStops >= 2 ||
-    stage.timeoutStops >= 2
-  ) {
+  if (stage.authStops >= 1 || stage.quotaStops >= 2 || stage.timeoutStops >= 2) {
     const value = stage.authStops + stage.quotaStops + stage.timeoutStops;
     items.push({
       id: `rem-harness-${stage.stageId}`,
@@ -176,10 +166,7 @@ function buildCalibrationRemediations(
   }
   const items: TelemetryRemediationRecommendation[] = [];
   for (const axis of calibration.byAxis) {
-    if (
-      axis.promotionStatus !== "hold-advisory" ||
-      axis.effectiveFalsePositiveRate === null
-    ) {
+    if (axis.promotionStatus !== "hold-advisory" || axis.effectiveFalsePositiveRate === null) {
       continue;
     }
     const fpRate = axis.effectiveFalsePositiveRate;
@@ -187,8 +174,7 @@ function buildCalibrationRemediations(
       id: `rem-classifier-fp-${axis.axis}`,
       stageId: "merge-risk-classifier",
       remediationKind: "human-policy",
-      severity:
-        fpRate >= calibration.maxEffectiveFpRate * 2 ? "high" : "medium",
+      severity: fpRate >= calibration.maxEffectiveFpRate * 2 ? "high" : "medium",
       triggerMetric: "effectiveFalsePositiveRate",
       observedValue: fpRate,
       thresholdValue: calibration.maxEffectiveFpRate,
@@ -203,9 +189,7 @@ export function classifyTelemetryRemediation(params: {
   readonly stages: readonly TelemetryStageKpi[];
   readonly rework: TelemetrySummaryRework;
   readonly holdCount: number;
-  readonly semanticClassifierCalibration?:
-    | SemanticClassifierCalibrationSummary
-    | undefined;
+  readonly semanticClassifierCalibration?: SemanticClassifierCalibrationSummary | undefined;
 }): readonly TelemetryRemediationRecommendation[] {
   const recommendations = [
     ...params.stages.flatMap(buildSingleStageRemediations),
@@ -240,9 +224,7 @@ export function classifyTelemetryRemediation(params: {
 }
 
 /** Build the immutable `telemetry-summary.v1.json` document deterministically without LLM calls. */
-export function buildTelemetrySummaryV1(
-  input: BuildTelemetrySummaryInput,
-): TelemetrySummaryV1 {
+export function buildTelemetrySummaryV1(input: BuildTelemetrySummaryInput): TelemetrySummaryV1 {
   const safeLookbackDays = Math.max(1, Math.trunc(input.lookbackDays));
   const baseRollup = computeKpiRollup(input.samples, {
     startIso: input.windowStartIso,
@@ -258,9 +240,7 @@ export function buildTelemetrySummaryV1(
   const totalCacheReadTokens = baseRollup.totalCacheReadTokens;
   const denomTokens = totalInputTokens + totalCacheReadTokens;
   const cacheHitRatio =
-    denomTokens === 0
-      ? 0
-      : Number(Math.min(1, totalCacheReadTokens / denomTokens).toFixed(4));
+    denomTokens === 0 ? 0 : Number(Math.min(1, totalCacheReadTokens / denomTokens).toFixed(4));
   const dora: TelemetrySummaryDora = {
     mergedDeployments: baseRollup.delivery.mergedDeployments,
     deploymentFrequencyPerDay: Number(
@@ -306,8 +286,7 @@ export function buildTelemetrySummaryV1(
     ...(baseRollup.semanticClassifierCalibration === undefined
       ? {}
       : {
-          semanticClassifierCalibration:
-            baseRollup.semanticClassifierCalibration,
+          semanticClassifierCalibration: baseRollup.semanticClassifierCalibration,
         }),
     stages,
     remediations,
@@ -337,14 +316,10 @@ export function validateTelemetrySummaryV1(value: unknown): {
       Array.isArray(cal) ||
       !Array.isArray((cal as Record<string, unknown>).byAxis)
     ) {
-      errors.push(
-        "semanticClassifierCalibration must be an object with a byAxis array",
-      );
+      errors.push("semanticClassifierCalibration must be an object with a byAxis array");
     }
   }
-  if (!Array.isArray(doc.remediations)) {
-    errors.push("remediations must be an array");
-  } else {
+  if (Array.isArray(doc.remediations)) {
     const validKinds = new Set<string>(REMEDIATION_KINDS);
     for (const rec of doc.remediations) {
       if (!rec || typeof rec !== "object" || Array.isArray(rec)) {
@@ -356,6 +331,8 @@ export function validateTelemetrySummaryV1(value: unknown): {
         errors.push(`invalid remediationKind: ${String(kind)}`);
       }
     }
+  } else {
+    errors.push("remediations must be an array");
   }
   return { ok: errors.length === 0, errors };
 }

@@ -6,15 +6,9 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 
 import { runStaticAnalysisCheck } from "./run.mjs";
-import {
-  parseRequiresPythonTargetVersion,
-  resolveRuffInvocation,
-} from "./tools/ruff.mjs";
+import { parseRequiresPythonTargetVersion, resolveRuffInvocation } from "./tools/ruff.mjs";
 
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `sa-ruff-gitconfig-${String(process.pid)}`,
-);
+const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-ruff-gitconfig-${String(process.pid)}`);
 
 before(() => {
   fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
@@ -93,13 +87,8 @@ test("ruff without a ruff on PATH runs the version the ruff action pins", (t) =>
     path.join(import.meta.dirname, "..", "ruff", "action.yml"),
     "utf8",
   );
-  const [, pinned] = action.match(
-    /^ {2}version:\n(?: {4}.*\n)*? {4}default: (\S+)$/mu,
-  );
-  assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, [
-    "uvx",
-    `ruff@${pinned}`,
-  ]);
+  const [, pinned] = action.match(/^ {2}version:\n(?: {4}.*\n)*? {4}default: (\S+)$/mu);
+  assert.deepEqual(resolveRuffInvocation(bin, "", { PATH: bin }).cmd, ["uvx", `ruff@${pinned}`]);
 });
 
 test("ruff derives --target-version from pyproject.toml unless config chain sets target-version", () => {
@@ -110,15 +99,8 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
       '[project]\nname = "demo"\nrequires-python = ">=3.14"\n',
       "utf8",
     );
-    fs.writeFileSync(
-      path.join(repoDir, "ruff.toml"),
-      '[lint]\nselect = ["I"]\n',
-      "utf8",
-    );
-    assert.equal(
-      resolveRuffInvocation(repoDir, "", process.env).targetVersion,
-      "py314",
-    );
+    fs.writeFileSync(path.join(repoDir, "ruff.toml"), '[lint]\nselect = ["I"]\n', "utf8");
+    assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "py314");
 
     for (const spelling of [
       'target-version = "py310"\n',
@@ -131,16 +113,10 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
         `${spelling}[lint]\nselect = ["I"]\n`,
         "utf8",
       );
-      assert.equal(
-        resolveRuffInvocation(repoDir, "", process.env).targetVersion,
-        "",
-        spelling,
-      );
+      assert.equal(resolveRuffInvocation(repoDir, "", process.env).targetVersion, "", spelling);
     }
 
-    const sharedBaseDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), "sa-ruff-ext-"),
-    );
+    const sharedBaseDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ruff-ext-"));
     try {
       fs.writeFileSync(
         path.join(sharedBaseDir, "base.toml"),
@@ -148,26 +124,12 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
         "utf8",
       );
       for (const [extendSpec, customEnv] of [
-        [
-          `"$\{RUFF_BASE}/base.toml"`,
-          { ...process.env, RUFF_BASE: sharedBaseDir },
-        ],
-        [
-          '"$RUFF_BASE/base.toml"',
-          { ...process.env, RUFF_BASE: sharedBaseDir },
-        ],
+        [`"$\{RUFF_BASE}/base.toml"`, { ...process.env, RUFF_BASE: sharedBaseDir }],
+        ['"$RUFF_BASE/base.toml"', { ...process.env, RUFF_BASE: sharedBaseDir }],
         ['"~/base.toml"', { ...process.env, HOME: sharedBaseDir }],
       ]) {
-        fs.writeFileSync(
-          path.join(repoDir, "ruff.toml"),
-          `extend = ${extendSpec}\n`,
-          "utf8",
-        );
-        assert.equal(
-          resolveRuffInvocation(repoDir, "", customEnv).targetVersion,
-          "",
-          extendSpec,
-        );
+        fs.writeFileSync(path.join(repoDir, "ruff.toml"), `extend = ${extendSpec}\n`, "utf8");
+        assert.equal(resolveRuffInvocation(repoDir, "", customEnv).targetVersion, "", extendSpec);
       }
     } finally {
       fs.rmSync(sharedBaseDir, { recursive: true, force: true });
@@ -181,10 +143,7 @@ test("ruff derives --target-version from pyproject.toml unless config chain sets
       "utf8",
     );
     const fromPyproject = resolveRuffInvocation(repoDir, "", process.env);
-    assert.equal(
-      fromPyproject.configPath,
-      path.join(repoDir, "pyproject.toml"),
-    );
+    assert.equal(fromPyproject.configPath, path.join(repoDir, "pyproject.toml"));
     assert.equal(fromPyproject.targetVersion, "");
   } finally {
     fs.rmSync(repoDir, { recursive: true, force: true });
@@ -257,8 +216,7 @@ function checkFormatFixture(t, { files, changes = {}, ...options }) {
   return { dir, env, run };
 }
 
-const blockedRules = (result) =>
-  result.blockingFindings.map(({ file, code }) => `${file} ${code}`);
+const blockedRules = (result) => result.blockingFindings.map(({ file, code }) => `${file} ${code}`);
 
 function runNamedFix({ message }, { dir, env }) {
   const [, command] = /Fix: run `([^`]+)`/u.exec(message) ?? [];
@@ -344,10 +302,7 @@ test("ruff does not judge the format of a file that the config excludes from for
       "app.py": UNFORMATTED,
     },
   });
-  assert.deepEqual(blockedRules(run()), [
-    "quoted/upstream.py F821",
-    "app.py format",
-  ]);
+  assert.deepEqual(blockedRules(run()), ["quoted/upstream.py F821", "app.py format"]);
 });
 
 test("ruff passes when its config or its default excludes cover every scanned file", (t) => {

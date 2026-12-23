@@ -8,12 +8,7 @@ const { resolveMergeGroup } = require("./merge-group.cjs");
 const { writePullPaths } = require("./pull-files.cjs");
 const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
-async function runDependabotModeStep({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+async function runDependabotModeStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
   const mode = await dependabotMode({
     github,
@@ -28,12 +23,7 @@ async function runDependabotModeStep({
   return mode;
 }
 
-async function runVerifySyncCommitsStep({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+async function runVerifySyncCommitsStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
   await verifySyncCommits({
     github,
@@ -45,12 +35,7 @@ async function runVerifySyncCommitsStep({
   });
 }
 
-async function runWritePullPathsStep({
-  github,
-  context,
-  core,
-  env = process.env,
-}) {
+async function runWritePullPathsStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
   const file = await writePullPaths({
     github,
@@ -66,9 +51,7 @@ async function runWritePullPathsStep({
 
 async function runMergeGroupStep({ github, context, core, env = process.env }) {
   apiBudget.watch(github, env.BUDGET_TOKEN);
-  const pathsDir = fs.mkdtempSync(
-    path.join(env.RUNNER_TEMP, "managed-files-guard-"),
-  );
+  const pathsDir = fs.mkdtempSync(path.join(env.RUNNER_TEMP, "managed-files-guard-"));
   const mode = await resolveMergeGroup({
     github,
     core,

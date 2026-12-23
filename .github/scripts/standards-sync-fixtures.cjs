@@ -44,9 +44,7 @@ const FIXTURE_CONTENT = "walrus ledger line only the target holds";
 const SYNC_BRANCH = "chore/standards-sync";
 
 function steps(block) {
-  return block
-    .split(/\n(?= {6}- name: )/u)
-    .filter((step) => /^ {6}- name: /u.test(step));
+  return block.split(/\n(?= {6}- name: )/u).filter((step) => /^ {6}- name: /u.test(step));
 }
 
 function runBlocks(block) {
@@ -72,10 +70,7 @@ function unreviewedUses(stepText, seen = new Set()) {
       const actionDir = path.join(repoRoot, uses.slice(2));
       if (seen.has(actionDir)) continue;
       seen.add(actionDir);
-      const action = fs.readFileSync(
-        path.join(actionDir, "action.yml"),
-        "utf8",
-      );
+      const action = fs.readFileSync(path.join(actionDir, "action.yml"), "utf8");
       found.push(...unreviewedUses(action, seen));
       continue;
     }
@@ -182,9 +177,7 @@ function prepareSync(root, { addBaseFiles, changeTarget = () => {} } = {}) {
 
 function octokitShapedErrorCarryingTargetContent(args) {
   return Object.assign(
-    new Error(
-      `Server Error: ${FIXTURE_SUBJECT} at ${FIXTURE_BRANCH} in ${FIXTURE_PATH}`,
-    ),
+    new Error(`Server Error: ${FIXTURE_SUBJECT} at ${FIXTURE_BRANCH} in ${FIXTURE_PATH}`),
     {
       name: "HttpError",
       status: 503,
@@ -219,9 +212,7 @@ function fakeGithub({
   };
   const notFound = Object.assign(new Error("Not Found"), { status: 404 });
   const alreadyExists = Object.assign(
-    new Error(
-      `Validation Failed: A pull request already exists for fixture-owner:${SYNC_BRANCH}.`,
-    ),
+    new Error(`Validation Failed: A pull request already exists for fixture-owner:${SYNC_BRANCH}.`),
     { status: 422 },
   );
   const github = {
@@ -245,9 +236,7 @@ function fakeGithub({
       pulls: {
         create: record(
           "pulls.create",
-          prExists
-            ? alreadyExists
-            : { number: 41, html_url: "https://example.test/pull/41" },
+          prExists ? alreadyExists : { number: 41, html_url: "https://example.test/pull/41" },
         ),
         list: record(
           "pulls.list",
@@ -290,11 +279,10 @@ function blobAncestor(cwd, treeSha, entryPath, knownTypes) {
   for (let depth = 1; depth < parts.length; depth += 1) {
     const prefix = parts.slice(0, depth).join("/");
     if (!knownTypes.has(prefix)) {
-      const result = spawnSync(
-        "git",
-        ["cat-file", "-t", `${treeSha}:${prefix}`],
-        { cwd, encoding: "utf8" },
-      );
+      const result = spawnSync("git", ["cat-file", "-t", `${treeSha}:${prefix}`], {
+        cwd,
+        encoding: "utf8",
+      });
       knownTypes.set(prefix, result.status === 0 ? result.stdout.trim() : null);
     }
     if (knownTypes.get(prefix) === "blob") return prefix;
@@ -322,9 +310,7 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
       });
     }
     const ancestor = blobAncestor(cwd, base_tree, entry.path, knownTypes);
-    const ancestorDeletedHere = tree.some(
-      (other) => other.sha === null && other.path === ancestor,
-    );
+    const ancestorDeletedHere = tree.some((other) => other.sha === null && other.path === ancestor);
     if (ancestor !== null && (entry.sha === null || !ancestorDeletedHere)) {
       throw Object.assign(new Error("GitRPC::BadObjectState"), {
         status: 422,
@@ -360,9 +346,7 @@ function limitFirstCallOfEachMethod(fake) {
         fake.calls.push({ name: `limited ${group}.${method}`, args });
         const status = method.length % 2 === 0 ? 429 : 403;
         throw Object.assign(
-          new Error(
-            `You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`,
-          ),
+          new Error(`You have exceeded a secondary rate limit. ${FIXTURE_CONTENT}`),
           {
             status,
             request: {
@@ -405,8 +389,7 @@ async function runPublish(root, prepared, fake, options = {}) {
   };
   fake.github.rest.git.createBlob = async (args) => {
     fake.calls.push({ name: "createBlob", args });
-    if (fake.failAt === "createBlob")
-      throw octokitShapedErrorCarryingTargetContent(args);
+    if (fake.failAt === "createBlob") throw octokitShapedErrorCarryingTargetContent(args);
     const sha = writeBlob(prepared.target, Buffer.from(args.content, "base64"));
     return { data: { sha } };
   };
@@ -414,10 +397,8 @@ async function runPublish(root, prepared, fake, options = {}) {
     fake.calls.push({ name: "createTree", args });
     const planned = fake.treeErrors?.shift();
     if (planned) throw planned;
-    if (fake.failAt === "createTree")
-      throw octokitShapedErrorCarryingTargetContent(args);
-    const sha =
-      fake.apiTree ?? buildTreeLikeTheApi(prepared.target, root, args);
+    if (fake.failAt === "createTree") throw octokitShapedErrorCarryingTargetContent(args);
+    const sha = fake.apiTree ?? buildTreeLikeTheApi(prepared.target, root, args);
     return { data: { sha } };
   };
   if (rateLimitFirstCall) limitFirstCallOfEachMethod(fake);
@@ -453,9 +434,31 @@ async function runPublish(root, prepared, fake, options = {}) {
 
 const callNames = (calls) => calls.map((call) => call.name);
 
-async function withPrepared(fn, fixture) {
+const preparedRoots = new Map();
+
+function preparedCopy(fixture) {
+  if (!preparedRoots.has(fixture)) {
+    const source = makeTemporaryDirectory("sync-quiet-log-");
+    preparedRoots.set(fixture, {
+      source,
+      prepared: prepareSync(source, fixture),
+    });
+  }
+  const { source, prepared } = preparedRoots.get(fixture);
   const root = makeTemporaryDirectory("sync-quiet-log-");
-  return await fn(root, prepareSync(root, fixture));
+  fs.cpSync(source, root, { recursive: true, verbatimSymlinks: true });
+  return {
+    root,
+    prepared: {
+      ...structuredClone(prepared),
+      target: path.join(root, ".target"),
+    },
+  };
+}
+
+async function withPrepared(fn, fixture) {
+  const { root, prepared } = preparedCopy(fixture);
+  return await fn(root, prepared);
 }
 
 const richTarget = {
@@ -486,16 +489,10 @@ const richTarget = {
       "nested",
     );
     fs.mkdirSync(path.join(target, "dir with space"));
-    fs.writeFileSync(
-      path.join(target, "dir with space", "naïve café.txt"),
-      "unicode\n",
-    );
+    fs.writeFileSync(path.join(target, "dir with space", "naïve café.txt"), "unicode\n");
     fs.mkdirSync(path.join(target, "bulk"));
     for (let index = 0; index < 120; index += 1) {
-      fs.writeFileSync(
-        path.join(target, "bulk", `file-${index}.txt`),
-        `${index}\n`,
-      );
+      fs.writeFileSync(path.join(target, "bulk", `file-${index}.txt`), `${index}\n`);
     }
   },
 };
@@ -521,6 +518,7 @@ module.exports = {
   fakeGithub,
   runPublish,
   callNames,
+  preparedCopy,
   withPrepared,
   richTarget,
 };

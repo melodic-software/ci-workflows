@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  loadConfigStrict,
-  parseCodeqlChecksConfig,
-  parsePrContractChecksConfig,
-} from "./index.ts";
+import { loadConfigStrict, parseCodeqlChecksConfig, parsePrContractChecksConfig } from "./index.ts";
 import type { Rejection } from "./types.ts";
 
 test("parseCodeqlChecksConfig validates languages, thresholds, and rejects unknown or invalid values", () => {
@@ -40,10 +36,7 @@ test("parseCodeqlChecksConfig validates languages, thresholds, and rejects unkno
     [{ maxAgeDays: "7" }, /checks\.codeql\.maxAgeDays/u],
     [{ extra: true }, /checks\.codeql\.extra/u],
   ] as const) {
-    assert.throws(
-      () => loadConfigStrict({ schemaVersion: 1, checks: { codeql: bad } }),
-      pattern,
-    );
+    assert.throws(() => loadConfigStrict({ schemaVersion: 1, checks: { codeql: bad } }), pattern);
   }
 });
 
@@ -81,10 +74,7 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
   for (const [bad, pattern] of [
     [123, /checks\.prContract/u],
     [{ draft: "invalid" }, /checks\.prContract\.draft/u],
-    [
-      { exemptAuthors: "dependabot[bot]" },
-      /checks\.prContract\.exemptAuthors/u,
-    ],
+    [{ exemptAuthors: "dependabot[bot]" }, /checks\.prContract\.exemptAuthors/u],
     [{ exemptAuthors: [""] }, /checks\.prContract\.exemptAuthors\[0\]/u],
     [{ enforceHoldLabel: "true" }, /checks\.prContract\.enforceHoldLabel/u],
     [{ allowForks: "true" }, /checks\.prContract\.allowForks/u],
@@ -99,14 +89,8 @@ test("parsePrContractChecksConfig validates every option and rejects invalid typ
     [{ issueRefPattern: "" }, /checks\.prContract\.issueRefPattern/u],
     [{ prTemplatePath: "" }, /checks\.prContract\.prTemplatePath/u],
     [{ rateLimitWaitSeconds: -1 }, /checks\.prContract\.rateLimitWaitSeconds/u],
-    [
-      { rateLimitWaitSeconds: 3601 },
-      /checks\.prContract\.rateLimitWaitSeconds/u,
-    ],
-    [
-      { rateLimitWaitSeconds: 12.5 },
-      /checks\.prContract\.rateLimitWaitSeconds/u,
-    ],
+    [{ rateLimitWaitSeconds: 3601 }, /checks\.prContract\.rateLimitWaitSeconds/u],
+    [{ rateLimitWaitSeconds: 12.5 }, /checks\.prContract\.rateLimitWaitSeconds/u],
     [{ bogus: true }, /checks\.prContract\.bogus/u],
   ] as const) {
     assert.throws(

@@ -55,13 +55,14 @@ test("lock-changes follows nested $/ self-repo composites in remote actions and 
   });
   const actionFiles = (extra = {}) => ({
     actionFiles: {
-      "melodic-software/ci-workflows/.github/actions/check-jsonschema":
-        actionFile(["$/.github/actions/setup-uv", "$/.github/actions/cache"]),
+      "melodic-software/ci-workflows/.github/actions/check-jsonschema": actionFile([
+        "$/.github/actions/setup-uv",
+        "$/.github/actions/cache",
+      ]),
       "melodic-software/ci-workflows/.github/actions/setup-uv": actionFile([
         "$/.github/actions/setup-uv-inner/",
       ]),
-      "melodic-software/ci-workflows/.github/actions/setup-uv-inner":
-        actionFile([uvPin]),
+      "melodic-software/ci-workflows/.github/actions/setup-uv-inner": actionFile([uvPin]),
       "melodic-software/ci-workflows/.github/actions/cache": actionFile([
         `actions/cache/restore@${cacheSha}`,
         `actions/cache/save@${cacheSha}`,
@@ -85,8 +86,7 @@ test("lock-changes follows nested $/ self-repo composites in remote actions and 
     before,
     ["--root", root],
     actionFiles({
-      "melodic-software/ci-workflows/.github/actions/setup-uv-inner":
-        actionFile([]),
+      "melodic-software/ci-workflows/.github/actions/setup-uv-inner": actionFile([]),
     }),
   );
   assert.equal(undeclared.status, 1, undeclared.stderr);
@@ -110,9 +110,7 @@ test("lock-changes follows $/ self-repo composites in target workflows and ignor
       "      - uses: $/.github/actions/invalid@main",
       "",
     ].join("\n"),
-    ".github/actions/wrapper/action.yml": actionFile([
-      "$/.github/actions/inner/",
-    ]),
+    ".github/actions/wrapper/action.yml": actionFile(["$/.github/actions/inner/"]),
     ".github/actions/inner/action.yml": actionFile([
       "melodic-software/ci-workflows/.github/actions/outer@main",
     ]),
@@ -165,12 +163,10 @@ test("relock.sh advances ci-workflows when transitive uses come through $/ self-
       [uvPin]: { commit: uvSha },
     },
     actionFiles: {
-      "melodic-software/ci-workflows/.github/actions/bump-versions": actionFile(
-        ["$/.github/actions/setup-uv"],
-      ),
-      "melodic-software/ci-workflows/.github/actions/setup-uv": actionFile([
-        uvPin,
+      "melodic-software/ci-workflows/.github/actions/bump-versions": actionFile([
+        "$/.github/actions/setup-uv",
       ]),
+      "melodic-software/ci-workflows/.github/actions/setup-uv": actionFile([uvPin]),
     },
   });
 

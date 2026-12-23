@@ -3,10 +3,7 @@
  * Zero Node builtins, zero I/O. Every exported interface declares readonly properties.
  */
 
-import type {
-  CommandLifecycleState,
-  HandoffReason,
-} from "./command-lifecycle.ts";
+import type { CommandLifecycleState, HandoffReason } from "./command-lifecycle.ts";
 import type {
   CapabilityTier,
   CostSource,
@@ -37,12 +34,7 @@ export interface DeliveryMetrics {
   readonly releasedAt?: string | undefined;
   readonly headSha?: string | undefined;
   readonly target?: string | undefined;
-  readonly outcome?:
-    | "success"
-    | "failure"
-    | "rolled-back"
-    | "aborted"
-    | undefined;
+  readonly outcome?: "success" | "failure" | "rolled-back" | "aborted" | undefined;
   readonly revertsSha?: string | undefined;
   readonly fixesSha?: string | undefined;
 }

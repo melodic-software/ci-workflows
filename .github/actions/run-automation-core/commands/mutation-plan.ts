@@ -15,6 +15,7 @@ import {
   resolveEffectiveMutationSettings,
   validateMutantCandidate,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { nonBlankString, readJsonDocuments } from "./payload.ts";
 import {
@@ -24,10 +25,7 @@ import {
   writePrettyJsonFile,
 } from "./shared.ts";
 
-function listGitPaths(
-  workspaceDir: string,
-  args: readonly string[],
-): readonly string[] {
+function listGitPaths(workspaceDir: string, args: readonly string[]): readonly string[] {
   return execFileSync("git", ["-C", workspaceDir, ...args], {
     encoding: "utf8",
     maxBuffer: 8 * 1024 * 1024,
@@ -46,12 +44,10 @@ function extractChangedFilesAndLines(
     const files = payload.changedFiles.filter(
       (f): f is string => typeof f === "string" && f.trim() !== "",
     );
-    const diffExcerpt =
-      typeof payload.diffText === "string" ? payload.diffText : "";
+    const diffExcerpt = typeof payload.diffText === "string" ? payload.diffText : "";
     return { files, diffExcerpt };
   }
-  const rangeArgs =
-    baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
+  const rangeArgs = baseSha && headSha ? [`${baseSha}..${headSha}`] : ["HEAD~1..HEAD"];
   try {
     const files = listGitPaths(workspaceDir, [
       "diff",
@@ -71,20 +67,13 @@ function extractChangedFilesAndLines(
   }
 }
 
-function handleResolveMutationConfig(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleResolveMutationConfig(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const settings = resolveEffectiveMutationSettings(config);
   const baseSha = typeof payload.baseSha === "string" ? payload.baseSha : "";
   const headSha = typeof payload.headSha === "string" ? payload.headSha : "";
-  const diff = extractChangedFilesAndLines(
-    ctx.workspaceDir,
-    baseSha,
-    headSha,
-    payload,
-  );
+  const diff = extractChangedFilesAndLines(ctx.workspaceDir, baseSha, headSha, payload);
   const eligibleFiles = diff.files.filter((filePath) =>
     isPathEligibleForMutation(filePath, settings),
   );
@@ -156,16 +145,12 @@ function readGeneratedMutantsInput(
     typeof payload.structuredOutputFile === "string" &&
     payload.structuredOutputFile !== "" &&
     existsSync(payload.structuredOutputFile)
-      ? (JSON.parse(
-          readFileSync(payload.structuredOutputFile, "utf8"),
-        ) as unknown)
+      ? (JSON.parse(readFileSync(payload.structuredOutputFile, "utf8")) as unknown)
       : (payload.generatedOutput ?? payload);
   return normalizeRawMutantCandidates(rawGenerated);
 }
 
-function handleBuildMutationPartitions(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleBuildMutationPartitions(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const settings = resolveEffectiveMutationSettings(config);
@@ -174,25 +159,18 @@ function handleBuildMutationPartitions(
 
   const normalized = readGeneratedMutantsInput(payload);
   const trackedFiles = Array.isArray(payload.trackedFiles)
-    ? new Set(
-        payload.trackedFiles.filter((f): f is string => typeof f === "string"),
-      )
+    ? new Set(payload.trackedFiles.filter((f): f is string => typeof f === "string"))
     : new Set(listGitPaths(ctx.workspaceDir, ["ls-files", "-z"]));
   const fileContents =
     payload.fileContents &&
     typeof payload.fileContents === "object" &&
     !Array.isArray(payload.fileContents)
       ? (payload.fileContents as Readonly<Record<string, string>>)
-      : loadCandidateFileContents(
-          ctx.workspaceDir,
-          normalized.mutants,
-          trackedFiles,
-        );
+      : loadCandidateFileContents(ctx.workspaceDir, normalized.mutants, trackedFiles);
 
   const validMutants: MutantCandidate[] = [];
   const seenValidIds = new Set<string>();
-  const rejectedMutants: { readonly id: string; readonly reason: string }[] =
-    [];
+  const rejectedMutants: { readonly id: string; readonly reason: string }[] = [];
   for (const candidate of normalized.mutants) {
     if (seenValidIds.has(candidate.id)) {
       rejectedMutants.push({

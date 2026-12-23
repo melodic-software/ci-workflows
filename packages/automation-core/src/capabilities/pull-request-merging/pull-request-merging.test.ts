@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { parseGitHubPrSnapshot } from "#shared/code-hosting/index.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
+
 import {
   buildEnableAutoMergeMutationSpec,
   buildResolveThreadMutationSpec,
@@ -95,8 +97,5 @@ test("bot thread triage and auto-merge eligibility validate all PR gates cleanly
   const spec = buildEnableAutoMergeMutationSpec("PR_kwDO123", "REBASE");
   assert.match(spec.query, /enablePullRequestAutoMerge/);
   assert.equal(spec.variables.mergeMethod, "REBASE");
-  assert.match(
-    buildResolveThreadMutationSpec("t1").query,
-    /resolveReviewThread/,
-  );
+  assert.match(buildResolveThreadMutationSpec("t1").query, /resolveReviewThread/);
 });

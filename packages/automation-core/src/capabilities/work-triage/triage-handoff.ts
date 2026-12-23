@@ -15,11 +15,7 @@ export interface TriageInvestigationChainInput {
 export interface TriageInvestigationChainDecision {
   readonly workItemId: WorkItemId;
   readonly nextAction: TriageNextAction;
-  readonly ownerCapability:
-    | "work-triage"
-    | "exploration"
-    | "research"
-    | "work-implementation";
+  readonly ownerCapability: "work-triage" | "exploration" | "research" | "work-implementation";
   readonly reason: string;
 }
 
@@ -52,8 +48,7 @@ export function evaluateTriageInvestigationChain(
       workItemId: input.workItemId,
       nextAction: "close-already-fixed",
       ownerCapability: "exploration",
-      reason:
-        "Existing fix verified on default branch; no implementation needed",
+      reason: "Existing fix verified on default branch; no implementation needed",
     };
   }
   if (!input.explorationCompleted) {
@@ -61,8 +56,7 @@ export function evaluateTriageInvestigationChain(
       workItemId: input.workItemId,
       nextAction: "explore",
       ownerCapability: "exploration",
-      reason:
-        "Exploration owns codebase inspection and verify-existing-fix before research",
+      reason: "Exploration owns codebase inspection and verify-existing-fix before research",
     };
   }
   if (input.requiresResearch && !input.researchCompleted) {
@@ -70,16 +64,14 @@ export function evaluateTriageInvestigationChain(
       workItemId: input.workItemId,
       nextAction: "research",
       ownerCapability: "research",
-      reason:
-        "Research owns design plan generation after exploration completes",
+      reason: "Research owns design plan generation after exploration completes",
     };
   }
   return {
     workItemId: input.workItemId,
     nextAction: "implement",
     ownerCapability: "work-implementation",
-    reason:
-      "Required investigation phases satisfied; ready for implementation slot",
+    reason: "Required investigation phases satisfied; ready for implementation slot",
   };
 }
 

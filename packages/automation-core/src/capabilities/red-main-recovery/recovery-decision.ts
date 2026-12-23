@@ -4,6 +4,7 @@
  */
 
 import { SHA_PATTERN } from "#shared/kernel/index.ts";
+
 import type {
   ClearedDemotionResult,
   CulpritMetadata,
@@ -14,14 +15,13 @@ import type {
   SignedRevertPlan,
 } from "./types.ts";
 
-export const DEFAULT_RED_MAIN_RECOVERY_CONFIG: RedMainRecoveryConfig =
-  Object.freeze({
-    dryRun: false,
-    dailyCap: 3,
-    maxCulpritAgeHours: 24,
-    remedy: "rollback",
-    requireConfirmedRerun: true,
-  });
+export const DEFAULT_RED_MAIN_RECOVERY_CONFIG: RedMainRecoveryConfig = Object.freeze({
+  dryRun: false,
+  dailyCap: 3,
+  maxCulpritAgeHours: 24,
+  remedy: "rollback",
+  requireConfirmedRerun: true,
+});
 
 export const POST_MERGE_REVERTED_LABEL = "post-merge: reverted";
 export const AUTO_REVERT_LABEL = "auto-revert";
@@ -32,16 +32,8 @@ const NO_PUSH_TOKEN_REASON =
 const REVERT_COMMIT_RE = /^revert\b|This reverts commit [0-9a-f]{7,40}/iu;
 const SUBJECT_PR_SUFFIX_RE = /\s*\(#(\d+)\)$/u;
 
-function integerInRange(
-  value: unknown,
-  min: number,
-  max: number,
-  fallback: number,
-): number {
-  return typeof value === "number" &&
-    Number.isInteger(value) &&
-    value >= min &&
-    value <= max
+function integerInRange(value: unknown, min: number, max: number, fallback: number): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max
     ? value
     : fallback;
 }
@@ -50,12 +42,7 @@ function integerInRange(
 export function resolveRedMainRecoveryConfig(
   raw?: Partial<RedMainRecoveryConfig> | null,
 ): RedMainRecoveryConfig {
-  const dailyCap = integerInRange(
-    raw?.dailyCap,
-    0,
-    10,
-    DEFAULT_RED_MAIN_RECOVERY_CONFIG.dailyCap,
-  );
+  const dailyCap = integerInRange(raw?.dailyCap, 0, 10, DEFAULT_RED_MAIN_RECOVERY_CONFIG.dailyCap);
   const maxCulpritAgeHours = integerInRange(
     raw?.maxCulpritAgeHours,
     1,
@@ -68,10 +55,7 @@ export function resolveRedMainRecoveryConfig(
       : DEFAULT_RED_MAIN_RECOVERY_CONFIG.remedy;
 
   return Object.freeze({
-    dryRun:
-      typeof raw?.dryRun === "boolean"
-        ? raw.dryRun
-        : DEFAULT_RED_MAIN_RECOVERY_CONFIG.dryRun,
+    dryRun: typeof raw?.dryRun === "boolean" ? raw.dryRun : DEFAULT_RED_MAIN_RECOVERY_CONFIG.dryRun,
     dailyCap,
     maxCulpritAgeHours,
     remedy,
@@ -83,10 +67,7 @@ export function resolveRedMainRecoveryConfig(
 }
 
 /** Detect whether a commit or PR is itself a revert to prevent revert oscillation loops. */
-export function isRevertCommit(
-  message: string,
-  labels: readonly string[] = [],
-): boolean {
+export function isRevertCommit(message: string, labels: readonly string[] = []): boolean {
   return (
     REVERT_COMMIT_RE.test(message) ||
     labels.some((l) => l.trim().toLowerCase() === AUTO_REVERT_LABEL)
@@ -100,17 +81,13 @@ export function formatRedMainRevertMarker(culpritSha: string): string {
 
 /** Extract the bound culprit SHA from a revert PR/commit body, or `null` when absent. */
 export function extractRedMainRevertCulprit(body: string): string | null {
-  const match = /<!--\s*red-main-revert\s+culprit=([0-9a-f]{40})\s*-->/iu.exec(
-    body,
-  );
+  const match = /<!--\s*red-main-revert\s+culprit=([0-9a-f]{40})\s*-->/iu.exec(body);
   return match?.[1]?.toLowerCase() ?? null;
 }
 
 function checkEnqueuerTrust(input: RecoveryDecisionInput): string | null {
   const trustedSet = new Set(
-    input.trustedEnqueuers
-      .map((login) => login.trim().toLowerCase())
-      .filter(Boolean),
+    input.trustedEnqueuers.map((login) => login.trim().toLowerCase()).filter(Boolean),
   );
   if (trustedSet.size === 0) return null;
   const enqueuer = (input.culprit.enqueuerLogin ?? "").trim().toLowerCase();
@@ -130,9 +107,7 @@ function checkCulpritAge(input: RecoveryDecisionInput): string | null {
   return null;
 }
 
-function checkCleanApplicability(
-  revertAppliesCleanly: boolean | null | undefined,
-): string | null {
+function checkCleanApplicability(revertAppliesCleanly: boolean | null | undefined): string | null {
   if (revertAppliesCleanly === null) {
     return "clean revert applicability could not be verified";
   }
@@ -142,24 +117,17 @@ function checkCleanApplicability(
   return null;
 }
 
-function collectRollbackBlockers(
-  input: RecoveryDecisionInput,
-  culpritIsRevert: boolean,
-): string[] {
+function collectRollbackBlockers(input: RecoveryDecisionInput, culpritIsRevert: boolean): string[] {
   const reasons = [
     input.canPushRevert ? null : NO_PUSH_TOKEN_REASON,
     checkEnqueuerTrust(input),
     checkCulpritAge(input),
     culpritIsRevert ? "culprit commit is itself a revert" : null,
-    input.alreadyDecided
-      ? "an auto-revert for this culprit was already decided"
-      : null,
+    input.alreadyDecided ? "an auto-revert for this culprit was already decided" : null,
     input.revertsInLast24h >= input.config.dailyCap
       ? `daily auto-revert cap reached (${input.revertsInLast24h}/${input.config.dailyCap})`
       : null,
-    input.platformFaultReason
-      ? `suspected platform fault: ${input.platformFaultReason}`
-      : null,
+    input.platformFaultReason ? `suspected platform fault: ${input.platformFaultReason}` : null,
     checkCleanApplicability(input.revertAppliesCleanly),
   ];
   return reasons.filter((reason): reason is string => reason !== null);
@@ -169,9 +137,7 @@ function collectRollbackBlockers(
  * Decide whether an attributed red-`main` culprit qualifies for automated signed
  * rollback or should route to fix-forward / human escalation.
  */
-export function decideRedMainRecovery(
-  input: RecoveryDecisionInput,
-): RecoveryDecisionResult {
+export function decideRedMainRecovery(input: RecoveryDecisionInput): RecoveryDecisionResult {
   if (input.config.remedy === "fail-forward") {
     return Object.freeze({
       decision: "fix-forward",
@@ -179,10 +145,7 @@ export function decideRedMainRecovery(
     });
   }
 
-  const culpritIsRevert = isRevertCommit(
-    input.culprit.message,
-    input.culprit.labels,
-  );
+  const culpritIsRevert = isRevertCommit(input.culprit.message, input.culprit.labels);
   const reasons = collectRollbackBlockers(input, culpritIsRevert);
   if (reasons.length === 0) {
     return Object.freeze({
@@ -191,8 +154,7 @@ export function decideRedMainRecovery(
     });
   }
 
-  const needsHuman =
-    input.revertsInLast24h >= input.config.dailyCap || culpritIsRevert;
+  const needsHuman = input.revertsInLast24h >= input.config.dailyCap || culpritIsRevert;
   return Object.freeze({
     decision: needsHuman ? "escalate-human" : "fix-forward",
     reasons: Object.freeze(reasons),
@@ -215,13 +177,9 @@ export function planSignedRevert(params: {
     throw new Error("culprit.sha must be a 40-hex commit SHA");
   }
   const shortSha = sha.slice(0, 12);
-  const firstLine = inertSingleLine(
-    params.culprit.message.split("\n")[0] ?? "",
-  );
+  const firstLine = inertSingleLine(params.culprit.message.split("\n")[0] ?? "");
   const subject = firstLine.replace(SUBJECT_PR_SUFFIX_RE, "") || shortSha;
-  const prRef = params.culprit.prNumber
-    ? `#${params.culprit.prNumber}`
-    : `\`${shortSha}\``;
+  const prRef = params.culprit.prNumber ? `#${params.culprit.prNumber}` : `\`${shortSha}\``;
   const checkSummary =
     params.failingChecks.length > 0
       ? params.failingChecks.map((c) => inertSingleLine(c, 80)).join(", ")
@@ -283,9 +241,7 @@ export function evaluateClearedDemotionIssues(params: {
 }): ClearedDemotionResult {
   const greenAtMs = Date.parse(params.latestGreenAt);
   const ancestorSet = new Set(
-    [params.latestGreenSha, ...params.greenAncestorShas].map((s) =>
-      s.trim().toLowerCase(),
-    ),
+    [params.latestGreenSha, ...params.greenAncestorShas].map((s) => s.trim().toLowerCase()),
   );
   const cleared: number[] = [];
   const remaining: number[] = [];
@@ -295,9 +251,7 @@ export function evaluateClearedDemotionIssues(params: {
     const issueCreatedMs = Date.parse(issue.createdAt);
     const isAncestor = sha !== "" && ancestorSet.has(sha);
     const isOlderThanGreen =
-      Number.isFinite(greenAtMs) &&
-      Number.isFinite(issueCreatedMs) &&
-      greenAtMs >= issueCreatedMs;
+      Number.isFinite(greenAtMs) && Number.isFinite(issueCreatedMs) && greenAtMs >= issueCreatedMs;
     if (isAncestor && isOlderThanGreen) {
       cleared.push(issue.number);
     } else {

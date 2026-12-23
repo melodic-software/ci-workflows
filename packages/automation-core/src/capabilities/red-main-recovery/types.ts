@@ -4,10 +4,8 @@
  */
 
 export type RedMainRemedy = "rollback" | "fail-forward";
-export type CommitCheckStatus =
-  "green" | "red" | "red-unconfirmed" | "untested";
-export type RecoveryDecisionKind =
-  "auto-revert" | "fix-forward" | "escalate-human";
+export type CommitCheckStatus = "green" | "red" | "red-unconfirmed" | "untested";
+export type RecoveryDecisionKind = "auto-revert" | "fix-forward" | "escalate-human";
 
 export interface RedMainRecoveryConfig {
   readonly dryRun: boolean;

@@ -19,25 +19,18 @@ import {
   shouldSkipSecurityReview,
   shouldSkipSpecVerify,
 } from "#automation-core";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { handleAwaitCodexFallback } from "./codex-fallback-wait.ts";
-import {
-  nonBlankString,
-  readPayload,
-  toStrings,
-  writeRequestedOutputFile,
-} from "./payload.ts";
+import { nonBlankString, readPayload, toStrings, writeRequestedOutputFile } from "./payload.ts";
 import {
   listPartitions,
   loadPrVerdictArtifacts,
   readPartitionSummary,
   resolveSemanticClassifierOutcomeFromPayload,
 } from "./pr-verdict-artifacts.ts";
-import {
-  renderVerdictCommentIfRequested,
-  verdictCommentMeta,
-} from "./pr-verdict-comment.ts";
+import { renderVerdictCommentIfRequested, verdictCommentMeta } from "./pr-verdict-comment.ts";
 import {
   mergeCachedCodePartitions,
   readStagedIncrementalPlan,
@@ -60,20 +53,14 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
   const files = normalizePrFiles(payload.files);
   const assessment = scoreMergeRisk({
     files,
-    ...(typeof payload.commitsCount === "number"
-      ? { commitsCount: payload.commitsCount }
-      : {}),
+    ...(typeof payload.commitsCount === "number" ? { commitsCount: payload.commitsCount } : {}),
     filesTruncated: Boolean(payload.filesTruncated),
     commitsTruncated: Boolean(payload.commitsTruncated),
-    ...(Array.isArray(payload.escalateOn)
-      ? { escalateOn: toStrings(payload.escalateOn) }
-      : {}),
+    ...(Array.isArray(payload.escalateOn) ? { escalateOn: toStrings(payload.escalateOn) } : {}),
   });
   const skipDecision = shouldSkipSpecVerify({
     files,
-    ...(Array.isArray(payload.skipPaths)
-      ? { skipPaths: toStrings(payload.skipPaths) }
-      : {}),
+    ...(Array.isArray(payload.skipPaths) ? { skipPaths: toStrings(payload.skipPaths) } : {}),
     filesTruncated: Boolean(payload.filesTruncated),
     ...(typeof payload.hasLinkedIssueCriteria === "boolean"
       ? { hasLinkedIssueCriteria: payload.hasLinkedIssueCriteria }
@@ -111,9 +98,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
       ),
       "spec-verify-skip": String(skipDecision.skip),
       "security-review-skip": String(securitySkipDecision.skip),
-      "security-review-skip-reason": securitySkipDecision.skip
-        ? securitySkipDecision.reason
-        : "",
+      "security-review-skip-reason": securitySkipDecision.skip ? securitySkipDecision.reason : "",
     },
     summaryMarkdown: renderStageStepSummary({
       stageId: "merge-risk",
@@ -124,9 +109,7 @@ function handleScoreMergeRisk(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-function handleDetectOpenPrOverlap(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleDetectOpenPrOverlap(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const overlap = detectOpenPrOverlap({
     currentPrNumber: Number(payload.currentPrNumber ?? payload.prNumber ?? 0),
@@ -144,13 +127,10 @@ function handleDetectOpenPrOverlap(
   };
 }
 
-function handleRenderVerdictComment(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleRenderVerdictComment(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const outcome = String(payload.outcome ?? "info");
-  const heading =
-    nonBlankString(payload.heading)?.trim() ?? `PR Review Verdict (${outcome})`;
+  const heading = nonBlankString(payload.heading)?.trim() ?? `PR Review Verdict (${outcome})`;
   const sha =
     typeof (payload.sha ?? payload.headSha) === "string"
       ? String(payload.sha ?? payload.headSha)
@@ -167,19 +147,15 @@ function handleRenderVerdictComment(
     heading,
     outcome,
     meta: verdictCommentMeta(payload, sha ?? "", outcome),
-    ...(sha !== undefined ? { sha } : {}),
-    ...(typeof payload.summary === "string"
-      ? { summary: payload.summary }
-      : {}),
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
-    ...(partitions !== undefined ? { partitions } : {}),
-    ...(links !== undefined ? { links } : {}),
+    ...(sha === undefined ? {} : { sha }),
+    ...(typeof payload.summary === "string" ? { summary: payload.summary } : {}),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
+    ...(partitions === undefined ? {} : { partitions }),
+    ...(links === undefined ? {} : { links }),
     ...(typeof payload.detailsSummary === "string"
       ? { detailsSummary: payload.detailsSummary }
       : {}),
-    ...(typeof payload.detailsBody === "string"
-      ? { detailsBody: payload.detailsBody }
-      : {}),
+    ...(typeof payload.detailsBody === "string" ? { detailsBody: payload.detailsBody } : {}),
   });
   writeRequestedOutputFile(payload, body);
   return {
@@ -211,9 +187,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     existsSync(payload.commentsFile)
   ) {
     try {
-      const parsed = JSON.parse(
-        readFileSync(payload.commentsFile, "utf8"),
-      ) as unknown;
+      const parsed = JSON.parse(readFileSync(payload.commentsFile, "utf8")) as unknown;
       comments = normalizeCodexComments(parsed);
     } catch {
       comments = [];
@@ -238,27 +212,21 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
               ? payload.expectedCodexBotId
               : CODEX_BOT_USER_ID,
         expectedBotLogin:
-          typeof rawCodex.expectedBotLogin === "string" &&
-          rawCodex.expectedBotLogin !== ""
+          typeof rawCodex.expectedBotLogin === "string" && rawCodex.expectedBotLogin !== ""
             ? rawCodex.expectedBotLogin
             : typeof payload.expectedCodexBotLogin === "string" &&
                 payload.expectedCodexBotLogin !== ""
               ? payload.expectedCodexBotLogin
               : CODEX_BOT_USER_LOGIN,
         baseChangedAt:
-          typeof rawCodex.baseChangedAt === "string" ||
-          rawCodex.baseChangedAt === null
+          typeof rawCodex.baseChangedAt === "string" || rawCodex.baseChangedAt === null
             ? rawCodex.baseChangedAt
             : undefined,
-        codeClaudeDisabled: Boolean(
-          rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled,
-        ),
+        codeClaudeDisabled: Boolean(rawCodex.codeClaudeDisabled ?? payload.codeClaudeDisabled),
         securityClaudeDisabled: Boolean(
           rawCodex.securityClaudeDisabled ?? payload.securityClaudeDisabled,
         ),
-        codeLegOutcomes: normalizeLegOutcomes(
-          rawCodex.codeLegOutcomes ?? payload.codeLegOutcomes,
-        ),
+        codeLegOutcomes: normalizeLegOutcomes(rawCodex.codeLegOutcomes ?? payload.codeLegOutcomes),
         securityLegOutcomes: normalizeLegOutcomes(
           rawCodex.securityLegOutcomes ?? payload.securityLegOutcomes,
         ),
@@ -304,9 +272,7 @@ function handleReducePrVerdicts(ctx: CommandExecutionContext): CommandResult {
     specSkip: Boolean(payload.specSkip),
     specMode: String(payload.specMode ?? ""),
     securitySkipReason: String(payload.securitySkipReason ?? ""),
-    securitySensitive:
-      typeof payload.securitySensitive !== "boolean" ||
-      payload.securitySensitive,
+    securitySensitive: typeof payload.securitySensitive !== "boolean" || payload.securitySensitive,
     partitions,
     expectedCoverageMode,
     codeVerdictsByPartition,

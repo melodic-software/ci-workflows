@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   buildSealedDisclosuresPayload,
   dropSecurityDisclosures,
@@ -14,8 +15,7 @@ test("architecture scanner detects cross-slice imports, deep traversals, and ove
   const result = evaluateArchitectureBoundaries({
     importEdges: [
       {
-        sourcePath:
-          "packages/automation-core/src/capabilities/work-triage/a.ts",
+        sourcePath: "packages/automation-core/src/capabilities/work-triage/a.ts",
         targetSpecifier: "../research/b.ts",
         line: 3,
       },
@@ -25,8 +25,7 @@ test("architecture scanner detects cross-slice imports, deep traversals, and ove
         line: 8,
       },
       {
-        sourcePath:
-          "packages/automation-core/src/capabilities/work-triage/c.ts",
+        sourcePath: "packages/automation-core/src/capabilities/work-triage/c.ts",
         targetSpecifier: "#shared/kernel/index.ts",
         line: 1,
       },
@@ -59,8 +58,7 @@ test("dropSecurityDisclosures strips security items/gaps and HTML comments for X
         },
         {
           title: "Fix authentication bypass via crafted header",
-          summary:
-            "Missing signature verification permits privilege escalation.",
+          summary: "Missing signature verification permits privilege escalation.",
           rationale: "CWE-287 auth bypass allows spoofed caller claims.",
           target_paths: ["src/auth/verify.ts"],
           evidence: ["src/auth/verify.ts:42"],
@@ -96,10 +94,7 @@ test("dropSecurityDisclosures strips security items/gaps and HTML comments for X
   });
 
   assert.equal(filtered.publicProposals.length, 1);
-  assert.equal(
-    filtered.publicProposals[0]?.title,
-    "Extract shared config loader",
-  );
+  assert.equal(filtered.publicProposals[0]?.title, "Extract shared config loader");
   assert.equal(filtered.droppedProposalCount, 2);
   assert.equal(filtered.droppedGapCount, 1);
   assert.equal(filtered.droppedDisclosures.length, 3);
@@ -109,14 +104,11 @@ test("dropSecurityDisclosures strips security items/gaps and HTML comments for X
   ]);
   assert.ok(filtered.strippedCommentMarkersCount >= 2);
 
-  const sealedPayload = buildSealedDisclosuresPayload(
-    filtered.droppedDisclosures,
-    {
-      generatedAt: "2026-12-14T00:00:00.000Z",
-      repository: "melodic-software/ci-workflows",
-      workflowRunId: "12345",
-    },
-  );
+  const sealedPayload = buildSealedDisclosuresPayload(filtered.droppedDisclosures, {
+    generatedAt: "2026-12-14T00:00:00.000Z",
+    repository: "melodic-software/ci-workflows",
+    workflowRunId: "12345",
+  });
   assert.equal(sealedPayload.schemaVersion, 1);
   assert.equal(sealedPayload.disclosureCount, 3);
 });
@@ -196,21 +188,13 @@ test("planArchitectureProposals deduplicates existing issues, honors ceilings, a
     headSha: "abcdef1234567890",
   });
 
-  assert.deepEqual(plan.skippedDuplicates, [
-    "Consolidate workflow retry helper",
-  ]);
+  assert.deepEqual(plan.skippedDuplicates, ["Consolidate workflow retry helper"]);
   assert.equal(plan.openIssueCount, 1);
   assert.equal(plan.issueSlotsAvailable, 1);
   assert.equal(plan.accepted.length, 1);
   assert.equal(plan.skippedCapacityCount, 1);
-  assert.match(
-    plan.accepted[0]?.issueBody ?? "",
-    /<!-- automation-scan-architecture -->/,
-  );
-  assert.match(
-    plan.accepted[0]?.issueBody ?? "",
-    /<!-- automation-arch-fp:[0-9a-f]{12} -->/,
-  );
+  assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-scan-architecture -->/);
+  assert.match(plan.accepted[0]?.issueBody ?? "", /<!-- automation-arch-fp:[0-9a-f]{12} -->/);
 
   const summary = renderArchitectureSummaryCard({
     status: "pass",

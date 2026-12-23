@@ -1,7 +1,18 @@
 # shellcheck shell=bash
 
+OWN_AUTOMATION=automation.json
 OWN_CONVENTION=docs/conventions/source-control.yaml
 ORG_CONVENTION=components/commit-convention/commit-convention.yml
+
+automation_convention_pattern() {
+  jq -r '
+    if type != "object" then error("expected JSON object")
+    else
+      [.conventions.sourceControl.prTitlePattern, .conventions.sourceControl.subjectPattern]
+      | map(select(type == "string" and length > 0 and . != "Same as `subject_pattern`."))
+      | (first // "") | select(. != "Conventional Commits")
+    end'
+}
 
 convention_pattern() {
   yq -p=yaml -o=json '.' | jq -r '
@@ -40,7 +51,7 @@ set_convention_rule() {
 }
 
 resolve_title_rule() {
-  local response="$1" pattern standards
+  local response="$1" pattern standards automation_text
   if [[ -n "${TYPES+set}" ]]; then
     pattern="$(tr ',' '\n' <<<"$TYPES" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$' | paste -sd '|' - || true)"
     if [[ -z "$pattern" ]]; then
@@ -49,6 +60,18 @@ resolve_title_rule() {
     fi
     set_type_rule "$pattern"
     return
+  fi
+
+  automation_text="$(jq -r '.data.repository.automation.text // ""' <"$response")"
+  if [[ -n "$automation_text" ]]; then
+    if pattern="$(automation_convention_pattern <<<"$automation_text" 2>/dev/null)" && is_posix_ere "$pattern"; then
+      if [[ -n "$pattern" ]]; then
+        set_convention_rule "$pattern" "$OWN_AUTOMATION"
+        return
+      fi
+    else
+      echo "::warning::check-contract: ${OWN_AUTOMATION} on the base branch is not valid JSON, or its title pattern is not a POSIX extended regular expression, so fallback applies. Fix: correct that file, for example [0-9] in place of \\d."
+    fi
   fi
 
   if pattern="$(jq -r '.data.repository.convention.text // ""' <"$response" | convention_pattern 2>/dev/null)" && is_posix_ere "$pattern"; then

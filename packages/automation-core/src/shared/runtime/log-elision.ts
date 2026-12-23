@@ -9,8 +9,7 @@ const ESCAPE_CHAR = 0x1b;
 const BEL_CHAR = 0x07;
 
 /** The runner puts one separator after the timestamp. Whitespace after it is log text. */
-const GHA_TIMESTAMP_PREFIX =
-  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?:\s|$)/;
+const GHA_TIMESTAMP_PREFIX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z(?:\s|$)/;
 
 const BOILERPLATE_PATTERNS: readonly RegExp[] = [
   /^Current runner version:/i,
@@ -140,10 +139,7 @@ function isErrorAnchor(line: string): boolean {
 
 function isBoilerplateLine(line: string, stripGroups: boolean): boolean {
   const content = line.trimStart();
-  if (
-    stripGroups &&
-    (/^##\[group\]/i.test(content) || /^##\[endgroup\]/i.test(content))
-  ) {
+  if (stripGroups && (/^##\[group\]/i.test(content) || /^##\[endgroup\]/i.test(content))) {
     return true;
   }
   return BOILERPLATE_PATTERNS.some((pattern) => pattern.test(content));
@@ -211,10 +207,7 @@ function markKeptLineIndices(
     errorAnchorCount += 1;
     const start = Math.max(0, i - options.contextBefore);
     let end = Math.min(lines.length - 1, i + options.contextAfter);
-    while (
-      end + 1 < lines.length &&
-      STACK_FRAME_PATTERN.test(lines[end + 1] ?? "")
-    ) {
+    while (end + 1 < lines.length && STACK_FRAME_PATTERN.test(lines[end + 1] ?? "")) {
       end += 1;
     }
     for (let cursor = start; cursor <= end; cursor += 1) {
@@ -261,32 +254,22 @@ function assembleKeptWindows(
  * ANSI sequences, timestamps, setup boilerplate, and repeated noise while
  * keeping failure anchors, stack traces, and log tails within a byte budget.
  */
-export function elideCiLog(
-  rawLog: string,
-  options: LogElisionOptions = {},
-): LogElisionResult {
-  const maxBytes = Math.max(
-    1,
-    Math.trunc(options.maxBytes ?? DEFAULT_ELISION_MAX_BYTES),
-  );
+export function elideCiLog(rawLog: string, options: LogElisionOptions = {}): LogElisionResult {
+  const maxBytes = Math.max(1, Math.trunc(options.maxBytes ?? DEFAULT_ELISION_MAX_BYTES));
   const contextBefore = Math.max(
     0,
     Math.trunc(options.contextLinesBefore ?? DEFAULT_CONTEXT_BEFORE),
   );
-  const contextAfter = Math.max(
-    0,
-    Math.trunc(options.contextLinesAfter ?? DEFAULT_CONTEXT_AFTER),
-  );
-  const tailLines = Math.max(
-    0,
-    Math.trunc(options.tailLines ?? DEFAULT_TAIL_LINES),
-  );
+  const contextAfter = Math.max(0, Math.trunc(options.contextLinesAfter ?? DEFAULT_CONTEXT_AFTER));
+  const tailLines = Math.max(0, Math.trunc(options.tailLines ?? DEFAULT_TAIL_LINES));
   const stripGroups = options.stripRunnerGroups ?? true;
 
   const originalBytes = utf8ByteLength(rawLog);
   const rawLines = rawLog.split(/\r?\n/);
-  const { lines, removedBoilerplate, collapsedDuplicates } =
-    normalizeFilteredLines(rawLines, stripGroups);
+  const { lines, removedBoilerplate, collapsedDuplicates } = normalizeFilteredLines(
+    rawLines,
+    stripGroups,
+  );
   const { kept, errorAnchorCount } = markKeptLineIndices(lines, {
     contextBefore,
     contextAfter,

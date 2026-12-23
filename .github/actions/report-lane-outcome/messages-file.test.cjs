@@ -6,15 +6,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 const { reportLaneOutcome } = require("./report.cjs");
 
-const steps = parseWorkflow(
-  fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
-).runs.steps;
+const steps = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8")).runs.steps;
 const stage = steps.find((step) => step.id === "messages");
 const outcome = steps.find((step) => step.id === "outcome");
 const expr = (text) => `\${{ ${text} }}`;
@@ -74,10 +70,7 @@ function stageMessages(dir, messagesFile) {
       .readFileSync(output, "utf8")
       .split("\n")
       .filter((line) => line.includes("="))
-      .map((line) => [
-        line.slice(0, line.indexOf("=")),
-        line.slice(line.indexOf("=") + 1),
-      ]),
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
   );
 }
 
@@ -112,10 +105,7 @@ function recordFor({ messagesFile, executionFile, dir }) {
 
 test("the action stages the job's LANE_MESSAGES_FILE before the outcome step and reads the staged messages in place of execution-file", () => {
   assert.ok(stage, "the staging step exists");
-  assert.ok(
-    steps.indexOf(stage) < steps.indexOf(outcome),
-    "staging runs before the outcome step",
-  );
+  assert.ok(steps.indexOf(stage) < steps.indexOf(outcome), "staging runs before the outcome step");
   assert.equal(stage.if, "env.LANE_MESSAGES_FILE != ''");
   assert.equal(stage["continue-on-error"], true);
   assert.equal(stage.env.EXECUTION_FILE, expr("env.LANE_MESSAGES_FILE"));

@@ -18,13 +18,9 @@ import {
   resolveEffectiveMutationSettings,
   verifyMutationChain,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
-import {
-  nonBlankString,
-  readCardProvenance,
-  readJsonDocuments,
-  writeTextFile,
-} from "./payload.ts";
+import { nonBlankString, readCardProvenance, readJsonDocuments, writeTextFile } from "./payload.ts";
 import {
   collectJsonFiles,
   loadWorkspaceConfig,
@@ -49,18 +45,11 @@ function loadPartitionReceipts(
     }
   }
   return [...files]
-    .map(
-      (filePath) =>
-        JSON.parse(readFileSync(filePath, "utf8")) as PartitionExecutionReceipt,
-    )
+    .map((filePath) => JSON.parse(readFileSync(filePath, "utf8")) as PartitionExecutionReceipt)
     .sort((a, b) => a.partitionIndex - b.partitionIndex);
 }
 
-function readContextExcerpt(
-  workspaceDir: string,
-  relPath: string,
-  targetLine: number,
-): string {
+function readContextExcerpt(workspaceDir: string, relPath: string, targetLine: number): string {
   const abs = resolveSafeFile(workspaceDir, relPath);
   if (abs === undefined) return "";
   const lines = readFileSync(abs, "utf8").split(/\r?\n/u);
@@ -72,15 +61,11 @@ function readContextExcerpt(
     .join("\n");
 }
 
-function handlePrepareSurvivorTriage(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handlePrepareSurvivorTriage(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const receipts = loadPartitionReceipts(payload);
   const allOutcomes = receipts.flatMap((r) => r.outcomes);
-  const diffSurvivors = allOutcomes.filter(
-    (o) => o.status === "survived" && o.inChangedDiff,
-  );
+  const diffSurvivors = allOutcomes.filter((o) => o.status === "survived" && o.inChangedDiff);
 
   const enrichedSurvivors = diffSurvivors.slice(0, 40).map((s) => ({
     mutantId: s.mutantId,
@@ -119,8 +104,8 @@ function readAgentTriageOutput(
 ): ReturnType<typeof normalizeAgentSurvivorTriage> {
   const outputsDir = nonBlankString(payload.triageOutputsDir)?.trim();
   if (outputsDir !== undefined) {
-    const merged = readJsonDocuments(outputsDir, "generate-mutants").flatMap(
-      (doc) => normalizeAgentSurvivorTriage(doc),
+    const merged = readJsonDocuments(outputsDir, "generate-mutants").flatMap((doc) =>
+      normalizeAgentSurvivorTriage(doc),
     );
     if (merged.length > 0) return merged;
   }
@@ -133,9 +118,7 @@ function readAgentTriageOutput(
   return normalizeAgentSurvivorTriage(raw);
 }
 
-function handleMergeVerifyClassifyMutations(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleMergeVerifyClassifyMutations(ctx: CommandExecutionContext): CommandResult {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const settings = resolveEffectiveMutationSettings(config);
@@ -199,9 +182,7 @@ function handleMergeVerifyClassifyMutations(
   });
 
   if (!chainCheck.valid) {
-    throw new Error(
-      `Mutation chain integrity check failed: ${chainCheck.errors.join("; ")}`,
-    );
+    throw new Error(`Mutation chain integrity check failed: ${chainCheck.errors.join("; ")}`);
   }
 
   const finalReport = {

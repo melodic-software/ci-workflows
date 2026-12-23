@@ -8,9 +8,7 @@ import { budgetedClient } from "../_shared/github-rest.mjs";
 export const RECURRING = "recurring";
 export const SCHEDULE_MARKER = /^<!-- recurring-schedule id=(\S+) -->\r?$/gmu;
 export const scheduleIds = (body) => [
-  ...new Set(
-    [...String(body ?? "").matchAll(SCHEDULE_MARKER)].map((m) => m[1]),
-  ),
+  ...new Set([...String(body ?? "").matchAll(SCHEDULE_MARKER)].map((m) => m[1])),
 ];
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/u;
@@ -25,9 +23,7 @@ export function issueBody(row) {
     `Schedule row \`${row.id}\` (cadence ${row.cadence}) in \`.github/recurring-schedule.json\` came due on ${row.next_due}. \`/work-items:track recheck ${row.id}\` closes this issue and advances \`next_due\`.`,
     "",
     ...(row.notes ? [row.notes, ""] : []),
-    ...(row.precondition?.prompt
-      ? ["## Precondition", "", row.precondition.prompt, ""]
-      : []),
+    ...(row.precondition?.prompt ? ["## Precondition", "", row.precondition.prompt, ""] : []),
     `<!-- recurring-schedule id=${row.id} -->`,
   ].join("\n");
 }
@@ -35,10 +31,8 @@ export function issueBody(row) {
 function rowProblem(row) {
   if (!ID.test(String(row?.id ?? ""))) return "id is not a marker id";
   if (typeof row.title !== "string" || row.title === "") return "no title";
-  if (typeof row.cadence !== "string" || row.cadence === "")
-    return "no cadence";
-  if (!DATE.test(String(row.next_due ?? "")))
-    return "next_due is not YYYY-MM-DD";
+  if (typeof row.cadence !== "string" || row.cadence === "") return "no cadence";
+  if (!DATE.test(String(row.next_due ?? ""))) return "next_due is not YYYY-MM-DD";
   return null;
 }
 
@@ -55,17 +49,10 @@ export async function listOpenRecurring({ call, repo }) {
   return open;
 }
 
-export const HELD =
-  "needs an operator's confirmation (requires_operator_confirmation)";
+export const HELD = "needs an operator's confirmation (requires_operator_confirmation)";
 const ISSUE_TYPE = "Task";
 
-export async function fileDue({
-  schedule,
-  today,
-  call,
-  repo,
-  wait = () => delay(1000),
-}) {
+export async function fileDue({ schedule, today, call, repo, wait = () => delay(1000) }) {
   const rows = Array.isArray(schedule?.items) ? schedule.items : [];
   const entry = (row, isDue) => ({
     id: row.id,
@@ -118,9 +105,7 @@ export async function fileDue({
       continue;
     }
     try {
-      labelExists ??= Boolean(
-        await call("GET", `/repos/${repo}/labels/${RECURRING}`),
-      );
+      labelExists ??= Boolean(await call("GET", `/repos/${repo}/labels/${RECURRING}`));
       if (!labelExists) {
         throw new Error(`label ${RECURRING} does not exist`);
       }
@@ -181,13 +166,10 @@ export async function main({
   log = (msg) => process.stdout.write(`${msg}\n`),
   wait,
 } = {}) {
-  const schedule = JSON.parse(
-    readFileSync(argv[0] ?? ".github/recurring-schedule.json", "utf8"),
-  );
+  const schedule = JSON.parse(readFileSync(argv[0] ?? ".github/recurring-schedule.json", "utf8"));
   const today = env.TODAY ?? new Date().toISOString().slice(0, 10);
   if (!DATE.test(today)) throw new Error(`TODAY ${today} is not YYYY-MM-DD`);
-  const client =
-    call ?? budgetedClient(env, { budget: Number(env.CALL_BUDGET ?? 50) });
+  const client = call ?? budgetedClient(env, { budget: Number(env.CALL_BUDGET ?? 50) });
   const results = await fileDue({
     schedule,
     today,
@@ -209,9 +191,7 @@ export async function main({
     `file-due: rows ${summary.rows}, filed ${summary.filed}, covered ${summary.covered}, held ${summary.held}, not-due ${summary.notDue}, failed ${summary.failed}, calls ${call ? "n/a" : client.used()}`,
   );
   if (summary.failed > 0) {
-    log(
-      `::error::${summary.failed} recurring schedule row(s) failed; see the step summary`,
-    );
+    log(`::error::${summary.failed} recurring schedule row(s) failed; see the step summary`);
     return 1;
   }
   return 0;

@@ -22,9 +22,7 @@ function underReadBlockedRoot(dir, home = "") {
   const resolved = real(dir);
   const roots = [...READ_BLOCKED_ROOTS];
   if (home.trim() !== "") roots.push(real(home.trim()));
-  return roots.some(
-    (root) => resolved === root || resolved.startsWith(`${root}/`),
-  );
+  return roots.some((root) => resolved === root || resolved.startsWith(`${root}/`));
 }
 
 const RUNNER_ROOT_SECRET_ENTRIES = Object.freeze([

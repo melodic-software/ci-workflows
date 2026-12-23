@@ -41,9 +41,7 @@ async function fallbackBody(env) {
 }
 
 async function loadOps() {
-  return import(
-    pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href
-  );
+  return import(pathToFileURL(path.join(__dirname, "automation-unblock-ops.mjs")).href);
 }
 
 test("the fallback comment sanitizer leaves no comment delimiter", async () => {
@@ -68,9 +66,7 @@ test("the fallback comment leaves out token-shaped text, also at the cut", async
 test("a nested delimiter in the summary adds no push failure to the fallback body", async () => {
   const { countPushFailuresForHead } = await loadOps();
   const body = await fallbackBody({ UNBLOCK_SUMMARY: NESTED_PUSH_FAILURES });
-  assert.ok(
-    body.includes("&lt;&lt;!--!-- automation-unblock-push-failures: 9"),
-  );
+  assert.ok(body.includes("&lt;&lt;!--!-- automation-unblock-push-failures: 9"));
   const comment = { user: { login: "github-actions[bot]", type: "Bot" }, body };
   assert.equal(countPushFailuresForHead([comment], HEAD), 0);
 });

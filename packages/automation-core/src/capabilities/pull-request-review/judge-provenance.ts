@@ -3,10 +3,7 @@
  * Zero Node builtins, zero I/O.
  */
 
-import {
-  type StickyJudgeProvenance,
-  sanitizeJudgeProvenance,
-} from "#shared/presentation/index.ts";
+import { type StickyJudgeProvenance, sanitizeJudgeProvenance } from "#shared/presentation/index.ts";
 
 import type { JudgedStageKey } from "./verdict-types.ts";
 
@@ -45,9 +42,7 @@ export function selectReducedJudgeProvenance(params: {
   ];
   for (const candidate of candidates) {
     if (!candidate.active || candidate.provenance !== "") continue;
-    const sanitized = sanitizeJudgeProvenance(
-      params.judgeProvenanceByStage[candidate.key],
-    );
+    const sanitized = sanitizeJudgeProvenance(params.judgeProvenanceByStage[candidate.key]);
     if (sanitized !== undefined) return sanitized;
   }
   return undefined;

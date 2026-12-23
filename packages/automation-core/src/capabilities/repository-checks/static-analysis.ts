@@ -29,11 +29,7 @@ export {
   parseTyConciseFindings,
   parseYamllintParsableFindings,
 } from "./static-analysis-parsers-extra.ts";
-export {
-  normalizeFindingPath,
-  type StaticAnalysisFinding,
-  type StaticAnalysisTool,
-};
+export { normalizeFindingPath, type StaticAnalysisFinding, type StaticAnalysisTool };
 
 function fileRuleKey(item: StaticAnalysisFinding): string {
   return JSON.stringify([item.file, item.code]);
@@ -77,8 +73,7 @@ function relocateMovedFindings(
   const currentFiles = new Map<StaticAnalysisFinding, string>();
   for (const departed of findingsWithoutCounterpart(baseFindings, findings)) {
     const index = arrived.findIndex(
-      ({ code, sourceLine }) =>
-        code === departed.code && sourceLine === departed.sourceLine,
+      ({ code, sourceLine }) => code === departed.code && sourceLine === departed.sourceLine,
     );
     const [match] = index === -1 ? [] : arrived.splice(index, 1);
     if (match) currentFiles.set(departed, match.file);
@@ -127,10 +122,7 @@ function exceedsCeiling(
 ): input is EvaluateStaticAnalysisRatchetInput & {
   readonly maxFindings: number;
 } {
-  return (
-    typeof input.maxFindings === "number" &&
-    input.findings.length > input.maxFindings
-  );
+  return typeof input.maxFindings === "number" && input.findings.length > input.maxFindings;
 }
 
 const NOT_A_FIX =
@@ -152,9 +144,7 @@ function explainBlock(
   if (regressions.size > 0) {
     lines.push("Blocked: these counts rose against the base branch.");
     for (const { file, code, baseCount, headCount } of regressions.values()) {
-      lines.push(
-        `  ${file} [${code}]: ${String(baseCount)} before, ${String(headCount)} now`,
-      );
+      lines.push(`  ${file} [${code}]: ${String(baseCount)} before, ${String(headCount)} now`);
     }
     lines.push(
       "Fix: correct findings of that rule in that file until each count is back to its number before. A finding that moved here from another file can count as new: correct it as part of the move.",
@@ -206,21 +196,13 @@ function partitionRatchetFindings(
     readonly severity: "warning";
   })[] = [];
   const regressions = findFileRuleRegressions(input);
-  const blocksEverything =
-    mode === "enforcing" || (mode === "auto" && exceedsCeiling(input));
+  const blocksEverything = mode === "enforcing" || (mode === "auto" && exceedsCeiling(input));
 
   for (const item of input.findings) {
-    if (
-      blocksEverything ||
-      (mode === "auto" && regressions.has(fileRuleKey(item)))
-    ) {
-      blockingFindings.push(
-        Object.freeze({ ...item, severity: CHECK_SEVERITIES.ERROR }),
-      );
+    if (blocksEverything || (mode === "auto" && regressions.has(fileRuleKey(item)))) {
+      blockingFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.ERROR }));
     } else {
-      advisoryFindings.push(
-        Object.freeze({ ...item, severity: CHECK_SEVERITIES.WARNING }),
-      );
+      advisoryFindings.push(Object.freeze({ ...item, severity: CHECK_SEVERITIES.WARNING }));
     }
   }
   const remedy =
@@ -237,9 +219,7 @@ export function evaluateStaticAnalysisRatchet(
   input: EvaluateStaticAnalysisRatchetInput,
 ): StaticAnalysisRatchetResult {
   const mode: "auto" | "enforcing" | "advisory" =
-    input.mode === "enforcing" || input.mode === "advisory"
-      ? input.mode
-      : "auto";
+    input.mode === "enforcing" || input.mode === "advisory" ? input.mode : "auto";
 
   if (input.skippedReason) {
     const report: StageReport = Object.freeze({
@@ -260,13 +240,10 @@ export function evaluateStaticAnalysisRatchet(
     });
   }
 
-  const { blockingFindings, advisoryFindings, remedy } =
-    partitionRatchetFindings(input, mode);
+  const { blockingFindings, advisoryFindings, remedy } = partitionRatchetFindings(input, mode);
   const ok = blockingFindings.length === 0;
   const ceilingSuffix =
-    typeof input.maxFindings === "number"
-      ? ` (ceiling ${String(input.maxFindings)})`
-      : "";
+    typeof input.maxFindings === "number" ? ` (ceiling ${String(input.maxFindings)})` : "";
   const report: StageReport = Object.freeze({
     stageId: `static-analysis (${input.tool})`,
     status: ok ? ("pass" as const) : ("fail" as const),
@@ -279,9 +256,7 @@ export function evaluateStaticAnalysisRatchet(
       totalFindings: input.findings.length,
       blockingFindings: blockingFindings.length,
       advisoryFindings: advisoryFindings.length,
-      ...(typeof input.maxFindings === "number"
-        ? { maxFindings: input.maxFindings }
-        : {}),
+      ...(typeof input.maxFindings === "number" ? { maxFindings: input.maxFindings } : {}),
     }),
     ...(blockingFindings.length > 0
       ? {

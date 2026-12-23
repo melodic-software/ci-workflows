@@ -5,9 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { FILE_LIST_CAP, writePullPaths } = require("./pull-files.cjs");
 
 function fakeCore() {
@@ -56,10 +54,7 @@ test("writes the changed paths NUL-separated, both paths of a rename included", 
     { filename: "docs/new.md", previous_filename: "REVIEW.md" },
   ]);
   assert.equal(file, path.join(dir, "pr-12"));
-  assert.equal(
-    fs.readFileSync(file, "utf8"),
-    "a.txt\0docs/new.md\0REVIEW.md\0",
-  );
+  assert.equal(fs.readFileSync(file, "utf8"), "a.txt\0docs/new.md\0REVIEW.md\0");
 });
 
 test("an empty diff writes an empty list, not a fallback", async () => {

@@ -24,10 +24,7 @@ function compilePathTokenPattern(
   tokens: readonly PathTokenSpec[],
   extraBranches: readonly string[] = [],
 ): RegExp {
-  const branches = [
-    ...extraBranches,
-    ...tokens.flatMap((token) => buildTokenBranches(token)),
-  ];
+  const branches = [...extraBranches, ...tokens.flatMap((token) => buildTokenBranches(token))];
   return new RegExp(branches.join("|"), "u");
 }
 
@@ -49,14 +46,11 @@ const SECURITY_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "gitleaks" },
 ]);
 
-export const SECURITY_PATH_PATTERN = compilePathTokenPattern(
-  SECURITY_PATH_TOKENS,
-  [
-    "(?:^|/)\\.github/workflows/",
-    "(?:^|/)\\.claude/",
-    "(?:^|/)[Cc][Oo][Dd][Ee][Oo][Ww][Nn][Ee][Rr][Ss]$",
-  ],
-);
+export const SECURITY_PATH_PATTERN = compilePathTokenPattern(SECURITY_PATH_TOKENS, [
+  "(?:^|/)\\.github/workflows/",
+  "(?:^|/)\\.claude/",
+  "(?:^|/)[Cc][Oo][Dd][Ee][Oo][Ww][Nn][Ee][Rr][Ss]$",
+]);
 
 const BILLING_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "billing" },
@@ -74,13 +68,10 @@ const BILLING_PATH_TOKENS: readonly PathTokenSpec[] = Object.freeze([
   { base: "quota", suffix: "s?" },
 ]);
 
-export const BILLING_PATH_PATTERN = compilePathTokenPattern(
-  BILLING_PATH_TOKENS,
-  [
-    "\\.[Tt][Ff](?:[Vv][Aa][Rr][Ss])?$",
-    "\\.[Bb][Ii][Cc][Ee][Pp](?:[Pp][Aa][Rr][Aa][Mm])?$",
-  ],
-);
+export const BILLING_PATH_PATTERN = compilePathTokenPattern(BILLING_PATH_TOKENS, [
+  "\\.[Tt][Ff](?:[Vv][Aa][Rr][Ss])?$",
+  "\\.[Bb][Ii][Cc][Ee][Pp](?:[Pp][Aa][Rr][Aa][Mm])?$",
+]);
 
 export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
   /^\.github\/prompts\//u,
@@ -90,16 +81,15 @@ export const NEVER_SKIP_SPEC_PATTERNS = Object.freeze([
   /(?:^|\/)(?:AGENTS|CLAUDE|SKILL)\.md$/u,
 ]);
 
-const PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS: readonly RegExp[] =
-  Object.freeze([
-    /^\.github\//iu,
-    /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
-    /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
-    /(?:^|\/)CODEOWNERS$/iu,
-    /^docs\/(?:conventions|contracts|review)\//iu,
-    /(?:^|\/)(?:hooks|evals|fixtures)\//iu,
-    /\.(?:tf|tfvars|bicep|bicepparam|sql|pem|key|crt|p12|pfx)$/iu,
-  ]);
+const PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS: readonly RegExp[] = Object.freeze([
+  /^\.github\//iu,
+  /^\.(?:claude|gemini|cursor|codex|agents|githooks)\//iu,
+  /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI|COPILOT|SKILL|REVIEW|SECURITY)\.md$/iu,
+  /(?:^|\/)CODEOWNERS$/iu,
+  /^docs\/(?:conventions|contracts|review)\//iu,
+  /(?:^|\/)(?:hooks|evals|fixtures)\//iu,
+  /\.(?:tf|tfvars|bicep|bicepparam|sql|pem|key|crt|p12|pfx)$/iu,
+]);
 
 const ROUTINE_DOC_OR_TEST_PATTERNS: readonly RegExp[] = Object.freeze([
   /^docs\/.+\.(?:md|mdx|txt)$/iu,
@@ -121,9 +111,7 @@ export function isRoutineDocOrTestPath(filename: string): boolean {
   if (NEVER_SKIP_SPEC_PATTERNS.some((re) => re.test(filename))) {
     return false;
   }
-  if (
-    PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS.some((re) => re.test(filename))
-  ) {
+  if (PROTECTED_FROM_ROUTINE_EXCLUSION_PATTERNS.some((re) => re.test(filename))) {
     return false;
   }
   return ROUTINE_DOC_OR_TEST_PATTERNS.some((re) => re.test(filename));

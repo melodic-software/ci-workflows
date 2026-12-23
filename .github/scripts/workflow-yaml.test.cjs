@@ -195,14 +195,9 @@ test("every workflow in this repository parses to the same shape it is read as",
     .filter((name) => /\.ya?ml$/u.test(name));
   assert.ok(files.length > 0, "the workflows directory must not be empty");
   for (const name of files) {
-    const source = fs.readFileSync(path.join(workflowsRoot, name), "utf8");
-    let document;
-    try {
-      document = parseWorkflow(source);
-    } catch (error) {
-      assert.ok(error instanceof WorkflowYamlError, `${name}: ${error.stack}`);
-      continue;
-    }
+    const document = parseWorkflow(
+      fs.readFileSync(path.join(workflowsRoot, name), "utf8"),
+    );
     assert.equal(typeof document.jobs, "object", `${name} must declare jobs`);
     for (const [jobId, job] of Object.entries(document.jobs)) {
       for (const step of job.steps ?? []) {

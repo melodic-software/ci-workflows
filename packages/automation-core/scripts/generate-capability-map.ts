@@ -54,13 +54,7 @@ function toPosixRelative(repoRoot: string, targetPath: string): string {
  */
 export function buildCapabilityMap({
   repoRoot,
-  capabilitiesDir = path.join(
-    repoRoot,
-    "packages",
-    "automation-core",
-    "src",
-    "capabilities",
-  ),
+  capabilitiesDir = path.join(repoRoot, "packages", "automation-core", "src", "capabilities"),
 }: {
   readonly repoRoot: string;
   readonly capabilitiesDir?: string | undefined;
@@ -69,10 +63,7 @@ export function buildCapabilityMap({
   const entries: CapabilityPromptEntry[] = [];
 
   for (const manifestFile of manifestFiles) {
-    const raw = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<
-      string,
-      unknown
-    >;
+    const raw = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<string, unknown>;
     const stem = path.basename(manifestFile, ".manifest.json");
     const dir = path.dirname(manifestFile);
     const mdFile = path.join(dir, `${stem}.md`);
@@ -94,9 +85,7 @@ export function buildCapabilityMap({
   }
 
   entries.sort(
-    (a, b) =>
-      a.capability.localeCompare(b.capability) ||
-      a.stage.localeCompare(b.stage),
+    (a, b) => a.capability.localeCompare(b.capability) || a.stage.localeCompare(b.stage),
   );
 
   const lines = [
@@ -119,23 +108,13 @@ export function buildCapabilityMap({
   };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
   const outArgIndex = process.argv.indexOf("--write");
   const result = buildCapabilityMap({ repoRoot });
   if (outArgIndex !== -1 && process.argv[outArgIndex + 1]) {
-    const outPath = path.resolve(
-      process.cwd(),
-      process.argv[outArgIndex + 1] ?? "",
-    );
-    writeFileSync(
-      outPath,
-      outPath.endsWith(".json") ? result.json : result.markdown,
-      "utf8",
-    );
+    const outPath = path.resolve(process.cwd(), process.argv[outArgIndex + 1] ?? "");
+    writeFileSync(outPath, outPath.endsWith(".json") ? result.json : result.markdown, "utf8");
   } else {
     process.stdout.write(result.markdown);
   }

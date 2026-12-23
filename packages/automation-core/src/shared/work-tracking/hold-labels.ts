@@ -6,9 +6,7 @@ export function hasHumanHoldLabel(
   extraHoldLabels: readonly string[] = [],
 ): boolean {
   const holdSet = new Set(
-    [...MERGE_HOLD_LABELS, ...extraHoldLabels].map((label) =>
-      label.trim().toLowerCase(),
-    ),
+    [...MERGE_HOLD_LABELS, ...extraHoldLabels].map((label) => label.trim().toLowerCase()),
   );
   return labels.some((label) => holdSet.has(label.trim().toLowerCase()));
 }

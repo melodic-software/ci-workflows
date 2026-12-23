@@ -7,21 +7,11 @@ import path from "node:path";
 
 import { parseBiomeJsonFindings } from "#automation-core/checks";
 
-import {
-  collectChangedMatching,
-  runConfiguredFileScopedRatchet,
-} from "./file-scoped.mjs";
+import { collectChangedMatching, runConfiguredFileScopedRatchet } from "./file-scoped.mjs";
 import { JS_TS_PATTERN } from "./git-snapshots.mjs";
 import { parseJsonConfig } from "./json-config.mjs";
-import {
-  assertValidJsonPayload,
-  resolveTrustedNpmBinary,
-  runScanner,
-} from "./npm-provisioner.mjs";
-import {
-  installTouchedPackageDependencies,
-  removeDependencyLinks,
-} from "./package-deps.mjs";
+import { assertValidJsonPayload, resolveTrustedNpmBinary, runScanner } from "./npm-provisioner.mjs";
+import { installTouchedPackageDependencies, removeDependencyLinks } from "./package-deps.mjs";
 
 const PINNED_BIOME_VERSION = "2.6.11";
 
@@ -33,40 +23,22 @@ const PINNED_BIOME_VERSION = "2.6.11";
  * @param {NodeJS.ProcessEnv} env
  */
 export function resolveBiomeInvocation(rootDir, standardsDir, env) {
-  const cmd = resolveTrustedNpmBinary(
-    "biome",
-    `@biomejs/biome@${PINNED_BIOME_VERSION}`,
-    env,
-  );
-  const standardsFile = (...parts) =>
-    standardsDir ? path.join(standardsDir, ...parts) : "";
+  const cmd = resolveTrustedNpmBinary("biome", `@biomejs/biome@${PINNED_BIOME_VERSION}`, env);
+  const standardsFile = (...parts) => (standardsDir ? path.join(standardsDir, ...parts) : "");
   const rules = standardsFile("components", "biome", "biome.json");
-  const complexity = standardsFile(
-    "components",
-    "biome",
-    "biome-complexity.json",
-  );
+  const complexity = standardsFile("components", "biome", "biome-complexity.json");
   const repositoryFile = firstExisting([
     path.join(rootDir, "biome.json"),
     path.join(rootDir, "biome.jsonc"),
   ]);
   const base = repositoryFile
     ? [rules, repositoryFile]
-    : [
-        firstExisting([
-          standardsFile("biome.jsonc"),
-          standardsFile("biome.json"),
-          rules,
-        ]),
-      ];
-  const configPaths = [...base, complexity].filter(
-    (p) => p && fs.existsSync(p),
-  );
+    : [firstExisting([standardsFile("biome.jsonc"), standardsFile("biome.json"), rules])];
+  const configPaths = [...base, complexity].filter((p) => p && fs.existsSync(p));
   return { cmd, configPaths };
 }
 
-const firstExisting = (candidates) =>
-  candidates.find((p) => p && fs.existsSync(p)) ?? "";
+const firstExisting = (candidates) => candidates.find((p) => p && fs.existsSync(p)) ?? "";
 
 const LAYERED_CONFIG_DIR_PREFIX = ".sa-biome-cfg-";
 
@@ -93,12 +65,7 @@ function biomeErrorDetail(stderr) {
  */
 function runBiome(cwd, targets, inv, env) {
   if (targets.length === 0) return [];
-  const command = [
-    ...inv.cmd,
-    "check",
-    "--reporter=json",
-    "--no-errors-on-unmatched",
-  ];
+  const command = [...inv.cmd, "check", "--reporter=json", "--no-errors-on-unmatched"];
   let tempConfigDir = "";
   try {
     if (inv.configPaths.length === 1) {
@@ -121,12 +88,7 @@ function runBiome(cwd, targets, inv, env) {
       env,
       findingsExitCodes: [1],
       parse: ({ stdout, stderr }) => {
-        assertValidJsonPayload(
-          "biome",
-          stdout,
-          "object",
-          biomeErrorDetail(stderr),
-        );
+        assertValidJsonPayload("biome", stdout, "object", biomeErrorDetail(stderr));
         return parseBiomeJsonFindings(stdout, cwd);
       },
     });
@@ -191,11 +153,7 @@ function listWorkspaceConfig(specifier, { listOnBase, readTextOnBase }) {
     .filter((file) => parseOrEmpty(readTextOnBase(file)).name === name)
     .map((file) => path.posix.join(path.posix.dirname(file), "/"))
     .flatMap((folder) =>
-      listOnBase(
-        (file) =>
-          JSON_PATTERN.test(file) &&
-          (folder === "./" || file.startsWith(folder)),
-      ),
+      listOnBase((file) => JSON_PATTERN.test(file) && (folder === "./" || file.startsWith(folder))),
     );
 }
 
@@ -219,17 +177,10 @@ function scanBiome(ctx) {
     filePattern: BIOME_FILE_PATTERN,
     emptyMessage: "No JS/TS files found",
     resolveFullTargets: (matchingFiles) =>
-      includePlugins
-        ? ["."]
-        : matchingFiles.filter((p) => !p.startsWith("plugins/")),
+      includePlugins ? ["."] : matchingFiles.filter((p) => !p.startsWith("plugins/")),
     scanDir: (cwd, targets) =>
       targets.length === 0
         ? []
-        : runBiome(
-            cwd,
-            targets,
-            resolveBiomeInvocation(cwd, standardsDir, env),
-            env,
-          ),
+        : runBiome(cwd, targets, resolveBiomeInvocation(cwd, standardsDir, env), env),
   });
 }

@@ -7,6 +7,7 @@ import {
   hasHumanHoldLabel,
   renderStageStepSummary,
 } from "#automation-core";
+
 import {
   buildPrEvaluationContext,
   isExplicitTrue,
@@ -42,15 +43,11 @@ function hasExplicitDequeueReason(signals: IneligibleMutationSignals): boolean {
 
 function hasExplicitDisarmReason(signals: IneligibleMutationSignals): boolean {
   return (
-    hasBlockingSignal(signals) ||
-    signals.parsed.hasStructuralBlock ||
-    signals.missingCleanVerdict
+    hasBlockingSignal(signals) || signals.parsed.hasStructuralBlock || signals.missingCleanVerdict
   );
 }
 
-export function handleEvaluateAutoMerge(
-  ctx: CommandExecutionContext,
-): CommandResult {
+export function handleEvaluateAutoMerge(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const { config } = loadWorkspaceConfig(ctx);
   const parsed = buildPrEvaluationContext(payload);
@@ -61,9 +58,7 @@ export function handleEvaluateAutoMerge(
   const cleanVerdictOnHeadSha =
     !verifyHold && (pipelineOutcome === "pass" || pipelineOutcome === "clean");
   const requireCleanVerdict =
-    typeof payload.requireCleanVerdict === "boolean"
-      ? payload.requireCleanVerdict
-      : true;
+    typeof payload.requireCleanVerdict === "boolean" ? payload.requireCleanVerdict : true;
 
   const eligibility = evaluateAutoMergeEligibility({
     snapshot: parsed.snapshot,
@@ -74,14 +69,10 @@ export function handleEvaluateAutoMerge(
     config,
   });
 
-  const allBlockingReasons = [
-    ...parsed.extraBlockingReasons,
-    ...eligibility.blockingReasons,
-  ];
+  const allBlockingReasons = [...parsed.extraBlockingReasons, ...eligibility.blockingReasons];
   const isEligible = allBlockingReasons.length === 0;
   const holdPresent = hasHumanHoldLabel(parsed.labels);
-  const canMutate =
-    parsed.snapshot.state === "OPEN" && parsed.pullRequestId !== "";
+  const canMutate = parsed.snapshot.state === "OPEN" && parsed.pullRequestId !== "";
   const signals: IneligibleMutationSignals = {
     parsed,
     holdPresent,
@@ -89,8 +80,7 @@ export function handleEvaluateAutoMerge(
     failingCheckCount: eligibility.failingCheckNames.length,
     missingCleanVerdict: requireCleanVerdict && !cleanVerdictOnHeadSha,
   };
-  const allowDequeue =
-    canMutate && parsed.inMergeQueue && hasExplicitDequeueReason(signals);
+  const allowDequeue = canMutate && parsed.inMergeQueue && hasExplicitDequeueReason(signals);
 
   let status = "blocked";
   let shouldEnable = false;
@@ -102,9 +92,7 @@ export function handleEvaluateAutoMerge(
   if (!mergeEnabled) {
     shouldDequeue = allowDequeue;
     shouldDisable =
-      canMutate &&
-      parsed.autoMergeEnabledOnPr &&
-      (!parsed.inMergeQueue || shouldDequeue);
+      canMutate && parsed.autoMergeEnabledOnPr && (!parsed.inMergeQueue || shouldDequeue);
     status = shouldDequeue
       ? "dequeue"
       : shouldDisable
@@ -149,9 +137,9 @@ export function handleEvaluateAutoMerge(
             : "blocked";
   }
 
-  const reason = !mergeEnabled
-    ? "Auto-merge disabled in configuration or input"
-    : allBlockingReasons.join("; ") || "All merge gates satisfied";
+  const reason = mergeEnabled
+    ? allBlockingReasons.join("; ") || "All merge gates satisfied"
+    : "Auto-merge disabled in configuration or input";
 
   const mutationVariables =
     shouldEnable || shouldEnqueue || shouldMerge
@@ -194,9 +182,7 @@ export function handleEvaluateAutoMerge(
       "should-enqueue": String(shouldEnqueue),
       "should-merge": String(shouldMerge),
       "auto-merge-reason": reason,
-      "mutation-input-json": mutationVariables
-        ? JSON.stringify(mutationVariables)
-        : "",
+      "mutation-input-json": mutationVariables ? JSON.stringify(mutationVariables) : "",
     },
     summaryMarkdown: mutationVariables
       ? ""

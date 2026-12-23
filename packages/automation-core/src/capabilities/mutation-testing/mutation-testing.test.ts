@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { loadConfigStrict } from "#shared/configuration/index.ts";
+
 import {
   applyValidatedMutantEdit,
   buildClassificationChainLink,
@@ -137,10 +139,7 @@ test("mutant validation, partition planning, SHA-256 chain integrity, and tamper
   const validList: MutantCandidate[] = [validCandidate];
   const partitions = partitionMutantCandidates(validList, settings);
   assert.equal(partitions.length, 1);
-  assert.equal(
-    partitions[0]?.coveringTestCommand,
-    "npm --prefix src/core test",
-  );
+  assert.equal(partitions[0]?.coveringTestCommand, "npm --prefix src/core test");
 
   const gen = buildGenerationChainLink({
     baseSha: "1111111111111111111111111111111111111111",

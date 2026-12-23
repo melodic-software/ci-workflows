@@ -8,6 +8,7 @@ import {
   normalizeEmDashes,
   renderStickyCard,
 } from "#shared/presentation/index.ts";
+
 import type { TelemetrySummaryV1 } from "./telemetry-summary.ts";
 
 function buildStageTableMarkdown(summary: TelemetrySummaryV1): string {
@@ -45,22 +46,17 @@ function buildCalibrationTableMarkdown(summary: TelemetrySummaryV1): string {
   ].join("\n");
 }
 
-function buildRemediationsLines(
-  summary: TelemetrySummaryV1,
-): readonly string[] {
+function buildRemediationsLines(summary: TelemetrySummaryV1): readonly string[] {
   if (summary.remediations.length === 0) {
     return ["No deterministic remediation thresholds exceeded."];
   }
   return summary.remediations.map(
-    (r) =>
-      `[${r.severity.toUpperCase()}] (${r.remediationKind}) ${r.stageId}: ${r.summary}`,
+    (r) => `[${r.severity.toUpperCase()}] (${r.remediationKind}) ${r.stageId}: ${r.summary}`,
   );
 }
 
 /** Render a collapsible sticky summary card for `analyze-telemetry` reports. */
-export function renderTelemetrySummaryReport(
-  summary: TelemetrySummaryV1,
-): string {
+export function renderTelemetrySummaryReport(summary: TelemetrySummaryV1): string {
   const hasCriticalOrHigh = summary.remediations.some(
     (r) => r.severity === "critical" || r.severity === "high",
   );

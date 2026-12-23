@@ -1,8 +1,6 @@
 import { asWorkItemId, type WorkItemId } from "#shared/kernel/index.ts";
-import {
-  hasHumanHoldLabel,
-  PRIORITY_RANK,
-} from "#shared/work-tracking/index.ts";
+import { hasHumanHoldLabel, PRIORITY_RANK } from "#shared/work-tracking/index.ts";
+
 import {
   classifyOpenPullRequestsForWip,
   type OpenWorkPullRequestInfo,
@@ -65,15 +63,11 @@ function isCandidateReady(
   if (requiredReady.length === 0) {
     return true;
   }
-  const lowerLabels = new Set(
-    candidate.labels.map((label) => label.trim().toLowerCase()),
-  );
+  const lowerLabels = new Set(candidate.labels.map((label) => label.trim().toLowerCase()));
   return requiredReady.some((label) => lowerLabels.has(label.toLowerCase()));
 }
 
-function resolveActiveEntryWorkId(
-  entry: ActiveWipWorkEntry,
-): WorkItemId | undefined {
+function resolveActiveEntryWorkId(entry: ActiveWipWorkEntry): WorkItemId | undefined {
   if (entry.workItemId !== undefined && entry.workItemId.trim().length > 0) {
     return entry.workItemId;
   }
@@ -96,10 +90,8 @@ function sortCandidatesByPriority(
     if (leftManual !== rightManual) {
       return leftManual - rightManual;
     }
-    const leftRank =
-      PRIORITY_RANK[left.priority ?? "none"] ?? PRIORITY_RANK.none;
-    const rightRank =
-      PRIORITY_RANK[right.priority ?? "none"] ?? PRIORITY_RANK.none;
+    const leftRank = PRIORITY_RANK[left.priority ?? "none"] ?? PRIORITY_RANK.none;
+    const rightRank = PRIORITY_RANK[right.priority ?? "none"] ?? PRIORITY_RANK.none;
     return leftRank - rightRank;
   });
 }
@@ -142,12 +134,7 @@ function reservePreexistingSlots(
   let additionalSlots = wipState.unnamedAutonomousCount;
 
   for (const entry of activeWork) {
-    const delta = reserveActiveSlotEntry(
-      entry,
-      wipState,
-      occupied,
-      claimedItems,
-    );
+    const delta = reserveActiveSlotEntry(entry, wipState, occupied, claimedItems);
     additionalSlots = Math.max(0, additionalSlots + delta);
   }
 
@@ -210,10 +197,7 @@ export function getWipCandidateSkipReason(
   if (candidate.alreadyClaimed) {
     return "already-claimed";
   }
-  if (
-    candidate.activePullRequestExists ||
-    options.activeWorkItemIds.has(candidate.workItemId)
-  ) {
+  if (candidate.activePullRequestExists || options.activeWorkItemIds.has(candidate.workItemId)) {
     return "active-open-pr";
   }
   if ((candidate.blockedByCount ?? 0) > 0) {
@@ -239,13 +223,9 @@ export function allocateWipSlots(input: {
 }): AllocateWipSlotsResult {
   const limit = Math.max(0, Math.trunc(input.maxOpenWorkPullRequests));
   const pool =
-    input.availableSlotIds ??
-    Array.from({ length: limit }, (_, index) => `slot-${index + 1}`);
+    input.availableSlotIds ?? Array.from({ length: limit }, (_, index) => `slot-${index + 1}`);
   const boundedPool = pool.slice(0, limit);
-  const wipState = classifyOpenPullRequestsForWip(
-    input.openPullRequests,
-    input.repository,
-  );
+  const wipState = classifyOpenPullRequestsForWip(input.openPullRequests, input.repository);
 
   const claimedItems = new Set(wipState.claimedWorkItemIds);
   for (const claimedId of input.claimedWorkItemIds ?? []) {
@@ -263,12 +243,8 @@ export function allocateWipSlots(input: {
   for (const candidate of sortCandidatesByPriority(input.candidates)) {
     const skipReason = getWipCandidateSkipReason(candidate, {
       activeWorkItemIds: claimedItems,
-      ...(input.readyLabels === undefined
-        ? {}
-        : { readyLabels: input.readyLabels }),
-      ...(input.holdLabels === undefined
-        ? {}
-        : { holdLabels: input.holdLabels }),
+      ...(input.readyLabels === undefined ? {} : { readyLabels: input.readyLabels }),
+      ...(input.holdLabels === undefined ? {} : { holdLabels: input.holdLabels }),
     });
     if (skipReason !== undefined) {
       skipped[candidate.workItemId] = skipReason;

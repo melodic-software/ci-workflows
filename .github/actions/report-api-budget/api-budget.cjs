@@ -22,9 +22,7 @@ const routeOk = (route) =>
   route.length <= 80 &&
   (route === "graphql" ||
     route === "other" ||
-    route
-      .split("/")
-      .every((seg) => REST_PATH_WORDS.has(seg) || PLACEHOLDERS.has(seg)));
+    route.split("/").every((seg) => REST_PATH_WORDS.has(seg) || PLACEHOLDERS.has(seg)));
 
 const ROUTE_TAIL = /^(contents|ref|refs|matching-refs|readme|compare|trees)$/u;
 const ROUTE_NAME =
@@ -32,11 +30,7 @@ const ROUTE_NAME =
 function routeOf(url) {
   const text = String(url?.url ?? url ?? "");
   const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)([^?#]*)/iu.exec(text);
-  if (
-    host &&
-    !/^(api|uploads)\.github\.com$/iu.test(host[1]) &&
-    !/^\/api\//u.test(host[2])
-  ) {
+  if (host && !/^(api|uploads)\.github\.com$/iu.test(host[1]) && !/^\/api\//u.test(host[2])) {
     return "other";
   }
   const route = text
@@ -54,13 +48,7 @@ function routeOf(url) {
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     if (tail || name) {
-      out.push(
-        /^[0-9]+$/u.test(seg)
-          ? "{n}"
-          : /^[0-9a-f]{7,}$/iu.test(seg)
-            ? "{sha}"
-            : "{x}",
-      );
+      out.push(/^[0-9]+$/u.test(seg) ? "{n}" : /^[0-9a-f]{7,}$/iu.test(seg) ? "{sha}" : "{x}");
       name = false;
     } else if (i === 1 && segments[0] === "repos" && segments.length >= 3) {
       out.push("{repo}");
@@ -69,12 +57,7 @@ function routeOf(url) {
       out.push("{n}");
     } else if (/^[0-9a-f]{7,}$/iu.test(seg)) {
       out.push("{sha}");
-    } else if (
-      REST_PATH_WORDS.has(seg) &&
-      seg !== "api" &&
-      seg !== "v3" &&
-      seg !== "graphql"
-    ) {
+    } else if (REST_PATH_WORDS.has(seg) && seg !== "api" && seg !== "v3" && seg !== "graphql") {
       out.push(seg);
       tail = ROUTE_TAIL.test(seg);
       name = ROUTE_NAME.test(seg);
@@ -94,20 +77,11 @@ function readingLine(status, headers, route = "other") {
   return `${status} ${values.join(" ")} ${routeOk(route) ? route : "other"}\n`;
 }
 
-function recordReading({
-  token,
-  dir = process.env.RUNNER_TEMP,
-  status,
-  headers,
-  route,
-}) {
+function recordReading({ token, dir = process.env.RUNNER_TEMP, status, headers, route }) {
   if (!dir || !/^[a-z][a-z0-9-]{0,39}$/u.test(token ?? "")) return;
   try {
     fs.mkdirSync(path.join(dir, "api-budget"), { recursive: true });
-    fs.appendFileSync(
-      path.join(dir, "api-budget", token),
-      readingLine(status, headers, route),
-    );
+    fs.appendFileSync(path.join(dir, "api-budget", token), readingLine(status, headers, route));
   } catch {}
 }
 

@@ -14,9 +14,7 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const ACTIONS_DIR = path.join(REPO_ROOT, ".github", "actions");
 
 function readAction(name) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(ACTIONS_DIR, name, "action.yml"), "utf8"));
 }
 
 test("all 8 cached install-release composite actions pin verified Linux ARM64 URLs and SHA-256 digests", () => {
@@ -39,9 +37,7 @@ test("all 8 cached install-release composite actions pin verified Linux ARM64 UR
       `${spec.name}: input count ${inputCount} exceeds maxActionInputs (7)`,
     );
     const steps = doc.runs?.steps ?? [];
-    const installs = steps.filter((s) =>
-      /_shared\/install-release\.sh/u.test(String(s.run ?? "")),
-    );
+    const installs = steps.filter((s) => /_shared\/install-release\.sh/u.test(String(s.run ?? "")));
     assert.equal(installs.length, spec.expectedInstalls, spec.name);
     for (const step of installs) {
       assert.match(
@@ -117,10 +113,7 @@ test("check-cached-asset.sh selects SHA256_ARM64 on Linux ARM64", () => {
 
 test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with distinct verified digests", () => {
   const pin = JSON.parse(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github", "osv-scanner-pin.json"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github", "osv-scanner-pin.json"), "utf8"),
   );
   assert.equal(pin.binaryArm64?.asset, "osv-scanner_linux_arm64");
   assert.equal(pin.binaryArm64?.platform, "linux/arm64");
@@ -130,10 +123,7 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
   assert.match(String(pin.verifierArm64?.sha256 ?? ""), /^[0-9a-f]{64}$/u);
   assert.notEqual(pin.verifierArm64.sha256, pin.verifier.sha256);
 
-  const setupUv = fs.readFileSync(
-    path.join(ACTIONS_DIR, "setup-uv", "action.yml"),
-    "utf8",
-  );
+  const setupUv = fs.readFileSync(path.join(ACTIONS_DIR, "setup-uv", "action.yml"), "utf8");
   assert.match(setupUv, /Linux\/ARM64/u);
 
   const golangciInstall = fs.readFileSync(
@@ -157,11 +147,7 @@ test("shell installers, setup-uv, and osv-scanner support Linux ARM64 with disti
     "bump-versions/install-tools.sh",
   ]) {
     const text = fs.readFileSync(path.join(ACTIONS_DIR, rel), "utf8");
-    assert.match(
-      text,
-      /ARM64|aarch64|arm64/u,
-      `${rel} must support Linux ARM64`,
-    );
+    assert.match(text, /ARM64|aarch64|arm64/u, `${rel} must support Linux ARM64`);
   }
 });
 
@@ -171,9 +157,7 @@ function listYamlFiles(root) {
     .filter((entry) => {
       const parts = entry.split(path.sep);
       return (
-        entry.endsWith(".yml") &&
-        !parts.includes("node_modules") &&
-        !parts.includes("fixtures")
+        entry.endsWith(".yml") && !parts.includes("node_modules") && !parts.includes("fixtures")
       );
     })
     .map((entry) => path.join(root, entry));

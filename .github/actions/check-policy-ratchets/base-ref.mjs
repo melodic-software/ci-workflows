@@ -32,10 +32,7 @@ export function qualifyBaseRef(branch) {
   return branch ? `refs/remotes/origin/${branch}` : "";
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const branch = normalizeBaseBranch(process.env.BASE_REF);
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `branch=${branch}\n`, "utf8");

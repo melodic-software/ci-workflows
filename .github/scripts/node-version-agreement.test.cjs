@@ -33,9 +33,7 @@ test("no action holds a Node version that .node-version already pins", () => {
   const found = fs
     .globSync(path.join(ACTIONS, "**", "action.yml"), { cwd: repoRoot })
     .flatMap((file) =>
-      nodeLiterals(parseWorkflow(read(file))).map(
-        ([key, value]) => `${file}: ${key} is ${value}`,
-      ),
+      nodeLiterals(parseWorkflow(read(file))).map(([key, value]) => `${file}: ${key} is ${value}`),
     );
   assert.deepEqual(
     found,
@@ -78,8 +76,7 @@ test("the actions that set up Node pass their input to setup-pinned-node", () =>
       {
         "runs.steps[0].uses": setup.uses,
         "runs.steps[0].with.node-version": setup.with?.["node-version"],
-        "inputs.node-version.default":
-          action.inputs["node-version"].default ?? "",
+        "inputs.node-version.default": action.inputs["node-version"].default ?? "",
       },
       {
         "runs.steps[0].uses": "$/.github/actions/setup-pinned-node",

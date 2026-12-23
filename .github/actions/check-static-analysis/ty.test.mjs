@@ -48,11 +48,7 @@ if [[ -n "\${UV_ERROR:-}" ]] && grep -q "\${UV_ERROR_FOR:-}" "$requirements"; th
 fi
 `;
 
-function scan(
-  t,
-  files,
-  { mode = "enforcing", prepare = () => {}, env = {} } = {},
-) {
+function scan(t, files, { mode = "enforcing", prepare = () => {}, env = {} } = {}) {
   const { dir, gitEnv } = initFixtureRepo(files);
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
   t.after(() => {
@@ -87,9 +83,7 @@ function scan(
     result,
     uvCalls: recorded.filter(([name]) => name === "uv"),
     tyCalls: recorded.filter(([name]) => name === "ty"),
-    installed: fs.existsSync(installed)
-      ? fs.readFileSync(installed, "utf8")
-      : "",
+    installed: fs.existsSync(installed) ? fs.readFileSync(installed, "utf8") : "",
     installedFrom: fs.existsSync(`${installed}.cwd`)
       ? fs.readFileSync(`${installed}.cwd`, "utf8").trimEnd()
       : "",
@@ -97,8 +91,7 @@ function scan(
 }
 
 const filesOf = (call) => call.filter((arg) => arg.endsWith(".py"));
-const packagesOf = (call) =>
-  call.includes("--python") ? call[call.indexOf("--python") + 1] : "";
+const packagesOf = (call) => (call.includes("--python") ? call[call.indexOf("--python") + 1] : "");
 
 test("ty reads the hash-pinned packages beside a file from a folder of their own", (t) => {
   const { result, uvCalls, tyCalls, installed, installedFrom } = scan(t, {
@@ -108,10 +101,7 @@ test("ty reads the hash-pinned packages beside a file from a folder of their own
     "plain/c.py": "x = 1\n",
   });
   assert.equal(result.ok, true, result.errorMessage);
-  assert.equal(
-    installed,
-    `pygments==2.21.0 ; python_version >= "3.12" ${HASH} ${HASH}\n`,
-  );
+  assert.equal(installed, `pygments==2.21.0 ; python_version >= "3.12" ${HASH} ${HASH}\n`);
   assert.equal(uvCalls.length, 1);
   const [install] = uvCalls;
   for (const flag of [
@@ -122,10 +112,7 @@ test("ty reads the hash-pinned packages beside a file from a folder of their own
   ]) {
     assert.ok(install.includes(flag), flag);
   }
-  assert.deepEqual(tyCalls.map(filesOf), [
-    ["plain/c.py"],
-    ["tool/a.py", "tool/b.py"],
-  ]);
+  assert.deepEqual(tyCalls.map(filesOf), [["plain/c.py"], ["tool/a.py", "tool/b.py"]]);
   const [plain, withPackages] = tyCalls.map(packagesOf);
   assert.equal(plain, "");
   assert.ok(install.includes(`--prefix=${withPackages}`));
@@ -150,8 +137,7 @@ test("the base scan reuses the packages of the head scan when the pins are the s
 test("a change to the pins alone is judged against the pins of the base", (t) => {
   const { result, installed, tyCalls } = scan(t, PINNED_TOOL, {
     mode: "auto",
-    prepare: (dir) =>
-      writeFiles(dir, { "tool/requirements.txt": OTHER_LOCKED }),
+    prepare: (dir) => writeFiles(dir, { "tool/requirements.txt": OTHER_LOCKED }),
   });
   assert.equal(result.ok, true);
   assert.deepEqual(installed.match(/==\S+/gu), ["==2.20.0", "==2.21.0"]);
@@ -160,10 +146,8 @@ test("a change to the pins alone is judged against the pins of the base", (t) =>
 });
 
 for (const [how, prepare] of Object.entries({
-  "deletes the pins": (dir) =>
-    fs.rmSync(path.join(dir, "tool/requirements.txt")),
-  "drops a hash": (dir) =>
-    writeFiles(dir, { "tool/requirements.txt": "pygments==2.21.0\n" }),
+  "deletes the pins": (dir) => fs.rmSync(path.join(dir, "tool/requirements.txt")),
+  "drops a hash": (dir) => writeFiles(dir, { "tool/requirements.txt": "pygments==2.21.0\n" }),
   "moves the script away from its pins": (dir) => {
     fs.mkdirSync(path.join(dir, "other"));
     fs.renameSync(path.join(dir, "tool/a.py"), path.join(dir, "other/a.py"));
@@ -174,9 +158,7 @@ for (const [how, prepare] of Object.entries({
     assert.equal(result.ok, false);
     const [{ file, message }] = result.blockingFindings;
     assert.ok(
-      message.includes(
-        `pin it with its hash in ${path.dirname(file)}/requirements.txt`,
-      ),
+      message.includes(`pin it with its hash in ${path.dirname(file)}/requirements.txt`),
       message,
     );
   });
@@ -185,8 +167,7 @@ for (const [how, prepare] of Object.entries({
 test("a renamed folder keeps the pins it had on the base", (t) => {
   const { result, tyCalls } = scan(t, PINNED_TOOL, {
     mode: "auto",
-    prepare: (dir) =>
-      fs.renameSync(path.join(dir, "tool"), path.join(dir, "renamed")),
+    prepare: (dir) => fs.renameSync(path.join(dir, "tool"), path.join(dir, "renamed")),
   });
   assert.equal(result.ok, true);
   assert.deepEqual(
@@ -256,19 +237,15 @@ test("the probe asks for uv when only ty is installed", (t) => {
   const needsUv = () => {
     const output = path.join(bin, "output");
     fs.rmSync(output, { force: true });
-    execFileSync(
-      path.join(bin, "bash"),
-      [path.join(import.meta.dirname, "probe-tools.sh")],
-      {
-        cwd: dir,
-        env: {
-          ...gitEnv,
-          PATH: bin,
-          TOOLS_LIST: "ty",
-          GITHUB_OUTPUT: output,
-        },
+    execFileSync(path.join(bin, "bash"), [path.join(import.meta.dirname, "probe-tools.sh")], {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        PATH: bin,
+        TOOLS_LIST: "ty",
+        GITHUB_OUTPUT: output,
       },
-    );
+    });
     return /^needs-uv=(.*)$/mu.exec(fs.readFileSync(output, "utf8"))[1];
   };
   assert.equal(needsUv(), "true");
@@ -308,8 +285,7 @@ test("ty installs nothing from a requirements file that is a symbolic link", (t)
     t,
     { "locked.txt": LOCKED, "a.py": "import pygments\n" },
     {
-      prepare: (dir) =>
-        fs.symlinkSync("locked.txt", path.join(dir, "requirements.txt")),
+      prepare: (dir) => fs.symlinkSync("locked.txt", path.join(dir, "requirements.txt")),
     },
   );
   assert.deepEqual(uvCalls, []);

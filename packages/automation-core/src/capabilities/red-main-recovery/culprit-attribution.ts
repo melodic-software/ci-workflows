@@ -40,15 +40,9 @@ const AGGREGATE_GATE_NAMES = new Set(["CI Status", "ci-status"]);
  * Extract normalized failing check names from workflow jobs, omitting wrapper
  * gate jobs like `CI Status` when specific underlying check jobs also failed.
  */
-export function extractFailingCheckNames(
-  jobs: readonly WorkflowJobEvidence[],
-): readonly string[] {
-  const failed = jobs.filter((job) =>
-    FAILED_CONCLUSIONS.has(job.conclusion.trim().toLowerCase()),
-  );
-  const specificFailed = failed.filter(
-    (job) => !AGGREGATE_GATE_NAMES.has(job.name.trim()),
-  );
+export function extractFailingCheckNames(jobs: readonly WorkflowJobEvidence[]): readonly string[] {
+  const failed = jobs.filter((job) => FAILED_CONCLUSIONS.has(job.conclusion.trim().toLowerCase()));
+  const specificFailed = failed.filter((job) => !AGGREGATE_GATE_NAMES.has(job.name.trim()));
   const chosen = specificFailed.length > 0 ? specificFailed : failed;
   const names = new Set<string>();
   for (const job of chosen) {
@@ -65,10 +59,7 @@ export function extractFailingCheckNames(
   return Object.freeze([...names].sort((a, b) => a.localeCompare(b)));
 }
 
-function intersectChecks(
-  first: readonly string[],
-  second: readonly string[],
-): readonly string[] {
+function intersectChecks(first: readonly string[], second: readonly string[]): readonly string[] {
   const secondSet = new Set(second);
   return Object.freeze(first.filter((name) => secondSet.has(name)));
 }
@@ -93,23 +84,16 @@ export function confirmPersistentFailure(
     return unconfirmed("no re-run of the failed workflow completed");
   }
   if (firstAttempt.conclusion !== "failure") {
-    return unconfirmed(
-      `attempt 1 concluded ${firstAttempt.conclusion}, not failure`,
-    );
+    return unconfirmed(`attempt 1 concluded ${firstAttempt.conclusion}, not failure`);
   }
   if (latestAttempt.conclusion !== "failure") {
     return unconfirmed(
       `attempt ${latestAttempt.attempt} concluded ${latestAttempt.conclusion}, not failure`,
     );
   }
-  const overlapping = intersectChecks(
-    firstAttempt.failingChecks,
-    latestAttempt.failingChecks,
-  );
+  const overlapping = intersectChecks(firstAttempt.failingChecks, latestAttempt.failingChecks);
   if (overlapping.length === 0) {
-    return unconfirmed(
-      "re-run failed in a disjoint set of checks from attempt 1",
-    );
+    return unconfirmed("re-run failed in a disjoint set of checks from attempt 1");
   }
   return Object.freeze({
     confirmed: true,
@@ -138,15 +122,9 @@ export function classifyCommitStatus(params: {
       : "red-unconfirmed";
   }
   if (!params.firstAttempt) return "red-unconfirmed";
-  const confirmation = confirmPersistentFailure(
-    params.firstAttempt,
-    params.latestAttempt,
-  );
+  const confirmation = confirmPersistentFailure(params.firstAttempt, params.latestAttempt);
   if (!confirmation.confirmed) return "red-unconfirmed";
-  return intersectChecks(
-    confirmation.overlappingChecks,
-    params.headFailingChecks,
-  ).length > 0
+  return intersectChecks(confirmation.overlappingChecks, params.headFailingChecks).length > 0
     ? "red"
     : "red-unconfirmed";
 }
@@ -206,9 +184,7 @@ export function attributeRedMainCulprit(params: {
   readonly statusesBySha: Readonly<Record<string, CommitCheckStatus>>;
 }): CulpritAttributionResult {
   const statusOf = (sha: string): CommitCheckStatus =>
-    sha === params.baseGreenSha
-      ? "green"
-      : (params.statusesBySha[sha] ?? "untested");
+    sha === params.baseGreenSha ? "green" : (params.statusesBySha[sha] ?? "untested");
 
   const transitions: string[] = [];
   const untested: string[] = [];

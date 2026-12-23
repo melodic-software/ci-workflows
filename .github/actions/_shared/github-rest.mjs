@@ -10,32 +10,25 @@ export function budgetedClient(
     used += 1;
     await pace();
     const hasBody = body !== undefined;
-    const response = await fetch(
-      `${env.GITHUB_API_URL ?? "https://api.github.com"}${apiPath}`,
-      {
-        method,
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${env.GITHUB_TOKEN}`,
-          "x-github-api-version": "2022-11-28",
-          ...(hasBody && { "content-type": "application/json" }),
-        },
-        ...(hasBody && { body: JSON.stringify(body) }),
+    const response = await fetch(`${env.GITHUB_API_URL ?? "https://api.github.com"}${apiPath}`, {
+      method,
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${env.GITHUB_TOKEN}`,
+        "x-github-api-version": "2022-11-28",
+        ...(hasBody && { "content-type": "application/json" }),
       },
-    );
+      ...(hasBody && { body: JSON.stringify(body) }),
+    });
     if (response.status === 404 && method === "GET") return null;
     if (!response.ok) {
       throw Object.assign(
-        new Error(
-          `${method} ${apiPath.split("?")[0]}: HTTP ${response.status}`,
-        ),
+        new Error(`${method} ${apiPath.split("?")[0]}: HTTP ${response.status}`),
         { status: response.status },
       );
     }
     if (response.status === 204) return null;
-    return apiPath.endsWith("/zip")
-      ? Buffer.from(await response.arrayBuffer())
-      : response.json();
+    return apiPath.endsWith("/zip") ? Buffer.from(await response.arrayBuffer()) : response.json();
   };
   call.used = () => used;
   call.remaining = () => budget - used;

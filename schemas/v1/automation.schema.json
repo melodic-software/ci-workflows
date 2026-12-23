@@ -186,18 +186,6 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "catalogRef": { "type": "string", "minLength": 1 },
-        "policy": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "blockedCapabilityTiers": {
-              "type": "array",
-              "uniqueItems": true,
-              "items": { "$ref": "#/$defs/capabilityTier" }
-            }
-          }
-        },
         "defaultHarness": { "$ref": "#/$defs/harnessId" },
         "harnesses": {
           "type": "array",
@@ -365,7 +353,8 @@
         }
       }
     },
-    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" }
+    "policyCascade": { "$ref": "#/$defs/policyCascadeConfig" },
+    "conventions": { "$ref": "./conventions.schema.json" }
   },
   "$defs": {
     "kebabCase": {
@@ -542,7 +531,7 @@
     },
     "specVerifyMode": {
       "enum": ["off", "advisory", "enforcing"],
-      "description": "`enforcing` (the default) fails or holds the verdict on a spec-verify fail or hold; `advisory` reports it in the verdict comment without failing the verdict; `off` disables the stage."
+      "description": "`enforcing` fails or holds the verdict on a spec-verify fail or hold; `advisory` (the default) reports it in the verdict comment without failing the verdict; `off` disables the stage."
     },
     "specVerifyStage": {
       "type": "object",

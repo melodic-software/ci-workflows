@@ -17,6 +17,7 @@ from sources.base import Release
 
 BRANCH_PREFIX = "version-bump/"
 STANDARDS_DEPENDABOT_POLICY = "components/dependabot-policy/policy.json"
+AUTOMATION_JSON = Path("automation.json")
 SOURCE_CONTROL = Path("docs/conventions/source-control.yaml")
 DOWNLOAD_STANDARDS = Path(__file__).resolve().parent.parent / "download-standards"
 COOLDOWN_CLASSES = ("own", "patch", "minor", "major")
@@ -295,17 +296,38 @@ def standards_checkout() -> Path:
     return Path(runtime.run(["bash", str(DOWNLOAD_STANDARDS / "checkout.sh")]).strip())
 
 
+def _read_standards_source() -> str:
+    try:
+        automation_text = AUTOMATION_JSON.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        automation_text = ""
+    if automation_text:
+        try:
+            doc = json.loads(automation_text)
+        except json.JSONDecodeError:
+            doc = None
+        conventions = doc.get("conventions") if isinstance(doc, dict) else None
+        repo = (
+            conventions.get("standardsRepository")
+            if isinstance(conventions, dict)
+            else None
+        )
+        if isinstance(repo, str) and repo.strip():
+            return automation_text
+    try:
+        return SOURCE_CONTROL.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return ""
+
+
 def standards_cooldown_days(
     policy_path: Path,
     *,
     checkout: Callable[[], Path] | None = None,
 ) -> dict[str, int]:
     """cooldownDays from the standards dependabot-policy, read only from the standards
-    repository the repository's source-control.yaml names (download-standards/named.sh)."""
-    try:
-        source_control = SOURCE_CONTROL.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        source_control = ""
+    repository named by automation.json or source-control.yaml (download-standards/named.sh)."""
+    source_control = _read_standards_source()
     named = runtime.run_raw(
         ["bash", str(DOWNLOAD_STANDARDS / "named.sh")], input_text=source_control
     )

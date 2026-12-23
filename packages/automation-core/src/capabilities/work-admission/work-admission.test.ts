@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { asWorkItemId } from "#shared/kernel/index.ts";
 import { parseScopeKnowledgeBase } from "#shared/runtime/index.ts";
+
 import {
   ADMISSION_REASON_CODES,
   type AdmissionCandidateInput,
@@ -30,9 +32,7 @@ test("conwip replenishment triggers at lowWater and honors highWater cap", () =>
 });
 
 test("aggregateBufferedFindings deduplicates and filters out-of-scope matches", () => {
-  const kb = parseScopeKnowledgeBase(
-    "## Legacy Shim\nIgnore `packages/legacy-shim/**`.",
-  );
+  const kb = parseScopeKnowledgeBase("## Legacy Shim\nIgnore `packages/legacy-shim/**`.");
   const result = aggregateBufferedFindings(
     [
       {
@@ -119,17 +119,12 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   const first = evaluateWorkAdmission({
     policy,
     candidates,
-    openPullRequests: [
-      { prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" },
-    ],
+    openPullRequests: [{ prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" }],
     nowIso: "2026-12-13T12:00:00Z",
   });
 
   assert.equal(first.band, "below-low");
-  assert.deepEqual(first.admittedWorkItemIds, [
-    asWorkItemId("104"),
-    asWorkItemId("106"),
-  ]);
+  assert.deepEqual(first.admittedWorkItemIds, [asWorkItemId("104"), asWorkItemId("106")]);
   assert.deepEqual(
     first.admitted.map((d) => d.slotId),
     ["slot-2", "slot-3"],
@@ -138,17 +133,12 @@ test("evaluateWorkAdmission FSM enforces dependency ordering, holds, single-owne
   assert.equal(byId.get(asWorkItemId("102"))?.state, "blocked-dependency");
   assert.equal(byId.get(asWorkItemId("103"))?.state, "skipped-hold");
   assert.equal(byId.get(asWorkItemId("105"))?.reasonCode, "active-cooldown");
-  assert.equal(
-    byId.get(asWorkItemId("101"))?.reasonCode,
-    "conwip-ceiling-reached",
-  );
+  assert.equal(byId.get(asWorkItemId("101"))?.reasonCode, "conwip-ceiling-reached");
 
   const rerun = evaluateWorkAdmission({
     policy,
     candidates,
-    openPullRequests: [
-      { prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" },
-    ],
+    openPullRequests: [{ prNumber: 55, body: "Closes #99", headRef: "automation/slot-1" }],
     activeWork: first.admitted.map((d) => ({
       workItemId: d.workItemId,
       slotId: d.slotId,
@@ -264,8 +254,7 @@ test("evaluateWorkAdmission satisfies property-based FSM invariants across 200 r
     }
 
     assert.ok(
-      result.occupiedCount + result.admitted.length <=
-        result.effectiveHighWater + 1,
+      result.occupiedCount + result.admitted.length <= result.effectiveHighWater + 1,
       `trial ${trial} exceeded CONWIP bypass cap`,
     );
 

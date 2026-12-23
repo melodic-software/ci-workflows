@@ -7,8 +7,7 @@ const LOOKUPS = [
   {
     name: "automation-simplify-checkpoint",
     load: async () =>
-      (await import("./automation-simplify-checkpoint.mjs"))
-        .readLatestSimplifyCheckpoint,
+      (await import("./automation-simplify-checkpoint.mjs")).readLatestSimplifyCheckpoint,
   },
 ];
 
@@ -80,8 +79,6 @@ for (const { name, load } of LOOKUPS) {
     );
     assert.equal(long.pages.length, 10);
     assert.deepEqual(long.downloaded, []);
-    assert.deepEqual(long.messages, [
-      `No trusted ${name} artifact in the first 10 pages`,
-    ]);
+    assert.deepEqual(long.messages, [`No trusted ${name} artifact in the first 10 pages`]);
   });
 }

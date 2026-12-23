@@ -5,10 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import process from "node:process";
 
-import {
-  DEFAULT_MAX_TURNS,
-  DEFAULT_TIMEOUT_MINUTES,
-} from "#automation-core/agent-execution";
+import { DEFAULT_MAX_TURNS, DEFAULT_TIMEOUT_MINUTES } from "#automation-core/agent-execution";
 import { sha256Hex } from "#automation-core/telemetry";
 import {
   ALLOWED_EFFECTS,
@@ -22,6 +19,7 @@ import {
   isJudgedStageId,
   type JudgeProvenance,
 } from "#automation-core/types";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
 import { MODEL_BY_LEVEL } from "./shared.ts";
@@ -30,9 +28,7 @@ export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 
 const MS_PER_MINUTE = 60_000;
 
-export function mapCredentialKindToAuthMode(
-  rawKind: unknown,
-): AuthMode | undefined {
+export function mapCredentialKindToAuthMode(rawKind: unknown): AuthMode | undefined {
   if (typeof rawKind !== "string" || rawKind.trim() === "") return undefined;
   switch (rawKind.trim().toLowerCase()) {
     case "subscription":
@@ -53,9 +49,7 @@ export function mapCredentialKindToAuthMode(
 }
 
 export function parseCapabilityTier(rawTier: unknown): CapabilityTier {
-  return (
-    CAPABILITY_TIERS.find((tier) => tier === rawTier) ?? DEFAULT_CAPABILITY_TIER
-  );
+  return CAPABILITY_TIERS.find((tier) => tier === rawTier) ?? DEFAULT_CAPABILITY_TIER;
 }
 
 export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
@@ -64,9 +58,7 @@ export function parseEffortLevel(rawEffort: unknown): EffortLevel | undefined {
 
 const ALLOWED_EFFECT_SET = new Set<string>(ALLOWED_EFFECTS);
 
-export function parseAllowedEffects(
-  rawEffects: unknown,
-): readonly AllowedEffect[] | undefined {
+export function parseAllowedEffects(rawEffects: unknown): readonly AllowedEffect[] | undefined {
   if (!Array.isArray(rawEffects) || rawEffects.length === 0) {
     return undefined;
   }
@@ -109,9 +101,7 @@ export function parsePluginDirs(raw: unknown): readonly string[] {
   return splitNonEmptyLines(trimmed);
 }
 
-export function readInvokePayload(
-  ctx: CommandExecutionContext,
-): Record<string, unknown> {
+export function readInvokePayload(ctx: CommandExecutionContext): Record<string, unknown> {
   if (ctx.payload !== undefined || ctx.payloadFile !== "") {
     return readPayload(ctx.payloadFile, ctx.payload);
   }
@@ -119,10 +109,7 @@ export function readInvokePayload(
   if (!e.AUTOMATION_INVOKE_PROVIDER_ID && !e.AUTOMATION_INVOKE_PROMPT_PATH) {
     return readPayload("", undefined);
   }
-  const maxTurns = Number.parseInt(
-    e.AUTOMATION_INVOKE_MAX_TURNS || String(DEFAULT_MAX_TURNS),
-    10,
-  );
+  const maxTurns = Number.parseInt(e.AUTOMATION_INVOKE_MAX_TURNS || String(DEFAULT_MAX_TURNS), 10);
   const timeoutMin = Number.parseInt(
     e.AUTOMATION_INVOKE_TIMEOUT_MINUTES || String(DEFAULT_TIMEOUT_MINUTES),
     10,
@@ -149,8 +136,7 @@ export function readInvokePayload(
     role: e.AUTOMATION_INVOKE_ROLE || "",
     model: e.AUTOMATION_INVOKE_MODEL || "",
     effort: e.AUTOMATION_INVOKE_EFFORT || "",
-    maxTurns:
-      Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
+    maxTurns: Number.isFinite(maxTurns) && maxTurns >= 1 ? maxTurns : DEFAULT_MAX_TURNS,
     timeoutMs:
       Number.isFinite(timeoutMin) && timeoutMin >= 1
         ? timeoutMin * MS_PER_MINUTE
@@ -193,9 +179,7 @@ export interface AdapterResultFields {
   readonly runResultFile?: string | undefined;
 }
 
-export function formatAdapterResult(
-  fields: AdapterResultFields,
-): CommandResult {
+export function formatAdapterResult(fields: AdapterResultFields): CommandResult {
   return Object.freeze({
     outputs: {
       "result-json": JSON.stringify(fields.resultJson),
@@ -228,8 +212,7 @@ export function resolveJudgeProvenance(params: {
   readonly explicitRubricHash?: unknown;
 }): JudgeProvenance | undefined {
   const hasExplicit =
-    typeof params.explicitCatalogSha === "string" &&
-    typeof params.explicitRubricHash === "string";
+    typeof params.explicitCatalogSha === "string" && typeof params.explicitRubricHash === "string";
   if (!isJudgedStageId(params.stage) && !hasExplicit) {
     return undefined;
   }

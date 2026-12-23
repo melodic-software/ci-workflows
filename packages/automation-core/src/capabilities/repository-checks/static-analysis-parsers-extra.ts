@@ -18,10 +18,7 @@ function golangciRuleCode(linter: string, text: string): string {
   return rule === undefined ? linter : `${linter}/${rule}`;
 }
 
-function toGolangciFinding(
-  issue: unknown,
-  rootDir: string,
-): StaticAnalysisFinding | null {
+function toGolangciFinding(issue: unknown, rootDir: string): StaticAnalysisFinding | null {
   if (!issue || typeof issue !== "object") return null;
   const row = issue as {
     FromLinter?: string;
@@ -133,8 +130,7 @@ export function parseHadolintJsonFindings(
       code?: string;
       message?: string;
     };
-    const line =
-      typeof row.line === "number" && row.line > 0 ? row.line : undefined;
+    const line = typeof row.line === "number" && row.line > 0 ? row.line : undefined;
     findings.push(
       Object.freeze({
         tool: "hadolint" as const,
@@ -194,10 +190,9 @@ export function parseYamllintParsableFindings(
 }
 
 function parseTombiGithubLine(trimmed: string): ParsedLineFinding | null {
-  const match =
-    /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
-      trimmed,
-    );
+  const match = /^::(?:error|warning)[ \t]+file=([^,]+),line=(\d+)(?:,[^:]*)?::([^\r\n]+)$/u.exec(
+    trimmed,
+  );
   if (!match) return null;
   return {
     file: match[1] ?? "",

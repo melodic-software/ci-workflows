@@ -7,17 +7,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import {
-  evaluateStaticAnalysisRatchet,
-  parseOsvJsonFindings,
-} from "#automation-core/checks";
+import { evaluateStaticAnalysisRatchet, parseOsvJsonFindings } from "#automation-core/checks";
+
 import { judgeWithOwnAndBaseConfig } from "./base-config.mjs";
 import { assumeAlreadyPresent, warn } from "./baseline.mjs";
-import {
-  LOCKFILE_PATTERN,
-  SKIP_DIRS_PATTERN,
-  stageBaseSnapshots,
-} from "./git-snapshots.mjs";
+import { LOCKFILE_PATTERN, SKIP_DIRS_PATTERN, stageBaseSnapshots } from "./git-snapshots.mjs";
 import { assertValidJsonPayload, runScanner } from "./npm-provisioner.mjs";
 
 /**
@@ -35,16 +29,13 @@ function resolveOsvBinary(actionDir, env) {
 }
 
 const NO_PACKAGES_EXIT_CODE = 128;
-const EXTRACTION_ERROR =
-  /^Error during extraction: \(extracting as [^)]+\) (.+?): .*$/gmu;
+const EXTRACTION_ERROR = /^Error during extraction: \(extracting as [^)]+\) (.+?): .*$/gmu;
 
 function listUnreadableManifests(stderr, cwd) {
   const fileSystemRoot = path.parse(cwd).root;
   return [...stderr.matchAll(EXTRACTION_ERROR)].map(([error, file]) => ({
     error,
-    file: path
-      .relative(cwd, path.join(fileSystemRoot, file))
-      .replaceAll("\\", "/"),
+    file: path.relative(cwd, path.join(fileSystemRoot, file)).replaceAll("\\", "/"),
   }));
 }
 
@@ -70,15 +61,7 @@ function runOsvScanner(cwd, env, binary) {
   try {
     const findings = runScanner({
       tool: "osv-scanner",
-      command: [
-        binary,
-        "scan",
-        "source",
-        "--format=json",
-        `--output-file=${outFile}`,
-        "-r",
-        ".",
-      ],
+      command: [binary, "scan", "source", "--format=json", `--output-file=${outFile}`, "-r", "."],
       cwd,
       env,
       findingsExitCodes: [1],
@@ -86,9 +69,7 @@ function runOsvScanner(cwd, env, binary) {
       parse: ({ status, stderr }) => {
         unreadable = listUnreadableManifests(stderr, cwd);
         if (status === NO_PACKAGES_EXIT_CODE) return [];
-        const jsonText = fs.existsSync(outFile)
-          ? fs.readFileSync(outFile, "utf8")
-          : "";
+        const jsonText = fs.existsSync(outFile) ? fs.readFileSync(outFile, "utf8") : "";
         assertValidJsonPayload("osv-scanner", jsonText, "object", stderr);
         return parseOsvJsonFindings(jsonText, cwd);
       },
@@ -112,35 +93,19 @@ function runOsvScanner(cwd, env, binary) {
  *   readonly changedLocks: readonly string[] | undefined;
  * }} params
  */
-function scanBaseOsv({
-  rootDir,
-  env,
-  osvBinary,
-  snapshot,
-  diffBaseRef,
-  changedLocks,
-}) {
+function scanBaseOsv({ rootDir, env, osvBinary, snapshot, diffBaseRef, changedLocks }) {
   const nothingScanned = { findings: [], unreadable: [] };
-  if (changedLocks !== undefined && changedLocks.length === 0)
-    return nothingScanned;
-  const changedLockSet =
-    changedLocks !== undefined ? new Set(changedLocks) : null;
+  if (changedLocks !== undefined && changedLocks.length === 0) return nothingScanned;
+  const changedLockSet = changedLocks === undefined ? null : new Set(changedLocks);
   const baseLockfiles = snapshot.listBaseTreeFiles(
     (p) =>
       LOCKFILE_PATTERN.test(p) &&
-      (changedLockSet === null ||
-        changedLockSet.has(snapshot.renames.get(p) ?? p)),
+      (changedLockSet === null || changedLockSet.has(snapshot.renames.get(p) ?? p)),
   );
   if (baseLockfiles.length === 0) return nothingScanned;
-  const { tmpDir, staged } = stageBaseSnapshots(
-    rootDir,
-    diffBaseRef,
-    baseLockfiles,
-  );
+  const { tmpDir, staged } = stageBaseSnapshots(rootDir, diffBaseRef, baseLockfiles);
   try {
-    return staged.length > 0
-      ? runOsvScanner(tmpDir, env, osvBinary)
-      : nothingScanned;
+    return staged.length > 0 ? runOsvScanner(tmpDir, env, osvBinary) : nothingScanned;
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -157,23 +122,18 @@ function collectBaseFindings(ctx, findings, scan) {
     );
   }
   const unreadableFiles = new Set(unreadable.map(({ file }) => file));
-  return assumeAlreadyPresent(
-    findings,
-    snapshot.atCurrentPaths(base.findings),
-    ({ file }) => unreadableFiles.has(file),
+  return assumeAlreadyPresent(findings, snapshot.atCurrentPaths(base.findings), ({ file }) =>
+    unreadableFiles.has(file),
   );
 }
 
 function judgeLockfiles(ctx, osvBinary) {
   const { rootDir, env, mode, maxFindings, snapshot } = ctx;
-  const effectiveMode =
-    mode === "enforcing" || mode === "advisory" ? mode : "auto";
+  const effectiveMode = mode === "enforcing" || mode === "advisory" ? mode : "auto";
   const { findings, unreadable } = runOsvScanner(rootDir, env, osvBinary);
   assertAllReadable(unreadable);
   const changedLocks = snapshot.changedAll
-    ? snapshot.changedAll.filter(
-        (p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p),
-      )
+    ? snapshot.changedAll.filter((p) => !SKIP_DIRS_PATTERN.test(p) && LOCKFILE_PATTERN.test(p))
     : undefined;
   const diffBaseRef = snapshot.diffBaseRef ?? snapshot.resolvedBaseRef;
   const baseFindings =

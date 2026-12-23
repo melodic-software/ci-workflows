@@ -1,18 +1,13 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
 
 import { unsealLanePayload } from "#automation-core/agent-execution";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const LEGACY_SEAL_ENV_NAME = ["SCAN", "SEAL", "PUBLIC", "KEY"].join("_");
@@ -40,18 +35,10 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
   const prevCanonical = process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
   const prevLegacy = process.env[LEGACY_SEAL_ENV_NAME];
   try {
-    writeFileSync(
-      path.join(tmpDir, "automation.json"),
-      JSON.stringify({ schemaVersion: 1 }),
-    );
+    writeFileSync(path.join(tmpDir, "automation.json"), JSON.stringify({ schemaVersion: 1 }));
     const { publicKey, privateKey } = generateKeyPairSync("x25519");
-    const publicPem = publicKey
-      .export({ type: "spki", format: "pem" })
-      .toString();
-    const sealedOutputFile = path.join(
-      tmpDir,
-      "sealed/disclosures-envelope.v1.json",
-    );
+    const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+    const sealedOutputFile = path.join(tmpDir, "sealed/disclosures-envelope.v1.json");
 
     process.env.LANE_TRANSCRIPT_PUBLIC_KEY = publicPem;
     delete process.env[LEGACY_SEAL_ENV_NAME];
@@ -70,9 +57,7 @@ test("filter-architecture-disclosures seals disclosures using canonical LANE_TRA
     assert.equal(existsSync(sealedOutputFile), true);
 
     const envelope = JSON.parse(readFileSync(sealedOutputFile, "utf8"));
-    const plaintext = JSON.parse(
-      unsealLanePayload(envelope, privateKey).toString("utf8"),
-    );
+    const plaintext = JSON.parse(unsealLanePayload(envelope, privateKey).toString("utf8"));
     assert.equal(plaintext.disclosureCount, 1);
     assert.match(JSON.stringify(plaintext.disclosures), /CWE-345/);
   } finally {
@@ -95,18 +80,10 @@ test("filter-architecture-disclosures ignores removed legacy seal key env var wh
   const prevCanonical = process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
   const prevLegacy = process.env[LEGACY_SEAL_ENV_NAME];
   try {
-    writeFileSync(
-      path.join(tmpDir, "automation.json"),
-      JSON.stringify({ schemaVersion: 1 }),
-    );
+    writeFileSync(path.join(tmpDir, "automation.json"), JSON.stringify({ schemaVersion: 1 }));
     const { publicKey } = generateKeyPairSync("x25519");
-    const publicPem = publicKey
-      .export({ type: "spki", format: "pem" })
-      .toString();
-    const sealedOutputFile = path.join(
-      tmpDir,
-      "sealed/disclosures-envelope.v1.json",
-    );
+    const publicPem = publicKey.export({ type: "spki", format: "pem" }).toString();
+    const sealedOutputFile = path.join(tmpDir, "sealed/disclosures-envelope.v1.json");
 
     delete process.env.LANE_TRANSCRIPT_PUBLIC_KEY;
     process.env[LEGACY_SEAL_ENV_NAME] = publicPem;

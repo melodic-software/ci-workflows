@@ -22,34 +22,26 @@ const LANES = fs
   .sort();
 
 test("lane discovery finds the outcome composite's consumers", () => {
-  assert.ok(
-    LANES.length >= 1,
-    `expected at least the review lane, found: ${LANES.join(", ")}`,
-  );
+  assert.ok(LANES.length >= 1, `expected at least the review lane, found: ${LANES.join(", ")}`);
   assert.ok(
     LANES.includes("_execute-agent.yml"),
     `known consumer missing from discovery: ${LANES.join(", ")}`,
   );
 });
 
-const laneSource = (lane) =>
-  fs.readFileSync(path.join(workflowsDir, lane), "utf8");
+const laneSource = (lane) => fs.readFileSync(path.join(workflowsDir, lane), "utf8");
 
 function declaredOutputs(actionYaml) {
   const block = actionYaml.slice(
     actionYaml.indexOf("\noutputs:") + 1,
     actionYaml.indexOf("\nruns:"),
   );
-  return new Set(
-    [...block.matchAll(/^ {2}([\w-]+):/gmu)].map((match) => match[1]),
-  );
+  return new Set([...block.matchAll(/^ {2}([\w-]+):/gmu)].map((match) => match[1]));
 }
 
 const consumedOutputs = (workflow) =>
   new Set(
-    [...workflow.matchAll(/steps\.review-outcome\.outputs\.([\w-]+)/gu)].map(
-      (match) => match[1],
-    ),
+    [...workflow.matchAll(/steps\.review-outcome\.outputs\.([\w-]+)/gu)].map((match) => match[1]),
   );
 
 const declared = declaredOutputs(

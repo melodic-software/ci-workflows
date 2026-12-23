@@ -1,8 +1,5 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
-import {
-  renderStickyCard,
-  type StickyCardLink,
-} from "#shared/presentation/index.ts";
+import { renderStickyCard, type StickyCardLink } from "#shared/presentation/index.ts";
 
 /** Render a canonical `<!-- automation-work-implementation -->` sticky card. */
 export function renderWorkImplementationComment(input: {
@@ -17,11 +14,7 @@ export function renderWorkImplementationComment(input: {
   readonly links?: readonly StickyCardLink[];
 }): string {
   const stickyOutcome =
-    input.outcome === "completed"
-      ? "pass"
-      : input.outcome === "blocked"
-        ? "blocked"
-        : "fail";
+    input.outcome === "completed" ? "pass" : input.outcome === "blocked" ? "blocked" : "fail";
 
   return renderStickyCard({
     capability: "work-implementation",

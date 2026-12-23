@@ -50,10 +50,7 @@ export function replaceDelimitedBlocks(
     }
     out += text.slice(cursor, start);
     const end = closeIdx + close.length;
-    out +=
-      typeof replacement === "function"
-        ? replacement(text.slice(start, end))
-        : replacement;
+    out += typeof replacement === "function" ? replacement(text.slice(start, end)) : replacement;
     cursor = end;
   }
   return out;

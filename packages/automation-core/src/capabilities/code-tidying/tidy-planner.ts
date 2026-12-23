@@ -72,9 +72,7 @@ export interface EvaluateTidyResultOutput {
   readonly summaryMarkdown: string;
 }
 
-function normalizePathList(
-  raw: readonly string[] | undefined,
-): readonly string[] {
+function normalizePathList(raw: readonly string[] | undefined): readonly string[] {
   const cleaned = (raw ?? []).map((item) =>
     trimTrailingChar(item.trim().replace(/^\.\//u, ""), "/"),
   );
@@ -88,9 +86,7 @@ function matchesScope(target: string, scope: string): boolean {
 function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
   const maxStreak = Math.max(1, Math.trunc(input.maxFailureStreak ?? 3));
   const maxAreas = Math.max(1, Math.trunc(input.maxAreasPerRun ?? 2));
-  const watermarkByArea = new Map(
-    (input.watermarks ?? []).map((w) => [w.area, w]),
-  );
+  const watermarkByArea = new Map((input.watermarks ?? []).map((w) => [w.area, w]));
   const skippedCooldownAreas: string[] = [];
   const eligible: { readonly area: string; readonly lastTs: number }[] = [];
   for (const area of normalizePathList(input.candidateAreas)) {
@@ -100,15 +96,10 @@ function selectPeriodicAreas(input: PlanTidyTargetsInput): TidyTargetPlan {
       skippedCooldownAreas.push(area);
       continue;
     }
-    const parsedTs = wm?.lastTidyTimestampIso
-      ? Date.parse(wm.lastTidyTimestampIso)
-      : 0;
+    const parsedTs = wm?.lastTidyTimestampIso ? Date.parse(wm.lastTidyTimestampIso) : 0;
     eligible.push({ area, lastTs: Number.isFinite(parsedTs) ? parsedTs : 0 });
   }
-  eligible.sort(
-    (left, right) =>
-      left.lastTs - right.lastTs || left.area.localeCompare(right.area),
-  );
+  eligible.sort((left, right) => left.lastTs - right.lastTs || left.area.localeCompare(right.area));
   const selectedTargets = eligible.slice(0, maxAreas).map((e) => e.area);
   return {
     shouldRun: selectedTargets.length > 0,
@@ -166,11 +157,7 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   const status = rec.status;
-  if (
-    status !== "changes-proposed" &&
-    status !== "clean" &&
-    status !== "skipped"
-  ) {
+  if (status !== "changes-proposed" && status !== "clean" && status !== "skipped") {
     return null;
   }
   const targetsReviewed = rec.targets_reviewed;
@@ -197,9 +184,7 @@ function parseRawTidyOutput(raw: unknown): TidyAgentOutput | null {
   };
 }
 
-function buildInvalidTidyOutput(
-  headSha: string | undefined,
-): EvaluateTidyResultOutput {
+function buildInvalidTidyOutput(headSha: string | undefined): EvaluateTidyResultOutput {
   const report: StageReport = Object.freeze({
     stageId: "tidy-code",
     status: "fail",
@@ -228,9 +213,7 @@ function buildInvalidTidyOutput(
 }
 
 /** Validate `tidy-code` output, enforce verification gate, and render <=40-line PR briefings. */
-export function evaluateTidyResult(
-  input: EvaluateTidyResultInput,
-): EvaluateTidyResultOutput {
+export function evaluateTidyResult(input: EvaluateTidyResultInput): EvaluateTidyResultOutput {
   const parsed = parseRawTidyOutput(input.rawOutput);
   if (parsed === null) return buildInvalidTidyOutput(input.headSha);
   const proposed = parsed.status === "changes-proposed";
@@ -243,7 +226,7 @@ export function evaluateTidyResult(
       : "";
   const shouldPublishPatch = proposed && rejectionReason === "";
   const effectiveStatus: EvaluateTidyResultOutput["status"] =
-    rejectionReason !== "" ? "failed" : parsed.status;
+    rejectionReason === "" ? parsed.status : "failed";
   const prBody = renderPrBriefing({
     summaryLines: [parsed.summary],
     fixLines:
@@ -283,12 +266,7 @@ export function evaluateTidyResult(
   });
   const report: StageReport = Object.freeze({
     stageId: "tidy-code",
-    status:
-      effectiveStatus === "failed"
-        ? "fail"
-        : parsed.status === "skipped"
-          ? "skip"
-          : "pass",
+    status: effectiveStatus === "failed" ? "fail" : parsed.status === "skipped" ? "skip" : "pass",
     summary: rejectionReason || parsed.summary,
     metrics: Object.freeze({
       targetsReviewed: parsed.targets_reviewed,

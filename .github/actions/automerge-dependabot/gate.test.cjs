@@ -3,12 +3,7 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 
-const {
-  DEPENDABOT_ID,
-  WEB_FLOW_ID,
-  gateFailure,
-  parseCommitMetadata,
-} = require("./gate.cjs");
+const { DEPENDABOT_ID, WEB_FLOW_ID, gateFailure, parseCommitMetadata } = require("./gate.cjs");
 
 const HEAD = "a".repeat(40);
 const metadata = (type, ...updates) => `
@@ -35,16 +30,11 @@ ${metadata("major", ["Example.Api", "18.0.0"])}`;
 const updated = (name, from, to) =>
   `Updated [${name}](https://github.com/example/${name}) from ${from} to ${to}.\n`;
 const GROUP_BODY =
-  updated("Example.Api", "3.1.0", "3.1.1") +
-  updated("Example.Yaml", "18.1.0", "18.1.1");
+  updated("Example.Api", "3.1.0", "3.1.1") + updated("Example.Yaml", "18.1.0", "18.1.1");
 
 const versions = (message) =>
   parseCommitMetadata(message, "dependabot/nuget/nuget-0123abcd").map(
-    ({ dependencyName, prevVersion, newVersion }) => [
-      dependencyName,
-      prevVersion,
-      newVersion,
-    ],
+    ({ dependencyName, prevVersion, newVersion }) => [dependencyName, prevVersion, newVersion],
   );
 
 const gate = (body) =>
@@ -97,15 +87,9 @@ test("a NuGet group whose text matches its metadata passes", async () => {
 for (const [label, body] of [
   ["names another version", GROUP_BODY.replace("3.1.1", "3.2.0")],
   ["leaves an update out", updated("Example.Api", "3.1.0", "3.1.1")],
-  [
-    "names one update more",
-    GROUP_BODY + updated("Example.Extra", "1.0.0", "1.0.1"),
-  ],
+  ["names one update more", GROUP_BODY + updated("Example.Extra", "1.0.0", "1.0.1")],
 ]) {
   test(`a NuGet group is refused when its text ${label}`, async () => {
-    assert.match(
-      await gate(body),
-      /table and Updates lines|metadata does not/u,
-    );
+    assert.match(await gate(body), /table and Updates lines|metadata does not/u);
   });
 }

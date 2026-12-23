@@ -41,9 +41,7 @@
 "use strict";
 
 const fs = require("node:fs");
-const {
-  mergeActionOptions,
-} = require("../../scripts/merge-action-options.mts");
+const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
 const gate = require("./gate.cjs");
 const { FALLBACK_REASONS } = require("../report-lane-outcome/classify.cjs");
 const { secretName } = require("../run-claude-cli/lane-shared.cjs");
@@ -72,21 +70,12 @@ function start({ skipKey }) {
   return skipKey ? handOn("subscription", "credit-stop") : handOn("key");
 }
 
-function leg({
-  leg,
-  role,
-  selected = "",
-  held = false,
-  reason = "",
-  ...flags
-}) {
+function leg({ leg, role, selected = "", held = false, reason = "", ...flags }) {
   const credentialSet = isTrue(flags.credentialSet);
   const fallbackSet = isTrue(flags.fallbackSet);
   const keyOff = isTrue(flags.keyOff);
   const name = secretName(role, leg);
-  const keySkipped =
-    leg === "key" &&
-    (held === true || String(selected).trim() === "subscription");
+  const keySkipped = leg === "key" && (held === true || String(selected).trim() === "subscription");
   const off = leg === "key" && !held && keyOff;
   const present = credentialSet && !keySkipped && !off;
   const outputs = {
@@ -107,10 +96,10 @@ function leg({
     line = `::notice::${name}'s last credit stop is inside the key-credit window; the subscription job runs.`;
   } else if (off) {
     line = `::warning::key-off is true, so ${name} is held off; the subscription job runs.`;
-  } else if (!credentialSet) {
-    line = `::warning::${name} is empty; this job's model does not run.`;
-  } else {
+  } else if (credentialSet) {
     line = `select-model-credential: the ${leg} leg runs on ${name}.`;
+  } else {
+    line = `::warning::${name} is empty; this job's model does not run.`;
   }
   return { outputs, lines: [line] };
 }
@@ -130,19 +119,12 @@ function next({ state, handoff, handoffReason }) {
   if (following === "") return handOn();
   if (!parsed.present) {
     if (leg === "key") {
-      return handOn(
-        following,
-        parsed["key-skipped"] === true ? "credit-stop" : "no-key",
-      );
+      return handOn(following, parsed["key-skipped"] === true ? "credit-stop" : "no-key");
     }
-    return parsed["fallback-ready"] === true
-      ? handOn(following, "no-key")
-      : handOn();
+    return parsed["fallback-ready"] === true ? handOn(following, "no-key") : handOn();
   }
   const reason = reasonOf(handoffReason, HANDOFF_REASONS[leg]);
-  return isTrue(handoff) && reason !== ""
-    ? handOn(following, reason)
-    : handOn();
+  return isTrue(handoff) && reason !== "" ? handOn(following, reason) : handOn();
 }
 
 async function readCredit(env, lines, fetchImpl, now) {
@@ -163,9 +145,7 @@ async function readCredit(env, lines, fetchImpl, now) {
     lines.push(...gateLines);
     return verdict.skip === true;
   } catch {
-    lines.push(
-      "select-model-credential: the credit history was not read; the key runs",
-    );
+    lines.push("select-model-credential: the credit history was not read; the key runs");
     return false;
   }
 }
@@ -205,18 +185,12 @@ const SELECT_OPTION_SPECS = [
   { key: "probe-minutes", envVar: "INPUT_PROBE_MINUTES", defaultValue: "" },
 ];
 
-async function main(
-  rawEnv = process.env,
-  fetchImpl = globalThis.fetch,
-  now = () => new Date(),
-) {
+async function main(rawEnv = process.env, fetchImpl = globalThis.fetch, now = () => new Date()) {
   const env = mergeActionOptions({
     env: rawEnv,
     specs: SELECT_OPTION_SPECS,
     optionsJsonEnvVar:
-      rawEnv.INPUT_OPTIONS_JSON !== undefined
-        ? "INPUT_OPTIONS_JSON"
-        : "OPTIONS_JSON",
+      rawEnv.INPUT_OPTIONS_JSON === undefined ? "OPTIONS_JSON" : "INPUT_OPTIONS_JSON",
     forbiddenKeys: ["github-token"],
   });
   const lines = [];
@@ -239,9 +213,7 @@ async function main(
   } else if (Object.hasOwn(NEXT, mode)) {
     const role = String(env.INPUT_ROLE ?? "").trim();
     if (!ROLE.test(role)) {
-      throw new Error(
-        `role ${JSON.stringify(role)} is not a lower-case kebab role name`,
-      );
+      throw new Error(`role ${JSON.stringify(role)} is not a lower-case kebab role name`);
     }
     const selected = String(env.INPUT_SELECTED ?? "").trim();
     let held = false;
@@ -265,9 +237,7 @@ async function main(
     outputs = decided.outputs;
     lines.push(...decided.lines);
   } else {
-    throw new Error(
-      `leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`,
-    );
+    throw new Error(`leg ${JSON.stringify(mode)} is not start, key, subscription or fallback`);
   }
   writeOutputs(env, outputs);
   return { outputs, lines };
@@ -277,9 +247,7 @@ if (require.main === module) {
   main()
     .then(({ lines }) => process.stdout.write(`${lines.join("\n")}\n`))
     .catch((error) => {
-      process.stdout.write(
-        `::error title=select-model-credential::${error.message}\n`,
-      );
+      process.stdout.write(`::error title=select-model-credential::${error.message}\n`);
       process.exitCode = 1;
     });
 }

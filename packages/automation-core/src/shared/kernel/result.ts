@@ -19,9 +19,7 @@ export function err(detail: {
   readonly message: string;
   readonly retryable?: boolean | undefined;
 }): { readonly ok: false; readonly error: FailureDetail } {
-  const code: FailureClass = FAILURE_CLASS_SET.has(detail.code)
-    ? detail.code
-    : "other";
+  const code: FailureClass = FAILURE_CLASS_SET.has(detail.code) ? detail.code : "other";
   return Object.freeze({
     ok: false as const,
     error: Object.freeze({
@@ -49,12 +47,10 @@ export class BoundaryParseError extends Error {
   readonly field: string;
 
   constructor(boundaryOrMessage: string, field?: string, message?: string) {
-    const resolvedBoundary = field !== undefined ? boundaryOrMessage : "input";
+    const resolvedBoundary = field === undefined ? "input" : boundaryOrMessage;
     const resolvedField = field ?? "payload";
     const resolvedMessage = message ?? boundaryOrMessage;
-    super(
-      `boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`,
-    );
+    super(`boundary parse failure [${resolvedBoundary}:${resolvedField}]: ${resolvedMessage}`);
     this.name = "BoundaryParseError";
     this.boundary = resolvedBoundary;
     this.field = resolvedField;

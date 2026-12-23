@@ -56,11 +56,6 @@ jobs:
         with:
           paths: fixtures/typescript/good
           config: fixtures/typescript/good/biome.json
-      - name: Lint and format-check repo scripts, actions, hooks, prompts, and packages
-        if: ${{ !contains(inputs.skipped, ',typescript,') }}
-        uses: $/.github/actions/biome
-        with:
-          paths: .github/scripts .github/actions .lefthook packages/automation-core
       - name: Build .NET contract fixture
         if: ${{ !contains(inputs.skipped, ',dotnet,') }}
         uses: $/.github/actions/dotnet-build

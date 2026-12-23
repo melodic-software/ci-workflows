@@ -8,10 +8,7 @@ function loadExecutionClassifier() {
   try {
     return require("#automation-core/execution-classifier");
   } catch (error) {
-    if (
-      error?.code !== "ERR_PACKAGE_IMPORT_NOT_DEFINED" &&
-      error?.code !== "MODULE_NOT_FOUND"
-    ) {
+    if (error?.code !== "ERR_PACKAGE_IMPORT_NOT_DEFINED" && error?.code !== "MODULE_NOT_FOUND") {
       throw error;
     }
     let current = __dirname;
@@ -53,13 +50,7 @@ const COUNT_MAX = 999999;
 const CLASS_PATTERN = /^[a-z][a-z-]{0,39}$/u;
 const STOP_REASON_PATTERN = /^[a-z0-9][a-z0-9_:-]{0,63}$/iu;
 const WINDOW_PATTERN = /^[a-z0-9_]{1,40}$/u;
-const FALLBACK_REASONS = [
-  "credit-stop",
-  "auth",
-  "no-key",
-  "limit-stop",
-  "api-keys-disabled",
-];
+const FALLBACK_REASONS = ["credit-stop", "auth", "no-key", "limit-stop", "api-keys-disabled"];
 
 function isoFromEpoch(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
@@ -84,16 +75,11 @@ function limitInfo(message) {
 function limitStopFrom(messages) {
   const info = messages
     .map(limitInfo)
-    .findLast(
-      (event) =>
-        event?.status === "rejected" && isoFromEpoch(event.resetsAt) !== null,
-    );
+    .findLast((event) => event?.status === "rejected" && isoFromEpoch(event.resetsAt) !== null);
   if (!info) return { resetsAt: null, resetsWindow: null };
   return {
     resetsAt: isoFromEpoch(info.resetsAt),
-    resetsWindow: WINDOW_PATTERN.test(info.rateLimitType ?? "")
-      ? info.rateLimitType
-      : null,
+    resetsWindow: WINDOW_PATTERN.test(info.rateLimitType ?? "") ? info.rateLimitType : null,
   };
 }
 
@@ -172,9 +158,7 @@ function readLegLog(logFilePath) {
           ["utilization", fraction(limits[window].utilization)],
           [
             "resetsAt",
-            ISO_PATTERN.test(limits[window].resets_at ?? "")
-              ? limits[window].resets_at
-              : null,
+            ISO_PATTERN.test(limits[window].resets_at ?? "") ? limits[window].resets_at : null,
           ],
           ["status", limits[window].status],
         ]),
@@ -192,10 +176,7 @@ function runRecordFromMessages(messages) {
   return {
     turns: Number.isInteger(turns) && turns >= 0 ? turns : null,
     durationMs: count(duration),
-    costUsd:
-      typeof cost === "number" && Number.isFinite(cost) && cost >= 0
-        ? cost
-        : null,
+    costUsd: typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? cost : null,
     models:
       usage && typeof usage === "object" && !Array.isArray(usage)
         ? Object.keys(usage).filter((key) => MODEL_PATTERN.test(key))
@@ -220,14 +201,8 @@ function stopReasonFromMessages(messages) {
   const result = resultOf(messages);
   const lastAssistant = messages.findLast((m) => m?.type === "assistant");
   const subtype =
-    typeof result?.subtype === "string" && result.subtype !== "success"
-      ? result.subtype
-      : null;
-  for (const candidate of [
-    result?.stop_reason,
-    lastAssistant?.message?.stop_reason,
-    subtype,
-  ]) {
+    typeof result?.subtype === "string" && result.subtype !== "success" ? result.subtype : null;
+  for (const candidate of [result?.stop_reason, lastAssistant?.message?.stop_reason, subtype]) {
     if (typeof candidate === "string") {
       const trimmed = candidate.trim();
       if (STOP_REASON_PATTERN.test(trimmed)) return trimmed;
@@ -252,12 +227,7 @@ function runFacts(
     usage = null,
     windows = null,
   },
-  {
-    failureClass = "",
-    maxTurns = "",
-    credential = "",
-    fallbackReason = "",
-  } = {},
+  { failureClass = "", maxTurns = "", credential = "", fallbackReason = "" } = {},
 ) {
   const limitStop = failureClass === "rate-limit" && Boolean(resetsAt);
   const failed = failureClass !== "";
@@ -269,9 +239,7 @@ function runFacts(
     errorCode: failed ? errorCode : null,
     requestId: failed ? requestId : null,
     credential: CREDENTIAL_PATTERN.test(credential) ? credential : null,
-    fallbackReason: FALLBACK_REASONS.includes(fallbackReason)
-      ? fallbackReason
-      : null,
+    fallbackReason: FALLBACK_REASONS.includes(fallbackReason) ? fallbackReason : null,
     turns,
     durationMs,
     costUsd,
@@ -337,8 +305,7 @@ function hash(text) {
   return crypto.createHash("sha256").update(text).digest("hex");
 }
 
-const TRACEPARENT_PATTERN =
-  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
+const TRACEPARENT_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 
 function parseTraceparentHeader(header) {
   if (typeof header !== "string") return null;
@@ -362,9 +329,7 @@ function runContext({
   parentTraceparent = "",
 } = {}) {
   const run = RUN_ID_PATTERN.test(runId) ? Number(runId) : null;
-  const attempt = RUN_ATTEMPT_PATTERN.test(runAttempt)
-    ? Number(runAttempt)
-    : null;
+  const attempt = RUN_ATTEMPT_PATTERN.test(runAttempt) ? Number(runAttempt) : null;
   const parsedParent = parseTraceparentHeader(parentTraceparent);
   const traceId = parsedParent
     ? parsedParent.traceId
@@ -397,9 +362,7 @@ function credentialFacts(secret) {
   if (secret === null || !SECRET_NAME_PATTERN.test(secret)) return null;
   const key = /^([A-Z][A-Z0-9_]*)_CLAUDE_API_KEY$/u.exec(secret);
   if (key) return { secret, kind: "api-key", role: key[1] };
-  const token = /^(?:([A-Z][A-Z0-9_]*)_)?CLAUDE_CODE_OAUTH_TOKEN$/u.exec(
-    secret,
-  );
+  const token = /^(?:([A-Z][A-Z0-9_]*)_)?CLAUDE_CODE_OAUTH_TOKEN$/u.exec(secret);
   if (!token) return null;
   return token[1] === undefined
     ? { secret, kind: "oauth-token" }
@@ -439,11 +402,7 @@ function factRecord(
     ["outcome", recordOutcome(outcome, recordClass)],
     [
       "class",
-      recordClass === ""
-        ? null
-        : FAILURE_CLASSES.includes(recordClass)
-          ? recordClass
-          : "other",
+      recordClass === "" ? null : FAILURE_CLASSES.includes(recordClass) ? recordClass : "other",
     ],
     ["credential", credential],
     ["handoff", handoff === "true" ? true : null],
@@ -466,10 +425,7 @@ function factRecord(
         ["requestId", facts.requestId],
       ]),
     ],
-    [
-      "turns",
-      facts.turns !== null && facts.turns <= COUNT_MAX ? facts.turns : null,
-    ],
+    ["turns", facts.turns !== null && facts.turns <= COUNT_MAX ? facts.turns : null],
     ["maxTurns", facts.maxTurns],
     ["durationMs", facts.durationMs],
     ["costUsd", facts.costUsd],

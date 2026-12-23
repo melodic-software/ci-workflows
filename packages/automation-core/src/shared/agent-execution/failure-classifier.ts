@@ -4,12 +4,7 @@
  * and tool text never names a class that hands off.
  */
 
-import type {
-  FailureClass,
-  HandoffReason,
-  HarnessId,
-  StopReason,
-} from "#shared/kernel/index.ts";
+import type { FailureClass, HandoffReason, HarnessId, StopReason } from "#shared/kernel/index.ts";
 
 export interface ClassifiedExecutionFailure {
   readonly failureClass: FailureClass;
@@ -45,16 +40,14 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
     summary: "Provider authentication or OAuth credential failed",
   },
   {
-    pattern:
-      /\b(?:sandbox_unavailable|bwrap:|bubblewrap|permission denied.*namespace|userns)\b/iu,
+    pattern: /\b(?:sandbox_unavailable|bwrap:|bubblewrap|permission denied.*namespace|userns)\b/iu,
     failureClass: "sandbox-unavailable",
     stopReason: "policy-blocked",
     retryable: false,
     summary: "Required execution sandbox could not be initialized",
   },
   {
-    pattern:
-      /\b(?:bypassPermissions|policy[-_ ]blocked|disallowed tool|blocked by policy)\b/iu,
+    pattern: /\b(?:bypassPermissions|policy[-_ ]blocked|disallowed tool|blocked by policy)\b/iu,
     failureClass: "policy-denied",
     stopReason: "policy-blocked",
     retryable: false,
@@ -69,8 +62,7 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
     summary: "Provider rate limit or concurrency limit hit",
   },
   {
-    pattern:
-      /\b(?:529 overloaded|overloaded_error|capacity exceeded|temporarily overloaded)\b/iu,
+    pattern: /\b(?:529 overloaded|overloaded_error|capacity exceeded|temporarily overloaded)\b/iu,
     failureClass: "overloaded",
     stopReason: "rate-limited",
     retryable: true,
@@ -84,16 +76,14 @@ const FAILURE_RULES: readonly ClassificationRule[] = Object.freeze([
     summary: "Agent reached maximum turn limit",
   },
   {
-    pattern:
-      /\b(?:schema validation failed|invalid structured output|did not match schema)\b/iu,
+    pattern: /\b(?:schema validation failed|invalid structured output|did not match schema)\b/iu,
     failureClass: "schema-invalid",
     stopReason: "schema-invalid",
     retryable: false,
     summary: "Structured output failed JSON schema validation",
   },
   {
-    pattern:
-      /\b(?:command not found|enoent|npm err!.*install|missing binary)\b/iu,
+    pattern: /\b(?:command not found|enoent|npm err!.*install|missing binary)\b/iu,
     failureClass: "install-failed",
     stopReason: "tool-error",
     retryable: false,
@@ -145,8 +135,7 @@ function textNaming(failureClass: FailureClass, report: HarnessReport): string {
   const problems = (report.harnessProblems ?? []).join("\n");
   if (
     report.harness === "claude-code" &&
-    (failureClass === "max-turns" ||
-      handoffReasonForFailureClass(failureClass) !== undefined)
+    (failureClass === "max-turns" || handoffReasonForFailureClass(failureClass) !== undefined)
   ) {
     if (failureClass === "auth" || failureClass === "max-turns") return "";
     return report.apiErrorStatus === undefined ? stderr : problems;
@@ -169,10 +158,7 @@ function reportedClass(report: HarnessReport): FailureClass | undefined {
 
 function reportedRule(report: HarnessReport): ClassificationRule | undefined {
   const reported = reportedClass(report);
-  if (
-    report.outputCut &&
-    (reported === "rate-limit" || reported === "credit-stop")
-  ) {
+  if (report.outputCut && (reported === "rate-limit" || reported === "credit-stop")) {
     return undefined;
   }
   return FAILURE_RULES.find(({ failureClass }) => failureClass === reported);
@@ -188,13 +174,11 @@ export function classifyExecutionFailure(
   },
 ): ClassifiedExecutionFailure {
   if (params.explicitFailureClass !== undefined) {
-    const handoffReason = handoffReasonForFailureClass(
-      params.explicitFailureClass,
-    );
+    const handoffReason = handoffReasonForFailureClass(params.explicitFailureClass);
     return Object.freeze({
       failureClass: params.explicitFailureClass,
       stopReason: params.explicitStopReason ?? "unknown-error",
-      ...(handoffReason !== undefined ? { handoffReason } : {}),
+      ...(handoffReason === undefined ? {} : { handoffReason }),
       retryable:
         params.explicitFailureClass === "rate-limit" ||
         params.explicitFailureClass === "overloaded" ||
@@ -218,7 +202,7 @@ export function classifyExecutionFailure(
     return Object.freeze({
       failureClass: rule.failureClass,
       stopReason: rule.stopReason,
-      ...(handoffReason !== undefined ? { handoffReason } : {}),
+      ...(handoffReason === undefined ? {} : { handoffReason }),
       retryable: rule.retryable,
       summary: rule.summary,
     });
@@ -254,9 +238,6 @@ export function classifyExecutionFailure(
 }
 
 /** Alias helper classifying raw error messages into closed `FailureClass` tokens. */
-export function classifyStreamError(
-  message: string,
-  exitCode = 1,
-): ClassifiedExecutionFailure {
+export function classifyStreamError(message: string, exitCode = 1): ClassifiedExecutionFailure {
   return classifyExecutionFailure({ exitCode, stderr: message });
 }

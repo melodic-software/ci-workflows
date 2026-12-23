@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { executeCommandAsync } from "./cli.ts";
 
 async function partition(
@@ -43,24 +44,15 @@ async function partition(
   });
   return {
     risk: JSON.parse(readFileSync(riskInputOutFile, "utf8")),
-    context: JSON.parse(
-      readFileSync(path.join(contextOutDir, "pr-context.json"), "utf8"),
-    ),
+    context: JSON.parse(readFileSync(path.join(contextOutDir, "pr-context.json"), "utf8")),
   };
 }
 
 test("partition-pr-diff resolves spec-verify criteria from same-repo closing issues or the PR body", async () => {
   const tmp = mkdtempSync(path.join(os.tmpdir(), "automation-linked-ac-"));
   try {
-    const withCriteria = [
-      { number: 3, body: "## Acceptance criteria\n- [ ] CLI exits 0\n" },
-    ];
-    const linked = await partition(
-      tmp,
-      "linked",
-      "## Summary\nNone.",
-      withCriteria,
-    );
+    const withCriteria = [{ number: 3, body: "## Acceptance criteria\n- [ ] CLI exits 0\n" }];
+    const linked = await partition(tmp, "linked", "## Summary\nNone.", withCriteria);
     assert.equal(linked.risk.hasLinkedIssueCriteria, true);
     assert.deepEqual(linked.context.linked_issues, withCriteria);
 

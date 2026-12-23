@@ -51,9 +51,7 @@ export function renderFailoverStepSummary(context: SummaryContext): string {
   if (decision.alerts.length > 0) {
     lines.push("", "#### Alerts", "");
     for (const alert of decision.alerts) {
-      lines.push(
-        `- **[${alert.severity.toUpperCase()}]** \`${alert.code}\`: ${alert.message}`,
-      );
+      lines.push(`- **[${alert.severity.toUpperCase()}]** \`${alert.code}\`: ${alert.message}`);
     }
   }
 
@@ -93,9 +91,7 @@ export function serializeGitHubOutputs(context: SummaryContext): string {
     formatOutputLine("reason", decision.reason),
     formatOutputLine(
       "private-spend-usd",
-      decision.metrics.privateSpendUsd === null
-        ? ""
-        : String(decision.metrics.privateSpendUsd),
+      decision.metrics.privateSpendUsd === null ? "" : String(decision.metrics.privateSpendUsd),
     ),
     formatOutputLine(
       "utilization-percent",

@@ -14,29 +14,19 @@ const clean = (text) =>
 
 function writeOutputs(values, outputFile = process.env.GITHUB_OUTPUT) {
   if (!outputFile) return;
-  const lines = Object.entries(values).map(
-    ([key, value]) => `${key}=${clean(value)}`,
-  );
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${clean(value)}`);
   appendFileSync(outputFile, `${lines.join("\n")}\n`, "utf8");
 }
 
 export async function checkUpstreamStatus({ fetchStatus } = {}) {
   const verdicts = await readComponents({ fetchStatus, components: GATED });
   const down = verdicts.filter((v) => OUTAGE.has(v.status));
-  const slow = verdicts.filter(
-    (v) => v.verdict === "degraded" && !OUTAGE.has(v.status),
-  );
+  const slow = verdicts.filter((v) => v.verdict === "degraded" && !OUTAGE.has(v.status));
   const unknown = verdicts.filter((v) => v.verdict === "unknown");
   const notes = [
-    ...down.map((v) =>
-      clean(
-        `${v.host} lists ${v.component} as ${v.status}; this run is skipped`,
-      ),
-    ),
+    ...down.map((v) => clean(`${v.host} lists ${v.component} as ${v.status}; this run is skipped`)),
     ...slow.map((v) =>
-      clean(
-        `${v.host} lists ${v.component} as ${v.status}; the gate lets this run proceed`,
-      ),
+      clean(`${v.host} lists ${v.component} as ${v.status}; the gate lets this run proceed`),
     ),
     ...unknown.map((v) => clean(`${v.reason}; the gate fails open for it`)),
   ];

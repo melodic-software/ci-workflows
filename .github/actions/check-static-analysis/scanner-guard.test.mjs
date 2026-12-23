@@ -118,11 +118,7 @@ test("a base tree that git can't list is an error, not an empty file list", () =
 });
 
 test("a tool that could not finish fails the step in advisory mode and says how to fix it", () => {
-  const {
-    GITHUB_OUTPUT: _output,
-    GITHUB_STEP_SUMMARY: _summary,
-    ...stepEnv
-  } = env;
+  const { GITHUB_OUTPUT: _output, GITHUB_STEP_SUMMARY: _summary, ...stepEnv } = env;
   const step = spawnSync(process.execPath, [RUN_SCRIPT], {
     cwd: repo.dir,
     encoding: "utf8",

@@ -13,9 +13,7 @@ const READ_ONLY_TOOLS = "Read\nGrep\nGlob";
 const DENIED_TOOLS = "Bash\nEdit\nWrite\nWebFetch\nWebSearch";
 
 function readWorkflow(name) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(__dirname, "../workflows", name), "utf8"));
 }
 
 function render(expression, contexts) {
@@ -104,9 +102,7 @@ test("both mutation agent stages stay read-only and export no patch on either le
 });
 
 async function selectPending(env) {
-  const { selectPendingPartitions } = await loadScript(
-    "partitioned-leg-ops.mjs",
-  );
+  const { selectPendingPartitions } = await loadScript("partitioned-leg-ops.mjs");
   const outputs = {};
   selectPendingPartitions({
     core: {
@@ -140,9 +136,7 @@ test("stage flags alone select the no-key fallback when the primary credential i
 
 test("the planner treats the primary leg as missing whenever run-primary is gated off", async () => {
   const { jobs } = readWorkflow("_partitioned-agent-stage.yml");
-  const plan = jobs["select-fallback-partitions"].steps.find(
-    (step) => step.id === "plan",
-  );
+  const plan = jobs["select-fallback-partitions"].steps.find((step) => step.id === "plan");
   const planned = [];
   for (const stageFlags of [
     "primary=False;metered=false;partitions=1;provider=claude",

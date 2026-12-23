@@ -3,6 +3,7 @@
  */
 
 import { deriveTraceContext } from "#shared/telemetry/index.ts";
+
 import type { ExecutionMiddleware } from "./types.ts";
 
 export const withTraceContext: ExecutionMiddleware = async (ctx, next) => {

@@ -73,8 +73,7 @@ test("buildSyncPreparedTree stages a same-size rewrite made in the same second a
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
-  const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: target, env });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: target, env });
   const wholeSecond = Math.floor(Date.now() / 1000) - 5;
   const endOfSecond = wholeSecond + 0.9999;
 

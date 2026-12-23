@@ -10,40 +10,29 @@ const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const agentJob = parseWorkflow(
-  fs.readFileSync(
-    path.join(__dirname, "..", "workflows", "_execute-agent.yml"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(__dirname, "..", "workflows", "_execute-agent.yml"), "utf8"),
 ).jobs["run-agent"];
 const { steps } = agentJob;
 const stepNamed = (name) => steps.find((s) => s.name === name);
 const expr = (text) => `\${{ ${text} }}`;
 
 const actionSteps = (name) =>
-  parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "..", "actions", name, "action.yml"),
-      "utf8",
-    ),
-  ).runs.steps;
+  parseWorkflow(fs.readFileSync(path.join(__dirname, "..", "actions", name, "action.yml"), "utf8"))
+    .runs.steps;
 
 function exportedEnv(env) {
   const dir = makeTemporaryDirectory("normalize-env-");
   const githubEnv = path.join(dir, "github-env");
   fs.writeFileSync(githubEnv, "");
-  const run = spawnSync(
-    "bash",
-    [path.join(__dirname, "agent-stage-normalize-outputs.sh")],
-    {
-      encoding: "utf8",
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: path.join(dir, "github-output"),
-        GITHUB_ENV: githubEnv,
-        ...env,
-      },
+  const run = spawnSync("bash", [path.join(__dirname, "agent-stage-normalize-outputs.sh")], {
+    encoding: "utf8",
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: path.join(dir, "github-output"),
+      GITHUB_ENV: githubEnv,
+      ...env,
     },
-  );
+  });
   assert.equal(run.status, 0, run.stderr);
   const exported = {};
   const lines = fs.readFileSync(githubEnv, "utf8").split("\n");
@@ -80,10 +69,7 @@ test("a value with a line break stays one value in the exported environment", ()
     LANE_MESSAGES_FILE: "",
     LANE_LEG_JOB_ID: "work\nNODE_OPTIONS=--require=/tmp/x.js",
   });
-  assert.equal(
-    exported.LANE_LEG_JOB_ID,
-    "work\nNODE_OPTIONS=--require=/tmp/x.js",
-  );
+  assert.equal(exported.LANE_LEG_JOB_ID, "work\nNODE_OPTIONS=--require=/tmp/x.js");
   assert.equal(exported.LANE_MESSAGES_FILE, "");
   assert.equal(Object.hasOwn(exported, "NODE_OPTIONS"), false);
 });
@@ -94,10 +80,7 @@ test("the normalize step exports AUTOMATION_RUN_RESULT_FILE when ADAPTER_EXEC_FI
     LANE_LEG_JOB_ID: "code-review-p01-primary",
     ADAPTER_EXEC_FILE: "/runner/_temp/out/run-result.v1.json\nBAD=1",
   });
-  assert.equal(
-    exported.AUTOMATION_RUN_RESULT_FILE,
-    "/runner/_temp/out/run-result.v1.json\nBAD=1",
-  );
+  assert.equal(exported.AUTOMATION_RUN_RESULT_FILE, "/runner/_temp/out/run-result.v1.json\nBAD=1");
   assert.equal(Object.hasOwn(exported, "BAD"), false);
 });
 
@@ -109,22 +92,14 @@ test("_execute-agent.yml hands the normalize step a Claude leg's stream-json tra
       "(steps.prepare.outputs.harness || steps.opts.outputs.harness || 'claude-code') == 'claude-code' && steps.adapter.outputs.transcript-file || ''",
     ),
   );
-  assert.equal(
-    normalize.env.LANE_LEG_JOB_ID,
-    `${expr("inputs.stage")}-${expr("inputs.leg-id")}`,
-  );
+  assert.equal(normalize.env.LANE_LEG_JOB_ID, `${expr("inputs.stage")}-${expr("inputs.leg-id")}`);
   assert.equal(normalize.with.script, "agent-stage-normalize-outputs.sh");
 });
 
 test("_execute-agent.yml writes one lane-outcome record per leg: the outcome step reads the exported messages and job-id, and the telemetry step leaves LANE_RECORD to the job", () => {
-  const report = steps.find(
-    (s) => s.uses === "$/.github/actions/report-lane-outcome",
-  );
+  const report = steps.find((s) => s.uses === "$/.github/actions/report-lane-outcome");
   assert.equal(report.with["lane-id"], expr("inputs.stage"));
-  assert.equal(
-    report.with["execution-file"],
-    expr("steps.normalize.outputs.execution-file"),
-  );
+  assert.equal(report.with["execution-file"], expr("steps.normalize.outputs.execution-file"));
   assert.equal(report.if, expr("!cancelled()"));
   const order = steps.map((s) => s.id ?? s.name);
   assert.ok(order.indexOf("normalize") < order.indexOf("review-outcome"));
@@ -162,9 +137,7 @@ test("_execute-agent.yml uploads each Claude leg's stream-json transcript sealed
     "job-id": expr("env.LANE_LEG_JOB_ID"),
   });
   const order = steps.map((s) => s.id ?? s.name);
-  assert.ok(
-    order.indexOf("normalize") < order.indexOf("Upload sealed transcript"),
-  );
+  assert.ok(order.indexOf("normalize") < order.indexOf("Upload sealed transcript"));
 });
 
 test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when soft-fail is true, and exits 1 with ::error:: otherwise", () => {
@@ -173,15 +146,10 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
   const defaults = JSON.parse(optsStep.with["defaults-json"]);
   assert.equal(defaults["soft-fail"], "false");
 
-  assert.equal(
-    agentJob.outputs.outcome,
-    expr("steps.normalize.outputs.outcome"),
-  );
+  assert.equal(agentJob.outputs.outcome, expr("steps.normalize.outputs.outcome"));
   assert.equal(
     agentJob.outputs["failure-class"],
-    expr(
-      "steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class",
-    ),
+    expr("steps.review-outcome.outputs.failure-class || steps.normalize.outputs.failure-class"),
   );
 
   const failStep = stepNamed("Fail job when execution failed without handoff");
@@ -217,11 +185,7 @@ test("_execute-agent.yml defaults soft-fail to false, warns and exits 0 when sof
 
   for (const nonSoftValue of ["false", "", "yes", undefined]) {
     const enforcing = runFailStep(nonSoftValue);
-    assert.equal(
-      enforcing.status,
-      1,
-      `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`,
-    );
+    assert.equal(enforcing.status, 1, `expected exit 1 for SOFT_FAIL=${String(nonSoftValue)}`);
     assert.equal(
       enforcing.stdout.trim(),
       "::error::stage=spec-verify class=policy-denied (unit=spec-verify-primary)",

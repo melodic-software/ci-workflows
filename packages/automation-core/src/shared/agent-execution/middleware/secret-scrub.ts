@@ -4,13 +4,12 @@
  */
 
 import { collectSecretValues } from "#shared/secrets/index.ts";
+
 import { scrubCredentials } from "../security.ts";
 import type { ExecutionMiddleware } from "./types.ts";
 
 export const withSecretScrub: ExecutionMiddleware = async (ctx, next) => {
-  const secretSet = new Set<string>(
-    collectSecretValues(ctx.invocation.credential),
-  );
+  const secretSet = new Set<string>(collectSecretValues(ctx.invocation.credential));
   if (ctx.mcpSecrets !== undefined) {
     for (const val of Object.values(ctx.mcpSecrets)) {
       if (val !== "") {
@@ -28,14 +27,8 @@ export const withSecretScrub: ExecutionMiddleware = async (ctx, next) => {
     if (ctx.transportResponse !== undefined) {
       ctx.transportResponse = Object.freeze({
         ...ctx.transportResponse,
-        stdout: scrubCredentials(
-          ctx.transportResponse.stdout,
-          ctx.secretsToScrub,
-        ),
-        stderr: scrubCredentials(
-          ctx.transportResponse.stderr,
-          ctx.secretsToScrub,
-        ),
+        stdout: scrubCredentials(ctx.transportResponse.stdout, ctx.secretsToScrub),
+        stderr: scrubCredentials(ctx.transportResponse.stderr, ctx.secretsToScrub),
       });
     }
   }

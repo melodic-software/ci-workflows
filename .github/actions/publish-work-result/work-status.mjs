@@ -56,8 +56,7 @@ export function parseFailureMarkers(commentBodies) {
       const attemptRaw = Number.parseInt(attrs.attempt || "", 10);
       markers.push({
         failureClass: attrs.class ? normalizeFailureClass(attrs.class) : "",
-        attempt:
-          Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
+        attempt: Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
         nextAfter: attrs["next-after"] || "",
       });
     }
@@ -107,8 +106,7 @@ export function buildIssueOutcomeComment({
       : `### Automation Work: Escalated (${safeStatus})`;
   let actionLine = `Transitioned \`Work status\` to \`${HOLD_WORK_STATUS_OPTION}\` so this issue is not re-queued automatically.`;
   if (safeStatus === "already-fixed") {
-    actionLine =
-      "Closing this issue as completed because the fix is already present.";
+    actionLine = "Closing this issue as completed because the fix is already present.";
   } else if (workStatusTransition?.reason === "already-needs-owner-decision") {
     actionLine = `\`Work status\` is already \`${HOLD_WORK_STATUS_OPTION}\`; leaving this issue parked for owner review.`;
   } else if (workStatusTransition?.reason === "transition-error") {
@@ -199,13 +197,11 @@ export function buildFailureComment({
     `- **Failure Class:** \`${failureClass}\``,
     `- **Slot:** \`${slotId || "none"}\``,
   ];
-  if (failureClass !== "rate-limit")
-    lines.push(`- **Attempt:** \`${attempt}\``);
+  if (failureClass !== "rate-limit") lines.push(`- **Attempt:** \`${attempt}\``);
   if (nextAfter) lines.push(`- **Next Retry After:** \`${nextAfter}\``);
   if (runUrl) lines.push(`- **Run:** ${runUrl}`);
   lines.push("", detailLine);
-  if (rejectedReason)
-    lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
+  if (rejectedReason) lines.push("", `${REJECTED_REASON_PREFIX}${rejectedReason}`);
   if (transitionLine) lines.push("", transitionLine);
   return `${lines.join("\n")}\n`;
 }
@@ -255,11 +251,7 @@ export async function transitionWorkStatus({
     (f) => f?.name,
     WORK_STATUS_FIELD_NAME,
   );
-  const targetOption = findByLowerName(
-    workStatusField?.options,
-    (o) => o?.name,
-    normalizedTarget,
-  );
+  const targetOption = findByLowerName(workStatusField?.options, (o) => o?.name, normalizedTarget);
   if (!workStatusField || !targetOption) {
     core?.warning?.(
       `Could not transition issue #${issueNumber} Work status to ${normalizedTarget}: repository issue field or option not found.`,
@@ -275,18 +267,13 @@ export async function transitionWorkStatus({
   const canGraphql = Boolean(issueId && workStatusField.id && targetOption.id);
   if (canRest) {
     try {
-      await github.request(
-        "POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values",
-        {
-          owner: context.repo.owner,
-          repo: context.repo.repo,
-          issue_number: issueNumber,
-          headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
-          issue_field_values: [
-            { field_id: numericFieldId, value: targetOption.name },
-          ],
-        },
-      );
+      await github.request("POST /repos/{owner}/{repo}/issues/{issue_number}/issue-field-values", {
+        owner: context.repo.owner,
+        repo: context.repo.repo,
+        issue_number: issueNumber,
+        headers: { "X-GitHub-Api-Version": FIELD_API_VERSION },
+        issue_field_values: [{ field_id: numericFieldId, value: targetOption.name }],
+      });
       return { updated: true, mechanism: "rest", value: targetOption.name };
     } catch (restError) {
       if (!canGraphql) throw restError;
@@ -301,9 +288,7 @@ export async function transitionWorkStatus({
     );
   }
   await github.graphql(
-    existingWorkStatusNode
-      ? UPDATE_ISSUE_FIELD_MUTATION
-      : CREATE_ISSUE_FIELD_MUTATION,
+    existingWorkStatusNode ? UPDATE_ISSUE_FIELD_MUTATION : CREATE_ISSUE_FIELD_MUTATION,
     { issueId, fieldId: workStatusField.id, optionId: targetOption.id },
   );
   return {

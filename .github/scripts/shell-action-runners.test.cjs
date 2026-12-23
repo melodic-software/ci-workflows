@@ -43,9 +43,6 @@ test("check-tsc prefers the local tsc, then a lockfile install, then PATH", () =
   const args = "--noEmit -p tsconfig.json\n";
   const install = "npm ci --ignore-scripts --no-audit --no-fund\n";
   assert.equal(tscProject({ local: true, lock: true }).out, `local ${args}`);
-  assert.equal(
-    tscProject({ lock: true, path: true }).out,
-    `${install}local ${args}`,
-  );
+  assert.equal(tscProject({ lock: true, path: true }).out, `${install}local ${args}`);
   assert.equal(tscProject({ path: true }).out, `path ${args}`);
 });

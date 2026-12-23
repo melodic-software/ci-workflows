@@ -29,8 +29,7 @@ export function validatePrReviewInputs(
   deps: ValidatePrReviewDeps = {},
 ): number {
   const spawn = deps.spawn ?? defaultSpawn;
-  const writeStderr =
-    deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
+  const writeStderr = deps.writeStderr ?? ((chunk: string) => process.stderr.write(chunk));
 
   const prNumber = env.PR_NUMBER ?? "";
   const headSha = env.HEAD_SHA ?? "";
@@ -56,17 +55,11 @@ export function validatePrReviewInputs(
   }
 
   if (env.GITHUB_OUTPUT) {
-    fs.appendFileSync(
-      env.GITHUB_OUTPUT,
-      `base-sha=${checkedOutSha}\nhead-sha=${headSha}\n`,
-    );
+    fs.appendFileSync(env.GITHUB_OUTPUT, `base-sha=${checkedOutSha}\nhead-sha=${headSha}\n`);
   }
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = validatePrReviewInputs();
 }

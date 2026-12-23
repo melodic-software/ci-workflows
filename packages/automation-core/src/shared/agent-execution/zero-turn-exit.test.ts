@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+
 import { createExecutionPipeline } from "./index.ts";
 
 const SECRET = "zero-turn-secret-4242";
@@ -96,9 +97,7 @@ test("the recorded stderr line is bounded so the persisted problem keeps it", as
     stderr: `Error: ${"x".repeat(1000)}`,
     stdout: "",
   });
-  const line = (report.runResult.harnessProblems ?? []).find((p) =>
-    p.startsWith("harness exited"),
-  );
+  const line = (report.runResult.harnessProblems ?? []).find((p) => p.startsWith("harness exited"));
   assert.ok(line);
   assert.equal(line.length < 300, true);
   assert.ok(line.endsWith("x"));
@@ -111,9 +110,7 @@ test("a timeout or a clean exit with no turns adds no zero-turn problem", async 
   ]) {
     const report = await runWith(response);
     assert.equal(
-      (report.outcome.harnessProblems ?? []).some((p) =>
-        p.startsWith("harness exited"),
-      ),
+      (report.outcome.harnessProblems ?? []).some((p) => p.startsWith("harness exited")),
       false,
     );
   }
@@ -140,9 +137,7 @@ test("a non-zero exit after turns adds no zero-turn problem", async () => {
   });
   assert.equal(report.outcome.turnsUsed, 3);
   assert.equal(
-    (report.outcome.harnessProblems ?? []).some((p) =>
-      p.startsWith("harness exited"),
-    ),
+    (report.outcome.harnessProblems ?? []).some((p) => p.startsWith("harness exited")),
     false,
   );
 });

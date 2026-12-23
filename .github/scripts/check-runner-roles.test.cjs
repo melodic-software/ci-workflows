@@ -54,10 +54,7 @@ function makeRepository(jobs, header = "") {
   const root = makeTemporaryDirectory("check-runner-roles-");
   const directory = path.join(root, ".github/workflows");
   fs.mkdirSync(directory, { recursive: true });
-  fs.writeFileSync(
-    path.join(directory, "ci.yml"),
-    `name: CI\non: push\n${header}jobs:\n${jobs}\n`,
-  );
+  fs.writeFileSync(path.join(directory, "ci.yml"), `name: CI\non: push\n${header}jobs:\n${jobs}\n`);
   return root;
 }
 
@@ -84,47 +81,33 @@ function refuses(jobs, pattern, options) {
 const withEnv = (role, value) => job(named(role), ["env:", `  KEY: ${value}`]);
 
 test("a job names one of the five roles in the exact form", () => {
-  for (const role of [
-    "LIGHT",
-    "BUILD",
-    "AGENT",
-    "HOSTED_LIGHT",
-    "HOSTED_BUILD",
-  ])
+  for (const role of ["LIGHT", "BUILD", "AGENT", "HOSTED_LIGHT", "HOSTED_BUILD"])
     accepts(job(named(role)));
   refuses(job(named("HUGE")), /unknown runner role 'HUGE'/u);
-  refuses(
-    job(`\${{vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim'}}`),
-    /no runner role/u,
-  );
+  refuses(job(`\${{vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim'}}`), /no runner role/u);
   refuses(job(`\${{ vars.RUNNER_ROLE_LIGHT }}`), /no runner role/u);
   refuses(job(`["${named("LIGHT")}"]`), /no runner role/u);
   for (const role of ["LIGHT", "HOSTED_LIGHT"]) {
     accepts(job(named(role, "ubuntu-24.04")));
     refuses(
       job(named(role, "ubuntu-latest")),
-      new RegExp(
-        `falls back to 'ubuntu-latest'; ${role} falls back to 'ubuntu-slim'`,
-        "u",
-      ),
+      new RegExp(`falls back to 'ubuntu-latest'; ${role} falls back to 'ubuntu-slim'`, "u"),
     );
   }
   for (const role of ["BUILD", "AGENT", "HOSTED_BUILD"])
     refuses(
       job(named(role, "ubuntu-slim")),
-      new RegExp(
-        `falls back to 'ubuntu-slim'; ${role} falls back to 'ubuntu-24\\.04'`,
-        "u",
-      ),
+      new RegExp(`falls back to 'ubuntu-slim'; ${role} falls back to 'ubuntu-24\\.04'`, "u"),
     );
 });
 
 test("a role a matrix picks is refused until a repository needs it", () => {
   refuses(
-    job(
-      `\${{ vars[format('RUNNER_ROLE_{0}', matrix.role)] || 'ubuntu-24.04' }}`,
-      ["strategy:", "  matrix:", "    role: [LIGHT]"],
-    ),
+    job(`\${{ vars[format('RUNNER_ROLE_{0}', matrix.role)] || 'ubuntu-24.04' }}`, [
+      "strategy:",
+      "  matrix:",
+      "    role: [LIGHT]",
+    ]),
     /no runner role/u,
   );
 });
@@ -134,10 +117,7 @@ test("a repository that is not public needs all five variables, whatever roles i
     const { [name]: _, ...variables } = VARIABLES;
     refuses(
       job(named("LIGHT")),
-      new RegExp(
-        `${name} is missing, so its jobs run on ${expectedFallback}`,
-        "u",
-      ),
+      new RegExp(`${name} is missing, so its jobs run on ${expectedFallback}`, "u"),
       { variables },
     );
   }
@@ -220,19 +200,15 @@ test("only AGENT holds model keys, and no other secret", () => {
 test("a job whose caller picks the role is safe on every role", () => {
   accepts(job(CHOSEN, [], { minutes: 15 }));
   refuses(
-    job(
-      `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`,
-      [],
-      { minutes: 15 },
-    ),
+    job(`\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-24.04' }}`, [], {
+      minutes: 15,
+    }),
     /falls back to 'ubuntu-24\.04'/u,
   );
   refuses(
-    job(
-      `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-slim' }}`,
-      [],
-      { minutes: 15 },
-    ),
+    job(`\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || 'ubuntu-slim' }}`, [], {
+      minutes: 15,
+    }),
     /falls back to 'ubuntu-slim'/u,
   );
   refuses(
@@ -243,10 +219,7 @@ test("a job whose caller picks the role is safe on every role", () => {
     ),
     /unexpected fallback expression/u,
   );
-  refuses(
-    job(CHOSEN, [], { permissions: "{ contents: write }" }),
-    /contents: write/u,
-  );
+  refuses(job(CHOSEN, [], { permissions: "{ contents: write }" }), /contents: write/u);
   refuses(
     job(CHOSEN, ["env:", `  KEY: \${{ secrets.OPENAI_API_KEY }}`]),
     /secret OPENAI_API_KEY on a role its caller chooses/u,
@@ -256,10 +229,7 @@ test("a job whose caller picks the role is safe on every role", () => {
 });
 
 test("containers and services run only on the build roles", () => {
-  for (const lines of [
-    ["container: node:24"],
-    ["services:", "  db:", "    image: postgres:18"],
-  ]) {
+  for (const lines of [["container: node:24"], ["services:", "  db:", "    image: postgres:18"]]) {
     accepts(job(named("BUILD"), lines));
     accepts(job(named("HOSTED_BUILD"), lines));
     for (const role of ["LIGHT", "HOSTED_LIGHT", "AGENT"])
@@ -298,11 +268,7 @@ test("a platform label is for a public repository's platform checks", () => {
 
 test("a matrix that names a platform is read in full, whatever its form", () => {
   const matrix = (...lines) =>
-    job(`\${{ matrix.os }}`, [
-      "strategy:",
-      "  matrix:",
-      ...lines.map((line) => `    ${line}`),
-    ]);
+    job(`\${{ matrix.os }}`, ["strategy:", "  matrix:", ...lines.map((line) => `    ${line}`)]);
   const isPublic = true;
   const include = (entry) => ["include:", `  - ${entry}`];
   const platforms = "os: [ubuntu-24.04, windows-2025]";
@@ -321,10 +287,7 @@ test("a matrix that names a platform is read in full, whatever its form", () => 
   ])
     refuses(matrix(...lines), /no runner role/u, { isPublic });
   refuses(
-    job(`\${{ matrix.os }}`, [
-      "strategy:",
-      `  matrix: \${{ fromJSON(inputs.matrix) }}`,
-    ]),
+    job(`\${{ matrix.os }}`, ["strategy:", `  matrix: \${{ fromJSON(inputs.matrix) }}`]),
     /no runner role/u,
     { isPublic },
   );
@@ -339,11 +302,7 @@ test("the name of a passed input is read without its case", () => {
 test("a label, an old expression and a passed runner are refused everywhere", () => {
   for (const isPublic of [true, false]) {
     for (const input of ["runner", "agent-runner", "control-runner"])
-      refuses(
-        call(`${input}: ubuntu-24.04`),
-        new RegExp(`passes '${input}'`, "u"),
-        { isPublic },
-      );
+      refuses(call(`${input}: ubuntu-24.04`), new RegExp(`passes '${input}'`, "u"), { isPublic });
     for (const text of [
       "ubuntu-24.04",
       "ubuntu-slim",
@@ -398,28 +357,21 @@ test("empty variables fail a private repository instead of skipping it", () => {
 
 test("the action runs the check from its own folder", () => {
   const action = path.join(REPO_ROOT, ".github/actions/check-runner-roles");
-  const { status, stdout } = spawnSync(
-    process.execPath,
-    [path.join(action, "index.cjs")],
-    {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        INPUT_ROOT: makeRepository(job("ubuntu-latest")),
-        INPUT_VISIBILITY: "public",
-        INPUT_VARIABLES: "",
-      },
+  const { status, stdout } = spawnSync(process.execPath, [path.join(action, "index.cjs")], {
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      INPUT_ROOT: makeRepository(job("ubuntu-latest")),
+      INPUT_VISIBILITY: "public",
+      INPUT_VARIABLES: "",
     },
-  );
+  });
   assert.equal(status, 1);
   assert.match(stdout, /::error file=\.github\/workflows\/ci\.yml,line=4/u);
 });
 
 test("this repository's workflows pass", () => {
-  assert.deepEqual(
-    checkRunnerRoles({ root: REPO_ROOT, isPublic: true }).findings,
-    [],
-  );
+  assert.deepEqual(checkRunnerRoles({ root: REPO_ROOT, isPublic: true }).findings, []);
 });
 
 test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-slim", () => {
@@ -429,16 +381,12 @@ test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-s
     .filter((name) => /\.ya?ml$/u.test(name))
     .sort()
     .flatMap((name) => {
-      const workflow = parseWorkflow(
-        fs.readFileSync(path.join(directory, name), "utf8"),
-      );
+      const workflow = parseWorkflow(fs.readFileSync(path.join(directory, name), "utf8"));
       return Object.entries(workflow.jobs ?? {}).flatMap(([jobId, target]) => {
-        const runsOn =
-          typeof target["runs-on"] === "string" ? target["runs-on"] : "";
-        const match =
-          /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
-            runsOn,
-          );
+        const runsOn = typeof target["runs-on"] === "string" ? target["runs-on"] : "";
+        const match = /^\$\{\{ vars\.RUNNER_ROLE_(LIGHT|HOSTED_LIGHT) \|\| '([^']+)' \}\}$/u.exec(
+          runsOn,
+        );
         return match && match[2] !== "ubuntu-slim"
           ? [`${name}::${jobId} (${match[1]} -> '${match[2]}')`]
           : [];
@@ -449,31 +397,17 @@ test("every LIGHT and HOSTED_LIGHT job in this repository falls back to ubuntu-s
 
 test("run-checks checks the roles on every run, and keeps variables out of public logs", () => {
   const workflow = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows/run-checks.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/run-checks.yml"), "utf8"),
   );
-  const step = workflow.jobs["run-checks"].steps.find(
-    ({ id }) => id === "runner_roles",
-  );
-  assert.equal(
-    step.if,
-    `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`,
-  );
+  const step = workflow.jobs["run-checks"].steps.find(({ id }) => id === "runner_roles");
+  assert.equal(step.if, `\${{ !cancelled() && github.repository_owner == 'melodic-software' }}`);
   assert.deepEqual(step.with, {
     variables: `\${{ github.event.repository.private && toJSON(vars) || '' }}`,
   });
   const action = parseWorkflow(
-    fs.readFileSync(
-      path.join(REPO_ROOT, ".github/actions/check-runner-roles/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REPO_ROOT, ".github/actions/check-runner-roles/action.yml"), "utf8"),
   );
-  assert.equal(
-    action.inputs.visibility.default,
-    `\${{ github.event.repository.visibility }}`,
-  );
+  assert.equal(action.inputs.visibility.default, `\${{ github.event.repository.visibility }}`);
 });
 
 test("no shared workflow has a runner input", () => {
@@ -482,9 +416,7 @@ test("no shared workflow has a runner input", () => {
     .readdirSync(directory)
     .filter((name) => name.endsWith(".yml"))
     .flatMap((name) => {
-      const { on } = parseWorkflow(
-        fs.readFileSync(path.join(directory, name), "utf8"),
-      );
+      const { on } = parseWorkflow(fs.readFileSync(path.join(directory, name), "utf8"));
       const inputs = on?.workflow_call?.inputs ?? {};
       return ["runner", "agent-runner", "control-runner"]
         .filter((input) => Object.hasOwn(inputs, input))

@@ -1,19 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   type CodexCommentInput,
   evaluateCodexFallbackForStage,
   evaluateCodexFallbackWaitStep,
 } from "../src/capabilities/pull-request-review/index.ts";
-import {
-  CODEX_BOT_USER_ID,
-  CODEX_BOT_USER_LOGIN,
-} from "../src/shared/kernel/index.ts";
-import {
-  findingsCountOf,
-  HEAD_SHA as HEAD,
-  reduceReviewLane,
-} from "./reduce-lane.ts";
+import { CODEX_BOT_USER_ID, CODEX_BOT_USER_LOGIN } from "../src/shared/kernel/index.ts";
+import { findingsCountOf, HEAD_SHA as HEAD, reduceReviewLane } from "./reduce-lane.ts";
 
 const OTHER = "b".repeat(40);
 const CODEX = { id: CODEX_BOT_USER_ID, login: CODEX_BOT_USER_LOGIN };
@@ -34,8 +28,7 @@ const RUNNING = review(null, null, { status: "running" });
 
 const marker = (value: object) =>
   `<!-- codex-review-state:v1 ${JSON.stringify({ code_review: value, security_review: value })} -->`;
-const summary = (value: object, rest = "") =>
-  `${SUMMARY}\n${marker(value)}\n${rest}`;
+const summary = (value: object, rest = "") => `${SUMMARY}\n${marker(value)}\n${rest}`;
 const note = (value: object) => `A finding that quotes ${marker(value)}`;
 const receipt = (sha = HEAD) =>
   `${RECEIPT}\n\n### \u{1F6E1}\uFE0F Codex Security Review\n\nSecurity review completed. No security issues were found in this pull request.\n\n**Reviewed commit:** \`${sha.slice(0, 10)}\``;
@@ -50,16 +43,11 @@ const posted = (bodies: readonly string[], user: object = CODEX) =>
   }));
 
 const LANES = ["code-review", "security-review"] as const;
-const LEGS = [
-  { leg: "primary", result: "failure", failureClass: "rate-limit" },
-];
+const LEGS = [{ leg: "primary", result: "failure", failureClass: "rate-limit" }];
 const TRUSTED = { expectedBotUserId: CODEX.id, expectedBotLogin: CODEX.login };
 
 /** What Codex's comments say about the lane, when its own agents stopped at a limit. */
-function read(
-  lane: (typeof LANES)[number],
-  comments: readonly CodexCommentInput[],
-) {
+function read(lane: (typeof LANES)[number], comments: readonly CodexCommentInput[]) {
   const decision = evaluateCodexFallbackForStage({
     ...TRUSTED,
     lane,
@@ -84,11 +72,7 @@ function reduce(
   });
 }
 
-const CASES: readonly [
-  string,
-  readonly string[],
-  "clean" | "unknown" | "open",
-][] = [
+const CASES: readonly [string, readonly string[], "clean" | "unknown" | "open"][] = [
   ["a clean summary", [summary(CLEAN)], "clean"],
   ["an open summary", [summary(OPEN)], "open"],
   ["a summary with resolved findings", [summary(review(true, false))], "clean"],
@@ -96,44 +80,16 @@ const CASES: readonly [
   ["only a clean note", [note(CLEAN)], "unknown"],
   ["only an open note", [note(OPEN)], "open"],
   ["a clean note after an open note", [note(OPEN), note(CLEAN)], "open"],
-  [
-    "a clean note after a clean summary",
-    [summary(CLEAN), note(CLEAN)],
-    "clean",
-  ],
+  ["a clean note after a clean summary", [summary(CLEAN), note(CLEAN)], "clean"],
   ["an open note after a clean summary", [summary(CLEAN), note(OPEN)], "open"],
   ["a clean note after an open summary", [summary(OPEN), note(CLEAN)], "open"],
-  [
-    "a clean note after an unfinished summary",
-    [summary(RUNNING), note(CLEAN)],
-    "unknown",
-  ],
-  [
-    "an open note between two clean states",
-    [summary(CLEAN), note(OPEN), note(CLEAN)],
-    "open",
-  ],
+  ["a clean note after an unfinished summary", [summary(RUNNING), note(CLEAN)], "unknown"],
+  ["an open note between two clean states", [summary(CLEAN), note(OPEN), note(CLEAN)], "open"],
   ["a clean summary after an open note", [note(OPEN), summary(CLEAN)], "clean"],
-  [
-    "an open summary after a clean one",
-    [summary(CLEAN), summary(OPEN)],
-    "open",
-  ],
-  [
-    "a second, clean summary after an open one",
-    [summary(OPEN), summary(CLEAN)],
-    "open",
-  ],
-  [
-    "a clean summary that quotes an open state",
-    [summary(CLEAN, note(OPEN))],
-    "open",
-  ],
-  [
-    "an open summary that quotes a clean state",
-    [summary(OPEN, note(CLEAN))],
-    "open",
-  ],
+  ["an open summary after a clean one", [summary(CLEAN), summary(OPEN)], "open"],
+  ["a second, clean summary after an open one", [summary(OPEN), summary(CLEAN)], "open"],
+  ["a clean summary that quotes an open state", [summary(CLEAN, note(OPEN))], "open"],
+  ["an open summary that quotes a clean state", [summary(OPEN, note(CLEAN))], "open"],
   [
     "a malformed note after a clean summary",
     [summary(CLEAN), "<!-- codex-review-state:v1 { -->"],
@@ -172,8 +128,7 @@ for (const lane of LANES) {
 
   test(`${lane} counts no findings only when every Codex state agrees`, () => {
     const resolved = review(true, false);
-    const count = (...bodies: string[]) =>
-      findingsCountOf(lane, reduce(lane, posted(bodies)));
+    const count = (...bodies: string[]) => findingsCountOf(lane, reduce(lane, posted(bodies)));
     assert.equal(count(summary(CLEAN), note(CLEAN)), 0);
     assert.equal(count(summary(resolved), note(CLEAN)), null);
     assert.equal(count(summary(CLEAN), note(resolved)), null);
@@ -213,11 +168,7 @@ test("a security receipt counts only in its own comment and for this commit", ()
       "unknown",
     ],
     ["a quote", `> ${receipt()}`, "unknown"],
-    [
-      "a code review receipt",
-      `${RECEIPT}\n\nCodex Review: ${receipt()}`,
-      "unknown",
-    ],
+    ["a code review receipt", `${RECEIPT}\n\nCodex Review: ${receipt()}`, "unknown"],
   ];
   for (const [name, body, verdict] of cases) {
     const comments = posted([summary(UNKNOWN), body]);
@@ -229,8 +180,7 @@ test("a security receipt counts only in its own comment and for this commit", ()
 test("an open or unknown Codex review decides the verdict, on a fork too", () => {
   const verdicts = (body: string) =>
     [true, false].map(
-      (isSameRepo) =>
-        reduce("code-review", posted([body]), isSameRepo).codeVerdict,
+      (isSameRepo) => reduce("code-review", posted([body]), isSameRepo).codeVerdict,
     );
   assert.deepEqual(verdicts(summary(CLEAN)), ["pass", "pass"]);
   assert.deepEqual(verdicts(note(CLEAN)), ["skip", "fail"]);

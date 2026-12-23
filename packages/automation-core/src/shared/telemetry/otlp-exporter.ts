@@ -9,17 +9,14 @@ import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 
 const DEFAULT_EXPORT_TIMEOUT_MS = 5_000;
-const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
-  301, 302, 303, 307, 308,
-]);
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 /** Ports the Fetch standard refuses: https://fetch.spec.whatwg.org/#port-blocking */
 const BLOCKED_PORTS: ReadonlySet<number> = new Set([
-  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79,
-  87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137,
-  139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531, 532,
-  540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993, 995, 1719, 1720, 1723,
-  2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
-  6679, 6697, 10080,
+  1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 69, 77, 79, 87, 95, 101, 102,
+  103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135, 137, 139, 143, 161, 179, 389, 427, 465,
+  512, 513, 514, 515, 526, 530, 531, 532, 540, 548, 554, 556, 563, 587, 601, 636, 989, 990, 993,
+  995, 1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668,
+  6669, 6679, 6697, 10080,
 ]);
 /** Headers that belong to the connection, so a caller's value is not sent. */
 const CLIENT_OWNED_HEADERS = [
@@ -91,9 +88,7 @@ export interface OtlpLookupAddress {
   readonly family: number;
 }
 
-export type OtlpLookupFn = (
-  hostname: string,
-) => Promise<readonly OtlpLookupAddress[]>;
+export type OtlpLookupFn = (hostname: string) => Promise<readonly OtlpLookupAddress[]>;
 
 type OtlpFetchFn = (
   url: string,
@@ -124,22 +119,14 @@ function normalizeHost(hostname: string): string {
 }
 
 function isExplicitLocalLoopbackHost(bareHost: string): boolean {
-  return (
-    bareHost === "localhost" || bareHost === "127.0.0.1" || bareHost === "::1"
-  );
+  return bareHost === "localhost" || bareHost === "127.0.0.1" || bareHost === "::1";
 }
 
-function isBlockedIpAddress(
-  rawIp: string,
-  allowExplicitLoopback: boolean,
-): boolean {
+function isBlockedIpAddress(rawIp: string, allowExplicitLoopback: boolean): boolean {
   const bare = normalizeHost(rawIp);
   const ipVersion = isIP(bare);
   if (ipVersion === 4) {
-    return (
-      !(allowExplicitLoopback && bare === "127.0.0.1") &&
-      BLOCKED_IPV4.check(bare, "ipv4")
-    );
+    return !(allowExplicitLoopback && bare === "127.0.0.1") && BLOCKED_IPV4.check(bare, "ipv4");
   }
   if (ipVersion === 6) {
     const address = bare.replace(/%.*$/u, "");
@@ -151,10 +138,7 @@ function isBlockedIpAddress(
   return true;
 }
 
-function isBlockedHostname(
-  bareHost: string,
-  allowExplicitLoopback: boolean,
-): boolean {
+function isBlockedHostname(bareHost: string, allowExplicitLoopback: boolean): boolean {
   if (bareHost === "" || BLOCKED_METADATA_HOSTS.has(bareHost)) {
     return true;
   }
@@ -179,10 +163,7 @@ export function validateOtlpEndpoint(
   try {
     parsed = new URL(rawEndpoint);
   } catch {
-    throw new OtlpEndpointError(
-      "OTLP_ENDPOINT_INVALID",
-      "invalid OTLP endpoint URL",
-    );
+    throw new OtlpEndpointError("OTLP_ENDPOINT_INVALID", "invalid OTLP endpoint URL");
   }
   if (parsed.username !== "" || parsed.password !== "") {
     throw new OtlpEndpointError(
@@ -201,17 +182,10 @@ export function validateOtlpEndpoint(
   if (parsed.protocol === "https:") {
     return parsed;
   }
-  if (
-    allowLocal &&
-    parsed.protocol === "http:" &&
-    isExplicitLocalLoopbackHost(bareHost)
-  ) {
+  if (allowLocal && parsed.protocol === "http:" && isExplicitLocalLoopbackHost(bareHost)) {
     return parsed;
   }
-  throw new OtlpEndpointError(
-    "OTLP_ENDPOINT_SCHEME_INVALID",
-    "OTLP endpoint must use https",
-  );
+  throw new OtlpEndpointError("OTLP_ENDPOINT_SCHEME_INVALID", "OTLP endpoint must use https");
 }
 
 interface ResolveOtlpEndpointOptions extends ValidateOtlpEndpointOptions {
@@ -243,11 +217,9 @@ async function resolveCheckedEndpoint(
   if (isIP(bareHost) !== 0) {
     return { url: endpointUrl, addresses: [] };
   }
-  const allowLocal =
-    Boolean(options.allowInsecureLocalHttp) && bareHost === "localhost";
+  const allowLocal = Boolean(options.allowInsecureLocalHttp) && bareHost === "localhost";
   const lookupFn: OtlpLookupFn =
-    options.lookupFn ??
-    ((hostname) => dnsLookup(hostname, { all: true, verbatim: true }));
+    options.lookupFn ?? ((hostname) => dnsLookup(hostname, { all: true, verbatim: true }));
   let records: readonly OtlpLookupAddress[];
   try {
     const lookup = lookupFn(bareHost);
@@ -284,10 +256,7 @@ export async function resolveAndValidateOtlpEndpoint(
 }
 
 /** Answers for the endpoint host with its checked addresses. Any other host, such as a proxy, resolves as usual. */
-function lookupChecked({
-  url,
-  addresses,
-}: CheckedOtlpEndpoint): LookupFunction {
+function lookupChecked({ url, addresses }: CheckedOtlpEndpoint): LookupFunction {
   const endpointHost = normalizeHost(url.hostname);
   return (hostname, options, callback) => {
     const [first] = addresses;
@@ -302,9 +271,7 @@ function lookupChecked({
 }
 
 /** Trims, joins and rejects header values the way `fetch` does. */
-function toRequestHeaders(
-  headers: Readonly<Record<string, string>>,
-): Record<string, string> {
+function toRequestHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
   const normalized = new Headers(headers);
   for (const name of CLIENT_OWNED_HEADERS) {
     normalized.delete(name);
@@ -346,10 +313,7 @@ function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
     });
     const status = await settleBefore(answer, signal);
     if (REDIRECT_STATUSES.has(status)) {
-      throw new OtlpEndpointError(
-        "OTLP_EXPORT_FAILED",
-        "OTLP endpoint answered with a redirect",
-      );
+      throw new OtlpEndpointError("OTLP_EXPORT_FAILED", "OTLP endpoint answered with a redirect");
     }
     return { ok: status >= 200 && status < 300, status };
   };
@@ -359,14 +323,8 @@ function sendToChecked(endpoint: CheckedOtlpEndpoint): OtlpFetchFn {
 export async function exportOtlpPayload(
   options: ExportOtlpOptions,
 ): Promise<{ readonly ok: boolean; readonly status: number }> {
-  const signal = AbortSignal.timeout(
-    options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS,
-  );
-  const endpoint = await resolveCheckedEndpoint(
-    options.endpoint,
-    options,
-    signal,
-  );
+  const signal = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_EXPORT_TIMEOUT_MS);
+  const endpoint = await resolveCheckedEndpoint(options.endpoint, options, signal);
   const fetchFn = options.fetchFn ?? sendToChecked(endpoint);
   const response = await fetchFn(endpoint.url.toString(), {
     method: "POST",

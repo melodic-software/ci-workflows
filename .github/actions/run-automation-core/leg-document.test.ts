@@ -4,6 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
+
 import { executeCommandAsync } from "./cli.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -11,10 +12,7 @@ const { makeTemporaryDirectory } = createRequire(import.meta.url)(
   "../../scripts/temporary-directories.cjs",
 );
 const HEAD = "a".repeat(40);
-const SCHEMAS = path.join(
-  ROOT,
-  "packages/automation-core/src/capabilities/pull-request-review",
-);
+const SCHEMAS = path.join(ROOT, "packages/automation-core/src/capabilities/pull-request-review");
 const REVIEWED = {
   head_sha: HEAD,
   summary: "Reviewed.",
@@ -103,24 +101,18 @@ async function runLeg(tmp: string, stage: string, leg: Leg) {
     },
   });
   const normalized = path.join(tmp, `${leg.leg}.out`);
-  execFileSync(
-    "bash",
-    [path.join(ROOT, ".github/scripts/agent-stage-normalize-outputs.sh")],
-    {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: normalized,
-        ADAPTER_STEP_OUTCOME: "success",
-        ADAPTER_OUTCOME: outputs.outcome,
-        ADAPTER_CLASS: outputs["failure-class"],
-        ADAPTER_STRUCTURED: outputs["structured-output-file"],
-        JSON_SCHEMA_FILE: "schema.json",
-      },
+  execFileSync("bash", [path.join(ROOT, ".github/scripts/agent-stage-normalize-outputs.sh")], {
+    env: {
+      PATH: process.env.PATH,
+      GITHUB_OUTPUT: normalized,
+      ADAPTER_STEP_OUTCOME: "success",
+      ADAPTER_OUTCOME: outputs.outcome,
+      ADAPTER_CLASS: outputs["failure-class"],
+      ADAPTER_STRUCTURED: outputs["structured-output-file"],
+      JSON_SCHEMA_FILE: "schema.json",
     },
-  );
-  const file = /^structured-output-file=(.+)$/mu.exec(
-    readFileSync(normalized, "utf8"),
-  )?.[1];
+  });
+  const file = /^structured-output-file=(.+)$/mu.exec(readFileSync(normalized, "utf8"))?.[1];
   if (file !== undefined) {
     const name = `automation-structured-output-${stage}-${leg.leg}-1.json`;
     copyFileSync(file, path.join(tmp, "documents", name));
@@ -176,9 +168,7 @@ async function verdictOf(
       structuredOutputsDir: path.join(tmp, "documents"),
       partitionSummary: {
         coverage_mode: "full",
-        partitions: [
-          { id: "01", partitionId: "p01", requiredFilesReviewed: ["a.ts"] },
-        ],
+        partitions: [{ id: "01", partitionId: "p01", requiredFilesReviewed: ["a.ts"] }],
       },
     },
   });
@@ -187,14 +177,7 @@ async function verdictOf(
 
 const LANES = [
   ["code-review", "p01-primary", REVIEWED, "codeVerdict", "fail", "skip"],
-  [
-    "security-review",
-    "p01-primary",
-    REVIEWED,
-    "securityVerdict",
-    "fail",
-    "skip",
-  ],
+  ["security-review", "p01-primary", REVIEWED, "securityVerdict", "fail", "skip"],
   ["spec-verify", "spec-verify-primary", SPEC, "specStatus", "hold", "hold"],
 ] as const;
 
@@ -210,10 +193,7 @@ for (const [stage, leg, document, field, failed, limited] of LANES) {
         { leg, document: { ...document, verdict: "pass" }, result },
       ]);
       assert.equal(reduced[field], outcome);
-      assert.equal(
-        reduced.pipelineOutcome,
-        outcome === "skip" ? "pass" : outcome,
-      );
+      assert.equal(reduced.pipelineOutcome, outcome === "skip" ? "pass" : outcome);
     });
   }
 }

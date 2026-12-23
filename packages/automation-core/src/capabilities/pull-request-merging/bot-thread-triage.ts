@@ -19,9 +19,7 @@ export function triageBotThreads(
   threads: readonly BotReviewThread[],
   extraTrustedBots: readonly string[] = [],
 ): BotThreadTriageResult {
-  const extraBotSet = new Set(
-    extraTrustedBots.map((login) => login.trim().toLowerCase()),
-  );
+  const extraBotSet = new Set(extraTrustedBots.map((login) => login.trim().toLowerCase()));
   const autoResolvableBotThreadIds: string[] = [];
   const activeBotThreadIds: string[] = [];
   const humanOpenThreadIds: string[] = [];
@@ -31,8 +29,7 @@ export function triageBotThreads(
       continue;
     }
     const login = thread.authorLogin?.trim().toLowerCase() ?? "";
-    const isBot =
-      login.length > 0 && (isKnownBotAccount(login) || extraBotSet.has(login));
+    const isBot = login.length > 0 && (isKnownBotAccount(login) || extraBotSet.has(login));
     if (!isBot) {
       humanOpenThreadIds.push(thread.id);
       continue;

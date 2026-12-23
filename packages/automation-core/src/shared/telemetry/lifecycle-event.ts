@@ -14,6 +14,7 @@ import {
   type WorkItemRef,
 } from "#shared/kernel/index.ts";
 import { appendJsonlRecord } from "#shared/runtime/index.ts";
+
 import { isValidTraceparent } from "./otel-telemetry.ts";
 import { sha256Hex } from "./sha256.ts";
 
@@ -34,9 +35,7 @@ export interface BuildLifecycleEventInput {
 }
 
 /** Builds a validated, immutable `lifecycle-event.v1.jsonl` event matching `schemas/v1/lifecycle-event.schema.json`. */
-export function buildLifecycleEvent(
-  input: BuildLifecycleEventInput,
-): LifecycleEvent {
+export function buildLifecycleEvent(input: BuildLifecycleEventInput): LifecycleEvent {
   if (!isValidTraceparent(input.traceparent)) {
     throw new BoundaryParseError(
       "lifecycle-event",
@@ -60,14 +59,12 @@ export function buildLifecycleEvent(
     repository: input.repository,
     stage: input.stage,
     status: input.status,
-    ...(input.workItemRef !== undefined
-      ? { workItemRef: input.workItemRef }
-      : {}),
-    ...(input.changeRef !== undefined ? { changeRef: input.changeRef } : {}),
+    ...(input.workItemRef === undefined ? {} : { workItemRef: input.workItemRef }),
+    ...(input.changeRef === undefined ? {} : { changeRef: input.changeRef }),
     runRef: input.runRef,
-    ...(input.humanActionRequired !== undefined
-      ? { humanActionRequired: input.humanActionRequired }
-      : {}),
+    ...(input.humanActionRequired === undefined
+      ? {}
+      : { humanActionRequired: input.humanActionRequired }),
     deepLinks: Object.freeze([...(input.deepLinks ?? [])]),
     dispatchMetadata: Object.freeze({ ...(input.dispatchMetadata ?? {}) }),
   });
