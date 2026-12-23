@@ -12,7 +12,7 @@ import { resolveBiomeInvocation } from "./tools/biome.mjs";
 import { createRepoSnapshot } from "./tools/git-snapshots.mjs";
 import { resolveHadolintConfig } from "./tools/hadolint.mjs";
 import { resolveRuffInvocation } from "./tools/ruff.mjs";
-import { buildTyEnv } from "./tools/ty.mjs";
+import { buildTyEnv, groupByPinnedRequirements } from "./tools/ty.mjs";
 import { resolveYamllintConfig } from "./tools/yamllint.mjs";
 
 test("D7 ruff resolves synced complexity preset first and composes extend-select with downloaded standards", () => {
@@ -510,3 +510,43 @@ test("ty, hadolint, and yamllint resolve standards defaults and skip cleanly whe
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("ty gets the pinned packages of the requirements file beside a scanned Python file", () => {
+  const hash = `--hash=sha256:${"a".repeat(64)}`;
+  const { dir } = initFixtureRepo({
+    "tool/requirements.txt": `# pins\npygments==2.21.0 ; python_version >= "3.12" \\\n    ${hash} \\\n    ${hash}\n    # via x\n`,
+    "tool/a.py": "import pygments\n",
+    "tool/b.py": "import pygments\n",
+    "plain/c.py": "x = 1\n",
+  });
+  assert.deepEqual(
+    groupByPinnedRequirements(dir, ["tool/a.py", "plain/c.py", "tool/b.py"]),
+    [
+      {
+        uvxArgs: ["--no-build", "--with-requirements", "tool/requirements.txt"],
+        files: ["tool/a.py", "tool/b.py"],
+      },
+      { uvxArgs: [], files: ["plain/c.py"] },
+    ],
+  );
+});
+
+for (const line of [
+  "-e ./pkg",
+  "--index-url https://index.invalid/simple",
+  "-r other.txt",
+  "./pkg",
+  "pkg @ file:///srv/pkg",
+  "pkg==1.0 -e ./pkg",
+  "pkg",
+]) {
+  test(`ty installs nothing from a requirements file that holds "${line}"`, () => {
+    const { dir } = initFixtureRepo({
+      "tool/requirements.txt": `pygments==2.21.0\n${line}\n`,
+      "tool/a.py": "import pygments\n",
+    });
+    assert.deepEqual(groupByPinnedRequirements(dir, ["tool/a.py"]), [
+      { uvxArgs: [], files: ["tool/a.py"] },
+    ]);
+  });
+}

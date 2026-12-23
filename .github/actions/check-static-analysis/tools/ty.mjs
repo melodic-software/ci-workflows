@@ -12,6 +12,8 @@ import { PY_PATTERN } from "./git-snapshots.mjs";
 import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
+const PINNED_REQUIREMENT_LINE =
+  /^(?:#.*|(?:[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[^\s;]+(?:\s*;[^\\]*?)?)?(?:\s*--hash=sha256:[\da-f]{64})*\s*\\?)$/iu;
 
 /**
  * Build the `ty` environment so `standards/components/ty/ty.toml` is discovered
@@ -36,6 +38,43 @@ export function buildTyEnv(standardsDir, env) {
   };
 }
 
+/** @param {string} file */
+function holdsOnlyPinnedPackages(file) {
+  return (
+    fs.existsSync(file) &&
+    fs
+      .readFileSync(file, "utf8")
+      .split("\n")
+      .every((line) => PINNED_REQUIREMENT_LINE.test(line.trim()))
+  );
+}
+
+/**
+ * @param {string} cwd
+ * @param {readonly string[]} targets
+ * @returns {{ uvxArgs: string[], files: string[] }[]}
+ */
+export function groupByPinnedRequirements(cwd, targets) {
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  for (const target of targets) {
+    const beside = path.posix.join(
+      path.posix.dirname(target),
+      "requirements.txt",
+    );
+    const requirements = holdsOnlyPinnedPackages(path.join(cwd, beside))
+      ? beside
+      : "";
+    groups.set(requirements, [...(groups.get(requirements) ?? []), target]);
+  }
+  return [...groups].map(([requirements, files]) => ({
+    uvxArgs: requirements
+      ? ["--no-build", "--with-requirements", requirements]
+      : [],
+    files,
+  }));
+}
+
 /**
  * Execute `ty check --output-format concise` over `targets` in `cwd`.
  * @param {string} cwd
@@ -45,26 +84,31 @@ export function buildTyEnv(standardsDir, env) {
  */
 function runTy(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
-  const cmd = hasCommand("ty", env)
-    ? ["ty"]
-    : ["uvx", `ty@${PINNED_TY_VERSION}`];
-  return runScanner({
-    tool: "ty",
-    command: [
-      ...cmd,
-      "check",
-      "--force-exclude",
-      "--output-format",
-      "concise",
-      "--no-progress",
-      ...targets,
-    ],
-    cwd,
-    env: buildTyEnv(standardsDir, env),
-    findingsExitCodes: [1],
-    parse: ({ stdout, stderr }) =>
-      parseTyConciseFindings(`${stdout}\n${stderr}`, cwd),
-  });
+  const runs = hasCommand("ty", env)
+    ? [{ launcher: ["ty"], files: targets }]
+    : groupByPinnedRequirements(cwd, targets).map(({ uvxArgs, files }) => ({
+        launcher: ["uvx", ...uvxArgs, `ty@${PINNED_TY_VERSION}`],
+        files,
+      }));
+  return runs.flatMap(({ launcher, files }) =>
+    runScanner({
+      tool: "ty",
+      command: [
+        ...launcher,
+        "check",
+        "--force-exclude",
+        "--output-format",
+        "concise",
+        "--no-progress",
+        ...files,
+      ],
+      cwd,
+      env: buildTyEnv(standardsDir, env),
+      findingsExitCodes: [1],
+      parse: ({ stdout, stderr }) =>
+        parseTyConciseFindings(`${stdout}\n${stderr}`, cwd),
+    }),
+  );
 }
 
 /**
