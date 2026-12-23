@@ -2,15 +2,10 @@
 # shellcheck shell=bash
 set -euo pipefail
 
-action_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-temporary_directory="$(mktemp -d)"
-trap 'rm -rf -- "$temporary_directory"' EXIT
+# shellcheck source=../_shared/lint-runner-test-helpers.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../_shared/lint-runner-test-helpers.sh"
 # shellcheck source=../_shared/shell-files.fixture.sh
 source "$action_directory/../_shared/shell-files.fixture.sh"
-repository="$temporary_directory/repository with spaces"
-fake_bin="$temporary_directory/bin"
-captures="$temporary_directory/captures"
-mkdir -p -- "$repository/empty" "$repository/nested" "$repository/raw" "$fake_bin" "$captures"
 
 cat >"$fake_bin/shfmt" <<'FAKE'
 #!/usr/bin/env bash
@@ -53,71 +48,14 @@ printf '#!/bin/sh\n' >"$repository/raw/bin/untracked-command"
 git -C "$repository" init -q
 git -C "$repository" -c core.autocrlf=false add script.sh nested/tool.bash .gitignore dot_bashrc .config
 
-reset_captures() {
-  rm -f -- "${captures:?}"/*
-}
-
-run_action() {
-  local expected_status="$1"
-  shift
-  local actual_status output
-  reset_captures
-  set +e
-  output="$(
-    cd "$repository"
-    env \
-      CAPTURE_DIR="$captures" \
-      EXCLUDE='' \
-      EXTRA_GLOBS='' \
-      FAKE_STATUS=0 \
-      FAKE_STATUS_MATCH='' \
-      PATH="$fake_bin:$PATH" \
-      PATHS='' \
-      SHFMT_BATCH_SIZE=40 \
-      SHFMT_JOBS=4 \
-      "$@" \
-      bash "$action_directory/run.sh" 2>&1
-  )"
-  actual_status=$?
-  set -e
-  if [[ "$actual_status" != "$expected_status" ]]; then
-    printf 'FAIL: expected status %s, got %s\n%s\n' "$expected_status" "$actual_status" "$output" >&2
-    return 1
-  fi
-  ACTION_OUTPUT="$output"
-}
+set_runner_defaults \
+  SHFMT_BATCH_SIZE=40 \
+  SHFMT_JOBS=4
 
 load_args() {
   local invocation="$1"
   captured_args=()
   mapfile -d '' -t captured_args <"$captures/$invocation.args"
-}
-
-assert_contains() {
-  local name="$1" expected="$2"
-  shift 2
-  local actual
-  for actual in "$@"; do
-    [[ "$actual" != "$expected" ]] || {
-      printf 'PASS: %s\n' "$name"
-      return 0
-    }
-  done
-  printf 'FAIL: %s did not contain %q\n' "$name" "$expected" >&2
-  return 1
-}
-
-assert_not_contains() {
-  local name="$1" unexpected="$2"
-  shift 2
-  local actual
-  for actual in "$@"; do
-    [[ "$actual" != "$unexpected" ]] || {
-      printf 'FAIL: %s unexpectedly contained %q\n' "$name" "$unexpected" >&2
-      return 1
-    }
-  done
-  printf 'PASS: %s\n' "$name"
 }
 
 run_action 0
@@ -157,9 +95,7 @@ if [[ "$(printf '%s\n' "${captured_args[@]}" | grep -cx script.sh)" -ne 1 ]]; th
 fi
 printf 'PASS: a script matched by extra-globs is checked once\n'
 
-run_action 2 EXTRA_GLOBS=':(attr'
-[[ ! -e "$captures/1.args" ]]
-grep -F "shfmt: git could not read an 'extra-globs' entry" <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 "shfmt: git could not read an 'extra-globs' entry" EXTRA_GLOBS=':(attr'
 printf 'PASS: an invalid extra pathspec fails closed before shfmt\n'
 
 run_action 0 EXTRA_GLOBS=$'dot_bashrc\ngone'
@@ -168,9 +104,7 @@ assert_contains 'an unmatched extra glob keeps the matching ones' dot_bashrc "${
 assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
 
 mkdir -p -- "$repository/empty"
-run_action 0 PATHS=empty EXTRA_GLOBS=gone
-[[ ! -e "$captures/1.args" ]]
-grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 0 'No shell scripts to check.' PATHS=empty EXTRA_GLOBS=gone
 assert_unmatched_globs_warned shfmt "$ACTION_OUTPUT" gone
 
 run_action 0 EXCLUDE=nested
@@ -178,9 +112,7 @@ load_args 1
 assert_contains 'exclude keeps the unexcluded script' script.sh "${captured_args[@]}"
 assert_not_contains 'exclude drops a matching substring' nested/tool.bash "${captured_args[@]}"
 
-run_action 0 PATHS=empty
-[[ ! -e "$captures/1.args" ]]
-grep -F 'No shell scripts to check.' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 0 'No shell scripts to check.' PATHS=empty
 printf 'PASS: empty discovery exits cleanly\n'
 
 failing_git_bin="$temporary_directory/failing-git"
@@ -196,9 +128,7 @@ fi
 [[ ! -e "$captures/1.args" ]]
 printf 'PASS: failing git discovery exits non-zero\n'
 
-run_action 2 PATHS=does-not-exist
-grep -F "shfmt: find could not search an entry of 'paths'" <<<"$ACTION_OUTPUT" >/dev/null
-[[ ! -e "$captures/1.args" ]]
+run_without_tool 2 "shfmt: find could not search an entry of 'paths'" PATHS=does-not-exist
 printf 'PASS: failing path discovery exits non-zero\n'
 
 run_action 0 PATHS=raw
@@ -212,18 +142,12 @@ assert_only_shell_commands 'an explicit root' .config/bin "${captured_args[@]}"
 
 git -C "$repository" rm -rq --cached .config
 
-run_action 2 SHFMT_JOBS=0
-[[ ! -e "$captures/1.args" ]]
-grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
+run_without_tool 2 'must be positive integers' SHFMT_JOBS=0
 printf 'PASS: a non-positive fan-out knob fails closed before shfmt\n'
 
 for hostile in auto -1 '4 4' ' ' 04x 1e3; do
-  run_action 2 SHFMT_JOBS="$hostile"
-  [[ ! -e "$captures/1.args" ]]
-  grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
-  run_action 2 SHFMT_BATCH_SIZE="$hostile"
-  [[ ! -e "$captures/1.args" ]]
-  grep -F 'must be positive integers' <<<"$ACTION_OUTPUT" >/dev/null
+  run_without_tool 2 'must be positive integers' SHFMT_JOBS="$hostile"
+  run_without_tool 2 'must be positive integers' SHFMT_BATCH_SIZE="$hostile"
 done
 printf 'PASS: a hostile ambient fan-out value fails closed on either knob\n'
 

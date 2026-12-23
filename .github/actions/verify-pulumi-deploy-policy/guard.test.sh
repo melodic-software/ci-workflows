@@ -84,7 +84,7 @@ run_guard() {
 }
 
 expect_failure() {
-  local description="$1"
+  local description="$1" expected_stderr="${2:-}"
   local status
   set +e
   run_guard
@@ -94,7 +94,20 @@ expect_failure() {
     printf 'FAIL: %s unexpectedly passed\n' "$description" >&2
     exit 1
   fi
+  if [[ -n "$expected_stderr" ]] && ! grep -F -- "$expected_stderr" "$stderr" >/dev/null; then
+    printf 'FAIL: %s did not report: %s\n' "$description" "$expected_stderr" >&2
+    exit 1
+  fi
   printf 'PASS: %s\n' "$description"
+}
+
+invalid_action_path="$temporary_directory/invalid-action"
+mkdir -p "$invalid_action_path/contracts"
+expect_invalid_contract() {
+  jq "$2" "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
+  reset_valid_fixtures
+  TEST_ACTION_PATH="$invalid_action_path" \
+    expect_failure "$1" 'bundled Pulumi OIDC policy contract is invalid'
 }
 
 reset_valid_fixtures
@@ -123,38 +136,24 @@ printf 'PASS: empty array performs policy-only validation with deterministic emp
 reset_valid_fixtures
 requested_urns='[]'
 jq_edit "$policy" '.policies[0].rules.workflow = "Release Deploy V2"'
-expect_failure 'policy-only mode still requires the exact OIDC policy'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'policy-only mode still requires the exact OIDC policy' 'do not exactly match'
 
 reset_valid_fixtures
 requested_urns='[]'
 jq -cn '{deployment:{resources:{}}}' >"$state"
-expect_failure 'policy-only mode still requires a valid stack export shape'
-grep -F 'invalid stack export' "$stderr" >/dev/null
+expect_failure 'policy-only mode still requires a valid stack export shape' 'invalid stack export'
 
 reset_valid_fixtures
 requested_urns='[]'
-TEST_STACK_NAME='other/project/production' expect_failure 'policy-only mode still validates stack identity'
-grep -F 'policy contract organization does not match stack organization' "$stderr" >/dev/null
+TEST_STACK_NAME='other/project/production' expect_failure 'policy-only mode still validates stack identity' \
+  'policy contract organization does not match stack organization'
 
-invalid_action_path="$temporary_directory/invalid-action"
-mkdir -p "$invalid_action_path/contracts"
 for operator in '*' '?' '.'; do
-  jq --arg operator "$operator" \
-    '.personalAllowPolicies[0].rules.workflow += $operator' \
-    "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
-  reset_valid_fixtures
-  TEST_ACTION_PATH="$invalid_action_path" \
-    expect_failure "bundled contract rejects Pulumi '$operator' matcher semantics"
-  grep -F 'bundled Pulumi OIDC policy contract is invalid' "$stderr" >/dev/null
+  expect_invalid_contract "bundled contract rejects Pulumi '$operator' matcher semantics" \
+    ".personalAllowPolicies[0].rules.workflow += \"$operator\""
 done
-
-jq '.personalAllowPolicies[0].rules.runner_environment = "any"' \
-  "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
-reset_valid_fixtures
-TEST_ACTION_PATH="$invalid_action_path" \
-  expect_failure 'bundled contract rejects an unknown runner environment'
-grep -F 'bundled Pulumi OIDC policy contract is invalid' "$stderr" >/dev/null
+expect_invalid_contract 'bundled contract rejects an unknown runner environment' \
+  '.personalAllowPolicies[0].rules.runner_environment = "any"'
 
 reset_valid_fixtures
 jq -cn '{deployment:{resources:[{urn:"urn:pulumi:production::project::pulumi:pulumi:Stack::project-production"}]}}' >"$state"
@@ -165,18 +164,15 @@ printf 'PASS: first apply safely reports every operational resource absent\n'
 
 reset_valid_fixtures
 jq_edit "$policy" '.policies[0].rules.sub += "*"'
-expect_failure 'Pulumi pattern metacharacter policy fails closed'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'Pulumi pattern metacharacter policy fails closed' 'do not exactly match'
 
 reset_valid_fixtures
 jq_edit "$policy" '.policies[0].rules.workflow = "Release Deploy V2"'
-expect_failure 'near-match workflow claim fails closed'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'near-match workflow claim fails closed' 'do not exactly match'
 
 reset_valid_fixtures
 jq_edit "$policy" '.policies[0].rules.runner_environment |= (if . == "github-hosted" then "self-hosted" else "github-hosted" end)'
-expect_failure 'live policy for the other runner environment fails closed'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'live policy for the other runner environment fails closed' 'do not exactly match'
 
 reset_valid_fixtures
 jq_edit "$policy" '.policies += [.policies[0]]'
@@ -185,8 +181,7 @@ expect_failure 'extra personal-token allow policy fails closed'
 reset_valid_fixtures
 jq --arg urn "$urn_one" '.deployment.resources += [{urn:$urn}]' "$state" >"$state.tmp"
 mv -- "$state.tmp" "$state"
-expect_failure 'duplicate operational URN in state fails closed'
-grep -F 'appears more than once' "$stderr" >/dev/null
+expect_failure 'duplicate operational URN in state fails closed' 'appears more than once'
 
 reset_valid_fixtures
 jq_edit "$issuers" '.oidcIssuers += [.oidcIssuers[0]]'
@@ -207,28 +202,28 @@ printf 'PASS: unknown policy contract fails before authentication\n'
 
 reset_valid_fixtures
 requested_urns='["urn:pulumi:ok","urn:pulumi:ok"]'
-expect_failure 'duplicate requested URNs fail before authentication'
-grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+expect_failure 'duplicate requested URNs fail before authentication' \
+  'operational-resource-urns-json is invalid'
 
 reset_valid_fixtures
 requested_urns='not-json'
-expect_failure 'malformed operational resource JSON fails before authentication'
-grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+expect_failure 'malformed operational resource JSON fails before authentication' \
+  'operational-resource-urns-json is invalid'
 
 reset_valid_fixtures
 requested_urns='{"urn":"urn:pulumi:production::project::github:index/actionsVariable:ActionsVariable::not-an-array"}'
-expect_failure 'non-array operational resource JSON fails before authentication'
-grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+expect_failure 'non-array operational resource JSON fails before authentication' \
+  'operational-resource-urns-json is invalid'
 
 reset_valid_fixtures
 requested_urns=$'[]\n[]'
-expect_failure 'multiple JSON documents fail before authentication'
-grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+expect_failure 'multiple JSON documents fail before authentication' \
+  'operational-resource-urns-json is invalid'
 
 reset_valid_fixtures
 requested_urns='["urn:pulumi:other::project::github:index/actionsVariable:ActionsVariable::wrong-stack"]'
-expect_failure 'cross-stack operational URN fails before authentication'
-grep -F 'must belong to the requested stack and project' "$stderr" >/dev/null
+expect_failure 'cross-stack operational URN fails before authentication' \
+  'must belong to the requested stack and project'
 
 reset_valid_fixtures
 requested_urns="$(jq -cn --arg urn "$child_urn" '[$urn]')"
@@ -238,8 +233,8 @@ grep -Fx 'missing-count=1' "$output" >/dev/null
 printf 'PASS: documented child-resource URN is accepted\n'
 
 reset_valid_fixtures
-TEST_STACK_NAME='other/project/production' expect_failure 'contract and stack organizations must match'
-grep -F 'policy contract organization does not match stack organization' "$stderr" >/dev/null
+TEST_STACK_NAME='other/project/production' expect_failure 'contract and stack organizations must match' \
+  'policy contract organization does not match stack organization'
 
 reset_valid_fixtures
 run_guard
@@ -248,37 +243,33 @@ printf 'PASS: two-policy pulumi-oidc-policies contract matches its exact allow s
 
 reset_valid_fixtures
 jq_edit "$policy" '.policies |= map(select(.rules.repository == "melodic-software/github-iac"))'
-expect_failure 'single github-iac policy does not match the two-policy contract'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'single github-iac policy does not match the two-policy contract' 'do not exactly match'
 
 azure_sub_prefix='repo:melodic-software@58273638/azure-iac@1404939524:environment:azure-iac-production:job_workflow_ref:'
 
-expect_invalid_contract() {
-  jq "(.personalAllowPolicies[] | select(.rules.repository == \"melodic-software/azure-iac\")) |= ($2)" \
-    "$contract" >"$invalid_action_path/contracts/pulumi-oidc-policies.json"
-  reset_valid_fixtures
-  TEST_ACTION_PATH="$invalid_action_path" expect_failure "$1"
-  grep -F 'bundled Pulumi OIDC policy contract is invalid' "$stderr" >/dev/null
+expect_invalid_azure_contract() {
+  expect_invalid_contract "$1" \
+    "(.personalAllowPolicies[] | select(.rules.repository == \"melodic-software/azure-iac\")) |= ($2)"
 }
 
-expect_invalid_contract "a '.' in the job_workflow_ref file stem fails" \
+expect_invalid_azure_contract "a '.' in the job_workflow_ref file stem fails" \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/azure-iac/.github/workflows/release.deploy.yml@refs/heads/main\""
-expect_invalid_contract "a '.' after the composed sub fails" '.rules.sub += "."'
-expect_invalid_contract "a '*' in the job_workflow_ref file stem fails" \
+expect_invalid_azure_contract "a '.' after the composed sub fails" '.rules.sub += "."'
+expect_invalid_azure_contract "a '*' in the job_workflow_ref file stem fails" \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/azure-iac/.github/workflows/*.yml@refs/heads/main\""
-expect_invalid_contract 'a job_workflow_ref naming another repository fails' \
+expect_invalid_azure_contract 'a job_workflow_ref naming another repository fails' \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/github-iac/.github/workflows/release-deploy.yml@refs/heads/main\""
-expect_invalid_contract 'an environment-only sub without job_workflow_ref fails' \
+expect_invalid_azure_contract 'an environment-only sub without job_workflow_ref fails' \
   '.rules.sub = "repo:melodic-software@58273638/azure-iac@1404939524:environment:azure-iac-production"'
-expect_invalid_contract 'a job_workflow_ref at another ref fails' \
+expect_invalid_azure_contract 'a job_workflow_ref at another ref fails' \
   ".rules.sub = \"${azure_sub_prefix}melodic-software/azure-iac/.github/workflows/release-deploy.yml@refs/heads/dev\""
-expect_invalid_contract 'an environment other than <repository>-production fails' \
+expect_invalid_azure_contract 'an environment other than <repository>-production fails' \
   '.rules.environment = "azure-iac-staging" | .rules.sub |= sub(":environment:azure-iac-production"; ":environment:azure-iac-staging")'
 for bad_workflow in 'Release_Deploy' 'Release  Deploy' ' Release Deploy' 'Release Deploy ' 'Release-' 'Release Deploy*'; do
-  expect_invalid_contract "workflow name '$bad_workflow' fails" \
+  expect_invalid_azure_contract "workflow name '$bad_workflow' fails" \
     ".rules.workflow = \"$bad_workflow\""
 done
-expect_invalid_contract 'a workflow name ending in a newline fails' '.rules.workflow = "Release Deploy\n"'
+expect_invalid_azure_contract 'a workflow name ending in a newline fails' '.rules.workflow = "Release Deploy\n"'
 
 old_names_filter='.rules |= if .repository == "melodic-software/azure-iac" then
     .workflow = "azure-iac-production-deploy-v1" |
@@ -300,23 +291,21 @@ printf 'PASS: old-workflow-names contract matches its exact allow set\n'
 
 reset_valid_fixtures
 jq_edit "$policy" ".policies |= map($old_names_filter)"
-expect_failure 'policies under the old workflow names do not match the pulumi-oidc-policies contract'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'policies under the old workflow names do not match the pulumi-oidc-policies contract' \
+  'do not exactly match'
 
 reset_valid_fixtures
 TEST_ACTION_PATH="$old_names_action_path" TEST_POLICY_CONTRACT='old-workflow-names' \
-  expect_failure 'policies under the new workflow names do not match the old-workflow-names contract'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+  expect_failure 'policies under the new workflow names do not match the old-workflow-names contract' \
+  'do not exactly match'
 
 reset_valid_fixtures
 jq --slurpfile old "$old_names_contract" \
   '.policies += $old[0].personalAllowPolicies' "$policy" >"$policy.tmp"
 mv -- "$policy.tmp" "$policy"
-expect_failure 'old and new policies held together do not match pulumi-oidc-policies'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+expect_failure 'old and new policies held together do not match pulumi-oidc-policies' 'do not exactly match'
 TEST_ACTION_PATH="$old_names_action_path" TEST_POLICY_CONTRACT='old-workflow-names' \
-  expect_failure 'old and new policies held together do not match old-workflow-names'
-grep -F 'do not exactly match' "$stderr" >/dev/null
+  expect_failure 'old and new policies held together do not match old-workflow-names' 'do not exactly match'
 
 never_deployed_export='{"version":3,"deployment":{"manifest":{"time":"0001-01-01T00:00:00Z","magic":"","version":""},"secrets_providers":{"type":"service"},"metadata":{}}}'
 
@@ -361,8 +350,7 @@ for bad_export in \
   '{"version":1,"features":[],"deployment":{"manifest":{}}}'; do
   reset_valid_fixtures
   printf '%s' "$bad_export" >"$state"
-  expect_failure "malformed export fails closed: $bad_export"
-  grep -F 'invalid stack export' "$stderr" >/dev/null
+  expect_failure "malformed export fails closed: $bad_export" 'invalid stack export'
 done
 
 reset_valid_fixtures
@@ -388,7 +376,6 @@ printf 'PASS: maximum 64 operational URNs are accepted\n'
 
 reset_valid_fixtures
 requested_urns="$(jq -cn '[range(0; 65) | "urn:pulumi:production::project::github:index/actionsVariable:ActionsVariable::var-\(.)"]')"
-expect_failure '65 operational URNs fail before authentication'
-grep -F 'operational-resource-urns-json is invalid' "$stderr" >/dev/null
+expect_failure '65 operational URNs fail before authentication' 'operational-resource-urns-json is invalid'
 
 printf 'Pulumi deployment guard contract tests passed.\n'
