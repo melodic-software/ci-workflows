@@ -226,26 +226,17 @@ function classifyLine(text, lineNumber) {
  */
 function foldLines(body) {
   let result = "";
-  let previous = null;
-  let index = 0;
-  while (index < body.length) {
-    if (body[index] === "") {
-      let empties = 0;
-      while (index < body.length && body[index] === "") {
-        empties += 1;
-        index += 1;
+  let previous = "";
+  for (const line of body) {
+    if (line === "") {
+      result += "\n";
+    } else {
+      if (previous !== "") {
+        result += /^\s/u.test(line) || /^\s/u.test(previous) ? "\n" : " ";
       }
-      result += "\n".repeat(empties);
-      previous = "";
-      continue;
+      result += line;
     }
-    const line = body[index];
-    if (previous !== null && previous !== "") {
-      result += /^\s/u.test(line) || /^\s/u.test(previous) ? "\n" : " ";
-    }
-    result += line;
     previous = line;
-    index += 1;
   }
   return result;
 }
@@ -465,4 +456,35 @@ function parseWorkflow(source) {
   return document;
 }
 
-module.exports = Object.freeze({ WorkflowYamlError, parseWorkflow });
+/**
+ * Strip a single leading YAML document-start marker (`---`, with optional
+ * trailing comment/whitespace) before calling `parseWorkflow`, which rejects
+ * document markers by design. Any later `---` or `...` stays in place so
+ * multi-document files still fail closed, and blanking the line preserves line
+ * numbers for diagnostics.
+ */
+function stripLeadingDocumentStart(source) {
+  const normalized = source.replace(/^\uFEFF/u, "");
+  const lines = normalized.split(/\r?\n/u);
+  for (let index = 0; index < lines.length; index += 1) {
+    const trimmed = lines[index].trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    if (/^---(?:\s*(?:#.*)?)?$/u.test(lines[index])) {
+      lines[index] = "";
+      return lines.join("\n");
+    }
+    break;
+  }
+  return source;
+}
+
+/** `parseWorkflow` for a file that may open with a document-start marker. */
+function parseWorkflowDocument(source) {
+  return parseWorkflow(stripLeadingDocumentStart(source));
+}
+
+module.exports = Object.freeze({
+  WorkflowYamlError,
+  parseWorkflow,
+  parseWorkflowDocument,
+});

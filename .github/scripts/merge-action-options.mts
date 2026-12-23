@@ -104,29 +104,7 @@ export function loadOptionsOverlay(
 export function mergeActionOptions(
   params: MergeActionOptionsParams,
 ): Record<string, string | undefined> {
-  const optionsEnvVar = params.optionsJsonEnvVar ?? "OPTIONS_JSON";
-  const payloadEnvVar = params.payloadFileEnvVar ?? "OPTIONS_PAYLOAD_FILE";
-  const rawOptions = (params.env[optionsEnvVar] ?? "").trim();
-  const payloadPath = (params.env[payloadEnvVar] ?? "").trim();
-  const fallback = params.fallbackOptions;
-  const hasFallback =
-    fallback !== undefined && Object.keys(fallback).length > 0;
-
-  if (
-    (rawOptions === "" || rawOptions === "{}") &&
-    payloadPath === "" &&
-    !hasFallback
-  ) {
-    return { ...params.env };
-  }
-
-  const overlay = loadOptionsOverlay({
-    env: params.env,
-    optionsJsonEnvVar: optionsEnvVar,
-    payloadFileEnvVar: payloadEnvVar,
-    ...(params.forbiddenKeys ? { forbiddenKeys: params.forbiddenKeys } : {}),
-  });
-
+  const sources = [loadOptionsOverlay(params), params.fallbackOptions ?? {}];
   const merged: Record<string, string | undefined> = { ...params.env };
 
   for (const spec of params.specs) {
@@ -141,22 +119,14 @@ export function mergeActionOptions(
       continue;
     }
 
-    if (
-      Object.hasOwn(overlay, spec.key) &&
-      overlay[spec.key] !== undefined &&
-      overlay[spec.key] !== null
-    ) {
-      merged[spec.envVar] = stringifyOptionValue(overlay[spec.key]);
-      continue;
-    }
-
-    if (
-      fallback !== undefined &&
-      Object.hasOwn(fallback, spec.key) &&
-      fallback[spec.key] !== undefined &&
-      fallback[spec.key] !== null
-    ) {
-      merged[spec.envVar] = stringifyOptionValue(fallback[spec.key]);
+    const source = sources.find(
+      (options) =>
+        Object.hasOwn(options, spec.key) &&
+        options[spec.key] !== undefined &&
+        options[spec.key] !== null,
+    );
+    if (source) {
+      merged[spec.envVar] = stringifyOptionValue(source[spec.key]);
     }
   }
 
@@ -196,6 +166,11 @@ function parseMapArg(raw: string): ActionOptionSpec {
   return { key, envVar, defaultValue };
 }
 
+function requireValue(flag: string, value: string | undefined): string {
+  if (value === undefined) throw new Error(`${flag} requires a value`);
+  return value;
+}
+
 export function runMergeCli(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>> = process.env,
@@ -211,24 +186,16 @@ export function runMergeCli(
     if (arg === "--shell") {
       shellMode = true;
     } else if (arg === "--map") {
-      const next = argv[++i];
-      if (next === undefined) throw new Error("--map requires a value");
-      specs.push(parseMapArg(next));
+      specs.push(parseMapArg(requireValue(arg, argv[++i])));
     } else if (arg === "--forbid") {
-      const next = argv[++i];
-      if (next === undefined) throw new Error("--forbid requires a value");
-      for (const item of next.split(",")) {
+      for (const item of requireValue(arg, argv[++i]).split(",")) {
         const trimmed = item.trim();
         if (trimmed !== "") forbiddenKeys.push(trimmed);
       }
     } else if (arg === "--options-env") {
-      const next = argv[++i];
-      if (next === undefined) throw new Error("--options-env requires a value");
-      optionsJsonEnvVar = next;
+      optionsJsonEnvVar = requireValue(arg, argv[++i]);
     } else if (arg === "--payload-env") {
-      const next = argv[++i];
-      if (next === undefined) throw new Error("--payload-env requires a value");
-      payloadFileEnvVar = next;
+      payloadFileEnvVar = requireValue(arg, argv[++i]);
     } else {
       throw new Error(`Unknown flag: ${arg ?? ""}`);
     }

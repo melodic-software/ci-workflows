@@ -128,18 +128,6 @@ function runCheckout(root, extraEnv = {}) {
   return { ...result, log: `${result.stdout}${result.stderr}` };
 }
 
-function extractRunScript(name) {
-  const step = steps(syncJob).find((text) =>
-    text.includes(`- name: ${name}\n`),
-  );
-  assert.ok(step, `step "${name}" must exist`);
-  const body = step.match(/\n {8}run: \|\n([\s\S]*)$/u)?.[1] ?? "";
-  return body
-    .split("\n")
-    .map((line) => line.slice(10))
-    .join("\n");
-}
-
 function assertQuiet(log) {
   for (const secret of [
     FIXTURE_SUBJECT,
@@ -236,7 +224,6 @@ function fakeGithub({
     ),
     { status: 422 },
   );
-  let blobs = 0;
   const github = {
     rest: {
       git: {
@@ -247,10 +234,6 @@ function fakeGithub({
           return { object: { sha } };
         }),
         getCommit: record("getCommit", headCommit),
-        createBlob: record("createBlob", () => ({
-          sha: `${++blobs}`.padStart(40, "a"),
-        })),
-        createTree: record("createTree", null),
         createCommit: record("createCommit", {
           sha: "c".repeat(40),
           verification: { verified: true },
@@ -295,17 +278,19 @@ const VALID_TREE_ENTRY = {
   "040000": "tree",
 };
 
-function blobAncestor(cwd, treeSha, entryPath) {
+function blobAncestor(cwd, treeSha, entryPath, knownTypes) {
   const parts = entryPath.split("/");
   for (let depth = 1; depth < parts.length; depth += 1) {
-    const result = spawnSync(
-      "git",
-      ["cat-file", "-t", `${treeSha}:${parts.slice(0, depth).join("/")}`],
-      { cwd, encoding: "utf8" },
-    );
-    if (result.status === 0 && result.stdout.trim() === "blob") {
-      return parts.slice(0, depth).join("/");
+    const prefix = parts.slice(0, depth).join("/");
+    if (!knownTypes.has(prefix)) {
+      const result = spawnSync(
+        "git",
+        ["cat-file", "-t", `${treeSha}:${prefix}`],
+        { cwd, encoding: "utf8" },
+      );
+      knownTypes.set(prefix, result.status === 0 ? result.stdout.trim() : null);
     }
+    if (knownTypes.get(prefix) === "blob") return prefix;
   }
   return null;
 }
@@ -319,6 +304,7 @@ function writeBlob(cwd, input) {
 }
 
 function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
+  const knownTypes = new Map();
   for (const entry of tree) {
     if (VALID_TREE_ENTRY[entry.mode] !== entry.type) {
       throw Object.assign(new Error("Validation Failed"), { status: 422 });
@@ -328,7 +314,7 @@ function buildTreeLikeTheApi(cwd, root, { base_tree, tree }) {
         status: 422,
       });
     }
-    const ancestor = blobAncestor(cwd, base_tree, entry.path);
+    const ancestor = blobAncestor(cwd, base_tree, entry.path, knownTypes);
     const ancestorDeletedHere = tree.some(
       (other) => other.sha === null && other.path === ancestor,
     );
@@ -524,7 +510,6 @@ module.exports = {
   git,
   makeTarget,
   runCheckout,
-  extractRunScript,
   assertQuiet,
   withTempDir,
   prepareSync,

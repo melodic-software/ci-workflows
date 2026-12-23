@@ -6,6 +6,31 @@ import { appendGithubOutputRaw } from "#automation-core/runtime";
 import { runPrPayloadAction } from "./stage-pr-payloads.mjs";
 import { runWave1cPayloadAction } from "./stage-wave1c-payloads.mjs";
 
+const blankAsSkipped = (value) => (value === "" ? "skipped" : value);
+
+/** Write the `evaluate-result` payload both cleanup modes share; undefined fields are omitted. */
+function writeCleanupEvalPayload(env, { advisoryCloneCount, prNumber }) {
+  const outFile =
+    env.OUT_ARTIFACT && env.OUT_DIR
+      ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
+      : "";
+  fs.writeFileSync(
+    env.EVAL_PAYLOAD,
+    JSON.stringify({
+      mode: "evaluate-result",
+      structuredOutputFile: outFile && fs.existsSync(outFile) ? outFile : "",
+      hasPatchArtifact: Boolean(env.PATCH_ARTIFACT),
+      headSha: env.HEAD_SHA || "",
+      baseBranch: env.BASE_BRANCH || "main",
+      advisoryCloneCount,
+      prBodyFile: env.PR_BODY_FILE || "",
+      stickyCommentFile: env.STICKY_COMMENT_FILE || "",
+      prNumber,
+    }),
+    "utf8",
+  );
+}
+
 export function stageWorkflowPayload(kind, env = process.env) {
   const prOutput = runPrPayloadAction(kind, env);
   if (prOutput !== null) {
@@ -37,52 +62,28 @@ export function stageWorkflowPayload(kind, env = process.env) {
       "lychee-offline": env.LYCHEE_OFFLINE,
       "check-jsonschema": env.CHECK_JSONSCHEMA,
       "max-file-lines": env.MAX_FILE_LINES,
-      ...(env.POLICY_RATCHETS !== undefined
-        ? { "policy-ratchets": env.POLICY_RATCHETS }
-        : {}),
+      "policy-ratchets": env.POLICY_RATCHETS,
       "osv-scanner": env.OSV_SCANNER,
-      ...(env.MANAGED_FILES_GUARD !== undefined
-        ? { "managed-files-guard": env.MANAGED_FILES_GUARD || "skipped" }
-        : {}),
-      ...(env.ZIZMOR_CONFIG !== undefined
-        ? { "zizmor-config": env.ZIZMOR_CONFIG || "skipped" }
-        : {}),
-      ...(env.ZIZMOR !== undefined ? { zizmor: env.ZIZMOR || "skipped" } : {}),
-      ...(env.ACTIONS_LOCK !== undefined
-        ? { "actions-lock": env.ACTIONS_LOCK || "skipped" }
-        : {}),
-      ...(env.HOSTED_RUNNERS !== undefined
-        ? { "hosted-runners": env.HOSTED_RUNNERS || "skipped" }
-        : {}),
+      "managed-files-guard": blankAsSkipped(env.MANAGED_FILES_GUARD),
+      "zizmor-config": blankAsSkipped(env.ZIZMOR_CONFIG),
+      zizmor: blankAsSkipped(env.ZIZMOR),
+      "actions-lock": blankAsSkipped(env.ACTIONS_LOCK),
+      "hosted-runners": blankAsSkipped(env.HOSTED_RUNNERS),
       biome: env.BIOME,
       ruff: env.RUFF,
       knip: env.KNIP,
       vulture: env.VULTURE,
-      ...(env.AST_GREP !== undefined
-        ? { "ast-grep": env.AST_GREP || "skipped" }
-        : {}),
-      ...(env.GOLANGCI !== undefined
-        ? { golangci: env.GOLANGCI || "skipped" }
-        : {}),
-      ...(env.TY !== undefined ? { ty: env.TY || "skipped" } : {}),
-      ...(env.HADOLINT !== undefined
-        ? { hadolint: env.HADOLINT || "skipped" }
-        : {}),
-      ...(env.YAMLLINT !== undefined
-        ? { yamllint: env.YAMLLINT || "skipped" }
-        : {}),
-      ...(env.TOMBI !== undefined ? { tombi: env.TOMBI || "skipped" } : {}),
-      ...(env.TSC !== undefined ? { tsc: env.TSC || "skipped" } : {}),
-      ...(env.PYRIGHT !== undefined
-        ? { pyright: env.PYRIGHT || "skipped" }
-        : {}),
-      ...(env.SHFMT !== undefined ? { shfmt: env.SHFMT || "skipped" } : {}),
-      ...(env.PSSCRIPTANALYZER !== undefined
-        ? { psscriptanalyzer: env.PSSCRIPTANALYZER || "skipped" }
-        : {}),
-      ...(env.DOTNET_FORMAT !== undefined
-        ? { "dotnet-format": env.DOTNET_FORMAT || "skipped" }
-        : {}),
+      "ast-grep": blankAsSkipped(env.AST_GREP),
+      golangci: blankAsSkipped(env.GOLANGCI),
+      ty: blankAsSkipped(env.TY),
+      hadolint: blankAsSkipped(env.HADOLINT),
+      yamllint: blankAsSkipped(env.YAMLLINT),
+      tombi: blankAsSkipped(env.TOMBI),
+      tsc: blankAsSkipped(env.TSC),
+      pyright: blankAsSkipped(env.PYRIGHT),
+      shfmt: blankAsSkipped(env.SHFMT),
+      psscriptanalyzer: blankAsSkipped(env.PSSCRIPTANALYZER),
+      "dotnet-format": blankAsSkipped(env.DOTNET_FORMAT),
     };
     fs.writeFileSync(
       env.OUTCOME_PAYLOAD,
@@ -186,49 +187,17 @@ export function stageWorkflowPayload(kind, env = process.env) {
   }
 
   if (kind === "simplify-eval-payload") {
-    const outFile =
-      env.OUT_ARTIFACT && env.OUT_DIR
-        ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
-        : "";
-    const hasOut = outFile !== "" && fs.existsSync(outFile);
-    fs.writeFileSync(
-      env.EVAL_PAYLOAD,
-      JSON.stringify({
-        mode: "evaluate-result",
-        structuredOutputFile: hasOut ? outFile : "",
-        hasPatchArtifact: Boolean(env.PATCH_ARTIFACT),
-        headSha: env.HEAD_SHA || "",
-        baseBranch: env.BASE_BRANCH || "main",
-        prBodyFile: env.PR_BODY_FILE || "",
-        stickyCommentFile: env.STICKY_COMMENT_FILE || "",
-        ...(env.PR_NUMBER ? { prNumber: Number(env.PR_NUMBER) } : {}),
-      }),
-      "utf8",
-    );
+    writeCleanupEvalPayload(env, {
+      prNumber: env.PR_NUMBER ? Number(env.PR_NUMBER) : undefined,
+    });
     return "";
   }
 
   if (kind === "tidy-eval-payload") {
-    const outFile =
-      env.OUT_ARTIFACT && env.OUT_DIR
-        ? path.join(env.OUT_DIR, env.OUT_ARTIFACT)
-        : "";
-    const hasOut = outFile !== "" && fs.existsSync(outFile);
     const parsedClones = Number(env.ADVISORY_CLONES_COUNT || "0");
-    fs.writeFileSync(
-      env.EVAL_PAYLOAD,
-      JSON.stringify({
-        mode: "evaluate-result",
-        structuredOutputFile: hasOut ? outFile : "",
-        hasPatchArtifact: Boolean(env.PATCH_ARTIFACT),
-        headSha: env.HEAD_SHA || "",
-        baseBranch: env.BASE_BRANCH || "main",
-        advisoryCloneCount: Number.isFinite(parsedClones) ? parsedClones : 0,
-        prBodyFile: env.PR_BODY_FILE || "",
-        stickyCommentFile: env.STICKY_COMMENT_FILE || "",
-      }),
-      "utf8",
-    );
+    writeCleanupEvalPayload(env, {
+      advisoryCloneCount: Number.isFinite(parsedClones) ? parsedClones : 0,
+    });
     return "";
   }
 

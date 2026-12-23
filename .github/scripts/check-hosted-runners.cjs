@@ -4,7 +4,8 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 
-const { parseWorkflow } = require("./workflow-yaml.cjs");
+const { escapeData, escapeProperty } = require("./workflow-commands.cjs");
+const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const RULE = "private-hosted-runner";
 // https://docs.github.com/en/actions/reference/runners/github-hosted-runners
@@ -36,24 +37,9 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** Blank a single leading `---`, which `parseWorkflow` rejects, keeping line numbers. */
-function stripLeadingDocumentStart(source) {
-  const lines = source.replace(/^\uFEFF/u, "").split(/\r?\n/u);
-  for (let index = 0; index < lines.length; index += 1) {
-    const trimmed = lines[index].trim();
-    if (trimmed === "" || trimmed.startsWith("#")) continue;
-    if (/^---(?:\s*(?:#.*)?)?$/u.test(lines[index])) {
-      lines[index] = "";
-      return lines.join("\n");
-    }
-    break;
-  }
-  return source;
-}
-
 function readWorkflow(root, relativePath) {
   const source = fs.readFileSync(path.join(root, relativePath), "utf8");
-  return { source, document: parseWorkflow(stripLeadingDocumentStart(source)) };
+  return { source, document: parseWorkflowDocument(source) };
 }
 
 /** Values an `inputs.<name>` reference can take when no caller supplies it, or null. */
@@ -360,17 +346,6 @@ function checkHostedRunners({ root, selfRoot = SELF_ROOT, policyText }) {
     }
   }
   return { findings, checkedWorkflows: files.length };
-}
-
-function escapeData(text) {
-  return String(text)
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
-}
-
-function escapeProperty(text) {
-  return escapeData(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
 }
 
 function formatErrorAnnotation({ file, line, message }) {

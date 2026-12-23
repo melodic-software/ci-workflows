@@ -7,6 +7,16 @@ import path from "node:path";
  */
 export function runWave1cPayloadAction(kind, env) {
   const runnerTemp = env.RUNNER_TEMP || process.cwd();
+  const runSuffix = `${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}`;
+  const workflowRunUrl =
+    env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
+      ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
+      : undefined;
+  const writePayload = (payload) => {
+    const outPath = env.PAYLOAD_FILE || path.join(runnerTemp, `${kind}.json`);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
+  };
 
   if (kind === "arch-context-payload") {
     const telemetryDir = path.join(runnerTemp, "telemetry");
@@ -15,18 +25,14 @@ export function runWave1cPayloadAction(kind, env) {
       "arch-context",
       "context.json",
     );
-    const payload = {
+    writePayload({
       partition: env.SCAN_PARTITION || "",
       repository: env.GITHUB_REPOSITORY || "",
       headSha: env.GITHUB_SHA || "",
       telemetryDir,
       contextOutputFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE || path.join(runnerTemp, "arch-context-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-    return `artifact-name=arch-scan-context-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}\n`;
+    });
+    return `artifact-name=arch-scan-context-${runSuffix}\n`;
   }
 
   if (kind === "arch-filter-payload") {
@@ -39,18 +45,15 @@ export function runWave1cPayloadAction(kind, env) {
     const reportOutputFile = path.join(
       runnerTemp,
       "arch-report",
-      `arch-scan-report-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}.v1.json`,
+      `arch-scan-report-${runSuffix}.v1.json`,
     );
     const proposalsOutputFile = path.join(runnerTemp, "arch-proposals.json");
     const summaryOutputFile = path.join(runnerTemp, "arch-summary.md");
-    const payload = {
+    writePayload({
       partition: env.SCAN_PARTITION || "",
       repository: env.GITHUB_REPOSITORY || "",
       workflowRunId: env.GITHUB_RUN_ID || "",
-      workflowRunUrl:
-        env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
-          ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
-          : undefined,
+      workflowRunUrl,
       headSha: env.GITHUB_SHA || "",
       structuredOutputsDir: outDir,
       existingIssuesFile: env.EXISTING_ISSUES_FILE || "",
@@ -63,11 +66,7 @@ export function runWave1cPayloadAction(kind, env) {
       reportOutputFile,
       proposalsOutputFile,
       summaryOutputFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE || path.join(runnerTemp, "arch-filter-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
+    });
     return `report-file=${reportOutputFile}\nproposals-file=${proposalsOutputFile}\nsummary-file=${summaryOutputFile}\nsealed-dir=${path.dirname(sealedOutputFile)}\n`;
   }
 
@@ -77,33 +76,23 @@ export function runWave1cPayloadAction(kind, env) {
       "mutation-gen-context",
       "context.json",
     );
-    const payload = {
+    writePayload({
       baseSha: env.MUTATION_BASE_SHA || "",
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
       contextOutputFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE ||
-      path.join(runnerTemp, "mutation-resolve-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-    return `artifact-name=mutation-gen-context-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}\n`;
+    });
+    return `artifact-name=mutation-gen-context-${runSuffix}\n`;
   }
 
   if (kind === "mutation-partition-payload") {
     const partitionsDir = path.join(runnerTemp, "mutation-partitions");
-    const payload = {
+    writePayload({
       baseSha: env.MUTATION_BASE_SHA || "",
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
       structuredOutputsDir: path.join(runnerTemp, "mutation-gen-outputs"),
       partitionsDir,
-    };
-    const outPath =
-      env.PAYLOAD_FILE ||
-      path.join(runnerTemp, "mutation-partition-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-    return `artifact-name=mutation-partitions-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}\npartitions-dir=${partitionsDir}\n`;
+    });
+    return `artifact-name=mutation-partitions-${runSuffix}\npartitions-dir=${partitionsDir}\n`;
   }
 
   if (kind === "mutation-exec-payload") {
@@ -117,15 +106,11 @@ export function runWave1cPayloadAction(kind, env) {
       "mutation-receipt",
       `receipt-${String(env.PARTITION_INDEX || "0").padStart(2, "0")}.v1.json`,
     );
-    const payload = {
+    writePayload({
       partitionSpecFile: specFile,
       receiptOutputFile: receiptFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE || path.join(runnerTemp, "mutation-exec-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-    return `artifact-name=mutation-receipt-${env.PARTITION_INDEX || "0"}-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}\nreceipt-dir=${path.dirname(receiptFile)}\n`;
+    });
+    return `artifact-name=mutation-receipt-${env.PARTITION_INDEX || "0"}-${runSuffix}\nreceipt-dir=${path.dirname(receiptFile)}\n`;
   }
 
   if (kind === "mutation-triage-payload") {
@@ -134,32 +119,25 @@ export function runWave1cPayloadAction(kind, env) {
       "mutation-triage-context",
       "context.json",
     );
-    const payload = {
+    writePayload({
       baseSha: env.MUTATION_BASE_SHA || "",
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
       receiptsDir: path.join(runnerTemp, "mutation-receipts"),
       contextOutputFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE || path.join(runnerTemp, "mutation-triage-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
-    return `artifact-name=mutation-triage-context-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}\n`;
+    });
+    return `artifact-name=mutation-triage-context-${runSuffix}\n`;
   }
 
   if (kind === "mutation-merge-payload") {
     const reportOutputFile = path.join(
       runnerTemp,
       "mutation-report",
-      `mutation-report-${env.GITHUB_RUN_ID || "0"}-${env.GITHUB_RUN_ATTEMPT || "1"}.v1.json`,
+      `mutation-report-${runSuffix}.v1.json`,
     );
     const summaryOutputFile = path.join(runnerTemp, "mutation-summary.md");
-    const payload = {
+    writePayload({
       headSha: env.MUTATION_HEAD_SHA || env.GITHUB_SHA || "",
-      workflowRunUrl:
-        env.GITHUB_SERVER_URL && env.GITHUB_REPOSITORY && env.GITHUB_RUN_ID
-          ? `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`
-          : undefined,
+      workflowRunUrl,
       generationFile: path.join(
         runnerTemp,
         "mutation-partitions",
@@ -172,11 +150,7 @@ export function runWave1cPayloadAction(kind, env) {
       harness: env.RESOLVED_HARNESS || undefined,
       reportOutputFile,
       summaryOutputFile,
-    };
-    const outPath =
-      env.PAYLOAD_FILE || path.join(runnerTemp, "mutation-merge-payload.json");
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, `${JSON.stringify(payload, null, 2)}\n`);
+    });
     return `report-file=${reportOutputFile}\nsummary-file=${summaryOutputFile}\nreport-dir=${path.dirname(reportOutputFile)}\n`;
   }
 

@@ -74,6 +74,7 @@ trap 'rm -rf -- "$workdir"' EXIT
 
 bash_scripts=()
 sh_scripts=()
+declare -A shell_by_b64=()
 for file in "${files[@]}"; do
   printf 'visit %s\n' "$file"
 
@@ -110,7 +111,13 @@ for file in "${files[@]}"; do
           echo "::error file=$file::composite-run-shellcheck: runs.steps is not a sequence (key '$index')."
           exit 1
         fi
-        shell="$(printf '%s' "$shell_b64" | base64 -d)"
+        shell=''
+        if [[ -n "$shell_b64" ]]; then
+          if [[ ! -v shell_by_b64["$shell_b64"] ]]; then
+            shell_by_b64["$shell_b64"]="$(printf '%s' "$shell_b64" | base64 -d)"
+          fi
+          shell="${shell_by_b64["$shell_b64"]}"
+        fi
         if [[ -z "$shell" ]]; then
           echo "::error file=$file::composite-run-shellcheck: runs.steps[$index] has a run: block with no shell:; refusing to guess the dialect."
           exit 1
@@ -127,7 +134,7 @@ for file in "${files[@]}"; do
         esac
         relative="$file.step-$index.$dialect"
         destination="$workdir/$relative"
-        mkdir -p -- "$(dirname -- "$destination")"
+        [[ -d "${destination%/*}" ]] || mkdir -p -- "${destination%/*}"
         if [[ "$dialect" == bash ]]; then
           shell_options='set -eo pipefail'
           bash_scripts+=("$relative")
@@ -172,15 +179,8 @@ status=0
 cd -- "$workdir"
 
 run_embedded_shellcheck() {
-  local -a sc_args=()
-  while (($# > 0)); do
-    if [[ "$1" == -- ]]; then
-      shift
-      break
-    fi
-    sc_args+=("$1")
-    shift
-  done
+  local -a sc_args=("${shellcheck_args[@]}" "--shell=$1")
+  shift
   local capture batch=0 index=0 count=$# st=0 list log rc
   local jobs=4 batch_size
   if ((count <= 1)); then
@@ -218,12 +218,12 @@ run_embedded_shellcheck() {
 
 if [[ ${#bash_scripts[@]} -gt 0 ]]; then
   # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
-  run_embedded_shellcheck "${shellcheck_args[@]}" --shell=bash -- "${bash_scripts[@]}" || status=$?
+  run_embedded_shellcheck bash "${bash_scripts[@]}" || status=$?
 fi
 if [[ ${#sh_scripts[@]} -gt 0 ]]; then
   sh_status=0
   # shellcheck disable=SC2310 # run_embedded_shellcheck records every batch status explicitly.
-  run_embedded_shellcheck "${shellcheck_args[@]}" --shell=sh -- "${sh_scripts[@]}" || sh_status=$?
+  run_embedded_shellcheck sh "${sh_scripts[@]}" || sh_status=$?
   ((sh_status <= status)) || status=$sh_status
 fi
 exit "$status"
