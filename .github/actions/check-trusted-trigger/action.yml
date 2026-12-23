@@ -1,6 +1,6 @@
 name: Check Trusted Trigger
 description: >-
-  Gate a CI lane on its trigger: verify event actors, re-runners, PR authors
+  Gate a lane on its trigger: verify event actors, re-runners, PR authors
   and base branches, app-triggered labels or issue fields, or trusted
   workflow_run upstreams against melodic-software/standards' trusted-actors
   list. Always exits 0 with proceed and reason outputs; any read, parse or API

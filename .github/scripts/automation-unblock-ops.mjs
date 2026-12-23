@@ -549,7 +549,7 @@ export async function stageUnblockPublish({
         "Unblock agent exceeded max-turns cap without completing remediation";
     } else if (agentLegFailed) {
       status = "agent-failed";
-      summary = `Unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)}) before returning a result; nothing was changed`;
+      summary = `Unblock agent failed (${sanitizeFallback(failureClass || "other", 40)}) before returning a result; nothing was changed`;
     } else {
       status =
         env.PUSHED === "true"
@@ -597,7 +597,7 @@ export async function stageUnblockPublish({
   let pushFailureCapReached = false;
   if (FAILED_STATUSES.has(status)) {
     const pushNote = agentLegFailed
-      ? `unblock agent leg failed (${sanitizeFallback(failureClass || "other", 40)})`
+      ? `unblock agent failed (${sanitizeFallback(failureClass || "other", 40)})`
       : env.MINT_OUTCOME === "failure"
         ? "OIDC push token mint failed"
         : closingFailed

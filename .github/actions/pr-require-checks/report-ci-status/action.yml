@@ -1,7 +1,7 @@
 name: Report CI Status
 description: >-
   The shared steps of a caller's `ci-status` job in one step: the draft policy,
-  optional scope-aware skip resolution, and pure lane-result aggregation. Jobs
+  optional scope-aware skip resolution, and pure job-result aggregation. Jobs
   that were allowed to be skipped are listed with the reason.
   Pull-request contract checks run in the standalone `pr-check-contract.yml`
   workflow.
@@ -9,8 +9,8 @@ description: >-
 inputs:
   results:
     description: >-
-      `toJSON(needs)`, which lets a failure name each lane. Also accepts
-      whitespace-separated results, each `<lane>=<result>` or bare (for example
+      `toJSON(needs)`, which lets a failure name each job. Also accepts
+      whitespace-separated results, each `<job>=<result>` or bare (for example
       `join(needs.*.result, ' ')`); a bare result is reported by its position.
       Optional when `options-json` supplies `needs-status`, which wins over a
       `toJSON(needs)` value; empty without `needs-status` fails closed.
@@ -24,7 +24,7 @@ inputs:
     default: allow
   fail-on-draft:
     description: >-
-      When `'true'`, fail this action after lane aggregation if the draft
+      When `'true'`, fail this action after job aggregation if the draft
       policy check fails (`draft: refuse` on a draft pull request). Set to
       `'false'` to inspect `outputs.draft` without failing this step.
     default: 'true'

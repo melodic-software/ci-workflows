@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/melodic-software/ci-workflows/main/schemas/lane-outcome.v1.schema.json",
   "title": "Lane-outcome record v1",
-  "description": "One Claude lane credential attempt, written after the marker `lane-outcome ` in an annotation message. Contract: docs/lane-outcome.md.",
+  "description": "The outcome of one leg of a Claude lane, written after the marker `lane-outcome ` in an annotation message. Contract: docs/lane-outcome.md.",
   "type": "object",
   "required": ["v", "lane", "outcome", "credential"],
   "additionalProperties": true,

@@ -30,7 +30,7 @@ inputs:
   exclude:
     description: >-
       A single regular expression of paths to skip (e.g. intentionally-bad
-      fixtures). Unlike most lanes this is one regex, not space-split globs;
+      fixtures). Unlike most checks this is one regex, not space-split globs;
       combine multiple patterns with '|'. Additive on top of the config's own
       Exclude list.
     default: ''

@@ -314,7 +314,7 @@ outputs:
     description: Round marker HTML comment for the admitted attempt, or empty.
     value: ${{ steps.run.outputs.unblock-marker }}
   unblock-prompt:
-    description: Rendered remediation prompt for the unblock fix leg, or empty.
+    description: Rendered remediation prompt for the unblock agent, or empty.
     value: ${{ steps.run.outputs.unblock-prompt }}
   stale-base-should-merge:
     description: "`true` when stale-base merge pre-sync is planned before running the unblock agent."
@@ -335,7 +335,7 @@ outputs:
     description: Dependabot policy tier (`auto`, `review`, or `not-dependabot`).
     value: ${{ steps.run.outputs.dependabot-tier }}
   dependabot-skip-ai-review:
-    description: "`true` when Dependabot auto-tier skips AI review legs cleanly."
+    description: "`true` when Dependabot auto-tier skips the AI review stages cleanly."
     value: ${{ steps.run.outputs.dependabot-skip-ai-review }}
   dependabot-reasons:
     description: Comma-separated reasons when Dependabot tier is `review`.

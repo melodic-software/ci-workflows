@@ -189,7 +189,7 @@ function loadTriageData(env) {
       conwip_eligible: false,
       escalation_reason:
         "Feature issues require human design approval before autonomous work (deterministic pre-classification).",
-      triage_summary: `Deterministically classified as Feature (${reason}); escalated for human approval without launching an LLM leg.`,
+      triage_summary: `Deterministically classified as Feature (${reason}); escalated for human approval without starting an agent.`,
     };
   }
   if (env.ARTIFACT_NAME) {
@@ -548,7 +548,7 @@ export async function applyWorkTriage({
           ? "hold"
           : "pass",
     summary: triageFailed
-      ? "The triage leg returned no output, so this work item was not triaged. See annotations for the failure class."
+      ? "The triage stage returned no output, so this work item was not triaged. See annotations for the failure class."
       : out.summary,
     metrics: {
       enabled: env.ENABLED === "true",

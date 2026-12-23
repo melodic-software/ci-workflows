@@ -227,17 +227,17 @@ run_named_lanes_case "toJSON(needs) without needs fails closed" 1 "results must 
 run_named_lanes_case "an empty needs-status is named as the bad input" 1 "needs-status must be a non-empty JSON object" \
   "$(needs_json success success)" '{"needs-status":{}}'
 run_named_lanes_case "an unknown needs-status result names the lane" 1 \
-  'needs-status lane "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
+  'needs-status job "lint" must have the result success, failure, cancelled or skipped, got "timed_out". Fix: ' \
   "$(needs_json success success)" '{"needs-status":{"lint":"timed_out"}}'
 run_named_lanes_case "the stated fix for needs-status clears the check" 0 "All jobs passed." \
   "$(needs_json success success)" '{}'
-run_named_lanes_case "a lane without a result is named" 1 'results lane "lint" must have the result' \
+run_named_lanes_case "a lane without a result is named" 1 'results job "lint" must have the result' \
   '{"lint":{"outputs":{}}}' '{}'
-run_named_lanes_case "a lane name with a space fails closed" 1 'needs-status lane "my lane" must be a job id' \
+run_named_lanes_case "a lane name with a space fails closed" 1 'needs-status job "my lane" must be a job id' \
   "" '{"needs-status":{"my lane":"success"}}'
-run_named_lanes_case "a lane name with a line break fails closed" 1 'needs-status lane "a\nb=c" must be a job id' \
+run_named_lanes_case "a lane name with a line break fails closed" 1 'needs-status job "a\nb=c" must be a job id' \
   "" '{"needs-status":{"a\nb=c":"success"}}'
-run_named_lanes_case "a lane name with a separator cannot inject annotation escapes" 1 'needs-status lane "a=%250Ab" must be a job id' \
+run_named_lanes_case "a lane name with a separator cannot inject annotation escapes" 1 'needs-status job "a=%250Ab" must be a job id' \
   "" '{"needs-status":{"a=%0Ab":"success"}}'
 run_named_lanes_case "a bad skip rule is named" 1 "scope-outputs must be a JSON object" \
   "$(needs_json success success)" '{"scope-outputs":[]}'

@@ -1,19 +1,19 @@
 # Lane-outcome record
 
 The lane-outcome record is the public contract for how a Claude lane reports
-the outcome of one credential attempt, and the one lane record for every lane,
+the outcome of one leg, and the one lane record for every lane,
 the claude-code-plugins hub lanes included. ci-workflows owns it. Readers outside
 this repository, such as claude-code-plugins' babysit merge gate, build to
 this page and to the JSON Schema
 [`schemas/lane-outcome.v1.schema.json`](../schemas/lane-outcome.v1.schema.json).
 
-Every lane workflow emits one record per credential attempt. Each handoff
-adds one: the attempt that handed off writes its record with
-`handoff: true`, and the next attempt writes its own. Which leg
+Every lane workflow emits one record per leg. Each handoff
+adds one: the leg that handed off writes its record with
+`handoff: true`, and the next leg writes its own. Which leg
 hands off to which, and on what stop, is owned by the `run-claude-cli` and
 `select-model-credential` actions
 ([`run-claude-cli`](../.github/actions/run-claude-cli/action.yml) and [`select-model-credential`](../.github/actions/select-model-credential/action.yml)). There are two
-emitters, and a job uses one per attempt:
+emitters, and a job uses one per leg:
 [`report-lane-outcome`](../.github/actions/report-lane-outcome/action.yml),
 and [`publish-stage-telemetry`](../.github/actions/publish-stage-telemetry/action.yml),
 which writes the record from its own inputs with the same writer (see
@@ -208,8 +208,8 @@ over `lane-outcome:<runId>:<runAttempt>`, so every record of one run attempt
 shares it. A reader matches a record to its run attempt by `runId` and
 `runAttempt`, not by `traceId`.
 `spanId` is the first 16 hex digits of SHA-256 over
-`<traceId>:<github.job>:<lane>:<credential.secret>`; two matrix legs of one
-job with the same lane and credential share it. Each is left out when an
+`<traceId>:<github.job>:<lane>:<credential.secret>`; two jobs of one
+matrix with the same lane and credential share it. Each is left out when an
 input it needs is absent or out of shape.
 
 run-claude-cli passes the CLI `TRACEPARENT=00-<traceId>-<parent id>-01`, where

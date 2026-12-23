@@ -289,7 +289,7 @@ outputs:
     description: "Hold label unblock should apply (`needs-human`, `needs-session`, or empty)."
     value: ${{ steps.js.outputs.escalation-label }}
   eligible:
-    description: "`true` when unblock remediation should proceed to the agent leg."
+    description: "`true` when unblock remediation should proceed to the agent."
     value: ${{ steps.js.outputs.eligible }}
   eval-status:
     description: Effective resolved unblock evaluation status prior to agent execution.

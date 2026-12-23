@@ -13,7 +13,7 @@ inputs:
     required: false
     default: "false"
   all-ai-disabled:
-    description: "`true` when all AI review legs are disabled by switches."
+    description: "`true` when all AI review stages are disabled by switches."
     required: false
     default: "false"
   context-artifact:
