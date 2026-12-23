@@ -111,12 +111,14 @@ function relevantChecks(changedFile) {
 test("a change to any kind of file a static-analysis check scans runs that check", async () => {
   const patterns = await adapterPatterns;
   const kinds = Object.entries(FILES_CHECKED);
-  for (const file of new Set(kinds.flatMap(([, [, files]]) => files))) {
-    const results = relevantChecks(file);
-    for (const [check, [patternName, files]] of kinds) {
-      if (!files.includes(file)) continue;
+  const everyFile = new Set(kinds.flatMap(([, [, files]]) => files));
+  const resultsOf = new Map(
+    [...everyFile].map((file) => [file, relevantChecks(file)]),
+  );
+  for (const [check, [patternName, files]] of kinds) {
+    for (const file of files) {
       assert.match(file, patterns[patternName], check);
-      assert.equal(results[check], "true", `${check}: ${file}`);
+      assert.equal(resultsOf.get(file)[check], "true", `${check}: ${file}`);
     }
   }
 });
