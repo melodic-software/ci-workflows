@@ -101,6 +101,10 @@ jobs:
               package*.json
               packages/automation-core/**
               schemas/**
+              **/*.test.*
+              **/*-test.*
+              **/*_test.*
+              **/test_*.py
             zizmor-fleet:
               .github/actions/zizmor/**
               .github/actions/_shared/install-release.sh

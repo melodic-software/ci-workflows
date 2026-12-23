@@ -11,11 +11,14 @@ const {
   discoverShellTests,
   runShellTests,
 } = require("./run-shell-tests.ts");
+const { evaluate } = require("./actions-expression.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const WORKFLOW = ".github/workflows/_pr-test-contracts.yml";
+const LANE_WORKFLOW = ".github/workflows/pr-require-checks.yml";
+const LANE = "selector-contract";
 const TEST_FILE =
   /(?:[-_.]test\.(?:[cm]?[jt]sx?|sh|bash|ps1|py)|(?:^|\/)test_\w+\.py)$/u;
 const TEST_ROOTS = [".github/actions", ".github/scripts", ".lefthook"];
@@ -23,16 +26,28 @@ const TEST_ROOTS = [".github/actions", ".github/scripts", ".lefthook"];
 const flattenSteps = (steps) =>
   steps.flatMap((step) => step.parallel ?? [step]);
 
+const readWorkflow = (file) =>
+  parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"));
+
 const workflowSteps = flattenSteps(
-  parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, WORKFLOW), "utf8")).jobs[
-    "test-contracts"
-  ].steps,
+  readWorkflow(WORKFLOW).jobs["test-contracts"].steps,
 );
 
 const readScripts = (directory) =>
   JSON.parse(
     fs.readFileSync(path.join(REPO_ROOT, directory, "package.json"), "utf8"),
   ).scripts;
+
+const PLAIN_PATH = String.raw`[\w./][\w./-]*`;
+const NODE_TARGET = `(?:'[^' ]+'|${PLAIN_PATH})`;
+const COMMANDS_THAT_RUN_TESTS = [
+  new RegExp(`^node --test (?<files>${NODE_TARGET}(?: ${NODE_TARGET})*)$`, "u"),
+  new RegExp(`^(?:bash|pwsh -File) (?<files>${PLAIN_PATH})$`, "u"),
+  new RegExp(
+    `^python3 -B -m unittest discover -s (?<start>${PLAIN_PATH}) -p '(?<pattern>[^']+)'$`,
+    "u",
+  ),
+];
 
 function selectedByCommand(command, { rootDir, directory, scripts }) {
   const npm =
@@ -51,15 +66,13 @@ function selectedByCommand(command, { rootDir, directory, scripts }) {
   if (command === "node .github/scripts/run-shell-tests.ts") {
     return discoverShellTests(rootDir);
   }
-  const unittest =
-    /-m unittest discover -s (?<start>\S+) -p '(?<pattern>[^']+)'$/u.exec(
-      command,
-    );
-  const patterns = unittest
-    ? [`${unittest.groups.start}/${unittest.groups.pattern}`]
-    : (command.match(/'[^']*'|[^\s']+/gu) ?? [])
-        .filter((word) => word.startsWith("'") || !word.includes("*"))
-        .map((word) => word.replaceAll("'", ""));
+  const targets = COMMANDS_THAT_RUN_TESTS.map((form) =>
+    form.exec(command),
+  ).find(Boolean)?.groups;
+  if (!targets) return [];
+  const patterns = targets.start
+    ? [`${targets.start}/${targets.pattern}`]
+    : targets.files.split(" ").map((word) => word.replaceAll("'", ""));
   return fs
     .globSync(patterns, { cwd: path.join(rootDir, directory) })
     .map((file) => path.posix.join(directory, file.replaceAll(path.sep, "/")));
@@ -71,6 +84,17 @@ function selectedByRun(run, context) {
     .flatMap((command) => selectedByCommand(command.trim(), context));
 }
 
+const startsAndGates = (step) =>
+  !step["continue-on-error"] &&
+  !step["working-directory"] &&
+  (step.if === undefined ||
+    Boolean(
+      evaluate(String(step.if), {
+        github: { event_name: "pull_request" },
+        inputs: { skipped: "" },
+      }),
+    ));
+
 function unreachedTests(
   testFiles,
   {
@@ -80,9 +104,11 @@ function unreachedTests(
   } = {},
 ) {
   const reached = new Set(
-    steps.flatMap((step) =>
-      selectedByRun(step.run ?? "", { rootDir, directory: ".", scripts }),
-    ),
+    steps
+      .filter((step) => step.run && startsAndGates(step))
+      .flatMap((step) =>
+        selectedByRun(step.run, { rootDir, directory: ".", scripts }),
+      ),
   );
   return testFiles.filter((file) => !reached.has(file));
 }
@@ -99,7 +125,7 @@ test("every tracked test file is run by a step", () => {
   assert.deepEqual(
     unreached,
     [],
-    `No step of ${WORKFLOW} runs: ${unreached.join(", ")}. Every tracked test file must run in CI. Fix: name the file *.test.cjs, *.test.mjs, *.test.ts or *.test.sh under ${TEST_ROOTS.join(", ")}, where discovery finds it, or add a step to ${WORKFLOW} that runs it. Deleting the test, or changing this check to ignore it, is not a fix.`,
+    `No step of ${WORKFLOW} runs: ${unreached.join(", ")}. Every tracked test file must run in CI. Fix: name the file *.test.cjs, *.test.mjs, *.test.ts or *.test.sh under ${TEST_ROOTS.join(", ")}, where discovery finds it. If it cannot live there, add a step to ${WORKFLOW} that runs it from the repository root with one of: node --test <path>, node --test '<glob>', bash <path>, pwsh -File <path>, python3 -B -m unittest discover -s <directory> -p '<glob>'. Give the step no other flags, no working-directory, no continue-on-error, and no if that a pull request can never meet. Deleting the test, or changing this check to ignore it, is not a fix.`,
   );
 });
 
@@ -138,10 +164,87 @@ test("narrowed discovery is reported with the files it drops", () => {
   );
 });
 
+test("a step that cannot start, cannot fail or runs no test reaches nothing", () => {
+  const file = "tools/new.test.mjs";
+  const rootDir = makeTemporaryDirectory("test-discovery-");
+  fs.mkdirSync(path.join(rootDir, "tools"));
+  fs.writeFileSync(path.join(rootDir, file), "");
+  const isReachedBy = (step) =>
+    unreachedTests([file], { rootDir, steps: [step] }).length === 0;
+  const run = `node --test ${file}`;
+  const laneCondition = workflowSteps.find(
+    (step) => step.run === "npm run test:shell",
+  ).if;
+
+  for (const step of [
+    { run },
+    { run, if: laneCondition },
+    { run: "node --test 'tools/*.test.mjs'" },
+  ]) {
+    assert.ok(isReachedBy(step), JSON.stringify(step));
+  }
+  for (const step of [
+    { run, if: `\${{ false }}` },
+    { run, if: `\${{ github.event_name == 'schedule' }}` },
+    { run, "continue-on-error": "true" },
+    { run, "working-directory": "packages" },
+    { run: `echo ${file}` },
+    { run: "ls 'tools/*.test.mjs'" },
+    { run: "node --test --test-name-pattern=zzz 'tools/*.test.mjs'" },
+    { run: "node --test tools/*.test.mjs" },
+    { run: `${run} || true` },
+  ]) {
+    assert.ok(!isReachedBy(step), JSON.stringify(step));
+  }
+});
+
+test("a pull request that adds only a test file starts the lane that checks it", () => {
+  const { filters } = readWorkflow(LANE_WORKFLOW).jobs[
+    "detect-changes"
+  ].steps.find((step) => step.id === "detect").with;
+  const scratch = makeTemporaryDirectory("test-discovery-");
+  const changedFiles = path.join(scratch, "changed-files");
+  const output = path.join(scratch, "output");
+  for (const file of [
+    "new.test.cjs",
+    "tools/new.test.sh",
+    "evals/deep/new.test.mjs",
+    "packages/other/new-test.ts",
+    "tools/new_test.py",
+    "tests/test_new.py",
+  ]) {
+    assert.match(file, TEST_FILE);
+    fs.writeFileSync(changedFiles, `${file}\n`);
+    fs.writeFileSync(output, "");
+    execFileSync("bash", [".github/actions/detect-changes/match.sh"], {
+      cwd: REPO_ROOT,
+      env: {
+        ...process.env,
+        FILTERS: filters,
+        EVENT_NAME: "pull_request",
+        FILES_LIST_PATH: changedFiles,
+        FILES_LIST_FAILED: "",
+        GITHUB_OUTPUT: output,
+      },
+    });
+    const { [LANE]: starts } = JSON.parse(
+      /^results=(.+)$/mu.exec(fs.readFileSync(output, "utf8"))[1],
+    );
+    assert.equal(
+      starts,
+      "true",
+      `A pull request that adds only ${file} skips the ${LANE} lane, so nothing checks that the file runs until a later pull request fails on it. Fix: add a pattern that matches the file to the ${LANE} filter in ${LANE_WORKFLOW}. Removing the name from this list is not a fix.`,
+    );
+  }
+});
+
 test("each shell test left out of discovery has its own step with a token", () => {
   for (const file of TOKEN_TESTS.keys()) {
     const step = workflowSteps.find(({ run }) => run === `bash ${file}`);
-    assert.ok(step?.env?.GH_TOKEN, `${file} has no step that sets GH_TOKEN`);
+    assert.ok(
+      step?.env?.GH_TOKEN,
+      `${file} is in TOKEN_TESTS (.github/scripts/run-shell-tests.ts), so discovery leaves it out, but no step of ${WORKFLOW} runs it with a token. Fix: add a step with exactly "run: bash ${file}" and GH_TOKEN in its env. If the test needs no token, remove it from TOKEN_TESTS so that discovery runs it. Deleting the test is not a fix.`,
+    );
   }
 });
 
