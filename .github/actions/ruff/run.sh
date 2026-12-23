@@ -7,7 +7,7 @@ EXCLUDE="${EXCLUDE:-}"
 : "${VERSION:?}"
 
 if [[ ! -f "$CONFIG" ]]; then
-  echo "::error::ruff: config file not found: $CONFIG"
+  echo "::error::ruff: config file not found: $CONFIG. Fix: correct the config path that the calling workflow passes to this step, or commit the file there. Not a fix: an empty file at that path."
   exit 2
 fi
 

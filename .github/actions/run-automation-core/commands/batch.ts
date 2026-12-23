@@ -135,7 +135,7 @@ export function buildStepContext(
       typeof step.payloadFile === "string"
         ? step.payloadFile
         : step.useDefaultPayloadFile === true
-          ? String(base.payloadFile ?? "")
+          ? base.payloadFile
           : "",
     payload: step.payload,
   };

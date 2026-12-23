@@ -79,6 +79,8 @@ rm -r -- "$caller/docs"
 run docs/_typos.toml
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: typos ran"
+[[ "$out" == *"::error::config file not found: docs/_typos.toml. Fix: "*"Not a fix: "* ]] ||
+  fail "missing custom config: unexpected message ($out)"
 
 run_paths() {
   run _typos.toml false "$1"
