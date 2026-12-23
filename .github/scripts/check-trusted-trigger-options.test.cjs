@@ -129,6 +129,34 @@ test("the app field name resolves from options-json, payload-file, automation.js
   );
 });
 
+test("a whitespace-only app field variable falls through to the configured option", async () => {
+  const field = { event: FIELD_EVENT, rerunner: LANES_APP };
+  const OPTIONS_JSON = JSON.stringify(FIELD_OPTIONS);
+  const blankName = { APP_FIELD_NAME: " " };
+  const blankOption = { APP_FIELD_OPTION_NAME: "\t " };
+
+  assert.equal(
+    await runMain({ ...field, env: { OPTIONS_JSON, ...blankName } }),
+    "ok",
+  );
+  assert.equal(
+    await runMain({ ...field, env: { OPTIONS_JSON, ...blankOption } }),
+    "ok",
+  );
+  assert.equal(
+    await runMain({
+      ...field,
+      remoteConfig: { triggers: FIELD_OPTIONS },
+      env: { ...blankName, ...blankOption },
+    }),
+    "ok",
+  );
+  assert.equal(
+    await runMain({ ...field, env: { ...blankName, ...blankOption } }),
+    "untrusted-actor",
+  );
+});
+
 test("a lanes App field event admits a human re-runner and refuses denied and unknown ones", async () => {
   const field = {
     event: FIELD_EVENT,
