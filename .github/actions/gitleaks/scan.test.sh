@@ -245,6 +245,34 @@ for clone_filter in '--no-filter' '--filter=blob:none'; do
   echo "ok: full-blobs completes a shallow clone made with $clone_filter"
 done
 
+git -C "$full_repository" checkout -q --detach
+for content in third fourth; do
+  printf '%s\n' "$content" >"$full_repository/history.txt"
+  git -C "$full_repository" -c user.name='CI Test' -c user.email='ci-test@example.invalid' commit -qam "$content commit"
+done
+git -C "$full_repository" update-ref refs/pull/1/merge HEAD
+git -C "$full_repository" checkout -q -
+pull_clone="$temporary_directory/pull-clone"
+git clone -q --depth 1 "file://$full_repository" "$pull_clone"
+git -C "$pull_clone" fetch -q --depth 1 origin +refs/pull/1/merge:refs/remotes/pull/1/merge
+git -C "$pull_clone" checkout -q --detach refs/remotes/pull/1/merge
+deepen_clone "$pull_clone" false
+assert_missing_blobs "$pull_clone" 2
+git -C "$pull_clone" remote set-url origin "file://$temporary_directory/unreachable"
+set +e
+deepen_clone "$pull_clone" true
+failed_fetch_status=$?
+set -e
+if ((failed_fetch_status == 0)); then
+  echo 'full-blobs passed although its fetch failed' >&2
+  exit 1
+fi
+run_slow_case 'failed full-blobs fetch leaves the clone marked partial' git "$pull_clone" "with full-blobs: 'true'"
+git -C "$pull_clone" remote set-url origin "file://$full_repository"
+deepen_clone "$pull_clone" true
+assert_missing_blobs "$pull_clone" 0
+run_slow_case 'full-blobs completes a pull request checkout after a failed fetch' git "$pull_clone" 'take large generated files'
+
 mkdir -- "$temporary_directory/git-bin"
 cat >"$temporary_directory/git-bin/git" <<'FAKE_GIT'
 #!/usr/bin/env bash
@@ -368,3 +396,4 @@ assert_captured_args 'in-tree config wins' dir . --config .gitleaks.toml --no-ba
 grep -F "REDACT: 'true'" "$action_dir/action.yml" >/dev/null
 grep -E '^ +TIME_LIMIT: [0-9]+m$' "$action_dir/action.yml" >/dev/null
 grep -F "OPTIONS_JSON: \${{ inputs.options-json }}" "$action_dir/action.yml" >/dev/null
+grep -F "FULL_BLOBS: \${{ inputs.full-blobs }}" "$action_dir/../download-full-history/action.yml" >/dev/null
