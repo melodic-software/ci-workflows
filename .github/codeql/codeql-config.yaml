@@ -8,8 +8,3 @@ paths-ignore:
   - '**/test_*.py'
   - '**/fixtures/**'
   - 'plugins/*/lib/**'
-# zizmor enforces pinning and allows first-party @main refs, which this rule flags. It is not in
-# the default suite (https://codeql.github.com/codeql-query-help/actions/actions-unpinned-tag/).
-query-filters:
-  - exclude:
-      id: actions/unpinned-tag

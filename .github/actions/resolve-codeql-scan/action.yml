@@ -1,8 +1,9 @@
 name: Resolve CodeQL Scan
 description: >-
-  Decide whether a scheduled or dispatched CodeQL scan should run based on
-  forced dispatch, GitHub REST API rate-limit budget, Code Security availability,
-  and prior analysis freshness on the default branch, and emit the language/build-mode matrix.
+  Decide which languages a scheduled or dispatched CodeQL scan should cover, and
+  emit them as the language/build-mode matrix. A language is left out while its last
+  analysis on the default branch is fresh and no file it reads has changed since;
+  any doubt scans it. A low REST API budget or missing Code Security skips the scan.
 
 inputs:
   token:
@@ -41,7 +42,7 @@ outputs:
     description: "'true' when CodeQL analysis should run, otherwise 'false'."
     value: ${{ steps.resolve.outputs.should-run }}
   skip-reason:
-    description: Machine-readable reason for the scan decision.
+    description: Machine-readable reasons for the scan decision, separated by commas.
     value: ${{ steps.resolve.outputs.skip-reason }}
   matrix:
     description: JSON matrix object with include entries carrying language and build_mode.
