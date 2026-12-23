@@ -2,24 +2,10 @@
  * Pure closed domain vocabularies. Zero Node builtins, zero I/O.
  */
 
-export const HARNESS_IDS = Object.freeze([
-  "claude-code",
-  "codex-cli",
-  "gemini-cli",
-  "opencode",
-  "openai-compatible-http",
-] as const);
+export const HARNESS_IDS = Object.freeze(["claude-code"] as const);
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
-export const PROVIDER_IDS = Object.freeze([
-  "anthropic",
-  "openai",
-  "google",
-  "ollama",
-  "vllm",
-  "openai-compatible",
-  "custom-command",
-] as const);
+export const PROVIDER_IDS = Object.freeze(["anthropic"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const CAPABILITY_TIERS = Object.freeze([

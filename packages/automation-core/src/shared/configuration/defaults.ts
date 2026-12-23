@@ -35,13 +35,9 @@ export const DEFAULT_AUTOMATION_CONFIG: ResolvedAutomationConfig = {
     provider: "env",
     credentialModes: {
       anthropic: "oauth-secret",
-      openai: "metered-api-key",
-      google: "metered-api-key",
     },
     envMapping: {
       anthropic: "ANTHROPIC_API_KEY",
-      openai: "OPENAI_API_KEY",
-      google: "GEMINI_API_KEY",
     },
   },
   workTracking: {

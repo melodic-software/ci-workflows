@@ -436,11 +436,7 @@
     "harnessId": {
       "type": "string",
       "enum": [
-        "claude-code",
-        "codex-cli",
-        "gemini-cli",
-        "opencode",
-        "openai-compatible-http"
+        "claude-code"
       ]
     },
     "runnerLabel": {

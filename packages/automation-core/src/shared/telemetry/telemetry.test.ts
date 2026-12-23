@@ -61,8 +61,8 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
   const attrs = buildAutomationSpanAttributes({
     capability: "work-implementation",
     stage: "work-implementation",
-    harness: "codex-cli",
-    provider: "openai",
+    harness: "claude-code",
+    provider: "anthropic",
     workType: "coding",
     capabilityTier: "balanced",
     routingEnforcement: "catalog-enforced",
@@ -70,8 +70,8 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
     status: "pass",
     credentialRef: "Bearer top-secret",
     runId: "gh-run-12345",
-    model: "gpt-5.4",
-    genAiSystem: "openai",
+    model: "opus",
+    genAiSystem: "anthropic",
     turnsUsed: 4,
     maxTurns: 25,
     durationMs: 12500,
@@ -87,7 +87,7 @@ test("otel-telemetry derives W3C traceparents, emits automation.* attributes wit
   assert.equal(attrs["automation.credential_ref"], "redacted");
   assert.equal(attrs["automation.max_turns"], 25);
   assert.equal(attrs["automation.cost_usd"], 0.42);
-  assert.equal(attrs["gen_ai.system"], "openai");
+  assert.equal(attrs["gen_ai.system"], "anthropic");
 
   const spanRecord = buildOtlpSpanRecord({
     traceparent: trace.traceparent,

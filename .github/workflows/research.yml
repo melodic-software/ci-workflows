@@ -36,15 +36,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key.
-        required: false
     outputs:
       investigation-branch:
         description: Target investigation branch name (`investigation/item-<id>`).
@@ -204,9 +195,6 @@ jobs:
       CLAUDE_API_KEY: ${{ secrets.CLAUDE_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.FALLBACK_CLAUDE_CODE_OAUTH_TOKEN }}
-      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      CUSTOM_AGENT_TOKEN: ${{ secrets.CUSTOM_AGENT_TOKEN }}
 
   publish-investigation:
     name: Publish Investigation

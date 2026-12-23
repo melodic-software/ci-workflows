@@ -28,15 +28,6 @@ on:
       FALLBACK_CLAUDE_CODE_OAUTH_TOKEN:
         description: Central fallback OAuth token secret.
         required: false
-      CUSTOM_AGENT_TOKEN:
-        description: Custom agent provider bearer token.
-        required: false
-      GEMINI_API_KEY:
-        description: Google Gemini API key secret.
-        required: false
-      OPENAI_API_KEY:
-        description: OpenAI API key secret.
-        required: false
     outputs:
       run-code-review:
         value: ${{ jobs.resolve-pr-context.outputs.run-code-review }}
@@ -315,9 +306,6 @@ jobs:
           HAS_BYO: ${{ secrets.AGENT_CREDENTIAL != '' }}
           HAS_OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
           HAS_CLAUDE_KEY: ${{ secrets.CLAUDE_API_KEY != '' }}
-          HAS_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
-          HAS_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY != '' }}
-          HAS_CUSTOM: ${{ secrets.CUSTOM_AGENT_TOKEN != '' }}
           CODE_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.code-provider }}
           SEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.sec-provider }}
           SPEC_PROV: ${{ steps.opts.outputs.provider || steps.stage-configs.outputs.spec-provider }}
