@@ -64,6 +64,16 @@ function isPinnedUses(ref) {
   );
 }
 
+// https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#concurrency
+test("workflows that an organization ruleset can require never cancel a run in progress", () => {
+  for (const name of ["pr-check-contract.yml", "pr-verify-branch-origin.yml"]) {
+    const { concurrency } = parseWorkflow(
+      fs.readFileSync(path.join(WORKFLOWS_DIR, name), "utf8"),
+    );
+    assert.equal(concurrency["cancel-in-progress"], false, name);
+  }
+});
+
 test("Claude and automation review lanes stay advisory and never gate CI Status", () => {
   const ciStatusJobs = [];
   for (const wfPath of listWorkflowFiles()) {

@@ -8,7 +8,8 @@ description: >-
 inputs:
   draft:
     description: >-
-      `refuse` fails a draft pull request; `allow` passes it. Ignored on
+      `refuse` fails a pull request that is a draft when this step runs, so a
+      re-run after `ready_for_review` passes; `allow` passes it. Ignored on
       `merge_group` events. When empty, falls back to base-branch
       `automation.json` (`checks.prContract.draft`), then `allow`.
     required: false
@@ -104,7 +105,7 @@ runs:
         EVENT_DRAFT: ${{ github.event.pull_request.draft }}
         PR_URL: ${{ github.event.pull_request.url }}
         GH_TOKEN: ${{ inputs.token }}
-        CONTRACT_ONLY: 'false'
+        CONTRACT_ONLY: 'true'
       run: bash "$GITHUB_ACTION_PATH/../report-ci-status/draft.sh"
 
     - name: Fail on contract or draft policy failure
