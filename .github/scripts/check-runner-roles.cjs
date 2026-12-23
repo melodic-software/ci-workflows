@@ -355,4 +355,4 @@ function main(env = process.env, log = console.log) {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = Object.freeze({ checkRunnerRoles, main });
+module.exports = Object.freeze({ ROLES, checkRunnerRoles, main });

@@ -287,6 +287,24 @@ test("ruff and vulture enforce shrinking ratchets on changed Python files", () =
   }
 });
 
+test("vulture reads .github and names that only resemble a skipped folder", (t) => {
+  const { dir } = createGitFixture({
+    ".github/scripts/tool.py": "import os\n",
+    "scripts/vendor_list.py": "import os\n",
+    "fixtures/sample.py": "import os\n",
+  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { blockingFindings } = runStaticAnalysisCheck({
+    tool: "vulture",
+    rootDir: dir,
+    mode: "enforcing",
+  });
+  assert.deepEqual(blockingFindings.map(({ file }) => file).sort(), [
+    ".github/scripts/tool.py",
+    "scripts/vendor_list.py",
+  ]);
+});
+
 test("scanner crashes and invalid output fail closed instead of passing with 0 findings", () => {
   const { dir } = createGitFixture({
     "scripts/app.py": "def ok():\n    return 1\n",

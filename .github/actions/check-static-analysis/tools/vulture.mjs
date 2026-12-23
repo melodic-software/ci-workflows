@@ -23,15 +23,7 @@ function runVulture(cwd, targets, env) {
     : ["uvx", `vulture@${PINNED_VULTURE_VERSION}`];
   return runScanner({
     tool: "vulture",
-    command: [
-      ...cmd,
-      "--min-confidence",
-      "80",
-      "--exclude",
-      ".git,node_modules,fixtures,testdata,__pycache__,.venv,vendor",
-      "--",
-      ...targets,
-    ],
+    command: [...cmd, "--min-confidence", "80", "--", ...targets],
     cwd,
     env,
     findingsExitCodes: [3],

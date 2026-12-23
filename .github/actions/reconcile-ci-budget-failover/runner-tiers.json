@@ -32,43 +32,6 @@
       }
     },
     {
-      "id": "tier-1-blacksmith",
-      "displayName": "Blacksmith Free Tier",
-      "kind": "free-minutes",
-      "freeMinutesCap": 3000,
-      "tripMinutes": 2700,
-      "roleTargets": {
-        "RUNNER_ROLE_LIGHT": "blacksmith-2vcpu-ubuntu-2404",
-        "RUNNER_ROLE_BUILD": "blacksmith-4vcpu-ubuntu-2404",
-        "RUNNER_ROLE_AGENT": "blacksmith-4vcpu-ubuntu-2404"
-      }
-    },
-    {
-      "id": "tier-2-aca-jobs",
-      "displayName": "Azure Container Apps Jobs Free Tier",
-      "kind": "free-minutes",
-      "freeMinutesCap": 1500,
-      "tripMinutes": 1350,
-      "roleTargets": {
-        "RUNNER_ROLE_LIGHT": "aca-ubuntu-24.04-light",
-        "RUNNER_ROLE_BUILD": "ubicloud-standard-4",
-        "RUNNER_ROLE_AGENT": "ubicloud-standard-4"
-      }
-    },
-    {
-      "id": "tier-3-ubicloud",
-      "displayName": "Ubicloud Metered Overflow",
-      "kind": "paid-metered",
-      "ratePerMinuteUsd": 0.00125,
-      "softAlertUsd": 25,
-      "hardStopUsd": 45,
-      "roleTargets": {
-        "RUNNER_ROLE_LIGHT": "ubicloud-standard-2",
-        "RUNNER_ROLE_BUILD": "ubicloud-standard-4",
-        "RUNNER_ROLE_AGENT": "ubicloud-standard-4"
-      }
-    },
-    {
       "id": "pause",
       "displayName": "Paused Non-Secret Roles",
       "kind": "pause",

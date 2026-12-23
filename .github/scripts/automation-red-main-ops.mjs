@@ -298,6 +298,17 @@ function buildFailureConfirmation({
   return confirmPersistentFailure(targetEvidence.firstAttempt, targetEvidence.latestAttempt);
 }
 
+function listPullsCreatedSince(github, repo, sinceMs) {
+  return github.paginate(
+    github.rest.pulls.list,
+    { ...repo, state: "all", sort: "created", direction: "desc", per_page: 100 },
+    ({ data }, done) => {
+      if (Date.parse(data.at(-1)?.created_at) < sinceMs) done();
+      return data;
+    },
+  );
+}
+
 async function evaluateCulpritPlan({
   github,
   repo,
@@ -314,13 +325,12 @@ async function evaluateCulpritPlan({
   const prMatch = /\(#(\d+)\)$/u.exec(culpritCommit?.subject || "");
   const culpritPrNumber = prMatch ? Number.parseInt(prMatch[1], 10) : 0;
   const revertTree = computeCleanRevertTree(repoDir, culpritSha);
-  const openPulls = await github.rest.pulls.list({
-    ...repo,
-    state: "all",
-    per_page: 50,
-  });
-  const pulls = openPulls.data || [];
   const cutoffMs = Date.now() - 24 * 3_600_000;
+  const pulls = await listPullsCreatedSince(
+    github,
+    repo,
+    Math.min(cutoffMs, Date.parse(culpritCommit?.committedAt) || cutoffMs),
+  );
   const revertsInLast24h = pulls.filter(
     (pr) =>
       Date.parse(pr.created_at) > cutoffMs && Boolean(extractRedMainRevertCulprit(pr.body || "")),

@@ -172,6 +172,7 @@ quoted: 'a # b' # note
 plain: a, 'b # note
 flow: [don't, 'x, y', it's] # note
 keys: { "x:y": 1, 'a: b': "c:d", "e":'f' }
+colon: [x:'b, c', host:'8080]
 `);
   assert.deepEqual(document, {
     name: "Don't stop",
@@ -179,6 +180,7 @@ keys: { "x:y": 1, 'a: b': "c:d", "e":'f' }
     plain: "a, 'b",
     flow: ["don't", "x, y", "it's"],
     keys: { "x:y": 1, "a: b": "c:d", e: "f" },
+    colon: ["x:'b", "c'", "host:'8080"],
   });
 });
 
@@ -187,6 +189,15 @@ test("a sequence may sit at its key's own column or be indented past it", () => 
   const indented = parseWorkflow("paths:\n  - a\n  - b\n");
   assert.deepEqual(flush, indented);
   assert.deepEqual(flush.paths, ["a", "b"]);
+});
+
+test("a quoted flow key keeps its value when the colon is on the next line", () => {
+  assert.deepEqual(
+    parseWorkflow('env: {"MESSAGE" # note\n  :"hello # world"}\n'),
+    {
+      env: { MESSAGE: "hello # world" },
+    },
+  );
 });
 
 test("every workflow in this repository parses to the same shape it is read as", () => {

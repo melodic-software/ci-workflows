@@ -117,7 +117,13 @@ export function runDotnetMutation(
   const rc = run.status ?? 1;
 
   const mdReport = findFirstMarkdownFile(reportDir);
-  if (mdReport && env.GITHUB_STEP_SUMMARY) {
+  if (mdReport === undefined) {
+    writeStdout(
+      `::error::dotnet-stryker exited ${String(rc)} and wrote no report, so no mutant was tested. The log above names the cause. Not a fix: fail-on-threshold=false, which only accepts a low mutation score.\n`,
+    );
+    return rc || 1;
+  }
+  if (env.GITHUB_STEP_SUMMARY) {
     fs.appendFileSync(env.GITHUB_STEP_SUMMARY, fs.readFileSync(mdReport, "utf8"));
   }
 

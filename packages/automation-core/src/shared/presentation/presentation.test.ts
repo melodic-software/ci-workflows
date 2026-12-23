@@ -230,6 +230,12 @@ test("PR briefing enforces <= 40 lines and PR template respects closing and nega
   ].join("\n");
   assert.equal(containsNegatedClosingKeyword(prText), true);
   assert.deepEqual(extractClosingIssueNumbers(prText), ["#20"]);
+  assert.deepEqual(
+    extractClosingIssueNumbers(
+      "Closes: #30\nCLOSES: #31\nFixes: o/r#32\nDo not close: #33",
+    ),
+    ["#30", "#31", "o/r#32"],
+  );
 
   const template = "## Summary\n\n## Fix\n\n## Verification\n\n## Related\n";
   const resolved = resolvePrTemplateMarkdown(template, {
