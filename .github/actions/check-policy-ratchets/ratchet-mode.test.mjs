@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { evaluatePolicyRatchets } from "#automation-core/checks";
-
 import { resolveRunChecksOptions } from "../resolve-run-checks-options/resolve.ts";
-import { runPolicyRatchets } from "./run.mjs";
-import { withRepo } from "./test-repo.mjs";
+import { engine, runPolicyRatchets, withRepo } from "./test-repo.mjs";
 
 const ONE_PARAM = "export function a(x) { return x; }\n";
 const FOUR_PARAMS = "export function a(p, q, r, s) { return p + q + r + s; }\n";
@@ -243,12 +240,10 @@ for (const [label, headRatchets, calls] of [
           rootDir: dir,
           baseRef: "main",
           engine: {
-            source: "automation-core",
-            cliPath: "",
-            collectGitBinaryPaths: null,
+            ...engine,
             evaluatePolicyRatchets(input) {
               evaluated.push(input.ratchets.maxParams);
-              return evaluatePolicyRatchets(input);
+              return engine.evaluatePolicyRatchets(input);
             },
           },
         });
