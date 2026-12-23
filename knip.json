@@ -1,0 +1,39 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        ".github/actions/_shared/{describe-api-failure,sync-branch-state}.cjs",
+        ".github/actions/attest-standards-sync-app/attest.cjs",
+        ".github/actions/automerge-dependabot/{gate,queue}.cjs",
+        ".github/actions/check-managed-files/check.cjs",
+        ".github/actions/check-opt-in-property/read-property.cjs",
+        ".github/actions/check-sync-merge-queue/check-queue.cjs",
+        ".github/actions/collect-unblock-context/collect.cjs",
+        ".github/actions/delete-stale-branches/cleanup.mjs",
+        ".github/actions/detect-changes/detect.cjs",
+        ".github/actions/enable-sync-automerge/arm-automerge.cjs",
+        ".github/actions/publish-sync-pr/publish-pr.cjs",
+        ".github/actions/publish-work-result/publish.mjs",
+        ".github/actions/reconcile-auto-merge/reconcile.mjs",
+        ".github/actions/repin-actions-lock/{lock-changes,official-tags,read-lock,rewritten-tags}.cjs",
+        ".github/actions/report-api-budget/api-budget.cjs",
+        ".github/actions/report-failure-issue/report.cjs",
+        ".github/actions/report-lane-outcome/report.cjs",
+        ".github/actions/ruff/target-version.mjs",
+        ".github/actions/run-automation-core/commands/{adapters,batch,checks,config,harness-problems,investigation,mutation-exec,mutation-plan,mutation-triage,policy-classifier,pr-diff,pr-pipeline,pr-verdicts,scan-architecture-context,scan-architecture,shared,simplify-code,telemetry-analysis,telemetry,tidy-code,triage,unblock,work-admission,work-simplify}.ts",
+        ".github/actions/run-automation-script/dispatch.mjs",
+        ".github/actions/setup-api-budget/{api-budget,rate-guard}.mjs",
+        ".github/actions/setup-check-tool-cache/compute-cache-key.mjs"
+      ],
+      "project": [
+        ".github/{actions,scripts}/**/*.{js,cjs,mjs,ts,mts}"
+      ]
+    },
+    "packages/automation-core": {
+      "project": [
+        "**/*.{js,cjs,mjs,ts,mts}"
+      ]
+    }
+  }
+}
