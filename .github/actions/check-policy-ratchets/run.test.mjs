@@ -329,10 +329,74 @@ test("a missing engine fails the check", (t) => {
   }
 });
 
+const VALID_REPORT = {
+  ok: true,
+  mode: "enforcing",
+  blockingFindings: [],
+  advisoryFindings: [],
+  configSource: "working tree:automation.json",
+  filesScanned: 1,
+  mutationReport: { status: "skip", survived: 0 },
+};
+const FINDING = { file: SAMPLE, rule: "max-params", message: "too many" };
+
+function engineThatReports(changes, exitCode) {
+  const report = JSON.stringify({ ...VALID_REPORT, ...changes });
+  return `console.log(${JSON.stringify(report)});\nprocess.exitCode = ${exitCode};\n`;
+}
+
+test("a valid report with a matching exit code gives the verdict", (t) => {
+  const root = useTempDir(t);
+  const workspace = usePullRequest(t, {});
+  for (const [changes, exitCode] of [
+    [{}, 0],
+    [{ ok: false, blockingFindings: [FINDING] }, 1],
+  ]) {
+    writeFiles(root, { [ENGINE]: engineThatReports(changes, exitCode) });
+    const { status, stderr } = runAction(t, workspace, { STANDARDS_DIR: root });
+    assert.equal(status, exitCode, stderr);
+    assert.doesNotMatch(stderr, /without a valid report/u);
+  }
+});
+
+test("a file name with a line break cannot start a workflow command", (t) => {
+  const workspace = usePullRequest(t, {
+    head: { "a\n::error::x.mjs": OVER_SHARED_LIMIT },
+  });
+  const { status, stdout, stderr } = runAction(t, workspace);
+  assert.equal(status, 1);
+  assert.match(stderr, /^\[error\] a ::error::x\.mjs:1: \[max-params\] /u);
+  assert.doesNotMatch(`${stdout}\n${stderr}`, /^::error::/mu);
+});
+
+test("a mode that does not exist fails the check", (t) => {
+  const { status, stderr, outputs } = runAction(t, usePullRequest(t, {}), {
+    POLICY_RATCHETS_MODE: "off",
+  });
+  assert.equal(status, 1);
+  assert.match(stderr, /--mode must be auto, enforcing, or advisory, got off/u);
+  assert.deepEqual(outputs, { outcome: "failure" });
+});
+
 for (const [title, script] of [
   ["throws", 'throw new Error("broken");\n'],
   ["prints no report", "\n"],
   ["dies", 'process.kill(process.pid, "SIGKILL");\n'],
+  ["reports success and exits 1", engineThatReports({}, 1)],
+  [
+    "reports findings and exits 0",
+    engineThatReports({ ok: false, blockingFindings: [FINDING] }, 0),
+  ],
+  [
+    "reports success with a blocking finding",
+    engineThatReports({ blockingFindings: [FINDING] }, 0),
+  ],
+  ["reports success as text", engineThatReports({ ok: "true" }, 0)],
+  ["prints an empty object", "console.log('{}');\n"],
+  ...Object.keys(VALID_REPORT).map((field) => [
+    `leaves out ${field}`,
+    engineThatReports({ [field]: undefined }, 0),
+  ]),
 ]) {
   test(`an engine that ${title} fails the check`, (t) => {
     const root = useTempDir(t);
@@ -341,7 +405,7 @@ for (const [title, script] of [
       STANDARDS_DIR: root,
     });
     assert.equal(status, 1);
-    assert.match(stderr, /the engine ended without a report/u);
+    assert.match(stderr, /the engine ended without a valid report/u);
     assert.deepEqual(outputs, { outcome: "failure" });
   });
 }

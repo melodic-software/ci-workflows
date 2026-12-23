@@ -43,6 +43,19 @@ function parseReport(stdout) {
   }
 }
 
+function isReportOf(status, report) {
+  return (
+    Array.isArray(report?.blockingFindings) &&
+    Array.isArray(report.advisoryFindings) &&
+    typeof report.configSource === "string" &&
+    typeof report.mode === "string" &&
+    typeof report.filesScanned === "number" &&
+    typeof report.mutationReport?.status === "string" &&
+    report.ok === (report.blockingFindings.length === 0) &&
+    status === (report.ok ? 0 : 1)
+  );
+}
+
 function runEngine(env) {
   const { status, signal, error, stdout } = spawnSync(
     process.execPath,
@@ -54,11 +67,11 @@ function runEngine(env) {
       stdio: ["ignore", "pipe", "inherit"],
     },
   );
-  const report = status === 0 || status === 1 ? parseReport(stdout) : undefined;
-  if (report) return report;
+  const report = parseReport(stdout);
+  if (isReportOf(status, report)) return report;
   const cause = error?.message ?? signal ?? `exit code ${String(status)}`;
   throw new Error(
-    `the engine ended without a report (${cause}), so nothing was checked. Fix: correct what it names above; if it names no file or setting of this repository, repair ${ENGINE} in melodic-software/standards. Not a fix: switching the check off.`,
+    `the engine ended without a valid report (${cause}), so nothing counts as checked. Fix: correct what it names above; if it names no file or setting of this repository, repair ${ENGINE} in melodic-software/standards. Not a fix: switching the check off.`,
   );
 }
 

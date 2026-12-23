@@ -20,36 +20,48 @@ const action = readAction(ACTION_DIRECTORY);
 const validatorVersion = readAction(VALIDATOR_DIRECTORY).inputs.version.default;
 const uvIsMissing = spawnSync("uvx", ["--version"]).status !== 0;
 
-function validate(stepId, files) {
-  const step = action.runs.steps.find(({ id }) => id === stepId);
+function runInRepository(files, command, args, env) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "configuration-schemas-"));
   try {
     for (const [file, text] of Object.entries(files)) {
       fs.mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
       fs.writeFileSync(path.join(root, file), text);
     }
-    const { status, stdout, stderr } = spawnSync(
-      "bash",
-      [path.join(VALIDATOR_DIRECTORY, "run.sh")],
-      {
-        cwd: root,
-        encoding: "utf8",
-        env: {
-          PATH: process.env.PATH,
-          HOME: process.env.HOME,
-          VERSION: validatorVersion,
-          FILES: step.with.files.replace(
-            `\${{ inputs.config-path }}`,
-            action.inputs["config-path"].default,
-          ),
-          BUILTIN: step.with["builtin-schema"] ?? "",
-        },
-      },
-    );
+    const { status, stdout, stderr } = spawnSync(command, args, {
+      cwd: root,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+    });
     return { passed: status === 0, log: stdout + stderr };
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+}
+
+function validate(stepId, files) {
+  const step = action.runs.steps.find(({ id }) => id === stepId);
+  return runInRepository(
+    files,
+    "bash",
+    [path.join(VALIDATOR_DIRECTORY, "run.sh")],
+    {
+      VERSION: validatorVersion,
+      FILES: step.with.files.replace(
+        `\${{ inputs.config-path }}`,
+        action.inputs["config-path"].default,
+      ),
+      BUILTIN: step.with["builtin-schema"] ?? "",
+    },
+  );
+}
+
+function loadAsLanesDo(files, configPath = "automation.json") {
+  return runInRepository(
+    files,
+    process.execPath,
+    [path.join(ACTION_DIRECTORY, "load-config.mjs")],
+    { CONFIG_PATH: configPath },
+  );
 }
 
 const automationConfig = (checks) =>
@@ -103,11 +115,66 @@ for (const [stepId, file, good, broken] of [
   });
 }
 
+const LOADER_ONLY_PROBLEMS = {
+  "workAdmission.highWater": { workAdmission: { lowWater: 30 } },
+  "stages.code-review.escalateOn": {
+    stages: { "code-review": { escalateOn: [] } },
+  },
+};
+
+for (const [key, settings] of Object.entries(LOADER_ONLY_PROBLEMS)) {
+  const text = JSON.stringify({ schemaVersion: 1, ...settings });
+
+  test(`${key}: the schema accepts what the loader rejects`, {
+    skip: uvIsMissing && "uv is not installed",
+  }, () => {
+    const { passed, log } = validate("automation_config", {
+      "automation.json": text,
+    });
+    assert.ok(passed, log);
+  });
+
+  for (const file of [
+    "automation.json",
+    ".github/automation.json",
+    "ci/settings.json",
+  ]) {
+    test(`${key}: loading ${file} fails and names the file and the key`, () => {
+      const { passed, log } = loadAsLanesDo({ [file]: text }, file);
+      assert.equal(passed, false);
+      assert.ok(log.startsWith(`${file}: ${key}`), log);
+    });
+  }
+}
+
+test("a config that the lanes can load passes, also when only .github has one", () => {
+  const text = JSON.stringify({
+    schemaVersion: 1,
+    workAdmission: { lowWater: 30, highWater: 40 },
+  });
+  for (const file of ["automation.json", ".github/automation.json"]) {
+    const { passed, log } = loadAsLanesDo({ [file]: text });
+    assert.ok(passed, log);
+  }
+});
+
+test("a line break in the config cannot start a log line", () => {
+  const { passed, log } = loadAsLanesDo({
+    "automation.json": JSON.stringify({ schemaVersion: 1, "a\n::error::b": 1 }),
+  });
+  assert.equal(passed, false);
+  assert.doesNotMatch(log, /^::error::/mu);
+});
+
 test("each file kind has its own outcome and none can stop the others", () => {
-  const checks = action.runs.steps.filter(({ uses }) => uses !== undefined);
+  const checks = action.runs.steps.slice(0, -1);
   assert.deepEqual(
     Object.values(action.outputs).map(({ value }) => value),
-    checks.map(({ id }) => `\${{ steps.${id}.outcome }}`),
+    [
+      `\${{ steps.automation_config.outcome == 'success' && steps.automation_config_load.outcome || steps.automation_config.outcome }}`,
+      `\${{ steps.dependabot_config.outcome }}`,
+      `\${{ steps.workflows.outcome }}`,
+    ],
   );
   for (const step of checks) assert.equal(step["continue-on-error"], true);
 });
@@ -121,6 +188,7 @@ test("the report names only the failed kinds, says how to fix them, and fails", 
       env: {
         PATH: process.env.PATH,
         AUTOMATION_CONFIG: "success",
+        AUTOMATION_CONFIG_LOAD: "failure",
         DEPENDABOT_CONFIG: "failure",
         WORKFLOWS: "skipped",
       },
@@ -129,6 +197,6 @@ test("the report names only the failed kinds, says how to fix them, and fails", 
   assert.equal(status, 1);
   assert.match(
     stdout,
-    /^::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n$/u,
+    /^::error .*::automation\.json does not match the rules of the loader .* Fix: .* Not a fix: .*\n::error .*::\.github\/dependabot\.yml does not match .* Fix: .* Not a fix: .*\n$/u,
   );
 });
