@@ -46,13 +46,28 @@ function run(event, sha, conclusion, hour, overrides = {}) {
   };
 }
 
-function fakeGithub(runs, openIssues = []) {
+function fakeGithub(runs, { openIssues = [], pulls = [] } = {}) {
   const jobs = async () => ({
     data: { jobs: [{ id: 1, name: "Unit Tests", conclusion: "failure" }] },
   });
   const created = [];
   const closed = [];
+  const pullPages = [];
   const github = {
+    paginate: async (list, params, mapPage) => {
+      const items = [];
+      let isDone = false;
+      for (let page = 1; !isDone; page++) {
+        const response = await list({ ...params, page });
+        isDone = response.data.length < params.per_page;
+        items.push(
+          ...mapPage(response, () => {
+            isDone = true;
+          }),
+        );
+      }
+      return items;
+    },
     rest: {
       actions: {
         listWorkflowRunsForRepo: async ({ event }) => ({
@@ -61,7 +76,12 @@ function fakeGithub(runs, openIssues = []) {
         listJobsForWorkflowRun: jobs,
         listJobsForWorkflowRunAttempt: jobs,
       },
-      pulls: { list: async () => ({ data: [] }) },
+      pulls: {
+        list: async ({ per_page, page = 1 }) => {
+          pullPages.push(page);
+          return { data: pulls.slice((page - 1) * per_page, page * per_page) };
+        },
+      },
       issues: {
         listForRepo: async () => ({ data: openIssues }),
         create: async (issue) => {
@@ -73,12 +93,12 @@ function fakeGithub(runs, openIssues = []) {
       },
     },
   };
-  return { github, created, closed };
+  return { github, created, closed, pullPages };
 }
 
-async function assess({ dir, runs, failed, optionsJson = "" }) {
+async function assess({ dir, runs, failed, optionsJson = "", pulls }) {
   const outputs = {};
-  const { github, created } = fakeGithub(runs);
+  const { github, created, pullPages } = fakeGithub(runs, { pulls });
   await assessRedMainRecovery({
     github,
     context: { repo: REPO },
@@ -98,7 +118,7 @@ async function assess({ dir, runs, failed, optionsJson = "" }) {
       OPTIONS_JSON: optionsJson,
     },
   });
-  return { outputs, issue: created[0].body };
+  return { outputs, issue: created[0].body, pullPages };
 }
 
 for (const greenEvent of ["push", "schedule"]) {
@@ -117,6 +137,53 @@ for (const greenEvent of ["push", "schedule"]) {
     assert.equal(outputs.decision, "auto-revert");
   });
 }
+
+const pullsCreated = (count, hoursAgo, body = "") =>
+  Array.from({ length: count }, () => ({
+    created_at: new Date(Date.now() - hoursAgo * 3_600_000).toISOString(),
+    body,
+  }));
+const revertOf = (sha) => `<!-- red-main-revert culprit=${sha} -->`;
+
+async function assessWithPulls(listPulls) {
+  const {
+    dir,
+    shas: [green, culprit],
+  } = repositoryWithCommits(2);
+  const failed = run("schedule", culprit, "failure", 9);
+  return assess({
+    dir,
+    runs: [failed, run("push", green, "success", 1)],
+    failed,
+    pulls: listPulls(culprit),
+  });
+}
+
+test("reverts of the last day count for the daily limit on every page", async () => {
+  const { outputs, issue } = await assessWithPulls(() => [
+    ...pullsCreated(150, 1),
+    ...pullsCreated(3, 20, revertOf("a".repeat(40))),
+  ]);
+  assert.notEqual(outputs.decision, "auto-revert");
+  assert.match(issue, /daily auto-revert cap reached \(3\/3\)/u);
+});
+
+test("a commit whose revert is on a later page is not reverted again", async () => {
+  const { outputs } = await assessWithPulls((culprit) => [
+    ...pullsCreated(150, 1),
+    ...pullsCreated(1, 2, revertOf(culprit)),
+  ]);
+  assert.notEqual(outputs.decision, "auto-revert");
+});
+
+test("pull requests from before the last day are not read further", async () => {
+  const { outputs, pullPages } = await assessWithPulls(() => [
+    ...pullsCreated(150, 1),
+    ...pullsCreated(300, 30, revertOf("a".repeat(40))),
+  ]);
+  assert.equal(outputs.decision, "auto-revert");
+  assert.deepEqual(pullPages, [1, 2]);
+});
 
 for (const autoRevert of [false, "false"]) {
   test(`auto-revert ${JSON.stringify(autoRevert)} in options-json opens no revert`, async () => {
@@ -202,13 +269,15 @@ test("runs of another event or workflow are not a green baseline", async () => {
 
 async function closeCleared({ dir, runs, redSha, reportedAt }) {
   const outputs = {};
-  const { github, closed } = fakeGithub(runs, [
-    {
-      number: 7,
-      body: `<!-- red-main-demotion sha=${redSha} -->`,
-      created_at: reportedAt,
-    },
-  ]);
+  const { github, closed } = fakeGithub(runs, {
+    openIssues: [
+      {
+        number: 7,
+        body: `<!-- red-main-demotion sha=${redSha} -->`,
+        created_at: reportedAt,
+      },
+    ],
+  });
   await closeClearedRedMainIssues({
     github,
     context: { repo: REPO },
