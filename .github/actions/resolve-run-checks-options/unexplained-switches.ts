@@ -1,4 +1,4 @@
-const NOT_A_CHECK = "biomeIncludePlugins";
+const NEEDS_NO_REASON = new Set(["biomeIncludePlugins", "checkJsonschema"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -16,7 +16,7 @@ export function listUnexplainedSwitches(
   const tools = isRecord(staticAnalysis) ? staticAnalysis.tools : undefined;
   return [
     ...entriesOf(runChecks)
-      .filter(([key, value]) => key !== NOT_A_CHECK && isOff(value))
+      .filter(([key, value]) => !NEEDS_NO_REASON.has(key) && isOff(value))
       .map(([key]) => `checks.runChecks.${key}`),
     ...entriesOf(tools)
       .filter(
