@@ -581,7 +581,6 @@ test("the workflow names a short-lived dead-links artifact in its outputs, with 
     "dead-links-count",
   ]);
   assert.deepEqual(Object.keys(workflow.on.workflow_call.inputs), [
-    "runner",
     "timeout-minutes",
     "opt-in-property",
     "config",

@@ -230,7 +230,6 @@ test("new Wave 1A workflows satisfy line limits and set timeouts, and recover-re
 
   const recoverDoc = parseWorkflow(fs.readFileSync(recoverPath, "utf8"));
   assert.deepEqual(Object.keys(recoverDoc.on.workflow_call.inputs), [
-    "runner",
     "run-id",
     "head-sha",
     "workflow-name",

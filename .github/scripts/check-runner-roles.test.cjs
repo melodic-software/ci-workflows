@@ -360,19 +360,19 @@ test("run-checks checks the roles on every run, and keeps variables out of publi
   );
 });
 
-test("no shared workflow a caller can name requires a runner", () => {
+test("no shared workflow has a runner input", () => {
   const directory = path.join(REPO_ROOT, ".github/workflows");
-  const required = fs
+  const found = fs
     .readdirSync(directory)
-    .filter((name) => name.endsWith(".yml") && !name.startsWith("_"))
+    .filter((name) => name.endsWith(".yml"))
     .flatMap((name) => {
       const { on } = parseWorkflow(
         fs.readFileSync(path.join(directory, name), "utf8"),
       );
       const inputs = on?.workflow_call?.inputs ?? {};
       return ["runner", "agent-runner", "control-runner"]
-        .filter((input) => inputs[input]?.required)
+        .filter((input) => Object.hasOwn(inputs, input))
         .map((input) => `${name} ${input}`);
     });
-  assert.deepEqual(required, []);
+  assert.deepEqual(found, []);
 });

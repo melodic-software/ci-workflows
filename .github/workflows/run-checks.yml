@@ -3,7 +3,6 @@ name: Run Checks
 on:
   workflow_call:
     inputs:
-      runner: { description: Ignored. Each job names its own runner role., type: string }
       runner-role:
         description: Runner role for both check jobs.
         type: string
