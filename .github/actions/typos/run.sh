@@ -42,10 +42,22 @@ set -f
 for e in $EXCLUDE; do args+=(--exclude "$e"); done
 set +f
 if [[ "$HIDDEN" == "true" ]]; then args+=(--hidden --exclude '.git/'); fi
-paths=()
+listed_paths=()
 # read hits EOF without the '' (NUL) delimiter and returns nonzero, hence `|| true`
 # (https://www.gnu.org/software/bash/manual/html_node/Bash-Builtins.html#index-read).
-read -r -d '' -a paths <<<"$PATHS" || true
+read -r -d '' -a listed_paths <<<"$PATHS" || true
+paths=()
+for listed_path in "${listed_paths[@]}"; do
+  if [[ -e "$listed_path" ]]; then
+    paths+=("$listed_path")
+  else
+    echo "::notice::typos: '$listed_path' does not exist in this checkout, so typos skips it."
+  fi
+done
+if [[ "${#paths[@]}" -eq 0 ]]; then
+  echo "::error::typos: none of its paths (${listed_paths[*]}) exists in this checkout, so nothing would be spell-checked. Fix: name a file or folder that exists, or '.' for the whole repository, in checks.runChecks.typosPaths of automation.json, or in the 'paths' option where a workflow or action calls typos itself. Not a fix: turning typos off or adding an exclusion." >&2
+  exit 2
+fi
 if [[ "$ANNOTATIONS" == "true" ]]; then
   typos "${args[@]}" --format json "${paths[@]}" 2>/dev/null |
     jq -r 'select(.type == "typo")

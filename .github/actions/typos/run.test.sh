@@ -39,7 +39,7 @@ run() {
   rc=0
   rm -f -- "$capture"
   out="$(cd "$caller" && PATH="$fake_bin:$PATH" CAPTURE="$capture" CONFIG="$1" \
-    ANNOTATIONS="${2:-false}" PATHS=. bash "$action_directory/run.sh" 2>&1)" || rc=$?
+    ANNOTATIONS="${2:-false}" PATHS="${3:-.}" bash "$action_directory/run.sh" 2>&1)" || rc=$?
 }
 
 config_arguments() {
@@ -79,6 +79,34 @@ rm -r -- "$caller/docs"
 run docs/_typos.toml
 [[ "$rc" -eq 2 ]] || fail "missing custom config: exit $rc, want 2"
 [[ ! -f "$capture" ]] || fail "missing custom config: typos ran"
+
+run_paths() {
+  run _typos.toml false "$1"
+  scanned="$(sed -E $'s/^--config\x1f[^\x1f]*\x1f//; s/\x1f$//; s/\x1f/ /g' "$capture" 2>/dev/null || true)"
+}
+
+run_paths '. .changes'
+[[ "$rc" -eq 0 && "$scanned" == . ]] || fail "absent hidden folder: exit $rc, typos read '$scanned' ($out)"
+[[ "$out" == *"::notice::typos: '.changes' does not exist in this checkout"* ]] ||
+  fail "absent hidden folder: the log does not name it ($out)"
+
+mkdir -p -- "$caller/guide" "$caller/.changes"
+run_paths 'docs guide'
+[[ "$rc" -eq 0 && "$scanned" == guide ]] || fail "renamed folder: exit $rc, typos read '$scanned' ($out)"
+
+run_paths '. .changes'
+[[ "$rc" -eq 0 && "$scanned" == '. .changes' ]] || fail "present folder: exit $rc, typos read '$scanned' ($out)"
+[[ "$out" != *'::notice::'* ]] || fail "present folder: unexpected notice ($out)"
+rm -r -- "$caller/guide" "$caller/.changes"
+
+run_paths 'docs guide'
+[[ "$rc" -eq 2 ]] || fail "no path left: exit $rc, want 2"
+[[ "$out" == *"::error::typos: none of its paths (docs guide) exists"*'Fix: '*'Not a fix: '* ]] ||
+  fail "no path left: unexpected message ($out)"
+[[ ! -f "$capture" ]] || fail "no path left: typos ran"
+
+run_paths 'docs guide .'
+[[ "$rc" -eq 0 && "$scanned" == . ]] || fail "no path left, stated fix: exit $rc, typos read '$scanned' ($out)"
 
 git -C "$standards" rm -q _typos.toml
 git -C "$standards" -c user.name=t -c user.email=t@example.invalid commit -qm 'drop _typos.toml'
