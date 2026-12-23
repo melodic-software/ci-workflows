@@ -21,8 +21,8 @@ inputs:
 outputs:
   script-path:
     description: >-
-      Absolute path to api-budget.bash (set in `setup` mode), the one copy of
-      the library. Any later step of the job can source it, in any repository.
+      Absolute path to api-budget.bash (set in `setup` mode). Any later step
+      of the job can source it, in any repository.
       Its `api_budget_emit*` functions write plain log lines and leave out
       zeros; `API_BUDGET_FORMAT: notice` makes them write
       `::notice title=api-calls::` style annotations with every field.

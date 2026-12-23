@@ -25,6 +25,7 @@ const FILES_CHECKED = {
   ruff: ["PY_PATTERN", ["tool.py"]],
   ty: ["PY_PATTERN", ["tool.py"]],
   vulture: ["PY_PATTERN", ["tool.py"]],
+  golangci: ["GO_PATTERN", ["cmd/main.go"]],
   yamllint: ["YAML_PATTERN", ["a.yml", "b/c.yaml"]],
   tombi: ["TOML_PATTERN", ["pyproject.toml"]],
   hadolint: [
@@ -56,6 +57,20 @@ const FILES_CHECKED = {
       "build.gradle.kts",
     ],
   ],
+};
+
+const FILES_READ_BY_OTHER_CHECKS = {
+  golangci: ["go.mod", "tools/go.sum"],
+  "dotnet-format": ["src/App.cs", "src/App.csproj"],
+  psscriptanalyzer: ["a.ps1", "lib/a.psm1", "lib/a.PSD1"],
+  actionlint: [".github/workflows/x.yml", ".github/actions/x/action.yml"],
+  zizmor: [
+    ".github/workflows/x.yml",
+    ".github/actions/x/action.yml",
+    ".github/dependabot.yml",
+    "nested/.github/workflows/x.yml",
+  ],
+  markdown: ["README.md", "docs/a.markdown"],
 };
 
 const WHOLE_TREE_CHECKS = [
@@ -102,6 +117,14 @@ test("a change to any kind of file a static-analysis check scans runs that check
       if (!files.includes(file)) continue;
       assert.match(file, patterns[patternName], check);
       assert.equal(results[check], "true", `${check}: ${file}`);
+    }
+  }
+});
+
+test("a change to any other kind of file a check reads runs that check", () => {
+  for (const [check, files] of Object.entries(FILES_READ_BY_OTHER_CHECKS)) {
+    for (const file of files) {
+      assert.equal(relevantChecks(file)[check], "true", `${check}: ${file}`);
     }
   }
 });

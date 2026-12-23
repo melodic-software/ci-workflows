@@ -249,6 +249,12 @@ printf '%s\n' 'tools/Run.PS1' >"$temporary_directory/files-powershell.txt"
 run_case 0 pull_request false "$temporary_directory/files-powershell.txt" '' run-checks
 expect_group psscriptanalyzer true
 
+echo 'case: an empty caller group with the name of a default keeps the default patterns; ** always runs it'
+printf '%s\n' 'LICENSE' >"$temporary_directory/files-license.txt"
+run_case 0 pull_request false "$temporary_directory/files-license.txt" $'markdown:\nruff:\n  **' run-checks
+expect_group markdown false
+expect_group ruff true
+
 echo 'case: a caller group with any other name passes through beside the defaults'
 lane_group=$'deploy-lane:\n  infra/**\nretired-check:\n  **/*.yml'
 printf '%s\n' 'infra/main.bicep' >"$temporary_directory/files-infra.txt"

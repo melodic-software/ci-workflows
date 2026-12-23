@@ -26,8 +26,9 @@ inputs:
       up front: each is valid Actions path-filter syntax but means
       something different (or nothing) under gitignore matching, and `?` /
       `+` silently match FEWER files — the direction that skips a lane that
-      should have run. A group with no usable patterns is treated as
-      relevant, with a warning. May be empty when `defaults` is set.
+      should have run. A group left with no patterns after the
+      `defaults` are added is treated as relevant, with a warning. May be
+      empty when `defaults` is set.
     required: false
     default: ''
   defaults:
