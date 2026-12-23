@@ -3,7 +3,6 @@
  */
 
 import {
-  asWorkItemId,
   buildTriageInvestigationHandoffPayload,
   classifyActorTrust,
   evaluateWorkTriageAdmission,
@@ -18,6 +17,7 @@ import {
 } from "#automation-core";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
+  nonBlankString,
   readPayload,
   toNonEmptyStrings,
   writeRequestedOutputFile,
@@ -27,6 +27,7 @@ import {
   loadWorkspaceScopeFiles,
   normalizeOpenPrRefs,
   normalizeWorkComments,
+  readWorkItemId,
 } from "./triage-helpers.ts";
 
 const TRIAGE_OUTCOMES = Object.keys({
@@ -146,9 +147,7 @@ function handleRenderTriageComment(
   ctx: CommandExecutionContext,
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+  const workItemId = readWorkItemId(payload);
   const outcome = TRIAGE_OUTCOMES.find((o) => o === payload.outcome);
   const nextAction = TRIAGE_NEXT_ACTIONS.find((a) => a === payload.nextAction);
   if (outcome === undefined || nextAction === undefined) {
@@ -224,12 +223,9 @@ function handleBuildTriageInvestigationHandoff(
 ): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const traceparent =
-    typeof ctx.traceparent === "string" && ctx.traceparent.trim() !== ""
-      ? ctx.traceparent.trim()
-      : String(payload.traceparent ?? "");
-  const workItemId = asWorkItemId(
-    String(payload.workItemId ?? payload.issueNumber ?? "item-0"),
-  );
+    nonBlankString(ctx.traceparent)?.trim() ??
+    String(payload.traceparent ?? "");
+  const workItemId = readWorkItemId(payload);
   const cmdLabel = String(payload.commandLabel ?? "");
   const nextAction = INVESTIGATION_NEXT_ACTIONS.find(
     (a) => a === payload.nextAction,
@@ -260,10 +256,7 @@ function handleBuildTriageInvestigationHandoff(
   const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
   writeRequestedOutputFile(payload, encoded);
   const artifactName =
-    typeof payload.artifactName === "string" &&
-    payload.artifactName.trim() !== ""
-      ? payload.artifactName.trim()
-      : "automation-triage-handoff";
+    nonBlankString(payload.artifactName)?.trim() ?? "automation-triage-handoff";
   return {
     outputs: {
       "result-json": JSON.stringify({ ...handoff, artifactName }),

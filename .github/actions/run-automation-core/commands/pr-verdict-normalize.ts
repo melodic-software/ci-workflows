@@ -10,6 +10,7 @@ import type {
   SecurityReviewFileInput,
   StageLegOutcomeInput,
 } from "#automation-core";
+import { asRecord } from "./auto-merge-snapshot.ts";
 import { toStrings } from "./payload.ts";
 
 export { toStrings as toStringArray };
@@ -24,10 +25,8 @@ export function normalizePrFiles(raw: unknown): readonly NormalizedPrFile[] {
   if (!Array.isArray(raw)) return [];
   const files: NormalizedPrFile[] = [];
   for (const entry of raw) {
-    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
-      continue;
-    }
-    const rec = entry as Record<string, unknown>;
+    const rec = asRecord(entry);
+    if (rec === null) continue;
     const filename = String(rec.filename ?? rec.path ?? "").trim();
     if (!filename) continue;
     const additions = typeof rec.additions === "number" ? rec.additions : 0;
@@ -66,10 +65,8 @@ export function normalizeOpenPrList(
   if (!Array.isArray(raw)) return [];
   const list: OpenPrChangedFiles[] = [];
   for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     list.push({
       prNumber: Number(rec.prNumber ?? rec.number ?? 0),
       ...(typeof (rec.headBranch ?? rec.headRef) === "string"
@@ -88,10 +85,8 @@ export function normalizeLegOutcomes(
   if (!Array.isArray(raw)) return [];
   const list: StageLegOutcomeInput[] = [];
   for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
+    const rec = asRecord(item);
+    if (rec === null) continue;
     const leg = String(rec.leg ?? "").trim();
     if (!leg) continue;
     list.push({
@@ -118,14 +113,9 @@ export function normalizeCodexComments(
   if (!Array.isArray(raw)) return [];
   const list: CodexCommentInput[] = [];
   for (const item of raw) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) {
-      continue;
-    }
-    const rec = item as Record<string, unknown>;
-    const userObj =
-      rec.user && typeof rec.user === "object" && !Array.isArray(rec.user)
-        ? (rec.user as Record<string, unknown>)
-        : undefined;
+    const rec = asRecord(item);
+    if (rec === null) continue;
+    const userObj = asRecord(rec.user);
     list.push({
       ...(typeof rec.id === "number" || typeof rec.id === "string"
         ? { id: rec.id }
@@ -175,12 +165,7 @@ export function toFailureClassMap(
 export function buildDegradationInput(
   payload: Readonly<Record<string, unknown>>,
 ): DegradationContextInput | undefined {
-  const rawDeg =
-    payload.degradation &&
-    typeof payload.degradation === "object" &&
-    !Array.isArray(payload.degradation)
-      ? (payload.degradation as Record<string, unknown>)
-      : {};
+  const rawDeg = asRecord(payload.degradation) ?? {};
   const hasAny =
     payload.degradation !== undefined ||
     payload.isSameRepo !== undefined ||

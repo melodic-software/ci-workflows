@@ -721,3 +721,69 @@ test("execute-mutation-partition surfaces redacted stdout and stderr when setupC
     rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test("mutation planning keeps changed files whose diff is large or whose name is not ASCII", async (t) => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "wave1c-mut-diff-"));
+  t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
+  const { commitAll } = createRepo(tmpDir, ".empty-gitconfig");
+  mkdirSync(path.join(tmpDir, "src"));
+  writeFileSync(
+    path.join(tmpDir, "automation.json"),
+    JSON.stringify({
+      schemaVersion: 1,
+      stages: {
+        "mutation-testing": {
+          coveringTestCommand: "npm test",
+          mutateGlobs: ["src/**/*.mjs"],
+        },
+      },
+    }),
+  );
+  const baseSha = commitAll("base");
+  writeFileSync(
+    path.join(tmpDir, "src/caf\u00e9.mjs"),
+    "export const a = 1;\n",
+  );
+  writeFileSync(
+    path.join(tmpDir, "src/large.mjs"),
+    "// filler line\n".repeat(200_000),
+  );
+  const headSha = commitAll("head");
+
+  const scope = await executeCommandAsync({
+    command: "resolve-mutation-config",
+    workspaceDir: tmpDir,
+    payload: { baseSha, headSha },
+  });
+  const context = JSON.parse(scope.outputs["result-json"] ?? "");
+  assert.deepEqual(context.changedFiles, [
+    "src/caf\u00e9.mjs",
+    "src/large.mjs",
+  ]);
+  assert.equal(context.diffExcerpt.length, 48_000);
+
+  const planned = await executeCommandAsync({
+    command: "build-mutation-partitions",
+    workspaceDir: tmpDir,
+    payload: {
+      baseSha,
+      headSha,
+      generatedOutput: {
+        mode: "generate-mutants",
+        mutants: [
+          {
+            id: "m-1",
+            path: "src/caf\u00e9.mjs",
+            line: 1,
+            mutator: "NumberLiteral",
+            description: "Change the constant",
+            old_string: "export const a = 1;",
+            new_string: "export const a = 2;",
+            in_changed_diff: true,
+          },
+        ],
+      },
+    },
+  });
+  assert.equal(planned.outputs["valid-mutant-count"], "1");
+});
