@@ -426,6 +426,31 @@ test("a telemetry seal that cannot finish warns, passes and leaves the transcrip
   );
 });
 
+test("an unexpected failure names only the error type in each mode", () => {
+  const { dir, file } = workspace();
+  const key = generate().line;
+  fs.writeFileSync(path.join(dir, "lane-transcript"), "");
+  fs.writeFileSync(path.join(dir, "lane-transcript-staged"), "");
+  const sealed = run(dir, { key, file });
+  assert.equal(sealed.status, 1);
+  assert.equal(
+    sealed.stdout,
+    "::error::upload-lane-transcript: the transcript could not be sealed (Error)\n",
+  );
+  const staged = stage(dir, { file, format: "jsonl" });
+  assert.equal(staged.status, 1);
+  assert.equal(
+    staged.stdout,
+    "::error::upload-lane-transcript: the transcript could not be staged (Error)\n",
+  );
+  const telemetry = runTelemetry(dir, { key, file });
+  assert.equal(telemetry.status, 0);
+  assert.equal(
+    telemetry.stdout,
+    "::warning::upload-lane-transcript: the telemetry is left out: it could not be sealed (Error)\n",
+  );
+});
+
 test("telemetry that would push the artifact past the puller's size limit is left out", () => {
   const {
     sealTelemetry,

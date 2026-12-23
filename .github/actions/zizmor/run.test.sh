@@ -278,6 +278,14 @@ run_lane FAIL_ON_SEVERITY=never ANNOTATE_FILES=false ANNOTATE_REPOSITORY=octo/ca
 [[ "$(grep -m1 "^::error" <<<"$out")" == '::error title=zizmor ignore without a reason octo/caller%3A.github/workflows/ignores.yml%3A6::unpinned-uses needs a reason after ] or on the line above' ]] ||
   fail 'with ANNOTATE_FILES=false a reason-less ignore names repository, path and line in its title'
 
+nul_file="$workspace/.github/workflows/nul.yml"
+printf '# \0\non: push\n- uses: a/b@v1 # zizmor: ignore[unpinned-uses]\n' >"$nul_file"
+git -C "$workspace" add -A
+reset
+run_lane FAIL_ON_SEVERITY=never
+[[ $rc -eq 1 && "$out" == *'::error file=.github/workflows/nul.yml,line=3,'* ]] || fail 'a reason-less ignore after a NUL byte prints an error line'
+git -C "$workspace" rm -qf .github/workflows/nul.yml
+
 outside="$temporary_directory/outside"
 mkdir -p -- "$outside/.github/workflows"
 reset

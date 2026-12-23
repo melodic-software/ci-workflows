@@ -142,7 +142,7 @@ export function recordFailure({
     mkdirSync(join(dir, "lane-run-report"), { recursive: true });
     appendFileSync(
       join(dir, "lane-run-report", "api-failures.jsonl"),
-      `${JSON.stringify({ method: String(method ?? "GET").toUpperCase(), path, status })}\n`,
+      `${JSON.stringify({ method: verb, path, status })}\n`,
     );
   } catch {}
 }
@@ -464,6 +464,10 @@ const STOP_FILE = process.env.RUNNER_TEMP
   ? join(process.env.RUNNER_TEMP, "api-budget", "stop")
   : null;
 
+function holdUntil(stops, pool, reset) {
+  stops.set(pool, Math.max(stops.get(pool) ?? 0, reset));
+}
+
 function readStops(path, log) {
   const stops = new Map();
   let text = "";
@@ -480,7 +484,7 @@ function readStops(path, log) {
   for (const line of text.split("\n").slice(0, -1)) {
     const [, pool, reset] = STOP_LINE.exec(line) ?? [];
     if (pool) {
-      stops.set(pool, Math.max(stops.get(pool) ?? 0, Number(reset)));
+      holdUntil(stops, pool, Number(reset));
     }
   }
   return stops;
@@ -488,34 +492,23 @@ function readStops(path, log) {
 
 const CAUSE_LINE = /^([a-z_]+|\*) (\d{1,12}) (limit|server-5\d\d)$/;
 
-function readCauses(path) {
-  let text = "";
+function completeLines(path) {
   try {
-    text = path ? readFileSync(path, "utf8") : "";
+    return path ? readFileSync(path, "utf8").split("\n").slice(0, -1) : [];
   } catch {
-    text = "";
+    return [];
   }
-  return text
-    .split("\n")
-    .slice(0, -1)
+}
+
+function readCauses(path) {
+  return completeLines(path)
     .map((line) => CAUSE_LINE.exec(line))
     .filter(Boolean)
     .map(([, pool, reset, cause]) => ({ pool, reset: Number(reset), cause }));
 }
 
 function readFallbacks(path) {
-  let text = "";
-  try {
-    text = path ? readFileSync(path, "utf8") : "";
-  } catch {
-    text = "";
-  }
-  return new Set(
-    text
-      .split("\n")
-      .slice(0, -1)
-      .filter((line) => STOP_LINE.test(line)),
-  );
+  return new Set(completeLines(path).filter((line) => STOP_LINE.test(line)));
 }
 
 function serverHeld(causes, stops, pools, at) {
@@ -656,7 +649,7 @@ export function createRateLimitLatch(options = {}) {
     const record = ({ pool: held, reset, reset_source }) => {
       const key = `${held} ${reset}`;
       if (!recorded.has(key)) {
-        stops.set(held, Math.max(stops.get(held) ?? 0, reset));
+        holdUntil(stops, held, reset);
         const fallback = reset_source === "fallback";
         if (fallback) {
           fallbacks.add(key);
@@ -702,13 +695,13 @@ export function createRateLimitLatch(options = {}) {
       options,
     );
     low.set(pool, verdict.low);
+    const get = headerReader(response.headers);
+    const [limit, remaining] = ["limit", "remaining"].map((name) =>
+      Number(get(`x-ratelimit-${name}`)),
+    );
     if (verdict.latched) {
       const unrecorded = record(verdict);
       const refused = await refusedForLimit(response);
-      const get = headerReader(response.headers);
-      const [limit, remaining] = ["limit", "remaining"].map((name) =>
-        Number(get(`x-ratelimit-${name}`)),
-      );
       const floored =
         !refused &&
         stopFloor !== null &&
@@ -753,10 +746,6 @@ export function createRateLimitLatch(options = {}) {
       }
     } else if (verdict.low && !warned.has(pool)) {
       warned.add(pool);
-      const get = headerReader(response.headers);
-      const [limit, remaining] = ["limit", "remaining"].map((name) =>
-        Number(get(`x-ratelimit-${name}`)),
-      );
       log(
         `::warning::GitHub's ${pool} API has under its read floor left (${remaining} of ${limit}); reads continue`,
       );
@@ -771,7 +760,7 @@ export function createRateLimitLatch(options = {}) {
     observe,
     reload() {
       for (const [pool, reset] of readStops(stopFile, log)) {
-        stops.set(pool, Math.max(stops.get(pool) ?? 0, reset));
+        holdUntil(stops, pool, reset);
       }
       causes.push(...readCauses(causeFile));
       for (const key of readFallbacks(fallbackFile)) {

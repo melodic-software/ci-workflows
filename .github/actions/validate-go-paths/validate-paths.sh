@@ -3,7 +3,7 @@ set -euo pipefail
 
 confirm_relative_path() {
   local name="$1" value="${2:-}"
-  if [[ -z "${value//[[:space:]]/}" || "$value" == /* || "$value" == *\\* || "$value" == ".." || "$value" == ../* || "$value" == */.. || "$value" == */../* ]]; then
+  if [[ -z "${value//[[:space:]]/}" || "$value" == /* || "$value" == *\\* || "/$value/" == */../* ]]; then
     echo "::error::$name must be a non-empty repository-relative path using forward slashes."
     exit 1
   fi

@@ -50,6 +50,11 @@ function logInfo(core, message) {
   }
 }
 
+function parsePrNumber(env) {
+  const prNumber = Number.parseInt(String(env.PR_NUMBER || "").trim(), 10);
+  return Number.isInteger(prNumber) && prNumber > 0 ? prNumber : null;
+}
+
 function readSnapshotFromPayloadFile(payloadFile, snapshotPrAutoMergeState) {
   const cleanPath = String(payloadFile || "").trim();
   if (!cleanPath || !fs.existsSync(cleanPath)) {
@@ -76,10 +81,9 @@ export async function resolvePrePushAutoMergeState({
   env = process.env,
 }) {
   const { snapshotPrAutoMergeState } = await import("#automation-core");
-  const prNumber = Number.parseInt(String(env.PR_NUMBER || "").trim(), 10);
+  const prNumber = parsePrNumber(env);
   if (
-    Number.isInteger(prNumber) &&
-    prNumber > 0 &&
+    prNumber !== null &&
     typeof github?.graphql === "function" &&
     context?.repo?.owner &&
     context?.repo?.repo
@@ -160,13 +164,11 @@ export async function rearmPullRequestAutoMerge({
             expectedHeadOid,
           },
         );
+        const request =
+          res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest;
         return {
-          enabledAt:
-            res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest
-              ?.enabledAt ?? undefined,
-          mergeMethod:
-            res?.enablePullRequestAutoMerge?.pullRequest?.autoMergeRequest
-              ?.mergeMethod ?? undefined,
+          enabledAt: request?.enabledAt ?? undefined,
+          mergeMethod: request?.mergeMethod ?? undefined,
         };
       },
     },
@@ -185,18 +187,28 @@ export async function rearmPullRequestAutoMerge({
   return result;
 }
 
+const EMPTY_AUTO_MERGE_STATE = {
+  isInMergeQueue: false,
+  pullRequestId: "",
+  autoMergeEnabled: false,
+};
+
+function setAutoMergeOutputs(core, state) {
+  core.setOutput("in-merge-queue", String(state.isInMergeQueue));
+  core.setOutput("pr-node-id", state.pullRequestId);
+  core.setOutput("auto-merge-enabled", String(state.autoMergeEnabled));
+  core.setOutput("auto-merge-method", state.mergeMethod || "");
+}
+
 export async function snapshotUnblockAutoMerge({
   github,
   context,
   core,
   env = process.env,
 }) {
-  const prNumber = Number.parseInt(String(env.PR_NUMBER || "").trim(), 10);
-  if (!Number.isInteger(prNumber) || prNumber <= 0) {
-    core.setOutput("in-merge-queue", "false");
-    core.setOutput("pr-node-id", "");
-    core.setOutput("auto-merge-enabled", "false");
-    core.setOutput("auto-merge-method", "");
+  const prNumber = parsePrNumber(env);
+  if (prNumber === null) {
+    setAutoMergeOutputs(core, EMPTY_AUTO_MERGE_STATE);
     return;
   }
   try {
@@ -205,10 +217,7 @@ export async function snapshotUnblockAutoMerge({
       context,
       prNumber,
     });
-    core.setOutput("in-merge-queue", String(state.isInMergeQueue));
-    core.setOutput("pr-node-id", state.pullRequestId);
-    core.setOutput("auto-merge-enabled", String(state.autoMergeEnabled));
-    core.setOutput("auto-merge-method", state.mergeMethod || "");
+    setAutoMergeOutputs(core, state);
     if (state.isInMergeQueue) {
       logInfo(
         core,
@@ -220,10 +229,7 @@ export async function snapshotUnblockAutoMerge({
       core,
       `Could not read live merge-queue/auto-merge state for PR #${prNumber}: ${sanitizeLogText(error?.message || error)}`,
     );
-    core.setOutput("in-merge-queue", "false");
-    core.setOutput("pr-node-id", "");
-    core.setOutput("auto-merge-enabled", "false");
-    core.setOutput("auto-merge-method", "");
+    setAutoMergeOutputs(core, EMPTY_AUTO_MERGE_STATE);
   }
 }
 

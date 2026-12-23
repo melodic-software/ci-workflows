@@ -15,8 +15,10 @@ import { fileURLToPath } from "node:url";
 import {
   apiLimits,
   classify,
+  createRateLimitLatch,
   createScriptCalls,
   isContentWrite,
+  recordFailure,
 } from "./rate-guard.mjs";
 
 const ACTION_DIR = dirname(fileURLToPath(import.meta.url));
@@ -261,4 +263,107 @@ test("report mode reads the library's plain lines whatever format the job sets",
   const action = readFileSync(join(ACTION_DIR, "action.yml"), "utf8");
   const reportStep = action.slice(action.indexOf("id: report"));
   assert.match(reportStep, /^ {8}API_BUDGET_FORMAT: plain$/mu);
+
+const NOW_MS = 1_700_000_000_000;
+const RESET = NOW_MS / 1000 + 600;
+const API_URL = "https://api.github.com/repos/acme/demo";
+
+function latchIn(dir, lines) {
+  return createRateLimitLatch({
+    now: () => NOW_MS,
+    log: (line) => lines.push(line),
+    fail: () => lines.push("failed"),
+    limits: () => apiLimits({ defaultsPath: null }),
+    stopFile: join(dir, "stop"),
+    hold: false,
+    budgetMs: 0,
+  });
+}
+
+const quotaResponse = (status, remaining) =>
+  new Response("{}", {
+    status,
+    headers: {
+      "x-ratelimit-limit": "1000",
+      "x-ratelimit-remaining": String(remaining),
+      "x-ratelimit-reset": String(RESET),
+      "x-ratelimit-resource": "core",
+    },
+  });
+
+test("the latch warns once under the read floor and names the quota left", async () => {
+  const lines = [];
+  const latch = createRateLimitLatch({
+    now: () => NOW_MS,
+    log: (line) => lines.push(line),
+    limits: () => ({ "github-token": { "read-floor": 0.5 } }),
+    stopFile: null,
+  });
+  await latch.observe(API_URL, quotaResponse(200, 400), { token: "" });
+  await latch.observe(API_URL, quotaResponse(200, 399), { token: "" });
+  assert.deepEqual(lines, [
+    "::warning::GitHub's core API has under its read floor left (400 of 1000); reads continue",
+  ]);
+});
+
+test("the latch stops at the stop floor and names the quota left", async () => {
+  const lines = [];
+  const latch = createRateLimitLatch({
+    now: () => NOW_MS,
+    log: (line) => lines.push(line),
+    fail: () => lines.push("failed"),
+    limits: () => ({ "github-token": { "stop-floor": 0.1 } }),
+    stopFile: null,
+    hold: false,
+    budgetMs: 0,
+  });
+  await latch.observe(API_URL, quotaResponse(200, 50), { token: "" });
+  assert.deepEqual(lines, [
+    `::error::GET ${API_URL} left GitHub's core API 50 of 1000 requests, at or under its stop-floor share 0.1 (status 200): no call to it before 2023-11-14T22:23:20Z (x-ratelimit-reset); this step fails`,
+    "failed",
+  ]);
+  assert.equal(latch.until(API_URL), RESET);
+});
+
+test("the latch reads only complete lines of the job's stop, cause and fallback files", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-state-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "stop"), `core ${RESET}\ncore ${RESET + 9}`);
+  writeFileSync(
+    join(dir, "cause"),
+    `core ${RESET} server-503\ncore ${RESET} limit`,
+  );
+  writeFileSync(join(dir, "fallback"), `core ${RESET}`);
+  const latch = latchIn(dir, []);
+  assert.equal(latch.until(API_URL), RESET);
+  assert.equal(latch.serverStatus(API_URL), 503);
+  assert.throws(
+    () => latch.check(API_URL),
+    (error) => !error.message.includes("fallback"),
+  );
+  writeFileSync(join(dir, "stop"), `core ${RESET + 9}\ncore ${RESET + 3}\n`);
+  writeFileSync(join(dir, "fallback"), `core ${RESET + 9}\n`);
+  latch.reload();
+  assert.equal(latch.until(API_URL), RESET + 9);
+  assert.throws(() => latch.check(API_URL), /\(fallback: /u);
+});
+
+test("the latch starts clear when the state files are missing, and an unreadable cause file is ignored", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-state-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "cause"));
+  const lines = [];
+  assert.equal(latchIn(dir, lines).until(API_URL), null);
+  assert.deepEqual(lines, []);
+});
+
+test("recordFailure writes the method in upper case", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "setup-api-budget-failure-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  recordFailure({ method: "post", url: API_URL, status: 500, dir });
+  recordFailure({ url: API_URL, status: 502, dir });
+  assert.equal(
+    readFileSync(join(dir, "lane-run-report", "api-failures.jsonl"), "utf8"),
+    '{"method":"POST","path":"/repos/acme/demo","status":500}\n{"method":"GET","path":"/repos/acme/demo","status":502}\n',
+  );
 });
