@@ -620,14 +620,45 @@ test("dotfiles template paths are appended after the composite default", async (
   ]);
 });
 
-test("workflow policies that do not finish fail the job unless the mode is advisory", () => {
+test("the policies run in a private repository, or one with a runner policy file, without run-zizmor", () => {
+  const step = job("run-checks").steps.find(
+    ({ id }) => id === "workflow_policies",
+  );
+  for (const [zizmor, enforced, skipped, runs, policies] of [
+    ["false", "runner-policy", "", true, "runner-policy"],
+    ["false", "runner-policy", ",typos,zizmor,", false],
+    ["false", "", "", false],
+    ["true", "", "", true, ""],
+    ["true", "runner-policy", "", true, ""],
+    ["true", "runner-policy", ",zizmor,", false],
+  ]) {
+    const contexts = {
+      steps: {
+        opts: { outputs: { zizmor, "enforced-policies": enforced } },
+        detect: { outputs: { skipped } },
+      },
+    };
+    const name = `zizmor ${zizmor}, enforced "${enforced}", skipped "${skipped}"`;
+    assert.equal(Boolean(evaluate(step.if, contexts)), runs, name);
+    if (!runs) continue;
+    assert.equal(evaluate(step.with.policies, contexts), policies, name);
+    assert.equal(
+      evaluate(step.with["enforced-policies"], contexts),
+      enforced,
+      name,
+    );
+  }
+});
+
+test("workflow policies that do not finish fail the job unless every policy is advisory", () => {
   const { steps } = job("run-checks");
   const staged = steps.find((step) => step.id === "stage-outcome").env
     .WORKFLOW_POLICIES;
   const warning = steps.find(
     (step) => step.name === "Warn that the advisory policies did not finish",
   );
-  for (const [mode, outcome, expected, warns] of [
+  for (const [mode, outcome, expected, warns, enforced = ""] of [
+    ["advisory", "failure", "failure", false, "runner-policy"],
     ["advisory", "failure", "skipped", true],
     ["advisory", "success", "success", false],
     ["enforcing", "failure", "failure", false],
@@ -637,11 +668,13 @@ test("workflow policies that do not finish fail the job unless the mode is advis
   ]) {
     const contexts = {
       steps: {
-        opts: { outputs: { "workflow-policies": mode } },
+        opts: {
+          outputs: { "workflow-policies": mode, "enforced-policies": enforced },
+        },
         workflow_policies: { outcome },
       },
     };
-    const name = `${mode} ${outcome}`;
+    const name = `${mode} ${outcome} ${enforced}`;
     assert.equal(evaluate(staged, contexts), expected, name);
     assert.equal(evaluate(warning.if, contexts), warns, name);
   }
