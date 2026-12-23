@@ -5,7 +5,6 @@ import {
   sanitizeBoundedWorkItemComment,
 } from "#shared/presentation/index.ts";
 import type { WorkItemComment } from "./issue-reader.ts";
-import { type ActorTrustOptions, isTrustedActor } from "./trusted-actors.ts";
 
 const DEFAULT_MAX_COMMENTS = 20;
 const DEFAULT_MAX_COMMENT_CHARS = 4000;
@@ -18,7 +17,7 @@ export interface SelectedWorkItemComment {
   readonly sanitizedBody: string;
 }
 
-export interface CommentSelectionOptions extends ActorTrustOptions {
+export interface CommentSelectionOptions {
   readonly maxComments?: number;
   readonly maxCommentChars?: number;
   readonly maxTotalChars?: number;
@@ -27,19 +26,6 @@ export interface CommentSelectionOptions extends ActorTrustOptions {
 export interface StickyCommentLookup {
   readonly comment: WorkItemComment;
   readonly marker: StickyMarkerMatch;
-}
-
-function isTrustedCommentAuthor(
-  comment: WorkItemComment,
-  options: ActorTrustOptions,
-): boolean {
-  const actor = {
-    login: comment.authorLogin,
-    ...(comment.authorAssociation === undefined
-      ? {}
-      : { authorAssociation: comment.authorAssociation }),
-  };
-  return isTrustedActor(actor, options);
 }
 
 /**
@@ -71,7 +57,7 @@ export function selectWorkItemComments(
     if (selected.length >= maxComments) {
       break;
     }
-    if (!isTrustedCommentAuthor(comment, options)) {
+    if (!comment.authorTrusted) {
       continue;
     }
     const sanitizedBody = sanitizeBoundedWorkItemComment(
@@ -102,14 +88,13 @@ export function selectWorkItemComments(
 export function findLatestStickyWorkComment(
   comments: readonly WorkItemComment[],
   capability: string,
-  options: ActorTrustOptions = {},
 ): StickyCommentLookup | undefined {
   for (let index = comments.length - 1; index >= 0; index -= 1) {
     const comment = comments[index];
     if (comment === undefined) {
       continue;
     }
-    if (!isTrustedCommentAuthor(comment, options)) {
+    if (!comment.authorTrusted) {
       continue;
     }
     const marker = readStickyMarker(comment.body, capability);
@@ -123,7 +108,6 @@ export function findLatestStickyWorkComment(
 /** Find the newest trusted triage sticky comment (`work-triage`) whose first line is its marker. */
 export function findTrustedTriageComment(
   comments: readonly WorkItemComment[],
-  options: ActorTrustOptions = {},
 ): StickyCommentLookup | undefined {
   const marker = formatStickyMarker("work-triage");
   return findLatestStickyWorkComment(
@@ -131,6 +115,5 @@ export function findTrustedTriageComment(
       (comment) => comment.body.split(/\r?\n/u, 1)[0]?.trim() === marker,
     ),
     "work-triage",
-    options,
   );
 }

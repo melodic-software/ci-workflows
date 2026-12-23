@@ -16,6 +16,11 @@ import { executeCommandAsync } from "./cli.ts";
 
 const require = createRequire(import.meta.url);
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
+const {
+  LANES_BOT,
+  LISTED_PERSON,
+  STANDARDS_DIR,
+} = require("../../scripts/trusted-list-fixture.cjs");
 
 const SCRIPTS = path.join(import.meta.dirname, "..", "..", "scripts");
 const WORKFLOW = path.join(
@@ -87,6 +92,7 @@ async function stageAndDedup(ops: Ops, dir: string, comments: unknown[]) {
     context: { repo: { owner: "acme", repo: "demo" } },
     core: { setOutput() {} },
     env: {
+      STANDARDS_DIR,
       ISSUE_NUMBER: "7",
       RUN_ATTEMPT: "1",
       CONTEXT_DIR: path.join(dir, "context"),
@@ -413,11 +419,24 @@ for (const [
 }
 
 test("the admission check sees the issue author", async () => {
-  for (const [association, state, admitted, login = "reporter"] of [
+  for (const [association, state, admitted, login = "reporter", id = 99] of [
     ["MEMBER", "open", "true"],
     ["NONE", "open", "false"],
     ["COLLABORATOR", "open", "false"],
-    ["CONTRIBUTOR", "open", "false", "melodic-automation-lanes[bot]"],
+    [
+      "CONTRIBUTOR",
+      "open",
+      "true",
+      LISTED_PERSON.login,
+      LISTED_PERSON.databaseId,
+    ],
+    [
+      "CONTRIBUTOR",
+      "open",
+      "false",
+      "melodic-automation-lanes[bot]",
+      LANES_BOT.databaseId,
+    ],
     ["MEMBER", "closed", "false"],
   ]) {
     const dir = mkdtempSync(path.join(os.tmpdir(), "triage-round-trip-"));
@@ -430,7 +449,7 @@ test("the admission check sees the issue author", async () => {
           labels: [],
           state,
           author_association: association,
-          user: { type: login.endsWith("[bot]") ? "Bot" : "User", login },
+          user: { type: login.endsWith("[bot]") ? "Bot" : "User", login, id },
         },
       });
       const admissionFile = path.join(dir, "admission.json");
@@ -439,6 +458,7 @@ test("the admission check sees the issue author", async () => {
         context: { repo: { owner: "acme", repo: "demo" } },
         core: { setOutput() {} },
         env: {
+          STANDARDS_DIR,
           ISSUE_NUMBER: "7",
           RUN_ATTEMPT: "1",
           CONTEXT_DIR: path.join(dir, "context"),

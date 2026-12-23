@@ -2,6 +2,10 @@
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
+import {
+  isTrustedAccount,
+  readTrustedList,
+} from "../check-trusted-trigger/trusted-actors.mjs";
 
 export const ACTIONS_BOT_ID = 41898282;
 export const DEFAULT_LABEL = "security: outside-actor";
@@ -9,7 +13,6 @@ export const DEFAULT_NEEDS_HUMAN = "needs-human";
 export const MARKER = "<!-- security-outside-actor";
 
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u;
-const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/u;
 const ACTION = /^[a-z_]{1,32}$/u;
 const SENDER_ACTIONS = new Set(["edited", "synchronize", "reopened"]);
@@ -71,27 +74,10 @@ export function shouldProcessEvent(
     return false;
   }
   if (bySender) return true;
-  return !TRUSTED_ASSOCIATIONS.has(content.author_association);
-}
-
-export function loadTrustedList(filePath) {
-  const raw = JSON.parse(readFileSync(filePath, "utf8"));
-  const entries = Array.isArray(raw?.actors)
-    ? raw.actors
-    : Array.isArray(raw)
-      ? raw
-      : [];
-  const ids = new Set();
-  const humans = new Set();
-  for (const entry of entries) {
-    const id = Number(entry?.id);
-    if (!Number.isInteger(id) || id <= 0) continue;
-    ids.add(id);
-    if (entry?.kind === "human" || entry?.type === "User") {
-      humans.add(id);
-    }
-  }
-  return { ids, humans };
+  return !isTrustedAccount(
+    { association: content.author_association },
+    new Set(),
+  );
 }
 
 export function readEvent(eventName, payload) {
@@ -111,11 +97,6 @@ export function readEvent(eventName, payload) {
     id: idOf(user),
     login: loginOf(user),
   };
-}
-
-export function isTrusted(author, ids) {
-  if (TRUSTED_ASSOCIATIONS.has(author.association)) return true;
-  return ids !== null && author.id !== null && ids.has(author.id);
 }
 
 export const markerFor = (author) =>
@@ -150,10 +131,7 @@ export function readRemoval(payload) {
 }
 
 export const mayRemove = (remover, humans) =>
-  !remover.bot &&
-  humans !== null &&
-  remover.id !== null &&
-  humans.has(remover.id);
+  !remover.bot && humans.has(remover.id);
 
 export const removalMarkerFor = (remover) =>
   `${MARKER} removed-by=${remover.id ?? "unknown"} -->`;
@@ -271,14 +249,9 @@ export async function main({
         apiUrl: env.GITHUB_API_URL || undefined,
       });
 
-    let trusted = { ids: null, humans: null };
-    try {
-      trusted = loadTrustedList(env.TRUSTED_ACTORS_PATH);
-    } catch (error) {
-      log(
-        `::warning::security-outside-actor: trusted-actor list unreadable (${error.message}); proceeding fail-closed`,
-      );
-    }
+    const trusted = readTrustedList(env, (message) =>
+      log(`::warning::security-outside-actor: ${message}`),
+    );
 
     if (payload.action === "unlabeled") {
       const remover = readRemoval(payload);
@@ -322,7 +295,7 @@ export async function main({
         "the event names no issue or pull request this workflow handles",
       );
     }
-    if (isTrusted(author, trusted.ids)) {
+    if (isTrustedAccount(author, trusted.ids)) {
       log(
         `security-outside-actor: #${author.number} author id ${author.id} is trusted; nothing changed`,
       );

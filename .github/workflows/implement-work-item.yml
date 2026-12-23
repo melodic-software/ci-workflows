@@ -155,6 +155,12 @@ jobs:
           activity: resolve-issue
           allow-kill-switch-skip: 'true'
 
+      - name: Download standards
+        id: standards
+        if: ${{ steps.config.outputs.stage-enabled == 'true' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Fetch candidate queue and WIP counts
         if: ${{ steps.config.outputs.stage-enabled == 'true' }}
         uses: $/.github/actions/run-automation-script
@@ -163,6 +169,7 @@ jobs:
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
           MAX_CONCURRENT: '4'
           PAYLOAD_FILE: ${{ runner.temp }}/work-alloc-input.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work:fetch-queue
@@ -229,6 +236,7 @@ jobs:
           REQUIRED_SECTIONS: ${{ steps.pr-template.outputs.required-sections || steps.local-pr-template.outputs.required-sections }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           CONTEXT_DIR: ${{ runner.temp }}/work-context
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: work:stage-context

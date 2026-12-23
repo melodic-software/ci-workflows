@@ -13,6 +13,7 @@ const {
   silentCore,
 } = require("./automation-wave1b-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -32,6 +33,7 @@ test("automation-admission-ops and automation-telemetry-ops collect bounded data
     context: repoContext({ runId: 10 }),
     core: silentCore,
     env: {
+      STANDARDS_DIR,
       PAYLOAD_FILE: admitPayload,
       RUN_ATTEMPT: "1",
       TARGETS: "packages/automation-core",
@@ -285,7 +287,7 @@ test("queued admission preserves body and GraphQL blockedBy dependencies while u
     ]),
     context: repoContext({ runId: 20 }),
     core: silentCore,
-    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1" },
+    env: { PAYLOAD_FILE: payloadFile, RUN_ATTEMPT: "1", STANDARDS_DIR },
     now,
   });
 

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
+import { readTrustedList } from "../actions/check-trusted-trigger/trusted-actors.mjs";
 import { readIssueHold } from "./automation-issue-hold.mjs";
 import {
   readIssueText,
@@ -73,6 +74,7 @@ export async function stageWorkContext({
     import("#automation-core"),
   ]);
   const issue = issueRes.data;
+  const trustedList = readTrustedList(env, (message) => core.warning(message));
   const { reason, current } =
     env.IS_MANUAL_DISPATCH === "true"
       ? { reason: "" }
@@ -83,13 +85,24 @@ export async function stageWorkContext({
             number: issueNumber,
             author: issue.user,
             association: issue.author_association,
+            trustedList,
           }),
         );
   if (reason) {
     throw new Error(`Issue #${issueNumber} is held for a person: ${reason}.`);
   }
-  const { title, body } = readIssueText(corePkg, issue, core, current);
-  const selectedComments = selectWorkContextComments(rawComments, corePkg);
+  const { title, body } = readIssueText(
+    corePkg,
+    issue,
+    core,
+    trustedList,
+    current,
+  );
+  const selectedComments = selectWorkContextComments(
+    rawComments,
+    corePkg,
+    trustedList,
+  );
   let requiredSections = ["Summary", "Fix", "Verification", "Related"];
   try {
     const parsed = JSON.parse(env.REQUIRED_SECTIONS || "[]");

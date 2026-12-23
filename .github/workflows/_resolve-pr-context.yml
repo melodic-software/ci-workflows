@@ -311,7 +311,10 @@ jobs:
         with:
           runner: bash
           script: automation-pr-switch-matrix.sh
-
+      - name: Download standards
+        id: standards
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
       - name: Fetch PR metadata, review threads, and open PR files
         id: fetch
         uses: $/.github/actions/run-automation-script
@@ -324,6 +327,7 @@ jobs:
           THREADS_FILE: ${{ runner.temp }}/pr-threads-input.json
           DEPENDABOT_FILE: ${{ runner.temp }}/dependabot-pr-data.json
           OVERLAP_OPEN_PRS_FILE: ${{ runner.temp }}/pr-open-files.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           script: pr-review:fetch-metadata
       - name: Triage bot review threads inline
@@ -372,7 +376,6 @@ jobs:
           set -euo pipefail
           : >"$PATCH_FILE"
           [[ ! -s "$PATHS_FILE" ]] || xargs -0 -r -a "$PATHS_FILE" -- git --literal-pathspecs -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv --no-renames --unified=3 "$MERGE_BASE" "$HEAD_SHA" -- >"$PATCH_FILE"
-
       - name: Stage diff partition payload
         uses: $/.github/actions/run-automation-script
         env:
@@ -392,7 +395,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-partition-payload
-
       - name: Stage open PR overlap payload
         uses: $/.github/actions/run-automation-script
         env:
@@ -403,7 +405,6 @@ jobs:
         with:
           runner: bash
           script: stage-workflow-payload:pr-overlap-payload
-
       - name: Partition PR diff
         id: partition
         uses: $/.github/actions/collect-pr-review-context

@@ -134,6 +134,12 @@ jobs:
           activity: admit-work-items
           allow-kill-switch-skip: 'true'
 
+      - name: Download standards
+        id: standards
+        if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
+        continue-on-error: true
+        uses: $/.github/actions/download-standards
+
       - name: Collect open work queue and occupancy state
         if: ${{ steps.config.outputs.stage-enabled == 'true' && steps.mint.outputs.skip-status != 'skipped-kill-switch' }}
         uses: $/.github/actions/run-automation-script
@@ -147,6 +153,7 @@ jobs:
           IS_MANUAL_DISPATCH: ${{ github.event_name == 'workflow_dispatch' }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           PAYLOAD_FILE: ${{ runner.temp }}/admission-state.json
+          STANDARDS_DIR: ${{ steps.standards.outputs.path }}
         with:
           github-token: ${{ steps.mint.outputs.token || github.token }}
           script: admission:fetch-state

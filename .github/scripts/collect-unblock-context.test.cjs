@@ -25,6 +25,7 @@ const {
   runCollect,
 } = require("./collect-unblock-context-fixtures.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
+const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
@@ -56,6 +57,7 @@ test("collectUnblockContext short-circuits fail-closed on non-positive or non-in
       },
       env: {
         PR_NUMBER: badPr,
+        STANDARDS_DIR,
         EVAL_PAYLOAD_FILE: payloadFile,
       },
     });
@@ -428,6 +430,7 @@ test("collectUnblockContext truncates 64KB logs, tolerates annotation/log errors
       MAX_ROUNDS: "4",
       INPUT_PIPELINE_OUTCOME: "",
       TRIGGER_EVENT: "workflow_dispatch",
+      STANDARDS_DIR,
       EVAL_PAYLOAD_FILE: payloadFile,
     },
   });

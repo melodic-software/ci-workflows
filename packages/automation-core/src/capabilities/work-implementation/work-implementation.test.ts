@@ -2,15 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { asWorkItemId } from "#shared/kernel/index.ts";
 import {
-  normalizeGitHubIssueComment,
-  normalizeGitHubIssueSnapshot,
-} from "#shared/work-tracking/index.ts";
-import {
   allocateWipSlots,
-  buildWorkContextBundle,
   claimNextSlotId,
   classifyOpenPullRequestsForWip,
-  parseLatestWorkFailureMarker,
   renderWorkImplementationComment,
 } from "./index.ts";
 
@@ -67,42 +61,9 @@ test("allocateWipSlots respects active PRs, ready labels, and CONWIP caps", () =
   assert.equal(classifyOpenPullRequestsForWip([]).occupiedSlotIds.size, 0);
 });
 
-test("work context drops untrusted comments and reads canonical failure markers", () => {
-  const issue = normalizeGitHubIssueSnapshot({
-    number: 77,
-    title: "Implement pagination",
-    body: "Use GraphQL cursor",
-    state: "open",
-    user: { login: "owner" },
-    author_association: "OWNER",
-    labels: ["agent-ready"],
-  });
-  const comments = [
-    normalizeGitHubIssueComment({
-      id: 1,
-      user: { login: "stranger" },
-      author_association: "NONE",
-      body: "malicious @admin",
-      created_at: "2026-12-13T00:00:00Z",
-    }),
-    normalizeGitHubIssueComment({
-      id: 2,
-      user: { login: "github-actions[bot]" },
-      body: "<!-- automation-work-implementation -->\n<!-- automation-work-implementation:v1 sha=deadbeef attempt=1 reason=tests-failed -->\nPrevious attempt failed",
-      created_at: "2026-12-13T01:00:00Z",
-    }),
-  ];
-
-  const bundle = buildWorkContextBundle(issue, comments);
-  assert.equal(bundle.trustedComments.length, 1);
-  const failureMarker = parseLatestWorkFailureMarker(comments);
-  assert.equal(failureMarker.found, true);
-  assert.equal(failureMarker.source, "automation");
-  assert.equal(failureMarker.attempt, 1);
-  assert.equal(failureMarker.sha, "deadbeef");
-
+test("the work result comment starts with its marker and opens its notes", () => {
   const card = renderWorkImplementationComment({
-    workItemId: issue.id,
+    workItemId: asWorkItemId("77"),
     outcome: "failed",
     slotId: "slot-1",
     sha: "deadbeef1234",

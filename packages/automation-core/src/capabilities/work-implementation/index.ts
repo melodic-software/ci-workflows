@@ -13,10 +13,4 @@ export {
   type WipCandidateWorkItem,
   type WipSlotClaimResult,
 } from "./slot-allocator.ts";
-export {
-  buildWorkContextBundle,
-  parseLatestWorkFailureMarker,
-  renderWorkImplementationComment,
-  type WorkContextBundle,
-  type WorkFailureMarkerInfo,
-} from "./work-context.ts";
+export { renderWorkImplementationComment } from "./work-context.ts";

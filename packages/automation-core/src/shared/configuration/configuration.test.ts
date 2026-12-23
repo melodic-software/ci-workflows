@@ -7,7 +7,6 @@ import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
-import { DEFAULT_TRUSTED_BOT_LOGINS } from "#shared/work-tracking/index.ts";
 import {
   CAPABILITY_TIERS,
   ConfigValidationError,
@@ -33,13 +32,6 @@ function assertConfigRejected(
     pattern,
   );
 }
-
-test("the default reviewer bots match the logins trusted by default", () => {
-  assert.deepEqual(
-    DEFAULT_AUTOMATION_CONFIG.reviewers.trustedBots,
-    DEFAULT_TRUSTED_BOT_LOGINS,
-  );
-});
 
 test("canonical defaults use automation.json and never default any stage to fast", () => {
   assert.equal(DEFAULT_CONFIG_PATH, "automation.json");

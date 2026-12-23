@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import {
   evaluateReviewTrigger,
+  main,
   resolveReviewTrigger,
   validateDispatchedPullRequest,
 } from "./resolve.mjs";
@@ -11,6 +15,9 @@ const REPO = "melodic-software/claude-code-plugins";
 const REPO_ID = "1277265216";
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
+const MEMBER = { id: 1, login: "kyle-sexton" };
+const SYNC_BOT = { id: 300666570, login: "melodic-standards-sync[bot]" };
+const TRUSTED_IDS = new Set([MEMBER.id, SYNC_BOT.id]);
 
 function openPr(overrides = {}) {
   return {
@@ -107,7 +114,6 @@ test("validateDispatchedPullRequest rejects closed, draft, held, cross-repo, and
   }
 });
 
-const SYNC_BOT = "melodic-standards-sync[bot]";
 const EXEMPT_DOCS = JSON.stringify({ exemptPathsPattern: "docs/.+|a\\.lock" });
 const NEEDS_REVIEW = {
   proceed: true,
@@ -130,11 +136,12 @@ function syncOptions({
     eventName,
     repository: REPO,
     repositoryId: REPO_ID,
+    trustedIds: TRUSTED_IDS,
     payload: {
       action: "synchronize",
-      sender: { login: sender },
+      sender,
       pull_request: openPr({
-        user: { login: author },
+        user: author,
         base: { sha: SHA_B },
         head: {
           sha: SHA_A,
@@ -155,9 +162,7 @@ test("evaluateReviewTrigger skips melodic-standards-sync[bot] on chore/standards
   const wrongBranch = evaluateReviewTrigger(syncOptions({ ref: "feat/other" }));
   assert.equal(wrongBranch.proceed, true);
 
-  const humanSender = evaluateReviewTrigger(
-    syncOptions({ sender: "kyle-sexton" }),
-  );
+  const humanSender = evaluateReviewTrigger(syncOptions({ sender: MEMBER }));
   assert.equal(humanSender.proceed, true);
 });
 
@@ -305,7 +310,7 @@ for (const [name, overrides, expected] of [
   ],
   [
     "a person's pull request from the sync branch",
-    { author: "kyle-sexton" },
+    { author: MEMBER },
     { ...NEEDS_REVIEW, reason: "ok" },
   ],
 ]) {
@@ -321,3 +326,130 @@ for (const [name, overrides, expected] of [
     assert.deepEqual(routes, []);
   });
 }
+
+const require = createRequire(import.meta.url);
+const {
+  makeTemporaryDirectory,
+} = require("../../scripts/temporary-directories.cjs");
+const {
+  LANES_BOT,
+  LISTED_PERSON,
+  STANDARDS_DIR,
+} = require("../../scripts/trusted-list-fixture.cjs");
+const LISTED = { id: LISTED_PERSON.databaseId };
+const LANES = { id: LANES_BOT.databaseId };
+const OUTSIDER = { id: 99, login: "someone" };
+
+async function run(t, { sender, user, association, ...env }) {
+  const dir = makeTemporaryDirectory("review-trigger-");
+  const [eventFile, outputFile] = ["event.json", "output"].map((name) =>
+    path.join(dir, name),
+  );
+  writeFileSync(
+    eventFile,
+    JSON.stringify({
+      action: "synchronize",
+      sender,
+      pull_request: openPr({ user, author_association: association }),
+    }),
+  );
+  const lines = [];
+  t.mock.method(process.stdout, "write", (text) => lines.push(text) > 0);
+  try {
+    await main({
+      EVENT_NAME: "pull_request",
+      GITHUB_EVENT_PATH: eventFile,
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_REPOSITORY: REPO,
+      GITHUB_REPOSITORY_ID: REPO_ID,
+      STANDARDS_DIR,
+      ...env,
+    });
+  } finally {
+    t.mock.restoreAll();
+  }
+  const output = Object.fromEntries(
+    readFileSync(outputFile, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split("=")),
+  );
+  return { proceed: output.proceed, reason: output.reason, lines };
+}
+
+for (const [name, pull, reason] of [
+  [
+    "a member who is not on the list",
+    { user: MEMBER, sender: MEMBER, association: "MEMBER" },
+    "ok",
+  ],
+  [
+    "a listed person who is not a member",
+    { user: LISTED, sender: LISTED, association: "CONTRIBUTOR" },
+    "ok",
+  ],
+  [
+    "a listed app",
+    { user: LANES, sender: LANES, association: "CONTRIBUTOR" },
+    "ok",
+  ],
+  [
+    "a listed app that pushes to a member's pull request",
+    { user: MEMBER, sender: LANES, association: "MEMBER" },
+    "ok",
+  ],
+  [
+    "an outside collaborator",
+    { user: OUTSIDER, sender: OUTSIDER, association: "COLLABORATOR" },
+    "untrusted-author",
+  ],
+  [
+    "an app that is not listed",
+    { user: OUTSIDER, sender: OUTSIDER, association: "NONE" },
+    "untrusted-author",
+  ],
+  [
+    "an outsider whose pull request a listed app updates",
+    { user: OUTSIDER, sender: LANES, association: "COLLABORATOR" },
+    "untrusted-author",
+  ],
+  [
+    "an app that is not listed and pushes to a member's pull request",
+    { user: MEMBER, sender: OUTSIDER, association: "MEMBER" },
+    "untrusted-sender",
+  ],
+]) {
+  test(`a review ${reason === "ok" ? "starts" : "does not start"} for ${name}`, async (t) => {
+    const result = await run(t, pull);
+    assert.equal(result.reason, reason);
+    assert.equal(result.proceed, String(reason === "ok"));
+    assert.deepEqual(
+      result.lines.map((line) => /account id (\d+)/u.exec(line)?.[1]),
+      reason === "ok" ? [] : [String(OUTSIDER.id)],
+    );
+  });
+}
+
+test("the start of a review fails when the list cannot be read", async (t) => {
+  await assert.rejects(
+    run(t, {
+      user: MEMBER,
+      sender: MEMBER,
+      association: "MEMBER",
+      STANDARDS_DIR: "",
+    }),
+    /trusted-actor list cannot be read/u,
+  );
+});
+
+test("a dispatched review does not need the list", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(openPr()));
+  const { proceed } = await run(t, {
+    EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    INPUT_PR_NUMBER: "42",
+    STANDARDS_DIR: "",
+    VERIFY_PROCEED: "true",
+  });
+  assert.equal(proceed, "true");
+});
