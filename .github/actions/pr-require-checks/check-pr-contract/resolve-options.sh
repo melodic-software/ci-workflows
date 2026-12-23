@@ -8,17 +8,6 @@ if [[ -z "$options_json" ]]; then
   options_json='{}'
 fi
 
-if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
-  echo '::error::check-pr-contract: options-json must be a JSON object'
-  exit 1
-fi
-
-unknown_keys="$(jq -r 'keys - ["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"] | join(", ")' <<<"$options_json")"
-if [[ -n "$unknown_keys" ]]; then
-  echo "::error::check-pr-contract: options-json contains unsupported key(s): ${unknown_keys}"
-  exit 1
-fi
-
 escape_annotation() {
   local text="$1"
   text="${text//'%'/%25}"
@@ -26,6 +15,22 @@ escape_annotation() {
   text="${text//$'\n'/%0A}"
   printf '%s' "$text"
 }
+
+reject() {
+  local problem="$1" fix="$2"
+  echo "::error::check-pr-contract: $(escape_annotation "$problem"). Fix: $(escape_annotation "$fix"). Not a fix: removing this check."
+  exit 1
+}
+
+if ! jq -e 'type == "object"' <<<"$options_json" >/dev/null 2>&1; then
+  reject "this step's options-json must be a JSON object" 'correct its JSON syntax in the calling workflow'
+fi
+
+supported_options='["draft","exempt-authors","enforce-hold-label","allow-forks","hold-label","types","require-scope","do-not-merge-label","linkage-label","linkage-mode","issue-ref-pattern","pr-template-path","rate-limit-wait-seconds"]'
+unknown_keys="$(jq -r --argjson supported "$supported_options" 'keys - $supported | join(", ")' <<<"$options_json")"
+if [[ -n "$unknown_keys" ]]; then
+  reject "this step's options-json contains unsupported key(s): ${unknown_keys}" "use only $(jq -r 'join(", ")' <<<"$supported_options")"
+fi
 
 validate_base_ref() {
   local raw="$1" branch segment
@@ -143,13 +148,11 @@ skip_remote="${SKIP_REMOTE_CONFIG:-}"
 if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   [[ -n "${REPOSITORY:-}" && -n "${BASE_REF:-}" && -n "${GH_TOKEN:-}" ]]; then
   if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
-    echo "::error::check-pr-contract: repository must be OWNER/REPO, got '$(escape_annotation "$REPOSITORY")'"
-    exit 1
+    reject "repository must be OWNER/REPO, got '${REPOSITORY}'" 'run this action in a GitHub Actions job, which supplies it'
   fi
   # shellcheck disable=SC2310 # validate_base_ref reports validation failure via its return code.
   if ! normalized_base_ref="$(validate_base_ref "$BASE_REF")"; then
-    echo "::error::check-pr-contract: invalid base-ref '$(escape_annotation "$BASE_REF")'"
-    exit 1
+    reject "invalid base-ref '${BASE_REF}'" 'run this action on a pull_request or merge_group event, which supplies it'
   fi
   raw_config_path="${CONFIG_PATH:-automation.json}"
   if [[ -z "$raw_config_path" ]]; then
@@ -157,8 +160,7 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
   fi
   # shellcheck disable=SC2310 # validate_config_path reports validation failure via its return code.
   if ! normalized_config_path="$(validate_config_path "$raw_config_path")"; then
-    echo "::error::check-pr-contract: invalid config-path '$(escape_annotation "$raw_config_path")'"
-    exit 1
+    reject "invalid config-path '${raw_config_path}'" "set this step's config-path to a path relative to the repository root, such as automation.json"
   fi
 
   scratch="$(mktemp -d)"
@@ -189,28 +191,27 @@ if [[ -z "$skip_remote" || "$skip_remote" == false || "$skip_remote" == 0 ]] &&
     elif [[ "$GH_HTTP_STATUS" == "404" ]]; then
       continue
     else
-      echo "::error::check-pr-contract: failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): $(escape_annotation "$GH_MESSAGE")"
-      exit 1
+      reject "failed to read ${candidate} from ${REPOSITORY}@${normalized_base_ref} (HTTP ${GH_HTTP_STATUS:-unknown}): ${GH_MESSAGE}" 're-run this job; if it fails again with HTTP 401 or 403, give its token contents: read'
     fi
   done
 
   if [[ "$found_config" == true ]]; then
+    config_fix="open a pull request that corrects ${found_path}. This check reads the copy on ${normalized_base_ref}, so it stays red on that pull request too, and an organization owner has to merge it"
     if ! jq -e 'type == "object"' <"$gh_stdout" >/dev/null 2>&1; then
-      echo "::error::check-pr-contract: ${found_path} at ${REPOSITORY}@${normalized_base_ref} must be a valid JSON object"
-      exit 1
+      reject "${found_path} at ${REPOSITORY}@${normalized_base_ref} must be a valid JSON object" "$config_fix"
     fi
     jq_err="$scratch/jq-err"
     if ! config_options_json="$(jq -c "$translate_pr_contract_jq" <"$gh_stdout" 2>"$jq_err")"; then
       err_msg="$(head -n1 "$jq_err" || true)"
-      echo "::error::check-pr-contract: invalid ${found_path} at ${REPOSITORY}@${normalized_base_ref}: $(escape_annotation "$err_msg")"
-      exit 1
+      reject "invalid ${found_path} at ${REPOSITORY}@${normalized_base_ref}: ${err_msg#jq: error (at *): }" "$config_fix"
     fi
   fi
 fi
 
+shared_exempt_authors='dependabot[bot],melodic-standards-sync[bot]'
 draft="allow"
 exempt_authors=""
-enforce_hold_label="false"
+enforce_hold_label="true"
 allow_forks="false"
 
 if jq -e 'has("draft") and (.draft != null)' <<<"$config_options_json" >/dev/null 2>&1; then
@@ -252,27 +253,31 @@ if jq -e 'has("allow-forks") and (.["allow-forks"] != null)' <<<"$options_json" 
   allow_forks="$(jq -r '.["allow-forks"] | tostring' <<<"$options_json")"
 fi
 
+exempt_authors="$(jq -rn --arg shared "$shared_exempt_authors" --arg added "$exempt_authors" '
+  reduce ("\($shared),\($added)" | split(",")[] | gsub("^\\s+|\\s+$"; "") | select(. != "")) as $author
+    ([]; if any(.[]; . == $author) then . else . + [$author] end)
+  | join(",")
+')"
+
+option_fix="correct that value in this step's inputs in the calling workflow"
 case "$draft" in
   allow | refuse) ;;
   *)
-    echo "::error::check-pr-contract: draft must be allow or refuse, got '${draft}'"
-    exit 1
+    reject "draft must be allow or refuse, got '${draft}'" "$option_fix"
     ;;
 esac
 
 case "$enforce_hold_label" in
   true | false) ;;
   *)
-    echo "::error::check-pr-contract: enforce-hold-label must be true or false, got '${enforce_hold_label}'"
-    exit 1
+    reject "enforce-hold-label must be true or false, got '${enforce_hold_label}'" "$option_fix"
     ;;
 esac
 
 case "$allow_forks" in
   true | false) ;;
   *)
-    echo "::error::check-pr-contract: allow-forks must be true or false, got '$(escape_annotation "$allow_forks")'"
-    exit 1
+    reject "allow-forks must be true or false, got '${allow_forks}'" "$option_fix"
     ;;
 esac
 
