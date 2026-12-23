@@ -322,7 +322,7 @@ function configDeclaresTargetVersion(configPath, env, visited = new Set()) {
  * @param {NodeJS.ProcessEnv} env
  * @returns {string}
  */
-function resolveRuffTargetVersion(rootDir, configPath, env) {
+export function resolveRuffTargetVersion(rootDir, configPath, env) {
   if (!configPath) return "";
   const repoPyproject = path.join(rootDir, "pyproject.toml");
   if (path.resolve(configPath) === path.resolve(repoPyproject)) return "";
