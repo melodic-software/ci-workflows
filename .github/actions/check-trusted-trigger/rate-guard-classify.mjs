@@ -9,12 +9,12 @@ import {
   poolOf,
 } from "../setup-api-budget/rate-limits.mjs";
 
-export { API_POOLS, entryOf, poolOf };
+export { entryOf, poolOf };
 
 const require = createRequire(import.meta.url);
 const apiBudget = require("../report-api-budget/api-budget.cjs");
 
-export const { readingLine, routeOf, routeOk } = apiBudget;
+const { routeOf } = apiBudget;
 
 export const SERVER_RETRY_BUDGET_MS = 60_000;
 const MAX_WAIT_BUDGET_SECONDS = 1200;
@@ -27,7 +27,7 @@ const SHARES = {
   "stop-floor": 0.02,
 };
 
-export const BUILT_IN_LIMITS = Object.freeze({
+const BUILT_IN_LIMITS = Object.freeze({
   "github-token": SHARES,
   "lanes-app": SHARES,
   graphql: SHARES,
@@ -72,7 +72,7 @@ function headerObject(headers) {
   return headers;
 }
 
-export function recordReading({
+function recordReading({
   token = process.env.API_BUDGET_TOKEN,
   dir = process.env.RUNNER_TEMP,
   status,
@@ -98,7 +98,7 @@ const bearerOf = (headers) => {
   return String(value ?? "").replace(/^(bearer|token)\s+/i, "");
 };
 
-export function budgetToken(init, { token, env = process.env } = {}) {
+function budgetToken(init, { token, env = process.env } = {}) {
   if (token) return token;
   const own = env.GH_TOKEN || env.GITHUB_TOKEN;
   const bearer = bearerOf(init?.headers);
@@ -107,7 +107,7 @@ export function budgetToken(init, { token, env = process.env } = {}) {
     : env.API_BUDGET_TOKEN;
 }
 
-export const COUNTED = Symbol.for("api-budget.counted");
+const COUNTED = Symbol.for("api-budget.counted");
 export const countsRequests = (fetchImpl) =>
   Object.assign(fetchImpl, { [COUNTED]: true });
 

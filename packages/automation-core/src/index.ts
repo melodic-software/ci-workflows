@@ -6,7 +6,7 @@ export {
   classifyExecutionFailure,
   classifyExecutionFile,
   classifyExecutionMessages,
-  createAgentPipeline,
+  createExecutionPipeline,
   creditStopResetsAt,
   type ExecutionFileClassification,
   failedShellCalls,

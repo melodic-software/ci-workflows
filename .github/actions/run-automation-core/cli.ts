@@ -16,14 +16,7 @@ import {
   finalizeBatchResult,
   readBatchSteps,
 } from "./commands/batch.ts";
-import {
-  BUNDLED_ROOT,
-  loadWorkspaceConfig,
-  resolvePromptOrSchemaFile,
-  writeOutputs,
-} from "./commands/shared.ts";
-
-export { loadWorkspaceConfig, resolvePromptOrSchemaFile };
+import { BUNDLED_ROOT, writeOutputs } from "./commands/shared.ts";
 
 type CommandHandler = (
   ctx: CommandExecutionContext,

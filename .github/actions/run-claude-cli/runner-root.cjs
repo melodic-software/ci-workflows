@@ -129,7 +129,6 @@ module.exports = {
   RUNNER_ROOT_SECRET_ENTRIES,
   cliSupportsReadBlock,
   findRunnerInstallRoot,
-  linuxProcReader,
   missingRunnerRootProblem,
   readDenyRules,
   runnerRootDenyRead,

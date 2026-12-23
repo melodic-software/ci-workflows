@@ -14,7 +14,7 @@ type TrustContext = Pick<
   "allowWorkspaceOverride" | "workspaceDir"
 >;
 
-export function runsTrustedOnly(
+function runsTrustedOnly(
   ctx: TrustContext,
   payload: Readonly<Record<string, unknown>>,
 ): boolean {

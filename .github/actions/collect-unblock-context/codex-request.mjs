@@ -12,7 +12,7 @@ const CODEX_MENTION = /@(?:chatgpt-codex-connector|codex)(?![\w-])/iu;
 const LANE_REQUEST =
   /^@codex (?:security )?review\n<!-- automation-codex-(?:code|security)-request:[0-9a-f]{40} -->$/u;
 
-export const CODEX_REQUEST_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+const CODEX_REQUEST_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       createdAt authorAssociation author { ...Account }

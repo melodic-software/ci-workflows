@@ -1,7 +1,6 @@
 import zlib from "node:zlib";
 
-export const SIMPLIFY_CHECKPOINT_ARTIFACT_NAME =
-  "automation-simplify-checkpoint";
+const SIMPLIFY_CHECKPOINT_ARTIFACT_NAME = "automation-simplify-checkpoint";
 const CHECKPOINT_STATUSES = new Set(["clean", "max-turns", "failed", "opened"]);
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 const STRICT_ISO_UTC_PATTERN =
@@ -25,7 +24,7 @@ function toBuffer(raw) {
   return null;
 }
 
-export function extractFirstJsonFromZip(raw) {
+function extractFirstJsonFromZip(raw) {
   if (
     raw &&
     typeof raw === "object" &&
