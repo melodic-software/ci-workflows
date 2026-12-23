@@ -12,7 +12,7 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
 fi
 claude_outcome="${CLAUDE_OUTCOME:-}"
 if [[ -n "$claude_outcome" && "$claude_outcome" != "skipped" ]]; then
-  effective_outcome="${claude_outcome:-failure}"
+  effective_outcome="$claude_outcome"
   failure_class="${CLAUDE_CLASS:-}"
   handoff="${CLAUDE_HANDOFF:-false}"
   handoff_reason="${CLAUDE_HANDOFF_REASON:-}"
@@ -55,7 +55,7 @@ if [[ "$effective_outcome" == "success" && -z "$failure_class" &&
   failure_class="review-unposted"
 fi
 
-if [[ -n "${GITHUB_ENV:-}" && -n "${execution_file:-}" ]]; then
+if [[ -n "${GITHUB_ENV:-}" && -n "$execution_file" ]]; then
   run_result_delimiter="LANE_RUN_RESULT_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   printf 'AUTOMATION_RUN_RESULT_FILE<<%s\n%s\n%s\n' \
     "$run_result_delimiter" "$execution_file" "$run_result_delimiter" >>"$GITHUB_ENV"

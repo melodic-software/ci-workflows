@@ -1,10 +1,15 @@
-import fs from "node:fs";
-import path from "node:path";
 import process from "node:process";
 import {
   ensureOpenPullRequest,
   upsertStickyComment,
 } from "#automation-core/code-hosting";
+import {
+  hasOpenLanePullRequest,
+  listFilenames,
+  readFileOrEmpty,
+  splitTargets,
+  writeJson,
+} from "./automation-periodic-lane.mjs";
 import {
   readLatestTrustedArtifactJson,
   sanitizeRecordedAt,
@@ -120,19 +125,6 @@ function mergeTidyWatermarks({
   return [...byArea.values()].sort((a, b) => a.area.localeCompare(b.area));
 }
 
-function splitTargets(raw) {
-  return String(raw || "")
-    .split(/[\r\n,]+/u)
-    .map((v) => v.trim())
-    .filter(Boolean);
-}
-
-function writeJson(file, value) {
-  if (!file) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
 /** Collect Loop 3 code-tidying target state across base/head SHAs and open tidy PRs. */
 export async function prepareTidyContext({
   github,
@@ -165,11 +157,9 @@ export async function prepareTidyContext({
           per_page: 100,
         }),
       );
-      for (const file of (cmp.data?.files || []).slice(0, COMPARE_MAX_FILES)) {
-        if (typeof file?.filename === "string" && file.filename !== "") {
-          changedFiles.push(file.filename);
-        }
-      }
+      changedFiles.push(
+        ...listFilenames((cmp.data?.files || []).slice(0, COMPARE_MAX_FILES)),
+      );
     } catch (error) {
       core?.info?.(
         `Could not compare ${baseSha}...${headSha}; falling back to periodic areas: ${error?.message || error}`,
@@ -181,22 +171,13 @@ export async function prepareTidyContext({
     context,
     env,
   });
-  let hasOpenTidyPr = false;
-  if (privateBrokerless) {
-    core?.info?.(
-      "Skipping open chore/tidy-code PR check on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
-    );
-  } else {
-    const openPrs = await withBoundedRetry(() =>
-      github.rest.pulls.list({
-        ...context.repo,
-        state: "open",
-        head: `${context.repo.owner}:chore/tidy-code`,
-        per_page: 1,
-      }),
-    );
-    hasOpenTidyPr = openPrs.data.length > 0;
-  }
+  const hasOpenTidyPr = await hasOpenLanePullRequest({
+    github,
+    context,
+    core,
+    branch: "chore/tidy-code",
+    privateBrokerless,
+  });
   const watermarks = await readLatestTidyWatermarks({
     github,
     context,
@@ -235,14 +216,8 @@ export async function publishTidyResult({
   const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
   const branch = String(env.TARGET_BRANCH || "chore/tidy-code").trim();
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const body =
-    env.PR_BODY_FILE && fs.existsSync(env.PR_BODY_FILE)
-      ? fs.readFileSync(env.PR_BODY_FILE, "utf8")
-      : "";
-  const sticky =
-    env.STICKY_COMMENT_FILE && fs.existsSync(env.STICKY_COMMENT_FILE)
-      ? fs.readFileSync(env.STICKY_COMMENT_FILE, "utf8")
-      : "";
+  const body = readFileOrEmpty(env.PR_BODY_FILE);
+  const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
 
   let prNumber = "";
   if (!canPublishWithToken) {

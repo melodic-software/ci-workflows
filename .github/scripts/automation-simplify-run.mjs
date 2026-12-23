@@ -1,11 +1,16 @@
-import fs from "node:fs";
-import path from "node:path";
 import process from "node:process";
 import {
   ensureOpenPullRequest,
   isRestrictedPath,
   upsertStickyComment,
 } from "#automation-core/code-hosting";
+import {
+  hasOpenLanePullRequest,
+  listFilenames,
+  readFileOrEmpty,
+  splitTargets,
+  writeJson,
+} from "./automation-periodic-lane.mjs";
 import {
   collectPendingBatchCommits,
   readLatestSimplifyCheckpoint,
@@ -19,19 +24,6 @@ const COMMIT_FILES_PER_PAGE = 100;
 const COMMIT_FILES_MAX_PAGES = 3;
 const PR_FILES_MAX_PAGES = 5;
 const SIMPLIFY_STICKY_MARKER = "<!-- automation-simplify-code -->";
-
-function splitTargets(raw) {
-  return String(raw || "")
-    .split(/[\r\n,]+/u)
-    .map((v) => v.trim())
-    .filter(Boolean);
-}
-
-function writeJson(file, value) {
-  if (!file) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
 
 function computeElapsedHours(lastTimestampIso, nowMs) {
   const lastMs = lastTimestampIso ? Date.parse(lastTimestampIso) : Number.NaN;
@@ -67,11 +59,7 @@ async function preparePrSimplifyContext({
       }),
     );
     const batch = filesRes.data || [];
-    for (const file of batch) {
-      if (typeof file?.filename === "string" && file.filename !== "") {
-        changedFiles.push(file.filename);
-      }
-    }
+    changedFiles.push(...listFilenames(batch));
     if (batch.length < COMMIT_FILES_PER_PAGE) break;
   }
   const headSha = explicitHeadSha || String(pr.head?.sha || "").trim();
@@ -169,11 +157,7 @@ async function prepareBatchSimplifyContext({
             const files = Array.isArray(detail.data?.files)
               ? detail.data.files
               : [];
-            for (const file of files) {
-              if (typeof file?.filename === "string" && file.filename !== "") {
-                changedFiles.add(file.filename);
-              }
-            }
+            for (const name of listFilenames(files)) changedFiles.add(name);
             if (files.length < COMMIT_FILES_PER_PAGE) break;
             if (page === COMMIT_FILES_MAX_PAGES) changedFilesTruncated = true;
           }
@@ -181,22 +165,13 @@ async function prepareBatchSimplifyContext({
       );
     }
   }
-  let hasOpenSimplifyPr = false;
-  if (privateBrokerless) {
-    core?.info?.(
-      "Skipping open chore/simplify-batch PR check on private repository because OIDC broker inputs were omitted (workflow permissions omit pull-requests: read).",
-    );
-  } else {
-    const openPrs = await withBoundedRetry(() =>
-      github.rest.pulls.list({
-        ...context.repo,
-        state: "open",
-        head: `${context.repo.owner}:chore/simplify-batch`,
-        per_page: 1,
-      }),
-    );
-    hasOpenSimplifyPr = openPrs.data.length > 0;
-  }
+  const hasOpenSimplifyPr = await hasOpenLanePullRequest({
+    github,
+    context,
+    core,
+    branch: "chore/simplify-batch",
+    privateBrokerless,
+  });
   return {
     baseBranch,
     targetBranch: "chore/simplify-batch",
@@ -329,14 +304,8 @@ export async function publishSimplifyResult({
   const canPublishWithToken = env.HAS_WRITE_TOKEN !== "false";
   const branch = String(env.TARGET_BRANCH || "").trim();
   const baseBranch = String(env.BASE_BRANCH || "main").trim() || "main";
-  const body =
-    env.PR_BODY_FILE && fs.existsSync(env.PR_BODY_FILE)
-      ? fs.readFileSync(env.PR_BODY_FILE, "utf8")
-      : "";
-  const sticky =
-    env.STICKY_COMMENT_FILE && fs.existsSync(env.STICKY_COMMENT_FILE)
-      ? fs.readFileSync(env.STICKY_COMMENT_FILE, "utf8")
-      : "";
+  const body = readFileOrEmpty(env.PR_BODY_FILE);
+  const sticky = readFileOrEmpty(env.STICKY_COMMENT_FILE);
 
   if (!canPublishWithToken) {
     core?.info?.(

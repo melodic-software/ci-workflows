@@ -10,7 +10,8 @@ import {
   readIssueText,
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
-import { fetchIssueComments } from "./automation-work-ops.mjs";
+import { readLabelNames } from "./automation-work-markers.mjs";
+import { fetchIssueComments } from "./automation-work-queue.mjs";
 
 const ISSUE_WORK_STATUS_QUERY =
   "query($owner: String!, $repo: String!, $number: Int!) { repository(owner: $owner, name: $repo) { issue(number: $number) { issueFieldValues(first: 20) { nodes { ... on IssueFieldSingleSelectValue { name field { ... on IssueFieldSingleSelect { name } } } } } } } }";
@@ -76,9 +77,7 @@ export async function stageWorkTriageContext({
   );
   const title = issue.title || "";
   const body = issue.body || "";
-  const labels = (issue.labels || [])
-    .map((l) => (typeof l === "string" ? l : l.name || ""))
-    .filter(Boolean);
+  const labels = readLabelNames(issue.labels);
   const fieldNodes =
     fieldData?.repository?.issue?.issueFieldValues?.nodes || [];
   const workStatus = String(
