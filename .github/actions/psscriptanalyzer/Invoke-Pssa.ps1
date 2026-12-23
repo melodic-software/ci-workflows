@@ -21,7 +21,7 @@
     explicit paths to opt into a raw filesystem walk of exactly those paths.
 
 .PARAMETER Settings
-    Path to the caller's PSScriptAnalyzerSettings.psd1 ruleset. Callers pass
+    Path to the PSScriptAnalyzerSettings.psd1 ruleset. Callers pass
     -Settings explicitly. The fallback default only resolves if a ruleset sits
     next to this script.
 
@@ -105,7 +105,7 @@ if (-not (Test-Path -LiteralPath $Settings)) {
 
 $candidates = [System.Collections.Generic.List[string]]::new()
 if ($Path.Count -eq 0) {
-    $raw = & git -c core.quotePath=false ls-files -z -- '*.ps1' '*.psm1'
+    $raw = & git -c core.quotePath=false ls-files -z -- ':(icase)*.ps1' ':(icase)*.psm1'
     if ($LASTEXITCODE -ne 0) {
         Write-Error 'git ls-files failed — not a git checkout?' -ErrorAction Continue
         exit 2
@@ -154,7 +154,7 @@ $findingCount = 0
 foreach ($file in $files) {
     $analysisErrors = @()
     $params = @{
-        Path          = $file
+        Path          = [WildcardPattern]::Escape($file)
         Settings      = $Settings
         ErrorVariable = 'analysisErrors'
         ErrorAction   = 'SilentlyContinue'
@@ -171,8 +171,9 @@ foreach ($file in $files) {
         }
         exit 2
     }
+    $location = [System.IO.Path]::GetRelativePath($PWD.Path, $file)
     $findings | ForEach-Object {
-        Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $_.ScriptName, $_.Line, $_.Column, $_.Message, $_.RuleName)
+        Write-Output ('{0}:{1}:{2} {3} [{4}]' -f $location, $_.Line, $_.Column, $_.Message, $_.RuleName)
     }
     $findingCount += $findings.Count
 }
@@ -180,6 +181,8 @@ foreach ($file in $files) {
 if ($findingCount -gt 0) {
     Write-Output ''
     Write-Output "PSScriptAnalyzer: $findingCount finding(s) across $($files.Count) file(s)."
+    Write-Output ('Fix the code at each location above. Excluding the file, suppressing the rule or ' +
+        'changing the settings is not a fix.')
     exit 1
 }
 
