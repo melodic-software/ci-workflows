@@ -163,12 +163,7 @@ test("an unreadable commit list fails", async () => {
   );
 });
 
-function runScript(script, fx, overrides = {}) {
-  const result = spawnScript(fx, script, overrides);
-  return { ...result, worktrees: git(fx.target, "worktree", "list") };
-}
-
-const verify = (fx, overrides) => runScript("verify-sync.sh", fx, overrides);
+const verify = (fx, overrides) => spawnScript(fx, "verify-sync.sh", overrides);
 
 function assertRejected(result, sha, ...fragments) {
   assert.equal(result.status, 1, result.stdout + result.stderr);
@@ -184,7 +179,8 @@ test("a faithful sync's content passes and leaves no scratch worktree", () => {
   const result = verify(fx);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, new RegExp(`main@${fx.sha} exactly`, "u"));
-  assert.equal(result.worktrees.split("\n").length, 1, result.worktrees);
+  const worktrees = git(fx.target, "worktree", "list");
+  assert.equal(worktrees.split("\n").length, 1, worktrees);
 });
 
 test("a sync PR replaying older standards content than main fails", () => {
@@ -370,7 +366,7 @@ test("a target the manifest does not manage fails", () => {
 
 test("a hand-edit points at the sync workflow, not a label", () => {
   const fx = fixture();
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /managed\/config\.txt/u);
   assert.match(result.stderr, /opened by the sync workflow/u);
@@ -385,7 +381,7 @@ test("deleting only a managed file fails the hand-edit check", () => {
       fs.rmSync(path.join(target, "managed/config.txt"));
     },
   });
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /- managed\/config\.txt/u);
   assert.doesNotMatch(result.stderr, /managed\/tool\.sh/u);
@@ -401,7 +397,7 @@ test("renaming a managed file reports its old path", () => {
       write(target, "other/config.txt", body);
     },
   });
-  const result = runScript("run.sh", fx);
+  const result = spawnScript(fx, "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /- managed\/config\.txt/u);
 });
@@ -418,7 +414,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
     "melodic-software/standards-tools",
     "Melodic-Software/New-Repository",
   ]) {
-    const unlisted = runScript("run.sh", fixture(), { REPOSITORY });
+    const unlisted = spawnScript(fixture(), "run.sh", { REPOSITORY });
     assert.equal(unlisted.status, 1, unlisted.stdout + unlisted.stderr);
     assert.ok(
       unlisted.stderr.startsWith(`::error::${REPOSITORY} is not listed`),
@@ -430,9 +426,9 @@ test("a repository of the standards owner fails until the manifest lists it", ()
     );
     assert.match(unlisted.stderr, /%0ANot a fix: turning this check off/u);
 
-    const listed = runScript(
-      "run.sh",
+    const listed = spawnScript(
       fixture({ mutateStandards: enroll(REPOSITORY.toLowerCase()) }),
+      "run.sh",
       { REPOSITORY },
     );
     assert.equal(listed.status, 0, listed.stdout + listed.stderr);
@@ -442,7 +438,7 @@ test("a repository of the standards owner fails until the manifest lists it", ()
 
 test("an enrolled repository is checked whatever the letter case of its name", () => {
   const REPOSITORY = "Melodic-Software/Target";
-  const handEdit = runScript("run.sh", fixture(), { REPOSITORY });
+  const handEdit = spawnScript(fixture(), "run.sh", { REPOSITORY });
   assert.equal(handEdit.status, 1, handEdit.stdout + handEdit.stderr);
   assert.match(handEdit.stderr, /- managed\/config\.txt/u);
 
@@ -451,7 +447,7 @@ test("an enrolled repository is checked whatever the letter case of its name", (
 });
 
 test("the standards repository passes as the source of the managed files", () => {
-  const result = runScript("run.sh", fixture(), {
+  const result = spawnScript(fixture(), "run.sh", {
     REPOSITORY: "melodic-software/standards",
   });
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -464,7 +460,7 @@ test("a repository of another owner is a no-op, also when it is called standards
     "someone-else/target",
     "melodic-software-fork/standards",
   ]) {
-    const result = runScript("run.sh", fixture(), { REPOSITORY });
+    const result = spawnScript(fixture(), "run.sh", { REPOSITORY });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(
       result.stdout,
@@ -512,7 +508,7 @@ test("a Dependabot PR with one foreign commit fails the hand-edit check on a man
   ]);
   assert.equal(selected, "hand-edit");
   assert.ok(warnings.includes(`commit ${foreign}: author id 12345`), warnings);
-  const result = runScript("run.sh", fixture());
+  const result = spawnScript(fixture(), "run.sh");
   assert.equal(result.status, 1, result.stdout + result.stderr);
   assert.match(result.stderr, /managed\/config\.txt/u);
 });
