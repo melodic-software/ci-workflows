@@ -1,0 +1,108 @@
+name: PR Automerge Dependabot Fleet
+
+on:
+  workflow_call:
+    inputs:
+      repositories:
+        description: >-
+          Comma- or whitespace-separated `owner/repo` names of the caller's
+          owner. Every one must be in the App installation, name
+          melodic-software/standards in docs/conventions/source-control.yaml and
+          require CI Status on its default branch.
+        type: string
+        required: true
+      dry-run:
+        description: Report what would merge, with read-only tokens.
+        type: boolean
+        default: true
+      runner:
+        description: Runner label selected by the caller.
+        type: string
+        default: ubuntu-slim
+      environment:
+        description: >-
+          Caller-repository environment that holds the App secrets. Restrict its
+          deployments to the default branch, and give it no custom protection rules.
+        type: string
+        default: standards-sync
+    secrets:
+      STANDARDS_SYNC_APP_CLIENT_ID:
+        description: Client ID of the GitHub App that merges.
+        required: false
+      STANDARDS_SYNC_APP_PRIVATE_KEY:
+        description: Private key of the GitHub App that merges.
+        required: false
+
+permissions: {}
+
+concurrency:
+  group: dependabot-fleet-${{ inputs.dry-run && 'dry-run' || 'apply' }}
+  cancel-in-progress: false
+
+jobs:
+  select-repositories:
+    name: Select Repositories
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 5
+    cache-mode: none
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+      has-work: ${{ steps.list.outputs.has-work }}
+    steps:
+      - name: Mint a token that only reads pull requests
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-pull-requests: read
+
+      - name: List repositories with open Dependabot pull requests
+        id: list
+        uses: $/.github/actions/automerge-dependabot-fleet
+        with:
+          operation: list
+          token: ${{ steps.token.outputs.token }}
+          repositories: ${{ inputs.repositories }}
+
+  automerge-dependabot-prs:
+    name: Automerge (${{ matrix.repository }})
+    needs: select-repositories
+    if: ${{ needs.select-repositories.outputs.has-work == 'true' }}
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 10
+    cache-mode: none
+    environment:
+      name: ${{ inputs.environment }}
+      deployment: false
+    permissions: {}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJson(needs.select-repositories.outputs.matrix) }}
+    steps:
+      - name: Mint a token for this repository
+        id: token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.STANDARDS_SYNC_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STANDARDS_SYNC_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ matrix.name }}
+          permission-contents: ${{ inputs.dry-run && 'read' || 'write' }}
+          permission-pull-requests: ${{ inputs.dry-run && 'read' || 'write' }}
+          permission-workflows: ${{ !inputs.dry-run && 'write' || '' }}
+
+      - name: Merge or queue the updates that pass the gate
+        uses: $/.github/actions/automerge-dependabot-fleet
+        with:
+          operation: merge
+          token: ${{ steps.token.outputs.token }}
+          repository: ${{ matrix.repository }}
+          app-slug: ${{ steps.token.outputs.app-slug }}
+          dry-run: ${{ inputs.dry-run }}

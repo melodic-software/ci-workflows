@@ -818,6 +818,7 @@ module.exports = {
   listPrCommits,
   normalizePolicyEcosystem,
   parseCommitMetadata,
+  readBasePolicy,
   readStandardsPolicy,
   resolvePolicyInputs,
   runEvent,

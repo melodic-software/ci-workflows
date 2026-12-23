@@ -6,3 +6,4 @@ rules:
   github-app:
     ignore:
       - sync-standards.yml:149
+      - pr-automerge-dependabot-fleet.yml:62

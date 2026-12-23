@@ -1,0 +1,63 @@
+name: Automerge Dependabot Fleet
+description: >-
+  One step of pr-automerge-dependabot-fleet.yml. `list` finds the repositories
+  that have an open Dependabot pull request. `merge` runs the gate of
+  automerge-dependabot on one repository and merges or queues what passes. The
+  log can be public, so for a repository that is not public it holds counts only.
+
+inputs:
+  operation:
+    description: "`list` or `merge`."
+    required: true
+  token:
+    description: >-
+      GitHub App token. `list` needs pull requests read. `merge` needs contents,
+      pull requests and workflows write, or read for a dry run.
+    required: true
+  repositories:
+    description: Comma- or whitespace-separated `owner/repo` names, for `list`.
+    required: false
+    default: ""
+  repository:
+    description: "`owner/repo` name, for `merge`."
+    required: false
+    default: ""
+  app-slug:
+    description: Slug of the App that owns the token, for `merge`.
+    required: false
+    default: ""
+  dry-run:
+    description: "`false` to merge; anything else only reports."
+    required: false
+    default: "true"
+
+outputs:
+  matrix:
+    description: Job matrix of the repositories to handle, from `list`.
+    value: ${{ steps.run.outputs.matrix }}
+  has-work:
+    description: "`true` when the matrix is not empty, from `list`."
+    value: ${{ steps.run.outputs.has-work }}
+
+runs:
+  using: composite
+  steps:
+    - name: List repositories or merge pull requests
+      id: run
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        APP_SLUG: ${{ inputs.app-slug }}
+        DRY_RUN: ${{ inputs.dry-run }}
+        OPERATION: ${{ inputs.operation }}
+        OWNER: ${{ github.repository_owner }}
+        REPOSITORIES: ${{ inputs.repositories }}
+        REPOSITORY: ${{ inputs.repository }}
+      with:
+        github-token: ${{ inputs.token }}
+        debug: false
+        script: |
+          const path = require("node:path");
+          const fleet = require(path.join(process.env.ACTION_PATH, "..", "automerge-dependabot", "fleet.cjs"));
+          const operation = { list: fleet.listTargets, merge: fleet.runRepository }[process.env.OPERATION];
+          await operation({ github, core, env: process.env });
