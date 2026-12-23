@@ -191,6 +191,15 @@ test("a sequence may sit at its key's own column or be indented past it", () => 
   assert.deepEqual(flush.paths, ["a", "b"]);
 });
 
+test("a quoted flow key keeps its value when the colon is on the next line", () => {
+  assert.deepEqual(
+    parseWorkflow('env: {"MESSAGE" # note\n  :"hello # world"}\n'),
+    {
+      env: { MESSAGE: "hello # world" },
+    },
+  );
+});
+
 test("every workflow in this repository parses to the same shape it is read as", () => {
   const files = fs
     .readdirSync(workflowsRoot)

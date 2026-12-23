@@ -517,7 +517,7 @@ class Reader {
         throw new WorkflowYamlError("unclosed flow collection", lineNumber);
       }
       this.take();
-      text += ` ${stripComment(line.text, true).trim()}`;
+      text = stripComment(`${text} ${line.text}`, true).trimEnd();
     }
     return text;
   }
