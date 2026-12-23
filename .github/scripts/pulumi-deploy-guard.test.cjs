@@ -47,7 +47,7 @@ const byRepository = Object.fromEntries(
   ]),
 );
 
-test("contract holds the github-iac policy and an azure-iac policy that differs only in repository identity, sub and runner environment", () => {
+test("contract holds the github-iac policy and an azure-iac policy that differs only in repository identity and sub", () => {
   assert.deepEqual(Object.keys(byRepository).sort(), [
     "melodic-software/azure-iac",
     "melodic-software/github-iac",
@@ -61,7 +61,6 @@ test("contract holds the github-iac policy and an azure-iac policy that differs 
     repository_owner_id: "58273638",
     environment: "azure-iac-production",
     workflow: "Release Deploy",
-    runner_environment: "self-hosted",
     actor_id: "153232337",
   });
 });
@@ -121,14 +120,12 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
     "melodic-software/github-iac": {
       ownerId: "58273638",
       repositoryId: "1277417810",
-      runnerEnvironment: "github-hosted",
       jobWorkflowRef:
         ":job_workflow_ref:melodic-software/github-iac/.github/workflows/release-deploy.yml@refs/heads/main",
     },
     "melodic-software/azure-iac": {
       ownerId: "58273638",
       repositoryId: "1404939524",
-      runnerEnvironment: "self-hosted",
       jobWorkflowRef:
         ":job_workflow_ref:melodic-software/azure-iac/.github/workflows/release-deploy.yml@refs/heads/main",
     },
@@ -149,7 +146,7 @@ test("bundled OIDC contract is exact, wildcard-free, and covers the organization
     assert.equal(policy.rules.ref_type, "branch");
     assert.equal(policy.rules.environment, `${repository}-production`);
     assert.equal(policy.rules.event_name, "workflow_dispatch");
-    assert.equal(policy.rules.runner_environment, identity.runnerEnvironment);
+    assert.equal(policy.rules.runner_environment, "github-hosted");
     assert.equal(policy.rules.repository_visibility, "private");
     assert.equal(policy.rules.repository_owner_id, identity.ownerId);
     assert.equal(policy.rules.repository_id, identity.repositoryId);
