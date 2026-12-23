@@ -15,6 +15,10 @@ import {
 
 const WINDOWS_DRIVE_RE = /^[A-Za-z]:/u;
 const MULTILINE_RE = /[\r\n]/u;
+const GLOSSARY_OUTPUT_NAME = "glossary.md";
+const SHARED_GLOSSARY_FILES = ["standards/process/automation-glossary.md"];
+const REPOSITORY_GLOSSARY_FILES = ["GLOSSARY.md", "docs/glossary.md"];
+const MAX_GLOSSARY_BYTES = 8192;
 
 function parseSafeRelativeSegments(relativePath) {
   if (typeof relativePath !== "string" || relativePath.trim().length === 0) {
@@ -230,6 +234,67 @@ export function runOptIn({ env = process.env, cwd = process.cwd() } = {}) {
   return result;
 }
 
+function readGlossary({ rootDir, relativePaths, source }) {
+  for (const relativePath of relativePaths) {
+    const text = readConfinedRegularFile({ rootDir, relativePath });
+    if (text === null) {
+      continue;
+    }
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > MAX_GLOSSARY_BYTES) {
+      throw new Error(
+        `${relativePath} has ${bytes} bytes, more than the limit of ${MAX_GLOSSARY_BYTES}`,
+      );
+    }
+    return text.trim().length === 0
+      ? ""
+      : `<!-- ${source}: ${relativePath} -->\n\n${text.trim()}\n`;
+  }
+  return "";
+}
+
+function stageGlossaries({ standardsDir, cwd, targetDirs }) {
+  const withoutFailure = (action, fallback) => {
+    try {
+      return action();
+    } catch (error) {
+      process.stdout.write(
+        `::notice::The review runs without this glossary: ${error.message}\n`,
+      );
+      return fallback;
+    }
+  };
+  const sources = [
+    {
+      rootDir: standardsDir,
+      relativePaths: SHARED_GLOSSARY_FILES,
+      source: DEFAULT_STANDARDS_REPOSITORY,
+    },
+    {
+      rootDir: cwd,
+      relativePaths: REPOSITORY_GLOSSARY_FILES,
+      source: "this repository",
+    },
+  ];
+  const content = sources
+    .filter(({ rootDir }) => rootDir)
+    .map((source) => withoutFailure(() => readGlossary(source), ""))
+    .filter(Boolean)
+    .join("\n");
+  if (content.length === 0) {
+    return;
+  }
+  withoutFailure(() => {
+    stageTrustedFiles({
+      entries: [{ filename: GLOSSARY_OUTPUT_NAME, content }],
+      targetDirs,
+    });
+    process.stdout.write(
+      `collect-review-standards: staged ${GLOSSARY_OUTPUT_NAME} (bytes=${Buffer.byteLength(content, "utf8")})\n`,
+    );
+  });
+}
+
 export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
   const optedIn = String(env.OPTED_IN || "").trim() === "true";
   const standardsDir = String(env.STANDARDS_DIR || "").trim();
@@ -294,6 +359,8 @@ export function runStage({ env = process.env, cwd = process.cwd() } = {}) {
       `collect-review-standards: skipped ${outputName} (mode=none, standards_sha=${standardsSha || "none"}, bytes=0, targets=0)\n`,
     );
   }
+
+  stageGlossaries({ standardsDir: optedIn && standardsDir, cwd, targetDirs });
 
   writeGithubOutputs({
     outputFile: env.GITHUB_OUTPUT,
