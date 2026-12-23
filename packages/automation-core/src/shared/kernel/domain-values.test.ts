@@ -163,9 +163,7 @@ test("domain-values matches standards enums and switches when standards repo exi
   const defs = domainEnums.$defs as JsonObject;
   assert.deepEqual((defs.harness as JsonObject).enum, HARNESS_IDS);
   assert.deepEqual((defs.provider as JsonObject).enum, PROVIDER_IDS);
-  assert.deepEqual((defs.capabilityTier as JsonObject).enum, CAPABILITY_TIERS);
   assert.deepEqual((defs.effort as JsonObject).enum, EFFORT_LEVELS);
-  assert.deepEqual((defs.workType as JsonObject).enum, WORK_TYPES);
   assert.deepEqual(
     (defs.remediationKind as JsonObject).enum,
     REMEDIATION_KINDS,

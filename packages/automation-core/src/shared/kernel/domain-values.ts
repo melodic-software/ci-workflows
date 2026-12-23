@@ -26,6 +26,7 @@ export type ProviderId = (typeof PROVIDER_IDS)[number];
 
 export const CAPABILITY_TIERS = Object.freeze([
   "frontier",
+  "strong",
   "balanced",
   "fast",
 ] as const);

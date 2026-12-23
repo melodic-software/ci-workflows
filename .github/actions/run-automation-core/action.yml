@@ -32,7 +32,7 @@ inputs:
     description: >-
       Optional JSON object carrying kebab-case automation-core options
       (prompt-file, json-schema-file, allow-workspace-override,
-      promote-stale-verifiers, payload-json, entity-kind, entity-id, etc.).
+      payload-json, entity-kind, entity-id, etc.).
     required: false
     default: "{}"
 

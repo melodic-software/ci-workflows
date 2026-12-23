@@ -87,9 +87,7 @@ export {
   validateStagedEntries,
 } from "./shared/code-hosting/index.ts";
 export {
-  applyVerifierRoutingPolicy,
   CAPABILITY_TIER_RANK,
-  type CatalogModelEntry,
   CONFIG_DISCOVERY_PATHS,
   CONFIGURATION_SWITCH_DEFINITIONS,
   CONFIGURATION_SWITCH_NAMES,
@@ -109,28 +107,17 @@ export {
   type LoadConfigInput,
   loadConfig,
   loadConfigStrict,
-  MODEL_CATALOG,
-  MODEL_CATALOG_UPDATED_AT,
   normalizeCapabilityTier,
   PROVIDER_CREDENTIAL_ENV,
   parseAutomationConfig,
-  promoteCapabilityTier,
   type Rejection,
-  type ResolveCatalogModelOptions,
-  requireCatalogModel,
-  resolveCatalogModel,
   resolveEffectiveSwitches,
   resolveStageGrants,
   resolveTierForAdapter,
   type StageGrantResolution,
   type SwitchDefinition,
   type SwitchKind,
-  type VerifierPolicyOptions,
-  type VerifierPolicyViolation,
-  type VerifierPromotion,
-  type VerifierRoutingResult,
   validateStageEscalation,
-  validateStageModel,
 } from "./shared/configuration/index.ts";
 export * from "./shared/kernel/index.ts";
 export * from "./shared/presentation/index.ts";

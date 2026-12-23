@@ -21,7 +21,7 @@ import type { FinalizedPartition } from "#automation-core/capabilities/diff-part
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { writeTextFile } from "./payload.ts";
 import { buildVerifiedBannerCopyMap } from "./pr-diff-banner.ts";
-import { loadPromotableWorkspaceConfig, readPayload } from "./shared.ts";
+import { loadWorkspaceConfig, readPayload } from "./shared.ts";
 
 function readTextIfPresent(file: unknown): string {
   return file && existsSync(String(file))
@@ -152,7 +152,7 @@ function handlePartitionPrDiff(ctx: CommandExecutionContext): CommandResult {
     payload.partitionsArtifactName ?? `automation-pr-partitions-${prNumber}`,
   );
 
-  const { config } = loadPromotableWorkspaceConfig(ctx, payload);
+  const { config } = loadWorkspaceConfig(ctx);
 
   const verifiedCopyMap = buildVerifiedBannerCopyMap({
     files: merged,

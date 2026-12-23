@@ -9,7 +9,6 @@ import {
   DEFAULT_MAX_TURNS,
   DEFAULT_TIMEOUT_MINUTES,
 } from "#automation-core/agent-execution";
-import { MODEL_CATALOG } from "#automation-core/config";
 import { sha256Hex } from "#automation-core/telemetry";
 import {
   ALLOWED_EFFECTS,
@@ -25,6 +24,7 @@ import {
 } from "#automation-core/types";
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readPayload } from "./payload.ts";
+import { MODEL_BY_LEVEL } from "./shared.ts";
 
 export { toNonEmptyStrings as toStringArray } from "./payload.ts";
 
@@ -237,7 +237,7 @@ export function resolveJudgeProvenance(params: {
     typeof params.explicitCatalogSha === "string" &&
     /^[0-9a-f]{40}$/iu.test(params.explicitCatalogSha)
       ? params.explicitCatalogSha.toLowerCase()
-      : sha256Hex(JSON.stringify(MODEL_CATALOG)).slice(0, 40);
+      : sha256Hex(JSON.stringify(MODEL_BY_LEVEL)).slice(0, 40);
   const promptText =
     params.promptPath && existsSync(params.promptPath)
       ? readFileSync(params.promptPath, "utf8")

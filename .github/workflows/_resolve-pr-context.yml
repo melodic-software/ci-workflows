@@ -303,7 +303,7 @@ jobs:
           command: batch
           config-path: ${{ steps.opts.outputs.config-path }}
           write-summary: 'false'
-          options-json: '{"promote-stale-verifiers":"true","payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
+          options-json: '{"payload-json":"[{\"id\":\"code\",\"command\":\"resolve-config\",\"stage\":\"code-review\"},{\"id\":\"sec\",\"command\":\"resolve-config\",\"stage\":\"security-review\"},{\"id\":\"spec\",\"command\":\"resolve-config\",\"stage\":\"spec-verify\"},{\"id\":\"merge\",\"command\":\"resolve-config\",\"stage\":\"pull-request-merging\"},{\"id\":\"classifier\",\"command\":\"resolve-config\",\"stage\":\"merge-risk-classifier\"}]"}'
       - name: Check configured switches and credentials
         id: cred
         uses: $/.github/actions/run-automation-script

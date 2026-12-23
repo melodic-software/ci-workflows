@@ -201,7 +201,6 @@ test("pr-reduce-payload hydrates parallel artifact downloads and reduce-pr-verdi
     promptFile: "",
     jsonSchemaFile: "",
     allowWorkspaceOverride: false,
-    promoteStaleVerifiers: false,
     payloadFile: reducePayload,
   });
   const reduced = JSON.parse(res.outputs["result-json"]);

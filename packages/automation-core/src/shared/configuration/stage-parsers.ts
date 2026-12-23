@@ -14,10 +14,7 @@ import {
   pickStageExtensionPolicyFields,
 } from "./extension-stage-parsers.ts";
 import { parseSemanticClassifierConfig } from "./policy-cascade-parsers.ts";
-import {
-  validateStageEscalation,
-  validateStageModel,
-} from "./routing-policy.ts";
+import { validateStageEscalation } from "./routing-policy.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,
@@ -25,7 +22,6 @@ import {
   normalizeStageKey,
   resolveStageEnabledAndMode,
 } from "./stage-normalization.ts";
-import type { EffectiveSwitches } from "./switches.ts";
 import type {
   CapabilityTier,
   EffortLevel,
@@ -257,7 +253,6 @@ function mergePolicyFromExecution(
 /** Parse both `stages` (`StagePolicyEntry`) and stage execution overrides. */
 export function parseStageConfigurations(
   rawStages: unknown,
-  switches: EffectiveSwitches,
   rejections: Rejection[],
   baseExecutionStages: Readonly<
     Record<string, StageExecutionConfig>
@@ -302,7 +297,6 @@ export function parseStageConfigurations(
       baseExec,
       rejections,
     );
-    validateStageModel(canonicalId, parsedExec, switches, rejections);
     validateStageEscalation(canonicalId, parsedExec, rejections);
     executionStages[canonicalId] = parsedExec;
 
@@ -315,7 +309,6 @@ export function parseStageConfigurations(
   for (const [stageId, execConfig] of Object.entries(baseExecutionStages)) {
     const canonicalId = normalizeStageKey(stageId);
     if (!overridden.has(canonicalId)) {
-      validateStageModel(canonicalId, execConfig, switches, rejections);
       validateStageEscalation(canonicalId, execConfig, rejections);
     }
   }
