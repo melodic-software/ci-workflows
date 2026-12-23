@@ -17,6 +17,15 @@ conventions=docs/conventions
 org_copy="$conventions/comment-policy.org.yaml"
 opt_in="$conventions/source-control.yaml"
 key='standards_repository: melodic-software/standards'
+shipped="$(sed -n 's/^comment_lint: *//p' "$REAL_STANDARDS_ROOT/components/comment-policy/comment-policy.org.yaml")"
+case "$shipped" in
+  block) copied=report ;;
+  report) copied=block ;;
+  *)
+    echo "FAIL: the policy in standards sets comment_lint to '$shipped', not report or block"
+    exit 1
+    ;;
+esac
 failures=0
 
 commit() {
@@ -57,7 +66,7 @@ expect_level() {
 }
 
 base_with "$key" ''
-expect_level "a caller that names standards and has no copy gets the organization policy" block
+expect_level "a caller that names standards and has no copy gets the organization policy" "$shipped"
 
 base_with '' ''
 expect_level "a caller that names no standards repository keeps the lint off" off
@@ -68,16 +77,16 @@ expect_level "a caller that names another standards repository keeps the lint of
 base_with '' block
 expect_level "a caller with a copy and no key is judged by its copy" block
 
-base_with "$key" report
-expect_level "a committed copy wins over the policy in standards" report
+base_with "$key" "$copied"
+expect_level "a committed copy wins over the policy in standards" "$copied"
 
 base_with "$key" ''
 rm -- "$repository/$opt_in"
-expect_level "a change that removes the key is judged by the key at its base" block
+expect_level "a change that removes the key is judged by the key at its base" "$shipped"
 
 base_with "$key" ''
 printf 'comment_lint: off\ncomment_posture: necessary\n' >"$repository/$org_copy"
-expect_level "a change that adds a weaker copy is judged by the policy at its base" block
+expect_level "a change that adds a weaker copy is judged by the policy at its base" "$shipped"
 
 base_with "$key" block
 rm -- "$repository/$org_copy"
