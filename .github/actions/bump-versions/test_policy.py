@@ -79,6 +79,18 @@ class StandardsCooldownTest(unittest.TestCase):
         self.assertEqual(bump.cooldown_days(policy, THIRD, "1.0.0", "2.0.0"), 7)
         self.assertEqual(bump.cooldown_days(policy, THIRD, "1.0.0", "1.0.1"), 3)
 
+    def test_the_standards_repository_reads_its_own_policy(self) -> None:
+        (self.root / bump.SOURCE_CONTROL).unlink()
+        days = {"own": 0, "patch": 7, "minor": 7, "major": 7}
+        self.write(
+            Path(bump.STANDARDS_DEPENDABOT_POLICY), json.dumps({"cooldownDays": days})
+        )
+        repository = {"GITHUB_REPOSITORY": "melodic-software/standards"}
+        with mock.patch.dict(os.environ, repository):
+            policy, checkout = self.load_with_checkout({"tools": {}})
+        checkout.assert_not_called()
+        self.assertEqual(policy["cooldownDays"], days)
+
     def test_policy_cooldown_wins_over_the_standards_policy(self) -> None:
         self.standards_say(self.STANDARDS)
         own = {"own": 1, "patch": 2, "minor": 4, "major": 9}
