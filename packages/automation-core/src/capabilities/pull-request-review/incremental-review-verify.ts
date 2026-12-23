@@ -3,9 +3,12 @@
  * Zero Node builtins, zero I/O.
  */
 
-import { type MergeRiskTier, SHA_PATTERN } from "#shared/kernel/index.ts";
+import {
+  isPlainObject,
+  type MergeRiskTier,
+  SHA_PATTERN,
+} from "#shared/kernel/index.ts";
 
-import { isPlainObject } from "./codex-comment-parser.ts";
 import {
   CANONICAL_REVIEW_WORKFLOW_REF,
   CARRIED_FORWARD_PROVENANCE_PREFIX,

@@ -31,17 +31,15 @@ export function renderExplorationComment(
     capability: "exploration",
     heading: `Explore Repository - ${input.outcome}`,
     outcome: stickyOutcome,
-    ...(input.sha === undefined ? {} : { sha: input.sha }),
+    sha: input.sha,
     meta: {
       work_item: input.workItemId,
       outcome: input.outcome,
     },
     summary: input.summary,
-    ...(input.judgeProvenance === undefined
-      ? {}
-      : { judgeProvenance: input.judgeProvenance }),
-    ...(input.links === undefined ? {} : { links: input.links }),
+    judgeProvenance: input.judgeProvenance,
+    links: input.links,
     detailsSummary: "Exploration evidence & limits",
-    ...(bullets.length === 0 ? {} : { bulletItems: bullets }),
+    bulletItems: bullets,
   });
 }

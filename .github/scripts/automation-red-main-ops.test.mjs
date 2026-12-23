@@ -79,7 +79,7 @@ function fakeGithub(runs, openIssues = []) {
   return { github, created, closed };
 }
 
-async function assess({ dir, runs, failed }) {
+async function assess({ dir, runs, failed, optionsJson = "" }) {
   const outputs = {};
   const { github, created } = fakeGithub(runs);
   await assessRedMainRecovery({
@@ -98,6 +98,7 @@ async function assess({ dir, runs, failed }) {
       HEAD_SHA: failed.head_sha,
       BROKER_URL: "https://broker.example.invalid",
       BROKER_AUDIENCE: "lanes",
+      OPTIONS_JSON: optionsJson,
     },
   });
   return { outputs, issue: created[0].body };
@@ -117,6 +118,24 @@ for (const greenEvent of ["push", "schedule"]) {
     });
     assert.equal(outputs["culprit-sha"], culprit);
     assert.equal(outputs.decision, "auto-revert");
+  });
+}
+
+for (const autoRevert of [false, "false"]) {
+  test(`auto-revert ${JSON.stringify(autoRevert)} in options-json opens no revert`, async () => {
+    const {
+      dir,
+      shas: [green, culprit],
+    } = repositoryWithCommits(2);
+    const failed = run("schedule", culprit, "failure", 9);
+    const { outputs } = await assess({
+      dir,
+      runs: [failed, run("push", green, "success", 1)],
+      failed,
+      optionsJson: JSON.stringify({ "auto-revert": autoRevert }),
+    });
+    assert.equal(outputs["culprit-sha"], culprit);
+    assert.equal(outputs["should-revert"], "false");
   });
 }
 

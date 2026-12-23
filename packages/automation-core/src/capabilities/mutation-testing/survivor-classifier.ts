@@ -5,6 +5,7 @@ import {
   renderStickyCard,
   sanitizeInlineText,
 } from "#shared/presentation/index.ts";
+import { firstString } from "./mutant-planner.ts";
 import type { MutantOutcomeRecord } from "./mutation-chain.ts";
 
 export type SurvivorDisposition =
@@ -112,12 +113,7 @@ export function normalizeAgentSurvivorTriage(
       continue;
     }
     const rec = item as Readonly<Record<string, unknown>>;
-    const mutantId =
-      typeof rec.mutant_id === "string"
-        ? rec.mutant_id
-        : typeof rec.mutantId === "string"
-          ? rec.mutantId
-          : "";
+    const mutantId = firstString(rec, "mutant_id", "mutantId") ?? "";
     const disp = rec.disposition;
     if (
       mutantId === "" ||
@@ -134,12 +130,9 @@ export function normalizeAgentSurvivorTriage(
         typeof rec.rationale === "string"
           ? sanitizeInlineText(rec.rationale)
           : "Agent survivor triage verdict.",
-      testRecommendation:
-        typeof rec.test_recommendation === "string"
-          ? sanitizeInlineText(rec.test_recommendation)
-          : typeof rec.testRecommendation === "string"
-            ? sanitizeInlineText(rec.testRecommendation)
-            : "",
+      testRecommendation: sanitizeInlineText(
+        firstString(rec, "test_recommendation", "testRecommendation") ?? "",
+      ),
     });
   }
   return entries;
@@ -166,40 +159,28 @@ export function classifySurvivingMutants(
 
   const classifiedAll: ClassifiedSurvivorRecord[] = diffSurvivors.map(
     (outcome) => {
-      const triage = triageMap.get(outcome.mutantId);
+      const { mutantId, path, line, mutator, replacementPreview } = outcome;
+      const base = { mutantId, path, line, mutator, replacementPreview };
       const fallback = deterministicClassification(
         outcome,
         input.hasCoveringTestCommand,
       );
-      if (
-        triage !== undefined &&
-        !BENIGN_MUTATOR_PATTERN.test(outcome.mutator)
-      ) {
-        return {
-          mutantId: outcome.mutantId,
-          path: outcome.path,
-          line: outcome.line,
-          mutator: outcome.mutator,
-          replacementPreview: outcome.replacementPreview,
-          disposition: triage.disposition,
-          rationale: triage.rationale,
-          testRecommendation:
-            triage.testRecommendation.length > 0
-              ? triage.testRecommendation
-              : fallback.testRecommendation,
-          source: "agent",
-        };
+      const triage = triageMap.get(mutantId);
+      if (triage === undefined || BENIGN_MUTATOR_PATTERN.test(mutator)) {
+        return { ...base, ...fallback };
       }
       return {
-        mutantId: outcome.mutantId,
-        path: outcome.path,
-        line: outcome.line,
-        mutator: outcome.mutator,
-        replacementPreview: outcome.replacementPreview,
-        ...fallback,
+        ...base,
+        disposition: triage.disposition,
+        rationale: triage.rationale,
+        testRecommendation:
+          triage.testRecommendation || fallback.testRecommendation,
+        source: "agent",
       };
     },
   );
+  const countOf = (disposition: SurvivorDisposition): number =>
+    classifiedAll.filter((s) => s.disposition === disposition).length;
 
   return {
     totalEvaluated,
@@ -207,15 +188,9 @@ export function classifySurvivingMutants(
     survivedCount: rawSurvivors.length,
     diffScopedSurvivors: classifiedAll,
     suppressedOutsideDiffCount,
-    actionableGapCount: classifiedAll.filter(
-      (s) => s.disposition === "actionable-gap",
-    ).length,
-    equivalentCount: classifiedAll.filter(
-      (s) => s.disposition === "equivalent-or-benign",
-    ).length,
-    noCoverageCount: classifiedAll.filter(
-      (s) => s.disposition === "no-coverage",
-    ).length,
+    actionableGapCount: countOf("actionable-gap"),
+    equivalentCount: countOf("equivalent-or-benign"),
+    noCoverageCount: countOf("no-coverage"),
     hasGateThreshold: false,
   };
 }
@@ -280,7 +255,7 @@ export function renderMutationSummaryReport(
     capability: "run-mutation-tests",
     heading: "Mutation Testing Report",
     outcome: verdict,
-    ...(input.headSha === undefined ? {} : { sha: input.headSha }),
+    sha: input.headSha,
     summary,
     meta: {
       ...(input.model === undefined ? {} : { model: input.model }),
@@ -290,9 +265,10 @@ export function renderMutationSummaryReport(
       diffSurvivors: c.diffScopedSurvivors.length,
       chainDigest: shortDigest,
     },
-    ...(input.workflowRunUrl === undefined
-      ? {}
-      : { links: [{ label: "Workflow run", url: input.workflowRunUrl }] }),
+    links:
+      input.workflowRunUrl === undefined
+        ? undefined
+        : [{ label: "Workflow run", url: input.workflowRunUrl }],
     detailsSummary: `Survivor breakdown (${c.diffScopedSurvivors.length} diff survivor(s), chain ${shortDigest})`,
     detailsBody,
   });
@@ -301,7 +277,7 @@ export function renderMutationSummaryReport(
     stageId: "mutation-testing",
     status: verdict === "fail" ? "fail" : "pass",
     summary,
-    ...(input.headSha === undefined ? {} : { sha: input.headSha }),
+    sha: input.headSha,
     detailsBody,
   });
 
