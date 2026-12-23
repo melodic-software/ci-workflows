@@ -162,6 +162,18 @@ function gitOutput(rootDir, args) {
   return res.stdout;
 }
 
+export function listIgnoredTrackedFiles(rootDir) {
+  return gitOutput(rootDir, [
+    "ls-files",
+    "--cached",
+    "--ignored",
+    "--exclude-per-directory=.gitignore",
+    "-z",
+  ])
+    .split("\0")
+    .filter((file) => file !== "");
+}
+
 /**
  * The changed file paths against `diffBaseRef`, or `null` without one, and the renamed
  * files among them as a map from the base path to the current path.
@@ -194,6 +206,20 @@ export function listChanges(rootDir, diffBaseRef) {
   return { changedAll, renames };
 }
 
+/**
+ * `rootDir` relative to the repository root, with a trailing slash unless it is the root,
+ * or `null` when git can't tell.
+ * @param {string} rootDir
+ * @returns {string | null}
+ */
+export function repoPrefix(rootDir) {
+  const res = spawnSync("git", ["rev-parse", "--show-prefix"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  return res.status === 0 ? res.stdout.replace(/\n$/u, "") : null;
+}
+
 /** Returned by {@link readBaseFile} when the base entry can't be read as a regular file. */
 export const BASE_FILE_UNREADABLE = Symbol("base file unreadable");
 
@@ -222,6 +248,12 @@ export function readBaseFile(rootDir, baseRef, relPath) {
     maxBuffer: 32 * 1024 * 1024,
   });
   return blob.status === 0 ? blob.stdout : BASE_FILE_UNREADABLE;
+}
+
+export function isSameContent(one, other) {
+  return one instanceof Buffer && other instanceof Buffer
+    ? one.equals(other)
+    : one === other;
 }
 
 /**

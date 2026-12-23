@@ -8,6 +8,7 @@ import {
   requireStaticAnalysisExclusions,
 } from "#automation-core/config";
 import { parseOptionsObject } from "../../scripts/merge-action-options.mts";
+import { listRepoFiles } from "../check-static-analysis/tools/git-snapshots.mjs";
 import { isOnBaseBranch, readBaseDocument } from "./base-document.ts";
 import {
   listEntries,
@@ -17,6 +18,7 @@ import {
   strictestSettings,
   writeExclusions,
 } from "./strictest-settings.ts";
+import { settingsForEvent } from "./whole-repository-events.ts";
 
 const RUNNER_POLICY_FILE = ".github/runner-policy.json";
 
@@ -30,6 +32,7 @@ export interface ResolveRunChecksParams {
   readonly runZizmor?: boolean | string;
   readonly baseRef?: string;
   readonly isPrivate?: boolean;
+  readonly eventName?: string;
 }
 
 export interface ResolvedRunChecks {
@@ -175,6 +178,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
 };
 
 const VALID_COMMENT_LINT_SCOPES = new Set(["diff", "repo"]);
+const POWERSHELL_SCRIPT = /\.psm?1$/iu;
 const SKIP_SCAN_DIRS = new Set([
   ".git",
   "node_modules",
@@ -212,7 +216,6 @@ function hasMatchingFile(
 const DETECTING_CONFIG_FILES: Readonly<Record<string, string>> = {
   tsc: "tsconfig.json",
   pyright: "pyrightconfig.json",
-  psscriptanalyzer: "PSScriptAnalyzerSettings.psd1",
   "dotnet-format": "global.json",
 };
 
@@ -227,6 +230,10 @@ function detectOptionalRepoCodeCheck(rootDir: string, key: string): boolean {
         rootDir,
         (name) => name.endsWith(".sh") || name.endsWith(".bash"),
         3,
+      );
+    case "psscriptanalyzer":
+      return listRepoFiles(rootDir).some((file) =>
+        POWERSHELL_SCRIPT.test(file),
       );
     case "dotnet-format":
       return hasMatchingFile(
@@ -826,7 +833,8 @@ export function resolveRunChecks(
     baseRef === ""
       ? undefined
       : resolveBaseSettings(rootDir, baseRef, configPath, settingsFrom, head);
-  const settings = base ? strictestSettings(base.settings, head) : head;
+  const mergedSettings = base ? strictestSettings(base.settings, head) : head;
+  const settings = settingsForEvent(mergedSettings, params.eventName ?? "");
   const setByName = { ...base?.layer, ...options };
   const removedConfigs = Object.entries(DETECTING_CONFIG_FILES)
     .map(([check, file]) => ({ check, file }))
@@ -851,7 +859,7 @@ export function resolveRunChecks(
       ...settings,
       ...deriveJobOutputs(settings),
     },
-    keptFromBase: settingsKeptFromBase(settings, head),
+    keptFromBase: settingsKeptFromBase(mergedSettings, head),
     baseSource: base?.source ?? "",
     baseWarning: base?.warning ?? "",
     removedConfigs,
@@ -916,6 +924,7 @@ function main(): void {
     runZizmor: process.env.RUN_ZIZMOR || "false",
     baseRef: process.env.BASE_REF || "",
     isPrivate: process.env.IS_PRIVATE_REPOSITORY === "true",
+    eventName: process.env.GITHUB_EVENT_NAME || "",
   });
   reportBaseSettings(resolved);
   const formatted = formatGithubOutput(resolved.outputs);

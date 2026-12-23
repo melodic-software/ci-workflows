@@ -41,7 +41,8 @@ exit "$STUB_STATUS"
 EOF
 cat >"$engine/comment-lint.sh" <<'EOF'
 #!/bin/sh
-printf 'repo staged=%s python3=%s token=%s\n' "$(git ls-files | tr '\n' ' ')" "$(command -v python3)" "${GIT_TOKEN-unset}" >>"$LOG"
+printf 'repo mode=%s files=%s python3=%s token=%s\n' "$*" "$(git ls-files | tr '\n' ' ')" "$(command -v python3)" "${GIT_TOKEN-unset}" >>"$LOG"
+[ -z "${STUB_SCANNED_COPY:-}" ] || cp -R . "$STUB_SCANNED_COPY"
 printf '%b' "${STUB_REPO_OUTPUT:-}" >&2
 exit "${STUB_STATUS:-0}"
 EOF
@@ -181,7 +182,7 @@ grep -qF "head-sha 'abc' is not a full commit SHA" "$tmp/out" || fail "a short h
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_REPO_OUTPUT='' run
 [[ $rc -eq 0 ]] || fail "repo clean: exit $rc, want 0 ($(<"$tmp/out"))"
-grep -qxF "repo staged=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$RUNNER_TEMP/ci-workflows-comment-lint/venv/bin/python3 token=unset" "$LOG" ||
+grep -qxF "repo mode=--worktree files=$(git -C "$origin" ls-files | tr '\n' ' ') python3=$RUNNER_TEMP/ci-workflows-comment-lint/venv/bin/python3 token=unset" "$LOG" ||
   fail "repo clean: the engine did not judge every tracked file ($(<"$LOG"))"
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
@@ -191,10 +192,41 @@ HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB
 [[ $rc -eq 0 ]] || fail "repo findings within ratchet: exit $rc, want 0 ($(<"$tmp/out"))"
 grep -q 'whole-repo scan found 2 finding(s) (ratchet ceiling: 2)' "$tmp/out" || fail "repo within ratchet: missing notice ($(<"$tmp/out"))"
 
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=2 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='sub folder/a.py:1: narration\na:b.py:2: narration\nb.py:3: narration\nNot a fix: a reworded comment.\n' run
+[[ $rc -eq 1 ]] || fail "findings in paths with a space and a colon: exit $rc, want 1 ($(<"$tmp/out"))"
+grep -q 'found 3 finding(s)' "$tmp/out" || fail "findings in paths with a space and a colon: not all counted ($(<"$tmp/out"))"
+
+for engine_result in 'block 1' 'report 0'; do
+  HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL="${engine_result% *}" STUB_STATUS="${engine_result#* }" STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
+  [[ $rc -eq 0 ]] || fail "repo without a ceiling, level and status $engine_result: exit $rc, want 0 ($(<"$tmp/out"))"
+  grep -qxF 'a.py:1: narration' "$tmp/out" || fail "repo without a ceiling, level and status $engine_result: the findings are not listed ($(<"$tmp/out"))"
+  grep -q '^::notice::.*found 2 finding(s)\. .*To block new ones, set checks\.runChecks\.commentLintMaxFindings in automation\.json to 2\.$' "$tmp/out" ||
+    fail "repo without a ceiling, level and status $engine_result: the notice does not say how to block ($(<"$tmp/out"))"
+done
+
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=unlimited STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='ModuleNotFoundError: No module named pygments\n' run
+[[ $rc -eq 1 ]] || fail "repo scanner crash without a ceiling: exit $rc, want 1 ($(<"$tmp/out"))"
+
+for name in ignored dropped windows; do
+  printf 'x = 1\n' >"$origin/$name.py"
+done
+printf '\377\376x\0 \0=\0 \0001\0\n\0' >"$origin/encoded.py"
+printf 'ignored.py\n' >"$origin/.gitignore"
+printf '%s\n' 'dropped.py export-ignore' 'encoded.py working-tree-encoding=UTF-16LE-BOM' 'windows.py eol=crlf' >"$origin/.gitattributes"
+git -C "$origin" add --force ignored.py
+commit_in "$origin" 'files that an archive or a checkout leaves out or converts'
+HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo STUB_LEVEL=block STUB_STATUS=0 STUB_SCANNED_COPY="$tmp/scanned" run
+[[ $rc -eq 0 ]] || fail "repo with ignored or converted files: exit $rc, want 0 ($(<"$tmp/out"))"
+for name in ignored dropped windows encoded; do
+  printf 'x = 1\n' | cmp -s - "$tmp/scanned/$name.py" || fail "repo with $name.py: the engine did not read its committed text"
+  grep -q "^repo .*files=.*\b$name\.py " "$LOG" || fail "repo with $name.py: the engine did not list it ($(<"$LOG"))"
+done
+git -C "$origin" reset -q --hard HEAD~1
+
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=1 STUB_LEVEL=block STUB_STATUS=1 STUB_REPO_OUTPUT='a.py:1: narration\nb.py:2: narration\n' run
 [[ $rc -eq 1 ]] || fail "repo findings above ratchet: exit $rc, want 1 ($(<"$tmp/out"))"
 grep -q "found 2 finding(s), above this repository's ceiling of 1\." "$tmp/out" || fail "repo above ratchet: missing error ($(<"$tmp/out"))"
-grep -q 'not only those this change adds.*Fix: delete listed comments.*is not a fix' "$tmp/out" ||
+grep -q 'not only those a change just added.*Fix: delete listed comments.*is not a fix' "$tmp/out" ||
   fail "repo above ratchet: the error does not say whose the findings are, the fix and what is not one ($(<"$tmp/out"))"
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=5 STUB_LEVEL=block STUB_STATUS=2 STUB_REPO_OUTPUT='comment-lint-ci: usage error\n' run
@@ -211,7 +243,7 @@ grep -q "scope 'bogus' must be diff or repo" "$tmp/out" || fail "invalid scope: 
 
 HEAD_SHA='' BASE_REF='' COMMENT_LINT_SCOPE=repo COMMENT_LINT_MAX_FINDINGS=-1 run
 [[ $rc -eq 1 ]] || fail "invalid max-findings: exit $rc, want 1"
-grep -q "max-findings '-1' must be a non-negative integer" "$tmp/out" || fail "invalid max-findings: not named"
+grep -q "max-findings '-1' must be a non-negative integer or unlimited" "$tmp/out" || fail "invalid max-findings: not named"
 
 change_adding() {
   git -C "$origin" checkout -q --detach main

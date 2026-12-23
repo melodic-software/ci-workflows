@@ -186,18 +186,20 @@ test("findings name each file by its repository path and say what counts as a fi
     "a.ps1": "violation\n",
     "sub folder/a.ps1": "violation\n",
     "clean.psm1": "fine\n",
+    "data.psd1": "violation\n",
   });
   assert.equal(status, 1);
   assert.deepEqual(lines, [
     "a.ps1:1:2 planted [PSPlanted]",
+    "data.psd1:1:2 planted [PSPlanted]",
     `${path.join("sub folder", "a.ps1")}:1:2 planted [PSPlanted]`,
     "",
-    "PSScriptAnalyzer: 2 finding(s) across 3 file(s).",
+    "PSScriptAnalyzer: 3 finding(s) across 5 file(s).",
     "Fix the code at each location above. Excluding the file, suppressing the rule or changing the settings is not a fix.",
   ]);
 });
 
-for (const name of ["Deploy[1].ps1", "UPPER.PS1", "Mixed.Psm1"]) {
+for (const name of ["Deploy[1].ps1", "UPPER.PS1", "Mixed.Psm1", "Data.PSD1"]) {
   test(`a tracked script named ${name} is analyzed`, () => {
     const { status, lines } = analyzeTracked({ [name]: "violation\n" });
     assert.equal(status, 1);
@@ -212,7 +214,22 @@ test("a script that does not parse is a finding, except for a module that is not
   });
   assert.equal(status, 1);
   assert.match(lines[0], /^broken\.ps1:1:\d+ .+ \[MissingEndCurlyBrace\]$/u);
-  assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 2 file(s)."));
+  assert.ok(lines.includes("PSScriptAnalyzer: 1 finding(s) across 3 file(s)."));
+});
+
+test("a named folder is searched for all three PowerShell file types", () => {
+  const { status, lines } = runPssa({
+    files: {
+      [settingsName]: "@{}\n",
+      "sub/a.ps1": "violation\n",
+      "sub/b.psd1": "violation\n",
+      "sub/c.psm1": "violation\n",
+      "sub/notes.md": "violation\n",
+    },
+    args: ["sub", ...stubArgs],
+  });
+  assert.equal(status, 1);
+  assert.ok(lines.includes("PSScriptAnalyzer: 3 finding(s) across 3 file(s)."));
 });
 
 function copyRunnerBeside(metadata) {
@@ -248,6 +265,14 @@ test("every file after -File is analyzed, with the action's version and the sett
     "b.psd1:1:2 planted [PSPlanted]",
   ]);
   assert.ok(lines.includes("PSScriptAnalyzer: 2 finding(s) across 2 file(s)."));
+});
+
+test("a repository whose only PowerShell file is its settings passes without a scan", () => {
+  const { status, lines } = analyzeTracked({ "README.md": "none\n" });
+  assert.equal(status, 0);
+  assert.deepEqual(lines, [
+    "No .ps1/.psm1/.psd1 files to analyze besides the settings.",
+  ]);
 });
 
 test("a script without a readable version beside it names the file", () => {
@@ -293,7 +318,7 @@ test("an engine error in some files leaves the other files analyzed and fails th
   ]);
   assert.match(
     lines.at(-1),
-    /^PSScriptAnalyzer failed on 2 of 3 file\(s\).*Excluding the file or turning a rule off is not a fix\.$/u,
+    /^PSScriptAnalyzer failed on 2 of 4 file\(s\).*Excluding the file or turning a rule off is not a fix\.$/u,
   );
 });
 

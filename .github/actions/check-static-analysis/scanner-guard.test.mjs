@@ -9,7 +9,7 @@ import { STATIC_ANALYSIS_TOOLS } from "#automation-core/checks";
 
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
-import { listChanges } from "./tools/git-snapshots.mjs";
+import { createRepoSnapshot, listChanges } from "./tools/git-snapshots.mjs";
 
 const RUN_SCRIPT = path.join(import.meta.dirname, "run.mjs");
 
@@ -93,6 +93,20 @@ test("a git command that fails is an error, not an empty change list", () => {
     () => listChanges(repo.dir, "no-such-revision"),
     /git diff .*no-such-revision failed: /u,
   );
+});
+
+test("a base tree that git can't list is an error, not an empty file list", () => {
+  const { dir } = initFixtureRepo({ "app.py": "VALUE = 1\n" });
+  try {
+    const snapshot = createRepoSnapshot(dir, "HEAD");
+    fs.rmSync(path.join(dir, ".git"), { recursive: true });
+    assert.throws(
+      () => snapshot.listBaseTreeFiles(() => true),
+      /git ls-tree .* failed: .*not a git repository/u,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a tool that could not finish fails the step in advisory mode and says how to fix it", () => {

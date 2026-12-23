@@ -8,10 +8,10 @@ inputs:
     description: >-
       Files/dirs to analyze (relative to the caller repo), space-separated.
       Directories recurse. Empty (the default) runs git-tracked discovery: only
-      *.ps1/*.psm1 files tracked by git are analyzed, so ignored or generated
-      scripts in a dirty or post-build tree are never gated (mirrors the
-      editorconfig/shellcheck git-aware default). Pass explicit paths to opt into
-      a raw filesystem walk that does NOT consult .gitignore.
+      *.ps1/*.psm1/*.psd1 files tracked by git are analyzed, so ignored or
+      generated scripts in a dirty or post-build tree are never gated (mirrors
+      the editorconfig/shellcheck git-aware default). Pass explicit paths to
+      opt into a raw filesystem walk that does NOT consult .gitignore.
     default: ''
   settings:
     description: >-
@@ -33,10 +33,11 @@ inputs:
     default: ''
   fail-on-no-files:
     description: >-
-      Fail (exit 1) when no .ps1/.psm1 files are found instead of passing.
-      Default false. Set true as a tripwire where a sparse-checkout or path
-      mistake would otherwise silently pass the gate on zero files. Only applies
-      when PSScriptAnalyzer is installed (a missing analyzer still self-skips).
+      Fail (exit 1) when no .ps1/.psm1/.psd1 files are found besides the
+      settings, instead of passing. Default false. Set true as a tripwire where a
+      sparse-checkout or path mistake would otherwise silently pass the gate on
+      zero files. Only applies when PSScriptAnalyzer is installed (a missing
+      analyzer still self-skips).
     default: 'false'
   analyzer-version:
     description: Exact PSScriptAnalyzer version to install and require.

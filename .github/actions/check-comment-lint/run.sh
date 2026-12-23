@@ -33,8 +33,8 @@ case "$scope" in
   diff | repo) ;;
   *) fail "scope '$scope' must be diff or repo" ;;
 esac
-if [[ -n $max_findings && ! $max_findings =~ ^[0-9]+$ ]]; then
-  fail "max-findings '$max_findings' must be a non-negative integer"
+if [[ ! $max_findings =~ ^([0-9]*|unlimited)$ ]]; then
+  fail "max-findings '$max_findings' must be a non-negative integer or unlimited"
 fi
 
 if [[ $scope == diff ]]; then
@@ -100,27 +100,41 @@ fetch_change() {
   done
 }
 
+export_head_as_committed() {
+  local folder="$1" objects tree
+  objects="$(git rev-parse --path-format=absolute --git-path objects)"
+  tree="$(git rev-parse 'HEAD^{tree}')"
+  git -c init.defaultBranch=main init -q "$folder"
+  mkdir -p "$folder/.git/info"
+  printf '%s\n' "$objects" >"$folder/.git/objects/info/alternates"
+  printf '* -text !working-tree-encoding !filter !ident\n' >"$folder/.git/info/attributes"
+  git -C "$folder" read-tree "$tree"
+  git -C "$folder" checkout-index -a
+}
+
 run_repo_lint() {
   local output_file status findings scratch
   output_file="$root/repo-lint-output.txt"
   status=0
   scratch="$(mktemp -d "$root/repo-scan.XXXXXX")"
   trap 'rm -rf -- "$scratch"' RETURN
-  git archive HEAD | tar -x -C "$scratch"
-  git -C "$scratch" -c init.defaultBranch=main init -q
-  git -C "$scratch" add -A
-  (cd "$scratch" && AI_AGENT=ci sh "$engine/comment-lint.sh") >"$output_file" 2>&1 || status=$?
+  export_head_as_committed "$scratch"
+  (cd "$scratch" && AI_AGENT=ci sh "$engine/comment-lint.sh" --worktree) >"$output_file" 2>&1 || status=$?
   cat "$output_file" >&2
-  findings="$(grep -cE '^[^[:space:]:]+:[0-9]+:' "$output_file" || true)"
+  findings="$(grep -cE '^.+:[0-9]+: ' "$output_file" || true)"
   if ((status > 1)) || ((status != 0 && findings == 0)); then
     fail "whole-repo scan exited $status with $findings finding(s); refusing to treat a scanner failure as clean"
+  fi
+  if [[ $max_findings == unlimited ]]; then
+    echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s). Findings only warn here, because this repository sets no ceiling. To block new ones, set checks.runChecks.commentLintMaxFindings in automation.json to $findings."
+    return 0
   fi
   if [[ -n $max_findings ]]; then
     if ((findings <= max_findings)); then
       echo "::notice::check-comment-lint: whole-repo scan found $findings finding(s) (ratchet ceiling: $max_findings)."
       return 0
     fi
-    fail "whole-repo scan found $findings finding(s), above this repository's ceiling of $max_findings. They are all the findings in the repository, not only those this change adds; each is listed above as path:line. Fix: delete listed comments, or reshape the code so that it needs none, until at most $max_findings remain. Raising commentLintMaxFindings in automation.json, a reworded comment, or a comment_lint_allow or comment_lint_exclude entry is not a fix."
+    fail "whole-repo scan found $findings finding(s), above this repository's ceiling of $max_findings. They are all the findings in the repository, not only those a change just added; each is listed above as path:line. Fix: delete listed comments, or reshape the code so that it needs none, until at most $max_findings remain. Raising commentLintMaxFindings in automation.json, a reworded comment, or a comment_lint_allow or comment_lint_exclude entry is not a fix."
   fi
   return "$status"
 }

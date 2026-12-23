@@ -481,7 +481,12 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
       },
     );
     const ghOutput = fs.readFileSync(outFile, "utf8");
-    assert.match(ghOutput, /^osv-scanner-outcome=success$/mu);
+    assert.match(ghOutput, /^osv-scanner-outcome=skipped$/mu);
+    assert.ok(
+      fs
+        .readFileSync(summaryFile, "utf8")
+        .includes(batch.resultsByTool["osv-scanner"].report.summary),
+    );
     assert.match(ghOutput, /^biome-outcome=success$/mu);
     assert.match(ghOutput, /^ruff-outcome=success$/mu);
     assert.match(ghOutput, /^knip-outcome=skipped$/mu);
