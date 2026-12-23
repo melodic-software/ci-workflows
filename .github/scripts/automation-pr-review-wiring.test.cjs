@@ -284,7 +284,7 @@ const ACCEPTED_ISSUES = [
   }),
   trustedIssue(4, NEVER_EDITED),
   trustedIssue(5, {
-    authorAssociation: "COLLABORATOR",
+    authorAssociation: "MEMBER",
     editor: null,
     lastEditedAt: null,
     userContentEdits: null,
@@ -292,8 +292,14 @@ const ACCEPTED_ISSUES = [
 ];
 
 const UNTRUSTED_ISSUES = {
-  "its author is not an owner, member, or collaborator": {
-    authorAssociation: "NONE",
+  "its author is a stranger": { authorAssociation: "NONE" },
+  "its author is an outside collaborator": {
+    authorAssociation: "COLLABORATOR",
+  },
+  "its author is our lanes app": {
+    ...NEVER_EDITED,
+    author: { __typename: "Bot", login: "melodic-automation-lanes" },
+    authorAssociation: "CONTRIBUTOR",
   },
   "its author account was deleted": { ...NEVER_EDITED, author: null },
   "its accounts carry no account type": {

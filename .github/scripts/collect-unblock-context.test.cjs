@@ -98,24 +98,6 @@ test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict
   const feedbackBots = new Set(["github-actions", "cursor-bugbot"]);
   assert.equal(
     isTrustedFeedback({
-      login: "external-user",
-      isBot: false,
-      association: "CONTRIBUTOR",
-      feedbackBots,
-    }),
-    false,
-  );
-  assert.equal(
-    isTrustedFeedback({
-      login: "maintainer",
-      isBot: false,
-      association: "COLLABORATOR",
-      feedbackBots,
-    }),
-    true,
-  );
-  assert.equal(
-    isTrustedFeedback({
       login: "cursor-bugbot[bot]",
       isBot: true,
       association: "NONE",
@@ -133,6 +115,53 @@ test("parseConfiguredBots, isTrustedMarker, and isTrustedFeedback enforce strict
     false,
   );
 });
+
+for (const [name, login, typename, association, read] of [
+  ["an organization member", "member", "User", "MEMBER", true],
+  ["our lanes app", "melodic-automation-lanes", "Bot", "NONE", true],
+  ["our workflow bot", "github-actions", "Bot", "CONTRIBUTOR", true],
+  ["an outside collaborator", "guest", "User", "COLLABORATOR", false],
+  ["a past contributor", "helper", "User", "CONTRIBUTOR", false],
+  ["a stranger", "stranger", "User", "NONE", false],
+]) {
+  test(`unblock ${read ? "reads" : "leaves out"} the thread and the review of ${name}`, () => {
+    const feedbackBots = new Set([
+      "github-actions",
+      "melodic-automation-lanes",
+      "claude",
+    ]);
+    const threads = filterUnresolvedThreads(
+      [
+        {
+          id: "T_1",
+          isResolved: false,
+          comments: {
+            nodes: [
+              {
+                author: { __typename: typename, login },
+                authorAssociation: association,
+                body: "Check the null case",
+              },
+            ],
+          },
+        },
+      ],
+      { configuredBots: new Set(["claude"]), feedbackBots },
+    );
+    const reviews = selectLatestChangesRequestedReviews(
+      [
+        {
+          user: { id: 1, type: typename, login },
+          author_association: association,
+          state: "CHANGES_REQUESTED",
+          body: "Check the null case",
+        },
+      ],
+      feedbackBots,
+    );
+    assert.deepEqual([threads.length, reviews.length], read ? [1, 1] : [0, 0]);
+  });
+}
 
 test("filterUnresolvedThreads marks autoResolvable only for configured bots and excludes resolved or untrusted threads", () => {
   const configuredBots = new Set(["cursor-bugbot"]);
