@@ -7,7 +7,6 @@ import {
   formatOutcomeBadge,
   formatSeverityBadge,
   formatShortSha,
-  formatStageStepSummary,
   listStickyMarkers,
   MAX_PR_BRIEFING_LINES,
   normalizePrBody,
@@ -201,7 +200,6 @@ test("step summary renders badges, 7-char SHA, partitions, and frontier without 
   assert.match(summary, /FAIL/);
   assert.match(summary, /`1234567`/);
   assert.match(summary, /<details open>/);
-  assert.equal(summary, formatStageStepSummary(input));
 
   const frontier = formatFrontierStepSummary({
     heading: "Merge Queue Frontier",
@@ -860,7 +858,7 @@ test("step summary and sticky card render the same judge, links, and table lines
     "| --- | --- | ---: | --- |",
   ];
   assert.equal(
-    formatStageStepSummary({
+    renderStageStepSummary({
       stage: "S",
       outcome: "pass",
       sha: "abcdef1234",
@@ -890,7 +888,7 @@ test("step summary and sticky card render the same judge, links, and table lines
     ].join("\n"),
   );
   assert.equal(
-    formatStageStepSummary({
+    renderStageStepSummary({
       stage: "S",
       outcome: "pass",
       sha: " ",

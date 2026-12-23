@@ -9,7 +9,7 @@ export const PR_NUMBER = /^[1-9][0-9]{0,9}$/;
 export const HEAD_REF = /^[A-Za-z0-9._/-]+$/;
 export const SHA = /^[0-9a-f]{40}$/;
 export const RUN_ID = /^[1-9][0-9]{0,19}$/;
-export const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
+const RUN_ATTEMPT = /^[1-9][0-9]{0,4}$/;
 export const REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9_.-]+$/;
 const HEAD_READ_DELAYS_MS = [5000, 10_000, 20_000, 25_000];
 
@@ -57,7 +57,7 @@ async function headRefSha(github, pull) {
   }
 }
 
-export async function readPull(
+async function readPull(
   github,
   base,
   prNumber,

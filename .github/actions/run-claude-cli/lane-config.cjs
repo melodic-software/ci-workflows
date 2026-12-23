@@ -415,7 +415,6 @@ function readConfig(rawEnv, options = {}) {
 }
 
 module.exports = {
-  READ_BLOCKED_ROOTS,
   readConfig,
   resolveLaneOptionsEnv,
 };

@@ -74,7 +74,7 @@ export function cliSupportsReadBlock(version: string): boolean {
   return at === -1 || Number(parts[at]) > Number(READ_BLOCK_MIN_CLI[at]);
 }
 
-export const linuxProcReader: ProcReader = Object.freeze({
+const linuxProcReader: ProcReader = Object.freeze({
   parentPid(pid: number): number | undefined {
     try {
       const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");

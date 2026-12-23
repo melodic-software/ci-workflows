@@ -14,7 +14,6 @@ export {
   CODEX_BOT_USER_LOGIN,
   DEPENDABOT_USER_ID,
   DEPENDABOT_USER_LOGIN,
-  GITHUB_BOT_ACCOUNTS,
   isCodexBotActor,
   isDependabotActor,
   isDependencyBotPullRequest,

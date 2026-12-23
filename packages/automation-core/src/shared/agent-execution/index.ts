@@ -96,7 +96,6 @@ export {
   parseSealPublicKey,
   type SealedEnvelope,
   sealLanePayload,
-  sealTranscriptPayload,
   unsealLanePayload,
   withTranscriptSealing,
 } from "./middleware/transcript-sealing.ts";
@@ -109,7 +108,6 @@ export type {
 } from "./middleware/types.ts";
 export { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 export {
-  createAgentPipeline,
   createExecutionPipeline,
   DEFAULT_EXECUTION_MIDDLEWARES,
   type PipelineExecutionReport,

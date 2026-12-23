@@ -31,7 +31,7 @@ const withActiveKeys = (env: Env): Env =>
         Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)),
       );
 
-export interface AdapterCredentialSelection {
+interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
   readonly envVar: string;
   readonly secretName: string;
@@ -39,7 +39,7 @@ export interface AdapterCredentialSelection {
   readonly envMapping: Readonly<Record<string, string>>;
 }
 
-export function resolveAdapterCredentialSelection(params: {
+function resolveAdapterCredentialSelection(params: {
   readonly provider: string;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;

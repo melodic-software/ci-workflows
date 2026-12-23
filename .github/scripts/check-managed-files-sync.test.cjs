@@ -8,7 +8,6 @@ const test = require("node:test");
 const {
   HEAD_SHA,
   TARGET,
-  actionDir,
   commit,
   dependabotCommit,
   fixture,
@@ -18,7 +17,10 @@ const {
   write,
 } = require("./check-managed-files-fixtures.cjs");
 
-const verifySyncCommits = require(path.join(actionDir, "sync-commits.cjs"));
+const {
+  dependabotMode,
+  verifySyncCommits,
+} = require("../actions/check-managed-files/sync-commits.cjs");
 
 function fakeGithub({ commits, listError } = {}) {
   return {
@@ -468,8 +470,6 @@ test("a repository of another owner is a no-op, also when it is called standards
     );
   }
 });
-
-const { dependabotMode } = verifySyncCommits;
 
 async function runDependabot(commits, listError) {
   const core = {

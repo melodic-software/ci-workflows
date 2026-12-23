@@ -55,7 +55,7 @@ export interface CodexBodyParseResult {
   readonly error: string;
 }
 
-export type CodexReviewLane = "code-review" | "security-review";
+type CodexReviewLane = "code-review" | "security-review";
 
 export interface CodexStateExtractionResult {
   readonly ok: boolean;

@@ -4,26 +4,11 @@
 
 import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "#automation-core/code-hosting";
 
-/**
- * Encode branch segments for GitHub Git Refs REST paths.
- * @param {string} branch
- * @returns {string}
- */
-export function encodeRefPath(branch) {
+function encodeRefPath(branch) {
   return branch.split("/").map(encodeURIComponent).join("/");
 }
 
-/**
- * Execute an authenticated GitHub REST API request.
- * @param {{
- *   readonly apiUrl: string;
- *   readonly token: string;
- *   readonly method: string;
- *   readonly endpoint: string;
- *   readonly body?: unknown;
- * }} req
- */
-export async function restRequest({ apiUrl, token, method, endpoint, body }) {
+async function restRequest({ apiUrl, token, method, endpoint, body }) {
   const base = apiUrl.replace(/\/+$/u, "");
   const response = await fetch(`${base}/${endpoint.replace(/^\/+/u, "")}`, {
     method,
