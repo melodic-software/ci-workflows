@@ -82,7 +82,7 @@ function withOnly(lines, suppressions, working) {
   return edited.join("\n");
 }
 
-async function judgeFile(shellcheck, file) {
+async function judgeFile(shellcheck, { file, excludedCodes }) {
   const target = path.join(shellcheck.tree, file);
   const original = readFileSync(target, "utf8");
   const lines = original.split("\n");
@@ -106,7 +106,7 @@ async function judgeFile(shellcheck, file) {
       .flatMap((at) => suppressionsAt(file, lines[at.line - 1], at));
     const dead = await findDeadSuppressions({
       suppressions,
-      unsuppressedFindings: findings.filter((at) => !isRenamed(at)),
+      unsuppressedFindings: findings.filter((at) => !isRenamed(at) && !excludedCodes.has(at.code)),
       findingsWithOnly: (working) => {
         replaceContent(target, withOnly(lines, suppressions, working));
         return findingsIn(shellcheck, file);
@@ -123,13 +123,23 @@ export async function findDeadShellcheckDirectives({
   rcfile,
   tree,
   files,
+  extraFiles = [],
+  extraExcludedCodes = "",
   jobs = Number(process.env.JOBS) || availableParallelism(),
 }) {
-  const waiting = files.filter((file) => lstatSync(path.join(tree, file)).isFile());
+  const codes = extraExcludedCodes.match(/\d+/gu) ?? [];
+  const excludedInExtraFiles = new Set(codes.map(Number));
+  const standardFiles = new Set(files);
+  const waiting = [...standardFiles.union(new Set(extraFiles))]
+    .filter((file) => lstatSync(path.join(tree, file)).isFile())
+    .map((file) => ({
+      file,
+      excludedCodes: standardFiles.has(file) ? new Set() : excludedInExtraFiles,
+    }));
   const results = [];
   const worker = async () => {
-    for (let file = waiting.shift(); file !== undefined; file = waiting.shift())
-      results.push(await judgeFile({ binary, rcfile, tree }, file));
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift())
+      results.push(await judgeFile({ binary, rcfile, tree }, next));
   };
   await Promise.all(Array.from({ length: jobs }, worker));
   return {

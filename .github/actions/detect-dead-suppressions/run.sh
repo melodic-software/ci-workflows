@@ -20,14 +20,14 @@ trap 'rm -rf -- "$WORK"' EXIT
 
 shell_files=()
 list_tracked_shell_files detect-dead-suppressions shell_files
+extra_files=()
 extra_pathspecs=()
 read_pathspecs extra_pathspecs "${SHELL_GLOBS:-}"
 if ((${#extra_pathspecs[@]} > 0)); then
-  extra_files=()
   list_extra_files detect-dead-suppressions extra_files "${extra_pathspecs[@]}"
-  shell_files+=("${extra_files[@]}")
 fi
-printf '%s\0' "${shell_files[@]}" | sort -zu >"$WORK/shell-files"
+printf '%s\0' "${shell_files[@]}" >"$WORK/shell-files"
+printf '%s\0' "${extra_files[@]}" >"$WORK/extra-shell-files"
 collected . >"$WORK/zizmor-files"
 git checkout-index --all --prefix="$WORK/tree/"
 

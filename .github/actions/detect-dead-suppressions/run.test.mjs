@@ -166,6 +166,16 @@ test("files from the repository's shell globs are judged too", (t) => {
   ]);
 });
 
+test("a rule that is already excluded for the shell globs is dead there, and live in a standard script", (t) => {
+  const live = script("true", disable("SC2086"), "echo $1");
+  const dir = repository(t, { "dot_bashrc.d": live, "dot_bash.sh": live });
+  const env = { SHELL_GLOBS: "dot_bash*" };
+  assert.deepEqual(detect(dir, env).dead, []);
+  assert.deepEqual(detect(dir, { ...env, EXTRA_EXCLUDE_CODES: "SC1090,SC2086" }).dead, [
+    "`dot_bashrc.d:3`: ShellCheck `SC2086`",
+  ]);
+});
+
 test("zizmor comments and config entries that hide nothing are dead, also when the shared config covers them", (t) => {
   const dir = repository(t, {
     ".github/zizmor.yaml": [

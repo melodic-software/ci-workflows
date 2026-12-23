@@ -22,6 +22,8 @@ export async function main(env = process.env) {
     rcfile: required("RCFILE"),
     tree,
     files: listedIn(path.join(work, "shell-files")),
+    extraFiles: listedIn(path.join(work, "extra-shell-files")),
+    extraExcludedCodes: env.EXTRA_EXCLUDE_CODES,
   });
   const zizmor = await findDeadZizmorIgnores({
     binary: required("ZIZMOR"),

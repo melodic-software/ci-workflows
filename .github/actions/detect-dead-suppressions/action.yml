@@ -61,6 +61,7 @@ runs:
       shell: bash
       env:
         SHELL_GLOBS: ${{ steps.settings.outputs.shell-globs }}
+        EXTRA_EXCLUDE_CODES: ${{ steps.settings.outputs.shell-extra-exclude-codes }}
         ZIZMOR: ${{ steps.zizmor.outputs.zizmor-path }}
         ZIZMOR_BASE_CONFIG: ${{ steps.base.outputs.config }}
         ZIZMOR_CALLER_CONFIG: ${{ steps.caller.outputs.file }}
