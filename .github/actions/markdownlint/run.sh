@@ -9,6 +9,8 @@ MATCHER="${MATCHER:-}"
 
 action_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 use_standards=false
+# shellcheck source=../download-standards/lib.sh
+source "$action_dir/../download-standards/lib.sh"
 
 if [[ "${CONFIG,,}" == *.cjs || "${CONFIG,,}" == *.mjs ]]; then
   echo "::error::markdownlint: refusing executable JS config file: $CONFIG; use declarative .jsonc, .json, or .yaml" >&2
@@ -23,9 +25,8 @@ if [[ $CONFIG == .markdownlint-cli2.jsonc ]]; then
   fi
   CONFIG="$checkout/.markdownlint-cli2.jsonc"
   use_standards=true
-elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
-  echo "::error::config file not found: $CONFIG" >&2
-  exit 2
+else
+  CONFIG="$(standards_config "$CONFIG" .markdownlint-cli2.jsonc .markdownlint-cli2.jsonc)"
 fi
 
 dynamic_config="$(

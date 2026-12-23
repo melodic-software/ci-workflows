@@ -3,6 +3,8 @@
 set -euo pipefail
 # shellcheck source=../_shared/prepend-ci-bin.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/../_shared/prepend-ci-bin.sh"
+# shellcheck source=../download-standards/lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/../download-standards/lib.sh"
 if [[ -n "${OPTIONS_JSON:-}" && "${OPTIONS_JSON:-}" != "{}" ]]; then
   _here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
   _merged_opts="$(node "$_here/../../scripts/merge-action-options.mts" --shell \
@@ -31,9 +33,8 @@ if [[ $CONFIG == _typos.toml ]]; then
     exit 2
   fi
   CONFIG="$checkout/_typos.toml"
-elif [[ ! -e $CONFIG && ! -L $CONFIG ]]; then
-  echo "::error::config file not found: $CONFIG" >&2
-  exit 2
+else
+  CONFIG="$(standards_config "$CONFIG" _typos.toml _typos.toml)"
 fi
 echo "typos: config $CONFIG"
 
