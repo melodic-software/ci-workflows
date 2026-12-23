@@ -93,7 +93,6 @@ test("every github-script entry in the per-target job contains a failing API wit
   const actions = path.join(repoRoot, ".github", "actions");
   const entries = [
     ["publish-sync-pr/publish-pr.cjs", "publishSyncPr"],
-    ["reconcile-sync-branch/reconcile-branch.cjs", "reconcileSyncBranch"],
     ["check-sync-merge-queue/check-queue.cjs", "checkSyncMergeQueue"],
     ["enable-sync-automerge/arm-automerge.cjs", "enableSyncAutomerge"],
   ];

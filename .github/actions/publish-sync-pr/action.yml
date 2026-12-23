@@ -7,7 +7,9 @@ description: >-
   rather than a prepared tree, refuses symlinks, sends only blob entries, builds
   one tree request with no chunking, and puts paths in its errors. A push to
   the sync branch between the re-read before a reset and the reset itself is
-  still overwritten; the Git refs API has no compare-and-swap update.
+  still overwritten; the Git refs API has no compare-and-swap update. When a
+  branch rule refuses the reset, it deletes the branch, closes its open pull
+  request and opens a new one.
 
 inputs:
   token:

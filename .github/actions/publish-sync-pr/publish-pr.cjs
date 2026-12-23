@@ -13,6 +13,8 @@ const { holdsPreparedSync, malformedSyncIds } = require(
 
 const PR_ALREADY_EXISTS = "A pull request already exists for";
 const NODE_NOT_RESOLVED = "Could not resolve to a node";
+const RULE_REFUSAL =
+  /Repository rule violations found|Cannot update this protected ref/iu;
 const MAX_BODY_LENGTH = 65536;
 const TREE_CHUNK_SIZE = 100;
 const WRITE_PACING_MS = 1000;
@@ -267,6 +269,117 @@ async function createBranch({ github, api, owner, repo, branch, sha }) {
   }
 }
 
+async function listSyncPulls({ github, api, owner, repo, branch, base }) {
+  const pulls = await api.attempt("list pull requests", () =>
+    github.paginate(github.rest.pulls.list, {
+      owner,
+      repo,
+      state: "open",
+      head: `${owner}:${branch}`,
+      ...(base ? { base } : {}),
+      per_page: 100,
+    }),
+  );
+  return pulls.filter(
+    (pull) =>
+      pull.head?.label === `${owner}:${branch}` &&
+      pull.head?.repo?.full_name === `${owner}/${repo}`,
+  );
+}
+
+async function removeRefusedBranch({
+  github,
+  api,
+  core,
+  owner,
+  repo,
+  branch,
+  hasChanges,
+}) {
+  const pulls = await listSyncPulls({ github, api, owner, repo, branch });
+  await api.attempt("delete sync branch", () =>
+    github.rest.git.deleteRef({ owner, repo, ref: `heads/${branch}` }),
+  );
+  for (const pull of pulls) {
+    try {
+      await api.limit("close pull request", () =>
+        github.rest.pulls.update({
+          owner,
+          repo,
+          pull_number: pull.number,
+          state: "closed",
+        }),
+      );
+    } catch (error) {
+      core.warning(
+        `Could not confirm #${pull.number} closed after deleting its head branch: ${describeApiFailure("close pull request", error)}.`,
+      );
+    }
+  }
+  const closing = pulls.map((pull) => `#${pull.number}`).join(", ");
+  const message = `${hasChanges ? "Replaced" : "Closed"} ${owner}/${repo}:${branch}: a branch rule refuses this token any update of it, so it was deleted${closing ? `, closing ${closing}` : ""}${hasChanges ? ", and a new pull request follows" : ""}.`;
+  core.info(message);
+  await core.summary.addRaw(`${message}\n`).write();
+}
+
+async function moveBranch({
+  github,
+  api,
+  core,
+  owner,
+  repo,
+  branch,
+  from,
+  to,
+  hasChanges,
+}) {
+  try {
+    await api.limit("update sync branch", async () => {
+      const movedTo = await readBranchHead({
+        github,
+        api,
+        owner,
+        repo,
+        branch,
+      });
+      if (movedTo === to) return;
+      if (movedTo !== from) {
+        throw new PublishFailure(
+          `the sync branch moved from ${from} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
+        );
+      }
+      return github.rest.git.updateRef({
+        owner,
+        repo,
+        ref: `heads/${branch}`,
+        sha: to,
+        force: true,
+      });
+    });
+    core.info(`Updated branch ${branch} to ${to}.`);
+    return { replaced: false };
+  } catch (error) {
+    if (error instanceof PublishFailure) throw error;
+    if (!RULE_REFUSAL.test(error.message ?? "")) {
+      throw PublishFailure.of("update sync branch", error);
+    }
+  }
+  await removeRefusedBranch({
+    github,
+    api,
+    core,
+    owner,
+    repo,
+    branch,
+    hasChanges,
+  });
+  if (hasChanges) {
+    await createBranch({ github, api, owner, repo, branch, sha: to });
+    core.info(`Created branch ${branch} at ${to}.`);
+  }
+  return { replaced: true };
+}
+
 async function addLabels(fn, { api, retryUnresolvedPull, sleep }) {
   for (let tries = 0; ; tries += 1) {
     try {
@@ -325,21 +438,14 @@ async function createOrUpdatePull({
       throw PublishFailure.of("create pull request", error);
     }
   }
-  const pulls = await api.attempt("list pull requests", () =>
-    github.paginate(github.rest.pulls.list, {
-      owner,
-      repo,
-      state: "open",
-      head,
-      base,
-      per_page: 100,
-    }),
-  );
-  const existing = pulls.find(
-    (pull) =>
-      pull.head?.label === head &&
-      pull.head?.repo?.full_name === `${owner}/${repo}`,
-  );
+  const [existing] = await listSyncPulls({
+    github,
+    api,
+    owner,
+    repo,
+    branch: env.BRANCH,
+    base,
+  });
   if (!existing) {
     throw new PublishFailure("no open sync pull request was found");
   }
@@ -453,6 +559,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
 
   const remoteHead = await readBranchHead({ github, api, owner, repo, branch });
   let action;
+  let replaced = false;
   let headSha = remoteHead ?? env.BASE_SHA;
   if (remoteHead === null) {
     action = hasChanges ? "created" : "none";
@@ -485,29 +592,17 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
       await createBranch({ github, api, owner, repo, branch, sha: headSha });
       core.info(`Created branch ${branch} at ${headSha}.`);
     } else {
-      await api.attempt("update sync branch", async () => {
-        const movedTo = await readBranchHead({
-          github,
-          api,
-          owner,
-          repo,
-          branch,
-        });
-        if (movedTo === headSha) return;
-        if (movedTo !== remoteHead) {
-          throw new PublishFailure(
-            `the sync branch moved from ${remoteHead} after this run first read it, so it was not reset; a push after this check and before the reset would still be overwritten`,
-          );
-        }
-        return github.rest.git.updateRef({
-          owner,
-          repo,
-          ref: `heads/${branch}`,
-          sha: headSha,
-          force: true,
-        });
-      });
-      core.info(`Updated branch ${branch} to ${headSha}.`);
+      ({ replaced } = await moveBranch({
+        github,
+        api,
+        core,
+        owner,
+        repo,
+        branch,
+        from: remoteHead,
+        to: headSha,
+        hasChanges,
+      }));
     }
   } else if (action === "not-updated") {
     core.info(`Branch ${branch} already holds this sync and was not updated.`);
@@ -517,7 +612,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
   core.setOutput("pull-request-head-sha", headSha);
 
   if (!hasChanges) {
-    if (remoteHead !== null) {
+    if (remoteHead !== null && !replaced) {
       core.info(`Branch ${branch} no longer differs from the default branch.`);
     }
     return;
@@ -534,7 +629,7 @@ async function publish({ github, core, env: rawEnv, sleep, now }) {
     repo,
     env,
     base: target.default_branch,
-    branchIsNew: remoteHead === null,
+    branchIsNew: remoteHead === null || replaced,
   });
   const labels = (env.LABELS ?? "")
     .split(/[\n,]/u)

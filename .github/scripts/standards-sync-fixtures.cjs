@@ -205,6 +205,10 @@ function fakeGithub({
   prExists = false,
   failAt,
   refAfterRead,
+  updateRefError,
+  deleteRefError,
+  closeError,
+  openPulls,
 }) {
   const calls = [];
   const record = (name, result) => async (args) => {
@@ -235,7 +239,8 @@ function fakeGithub({
           verification: { verified: true },
         }),
         createRef: record("createRef", {}),
-        updateRef: record("updateRef", {}),
+        updateRef: record("updateRef", updateRefError ?? {}),
+        deleteRef: record("deleteRef", deleteRefError ?? {}),
       },
       pulls: {
         create: record(
@@ -244,19 +249,25 @@ function fakeGithub({
             ? alreadyExists
             : { number: 41, html_url: "https://example.test/pull/41" },
         ),
-        list: record("pulls.list", [
-          {
-            number: 17,
-            head: {
-              label: `fixture-owner:${SYNC_BRANCH}`,
-              repo: { full_name: "fixture-owner/fixture-repo" },
+        list: record(
+          "pulls.list",
+          openPulls ?? [
+            {
+              number: 17,
+              head: {
+                label: `fixture-owner:${SYNC_BRANCH}`,
+                repo: { full_name: "fixture-owner/fixture-repo" },
+              },
             },
+          ],
+        ),
+        update: record(
+          "pulls.update",
+          closeError ?? {
+            number: 17,
+            html_url: "https://example.test/pull/17",
           },
-        ]),
-        update: record("pulls.update", {
-          number: 17,
-          html_url: "https://example.test/pull/17",
-        }),
+        ),
       },
       repos: { get: record("repos.get", { default_branch: FIXTURE_BRANCH }) },
       issues: { addLabels: record("addLabels", []) },
@@ -383,6 +394,13 @@ async function runPublish(root, prepared, fake, options = {}) {
     setFailed: (message) => logs.push(`failed: ${message}`),
     setOutput: (key, value) => {
       outputs[key] = value;
+    },
+    summary: {
+      addRaw: (text) => {
+        logs.push(`summary: ${text}`);
+        return core.summary;
+      },
+      write: async () => {},
     },
   };
   fake.github.rest.git.createBlob = async (args) => {
