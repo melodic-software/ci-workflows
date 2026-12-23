@@ -2,6 +2,13 @@ name: Resolve Zizmor Config
 description: >-
   Locate the caller's zizmor configuration file, reading from the pull request
   base commit when present so a pull request cannot alter its own audit config.
+  An overlay's `github-app` ignore names a step as `<workflow>.yml#<step-id>`, or
+  as `<workflow>.yml#<job-id>.<step-id>` when several jobs use that step id. It
+  covers every `github-app` finding on that step, and the merge replaces it with
+  the step's current `uses:` line. An entry that matches no step, or more than
+  one, fails. A new entry applies only once it is on the base branch.
+  `<workflow>.yml:<line>` also works. A config that zizmor reads without this
+  merge accepts only the line form.
 
 inputs:
   base-sha:
