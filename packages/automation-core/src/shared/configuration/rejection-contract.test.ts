@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { EFFORT_LEVELS } from "#shared/kernel/index.ts";
 import {
   compileAutomationSchema,
   findRepoRoot,
 } from "#shared/runtime/automation-schema.fixture.ts";
-import { EFFORT_LEVELS } from "#shared/kernel/index.ts";
 import { parseAutomationConfig } from "./index.ts";
 
 function rejectionsFor(config: Readonly<Record<string, unknown>>): string[] {

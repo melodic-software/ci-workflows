@@ -96,7 +96,6 @@ function cliMessage(messages, failureClass) {
   return line === "" ? null : line.slice(0, 200);
 }
 
-/** The family an alias or a full model ID names, such as `opus`; null when it names none. */
 function modelFamily(model) {
   const name = model.toLowerCase().replace(/\[.*\]$/u, "");
   if (/^[a-z]+$/u.test(name)) {
@@ -105,7 +104,6 @@ function modelFamily(model) {
   return /claude-(?:[\d.]+-)*([a-z]+)/u.exec(name)?.[1] ?? null;
 }
 
-/** Whether only other families than the asked one answered; null when that cannot be judged. */
 function otherFamilyAnswered(asked, models) {
   const family = modelFamily(asked);
   const answered = models.map(modelFamily);
