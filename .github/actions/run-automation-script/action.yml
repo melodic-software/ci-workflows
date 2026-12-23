@@ -165,6 +165,9 @@ outputs:
   events:
     description: Comma-separated staged investigation events.
     value: ${{ steps.js.outputs.events }}
+  summaries:
+    description: JSON object with the summary of each staged investigation file.
+    value: ${{ steps.js.outputs.summaries }}
   emitted-events:
     description: Comma-separated investigation past-tense labels emitted on the issue.
     value: ${{ steps.js.outputs.emitted-events }}
