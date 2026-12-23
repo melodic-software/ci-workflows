@@ -6,9 +6,10 @@ description: >-
   and line, never as code, and do not fail the step. A crash, a failed
   download or a scan that read no file does. Opengrep leaves out tests,
   dependencies, build output and files over 1 MB; the summary counts the
-  tracked files it did not read. Two groups of rules are left out:
-  secrets, which the gitleaks action scans, and unpinned actions, which the
-  zizmor action audits.
+  tracked files it did not read. Three groups of rules are left
+  out: secrets, which the gitleaks action scans, unpinned actions, which the
+  zizmor action audits, and nginx, which reads any text with $host as an nginx
+  setting.
 
 inputs:
   version:
@@ -29,7 +30,7 @@ inputs:
     description: >-
       SHA-256 of the tar archive scan.sh makes of the rules it selects. Change
       together with `rules-commit`.
-    default: dabc75eeee37eb80def6befde1ae1728d637b09cbdf0815ed3b4d03a8f21cfdc
+    default: ccb8c568af26e640e5907390061874e44fc0ae4f7014152db9c156f5dd260ce5
 
 runs:
   using: composite
