@@ -538,9 +538,13 @@ for (const line of [
   "./pkg",
   "pkg @ file:///srv/pkg",
   "pkg==1.0 -e ./pkg",
+  "pkg==1.0 ; python_version > '3' -e ./pkg",
+  "pkg==1.0 ; python_version > '3'\r-e ./pkg",
+  "# pins\r-e ./pkg",
+  "pkg==${VERSION}",
   "pkg",
 ]) {
-  test(`ty installs nothing from a requirements file that holds "${line}"`, () => {
+  test(`ty installs nothing from a requirements file that holds ${JSON.stringify(line)}`, () => {
     const { dir } = initFixtureRepo({
       "tool/requirements.txt": `pygments==2.21.0\n${line}\n`,
       "tool/a.py": "import pygments\n",

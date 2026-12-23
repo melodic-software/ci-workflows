@@ -13,7 +13,7 @@ import { hasCommand, runScanner } from "./npm-provisioner.mjs";
 
 const PINNED_TY_VERSION = "1.5.0";
 const PINNED_REQUIREMENT_LINE =
-  /^(?:#.*|(?:[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[^\s;]+(?:\s*;[^\\]*?)?)?(?:\s*--hash=sha256:[\da-f]{64})*\s*\\?)$/iu;
+  /^(?:#.*|(?:[a-z\d][\w.-]*(?:\[[\w,.-]+\])?==[\w.!+]+(?:\s*;[\w\s.'"<>=!~()]*?)?)?(?:\s*--hash=sha256:[\da-f]{64})*\s*\\?)$/iu;
 
 /**
  * Build the `ty` environment so `standards/components/ty/ty.toml` is discovered
@@ -44,7 +44,7 @@ function holdsOnlyPinnedPackages(file) {
     fs.existsSync(file) &&
     fs
       .readFileSync(file, "utf8")
-      .split("\n")
+      .split(/[\r\n]/u)
       .every((line) => PINNED_REQUIREMENT_LINE.test(line.trim()))
   );
 }
@@ -85,14 +85,17 @@ export function groupByPinnedRequirements(cwd, targets) {
 function runTy(cwd, targets, standardsDir, env) {
   if (targets.length === 0) return [];
   const runs = hasCommand("ty", env)
-    ? [{ launcher: ["ty"], files: targets }]
+    ? [{ tool: "ty", launcher: ["ty"], files: targets }]
     : groupByPinnedRequirements(cwd, targets).map(({ uvxArgs, files }) => ({
+        tool: uvxArgs.length
+          ? `ty with the packages of ${uvxArgs.at(-1)} (each pin needs a wheel for this runner: if uv cannot install one, pin a version that has it; removing the pin is not a fix)`
+          : "ty",
         launcher: ["uvx", ...uvxArgs, `ty@${PINNED_TY_VERSION}`],
         files,
       }));
-  return runs.flatMap(({ launcher, files }) =>
+  return runs.flatMap(({ tool, launcher, files }) =>
     runScanner({
-      tool: "ty",
+      tool,
       command: [
         ...launcher,
         "check",
