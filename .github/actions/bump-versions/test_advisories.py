@@ -11,13 +11,12 @@ from unittest import mock
 
 import advisories
 import pins
-import prepare
 import resolve as resolve_mod
 import runtime
 import sources
 from advisories import Package
 from runtime import BumpError
-from test_bump import NOW, POLICY, THIRD, bump, release
+from test_bump import NOW, POLICY, THIRD, bump, dry_run_prepare, release
 from test_winget import Response
 
 GH = Package("go", "github.com/cli/cli/v2")
@@ -215,12 +214,7 @@ class AdvisoryBypassTest(unittest.TestCase):
             pin = pins.YqLinePin(Path("f"), row["tool"])
             return [pins.PinEdit(pin, row["current"], row["target"], 1)]
 
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=lambda _: [])
-            run = prepare.PrepareContext(
-                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
-            )
-            bumps, rows = bump.prepare_bump("g", ["gh", "tag"], tools, run)
+        bumps, rows = dry_run_prepare("g", tools, resolve)
         own = next(b for b in bumps if b["name"] == "gh")
         self.assertEqual(own["split"], "security-fix")
         self.assertEqual({r["tool"]: r["bump"] for r in rows}, {"gh": "gh", "tag": "g"})
@@ -308,7 +302,7 @@ class AdvisoryBypassTest(unittest.TestCase):
         unread = f"go {GH.name} reviewed advisories unread \\(HTTP 403\\)"
         with self.assertRaisesRegex(BumpError, unread):
             self.resolve(GH_TOOL, GH_RELEASES, (403, {}, "{}"))
-        tools = {
+        tools: dict[str, dict[str, Any]] = {
             "gh": {**GH_TOOL, "file": "f"},
             "tag": {"class": "third-party", "file": "f"},
         }
@@ -323,12 +317,7 @@ class AdvisoryBypassTest(unittest.TestCase):
         prs = mock.Mock(
             side_effect=lambda b: [{"number": 7}] if b.endswith("/gh") else []
         )
-        with tempfile.TemporaryDirectory() as tmp:
-            hooks = prepare.PrepareHooks(resolve_tool=resolve, bot_prs=prs)
-            run = prepare.PrepareContext(
-                {"tools": tools}, NOW, Path(tmp), dry_run=True, hooks=hooks
-            )
-            bumps, rows = bump.prepare_bump("g", ["gh", "tag"], tools, run)
+        bumps, rows = dry_run_prepare("g", tools, resolve, prs)
         self.assertEqual(rows[0]["outcome"], "failed")
         self.assertNotIn("version-bump/gh", [c.args[0] for c in prs.call_args_list])
         self.assertNotIn(

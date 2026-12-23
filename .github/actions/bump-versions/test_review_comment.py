@@ -5,14 +5,12 @@ from __future__ import annotations
 import datetime as dt
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 import github_pr
 import publish
 import runtime
@@ -20,7 +18,8 @@ import runtime
 RUN_RAW = runtime.run_raw
 GITHUB_DIR = Path(__file__).resolve().parents[2]
 SHA, OLD_SHA = "c" * 40, "d" * 40
-BOTH = "claude-review and claude-security-review"
+CODE, SECURITY = "claude-review", "claude-security-review"
+BOTH = f"{CODE} and {SECURITY}"
 CLEAN = {
     "pipelineOutcome": "pass",
     "codeVerdict": "pass",
@@ -76,6 +75,66 @@ def render_comments(cases: list[tuple[dict[str, Any], str]]) -> list[str]:
 class ReviewCommentGateTest(unittest.TestCase):
     """Auto-merge arms only on a clean review of the current commit by the trusted bot."""
 
+    ARMING: ClassVar[list[dict[str, Any]]] = [
+        {},
+        {"codeProvenance": "codex-fallback"},
+        {"codeFindingsCount": 1},
+        {"securityFindingsCount": 1},
+    ]
+    WAITING: ClassVar[dict[str, tuple[dict[str, Any], str, str]]] = {
+        "older commit": ({}, OLD_SHA, BOTH),
+        "no commit": ({}, "", BOTH),
+        "code review missing": ({"codeVerdict": None}, SHA, CODE),
+        "security review missing": ({"securityVerdict": None}, SHA, SECURITY),
+        "code review failed": ({"codeVerdict": "fail"}, SHA, CODE),
+        "security review failed": ({"securityVerdict": "fail"}, SHA, SECURITY),
+        "code review skipped": ({"codeVerdict": "skip"}, SHA, CODE),
+        "security review skipped": ({"securityVerdict": "skip"}, SHA, SECURITY),
+        "code finding count missing": ({"codeFindingsCount": None}, SHA, CODE),
+        "code finding count empty": ({"codeFindingsCount": ""}, SHA, CODE),
+        "security finding count missing": (
+            {"securityFindingsCount": None},
+            SHA,
+            SECURITY,
+        ),
+        "security finding count empty": (
+            {"securityFindingsCount": ""},
+            SHA,
+            SECURITY,
+        ),
+        "agents off": (
+            {"codeProvenance": "automation-off-deterministic"},
+            SHA,
+            CODE,
+        ),
+        "degraded": (
+            {"securityProvenance": "degraded-deterministic"},
+            SHA,
+            SECURITY,
+        ),
+        "pipeline on hold": ({"pipelineOutcome": "hold"}, SHA, BOTH),
+        "pipeline failed": ({"pipelineOutcome": "fail"}, SHA, BOTH),
+    }
+    OLD_FAILING: ClassVar[tuple[dict[str, Any], str]] = (
+        {"codeVerdict": "fail"},
+        OLD_SHA,
+    )
+    bodies: ClassVar[dict[str, str]]
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cases = [
+            *((changes, SHA) for changes in cls.ARMING),
+            *((changes, sha) for changes, sha, _ in cls.WAITING.values()),
+            cls.OLD_FAILING,
+        ]
+        keys = [json.dumps(case) for case in cases]
+        cls.bodies = dict(zip(keys, render_comments(cases), strict=True))
+
+    def body(self, changes: dict[str, Any], sha: str = SHA) -> str:
+        """The comment the review rendered for this case."""
+        return self.bodies[json.dumps((changes, sha))]
+
     def arm(
         self, *bodies: str, login: str = "github-actions[bot]"
     ) -> tuple[dict[str, Any], list[list[str]]]:
@@ -102,72 +161,25 @@ class ReviewCommentGateTest(unittest.TestCase):
         return bump, [args for args in calls if "--auto" in args]
 
     def test_arms_on_a_clean_review_of_the_current_commit(self) -> None:
-        cases: list[dict[str, Any]] = [
-            {},
-            {"codeProvenance": "codex-fallback"},
-            {"codeFindingsCount": 1},
-            {"securityFindingsCount": 1},
-        ]
-        bodies = render_comments([(changes, SHA) for changes in cases])
         for login in ("github-actions[bot]", "melodic-automation-lanes[bot]"):
-            for changes, body in zip(cases, bodies, strict=True):
+            for changes in self.ARMING:
                 with self.subTest(login=login, changes=changes):
-                    bump, armed = self.arm(body, login=login)
+                    bump, armed = self.arm(self.body(changes), login=login)
                     self.assertEqual(len(armed), 1)
                     self.assertEqual(armed[0][-2:], ["--match-head-commit", SHA])
                     self.assertTrue(bump["autoMerge"])
 
     def test_waits_for_anything_else(self) -> None:
-        code, security = "claude-review", "claude-security-review"
-        cases: dict[str, tuple[dict[str, Any], str, str]] = {
-            "older commit": ({}, OLD_SHA, BOTH),
-            "no commit": ({}, "", BOTH),
-            "code review missing": ({"codeVerdict": None}, SHA, code),
-            "security review missing": ({"securityVerdict": None}, SHA, security),
-            "code review failed": ({"codeVerdict": "fail"}, SHA, code),
-            "security review failed": ({"securityVerdict": "fail"}, SHA, security),
-            "code review skipped": ({"codeVerdict": "skip"}, SHA, code),
-            "security review skipped": ({"securityVerdict": "skip"}, SHA, security),
-            "code finding count missing": ({"codeFindingsCount": None}, SHA, code),
-            "code finding count empty": ({"codeFindingsCount": ""}, SHA, code),
-            "security finding count missing": (
-                {"securityFindingsCount": None},
-                SHA,
-                security,
-            ),
-            "security finding count empty": (
-                {"securityFindingsCount": ""},
-                SHA,
-                security,
-            ),
-            "agents off": (
-                {"codeProvenance": "automation-off-deterministic"},
-                SHA,
-                code,
-            ),
-            "degraded": (
-                {"securityProvenance": "degraded-deterministic"},
-                SHA,
-                security,
-            ),
-            "pipeline on hold": ({"pipelineOutcome": "hold"}, SHA, BOTH),
-            "pipeline failed": ({"pipelineOutcome": "fail"}, SHA, BOTH),
-        }
-        bodies = render_comments([(c, sha) for c, sha, _ in cases.values()])
-        for (name, (_, _, waiting)), body in zip(cases.items(), bodies, strict=True):
+        for name, (changes, sha, waiting) in self.WAITING.items():
             with self.subTest(name):
-                bump, armed = self.arm(body)
+                bump, armed = self.arm(self.body(changes, sha))
                 self.assertEqual(armed, [])
                 self.assertFalse(bump["autoMerge"])
                 self.assertEqual(bump["detail"], f"waits for {waiting} on {SHA[:12]}")
 
     def test_waits_while_any_review_of_the_current_commit_is_not_passing(self) -> None:
-        cases: list[tuple[dict[str, Any], str]] = [
-            ({}, SHA),
-            ({"codeVerdict": "fail"}, SHA),
-            ({"codeVerdict": "fail"}, OLD_SHA),
-        ]
-        clean, failing, old_failing = render_comments(cases)
+        clean, failing = self.body({}), self.body({"codeVerdict": "fail"})
+        old_failing = self.body(*self.OLD_FAILING)
         for bodies in ((clean, failing), (failing, clean)):
             bump, armed = self.arm(*bodies)
             self.assertEqual(armed, [])
@@ -182,7 +194,7 @@ class ReviewCommentGateTest(unittest.TestCase):
         self.assertEqual(self.arm(failing, *lanes)[1], [])
 
     def test_waits_when_another_account_posted_the_comment(self) -> None:
-        [body] = render_comments([({}, SHA)])
+        body = self.body({})
         for login in ("someone", "github-actions", "melodic-ai[bot]"):
             with self.subTest(login):
                 bump, armed = self.arm(body, login=login)

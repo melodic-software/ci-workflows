@@ -181,44 +181,33 @@ class DotnetChannelTest(unittest.TestCase):
                 "12.0",
             )
 
-    def test_verifier_checks_releases_json_sha512_digests(self) -> None:
+    def verified(self, doc: dict[str, Any]) -> Any:
+        """The newest channel's verifier once its registry check passed on doc."""
         rel = dotnet_channel.parse_releases(self.INDEX)[0]
         with (
             tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(runtime, "http_json", return_value=self.CHANNEL_12_DOC),
+            mock.patch.object(runtime, "http_json", return_value=doc),
         ):
             v = bump.Verifier(
                 {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
             )
             v.registry()
+        return v
+
+    def test_verifier_checks_releases_json_sha512_digests(self) -> None:
+        v = self.verified(self.CHANNEL_12_DOC)
         self.assertIn("12.0 (lts): SDK 12.0.100", v.verification())
         self.assertIn("2 SHA-512 file digests", v.verification())
 
     def test_verifier_rejects_missing_sdk_digests(self) -> None:
-        rel = dotnet_channel.parse_releases(self.INDEX)[0]
-        with (
-            tempfile.TemporaryDirectory() as tmp,
-            mock.patch.object(runtime, "http_json", return_value={"releases": []}),
-            self.assertRaisesRegex(bump.BumpError, "no SHA-512 digests"),
-        ):
-            v = bump.Verifier(
-                {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
-            )
-            v.registry()
+        with self.assertRaisesRegex(bump.BumpError, "no SHA-512 digests"):
+            self.verified({"releases": []})
 
     def test_null_sdks_fails_with_the_iteration_error(self) -> None:
-        rel = dotnet_channel.parse_releases(self.INDEX)[0]
         sdk = self.CHANNEL_12_DOC["releases"][1]["sdk"]
         doc = {"releases": [{"sdk": sdk, "sdks": None}]}
-        with (
-            mock.patch.object(runtime, "http_json", return_value=doc),
-            tempfile.TemporaryDirectory() as tmp,
-            self.assertRaisesRegex(TypeError, "^'NoneType' object is not iterable$"),
-        ):
-            v = bump.Verifier(
-                {"source": {"type": "dotnet-channel"}}, rel, Path(tmp), POLICY
-            )
-            v.registry()
+        with self.assertRaisesRegex(TypeError, "^'NoneType' object is not iterable$"):
+            self.verified(doc)
 
 
 class DotnetSdkTest(unittest.TestCase):
@@ -694,34 +683,28 @@ class RegistryIntegrityTest(unittest.TestCase):
                 ],
             }
             tool = {"source": {"type": "npm", "package": "pkg"}}
-            rel = npm.parse_releases(
-                {
-                    "time": {"1.0.0": NOW.isoformat()},
-                    "versions": {"1.0.0": {"dist": dist}},
-                }
-            )[0]
+
+            def npm_release(version: str, dist: dict[str, Any]) -> sources.Release:
+                return npm.parse_releases(
+                    {
+                        "time": {version: NOW.isoformat()},
+                        "versions": {version: {"dist": dist}},
+                    }
+                )[0]
+
+            rel = npm_release("1.0.0", dist)
             verifier = bump.Verifier(tool, rel, work, policy)
             verifier.registry()
             self.assertIn(
                 "registry signature verified against k1", verifier.verification()
             )
 
-            other = npm.parse_releases(
-                {
-                    "time": {"1.0.1": NOW.isoformat()},
-                    "versions": {"1.0.1": {"dist": dist}},
-                }
-            )[0]
+            other = npm_release("1.0.1", dist)
             with self.assertRaises(bump.BumpError):
                 bump.Verifier(tool, other, work, policy).registry()
 
             unknown_dist = {**dist, "signatures": [{"keyid": "k2", "sig": "AA=="}]}
-            unknown_rel = npm.parse_releases(
-                {
-                    "time": {"1.0.0": NOW.isoformat()},
-                    "versions": {"1.0.0": {"dist": unknown_dist}},
-                }
-            )[0]
+            unknown_rel = npm_release("1.0.0", unknown_dist)
             with self.assertRaises(bump.BumpError):
                 bump.Verifier(tool, unknown_rel, work, policy).registry()
 
