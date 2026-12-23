@@ -34,11 +34,11 @@ assert_args() {
   if [[ "$rc" != 0 ]]; then
     echo "FAIL $name: exited $rc (args: $got)"
     failures=$((failures + 1))
-  elif [[ "$got" != "$expected" ]]; then
+  elif [[ "$got" == "$expected" ]]; then
+    echo "ok $name"
+  else
     echo "FAIL $name: got '$got', expected '$expected'"
     failures=$((failures + 1))
-  else
-    echo "ok $name"
   fi
 }
 

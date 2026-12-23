@@ -55,12 +55,12 @@ if [[ -n "${CHANGED_PATHS_FILE:-}" ]]; then
   fi
   mapfile -d '' -t changed <"$CHANGED_PATHS_FILE"
 else
-  if [[ "$BASE_REF" != "$HEAD_REF" ]]; then
+  if [[ "$BASE_REF" == "$HEAD_REF" ]]; then
+    diff_range="$HEAD_REF"
+  else
     # Triple-dot against the merge base, as a PR's changed files are:
     # https://docs.github.com/en/pull-requests/reference/branches#three-dot-and-two-dot-git-diff-comparisons
     diff_range="$BASE_REF...$HEAD_REF"
-  else
-    diff_range="$HEAD_REF"
   fi
 
   if ! changed_paths="$(

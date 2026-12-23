@@ -41,10 +41,10 @@ if [[ "$trigger_trusted" != "true" ]]; then
   :
 elif [[ "$lanes_ok" != "true" ]]; then
   reason="automation-lanes-disabled"
-elif [[ "$switch_ok" != "true" ]]; then
-  reason="switch-disabled"
-else
+elif [[ "$switch_ok" == "true" ]]; then
   proceed="true"
+else
+  reason="switch-disabled"
 fi
 
 printf 'proceed=%s\nreason=%s\nswitch-enabled=%s\ntrigger-trusted=%s\n' \
