@@ -2,8 +2,8 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import type { Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   isPlainObject,
+  readOptionalEnum,
   readOptionalPositiveInt,
-  readOptionalString,
 } from "./validators.ts";
 
 const CADENCE_KINDS = new Set<
@@ -31,33 +31,33 @@ export function parseSimplifyConfig(
     });
     return defaults;
   }
-  const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : undefined;
-  const kindRaw =
-    cadenceRaw === undefined
-      ? undefined
-      : readOptionalString(
-          cadenceRaw,
-          "kind",
-          "simplification.cadence",
-          rejections,
-        );
+  if (raw.cadence !== undefined && !isPlainObject(raw.cadence)) {
+    rejections.push({
+      path: "simplification.cadence",
+      message: "Expected cadence to be an object",
+      code: "invalid-object",
+    });
+  }
+  const cadenceRaw = isPlainObject(raw.cadence) ? raw.cadence : {};
   const kind =
-    kindRaw !== undefined &&
-    CADENCE_KINDS.has(
-      kindRaw as "commit-count" | "merge-count" | "interval-hours",
-    )
-      ? (kindRaw as "commit-count" | "merge-count" | "interval-hours")
-      : defaults.cadence.kind;
+    readOptionalEnum(
+      cadenceRaw,
+      "kind",
+      "simplification.cadence",
+      {
+        allowed: CADENCE_KINDS,
+        message: 'Expected "commit-count", "merge-count", or "interval-hours"',
+      },
+      rejections,
+    ) ?? defaults.cadence.kind;
   const threshold =
-    (cadenceRaw === undefined
-      ? undefined
-      : readOptionalPositiveInt(
-          cadenceRaw,
-          "threshold",
-          "simplification.cadence",
-          rejections,
-          1,
-        )) ??
+    readOptionalPositiveInt(
+      cadenceRaw,
+      "threshold",
+      "simplification.cadence",
+      rejections,
+      1,
+    ) ??
     readOptionalPositiveInt(
       raw,
       "prCadence",
@@ -67,22 +67,18 @@ export function parseSimplifyConfig(
     ) ??
     defaults.cadence.threshold;
 
-  const triggerRaw = readOptionalString(
-    raw,
-    "trigger",
-    "simplification",
-    rejections,
-  );
   const trigger =
-    triggerRaw !== undefined &&
-    TRIGGER_MODES.has(
-      triggerRaw as "pre-review" | "post-merge-count" | "post-merge-interval",
-    )
-      ? (triggerRaw as
-          | "pre-review"
-          | "post-merge-count"
-          | "post-merge-interval")
-      : defaults.trigger;
+    readOptionalEnum(
+      raw,
+      "trigger",
+      "simplification",
+      {
+        allowed: TRIGGER_MODES,
+        message:
+          'Expected "pre-review", "post-merge-count", or "post-merge-interval"',
+      },
+      rejections,
+    ) ?? defaults.trigger;
 
   return {
     cadence: { kind, threshold },

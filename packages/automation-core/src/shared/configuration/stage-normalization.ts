@@ -88,6 +88,34 @@ export function mergeStageMode(
   return clearsInheritedOff ? undefined : (mode ?? inherited);
 }
 
+const STAGE_MODES = new Set<NonNullable<StagePolicyEntry["mode"]>>([
+  "off",
+  "advisory",
+  "enforcing",
+  "deterministic",
+  "tiered",
+  "llm",
+]);
+
+function parseStageMode(
+  raw: unknown,
+  path: string,
+  rejections: Rejection[],
+): StagePolicyEntry["mode"] {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  if (STAGE_MODES.has(raw as NonNullable<StagePolicyEntry["mode"]>)) {
+    return raw as NonNullable<StagePolicyEntry["mode"]>;
+  }
+  rejections.push({
+    path,
+    message: `Invalid stage mode "${raw}"`,
+    code: "invalid-enum",
+  });
+  return undefined;
+}
+
 /**
  * Derive effective `enabled` and `mode` so setting `mode: "off"` disables a
  * stage even when `enabled` is inherited from defaults, and later `enabled: true`
@@ -97,11 +125,6 @@ export function resolveStageEnabledAndMode(params: {
   readonly rawStage: Readonly<Record<string, unknown>>;
   readonly base: StageExecutionConfig;
   readonly path: string;
-  readonly parseMode: (
-    raw: unknown,
-    path: string,
-    rejections: Rejection[],
-  ) => StagePolicyEntry["mode"];
   readonly rejections: Rejection[];
 }): {
   readonly enabled: boolean | undefined;
@@ -113,7 +136,7 @@ export function resolveStageEnabledAndMode(params: {
     params.path,
     params.rejections,
   );
-  const explicitMode = params.parseMode(
+  const explicitMode = parseStageMode(
     params.rawStage.mode,
     `${params.path}.mode`,
     params.rejections,

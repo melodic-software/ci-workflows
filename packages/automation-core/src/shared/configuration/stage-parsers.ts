@@ -41,34 +41,6 @@ import {
 
 const EFFORT_SET: ReadonlySet<EffortLevel> = new Set(EFFORT_ESCALATION);
 
-const STAGE_MODES = new Set<NonNullable<StagePolicyEntry["mode"]>>([
-  "off",
-  "advisory",
-  "enforcing",
-  "deterministic",
-  "tiered",
-  "llm",
-]);
-
-function parseStageMode(
-  raw: unknown,
-  path: string,
-  rejections: Rejection[],
-): StagePolicyEntry["mode"] {
-  if (typeof raw !== "string") {
-    return undefined;
-  }
-  if (STAGE_MODES.has(raw as NonNullable<StagePolicyEntry["mode"]>)) {
-    return raw as NonNullable<StagePolicyEntry["mode"]>;
-  }
-  rejections.push({
-    path,
-    message: `Invalid stage mode "${raw}"`,
-    code: "invalid-enum",
-  });
-  return undefined;
-}
-
 function parseStageProfile(
   raw: unknown,
   fallbackTier: CapabilityTier | undefined,
@@ -119,7 +91,6 @@ export function parseSingleExecutionStage(
     rawStage,
     base,
     path,
-    parseMode: parseStageMode,
     rejections,
   });
   const legacyTierRaw = readOptionalString(rawStage, "tier", path, rejections);

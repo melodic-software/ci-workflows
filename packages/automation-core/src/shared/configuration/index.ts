@@ -14,10 +14,6 @@ export {
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
 export {
-  parseConwipWatermarks,
-  parseInvestigationConfig,
-} from "./conwip-parsers.ts";
-export {
   CONFIG_DISCOVERY_PATHS,
   DEFAULT_AUTOMATION_CONFIG,
   DEFAULT_CONFIG_PATH,
@@ -113,3 +109,7 @@ export type {
   WorkType,
 } from "./types.ts";
 export { ConfigValidationError } from "./validators.ts";
+export {
+  parseImplementationConfig,
+  parseInvestigationConfig,
+} from "./work-item-parsers.ts";

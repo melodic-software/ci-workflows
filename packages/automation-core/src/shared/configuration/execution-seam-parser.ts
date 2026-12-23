@@ -1,5 +1,6 @@
 import { HARNESS_SET, normalizeCapabilityTier } from "./catalog.ts";
 import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
+import { readStringMap } from "./seam-parsers.ts";
 import {
   acceptedStageEntries,
   buildCanonicalExecutionStages,
@@ -224,12 +225,16 @@ export function parseExecutionSeam(
     "execution",
     rejections,
   );
-  const harnesses =
-    harnessesRaw === undefined
-      ? defaults.harnesses
-      : harnessesRaw.filter((h): h is HarnessId =>
-          HARNESS_SET.has(h as HarnessId),
-        );
+  const isHarnessId = (id: string): id is HarnessId =>
+    HARNESS_SET.has(id as HarnessId);
+  for (const id of harnessesRaw?.filter((h) => !isHarnessId(h)) ?? []) {
+    rejections.push({
+      path: "execution.harnesses",
+      message: `Unknown harness id "${id}"`,
+      code: "invalid-enum",
+    });
+  }
+  const harnesses = harnessesRaw?.filter(isHarnessId) ?? defaults.harnesses;
 
   const stages = buildCanonicalExecutionStages(defaults.stages);
   if (raw.stageOverrides !== undefined && !isPlainObject(raw.stageOverrides)) {
@@ -247,14 +252,12 @@ export function parseExecutionSeam(
     );
   }
   applyStageMap(raw.stages, "execution.stages", stages, rejections);
-  const promptOverrides: Record<string, string> = {};
-  if (isPlainObject(raw.promptOverrides)) {
-    for (const [k, v] of Object.entries(raw.promptOverrides)) {
-      if (typeof v === "string") {
-        promptOverrides[k] = v;
-      }
-    }
-  }
+  const promptOverrides = readStringMap(
+    raw.promptOverrides,
+    defaults.promptOverrides,
+    "execution.promptOverrides",
+    rejections,
+  );
 
   return {
     catalogRef,

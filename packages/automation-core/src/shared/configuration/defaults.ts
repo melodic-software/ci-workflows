@@ -15,7 +15,11 @@ function parseDefaultRatchetMode(value: string): RatchetMode {
   throw new Error(`Invalid default ratchet mode in policy.json: ${value}`);
 }
 
-const DEFAULT_RATCHETS_FROM_POLICY: ResolvedAutomationConfig["checks"]["ratchets"] =
+type RatchetDefaults = Required<
+  Omit<ResolvedAutomationConfig["checks"]["ratchets"], "mode">
+>;
+
+export const DEFAULT_RATCHETS_FROM_POLICY: Readonly<RatchetDefaults> =
   Object.freeze({
     maxInlineRunLines: policyRatchetDefaults.maxInlineRunLines,
     maxInlineScriptLines: policyRatchetDefaults.maxInlineScriptLines,

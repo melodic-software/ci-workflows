@@ -1,3 +1,4 @@
+import { EFFORT_LEVELS } from "#shared/kernel/index.ts";
 import type {
   CapabilityTier,
   EffortLevel,
@@ -21,12 +22,7 @@ export const CAPABILITY_TIER_RANK: Readonly<Record<CapabilityTier, number>> = {
   frontier: 4,
 };
 
-export const EFFORT_ESCALATION: readonly EffortLevel[] = [
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-];
+export const EFFORT_ESCALATION: readonly EffortLevel[] = EFFORT_LEVELS;
 
 export const PROVIDER_CREDENTIAL_ENV: Readonly<Record<ProviderId, string>> = {
   anthropic: "ANTHROPIC_API_KEY",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -279,6 +280,52 @@ test("workspace patch validator detects read-only violations and exports diff pa
     assert.equal(rwReport.runResult.status, "pass");
     assert.ok(rwReport.outcome.patchPath !== undefined);
     assert.match(fs.readFileSync(rwReport.outcome.patchPath, "utf8"), /\+ok/u);
+  });
+});
+
+test("the exported patch of a write stage includes files the stage created", async () => {
+  await withTempRoot("auto-new-file-", async (tempRoot, outputDir) => {
+    const repo = path.join(tempRoot, "repo");
+    fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
+    const gitExecutor = async (args: readonly string[], cwd: string) => ({
+      exitCode: 0,
+      stdout: execFileSync("git", args, {
+        cwd,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH ?? "" },
+      }),
+    });
+    await gitExecutor(["init", "--quiet"], repo);
+    const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    await gitExecutor(
+      [...identity, "commit", "--quiet", "--allow-empty", "-m", "base"],
+      repo,
+    );
+    const succeed = successExecutor({ result: "done" });
+    const pipeline = createExecutionPipeline({
+      processExecutor: async () => {
+        fs.writeFileSync(path.join(repo, "created.ts"), "created\n");
+        fs.writeFileSync(
+          path.join(repo, ".automation-context", "input.txt"),
+          "context\n",
+        );
+        return succeed();
+      },
+    });
+
+    const { outcome } = await pipeline.run({
+      runId: "gh-run-107",
+      ...EXPLORATION_REQUEST,
+      stage: "work-implementation",
+      allowedEffects: ["read-only", "branch-push"],
+      invocation: makeInvocation(repo, { stage: "work-implementation" }),
+      outputDir,
+      promptText: "Implement",
+      gitExecutor,
+    });
+    const patch = fs.readFileSync(outcome.patchPath ?? "", "utf8");
+    assert.match(patch, /^\+created$/mu);
+    assert.doesNotMatch(patch, /automation-context/u);
   });
 });
 
