@@ -247,6 +247,18 @@ test("the action checks out the repository under check, in full, before the merg
     checkouts.map((s) => [s.name, s.if, s.with]),
     [
       [
+        "Check out the files that link to standards",
+        "steps.link.outputs.touched == 'true'",
+        {
+          repository: `\${{ inputs.repository }}`,
+          ref: `\${{ inputs.head-ref }}`,
+          path: ".managed-files-guard-head",
+          "sparse-checkout": "/AGENTS.md\n/CLAUDE.md\nsource-control.yaml\n",
+          "sparse-checkout-cone-mode": false,
+          "persist-credentials": false,
+        },
+      ],
+      [
         "Check out the repository under check",
         "(steps.dependabot.outputs.mode || steps.mode.outputs.mode) != 'skip' && steps.files.outputs.paths-file == ''",
         {
@@ -316,4 +328,51 @@ test("the hand-edit check reads the API file list when there is one and the clon
     reject.env.CHANGED_PATHS_FILE,
     `\${{ steps.files.outputs.paths-file }}`,
   );
+});
+
+test("a change to a file that links to standards gets that file checked out, and any other change does not", () => {
+  const { steps } = parseWorkflow(action).runs;
+  const link = steps.find((s) => s.id === "link");
+  assert.equal(link.if, "steps.files.outputs.paths-file != ''");
+  assert.equal(
+    steps.find((s) => s.name === "Reject hand-edits of managed files").env
+      .HEAD_TREE,
+    `\${{ github.workspace }}\${{ steps.link.outputs.touched == 'true' && '/.managed-files-guard-head' || '' }}`,
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "managed-files-link-"));
+  const file = path.join(dir, "paths");
+  const touched = (...paths) => {
+    fs.writeFileSync(file, paths.map((p) => `${p}\0`).join(""));
+    return execFileSync(
+      "bash",
+      [
+        path.join(path.dirname(modeScriptPath), "standards-link.sh"),
+        "touched",
+        file,
+      ],
+      { encoding: "utf8" },
+    ).trim();
+  };
+  try {
+    for (const name of [
+      "docs/conventions/source-control.yaml",
+      "other/source-control.yaml",
+      "source-control.yaml",
+      "AGENTS.md",
+      "CLAUDE.md",
+    ]) {
+      assert.equal(touched("a.txt", name), "true", name);
+    }
+    for (const paths of [
+      [],
+      ["a.txt"],
+      ["docs/AGENTS.md"],
+      ["docs/my-source-control.yaml"],
+      ["source-control.yaml/x"],
+    ]) {
+      assert.equal(touched(...paths), "false", paths.join());
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -6,8 +6,9 @@ set -euo pipefail
 : "${HEAD_REF:?HEAD_REF is required}"
 : "${STANDARDS_ROOT:?STANDARDS_ROOT is required}"
 
+here="$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
-source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+source "$here/lib.sh"
 
 engine="$STANDARDS_ROOT/distribution/sync-manifest.sh"
 [[ -x "$engine" || -f "$engine" ]] || {
@@ -72,6 +73,11 @@ else
   mapfile -t changed <<<"$changed_paths"
 fi
 
+link_status=0
+if [[ "$(bash "$here/standards-link.sh" touched <(printf '%s\0' "${changed[@]}"))" == true ]]; then
+  bash "$here/standards-link.sh" check "${HEAD_TREE:-$PWD}" || link_status=1
+fi
+
 hits=()
 for path in "${changed[@]}"; do
   [[ -n "$path" && -n "${managed_set[$path]+x}" ]] && hits+=("$path")
@@ -79,7 +85,7 @@ done
 
 if ((${#hits[@]} == 0)); then
   echo "No managed-file hand-edits in this diff${SUBJECT:+ (${SUBJECT})}."
-  exit 0
+  exit "$link_status"
 fi
 
 declare -A source_of=()
