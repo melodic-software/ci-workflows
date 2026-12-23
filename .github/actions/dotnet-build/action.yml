@@ -35,6 +35,16 @@ inputs:
       drifted lock file temporarily; the durable fix is regenerating it with
       `dotnet restore --force-evaluate` and committing the result.
     default: 'true'
+  cache:
+    description: >-
+      Set `true` to restore and save the NuGet global packages folder with the
+      cache built into `actions/setup-dotnet`. Any other value uses no cache.
+    default: 'false'
+  cache-dependency-path:
+    description: >-
+      Glob of the lock files whose content makes up the cache key. Used only
+      when `cache` is `true`; the step fails when no file matches.
+    default: '**/packages.lock.json'
 
 runs:
   using: composite
@@ -44,6 +54,8 @@ runs:
       uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
       with:
         dotnet-version: ${{ inputs.dotnet-version }}
+        cache: ${{ inputs.cache == 'true' }}
+        cache-dependency-path: ${{ inputs.cache == 'true' && inputs.cache-dependency-path || '' }}
 
     - name: Require a .NET SDK version
       if: steps.setup-dotnet.outputs.dotnet-version == ''
