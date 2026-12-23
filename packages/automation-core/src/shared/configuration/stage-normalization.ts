@@ -49,7 +49,7 @@ export function mergeStageMode(
   inherited: StagePolicyEntry["mode"],
 ): StagePolicyEntry["mode"] {
   const clearsInheritedOff =
-    enabled === true && mode === undefined && inherited === "off";
+    Boolean(enabled) && mode === undefined && inherited === "off";
   return clearsInheritedOff ? undefined : (mode ?? inherited);
 }
 
