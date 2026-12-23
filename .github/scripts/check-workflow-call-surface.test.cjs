@@ -9,7 +9,8 @@ const test = require("node:test");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 
 const SCRIPT = path.join(__dirname, "check-workflow-call-surface.cjs");
-const REPOSITORY = "melodic-software/ci-workflows";
+const OWNER = "melodic-software";
+const REPOSITORY = `${OWNER}/ci-workflows`;
 const REUSABLE = ".github/workflows/pr-example.yml";
 const KEY = `${REPOSITORY}/${REUSABLE}`;
 
@@ -53,7 +54,7 @@ const withPermissions = (...permissions) =>
   );
 /** A workflow whose one job calls `uses`, with `permissions` as `scope: access` lines. */
 const callerOf = (uses, ...permissions) =>
-  `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n`;
+  `on: push\npermissions: {}\njobs:\n  call:\n    permissions:\n${permissions.map((entry) => `      ${entry}\n`).join("")}    uses: ${uses}\n    with:\n      runner: x\n    secrets: inherit\n`;
 
 function policy(contract) {
   return JSON.stringify({
@@ -118,10 +119,59 @@ function standards(policyText) {
 }
 
 /**
- * Commit `base`, then `head` on top, and run the check from the head against
- * a standards repository holding `policyText`.
+ * An environment where `gh` lists this repository and each public repository
+ * named in `callers` (name to files, or null for one that cannot be cloned),
+ * and where GitHub clone URLs lead to local repositories.
  */
-function check({ base, head, policyText = policy(), env = {} }) {
+function github(callers) {
+  const root = makeTemporaryDirectory("surface-github-");
+  const list = [
+    [REPOSITORY, false],
+    [`${OWNER}/secret`, true],
+    ...Object.keys(callers).map((name) => [`${OWNER}/${name}`, false]),
+  ].map(([full_name, isPrivate], id) => ({
+    ...{ id, full_name, visibility: isPrivate ? "private" : "public" },
+    ...{ archived: false, default_branch: "main" },
+  }));
+  write(root, "list.json", JSON.stringify([list]));
+  write(
+    root,
+    "bin/gh",
+    `#!/usr/bin/env bash\ncase "$*" in *orgs/*) cat '${root}/list.json' ;; *) echo '[[]]' ;; esac\n`,
+  );
+  fs.chmodSync(path.join(root, "bin/gh"), 0o755);
+  for (const [name, files] of Object.entries(callers)) {
+    if (files === null) continue;
+    const directory = path.join(root, OWNER, `${name}.git`);
+    for (const [file, content] of Object.entries(files)) {
+      write(directory, file, content);
+    }
+    git(directory, ["init", "-q", "-b", "main"]);
+    git(directory, ["add", "-A"]);
+    const identity = [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+    ];
+    git(directory, [
+      ...[...identity, "-c", "commit.gpgsign=false"],
+      ...["commit", "-q", "-m", "caller"],
+    ]);
+  }
+  return {
+    PATH: `${path.join(root, "bin")}:${process.env.PATH}`,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: `url.file://${root}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/",
+  };
+}
+
+/**
+ * Commit `base`, then `head` on top, and run the check from the head against
+ * a standards repository holding `policyText` and the public `callers`.
+ */
+function check({ base, head, policyText = policy(), callers = {}, env = {} }) {
   const upstream = standards(policyText);
   const root = makeTemporaryDirectory("surface-");
   git(root, ["init", "-q", "-b", "main"]);
@@ -142,7 +192,13 @@ function check({ base, head, policyText = policy(), env = {} }) {
   const result = spawnSync(process.execPath, [SCRIPT, "base", REPOSITORY], {
     cwd: root,
     encoding: "utf8",
-    env: { ...process.env, GITHUB_STEP_SUMMARY: "", ...upstream.env, ...env },
+    env: {
+      ...process.env,
+      GITHUB_STEP_SUMMARY: "",
+      ...github(callers),
+      ...upstream.env,
+      ...env,
+    },
   });
   return {
     status: result.status,
@@ -257,7 +313,7 @@ test("adding optional inputs and secrets the contract does not list passes with 
   );
   assert.match(
     output,
-    /Checked 1 changed workflow file\(s\).*0 violation\(s\), 3 warning\(s\)/u,
+    /Checked 1 changed workflow or action file\(s\).*0 violation\(s\), 3 warning\(s\)/u,
   );
 });
 
@@ -335,7 +391,7 @@ test("an unchanged reusable is skipped", () => {
     head: { "README.md": "two\n" },
   });
   assert.equal(status, 0, output);
-  assert.match(output, /Checked 0 changed workflow file\(s\)/u);
+  assert.match(output, /Checked 0 changed workflow or action file\(s\)/u);
 });
 
 test("removing an input the contract does not list passes", () => {
@@ -690,9 +746,8 @@ test("a new reusable with no contract entry fails only when a call here grants t
     assert.deepEqual(rest, []);
     assert.match(
       error,
-      /job 'call' in \.github\/workflows\/on-push\.yml calls this workflow without granting it/u,
+      /_new\.yml: it asks for permission 'issues: read', which the calling job does not grant; this would break 1 caller\(s\) on main: melodic-software\/ci-workflows \.github\/workflows\/on-push\.yml/u,
     );
-    assert.match(error, /Add 'issues: read' to that job's permissions/u);
     const enough = add({ [caller]: callerOf(uses, "issues: write") });
     assert.equal(enough.status, 0, enough.output);
   }
@@ -718,7 +773,10 @@ test("a contracted reusable still fails when an untouched call here grants too l
   assert.equal(status, 1);
   const found = errors(output);
   assert.equal(found.length, 1, output);
-  assert.match(found[0], /refuse to start \.github\/workflows\/on-push\.yml/u);
+  assert.match(
+    found[0],
+    /would break 1 caller\(s\) on main: .* \.github\/workflows\/on-push\.yml/u,
+  );
 });
 
 test("a caller's read-all or write-all grants every scope at that access", () => {
@@ -730,7 +788,7 @@ test("a caller's read-all or write-all grants every scope at that access", () =>
       base: { [REUSABLE]: withPermissions("contents: read") },
       head: {
         [REUSABLE]: withPermissions("contents: read", permission),
-        ".github/workflows/caller.yml": `name: Caller\non: push\npermissions: ${shorthand}\njobs:\n  call:\n    uses: $/${REUSABLE}\n`,
+        ".github/workflows/caller.yml": `name: Caller\non: push\npermissions: ${shorthand}\njobs:\n  call:\n    uses: $/${REUSABLE}\n    with:\n      runner: x\n    secrets: inherit\n`,
       },
     });
   const write = add("write-all", "issues: write");
@@ -741,7 +799,7 @@ test("a caller's read-all or write-all grants every scope at that access", () =>
   assert.equal(short.status, 1);
   assert.match(
     errors(short.output)[0],
-    /job 'call' in .* without granting it/u,
+    /'issues: write', which the calling job does not grant/u,
   );
 });
 
@@ -757,4 +815,60 @@ test("when standards cannot be read, the check fails and says to rerun", () => {
     /::error::runner-policy contract missing: melodic-software\/standards could not be checked out, so nothing was compared; rerun this job/u,
   );
   assert.doesNotMatch(output, /was removed or renamed/u);
+});
+
+const ACTION = ".github/actions/greet/action.yml";
+const greet = (input) =>
+  `name: Greet\ndescription: d\ninputs:\n  ${input}:\n    description: d\nruns:\n  using: composite\n  steps: []\n`;
+const GREETER = `on: push\njobs:\n  greet:\n    runs-on: x\n    steps:\n      - uses: ${REPOSITORY}/.github/actions/greet@main\n        with:\n          name: a\n`;
+
+test("a change that breaks a public caller fails, names it and gives the order", () => {
+  const { status, output } = check({
+    base: { [ACTION]: greet("name") },
+    head: { [ACTION]: greet("who") },
+    callers: { app: { ".github/workflows/hi.yml": GREETER } },
+  });
+  assert.equal(status, 1, output);
+  assert.deepEqual(errors(output), [
+    `::error::${ACTION}: it does not accept input 'name'; this would break 1 caller(s) on main: ${OWNER}/app .github/workflows/hi.yml`,
+  ]);
+  assert.match(output, /keep the old way working in this pull request/u);
+  assert.doesNotMatch(output, /secret/u);
+});
+
+function brokenGh() {
+  const root = makeTemporaryDirectory("surface-gh-");
+  write(root, "gh", "#!/usr/bin/env bash\necho 'HTTP 502' >&2\nexit 1\n");
+  fs.chmodSync(path.join(root, "gh"), 0o755);
+  return root;
+}
+
+test("a caller source that cannot be read fails the check and names it", () => {
+  const change = {
+    base: { [ACTION]: greet("name") },
+    head: {
+      [ACTION]: greet("name").replace("description: d", "description: e"),
+    },
+  };
+  const unreadable = [
+    [{ callers: { app: null } }, "melodic-software/app"],
+    [
+      { callers: { app: { ".github/workflows/hi.yml": `${GREETER}\t: [` } } },
+      "melodic-software/app .github/workflows/hi.yml",
+    ],
+    [
+      { env: { PATH: `${brokenGh()}:${process.env.PATH}` } },
+      "the public repositories of melodic-software",
+    ],
+  ];
+  for (const [setup, source] of unreadable) {
+    const { status, output } = check({ ...change, ...setup });
+    assert.equal(status, 1, output);
+    assert.ok(
+      output.includes(
+        `::error::caller check could not read ${source}, so this change is not proven safe for the callers; rerun this job`,
+      ),
+      output,
+    );
+  }
 });
