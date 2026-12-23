@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -382,20 +383,26 @@ test("ensure-runtime-deps.sh returns cached $RUNNER_TEMP deps via .ready fast-pa
 function provisionWith(
   tmp: string,
   npmScript: readonly string[],
+  extraBins: Readonly<Record<string, readonly string[]>> = {},
 ): { readonly result: string; readonly lockOwner: string | null } {
   const cleanRoot = createCleanRunnerTree(tmp);
   const depsCache = path.join(tmp, "deps-cache");
   const fakeBin = path.join(tmp, "bin");
   const resultFile = path.join(tmp, "result");
+  const lockHash = createHash("sha256")
+    .update(readFileSync(path.join(cleanRoot, "package-lock.json")))
+    .digest("hex");
+  const lockPath = path.join(depsCache, `${lockHash}.lock`);
   mkdirSync(fakeBin, { recursive: true });
   writeFileSync(resultFile, "");
   for (const [name, lines] of [
     ["sleep", ["exec /usr/bin/env PATH=/usr/bin:/bin sleep 0.05"]],
-    ["npm", [`lock=$(echo "${depsCache}"/*.lock)`, ...npmScript, "exit 7"]],
+    ["npm", [...npmScript, "exit 7"]],
+    ...Object.entries(extraBins),
   ] as const) {
     writeFileSync(
       path.join(fakeBin, name),
-      ["#!/usr/bin/env bash", ...lines, ""].join("\n"),
+      ["#!/usr/bin/env bash", `lock="${lockPath}"`, ...lines, ""].join("\n"),
       { mode: 0o755 },
     );
   }
@@ -451,6 +458,54 @@ test("ensure-runtime-deps.sh leaves a lock another process took over", () => {
       'rm -rf "$lock" && mkdir "$lock" && echo other >"$lock/owner"',
     ]);
     assert.equal(lockOwner, "other\n");
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("ensure-runtime-deps.sh waits again when its new lock is removed before it is marked", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-lost-"));
+  try {
+    const { result, lockOwner } = provisionWith(
+      tmp,
+      ['echo installed >>"$RESULT_FILE"'],
+      {
+        mkdir: [
+          '/bin/mkdir "$@" || exit',
+          '[[ "$1" == "$lock" && ! -s "$RESULT_FILE" ]] || exit 0',
+          'echo lost >"$RESULT_FILE"',
+          'rmdir "$lock"',
+        ],
+      },
+    );
+    assert.equal(result, "lost\ninstalled\n");
+    assert.equal(lockOwner, null);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("ensure-runtime-deps.sh does not remove a live lock that replaced the stale one it saw", () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), "auto-lock-replaced-"));
+  try {
+    const { result } = provisionWith(tmp, ['echo installed >>"$RESULT_FILE"'], {
+      sleep: [
+        '[[ -e "$lock/owner.live" ]] || exit 0',
+        'echo kept >>"$RESULT_FILE"',
+        'rm -r "$lock"',
+      ],
+      chmod: [
+        '/bin/chmod "$@"',
+        '[[ -s "$RESULT_FILE" ]] && exit',
+        'echo stale >"$RESULT_FILE"',
+        'mkdir "$lock" && echo old >"$lock/owner.old"',
+      ],
+      find: [
+        'rm "$lock/owner.old" && echo live >"$lock/owner.live"',
+        'echo "$lock"',
+      ],
+    });
+    assert.equal(result, "stale\nkept\ninstalled\n");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
