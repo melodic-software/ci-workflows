@@ -6,16 +6,18 @@ import {
   readIssueField,
   readIssuePriority,
   readIssueSize,
+  readIssueState,
+  readLabelNames,
 } from "./automation-work-markers.mjs";
 import {
   fetchExplicitIssueNode,
-  fetchIssueComments,
+  fetchIssueCommentsByRest,
   fetchReadyOpenIssueNodes,
   isIssueHeld,
   isPrivateRepoWithoutReadToken,
+  listActiveWork,
   listAllOpenPullRequests,
   readLatestFailure,
-  resolveActiveRunIssueNumber,
   withBoundedRetry,
 } from "./automation-work-queue.mjs";
 
@@ -47,7 +49,6 @@ function collectIssueDependencies(
     }
   }
 
-  BLOCKED_BY_PATTERN.lastIndex = 0;
   for (const match of text.matchAll(BLOCKED_BY_PATTERN)) {
     const id = match[1];
     if (!id) continue;
@@ -92,49 +93,30 @@ async function resolveExplicitOpenIssueNumbers({
   candidateNumbers,
   gqlBlockedByNodes,
 }) {
-  const stateById = new Map();
+  const known = new Set();
+  const closed = new Set();
   for (const node of Array.isArray(gqlBlockedByNodes)
     ? gqlBlockedByNodes
     : []) {
-    const depNum = Number(node?.number);
-    if (!Number.isSafeInteger(depNum) || depNum <= 0) continue;
-    stateById.set(
-      String(depNum),
-      String(node?.state || "").toUpperCase() === "CLOSED" ? "closed" : "open",
-    );
+    const id = String(node?.number);
+    known.add(id);
+    if (String(node?.state || "").toUpperCase() === "CLOSED") closed.add(id);
   }
-  const missing = candidateNumbers
-    .filter((id) => !stateById.has(id))
-    .slice(0, 10);
+  const missing = candidateNumbers.filter((id) => !known.has(id)).slice(0, 10);
   for (const depId of missing) {
-    if (typeof github?.rest?.issues?.get !== "function") {
-      stateById.set(depId, "open");
-      continue;
-    }
     try {
-      const depRes = await withBoundedRetry(() =>
+      const { data } = await withBoundedRetry(() =>
         github.rest.issues.get({ ...repo, issue_number: Number(depId) }),
       );
-      if (Number(depRes?.data?.number) === Number(depId)) {
-        const depState = String(depRes.data.state || "open")
-          .trim()
-          .toLowerCase();
-        stateById.set(depId, depState === "closed" ? "closed" : "open");
-      } else {
-        stateById.set(depId, "open");
+      if (
+        Number(data.number) === Number(depId) &&
+        readIssueState(data) === "closed"
+      ) {
+        closed.add(depId);
       }
-    } catch {
-      stateById.set(depId, "open");
-    }
+    } catch {}
   }
-  const openNumbers = new Set();
-  for (const [id, depState] of stateById.entries()) {
-    if (depState === "open") openNumbers.add(id);
-  }
-  for (const depId of candidateNumbers) {
-    if (!stateById.has(depId)) openNumbers.add(depId);
-  }
-  return openNumbers;
+  return new Set(candidateNumbers.filter((id) => !closed.has(id)));
 }
 
 async function fetchExplicitAdmissionCandidate({
@@ -149,15 +131,7 @@ async function fetchExplicitAdmissionCandidate({
     github.rest.issues.get({ ...repo, issue_number: issueNumber }),
   );
   const issue = res.data;
-  const labels = (issue.labels || [])
-    .map((l) => (typeof l === "string" ? l : l.name || ""))
-    .filter(Boolean);
-  const state =
-    String(issue.state || "open")
-      .trim()
-      .toLowerCase() === "closed"
-      ? "closed"
-      : "open";
+  const labels = readLabelNames(issue.labels);
   let workStatus = "";
   let latestFailure;
   let gqlBlockedByNodes = [];
@@ -178,11 +152,7 @@ async function fetchExplicitAdmissionCandidate({
   }
   if (latestFailure === undefined) {
     latestFailure = parseLatestFailureMarker(
-      await fetchIssueComments(
-        { rest: github.rest, paginate: github.paginate },
-        repo,
-        issueNumber,
-      ),
+      await fetchIssueCommentsByRest(github, repo, issueNumber),
     );
   }
   const size = readIssueSize(issue, labels);
@@ -224,7 +194,7 @@ async function fetchExplicitAdmissionCandidate({
   return [
     {
       number: issue.number,
-      state,
+      state: readIssueState(issue),
       priority: readIssuePriority(issue, labels),
       labels,
       ...(workStatus ? { workStatus } : {}),
@@ -256,47 +226,10 @@ export async function fetchAdmissionState({
     );
   }
   const openPullRequests = await listAllOpenPullRequests(github, context.repo);
-  const activeWork = [];
-  if (typeof github.rest?.actions?.getWorkflowRun === "function") {
-    try {
-      const currentRun = await withBoundedRetry(() =>
-        github.rest.actions.getWorkflowRun({
-          ...context.repo,
-          run_id: context.runId,
-        }),
-      );
-      const workflowId = currentRun.data?.workflow_id;
-      if (workflowId) {
-        const activeRuns = await withBoundedRetry(() =>
-          github.rest.actions.listWorkflowRuns({
-            ...context.repo,
-            workflow_id: workflowId,
-            status: "in_progress",
-            per_page: 50,
-          }),
-        );
-        for (const run of activeRuns.data?.workflow_runs || []) {
-          if (run.id !== context.runId && run.id < context.runId) {
-            const issueNumber = await resolveActiveRunIssueNumber(
-              github,
-              context.repo,
-              run.id,
-              core,
-              run.run_attempt,
-            );
-            activeWork.push({
-              issueNumber,
-              slotId: `slot-${activeWork.length + 1}`,
-            });
-          }
-        }
-      }
-    } catch (error) {
-      core?.info?.(
-        `Skipping active workflow-run CONWIP check: ${error?.message || error}`,
-      );
-    }
-  }
+  const activeWork =
+    typeof github.rest?.actions?.getWorkflowRun === "function"
+      ? await listActiveWork({ github, context, core })
+      : [];
 
   const isManualDispatch =
     String(env.IS_MANUAL_DISPATCH || "")
@@ -324,21 +257,20 @@ export async function fetchAdmissionState({
     for (const item of issues) {
       if (!item) continue;
       const workStatus = readIssueField(item, "work status");
-      const labels = (item.labels?.nodes || [])
-        .map((l) => l?.name || "")
-        .filter(Boolean);
+      const labels = readLabelNames(item.labels?.nodes);
       const isMarkedReady = [workStatus, ...labels].some(
         (mark) => mark.trim().toLowerCase() === "agent-ready",
       );
-      const latestFailure = isMarkedReady
-        ? await readLatestFailure(
-            github,
-            context.repo,
-            item.number,
-            item.comments,
-          )
-        : parseLatestFailureMarker(item.comments?.nodes);
       const size = readIssueSize(item, labels);
+      const latestFailure =
+        isMarkedReady && size !== "large"
+          ? await readLatestFailure(
+              github,
+              context.repo,
+              item.number,
+              item.comments,
+            )
+          : parseLatestFailureMarker(item.comments?.nodes);
       const skipReason = getCandidateSkipReason({ size, latestFailure, nowMs });
       const cooldownUntilIso = resolveCooldownIso(
         skipReason,

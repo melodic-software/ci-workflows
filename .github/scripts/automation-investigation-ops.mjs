@@ -2,24 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { upsertStickyComment } from "#automation-core/code-hosting";
-import {
-  buildInvestigationFailureComment,
-  buildInvestigationRunUrl,
-  compensateInvestigationTracker,
-  INVESTIGATION_FAILURE_MARKER,
-} from "./automation-investigation-failure.mjs";
+import { buildRunUrl } from "../actions/publish-work-result/work-status.mjs";
+import { buildInvestigationFailureComment } from "./automation-investigation-failure.mjs";
 import {
   readCommentText,
   readIssueText,
   selectReporterContextComments,
 } from "./automation-work-comments.mjs";
-import { fetchIssueComments } from "./automation-work-ops.mjs";
-
-export {
-  buildInvestigationFailureComment,
-  compensateInvestigationTracker,
-  INVESTIGATION_FAILURE_MARKER,
-};
+import { readLabelNames } from "./automation-work-markers.mjs";
+import { fetchIssueComments } from "./automation-work-queue.mjs";
 
 const MAX_COMMENTS = 30;
 const MAX_COMMENT_BODY_CHARS = 4000;
@@ -44,19 +35,15 @@ export async function stageInvestigationContext({
   env = process.env,
 }) {
   const issueNumber = Number(env.ISSUE_NUMBER);
-  const issue = (
-    await github.rest.issues.get({
+  const [{ data: issue }, corePkg, rawComments] = await Promise.all([
+    github.rest.issues.get({
       ...context.repo,
       issue_number: issueNumber,
       mediaType: { format: "full" },
-    })
-  ).data;
-  const corePkg = await import("#automation-core");
-  const rawComments = await fetchIssueComments(
-    github,
-    context.repo,
-    issueNumber,
-  );
+    }),
+    import("#automation-core"),
+    fetchIssueComments(github, context.repo, issueNumber),
+  ]);
   const comments = selectReporterContextComments(rawComments, issue.user)
     .slice(-MAX_COMMENTS)
     .map((c) => {
@@ -75,9 +62,7 @@ export async function stageInvestigationContext({
     command_label: env.COMMAND_LABEL,
     investigation_branch: env.INVESTIGATION_BRANCH,
     ...readIssueText(corePkg, issue, core),
-    labels: (issue.labels || [])
-      .map((l) => (typeof l === "string" ? l : l.name || ""))
-      .filter(Boolean),
+    labels: readLabelNames(issue.labels),
     comments,
     comments_not_shown: rawComments.length - comments.length,
   };
@@ -222,7 +207,7 @@ export async function emitInvestigationEvents({
         researchFailureClass,
         exploreOutcome,
         researchOutcome,
-        runUrl: buildInvestigationRunUrl(context),
+        runUrl: buildRunUrl(context),
       });
       try {
         await github.rest.issues.createComment({

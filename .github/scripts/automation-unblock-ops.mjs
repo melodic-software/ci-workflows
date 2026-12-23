@@ -1,9 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { upsertIssueComment } from "#automation-core/code-hosting";
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import {
+  isTrustedAutomationBotComment,
+  normalizeBotBaseLogin,
+  upsertIssueComment,
+} from "#automation-core/code-hosting";
 import {
   loadTrustedList,
   trustedListPath,
@@ -12,7 +14,7 @@ import {
   rearmPullRequestAutoMerge,
   resolvePrePushAutoMergeState,
 } from "./automation-unblock-automerge.mjs";
-import { isTrustedBotComment } from "./automation-work-markers.mjs";
+import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const REPLY_MUTATION = `mutation($threadId: ID!, $body: String!) {
   addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $threadId, body: $body }) {
@@ -68,10 +70,12 @@ export function countPushFailuresForHead(comments, headSha) {
   let maxCount = 0;
   let occurrences = 0;
   for (const comment of comments || []) {
-    if (!isTrustedBotComment(comment) || typeof comment.body !== "string") {
+    if (
+      !isTrustedAutomationBotComment(comment) ||
+      typeof comment.body !== "string"
+    ) {
       continue;
     }
-    PUSH_FAILURE_MARKER_RE.lastIndex = 0;
     for (const match of comment.body.matchAll(PUSH_FAILURE_MARKER_RE)) {
       if (String(match[2] || "").toLowerCase() !== headSha) continue;
       const parsed = Number.parseInt(match[1] || "0", 10);
@@ -82,19 +86,6 @@ export function countPushFailuresForHead(comments, headSha) {
   return Math.max(maxCount, occurrences);
 }
 
-export function sanitizeFallback(value, maxLen) {
-  const line = stripBiDiControlChars(String(value || "")).replace(
-    /[\r\n]+/gu,
-    " ",
-  );
-  return redactSensitiveTokens(line)
-    .replace(/`/gu, "'")
-    .replace(/@/gu, "@\u200B")
-    .replace(/</gu, "&lt;")
-    .trim()
-    .slice(0, maxLen);
-}
-
 /** Matches the words anywhere, so "not critical" also leaves a thread to a person. */
 const CRITICAL_FINDING_RE =
   /(?<![a-z0-9])(?:critical|block(?:ing|ers?)|P0)(?![a-z0-9])|[\u{1F534}\u{1F7E5}\u{1F6D1}\u{1F6A8}]/iu;
@@ -103,11 +94,7 @@ const LOWER_RATING_RE =
   /(?<![\s\S])[^\n]{0,20}!\[P[1-3] Badge\]|(?<![\s\S])\s{0,10}\*\*(?:important|suggestion)(?:\*\*|[:,]|\s\()|^[>*_`#\s]{0,10}severity\b[*_`:\s]{1,10}(?:important|suggestion)\b/imu;
 
 const botLogin = (actor) =>
-  actor?.__typename === "Bot"
-    ? String(actor.login || "")
-        .replace(/\[bot\]$/iu, "")
-        .toLowerCase()
-    : "";
+  actor?.__typename === "Bot" ? normalizeBotBaseLogin(actor.login) : "";
 
 /** Whether GitHub's complete history shows no editor but the comment's author. */
 function isEditedOnlyByAuthor({
@@ -155,7 +142,7 @@ function reasonToLeaveOpen(
   }
   for (const comment of comments) {
     const login = botLogin(comment.author);
-    if (!reviewers.has(login) || isTrustedBotComment(comment)) {
+    if (!reviewers.has(login) || isTrustedAutomationBotComment(comment)) {
       return "not every comment is by a configured reviewer bot";
     }
     if (!isEditedOnlyByAuthor(comment))
@@ -248,6 +235,13 @@ export async function replyToResolvedThreads({
   }
 }
 
+function setStaleBaseOutputs(core, values) {
+  core.setOutput("stale-base-outcome", values.outcome);
+  core.setOutput("stale-base-verdict", values.verdict);
+  core.setOutput("stale-base-commit-sha", values.commitSha || "");
+  core.setOutput("stale-base-message", values.message || "");
+}
+
 export async function syncStaleBaseBranch({
   github,
   context,
@@ -255,19 +249,12 @@ export async function syncStaleBaseBranch({
   env = process.env,
 }) {
   const rawPlan = String(env.STALE_BASE_PLAN_JSON || "").trim();
-  if (!rawPlan) {
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "proceed-to-agent");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", "");
-    return;
-  }
-  const plan = JSON.parse(rawPlan);
+  const plan = rawPlan ? JSON.parse(rawPlan) : null;
   if (typeof plan?.shouldMerge !== "boolean" || !plan.shouldMerge) {
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "proceed-to-agent");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", "");
+    setStaleBaseOutputs(core, {
+      outcome: "skipped",
+      verdict: "proceed-to-agent",
+    });
     return;
   }
   const { createOctokitBranchMergePort, executeStaleBaseMerge } = await import(
@@ -282,10 +269,11 @@ export async function syncStaleBaseBranch({
   if (prePushAutoMerge.isInMergeQueue) {
     const skipMsg =
       "Skipped stale-base merge because PR is already in the merge queue.";
-    core.setOutput("stale-base-outcome", "skipped");
-    core.setOutput("stale-base-verdict", "exit-no-work");
-    core.setOutput("stale-base-commit-sha", "");
-    core.setOutput("stale-base-message", skipMsg);
+    setStaleBaseOutputs(core, {
+      outcome: "skipped",
+      verdict: "exit-no-work",
+      message: skipMsg,
+    });
     core.info(skipMsg);
     return;
   }
@@ -304,16 +292,15 @@ export async function syncStaleBaseBranch({
       newHeadOid: result.commitSha,
     });
   }
-  core.setOutput("stale-base-outcome", result.outcome);
-  core.setOutput("stale-base-verdict", verdict.action);
-  core.setOutput(
-    "stale-base-commit-sha",
-    result.outcome === "merged" ? result.commitSha : "",
-  );
-  core.setOutput(
-    "stale-base-message",
-    result.outcome === "conflict" ? sanitizeFallback(result.message, 300) : "",
-  );
+  setStaleBaseOutputs(core, {
+    outcome: result.outcome,
+    verdict: verdict.action,
+    commitSha: result.outcome === "merged" ? result.commitSha : "",
+    message:
+      result.outcome === "conflict"
+        ? sanitizeFallback(result.message, 300)
+        : "",
+  });
   core.info(
     `Stale-base merge (${plan.sourceRef} -> ${plan.targetBranch}): outcome=${result.outcome}, verdict=${verdict.action}`,
   );
@@ -330,6 +317,7 @@ export {
   snapshotUnblockAutoMerge,
 } from "./automation-unblock-automerge.mjs";
 export { applyDeterministicDependabotFix } from "./automation-unblock-deterministic.mjs";
+export { sanitizeFallback };
 
 function normalizeResolutionField(value) {
   return String(value ?? "").trim();
@@ -587,7 +575,7 @@ export async function stageUnblockPublish({
     });
     existing = comments.findLast(
       (c) =>
-        isTrustedBotComment(c) &&
+        isTrustedAutomationBotComment(c) &&
         typeof c.body === "string" &&
         corePkg.isUnblockStickyComment(c.body),
     );

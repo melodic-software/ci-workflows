@@ -1,35 +1,11 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import { CREATE_COMMIT_ON_BRANCH_MUTATION } from "#automation-core/code-hosting";
 import { rearmPullRequestAutoMerge } from "./automation-unblock-automerge.mjs";
+import { sanitizeFallback } from "./automation-unblock-text.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/u;
-
-const CREATE_COMMIT_ON_BRANCH_MUTATION = `mutation CreateVerifiedCommit($input: CreateCommitOnBranchInput!) {
-  createCommitOnBranch(input: $input) {
-    commit {
-      oid
-      signature {
-        isValid
-      }
-    }
-  }
-}`;
-
-function sanitizeMessage(value, maxLen) {
-  const line = stripBiDiControlChars(String(value || "")).replace(
-    /[\r\n]+/gu,
-    " ",
-  );
-  return redactSensitiveTokens(line)
-    .replace(/`/gu, "'")
-    .replace(/@/gu, "@\u200B")
-    .replace(/</gu, "&lt;")
-    .trim()
-    .slice(0, maxLen);
-}
 
 function decodeGithubContent(data) {
   if (data?.type !== "file" || typeof data.content !== "string") {
@@ -222,7 +198,7 @@ export async function applyDeterministicDependabotFix({
       });
     }
     const shortSha = newOid.slice(0, 7);
-    const message = sanitizeMessage(
+    const message = sanitizeFallback(
       `Applied deterministic Dependabot fix (${shortSha}): ${plan.summary}; awaiting fresh CI from synchronize.`,
       300,
     );

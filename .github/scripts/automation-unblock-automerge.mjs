@@ -1,8 +1,7 @@
 import fs from "node:fs";
 import process from "node:process";
 
-import { stripBiDiControlChars } from "../../packages/automation-core/src/shared/presentation/sanitizer.ts";
-import { redactSensitiveTokens } from "../../packages/automation-core/src/shared/runtime/token-redaction.ts";
+import { flattenAndRedact } from "./automation-unblock-text.mjs";
 
 export const PR_AUTO_MERGE_STATE_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
@@ -29,11 +28,7 @@ export const ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION = `mutation($pullRequestId:
 }`;
 
 function sanitizeLogText(value, maxLen = 300) {
-  const line = stripBiDiControlChars(String(value || "")).replace(
-    /[\r\n]+/gu,
-    " ",
-  );
-  return redactSensitiveTokens(line).trim().slice(0, maxLen);
+  return flattenAndRedact(value).trim().slice(0, maxLen);
 }
 
 function logWarning(core, message) {

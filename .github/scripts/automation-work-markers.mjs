@@ -42,16 +42,26 @@ export function readIssueSize(item, labels) {
   return labelVal || "";
 }
 
-export function isTrustedBotComment(node) {
-  return isTrustedAutomationBotComment(node);
+/** The non-empty names of labels in the REST or GraphQL shape. */
+export function readLabelNames(labels) {
+  return (labels || [])
+    .map((label) => (typeof label === "string" ? label : label?.name || ""))
+    .filter(Boolean);
+}
+
+export function readIssueState(issue) {
+  return String(issue.state || "open")
+    .trim()
+    .toLowerCase() === "closed"
+    ? "closed"
+    : "open";
 }
 
 export function parseLatestFailureMarker(commentNodes) {
   const markers = [];
   for (const node of commentNodes || []) {
-    if (!isTrustedBotComment(node)) continue;
+    if (!isTrustedAutomationBotComment(node)) continue;
     const body = String(node.body || "");
-    FAILURE_MARKER_PATTERN.lastIndex = 0;
     for (const match of body.matchAll(FAILURE_MARKER_PATTERN)) {
       const attrs = {};
       for (const token of (match[1] || "").matchAll(FAILURE_TOKEN_PATTERN)) {
