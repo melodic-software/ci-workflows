@@ -133,7 +133,7 @@ case "$subcommand" in
       args+=(--repo "$REPO")
     fi
     if [[ -n "$base_ref" ]]; then
-      args+=(--base-ref "origin/${base_ref}")
+      args+=(--base-ref "refs/remotes/origin/${base_ref}")
     fi
     node "$checker" "${args[@]}"
     ;;

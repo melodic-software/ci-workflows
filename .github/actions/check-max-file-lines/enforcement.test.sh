@@ -59,12 +59,15 @@ write_lines "$((cap + 1))"
 commit change
 expect_check "a new file over the cap fails and says how to fix it" 1 \
   "$file:$((cap + 1)): max-file-lines-exceeded: " 'Fix: ' 'Not a fix: ' \
-  '(enforcing; base: merge base with origin/main' '1 finding(s)'
+  '(enforcing; base: merge base with refs/remotes/origin/main' '1 finding(s)'
 
 base_ref='' expect_check "a run without a base reports the file and passes" 0 \
   "$file:$((cap + 1)): max-file-lines-exceeded: " '(advisory; base: none, so this run only reports)' '1 finding(s)'
 
 base_ref=absent expect_check "a base that was not fetched does not pass as no base" 2 'origin/absent'
+
+git -C "$repository" tag origin/main HEAD
+expect_check "a tag named like the base branch does not replace it" 1 "$file:$((cap + 1)): max-file-lines-exceeded: "
 
 base_with_lines "$cap"
 write_lines "$((cap + 1))"

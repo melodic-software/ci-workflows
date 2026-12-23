@@ -35,7 +35,7 @@ run_check() {
   rm -f -- "$capture_file"
   (
     cd "$repo"
-    STANDARDS_DIR="$standards_dir" MODE="$mode" BASE_REF="$base_ref" CAPTURE_FILE="$capture_file" \
+    STANDARDS_DIR="$standards_dir" MODE="$mode" BASE_REF="$base_ref" REPO=owner/repository CAPTURE_FILE="$capture_file" \
       bash "$action_dir/run.sh" check
   )
 }
@@ -74,23 +74,24 @@ repo_checked="$temporary_directory/repo-checked"
 init_repo "$repo_checked"
 git -C "$repo_checked" commit -q --allow-empty -m 'base'
 git -C "$repo_checked" update-ref refs/remotes/origin/main HEAD
-against_main='"--base-ref","origin/main"'
+for_repository='"--repo","owner/repository"'
+against_main='"--base-ref","refs/remotes/origin/main"'
 
 echo 'case: auto enforces against the base branch in a repository without .github/max-file-lines.json'
 run_check "$repo_checked" auto main
-expect_arguments 'auto with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$against_main]"
+expect_arguments 'auto with a base' "[\"--root\",\".\",\"--mode\",\"enforcing\",$for_repository,$against_main]"
 
 echo 'case: advisory stays advisory with a base branch'
 run_check "$repo_checked" advisory main
-expect_arguments 'advisory with a base' "[\"--root\",\".\",\"--mode\",\"advisory\",$against_main]"
+expect_arguments 'advisory with a base' "[\"--root\",\".\",\"--mode\",\"advisory\",$for_repository,$against_main]"
 
 echo 'case: a base branch that was not fetched still reaches the checker, which rejects it'
 run_check "$repo_checked" auto absent
-expect_arguments 'auto with an absent base' '["--root",".","--mode","enforcing","--base-ref","origin/absent"]'
+expect_arguments 'auto with an absent base' '["--root",".","--mode","enforcing","--repo","owner/repository","--base-ref","refs/remotes/origin/absent"]'
 
 echo 'case: no base branch passes no base to the checker'
 run_check "$repo_checked" auto ''
-expect_arguments 'auto without a base' '["--root",".","--mode","enforcing"]'
+expect_arguments 'auto without a base' '["--root",".","--mode","enforcing","--repo","owner/repository"]'
 
 echo 'case: an unknown mode fails'
 if STANDARDS_DIR="$standards_dir" MODE=strict env -C "$repo_checked" bash "$action_dir/run.sh" check 2>/dev/null; then
@@ -321,7 +322,7 @@ if [[ "$actual_mb_mg" != "$m0_sha" ]]; then
   fail "expected merge_group refs/heads/main fetch merge-base $m0_sha, got: ${actual_mb_mg:-<none>}"
 fi
 run_check "$repo_checked" auto refs/heads/main
-expect_arguments 'merge_group refs/heads/main' "[\"--root\",\".\",\"--mode\",\"enforcing\",$against_main]"
+expect_arguments 'merge_group refs/heads/main' "[\"--root\",\".\",\"--mode\",\"enforcing\",$for_repository,$against_main]"
 
 echo 'case: non-branch refs/* base-ref fails clearly'
 if (
