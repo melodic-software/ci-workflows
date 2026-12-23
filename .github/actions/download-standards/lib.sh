@@ -108,7 +108,9 @@ standards_base_file() {
 }
 
 standards_base_config() {
-  local given="$1" source="$3" path base work copy found=0 in_tree=false edit used
+  local given="$1" source="$3" path base work copy found in_tree=false edit used
+  local base_names=("${@:4}")
+  ((${#base_names[@]} > 0)) || base_names=("$given")
   case "${EVENT_NAME:-}" in
     pull_request | pull_request_target | merge_group) ;;
     *) return 0 ;;
@@ -121,26 +123,31 @@ standards_base_config() {
   [[ ! -e $given && ! -L $given ]] || in_tree=true
   work="$(mktemp -d "${RUNNER_TEMP:?RUNNER_TEMP is not set}/base-settings.XXXXXX")" || return 2
   base="$(standards_base_commit "$work")" || return 2
-  copy="$work/${path##*/}"
-  standards_base_file "$base" "$path" "$copy" || found=$?
+  for path in "${base_names[@]}"; do
+    path="$(realpath -ms --relative-to=. -- "$path")" || return 2
+    copy="$work/${path##*/}"
+    found=0
+    standards_base_file "$base" "$path" "$copy" || found=$?
+    ((found == 1)) || break
+  done
   case "$found" in
     0)
-      if [[ $in_tree == true && $(git hash-object --path="$path" -- "$given" 2>/dev/null) == "$(git hash-object --no-filters -- "$copy")" ]]; then
+      if [[ $in_tree == true && $(git hash-object --path="$given" -- "$given" 2>/dev/null) == "$(git hash-object --no-filters -- "$copy")" ]]; then
         return 0
       fi
       edit=edits
       [[ $in_tree == true ]] || edit=removes
-      used="as it is at the base commit ${base:0:9}"
+      used="$path as it is at the base commit ${base:0:9}"
       ;;
     1)
       [[ $in_tree == true ]] || return 0
       copy="$(standards_file "$given" "$source")" || return 2
       edit=adds
-      used="from melodic-software/standards, because the base commit ${base:0:9} has none"
+      used="$given from melodic-software/standards, because the base commit ${base:0:9} has none"
       ;;
     *) return 2 ;;
   esac
-  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $given $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If the code fails the old settings without this change too, that edit fails as well, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
+  echo "::notice title=Settings before this change::This change $edit $given. A change may not be judged by its own settings alone, so this check runs twice, and both runs must pass: first with $used, then with the settings of this change. After the merge, only the new settings apply. If the first run fails and the code is right, merge the edit of $given on its own first. If the code fails the old settings without this change too, that edit fails as well, so correct the code instead: https://github.com/melodic-software/ci-workflows/blob/main/docs/automation-policy.md#a-change-cannot-loosen-its-own-checks" >&2
   printf '%s\n' "$copy"
 }
 

@@ -24,10 +24,12 @@ own_config=.github/actionlint.yaml
 if [[ ! -e .github/actionlint.yaml && -e .github/actionlint.yml ]]; then
   own_config=.github/actionlint.yml
 fi
+base_names=()
 if [[ -z "${CONFIG_FILE// /}" ]]; then
   CONFIG_FILE="$own_config"
+  base_names=(.github/actionlint.yaml .github/actionlint.yml)
 fi
-standards_check_base "$CONFIG_FILE" "$own_config" .github/actionlint.yaml
+standards_check_base "$CONFIG_FILE" "$own_config" .github/actionlint.yaml "${base_names[@]}"
 CONFIG_FILE="$(standards_config "$CONFIG_FILE" "$own_config" .github/actionlint.yaml)"
 
 args=(-config-file "$CONFIG_FILE")

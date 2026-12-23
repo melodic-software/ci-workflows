@@ -25,8 +25,9 @@ git() { command git -c user.name=t -c user.email=t@example.invalid -c init.defau
 standards="$temporary_directory/standards"
 git init -q "$standards"
 git -C "$standards" config uploadpack.allowAnySHA1InWant true
-printf 'standards\n' >"$standards/.shellcheckrc"
-git -C "$standards" add .shellcheckrc
+mkdir "$standards/.github"
+printf 'standards\n' | tee "$standards/.shellcheckrc" >"$standards/.github/actionlint.yaml"
+git -C "$standards" add .
 git -C "$standards" commit -qm settings
 export STANDARDS_URL="file://$standards"
 
@@ -115,7 +116,7 @@ lint() {
   : >"$GH_LOG"
   rc=0
   out="$(cd "$temporary_directory/checkout" && env RCFILE=.shellcheckrc SHELLCHECK_JOBS=1 GH_TOKEN=t "$@" \
-    bash "$actions/shellcheck/run.sh" 2>&1)" || rc=$?
+    bash "$actions/${lint_with:-shellcheck}/run.sh" 2>&1)" || rc=$?
   used="$(sed -n 's/^linted with //p' <<<"$out" | paste -sd, -)"
 }
 
@@ -204,6 +205,40 @@ lint "${pull[@]}" RCFILE='lint settings/rc'
 expect 'a file moved to another path counts as a first file' 0 standards,weak 'This change adds lint settings/rc.'
 lint "${pull[@]}" RCFILE=../rc
 expect 'a path outside the repository stops the check' 2 '' '../rc is outside this repository'
+
+cat >"$temporary_directory/bin/actionlint" <<'ACTIONLINT'
+#!/usr/bin/env bash
+echo "linted with $(<"$2")"
+ACTIONLINT
+chmod +x "$temporary_directory/bin/actionlint"
+actionlint_after() {
+  local before="$1"
+  shift
+  branch_from_then_move_base - - other=1
+  git -C "$ORIGIN" checkout -q main
+  for path in $before; do write "${path%%=*}" "${path#*=}"; done
+  base="$(git -C "$ORIGIN" rev-parse HEAD)"
+  for path in "$@"; do write "${path%%=*}" "${path#*=}"; done
+  head="$(git -C "$ORIGIN" rev-parse HEAD)"
+  merge="$(git -C "$ORIGIN" commit-tree -p "$base" -p "$head" -m merge "$head^{tree}")"
+  git -C "$ORIGIN" branch -qf merge "$merge"
+  checkout "$merge" --depth 1
+  lint_with=actionlint lint EVENT_NAME=pull_request "GITHUB_SHA=$merge" "BASE_SHA=$base"
+}
+yaml=.github/actionlint.yaml
+yml=.github/actionlint.yml
+actionlint_after "$yml=strict" "$yaml=weak"
+expect 'a .yaml added next to a .yml is checked after the .yml' 0 strict,weak "first with $yml as it is at the base commit"
+actionlint_after "$yaml=strict $yml=weak" "$yaml=-"
+expect 'a .yaml removed next to a .yml still applies first' 0 strict,weak "first with $yaml as it is at the base commit"
+actionlint_after "$yml=strict" "$yml=-" "$yaml=weak"
+expect 'a .yml renamed to .yaml and loosened is checked after the .yml' 0 strict,weak
+actionlint_after "$yml=strict" "$yml=-" "$yaml=strict"
+expect 'a plain rename to .yaml is checked once' 0 strict
+actionlint_after "$yml=strict" other=2
+expect 'an unchanged .yml is used once' 0 strict
+actionlint_after '' "$yaml=weak"
+expect 'a first actionlint file is checked after standards' 0 standards,weak
 
 branch_from_then_move_base strict strict other=1
 checkout "$merge" --depth 1
