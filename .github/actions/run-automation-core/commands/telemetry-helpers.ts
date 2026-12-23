@@ -302,9 +302,6 @@ export function normalizeExtendedTelemetrySample(
     ...(typeof rec.mergedDeployment === "boolean"
       ? { mergedDeployment: rec.mergedDeployment }
       : {}),
-    ...(typeof rec.changeFailed === "boolean"
-      ? { changeFailed: rec.changeFailed }
-      : {}),
     ...(leadTimeMs !== undefined ? { leadTimeMs } : {}),
     ...(recoveryTimeMs !== undefined ? { recoveryTimeMs } : {}),
     ...(typeof rec.unblockAttempt === "boolean"

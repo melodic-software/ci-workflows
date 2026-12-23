@@ -51,7 +51,7 @@ export function renderTelemetrySummaryReport(
       : "pass";
   const overview = [
     `Window: ${summary.window.lookbackDays}d (${summary.window.runsAnalyzed} runs analyzed)`,
-    `DORA: ${summary.dora.deploymentFrequencyPerDay}/day, Lead ${summary.dora.leadTimeMedianMs} ms, CFR ${(summary.dora.changeFailureRate * 100).toFixed(1)}%, MTTR ${summary.dora.mttrMedianMs} ms`,
+    `DORA: ${summary.dora.deploymentFrequencyPerDay}/day, Lead ${summary.dora.leadTimeMedianMs} ms, MTTR ${summary.dora.mttrMedianMs} ms`,
     `Rework: ${(summary.rework.reworkRate * 100).toFixed(1)}% (${summary.rework.unblockAttemptsTotal} unblock, ${summary.rework.fixupCommitsTotal} fixup)`,
     `Cost / Cache: $${summary.totals.totalCostUsd.toFixed(4)} (${(summary.totals.cacheHitRatio * 100).toFixed(1)}% cache hit)`,
   ].join("\n");

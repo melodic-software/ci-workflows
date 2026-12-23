@@ -19,7 +19,6 @@ export function renderKpiRollupMarkdown(rollup: KpiRollupSummary): string {
     `| Total Cost (USD) | $${rollup.totalCostUsd.toFixed(4)} |`,
     `| Merged Deployments | ${rollup.delivery.mergedDeployments} |`,
     `| Lead Time Median (ms) | ${rollup.delivery.leadTimeMedianMs} |`,
-    `| Change Failure Rate | ${(rollup.delivery.changeFailureRate * 100).toFixed(1)}% |`,
     `| MTTR Median (ms) | ${rollup.delivery.mttrMedianMs} |`,
     `| Rework Rate | ${(rollup.rework.reworkRate * 100).toFixed(1)}% |`,
   ];

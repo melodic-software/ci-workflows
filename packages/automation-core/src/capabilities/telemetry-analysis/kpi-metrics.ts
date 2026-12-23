@@ -8,7 +8,6 @@ export interface KpiRunSample {
   readonly outputTokens: number;
   readonly cacheReadTokens: number;
   readonly mergedDeployment?: boolean;
-  readonly changeFailed?: boolean;
   readonly leadTimeMs?: number;
   readonly recoveryTimeMs?: number;
   readonly unblockAttempt?: boolean;
@@ -18,7 +17,6 @@ export interface KpiRunSample {
 export interface DoraDeliverySummary {
   readonly mergedDeployments: number;
   readonly leadTimeMedianMs: number;
-  readonly changeFailureRate: number;
   readonly mttrMedianMs: number;
 }
 
@@ -79,9 +77,6 @@ export function computeDoraMetrics(
     Boolean(sample.mergedDeployment),
   );
   const mergedDeployments = deployments.length;
-  const failedChanges = deployments.filter((sample) =>
-    Boolean(sample.changeFailed),
-  ).length;
   const leadTimes = deployments
     .map((sample) => sample.leadTimeMs)
     .filter(
@@ -96,10 +91,6 @@ export function computeDoraMetrics(
   return {
     mergedDeployments,
     leadTimeMedianMs: computeMedian(leadTimes),
-    changeFailureRate:
-      mergedDeployments === 0
-        ? 0
-        : Number((failedChanges / mergedDeployments).toFixed(4)),
     mttrMedianMs: computeMedian(recoveryTimes),
   };
 }

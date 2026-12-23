@@ -74,7 +74,6 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
       "runs-analyzed": String(summary.window.runsAnalyzed),
       "remediations-count": String(summary.remediations.length),
       "deployment-frequency": String(summary.dora.deploymentFrequencyPerDay),
-      "change-failure-rate": String(summary.dora.changeFailureRate),
       "rework-rate": String(summary.rework.reworkRate),
     },
     summaryMarkdown: renderTelemetrySummaryReport(summary),

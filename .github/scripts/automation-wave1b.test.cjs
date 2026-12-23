@@ -499,7 +499,9 @@ test("batch simplify bootstraps first interval run and telemetry collects failur
   assert.equal(unblockRun.unblockAttempt, true);
   assert.equal(recoveredRun.recoveryTimeMs, 30 * 60 * 1000);
   assert.equal(fixupRun.fixupCommitCount, 2);
-  assert.equal(mergedPr.changeFailed, true);
+  assert.equal(mergedPr.mergedDeployment, true);
+  assert.equal(mergedPr.leadTimeMs, 60 * 60 * 1000);
+  assert.equal("changeFailed" in mergedPr, false);
 });
 
 test("automation-tidy-ops persists and reloads area watermarks across clean and failed runs", async () => {

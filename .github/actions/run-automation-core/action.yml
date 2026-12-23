@@ -187,9 +187,6 @@ outputs:
   deployment-frequency:
     description: Merged deployments per day across the lookback window.
     value: ${{ steps.run.outputs.deployment-frequency }}
-  change-failure-rate:
-    description: Fraction of merged deployments that failed (`0` to `1`).
-    value: ${{ steps.run.outputs.change-failure-rate }}
   rework-rate:
     description: Fraction of analyzed runs involving unblock attempts or fixup commits.
     value: ${{ steps.run.outputs.rework-rate }}

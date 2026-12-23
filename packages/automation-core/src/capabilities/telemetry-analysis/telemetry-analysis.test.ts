@@ -48,7 +48,6 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
       outputTokens: 300,
       cacheReadTokens: 200,
       mergedDeployment: true,
-      changeFailed: false,
       leadTimeMs: 4000,
       fixupCommitCount: 0,
     },
@@ -62,7 +61,6 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
       outputTokens: 500,
       cacheReadTokens: 0,
       mergedDeployment: true,
-      changeFailed: true,
       leadTimeMs: 8000,
       recoveryTimeMs: 1800,
       unblockAttempt: true,
@@ -73,7 +71,6 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
   const dora = computeDoraMetrics(samples);
   assert.equal(dora.mergedDeployments, 2);
   assert.equal(dora.leadTimeMedianMs, 6000);
-  assert.equal(dora.changeFailureRate, 0.5);
   assert.equal(dora.mttrMedianMs, 1800);
 
   const rework = computeReworkMetrics(samples);
@@ -94,7 +91,8 @@ test("telemetry analysis computes DORA, rework, cost, and P95 metrics purely", (
   assert.equal(JSON.parse(ndjson).runsTotal, 2);
 
   const md = renderKpiRollupMarkdown(rollup);
-  assert.match(md, /Change Failure Rate \| 50\.0%/);
+  assert.match(md, /Rework Rate \| 50\.0%/);
+  assert.doesNotMatch(md, /Change Failure Rate/);
 });
 
 test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and deterministic remediations", () => {
@@ -111,7 +109,6 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
       failureClass: "max-turns",
       stopReason: "max-turns",
       mergedDeployment: true,
-      changeFailed: true,
       leadTimeMs: 12000,
       recoveryTimeMs: 3600,
       unblockAttempt: true,
@@ -128,6 +125,7 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
       cacheReadTokens: 1000,
       failureClass: "max-turns",
       stopReason: "max-turns",
+      fixupCommitCount: 1,
     },
     {
       runId: "r3",
@@ -211,6 +209,13 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   assert.ok(kinds.has("deterministic-check"));
   assert.ok(kinds.has("human-policy"));
 
+  const reworkRem = summary.remediations.find(
+    (r) => r.remediationKind === "deterministic-check",
+  );
+  assert.equal(reworkRem?.triggerMetric, "reworkRate");
+  assert.equal(reworkRem?.observedValue, 0.3333);
+  assert.equal(reworkRem?.thresholdValue, 0.3);
+
   const maxTurnsRem = summary.remediations.find(
     (r) => r.triggerMetric === "maxTurnsStops",
   );
@@ -220,6 +225,7 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   const rendered = renderTelemetrySummaryReport(summary);
   assert.match(rendered, /<!-- automation-analyze-telemetry -->/);
   assert.match(rendered, /<details open>/);
+  assert.match(rendered, /Lead 12000 ms, MTTR 3600 ms/);
 
   const emptySummary = buildTelemetrySummaryV1({
     samples: [],
@@ -234,7 +240,6 @@ test("buildTelemetrySummaryV1 emits schema-valid telemetry-summary.v1.json and d
   assert.equal(
     classifyTelemetryRemediation({
       stages: [],
-      dora: emptySummary.dora,
       rework: emptySummary.rework,
       holdCount: 0,
     }).length,
