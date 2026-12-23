@@ -72,8 +72,7 @@ export function parseLatestFailureMarker(commentNodes) {
         failureClass: String(attrs.class || "")
           .trim()
           .toLowerCase(),
-        attempt:
-          Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
+        attempt: Number.isSafeInteger(attemptRaw) && attemptRaw > 0 ? attemptRaw : 0,
         nextAfter: String(attrs["next-after"] || "").trim(),
       });
     }
@@ -109,9 +108,7 @@ export function parseLatestFailureMarker(commentNodes) {
     ? "max-turns"
     : maxAttempt >= FAILURE_MAX_ATTEMPTS
       ? latestNonRateLimit?.failureClass || newest.failureClass
-      : bestNextAfterClass ||
-        latestNonRateLimit?.failureClass ||
-        newest.failureClass;
+      : bestNextAfterClass || latestNonRateLimit?.failureClass || newest.failureClass;
 
   return { failureClass, attempt: maxAttempt, nextAfter: bestNextAfter };
 }

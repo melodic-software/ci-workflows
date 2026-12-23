@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+
 import { checkQueueHolds, parseOptions } from "./check.mjs";
 
 const SHA = "a".repeat(40);
@@ -38,10 +39,7 @@ describe("check-queue-holds", () => {
     const options = parseOptions("{}", "do-not-merge,human-gated");
     const gh = {
       queryMergeQueue() {
-        return makeQueue([
-          makeNode(1, { number: 15 }),
-          makeNode(2, { number: 20 }),
-        ]);
+        return makeQueue([makeNode(1, { number: 15 }), makeNode(2, { number: 20 })]);
       },
       rest() {
         return [];

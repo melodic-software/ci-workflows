@@ -303,8 +303,12 @@ const readTrustedIds = (eventName, env) =>
 
 function warnUntrusted({ reason, accountId }) {
   if (!reason.startsWith("untrusted-")) return;
+  const fault =
+    reason === "untrusted-sender"
+      ? "is not on the trusted-actor list; a member who acts on another person's item must be on it"
+      : "is neither an organization member nor on the trusted-actor list";
   process.stdout.write(
-    `::warning::No review: ${reason}, account id ${accountId ?? "unknown"} is neither an organization member nor on the trusted-actor list.\n`,
+    `::warning::No review: ${reason}, account id ${accountId ?? "unknown"} ${fault}.\n`,
   );
 }
 

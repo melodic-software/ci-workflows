@@ -4,10 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import {
-  type AgentInvocation,
-  SecurityGuardError,
-} from "#shared/kernel/index.ts";
+
+import { type AgentInvocation, SecurityGuardError } from "#shared/kernel/index.ts";
+
 import {
   assertNoOwnedConfigKeys,
   assertSafeSyncOutPath,
@@ -20,25 +19,16 @@ import {
 
 test("X25519+HKDF-SHA256+AES-256-GCM sealing round-trips plaintext and parses SPKI PEM/base64", () => {
   const keypair = crypto.generateKeyPairSync("x25519");
-  const spkiPem = keypair.publicKey
-    .export({ format: "pem", type: "spki" })
-    .toString();
-  const spkiBase64 = keypair.publicKey
-    .export({ format: "der", type: "spki" })
-    .toString("base64");
+  const spkiPem = keypair.publicKey.export({ format: "pem", type: "spki" }).toString();
+  const spkiBase64 = keypair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
 
   assert.equal(parseSealPublicKey(spkiPem).asymmetricKeyType, "x25519");
   assert.equal(parseSealPublicKey(spkiBase64).asymmetricKeyType, "x25519");
-  assert.throws(
-    () => parseSealPublicKey("not-a-valid-key"),
-    SecurityGuardError,
-  );
+  assert.throws(() => parseSealPublicKey("not-a-valid-key"), SecurityGuardError);
 
   const sealed = sealLanePayload("sensitive-transcript-line\n", spkiPem);
   assert.equal(sealed.algorithm, "X25519-HKDF-SHA256-AES-256-GCM");
-  const plaintext = unsealLanePayload(sealed, keypair.privateKey).toString(
-    "utf8",
-  );
+  const plaintext = unsealLanePayload(sealed, keypair.privateKey).toString("utf8");
   assert.equal(plaintext, "sensitive-transcript-line\n");
 });
 
@@ -100,9 +90,7 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
       invocation,
       outputDir,
       promptText: "Explore safely",
-      sealPublicKey: keypair.publicKey
-        .export({ format: "pem", type: "spki" })
-        .toString(),
+      sealPublicKey: keypair.publicKey.export({ format: "pem", type: "spki" }).toString(),
       otlpEndpoint: receiver.url,
       allowInsecureLocalHttp: true,
     });
@@ -111,21 +99,14 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
     assert.ok(report.outcome.sealedOtelPath);
     assert.ok(report.outcome.otelFile);
     assert.ok(report.outcome.runResultPath);
-    const writtenRunResult = JSON.parse(
-      fs.readFileSync(report.outcome.runResultPath, "utf8"),
-    );
+    const writtenRunResult = JSON.parse(fs.readFileSync(report.outcome.runResultPath, "utf8"));
     assert.equal(writtenRunResult.artifacts.otelPath, report.outcome.otelFile);
     assert.equal(
       writtenRunResult.artifacts.sealedTranscriptPath,
       report.outcome.sealedTranscriptPath,
     );
-    assert.equal(
-      writtenRunResult.artifacts.sealedOtelPath,
-      report.outcome.sealedOtelPath,
-    );
-    const otelLine = JSON.parse(
-      fs.readFileSync(report.outcome.otelFile, "utf8").trim(),
-    );
+    assert.equal(writtenRunResult.artifacts.sealedOtelPath, report.outcome.sealedOtelPath);
+    const otelLine = JSON.parse(fs.readFileSync(report.outcome.otelFile, "utf8").trim());
     const span = otelLine.resourceSpans[0].scopeSpans[0].spans[0];
     assert.ok(
       BigInt(span.endTimeUnixNano) > BigInt(span.startTimeUnixNano),
@@ -139,13 +120,10 @@ test("withTranscriptSealing and startLocalOtlpReceiver seal scrubbed artifacts a
     );
     assert.ok(durAttr, "expected automation.duration_ms attribute");
     assert.equal(maxTurnsAttr?.value?.intValue, "5");
-    const sealedEnvelope = JSON.parse(
-      fs.readFileSync(report.outcome.sealedTranscriptPath, "utf8"),
+    const sealedEnvelope = JSON.parse(fs.readFileSync(report.outcome.sealedTranscriptPath, "utf8"));
+    const decryptedTranscript = unsealLanePayload(sealedEnvelope, keypair.privateKey).toString(
+      "utf8",
     );
-    const decryptedTranscript = unsealLanePayload(
-      sealedEnvelope,
-      keypair.privateKey,
-    ).toString("utf8");
     assert.equal(decryptedTranscript.includes("secret-seal-1234"), false);
     assert.match(decryptedTranscript, /\[REDACTED\]/u);
     assert.equal(receiver.payloads.length, 1);
@@ -163,24 +141,14 @@ test("security guards block path traversal, symlink escapes, and owned config ke
   fs.mkdirSync(outsideDir, { recursive: true });
 
   try {
-    assert.throws(
-      () => assertSafeSyncOutPath(baseDir, "../outside/evil.json"),
-      SecurityGuardError,
-    );
+    assert.throws(() => assertSafeSyncOutPath(baseDir, "../outside/evil.json"), SecurityGuardError);
     fs.symlinkSync(outsideDir, path.join(baseDir, "escape-link"));
     assert.throws(
-      () =>
-        assertSafeSyncOutPath(
-          baseDir,
-          path.join(baseDir, "escape-link", "evil.json"),
-        ),
+      () => assertSafeSyncOutPath(baseDir, path.join(baseDir, "escape-link", "evil.json")),
       SecurityGuardError,
     );
     assert.throws(
-      () =>
-        assertNoOwnedConfigKeys({ strictMcpConfig: false }, [
-          "strictMcpConfig",
-        ]),
+      () => assertNoOwnedConfigKeys({ strictMcpConfig: false }, ["strictMcpConfig"]),
       SecurityGuardError,
     );
   } finally {

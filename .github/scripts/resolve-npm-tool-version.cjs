@@ -51,9 +51,7 @@ function collectDeclaredVersions(manifest, packageName) {
     }
     const value = block[packageName];
     if (typeof value !== "string" || value.trim() === "") {
-      throw new ResolveError(
-        `${packageName} in ${section} must be a non-empty string pin`,
-      );
+      throw new ResolveError(`${packageName} in ${section} must be a non-empty string pin`);
     }
     found.push({ section, version: value.trim() });
   }
@@ -66,10 +64,7 @@ function resolveNpmToolVersion({
   packageName,
   packageJsonPath = "package.json",
 }) {
-  if (
-    typeof fallbackVersion !== "string" ||
-    !EXACT_SEMVER.test(fallbackVersion)
-  ) {
+  if (typeof fallbackVersion !== "string" || !EXACT_SEMVER.test(fallbackVersion)) {
     throw new ResolveError(
       `fallback version must be an exact major.minor.patch, got ${JSON.stringify(fallbackVersion)}`,
     );
@@ -89,17 +84,14 @@ function resolveNpmToolVersion({
   }
 
   const manifest = readPackageJson(packageJsonPath);
-  const declared =
-    manifest === null ? [] : collectDeclaredVersions(manifest, packageName);
+  const declared = manifest === null ? [] : collectDeclaredVersions(manifest, packageName);
   if (declared.length === 0) {
     return { version: fallbackVersion, source: "fallback" };
   }
 
   const unique = [...new Set(declared.map((entry) => entry.version))];
   if (unique.length !== 1) {
-    const detail = declared
-      .map((entry) => `${entry.section}=${entry.version}`)
-      .join(", ");
+    const detail = declared.map((entry) => `${entry.section}=${entry.version}`).join(", ");
     throw new ResolveError(
       `conflicting ${packageName} pins in ${path.basename(packageJsonPath)}: ${detail}`,
     );
@@ -125,11 +117,7 @@ function runCli(env) {
   });
   process.stdout.write(`resolved version=${version} source=${source}\n`);
   if (env.GITHUB_OUTPUT) {
-    fs.appendFileSync(
-      env.GITHUB_OUTPUT,
-      `version=${version}\nsource=${source}\n`,
-      "utf8",
-    );
+    fs.appendFileSync(env.GITHUB_OUTPUT, `version=${version}\nsource=${source}\n`, "utf8");
   }
 }
 

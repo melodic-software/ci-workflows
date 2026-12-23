@@ -19,9 +19,7 @@ const INSTALL_SCRIPT = path.join(
 );
 
 function readWorkflow(name) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", name), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", name), "utf8"));
 }
 
 function linkHostTools(directory, tools) {
@@ -43,9 +41,7 @@ function runInstaller(env, bash = "bash") {
 
 test("_execute-agent.yml probes bubblewrap on self-hosted Linux before a claude-code leg runs", () => {
   const steps = readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
-  const probeAt = steps.findIndex(
-    (s) => s.name === "Verify bubblewrap on self-hosted runners",
-  );
+  const probeAt = steps.findIndex((s) => s.name === "Verify bubblewrap on self-hosted runners");
   const adapterAt = steps.findIndex((s) => s.id === "adapter");
   assert.ok(probeAt !== -1, "the bubblewrap probe step exists");
   assert.ok(probeAt < adapterAt, "the probe runs before the agent");
@@ -62,10 +58,7 @@ test("_execute-agent.yml probes bubblewrap on self-hosted Linux before a claude-
 
 test("review-pull-request.yml no longer declares the ignored block-outside-reads input", () => {
   const review = readWorkflow("review-pull-request.yml");
-  assert.equal(
-    Object.hasOwn(review.on.workflow_call.inputs, "block-outside-reads"),
-    false,
-  );
+  assert.equal(Object.hasOwn(review.on.workflow_call.inputs, "block-outside-reads"), false);
 });
 
 const TOOLS_REQUESTED =
@@ -122,10 +115,7 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
   git(repo, "commit", "--quiet", "-m", "base");
   const baseSha = git(repo, "rev-parse", "HEAD");
   fs.mkdirSync(path.join(repo, ".automation-context"), { recursive: true });
-  fs.writeFileSync(
-    path.join(repo, ".automation-context", "scratch.txt"),
-    "ephemeral\n",
-  );
+  fs.writeFileSync(path.join(repo, ".automation-context", "scratch.txt"), "ephemeral\n");
   fs.writeFileSync(path.join(repo, "tracked.txt"), "after\n");
   fs.writeFileSync(path.join(repo, "added.txt"), "new\n");
 
@@ -136,27 +126,21 @@ test("_execute-agent.yml installs requested check tools via run-automation-core 
     runner: "bash",
     script: "agent-stage-export-patch.sh",
   });
-  const run = spawnSync(
-    "bash",
-    [path.join(__dirname, "agent-stage-export-patch.sh")],
-    {
-      cwd: repo,
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        STAGE: "work",
-        LEG_ID: "primary",
-        RUN_ATTEMPT: "1",
-        BASE_SHA: baseSha,
-        RUNNER_TEMP: root,
-        GITHUB_OUTPUT: output,
-      },
+  const run = spawnSync("bash", [path.join(__dirname, "agent-stage-export-patch.sh")], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      STAGE: "work",
+      LEG_ID: "primary",
+      RUN_ATTEMPT: "1",
+      BASE_SHA: baseSha,
+      RUNNER_TEMP: root,
+      GITHUB_OUTPUT: output,
     },
-  );
+  });
   assert.equal(run.status, 0, run.stderr);
-  const patchPath = fs
-    .readFileSync(output, "utf8")
-    .match(/^artifact-path=(.+)$/mu)[1];
+  const patchPath = fs.readFileSync(output, "utf8").match(/^artifact-path=(.+)$/mu)[1];
   const patch = fs.readFileSync(patchPath, "utf8");
   assert.match(patch, /^diff --git a\/added\.txt b\/added\.txt$/mu);
   assert.match(patch, /^diff --git a\/tracked\.txt b\/tracked\.txt$/mu);
@@ -167,9 +151,7 @@ test("_execute-agent.yml clears the context folder right before it stages the co
   const steps = executeAgentSteps();
   const clearAt = steps.findIndex((s) => s.name === "Clear context folder");
   assert.notEqual(clearAt, -1, "the clearing step exists");
-  const checkoutAt = steps.findIndex((s) =>
-    s.uses?.startsWith("actions/checkout@"),
-  );
+  const checkoutAt = steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
   assert.ok(checkoutAt !== -1 && checkoutAt < clearAt);
   const download = steps[clearAt + 1];
   assert.match(download.uses, /^actions\/download-artifact@/u);
@@ -249,9 +231,7 @@ test("install-check-tools.sh installs uv tool binaries into RUNNER_TEMP/ci-workf
   );
   assert.equal(install.status, 0, install.stderr);
   const binDir = path.join(root, "ci-workflows", "bin");
-  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [
-    binDir,
-  ]);
+  assert.deepEqual(fs.readFileSync(record, "utf8").trim().split("\n"), [binDir]);
   assert.match(
     fs.readFileSync(githubPath, "utf8"),
     new RegExp(binDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -274,11 +254,9 @@ function runShfmtFloor(hostVersion) {
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
   linkHostTools(fakeBin, ["bash", "awk", "dirname"]);
-  fs.writeFileSync(
-    path.join(fakeBin, "shfmt"),
-    `#!/bin/sh\nprintf '%s\\n' 'v${hostVersion}'\n`,
-    { mode: 0o755 },
-  );
+  fs.writeFileSync(path.join(fakeBin, "shfmt"), `#!/bin/sh\nprintf '%s\\n' 'v${hostVersion}'\n`, {
+    mode: 0o755,
+  });
   return runInstaller(
     {
       PATH: fakeBin,
@@ -292,10 +270,7 @@ function runShfmtFloor(hostVersion) {
 test("install-check-tools.sh keeps a host shfmt only when it is the shfmt action's pinned version", () => {
   const pinned = String(
     parseWorkflow(
-      fs.readFileSync(
-        path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(REPO_ROOT, ".github", "actions", "shfmt", "action.yml"), "utf8"),
     ).inputs.version.default,
   );
   const [major, minor] = pinned.split(".").map(Number);
@@ -321,34 +296,17 @@ test("install-check-tools.sh keeps a host shfmt only when it is the shfmt action
 
 test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and enforces the biome version floor", () => {
   const biomeSource = fs.readFileSync(
-    path.join(
-      REPO_ROOT,
-      ".github",
-      "actions",
-      "check-static-analysis",
-      "tools",
-      "biome.mjs",
-    ),
+    path.join(REPO_ROOT, ".github", "actions", "check-static-analysis", "tools", "biome.mjs"),
     "utf8",
   );
-  const pinnedMatch = /^const PINNED_BIOME_VERSION = "([^"]+)";$/mu.exec(
-    biomeSource,
-  );
+  const pinnedMatch = /^const PINNED_BIOME_VERSION = "([^"]+)";$/mu.exec(biomeSource);
   assert.ok(pinnedMatch, "PINNED_BIOME_VERSION exists in biome.mjs");
   const pinned = pinnedMatch[1];
 
   const root = makeTemporaryDirectory("automation-tools-biome-");
   const fakeBin = path.join(root, "bin");
   fs.mkdirSync(fakeBin);
-  linkHostTools(fakeBin, [
-    "bash",
-    "awk",
-    "grep",
-    "dirname",
-    "install",
-    "mkdir",
-    "chmod",
-  ]);
+  linkHostTools(fakeBin, ["bash", "awk", "grep", "dirname", "install", "mkdir", "chmod"]);
   const npmArgsLog = path.join(root, "npm-args");
   fs.writeFileSync(
     path.join(fakeBin, "npm"),
@@ -361,9 +319,7 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
       "  shift",
       "done",
       'mkdir -p "$prefix/node_modules/.bin"',
-      "printf '#!/bin/sh\\necho \"Version: " +
-        pinned +
-        '"\\n\' >"$prefix/node_modules/.bin/biome"',
+      "printf '#!/bin/sh\\necho \"Version: " + pinned + '"\\n\' >"$prefix/node_modules/.bin/biome"',
       'chmod +x "$prefix/node_modules/.bin/biome"',
       "",
     ].join("\n"),
@@ -399,11 +355,9 @@ test("install-check-tools.sh installs pinned @biomejs/biome into RUNNER_TEMP and
   );
 
   fs.unlinkSync(npmArgsLog);
-  fs.writeFileSync(
-    path.join(fakeBin, "biome"),
-    `#!/bin/sh\necho "Version: ${pinned}"\n`,
-    { mode: 0o755 },
-  );
+  fs.writeFileSync(path.join(fakeBin, "biome"), `#!/bin/sh\necho "Version: ${pinned}"\n`, {
+    mode: 0o755,
+  });
   const satisfied = runInstaller(
     {
       PATH: fakeBin,
@@ -421,10 +375,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   const actionPin = (action) =>
     String(
       parseWorkflow(
-        fs.readFileSync(
-          path.join(REPO_ROOT, ".github/actions", action, "action.yml"),
-          "utf8",
-        ),
+        fs.readFileSync(path.join(REPO_ROOT, ".github/actions", action, "action.yml"), "utf8"),
       ).inputs.version.default,
     );
   const standardsCommit = "a".repeat(40);
@@ -441,11 +392,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
   };
   const replaced = (versionOf) => {
     const root = makeTemporaryDirectory("automation-tools-floor-");
-    const standards = path.join(
-      root,
-      "ci-workflows-standards",
-      standardsCommit,
-    );
+    const standards = path.join(root, "ci-workflows-standards", standardsCommit);
     fs.mkdirSync(standards, { recursive: true });
     fs.writeFileSync(
       path.join(standards, "package.json"),
@@ -455,11 +402,9 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
     );
     linkHostTools(root, ["bash", "awk", "dirname", "jq", "mkdir"]);
     for (const [tool, [floor, banner]] of Object.entries(floors)) {
-      fs.writeFileSync(
-        path.join(root, tool),
-        `#!/bin/sh\necho '${banner(versionOf(floor))}'\n`,
-        { mode: 0o755 },
-      );
+      fs.writeFileSync(path.join(root, tool), `#!/bin/sh\necho '${banner(versionOf(floor))}'\n`, {
+        mode: 0o755,
+      });
     }
     const { stderr } = runInstaller(
       {
@@ -470,9 +415,7 @@ test("install-check-tools.sh keeps a host tool at its floor and replaces one bel
       },
       path.join(root, "bash"),
     );
-    return [...stderr.matchAll(/optional check tool '([^']+)'/gu)].map(
-      ([, tool]) => tool,
-    );
+    return [...stderr.matchAll(/optional check tool '([^']+)'/gu)].map(([, tool]) => tool);
   };
   assert.deepEqual(
     replaced((floor) => floor),

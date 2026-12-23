@@ -11,6 +11,7 @@ import {
   type TelemetrySampleExtended,
   validateTelemetrySummaryV1,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload, writePrettyJsonFile } from "./shared.ts";
 import {
@@ -19,28 +20,19 @@ import {
   stringField,
 } from "./telemetry-helpers.ts";
 
-function parseCalibrationOptions(
-  raw: unknown,
-): SemanticClassifierCalibrationOptions | undefined {
+function parseCalibrationOptions(raw: unknown): SemanticClassifierCalibrationOptions | undefined {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
   const rec = raw as Record<string, unknown>;
   const maxEffectiveFpRate = optionalFiniteNumber(rec.maxEffectiveFpRate);
-  const minResolvedFlaggedSamples = optionalFiniteNumber(
-    rec.minResolvedFlaggedSamples,
-  );
-  if (
-    maxEffectiveFpRate === undefined &&
-    minResolvedFlaggedSamples === undefined
-  ) {
+  const minResolvedFlaggedSamples = optionalFiniteNumber(rec.minResolvedFlaggedSamples);
+  if (maxEffectiveFpRate === undefined && minResolvedFlaggedSamples === undefined) {
     return undefined;
   }
   return {
-    ...(maxEffectiveFpRate !== undefined ? { maxEffectiveFpRate } : {}),
-    ...(minResolvedFlaggedSamples !== undefined
-      ? { minResolvedFlaggedSamples }
-      : {}),
+    ...(maxEffectiveFpRate === undefined ? {} : { maxEffectiveFpRate }),
+    ...(minResolvedFlaggedSamples === undefined ? {} : { minResolvedFlaggedSamples }),
   };
 }
 
@@ -49,8 +41,7 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
   const nowMs = typeof ctx.now === "function" ? ctx.now() : Date.now();
   const lookbackRaw = optionalFiniteNumber(payload.lookbackDays) ?? 14;
   const lookbackDays = Math.max(1, Math.min(90, Math.trunc(lookbackRaw)));
-  const endIso =
-    stringField(payload.windowEndIso).trim() || new Date(nowMs).toISOString();
+  const endIso = stringField(payload.windowEndIso).trim() || new Date(nowMs).toISOString();
   const endMs = Date.parse(endIso);
   const windowEndMs = Number.isFinite(endMs) ? endMs : nowMs;
   const startIso =
@@ -59,22 +50,13 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
 
   const rawSamples = Array.isArray(payload.samples) ? payload.samples : [];
   const samples = rawSamples
-    .map((entry, idx) =>
-      normalizeExtendedTelemetrySample(entry, `run-${idx + 1}`, "unknown"),
-    )
+    .map((entry, idx) => normalizeExtendedTelemetrySample(entry, `run-${idx + 1}`, "unknown"))
     .filter((item): item is TelemetrySampleExtended => item !== null);
 
   const repository =
-    stringField(payload.repository).trim() ||
-    process.env.GITHUB_REPOSITORY ||
-    "unknown/repo";
-  const traceparent = stringField(
-    payload.traceparent,
-    ctx.traceparent ?? "",
-  ).trim();
-  const calibrationOptions = parseCalibrationOptions(
-    payload.calibrationOptions,
-  );
+    stringField(payload.repository).trim() || process.env.GITHUB_REPOSITORY || "unknown/repo";
+  const traceparent = stringField(payload.traceparent, ctx.traceparent ?? "").trim();
+  const calibrationOptions = parseCalibrationOptions(payload.calibrationOptions);
   const summary = buildTelemetrySummaryV1({
     samples,
     repository,
@@ -82,14 +64,12 @@ function handleAnalyzeTelemetry(ctx: CommandExecutionContext): CommandResult {
     windowStartIso: startIso,
     windowEndIso: new Date(windowEndMs).toISOString(),
     lookbackDays,
-    ...(traceparent !== "" ? { traceparent } : {}),
-    ...(calibrationOptions !== undefined ? { calibrationOptions } : {}),
+    ...(traceparent === "" ? {} : { traceparent }),
+    ...(calibrationOptions === undefined ? {} : { calibrationOptions }),
   });
   const check = validateTelemetrySummaryV1(summary);
   if (!check.ok) {
-    throw new Error(
-      `Invalid telemetry-summary.v1.json: ${check.errors.join("; ")}`,
-    );
+    throw new Error(`Invalid telemetry-summary.v1.json: ${check.errors.join("; ")}`);
   }
   const outputFile = stringField(payload.outputFile).trim();
   if (outputFile !== "") {

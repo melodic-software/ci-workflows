@@ -13,10 +13,7 @@ import {
 } from "./tools/git-snapshots.mjs";
 import { compareKnipConfig } from "./tools/knip.mjs";
 
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `sa-merge-base-gitconfig-${String(process.pid)}`,
-);
+const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-merge-base-gitconfig-${String(process.pid)}`);
 
 before(() => {
   fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
@@ -63,8 +60,7 @@ function createDivergedRepo() {
       linter: { enabled: true, rules: { recommended: true } },
     }),
     "ruff.toml": '[lint]\nselect = ["F"]\n',
-    "src/untouched.mjs":
-      "export function legacy(x) { if (x == x) return x; debugger; }\n",
+    "src/untouched.mjs": "export function legacy(x) { if (x == x) return x; debugger; }\n",
     "src/pr.mjs": "export const value = 1;\n",
     "scripts/untouched.py": "import os\n\ndef keep():\n    return 1\n",
     "scripts/pr.py": "def keep():\n    return 1\n",
@@ -122,8 +118,7 @@ test("PR regressions on modified files still block when origin/main has moved fo
   const { dir } = createDivergedRepo();
   try {
     writeFiles(dir, {
-      "src/pr.mjs":
-        "export function regressed(x) { if (x == x) return x; debugger; }\n",
+      "src/pr.mjs": "export function regressed(x) { if (x == x) return x; debugger; }\n",
       "scripts/pr.py": "import json\n\ndef keep():\n    return 2\n",
     });
     git(dir, ["add", "src/pr.mjs", "scripts/pr.py"]);
@@ -137,18 +132,10 @@ test("PR regressions on modified files still block when origin/main has moved fo
     assert.equal(batch.ok, false);
     assert.equal(batch.resultsByTool.biome.ok, false);
     assert.ok(batch.resultsByTool.biome.blockingFindings.length >= 1);
-    assert.ok(
-      batch.resultsByTool.biome.blockingFindings.every(
-        (f) => f.file === "src/pr.mjs",
-      ),
-    );
+    assert.ok(batch.resultsByTool.biome.blockingFindings.every((f) => f.file === "src/pr.mjs"));
     assert.equal(batch.resultsByTool.ruff.ok, false);
     assert.ok(batch.resultsByTool.ruff.blockingFindings.length >= 1);
-    assert.ok(
-      batch.resultsByTool.ruff.blockingFindings.every(
-        (f) => f.file === "scripts/pr.py",
-      ),
-    );
+    assert.ok(batch.resultsByTool.ruff.blockingFindings.every((f) => f.file === "scripts/pr.py"));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -166,8 +153,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
       "biome.json": JSON.stringify({
         linter: { enabled: true, rules: { recommended: true } },
       }),
-      "src/untouched.mjs":
-        "export function legacy(x) { if (x == x) return x; debugger; }\n",
+      "src/untouched.mjs": "export function legacy(x) { if (x == x) return x; debugger; }\n",
       "src/pr.mjs": "export const value = 1;\n",
     });
     git(origin, ["add", "-A"]);
@@ -213,9 +199,7 @@ test("shallow synthetic PR merge commit resolves HEAD^1 when merge-base is absen
       "refs/heads/main:refs/remotes/origin/main",
     ]);
 
-    assert.throws(() =>
-      git(wsDepth2, ["merge-base", "refs/remotes/origin/main", "HEAD"]),
-    );
+    assert.throws(() => git(wsDepth2, ["merge-base", "refs/remotes/origin/main", "HEAD"]));
     assert.equal(resolveDiffBaseRef(wsDepth2, "refs/remotes/origin/main"), m0);
     const biomeResult = runStaticAnalysisCheck({
       tool: "biome",
@@ -302,10 +286,7 @@ test("merge_group refs/heads/main base-ref normalizes to origin/main in detached
   try {
     git(dir, ["checkout", "-q", "--detach", "HEAD"]);
     git(dir, ["branch", "-D", "main"]);
-    assert.equal(
-      resolveGitBaseRef(dir, "refs/heads/main"),
-      "refs/remotes/origin/main",
-    );
+    assert.equal(resolveGitBaseRef(dir, "refs/heads/main"), "refs/remotes/origin/main");
     const snapshot = createRepoSnapshot(dir, "refs/heads/main");
     assert.equal(snapshot.baseRef, "main");
     assert.equal(snapshot.resolvedBaseRef, "refs/remotes/origin/main");

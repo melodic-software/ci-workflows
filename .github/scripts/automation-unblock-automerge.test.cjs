@@ -99,16 +99,15 @@ const rearmed = ({ pullRequestId, mergeMethod }) => ({
 });
 
 test("unblock:sync-stale-base skips merge cleanly when live isInMergeQueue is true", async () => {
-  const { outputs, infos, mergeCalls, rearmCalls, stateReads } =
-    await runStaleSync({
-      prNumber: 77,
-      targetBranch: "feat/queued",
-      commitMessage: "chore(unblock): merge main into feat/queued for PR #77",
-      pullRequest: {
-        isInMergeQueue: true,
-        autoMergeRequest: { mergeMethod: "SQUASH" },
-      },
-    });
+  const { outputs, infos, mergeCalls, rearmCalls, stateReads } = await runStaleSync({
+    prNumber: 77,
+    targetBranch: "feat/queued",
+    commitMessage: "chore(unblock): merge main into feat/queued for PR #77",
+    pullRequest: {
+      isInMergeQueue: true,
+      autoMergeRequest: { mergeMethod: "SQUASH" },
+    },
+  });
 
   assert.equal(stateReads.length, 1);
   assert.match(stateReads[0].query, /\bisInMergeQueue\b/u);
@@ -131,8 +130,7 @@ test("unblock:sync-stale-base re-arms enablePullRequestAutoMerge with exact prio
     const { outputs, rearmCalls } = await runStaleSync({
       prNumber: 88,
       targetBranch: "feat/automerge",
-      commitMessage:
-        "chore(unblock): merge main into feat/automerge for PR #88",
+      commitMessage: "chore(unblock): merge main into feat/automerge for PR #88",
       pullRequest: {
         isInMergeQueue: false,
         autoMergeRequest: { mergeMethod: method },
@@ -174,9 +172,7 @@ test("unblock:sync-stale-base logs a clear warning on re-arm failure without fai
       autoMergeRequest: { mergeMethod: "SQUASH" },
     },
     rearm: () => {
-      throw new Error(
-        "Pull request auto merge is disabled by branch protection",
-      );
+      throw new Error("Pull request auto merge is disabled by branch protection");
     },
   });
 
@@ -325,9 +321,7 @@ test("unblock:snapshot-auto-merge, unblock:rearm-automerge, and stageUnblockPubl
 });
 
 test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after commit while tolerating re-arm failure", async () => {
-  const { applyDeterministicDependabotFix } = await loadEsm(
-    "automation-unblock-ops.mjs",
-  );
+  const { applyDeterministicDependabotFix } = await loadEsm("automation-unblock-ops.mjs");
   const tmpDir = makeTemporaryDirectory("unblock-det-automerge-");
   try {
     const writePayload = (name, overrides) => {
@@ -394,10 +388,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
         rest: {
           pulls: {
             listFiles: async () => ({
-              data: [
-                { filename: "package.json" },
-                { filename: "package-lock.json" },
-              ],
+              data: [{ filename: "package.json" }, { filename: "package-lock.json" }],
             }),
           },
           repos: {
@@ -405,9 +396,7 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
               data: {
                 type: "file",
                 encoding: "base64",
-                content: b64(
-                  filePath === "package.json" ? pkgBefore : lockText,
-                ),
+                content: b64(filePath === "package.json" ? pkgBefore : lockText),
               },
             }),
           },
@@ -442,8 +431,9 @@ test("unblock:deterministic-fix skips queued PRs and re-arms auto-merge after co
 });
 
 test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with least-privilege permissions and variable-bound GraphQL", async () => {
-  const { ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, PR_AUTO_MERGE_STATE_QUERY } =
-    await loadEsm("automation-unblock-automerge.mjs");
+  const { ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, PR_AUTO_MERGE_STATE_QUERY } = await import(
+    "./automation-unblock-automerge.mjs"
+  );
 
   assert.doesNotMatch(PR_AUTO_MERGE_STATE_QUERY, /\$\{/u);
   assert.doesNotMatch(ENABLE_PULL_REQUEST_AUTO_MERGE_MUTATION, /\$\{/u);
@@ -453,10 +443,7 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
   );
 
   const wf = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../workflows/unblock-pull-request.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../workflows/unblock-pull-request.yml"), "utf8"),
   );
   const pushJob = wf.jobs["push-unblock"];
   assert.deepEqual(pushJob.permissions, {
@@ -467,10 +454,7 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
   const pushStep = pushJob.steps.find(({ id }) => id === "push");
   const rearmStep = pushJob.steps.find(({ id }) => id === "rearm-auto-merge");
   assert.equal(guardStep?.with?.script, "unblock:snapshot-auto-merge");
-  assert.match(
-    pushStep?.if || "",
-    /steps\.merge-queue-guard\.outputs\.in-merge-queue != 'true'/u,
-  );
+  assert.match(pushStep?.if || "", /steps\.merge-queue-guard\.outputs\.in-merge-queue != 'true'/u);
   assert.equal(rearmStep?.with?.script, "unblock:rearm-automerge");
   assert.match(
     rearmStep?.if || "",
@@ -482,19 +466,12 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
     "utf8",
   );
   const resolveOptsAction = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/resolve-workflow-options/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../actions/resolve-workflow-options/action.yml"), "utf8"),
   );
-  const declaredResolveOutputs = new Set(
-    Object.keys(resolveOptsAction.outputs || {}),
-  );
+  const declaredResolveOutputs = new Set(Object.keys(resolveOptsAction.outputs || {}));
   const usedOptsKeys = [
     ...new Set(
-      [
-        ...publishActionRaw.matchAll(/steps\.opts\.outputs\.([a-z0-9-]+)/gu),
-      ].map((m) => m[1]),
+      [...publishActionRaw.matchAll(/steps\.opts\.outputs\.([a-z0-9-]+)/gu)].map((m) => m[1]),
     ),
   ];
   assert.ok(usedOptsKeys.includes("skipped-in-merge-queue"));
@@ -507,9 +484,7 @@ test("unblock-pull-request.yml wires merge-queue-guard and rearm-auto-merge with
 });
 
 test("unblock:snapshot-auto-merge writes empty state for an invalid PR number and a failed read", async () => {
-  const { snapshotUnblockAutoMerge } = await loadEsm(
-    "automation-unblock-automerge.mjs",
-  );
+  const { snapshotUnblockAutoMerge } = await loadEsm("automation-unblock-automerge.mjs");
   const snapshot = async (prNumber) => {
     const calls = [];
     await snapshotUnblockAutoMerge({

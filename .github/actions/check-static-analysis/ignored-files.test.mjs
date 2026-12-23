@@ -7,12 +7,7 @@ import { test } from "node:test";
 import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
 import { runStaticAnalysisCheck } from "./run.mjs";
 
-const REPORTED = [
-  ":/obj/restored.json",
-  "obj/restored.json",
-  "obj/tracked.json",
-  "src/a.js",
-];
+const REPORTED = [":/obj/restored.json", "obj/restored.json", "obj/tracked.json", "src/a.js"];
 
 const FAKE_BIOME = `#!/usr/bin/env node
 const diagnostics = ${JSON.stringify(REPORTED)}.map((file) => ({

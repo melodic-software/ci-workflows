@@ -15,14 +15,10 @@ import path from "node:path";
  * @returns {boolean}
  */
 export function hasCommand(name, env = process.env) {
-  const res = spawnSync(
-    "bash",
-    ["-c", 'command -v "$1" >/dev/null 2>&1', "_", name],
-    {
-      stdio: "ignore",
-      env,
-    },
-  );
+  const res = spawnSync("bash", ["-c", 'command -v "$1" >/dev/null 2>&1', "_", name], {
+    stdio: "ignore",
+    env,
+  });
   return res.status === 0;
 }
 
@@ -37,11 +33,7 @@ function sleepMs(ms) {
 function resolveToolsCacheRoot(env) {
   return (
     env.AUTOMATION_SA_TOOLS_CACHE_DIR ||
-    path.join(
-      env.RUNNER_TEMP || os.tmpdir(),
-      "ci-workflows-release-cache",
-      "npm-tools",
-    )
+    path.join(env.RUNNER_TEMP || os.tmpdir(), "ci-workflows-release-cache", "npm-tools")
   );
 }
 
@@ -105,10 +97,7 @@ export function buildIsolatedNpmEnv(env, emptyNpmrc) {
 }
 
 function isCacheReady(baseCache, binPath) {
-  return (
-    fs.existsSync(binPath) &&
-    fs.existsSync(path.join(baseCache, ".provisioned"))
-  );
+  return fs.existsSync(binPath) && fs.existsSync(path.join(baseCache, ".provisioned"));
 }
 
 function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
@@ -134,11 +123,7 @@ function stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env) {
     },
   );
   const stagedBinPath = path.join(stagingDir, "node_modules", ".bin", binName);
-  if (
-    installRes.error ||
-    installRes.status !== 0 ||
-    !fs.existsSync(stagedBinPath)
-  ) {
+  if (installRes.error || installRes.status !== 0 || !fs.existsSync(stagedBinPath)) {
     fs.rmSync(stagingDir, { recursive: true, force: true });
     throw new Error(
       `Failed to provision trusted ${pkgSpec}: ${installRes.error?.message || (installRes.stderr || "").trim() || `exit ${String(installRes.status)}`}`,
@@ -168,26 +153,18 @@ export function resolveTrustedNpmBinary(binName, pkgSpec, env = process.env) {
   if (isCacheReady(baseCache, binPath)) return [binPath];
 
   fs.mkdirSync(toolsCacheRoot, { recursive: true, mode: 0o700 });
-  return withProvisionLock(
-    path.join(toolsCacheRoot, `${cacheSlug}.lock`),
-    () => {
-      if (isCacheReady(baseCache, binPath)) return [binPath];
-      fs.rmSync(baseCache, { recursive: true, force: true });
-      const stagingDir = stageAndInstallPackage(
-        toolsCacheRoot,
-        binName,
-        pkgSpec,
-        env,
-      );
-      try {
-        fs.renameSync(stagingDir, baseCache);
-      } catch (error) {
-        fs.rmSync(stagingDir, { recursive: true, force: true });
-        throw error;
-      }
-      return [binPath];
-    },
-  );
+  return withProvisionLock(path.join(toolsCacheRoot, `${cacheSlug}.lock`), () => {
+    if (isCacheReady(baseCache, binPath)) return [binPath];
+    fs.rmSync(baseCache, { recursive: true, force: true });
+    const stagingDir = stageAndInstallPackage(toolsCacheRoot, binName, pkgSpec, env);
+    try {
+      fs.renameSync(stagingDir, baseCache);
+    } catch (error) {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      throw error;
+    }
+    return [binPath];
+  });
 }
 
 const DETAIL_END_LENGTH = 300;
@@ -227,12 +204,7 @@ function assertProcessSucceeded(tool, res, allowedExitCodes) {
  * @param {string} text
  * @param {"object" | "array"} expectedKind
  */
-export function assertValidJsonPayload(
-  tool,
-  text,
-  expectedKind,
-  stderrText = "",
-) {
+export function assertValidJsonPayload(tool, text, expectedKind, stderrText = "") {
   const trimmed = String(text || "").trim();
   if (!trimmed) {
     const errDetail = String(stderrText || "")
@@ -282,10 +254,7 @@ export function runScanner({
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
-  assertProcessSucceeded(tool, res, [
-    ...noFindingsExitCodes,
-    ...findingsExitCodes,
-  ]);
+  assertProcessSucceeded(tool, res, [...noFindingsExitCodes, ...findingsExitCodes]);
   const findings = parse(res);
   if (!noFindingsExitCodes.includes(res.status) && findings.length === 0) {
     throw new Error(

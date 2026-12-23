@@ -18,17 +18,7 @@ const script = path.join(
 
 // The runner user (uid 1001, sudo, docker gid 123) and /etc/sudoers of the actions-runner image
 // (https://github.com/actions/runner/blob/main/images/Dockerfile).
-const RUNNER = [
-  "ALL",
-  "runner",
-  "#1001",
-  "%runner",
-  "%sudo",
-  "%docker",
-  "%#1001",
-  "%#27",
-  "%#123",
-];
+const RUNNER = ["ALL", "runner", "#1001", "%runner", "%sudo", "%docker", "%#1001", "%#27", "%#123"];
 
 const IMAGE_SUDOERS =
   '%sudo   ALL=(ALL:ALL) NOPASSWD:ALL\nDefaults env_keep += "DEBIAN_FRONTEND"\n';

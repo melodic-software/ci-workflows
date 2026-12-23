@@ -24,10 +24,7 @@ const HARNESS_WITH_OWN_LIMIT_REPORT = "claude-code";
  * its claim counts only while a check is failing, from a run that succeeded and
  * exported no edit. A failed run never exports its edits.
  */
-export function agentOutsideCause(
-  result,
-  { targetMode, agentOutcome, hasPatch },
-) {
+export function agentOutsideCause(result, { targetMode, agentOutcome, hasPatch }) {
   const cause = String(result.outside_cause ?? "");
   return targetMode === "fix-checks" &&
     agentOutcome === "success" &&
@@ -42,13 +39,7 @@ export function agentOutsideCause(
  * counts only while a check is failing. That check need not be a required one,
  * so what blocks a merge is the required checks and the merge step's own rules.
  */
-export function runOutsideCause({
-  targetMode,
-  agentFailed,
-  harness,
-  failureClass,
-  mintOutcome,
-}) {
+export function runOutsideCause({ targetMode, agentFailed, harness, failureClass, mintOutcome }) {
   if (targetMode !== "fix-checks") return "";
   if (!agentFailed) return mintOutcome === "failure" ? "token-refused" : "";
   return harness === HARNESS_WITH_OWN_LIMIT_REPORT

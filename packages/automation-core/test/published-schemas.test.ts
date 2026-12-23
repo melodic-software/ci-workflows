@@ -2,20 +2,16 @@ import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+
 import { compileSchemaFromFile } from "#shared/runtime/index.ts";
+
 import {
   buildTelemetrySummaryV1,
   computeSemanticClassifierCalibration,
 } from "../src/capabilities/telemetry-analysis/index.ts";
 
-const SCHEMAS_DIR = path.resolve(
-  import.meta.dirname,
-  "../../..",
-  "schemas",
-  "v1",
-);
-const compile = (file: string) =>
-  compileSchemaFromFile(path.join(SCHEMAS_DIR, file));
+const SCHEMAS_DIR = path.resolve(import.meta.dirname, "../../..", "schemas", "v1");
+const compile = (file: string) => compileSchemaFromFile(path.join(SCHEMAS_DIR, file));
 
 test("every published v1 schema compiles", () => {
   const files = readdirSync(SCHEMAS_DIR);
@@ -90,11 +86,7 @@ test("a telemetry summary may carry reverts, latency, review rounds and eval bas
       { ...extended, rework: { ...extended.rework, fixForwardRate: 1.5 } },
       false,
     ],
-    [
-      "latency phase missing",
-      { ...extended, devexLatency: { pushToApprovalMs: phase } },
-      false,
-    ],
+    ["latency phase missing", { ...extended, devexLatency: { pushToApprovalMs: phase } }, false],
     ["review rounds empty", { ...extended, reviewRounds: {} }, false],
     [
       "recall above one",
@@ -124,10 +116,6 @@ test("a telemetry summary may carry reverts, latency, review rounds and eval bas
       false,
     ],
   ] as const) {
-    assert.equal(
-      validate(summary),
-      expected,
-      `${name}: ${JSON.stringify(validate.errors)}`,
-    );
+    assert.equal(validate(summary), expected, `${name}: ${JSON.stringify(validate.errors)}`);
   }
 });

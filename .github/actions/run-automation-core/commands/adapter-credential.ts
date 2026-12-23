@@ -6,10 +6,8 @@ import {
   resolveProviderCredentialBinding,
   resolveRunnerCredentialValue,
 } from "#automation-core/agent-execution";
-import {
-  formatAdapterResult,
-  mapCredentialKindToAuthMode,
-} from "./adapter-payload.ts";
+
+import { formatAdapterResult, mapCredentialKindToAuthMode } from "./adapter-payload.ts";
 import type { CommandResult } from "./batch.ts";
 import { readTrimmedString } from "./payload.ts";
 
@@ -27,11 +25,9 @@ type Env = Readonly<Record<string, string | undefined>>;
 const withActiveKeys = (env: Env): Env =>
   env.METERED_API_KEYS_ENABLED === "true"
     ? env
-    : Object.fromEntries(
-        Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)),
-      );
+    : Object.fromEntries(Object.entries(env).filter(([name]) => !PAID_PROVIDER_KEYS.has(name)));
 
-export interface AdapterCredentialSelection {
+interface AdapterCredentialSelection {
   readonly authMode: AuthMode | undefined;
   readonly envVar: string;
   readonly secretName: string;
@@ -39,7 +35,7 @@ export interface AdapterCredentialSelection {
   readonly envMapping: Readonly<Record<string, string>>;
 }
 
-export function resolveAdapterCredentialSelection(params: {
+function resolveAdapterCredentialSelection(params: {
   readonly provider: string;
   readonly credentialKind?: unknown;
   readonly explicitEnvVar?: unknown;
@@ -54,7 +50,7 @@ export function resolveAdapterCredentialSelection(params: {
   const authMode = mapCredentialKindToAuthMode(params.credentialKind);
   const binding = resolveProviderCredentialBinding({
     provider: meta.id,
-    ...(authMode !== undefined ? { authMode } : {}),
+    ...(authMode === undefined ? {} : { authMode }),
   });
   const explicitEnv = readTrimmedString(params.explicitEnvVar);
   const explicitSecret = readTrimmedString(params.explicitSecretName);
@@ -83,15 +79,12 @@ export function resolveAdapterCredentialSelection(params: {
     secretName = explicitSecret || "AGENT_CREDENTIAL";
   }
 
-  const needsOverlay =
-    targetEnv !== binding.envVar || resolvedValue !== directValue;
+  const needsOverlay = targetEnv !== binding.envVar || resolvedValue !== directValue;
   return {
     authMode,
     envVar: binding.envVar,
     secretName,
-    envOverlay: needsOverlay
-      ? { ...params.env, [binding.envVar]: resolvedValue }
-      : params.env,
+    envOverlay: needsOverlay ? { ...params.env, [binding.envVar]: resolvedValue } : params.env,
     envMapping: { [binding.envVar]: secretName },
   };
 }
@@ -149,9 +142,7 @@ export async function loadAdapterCredential(params: {
   try {
     credential = await resolveRunnerCredentialValue({
       provider: params.providerId,
-      ...(selection.authMode !== undefined
-        ? { authMode: selection.authMode }
-        : {}),
+      ...(selection.authMode === undefined ? {} : { authMode: selection.authMode }),
       env: selection.envOverlay,
       envMapping: selection.envMapping,
     });

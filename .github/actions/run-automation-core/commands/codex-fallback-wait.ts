@@ -14,32 +14,24 @@ import {
   DEFAULT_POLL_INTERVAL_MS,
   evaluateCodexFallbackWaitStep,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readBaseChangedAt } from "./codex-base-change.ts";
-import {
-  fetchPrComments,
-  type NormalizedComment,
-  postPrComment,
-} from "./codex-fallback-http.ts";
+import { fetchPrComments, type NormalizedComment, postPrComment } from "./codex-fallback-http.ts";
 import { recordCodexSecurityFinding } from "./codex-security-finding.ts";
 import { readPayload } from "./payload.ts";
 
 const MAX_REQUESTS_PER_POLL = 2;
 const LATER_THAN_ANY_BASE_CHANGE = "9999-12-31T23:59:59Z";
 
-function writeCommentsFile(
-  commentsFile: string,
-  comments: readonly unknown[],
-): void {
+function writeCommentsFile(commentsFile: string, comments: readonly unknown[]): void {
   if (commentsFile === "") return;
   mkdirSync(path.dirname(commentsFile), { recursive: true });
   writeFileSync(commentsFile, JSON.stringify(comments), "utf8");
 }
 
 function optionalFiniteNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function formatWaitResult(
@@ -68,8 +60,7 @@ export async function handleAwaitCodexFallback(
   ctx: CommandExecutionContext,
 ): Promise<CommandResult> {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const fetchImpl =
-    typeof ctx.fetchImpl === "function" ? ctx.fetchImpl : globalThis.fetch;
+  const fetchImpl = typeof ctx.fetchImpl === "function" ? ctx.fetchImpl : globalThis.fetch;
   const sleep =
     typeof ctx.sleep === "function"
       ? ctx.sleep
@@ -82,9 +73,7 @@ export async function handleAwaitCodexFallback(
           process.stderr.write(`::warning::${msg}\n`);
         };
 
-  const repository = String(
-    payload.repository || process.env.GITHUB_REPOSITORY || "",
-  ).trim();
+  const repository = String(payload.repository || process.env.GITHUB_REPOSITORY || "").trim();
   const prNumber = Number(payload.prNumber ?? 0);
   const headSha = String(payload.headSha ?? "").trim();
   const needCodeReview = Boolean(payload.needCodeReview);
@@ -92,16 +81,11 @@ export async function handleAwaitCodexFallback(
   const openaiProviderDisabled = Boolean(
     payload.openaiProviderDisabled ?? payload.codexProviderDisabled,
   );
-  const commentsFile =
-    typeof payload.commentsFile === "string" ? payload.commentsFile.trim() : "";
+  const commentsFile = typeof payload.commentsFile === "string" ? payload.commentsFile.trim() : "";
   const apiBaseUrl = String(
-    payload.apiBaseUrl ||
-      process.env.GITHUB_API_URL ||
-      "https://api.github.com",
+    payload.apiBaseUrl || process.env.GITHUB_API_URL || "https://api.github.com",
   ).replace(/\/+$/u, "");
-  const token = String(
-    ctx.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? "",
-  ).trim();
+  const token = String(ctx.token ?? process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN ?? "").trim();
 
   const maxWaitMs = optionalFiniteNumber(payload.maxWaitMs);
   const pollIntervalMs = optionalFiniteNumber(payload.pollIntervalMs);
@@ -112,21 +96,14 @@ export async function handleAwaitCodexFallback(
     optionalFiniteNumber(payload.expectedCodexBotId) ??
     CODEX_BOT_USER_ID;
   const expectedBotLogin =
-    typeof payload.expectedBotLogin === "string" &&
-    payload.expectedBotLogin !== ""
+    typeof payload.expectedBotLogin === "string" && payload.expectedBotLogin !== ""
       ? payload.expectedBotLogin
-      : typeof payload.expectedCodexBotLogin === "string" &&
-          payload.expectedCodexBotLogin !== ""
+      : typeof payload.expectedCodexBotLogin === "string" && payload.expectedCodexBotLogin !== ""
         ? payload.expectedCodexBotLogin
         : CODEX_BOT_USER_LOGIN;
 
   const repoMatch = /^([^/\s]+)\/([^/\s]+)$/u.exec(repository);
-  if (
-    !repoMatch ||
-    !Number.isInteger(prNumber) ||
-    prNumber <= 0 ||
-    token === ""
-  ) {
+  if (!repoMatch || !Number.isInteger(prNumber) || prNumber <= 0 || token === "") {
     warn(
       `Skipping PR comment fetch/wait (repository='${repository}', prNumber=${String(prNumber)}, hasToken=${String(token !== "")})`,
     );
@@ -146,9 +123,7 @@ export async function handleAwaitCodexFallback(
   const effectiveMaxWaitMs =
     maxWaitMs !== undefined && maxWaitMs >= 0 ? maxWaitMs : DEFAULT_MAX_WAIT_MS;
   const effectivePollIntervalMs =
-    pollIntervalMs !== undefined && pollIntervalMs > 0
-      ? pollIntervalMs
-      : DEFAULT_POLL_INTERVAL_MS;
+    pollIntervalMs !== undefined && pollIntervalMs > 0 ? pollIntervalMs : DEFAULT_POLL_INTERVAL_MS;
 
   let comments: NormalizedComment[] = [];
   const localRequestBodies: string[] = [];
@@ -173,11 +148,7 @@ export async function handleAwaitCodexFallback(
         waitReason = "no-codex-fallback-needed";
         break;
       }
-      if (
-        fetched.status === 401 ||
-        fetched.status === 403 ||
-        fetched.status === 404
-      ) {
+      if (fetched.status === 401 || fetched.status === 403 || fetched.status === 404) {
         waitReason = "comments-fetch-failed";
         break;
       }
@@ -196,11 +167,7 @@ export async function handleAwaitCodexFallback(
 
     comments = fetched.comments;
     if (baseChangedAt === undefined) {
-      baseChangedAt = await readBaseChangedAt(
-        readParams,
-        ctx.payloadFile,
-        warn,
-      );
+      baseChangedAt = await readBaseChangedAt(readParams, ctx.payloadFile, warn);
     }
 
     if (openaiProviderDisabled) {
@@ -224,10 +191,10 @@ export async function handleAwaitCodexFallback(
         needSecurityReview,
         elapsedMs,
         requestPostedAtMs,
-        ...(maxWaitMs !== undefined ? { maxWaitMs } : {}),
-        ...(pollIntervalMs !== undefined ? { pollIntervalMs } : {}),
-        ...(initialOpenGraceMs !== undefined ? { initialOpenGraceMs } : {}),
-        ...(requestAckGraceMs !== undefined ? { requestAckGraceMs } : {}),
+        ...(maxWaitMs === undefined ? {} : { maxWaitMs }),
+        ...(pollIntervalMs === undefined ? {} : { pollIntervalMs }),
+        ...(initialOpenGraceMs === undefined ? {} : { initialOpenGraceMs }),
+        ...(requestAckGraceMs === undefined ? {} : { requestAckGraceMs }),
         expectedBotUserId,
         expectedBotLogin,
         baseChangedAt: canAskAgain ? (baseChangedAt ?? undefined) : undefined,

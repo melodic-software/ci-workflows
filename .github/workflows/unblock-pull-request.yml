@@ -3,14 +3,6 @@ name: Unblock Pull Request
 on:
   workflow_call:
     inputs:
-      agent-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
-      control-runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       pr-number:
         description: Positive integer pull request number to remediate.
         type: string
@@ -72,7 +64,7 @@ jobs:
     if: >-
       ${{ vars.AUTOMATION_LANES_ENABLED == 'true'
       && vars.AUTOMATION_LANES_REPO_ENABLED == 'true' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -139,7 +131,6 @@ jobs:
         uses: $/.github/actions/run-automation-core
         env:
           ANTHROPIC_PROVIDER_DISABLED: ${{ vars.ANTHROPIC_PROVIDER_DISABLED == 'true' }}
-          OPENAI_PROVIDER_DISABLED: ${{ vars.OPENAI_PROVIDER_DISABLED == 'true' }}
         with:
           command: resolve-config
           config-path: ${{ steps.opts.outputs.config-path }}
@@ -266,7 +257,7 @@ jobs:
     name: Push Unblock
     needs: [resolve-unblock, unblock-pr]
     if: ${{ always() && !cancelled() && (needs.unblock-pr.outputs.has-structured-success == 'true' || (needs.resolve-unblock.outputs.head-ref != '' && needs.unblock-pr.outputs.has-structured-patch == 'true')) }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:
@@ -393,7 +384,7 @@ jobs:
     name: Publish Unblock
     needs: [resolve-unblock, unblock-pr, push-unblock]
     if: ${{ always() && !cancelled() && needs.resolve-unblock.result != 'skipped' && needs.resolve-unblock.outputs.stage-enabled != 'false' }}
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 10
     cache-mode: none
     permissions:

@@ -8,14 +8,10 @@ const test = require("node:test");
 
 const { readDropIn } = require("./drop-in.cjs");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
-const action = parseWorkflow(
-  fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
-);
+const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
 const root = makeTemporaryDirectory("drop-in-");
 const OPTIONS = {
   pluginConfigs: {
@@ -53,10 +49,7 @@ function runDropInStep(name, document) {
 }
 
 test("a pluginConfigs-only object passes and prints as JSON", () => {
-  const verdict = readDropIn(
-    write("ok.json", JSON.stringify(OPTIONS)),
-    "50-source-control",
-  );
+  const verdict = readDropIn(write("ok.json", JSON.stringify(OPTIONS)), "50-source-control");
   assert.deepEqual(JSON.parse(verdict.json), OPTIONS);
 });
 
@@ -93,14 +86,8 @@ test("drop-in-name must be a bare lowercase file name", () => {
 
 test("the drop-in step writes only managed-settings.d/<name>.json, root-owned 644", () => {
   const [settings, dropIn] = action.runs.steps;
-  assert.equal(
-    settings.if,
-    "inputs.drop-in-file == '' && inputs.drop-in-name == ''",
-  );
-  assert.equal(
-    dropIn.if,
-    "inputs.drop-in-file != '' || inputs.drop-in-name != ''",
-  );
+  assert.equal(settings.if, "inputs.drop-in-file == '' && inputs.drop-in-name == ''");
+  assert.equal(dropIn.if, "inputs.drop-in-file != '' || inputs.drop-in-name != ''");
   assert.equal(action.inputs["drop-in-file"].default, "");
   assert.equal(action.inputs["drop-in-name"].default, "");
   assert.doesNotMatch(dropIn.run, /managed-settings\.json/u);
@@ -133,10 +120,7 @@ test("a refused drop-in writes nothing", () => {
 });
 
 test("a drop-in name with an empty file is refused, never a managed-settings.json write", () => {
-  assert.match(
-    readDropIn("", "50-source-control").problem,
-    /drop-in-file is empty$/u,
-  );
+  assert.match(readDropIn("", "50-source-control").problem, /drop-in-file is empty$/u);
   const [settings] = action.runs.steps;
   assert.match(settings.if, /inputs\.drop-in-name == ''/u);
 });

@@ -1,7 +1,4 @@
-import {
-  isTrustedAccount,
-  readTrustedList,
-} from "../check-trusted-trigger/trusted-actors.mjs";
+import { isTrustedAccount, readTrustedList } from "../check-trusted-trigger/trusted-actors.mjs";
 
 export { isTrustedAccount, readTrustedList };
 
@@ -12,7 +9,7 @@ const CODEX_MENTION = /@(?:chatgpt-codex-connector|codex)(?![\w-])/iu;
 const LANE_REQUEST =
   /^@codex (?:security )?review\n<!-- automation-codex-(?:code|security)-request:[0-9a-f]{40} -->$/u;
 
-export const CODEX_REQUEST_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
+const CODEX_REQUEST_QUERY = `query($owner: String!, $repo: String!, $number: Int!) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       createdAt authorAssociation author { ...Account }
@@ -44,8 +41,7 @@ const accountOf = (login, type, id) => ({
   id: id ?? null,
 });
 
-const graphqlAccount = (actor) =>
-  accountOf(actor?.login, actor?.__typename, actor?.databaseId);
+const graphqlAccount = (actor) => accountOf(actor?.login, actor?.__typename, actor?.databaseId);
 
 export const isCodex = ({ login, isBot }) => isBot && login === CODEX_LOGIN;
 
@@ -69,9 +65,7 @@ function readTrustedAccounts({ posts, trustedList: { humans, logins } }) {
   const members = new Set([
     ...humans,
     ...posts
-      .filter(({ account: { id }, association }) =>
-        isTrustedAccount({ id, association }, humans),
-      )
+      .filter(({ account: { id }, association }) => isTrustedAccount({ id, association }, humans))
       .map(({ account }) => account.id),
   ]);
   const ownApps = new Set();
@@ -85,8 +79,7 @@ function readTrustedAccounts({ posts, trustedList: { humans, logins } }) {
   return { isMember, isOwnBot };
 }
 
-const describe = ({ login, id }) =>
-  `${login || "a deleted account"} (id ${id})`;
+const describe = ({ login, id }) => `${login || "a deleted account"} (id ${id})`;
 
 /** Whether a member, or a lane in its fixed words, asked Codex for a review. */
 const isTrustedRequest = ({ account, body }, { isMember, isOwnBot }) =>
@@ -105,19 +98,14 @@ function mayBeOutsideRequest(post, trust) {
 function findRefusal({ starts, posts, reviews, deletedAuthors, trust }, at) {
   const before = ({ createdAt }) => !(Date.parse(createdAt) > at);
   const start = starts.find(
-    (event) =>
-      before(event) &&
-      !trust.isMember(event.account) &&
-      !trust.isOwnBot(event.account),
+    (event) => before(event) && !trust.isMember(event.account) && !trust.isOwnBot(event.account),
   );
   if (start) return `${start.name} by ${describe(start.account)}`;
   const post = posts.find(
     (candidate) => before(candidate) && mayBeOutsideRequest(candidate, trust),
   );
   if (post) return `a comment by ${describe(post.account)}`;
-  const deleted = deletedAuthors.find(
-    (account) => !account.isBot && !trust.isMember(account),
-  );
+  const deleted = deletedAuthors.find((account) => !account.isBot && !trust.isMember(account));
   if (deleted) return `a deleted comment by ${describe(deleted)}`;
   const previous = Math.max(
     ...reviews
@@ -142,15 +130,13 @@ async function readRequests({ github, repo, prNumber, comments, trustedList }) {
   if (reviews.pageInfo.hasNextPage || timelineItems.pageInfo.hasNextPage) {
     throw new Error("the pull request has more than 100 reviews or events");
   }
-  const reviewComments = await github.paginate(
-    github.rest.pulls.listReviewComments,
-    { ...repo, pull_number: prNumber, per_page: 100 },
-  );
+  const reviewComments = await github.paginate(github.rest.pulls.listReviewComments, {
+    ...repo,
+    pull_number: prNumber,
+    per_page: 100,
+  });
   const reviewPosts = reviews.nodes.map(reviewPost);
-  const posts = [
-    ...[...comments, ...reviewComments].map(restPost),
-    ...reviewPosts,
-  ];
+  const posts = [...[...comments, ...reviewComments].map(restPost), ...reviewPosts];
   const opener = {
     name: "the opening of the pull request",
     account: graphqlAccount(opened.author),

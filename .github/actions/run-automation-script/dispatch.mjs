@@ -1,14 +1,10 @@
 const admission = () => import("../../scripts/automation-admission-ops.mjs");
-const architecture = () =>
-  import("../../scripts/automation-architecture-ops.mjs");
-const investigationFailure = () =>
-  import("../../scripts/automation-investigation-failure.mjs");
-const investigation = () =>
-  import("../../scripts/automation-investigation-ops.mjs");
+const architecture = () => import("../../scripts/automation-architecture-ops.mjs");
+const investigationFailure = () => import("../../scripts/automation-investigation-failure.mjs");
+const investigation = () => import("../../scripts/automation-investigation-ops.mjs");
 const mutation = () => import("../../scripts/automation-mutation-ops.mjs");
 const prReview = () => import("../../scripts/automation-pr-review-ops.mjs");
-const prReviewState = () =>
-  import("../../scripts/automation-pr-review-state.mjs");
+const prReviewState = () => import("../../scripts/automation-pr-review-state.mjs");
 const precheck = () => import("../../scripts/automation-precheck-fetch.mjs");
 const redMain = () => import("../../scripts/automation-red-main-ops.mjs");
 const simplify = () => import("../../scripts/automation-simplify-run.mjs");
@@ -21,8 +17,7 @@ const workTriage = () => import("../../scripts/automation-work-triage-ops.mjs");
 const partitionedLeg = () => import("../../scripts/partitioned-leg-ops.mjs");
 
 export const OPERATIONS = Object.freeze({
-  "admission:fetch-state": async (runtime) =>
-    (await admission()).fetchAdmissionState(runtime),
+  "admission:fetch-state": async (runtime) => (await admission()).fetchAdmissionState(runtime),
   "architecture:fetch-open-issues": async (runtime) =>
     (await architecture()).fetchOpenArchitectureIssues(runtime),
   "architecture:publish-proposals": async (runtime) =>
@@ -43,66 +38,45 @@ export const OPERATIONS = Object.freeze({
     (await investigation()).stageInvestigationContext(runtime),
   "investigation:stage-files": async (runtime) =>
     (await investigation()).stageInvestigationFiles(runtime),
-  "mutation:publish-report": async (runtime) =>
-    (await mutation()).publishMutationReport(runtime),
+  "mutation:publish-report": async (runtime) => (await mutation()).publishMutationReport(runtime),
   "partitioned-stage:select-pending": async (runtime) =>
     (await partitionedLeg()).selectPendingPartitions(runtime),
   "pr-review:fetch-metadata": async (runtime) =>
     (await prReview()).fetchPrMetadataAndThreads(runtime),
-  "pr-review:publish-verdict": async (runtime) =>
-    (await prReview()).publishPrVerdict(runtime),
+  "pr-review:publish-verdict": async (runtime) => (await prReview()).publishPrVerdict(runtime),
   "pr-review:resolve-incremental-state": async (runtime) =>
     (await prReviewState()).resolveIncrementalReviewState(runtime),
-  "red-main:assess": async (runtime) =>
-    (await redMain()).assessRedMainRecovery(runtime),
-  "red-main:close-cleared": async (runtime) =>
-    (await redMain()).closeClearedRedMainIssues(runtime),
-  "red-main:publish-revert": async (runtime) =>
-    (await redMain()).publishRedMainRevertPr(runtime),
-  "red-main:push-revert": async (runtime) =>
-    (await redMain()).pushRedMainRevertBranch(runtime),
-  "simplify:prepare-context": async (runtime) =>
-    (await simplify()).prepareSimplifyContext(runtime),
-  "simplify:publish-result": async (runtime) =>
-    (await simplify()).publishSimplifyResult(runtime),
-  "telemetry:collect-runs": async (runtime) =>
-    (await telemetry()).collectTelemetryRuns(runtime),
-  "tidy:prepare-context": async (runtime) =>
-    (await tidy()).prepareTidyContext(runtime),
-  "tidy:publish-result": async (runtime) =>
-    (await tidy()).publishTidyResult(runtime),
+  "red-main:assess": async (runtime) => (await redMain()).assessRedMainRecovery(runtime),
+  "red-main:close-cleared": async (runtime) => (await redMain()).closeClearedRedMainIssues(runtime),
+  "red-main:publish-revert": async (runtime) => (await redMain()).publishRedMainRevertPr(runtime),
+  "red-main:push-revert": async (runtime) => (await redMain()).pushRedMainRevertBranch(runtime),
+  "simplify:prepare-context": async (runtime) => (await simplify()).prepareSimplifyContext(runtime),
+  "simplify:publish-result": async (runtime) => (await simplify()).publishSimplifyResult(runtime),
+  "telemetry:collect-runs": async (runtime) => (await telemetry()).collectTelemetryRuns(runtime),
+  "tidy:prepare-context": async (runtime) => (await tidy()).prepareTidyContext(runtime),
+  "tidy:publish-result": async (runtime) => (await tidy()).publishTidyResult(runtime),
   "unblock:deterministic-fix": async (runtime) =>
     (await unblock()).applyDeterministicDependabotFix(runtime),
   "unblock:finalize-resolution": async (runtime) =>
     (await unblock()).finalizeUnblockResolution(runtime),
-  "unblock:publish-update": async (runtime) =>
-    (await unblock()).publishUnblockUpdate(runtime),
-  "unblock:rearm-automerge": async (runtime) =>
-    (await unblock()).rearmUnblockAutoMerge(runtime),
-  "unblock:reply-threads": async (runtime) =>
-    (await unblock()).replyToResolvedThreads(runtime),
+  "unblock:publish-update": async (runtime) => (await unblock()).publishUnblockUpdate(runtime),
+  "unblock:rearm-automerge": async (runtime) => (await unblock()).rearmUnblockAutoMerge(runtime),
+  "unblock:reply-threads": async (runtime) => (await unblock()).replyToResolvedThreads(runtime),
   "unblock:resolve-threads": async (runtime) =>
     (await unblock()).resolveAllowlistedThreads(runtime),
   "unblock:snapshot-auto-merge": async (runtime) =>
     (await unblock()).snapshotUnblockAutoMerge(runtime),
-  "unblock:stage-publish": async (runtime) =>
-    (await unblock()).stageUnblockPublish(runtime),
-  "unblock:sync-stale-base": async (runtime) =>
-    (await unblock()).syncStaleBaseBranch(runtime),
-  "work-triage:apply": async (runtime) =>
-    (await workTriage()).applyWorkTriage(runtime),
+  "unblock:stage-publish": async (runtime) => (await unblock()).stageUnblockPublish(runtime),
+  "unblock:sync-stale-base": async (runtime) => (await unblock()).syncStaleBaseBranch(runtime),
+  "work-triage:apply": async (runtime) => (await workTriage()).applyWorkTriage(runtime),
   "work-triage:post-comment": async (runtime) =>
     (await workTriage()).postWorkTriageComment(runtime),
   "work-triage:stage-context": async (runtime) =>
     (await workTriage()).stageWorkTriageContext(runtime),
-  "work:fetch-org-pr-template": async (runtime) =>
-    (await work()).fetchOrgPrTemplate(runtime),
-  "work:fetch-queue": async (runtime) =>
-    (await workQueue()).fetchCandidateQueue(runtime),
-  "work:precheck-fetch": async (runtime) =>
-    (await precheck()).fetchPrecheckContext(runtime),
-  "work:stage-context": async (runtime) =>
-    (await work()).stageWorkContext(runtime),
+  "work:fetch-org-pr-template": async (runtime) => (await work()).fetchOrgPrTemplate(runtime),
+  "work:fetch-queue": async (runtime) => (await workQueue()).fetchCandidateQueue(runtime),
+  "work:precheck-fetch": async (runtime) => (await precheck()).fetchPrecheckContext(runtime),
+  "work:stage-context": async (runtime) => (await work()).stageWorkContext(runtime),
 });
 
 export async function dispatchAutomationScript(operationId, runtime) {

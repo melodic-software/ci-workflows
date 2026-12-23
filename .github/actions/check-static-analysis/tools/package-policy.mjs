@@ -18,8 +18,7 @@ const WORKSPACE_DIR_PATTERN = new RegExp(
   "u",
 );
 const RANGE_PATTERN = /^(?!\.)[\w.+\-*^~<>=| ]*$/u;
-const ALIAS_PATTERN =
-  /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
+const ALIAS_PATTERN = /^npm:(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+(?:@(?!\.)[\w.+\-*^~<>=| ]*)?$/u;
 const DEPENDENCY_NAME_PATTERN = /^(?:@[\w.\-~]+\/)?(?!\.)[\w.\-~]+$/u;
 const TARBALL_SPEC_PATTERN = /\.(?:tgz|tar(?:\.gz)?)$/iu;
 const DEPENDENCY_FIELDS = [
@@ -76,9 +75,7 @@ function withoutWorkspace(key, workspaces) {
 export function mayDeclareDependencies(manifestText) {
   try {
     const manifest = JSON.parse(manifestText);
-    return DEPENDENCY_FIELDS.some(
-      (field) => Object.keys(manifest[field] ?? {}).length > 0,
-    );
+    return DEPENDENCY_FIELDS.some((field) => Object.keys(manifest[field] ?? {}).length > 0);
   } catch {
     return true;
   }
@@ -102,8 +99,7 @@ export function packagesChangedInLock(baseLockText, headLockText) {
       !entry?.link &&
       entry?.version !== inBase.get(key)?.version;
     if (!isChanged) return [];
-    const { version, bin, peerDependencies, peerDependenciesMeta } =
-      Object(entry);
+    const { version, bin, peerDependencies, peerDependenciesMeta } = Object(entry);
     return [{ name, version, bin, peerDependencies, peerDependenciesMeta }];
   });
 }
@@ -125,9 +121,7 @@ export function lockfileProblem(lockText, { allowRootFields = false } = {}) {
   if (!lock || typeof lock.packages !== "object" || lock.packages === null) {
     return "package-lock.json has no packages map (lockfileVersion 2 or later is needed)";
   }
-  const workspaces = allowRootFields
-    ? linkedWorkspaces(lock.packages)
-    : new Set();
+  const workspaces = allowRootFields ? linkedWorkspaces(lock.packages) : new Set();
   for (const [key, entry] of Object.entries(lock.packages)) {
     const specs = dependencySpecProblem(entry, `${key || "root"} `);
     if (specs) return specs;
@@ -179,10 +173,7 @@ function dependencySpecProblem(holder, label) {
  * @param {string} manifestText
  * @param {{ readonly allowRootFields?: boolean }} [options]
  */
-export function manifestProblem(
-  manifestText,
-  { allowRootFields = false } = {},
-) {
+export function manifestProblem(manifestText, { allowRootFields = false } = {}) {
   let manifest;
   try {
     manifest = JSON.parse(manifestText);
@@ -192,9 +183,7 @@ export function manifestProblem(
   if (!manifest || typeof manifest !== "object") {
     return "package.json is not an object";
   }
-  const refused = allowRootFields
-    ? REFUSED_FIELDS
-    : [...ROOT_FIELDS, ...REFUSED_FIELDS];
+  const refused = allowRootFields ? REFUSED_FIELDS : [...ROOT_FIELDS, ...REFUSED_FIELDS];
   for (const field of refused) {
     if (manifest[field] !== undefined) return `package.json sets ${field}`;
   }

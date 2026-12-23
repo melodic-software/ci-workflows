@@ -1,13 +1,9 @@
 import assert from "node:assert/strict";
-import {
-  appendFileSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
+
 import { executeCommandAsync } from "./cli.ts";
 import { loadPrVerdictArtifacts } from "./commands/pr-verdict-artifacts.ts";
 
@@ -18,14 +14,10 @@ const load = createRequire(import.meta.url);
 const { makeTemporaryDirectory } = load(
   path.join(ROOT, ".github/scripts/temporary-directories.cjs"),
 );
-const { parseWorkflow } = load(
-  path.join(ROOT, ".github/scripts/workflow-yaml.cjs"),
-);
+const { parseWorkflow } = load(path.join(ROOT, ".github/scripts/workflow-yaml.cjs"));
 const telemetryInputs: Record<string, string> = parseWorkflow(
   readFileSync(path.join(ROOT, ".github/workflows/_execute-agent.yml"), "utf8"),
-).jobs["run-agent"].steps.find(
-  (step: { id?: string }) => step.id === "emit-telemetry",
-).with;
+).jobs["run-agent"].steps.find((step: { id?: string }) => step.id === "emit-telemetry").with;
 
 type Stage = "code-review" | "security-review";
 
@@ -62,21 +54,13 @@ const limited = (partition: string, more = {}) => [
 async function emit(otelDir: string, stage: Stage, leg: Leg) {
   const legId = `p${leg.partition}-${leg.leg}`;
   const attempt = String(leg.attempt ?? RUN_ATTEMPT);
-  const artifact = path.join(
-    otelDir,
-    `automation-otel-${stage}-${legId}-${attempt}`,
-  );
+  const artifact = path.join(otelDir, `automation-otel-${stage}-${legId}-${attempt}`);
   const input = (name: string) =>
     (telemetryInputs[name] ?? "").replace(/^.*inputs\.leg-id.*$/u, legId);
   const payloadFile = path.join(artifact, "payload.json");
   const telemetryFile = path.join(artifact, "telemetry.jsonl");
   const { buildTelemetryPayload } = await import(
-    String(
-      path.join(
-        ROOT,
-        ".github/actions/publish-stage-telemetry/stage-payload.mjs",
-      ),
-    )
+    String(path.join(ROOT, ".github/actions/publish-stage-telemetry/stage-payload.mjs"))
   );
   mkdirSync(artifact, { recursive: true });
   writeFileSync(
@@ -199,19 +183,13 @@ async function review(
     runAttempt: String(RUN_ATTEMPT),
   });
   return {
-    classes: isCode
-      ? loaded.codePartitionFailureClasses
-      : loaded.securityPartitionFailureClasses,
+    classes: isCode ? loaded.codePartitionFailureClasses : loaded.securityPartitionFailureClasses,
     asksCodex: isCode ? payload.needCodeReview : payload.needSecurityReview,
     outcome: JSON.parse(outputs["result-json"] ?? "{}").pipelineOutcome,
   };
 }
 
-async function select(
-  legs: readonly Leg[],
-  ids: readonly string[],
-  prior: object,
-) {
+async function select(legs: readonly Leg[], ids: readonly string[], prior: object) {
   const { selectPendingPartitionsPlan } = await import(
     String(path.join(ROOT, ".github/scripts/partitioned-leg-ops.mjs"))
   );
@@ -260,11 +238,7 @@ test("one partition gets a fallback leg when its primary job handed off", async 
 
 for (const stage of ["code-review", "security-review"] as const) {
   test(`a split ${stage} whose every leg hit a limit counts as a limit stop`, async () => {
-    const legs = [
-      primary("01", "rate-limit"),
-      fallback("01", "credit-stop"),
-      ...limited("02"),
-    ];
+    const legs = [primary("01", "rate-limit"), fallback("01", "credit-stop"), ...limited("02")];
     assert.deepEqual(await review(legs, { stage }), {
       classes: { p01: "credit-stop", p02: "rate-limit" },
       asksCodex: true,
@@ -317,24 +291,13 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
     "shell-failed",
   ],
   ["no record", [], undefined],
-  [
-    "a primary record with no class",
-    [primary("01", ""), fallback("01", "rate-limit")],
-    undefined,
-  ],
-  [
-    "a fallback record with no class",
-    [primary("01", "rate-limit"), fallback("01", "")],
-    undefined,
-  ],
+  ["a primary record with no class", [primary("01", ""), fallback("01", "rate-limit")], undefined],
+  ["a fallback record with no class", [primary("01", "rate-limit"), fallback("01", "")], undefined],
   ["no fallback record", [primary("01", "rate-limit")], undefined],
   ["no primary record", [fallback("01", "rate-limit")], undefined],
   [
     "a record that ends in a broken line",
-    [
-      primary("01", "rate-limit"),
-      fallback("01", "rate-limit", { appended: "{\n" }),
-    ],
+    [primary("01", "rate-limit"), fallback("01", "rate-limit", { appended: "{\n" })],
     undefined,
   ],
   ["only earlier records", limited("01", { attempt: 1 }), undefined],
@@ -350,10 +313,7 @@ const BLOCKING: readonly [string, readonly Leg[], string | undefined][] = [
   ],
   [
     "an earlier refused primary and a limited fallback",
-    [
-      primary("01", "schema-invalid", { attempt: 1 }),
-      fallback("01", "rate-limit"),
-    ],
+    [primary("01", "schema-invalid", { attempt: 1 }), fallback("01", "rate-limit")],
     "schema-invalid",
   ],
 ];
@@ -415,10 +375,7 @@ const SINGLE: readonly [string, readonly Leg[], string, boolean, string][] = [
   ],
   [
     "an earlier failed fallback with no later record",
-    [
-      primary("01", "rate-limit", { attempt: 1 }),
-      fallback("01", "auth", { attempt: 1 }),
-    ],
+    [primary("01", "rate-limit", { attempt: 1 }), fallback("01", "auth", { attempt: 1 })],
     `${LIMIT_ROW};fallback,skipped,,,`,
     true,
     "fail",

@@ -46,8 +46,7 @@ export function buildSyncPreparedTree(
   deps: PreparedTreeDeps = {},
 ): number {
   const spawn = deps.spawn ?? defaultSpawn;
-  const writeStdout =
-    deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
+  const writeStdout = deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
   const cwd = deps.cwd ?? process.cwd();
   const indexFile = env.GIT_INDEX_FILE ?? "";
 
@@ -103,9 +102,6 @@ export function buildSyncPreparedTree(
   return 0;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = buildSyncPreparedTree();
 }

@@ -17,6 +17,7 @@ import {
   type TraceContext,
   WORK_TYPES,
 } from "#shared/kernel/index.ts";
+
 import { sha256Hex } from "./sha256.ts";
 
 export type {
@@ -29,8 +30,7 @@ export type {
   TraceContext,
 };
 
-const TRACEPARENT_PATTERN =
-  /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
+const TRACEPARENT_PATTERN = /^([0-9a-f]{2})-([0-9a-f]{32})-([0-9a-f]{16})-([0-9a-f]{2})$/u;
 const CREDENTIAL_NAME_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/u;
 const SECRET_LIKE_PATTERN =
   /^(?:Bearer\s+|Basic\s+|sk-|gh[pousr]_|github_pat_|AIza|AKIA|[0-9a-f]{64}$)/iu;
@@ -65,11 +65,7 @@ export function isValidTraceparent(raw: unknown): raw is string {
   return parseTraceparent(raw) !== null;
 }
 
-function buildDerivedContext(
-  traceId: string,
-  rawSpanId: string,
-  traceFlags: string,
-): TraceContext {
+function buildDerivedContext(traceId: string, rawSpanId: string, traceFlags: string): TraceContext {
   const spanId = /^0{16}$/u.test(rawSpanId) ? "0000000000000001" : rawSpanId;
   return Object.freeze({
     traceId,
@@ -101,21 +97,13 @@ export function deriveTraceContext(seed?: {
     const childDigest = sha256Hex(
       `${existing.traceId}:${existing.spanId}:${runId}:${attempt}:${stage}:${legKey}`,
     );
-    return buildDerivedContext(
-      existing.traceId,
-      childDigest.slice(0, 16),
-      existing.traceFlags,
-    );
+    return buildDerivedContext(existing.traceId, childDigest.slice(0, 16), existing.traceFlags);
   }
   const digest = sha256Hex(
-    legKey !== ""
-      ? `${runId}:${attempt}:${stage}:${legKey}`
-      : `${runId}:${attempt}:${stage}`,
+    legKey === "" ? `${runId}:${attempt}:${stage}` : `${runId}:${attempt}:${stage}:${legKey}`,
   );
   const rawTraceId = digest.slice(0, 32);
-  const traceId = /^0{32}$/u.test(rawTraceId)
-    ? "00000000000000000000000000000001"
-    : rawTraceId;
+  const traceId = /^0{32}$/u.test(rawTraceId) ? "00000000000000000000000000000001" : rawTraceId;
   return buildDerivedContext(traceId, digest.slice(32, 48), "01");
 }
 
@@ -154,9 +142,7 @@ export function sanitizeClosedToken<T extends string>(
     return fallback;
   }
   const trimmed = raw.trim();
-  return (allowed as readonly string[]).includes(trimmed)
-    ? (trimmed as T)
-    : fallback;
+  return (allowed as readonly string[]).includes(trimmed) ? (trimmed as T) : fallback;
 }
 
 function sanitizeAttributeText(raw: string, fallback: string): string {
@@ -174,21 +160,13 @@ export function toNonNegativeInt(value: number): number {
 
 type SpanAttributeDraft = Record<string, TelemetryPrimitive>;
 
-function setOptionalText(
-  attrs: SpanAttributeDraft,
-  key: string,
-  value: string | undefined,
-): void {
+function setOptionalText(attrs: SpanAttributeDraft, key: string, value: string | undefined): void {
   if (value !== undefined && value.trim() !== "") {
     attrs[key] = sanitizeAttributeText(value, "unknown");
   }
 }
 
-function setOptionalCount(
-  attrs: SpanAttributeDraft,
-  key: string,
-  value: number | undefined,
-): void {
+function setOptionalCount(attrs: SpanAttributeDraft, key: string, value: number | undefined): void {
   if (value !== undefined) {
     attrs[key] = toNonNegativeInt(value);
   }
@@ -204,15 +182,11 @@ export function buildAutomationSpanAttributes(
     ROUTING_ENFORCEMENTS,
     "catalog-enforced",
   );
-  const stopReason = sanitizeClosedToken(
-    input.stopReason,
-    STOP_REASONS,
-    "unknown-error",
-  );
+  const stopReason = sanitizeClosedToken(input.stopReason, STOP_REASONS, "unknown-error");
   const failureClass =
-    input.failureClass !== undefined
-      ? sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other")
-      : undefined;
+    input.failureClass === undefined
+      ? undefined
+      : sanitizeClosedToken(input.failureClass, FAILURE_CLASSES, "other");
 
   const attrs: SpanAttributeDraft = {
     "automation.stage": sanitizeAttributeText(input.stage, "unknown"),
@@ -226,27 +200,16 @@ export function buildAutomationSpanAttributes(
     "automation.turns_used": toNonNegativeInt(input.turnsUsed),
     "automation.duration_ms": toNonNegativeInt(input.durationMs),
     "cicd.pipeline.run.id": sanitizeAttributeText(input.runId, "run-unknown"),
-    "gen_ai.system": sanitizeAttributeText(
-      input.genAiSystem ?? input.provider,
-      "unknown",
-    ),
+    "gen_ai.system": sanitizeAttributeText(input.genAiSystem ?? input.provider, "unknown"),
     "gen_ai.request.model": sanitizeAttributeText(input.model, "unknown"),
     "gen_ai.usage.input_tokens": toNonNegativeInt(input.inputTokens),
     "gen_ai.usage.output_tokens": toNonNegativeInt(input.outputTokens),
   };
 
-  if (
-    input.maxTurns !== undefined &&
-    Number.isFinite(input.maxTurns) &&
-    input.maxTurns >= 0
-  ) {
+  if (input.maxTurns !== undefined && Number.isFinite(input.maxTurns) && input.maxTurns >= 0) {
     attrs["automation.max_turns"] = Math.trunc(input.maxTurns);
   }
-  if (
-    input.costUsd !== undefined &&
-    Number.isFinite(input.costUsd) &&
-    input.costUsd >= 0
-  ) {
+  if (input.costUsd !== undefined && Number.isFinite(input.costUsd) && input.costUsd >= 0) {
     attrs["automation.cost_usd"] = input.costUsd;
   }
   setOptionalText(attrs, "automation.capability", input.capability);
@@ -255,25 +218,11 @@ export function buildAutomationSpanAttributes(
     attrs["automation.failure_class"] = failureClass;
   }
   if (input.credentialRef !== undefined) {
-    attrs["automation.credential_ref"] = sanitizeCredentialName(
-      input.credentialRef,
-    );
+    attrs["automation.credential_ref"] = sanitizeCredentialName(input.credentialRef);
   }
-  setOptionalCount(
-    attrs,
-    "gen_ai.usage.cache_read_input_tokens",
-    input.cacheReadTokens,
-  );
-  setOptionalCount(
-    attrs,
-    "gen_ai.usage.cache_creation_input_tokens",
-    input.cacheWriteTokens,
-  );
-  setOptionalCount(
-    attrs,
-    "gen_ai.usage.reasoning_tokens",
-    input.reasoningTokens,
-  );
+  setOptionalCount(attrs, "gen_ai.usage.cache_read_input_tokens", input.cacheReadTokens);
+  setOptionalCount(attrs, "gen_ai.usage.cache_creation_input_tokens", input.cacheWriteTokens);
+  setOptionalCount(attrs, "gen_ai.usage.reasoning_tokens", input.reasoningTokens);
   setOptionalText(attrs, "automation.entity.kind", input.entityKind);
   setOptionalText(attrs, "automation.entity.id", input.entityId);
   setOptionalText(attrs, "automation.repository", input.repository);
@@ -282,17 +231,13 @@ export function buildAutomationSpanAttributes(
     Number.isFinite(input.harnessProblemsCount) &&
     input.harnessProblemsCount >= 0
   ) {
-    attrs["automation.harness_problems_count"] = Math.trunc(
-      input.harnessProblemsCount,
-    );
+    attrs["automation.harness_problems_count"] = Math.trunc(input.harnessProblemsCount);
   }
 
   return Object.freeze(attrs);
 }
 
-function toOtlpAttributeValue(
-  value: TelemetryPrimitive,
-): OtlpKeyValue["value"] {
+function toOtlpAttributeValue(value: TelemetryPrimitive): OtlpKeyValue["value"] {
   if (typeof value === "boolean") {
     return Object.freeze({ boolValue: value });
   }
@@ -305,9 +250,7 @@ function toOtlpAttributeValue(
 }
 
 /** Converts flat span attributes into canonical OTLP KeyValue pairs without `factory.*` keys. */
-export function toOtlpAttributes(
-  attrs: OtlpSpanAttributes,
-): readonly OtlpKeyValue[] {
+export function toOtlpAttributes(attrs: OtlpSpanAttributes): readonly OtlpKeyValue[] {
   const result: OtlpKeyValue[] = [];
   for (const [key, value] of Object.entries(attrs)) {
     if (key.startsWith("factory.")) {
@@ -353,9 +296,7 @@ export function buildOtlpSpanRecord(params: {
   const span: OtlpSpanEntry = Object.freeze({
     traceId: ctx.traceId,
     spanId: ctx.spanId,
-    ...(params.parentSpanId !== undefined
-      ? { parentSpanId: params.parentSpanId }
-      : {}),
+    ...(params.parentSpanId === undefined ? {} : { parentSpanId: params.parentSpanId }),
     name: params.spanName,
     kind: 3,
     startTimeUnixNano: String(params.startTimeUnixNano),
@@ -363,9 +304,7 @@ export function buildOtlpSpanRecord(params: {
     attributes: toOtlpAttributes(params.attributes),
     status: Object.freeze({
       code: mapStatusCode(params.statusCode),
-      ...(params.statusMessage !== undefined
-        ? { message: params.statusMessage }
-        : {}),
+      ...(params.statusMessage === undefined ? {} : { message: params.statusMessage }),
     }),
   });
 

@@ -8,23 +8,11 @@ export type HarnessId = (typeof HARNESS_IDS)[number];
 export const PROVIDER_IDS = Object.freeze(["anthropic"] as const);
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
-export const CAPABILITY_TIERS = Object.freeze([
-  "frontier",
-  "strong",
-  "balanced",
-  "fast",
-] as const);
+export const CAPABILITY_TIERS = Object.freeze(["frontier", "strong", "balanced", "fast"] as const);
 export type CapabilityTier = (typeof CAPABILITY_TIERS)[number];
-export const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast"> =
-  "balanced";
+export const DEFAULT_CAPABILITY_TIER: Exclude<CapabilityTier, "fast"> = "balanced";
 
-export const EFFORT_LEVELS = Object.freeze([
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const);
+export const EFFORT_LEVELS = Object.freeze(["low", "medium", "high", "xhigh", "max"] as const);
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
 export const WORK_TYPES = Object.freeze([
@@ -197,7 +185,6 @@ export const BOT_ACTORS = Object.freeze({
   }) satisfies BotActorAccount,
 });
 
-export const GITHUB_BOT_ACCOUNTS = BOT_ACTORS;
 export const DEPENDABOT_USER_ID: number = BOT_ACTORS.DEPENDABOT.id;
 export const DEPENDABOT_USER_LOGIN: string = BOT_ACTORS.DEPENDABOT.login;
 export const WEB_FLOW_USER_ID: number = BOT_ACTORS.WEB_FLOW.id;
@@ -216,76 +203,75 @@ export interface ConfigurationSwitchDefinition {
   readonly activationValue: "true";
 }
 
-export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] =
-  Object.freeze([
-    Object.freeze({
-      name: "AUTOMATION_LANES_ENABLED",
-      scope: "organization",
-      kind: "safety-brake",
-      polarity: "enabled",
-      failClosed: true,
-      unsetState: "disabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "AUTOMATION_LANES_REPO_ENABLED",
-      scope: "repository",
-      kind: "safety-brake",
-      polarity: "enabled",
-      failClosed: true,
-      unsetState: "disabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "METERED_API_KEYS_ENABLED",
-      scope: "organization",
-      kind: "cost-gate",
-      polarity: "enabled",
-      failClosed: true,
-      unsetState: "disabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "PR_REVIEW_DISABLED",
-      scope: "repository",
-      overrideScopes: Object.freeze(["organization"] as const),
-      kind: "stage-opt-out",
-      polarity: "disabled",
-      failClosed: false,
-      unsetState: "enabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "SECURITY_REVIEW_DISABLED",
-      scope: "repository",
-      overrideScopes: Object.freeze(["organization"] as const),
-      kind: "stage-opt-out",
-      polarity: "disabled",
-      failClosed: false,
-      unsetState: "enabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "ANTHROPIC_PROVIDER_DISABLED",
-      scope: "organization",
-      overrideScopes: Object.freeze(["repository"] as const),
-      kind: "circuit-breaker",
-      polarity: "disabled",
-      failClosed: false,
-      unsetState: "enabled",
-      activationValue: "true",
-    }),
-    Object.freeze({
-      name: "OPENAI_PROVIDER_DISABLED",
-      scope: "organization",
-      overrideScopes: Object.freeze(["repository"] as const),
-      kind: "circuit-breaker",
-      polarity: "disabled",
-      failClosed: false,
-      unsetState: "enabled",
-      activationValue: "true",
-    }),
-  ]);
+export const CONFIGURATION_SWITCHES: readonly ConfigurationSwitchDefinition[] = Object.freeze([
+  Object.freeze({
+    name: "AUTOMATION_LANES_ENABLED",
+    scope: "organization",
+    kind: "safety-brake",
+    polarity: "enabled",
+    failClosed: true,
+    unsetState: "disabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "AUTOMATION_LANES_REPO_ENABLED",
+    scope: "repository",
+    kind: "safety-brake",
+    polarity: "enabled",
+    failClosed: true,
+    unsetState: "disabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "METERED_API_KEYS_ENABLED",
+    scope: "organization",
+    kind: "cost-gate",
+    polarity: "enabled",
+    failClosed: true,
+    unsetState: "disabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "PR_REVIEW_DISABLED",
+    scope: "repository",
+    overrideScopes: Object.freeze(["organization"] as const),
+    kind: "stage-opt-out",
+    polarity: "disabled",
+    failClosed: false,
+    unsetState: "enabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "SECURITY_REVIEW_DISABLED",
+    scope: "repository",
+    overrideScopes: Object.freeze(["organization"] as const),
+    kind: "stage-opt-out",
+    polarity: "disabled",
+    failClosed: false,
+    unsetState: "enabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "ANTHROPIC_PROVIDER_DISABLED",
+    scope: "organization",
+    overrideScopes: Object.freeze(["repository"] as const),
+    kind: "circuit-breaker",
+    polarity: "disabled",
+    failClosed: false,
+    unsetState: "enabled",
+    activationValue: "true",
+  }),
+  Object.freeze({
+    name: "OPENAI_PROVIDER_DISABLED",
+    scope: "organization",
+    overrideScopes: Object.freeze(["repository"] as const),
+    kind: "circuit-breaker",
+    polarity: "disabled",
+    failClosed: false,
+    unsetState: "enabled",
+    activationValue: "true",
+  }),
+]);
 
 export const SHA_PATTERN = /^[0-9a-f]{40}$/iu;
 export const KEBAB_CASE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -302,8 +288,7 @@ export const CHECK_SEVERITIES = Object.freeze({
   WARNING: "warning" as const,
   INFO: "info" as const,
 });
-export type CheckSeverity =
-  (typeof CHECK_SEVERITIES)[keyof typeof CHECK_SEVERITIES];
+export type CheckSeverity = (typeof CHECK_SEVERITIES)[keyof typeof CHECK_SEVERITIES];
 
 export const MERGE_HOLD_LABELS = Object.freeze([
   "needs-human",
@@ -319,8 +304,7 @@ export const PULL_REQUEST_STATE = Object.freeze({
   CLOSED: "CLOSED" as const,
   MERGED: "MERGED" as const,
 });
-export type PullRequestState =
-  (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
+export type PullRequestState = (typeof PULL_REQUEST_STATE)[keyof typeof PULL_REQUEST_STATE];
 
 export const PR_PIPELINE_STAGES = Object.freeze({
   CODE_REVIEW: "code-review" as const,

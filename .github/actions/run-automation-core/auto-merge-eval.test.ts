@@ -64,10 +64,10 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
   assert.equal(enqueueRes.outputs["should-enable"], "false");
   assert.equal(enqueueRes.outputs["should-enqueue"], "true");
   assert.equal(enqueueRes.outputs["should-merge"], "false");
-  assert.deepEqual(
-    JSON.parse(enqueueRes.outputs["mutation-input-json"] ?? "{}"),
-    { pullRequestId: "PR_gql_1", expectedHeadOid: headSha },
-  );
+  assert.deepEqual(JSON.parse(enqueueRes.outputs["mutation-input-json"] ?? "{}"), {
+    pullRequestId: "PR_gql_1",
+    expectedHeadOid: headSha,
+  });
 
   const mergeRes = await executeCommandAsync({
     command: "evaluate-auto-merge",
@@ -83,10 +83,10 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
   assert.equal(mergeRes.outputs["should-enable"], "false");
   assert.equal(mergeRes.outputs["should-enqueue"], "false");
   assert.equal(mergeRes.outputs["should-merge"], "true");
-  assert.deepEqual(
-    JSON.parse(mergeRes.outputs["mutation-input-json"] ?? "{}"),
-    { pullRequestId: "PR_gql_1", expectedHeadOid: headSha },
-  );
+  assert.deepEqual(JSON.parse(mergeRes.outputs["mutation-input-json"] ?? "{}"), {
+    pullRequestId: "PR_gql_1",
+    expectedHeadOid: headSha,
+  });
 
   const dequeueRes = await executeCommandAsync({
     command: "evaluate-auto-merge",
@@ -110,10 +110,9 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
   });
   assert.equal(dequeueRes.outputs["should-dequeue"], "true");
   assert.equal(dequeueRes.outputs["should-enable"], "false");
-  assert.deepEqual(
-    JSON.parse(dequeueRes.outputs["mutation-input-json"] ?? "{}"),
-    { pullRequestId: "PR_gql_1" },
-  );
+  assert.deepEqual(JSON.parse(dequeueRes.outputs["mutation-input-json"] ?? "{}"), {
+    pullRequestId: "PR_gql_1",
+  });
 
   const disarmRes = await executeCommandAsync({
     command: "evaluate-auto-merge",
@@ -129,10 +128,9 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
     },
   });
   assert.equal(disarmRes.outputs["should-disable"], "true");
-  assert.deepEqual(
-    JSON.parse(disarmRes.outputs["mutation-input-json"] ?? "{}"),
-    { pullRequestId: "PR_gql_1" },
-  );
+  assert.deepEqual(JSON.parse(disarmRes.outputs["mutation-input-json"] ?? "{}"), {
+    pullRequestId: "PR_gql_1",
+  });
 
   const truncatedRes = await executeCommandAsync({
     command: "evaluate-auto-merge",
@@ -170,10 +168,7 @@ test("evaluate-auto-merge normalizes GraphQL pullRequest payloads for arm, enque
     },
   });
   assert.equal(shaMismatchRes.outputs["should-disable"], "true");
-  assert.match(
-    shaMismatchRes.outputs["auto-merge-reason"] ?? "",
-    /headRefOid/u,
-  );
+  assert.match(shaMismatchRes.outputs["auto-merge-reason"] ?? "", /headRefOid/u);
 
   const forkRes = await executeCommandAsync({
     command: "evaluate-auto-merge",

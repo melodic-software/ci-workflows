@@ -3,10 +3,6 @@ name: Intake Label Outside Actor Activity
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       label-name:
         description: Outside-actor hold label name.
         type: string
@@ -28,7 +24,7 @@ permissions: {}
 jobs:
   label-outside-actor:
     name: Label Outside Actor
-    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions:

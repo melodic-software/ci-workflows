@@ -1,9 +1,7 @@
 "use strict";
 
 const fs = require("node:fs");
-const {
-  mergeActionOptions,
-} = require("../../scripts/merge-action-options.mts");
+const { mergeActionOptions } = require("../../scripts/merge-action-options.mts");
 const {
   CLASS_PATTERN,
   classifyExecutionFile,
@@ -127,20 +125,14 @@ function failureHeadline({ failureClass, lane, outcome }) {
   );
 }
 
-function reportLaneOutcome({
-  core,
-  env: rawEnv = process.env,
-  now = Date.now,
-}) {
+function reportLaneOutcome({ core, env: rawEnv = process.env, now = Date.now }) {
   const env = mergeActionOptions({
     env: rawEnv,
     specs: REPORT_OUTCOME_OPTION_SPECS,
   });
   const fallbackReason = env.FALLBACK_REASON ?? "";
   if (fallbackReason !== "" && !FALLBACK_REASONS.includes(fallbackReason)) {
-    core.setFailed(
-      `fallback-reason must be empty or one of: ${FALLBACK_REASONS.join(", ")}.`,
-    );
+    core.setFailed(`fallback-reason must be empty or one of: ${FALLBACK_REASONS.join(", ")}.`);
     return;
   }
   const minShellCalls = env.FAILED_SHELL_MIN_CALLS ?? "";
@@ -150,9 +142,7 @@ function reportLaneOutcome({
   }
   const completionClass = env.COMPLETION_CLASS || "incomplete";
   if (!["incomplete", "review-unposted"].includes(completionClass)) {
-    core.setFailed(
-      "completion-class must be empty, incomplete or review-unposted.",
-    );
+    core.setFailed("completion-class must be empty, incomplete or review-unposted.");
     return;
   }
 
@@ -166,12 +156,11 @@ function reportLaneOutcome({
   };
   const laneId = env.LANE_ID ?? "";
   const credential = env.CREDENTIAL ?? "";
-  const executionUsage =
-    laneId !== "" ? executionUsageFromMessages(messages ?? []) : null;
-  const stopReason = laneId !== "" ? stopReasonFromMessages(messages) : null;
+  const executionUsage = laneId === "" ? null : executionUsageFromMessages(messages ?? []);
+  const stopReason = laneId === "" ? null : stopReasonFromMessages(messages);
   emitTelemetryOutputs(core, runRecord, executionUsage, {
     stopReason,
-    fallbackReason: laneId !== "" ? fallbackReason : "",
+    fallbackReason: laneId === "" ? "" : fallbackReason,
   });
 
   const runCtx = runContext({
@@ -185,9 +174,7 @@ function reportLaneOutcome({
     parentTraceparent: env.PARENT_TRACEPARENT ?? "",
   });
   if ((env.LEG_JOB_ID ?? "") !== "" && runCtx.jobId === null) {
-    core.warning(
-      "job-id is not a job key, so the lane record carries no jobId.",
-    );
+    core.warning("job-id is not a job key, so the lane record carries no jobId.");
   }
 
   const report = (
@@ -239,10 +226,7 @@ function reportLaneOutcome({
       }
       const failedShell =
         env.DETECT_FAILED_SHELL === "true"
-          ? failedShellCalls(
-              messages,
-              minShellCalls === "" ? undefined : Number(minShellCalls),
-            )
+          ? failedShellCalls(messages, minShellCalls === "" ? undefined : Number(minShellCalls))
           : 0;
       if (failedShell > 0) {
         const { before } = report(outcome, "", "", { shellFailed: true });
@@ -253,9 +237,7 @@ function reportLaneOutcome({
         );
       } else {
         const { before } = report(outcome);
-        core.notice(
-          `${lane} completed. ${before}Findings (if any) are in the PR comments.`,
-        );
+        core.notice(`${lane} completed. ${before}Findings (if any) are in the PR comments.`);
       }
       core.setOutput("review_failed", "false");
       core.setOutput("review_ran", "true");
@@ -284,13 +266,10 @@ function reportLaneOutcome({
   });
   const { reviewDetail } = classified;
   const known = (env.KNOWN_FAILURE_CLASS ?? "").trim();
-  const failureClass = CLASS_PATTERN.test(known)
-    ? known
-    : classified.failureClass;
+  const failureClass = CLASS_PATTERN.test(known) ? known : classified.failureClass;
 
   const { before } = report(outcome, failureClass);
-  const annotate =
-    laneId !== "" && env.HANDOFF === "true" ? core.notice : core.error;
+  const annotate = laneId !== "" && env.HANDOFF === "true" ? core.notice : core.error;
   annotate(
     `${failureHeadline({ failureClass, lane, outcome })}${before}Last SDK result: ${reviewDetail}`,
   );

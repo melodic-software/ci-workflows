@@ -17,10 +17,7 @@ import {
   runStaticAnalysisCheck,
 } from "./run.mjs";
 
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `sa-empty-gitconfig-${String(process.pid)}`,
-);
+const EMPTY_GIT_CONFIG = path.join(os.tmpdir(), `sa-empty-gitconfig-${String(process.pid)}`);
 
 before(() => {
   fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
@@ -200,14 +197,8 @@ test("ruff base scan uses the unstaged working-tree config like the head scan", 
     "scripts/app.py": "import os\n",
   });
   try {
-    fs.writeFileSync(
-      path.join(dir, "ruff.toml"),
-      '[lint]\nselect = ["E", "F"]\n',
-    );
-    fs.writeFileSync(
-      path.join(dir, "scripts", "app.py"),
-      "import os\n\nX = 1\n",
-    );
+    fs.writeFileSync(path.join(dir, "ruff.toml"), '[lint]\nselect = ["E", "F"]\n');
+    fs.writeFileSync(path.join(dir, "scripts", "app.py"), "import os\n\nX = 1\n");
     const result = runStaticAnalysisCheck({
       tool: "ruff",
       rootDir: dir,
@@ -303,13 +294,9 @@ test("scanner crashes and invalid output fail closed instead of passing with 0 f
   const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fakebin-"));
   try {
     const fakeRuff = path.join(fakeBinDir, "ruff");
-    fs.writeFileSync(
-      fakeRuff,
-      "#!/usr/bin/env bash\necho 'boom' >&2\nexit 2\n",
-      {
-        mode: 0o755,
-      },
-    );
+    fs.writeFileSync(fakeRuff, "#!/usr/bin/env bash\necho 'boom' >&2\nexit 2\n", {
+      mode: 0o755,
+    });
     const fakeVulture = path.join(fakeBinDir, "vulture");
     fs.writeFileSync(fakeVulture, "#!/usr/bin/env bash\nexit 3\n", {
       mode: 0o755,
@@ -416,13 +403,14 @@ fs.writeFileSync(binPath, "#!/usr/bin/env bash\\nprintf '{\\"diagnostics\\":[]}\
 });
 
 test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot across multiple tools", () => {
-  assert.deepEqual(
-    parseRequestedTools(["--tools=osv-scanner,biome,ruff,knip,vulture"], {}),
-    ["osv-scanner", "biome", "ruff", "knip", "vulture"],
-  );
-  assert.deepEqual(parseRequestedTools([], { STATIC_ANALYSIS_TOOL: "biome" }), [
+  assert.deepEqual(parseRequestedTools(["--tools=osv-scanner,biome,ruff,knip,vulture"], {}), [
+    "osv-scanner",
     "biome",
+    "ruff",
+    "knip",
+    "vulture",
   ]);
+  assert.deepEqual(parseRequestedTools([], { STATIC_ANALYSIS_TOOL: "biome" }), ["biome"]);
   assert.throws(
     () => parseRequestedTools(["--tools=biome,unknown-tool"], {}),
     /unsupported tool "unknown-tool"/u,
@@ -449,13 +437,7 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
       env: gitEnv,
     });
     assert.equal(batch.ok, true);
-    assert.deepEqual(batch.orderedTools, [
-      "osv-scanner",
-      "biome",
-      "ruff",
-      "knip",
-      "vulture",
-    ]);
+    assert.deepEqual(batch.orderedTools, ["osv-scanner", "biome", "ruff", "knip", "vulture"]);
     assert.equal(batch.resultsByTool["osv-scanner"].skipped, true);
     assert.equal(batch.resultsByTool.knip.skipped, true);
     assert.equal(batch.resultsByTool.biome.ok, true);
@@ -464,22 +446,18 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
     assert.equal(batch.snapshot?.resolvedBaseRef, "HEAD");
 
     const cliPath = path.join(import.meta.dirname, "run.mjs");
-    execFileSync(
-      process.execPath,
-      [cliPath, "--tools=osv-scanner,biome,ruff,knip,vulture"],
-      {
-        cwd: dir,
-        env: {
-          ...gitEnv,
-          ROOT_DIR: dir,
-          BASE_REF: "HEAD",
-          STATIC_ANALYSIS_ENABLED_KNIP: "false",
-          GITHUB_OUTPUT: outFile,
-          GITHUB_STEP_SUMMARY: summaryFile,
-        },
-        encoding: "utf8",
+    execFileSync(process.execPath, [cliPath, "--tools=osv-scanner,biome,ruff,knip,vulture"], {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        ROOT_DIR: dir,
+        BASE_REF: "HEAD",
+        STATIC_ANALYSIS_ENABLED_KNIP: "false",
+        GITHUB_OUTPUT: outFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
       },
-    );
+      encoding: "utf8",
+    });
     const ghOutput = fs.readFileSync(outFile, "utf8");
     assert.match(ghOutput, /^osv-scanner-outcome=skipped$/mu);
     assert.ok(
@@ -500,9 +478,7 @@ test("parseRequestedTools and runStaticAnalysisBatch share one git snapshot acro
 
 test("resolveTrustedNpmBinary serializes concurrent multi-process installs and publishes atomically", async () => {
   const fakeBinDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-race-bin-"));
-  const fakeRunnerTemp = fs.mkdtempSync(
-    path.join(os.tmpdir(), "sa-race-rtemp-"),
-  );
+  const fakeRunnerTemp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-race-rtemp-"));
   const installCountFile = path.join(fakeRunnerTemp, "install-count.txt");
   try {
     const fakeBiomeScript = [
@@ -552,28 +528,16 @@ fs.writeFileSync(payloadPath, "ok\\n", "utf8");
       console.log(JSON.stringify({ bin: cmd[0], out }));
     `;
     const [r1, r2] = await Promise.all([
-      execFileAsync(
-        process.execPath,
-        ["--input-type=module", "-e", workerScript],
-        {
-          env: workerEnv,
-        },
-      ),
-      execFileAsync(
-        process.execPath,
-        ["--input-type=module", "-e", workerScript],
-        {
-          env: workerEnv,
-        },
-      ),
+      execFileAsync(process.execPath, ["--input-type=module", "-e", workerScript], {
+        env: workerEnv,
+      }),
+      execFileAsync(process.execPath, ["--input-type=module", "-e", workerScript], {
+        env: workerEnv,
+      }),
     ]);
     assert.equal(JSON.parse(r1.stdout).out, "ready");
     assert.equal(JSON.parse(r2.stdout).out, "ready");
-    const installs = fs
-      .readFileSync(installCountFile, "utf8")
-      .trim()
-      .split("\n")
-      .filter(Boolean);
+    const installs = fs.readFileSync(installCountFile, "utf8").trim().split("\n").filter(Boolean);
     assert.equal(installs.length, 1);
   } finally {
     fs.rmSync(fakeBinDir, { recursive: true, force: true });
@@ -598,23 +562,17 @@ function seedOfflineVitest(workDir) {
       exports: "./index.mjs",
     }),
   );
-  fs.writeFileSync(
-    path.join(srcDir, "index.mjs"),
-    "export const it = () => undefined;\n",
-  );
-  const packed = execFileSync(
-    "npm",
-    ["pack", "--json", "--pack-destination", workDir],
-    { cwd: srcDir, encoding: "utf8" },
-  );
+  fs.writeFileSync(path.join(srcDir, "index.mjs"), "export const it = () => undefined;\n");
+  const packed = execFileSync("npm", ["pack", "--json", "--pack-destination", workDir], {
+    cwd: srcDir,
+    encoding: "utf8",
+  });
   const tarball = path.join(workDir, JSON.parse(packed)[0].filename);
   const cacheDir = path.join(workDir, "sa-deps-npm-cache");
   execFileSync("npm", ["cache", "add", tarball, "--cache", cacheDir], {
     stdio: "ignore",
   });
-  const digest = createHash("sha512")
-    .update(fs.readFileSync(tarball))
-    .digest("base64");
+  const digest = createHash("sha512").update(fs.readFileSync(tarball)).digest("base64");
   return { cacheDir, integrity: `sha512-${digest}` };
 }
 
@@ -689,10 +647,7 @@ test("biome resolves a new test file's imports from the dependencies of the pack
         env: gitEnv,
       });
       if (brokenLink) {
-        fs.symlinkSync(
-          path.join(dir, "pkg", "missing"),
-          path.join(dir, "pkg", "node_modules"),
-        );
+        fs.symlinkSync(path.join(dir, "pkg", "missing"), path.join(dir, "pkg", "node_modules"));
       }
       const result = runStaticAnalysisCheck({
         tool: "biome",
@@ -737,34 +692,20 @@ test("biome resolves a new test file's imports from the dependencies of the pack
       }),
     );
     assert.equal(edited.ok, false);
-    assert.ok(
-      edited.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"),
-    );
+    assert.ok(edited.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"));
 
-    const registryLock = lockFor(
-      "https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz",
-    );
+    const registryLock = lockFor("https://registry.npmjs.org/vitest/-/vitest-0.0.1-fixture.tgz");
     for (const [baseRef, defaultBranch] of [
       ["HEAD", "main"],
       ["main", "trunk"],
     ]) {
-      const otherBase = run(
-        registryLock,
-        undefined,
-        false,
-        baseRef,
-        defaultBranch,
-      );
+      const otherBase = run(registryLock, undefined, false, baseRef, defaultBranch);
       assert.equal(otherBase.ok, false, `${baseRef} vs ${defaultBranch}`);
     }
 
-    const refused = run(
-      lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"),
-    );
+    const refused = run(lockFor("https://example.invalid/vitest-0.0.1-fixture.tgz"));
     assert.equal(refused.ok, false);
-    assert.ok(
-      refused.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"),
-    );
+    assert.ok(refused.blockingFindings.some((f) => f.file === "pkg/src/lib.test.mjs"));
   } finally {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
@@ -886,6 +827,86 @@ test("runStaticAnalysisBatch absorbs automation.json staticAnalysis config and d
     assert.match(cliText, /^ty-outcome=success$/mu);
   } finally {
     fs.rmSync(standardsDir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("probe-tools.sh requests on-demand Go only when golangci is active, go.mod exists, and go is missing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-probe-go-"));
+  const noGoBinDir = path.join(dir, "no-go-bin");
+  const fakeBinDir = path.join(dir, "fake-bin");
+  const probeScript = path.join(import.meta.dirname, "probe-tools.sh");
+  const gitEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  const resolveBinary = (name) =>
+    execFileSync("bash", ["-c", 'command -v "$1"', "_", name], {
+      encoding: "utf8",
+    }).trim();
+  fs.mkdirSync(noGoBinDir, { recursive: true });
+  const bashBin = resolveBinary("bash");
+  fs.symlinkSync(process.execPath, path.join(noGoBinDir, "node"));
+  for (const name of ["bash", "dirname", "git", "grep", "head"]) {
+    fs.symlinkSync(resolveBinary(name), path.join(noGoBinDir, name));
+  }
+  const runProbe = (envOverrides) => {
+    const outFile = path.join(dir, "probe-out");
+    fs.writeFileSync(outFile, "", "utf8");
+    execFileSync(bashBin, [probeScript], {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        RUNNER_OS: "Linux",
+        RUNNER_ARCH: "X64",
+        GITHUB_OUTPUT: outFile,
+        TOOLS_LIST: "golangci",
+        ...envOverrides,
+      },
+    });
+    return fs.readFileSync(outFile, "utf8");
+  };
+
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir, env: gitEnv });
+    fs.mkdirSync(path.join(dir, "tools", "statusline"), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, "tools", "statusline", "go.mod"),
+      "module example.com/statusline\n\ngo 1.24.0\n",
+    );
+    execFileSync("git", ["add", "tools/statusline/go.mod"], {
+      cwd: dir,
+      env: gitEnv,
+    });
+
+    const missingGo = runProbe({ PATH: noGoBinDir });
+    assert.match(missingGo, /^needs-go=true$/mu);
+    assert.match(missingGo, /^go-mod-path=tools\/statusline\/go\.mod$/mu);
+
+    const skippedByDetect = runProbe({
+      PATH: noGoBinDir,
+      DETECT_RESULTS: JSON.stringify({ golangci: "false" }),
+    });
+    assert.match(skippedByDetect, /^needs-go=false$/mu);
+    assert.match(skippedByDetect, /^go-mod-path=$/mu);
+
+    fs.mkdirSync(fakeBinDir, { recursive: true });
+    const fakeGo = path.join(fakeBinDir, "go");
+    fs.writeFileSync(fakeGo, "#!/usr/bin/env bash\nexit 0\n");
+    fs.chmodSync(fakeGo, 0o755);
+    const preinstalledGo = runProbe({
+      PATH: `${fakeBinDir}${path.delimiter}${noGoBinDir}`,
+    });
+    assert.match(preinstalledGo, /^needs-go=false$/mu);
+    assert.match(preinstalledGo, /^go-mod-path=$/mu);
+
+    fs.writeFileSync(path.join(dir, "go.mod"), "module example.com/root\n\ngo 1.24.0\n");
+    execFileSync("git", ["add", "go.mod"], { cwd: dir, env: gitEnv });
+    const prefersRoot = runProbe({ PATH: noGoBinDir });
+    assert.match(prefersRoot, /^needs-go=true$/mu);
+    assert.match(prefersRoot, /^go-mod-path=go\.mod$/mu);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

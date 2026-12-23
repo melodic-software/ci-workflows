@@ -14,9 +14,7 @@ function readYaml(relativePath) {
   if (!parsedFiles.has(relativePath)) {
     parsedFiles.set(
       relativePath,
-      parseWorkflow(
-        fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8"),
-      ),
+      parseWorkflow(fs.readFileSync(path.join(__dirname, "..", relativePath), "utf8")),
     );
   }
   return parsedFiles.get(relativePath);
@@ -36,9 +34,7 @@ test("review-pull-request.yml and commit-investigation action wire required payl
     "$/" + ".github/workflows/_resolve-pr-context.yml",
   );
   assert.equal(
-    reviewWf.jobs["publish-pipeline-verdict"].steps.find(
-      (s) => s.id === "publish",
-    ).uses,
+    reviewWf.jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "publish").uses,
     "$/" + ".github/actions/publish-pr-verdict",
   );
   const resolveWf = readWorkflow("_resolve-pr-context.yml");
@@ -49,21 +45,12 @@ test("review-pull-request.yml and commit-investigation action wire required payl
   assert.ok(overlapStep?.env, "expected overlap staging step env");
   assert.equal(overlapStep.env.META_FILE, `\${{ runner.temp }}/pr-meta.json`);
   assert.equal(overlapStep.env.RAW_FILE, `\${{ runner.temp }}/pr-raw.tsv`);
-  assert.equal(
-    overlapStep.env.OVERLAP_OPEN_PRS_FILE,
-    `\${{ runner.temp }}/pr-open-files.json`,
-  );
-  assert.equal(
-    overlapStep.env.OVERLAP_PAYLOAD,
-    `\${{ runner.temp }}/pr-overlap-payload.json`,
-  );
+  assert.equal(overlapStep.env.OVERLAP_OPEN_PRS_FILE, `\${{ runner.temp }}/pr-open-files.json`);
+  assert.equal(overlapStep.env.OVERLAP_PAYLOAD, `\${{ runner.temp }}/pr-overlap-payload.json`);
 
   const publishStep = verdictAction.runs.steps.find((s) => s.id === "publish");
   assert.ok(publishStep?.env, "expected publish step env");
-  assert.equal(
-    publishStep.env.CTX_RESULT,
-    `\${{ steps.opts.outputs.ctx-result }}`,
-  );
+  assert.equal(publishStep.env.CTX_RESULT, `\${{ steps.opts.outputs.ctx-result }}`);
   assert.equal(publishStep.env.HEAD_SHA, `\${{ steps.opts.outputs.head-sha }}`);
   assert.equal(
     publishStep.env.INVARIANT_COUNT,
@@ -130,9 +117,7 @@ test("review-pull-request.yml always blocks reads outside the checkout on the co
 
 test("review-pull-request.yml gives each review stage its own turn cap", () => {
   const { jobs } = readWorkflow("review-pull-request.yml");
-  const { outputs, steps } = readWorkflow("_resolve-pr-context.yml").jobs[
-    "resolve-pr-context"
-  ];
+  const { outputs, steps } = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"];
   const stageConfigsWith = steps.find(({ id }) => id === "stage-configs").with;
   const configs = JSON.parse(
     stageConfigsWith["payload-json"] ??
@@ -147,9 +132,7 @@ test("review-pull-request.yml gives each review stage its own turn cap", () => {
     const optsJson = String(jobs[jobId].with["options-json"] ?? "");
     assert.match(optsJson, /"max-turns":\{5\}/u, jobId);
     assert.ok(
-      optsJson.includes(
-        `toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`,
-      ),
+      optsJson.includes(`toJSON(needs.resolve-pr-context.outputs.${prefix}-max-turns)`),
       jobId,
     );
     assert.equal(
@@ -288,10 +271,7 @@ const UNTRUSTED_ISSUES = {
     editor: { login: "maintainer" },
     userContentEdits: {
       totalCount: 2,
-      nodes: [
-        { editor: { login: "maintainer" } },
-        { editor: { login: "maintainer" } },
-      ],
+      nodes: [{ editor: { login: "maintainer" } }, { editor: { login: "maintainer" } }],
     },
   },
   "its last editor's account was deleted": { editor: null },
@@ -333,14 +313,13 @@ for (const [name, overrides] of Object.entries(UNTRUSTED_ISSUES)) {
 }
 
 test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passes them to the partition payload", async () => {
-  const { meta, warnings, infos, metaFile, tmpDir } =
-    await fetchMetaWithClosingIssues(
-      closingIssues([
-        ...ACCEPTED_ISSUES,
-        trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
-        trustedIssue(7, { authorAssociation: "NONE" }),
-      ]),
-    );
+  const { meta, warnings, infos, metaFile, tmpDir } = await fetchMetaWithClosingIssues(
+    closingIssues([
+      ...ACCEPTED_ISSUES,
+      trustedIssue(6, { repository: { nameWithOwner: "other/repo" } }),
+      trustedIssue(7, { authorAssociation: "NONE" }),
+    ]),
+  );
   assert.deepEqual(
     meta.linkedIssues,
     ACCEPTED_ISSUES.map(({ number, body }) => ({ number, body })),
@@ -363,12 +342,8 @@ test("fetchPrMetadataAndThreads keeps trusted same-repo closing issues and passe
 });
 
 test("fetchPrMetadataAndThreads logs when a pull request closes more issues than it reads", async () => {
-  const { meta, infos } = await fetchMetaWithClosingIssues(
-    closingIssues([trustedIssue(3)], 11),
-  );
-  assert.deepEqual(meta.linkedIssues, [
-    { number: 3, body: trustedIssue(3).body },
-  ]);
+  const { meta, infos } = await fetchMetaWithClosingIssues(closingIssues([trustedIssue(3)], 11));
+  assert.deepEqual(meta.linkedIssues, [{ number: 3, body: trustedIssue(3).body }]);
   assert.equal(infos.length, 1);
   assert.match(infos[0], /closes 11 issues; spec-verify reads the first 10$/u);
 });
@@ -383,10 +358,7 @@ test("fetchPrMetadataAndThreads warns and records no linked issues when the clos
 });
 
 const UNREADABLE_CLOSING_ISSUES = JSON.parse(
-  fs.readFileSync(
-    path.join(__dirname, "fixtures/closing-issues/unreadable.json"),
-    "utf8",
-  ),
+  fs.readFileSync(path.join(__dirname, "fixtures/closing-issues/unreadable.json"), "utf8"),
 ).data;
 
 const CLOSING_BODIES = {
@@ -412,10 +384,7 @@ for (const [body, listed] of Object.entries(CLOSING_BODIES)) {
     );
     assert.deepEqual(meta.linkedIssues, []);
     assert.equal(warnings.length, 1);
-    assert.ok(
-      warnings[0].startsWith(`The body of #7 closes ${listed}, but GitHub`),
-      warnings[0],
-    );
+    assert.ok(warnings[0].startsWith(`The body of #7 closes ${listed}, but GitHub`), warnings[0]);
   });
 }
 
@@ -491,10 +460,7 @@ test("fetchPrMetadataAndThreads scans a long body of repeated markers in linear 
     );
     const { user, system } = process.threadCpuUsage(before);
     const cpuMs = (user + system) / 1000;
-    assert.ok(
-      cpuMs < 2000,
-      `${JSON.stringify(unit)} took ${cpuMs} ms of CPU time`,
-    );
+    assert.ok(cpuMs < 2000, `${JSON.stringify(unit)} took ${cpuMs} ms of CPU time`);
   }
 });
 
@@ -520,10 +486,7 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
         PR_NUMBER: "42",
         HEAD_SHA: "a".repeat(40),
         CTX_RESULT: "success",
-        REDUCED_JSON:
-          outcome === ""
-            ? ""
-            : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
+        REDUCED_JSON: outcome === "" ? "" : JSON.stringify({ pipelineOutcome: outcome, ...extra }),
       },
     });
     assert.equal(failed.length, outcome === "pass" ? 0 : 1, outcome);
@@ -534,13 +497,9 @@ test("publishPrVerdict fails the step on hold and fail, and not on pass", async 
 });
 
 test("the metadata and verdict steps compare the event's base branch, and publish-pr-verdict skips redundant checkout", () => {
-  const resolveSteps = readWorkflow("_resolve-pr-context.yml").jobs[
-    "resolve-pr-context"
-  ].steps;
+  const resolveSteps = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"].steps;
   const verdictSteps = readAction("publish-pr-verdict").runs.steps;
-  const resolveCheckout = resolveSteps.find(
-    (s) => s.name === "Check out trusted base branch",
-  );
+  const resolveCheckout = resolveSteps.find((s) => s.name === "Check out trusted base branch");
   const fetchStep = resolveSteps.find((s) => s.id === "fetch");
   assert.equal(
     resolveCheckout.with.ref,
@@ -549,9 +508,7 @@ test("the metadata and verdict steps compare the event's base branch, and publis
   assert.equal(fetchStep.env.EVENT_BASE_REF, undefined);
 
   assert.equal(
-    verdictSteps.some((s) =>
-      String(s.uses || "").startsWith("actions/checkout"),
-    ),
+    verdictSteps.some((s) => String(s.uses || "").startsWith("actions/checkout")),
     false,
     "publish-pr-verdict should not run a redundant actions/checkout",
   );
@@ -567,13 +524,8 @@ test("the metadata and verdict steps compare the event's base branch, and publis
     1,
     "publish-pr-verdict should download review artifacts in one parallel step",
   );
-  assert.equal(
-    downloadSteps[0].with.pattern,
-    "automation-{pr-context,structured-output,otel}-*",
-  );
-  const codexWaitStep = verdictSteps.find(
-    (s) => s.with?.command === "await-codex-fallback",
-  );
+  assert.equal(downloadSteps[0].with.pattern, "automation-{pr-context,structured-output,otel}-*");
+  const codexWaitStep = verdictSteps.find((s) => s.with?.command === "await-codex-fallback");
   assert.match(
     String(codexWaitStep.if || ""),
     /steps\.prepare-reduce\.outputs\.needs-codex-fallback == 'true'/u,
@@ -596,19 +548,11 @@ test("the review run records the base branch it checked and passes it to the mer
   const telemetryIndex = steps.findIndex((s) => s.id === "emit-telemetry");
   assert.ok(publishIndex >= 0 && telemetryIndex > publishIndex);
   assert.equal(steps[telemetryIndex].env?.TELEMETRY_BASE_REF, undefined);
-  const fetchEnv = resolveJobs["resolve-pr-context"].steps.find(
-    (s) => s.id === "fetch",
-  ).env;
-  for (const key of [
-    "EVENT_HAS_PR",
-    "EVENT_HEAD_REPO_FULL_NAME",
-    "EVENT_HEAD_REPO_ID",
-  ]) {
+  const fetchEnv = resolveJobs["resolve-pr-context"].steps.find((s) => s.id === "fetch").env;
+  for (const key of ["EVENT_HAS_PR", "EVENT_HEAD_REPO_FULL_NAME", "EVENT_HEAD_REPO_ID"]) {
     assert.equal(fetchEnv[key], undefined, key);
   }
-  const mergeOpts = String(
-    jobs["merge-pull-request"].with["options-json"] ?? "",
-  );
+  const mergeOpts = String(jobs["merge-pull-request"].with["options-json"] ?? "");
   assert.match(mergeOpts, /"base-ref":/u);
   assert.ok(mergeOpts.includes("needs.resolve-pr-context.outputs.base-ref"));
 });
@@ -641,10 +585,7 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
     },
     context: {
       repo: { owner: "acme", repo: "demo" },
-      payload:
-        eventBase === null
-          ? {}
-          : { pull_request: { base: { ref: eventBase } } },
+      payload: eventBase === null ? {} : { pull_request: { base: { ref: eventBase } } },
     },
     core: {
       setOutput: (key, value) => {
@@ -675,10 +616,7 @@ async function publishForBase(eventBase, liveBase, extraEnv = {}) {
 }
 
 test("publishPrVerdict fails without writing when the event names another base branch", async () => {
-  const { writes, outputs, failed } = await publishForBase(
-    "feat/parent",
-    "main",
-  );
+  const { writes, outputs, failed } = await publishForBase("feat/parent", "main");
   assert.deepEqual(writes, []);
   assert.deepEqual(outputs, {
     "code-review-verdict": "skip",
@@ -693,10 +631,7 @@ test("publishPrVerdict fails without writing when the event names another base b
 });
 
 test("publishPrVerdict publishes when the event's base branch is still current", async () => {
-  const { writes, outputs, exported, failed } = await publishForBase(
-    "main",
-    "main",
-  );
+  const { writes, outputs, exported, failed } = await publishForBase("main", "main");
   assert.deepEqual(writes, ["thread", "comment"]);
   assert.equal(outputs["pipeline-outcome"], "pass");
   assert.deepEqual(exported, { TELEMETRY_BASE_REF: "main" });
@@ -728,10 +663,7 @@ test("publishPrVerdict checks a dispatched run against the base branch its revie
 
 const fetchMetaForBase = (eventHasPr, eventBaseRef, liveBaseRef, extra = {}) =>
   fetchMetaWithClosingIssues(closingIssues([]), "PR body", liveBaseRef, {
-    payload:
-      eventHasPr === "true"
-        ? { pull_request: { base: { ref: eventBaseRef } } }
-        : {},
+    payload: eventHasPr === "true" ? { pull_request: { base: { ref: eventBaseRef } } } : {},
     ...extra,
   });
 
@@ -750,11 +682,7 @@ test("fetchPrMetadataAndThreads stops a review whose event names another base br
       /base branch of #7 changed/u,
       `${eventBase} -> ${liveBase}`,
     );
-    assert.equal(
-      fs.existsSync(META_FILE),
-      false,
-      `${eventBase} -> ${liveBase}`,
-    );
+    assert.equal(fs.existsSync(META_FILE), false, `${eventBase} -> ${liveBase}`);
   }
 });
 
@@ -764,11 +692,7 @@ test("fetchPrMetadataAndThreads reviews when the event's base branch is still cu
     ["true", "feat/parent", "feat/parent"],
     ["false", "", "feat/parent"],
   ]) {
-    const { meta, outputs } = await fetchMetaForBase(
-      eventHasPr,
-      eventBase,
-      liveBase,
-    );
+    const { meta, outputs } = await fetchMetaForBase(eventHasPr, eventBase, liveBase);
     assert.equal(meta.baseRef, liveBase);
     assert.equal(outputs["base-ref"], liveBase);
   }
@@ -792,14 +716,10 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     );
   }
 
-  const publishStep = jobs["publish-pipeline-verdict"].steps.find(
-    (s) => s.id === "publish",
-  );
+  const publishStep = jobs["publish-pipeline-verdict"].steps.find((s) => s.id === "publish");
   const publishOpts = String(publishStep?.with?.["options-json"] ?? "");
   assert.ok(
-    publishOpts.includes(
-      "toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result)",
-    ),
+    publishOpts.includes("toJSON(needs.verify-spec.outputs.outcome || needs.verify-spec.result)"),
     "publish-pipeline-verdict must pass verify-spec outcome with result fallback as verify-spec-result",
   );
   assert.ok(
@@ -815,10 +735,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
   );
   const tmpDir = makeTemporaryDirectory("advisory-spec-");
   const summaryFile = path.join(tmpDir, "partition-summary.json");
-  fs.writeFileSync(
-    summaryFile,
-    JSON.stringify({ coverage_mode: "full", partitions: [] }),
-  );
+  fs.writeFileSync(summaryFile, JSON.stringify({ coverage_mode: "full", partitions: [] }));
   const reduceFile = path.join(tmpDir, "reduce.json");
   const githubOutput = path.join(tmpDir, "github-output");
 
@@ -873,10 +790,7 @@ test("review-pull-request.yml soft-fails verify-spec only in advisory mode and r
     cls: "policy-denied",
   });
   assert.equal(advisorySoftFail.payload.specResult, "failure");
-  assert.equal(
-    advisorySoftFail.payload.degradation.specLegOutcomes[0].result,
-    "failure",
-  );
+  assert.equal(advisorySoftFail.payload.degradation.specLegOutcomes[0].result, "failure");
   assert.equal(advisorySoftFail.reduced.specStatus, "hold");
   assert.equal(advisorySoftFail.reduced.verifyHold, false);
   assert.equal(advisorySoftFail.reduced.pipelineOutcome, "pass");

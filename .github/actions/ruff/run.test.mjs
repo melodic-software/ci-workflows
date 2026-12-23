@@ -8,13 +8,11 @@ import temporaryDirectories from "../../scripts/temporary-directories.cjs";
 import workflowYaml from "../../scripts/workflow-yaml.cjs";
 
 const ACTION = import.meta.dirname;
-const VERSION = workflowYaml.parseWorkflow(
-  fs.readFileSync(path.join(ACTION, "action.yml"), "utf8"),
-).inputs.version.default;
+const VERSION = workflowYaml.parseWorkflow(fs.readFileSync(path.join(ACTION, "action.yml"), "utf8"))
+  .inputs.version.default;
 const UP017 = /datetime-timezone-utc|UP017/u;
 
-const APP =
-  "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n";
+const APP = "import datetime as dt\n\nprint(dt.datetime.now(dt.timezone.utc))\n";
 
 function pyproject(requiresPython) {
   return `[project]\nname = "demo"\nversion = "0"\nrequires-python = "${requiresPython}"\n`;
@@ -48,14 +46,8 @@ function flagsUp017(cwd, config, command, args) {
 
 function assertActionAgreesWithDiscovery({ files, config, flagged }) {
   const cwd = project(files);
-  assert.equal(
-    flagsUp017(cwd, config, "uvx", [`ruff@${VERSION}`, "check", "."]),
-    flagged,
-  );
-  assert.equal(
-    flagsUp017(cwd, config, "bash", [path.join(ACTION, "run.sh")]),
-    flagged,
-  );
+  assert.equal(flagsUp017(cwd, config, "uvx", [`ruff@${VERSION}`, "check", "."]), flagged);
+  assert.equal(flagsUp017(cwd, config, "bash", [path.join(ACTION, "run.sh")]), flagged);
 }
 
 for (const { requiresPython, targetVersion, flagged } of [

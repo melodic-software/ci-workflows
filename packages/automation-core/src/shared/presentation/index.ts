@@ -40,7 +40,6 @@ export {
   formatFrontierStepSummary,
   formatOutcomeBadge,
   formatSeverityBadge,
-  formatStageStepSummary,
   renderStageStepSummary,
   type StageStepSummaryInput,
 } from "./step-summary.ts";

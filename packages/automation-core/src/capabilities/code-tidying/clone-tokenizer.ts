@@ -101,9 +101,7 @@ function classifyToken(raw: string): Omit<IndexedToken, "line"> {
 }
 
 /** Tokenize source text preserving 1-based line numbers and normalizing literals. */
-export function tokenizeSourceForClones(
-  content: string,
-): readonly IndexedToken[] {
+export function tokenizeSourceForClones(content: string): readonly IndexedToken[] {
   return stripCommentsPreserveLines(content)
     .split("\n")
     .flatMap((lineText, lineIdx) =>
@@ -115,9 +113,7 @@ export function tokenizeSourceForClones(
 }
 
 /** Suppress import declarations, type signatures, and low-variety windows to keep FP <10%. */
-export function isLowSignalCloneWindow(
-  windowTokens: readonly IndexedToken[],
-): boolean {
+export function isLowSignalCloneWindow(windowTokens: readonly IndexedToken[]): boolean {
   let boilerplateHits = 0;
   let logicOpHits = 0;
   const distinctIds = new Set<string>();

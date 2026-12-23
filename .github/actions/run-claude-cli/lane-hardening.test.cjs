@@ -5,19 +5,11 @@ const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { pathToFileURL } = require("node:url");
 
-const {
-  LaneError,
-  legEnv,
-  readConfig,
-  readOnlyPaths,
-  verifyIsolation,
-} = require("./lane.cjs");
+const { LaneError, legEnv, readConfig, readOnlyPaths, verifyIsolation } = require("./lane.cjs");
 const { cliArgs, legCommand } = require("./lane-stream.cjs");
 const { configEnv, root } = require("./lane-test-helpers.cjs");
 const { RUNNER_ROOT_SECRET_ENTRIES } = require("./runner-root.cjs");
-const { READ_BLOCKED_ROOTS } = require("./lane-config.cjs");
 const { parseWorkflow } = require("../../scripts/workflow-yaml.cjs");
 
 const HOSTED_HOME = "/home/runner"; // machine-path:allow https://docs.github.com/en/actions/reference/workflows-and-actions/variables
@@ -36,22 +28,16 @@ test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blo
     );
   }
   assert.equal(
-    readConfig(
-      blockedEnv({ RUNNER_TEMP: "/opt/agent/_temp", HOME: "/opt/agent" }),
-    ).blockOutsideReads,
+    readConfig(blockedEnv({ RUNNER_TEMP: "/opt/agent/_temp", HOME: "/opt/agent" }))
+      .blockOutsideReads,
     true,
     "a RUNNER_TEMP under the home directory is blocked too",
   );
   assert.throws(
-    () =>
-      readConfig(
-        blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", HOME: HOSTED_HOME }),
-      ),
+    () => readConfig(blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", HOME: HOSTED_HOME })),
     (error) =>
       error instanceof LaneError &&
-      /needs RUNNER_TEMP under the home directory or \/Users, \/home/u.test(
-        error.message,
-      ),
+      /needs RUNNER_TEMP under the home directory or \/Users, \/home/u.test(error.message),
   );
   assert.throws(
     () => readConfig(blockedEnv({ RUNNER_TEMP: "/homework/_temp" })),
@@ -69,9 +55,8 @@ test("block-outside-reads with the sandbox on needs RUNNER_TEMP under a read-blo
     "outside Actions an empty RUNNER_TEMP is not checked",
   );
   assert.equal(
-    readConfig(
-      blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", LANE_SANDBOX: "false" }),
-    ).blockOutsideReads,
+    readConfig(blockedEnv({ RUNNER_TEMP: "/opt/runner/_temp", LANE_SANDBOX: "false" }))
+      .blockOutsideReads,
     true,
     "with the sandbox off the block covers only the file tools",
   );
@@ -114,9 +99,7 @@ test("verifyIsolation probes bubblewrap for the subprocess scrub even with the s
     () => verifyIsolation({ ...options, spawn: answer({ status: 1 }) }),
     /cannot create a PID namespace/u,
   );
-  assert.doesNotThrow(() =>
-    verifyIsolation({ ...options, spawn: answer({ status: 0 }) }),
-  );
+  assert.doesNotThrow(() => verifyIsolation({ ...options, spawn: answer({ status: 0 }) }));
 });
 
 test("a blocked leg gets the check tool directory as an --add-dir working directory bound read-only, and keeps the PATH that reaches its tools", () => {
@@ -137,10 +120,7 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
       RUNNER_TEMP: HOSTED_RUNNER_TEMP,
     }),
   );
-  const toolsDir = path.join(
-    fs.realpathSync(workspace),
-    ".automation-check-tools",
-  );
+  const toolsDir = path.join(fs.realpathSync(workspace), ".automation-check-tools");
   assert.deepEqual(config.addDirs, [toolsDir]);
   const [, boundArgs] = legCommand(config, readOnlyPaths(config, {}));
   const bound = boundArgs.indexOf("--ro-bind");
@@ -163,35 +143,9 @@ test("a blocked leg gets the check tool directory as an --add-dir working direct
   assert.equal(run.stdout.trim(), "v3.14.1");
 });
 
-test("run-claude-cli and the claude-code driver check RUNNER_TEMP against the same read-blocked roots", async () => {
-  const driver = await import(
-    pathToFileURL(
-      path.join(
-        __dirname,
-        "..",
-        "..",
-        "..",
-        "packages",
-        "automation-core",
-        "src",
-        "shared",
-        "agent-execution",
-        "harnesses",
-        "claude-code",
-        "driver.ts",
-      ),
-    ).href
-  );
-  assert.deepEqual([...driver.READ_BLOCKED_ROOTS], [...READ_BLOCKED_ROOTS]);
-});
-
 test("run-claude-cli forwards read-only-paths via options-json to the lane", () => {
-  const action = parseWorkflow(
-    fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"),
-  );
-  const lane = action.runs.steps.find((s) =>
-    String(s.run ?? "").includes('lane.cjs" run'),
-  );
+  const action = parseWorkflow(fs.readFileSync(path.join(__dirname, "action.yml"), "utf8"));
+  const lane = action.runs.steps.find((s) => String(s.run ?? "").includes('lane.cjs" run'));
   assert.equal(lane.env.LANE_READ_ONLY_PATHS, "");
   assert.equal(lane.env.OPTIONS_JSON, "$" + "{{ inputs.options-json }}");
 });
@@ -203,18 +157,14 @@ test("a read-only path the caller asked for must exist", () => {
     () => readOnlyPaths(config, {}),
     (error) =>
       error instanceof LaneError &&
-      error.message.includes(
-        `read-only-paths entries do not exist: ${missing}`,
-      ),
+      error.message.includes(`read-only-paths entries do not exist: ${missing}`),
   );
 });
 
 test("in Actions the lane denies the runner root's registration entries to sandboxed commands and the Read tool", () => {
   const settingsOf = (config) =>
     JSON.parse(cliArgs(config)[cliArgs(config).indexOf("--settings") + 1]);
-  const expected = RUNNER_ROOT_SECRET_ENTRIES.map((entry) =>
-    path.join("/opt/runner", entry),
-  );
+  const expected = RUNNER_ROOT_SECRET_ENTRIES.map((entry) => path.join("/opt/runner", entry));
   for (const block of ["true", "false"]) {
     const config = readConfig(
       blockedEnv({
@@ -228,10 +178,7 @@ test("in Actions the lane denies the runner root's registration entries to sandb
     assert.deepEqual(settings.sandbox.filesystem.denyRead, expected, block);
     assert.deepEqual(
       settings.permissions.deny,
-      [
-        ...expected.map((file) => `Read(/${file})`),
-        "Read(//opt/runner/_diag/**)",
-      ],
+      [...expected.map((file) => `Read(/${file})`), "Read(//opt/runner/_diag/**)"],
       block,
     );
   }

@@ -31,33 +31,17 @@ const WAVE1_REUSABLES = [
 ];
 
 test("Wave 1 reusable workflows enforce <= 7 inputs, $/ action refs, zero comments, and empty actions.lock entries", () => {
-  const lockText = fs.readFileSync(
-    path.join(REPO_ROOT, ".github/workflows/actions.lock"),
-    "utf8",
-  );
+  const lockText = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows/actions.lock"), "utf8");
   for (const spec of WAVE1_REUSABLES) {
-    const raw = fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows", spec.file),
-      "utf8",
-    );
+    const raw = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", spec.file), "utf8");
     assert.doesNotMatch(raw, /^\s*#/mu, `${spec.file} must have zero comments`);
-    assert.doesNotMatch(
-      raw,
-      /\bfromJSON\s*\(/iu,
-      `${spec.file} must not use fromJSON`,
-    );
+    assert.doesNotMatch(raw, /\bfromJSON\s*\(/iu, `${spec.file} must not use fromJSON`);
     const wf = parseWorkflow(raw);
     const inputs = Object.keys(wf.on?.workflow_call?.inputs ?? {});
-    assert.ok(
-      inputs.length <= 7,
-      `${spec.file} has ${inputs.length} inputs (max 7)`,
-    );
+    assert.ok(inputs.length <= 7, `${spec.file} has ${inputs.length} inputs (max 7)`);
     const outputs = Object.keys(wf.on?.workflow_call?.outputs ?? {});
     for (const outputName of spec.outputs) {
-      assert.ok(
-        outputs.includes(outputName),
-        `${spec.file} must expose output ${outputName}`,
-      );
+      assert.ok(outputs.includes(outputName), `${spec.file} must expose output ${outputName}`);
     }
     const job = wf.jobs?.[spec.jobId];
     assert.ok(job, `${spec.file} must define job ${spec.jobId}`);

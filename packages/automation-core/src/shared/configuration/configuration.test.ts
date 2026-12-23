@@ -276,7 +276,7 @@ test("execution.stages overrides survive default merging and retain provider, co
 test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stages.scanArchitecture resolve additively", () => {
   assert.equal(
     DEFAULT_STAGE_ROUTING["architecture-scanning"]?.profile?.capabilityTier,
-    "frontier",
+    "strong",
   );
   assert.equal(
     DEFAULT_STAGE_ROUTING["mutation-testing"]?.profile?.capabilityTier,
@@ -344,7 +344,7 @@ test("checks.mutation, checks.mutationTesting, stages.mutationTesting, and stage
   );
   assert.equal(
     parsed.execution.stages["architecture-scanning"]?.profile?.capabilityTier,
-    "frontier",
+    "strong",
   );
 });
 
@@ -467,13 +467,10 @@ test("execution.stages normalizes scanArchitecture, mutationTesting, and specVer
   );
 });
 
-test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse per schema while keeping flat fallback", () => {
-  const fromPolicy = loadConfigStrict({
+test("execution.stageOverrides parses per schema and execution.stages wins over it", () => {
+  const overridden = loadConfigStrict({
     schemaVersion: 1,
     execution: {
-      policy: {
-        blockedCapabilityTiers: ["fast"],
-      },
       stageOverrides: {
         "work-implementation": {
           profile: { capabilityTier: "frontier" },
@@ -484,45 +481,20 @@ test("execution.policy.blockedCapabilityTiers and execution.stageOverrides parse
     },
   });
 
-  assert.deepEqual(fromPolicy.execution.blockedCapabilityTiers, ["fast"]);
   assert.equal(
-    fromPolicy.execution.stages["work-implementation"]?.maxTurns,
+    overridden.execution.stages["work-implementation"]?.maxTurns,
     60,
   );
-  assert.equal(fromPolicy.stages["spec-verify"]?.mode, "off");
+  assert.equal(overridden.stages["spec-verify"]?.mode, "off");
 
   const merged = loadConfigStrict({
     schemaVersion: 1,
     execution: {
-      policy: { blockedCapabilityTiers: ["fast"] },
-      blockedCapabilityTiers: ["fast", "balanced"],
       stageOverrides: { "code-review": { maxTurns: 30 } },
       stages: { "code-review": { maxTurns: 25 } },
     },
   });
-  assert.deepEqual(merged.execution.blockedCapabilityTiers, [
-    "fast",
-    "balanced",
-  ]);
   assert.equal(merged.execution.stages["code-review"]?.maxTurns, 25);
-
-  assertConfigRejected(
-    {
-      execution: {
-        policy: { blockedCapabilityTiers: ["not-a-tier"] },
-      },
-    },
-    /execution\.policy\.blockedCapabilityTiers/u,
-  );
-
-  assertConfigRejected(
-    {
-      execution: {
-        policy: "invalid",
-      },
-    },
-    /execution\.policy/u,
-  );
 });
 
 test("checks.staticAnalysis parses per-tool toggles and modes and rejects unknown tools", () => {

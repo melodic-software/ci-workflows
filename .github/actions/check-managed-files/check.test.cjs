@@ -6,9 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { runMergeGroupStep } = require("./check.cjs");
 
 function createFakeCore() {
@@ -118,10 +116,7 @@ test("runMergeGroupStep watches API budget, resolves hand-edit PR, and sets outp
   assert.equal(result.mode, "hand-edit");
   assert.equal(outputs.mode, "hand-edit");
   assert.equal(outputs["paths-dir"], result.pathsDir);
-  assert.equal(
-    fs.readFileSync(path.join(result.pathsDir, "pr-55"), "utf8"),
-    "app.js\0",
-  );
+  assert.equal(fs.readFileSync(path.join(result.pathsDir, "pr-55"), "utf8"), "app.js\0");
   assert.ok(infos.includes("managed-files-guard merge-group mode: hand-edit"));
 });
 

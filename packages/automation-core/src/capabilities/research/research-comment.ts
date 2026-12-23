@@ -1,8 +1,5 @@
 import type { JudgeProvenance, WorkItemId } from "#shared/kernel/index.ts";
-import {
-  renderStickyCard,
-  type StickyCardLink,
-} from "#shared/presentation/index.ts";
+import { renderStickyCard, type StickyCardLink } from "#shared/presentation/index.ts";
 
 export interface InvestigationCommentInput {
   readonly workItemId: WorkItemId;
@@ -15,15 +12,9 @@ export interface InvestigationCommentInput {
 }
 
 /** Render a canonical `<!-- automation-research -->` sticky investigation comment. */
-export function renderInvestigationComment(
-  input: InvestigationCommentInput,
-): string {
+export function renderInvestigationComment(input: InvestigationCommentInput): string {
   const stickyOutcome =
-    input.outcome === "needs-human"
-      ? "needs-human"
-      : input.outcome === "failed"
-        ? "fail"
-        : "pass";
+    input.outcome === "needs-human" ? "needs-human" : input.outcome === "failed" ? "fail" : "pass";
 
   return renderStickyCard({
     capability: "research",

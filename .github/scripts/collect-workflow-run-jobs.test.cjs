@@ -17,12 +17,7 @@ async function collect(jobs) {
     github: {
       rest: {
         actions: {
-          listJobsForWorkflowRun: async ({
-            run_id,
-            page,
-            per_page: size,
-            ...repo
-          }) => {
+          listJobsForWorkflowRun: async ({ run_id, page, per_page: size, ...repo }) => {
             pages.push({ run_id, page, size, ...repo });
             return {
               data: { jobs: jobs.slice((page - 1) * size, page * size) },

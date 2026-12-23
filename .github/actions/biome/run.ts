@@ -20,10 +20,8 @@ export function splitWhitespacePaths(raw: string | undefined): string[] {
 }
 
 export function runBiome(options: BiomeRunOptions): number {
-  const writeOut =
-    options.writeOut ?? ((chunk: string) => process.stdout.write(chunk));
-  const writeErr =
-    options.writeErr ?? ((chunk: string) => process.stderr.write(chunk));
+  const writeOut = options.writeOut ?? ((chunk: string) => process.stdout.write(chunk));
+  const writeErr = options.writeErr ?? ((chunk: string) => process.stderr.write(chunk));
   const spawn = options.spawn ?? spawnSync;
   const cwd = options.cwd ?? process.cwd();
 
@@ -53,16 +51,11 @@ export function runBiome(options: BiomeRunOptions): number {
   return result.status ?? 1;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const config = process.env.CONFIG ?? "";
   const version = process.env.VERSION ?? "";
   if (config.length === 0 || version.length === 0) {
-    process.stderr.write(
-      "biome: CONFIG and VERSION environment variables are required.\n",
-    );
+    process.stderr.write("biome: CONFIG and VERSION environment variables are required.\n");
     process.exitCode = 2;
   } else {
     process.exitCode = runBiome({

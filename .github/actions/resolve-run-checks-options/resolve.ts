@@ -178,7 +178,7 @@ const STRING_DEFAULTS: Readonly<Record<string, string>> = {
   "zizmor-paths": ".",
   "zizmor-fail-on-severity": "low",
   "zizmor-require-lockfile": "when-eligible",
-  "workflow-policies": "advisory",
+  "workflow-policies": "enforcing",
   traceparent: "",
 };
 

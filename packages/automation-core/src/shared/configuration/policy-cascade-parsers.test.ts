@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+
 import { compileAutomationSchema } from "#shared/runtime/automation-schema.fixture.ts";
+
 import {
   DEFAULT_POLICY_CASCADE_CONFIG,
   DEFAULT_SEMANTIC_CLASSIFIER_CONFIG,
@@ -48,14 +50,8 @@ test("DEFAULT_STAGE_INCREMENTAL_CONFIG defaults enabled=true with per-repo opt-o
   const parsed = loadConfigStrict(doc);
   assert.equal(parsed.stages["code-review"]?.incremental?.enabled, false);
   assert.equal(parsed.policyCascade?.failClosedOnSelfEdit, true);
-  assert.equal(
-    parsed.stages["merge-risk"]?.semanticClassifier?.mode,
-    "advisory",
-  );
-  assert.equal(
-    parsed.stages["merge-risk"]?.semanticClassifier?.confidenceThreshold,
-    0.75,
-  );
+  assert.equal(parsed.stages["merge-risk"]?.semanticClassifier?.mode, "advisory");
+  assert.equal(parsed.stages["merge-risk"]?.semanticClassifier?.confidenceThreshold, 0.75);
 
   assert.throws(
     () =>
@@ -92,14 +88,8 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
       },
     },
   });
-  assert.equal(
-    resolveSemanticClassifierConfig(fromStagesOnly)?.mode,
-    "advisory",
-  );
-  assert.equal(
-    resolveSemanticClassifierConfig(fromStagesOnly)?.confidenceThreshold,
-    0.72,
-  );
+  assert.equal(resolveSemanticClassifierConfig(fromStagesOnly)?.mode, "advisory");
+  assert.equal(resolveSemanticClassifierConfig(fromStagesOnly)?.confidenceThreshold, 0.72);
 
   const fromExecutionOnly = loadConfigStrict({
     schemaVersion: 1,
@@ -115,14 +105,8 @@ test("resolveSemanticClassifierConfig resolves semanticClassifier consistently f
       },
     },
   });
-  assert.equal(
-    resolveSemanticClassifierConfig(fromExecutionOnly)?.mode,
-    "enforcing",
-  );
-  assert.equal(
-    resolveSemanticClassifierConfig(fromExecutionOnly)?.confidenceThreshold,
-    0.85,
-  );
+  assert.equal(resolveSemanticClassifierConfig(fromExecutionOnly)?.mode, "enforcing");
+  assert.equal(resolveSemanticClassifierConfig(fromExecutionOnly)?.confidenceThreshold, 0.85);
 
   const resolvedDirect = resolveSemanticClassifierConfig({
     stages: {

@@ -43,19 +43,16 @@ async function stage(kind, env) {
 const pretty = (payload) => `${JSON.stringify(payload, null, 2)}\n`;
 
 test("architecture payloads default to a file named after the kind", async () => {
-  assert.deepEqual(
-    await stage("arch-context-payload", { ...RUN_ENV, SCAN_PARTITION: "p" }),
-    {
-      text: pretty({
-        partition: "p",
-        repository: "o/r",
-        headSha: "abc",
-        telemetryDir: "<tmp>/telemetry",
-        contextOutputFile: "<tmp>/arch-context/context.json",
-      }),
-      output: "artifact-name=arch-scan-context-101-2\n",
-    },
-  );
+  assert.deepEqual(await stage("arch-context-payload", { ...RUN_ENV, SCAN_PARTITION: "p" }), {
+    text: pretty({
+      partition: "p",
+      repository: "o/r",
+      headSha: "abc",
+      telemetryDir: "<tmp>/telemetry",
+      contextOutputFile: "<tmp>/arch-context/context.json",
+    }),
+    output: "artifact-name=arch-scan-context-101-2\n",
+  });
   assert.deepEqual(await stage("arch-filter-payload", RUN_ENV), {
     text: pretty({
       partition: "",
@@ -68,8 +65,7 @@ test("architecture payloads default to a file named after the kind", async () =>
       sealPublicKey: "",
       telemetryAvailable: false,
       model: "m",
-      sealedOutputFile:
-        "<tmp>/arch-sealed/sealed-architecture-disclosures.v1.json",
+      sealedOutputFile: "<tmp>/arch-sealed/sealed-architecture-disclosures.v1.json",
       reportOutputFile: "<tmp>/arch-report/arch-scan-report-101-2.v1.json",
       proposalsOutputFile: "<tmp>/arch-proposals.json",
       summaryOutputFile: "<tmp>/arch-summary.md",
@@ -95,20 +91,15 @@ test("mutation payloads default to a file named after the kind", async () => {
       structuredOutputsDir: "<tmp>/mutation-gen-outputs",
       partitionsDir: "<tmp>/mutation-partitions",
     }),
-    output:
-      "artifact-name=mutation-partitions-101-2\npartitions-dir=<tmp>/mutation-partitions\n",
+    output: "artifact-name=mutation-partitions-101-2\npartitions-dir=<tmp>/mutation-partitions\n",
   });
-  assert.deepEqual(
-    await stage("mutation-exec-payload", { ...RUN_ENV, PARTITION_INDEX: "3" }),
-    {
-      text: pretty({
-        partitionSpecFile: "<tmp>/mutation-partitions/partition-00.v1.json",
-        receiptOutputFile: "<tmp>/mutation-receipt/receipt-03.v1.json",
-      }),
-      output:
-        "artifact-name=mutation-receipt-3-101-2\nreceipt-dir=<tmp>/mutation-receipt\n",
-    },
-  );
+  assert.deepEqual(await stage("mutation-exec-payload", { ...RUN_ENV, PARTITION_INDEX: "3" }), {
+    text: pretty({
+      partitionSpecFile: "<tmp>/mutation-partitions/partition-00.v1.json",
+      receiptOutputFile: "<tmp>/mutation-receipt/receipt-03.v1.json",
+    }),
+    output: "artifact-name=mutation-receipt-3-101-2\nreceipt-dir=<tmp>/mutation-receipt\n",
+  });
   assert.deepEqual(await stage("mutation-triage-payload", RUN_ENV), {
     text: pretty({
       baseSha: "base",
@@ -173,9 +164,7 @@ test("checks-outcome-payload maps every check in a fixed order", async () => {
   assert.deepEqual(
     Object.entries(JSON.parse(text).outcomes),
     names.map((name) => [
-      name === "DETECT"
-        ? "change-detection"
-        : name.toLowerCase().replaceAll("_", "-"),
+      name === "DETECT" ? "change-detection" : name.toLowerCase().replaceAll("_", "-"),
       `was-${name}`,
     ]),
   );

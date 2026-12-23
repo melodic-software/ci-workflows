@@ -22,9 +22,7 @@ async function pullFiles({ github, owner, repo, withRetry }, number) {
   return {
     count: files.length,
     paths: files.flatMap((file) =>
-      file.previous_filename
-        ? [file.filename, file.previous_filename]
-        : [file.filename],
+      file.previous_filename ? [file.filename, file.previous_filename] : [file.filename],
     ),
   };
 }

@@ -14,6 +14,7 @@ import {
   type TriageCommentInput,
   type TriageNextAction,
 } from "#automation-core";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import {
   nonBlankString,
@@ -45,21 +46,14 @@ const TRIAGE_NEXT_ACTIONS = Object.keys({
   "close-already-fixed": true,
   "hold-human": true,
 } satisfies Record<TriageNextAction, true>) as readonly TriageNextAction[];
-const INVESTIGATION_NEXT_ACTIONS: readonly TriageNextAction[] = [
-  "research",
-  "explore",
-];
+const INVESTIGATION_NEXT_ACTIONS: readonly TriageNextAction[] = ["research", "explore"];
 
 const DEFAULT_SCOPE_PATHS = Object.freeze([".out-of-scope/", "SCOPE.md"]);
 
-function handleEvaluateWorkTriageAdmission(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleEvaluateWorkTriageAdmission(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const scopeMemoryPaths = Array.isArray(payload.scopeMemoryPaths)
-    ? payload.scopeMemoryPaths.filter(
-        (p): p is string => typeof p === "string" && p.trim() !== "",
-      )
+    ? payload.scopeMemoryPaths.filter((p): p is string => typeof p === "string" && p.trim() !== "")
     : [...DEFAULT_SCOPE_PATHS];
   const scopeFiles =
     payload.scopeFiles && typeof payload.scopeFiles === "object"
@@ -72,9 +66,7 @@ function handleEvaluateWorkTriageAdmission(
     {
       title: workItem.title,
       summary: workItem.body,
-      ...(Array.isArray(payload.paths)
-        ? { paths: toNonEmptyStrings(payload.paths) }
-        : {}),
+      ...(Array.isArray(payload.paths) ? { paths: toNonEmptyStrings(payload.paths) } : {}),
     },
     scopeEntries,
   );
@@ -86,17 +78,13 @@ function handleEvaluateWorkTriageAdmission(
   });
   const admitted = decision.admitted && !scopeMatch.matched;
   const reason = scopeMatch.matched
-    ? (scopeMatch.rationale ??
-      scopeMatch.heading ??
-      "matched out-of-scope rule")
+    ? (scopeMatch.rationale ?? scopeMatch.heading ?? "matched out-of-scope rule")
     : decision.reasons.join("; ") || decision.outcome;
   return {
     outputs: {
       "result-json": JSON.stringify({ ...decision, admitted, scopeMatch }),
       "triage-admitted": String(admitted),
-      "triage-bypassed-backpressure": String(
-        Boolean(payload.bypassBackpressure),
-      ),
+      "triage-bypassed-backpressure": String(Boolean(payload.bypassBackpressure)),
       "triage-admission-reason": reason,
       "scope-excluded": String(scopeMatch.matched),
       "scope-exclusion-reason": scopeMatch.matched
@@ -107,16 +95,13 @@ function handleEvaluateWorkTriageAdmission(
   };
 }
 
-function handleEvaluateWorkTriageDedup(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleEvaluateWorkTriageDedup(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const comments = normalizeWorkComments(payload.comments);
   const trustedTriage = findTrustedTriageComment(comments);
   const lastTriagedBodySha =
-    typeof payload.lastTriagedBodySha === "string" &&
-    payload.lastTriagedBodySha !== ""
+    typeof payload.lastTriagedBodySha === "string" && payload.lastTriagedBodySha !== ""
       ? payload.lastTriagedBodySha
       : trustedTriage?.marker.meta.body_sha;
   const decision = evaluateWorkTriageDeduplication({
@@ -139,9 +124,7 @@ function handleEvaluateWorkTriageDedup(
   };
 }
 
-function handleRenderTriageComment(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleRenderTriageComment(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItemId = readWorkItemId(payload);
   const outcome = TRIAGE_OUTCOMES.find((o) => o === payload.outcome);
@@ -157,12 +140,8 @@ function handleRenderTriageComment(
     nextAction,
     bodySha256: String(payload.bodySha256 ?? ""),
     summary: String(payload.summary ?? "Work item triaged"),
-    ...(Array.isArray(payload.reasons)
-      ? { reasons: toNonEmptyStrings(payload.reasons) }
-      : {}),
-    ...(typeof payload.details === "string"
-      ? { details: payload.details }
-      : {}),
+    ...(Array.isArray(payload.reasons) ? { reasons: toNonEmptyStrings(payload.reasons) } : {}),
+    ...(typeof payload.details === "string" ? { details: payload.details } : {}),
   });
   writeRequestedOutputFile(payload, body);
   return {
@@ -174,16 +153,13 @@ function handleRenderTriageComment(
   };
 }
 
-function handlePreclassifyWorkTriage(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handlePreclassifyWorkTriage(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
   const workItem = buildWorkItemSnapshot(payload);
   const pre = preclassifyWorkTriage(workItem);
   const trusted = workItem.authorTrusted ?? false;
   const deterministicFeature =
-    pre.workType === "feature" &&
-    workItem.labels.some((l) => l.toLowerCase() === "feature");
+    pre.workType === "feature" && workItem.labels.some((l) => l.toLowerCase() === "feature");
   return {
     outputs: {
       "result-json": JSON.stringify({
@@ -200,18 +176,12 @@ function handlePreclassifyWorkTriage(
   };
 }
 
-function handleBuildTriageInvestigationHandoff(
-  ctx: CommandExecutionContext,
-): CommandResult {
+function handleBuildTriageInvestigationHandoff(ctx: CommandExecutionContext): CommandResult {
   const payload = readPayload(ctx.payloadFile, ctx.payload);
-  const traceparent =
-    nonBlankString(ctx.traceparent)?.trim() ??
-    String(payload.traceparent ?? "");
+  const traceparent = nonBlankString(ctx.traceparent)?.trim() ?? String(payload.traceparent ?? "");
   const workItemId = readWorkItemId(payload);
   const cmdLabel = String(payload.commandLabel ?? "");
-  const nextAction = INVESTIGATION_NEXT_ACTIONS.find(
-    (a) => a === payload.nextAction,
-  );
+  const nextAction = INVESTIGATION_NEXT_ACTIONS.find((a) => a === payload.nextAction);
   if (nextAction === undefined) {
     throw new Error(
       `build-triage-investigation-handoff needs nextAction research or explore, got ${JSON.stringify(payload.nextAction)}`,
@@ -229,16 +199,13 @@ function handleBuildTriageInvestigationHandoff(
       ...(Array.isArray(payload.candidatePaths)
         ? { candidatePaths: toNonEmptyStrings(payload.candidatePaths) }
         : {}),
-      summary: String(
-        payload.summary ?? `Handoff for ${cmdLabel || nextAction}`,
-      ),
+      summary: String(payload.summary ?? `Handoff for ${cmdLabel || nextAction}`),
     }),
     ...(traceparent ? { traceparent } : {}),
   };
   const encoded = `${JSON.stringify(handoff, null, 2)}\n`;
   writeRequestedOutputFile(payload, encoded);
-  const artifactName =
-    nonBlankString(payload.artifactName)?.trim() ?? "automation-triage-handoff";
+  const artifactName = nonBlankString(payload.artifactName)?.trim() ?? "automation-triage-handoff";
   return {
     outputs: {
       "result-json": JSON.stringify({ ...handoff, artifactName }),
@@ -248,13 +215,11 @@ function handleBuildTriageInvestigationHandoff(
   };
 }
 
-export const TRIAGE_COMMANDS: readonly [
-  string,
-  (ctx: CommandExecutionContext) => CommandResult,
-][] = [
-  ["evaluate-work-triage-admission", handleEvaluateWorkTriageAdmission],
-  ["evaluate-work-triage-dedup", handleEvaluateWorkTriageDedup],
-  ["render-triage-comment", handleRenderTriageComment],
-  ["preclassify-work-triage", handlePreclassifyWorkTriage],
-  ["build-triage-investigation-handoff", handleBuildTriageInvestigationHandoff],
-];
+export const TRIAGE_COMMANDS: readonly [string, (ctx: CommandExecutionContext) => CommandResult][] =
+  [
+    ["evaluate-work-triage-admission", handleEvaluateWorkTriageAdmission],
+    ["evaluate-work-triage-dedup", handleEvaluateWorkTriageDedup],
+    ["render-triage-comment", handleRenderTriageComment],
+    ["preclassify-work-triage", handlePreclassifyWorkTriage],
+    ["build-triage-investigation-handoff", handleBuildTriageInvestigationHandoff],
+  ];

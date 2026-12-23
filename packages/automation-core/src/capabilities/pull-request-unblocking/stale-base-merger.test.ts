@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   type BranchMergeRequest,
   classifyBranchMergeResponse,
@@ -23,10 +24,7 @@ test("resolveStaleBaseSyncMode and resolveConflictAction honor defaults, overrid
   assert.equal(resolveStaleBaseSyncMode(undefined, "MERGE_GROUP"), "merge");
   assert.equal(resolveStaleBaseSyncMode("none", "merge_group"), "none");
   assert.equal(resolveStaleBaseSyncMode("MERGE", "workflow_run"), "merge");
-  assert.throws(
-    () => resolveStaleBaseSyncMode("rebase", "merge_group"),
-    RangeError,
-  );
+  assert.throws(() => resolveStaleBaseSyncMode("rebase", "merge_group"), RangeError);
 
   assert.equal(resolveConflictAction(undefined), "escalate");
   assert.equal(resolveConflictAction(""), "escalate");
@@ -92,10 +90,10 @@ test("evaluateStaleBaseSyncPlan handles disabled mode, forks, missing refs, and 
 });
 
 test("classifyBranchMergeResponse maps 201, 204, 409 and rejects missing sha or unexpected status", () => {
-  assert.deepEqual(
-    classifyBranchMergeResponse({ status: 201, commitSha: MERGED_SHA }),
-    { outcome: "merged", commitSha: MERGED_SHA },
-  );
+  assert.deepEqual(classifyBranchMergeResponse({ status: 201, commitSha: MERGED_SHA }), {
+    outcome: "merged",
+    commitSha: MERGED_SHA,
+  });
   assert.throws(
     () => classifyBranchMergeResponse({ status: 201, commitSha: "" }),
     (err) => err instanceof StaleBaseMergeError && err.status === 201,
@@ -105,10 +103,10 @@ test("classifyBranchMergeResponse maps 201, 204, 409 and rejects missing sha or 
     outcome: "already-current",
   });
 
-  assert.deepEqual(
-    classifyBranchMergeResponse({ status: 409, message: "Merge conflict" }),
-    { outcome: "conflict", message: "Merge conflict" },
-  );
+  assert.deepEqual(classifyBranchMergeResponse({ status: 409, message: "Merge conflict" }), {
+    outcome: "conflict",
+    message: "Merge conflict",
+  });
   assert.deepEqual(classifyBranchMergeResponse({ status: 409 }), {
     outcome: "conflict",
     message: "Merge conflict when syncing PR branch with base",
@@ -124,39 +122,26 @@ test("classifyBranchMergeResponse maps 201, 204, 409 and rejects missing sha or 
 
 test("resolveStaleBaseVerdict enforces escalate vs resolve and exit-no-work when already current without agent work", () => {
   assert.deepEqual(
-    resolveStaleBaseVerdict(
-      { outcome: "merged", commitSha: MERGED_SHA },
-      "escalate",
-      false,
-    ),
+    resolveStaleBaseVerdict({ outcome: "merged", commitSha: MERGED_SHA }, "escalate", false),
     { action: "exit-synced", commitSha: MERGED_SHA },
   );
 
   assert.equal(
-    resolveStaleBaseVerdict({ outcome: "already-current" }, "escalate", true)
-      .action,
+    resolveStaleBaseVerdict({ outcome: "already-current" }, "escalate", true).action,
     "proceed-to-agent",
   );
   assert.equal(
-    resolveStaleBaseVerdict({ outcome: "already-current" }, "escalate", false)
-      .action,
+    resolveStaleBaseVerdict({ outcome: "already-current" }, "escalate", false).action,
     "exit-no-work",
   );
 
   assert.deepEqual(
-    resolveStaleBaseVerdict(
-      { outcome: "conflict", message: "conflict in a.ts" },
-      "escalate",
-      true,
-    ),
+    resolveStaleBaseVerdict({ outcome: "conflict", message: "conflict in a.ts" }, "escalate", true),
     { action: "escalate-conflict", message: "conflict in a.ts" },
   );
   assert.equal(
-    resolveStaleBaseVerdict(
-      { outcome: "conflict", message: "conflict in a.ts" },
-      "resolve",
-      false,
-    ).action,
+    resolveStaleBaseVerdict({ outcome: "conflict", message: "conflict in a.ts" }, "resolve", false)
+      .action,
     "proceed-to-agent",
   );
 });
@@ -172,10 +157,7 @@ test("executeStaleBaseMerge and createOctokitBranchMergePort handle 201, 204, th
   });
   assert.equal(plan.shouldMerge, true);
 
-  const runMerge = (
-    merge: OctokitReposMergeClient["merge"],
-    activePlan = plan,
-  ) =>
+  const runMerge = (merge: OctokitReposMergeClient["merge"], activePlan = plan) =>
     executeStaleBaseMerge({
       plan: activePlan,
       owner: "melodic-software",

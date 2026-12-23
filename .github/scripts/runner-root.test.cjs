@@ -1,14 +1,7 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
-const { pathToFileURL } = require("node:url");
 const test = require("node:test");
 
 const lanePort = require("../actions/run-claude-cli/runner-root.cjs");
-
-const ROOT = path.resolve(__dirname, "../..");
-const ENGINE_RUNNER_ROOT =
-  "packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts";
-const load = (file) => import(pathToFileURL(path.join(ROOT, file)).href);
 
 const TREE = {
   10: { ppid: 9, exe: "/usr/bin/node" },
@@ -28,18 +21,15 @@ const SELF_HOSTED = {
 };
 
 test("the run-claude-cli port of runner-root behaves like the engines' copy", async () => {
-  const engine = await load(ENGINE_RUNNER_ROOT);
+  const engine = await import(
+    "../../packages/automation-core/src/shared/agent-execution/harnesses/claude-code/runner-root.ts"
+  );
   for (const module of [engine, lanePort]) {
     assert.equal(module.findRunnerInstallRoot(10, reader), "/opt/runner");
     assert.equal(module.findRunnerInstallRoot(20, reader), "/srv/runner");
     assert.equal(module.findRunnerInstallRoot(30, reader), undefined);
     assert.equal(
-      module.missingRunnerRootProblem(
-        undefined,
-        SELF_HOSTED,
-        "linux",
-        () => false,
-      ) !== undefined,
+      module.missingRunnerRootProblem(undefined, SELF_HOSTED, "linux", () => false) !== undefined,
       true,
     );
     assert.equal(
@@ -51,33 +41,16 @@ test("the run-claude-cli port of runner-root behaves like the engines' copy", as
       ),
       undefined,
     );
-    assert.equal(
-      module.underReadBlockedRoot("/opt/runner/_temp", "/opt/runner"),
-      true,
-    );
+    assert.equal(module.underReadBlockedRoot("/opt/runner/_temp", "/opt/runner"), true);
     assert.equal(module.underReadBlockedRoot("/homework/_temp"), false);
   }
   assert.deepEqual(
     [...lanePort.RUNNER_ROOT_SECRET_ENTRIES],
     [...engine.RUNNER_ROOT_SECRET_ENTRIES],
   );
-  assert.deepEqual(
-    [...lanePort.READ_BLOCKED_ROOTS],
-    [...engine.READ_BLOCKED_ROOTS],
-  );
-  assert.deepEqual(
-    [...lanePort.READ_BLOCK_MIN_CLI],
-    [...engine.READ_BLOCK_MIN_CLI],
-  );
-  for (const version of [
-    "2.1.257",
-    "2.1.300",
-    "3.0.0",
-    "2.1.256",
-    "1.9.999",
-    "latest",
-    "2.1",
-  ]) {
+  assert.deepEqual([...lanePort.READ_BLOCKED_ROOTS], [...engine.READ_BLOCKED_ROOTS]);
+  assert.deepEqual([...lanePort.READ_BLOCK_MIN_CLI], [...engine.READ_BLOCK_MIN_CLI]);
+  for (const version of ["2.1.257", "2.1.300", "3.0.0", "2.1.256", "1.9.999", "latest", "2.1"]) {
     assert.equal(
       lanePort.cliSupportsReadBlock(version),
       engine.cliSupportsReadBlock(version),
@@ -89,17 +62,7 @@ test("the run-claude-cli port of runner-root behaves like the engines' copy", as
     engine.readDenyRules(engine.runnerRootDenyRead("/opt/runner")),
   );
   assert.equal(
-    lanePort.missingRunnerRootProblem(
-      undefined,
-      SELF_HOSTED,
-      "linux",
-      () => false,
-    ),
-    engine.missingRunnerRootProblem(
-      undefined,
-      SELF_HOSTED,
-      "linux",
-      () => false,
-    ),
+    lanePort.missingRunnerRootProblem(undefined, SELF_HOSTED, "linux", () => false),
+    engine.missingRunnerRootProblem(undefined, SELF_HOSTED, "linux", () => false),
   );
 });

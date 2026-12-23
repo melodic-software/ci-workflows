@@ -6,6 +6,7 @@ import process from "node:process";
 import test from "node:test";
 
 import { resolveTriageInvestigationHandoff } from "#automation-core";
+
 import { executeCommandAsync } from "./cli.ts";
 import { writeOutputs } from "./commands/shared.ts";
 
@@ -25,9 +26,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
         headSha: "b".repeat(40),
         baseRef: "main",
         prState: "OPEN",
-        failingChecks: [
-          { name: "unit", conclusion: "FAILURE", logTail: "ERROR test failed" },
-        ],
+        failingChecks: [{ name: "unit", conclusion: "FAILURE", logTail: "ERROR test failed" }],
         comments: [],
       },
     });
@@ -55,10 +54,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
               })),
               {
                 annotation_level: "failure",
-                message: Array.from(
-                  { length: 15 },
-                  (_, i) => `case ${i}.`,
-                ).join("\r\n\r\n"),
+                message: Array.from({ length: 15 }, (_, i) => `case ${i}.`).join("\r\n\r\n"),
               },
             ],
             rawLog: [
@@ -125,10 +121,9 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
       payload: { outputFile, contextFile },
     });
     assert.equal(valRes.outputs["rejected-thread-count"], "1");
-    assert.deepEqual(
-      JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"),
-      [{ id: "bot-1", reply: "fixed &lt;!-- x --&gt; for @\u200Bsomeone" }],
-    );
+    assert.deepEqual(JSON.parse(valRes.outputs["validated-threads-json"] ?? "[]"), [
+      { id: "bot-1", reply: "fixed &lt;!-- x --&gt; for @\u200Bsomeone" },
+    ]);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -137,8 +132,7 @@ test("unblock commands evaluate eligibility, render sticky comments, and validat
 test("evaluate-unblock reads the round count from rendered unblock comments", async () => {
   const tmp = makeTempDir("unblock-rounds-");
   try {
-    const comments: { readonly authorLogin: string; readonly body: string }[] =
-      [];
+    const comments: { readonly authorLogin: string; readonly body: string }[] = [];
     const evaluate = async (headSha: string) =>
       await executeCommandAsync({
         command: "evaluate-unblock",
@@ -149,18 +143,11 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
           headSha,
           baseRef: "main",
           prState: "OPEN",
-          failingChecks: [
-            { name: "unit", conclusion: "failure", excerpt: "test failed" },
-          ],
+          failingChecks: [{ name: "unit", conclusion: "failure", excerpt: "test failed" }],
           comments: [...comments],
         },
       });
-    const render = async (
-      headSha: string,
-      round: number,
-      status: string,
-      marker: string,
-    ) => {
+    const render = async (headSha: string, round: number, status: string, marker: string) => {
       const rendered = await executeCommandAsync({
         command: "render-unblock-comment",
         workspaceDir: tmp,
@@ -191,12 +178,7 @@ test("evaluate-unblock reads the round count from rendered unblock comments", as
         assert.equal(retry.outputs["unblock-status"], "eligible");
         assert.equal(retry.outputs["unblock-round"], String(index + 1));
       }
-      await render(
-        headSha,
-        index + 1,
-        "unblocked",
-        evalRes.outputs["unblock-marker"] ?? "",
-      );
+      await render(headSha, index + 1, "unblocked", evalRes.outputs["unblock-marker"] ?? "");
     }
     const sameHead = await evaluate("c".repeat(40));
     assert.equal(sameHead.outputs["unblock-status"], "already-attempted-head");
@@ -315,10 +297,7 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
         comments: [priorNonPushMarker],
       },
     });
-    assert.equal(
-      repeatNonPush.outputs["unblock-status"],
-      "already-attempted-head",
-    );
+    assert.equal(repeatNonPush.outputs["unblock-status"], "already-attempted-head");
     assert.equal(repeatNonPush.outputs["stale-base-should-merge"], "false");
 
     const payloadFile = path.join(tmp, "eval-mg.json");
@@ -358,19 +337,13 @@ test("evaluate-unblock scopes merge_group dedup keys, preserves source=merge_gro
     });
     assert.equal(mgFirst.outputs["unblock-eligible"], "true");
     assert.equal(mgFirst.outputs["unblock-round"], "2");
-    assert.equal(
-      mgFirst.outputs["unblock-attempt-key"],
-      `${headSha}:merge_group:${mgSha1}`,
-    );
+    assert.equal(mgFirst.outputs["unblock-attempt-key"], `${headSha}:merge_group:${mgSha1}`);
     assert.equal(mgFirst.outputs["stale-base-should-merge"], "true");
     const plan = JSON.parse(mgFirst.outputs["stale-base-plan-json"] ?? "{}");
     assert.equal(plan.targetBranch, "feat/mg-pr");
     assert.equal(plan.sourceRef, baseSha);
     assert.equal(plan.conflictAction, "escalate");
-    assert.match(
-      mgFirst.outputs["unblock-prompt"] ?? "",
-      /Queue Check \(source: merge_group\)/u,
-    );
+    assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /Queue Check \(source: merge_group\)/u);
     assert.match(mgFirst.outputs["unblock-prompt"] ?? "", /run=50079927212/u);
     const persisted = JSON.parse(readFileSync(payloadFile, "utf8"));
     assert.equal(persisted.failingChecks[0].source, "merge_group");
@@ -494,12 +467,7 @@ test("evaluate-unblock skips PRs with existing hold labels and Dependabot PRs wi
   const tmp = makeTempDir("unblock-holds-dep-");
   const headSha = "e".repeat(40);
   try {
-    for (const label of [
-      "do-not-merge",
-      "wip",
-      "needs-human",
-      "needs-session",
-    ]) {
+    for (const label of ["do-not-merge", "wip", "needs-human", "needs-session"]) {
       const heldRes = await executeCommandAsync({
         command: "evaluate-unblock",
         workspaceDir: tmp,
@@ -619,9 +587,7 @@ test("work-simplify subcommands allocate WIP slots, triage threads, check cadenc
         ],
       },
     });
-    assert.deepEqual(JSON.parse(botRes.outputs["auto-resolve-ids"] ?? "[]"), [
-      "t1",
-    ]);
+    assert.deepEqual(JSON.parse(botRes.outputs["auto-resolve-ids"] ?? "[]"), ["t1"]);
     assert.equal(botRes.outputs["invariant-protected-count"], "1");
 
     const tmplRes = await executeCommandAsync({
@@ -698,10 +664,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
         bodySha256: "abc123def456",
       },
     });
-    assert.match(
-      triageComment.outputs["comment-body"] ?? "",
-      /<!-- automation-work-triage -->/,
-    );
+    assert.match(triageComment.outputs["comment-body"] ?? "", /<!-- automation-work-triage -->/);
 
     const handoffFile = path.join(tmp, "triage-handoff.json");
     await executeCommandAsync({
@@ -758,15 +721,9 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     });
     const invBody = invComment.outputs["comment-body"] ?? "";
     assert.match(invBody, /explore\.md: The parser drops the last row\./u);
-    assert.match(
-      invBody,
-      /affected files: src\/parse\.ts, src\/parse\.test\.ts/u,
-    );
+    assert.match(invBody, /affected files: src\/parse\.ts, src\/parse\.test\.ts/u);
     assert.match(invBody, /research\.md: # Research/u);
-    assert.match(
-      invComment.outputs["comment-body"] ?? "",
-      /<!-- automation-research -->/,
-    );
+    assert.match(invComment.outputs["comment-body"] ?? "", /<!-- automation-research -->/);
 
     const compRes = await executeCommandAsync({
       command: "plan-investigation-compensation",
@@ -856,10 +813,7 @@ test("work-triage and investigation commands execute cleanly and round-trip hand
     });
     assert.equal(fieldSingleFreeRes.outputs["selected-issue"], "15");
     assert.equal(fieldSingleFreeRes.outputs["slot-id"], "slot-2");
-    assert.equal(
-      fieldSingleFreeRes.outputs["work-admission-state"],
-      "admitted",
-    );
+    assert.equal(fieldSingleFreeRes.outputs["work-admission-state"], "admitted");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
@@ -873,15 +827,11 @@ test("writeOutputs keeps a value that contains a guessed delimiter in one output
     writeOutputs({ prompt: value }, file);
     writeOutputs({ prompt: value }, file);
     const written = readFileSync(file, "utf8");
-    const [first, second] = [...written.matchAll(/^prompt<<(.+)$/gmu)].map(
-      (match) => match[1],
-    );
+    const [first, second] = [...written.matchAll(/^prompt<<(.+)$/gmu)].map((match) => match[1]);
     assert.notEqual(first, second);
     assert.equal(
       written,
-      [first, second]
-        .map((delimiter) => `prompt<<${delimiter}\n${value}\n${delimiter}\n`)
-        .join(""),
+      [first, second].map((delimiter) => `prompt<<${delimiter}\n${value}\n${delimiter}\n`).join(""),
     );
     assert.ok(!value.includes(String(first)));
   } finally {

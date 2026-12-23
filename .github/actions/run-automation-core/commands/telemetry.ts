@@ -32,6 +32,7 @@ import {
   STOP_REASONS,
   type StopReason,
 } from "#automation-core/types";
+
 import type { CommandExecutionContext, CommandResult } from "./batch.ts";
 import { readOptionalPayload } from "./shared.ts";
 import {
@@ -61,20 +62,10 @@ function handleDeriveTraceContext(ctx: CommandExecutionContext): CommandResult {
   };
 }
 
-async function handleEmitTelemetry(
-  ctx: CommandExecutionContext,
-): Promise<CommandResult> {
+async function handleEmitTelemetry(ctx: CommandExecutionContext): Promise<CommandResult> {
   const payload = readOptionalPayload(ctx.payloadFile, ctx.payload);
-  const {
-    runId,
-    runAttempt,
-    stage,
-    capability,
-    legId,
-    partitionId,
-    trace,
-    parentSpanId,
-  } = resolveScopedTrace(ctx, payload, true);
+  const { runId, runAttempt, stage, capability, legId, partitionId, trace, parentSpanId } =
+    resolveScopedTrace(ctx, payload, true);
 
   const entityKind = stringField(
     payload.entityKind,
@@ -90,22 +81,15 @@ async function handleEmitTelemetry(
 
   const rawResult = stringField(payload.taskResult, "success");
   const taskResult =
-    rawResult === "failure" ||
-    rawResult === "skipped" ||
-    rawResult === "cancelled"
+    rawResult === "failure" || rawResult === "skipped" || rawResult === "cancelled"
       ? rawResult
       : "success";
   const nowMs = Date.now();
   const durationMs =
-    typeof payload.durationMs === "number" && payload.durationMs >= 0
-      ? payload.durationMs
-      : 0;
-  const endMs =
-    typeof payload.endTimeMs === "number" ? payload.endTimeMs : nowMs;
+    typeof payload.durationMs === "number" && payload.durationMs >= 0 ? payload.durationMs : 0;
+  const endMs = typeof payload.endTimeMs === "number" ? payload.endTimeMs : nowMs;
   const startMs =
-    typeof payload.startTimeMs === "number"
-      ? payload.startTimeMs
-      : Math.max(0, endMs - durationMs);
+    typeof payload.startTimeMs === "number" ? payload.startTimeMs : Math.max(0, endMs - durationMs);
   const startNs = `${Math.trunc(startMs)}000000`;
   const endNs = `${Math.trunc(endMs)}000000`;
 
@@ -119,10 +103,7 @@ async function handleEmitTelemetry(
     explicitProviderSystem: stringField(payload.providerSystem),
     explicitHarness: stringField(payload.harness),
   });
-  const workType = inferWorkTypeForStage(
-    capability || stage,
-    stringField(payload.workType),
-  );
+  const workType = inferWorkTypeForStage(capability || stage, stringField(payload.workType));
   const capabilityTier: CapabilityTier = sanitizeClosedToken(
     payload.capabilityTier,
     CAPABILITY_TIERS,
@@ -146,9 +127,7 @@ async function handleEmitTelemetry(
   const effort = EFFORT_LEVELS.find((level) => level === payload.effort);
 
   const repository =
-    stringField(payload.repository).trim() ||
-    process.env.GITHUB_REPOSITORY ||
-    "unknown/repo";
+    stringField(payload.repository).trim() || process.env.GITHUB_REPOSITORY || "unknown/repo";
 
   const attrs = buildAutomationSpanAttributes({
     capability,
@@ -160,31 +139,28 @@ async function handleEmitTelemetry(
     routingEnforcement,
     stopReason,
     status: toKpiStatus(taskResult),
-    ...(failureClass !== undefined ? { failureClass } : {}),
+    ...(failureClass === undefined ? {} : { failureClass }),
     ...(credentialSecretName ? { credentialRef: credentialSecretName } : {}),
     runId,
     model: metrics.primaryModel,
-    responseModel:
-      metrics.outputTokens > 0 ? metrics.effectiveModels[0] : undefined,
+    responseModel: metrics.outputTokens > 0 ? metrics.effectiveModels[0] : undefined,
     genAiSystem,
     turnsUsed: metrics.turnsUsed,
-    ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),
+    ...(metrics.maxTurns === undefined ? {} : { maxTurns: metrics.maxTurns }),
     durationMs,
-    ...(metrics.costUsd !== undefined ? { costUsd: metrics.costUsd } : {}),
+    ...(metrics.costUsd === undefined ? {} : { costUsd: metrics.costUsd }),
     inputTokens: metrics.inputTokens,
     outputTokens: metrics.outputTokens,
-    ...(metrics.cacheReadTokens !== undefined
-      ? { cacheReadTokens: metrics.cacheReadTokens }
-      : {}),
-    ...(metrics.cacheWriteTokens !== undefined
-      ? { cacheWriteTokens: metrics.cacheWriteTokens }
-      : {}),
+    ...(metrics.cacheReadTokens === undefined ? {} : { cacheReadTokens: metrics.cacheReadTokens }),
+    ...(metrics.cacheWriteTokens === undefined
+      ? {}
+      : { cacheWriteTokens: metrics.cacheWriteTokens }),
     ...(entityKind ? { entityKind } : {}),
     ...(entityId ? { entityId } : {}),
-    ...(repository !== "unknown/repo" ? { repository } : {}),
-    ...(metrics.harnessProblemsCount !== undefined
-      ? { harnessProblemsCount: metrics.harnessProblemsCount }
-      : {}),
+    ...(repository === "unknown/repo" ? {} : { repository }),
+    ...(metrics.harnessProblemsCount === undefined
+      ? {}
+      : { harnessProblemsCount: metrics.harnessProblemsCount }),
   });
 
   const spanRecord = buildOtlpSpanRecord({
@@ -199,11 +175,7 @@ async function handleEmitTelemetry(
 
   const recordedAt = new Date(endMs).toISOString();
   const stageOutcome =
-    taskResult === "skipped"
-      ? "skip"
-      : taskResult === "cancelled"
-        ? "cancellation"
-        : taskResult;
+    taskResult === "skipped" ? "skip" : taskResult === "cancelled" ? "cancellation" : taskResult;
   const fallbackReason = stringField(payload.fallbackReason).trim();
   const baseRef = stringField(payload.baseRef).trim();
   const handoffReason = stringField(payload.handoffReason).trim();
@@ -220,10 +192,7 @@ async function handleEmitTelemetry(
     runId,
     entityKind,
     entityId,
-    serverUrl: stringField(
-      payload.serverUrl,
-      process.env.GITHUB_SERVER_URL || "",
-    ),
+    serverUrl: stringField(payload.serverUrl, process.env.GITHUB_SERVER_URL || ""),
     explicitRunUrl: stringField(payload.runUrl),
     explicitEntityUrl: stringField(payload.entityUrl),
   });
@@ -232,9 +201,7 @@ async function handleEmitTelemetry(
 
   const outcomeEvent = buildLifecycleEvent({
     eventType:
-      stageOutcome === "success" || stageOutcome === "skip"
-        ? "stage.completed"
-        : "stage.failed",
+      stageOutcome === "success" || stageOutcome === "skip" ? "stage.completed" : "stage.failed",
     timestamp: recordedAt,
     traceparent: trace.traceparent,
     repository,
@@ -263,10 +230,8 @@ async function handleEmitTelemetry(
       ...(partitionId ? { partitionId } : {}),
       ...(legId ? { legId } : {}),
       outcome: stageOutcome,
-      ...(failureClass !== undefined ? { failureClass } : {}),
-      ...(typeof payload.handoff === "boolean"
-        ? { handoff: payload.handoff }
-        : {}),
+      ...(failureClass === undefined ? {} : { failureClass }),
+      ...(typeof payload.handoff === "boolean" ? { handoff: payload.handoff } : {}),
       ...(handoffReason ? { handoffReason } : {}),
       ...(fallbackReason ? { fallbackReason } : {}),
       ...(typeof payload.stopReason === "string" && payload.stopReason.trim()
@@ -274,7 +239,7 @@ async function handleEmitTelemetry(
         : {}),
       ...(entityKind ? { entityKind } : {}),
       ...(entityId ? { entityId } : {}),
-      ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+      ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
       ...(baseRef ? { baseRef } : {}),
       ...(metrics.hasUsage
         ? {
@@ -286,19 +251,15 @@ async function handleEmitTelemetry(
             },
           }
         : {}),
-      ...(metrics.costUsd !== undefined ? { costUsd: metrics.costUsd } : {}),
+      ...(metrics.costUsd === undefined ? {} : { costUsd: metrics.costUsd }),
       ...(metrics.hasTurns ? { turns: metrics.turnsUsed } : {}),
-      ...(metrics.maxTurns !== undefined ? { maxTurns: metrics.maxTurns } : {}),
+      ...(metrics.maxTurns === undefined ? {} : { maxTurns: metrics.maxTurns }),
       ...(effort ? { effort } : {}),
-      ...(metrics.effectiveModels.length > 0
-        ? { models: metrics.effectiveModels }
-        : {}),
-      ...(metrics.sanitizedCredential
-        ? { credential: metrics.sanitizedCredential }
-        : {}),
-      ...(metrics.harnessProblemsCount !== undefined
-        ? { harnessProblemsCount: metrics.harnessProblemsCount }
-        : {}),
+      ...(metrics.effectiveModels.length > 0 ? { models: metrics.effectiveModels } : {}),
+      ...(metrics.sanitizedCredential ? { credential: metrics.sanitizedCredential } : {}),
+      ...(metrics.harnessProblemsCount === undefined
+        ? {}
+        : { harnessProblemsCount: metrics.harnessProblemsCount }),
       runId,
       runAttempt,
     },
@@ -324,29 +285,19 @@ async function handleEmitTelemetry(
     endIso: recordedAt,
   });
 
-  if (
-    typeof payload.otelOutputFile === "string" &&
-    payload.otelOutputFile !== ""
-  ) {
+  if (typeof payload.otelOutputFile === "string" && payload.otelOutputFile !== "") {
     await appendJsonlRecord(payload.otelOutputFile, spanRecord);
     await appendJsonlRecord(payload.otelOutputFile, outcomeEvent);
   }
-  if (
-    typeof payload.lifecycleOutputFile === "string" &&
-    payload.lifecycleOutputFile !== ""
-  ) {
+  if (typeof payload.lifecycleOutputFile === "string" && payload.lifecycleOutputFile !== "") {
     await appendLifecycleEventJsonl(payload.lifecycleOutputFile, outcomeEvent);
   }
-  if (
-    typeof payload.rollupOutputFile === "string" &&
-    payload.rollupOutputFile !== ""
-  ) {
+  if (typeof payload.rollupOutputFile === "string" && payload.rollupOutputFile !== "") {
     await appendJsonlRecord(payload.rollupOutputFile, rollup);
   }
 
   const exportResult =
-    typeof payload.otlpEndpoint === "string" &&
-    payload.otlpEndpoint.trim() !== ""
+    typeof payload.otlpEndpoint === "string" && payload.otlpEndpoint.trim() !== ""
       ? await exportOtlpPayload({
           endpoint: payload.otlpEndpoint.trim(),
           payload: spanRecord,

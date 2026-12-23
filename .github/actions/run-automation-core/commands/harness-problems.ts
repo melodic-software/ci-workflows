@@ -23,17 +23,13 @@ export function sanitizeHarnessProblemLine(item: string): string {
     .slice(0, MAX_PROBLEM_CHARS);
 }
 
-function collectRawProblemStrings(
-  output: Readonly<Record<string, unknown>>,
-): string[] {
+function collectRawProblemStrings(output: Readonly<Record<string, unknown>>): string[] {
   return [output.harness_problems, output.harnessProblems]
     .flatMap((list): unknown[] => (Array.isArray(list) ? list : []))
     .filter((item): item is string => typeof item === "string");
 }
 
-export function readHarnessProblems(
-  output: Readonly<Record<string, unknown>>,
-): string[] {
+export function readHarnessProblems(output: Readonly<Record<string, unknown>>): string[] {
   const seen = new Set<string>();
   const problems: string[] = [];
   for (const raw of collectRawProblemStrings(output)) {
@@ -49,24 +45,14 @@ export function readHarnessProblems(
   return problems;
 }
 
-function readSupplementaryRunResultProblems(
-  primaryFile: string,
-): readonly string[] {
+function readSupplementaryRunResultProblems(primaryFile: string): readonly string[] {
   const runResultFile = (process.env.AUTOMATION_RUN_RESULT_FILE ?? "").trim();
-  if (
-    runResultFile === "" ||
-    runResultFile === primaryFile ||
-    !existsSync(runResultFile)
-  ) {
+  if (runResultFile === "" || runResultFile === primaryFile || !existsSync(runResultFile)) {
     return [];
   }
   try {
     const parsed = JSON.parse(readFileSync(runResultFile, "utf8")) as unknown;
-    if (
-      parsed === null ||
-      typeof parsed !== "object" ||
-      Array.isArray(parsed)
-    ) {
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       return [];
     }
     return readHarnessProblems(parsed as Readonly<Record<string, unknown>>);
@@ -77,22 +63,12 @@ function readSupplementaryRunResultProblems(
 
 function escapeMarkdown(text: string): string {
   return text.replace(/[&<>`*_[\]|\\]/gu, (ch) =>
-    ch === "&"
-      ? "&amp;"
-      : ch === "<"
-        ? "&lt;"
-        : ch === ">"
-          ? "&gt;"
-          : `\\${ch}`,
+    ch === "&" ? "&amp;" : ch === "<" ? "&lt;" : ch === ">" ? "&gt;" : `\\${ch}`,
   );
 }
 
-function handleReportHarnessProblems(
-  ctx: CommandExecutionContext,
-): CommandResult {
-  const primary = readHarnessProblems(
-    readOptionalPayload(ctx.payloadFile, ctx.payload),
-  );
+function handleReportHarnessProblems(ctx: CommandExecutionContext): CommandResult {
+  const primary = readHarnessProblems(readOptionalPayload(ctx.payloadFile, ctx.payload));
   const supplemental = readSupplementaryRunResultProblems(ctx.payloadFile);
   const problems = readHarnessProblems({
     harnessProblems: [...primary, ...supplemental],

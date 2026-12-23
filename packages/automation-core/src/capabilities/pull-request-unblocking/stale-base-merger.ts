@@ -120,16 +120,12 @@ export function resolveStaleBaseSyncMode(
 ): StaleBaseSyncMode {
   const normalized = (raw ?? "").trim().toLowerCase();
   if (normalized === "") {
-    return (triggerEvent ?? "").trim().toLowerCase() === "merge_group"
-      ? "merge"
-      : "none";
+    return (triggerEvent ?? "").trim().toLowerCase() === "merge_group" ? "merge" : "none";
   }
   if (normalized === "merge" || normalized === "none") {
     return normalized;
   }
-  throw new RangeError(
-    `Unsupported stale-base-sync value "${raw}": expected "merge" or "none"`,
-  );
+  throw new RangeError(`Unsupported stale-base-sync value "${raw}": expected "merge" or "none"`);
 }
 
 /**
@@ -153,9 +149,7 @@ export function resolveConflictAction(raw: string | undefined): ConflictAction {
  * Pure pre-flight planner determining whether and how to merge the base ref
  * (or deterministic `mergeGroupBaseSha`) into the PR head branch.
  */
-export function evaluateStaleBaseSyncPlan(
-  input: StaleBaseSyncPlanInput,
-): StaleBaseSyncPlan {
+export function evaluateStaleBaseSyncPlan(input: StaleBaseSyncPlanInput): StaleBaseSyncPlan {
   if (input.syncMode === "none") {
     return {
       shouldMerge: false,
@@ -196,9 +190,7 @@ export function evaluateStaleBaseSyncPlan(
   }
 
   const prSuffix =
-    typeof input.prNumber === "number" &&
-    Number.isInteger(input.prNumber) &&
-    input.prNumber > 0
+    typeof input.prNumber === "number" && Number.isInteger(input.prNumber) && input.prNumber > 0
       ? ` for PR #${input.prNumber}`
       : "";
   const sourceLabel = validMergeGroupBaseSha
@@ -318,9 +310,7 @@ function readErrorStatus(error: unknown): number | undefined {
     readonly response?: { readonly status?: unknown };
   };
   const status = rec.status ?? rec.response?.status;
-  return typeof status === "number" && Number.isInteger(status)
-    ? status
-    : undefined;
+  return typeof status === "number" && Number.isInteger(status) ? status : undefined;
 }
 
 function readErrorMessage(error: unknown): string {
@@ -351,9 +341,7 @@ export function createOctokitBranchMergePort(
   reposClient: OctokitReposMergeClient,
 ): BranchMergePort {
   return {
-    async mergeBranch(
-      request: BranchMergeRequest,
-    ): Promise<BranchMergeHttpResponse> {
+    async mergeBranch(request: BranchMergeRequest): Promise<BranchMergeHttpResponse> {
       try {
         const res = await reposClient.merge({
           owner: request.owner,
@@ -362,20 +350,11 @@ export function createOctokitBranchMergePort(
           head: request.head,
           commit_message: request.commitMessage,
         });
-        const status =
-          typeof res.status === "number"
-            ? res.status
-            : res.data?.sha
-              ? 201
-              : 204;
+        const status = typeof res.status === "number" ? res.status : res.data?.sha ? 201 : 204;
         return {
           status,
-          ...(typeof res.data?.sha === "string"
-            ? { commitSha: res.data.sha }
-            : {}),
-          ...(typeof res.data?.message === "string"
-            ? { message: res.data.message }
-            : {}),
+          ...(typeof res.data?.sha === "string" ? { commitSha: res.data.sha } : {}),
+          ...(typeof res.data?.message === "string" ? { message: res.data.message } : {}),
         };
       } catch (error) {
         const status = readErrorStatus(error);

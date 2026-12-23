@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   escapeHtmlAngles,
   escapeMarkdownTableCell,
@@ -20,24 +21,15 @@ test("sanitizer escapes mentions, dashes, BiDi controls, HTML comments, and tabl
   const dirty = `Hi @alice\u202E \u2014 <!-- secret -->\nsecond line`;
   assert.equal(stripBiDiControlChars("a\u200Bb\u202Ec\uFEFFd"), "abcd");
   assert.equal(normalizeEmDashes("a\u2014b"), "a-b");
-  assert.equal(
-    neutralizeMentions("ping @bob foo@bar"),
-    "ping @\u200Bbob foo@\u200Bbar",
-  );
+  assert.equal(neutralizeMentions("ping @bob foo@bar"), "ping @\u200Bbob foo@\u200Bbar");
   assert.equal(neutralizeHtmlComments("<!-- x -->"), "&lt;!-- x --&gt;");
   assert.equal(escapeHtmlAngles("<script>"), "&lt;script&gt;");
   assert.equal(
     escapePlainText("a\u200b & <b> \\ `c` ~~~ \u2014 d"),
     "a &amp; &lt;b&gt; \\\\ \\`c\\` \\~\\~\\~ - d",
   );
-  assert.equal(
-    escapePlainText("Bearer abc~def\u200bghijklmnopqrstu"),
-    "Bearer [REDACTED]",
-  );
-  assert.equal(
-    escapePlainText("Bearer ab\u2014cd~efghijklmnop"),
-    "Bearer [REDACTED]",
-  );
+  assert.equal(escapePlainText("Bearer abc~def\u200bghijklmnopqrstu"), "Bearer [REDACTED]");
+  assert.equal(escapePlainText("Bearer ab\u2014cd~efghijklmnop"), "Bearer [REDACTED]");
 
   const inline = sanitizeInlineText(dirty);
   assert.ok(inline.includes("@\u200Balice"));

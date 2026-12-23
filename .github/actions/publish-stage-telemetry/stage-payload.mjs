@@ -3,12 +3,7 @@
  * Shared across active automation workflows via `publish-stage-telemetry`.
  */
 
-import {
-  appendFileSync,
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
@@ -30,20 +25,15 @@ const SENSITIVE_MODEL_TOKEN_RE =
  * Missing/malformed files degrade silently to `undefined`.
  */
 function readJudgeProvenanceFromRunResult(env) {
-  const filePath = String(
-    env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "",
-  ).trim();
+  const filePath = String(env.AUTOMATION_RUN_RESULT_FILE || env.LANE_RUN_RESULT_FILE || "").trim();
   if (filePath === "") return undefined;
   try {
     const parsed = JSON.parse(readFileSync(filePath, "utf8"));
     const jp = parsed?.judgeProvenance;
     if (!jp || typeof jp !== "object" || Array.isArray(jp)) return undefined;
-    const catalogSha =
-      typeof jp.catalogSha === "string" ? jp.catalogSha.trim() : "";
-    const rubricHash =
-      typeof jp.rubricHash === "string" ? jp.rubricHash.trim() : "";
-    const rawModel =
-      typeof jp.resolvedModelId === "string" ? jp.resolvedModelId : "";
+    const catalogSha = typeof jp.catalogSha === "string" ? jp.catalogSha.trim() : "";
+    const rubricHash = typeof jp.rubricHash === "string" ? jp.rubricHash.trim() : "";
+    const rawModel = typeof jp.resolvedModelId === "string" ? jp.resolvedModelId : "";
     if (!HEX_SHA_RE.test(catalogSha) || !HEX_SHA_RE.test(rubricHash)) {
       return undefined;
     }
@@ -93,8 +83,7 @@ function assignTrimmed(payload, env, pairs) {
 
 function assignTelemetryContextFields(payload, env) {
   const serverUrl =
-    (env.GITHUB_SERVER_URL || "").trim().replace(/\/+$/u, "") ||
-    "https://github.com";
+    (env.GITHUB_SERVER_URL || "").trim().replace(/\/+$/u, "") || "https://github.com";
   const repo = (env.GITHUB_REPOSITORY || "").trim();
   const repoBase = repo ? `${serverUrl}/${repo}` : serverUrl;
   const runId = encodeURIComponent((env.RUN_ID || "1").trim() || "1");
@@ -196,12 +185,7 @@ export function resolveTelemetryEnv(rawEnv) {
     merged.OTEL_FILE = `${runnerTemp}/automation-telemetry-${stem}/telemetry.jsonl`;
     merged.LIFECYCLE_FILE = `${runnerTemp}/automation-telemetry-${stem}/lifecycle-event.v1.jsonl`;
   }
-  if (
-    merged.INCLUDE_ROLLUP === "true" &&
-    !merged.ROLLUP_FILE &&
-    runnerTemp !== "" &&
-    stem !== ""
-  ) {
+  if (merged.INCLUDE_ROLLUP === "true" && !merged.ROLLUP_FILE && runnerTemp !== "" && stem !== "") {
     merged.ROLLUP_FILE = `${runnerTemp}/automation-telemetry-${stem}/rollup.jsonl`;
   }
   return merged;
@@ -224,11 +208,11 @@ export function buildTelemetryPayload(rawEnv) {
   const explicitDurationMs = parseNonNegInt(env.DURATION_MS);
   const nowMs = Date.now();
   const durationMs =
-    explicitDurationMs !== null
-      ? explicitDurationMs
-      : startTimeMs !== null && startTimeMs <= nowMs
+    explicitDurationMs === null
+      ? startTimeMs !== null && startTimeMs <= nowMs
         ? Math.max(1, nowMs - startTimeMs)
-        : null;
+        : null
+      : explicitDurationMs;
   const inputTokens = parseNonNegInt(env.INPUT_TOKENS);
   const outputTokens = parseNonNegInt(env.OUTPUT_TOKENS);
   const cacheReadTokens = parseNonNegInt(env.CACHE_READ_TOKENS);
@@ -237,9 +221,7 @@ export function buildTelemetryPayload(rawEnv) {
   const harnessProblemsCount = parseNonNegInt(env.HARNESS_PROBLEMS);
   const rawResult = (env.TASK_RESULT || "failure").trim();
   const taskResult =
-    rawResult === "success" ||
-    rawResult === "skipped" ||
-    rawResult === "cancelled"
+    rawResult === "success" || rawResult === "skipped" || rawResult === "cancelled"
       ? rawResult
       : "failure";
 
@@ -320,11 +302,7 @@ export function buildTelemetryPayload(rawEnv) {
   })) {
     if (value !== null) payload[prop] = value;
   }
-  if (
-    env.ENTITY_KIND === "pr" ||
-    env.VERIFY_HOLD === "true" ||
-    env.VERIFY_HOLD === "false"
-  ) {
+  if (env.ENTITY_KIND === "pr" || env.VERIFY_HOLD === "true" || env.VERIFY_HOLD === "false") {
     payload.kpiEvents = [
       {
         kind: "pr-ci-hold",
@@ -360,9 +338,9 @@ const escapeCommandData = (text) =>
 export function laneRecordLine(rawEnv) {
   const env = resolveTelemetryEnv(rawEnv);
   if ((env.LANE_RECORD || "").trim() === "false") return "";
-  const { laneReport, MODEL_PATTERN, recordText, runContext } = createRequire(
-    import.meta.url,
-  )("../report-lane-outcome/classify.cjs");
+  const { laneReport, MODEL_PATTERN, recordText, runContext } = createRequire(import.meta.url)(
+    "../report-lane-outcome/classify.cjs",
+  );
   const laneId = (env.CAPABILITY || env.LANE || env.STAGE || "").trim();
   const credential = (env.CREDENTIAL || "").trim();
   const outcome = (env.TASK_RESULT || "").trim() || "failure";
@@ -412,10 +390,7 @@ export function laneRecordLine(rawEnv) {
   return `::${level}::${escapeCommandData(`${laneId} leg recorded. ${recordText(record)}`)}`;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const resolvedEnv = resolveTelemetryEnv(process.env);
   const payloadFile = resolvedEnv.PAYLOAD_FILE || "";
   if (!payloadFile) {
@@ -430,11 +405,7 @@ if (
     mkdirSync(path.dirname(lifecycleFile), { recursive: true });
   }
   mkdirSync(path.dirname(payloadFile), { recursive: true });
-  writeFileSync(
-    payloadFile,
-    JSON.stringify(buildTelemetryPayload(resolvedEnv)),
-    "utf8",
-  );
+  writeFileSync(payloadFile, JSON.stringify(buildTelemetryPayload(resolvedEnv)), "utf8");
   if (resolvedEnv.GITHUB_OUTPUT) {
     const otelDir = otelFile
       ? `${path.dirname(otelFile)}/`
@@ -448,11 +419,7 @@ if (
       `write-summary=${resolvedEnv.WRITE_SUMMARY || "false"}`,
       `retention-days=${resolvedEnv.RETENTION_DAYS || "1"}`,
     ];
-    appendFileSync(
-      resolvedEnv.GITHUB_OUTPUT,
-      `${outLines.join("\n")}\n`,
-      "utf8",
-    );
+    appendFileSync(resolvedEnv.GITHUB_OUTPUT, `${outLines.join("\n")}\n`, "utf8");
   }
   let recordLine = "";
   try {

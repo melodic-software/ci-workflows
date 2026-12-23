@@ -21,8 +21,7 @@ const MEMBER_ASSOCIATIONS = new Set(["OWNER", "MEMBER"]);
 const ACTOR_KEYS = ["id", "kind", "login"];
 const KINDS = new Set(["human", "bot"]);
 
-export const readRawTrustedActors = (path) =>
-  JSON.parse(readFileSync(path, "utf8"));
+const readRawTrustedActors = (path) => JSON.parse(readFileSync(path, "utf8"));
 
 export function loadTrustedList(listPath) {
   const list = readRawTrustedActors(listPath);

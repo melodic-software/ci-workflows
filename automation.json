@@ -37,7 +37,6 @@
     "runChecks": {
       "actionlint": false,
       "shellcheck": true,
-      "biome": false,
       "golangci": false,
       "commentLint": true,
       "machineSpecificPathsExclude": ":(exclude).github/actions/check-machine-paths/check-machine-specific-paths.test.sh"
@@ -83,7 +82,7 @@
         "effort": "medium"
       },
       "exploration": {
-        "enabled": true,
+        "enabled": false,
         "profile": {
           "workType": "exploration"
         },
@@ -91,7 +90,7 @@
         "maxTurns": 25
       },
       "research": {
-        "enabled": true,
+        "enabled": false,
         "profile": {
           "workType": "research"
         },
@@ -99,7 +98,7 @@
         "maxTurns": 35
       },
       "work-implementation": {
-        "enabled": true,
+        "enabled": false,
         "profile": {
           "workType": "coding"
         },
@@ -109,8 +108,7 @@
       "code-review": {
         "enabled": true,
         "profile": {
-          "workType": "review",
-          "capabilityTier": "frontier"
+          "workType": "review"
         },
         "effort": "medium",
         "mode": "enforcing"
@@ -128,7 +126,9 @@
   "stages": {
     "checks": { "enabled": true },
     "work-triage": { "enabled": true },
-    "work-implementation": { "enabled": true },
+    "work-implementation": { "enabled": false },
+    "code-simplification": { "enabled": false },
+    "code-tidying": { "enabled": false },
     "code-review": {
       "enabled": true,
       "mode": "enforcing"
@@ -147,10 +147,10 @@
       }
     },
     "spec-verify": { "enabled": false },
-    "pull-request-unblocking": { "enabled": true },
-    "pull-request-merging": { "enabled": true },
-    "merge": { "enabled": true },
-    "telemetry-analysis": { "enabled": true }
+    "pull-request-unblocking": { "enabled": false },
+    "pull-request-merging": { "enabled": false },
+    "merge": { "enabled": false },
+    "telemetry-analysis": { "enabled": false }
   },
   "capabilities": {
     "run-checks": {
@@ -189,7 +189,7 @@
       }
     },
     "implement-work-item": {
-      "enabled": true,
+      "enabled": false,
       "allowedEffects": [
         "read-only",
         "comment",
@@ -207,7 +207,7 @@
       }
     },
     "unblock-pull-request": {
-      "enabled": true,
+      "enabled": false,
       "allowedEffects": ["read-only", "comment", "label", "branch-push", "pull-request-write"],
       "activities": {
         "unblock": { "enabled": true, "effect": "branch-push" },
@@ -216,21 +216,21 @@
       }
     },
     "merge-pull-request": {
-      "enabled": true,
+      "enabled": false,
       "allowedEffects": ["read-only", "merge-queue"],
       "activities": {
         "merge": { "enabled": true, "effect": "merge-queue" }
       }
     },
     "analyze-telemetry": {
-      "enabled": true,
+      "enabled": false,
       "allowedEffects": ["read-only", "comment", "issue-write"],
       "activities": {
         "analyze-telemetry": { "enabled": true, "effect": "issue-write" }
       }
     },
     "recover-red-main": {
-      "enabled": true,
+      "enabled": false,
       "allowedEffects": ["read-only", "comment", "label", "issue-write", "branch-push", "pull-request-write"],
       "activities": {
         "push-red-main-revert": { "enabled": true, "effect": "branch-push" },

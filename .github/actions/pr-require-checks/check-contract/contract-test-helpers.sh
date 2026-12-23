@@ -161,6 +161,11 @@ set_organization_convention() {
 }
 set_organization_convention "$organization_pattern"
 
+own_automation=null
+set_own_automation() {
+  own_automation="$(jq -n --arg text "$1" '{text: $text}')"
+}
+
 own_convention=null
 set_own_convention() {
   own_convention="$(jq -n --arg text "$1" '{text: $text}')"
@@ -174,8 +179,8 @@ compose_pull_read() {
   if [[ -f "$graphql_queue" ]]; then
     queue="$(jq '{mergeQueue: .}' "$graphql_queue")"
   fi
-  jq -n --slurpfile pr "$graphql_pull" --slurpfile comments "$graphql_comments" --argjson queue "$queue" --argjson convention "$own_convention" \
-    '{data: {repository: ({pullRequest: ($pr[0] + {comments: $comments[0]}), convention: $convention} + $queue)}}' >"$fixtures/${pull_key}.json"
+  jq -n --slurpfile pr "$graphql_pull" --slurpfile comments "$graphql_comments" --argjson queue "$queue" --argjson automation "$own_automation" --argjson convention "$own_convention" \
+    '{data: {repository: ({pullRequest: ($pr[0] + {comments: $comments[0]}), automation: $automation, convention: $convention} + $queue)}}' >"$fixtures/${pull_key}.json"
 }
 
 set_queue() {

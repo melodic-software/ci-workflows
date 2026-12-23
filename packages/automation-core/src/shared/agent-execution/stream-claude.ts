@@ -2,10 +2,7 @@
  * Stream event handlers for Claude Code (`stream-json`).
  */
 
-import {
-  buildRateLimitEvent,
-  toCanonicalTranscriptUsage,
-} from "./canonical-transcript.ts";
+import { buildRateLimitEvent, toCanonicalTranscriptUsage } from "./canonical-transcript.ts";
 import {
   emptyAgentUsage,
   extractResultCostUsd,
@@ -33,7 +30,7 @@ function recordClaudeAssistantBlock(
       kind: "turn.assistant",
       role: "assistant",
       turn: state.turnsUsed,
-      ...(model !== undefined ? { model } : {}),
+      ...(model === undefined ? {} : { model }),
       text: block.text,
     });
     return;
@@ -54,10 +51,7 @@ function recordClaudeAssistantBlock(
  * per content block, so a response is its message id. The result's `num_turns` also counts every
  * tool result, so a run with parallel tool calls reports more turns than its cap and still succeeds.
  */
-function recordMainResponse(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function recordMainResponse(state: MutableParseState, obj: Record<string, unknown>): void {
   const msg = asRecord(obj.message);
   if (
     typeof obj.parent_tool_use_id !== "string" &&
@@ -72,35 +66,25 @@ function recordMainResponse(
 }
 
 /** Tracks whether the last result for a document of the main agent was a refusal. */
-function recordDocumentCalls(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function recordDocumentCalls(state: MutableParseState, obj: Record<string, unknown>): void {
   if (typeof obj.parent_tool_use_id === "string") return;
   const content = asRecord(obj.message)?.content;
   for (const entry of Array.isArray(content) ? content : []) {
     const block = asRecord(entry);
     if (block?.type === "tool_use" && block.name === STRUCTURED_OUTPUT_TOOL) {
       state.documentCallIds.add(block.id);
-    } else if (
-      block?.type === "tool_result" &&
-      state.documentCallIds.has(block.tool_use_id)
-    ) {
+    } else if (block?.type === "tool_result" && state.documentCallIds.has(block.tool_use_id)) {
       state.documentRefused = Boolean(block.is_error);
     }
   }
 }
 
-function handleClaudeRateLimit(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function handleClaudeRateLimit(state: MutableParseState, obj: Record<string, unknown>): void {
   const info = asRecord(obj.rate_limit_info) ?? obj;
   const rateEvent = buildRateLimitEvent({
     sequence: state.events.length,
     harness: state.harness,
-    window:
-      typeof info.rateLimitType === "string" ? info.rateLimitType : "default",
+    window: typeof info.rateLimitType === "string" ? info.rateLimitType : "default",
     status: typeof info.status === "string" ? info.status : "warning",
     utilization: typeof info.utilization === "number" ? info.utilization : null,
     rawResetsAt: info.resetsAt ?? info.resets_at,
@@ -113,16 +97,9 @@ function handleClaudeRateLimit(
   state.limitRejected = info.status === "rejected" && !info.isUsingOverage;
 }
 
-function recordResultProblems(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function recordResultProblems(state: MutableParseState, obj: Record<string, unknown>): void {
   state.problems.length = 0;
-  if (
-    state.apiErrorStatus !== undefined &&
-    typeof obj.result === "string" &&
-    obj.result !== ""
-  ) {
+  if (state.apiErrorStatus !== undefined && typeof obj.result === "string" && obj.result !== "") {
     state.problems.push(obj.result);
   }
   if (Array.isArray(obj.errors)) {
@@ -134,14 +111,8 @@ function recordResultProblems(
   }
 }
 
-function handleClaudeResult(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
-  const usage = mergeAgentUsage(
-    emptyAgentUsage(),
-    extractUsageFromRecord(obj.usage),
-  );
+function handleClaudeResult(state: MutableParseState, obj: Record<string, unknown>): void {
+  const usage = mergeAgentUsage(emptyAgentUsage(), extractUsageFromRecord(obj.usage));
   state.usage = usage;
   state.costUsd = extractResultCostUsd(obj) ?? state.costUsd;
   state.durationMs = extractResultDurationMs(obj) ?? state.durationMs;
@@ -157,14 +128,11 @@ function handleClaudeResult(
   if (typeof obj.result === "string" && obj.result !== "") {
     state.textChunks.push(obj.result);
   }
-  state.stopReasonHint =
-    obj.subtype === "error_max_turns" ? "max-turns" : undefined;
+  state.stopReasonHint = obj.subtype === "error_max_turns" ? "max-turns" : undefined;
   const endedByApiError = Boolean(obj.is_error) && obj.subtype === "success";
   state.limitRejected &&= endedByApiError;
   state.apiErrorStatus =
-    obj.is_error && typeof obj.api_error_status === "number"
-      ? obj.api_error_status
-      : undefined;
+    obj.is_error && typeof obj.api_error_status === "number" ? obj.api_error_status : undefined;
   recordResultProblems(state, obj);
   pushEvent(state, {
     kind: "session.result",
@@ -173,16 +141,11 @@ function handleClaudeResult(
     durationMs: state.durationMs,
     ...(typeof obj.result === "string" ? { text: obj.result } : {}),
     ...(obj.is_error ? { isError: true } : {}),
-    ...(state.stopReasonHint !== undefined
-      ? { stopReason: state.stopReasonHint }
-      : {}),
+    ...(state.stopReasonHint === undefined ? {} : { stopReason: state.stopReasonHint }),
   });
 }
 
-function handleClaudeAssistant(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+function handleClaudeAssistant(state: MutableParseState, obj: Record<string, unknown>): void {
   recordDocumentCalls(state, obj);
   recordMainResponse(state, obj);
   state.turnsUsed += 1;
@@ -201,17 +164,14 @@ function handleClaudeAssistant(
 }
 
 /** Handles one parsed JSON event line from Claude Code CLI. */
-export function handleClaudeEvent(
-  state: MutableParseState,
-  obj: Record<string, unknown>,
-): void {
+export function handleClaudeEvent(state: MutableParseState, obj: Record<string, unknown>): void {
   const eventType = typeof obj.type === "string" ? obj.type : "";
   if (eventType === "system") {
     const model = typeof obj.model === "string" ? obj.model : undefined;
     pushEvent(state, {
       kind: "session.start",
       role: "system",
-      ...(model !== undefined ? { model } : {}),
+      ...(model === undefined ? {} : { model }),
     });
     return;
   }

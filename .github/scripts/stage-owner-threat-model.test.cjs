@@ -23,9 +23,7 @@ async function loadEsm(relPath) {
 }
 
 function readWorkflow(name) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", name), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(REPO_ROOT, ".github", "workflows", name), "utf8"));
 }
 
 const AGENT_STEPS = readWorkflow("_execute-agent.yml").jobs["run-agent"].steps;
@@ -58,10 +56,7 @@ function assertFlattensToTrusted(work, partitionsDir, message) {
   });
   assert.equal(flat.status, 0, flat.stderr);
   assert.equal(
-    fs.readFileSync(
-      path.join(work, ".automation-context", "owner-threat-model.md"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(work, ".automation-context", "owner-threat-model.md"), "utf8"),
     TRUSTED,
     message,
   );
@@ -143,14 +138,7 @@ function baseFixture({
 
 async function stageArtifacts(
   root,
-  {
-    fixture = baseFixture(),
-    partitions = [],
-    trusted = "true",
-    sha,
-    branch,
-    extraEnv = {},
-  },
+  { fixture = baseFixture(), partitions = [], trusted = "true", sha, branch, extraEnv = {} },
 ) {
   const { stageWorkflowPayload } = await loadEsm("stage-workflow-payload.mjs");
   const contextDir = path.join(root, "pr-context");
@@ -180,12 +168,8 @@ async function stageArtifacts(
 }
 
 function stagedTexts({ contextDir, partitionsDir }, partitions) {
-  return [
-    contextDir,
-    partitionsDir,
-    ...partitions.map((id) => path.join(partitionsDir, id)),
-  ].map((dir) =>
-    fs.readFileSync(path.join(dir, "owner-threat-model.md"), "utf8"),
+  return [contextDir, partitionsDir, ...partitions.map((id) => path.join(partitionsDir, id))].map(
+    (dir) => fs.readFileSync(path.join(dir, "owner-threat-model.md"), "utf8"),
   );
 }
 
@@ -201,11 +185,7 @@ test("owner threat model staging serves a regular default-branch file, or the fa
       fixture: baseFixture({ model }),
       partitions: ["01", "02"],
     });
-    assert.deepEqual(
-      stagedTexts(staged, ["01", "02"]),
-      Array(4).fill(expected),
-      model.kind,
-    );
+    assert.deepEqual(stagedTexts(staged, ["01", "02"]), Array(4).fill(expected), model.kind);
   }
 });
 
@@ -214,10 +194,10 @@ test("owner threat model staging reads the default branch tip, not the PR's reco
     [{ kind: "file", text: REVISED }, REVISED],
     [{ kind: "absent" }, FALLBACK],
   ]) {
-    const staged = await stageArtifacts(
-      makeTemporaryDirectory("owner-threat-model-tip-case-"),
-      { fixture: baseFixture({ tipModel }), partitions: ["01"] },
-    );
+    const staged = await stageArtifacts(makeTemporaryDirectory("owner-threat-model-tip-case-"), {
+      fixture: baseFixture({ tipModel }),
+      partitions: ["01"],
+    });
     assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(expected));
   }
 });
@@ -235,15 +215,11 @@ test("owner threat model staging falls back unless the trusted PR base is an anc
     [{ fixture, branch: "missing" }, "missing default branch"],
     [{ fixture, branch: "-main" }, "invalid default branch"],
   ]) {
-    const staged = await stageArtifacts(
-      makeTemporaryDirectory("owner-threat-model-gate-"),
-      { ...opts, partitions: ["01"] },
-    );
-    assert.deepEqual(
-      stagedTexts(staged, ["01"]),
-      Array(3).fill(FALLBACK),
-      label,
-    );
+    const staged = await stageArtifacts(makeTemporaryDirectory("owner-threat-model-gate-"), {
+      ...opts,
+      partitions: ["01"],
+    });
+    assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(FALLBACK), label);
   }
 });
 
@@ -260,10 +236,7 @@ test("owner threat model staging leaves a missing partitions dir alone and fails
   assert.equal(fs.existsSync(partitionsDir), false);
 
   for (const env of [{}, { CONTEXT_DIR: path.join(tmpDir, "gone") }]) {
-    assert.throws(
-      () => stageWorkflowPayload("owner-threat-model", env),
-      /CONTEXT_DIR/u,
-    );
+    assert.throws(() => stageWorkflowPayload("owner-threat-model", env), /CONTEXT_DIR/u);
   }
 });
 
@@ -275,10 +248,7 @@ test("agent leg clears a checked-out .automation-context before staging the arti
   assert.equal(step("Clear context folder").if, undefined);
 
   const work = makeTemporaryDirectory("agent-context-clear-");
-  writeFile(
-    path.join(work, ".automation-context", "01", "owner-threat-model.md"),
-    ATTACKER,
-  );
+  writeFile(path.join(work, ".automation-context", "01", "owner-threat-model.md"), ATTACKER);
   clearContext(work);
   assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
 });
@@ -302,24 +272,17 @@ test("agent leg removes a symlinked .automation-context, or one holding a symlin
     assert.equal(fs.existsSync(path.join(work, ".automation-context")), false);
     assertFlattensToTrusted(work, partitionsDir);
   }
-  assert.equal(
-    fs.readFileSync(path.join(outside, "owner-threat-model.md"), "utf8"),
-    ATTACKER,
-  );
+  assert.equal(fs.readFileSync(path.join(outside, "owner-threat-model.md"), "utf8"), ATTACKER);
 });
 
 test("a head-planted partition owner threat model never beats the trusted copy", async () => {
-  const { partitionsDir } = await stageArtifacts(
-    makeTemporaryDirectory("agent-context-base-"),
-    { partitions: ["01", "02"] },
-  );
+  const { partitionsDir } = await stageArtifacts(makeTemporaryDirectory("agent-context-base-"), {
+    partitions: ["01", "02"],
+  });
 
   for (const preClean of [true, false]) {
     const work = makeTemporaryDirectory("agent-context-head-");
-    writeFile(
-      path.join(work, ".automation-context", "01", "owner-threat-model.md"),
-      ATTACKER,
-    );
+    writeFile(path.join(work, ".automation-context", "01", "owner-threat-model.md"), ATTACKER);
     if (preClean) {
       clearContext(work);
     }
@@ -328,18 +291,14 @@ test("a head-planted partition owner threat model never beats the trusted copy",
 });
 
 test("review context job checks out the base commit the PR targets", () => {
-  const checkout = readWorkflow("_resolve-pr-context.yml").jobs[
-    "resolve-pr-context"
-  ].steps.find((s) => s.name === "Check out trusted base branch");
+  const checkout = readWorkflow("_resolve-pr-context.yml").jobs["resolve-pr-context"].steps.find(
+    (s) => s.name === "Check out trusted base branch",
+  );
   assert.equal(
     checkout.with.ref,
-    "$" +
-      "{{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
+    "$" + "{{ github.event.pull_request.base.sha || github.event.repository.default_branch }}",
   );
-  const payloadsSrc = fs.readFileSync(
-    path.join(__dirname, "stage-pr-payloads.mjs"),
-    "utf8",
-  );
+  const payloadsSrc = fs.readFileSync(path.join(__dirname, "stage-pr-payloads.mjs"), "utf8");
   assert.doesNotMatch(
     payloadsSrc,
     /--unshallow/u,
@@ -364,13 +323,10 @@ test("owner threat model staging reuses prefetched default-branch ref without du
     "origin",
     "file:///nonexistent-origin-should-not-be-fetched",
   );
-  const staged = await stageArtifacts(
-    makeTemporaryDirectory("owner-threat-model-prefetched-"),
-    {
-      fixture,
-      partitions: ["01"],
-      extraEnv: { OWNER_THREAT_MODEL_PREFETCHED: "true" },
-    },
-  );
+  const staged = await stageArtifacts(makeTemporaryDirectory("owner-threat-model-prefetched-"), {
+    fixture,
+    partitions: ["01"],
+    extraEnv: { OWNER_THREAT_MODEL_PREFETCHED: "true" },
+  });
   assert.deepEqual(stagedTexts(staged, ["01"]), Array(3).fill(REVISED));
 });

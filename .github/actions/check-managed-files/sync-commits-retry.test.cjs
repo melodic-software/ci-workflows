@@ -3,9 +3,8 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 
-const verifySyncCommits = require("./sync-commits.cjs");
+const { dependabotMode, verifySyncCommits } = require("./sync-commits.cjs");
 
-const { dependabotMode } = verifySyncCommits;
 const HEAD_SHA = "c".repeat(40);
 
 function httpError(status, message, headers = {}) {
@@ -80,9 +79,7 @@ test("listCommits: three 503s fail closed and name the 3 attempts", async () => 
   assert.equal(run.calls(), 3);
   assert.deepEqual(run.sleeps, [2000, 5000]);
   assert.ok(
-    run.core.errors.includes(
-      "could not list the PR's commits: Service Unavailable (3 attempts)",
-    ),
+    run.core.errors.includes("could not list the PR's commits: Service Unavailable (3 attempts)"),
     run.core.errors.join("\n"),
   );
   assert.match(run.core.failed, /Sync PR commits are not all/u);
@@ -104,9 +101,7 @@ test("listCommits: a non-rate-limit 403 fails at once after 1 call", async () =>
   assert.equal(run.calls(), 1);
   assert.deepEqual(run.sleeps, []);
   assert.ok(
-    run.core.errors.includes(
-      `could not list the PR's commits: ${error.message} (1 attempt)`,
-    ),
+    run.core.errors.includes(`could not list the PR's commits: ${error.message} (1 attempt)`),
     run.core.errors.join("\n"),
   );
 });
@@ -126,10 +121,9 @@ test("listCommits: a primary rate limit waits for reset and reads commits on ret
 });
 
 test("listCommits: a 429 waits Retry-After and reads commits on retry", async () => {
-  const run = setup(
-    httpError(429, "Too Many Requests", { "retry-after": "3" }),
-    [DEPENDABOT_COMMIT],
-  );
+  const run = setup(httpError(429, "Too Many Requests", { "retry-after": "3" }), [
+    DEPENDABOT_COMMIT,
+  ]);
   assert.equal(await dependabotMode(run.args), "skip");
   assert.equal(run.calls(), 2);
   assert.deepEqual(run.sleeps, [3000]);

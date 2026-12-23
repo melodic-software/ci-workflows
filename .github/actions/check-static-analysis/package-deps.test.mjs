@@ -5,10 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import {
-  installTouchedPackageDependencies,
-  touchedNpmPackages,
-} from "./tools/package-deps.mjs";
+import { installTouchedPackageDependencies, touchedNpmPackages } from "./tools/package-deps.mjs";
 import { lockfileProblem, manifestProblem } from "./tools/package-policy.mjs";
 
 const INTEGRITY = `sha512-${"A".repeat(86)}==`;
@@ -46,12 +43,7 @@ function baseRepo(files) {
   return dir;
 }
 
-const ALL_ALLOW = [
-  "allow-git",
-  "allow-remote",
-  "allow-file",
-  "allow-directory",
-];
+const ALL_ALLOW = ["allow-git", "allow-remote", "allow-file", "allow-directory"];
 const DEFAULT_BASE = { ref: "HEAD", branch: "main", defaultBranch: "main" };
 
 /** @param {string} name */
@@ -68,11 +60,7 @@ test("touchedNpmPackages picks the nearest package with a lockfile for each chan
   });
   try {
     assert.deepEqual(
-      touchedNpmPackages(dir, [
-        "tools/a/src/deep/x.test.ts",
-        "tools/a/y.ts",
-        "tools/b/src/z.ts",
-      ]),
+      touchedNpmPackages(dir, ["tools/a/src/deep/x.test.ts", "tools/a/y.ts", "tools/b/src/z.ts"]),
       ["tools/a"],
     );
     assert.deepEqual(touchedNpmPackages(dir, ["scripts/root.mjs"]), ["."]);
@@ -88,13 +76,9 @@ test("lockfileProblem accepts only public registry tarballs with sha512 integrit
       packages: { "": {}, "node_modules/x": entry },
     });
   const tarball = "https://registry.npmjs.org/x/-/x-1.0.0.tgz";
-  const notTarball =
-    "node_modules/x is not a public npm registry tarball with an integrity hash";
+  const notTarball = "node_modules/x is not a public npm registry tarball with an integrity hash";
 
-  assert.equal(
-    lockfileProblem(lock({ resolved: tarball, integrity: INTEGRITY })),
-    "",
-  );
+  assert.equal(lockfileProblem(lock({ resolved: tarball, integrity: INTEGRITY })), "");
   for (const entry of [
     { resolved: tarball },
     { resolved: "file:../x", link: true },
@@ -105,16 +89,9 @@ test("lockfileProblem accepts only public registry tarballs with sha512 integrit
     { resolved: tarball, integrity: `${INTEGRITY} sha1-a` },
     { resolved: tarball, integrity: [INTEGRITY] },
   ]) {
-    assert.equal(
-      lockfileProblem(lock(entry)),
-      notTarball,
-      JSON.stringify(entry),
-    );
+    assert.equal(lockfileProblem(lock(entry)), notTarball, JSON.stringify(entry));
   }
-  assert.match(
-    lockfileProblem(JSON.stringify({ lockfileVersion: 1 })),
-    /no packages map/u,
-  );
+  assert.match(lockfileProblem(JSON.stringify({ lockfileVersion: 1 })), /no packages map/u);
   assert.match(lockfileProblem("{"), /not valid JSON/u);
   for (const key of [
     "node_modules/../../x",
@@ -223,26 +200,14 @@ test("manifestProblem accepts only registry ranges, dist-tags and npm aliases", 
       spec,
     );
   }
-  for (const field of [
-    "devDependencies",
-    "optionalDependencies",
-    "peerDependencies",
-  ]) {
+  for (const field of ["devDependencies", "optionalDependencies", "peerDependencies"]) {
     assert.equal(
       manifestProblem(deps("file:../x", field)),
       `${field}.x is not a registry version range`,
     );
   }
-  for (const field of [
-    "overrides",
-    "bundleDependencies",
-    "bundledDependencies",
-    "workspaces",
-  ]) {
-    assert.equal(
-      manifestProblem(JSON.stringify({ [field]: {} })),
-      `package.json sets ${field}`,
-    );
+  for (const field of ["overrides", "bundleDependencies", "bundledDependencies", "workspaces"]) {
+    assert.equal(manifestProblem(JSON.stringify({ [field]: {} })), `package.json sets ${field}`);
   }
   for (const name of ["../x", ".x", "a\\b", "@s/../x", "c:x"]) {
     assert.equal(
@@ -251,18 +216,9 @@ test("manifestProblem accepts only registry ranges, dist-tags and npm aliases", 
       name,
     );
   }
-  assert.equal(
-    manifestProblem(JSON.stringify({ dependencies: { "@s/x-y.z_~": "1" } })),
-    "",
-  );
-  assert.match(
-    manifestProblem(JSON.stringify({ dependencies: { x: 1 } })),
-    /dependencies\.x/u,
-  );
-  assert.match(
-    manifestProblem(JSON.stringify({ dependencies: "x" })),
-    /not an object/u,
-  );
+  assert.equal(manifestProblem(JSON.stringify({ dependencies: { "@s/x-y.z_~": "1" } })), "");
+  assert.match(manifestProblem(JSON.stringify({ dependencies: { x: 1 } })), /dependencies\.x/u);
+  assert.match(manifestProblem(JSON.stringify({ dependencies: "x" })), /not an object/u);
   assert.match(manifestProblem("null"), /not an object/u);
   assert.match(manifestProblem("{"), /not valid JSON/u);
 });
@@ -348,10 +304,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
   fs.rmSync(path.join(dir, "broken", "package-lock.json"));
   write("broken/package-lock.json/inner", "");
   fs.symlinkSync(path.join(dir, "nodeps"), path.join(dir, "symdir"));
-  fs.symlinkSync(
-    path.join(dir, "stale", "missing"),
-    path.join(dir, "stale", "node_modules"),
-  );
+  fs.symlinkSync(path.join(dir, "stale", "missing"), path.join(dir, "stale", "node_modules"));
   const runnerTemp = fs.mkdtempSync(path.join(os.tmpdir(), "sa-runner-temp-"));
   try {
     const lines = [];
@@ -405,9 +358,7 @@ test("installTouchedPackageDependencies installs only from base-branch manifests
         pkg,
       );
     }
-    assert.ok(
-      fs.lstatSync(path.join(dir, "done", "node_modules")).isDirectory(),
-    );
+    assert.ok(fs.lstatSync(path.join(dir, "done", "node_modules")).isDirectory());
     const skipped = lines.filter((line) => line.includes(" not installed: "));
     const prefix = "[warn] biome: dependencies of";
     assert.deepEqual(skipped.slice(0, 7), [
@@ -456,8 +407,7 @@ function stubNpmRepo(pkgs, known) {
   for (const pkg of pkgs) fs.writeFileSync(path.join(dir, pkg, "a.ts"), "");
   const bin = path.join(dir, "bin");
   fs.mkdirSync(bin);
-  const knownCase =
-    known && known.length > 0 ? `${known.join("|")}) echo "$k=none" ;; ` : "";
+  const knownCase = known && known.length > 0 ? `${known.join("|")}) echo "$k=none" ;; ` : "";
   fs.writeFileSync(
     path.join(bin, "npm"),
     [
@@ -505,9 +455,7 @@ test(
         [],
         [],
         [],
-        skipped(
-          "this npm does not know allow-git, allow-remote, allow-file, allow-directory",
-        ),
+        skipped("this npm does not know allow-git, allow-remote, allow-file, allow-directory"),
       ],
       [null, [], [], skipped("npm could not report its allow-git settings")],
     ]) {
@@ -553,13 +501,9 @@ test(
       const { dir, env, read } = stubNpmRepo(["pkg"], ALL_ALLOW);
       try {
         const lines = [];
-        const { installed } = installTouchedPackageDependencies(
-          dir,
-          base,
-          ["pkg/a.ts"],
-          env,
-          { log: (l) => lines.push(l) },
-        );
+        const { installed } = installTouchedPackageDependencies(dir, base, ["pkg/a.ts"], env, {
+          log: (l) => lines.push(l),
+        });
         assert.deepEqual(installed, []);
         assert.deepEqual(lines, [line]);
         assert.deepEqual(read("config-calls"), []);
@@ -571,69 +515,51 @@ test(
   },
 );
 
-test(
-  "installTouchedPackageDependencies installs nothing without RUNNER_TEMP",
-  POSIX_ONLY,
-  () => {
-    const { dir, env, read } = stubNpmRepo(["pkg"], []);
+test("installTouchedPackageDependencies installs nothing without RUNNER_TEMP", POSIX_ONLY, () => {
+  const { dir, env, read } = stubNpmRepo(["pkg"], []);
+  try {
+    const lines = [];
+    const { RUNNER_TEMP: _unused, ...noTemp } = env;
+    const { installed } = installTouchedPackageDependencies(
+      dir,
+      DEFAULT_BASE,
+      ["pkg/a.ts"],
+      noTemp,
+      { log: (line) => lines.push(line) },
+    );
+    assert.deepEqual(installed, []);
+    assert.deepEqual(lines, [
+      "[warn] biome: dependencies of pkg not installed: RUNNER_TEMP is not set",
+    ]);
+    assert.deepEqual(read("ci-args"), []);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("installTouchedPackageDependencies rechecks the budget after probing npm", POSIX_ONLY, () => {
+  for (const [times, probes] of [
+    [[0, 1, 1, 120_000], 1],
+    [[0, 1, 120_000], 0],
+  ]) {
+    const { dir, env, read } = stubNpmRepo(["pkg"], ALL_ALLOW);
     try {
+      const clock = [...times];
       const lines = [];
-      const { RUNNER_TEMP: _unused, ...noTemp } = env;
-      const { installed } = installTouchedPackageDependencies(
-        dir,
-        DEFAULT_BASE,
-        ["pkg/a.ts"],
-        noTemp,
-        { log: (line) => lines.push(line) },
-      );
-      assert.deepEqual(installed, []);
+      installTouchedPackageDependencies(dir, DEFAULT_BASE, ["pkg/a.ts"], env, {
+        log: (line) => lines.push(line),
+        now: () => clock.shift() ?? 120_000,
+      });
       assert.deepEqual(lines, [
-        "[warn] biome: dependencies of pkg not installed: RUNNER_TEMP is not set",
+        "[warn] biome: dependencies of pkg not installed: the dependency install time budget is used up",
       ]);
+      assert.equal(read("config-calls").length, probes, JSON.stringify(times));
       assert.deepEqual(read("ci-args"), []);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  },
-);
-
-test(
-  "installTouchedPackageDependencies rechecks the budget after probing npm",
-  POSIX_ONLY,
-  () => {
-    for (const [times, probes] of [
-      [[0, 1, 1, 120_000], 1],
-      [[0, 1, 120_000], 0],
-    ]) {
-      const { dir, env, read } = stubNpmRepo(["pkg"], ALL_ALLOW);
-      try {
-        const clock = [...times];
-        const lines = [];
-        installTouchedPackageDependencies(
-          dir,
-          DEFAULT_BASE,
-          ["pkg/a.ts"],
-          env,
-          {
-            log: (line) => lines.push(line),
-            now: () => clock.shift() ?? 120_000,
-          },
-        );
-        assert.deepEqual(lines, [
-          "[warn] biome: dependencies of pkg not installed: the dependency install time budget is used up",
-        ]);
-        assert.equal(
-          read("config-calls").length,
-          probes,
-          JSON.stringify(times),
-        );
-        assert.deepEqual(read("ci-args"), []);
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
-    }
-  },
-);
+  }
+});
 
 test("installTouchedPackageDependencies shares a two-minute budget across packages", () => {
   const dir = tree({
@@ -645,16 +571,10 @@ test("installTouchedPackageDependencies shares a two-minute budget across packag
   const run = (times) => {
     const clock = [...times];
     const lines = [];
-    installTouchedPackageDependencies(
-      dir,
-      DEFAULT_BASE,
-      ["pkg/a.ts"],
-      process.env,
-      {
-        log: (line) => lines.push(line),
-        now: () => clock.shift() ?? 0,
-      },
-    );
+    installTouchedPackageDependencies(dir, DEFAULT_BASE, ["pkg/a.ts"], process.env, {
+      log: (line) => lines.push(line),
+      now: () => clock.shift() ?? 0,
+    });
     return lines;
   };
   try {

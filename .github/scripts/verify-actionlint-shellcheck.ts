@@ -12,17 +12,11 @@ export interface VerifyActionlintShellcheckDeps {
     options: { readonly encoding: "utf8" },
   ) => Pick<SpawnSyncReturns<string>, "status" | "stdout" | "stderr">;
   readonly readFileSync?: (targetPath: string, encoding: "utf8") => string;
-  readonly writeFileSync?: (
-    targetPath: string,
-    data: string,
-    encoding: "utf8",
-  ) => void;
+  readonly writeFileSync?: (targetPath: string, data: string, encoding: "utf8") => void;
   readonly writeStdout?: (chunk: string) => void;
 }
 
-export function extractExpectedShellcheckVersion(
-  actionYmlText: string,
-): string {
+export function extractExpectedShellcheckVersion(actionYmlText: string): string {
   const lines = actionYmlText.split(/\r?\n/u);
   let inInput = false;
   for (const line of lines) {
@@ -60,27 +54,17 @@ export function verifyActionlintShellcheck(
   deps: VerifyActionlintShellcheckDeps = {},
 ): number {
   const spawn = deps.spawn ?? defaultSpawn;
-  const readFileSync =
-    deps.readFileSync ?? ((p: string, enc: "utf8") => fs.readFileSync(p, enc));
+  const readFileSync = deps.readFileSync ?? ((p: string, enc: "utf8") => fs.readFileSync(p, enc));
   const writeFileSync =
-    deps.writeFileSync ??
-    ((p: string, d: string, enc: "utf8") => fs.writeFileSync(p, d, enc));
-  const writeStdout =
-    deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
+    deps.writeFileSync ?? ((p: string, d: string, enc: "utf8") => fs.writeFileSync(p, d, enc));
+  const writeStdout = deps.writeStdout ?? ((chunk: string) => process.stdout.write(chunk));
 
-  const actionText = readFileSync(
-    ".github/actions/actionlint/action.yml",
-    "utf8",
-  );
+  const actionText = readFileSync(".github/actions/actionlint/action.yml", "utf8");
   const expectedVersion = extractExpectedShellcheckVersion(actionText);
   const scVersionRun = spawn("shellcheck", ["--version"], { encoding: "utf8" });
-  const actualVersion = extractActualShellcheckVersion(
-    scVersionRun.stdout ?? "",
-  );
+  const actualVersion = extractActualShellcheckVersion(scVersionRun.stdout ?? "");
   if (!expectedVersion || actualVersion !== expectedVersion) {
-    writeStdout(
-      `::error::Expected ShellCheck ${expectedVersion}, got ${actualVersion}.\n`,
-    );
+    writeStdout(`::error::Expected ShellCheck ${expectedVersion}, got ${actualVersion}.\n`);
     return 1;
   }
 
@@ -88,17 +72,13 @@ export function verifyActionlintShellcheck(
   const tempDir = fs.mkdtempSync(path.join(tempBase, "actionlint-shellcheck-"));
   try {
     const outputPath = path.join(tempDir, "actionlint-shellcheck.txt");
-    const lintRun = spawn(
-      "actionlint",
-      [".github/actions/actionlint/fixtures/shellcheck.yml"],
-      { encoding: "utf8" },
-    );
+    const lintRun = spawn("actionlint", [".github/actions/actionlint/fixtures/shellcheck.yml"], {
+      encoding: "utf8",
+    });
     const combined = `${lintRun.stdout ?? ""}${lintRun.stderr ?? ""}`;
     writeFileSync(outputPath, combined, "utf8");
     if (lintRun.status === 0) {
-      writeStdout(
-        "::error::The intentional ShellCheck fixture unexpectedly passed actionlint.\n",
-      );
+      writeStdout("::error::The intentional ShellCheck fixture unexpectedly passed actionlint.\n");
       return 1;
     }
     writeStdout(combined);
@@ -114,9 +94,6 @@ export function verifyActionlintShellcheck(
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   process.exitCode = verifyActionlintShellcheck();
 }

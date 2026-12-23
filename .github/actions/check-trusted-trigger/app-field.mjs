@@ -5,7 +5,7 @@ import { isPlainObject, Stop, splitTokens } from "./pull-checks.mjs";
 
 const NUMERIC_ID = /^[1-9][0-9]{0,14}$/;
 
-export const ISSUE_FIELDS_QUERY = `query($owner: String!, $name: String!) {
+const ISSUE_FIELDS_QUERY = `query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     issueFields(first: 50) {
       nodes {

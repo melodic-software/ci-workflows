@@ -40,11 +40,9 @@ const { startOtlpReceiver } = require("./otlp-receiver.cjs");
 const MAX_LEG_STDOUT_BYTES = 256 * 1024 * 1024;
 const OTEL_FILE = "otel.jsonl";
 const OTEL_WARNINGS = {
-  start:
-    "the telemetry receiver did not start, so this leg ran without telemetry",
+  start: "the telemetry receiver did not start, so this leg ran without telemetry",
   empty: "the telemetry receiver got nothing from this leg",
-  capped:
-    "the telemetry limit was reached, so part of this leg's telemetry is left out",
+  capped: "the telemetry limit was reached, so part of this leg's telemetry is left out",
   credential: "the leg's telemetry held a credential and is left out",
   failed: "the leg's telemetry could not be kept",
 };
@@ -65,8 +63,7 @@ async function keepTelemetry(receiver, resultsDir, secretValues) {
       return { file: "", warning: OTEL_WARNINGS.credential };
     }
     const capped = dropped > 0 ? OTEL_WARNINGS.capped : "";
-    if (text === "")
-      return { file: "", warning: capped || OTEL_WARNINGS.empty };
+    if (text === "") return { file: "", warning: capped || OTEL_WARNINGS.empty };
     const file = path.join(resultsDir, OTEL_FILE);
     fs.writeFileSync(file, text, { flag: "wx", mode: 0o600 });
     return { file, warning: capped };
@@ -113,8 +110,7 @@ async function runLeg(config, options = {}) {
     const waitCapMs = Number(config.watchdogMaxWaitMs);
     let limitResets = null;
     const watch = limitWatch(() => now().getTime() + waitCapMs);
-    const live =
-      config.liveLog === true ? liveView(write, [leg.value]) : () => {};
+    const live = config.liveLog === true ? liveView(write, [leg.value]) : () => {};
     const required = config.requireSlashCommand ?? "";
     let input = prompt;
     let child;
@@ -134,8 +130,7 @@ async function runLeg(config, options = {}) {
             message.subtype === "init"
           ) {
             const listed =
-              Array.isArray(message.slash_commands) &&
-              message.slash_commands.includes(required);
+              Array.isArray(message.slash_commands) && message.slash_commands.includes(required);
             slashCommand = listed ? "listed" : "missing";
             if (!listed) {
               unlisted = true;
@@ -156,10 +151,7 @@ async function runLeg(config, options = {}) {
     const { exitCode, stdout, stopped } = child;
     const endedAt = now().toISOString();
     fs.writeFileSync(path.join(resultsDir, "leg-1.jsonl"), stdout);
-    fs.writeFileSync(
-      executionFile,
-      JSON.stringify(linesToMessages(stdout.toString("utf8"))),
-    );
+    fs.writeFileSync(executionFile, JSON.stringify(linesToMessages(stdout.toString("utf8"))));
     let message = null;
     if (stopped === "overflow") {
       message = `CLI stdout passed ${maxStdoutBytes} bytes; the leg was stopped`;
@@ -183,19 +175,11 @@ async function runLeg(config, options = {}) {
         limitResets: stopped === "limit" ? limitResets : null,
       });
     }
-    reason = handoffReason(
-      leg,
-      judged.failureClass,
-      apiErrorStatus(judged.messages),
-      {
-        fallbackReady: config.fallbackReady === true,
-        limitStop:
-          judged.failureClass === "rate-limit" && judged.resets !== null,
-        creditStop:
-          leg.leg === "subscription" &&
-          isCreditStop(judged.messages, { exitCode }),
-      },
-    );
+    reason = handoffReason(leg, judged.failureClass, apiErrorStatus(judged.messages), {
+      fallbackReady: config.fallbackReady === true,
+      limitStop: judged.failureClass === "rate-limit" && judged.resets !== null,
+      creditStop: leg.leg === "subscription" && isCreditStop(judged.messages, { exitCode }),
+    });
     record = legRecord({
       config,
       leg,
@@ -244,11 +228,11 @@ async function runLeg(config, options = {}) {
       credential: leg.name,
       "handoff-reason": reason,
       "execution-file": executionFile,
-      ...(cacheCreationTokens !== null
-        ? { "cache-creation-tokens": String(cacheCreationTokens) }
-        : {}),
-      ...(stopReason !== null ? { "stop-reason": stopReason } : {}),
-      ...(reason !== "" ? { "fallback-reason": reason } : {}),
+      ...(cacheCreationTokens === null
+        ? {}
+        : { "cache-creation-tokens": String(cacheCreationTokens) }),
+      ...(stopReason === null ? {} : { "stop-reason": stopReason }),
+      ...(reason === "" ? {} : { "fallback-reason": reason }),
       ...(telemetryOn ? { "otel-file": telemetry.file } : {}),
       ...(config.requireSlashCommand ? { "slash-command": slashCommand } : {}),
     },

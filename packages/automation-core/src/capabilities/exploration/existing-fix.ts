@@ -104,9 +104,7 @@ export function evaluateExistingFixPivot(
       nextCapability: "work-triage",
       requiresResearch: false,
       disclosedLimits: input.disclosedLimits ?? [],
-      reason:
-        input.evidenceSummary ??
-        `Existing fix verified via "${input.proofCommand}"`,
+      reason: input.evidenceSummary ?? `Existing fix verified via "${input.proofCommand}"`,
     };
   }
 

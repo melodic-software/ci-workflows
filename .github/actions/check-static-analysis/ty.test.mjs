@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { initFixtureRepo, writeFiles } from "./git-fixture.mjs";
+import { runStaticAnalysisCheck } from "./run.mjs";
+
+const HASH = `--hash=sha256:${"a".repeat(64)}`;
+const LOCKED = `# pins
+pygments==2.21.0 ; python_version >= "3.12" \\
+    ${HASH} \\
+    ${HASH}
+    # via x
+`;
+const RECORD_CALL = `#!/usr/bin/env bash
+printf '%s\\t' "\${0##*/}" "$@" >>"$CALLS"
+printf '\\n' >>"$CALLS"
+`;
+const FAKE_TY = `${RECORD_CALL}
+packages=
+previous=
+for arg in "$@"; do
+  [[ "$previous" == --python ]] && packages="$arg"
+  previous="$arg"
+done
+[[ -n "$packages" ]] && exit 0
+status=0
+for file in "$@"; do
+  if [[ "$file" == *.py ]] && grep -q '^import pygments' "$file"; then
+    echo "$file:1:8: error[import-not-found] Cannot resolve imported module"
+    status=1
+  fi
+done
+exit "$status"
+`;
+const FAKE_UV = `${RECORD_CALL}
+pwd >"$INSTALLED.cwd"
+for arg in "$@"; do
+  case "$arg" in --requirements=*) requirements="\${arg#--requirements=}" ;; esac
+done
+cat "$requirements" >>"$INSTALLED"
+if [[ -n "\${UV_ERROR:-}" ]] && grep -q "\${UV_ERROR_FOR:-}" "$requirements"; then
+  echo "$UV_ERROR" >&2
+  exit 1
+fi
+`;
+
+function scan(t, files, { mode = "enforcing", prepare = () => {}, env = {} } = {}) {
+  const { dir, gitEnv } = initFixtureRepo(files);
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+  });
+  prepare(dir);
+  execFileSync("git", ["add", "--all"], { cwd: dir, env: gitEnv });
+  fs.writeFileSync(path.join(bin, "ty"), FAKE_TY, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, "uv"), FAKE_UV, { mode: 0o755 });
+  const calls = path.join(bin, "calls");
+  const installed = path.join(bin, "installed");
+  const result = runStaticAnalysisCheck({
+    tool: "ty",
+    rootDir: dir,
+    baseRef: "HEAD",
+    mode,
+    env: {
+      ...gitEnv,
+      ...env,
+      CALLS: calls,
+      INSTALLED: installed,
+      PATH: `${bin}:${gitEnv.PATH ?? ""}`,
+    },
+  });
+  const recorded = fs
+    .readFileSync(calls, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((line) => line.trimEnd().split("\t"));
+  return {
+    result,
+    uvCalls: recorded.filter(([name]) => name === "uv"),
+    tyCalls: recorded.filter(([name]) => name === "ty"),
+    installed: fs.existsSync(installed) ? fs.readFileSync(installed, "utf8") : "",
+    installedFrom: fs.existsSync(`${installed}.cwd`)
+      ? fs.readFileSync(`${installed}.cwd`, "utf8").trimEnd()
+      : "",
+  };
+}
+
+const filesOf = (call) => call.filter((arg) => arg.endsWith(".py"));
+const packagesOf = (call) => (call.includes("--python") ? call[call.indexOf("--python") + 1] : "");
+
+test("ty reads the hash-pinned packages beside a file from a folder of their own", (t) => {
+  const { result, uvCalls, tyCalls, installed, installedFrom } = scan(t, {
+    "tool/requirements.txt": LOCKED,
+    "tool/a.py": "import pygments\n",
+    "tool/b.py": "import pygments\n",
+    "plain/c.py": "x = 1\n",
+  });
+  assert.equal(result.ok, true, result.errorMessage);
+  assert.equal(installed, `pygments==2.21.0 ; python_version >= "3.12" ${HASH} ${HASH}\n`);
+  assert.equal(uvCalls.length, 1);
+  const [install] = uvCalls;
+  for (const flag of [
+    "--no-config",
+    "--only-binary=:all:",
+    "--require-hashes",
+    "--no-compile-bytecode",
+  ]) {
+    assert.ok(install.includes(flag), flag);
+  }
+  assert.deepEqual(tyCalls.map(filesOf), [["plain/c.py"], ["tool/a.py", "tool/b.py"]]);
+  const [plain, withPackages] = tyCalls.map(packagesOf);
+  assert.equal(plain, "");
+  assert.ok(install.includes(`--prefix=${withPackages}`));
+  assert.equal(installedFrom, path.dirname(withPackages));
+  assert.equal(fs.existsSync(installedFrom), false);
+});
+
+const OTHER_LOCKED = LOCKED.replace("2.21.0", "2.20.0");
+const IMPORTS = { "tool/a.py": "import pygments\n" };
+const PINNED_TOOL = { "tool/requirements.txt": LOCKED, ...IMPORTS };
+
+test("the base scan reuses the packages of the head scan when the pins are the same", (t) => {
+  const { uvCalls, tyCalls } = scan(t, PINNED_TOOL, {
+    mode: "auto",
+    prepare: (dir) => writeFiles(dir, { "tool/a.py": "x = 2\n" }),
+  });
+  assert.equal(uvCalls.length, 1);
+  assert.equal(tyCalls.length, 2);
+  assert.equal(packagesOf(tyCalls[0]), packagesOf(tyCalls[1]));
+});
+
+test("a change to the pins alone is judged against the pins of the base", (t) => {
+  const { result, installed, tyCalls } = scan(t, PINNED_TOOL, {
+    mode: "auto",
+    prepare: (dir) => writeFiles(dir, { "tool/requirements.txt": OTHER_LOCKED }),
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(installed.match(/==\S+/gu), ["==2.20.0", "==2.21.0"]);
+  assert.deepEqual(tyCalls.map(filesOf), [["tool/a.py"], ["tool/a.py"]]);
+  assert.notEqual(packagesOf(tyCalls[0]), packagesOf(tyCalls[1]));
+});
+
+for (const [how, prepare] of Object.entries({
+  "deletes the pins": (dir) => fs.rmSync(path.join(dir, "tool/requirements.txt")),
+  "drops a hash": (dir) => writeFiles(dir, { "tool/requirements.txt": "pygments==2.21.0\n" }),
+  "moves the script away from its pins": (dir) => {
+    fs.mkdirSync(path.join(dir, "other"));
+    fs.renameSync(path.join(dir, "tool/a.py"), path.join(dir, "other/a.py"));
+  },
+})) {
+  test(`a change that ${how} fails on the import that no longer resolves`, (t) => {
+    const { result } = scan(t, PINNED_TOOL, { mode: "auto", prepare });
+    assert.equal(result.ok, false);
+    const [{ file, message }] = result.blockingFindings;
+    assert.ok(
+      message.includes(`pin it with its hash in ${path.dirname(file)}/requirements.txt`),
+      message,
+    );
+  });
+}
+
+test("a renamed folder keeps the pins it had on the base", (t) => {
+  const { result, tyCalls } = scan(t, PINNED_TOOL, {
+    mode: "auto",
+    prepare: (dir) => fs.renameSync(path.join(dir, "tool"), path.join(dir, "renamed")),
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(
+    tyCalls.map((call) => packagesOf(call) !== ""),
+    [true, true],
+  );
+});
+
+test("pins that cannot be installed on the base do not stop the change that corrects them", (t) => {
+  const { result } = scan(
+    t,
+    { ...PINNED_TOOL, "tool/requirements.txt": OTHER_LOCKED },
+    {
+      mode: "auto",
+      prepare: (dir) => writeFiles(dir, { "tool/requirements.txt": LOCKED }),
+      env: { UV_ERROR: "Hash mismatch", UV_ERROR_FOR: "2.20.0" },
+    },
+  );
+  assert.equal(result.ok, true);
+});
+
+test("a package without a wheel only leaves its import unresolved", (t) => {
+  const write = t.mock.method(process.stderr, "write", () => true);
+  const { result } = scan(
+    t,
+    { ...PINNED_TOOL, "tool/b.py": "x = 1\n" },
+    {
+      env: {
+        UV_ERROR:
+          "error: No solution found when resolving dependencies\n  cause: pygments==2.21.0 has no usable wheels",
+      },
+    },
+  );
+  assert.deepEqual(
+    result.blockingFindings.map(({ file, code }) => [file, code]),
+    [["tool/a.py", "import-not-found"]],
+  );
+  assert.match(
+    write.mock.calls.map(({ arguments: [text] }) => text).join(""),
+    /^\[notice\] tool\/requirements\.txt: .*pygments==2\.21\.0 has no usable wheels\. Fix: pin a version that has a wheel/u,
+  );
+});
+
+test("any other failed installation fails the check and says what to do", (t) => {
+  assert.throws(
+    () => scan(t, PINNED_TOOL, { env: { UV_ERROR: "Hash mismatch" } }),
+    /^Error: tool\/requirements\.txt: .*: Hash mismatch\. Fix: .*delete the file and write it with/u,
+  );
+});
+
+test("the probe asks for uv when only ty is installed", (t) => {
+  const { dir, gitEnv } = initFixtureRepo({ "a.py": "x = 1\n" });
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-ty-bin-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(bin, { recursive: true, force: true });
+  });
+  const find = (name) =>
+    execFileSync("bash", ["-c", `command -v ${name}`], {
+      encoding: "utf8",
+    }).trim();
+  for (const name of ["bash", "dirname", "git"]) {
+    fs.symlinkSync(find(name), path.join(bin, name));
+  }
+  fs.symlinkSync(process.execPath, path.join(bin, "node"));
+  fs.writeFileSync(path.join(bin, "ty"), FAKE_TY, { mode: 0o755 });
+  const needsUv = () => {
+    const output = path.join(bin, "output");
+    fs.rmSync(output, { force: true });
+    execFileSync(path.join(bin, "bash"), [path.join(import.meta.dirname, "probe-tools.sh")], {
+      cwd: dir,
+      env: {
+        ...gitEnv,
+        PATH: bin,
+        TOOLS_LIST: "ty",
+        GITHUB_OUTPUT: output,
+      },
+    });
+    return /^needs-uv=(.*)$/mu.exec(fs.readFileSync(output, "utf8"))[1];
+  };
+  assert.equal(needsUv(), "true");
+  fs.writeFileSync(path.join(bin, "uv"), FAKE_UV, { mode: 0o755 });
+  assert.equal(needsUv(), "false");
+});
+
+for (const entry of [
+  "-e ./pkg",
+  "--index-url https://index.invalid/simple",
+  "-r other.txt",
+  "./pkg",
+  `pkg @ https://index.invalid/pkg-1.0-py3-none-any.whl ${HASH}`,
+  `pkg==1.0 ${HASH} -e ./pkg`,
+  `pkg==1.0 ; python_version > '3' -e ./pkg ${HASH}`,
+  `pkg==1.0 ${HASH}\r-e ./pkg`,
+  "# pins\r-e ./pkg",
+  "# pins \\\n-e ./pkg",
+  `pkg==\${VERSION} ${HASH}`,
+  `pkg==1.* ${HASH}`,
+  `pkg>=1.0 ${HASH}`,
+  "pkg==1.0",
+  "pkg",
+]) {
+  test(`ty installs nothing from a requirements file that holds ${JSON.stringify(entry)}`, (t) => {
+    const { uvCalls, tyCalls } = scan(t, {
+      "requirements.txt": `pygments==2.21.0 ${HASH}\n${entry}\n`,
+      "a.py": "import pygments\n",
+    });
+    assert.deepEqual(uvCalls, []);
+    assert.deepEqual(tyCalls.map(packagesOf), [""]);
+  });
+}
+
+test("ty installs nothing from a requirements file that is a symbolic link", (t) => {
+  const { uvCalls } = scan(
+    t,
+    { "locked.txt": LOCKED, "a.py": "import pygments\n" },
+    {
+      prepare: (dir) => fs.symlinkSync("locked.txt", path.join(dir, "requirements.txt")),
+    },
+  );
+  assert.deepEqual(uvCalls, []);
+});

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   computeWorkItemBodySha256,
   findLatestStickyWorkComment,
@@ -135,12 +136,7 @@ test("issue and comment normalizers read REST and GraphQL author and link fields
     createdAt: "",
   });
 
-  const issues = [
-    rest,
-    graphql,
-    { id: 7, title: "T", url: "" },
-    { id: 8, title: "T" },
-  ];
+  const issues = [rest, graphql, { id: 7, title: "T", url: "" }, { id: 8, title: "T" }];
   assert.deepEqual(
     issues.map((raw) => {
       const issue = normalizeGitHubIssueSnapshot(raw);

@@ -9,10 +9,7 @@ import {
   resolveStageDegradation,
 } from "./degradation.ts";
 import { assertSoundSpecVerifyArtifact } from "./soundness-guards.ts";
-import type {
-  DegradationContextInput,
-  SpecArtifactData,
-} from "./verdict-types.ts";
+import type { DegradationContextInput, SpecArtifactData } from "./verdict-types.ts";
 
 function reduceCompletedSpecArtifact(
   headSha: string,
@@ -28,17 +25,12 @@ function reduceCompletedSpecArtifact(
       return { specStatus: "pass", specProvenance: "", verifyHold: false };
     } catch (error) {
       failureReasons.push(
-        error instanceof Error
-          ? error.message
-          : "spec-verify failed its soundness check",
+        error instanceof Error ? error.message : "spec-verify failed its soundness check",
       );
       return { specStatus: "fail", specProvenance: "", verifyHold: true };
     }
   }
-  if (
-    specArtifactData.verdict === "fail" ||
-    criteria.some((c) => c.status === "fail")
-  ) {
+  if (specArtifactData.verdict === "fail" || criteria.some((c) => c.status === "fail")) {
     failureReasons.push("spec-verify failed criteria check");
     return { specStatus: "fail", specProvenance: "", verifyHold: true };
   }
@@ -67,10 +59,7 @@ export function reduceSpecVerifyStage(params: {
   if (params.specSkip && !params.runSpecVerify) {
     return { specStatus: "skip", specProvenance: "", verifyHold: false };
   }
-  if (
-    params.specResult === "success" &&
-    params.specArtifactData?.head_sha === params.headSha
-  ) {
+  if (params.specResult === "success" && params.specArtifactData?.head_sha === params.headSha) {
     return reduceCompletedSpecArtifact(
       params.headSha,
       params.specArtifactData,
@@ -84,13 +73,9 @@ export function reduceSpecVerifyStage(params: {
       automationDisabled: Boolean(params.degradation?.automationDisabled),
       stageReviewDisabled: false,
       providerDisabled: Boolean(params.degradation?.specProviderDisabled),
-      quotaExhausted: isQuotaOnlyLegFailure(
-        params.degradation?.specLegOutcomes,
-      ),
+      quotaExhausted: isQuotaOnlyLegFailure(params.degradation?.specLegOutcomes),
       codexHasUnresolvedFindings: false,
-      hasNonMissingFailure: hasNonQuotaLegFailure(
-        params.degradation?.specLegOutcomes,
-      ),
+      hasNonMissingFailure: hasNonQuotaLegFailure(params.degradation?.specLegOutcomes),
     });
     if (specTier3.degraded) {
       if (specTier3.reason) params.degradedReasons.push(specTier3.reason);

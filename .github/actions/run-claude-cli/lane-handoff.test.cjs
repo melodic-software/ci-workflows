@@ -123,12 +123,7 @@ test("a 403 does not hand off and records its error type, code and request id", 
   const [record] = records;
   assert.equal(record.next, null);
   assert.deepEqual(
-    [
-      record.api_error_status,
-      record.error_type,
-      record.error_code,
-      record.request_id,
-    ],
+    [record.api_error_status, record.error_type, record.error_code, record.request_id],
     [403, "permission_error", "workspace_access_denied", REQUEST_ID],
   );
 });
@@ -155,11 +150,7 @@ test("a 403 with credit-stop text and SDK error is not a credit stop and does no
     assert.equal(outputs.handoff, "false", error);
     assert.equal(records[0].next, null, error);
     assert.deepEqual(
-      [
-        records[0].api_error_status,
-        records[0].error_type,
-        records[0].request_id,
-      ],
+      [records[0].api_error_status, records[0].error_type, records[0].request_id],
       [403, "permission_error", REQUEST_ID],
       error,
     );
@@ -201,9 +192,7 @@ test("a 401 whose errors[] text names another type still hands off by its status
 test("permission_error in errors[] text alone, with no numeric status, does not hand off", async () => {
   const { outputs, records } = await runCase({
     key: authLeg({
-      errors: [
-        'model text: {"type":"error","error":{"type":"permission_error"}}',
-      ],
+      errors: ['model text: {"type":"error","error":{"type":"permission_error"}}'],
     }),
   });
   assert.equal(outputs["lane-class"], "auth");
@@ -232,18 +221,9 @@ test("a key leg hands off on no other failure class", async () => {
 });
 
 test("a key leg's handoff names its reason: credit-stop or auth", async () => {
-  assert.equal(
-    (await runCase({ key: CREDIT_STOP })).outputs["handoff-reason"],
-    "credit-stop",
-  );
-  assert.equal(
-    (await runCase({ key: AUTH })).outputs["handoff-reason"],
-    "auth",
-  );
-  assert.equal(
-    (await runCase({ key: SESSION_LIMIT })).outputs["handoff-reason"],
-    "",
-  );
+  assert.equal((await runCase({ key: CREDIT_STOP })).outputs["handoff-reason"], "credit-stop");
+  assert.equal((await runCase({ key: AUTH })).outputs["handoff-reason"], "auth");
+  assert.equal((await runCase({ key: SESSION_LIMIT })).outputs["handoff-reason"], "");
 });
 
 test("with a fallback ready, a subscription leg hands off on a limit stop, a credit stop or a 401 or 402", async () => {
@@ -357,10 +337,7 @@ test("the fallback leg runs on the fallback secret and never hands off", async (
       ["fallback", FALLBACK_NAME, null],
     );
   }
-  assert.equal(
-    (await runCase({ fallback: SUCCESS })).outputs["lane-class"],
-    "",
-  );
+  assert.equal((await runCase({ fallback: SUCCESS })).outputs["lane-class"], "");
 });
 
 test("max-turns and timeout on the key leg end the run with their class", async () => {
@@ -392,8 +369,6 @@ test("a key-leg success writes the outputs from that leg", async () => {
     "handoff-reason": "",
     "execution-file": outputs["execution-file"],
   });
-  const messages = JSON.parse(
-    fs.readFileSync(outputs["execution-file"], "utf8"),
-  );
+  const messages = JSON.parse(fs.readFileSync(outputs["execution-file"], "utf8"));
   assert.equal(messages.at(-1).type, "result");
 });

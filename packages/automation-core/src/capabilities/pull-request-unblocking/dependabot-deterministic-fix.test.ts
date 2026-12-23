@@ -7,10 +7,7 @@ import {
   planPipGroupParityFix,
 } from "./dependabot-deterministic-fix.ts";
 
-const makePackageJson = (
-  version: string,
-  allowScripts?: Record<string, unknown>,
-) =>
+const makePackageJson = (version: string, allowScripts?: Record<string, unknown>) =>
   `${JSON.stringify(
     {
       name: "example-ci",
@@ -19,7 +16,7 @@ const makePackageJson = (
         "@anthropic-ai/claude-code": version,
         "@biomejs/biome": "2.6.11",
       },
-      ...(allowScripts !== undefined ? { allowScripts } : {}),
+      ...(allowScripts === undefined ? {} : { allowScripts }),
     },
     null,
     2,
@@ -64,9 +61,7 @@ const makeReqTxt = (version: string) =>
     "",
   ].join("\n");
 
-const laggingFiles = (
-  overrides: Record<string, string> = {},
-): Record<string, string> => ({
+const laggingFiles = (overrides: Record<string, string> = {}): Record<string, string> => ({
   "lib/media-render/requirements.in": "playwright==1.66.1\n",
   "lib/media-render/requirements.txt": makeReqTxt("1.66.1"),
   "plugins/explainer-video/requirements.in": "playwright==1.66.0\n",
@@ -74,16 +69,10 @@ const laggingFiles = (
   ...overrides,
 });
 
-const planFrom = (
-  files: Record<string, string>,
-  dependabotYaml = PLAYWRIGHT_DEPENDABOT_YML,
-) =>
+const planFrom = (files: Record<string, string>, dependabotYaml = PLAYWRIGHT_DEPENDABOT_YML) =>
   planPipGroupParityFix({
     dependabotYaml,
-    changedFiles: [
-      "lib/media-render/requirements.in",
-      "lib/media-render/requirements.txt",
-    ],
+    changedFiles: ["lib/media-render/requirements.in", "lib/media-render/requirements.txt"],
     readHeadFile: async (repoPath) => files[repoPath] ?? null,
   });
 
@@ -120,10 +109,7 @@ describe("planAllowScriptsPinFix", () => {
       null,
     );
     assert.equal(
-      planAllowScriptsPinFix(
-        makePackageJson("2.1.353"),
-        makePackageLock("2.1.353"),
-      ),
+      planAllowScriptsPinFix(makePackageJson("2.1.353"), makePackageLock("2.1.353")),
       null,
     );
     assert.equal(
@@ -171,10 +157,7 @@ describe("planPipGroupParityFix", () => {
       };
       const plan = await planPipGroupParityFix({
         dependabotYaml: PLAYWRIGHT_DEPENDABOT_YML,
-        changedFiles: [
-          "lib/media-render/requirements.in",
-          "lib/media-render/requirements.txt",
-        ],
+        changedFiles: ["lib/media-render/requirements.in", "lib/media-render/requirements.txt"],
         readHeadFile: async (repoPath) => files[repoPath] ?? null,
       });
       return plan !== null;
@@ -210,8 +193,7 @@ describe("planPipGroupParityFix", () => {
 
   it("syncs an identical-input lagging pip group directory with validated hash-locked requirements.txt", async () => {
     const files = laggingFiles({
-      "lib/media-render/requirements.in":
-        "# Frame capture.\nplaywright==1.66.1\n",
+      "lib/media-render/requirements.in": "# Frame capture.\nplaywright==1.66.1\n",
       "plugins/explainer-video/requirements.in":
         "# Frame capture for stills.\nplaywright==1.66.0\n",
     });
@@ -236,8 +218,7 @@ describe("planPipGroupParityFix", () => {
 
   it("refuses when lagging directory has different requirements.in packages or unsafe requirements.txt", async () => {
     const differentSet = laggingFiles({
-      "plugins/explainer-video/requirements.in":
-        "manim==0.21.0\nplaywright==1.66.0\n",
+      "plugins/explainer-video/requirements.in": "manim==0.21.0\nplaywright==1.66.0\n",
     });
     assert.equal(await planFrom(differentSet), null);
 

@@ -41,9 +41,7 @@ class LaneError extends Error {
 function switchValue(env, name, label) {
   const value = (env[name] ?? "").trim();
   if (!["", "true", "false"].includes(value)) {
-    throw new LaneError(
-      `${label} ${JSON.stringify(value)} is not true, false or empty`,
-    );
+    throw new LaneError(`${label} ${JSON.stringify(value)} is not true, false or empty`);
   }
   return value;
 }
@@ -62,9 +60,7 @@ function optedIn(env, name, label) {
 
 function holdsCredential(text, secretValues) {
   if (KEY_SHAPE.test(text)) return true;
-  return secretValues.some(
-    (value) => value.length >= 8 && text.includes(value),
-  );
+  return secretValues.some((value) => value.length >= 8 && text.includes(value));
 }
 
 function fileClean(file, secretValues) {
@@ -79,8 +75,7 @@ function fileClean(file, secretValues) {
 
 function writeOutputs(outputPath, outputs) {
   const lines = Object.entries(outputs).map(([key, value]) => {
-    if (String(value).includes("\n"))
-      throw new LaneError(`output ${key} holds a newline`);
+    if (String(value).includes("\n")) throw new LaneError(`output ${key} holds a newline`);
     return `${key}=${value}`;
   });
   fs.appendFileSync(outputPath, `${lines.join("\n")}\n`);

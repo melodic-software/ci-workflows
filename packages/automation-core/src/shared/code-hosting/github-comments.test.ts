@@ -17,9 +17,7 @@ import {
 const httpError = (message: string, status: number) =>
   Object.assign(new Error(message), { status });
 
-const fakeIssues = (
-  overrides: Partial<GitHubIssuesApi> = {},
-): GitHubIssuesApi => ({
+const fakeIssues = (overrides: Partial<GitHubIssuesApi> = {}): GitHubIssuesApi => ({
   listComments: async () => ({ data: [] }),
   updateComment: async () => {},
   createComment: async () => ({ data: { id: 1 } }),
@@ -28,14 +26,8 @@ const fakeIssues = (
 
 test("trusted automation bot login and comment helpers normalize REST and GraphQL actors", () => {
   assert.equal(normalizeBotBaseLogin("GitHub-Actions[bot] "), "github-actions");
-  assert.equal(
-    isTrustedAutomationBotLogin("melodic-automation-lanes[bot]"),
-    true,
-  );
-  assert.equal(
-    isTrustedAutomationBotLogin("melodic-release", ["melodic-release"]),
-    true,
-  );
+  assert.equal(isTrustedAutomationBotLogin("melodic-automation-lanes[bot]"), true);
+  assert.equal(isTrustedAutomationBotLogin("melodic-release", ["melodic-release"]), true);
   assert.equal(isTrustedAutomationBotLogin("random-user"), false);
   assert.equal(
     isTrustedAutomationBotComment({
@@ -277,10 +269,10 @@ test("upsertStickyComment passes its page cap, trust and tolerance options on", 
   });
   assert.deepEqual(calls.splice(0), ["list:1", "list:2", "create"]);
 
-  assert.deepEqual(
-    await upsertStickyComment({ ...params, ...trusted, comments: [release] }),
-    { id: 8, action: "created" },
-  );
+  assert.deepEqual(await upsertStickyComment({ ...params, ...trusted, comments: [release] }), {
+    id: 8,
+    action: "created",
+  });
   assert.deepEqual(calls.splice(0), ["update", "create"]);
 
   await assert.rejects(

@@ -12,6 +12,7 @@ import {
 import { scoreMergeRisk } from "../../packages/automation-core/src/capabilities/pull-request-review/merge-risk.ts";
 import { sanitizeJudgeProvenance } from "../../packages/automation-core/src/shared/presentation/sticky-comment.ts";
 import {
+  DEFAULT_AUTOMATION_FILE,
   DEFAULT_SOURCE_CONTROL_FILE,
   evaluateStandardsOptIn,
 } from "../actions/_shared/standards-opt-in.mjs";
@@ -198,6 +199,12 @@ function readDefaultBranchPolicyBundle(env, changedFiles) {
 function readOrganizationDefaults(env, defaultsPath) {
   const { optedIn } = evaluateStandardsOptIn({
     repository: env.GITHUB_REPOSITORY,
+    automationJsonText: env.GITHUB_WORKSPACE
+      ? readConfinedRegularFile({
+          rootDir: env.GITHUB_WORKSPACE,
+          relativePath: DEFAULT_AUTOMATION_FILE,
+        })
+      : null,
     yamlText: env.GITHUB_WORKSPACE
       ? readConfinedRegularFile({
           rootDir: env.GITHUB_WORKSPACE,
@@ -525,7 +532,7 @@ function handleDependabotTierPayload(env) {
     : "";
   if (env.STANDARDS_OPT_IN !== "true") {
     data.policyError =
-      "docs/conventions/source-control.yaml does not opt into melodic-software/standards";
+      "automation.json (conventions.standardsRepository) / docs/conventions/source-control.yaml does not opt into melodic-software/standards";
   } else if (pf && fs.existsSync(pf)) {
     data.policyFile = pf;
   } else {

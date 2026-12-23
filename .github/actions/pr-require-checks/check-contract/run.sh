@@ -193,19 +193,19 @@ best_effort() {
 
 # GraphQL, not `pulls/N`: its primary rate limit is separate from the REST one a burst of CI spends:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#primary-rate-limit
-# shellcheck disable=SC2016 # `$owner`, `$name` and `$number` are GraphQL variables.
-pr_query='query($owner: String!, $name: String!, $number: Int!, $convention: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } convention: object(expression: $convention) { ... on Blob { text } } } }'
+# shellcheck disable=SC2016 # `$owner`, `$name`, `$number`, `$automation` and `$convention` are GraphQL variables.
+pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } } }'
 pr_read="pull request ${REPOSITORY}#${PR_NUMBER}"
 convention_revision=HEAD
 if [[ -n "${BASE_REF:-}" ]]; then
   convention_revision="refs/heads/${BASE_REF#refs/heads/}"
 fi
-pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f convention="${convention_revision}:${OWN_CONVENTION}" -F number="$PR_NUMBER")
+pr_query_variables=(-f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f automation="${convention_revision}:${OWN_AUTOMATION}" -f convention="${convention_revision}:${OWN_CONVENTION}" -F number="$PR_NUMBER")
 # 100 queue entries of 100 labels stays far inside GraphQL's 500,000-node limit per call:
 # https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api#node-limit
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
-  # shellcheck disable=SC2016 # `$owner`, `$name`, `$number` and `$branch` are GraphQL variables.
-  pr_query='query($owner: String!, $name: String!, $number: Int!, $convention: String!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } convention: object(expression: $convention) { ... on Blob { text } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
+  # shellcheck disable=SC2016 # `$owner`, `$name`, `$number`, `$automation`, `$convention` and `$branch` are GraphQL variables.
+  pr_query='query($owner: String!, $name: String!, $number: Int!, $automation: String!, $convention: String!, $branch: String!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { title body author { __typename login } labels(first: 100) { totalCount nodes { name } } comments(last: 100) { totalCount nodes { databaseId body author { __typename } } } } pullRequestTemplates { filename body } automation: object(expression: $automation) { ... on Blob { text } } convention: object(expression: $convention) { ... on Blob { text } } mergeQueue(branch: $branch) { entries(first: 100) { totalCount nodes { position pullRequest { number title labels(first: 100) { totalCount nodes { name } } } } } } } }'
   pr_query_variables+=(-f branch="$merge_group_branch")
 fi
 hold_unreadable() {

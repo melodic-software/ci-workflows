@@ -96,13 +96,9 @@ function writeLog(report, hasBase) {
     process.stdout.write(`[advisory] ${formatFinding(finding)}\n`);
   }
   if (report.configWarning) {
-    process.stdout.write(
-      `::warning::policy-ratchets: ${oneLine(report.configWarning)}\n`,
-    );
+    process.stdout.write(`::warning::policy-ratchets: ${oneLine(report.configWarning)}\n`);
   }
-  const scope = hasBase
-    ? ", blocking on findings under these or the head settings"
-    : "";
+  const scope = hasBase ? ", blocking on findings under these or the head settings" : "";
   process.stdout.write(
     `policy-ratchets: ratchet settings from ${oneLine(report.configSource)}${scope}\n`,
   );
@@ -121,10 +117,7 @@ function checkPolicyRatchets(env) {
     mutationReport: report.mutationReport,
   });
   appendToFile(env.GITHUB_STEP_SUMMARY, summaryMarkdown);
-  appendToFile(
-    env.GITHUB_OUTPUT,
-    `config-source=${oneLine(report.configSource)}`,
-  );
+  appendToFile(env.GITHUB_OUTPUT, `config-source=${oneLine(report.configSource)}`);
   writeLog(report, Boolean(env.BASE_REF));
   return report.ok;
 }
@@ -135,8 +128,5 @@ try {
 } catch (error) {
   process.stderr.write(`::error::policy-ratchets: ${oneLine(error.message)}\n`);
 }
-appendToFile(
-  process.env.GITHUB_OUTPUT,
-  `outcome=${isPassing ? "success" : "failure"}`,
-);
+appendToFile(process.env.GITHUB_OUTPUT, `outcome=${isPassing ? "success" : "failure"}`);
 process.exitCode = isPassing ? 0 : 1;

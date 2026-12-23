@@ -9,11 +9,7 @@ const {
   isTrustedAccount,
   readTrustedList,
 } = require("../actions/check-trusted-trigger/trusted-actors.mjs");
-const {
-  LANES_BOT,
-  LISTED_PERSON,
-  STANDARDS_DIR,
-} = require("./trusted-list-fixture.cjs");
+const { LANES_BOT, LISTED_PERSON, STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 test("a member or a listed account is trusted, and no other account", () => {
@@ -57,19 +53,11 @@ test("every step that decides who is trusted gets the list", () => {
   const found = new Set();
   const root = path.join(__dirname, "..");
   const files = [
-    ...fs
-      .readdirSync(path.join(root, "workflows"))
-      .map((f) => `workflows/${f}`),
-    ...fs
-      .readdirSync(path.join(root, "actions"))
-      .map((name) => `actions/${name}/action.yml`),
-  ].filter(
-    (file) => file.endsWith(".yml") && fs.existsSync(path.join(root, file)),
-  );
+    ...fs.readdirSync(path.join(root, "workflows")).map((f) => `workflows/${f}`),
+    ...fs.readdirSync(path.join(root, "actions")).map((name) => `actions/${name}/action.yml`),
+  ].filter((file) => file.endsWith(".yml") && fs.existsSync(path.join(root, file)));
   for (const file of files) {
-    const document = parseWorkflow(
-      fs.readFileSync(path.join(root, file), "utf8"),
-    );
+    const document = parseWorkflow(fs.readFileSync(path.join(root, file), "utf8"));
     const jobs = document.runs ? [document.runs] : Object.values(document.jobs);
     for (const { steps = [] } of jobs) {
       for (const [index, step] of steps.entries()) {

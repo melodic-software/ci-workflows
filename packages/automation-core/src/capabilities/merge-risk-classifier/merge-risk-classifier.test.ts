@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import type { MergeRiskAssessment } from "#shared/kernel/index.ts";
+
 import {
   buildSemanticClassifierContext,
   evaluateScopeDeltaCarryForward,

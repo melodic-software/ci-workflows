@@ -53,11 +53,7 @@ function parseRawAgentOutput(raw: unknown): SimplifyAgentOutput | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const rec = raw as Record<string, unknown>;
   const status = rec.status;
-  if (
-    status !== "changes-proposed" &&
-    status !== "clean" &&
-    status !== "skipped"
-  ) {
+  if (status !== "changes-proposed" && status !== "clean" && status !== "skipped") {
     return null;
   }
   const commitsReviewed = rec.commits_reviewed;
@@ -96,18 +92,16 @@ function buildSimplifyPrBody(params: {
     : "Verified inside isolated execution prior to patch export.";
   const fixLines =
     parsed.files_simplified.length > 0
-      ? parsed.files_simplified
-          .slice(0, 8)
-          .map((file) => `Simplified \`${file}\``)
+      ? parsed.files_simplified.slice(0, 8).map((file) => `Simplified \`${file}\``)
       : ["Behavior-preserving structural simplification."];
   return renderPrBriefing({
     summaryLines: [parsed.summary],
     fixLines,
     verificationLines: [verificationLine],
     relatedNotes: [
-      params.prNumber !== undefined
-        ? `Target PR #${params.prNumber} (${params.baseBranch || "main"})`
-        : `Batch simplification targeting \`${params.baseBranch || "main"}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`,
+      params.prNumber === undefined
+        ? `Batch simplification targeting \`${params.baseBranch || "main"}\` (${formatShortSha(params.headSha ?? "") || "HEAD"})`
+        : `Target PR #${params.prNumber} (${params.baseBranch || "main"})`,
     ],
   });
 }
@@ -122,8 +116,7 @@ function resolvePublicationGate(
   if (!hasPatchArtifact) {
     return {
       shouldPublishPatch: false,
-      rejectionReason:
-        "Agent proposed changes but no patch artifact was exported",
+      rejectionReason: "Agent proposed changes but no patch artifact was exported",
     };
   }
   if (!parsed.verification_passed) {
@@ -135,9 +128,7 @@ function resolvePublicationGate(
   return { shouldPublishPatch: true, rejectionReason: "" };
 }
 
-function buildInvalidSimplifyResult(
-  headSha: string | undefined,
-): EvaluateSimplifyResultOutput {
+function buildInvalidSimplifyResult(headSha: string | undefined): EvaluateSimplifyResultOutput {
   const report: StageReport = Object.freeze({
     stageId: "simplify-code",
     status: "fail",
@@ -178,7 +169,7 @@ export function evaluateSimplifyResult(
 
   const gate = resolvePublicationGate(parsed, input.hasPatchArtifact);
   const effectiveStatus: EvaluateSimplifyResultOutput["status"] =
-    gate.rejectionReason !== "" ? "failed" : parsed.status;
+    gate.rejectionReason === "" ? parsed.status : "failed";
   const stickyOutcome =
     effectiveStatus === "failed"
       ? "fail"
@@ -204,9 +195,7 @@ export function evaluateSimplifyResult(
     },
     ...(parsed.files_simplified.length > 0
       ? {
-          bulletItems: parsed.files_simplified
-            .slice(0, 12)
-            .map((f) => `\`${f}\``),
+          bulletItems: parsed.files_simplified.slice(0, 12).map((f) => `\`${f}\``),
         }
       : {}),
     detailsSummary: "Simplification Verification & Details",
@@ -214,12 +203,7 @@ export function evaluateSimplifyResult(
   });
   const report: StageReport = Object.freeze({
     stageId: "simplify-code",
-    status:
-      effectiveStatus === "failed"
-        ? "fail"
-        : parsed.status === "skipped"
-          ? "skip"
-          : "pass",
+    status: effectiveStatus === "failed" ? "fail" : parsed.status === "skipped" ? "skip" : "pass",
     summary: gate.rejectionReason || parsed.summary,
     metrics: Object.freeze({
       commitsReviewed: parsed.commits_reviewed,

@@ -15,12 +15,8 @@ const roundMarker = (sha, attempt) =>
 
 /** One run's comment, staged, rendered and posted by the real steps. */
 async function postWithDetails(comments, env, { render = true, deleted } = {}) {
-  const { stageUnblockPublish, publishUnblockUpdate } = await load(
-    "automation-unblock-ops.mjs",
-  );
-  const { executeCommandAsync } = await load(
-    "../actions/run-automation-core/cli.ts",
-  );
+  const { stageUnblockPublish, publishUnblockUpdate } = await load("automation-unblock-ops.mjs");
+  const { executeCommandAsync } = await load("../actions/run-automation-core/cli.ts");
   const dir = makeTemporaryDirectory("unblock-sticky-");
   const files = {
     COMMENT_PAYLOAD: path.join(dir, "comment.json"),

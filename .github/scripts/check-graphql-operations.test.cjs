@@ -56,11 +56,7 @@ test("the extractor reports the shapes it cannot check", () => {
     "// 'query value, to the second' is prose",
     "async function graphql(query, variables) {}",
   ].join("\n");
-  const { operations, unsupported, callSites } = extract(
-    schema,
-    "sample.cjs",
-    sample,
-  );
+  const { operations, unsupported, callSites } = extract(schema, "sample.cjs", sample);
   assert.equal(operations.length, 0);
   assert.equal(callSites, 3);
   assert.deepEqual(unsupported, [
@@ -158,17 +154,12 @@ test("Python literals join, f-strings resolve constants and placeholders, and on
   });
   assert.ok(plus.syntax, "a `+` ends the literal");
   assert.match(spread.errors.join("\n"), /cannot be spread/);
-  assert.deepEqual(unsupported, [
-    "sample.py:20: shorthand operation; open it with `query`",
-  ]);
+  assert.deepEqual(unsupported, ["sample.py:20: shorthand operation; open it with `query`"]);
 });
 
 test("Python parenthesized constant parsing stays linear on repeated # and spaces", () => {
   for (const filler of [`${"#".repeat(2000)}!`, `${" ".repeat(2000)}!`]) {
-    const sample = [
-      'Q = f"query {{ viewer {{ {X} }} }}"',
-      `X = ("login"${filler}`,
-    ].join("\n");
+    const sample = ['Q = f"query {{ viewer {{ {X} }} }}"', `X = ("login"${filler}`].join("\n");
     const started = performance.now();
     extract(schema, "redos.py", sample);
     const elapsedMs = performance.now() - started;
@@ -182,13 +173,11 @@ test("Python parenthesized constant parsing stays linear on repeated # and space
 test("the allowlist must match the unreadable sites either way, and every exclude must match a file", () => {
   const root = repository({
     "src/a.mjs": "await github.graphql(query);\n",
-    "src/b.mjs":
-      "const q = `query { viewer { zzzz } }`;\nawait github.graphql(q);\n",
+    "src/b.mjs": "const q = `query { viewer { zzzz } }`;\nawait github.graphql(q);\n",
     "other/c.mjs": "await github.graphql(query);\n",
     "linear/d.mjs": "await github.graphql(query);\n",
   });
-  const run = (allowlist) =>
-    check({ root, paths: ["src", "linear"], schema, allowlist }).failures;
+  const run = (allowlist) => check({ root, paths: ["src", "linear"], schema, allowlist }).failures;
   assert.deepEqual(run(""), [
     'src/b.mjs:1: Cannot query field "zzzz" on type "User".',
     "linear/d.mjs: 1 sites cannot be checked, the allowlist lists 0",
@@ -215,18 +204,12 @@ test("the allowlist must match the unreadable sites either way, and every exclud
 
 test("a tracked symlink is not read, and a message stays on one line", () => {
   const outside = makeTemporaryDirectory("check-graphql-operations-outside-");
-  fs.writeFileSync(
-    path.join(outside, "secret.mjs"),
-    "const q = `query { viewer { zzzz } }`;\n",
-  );
+  fs.writeFileSync(path.join(outside, "secret.mjs"), "const q = `query { viewer { zzzz } }`;\n");
   const root = repository({
     "src/a.mjs":
       'const q = `query { viewer { pullRequests(first: """\n::warning::x\n""") { totalCount } } }`;\n',
   });
-  fs.symlinkSync(
-    path.join(outside, "secret.mjs"),
-    path.join(root, "src/link.mjs"),
-  );
+  fs.symlinkSync(path.join(outside, "secret.mjs"), path.join(root, "src/link.mjs"));
   execFileSync("git", ["-C", root, "add", "src/link.mjs"], {
     env: {
       ...process.env,
@@ -240,23 +223,13 @@ test("a tracked symlink is not read, and a message stays on one line", () => {
     assert.doesNotMatch(line, /[\r\n]/);
     assert.doesNotMatch(line, /link\.mjs|zzzz/);
   }
-  fs.symlinkSync(
-    path.join(outside, "secret.mjs"),
-    path.join(root, "allow.txt"),
-  );
-  const cli = path.join(
-    ROOT,
-    ".github/actions/check-graphql-operations/check.cjs",
-  );
+  fs.symlinkSync(path.join(outside, "secret.mjs"), path.join(root, "allow.txt"));
+  const cli = path.join(ROOT, ".github/actions/check-graphql-operations/check.cjs");
   let refused;
   try {
-    execFileSync(
-      "node",
-      [cli, "--root", root, "--allowlist", "allow.txt", "src"],
-      {
-        encoding: "utf8",
-      },
-    );
+    execFileSync("node", [cli, "--root", root, "--allowlist", "allow.txt", "src"], {
+      encoding: "utf8",
+    });
   } catch (error) {
     refused = error;
   }

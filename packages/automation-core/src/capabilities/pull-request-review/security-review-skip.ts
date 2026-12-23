@@ -5,10 +5,8 @@
  */
 
 import type { SecurityReviewSkipDecision } from "#shared/kernel/index.ts";
-import {
-  NEVER_SKIP_SPEC_PATTERNS,
-  SECURITY_PATH_PATTERN,
-} from "./merge-risk.ts";
+
+import { NEVER_SKIP_SPEC_PATTERNS, SECURITY_PATH_PATTERN } from "./merge-risk.ts";
 
 export const DOCS_ONLY_LOW_RISK_REASON = "docs-only-low-risk";
 
@@ -31,8 +29,7 @@ export const NEVER_SKIP_SECURITY_PATTERNS = Object.freeze([
 const ALLOWED_DOC_FILE_MODES = new Set(["000000", "100644"]);
 const ALLOWED_TEST_ONLY_MODES = new Set(["100644", "100755"]);
 
-const TEST_ONLY_EXCLUDED_DIR_PATTERN =
-  /(?:^|\/)(?:fixtures|hooks|evals|\.github)\//iu;
+const TEST_ONLY_EXCLUDED_DIR_PATTERN = /(?:^|\/)(?:fixtures|hooks|evals|\.github)\//iu;
 const TEST_ONLY_ALLOWLIST_PATTERN =
   /^(?:scripts|lib|packages|plugins\/[^/]+)\/(?:[^./][^/]*\/)*[^./][^/]*\.(?:test|spec)\.(?:ts|tsx|js|mjs|cjs|py|sh)$/u;
 
@@ -63,9 +60,7 @@ function hasCleanRepoRelativePath(rawPath: string): boolean {
 }
 
 function renameSources(file: SecurityReviewFileInput): readonly string[] {
-  return [file.oldFilename ?? "", file.previousFilename ?? ""].filter(
-    (name) => name !== "",
-  );
+  return [file.oldFilename ?? "", file.previousFilename ?? ""].filter((name) => name !== "");
 }
 
 function hasUnchangedTestMode(file: SecurityReviewFileInput): boolean {
@@ -102,23 +97,17 @@ export function isStrictlyDocOnlyFile(file: SecurityReviewFileInput): boolean {
  * non-binary, non-submodule, non-renamed, not matching `SECURITY_PATH_PATTERN` or
  * `NEVER_SKIP_SECURITY_PATTERNS`, and outside `fixtures/`, `hooks/`, `evals/`, and `.github/`.
  */
-export function isAllowedTestOnlyDeltaFile(
-  file: SecurityReviewFileInput,
-): boolean {
+export function isAllowedTestOnlyDeltaFile(file: SecurityReviewFileInput): boolean {
   if (!file || typeof file !== "object") return false;
   if (file.isBinary || file.isSubmodule) return false;
   if (String(file.status ?? "").trim() !== "M") return false;
-  if (renameSources(file).length > 0 || !hasUnchangedTestMode(file))
-    return false;
+  if (renameSources(file).length > 0 || !hasUnchangedTestMode(file)) return false;
   const filename = file.filename;
   if (!hasCleanRepoRelativePath(filename)) return false;
   if (NEVER_SKIP_SECURITY_PATTERNS.some((re) => re.test(filename))) {
     return false;
   }
-  if (
-    SECURITY_PATH_PATTERN.test(filename) ||
-    TEST_ONLY_EXCLUDED_DIR_PATTERN.test(filename)
-  ) {
+  if (SECURITY_PATH_PATTERN.test(filename) || TEST_ONLY_EXCLUDED_DIR_PATTERN.test(filename)) {
     return false;
   }
   return TEST_ONLY_ALLOWLIST_PATTERN.test(filename);
@@ -147,10 +136,7 @@ export function isSecuritySensitiveChange(params: {
   if (params.filesTruncated || params.files.length === 0) return true;
   return params.files
     .flatMap((file) => [file.filename, ...renameSources(file)])
-    .some(
-      (name) =>
-        GITHUB_DIRECTORY_PATTERN.test(name) || SECURITY_PATH_PATTERN.test(name),
-    );
+    .some((name) => GITHUB_DIRECTORY_PATTERN.test(name) || SECURITY_PATH_PATTERN.test(name));
 }
 
 /**

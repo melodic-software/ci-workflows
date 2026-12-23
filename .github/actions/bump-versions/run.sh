@@ -31,8 +31,13 @@ count_waiting() {
 }
 
 list_outside_line() {
-  jq -c '[.tools[] | select(.outsideLinePastCooldown)
-    | {tool, group, file, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
+  jq -c '.policy as $policy | [.tools[] | select(.outsideLinePastCooldown)
+    | {tool, group, file, policy: $policy, current, outsideLinePastCooldown}]' "$BUMP_OUT/results.json"
+}
+
+list_unfinished_groups() {
+  jq -c '[.tools[] | select(.outcome == "failed" or .outcome == "deferred") | .group] | unique' \
+    "$BUMP_OUT/results.json"
 }
 
 set_publish_args() {
@@ -77,9 +82,11 @@ case "$BUMP_COMMAND" in
     python3 -B "$engine" prepare "${args[@]}"
     count=$(count_waiting)
     outside_line=$(list_outside_line)
+    unfinished_groups=$(list_unfinished_groups)
     {
       echo "prepared-count=$count"
       echo "outside-line=$outside_line"
+      echo "unfinished-groups=$unfinished_groups"
     } >>"$GITHUB_OUTPUT"
     ;;
   publish)

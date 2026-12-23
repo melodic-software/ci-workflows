@@ -39,9 +39,7 @@ export interface AggregatedFindingsBufferResult {
   readonly deduplicatedCount: number;
 }
 
-const SEVERITY_ORDER: Readonly<
-  Record<BufferedFindingInput["severity"], number>
-> = {
+const SEVERITY_ORDER: Readonly<Record<BufferedFindingInput["severity"], number>> = {
   critical: 5,
   high: 4,
   medium: 3,
@@ -66,15 +64,13 @@ export function evaluateConwipReplenishment(
     return declineReplenishment("Work admission disabled in configuration");
   }
   const urgentBypassTriggered =
-    (input.urgentBypassCount ?? 0) > 0 &&
-    input.openWorkPullRequests < input.policy.highWater + 1;
+    (input.urgentBypassCount ?? 0) > 0 && input.openWorkPullRequests < input.policy.highWater + 1;
   if (urgentBypassTriggered) {
     return {
       shouldReplenish: true,
       targetSlotsToFill: 1,
       urgentBypassTriggered: true,
-      reason:
-        "Urgent bypass-tagged work item requires immediate slot admission",
+      reason: "Urgent bypass-tagged work item requires immediate slot admission",
     };
   }
   if (input.readyWorkItemsCount <= 0) {
@@ -85,10 +81,7 @@ export function evaluateConwipReplenishment(
       `Active work PRs (${input.openWorkPullRequests}) remain above lowWater (${input.policy.lowWater})`,
     );
   }
-  const capacity = Math.max(
-    0,
-    input.policy.highWater - input.openWorkPullRequests,
-  );
+  const capacity = Math.max(0, input.policy.highWater - input.openWorkPullRequests);
   const targetSlotsToFill = Math.min(capacity, input.readyWorkItemsCount);
   return {
     shouldReplenish: targetSlotsToFill > 0,

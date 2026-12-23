@@ -32,24 +32,15 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     "[REDACTED]",
   ],
   [
-    new RegExp(
-      String.raw`${START}sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b`,
-      "gu",
-    ),
+    new RegExp(String.raw`${START}sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{12,}\b`, "gu"),
     "[REDACTED]",
   ],
   [
-    new RegExp(
-      String.raw`${START}Bearer(?:[ \t]|\\t)+[A-Za-z0-9._~+/=-]{8,}`,
-      "gu",
-    ),
+    new RegExp(String.raw`${START}Bearer(?:[ \t]|\\t)+[A-Za-z0-9._~+/=-]{8,}`, "gu"),
     "Bearer [REDACTED]",
   ],
   [
-    new RegExp(
-      String.raw`(${START}Bearer(?:[^\S\n]|\\[tr])+)[A-Za-z0-9._~+/=-]{16,}`,
-      "giu",
-    ),
+    new RegExp(String.raw`(${START}Bearer(?:[^\S\n]|\\[tr])+)[A-Za-z0-9._~+/=-]{16,}`, "giu"),
     "$1[REDACTED]",
   ],
   [
@@ -62,10 +53,7 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [new RegExp(String.raw`${START}AKIA[0-9A-Z]{16}\b`, "gu"), "[REDACTED]"],
   [new RegExp(`${START}AIza[0-9A-Za-z_-]{30,}`, "gu"), "[REDACTED]"],
   [
-    new RegExp(
-      String.raw`${RUN_START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`,
-      "gu",
-    ),
+    new RegExp(String.raw`${RUN_START}eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`, "gu"),
     "[REDACTED]",
   ],
   [
@@ -75,14 +63,8 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     ),
     "$1[REDACTED]",
   ],
-  [
-    new RegExp(String.raw`${START}ya29\.[A-Za-z0-9._-]{16,}`, "gu"),
-    "[REDACTED]",
-  ],
-  [
-    new RegExp(`${START}x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}`, "gu"),
-    "[REDACTED]",
-  ],
+  [new RegExp(String.raw`${START}ya29\.[A-Za-z0-9._-]{16,}`, "gu"), "[REDACTED]"],
+  [new RegExp(`${START}x(?:ox[abeoprs]|app)-[A-Za-z0-9-]{10,}`, "gu"), "[REDACTED]"],
   [
     new RegExp(
       String.raw`(hooks\.slack(?:-gov)?\.com${SLASH}(?:services|triggers|workflows)${SLASH})(?:[A-Za-z0-9_-]|${SLASH}){8,}`,
@@ -90,10 +72,7 @@ const TOKEN_PATTERNS: readonly (readonly [RegExp, string])[] = [
     ),
     "$1[REDACTED]",
   ],
-  [
-    new RegExp(String.raw`${START}(?<!\/)1${SLASH}{2}[A-Za-z0-9_-]{20,}`, "gu"),
-    "[REDACTED]",
-  ],
+  [new RegExp(String.raw`${START}(?<!\/)1${SLASH}{2}[A-Za-z0-9_-]{20,}`, "gu"), "[REDACTED]"],
   [
     new RegExp(
       String.raw`((?:[A-Za-z0-9+.-]|\[REDACTED\]):${SLASH}{2}(?!${HOST_PORT})(?:\[REDACTED\]|[^\s/?#:@"'\\<>{}[\]^|\x60])*:)(?:[^\s/"\\]+${AT_HOST}|(?:(?!:${SLASH}{2})(?:[^\s/"\\]|${SLASH}))+${AT_HOST})`,

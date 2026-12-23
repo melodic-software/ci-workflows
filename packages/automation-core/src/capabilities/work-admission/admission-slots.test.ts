@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import { DEFAULT_AUTOMATION_CONFIG } from "#shared/configuration/index.ts";
 import { asWorkItemId } from "#shared/kernel/index.ts";
+
 import { evaluateWorkAdmission } from "./index.ts";
 
 const policy = {

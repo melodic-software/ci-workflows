@@ -24,10 +24,7 @@ export interface MergeActionOptionsParams extends LoadOptionsOverlayParams {
 
 const VALID_ENV_VAR_RE = /^[A-Z_][A-Z0-9_]*$/u;
 
-export function parseOptionsObject(
-  raw: string,
-  sourceLabel: string,
-): Record<string, unknown> {
+export function parseOptionsObject(raw: string, sourceLabel: string): Record<string, unknown> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -67,9 +64,7 @@ function assertNoForbiddenKeys(
   }
 }
 
-export function loadOptionsOverlay(
-  params: LoadOptionsOverlayParams,
-): Record<string, unknown> {
+export function loadOptionsOverlay(params: LoadOptionsOverlayParams): Record<string, unknown> {
   const optionsEnvVar = params.optionsJsonEnvVar ?? "OPTIONS_JSON";
   const payloadEnvVar = params.payloadFileEnvVar ?? "OPTIONS_PAYLOAD_FILE";
   const forbidden = new Set(params.forbiddenKeys ?? []);
@@ -84,9 +79,7 @@ export function loadOptionsOverlay(
       rawPayload = fs.readFileSync(payloadPath, "utf8");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(
-        `payload-file "${payloadPath}" could not be read: ${message}`,
-      );
+      throw new Error(`payload-file "${payloadPath}" could not be read: ${message}`);
     }
     payloadObj = parseOptionsObject(rawPayload, "payload-file");
     assertNoForbiddenKeys(payloadObj, forbidden, "payload-file");
@@ -110,8 +103,7 @@ export function mergeActionOptions(
   for (const spec of params.specs) {
     const legacy = params.env[spec.envVar] ?? "";
     const effectiveDefault =
-      spec.defaultEnvVar !== undefined &&
-      params.env[spec.defaultEnvVar] !== undefined
+      spec.defaultEnvVar !== undefined && params.env[spec.defaultEnvVar] !== undefined
         ? (params.env[spec.defaultEnvVar] ?? "")
         : (spec.defaultValue ?? "");
     const hasExplicitLegacy = legacy !== "" && legacy !== effectiveDefault;
@@ -137,9 +129,7 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function formatShellExports(
-  assignments: Readonly<Record<string, string>>,
-): string {
+export function formatShellExports(assignments: Readonly<Record<string, string>>): string {
   const lines: string[] = [];
   for (const [name, value] of Object.entries(assignments)) {
     if (!VALID_ENV_VAR_RE.test(name)) {
@@ -223,10 +213,7 @@ export function runMergeCli(
   return formatShellExports(assignments);
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   try {
     const out = runMergeCli(process.argv.slice(2), process.env);
     if (out !== "") process.stdout.write(out);

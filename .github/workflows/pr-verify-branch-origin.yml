@@ -13,7 +13,7 @@ concurrency:
 jobs:
   verify-branch-origin:
     name: Verify Branch Origin
-    runs-on: ubuntu-slim
+    runs-on: ${{ vars.RUNNER_ROLE_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     permissions: {}

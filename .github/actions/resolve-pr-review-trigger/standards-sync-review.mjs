@@ -43,20 +43,12 @@ async function listChangedPaths({ request, repository, pullRequest }) {
     files.push(...page);
   } while (page.length === FILES_PER_PAGE);
   if (files.length < pullRequest.changed_files) {
-    throw new Error(
-      `GitHub listed ${files.length} of ${pullRequest.changed_files} files`,
-    );
+    throw new Error(`GitHub listed ${files.length} of ${pullRequest.changed_files} files`);
   }
-  return files.flatMap((file) =>
-    [file.filename, file.previous_filename].filter(Boolean),
-  );
+  return files.flatMap((file) => [file.filename, file.previous_filename].filter(Boolean));
 }
 
-export async function standardsSyncNeedsReview({
-  request,
-  repository,
-  pullRequest,
-}) {
+export async function standardsSyncNeedsReview({ request, repository, pullRequest }) {
   const baseSha = String(pullRequest.base?.sha ?? "");
   const text = await readExemptions({ request, repository, baseSha });
   if (text === null) return false;

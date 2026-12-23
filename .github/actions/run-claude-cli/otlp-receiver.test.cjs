@@ -10,15 +10,9 @@ const { spawnSync } = require("node:child_process");
 const test = require("node:test");
 const zlib = require("node:zlib");
 
-const {
-  makeTemporaryDirectory,
-} = require("../../scripts/temporary-directories.cjs");
+const { makeTemporaryDirectory } = require("../../scripts/temporary-directories.cjs");
 const { legEnv, readConfig, runLeg } = require("./lane.cjs");
-const {
-  HOST,
-  MAX_TELEMETRY_BYTES,
-  startOtlpReceiver,
-} = require("./otlp-receiver.cjs");
+const { HOST, MAX_TELEMETRY_BYTES, startOtlpReceiver } = require("./otlp-receiver.cjs");
 
 const KEY = "key-value-for-tests-1234";
 const MARKER = "telemetry-marker-5f1c";
@@ -205,15 +199,9 @@ test("the action's otel-receiver option defaults to false and reaches the launch
 test("readConfig turns the receiver on only for true and refuses other values", () => {
   assert.equal(readConfig(configEnv({})).otelReceiver, false);
   for (const value of ["", " ", "false"]) {
-    assert.equal(
-      readConfig(configEnv({ LANE_OTEL_RECEIVER: value })).otelReceiver,
-      false,
-    );
+    assert.equal(readConfig(configEnv({ LANE_OTEL_RECEIVER: value })).otelReceiver, false);
   }
-  assert.equal(
-    readConfig(configEnv({ LANE_OTEL_RECEIVER: "true" })).otelReceiver,
-    true,
-  );
+  assert.equal(readConfig(configEnv({ LANE_OTEL_RECEIVER: "true" })).otelReceiver, true);
   assert.throws(
     () => readConfig(configEnv({ LANE_OTEL_RECEIVER: "yes" })),
     /otel-receiver "yes" is not true, false or empty/u,
@@ -360,10 +348,7 @@ test("the receiver keeps each export request as one line, ids exactly as sent", 
   assert.equal(lines.length, 2);
   assert.equal(lines[0], SPANS);
   const span = JSON.parse(lines[0]).resourceSpans[0].scopeSpans[0].spans[0];
-  assert.deepEqual(
-    [span.traceId, span.spanId, span.parentSpanId],
-    [TRACE_ID, SPAN_ID, PARENT_ID],
-  );
+  assert.deepEqual([span.traceId, span.spanId, span.parentSpanId], [TRACE_ID, SPAN_ID, PARENT_ID]);
   assert.deepEqual(JSON.parse(lines[1]), JSON.parse(LOGS));
 });
 
@@ -377,12 +362,9 @@ test("the receiver keeps large integers exactly as sent", async () => {
 
 test("the receiver accepts a gzip body", async () => {
   const receiver = await startOtlpReceiver();
-  const response = await post(
-    receiver.endpoint,
-    "/v1/traces",
-    zlib.gzipSync(SPANS),
-    { "content-encoding": "gzip" },
-  );
+  const response = await post(receiver.endpoint, "/v1/traces", zlib.gzipSync(SPANS), {
+    "content-encoding": "gzip",
+  });
   assert.equal(response.status, 200);
   assert.equal((await receiver.stop()).text, `${SPANS}\n`);
 });
@@ -390,10 +372,7 @@ test("the receiver accepts a gzip body", async () => {
 test("the receiver answers an empty request with success and keeps nothing", async () => {
   const receiver = await startOtlpReceiver();
   for (const body of ["{}", '{"resourceSpans":[]}']) {
-    assert.equal(
-      (await post(receiver.endpoint, "/v1/traces", body)).status,
-      200,
-    );
+    assert.equal((await post(receiver.endpoint, "/v1/traces", body)).status, 200);
   }
   assert.equal((await receiver.stop()).text, "");
 });
@@ -412,11 +391,7 @@ test("the receiver refuses what it cannot take, with no request content in the r
   ];
   for (const [urlPath, body, headers, status] of cases) {
     const response = await post(receiver.endpoint, urlPath, body, headers);
-    assert.equal(
-      response.status,
-      status,
-      `${urlPath} ${JSON.stringify(headers)}`,
-    );
+    assert.equal(response.status, status, `${urlPath} ${JSON.stringify(headers)}`);
     assert.equal(response.body.includes(MARKER), false);
   }
   assert.equal((await receiver.stop()).text, "");
@@ -427,12 +402,9 @@ test("the receiver answers 413 past the limit and counts what it dropped", async
   const filler = "x".repeat(MAX_TELEMETRY_BYTES);
   const plain = `{"resourceLogs":[{"body":"${filler}"}]}`;
   assert.equal((await post(receiver.endpoint, "/v1/logs", plain)).status, 413);
-  const bomb = await post(
-    receiver.endpoint,
-    "/v1/logs",
-    zlib.gzipSync(Buffer.from(plain)),
-    { "content-encoding": "gzip" },
-  );
+  const bomb = await post(receiver.endpoint, "/v1/logs", zlib.gzipSync(Buffer.from(plain)), {
+    "content-encoding": "gzip",
+  });
   assert.equal(bomb.status, 413);
   const half = `{"resourceLogs":[{"body":"${"y".repeat(MAX_TELEMETRY_BYTES / 2)}"}]}`;
   assert.equal((await post(receiver.endpoint, "/v1/logs", half)).status, 200);
@@ -476,10 +448,7 @@ test("a leg with the receiver on keeps the telemetry the CLI exported", async ()
   assert.equal(outcome.telemetryWarning, "");
   assert.equal(outcome.outputs["lane-class"], "");
   assert.equal(printed.join("").includes(MARKER), false);
-  assert.match(
-    leg.seenEnv().OTEL_EXPORTER_OTLP_ENDPOINT,
-    /^http:\/\/127\.0\.0\.1:\d+$/u,
-  );
+  assert.match(leg.seenEnv().OTEL_EXPORTER_OTLP_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+$/u);
 });
 
 test("the receiver stops on a success, a failed leg, a timeout and a spawn failure", async () => {
@@ -516,10 +485,7 @@ test("a failed leg keeps its telemetry and its own class", async () => {
   });
   const outcome = await runQuietly(leg);
   assert.notEqual(outcome.outputs["lane-class"], "");
-  assert.equal(
-    fs.readFileSync(outcome.outputs["otel-file"], "utf8"),
-    `${SPANS}\n`,
-  );
+  assert.equal(fs.readFileSync(outcome.outputs["otel-file"], "utf8"), `${SPANS}\n`);
 });
 
 test("a receiver that cannot start warns and leaves the leg to run without telemetry", async () => {
@@ -602,11 +568,10 @@ test("the step never prints telemetry, and its warning reaches the runner", () =
       resourceSpans: [{ note: `${MARKER} ${KEY}` }],
     }),
   };
-  const step = spawnSync(
-    process.execPath,
-    [path.join(__dirname, "lane.cjs"), "run"],
-    { env, encoding: "utf8" },
-  );
+  const step = spawnSync(process.execPath, [path.join(__dirname, "lane.cjs"), "run"], {
+    env,
+    encoding: "utf8",
+  });
   assert.equal(
     step.status,
     0,
@@ -617,9 +582,7 @@ test("the step never prints telemetry, and its warning reaches the runner", () =
   assert.equal(printed.includes(KEY), false);
   const [, token] = /^::stop-commands::([0-9a-f]+)$/mu.exec(step.stdout);
   const resumed = step.stdout.indexOf(`\n::${token}::\n`);
-  const warning = step.stdout.indexOf(
-    "::warning title=run-claude-cli telemetry::",
-  );
+  const warning = step.stdout.indexOf("::warning title=run-claude-cli telemetry::");
   assert.ok(resumed !== -1, "the stop-commands block ends");
   assert.ok(warning > resumed, "the warning follows the stop-commands block");
   assert.match(fs.readFileSync(outputFile, "utf8"), /^otel-file=$/mu);
@@ -644,9 +607,7 @@ test("the receiver strips user.id from OTLP attributes arrays while keeping trac
           {
             scope: {
               name: "claude.otel",
-              attributes: [
-                { key: "user.id", value: { stringValue: benignUserId } },
-              ],
+              attributes: [{ key: "user.id", value: { stringValue: benignUserId } }],
             },
             spans: [
               {
@@ -707,14 +668,8 @@ test("the receiver strips user.id from OTLP attributes arrays while keeping trac
     ],
   });
 
-  assert.equal(
-    (await post(receiver.endpoint, "/v1/traces", traceWithUserId)).status,
-    200,
-  );
-  assert.equal(
-    (await post(receiver.endpoint, "/v1/logs", logWithSecret)).status,
-    200,
-  );
+  assert.equal((await post(receiver.endpoint, "/v1/traces", traceWithUserId)).status, 200);
+  assert.equal((await post(receiver.endpoint, "/v1/logs", logWithSecret)).status, 200);
   const { text, dropped } = await receiver.stop();
   assert.equal(dropped, 0);
   const lines = text.trimEnd().split("\n");

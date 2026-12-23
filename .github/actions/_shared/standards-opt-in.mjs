@@ -1,9 +1,35 @@
 export const DEFAULT_STANDARDS_REPOSITORY = "melodic-software/standards";
-export const DEFAULT_SOURCE_CONTROL_FILE =
-  "docs/conventions/source-control.yaml";
-export const OPT_OUT_VALUES = Object.freeze(["none", "false"]);
+export const DEFAULT_AUTOMATION_FILE = "automation.json";
+export const DEFAULT_SOURCE_CONTROL_FILE = "docs/conventions/source-control.yaml";
+const OPT_OUT_VALUES = Object.freeze(["none", "false"]);
 
 const KEY_PREFIX = "standards_repository:";
+
+export function parseStandardsRepositoryFromAutomationJson(automationJsonText) {
+  if (typeof automationJsonText !== "string" || automationJsonText.trim().length === 0) {
+    return { present: false, value: "" };
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(automationJsonText.replace(/^\uFEFF/u, ""));
+  } catch {
+    return { present: false, value: "" };
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { present: false, value: "" };
+  }
+  const conventions = parsed.conventions;
+  if (
+    conventions === null ||
+    typeof conventions !== "object" ||
+    Array.isArray(conventions) ||
+    typeof conventions.standardsRepository !== "string"
+  ) {
+    return { present: false, value: "" };
+  }
+  const value = conventions.standardsRepository.trim();
+  return value.length > 0 ? { present: true, value } : { present: false, value: "" };
+}
 
 export function parseStandardsRepository(yamlText) {
   if (typeof yamlText !== "string" || yamlText.length === 0) {
@@ -28,6 +54,7 @@ export function parseStandardsRepository(yamlText) {
 
 export function evaluateStandardsOptIn({
   repository = "",
+  automationJsonText = null,
   yamlText = null,
   standardsRepository = DEFAULT_STANDARDS_REPOSITORY,
   optOutValues = OPT_OUT_VALUES,
@@ -39,7 +66,10 @@ export function evaluateStandardsOptIn({
   const normalizedOptOut = new Set(
     Array.from(optOutValues, (entry) => String(entry).trim().toLowerCase()),
   );
-  const { present, value } = parseStandardsRepository(yamlText);
+  const fromAutomation = parseStandardsRepositoryFromAutomationJson(automationJsonText);
+  const { present, value } = fromAutomation.present
+    ? fromAutomation
+    : parseStandardsRepository(yamlText);
   const normalizedValue = value.toLowerCase();
 
   if (present && normalizedValue.length > 0) {

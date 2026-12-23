@@ -31,9 +31,7 @@ const ANTHROPIC: ProviderMetadata = Object.freeze({
 });
 
 /** Looks up metadata for a canonical provider ID or harness alias. */
-export function getProviderMetadata(
-  providerOrHarness: string,
-): ProviderMetadata {
+export function getProviderMetadata(providerOrHarness: string): ProviderMetadata {
   switch (providerOrHarness.trim().toLowerCase()) {
     case "anthropic":
     case "claude":
@@ -62,12 +60,9 @@ export function resolveProviderCredentialBinding(params: {
 }): ProviderCredentialBinding {
   const meta = getProviderMetadata(params.provider);
   const authMode = params.authMode ?? meta.defaultAuthMode;
-  const baseEnvVar =
-    authMode === "metered-api-key" ? meta.meteredEnvVar : meta.defaultEnvVar;
+  const baseEnvVar = authMode === "metered-api-key" ? meta.meteredEnvVar : meta.defaultEnvVar;
   const mappedSecret =
-    params.envMapping?.[meta.id] ??
-    params.envMapping?.[baseEnvVar] ??
-    baseEnvVar;
+    params.envMapping?.[meta.id] ?? params.envMapping?.[baseEnvVar] ?? baseEnvVar;
   return Object.freeze({
     provider: meta.id,
     authMode,

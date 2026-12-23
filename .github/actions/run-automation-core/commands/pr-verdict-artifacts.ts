@@ -16,6 +16,7 @@ import {
   type StickyJudgeProvenance,
   sanitizeJudgeProvenance,
 } from "#automation-core";
+
 import { asRecord } from "./auto-merge-snapshot.ts";
 import { toStringArray } from "./pr-verdict-normalize.ts";
 
@@ -33,10 +34,7 @@ interface LegRecord {
 }
 
 /** Reads the lifecycle event `emit-telemetry` appended for a leg (`telemetry.jsonl`, falling back to `lifecycle-event.v1.jsonl` when absent). */
-function readLegRecordFromDir(
-  otelEntryDir: string,
-  attempt: number,
-): LegRecord {
+function readLegRecordFromDir(otelEntryDir: string, attempt: number): LegRecord {
   const telemetryPath = path.join(otelEntryDir, "telemetry.jsonl");
   const lifecyclePath = path.join(otelEntryDir, "lifecycle-event.v1.jsonl");
   const jsonlPath = existsSync(telemetryPath) ? telemetryPath : lifecyclePath;
@@ -60,7 +58,7 @@ function readLegRecordFromDir(
     attempt,
     failureClass: String(metadata.failureClass ?? "").trim(),
     fallbackReason: String(metadata.fallbackReason ?? "").trim(),
-    ...(judgeProvenance !== undefined ? { judgeProvenance } : {}),
+    ...(judgeProvenance === undefined ? {} : { judgeProvenance }),
   };
 }
 
@@ -77,8 +75,7 @@ function judgeProvenanceFor(
   records: CollectedOtelRecords,
   picked: { readonly leg: string; readonly attempt: number },
 ): StickyJudgeProvenance | undefined {
-  return records.byLegAttempt.get(legAttemptKey(picked.leg, picked.attempt))
-    ?.judgeProvenance;
+  return records.byLegAttempt.get(legAttemptKey(picked.leg, picked.attempt))?.judgeProvenance;
 }
 
 function collectOtelRecords(
@@ -130,9 +127,7 @@ function readWinningStructuredOutput<T>(
       return {
         leg: match.leg,
         attempt: match.attempt,
-        data: JSON.parse(
-          readFileSync(path.join(outputsDir, match.file), "utf8"),
-        ) as T,
+        data: JSON.parse(readFileSync(path.join(outputsDir, match.file), "utf8")) as T,
       };
     } catch {}
   }
@@ -140,9 +135,7 @@ function readWinningStructuredOutput<T>(
 }
 
 function findBlockingClass(classes: readonly string[]): string | undefined {
-  return classes.find(
-    (name) => name !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(name),
-  );
+  return classes.find((name) => name !== "" && !CODEX_ELIGIBLE_FAILURE_CLASSES.has(name));
 }
 
 /**
@@ -155,11 +148,8 @@ function resolvePartitionFailureClass(
   latestFallback: LegRecord | undefined,
   runAttempt: number,
 ): string | null {
-  const fallback =
-    latestFallback?.attempt === runAttempt ? latestFallback : undefined;
-  const classes = [primary, fallback].flatMap((leg) =>
-    leg ? [leg.failureClass] : [],
-  );
+  const fallback = latestFallback?.attempt === runAttempt ? latestFallback : undefined;
+  const classes = [primary, fallback].flatMap((leg) => (leg ? [leg.failureClass] : []));
   const blocking = findBlockingClass(classes);
   if (blocking !== undefined) return blocking;
   const complete =
@@ -177,13 +167,11 @@ export interface PartitionArtifactSpec {
 export function readPartitionSummary(
   payload: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
-  if (
-    payload.partitionSummaryFile &&
-    existsSync(String(payload.partitionSummaryFile))
-  ) {
-    return JSON.parse(
-      readFileSync(String(payload.partitionSummaryFile), "utf8"),
-    ) as Record<string, unknown>;
+  if (payload.partitionSummaryFile && existsSync(String(payload.partitionSummaryFile))) {
+    return JSON.parse(readFileSync(String(payload.partitionSummaryFile), "utf8")) as Record<
+      string,
+      unknown
+    >;
   }
   return (
     asRecord(payload.partitionSummary) ?? {
@@ -208,14 +196,8 @@ export function listPartitions(summary: Readonly<Record<string, unknown>>) {
 }
 
 export interface LoadedPrVerdictArtifacts {
-  readonly codeVerdictsByPartition: Record<
-    string,
-    PartitionVerdictEntry | null
-  >;
-  readonly securityVerdictsByPartition: Record<
-    string,
-    PartitionVerdictEntry | null
-  >;
+  readonly codeVerdictsByPartition: Record<string, PartitionVerdictEntry | null>;
+  readonly securityVerdictsByPartition: Record<string, PartitionVerdictEntry | null>;
   readonly codePartitionFailureClasses: Record<string, string | null>;
   readonly securityPartitionFailureClasses: Record<string, string | null>;
   readonly specArtifactData: SpecArtifactData | null;
@@ -232,17 +214,12 @@ export function loadPrVerdictArtifacts(params: {
   readonly runAttempt: string;
 }): LoadedPrVerdictArtifacts {
   const { partitions, outputsDir, otelDir, runAttempt } = params;
-  const outputFiles =
-    outputsDir && existsSync(outputsDir) ? readdirSync(outputsDir) : [];
-  const otelEntries =
-    otelDir && existsSync(otelDir) ? readdirSync(otelDir) : [];
+  const outputFiles = outputsDir && existsSync(outputsDir) ? readdirSync(outputsDir) : [];
+  const otelEntries = otelDir && existsSync(otelDir) ? readdirSync(otelDir) : [];
   const maxAttempt = Number.parseInt(runAttempt, 10) || Number.MAX_SAFE_INTEGER;
 
-  const escapeRegex = (value: string): string =>
-    value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-  const judgeProvenanceByStage: Partial<
-    Record<JudgedStageKey, StickyJudgeProvenance>
-  > = {};
+  const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const judgeProvenanceByStage: Partial<Record<JudgedStageKey, StickyJudgeProvenance>> = {};
 
   const loadPartitionStage = (stage: "code-review" | "security-review") => {
     const verdicts: Record<string, PartitionVerdictEntry | null> = {};
@@ -258,9 +235,7 @@ export function loadPrVerdictArtifacts(params: {
           "u",
         ),
       );
-      verdicts[part.partitionId] = picked
-        ? { leg: picked.leg, data: picked.data }
-        : null;
+      verdicts[part.partitionId] = picked ? { leg: picked.leg, data: picked.data } : null;
       const otel = collectOtelRecords(
         otelEntries,
         otelDir,
@@ -274,17 +249,11 @@ export function loadPrVerdictArtifacts(params: {
       const fc =
         partitions.length < 2
           ? (findBlockingClass(
-              [primary, fallback].flatMap((leg) =>
-                leg ? [leg.failureClass] : [],
-              ),
+              [primary, fallback].flatMap((leg) => (leg ? [leg.failureClass] : [])),
             ) ?? null)
           : resolvePartitionFailureClass(primary, fallback, maxAttempt);
       if (fc !== null) failureClasses[part.partitionId] = fc;
-      if (
-        picked?.leg &&
-        picked.attempt > 0 &&
-        judgeProvenanceByStage[stage] === undefined
-      ) {
+      if (picked?.leg && picked.attempt > 0 && judgeProvenanceByStage[stage] === undefined) {
         const jp = judgeProvenanceFor(otel, picked);
         if (jp !== undefined) judgeProvenanceByStage[stage] = jp;
       }
@@ -327,9 +296,7 @@ export function loadPrVerdictArtifacts(params: {
     securityPartitionFailureClasses: security.failureClasses,
     specArtifactData,
     classifierArtifactData: classifierPicked?.data ?? null,
-    ...(Object.keys(judgeProvenanceByStage).length > 0
-      ? { judgeProvenanceByStage }
-      : {}),
+    ...(Object.keys(judgeProvenanceByStage).length > 0 ? { judgeProvenanceByStage } : {}),
   };
 }
 
@@ -344,8 +311,7 @@ export function resolveSemanticClassifierOutcomeFromPayload(
   const raw = asRecord(payload.semanticClassifier);
   if (!raw?.run) return undefined;
   return evaluateSemanticClassifierGate({
-    mode:
-      raw.mode === "off" || raw.mode === "enforcing" ? raw.mode : "advisory",
+    mode: raw.mode === "off" || raw.mode === "enforcing" ? raw.mode : "advisory",
     expectedHeadSha: headSha,
     rawOutput: classifierArtifactData,
     policySelfEdit: Boolean(raw.policySelfEdit),

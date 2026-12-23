@@ -40,14 +40,8 @@ function runInstall(overrides = {}) {
   fs.writeFileSync(path.join(assetsDir, "osv-scanner_linux_arm64"), binaryBody);
   const provenanceAsset = "multiple.intoto.jsonl"; // spellchecker:disable-line
   fs.writeFileSync(path.join(assetsDir, provenanceAsset), provenanceBody);
-  fs.writeFileSync(
-    path.join(assetsDir, "slsa-verifier-linux-amd64"),
-    verifierBody,
-  );
-  fs.writeFileSync(
-    path.join(assetsDir, "slsa-verifier-linux-arm64"),
-    verifierBody,
-  );
+  fs.writeFileSync(path.join(assetsDir, "slsa-verifier-linux-amd64"), verifierBody);
+  fs.writeFileSync(path.join(assetsDir, "slsa-verifier-linux-arm64"), verifierBody);
 
   fs.writeFileSync(
     path.join(binDir, "curl"),
@@ -142,9 +136,7 @@ exit "${overrides.exitCode ?? 0}"
     log: `${result.stdout}${result.stderr}`,
     output: fs.readFileSync(outputPath, "utf8"),
     resultsPath,
-    args: fs.existsSync(argsFile)
-      ? fs.readFileSync(argsFile, "utf8").trim().split("\n")
-      : [],
+    args: fs.existsSync(argsFile) ? fs.readFileSync(argsFile, "utf8").trim().split("\n") : [],
   };
 }
 
@@ -212,10 +204,7 @@ test("install.sh verifies checksums, provenance, and binary version before emitt
 test("scan.sh enforces workflow-owned output flags and forwards allow-no-lockfiles", () => {
   const blocked = runScan({ env: { SCAN_ARGS: "-r\n--format=json\n./" } });
   assert.equal(blocked.status, 2);
-  assert.match(
-    blocked.log,
-    /cannot override the workflow-owned output contract/u,
-  );
+  assert.match(blocked.log, /cannot override the workflow-owned output contract/u);
 
   const empty = runScan({ env: { SCAN_ARGS: "\n\n" } });
   assert.equal(empty.status, 2);

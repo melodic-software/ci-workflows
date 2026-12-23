@@ -49,8 +49,7 @@ function handoffReason(
   errorStatus,
   { fallbackReady = false, limitStop = false, creditStop = false } = {},
 ) {
-  const refused =
-    failureClass === "auth" && REFUSED_STATUSES.includes(errorStatus);
+  const refused = failureClass === "auth" && REFUSED_STATUSES.includes(errorStatus);
   if (leg.leg === "api-key") {
     if (failureClass === "credit-stop") return "credit-stop";
     return refused ? "auth" : "";
@@ -84,8 +83,7 @@ function apiErrorStatus(messages) {
 }
 
 function cliMessage(messages, failureClass) {
-  if (failureClass !== "credit-stop" && failureClass !== "rate-limit")
-    return null;
+  if (failureClass !== "credit-stop" && failureClass !== "rate-limit") return null;
   const result = finalResult(messages);
   const assistants = messages.filter((m) => m?.type === "assistant");
   const modelWrote =
@@ -125,20 +123,13 @@ function legRecord({
   message = null,
 }) {
   const result = finalResult(messages) ?? {};
-  const denials = Array.isArray(result.permission_denials)
-    ? result.permission_denials
-    : [];
+  const denials = Array.isArray(result.permission_denials) ? result.permission_denials : [];
   const usage = result.usage ?? {};
-  const count = (value) =>
-    Number.isInteger(value) && value >= 0 ? value : null;
+  const count = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
   const amount = (value) =>
-    typeof value === "number" && Number.isFinite(value) && value >= 0
-      ? value
-      : null;
+    typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
   const modelUsage =
-    result.modelUsage && typeof result.modelUsage === "object"
-      ? result.modelUsage
-      : {};
+    result.modelUsage && typeof result.modelUsage === "object" ? result.modelUsage : {};
   const facts = failureClass === "" ? {} : apiErrorFacts(messages);
   return {
     run_id: config.runId,
@@ -199,9 +190,7 @@ function legRecord({
       count: denials.length,
       tools: [
         ...new Set(
-          denials
-            .map((d) => d?.tool_name)
-            .filter((name) => TOOL_NAME_PATTERN.test(name ?? "")),
+          denials.map((d) => d?.tool_name).filter((name) => TOOL_NAME_PATTERN.test(name ?? "")),
         ),
       ],
     },
@@ -211,9 +200,7 @@ function legRecord({
 
 function usageWarning(record) {
   const near = Object.entries(record.rate_limits ?? {}).filter(
-    ([, info]) =>
-      info.status !== "allowed" ||
-      (info.utilization ?? 0) >= USAGE_WARNING_UTILIZATION,
+    ([, info]) => info.status !== "allowed" || (info.utilization ?? 0) >= USAGE_WARNING_UTILIZATION,
   );
   if (near.length === 0) return null;
   const windows = near.map(([window, info]) =>
@@ -236,27 +223,17 @@ function modelNote(record, models) {
 }
 
 function rejectionInForce(messages) {
-  const at = messages.findLastIndex(
-    (message) => message?.type === "rate_limit_event",
-  );
+  const at = messages.findLastIndex((message) => message?.type === "rate_limit_event");
   return (
     at !== -1 &&
     messages[at].rate_limit_info?.status === "rejected" &&
     !messages
       .slice(at + 1)
-      .some(
-        (message) => message?.type === "assistant" || message?.type === "user",
-      )
+      .some((message) => message?.type === "assistant" || message?.type === "user")
   );
 }
 
-function judgeLeg({
-  leg,
-  executionFile,
-  exitCode,
-  timedOut,
-  limitResets = null,
-}) {
+function judgeLeg({ leg, executionFile, exitCode, timedOut, limitResets = null }) {
   const messages = readMessages(executionFile) ?? [];
   if (limitResets !== null) {
     return { failureClass: "rate-limit", resets: limitResets, messages };
@@ -303,15 +280,9 @@ function errorTokens(record) {
 
 function stopNote(record, reason) {
   const notes =
-    record.next === "fallback"
-      ? FALLBACK_NOTES
-      : record.next === null
-        ? LAST_LEG_NOTES
-        : {};
+    record.next === "fallback" ? FALLBACK_NOTES : record.next === null ? LAST_LEG_NOTES : {};
   if (Object.hasOwn(notes, reason)) return notes[reason];
-  return Object.hasOwn(NEXT_STEPS, record.class)
-    ? NEXT_STEPS[record.class]
-    : NEXT_STEPS.other;
+  return Object.hasOwn(NEXT_STEPS, record.class) ? NEXT_STEPS[record.class] : NEXT_STEPS.other;
 }
 
 function summaryTable(records, reason = "") {
@@ -332,9 +303,7 @@ function summaryTable(records, reason = "") {
 
 function structuredOutputText(config, laneClass, value) {
   if (config.jsonSchema === "" || laneClass !== "") return null;
-  return value !== null && typeof value === "object"
-    ? JSON.stringify(value)
-    : null;
+  return value !== null && typeof value === "object" ? JSON.stringify(value) : null;
 }
 
 module.exports = {

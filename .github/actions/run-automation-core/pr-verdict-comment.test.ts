@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 
 import type { ReducedPipelineVerdicts } from "#automation-core";
+
 import {
   headingForOutcome,
   inlineText,
@@ -73,10 +74,7 @@ test("inlineText escapes # to prevent issue auto-linking without corrupting brac
     inlineText("[AC #6](https://example.com) *bold*"),
     "&#91;AC &#35;6&#93;(https://example.com) \\*bold\\*",
   );
-  assert.equal(
-    inlineText("<script>#1</script>"),
-    "&lt;script>&#35;1&lt;/script>",
-  );
+  assert.equal(inlineText("<script>#1</script>"), "&lt;script>&#35;1&lt;/script>");
 });
 
 test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full marker-free report to artifact", () => {
@@ -141,10 +139,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
 
     assert.match(comment, /^<!-- automation-review-pull-request -->/u);
     assert.match(comment, /<!-- automation-review-pull-request:v1 /u);
-    assert.match(
-      comment,
-      /### Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u,
-    );
+    assert.match(comment, /### Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u);
     assert.match(comment, /AC &#35;6 remained partial/u);
     assert.match(comment, /- \[high\] src\/auth\.ts:42 Check AC &#35;6 guard/u);
     assert.doesNotMatch(comment, /Consider simplifying helper/u);
@@ -157,10 +152,7 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
 
     assert.equal(artifact.includes("<!--"), false);
     assert.equal(artifact.includes("automation-review-pull-request"), false);
-    assert.match(
-      artifact,
-      /^## Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u,
-    );
+    assert.match(artifact, /^## Pull Request Review Passed \(Spec Hold\) \(`a1b2c3d`\)/u);
     assert.match(artifact, /### Judge Provenance/u);
     assert.match(artifact, /- Model: `claude-opus-4-6`/u);
     assert.match(artifact, /### High-Risk Files/u);
@@ -220,14 +212,8 @@ test("renderVerdictCommentIfRequested keeps sticky comment crisp and writes full
     }
     const disabledComment = readFileSync(disabledCommentFile, "utf8");
     assert.equal(existsSync(disabledArtifactFile), false);
-    assert.doesNotMatch(
-      disabledComment,
-      /Full report in the `pr-review-verdict` PR artifact/u,
-    );
-    assert.match(
-      disabledComment,
-      /- High-risk file: \.github\/workflows\/deploy\.yml/u,
-    );
+    assert.doesNotMatch(disabledComment, /Full report in the `pr-review-verdict` PR artifact/u);
+    assert.match(disabledComment, /- High-risk file: \.github\/workflows\/deploy\.yml/u);
     assert.match(disabledComment, /- Overlap with PR #88: src\/auth\.ts/u);
     assert.match(
       disabledComment,
@@ -262,10 +248,7 @@ test("the sticky comment lists each warning and counts the ones past the limit",
   };
   try {
     const one = render(1);
-    assert.match(
-      one,
-      /- \[warning\] src\/notes\.ts:1 Unused helper; \*Fix:\* Remove it/u,
-    );
+    assert.match(one, /- \[warning\] src\/notes\.ts:1 Unused helper; \*Fix:\* Remove it/u);
     assert.doesNotMatch(one, /more finding\(s\)/u);
 
     const many = render(12);

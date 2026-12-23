@@ -36,9 +36,7 @@ export function buildHarnessManifestSubset(params: {
     schemaVersion: 1 as const,
     harness: params.harness,
     stage: params.stage,
-    ...(params.capability !== undefined
-      ? { capability: params.capability }
-      : {}),
+    ...(params.capability === undefined ? {} : { capability: params.capability }),
     model: params.model,
     maxTurns: Math.max(1, Math.trunc(params.maxTurns)),
     allowedTools: Object.freeze([...params.allowedTools]),

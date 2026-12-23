@@ -27,6 +27,7 @@ $ErrorActionPreference = 'Stop'
 $check = '.github/scripts/Invoke-CompositeRunPssa.ps1'
 $badFixture = 'fixtures/composite-action/pwsh-bad/action.fixture.yml'
 $customFixture = 'fixtures/composite-action/pwsh-custom-shell/action.yml'
+$parallelFixture = 'fixtures/composite-action/pwsh-parallel/action.fixture.yml'
 $usesOnlyFixture = 'fixtures/composite-action/uses-only/action.yml'
 $mappingFixture = 'fixtures/composite-action/mapping-steps/action.yml'
 $noShellFixture = 'fixtures/composite-action/no-shell/action.yml'
@@ -117,6 +118,19 @@ Assert-Condition -Condition ($broken.Output.Contains('shell is bash, not pwsh/po
 Assert-Condition -Condition ($broken.Output.Contains("visit $usesOnlyFixture")) `
     -Message "Discovery never announced $usesOnlyFixture." `
     -Context $broken.Output
+
+$parallel = Invoke-Check -Argument @($parallelFixture)
+Assert-Condition -Condition ($parallel.ExitCode -eq 1) `
+    -Message 'The broken pwsh run: blocks in a parallel group unexpectedly passed.' `
+    -Context $parallel.Output
+$firstLine = Get-FixtureLine -Path $parallelFixture -Pattern '^\s*\$firstUnread ='
+Assert-Condition -Condition ($parallel.Output -match "pwsh-parallel\.step-1\.ps1:${firstLine}:.*\[PSUseDeclared") `
+    -Message "The unused variable in the parallel group was not reported at $parallelFixture line $firstLine." `
+    -Context $parallel.Output
+$secondLine = Get-FixtureLine -Path $parallelFixture -Pattern '^\s*\$secondUnread ='
+Assert-Condition -Condition ($parallel.Output -match "pwsh-parallel\.step-2\.ps1:${secondLine}:.*\[PSUseDeclared") `
+    -Message 'An expression holding a quoted close marker was not substituted whole.' `
+    -Context $parallel.Output
 
 $mapping = Invoke-Check -Argument @($mappingFixture)
 Assert-Condition -Condition ($mapping.ExitCode -ne 0) `

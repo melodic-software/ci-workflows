@@ -11,12 +11,7 @@ const { flattenSteps } = require("./verify-actions-lock.cjs");
 const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const repositoryRoot = path.join(__dirname, "..", "..");
-const ciWorkflowPath = path.join(
-  repositoryRoot,
-  ".github",
-  "workflows",
-  "pr-require-checks.yml",
-);
+const ciWorkflowPath = path.join(repositoryRoot, ".github", "workflows", "pr-require-checks.yml");
 const reviewWorkflowPath = path.join(
   repositoryRoot,
   ".github",
@@ -49,10 +44,7 @@ test("pr-require-checks.yml uses canonical concurrency without contract-only tri
   );
   assert.match(ciWorkflow, /^ {4}types: \[opened, synchronize, reopened\]$/mu);
   assert.doesNotMatch(ciWorkflow, /ci-contract-/u);
-  assert.doesNotMatch(
-    ciWorkflow,
-    /labeled:false,unlabeled:false,edited:false/u,
-  );
+  assert.doesNotMatch(ciWorkflow, /labeled:false,unlabeled:false,edited:false/u);
 });
 
 const jobBlocks = ciWorkflow
@@ -66,10 +58,9 @@ const jobBlock = (name) => {
   assert.ok(block !== undefined, `no job named ${name}`);
   return block;
 };
-const ciStatusNeeds =
-  /^ {2}ci-status:\n(?:.*\n)*? {4}needs: \[(?<list>[^\]]*)\]$/mu
-    .exec(ciWorkflow)
-    ?.groups?.list?.split(/,\s*/u);
+const ciStatusNeeds = /^ {2}ci-status:\n(?:.*\n)*? {4}needs: \[(?<list>[^\]]*)\]$/mu
+  .exec(ciWorkflow)
+  ?.groups?.list?.split(/,\s*/u);
 
 test("pr-require-checks.yml does not trigger on issues or run retired intake-label-needs-triage", () => {
   assert.doesNotMatch(ciWorkflow, /^ {2}issues:$/mu);
@@ -86,8 +77,7 @@ const mergeGroupContext = {
     event: {
       action: "checks_requested",
       merge_group: {
-        head_ref:
-          "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567",
+        head_ref: "refs/heads/gh-readonly-queue/main/pr-7-0123456789abcdef0123456789abcdef01234567",
         head_sha: "1".repeat(40),
         base_sha: "2".repeat(40),
       },
@@ -100,9 +90,7 @@ test("pr-require-checks.yml drops redundant push on main and keeps pull_request,
   assert.equal(parsed.on?.push, undefined);
   assert.ok(parsed.on?.pull_request);
   assert.ok(parsed.on?.merge_group);
-  assert.ok(
-    Array.isArray(parsed.on?.schedule) && parsed.on.schedule.length > 0,
-  );
+  assert.ok(Array.isArray(parsed.on?.schedule) && parsed.on.schedule.length > 0);
   assert.ok("workflow_dispatch" in (parsed.on ?? {}));
   for (const jobId of ["detect-changes", "check-managed-files", "ci-status"]) {
     assert.equal(
@@ -114,9 +102,9 @@ test("pr-require-checks.yml drops redundant push on main and keeps pull_request,
 });
 
 test("the managed-files guard reads the live standards manifest", () => {
-  const guard = parseFile(ciWorkflowPath).jobs[
-    "check-managed-files"
-  ].steps.find((step) => step.uses === "$/.github/actions/check-managed-files");
+  const guard = parseFile(ciWorkflowPath).jobs["check-managed-files"].steps.find(
+    (step) => step.uses === "$/.github/actions/check-managed-files",
+  );
   assert.ok(guard);
   assert.equal(guard.with?.["standards-ref"], undefined);
 });
@@ -141,10 +129,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
       return saveEnabled ? ["save"] : [];
     }
     if (uses.startsWith("actions/cache@")) return ["restore", "save"];
-    if (
-      uses.startsWith("actions/setup-go@") &&
-      String(step.with?.cache ?? "true") !== "false"
-    ) {
+    if (uses.startsWith("actions/setup-go@") && String(step.with?.cache ?? "true") !== "false") {
       return ["restore", "save"];
     }
     return [];
@@ -173,10 +158,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
         })
       : [];
   };
-  const collectCacheOps = (
-    steps,
-    { saveEnabled = true, seen = new Set() } = {},
-  ) =>
+  const collectCacheOps = (steps, { saveEnabled = true, seen = new Set() } = {}) =>
     flattenSteps(steps).flatMap((step) => [
       ...directStepCacheOps(step, saveEnabled),
       ...collectLocalActionOps(step, saveEnabled, seen),
@@ -191,28 +173,16 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
       const key = `${file}#${jobId}`;
       const ops = new Set(collectCacheOps(job.steps));
       if (expectedWrite.has(key)) {
-        assert.equal(
-          job["cache-mode"],
-          undefined,
-          `${key} writes shared tool cache`,
-        );
+        assert.equal(job["cache-mode"], undefined, `${key} writes shared tool cache`);
       } else if (expectedRead.has(key)) {
-        assert.equal(
-          job["cache-mode"],
-          "read",
-          `${key} must set cache-mode: read`,
-        );
+        assert.equal(job["cache-mode"], "read", `${key} must set cache-mode: read`);
         assert.equal(
           ops.has("save"),
           false,
           `${key} sets cache-mode: read so it must not invoke cache saves`,
         );
       } else {
-        assert.equal(
-          job["cache-mode"],
-          "none",
-          `${key} must set cache-mode: none`,
-        );
+        assert.equal(job["cache-mode"], "none", `${key} must set cache-mode: none`);
         assert.equal(
           ops.size,
           0,
@@ -224,10 +194,7 @@ test("every direct workflow job declares explicit cache-mode (read/none) except 
 });
 
 test("pr-require-checks.yml runs on merge_group checks_requested only", () => {
-  assert.match(
-    ciWorkflow,
-    /^ {2}merge_group:\n {4}types: \[checks_requested\]$/mu,
-  );
+  assert.match(ciWorkflow, /^ {2}merge_group:\n {4}types: \[checks_requested\]$/mu);
 });
 
 test("on merge_group every aggregated lane and ci-status run in full", () => {
@@ -235,9 +202,10 @@ test("on merge_group every aggregated lane and ci-status run in full", () => {
   assert.ok(needs.length > 0, "ci-status has no needs list");
   const relevant = JSON.stringify(
     Object.fromEntries(
-      [...ciWorkflow.matchAll(/\['(?<group>[a-z-]+)'\] != 'false'/gu)].map(
-        (match) => [match.groups.group, "true"],
-      ),
+      [...ciWorkflow.matchAll(/\['(?<group>[a-z-]+)'\] != 'false'/gu)].map((match) => [
+        match.groups.group,
+        "true",
+      ]),
     ),
   );
   const contexts = {
@@ -289,14 +257,11 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-dispatch-head", async () => {
+test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-review-trigger", async () => {
   const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
-      path.join(
-        repositoryRoot,
-        ".github/actions/resolve-pr-review-trigger/resolve.mjs",
-      ),
+      path.join(repositoryRoot, ".github/actions/resolve-pr-review-trigger/resolve.mjs"),
     ).href
   );
   const reviewWorkflow = parseFile(reviewWorkflowPath);
@@ -306,44 +271,38 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
   assert.match(
     String(reviewJob.concurrency?.group ?? ""),
-    /needs\.resolve-dispatch-head\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
+    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
   );
-  assert.equal(reviewJob.uses, "$/.github/workflows/review-pull-request.yml");
-  assert.match(
-    String(reviewJob.with?.["options-json"] ?? ""),
-    /"config-path":"automation\.json"/u,
+  assert.equal(
+    reviewJob.uses,
+    "melodic-software/ci-workflows/.github/workflows/review-pull-request.yml@main",
   );
+  assert.match(String(reviewJob.with?.["options-json"] ?? ""), /"config-path":"automation\.json"/u);
   assert.equal(
     reviewWorkflow.jobs?.["verify-trigger"]?.uses,
     "$/.github/workflows/verify-trigger.yml",
   );
   assert.ok(reviewWorkflow.on?.pull_request?.types?.includes("edited"));
   assert.equal(reviewWorkflow.on?.pull_request_target, undefined);
-  assert.equal(
-    reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
-    false,
-  );
-  const resolveJob = reviewWorkflow.jobs?.["resolve-dispatch-head"];
+  assert.equal(reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required, false);
+  const resolveJob = reviewWorkflow.jobs?.["resolve-review-trigger"];
   assert.ok(resolveJob);
   assert.match(
     String(resolveJob.if ?? ""),
     /github\.event_name == 'pull_request' \|\| needs\.verify-trigger\.outputs\.proceed == 'true'/u,
   );
-  assert.equal(
-    resolveJob.steps?.[0]?.uses,
-    "$/" + ".github/actions/resolve-pr-review-trigger",
-  );
+  assert.equal(resolveJob.steps?.[0]?.uses, "$/" + ".github/actions/resolve-pr-review-trigger");
   assert.equal(
     reviewJob.with?.["pr-number"],
-    `\${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}`,
+    `\${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number }}`,
   );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-review-trigger.outputs.head-sha || github.event.pull_request.head.sha }}`,
   );
   assert.equal(
     String(reviewJob.if ?? "").trim(),
-    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
+    `\${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}`,
   );
 
   const prEdited = (changes) =>
@@ -398,10 +357,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     false,
   );
   const { DEPENDABOT_USER_ID } = await import("#automation-core/types");
-  const dependabotTarget = ({
-    userId = DEPENDABOT_USER_ID,
-    baseRef = "main",
-  } = {}) =>
+  const dependabotTarget = ({ userId = DEPENDABOT_USER_ID, baseRef = "main" } = {}) =>
     evaluateReviewTrigger({
       eventName: "pull_request_target",
       repository: "melodic-software/ci-workflows",
@@ -460,37 +416,24 @@ const compositeStep = (uses) => {
   const step = compositeSteps.find((candidate) =>
     candidate.includes(`uses: $/.github/actions/pr-require-checks/${uses}\n`),
   );
-  assert.ok(
-    step !== undefined,
-    `the report-ci-status composite has no ${uses} step`,
-  );
+  assert.ok(step !== undefined, `the report-ci-status composite has no ${uses} step`);
   return step;
 };
 
 test("the ci-status job runs report-ci-status with read-only permissions and pure lane aggregation", () => {
   const ciStatusJob = ciWorkflow.slice(ciWorkflow.search(/^ {2}ci-status:$/mu));
   assert.match(ciStatusJob, /^ {6}contents: read$/mu);
-  assert.doesNotMatch(
-    ciStatusJob,
-    /^ {6}(?:statuses|pull-requests|actions): write$/mu,
-  );
+  assert.doesNotMatch(ciStatusJob, /^ {6}(?:statuses|pull-requests|actions): write$/mu);
   assert.match(
     ciStatusJob,
     /^ {8}uses: \$\/\.github\/actions\/pr-require-checks\/report-ci-status$/mu,
   );
-  assert.doesNotMatch(
-    ciStatusJob,
-    /pr-require-checks\/(?:check-contract|aggregate-results)/u,
-  );
+  assert.doesNotMatch(ciStatusJob, /pr-require-checks\/(?:check-contract|aggregate-results)/u);
   assert.doesNotMatch(ciStatusJob, /treat-skipped-as/u);
   const timeoutMinutes = Number(
-    /^ {4}timeout-minutes: (?<minutes>\d+)$/mu.exec(ciStatusJob)?.groups
-      ?.minutes,
+    /^ {4}timeout-minutes: (?<minutes>\d+)$/mu.exec(ciStatusJob)?.groups?.minutes,
   );
-  assert.ok(
-    Number.isInteger(timeoutMinutes),
-    "ci-status has no timeout-minutes",
-  );
+  assert.ok(Number.isInteger(timeoutMinutes), "ci-status has no timeout-minutes");
   assert.ok(
     ciStatusNeeds.includes("check-managed-files"),
     "ci-status must wait on check-managed-files",
@@ -506,8 +449,7 @@ test("the ci-status job runs report-ci-status with read-only permissions and pur
 
 test("ci-status passes a skipped lane only when change detection or the event explains it", () => {
   const { jobs } = parseFile(ciWorkflowPath);
-  const optionsTemplate =
-    jobs["ci-status"].steps[0].with["options-json"].toString();
+  const optionsTemplate = jobs["ci-status"].steps[0].with["options-json"].toString();
   const scopeOutputs = JSON.parse(optionsTemplate)["scope-outputs"];
   for (const [lane, expression] of Object.entries(scopeOutputs)) {
     const condition = expression.replace("${{ ", "").replace(" }}", "");
@@ -518,37 +460,27 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   const lanes = jobs["ci-status"].needs;
   const resolve = ({ skippedLanes, skipped, event, detection }) => {
     const needs = Object.fromEntries(
-      lanes.map((lane) => [
-        lane,
-        { result: skippedLanes.includes(lane) ? "skipped" : "success" },
-      ]),
+      lanes.map((lane) => [lane, { result: skippedLanes.includes(lane) ? "skipped" : "success" }]),
     );
     needs["detect-changes"].result = detection ?? "success";
     needs["detect-changes"].outputs = { skipped };
-    const options = optionsTemplate.replaceAll(
-      /\$\{\{ (.+?) \}\}/gu,
-      (_, expression) => String(evaluate(expression, { needs })),
+    const options = optionsTemplate.replaceAll(/\$\{\{ (.+?) \}\}/gu, (_, expression) =>
+      String(evaluate(expression, { needs })),
     );
     const output = path.join(directory, "output");
     fs.writeFileSync(output, "");
-    execFileSync(
-      "bash",
-      [path.join(path.dirname(ciStatusCompositePath), "resolve-options.sh")],
-      {
-        env: {
-          ...process.env,
-          GITHUB_OUTPUT: output,
-          EVENT_NAME: event ?? "pull_request",
-          RESULTS: JSON.stringify(needs),
-          OPTIONS_JSON: options,
-        },
+    execFileSync("bash", [path.join(path.dirname(ciStatusCompositePath), "resolve-options.sh")], {
+      env: {
+        ...process.env,
+        GITHUB_OUTPUT: output,
+        EVENT_NAME: event ?? "pull_request",
+        RESULTS: JSON.stringify(needs),
+        OPTIONS_JSON: options,
       },
-    );
+    });
     const resolved = fs.readFileSync(output, "utf8");
     assert.match(resolved, /^treat-skipped-as=fail$/mu);
-    return [...resolved.matchAll(/([\w-]+)=skipped\b/gu)].map(
-      ([, lane]) => lane,
-    );
+    return [...resolved.matchAll(/([\w-]+)=skipped\b/gu)].map(([, lane]) => lane);
   };
 
   const everyScope = `,${[...ciWorkflow.matchAll(/^ {12}([\w-]+):$/gmu)].map(([, scope]) => scope).join(",")},`;
@@ -583,10 +515,9 @@ test("ci-status passes a skipped lane only when change detection or the event ex
   for (const event of ["schedule", "workflow_dispatch"]) {
     assert.deepEqual(resolve({ ...managed, event }), []);
   }
-  assert.deepEqual(
-    resolve({ skippedLanes: ["pr-run-checks"], skipped: everyScope }),
-    ["pr-run-checks"],
-  );
+  assert.deepEqual(resolve({ skippedLanes: ["pr-run-checks"], skipped: everyScope }), [
+    "pr-run-checks",
+  ]);
 });
 
 test("the report-ci-status composite runs draft policy and pure lane aggregation without check-contract or carry-forward", () => {
@@ -595,27 +526,16 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
     /uses: \$\/\.github\/actions\/pr-require-checks\/check-contract\n/u,
   );
   assert.doesNotMatch(ciStatusComposite, /build-aggregate-options\.sh/u);
-  const draft = ciStatusComposite.indexOf(
-    'run: bash "$GITHUB_ACTION_PATH/draft.sh"',
-  );
+  const draft = ciStatusComposite.indexOf('run: bash "$GITHUB_ACTION_PATH/draft.sh"');
   const aggregate = ciStatusComposite.indexOf(
     "uses: $/.github/actions/pr-require-checks/aggregate-results\n",
   );
   assert.ok(draft !== -1 && aggregate !== -1 && draft < aggregate);
   const aggregateStep = compositeStep("aggregate-results");
   assert.match(aggregateStep, /^ {6}if: \$\{\{ !cancelled\(\) \}\}$/mu);
-  assert.match(
-    ciStatusComposite,
-    /^ {2}draft:\n(?: {4}.*\n)*? {4}default: allow$/mu,
-  );
-  assert.match(
-    ciStatusComposite,
-    /^ {2}fail-on-draft:\n(?: {4}.*\n)*? {4}default: 'true'$/mu,
-  );
-  assert.match(
-    ciStatusComposite,
-    /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: '\{\}'$/mu,
-  );
+  assert.match(ciStatusComposite, /^ {2}draft:\n(?: {4}.*\n)*? {4}default: allow$/mu);
+  assert.match(ciStatusComposite, /^ {2}fail-on-draft:\n(?: {4}.*\n)*? {4}default: 'true'$/mu);
+  assert.match(ciStatusComposite, /^ {2}options-json:\n(?: {4}.*\n)*? {4}default: '\{\}'$/mu);
   const parsedReport = parseWorkflow(ciStatusComposite);
   for (const retired of ["step-name", "exempt-authors", "token"]) {
     assert.equal(
@@ -629,9 +549,7 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
     undefined,
     "retired report-ci-status output contract must stay deleted",
   );
-  const failDraftIdx = ciStatusComposite.indexOf(
-    "- name: Fail on the draft policy",
-  );
+  const failDraftIdx = ciStatusComposite.indexOf("- name: Fail on the draft policy");
   assert.ok(
     failDraftIdx > aggregate,
     "Fail on the draft policy step must run after aggregate-results",
@@ -640,10 +558,7 @@ test("the report-ci-status composite runs draft policy and pure lane aggregation
 
 test("pr-require-checks.yml consolidates the hygiene composites into the checks reusable", () => {
   assert.match(ciWorkflow, /^ {2}pr-run-checks:$/mu);
-  assert.match(
-    ciWorkflow,
-    /^ {4}uses: \$\/\.github\/workflows\/run-checks\.yml$/mu,
-  );
+  assert.match(ciWorkflow, /^ {4}uses: \$\/\.github\/workflows\/run-checks\.yml$/mu);
 
   // A called workflow cannot elevate permissions, so the caller grants pull-requests: read
   // (https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows).
@@ -658,7 +573,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     fs.readFileSync(path.join(repositoryRoot, "automation.json"), "utf8"),
   );
   assert.equal(automationConfig.checks?.runChecks?.commentLint, true);
-  assert.equal(automationConfig.checks?.runChecks?.biome, false);
+  assert.notEqual(automationConfig.checks?.runChecks?.biome, false);
 
   for (const job of [
     "hygiene",
@@ -696,10 +611,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     "markdown",
     "links",
   ]) {
-    assert.doesNotMatch(
-      ciWorkflow,
-      new RegExp(`needs\\.${lane}\\.result`, "u"),
-    );
+    assert.doesNotMatch(ciWorkflow, new RegExp(`needs\\.${lane}\\.result`, "u"));
   }
 
   const testContractsWorkflow = fs.readFileSync(
@@ -712,10 +624,7 @@ test("pr-require-checks.yml consolidates the hygiene composites into the checks 
     parsedCiWorkflow.jobs?.["test-contracts"]?.uses,
     "$/" + ".github/workflows/_pr-test-contracts.yml",
   );
-  assert.equal(
-    parsedTestContracts.jobs?.["test-contracts"]?.["runs-on"],
-    "ubuntu-24.04-arm",
-  );
+  assert.equal(parsedTestContracts.jobs?.["test-contracts"]?.["runs-on"], "ubuntu-24.04-arm");
 });
 
 function yamlFilesUnder(directory) {

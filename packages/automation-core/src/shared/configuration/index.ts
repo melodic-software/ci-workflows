@@ -13,6 +13,7 @@ export {
   parseCodeqlChecksConfig,
   parsePrContractChecksConfig,
 } from "./codeql-pr-contract-parsers.ts";
+export { parseConventionsConfig } from "./conventions-parser.ts";
 export {
   CONFIG_DISCOVERY_PATHS,
   DEFAULT_AUTOMATION_CONFIG,
@@ -83,7 +84,12 @@ export type {
   CapabilityTier,
   CodeqlChecksConfig,
   CodeqlLanguage,
+  CommentPolicyConventionsConfig,
+  CommentPolicyDocScope,
+  CommentPolicyLintMode,
+  CommentPolicyPosture,
   ConfigWarning,
+  ConventionsConfig,
   EffortLevel,
   HarnessId,
   IncrementalFollowUpMode,
@@ -102,6 +108,7 @@ export type {
   SecretProvider,
   SemanticClassifierConfig,
   SemanticClassifierMode,
+  SourceControlConventionsConfig,
   StageExecutionConfig,
   StageIncrementalConfig,
   StagePolicyEntry,

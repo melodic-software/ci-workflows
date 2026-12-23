@@ -1,24 +1,16 @@
-import {
-  fetchPullRequestList,
-  type PullRequestReadParams,
-} from "./codex-fallback-http.ts";
+import { fetchPullRequestList, type PullRequestReadParams } from "./codex-fallback-http.ts";
 import { addCodexFallbackFields } from "./payload.ts";
 
-const BASE_CHANGE_EVENTS = new Set([
-  "base_ref_changed",
-  "automatic_base_change_succeeded",
-]);
+const BASE_CHANGE_EVENTS = new Set(["base_ref_changed", "automatic_base_change_succeeded"]);
 
 async function fetchBaseChangedAt(
   params: PullRequestReadParams,
 ): Promise<{ readonly at: string | null; readonly error: string }> {
-  const read = () =>
-    fetchPullRequestList(params, `issues/${params.prNumber}/events`);
+  const read = () => fetchPullRequestList(params, `issues/${params.prNumber}/events`);
   const first = await read();
   const list = first.ok ? first : await read();
   if (!list.ok) return { at: null, error: list.error };
-  if (!list.complete)
-    return { at: null, error: "not every event could be read" };
+  if (!list.complete) return { at: null, error: "not every event could be read" };
   let latest = "";
   for (const { event, created_at: at } of list.items) {
     if (!BASE_CHANGE_EVENTS.has(String(event))) continue;

@@ -3,9 +3,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const {
-  collectUnblockContext,
-} = require("../actions/collect-unblock-context/collect.cjs");
+const { collectUnblockContext } = require("../actions/collect-unblock-context/collect.cjs");
 const { makeTemporaryDirectory } = require("./temporary-directories.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
@@ -31,10 +29,7 @@ function pullRequestNode(overrides) {
 
 /** Runs collectUnblockContext on a pull request and returns the payload it writes. */
 async function runCollect({ pullRequest, rest, env }) {
-  const payloadFile = path.join(
-    makeTemporaryDirectory("collect-unblock-"),
-    "eval.json",
-  );
+  const payloadFile = path.join(makeTemporaryDirectory("collect-unblock-"), "eval.json");
   await collectUnblockContext({
     github: {
       graphql: async () => ({

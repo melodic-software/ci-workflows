@@ -66,9 +66,7 @@ async function checkQueue({ github, core, env }) {
   core.setOutput("merge-queue-state", "queued");
   core.setOutput("pr-number", queued.map((pull) => pull.number).join(","));
   core.setOutput("pr-url", queued.map((pull) => pull.url).join(", "));
-  const prList = queued
-    .map((pull) => `#${pull.number} (${pull.url})`)
-    .join(", ");
+  const prList = queued.map((pull) => `#${pull.number} (${pull.url})`).join(", ");
   const message =
     `Deferred sync for ${owner}/${repo}: ${prList} on ${headRefName} is already in the merge queue ` +
     "(state: queued). Exiting without waiting so GitHub merges it asynchronously; the next push to " +

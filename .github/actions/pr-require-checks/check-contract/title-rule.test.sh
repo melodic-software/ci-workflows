@@ -27,9 +27,37 @@ set_organization_convention "$organization_pattern"
 echo 'case: the read of the own convention names the base branch'
 set_pull 'feat: do the thing' "$conforming_body" someone ''
 run_case 0 BASE_REF=refs/heads/release
+expect_gh_call '-f automation=refs/heads/release:automation.json'
 expect_gh_call '-f convention=refs/heads/release:docs/conventions/source-control.yaml'
 run_case 0
+expect_gh_call '-f automation=HEAD:automation.json'
 expect_gh_call '-f convention=HEAD:docs/conventions/source-control.yaml'
+
+echo 'case: automation.json conventions.sourceControl wins over source-control.yaml and org convention'
+set_own_convention 'subject_pattern: "^legacy: .+"'
+set_own_automation '{"schemaVersion":1,"conventions":{"sourceControl":{"subjectPattern":"^(feat|wip)(\\(.+\\))?!?: .+","prTitlePattern":"^[A-Z]+-[0-9]+: 100% .+"}}}'
+try_title pass 'ABC-12: 100% done'
+try_title fail 'legacy: nope'
+expect_log '::error::check-contract: the PR title does not match the title pattern in automation.json: "legacy: nope". Expected: ^[A-Z]+-[0-9]+: 100%25 .+'
+
+set_own_automation '{"schemaVersion":1,"conventions":{"sourceControl":{"subjectPattern":"^(feat|wip)(\\(.+\\))?!?: .+"}}}'
+try_title pass 'wip: do the thing'
+try_title fail 'fix: do the thing'
+expect_log 'allowed types: feat, wip'
+
+echo 'case: automation.json without conventions.sourceControl patterns falls back transparently to source-control.yaml'
+set_own_automation '{"schemaVersion":1,"conventions":{"standardsRepository":"melodic-software/standards"}}'
+try_title pass 'legacy: ok'
+expect_no_log '::warning::'
+
+echo 'case: invalid automation.json or non-POSIX-ERE pattern warns and falls back'
+for text in '{"schemaVersion":1,"conventions":{"sourceControl":{"prTitlePattern":"^\\d+"}}}' '{invalid' '[]'; do
+  set_own_automation "$text"
+  try_title pass 'legacy: ok'
+  expect_log '::warning::check-contract: automation.json on the base branch is not valid JSON'
+done
+own_automation=null
+own_convention=null
 
 echo "case: the repository's own convention wins over the organization's"
 set_own_convention "subject_pattern: '^((feat|wip)(\\(.+\\))?!?: .+|Merge .+|Revert \".+)' # own types"

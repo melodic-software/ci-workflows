@@ -8,16 +8,15 @@
 import { CHECK_SEVERITIES, type StageReport } from "#shared/kernel/index.ts";
 import { renderStageStepSummary } from "#shared/presentation/index.ts";
 
-export const DEFAULT_RESTRICTED_OVERLAP_PATTERNS: readonly RegExp[] =
-  Object.freeze([
-    /^\.github\/workflows\//u,
-    /^\.github\/actions\//u,
-    /^schemas\//u,
-    /^packages\/automation-core\/src\/shared\/kernel\//u,
-    /^packages\/automation-core\/src\/shared\/configuration\//u,
-    /(?:^|\/)runner-policy(?:\/|$)/u,
-    /(?:^|\/)(?:package\.json|tsconfig\.json|automation\.json|CODEOWNERS)$/u,
-  ]);
+export const DEFAULT_RESTRICTED_OVERLAP_PATTERNS: readonly RegExp[] = Object.freeze([
+  /^\.github\/workflows\//u,
+  /^\.github\/actions\//u,
+  /^schemas\//u,
+  /^packages\/automation-core\/src\/shared\/kernel\//u,
+  /^packages\/automation-core\/src\/shared\/configuration\//u,
+  /(?:^|\/)runner-policy(?:\/|$)/u,
+  /(?:^|\/)(?:package\.json|tsconfig\.json|automation\.json|CODEOWNERS)$/u,
+]);
 
 export interface OpenPrChangedFiles {
   readonly prNumber: number;
@@ -62,10 +61,7 @@ function normalizeOverlapPath(rawPath: string): string {
     .replace(/^\.\//u, "");
 }
 
-function isRestrictedContractPath(
-  filePath: string,
-  patterns: readonly RegExp[],
-): boolean {
+function isRestrictedContractPath(filePath: string, patterns: readonly RegExp[]): boolean {
   return patterns.some((pattern) => pattern.test(filePath));
 }
 
@@ -91,10 +87,7 @@ function evaluatePeerPrMatch(params: {
     ...(params.peer.title ? { title: params.peer.title } : {}),
     overlappingFiles: Object.freeze(overlappingFiles),
     restrictedFiles: Object.freeze(restrictedFiles),
-    severity:
-      restrictedFiles.length > 0
-        ? ("escalate" as const)
-        : ("advisory" as const),
+    severity: restrictedFiles.length > 0 ? ("escalate" as const) : ("advisory" as const),
   });
 }
 
@@ -117,11 +110,8 @@ function collectMatchedPeers(input: DetectOpenPrOverlapInput): {
   readonly overlappingFiles: readonly string[];
   readonly restrictedOverlappingFiles: readonly string[];
 } {
-  const restrictedPatterns =
-    input.restrictedPatterns ?? DEFAULT_RESTRICTED_OVERLAP_PATTERNS;
-  const currentSet = new Set(
-    input.changedFiles.map(normalizeOverlapPath).filter(Boolean),
-  );
+  const restrictedPatterns = input.restrictedPatterns ?? DEFAULT_RESTRICTED_OVERLAP_PATTERNS;
+  const currentSet = new Set(input.changedFiles.map(normalizeOverlapPath).filter(Boolean));
   const matches: PrOverlapMatch[] = [];
   const allOverlapping = new Set<string>();
   const allRestricted = new Set<string>();
@@ -143,9 +133,7 @@ function collectMatchedPeers(input: DetectOpenPrOverlapInput): {
   }
   return {
     matches: Object.freeze(matches),
-    overlappingFiles: Object.freeze(
-      [...allOverlapping].sort((a, b) => a.localeCompare(b)),
-    ),
+    overlappingFiles: Object.freeze([...allOverlapping].sort((a, b) => a.localeCompare(b))),
     restrictedOverlappingFiles: Object.freeze(
       [...allRestricted].sort((a, b) => a.localeCompare(b)),
     ),
@@ -157,11 +145,8 @@ function collectMatchedPeers(input: DetectOpenPrOverlapInput): {
  * Emits advisory warnings for standard overlaps and sets `shouldEscalate: true`
  * strictly when overlaps intersect restricted/contract paths.
  */
-export function detectOpenPrOverlap(
-  input: DetectOpenPrOverlapInput,
-): OpenPrOverlapResult {
-  const { matches, overlappingFiles, restrictedOverlappingFiles } =
-    collectMatchedPeers(input);
+export function detectOpenPrOverlap(input: DetectOpenPrOverlapInput): OpenPrOverlapResult {
+  const { matches, overlappingFiles, restrictedOverlappingFiles } = collectMatchedPeers(input);
   const hasOverlap = matches.length > 0;
   const shouldEscalate = restrictedOverlappingFiles.length > 0;
   const severity: "none" | "advisory" | "escalate" = shouldEscalate

@@ -11,15 +11,11 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const GITHUB_DIR = path.join(__dirname, "..");
 
 function readYaml(...segments) {
-  return parseWorkflow(
-    fs.readFileSync(path.join(GITHUB_DIR, ...segments), "utf8"),
-  );
+  return parseWorkflow(fs.readFileSync(path.join(GITHUB_DIR, ...segments), "utf8"));
 }
 
 function mintsLaneToken({ uses, run }) {
-  return [uses, run].some((text) =>
-    /\/request-lane-token(?:\/mint\.sh|@|$)/u.test(text ?? ""),
-  );
+  return [uses, run].some((text) => /\/request-lane-token(?:\/mint\.sh|@|$)/u.test(text ?? ""));
 }
 
 test("every workflow job that mints a lane token revokes it in a warning-only last step", () => {
@@ -69,8 +65,7 @@ test("no composite action mints a lane token out of the workflow check's sight",
 });
 
 test("a cancel that arrives mid-revoke does not stop the revoke", () => {
-  const [script] = readYaml("actions", "delete-lane-token", "action.yml").runs
-    .steps;
+  const [script] = readYaml("actions", "delete-lane-token", "action.yml").runs.steps;
   assert.equal(script.if, `\${{ always() }}`);
   assert.equal(script.env?.LANE_TOKEN, `\${{ inputs.token }}`);
   assert.equal(script.run, `bash "$GITHUB_ACTION_PATH/revoke.sh"`);

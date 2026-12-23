@@ -7,6 +7,7 @@ export {
   type PullFileIR,
   type ReviewThreadIR,
 } from "#shared/kernel/index.ts";
+
 export {
   type ActorIdentityHint,
   BOT_ACTORS,
@@ -14,7 +15,6 @@ export {
   CODEX_BOT_USER_LOGIN,
   DEPENDABOT_USER_ID,
   DEPENDABOT_USER_LOGIN,
-  GITHUB_BOT_ACCOUNTS,
   isCodexBotActor,
   isDependabotActor,
   isDependencyBotPullRequest,

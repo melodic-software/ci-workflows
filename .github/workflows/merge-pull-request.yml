@@ -3,10 +3,6 @@ name: Merge Pull Request
 on:
   workflow_call:
     inputs:
-      runner:
-        description: Ignored. Each job names its own runner role.
-        type: string
-        default: ''
       pr-number:
         description: Positive integer pull request number.
         type: string
@@ -41,7 +37,7 @@ permissions:
 jobs:
   merge-pull-request:
     name: Reconcile
-    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_ROLE_HOSTED_LIGHT || 'ubuntu-slim' }}
     timeout-minutes: 5
     cache-mode: none
     concurrency:

@@ -6,6 +6,7 @@
  */
 
 import fs from "node:fs";
+
 import type {
   AgentExecutionResult,
   AgentInvocation,
@@ -20,6 +21,7 @@ import type {
   ReworkMetrics,
   WorkItemRef,
 } from "#shared/kernel/index.ts";
+
 import { DEFAULT_COMMAND_TIMEOUT_MS } from "./constants.ts";
 import { getHarnessDriver } from "./harnesses/registry.ts";
 import type { PreparedHarnessInvocation } from "./harnesses/types.ts";
@@ -37,10 +39,7 @@ import type {
 } from "./middleware/types.ts";
 import { withWorkspacePatchValidator } from "./middleware/workspace-patch-validator.ts";
 import { getProviderMetadata } from "./provider-catalog.ts";
-import {
-  createProcessTransport,
-  type ExecutionTransport,
-} from "./transport.ts";
+import { createProcessTransport, type ExecutionTransport } from "./transport.ts";
 
 export interface RunAgentPipelineInput {
   readonly runId: string;
@@ -85,16 +84,15 @@ export interface PipelineExecutionReport {
   readonly prepared: PreparedHarnessInvocation;
 }
 
-export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] =
-  Object.freeze([
-    withTranscriptSealing,
-    withOtelTelemetry,
-    withCanonicalOutcomeWriter,
-    withTraceContext,
-    withWorkspacePatchValidator,
-    withStructuredOutputValidator,
-    withSecretScrub,
-  ]);
+export const DEFAULT_EXECUTION_MIDDLEWARES: readonly ExecutionMiddleware[] = Object.freeze([
+  withTranscriptSealing,
+  withOtelTelemetry,
+  withCanonicalOutcomeWriter,
+  withTraceContext,
+  withWorkspacePatchValidator,
+  withStructuredOutputValidator,
+  withSecretScrub,
+]);
 
 function loadJsonSchema(
   input: RunAgentPipelineInput,
@@ -103,26 +101,17 @@ function loadJsonSchema(
     return input.jsonSchema;
   }
   const schemaPath = input.invocation.jsonSchemaPath;
-  if (
-    schemaPath === undefined ||
-    schemaPath.trim() === "" ||
-    !fs.existsSync(schemaPath)
-  ) {
+  if (schemaPath === undefined || schemaPath.trim() === "" || !fs.existsSync(schemaPath)) {
     return undefined;
   }
-  return JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Readonly<
-    Record<string, unknown>
-  >;
+  return JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Readonly<Record<string, unknown>>;
 }
 
 function loadPromptText(input: RunAgentPipelineInput): string {
   if (input.promptText !== undefined) {
     return input.promptText;
   }
-  if (
-    input.invocation.promptPath.trim() !== "" &&
-    fs.existsSync(input.invocation.promptPath)
-  ) {
+  if (input.invocation.promptPath.trim() !== "" && fs.existsSync(input.invocation.promptPath)) {
     return fs.readFileSync(input.invocation.promptPath, "utf8");
   }
   return "";
@@ -161,9 +150,7 @@ export function createExecutionPipeline(defaults?: {
 } {
   return {
     async run(input: RunAgentPipelineInput): Promise<PipelineExecutionReport> {
-      const driver = getHarnessDriver(
-        input.harness ?? input.provider ?? "claude-code",
-      );
+      const driver = getHarnessDriver(input.harness ?? input.provider ?? "claude-code");
       const provider = input.provider ?? getProviderMetadata(driver.id).id;
       const promptText = loadPromptText(input);
       const jsonSchema = loadJsonSchema(input);
@@ -191,9 +178,7 @@ export function createExecutionPipeline(defaults?: {
       const transport =
         input.transport ??
         defaults?.transport ??
-        createProcessTransport(
-          input.processExecutor ?? defaults?.processExecutor,
-        );
+        createProcessTransport(input.processExecutor ?? defaults?.processExecutor);
 
       const ctx: ExecutionContext = {
         runId: input.runId,
@@ -235,13 +220,9 @@ export function createExecutionPipeline(defaults?: {
       };
 
       const chain = composeMiddlewares(
-        input.middlewares ??
-          defaults?.middlewares ??
-          DEFAULT_EXECUTION_MIDDLEWARES,
+        input.middlewares ?? defaults?.middlewares ?? DEFAULT_EXECUTION_MIDDLEWARES,
         async (execCtx) => {
-          execCtx.transportResponse = await transport.execute(
-            execCtx.transportRequest,
-          );
+          execCtx.transportResponse = await transport.execute(execCtx.transportRequest);
         },
       );
 
@@ -254,9 +235,7 @@ export function createExecutionPipeline(defaults?: {
       }
 
       if (ctx.outcome === undefined || ctx.runResult === undefined) {
-        throw new Error(
-          "Execution pipeline completed without outcome/runResult",
-        );
+        throw new Error("Execution pipeline completed without outcome/runResult");
       }
 
       return Object.freeze({
@@ -268,6 +247,3 @@ export function createExecutionPipeline(defaults?: {
     },
   };
 }
-
-/** Alias preserving `#7` compatibility for `run-automation-core` callers. */
-export const createAgentPipeline = createExecutionPipeline;

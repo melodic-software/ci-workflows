@@ -24,10 +24,7 @@ test("trimTrailingChar and trimChar strip target characters in linear time", () 
 });
 
 test("replaceDelimitedBlocks and extractDelimitedBlocks handle closed and unclosed blocks in linear time", () => {
-  assert.equal(
-    replaceDelimitedBlocks("a /* b */ c /* d */ e", "/*", "*/", ""),
-    "a  c  e",
-  );
+  assert.equal(replaceDelimitedBlocks("a /* b */ c /* d */ e", "/*", "*/", ""), "a  c  e");
   assert.equal(replaceDelimitedBlocks("/*/", "/*", "*/", ""), "/*/");
   assert.equal(
     replaceDelimitedBlocks("a <!-- one --> b <!-- unclosed", "<!--", "-->"),
@@ -35,11 +32,7 @@ test("replaceDelimitedBlocks and extractDelimitedBlocks handle closed and unclos
   );
   const openExpr = "$" + "{{";
   assert.deepEqual(
-    extractDelimitedBlocks(
-      `x ${openExpr} a }} y ${openExpr} b }}`,
-      openExpr,
-      "}}",
-    ),
+    extractDelimitedBlocks(`x ${openExpr} a }} y ${openExpr} b }}`, openExpr, "}}"),
     [" a ", " b "],
   );
 

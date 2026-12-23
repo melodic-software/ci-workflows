@@ -140,9 +140,7 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
   await simplifyRun.prepareSimplifyContext(simplifyInput);
   const simplifyCtx = JSON.parse(fs.readFileSync(ctxFile, "utf8"));
   assert.equal(simplifyCtx.pr_number, 99);
-  assert.deepEqual(simplifyCtx.changed_files, [
-    "packages/automation-core/src/index.ts",
-  ]);
+  assert.deepEqual(simplifyCtx.changed_files, ["packages/automation-core/src/index.ts"]);
   assert.equal(simplifyCtx.restricted_files_omitted, 2);
 
   await simplifyRun.prepareSimplifyContext({
@@ -181,19 +179,12 @@ test("automation-simplify-run and automation-tidy-ops prepare context and upsert
 test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and honor zero-LLM boundaries", () => {
   const expectedSurface = {
     "admit-work-items.yml": {
-      inputs: ["runner", "issue-number", "work-item-id", "options-json"],
+      inputs: ["issue-number", "work-item-id", "options-json"],
       secrets: [],
       permissions: { contents: "read", "id-token": "write", issues: "write" },
     },
     "analyze-telemetry.yml": {
-      inputs: [
-        "runner",
-        "lookback-days",
-        "broker-url",
-        "broker-audience",
-        "traceparent",
-        "config-path",
-      ],
+      inputs: ["lookback-days", "broker-url", "broker-audience", "traceparent", "config-path"],
       secrets: [],
       permissions: {
         actions: "read",
@@ -203,14 +194,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
       },
     },
     "simplify-code.yml": {
-      inputs: [
-        "agent-runner",
-        "control-runner",
-        "pr-number",
-        "base-branch",
-        "role",
-        "options-json",
-      ],
+      inputs: ["pr-number", "base-branch", "role", "options-json"],
       secrets: [
         "AGENT_CREDENTIAL",
         "CLAUDE_CODE_OAUTH_TOKEN",
@@ -220,13 +204,7 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
       permissions: { contents: "read", "id-token": "write" },
     },
     "tidy-code.yml": {
-      inputs: [
-        "agent-runner",
-        "control-runner",
-        "base-branch",
-        "role",
-        "options-json",
-      ],
+      inputs: ["base-branch", "role", "options-json"],
       secrets: [
         "AGENT_CREDENTIAL",
         "CLAUDE_CODE_OAUTH_TOKEN",
@@ -238,31 +216,18 @@ test("Wave 1B workflows match runner-policy surface, omit legacy tokens, and hon
   };
 
   for (const [file, spec] of Object.entries(expectedSurface)) {
-    const raw = fs.readFileSync(
-      path.join(REPO_ROOT, ".github/workflows", file),
-      "utf8",
-    );
+    const raw = fs.readFileSync(path.join(REPO_ROOT, ".github/workflows", file), "utf8");
     const doc = parseWorkflow(raw);
     const call = doc.on.workflow_call;
-    assert.deepEqual(
-      Object.keys(call.inputs || {}),
-      spec.inputs,
-      `${file} inputs`,
-    );
-    assert.deepEqual(
-      Object.keys(call.secrets || {}),
-      spec.secrets,
-      `${file} secrets`,
-    );
+    assert.deepEqual(Object.keys(call.inputs || {}), spec.inputs, `${file} inputs`);
+    assert.deepEqual(Object.keys(call.secrets || {}), spec.secrets, `${file} secrets`);
     assert.deepEqual(doc.permissions, spec.permissions, `${file} permissions`);
   }
 });
 
 test("queued admission preserves body and GraphQL blockedBy dependencies while unblocking closed blockers", async () => {
   const admissionOps = await import("./automation-admission-ops.mjs");
-  const { WORK_READY_ISSUES_QUERY } = await import(
-    "./automation-work-queue.mjs"
-  );
+  const { WORK_READY_ISSUES_QUERY } = await import("./automation-work-queue.mjs");
   assert.match(WORK_READY_ISSUES_QUERY, /\bbody\b/u);
   assert.match(WORK_READY_ISSUES_QUERY, /\bblockedBy\(first:\s*20\)/u);
 
@@ -519,11 +484,7 @@ test("automation-tidy-ops persists and reloads area watermarks across clean and 
   await tidyOps.prepareTidyContext({
     github: {
       rest: {
-        actions: watermarkActions(
-          78,
-          "2026-12-13T18:00:00Z",
-          JSON.stringify(savedAfterFailure),
-        ),
+        actions: watermarkActions(78, "2026-12-13T18:00:00Z", JSON.stringify(savedAfterFailure)),
         repos: {
           getBranch: async () => ({
             data: { commit: { sha: "b".repeat(40) } },

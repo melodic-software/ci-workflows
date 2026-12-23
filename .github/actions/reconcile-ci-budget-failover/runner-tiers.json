@@ -1,0 +1,45 @@
+{
+  "$schema": "./runner-tiers.schema.json",
+  "schemaVersion": 1,
+  "billingLagNoticeHours": {
+    "min": 1,
+    "max": 3
+  },
+  "extrapolationDays": 30,
+  "maxRequeuesPerRunKey": 1,
+  "protectedRoles": [
+    "RUNNER_ROLE_HOSTED_LIGHT",
+    "RUNNER_ROLE_HOSTED_BUILD"
+  ],
+  "spilloverRoles": [
+    "RUNNER_ROLE_LIGHT",
+    "RUNNER_ROLE_BUILD",
+    "RUNNER_ROLE_AGENT"
+  ],
+  "tiers": [
+    {
+      "id": "tier-0-ghec",
+      "displayName": "GitHub Enterprise Cloud",
+      "kind": "primary-budget",
+      "monthlyBudgetUsd": 300,
+      "tripPercent": 85,
+      "hardAlertPercent": 92,
+      "protectedReservePercent": 15,
+      "roleTargets": {
+        "RUNNER_ROLE_LIGHT": "ubuntu-slim",
+        "RUNNER_ROLE_BUILD": "ubuntu-24.04",
+        "RUNNER_ROLE_AGENT": "ubuntu-24.04"
+      }
+    },
+    {
+      "id": "pause",
+      "displayName": "Paused Non-Secret Roles",
+      "kind": "pause",
+      "roleTargets": {
+        "RUNNER_ROLE_LIGHT": "ci-budget-paused",
+        "RUNNER_ROLE_BUILD": "ci-budget-paused",
+        "RUNNER_ROLE_AGENT": "ci-budget-paused"
+      }
+    }
+  ]
+}

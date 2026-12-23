@@ -8,18 +8,54 @@ const { parseWorkflowDocument } = require("./workflow-yaml.cjs");
 
 const RULE = "runner-roles";
 const WORKFLOWS_DIRECTORY = ".github/workflows";
-const FALLBACK = "ubuntu-24.04";
+const LIGHT_FALLBACK = "ubuntu-slim";
+const STANDARD_FALLBACK = "ubuntu-24.04";
 const SMALL_MACHINE_MINUTES = 15;
-/**
- * The runner roles and what a job on each may do. `RunnerRoles.cs` in
- * github-iac maps a role to its machine; no workflow names one.
- */
+const LIGHT_FALLBACKS = new Set([LIGHT_FALLBACK, STANDARD_FALLBACK]);
+const STANDARD_FALLBACKS = new Set([STANDARD_FALLBACK]);
 const ROLES = new Map([
-  ["LIGHT", { small: true }],
-  ["BUILD", { containers: true }],
-  ["AGENT", { modelSecrets: true }],
-  ["HOSTED_LIGHT", { small: true, credentials: true }],
-  ["HOSTED_BUILD", { containers: true, credentials: true }],
+  [
+    "LIGHT",
+    {
+      fallback: LIGHT_FALLBACK,
+      acceptedFallbacks: LIGHT_FALLBACKS,
+      small: true,
+    },
+  ],
+  [
+    "BUILD",
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      containers: true,
+    },
+  ],
+  [
+    "AGENT",
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      modelSecrets: true,
+    },
+  ],
+  [
+    "HOSTED_LIGHT",
+    {
+      fallback: LIGHT_FALLBACK,
+      acceptedFallbacks: LIGHT_FALLBACKS,
+      small: true,
+      credentials: true,
+    },
+  ],
+  [
+    "HOSTED_BUILD",
+    {
+      fallback: STANDARD_FALLBACK,
+      acceptedFallbacks: STANDARD_FALLBACKS,
+      containers: true,
+      credentials: true,
+    },
+  ],
 ]);
 const ROLE_NAMES = [...ROLES.keys()];
 /** A job whose caller picks the role must be safe on every one of them. */
@@ -31,15 +67,6 @@ const PLATFORM_LABELS = new Set([
   "ubuntu-24.04-arm",
   "windows-2025",
   "macos-26",
-]);
-/** Accepted until every repository names roles; `strict` refuses them. */
-const TRANSITION_TEXTS = new Set([
-  "ubuntu-24.04",
-  "ubuntu-slim",
-  `\${{ inputs.runner }}`,
-  `\${{ vars.PRIVATE_CI_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
-  `\${{ vars.PRIVATE_CI_CONTROL_RUNNER || 'melodic-ubuntu-24.04-x64' }}`,
-  `\${{ vars.PRIVATE_CI_REVIEW_RUNNER || 'melodic-review-ubuntu-24.04-x64' }}`,
 ]);
 const RETIRED_INPUTS = ["runner", "agent-runner", "control-runner"];
 const MODEL_SECRETS = new Set([
@@ -53,8 +80,11 @@ const MODEL_SECRETS = new Set([
 ]);
 const MOVABLE_WRITES = new Set(["issues", "pull-requests"]);
 const NAMED_ROLE = /^\$\{\{ vars\.RUNNER_ROLE_([A-Z_]+) \|\| '([^']+)' \}\}$/u;
-const CHOSEN_ROLE =
+const CHOSEN_ROLE_EXPRESSION = `\${{ vars[format('RUNNER_ROLE_{0}', inputs.runner-role)] || (contains(inputs.runner-role, 'LIGHT') && '${LIGHT_FALLBACK}' || '${STANDARD_FALLBACK}') }}`;
+const CHOSEN_ROLE_STATIC_FALLBACK =
   /^\$\{\{ vars\[format\('RUNNER_ROLE_\{0\}', inputs\.runner-role\)\] \|\| '([^']+)' \}\}$/u;
+const CHOSEN_ROLE_PREFIX =
+  /^\$\{\{ vars\[format\('RUNNER_ROLE_\{0\}', inputs\.runner-role\)\] \|\| /u;
 const GITHUB_UBUNTU_LABEL = /^ubuntu-(?:slim|\d+\.\d+)$/u;
 const SHARED_WORKFLOW = /^(?:melodic-software\/ci-workflows\/|\$\/|\.\/)/iu;
 const MATRIX_LABEL = /^\$\{\{ matrix\.([\w-]+) \}\}$/u;
@@ -66,50 +96,70 @@ const SECRETS_CONTEXT = /(?<![\w.-])secrets\b(?:\.([A-Za-z_][\w-]*))?/giu;
 const isMap = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-/** Every value a literal matrix gives `key`. */
+const valuesNamed = (map, name) =>
+  Object.keys(map)
+    .filter((key) => key.toLowerCase() === name.toLowerCase())
+    .map((key) => map[key]);
+
 function matrixValues(job, key) {
-  const matrix = isMap(job.strategy?.matrix) ? job.strategy.matrix : {};
-  const include = Array.isArray(matrix.include) ? matrix.include : [];
-  return [
-    ...(Array.isArray(matrix[key]) ? matrix[key] : []),
-    ...include.filter(isMap).map((entry) => entry[key]),
-  ].filter((value) => value !== undefined);
+  const matrix = job.strategy?.matrix;
+  if (!isMap(matrix)) return [];
+  const include = valuesNamed(matrix, "include").flat();
+  const lists = valuesNamed(matrix, key);
+  const isLiteral =
+    include.every(isMap) &&
+    lists.every(Array.isArray) &&
+    [matrix, ...include].every((map) =>
+      Object.keys(map).every((name) => !name.includes("${{")),
+    );
+  return isLiteral
+    ? [...lists.flat(), ...include.flatMap((entry) => valuesNamed(entry, key))]
+    : [];
 }
 
-/** Whether `runs-on` needs no role: a public platform check, or old text. */
-function isAcceptedLabel(job, text, { isPublic, strict }) {
+/** Whether `runs-on` needs no role: a public repository's platform check. */
+function isPlatformCheck(job, text, isPublic) {
+  if (!isPublic) return false;
   const matrixKey = MATRIX_LABEL.exec(text)?.[1];
   const labels = matrixKey ? matrixValues(job, matrixKey) : [text];
-  const accepted = (label) =>
-    (isPublic && PLATFORM_LABELS.has(label)) ||
-    (isPublic && matrixKey !== undefined && label === FALLBACK) ||
-    (!strict && TRANSITION_TEXTS.has(label));
-  return labels.length > 0 && labels.every(accepted);
+  return (
+    labels.some((label) => PLATFORM_LABELS.has(label)) &&
+    labels.every(
+      (label) => PLATFORM_LABELS.has(label) || label === STANDARD_FALLBACK,
+    )
+  );
 }
 
 /** The role `runs-on` names, null when it needs none, or a `problem`. */
-function readRole(job, context) {
+function readRole(job, isPublic) {
   const text = typeof job["runs-on"] === "string" ? job["runs-on"] : "";
-  const named = NAMED_ROLE.exec(text);
-  const chosen = CHOSEN_ROLE.exec(text);
-  const fallback = named?.[2] ?? chosen?.[1];
-  if (fallback !== undefined && fallback !== FALLBACK)
+  if (text === CHOSEN_ROLE_EXPRESSION) return { role: CALLER_CHOICE };
+  const chosenStatic = CHOSEN_ROLE_STATIC_FALLBACK.exec(text);
+  if (chosenStatic)
     return {
-      problem: `falls back to '${fallback}'; every fallback is '${FALLBACK}'`,
+      problem: `falls back to '${chosenStatic[1]}'; write ${CHOSEN_ROLE_EXPRESSION}`,
     };
-  if (chosen) return { role: CALLER_CHOICE };
+  if (CHOSEN_ROLE_PREFIX.test(text))
+    return {
+      problem: `uses an unexpected fallback expression; write ${CHOSEN_ROLE_EXPRESSION}`,
+    };
+  const named = NAMED_ROLE.exec(text);
   if (named) {
-    const [, label] = named;
+    const [, label, fallback] = named;
     const traits = ROLES.get(label);
-    return traits
-      ? { role: { label, traits } }
-      : {
-          problem: `names unknown runner role '${label}'; use one of ${ROLE_NAMES.join(", ")}`,
-        };
+    if (!traits)
+      return {
+        problem: `names unknown runner role '${label}'; use one of ${ROLE_NAMES.join(", ")}`,
+      };
+    if (!traits.acceptedFallbacks.has(fallback))
+      return {
+        problem: `falls back to '${fallback}'; ${label} falls back to '${traits.fallback}'`,
+      };
+    return { role: { label, traits } };
   }
-  if (isAcceptedLabel(job, text, context)) return { role: null };
+  if (isPlatformCheck(job, text, isPublic)) return { role: null };
   return {
-    problem: `has runs-on ${JSON.stringify(job["runs-on"])}, which names no runner role; write \${{ vars.RUNNER_ROLE_<ROLE> || '${FALLBACK}' }}`,
+    problem: `has runs-on ${JSON.stringify(job["runs-on"])}, which names no runner role; write \${{ vars.RUNNER_ROLE_<ROLE> || '${LIGHT_FALLBACK}' }} for LIGHT/HOSTED_LIGHT or '${STANDARD_FALLBACK}' for BUILD/AGENT/HOSTED_BUILD`,
   };
 }
 
@@ -189,13 +239,12 @@ function roleProblems(workflow, job, { label, traits }) {
   return problems;
 }
 
-function callProblems(job, { strict }) {
+function callProblems(job) {
   const passed = isMap(job.with) ? job.with : {};
-  const role = passed["runner-role"];
-  const retired =
-    strict && SHARED_WORKFLOW.test(job.uses)
-      ? RETIRED_INPUTS.filter((name) => Object.hasOwn(passed, name))
-      : [];
+  const [role] = valuesNamed(passed, "runner-role");
+  const retired = SHARED_WORKFLOW.test(job.uses)
+    ? RETIRED_INPUTS.filter((name) => valuesNamed(passed, name).length > 0)
+    : [];
   return [
     ...(role === undefined || ROLES.has(role)
       ? []
@@ -209,21 +258,21 @@ function callProblems(job, { strict }) {
   ];
 }
 
-function jobProblems(workflow, job, context) {
-  if (typeof job.uses === "string") return callProblems(job, context);
-  const { problem, role } = readRole(job, context);
+function jobProblems(workflow, job, isPublic) {
+  if (typeof job.uses === "string") return callProblems(job);
+  const { problem, role } = readRole(job, isPublic);
   if (problem) return [problem];
   return role === null ? [] : roleProblems(workflow, job, role);
 }
 
 /** Problems with the role variables a repository that is not public receives. */
 function variableProblems(variables) {
-  return [...ROLES].flatMap(([role, { credentials }]) => {
+  return [...ROLES].flatMap(([role, { credentials, fallback }]) => {
     const name = `RUNNER_ROLE_${role}`;
     const machine = variables[name];
     if (!machine)
       return [
-        `The variable ${name} is missing, so its jobs run on ${FALLBACK}; deploy it from github-iac.`,
+        `The variable ${name} is missing, so its jobs run on ${fallback}; deploy it from github-iac.`,
       ];
     return credentials && !GITHUB_UBUNTU_LABEL.test(machine)
       ? [
@@ -242,7 +291,7 @@ function jobLine(source, jobId) {
   return index < 0 ? undefined : index + 1;
 }
 
-function workflowFindings(root, file, context) {
+function workflowFindings(root, file, isPublic) {
   const source = fs.readFileSync(path.join(root, file), "utf8");
   let workflow;
   try {
@@ -251,7 +300,7 @@ function workflowFindings(root, file, context) {
     return [{ file, message: `Could not be parsed: ${error.message}` }];
   }
   return Object.entries(workflow?.jobs ?? {}).flatMap(([jobId, job]) =>
-    jobProblems(workflow, job, context).map((problem) => ({
+    jobProblems(workflow, job, isPublic).map((problem) => ({
       file,
       line: jobLine(source, jobId),
       message: `Job '${jobId}' ${problem}.`,
@@ -263,7 +312,7 @@ function workflowFindings(root, file, context) {
  * Check the runner role of every job under `<root>/.github/workflows`, and the
  * role variables of a repository that is not public.
  */
-function checkRunnerRoles({ root, isPublic, variables = {}, strict = false }) {
+function checkRunnerRoles({ root, isPublic, variables = {} }) {
   const directory = path.join(root, WORKFLOWS_DIRECTORY);
   const files = fs.existsSync(directory)
     ? fs
@@ -276,10 +325,7 @@ function checkRunnerRoles({ root, isPublic, variables = {}, strict = false }) {
       message,
     })),
     ...files.flatMap((name) =>
-      workflowFindings(root, `${WORKFLOWS_DIRECTORY}/${name}`, {
-        isPublic,
-        strict,
-      }),
+      workflowFindings(root, `${WORKFLOWS_DIRECTORY}/${name}`, isPublic),
     ),
   ];
   return { findings, checkedWorkflows: files.length };
@@ -309,4 +355,4 @@ function main(env = process.env, log = console.log) {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = Object.freeze({ checkRunnerRoles, main });
+module.exports = Object.freeze({ ROLES, checkRunnerRoles, main });

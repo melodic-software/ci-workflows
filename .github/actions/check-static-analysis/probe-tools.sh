@@ -31,6 +31,8 @@ effective="$(
 tools=",${effective},"
 needs_standards="false"
 needs_uv="false"
+needs_go="false"
+go_mod_path=""
 needs_golangci="false"
 needs_hadolint="false"
 
@@ -52,7 +54,7 @@ if [[ -n "$py_files" ]]; then
   if [[ "$tools" == *",vulture,"* ]] && ! command -v vulture >/dev/null 2>&1; then
     needs_uv="true"
   fi
-  if [[ "$tools" == *",ty,"* ]] && ! command -v ty >/dev/null 2>&1; then
+  if [[ "$tools" == *",ty,"* ]] && ! { command -v ty && command -v uv; } >/dev/null 2>&1; then
     needs_uv="true"
   fi
 fi
@@ -67,11 +69,25 @@ if [[ "$tools" == *",tombi,"* ]] && ! command -v tombi >/dev/null 2>&1; then
   [[ -n "$toml_files" ]] && needs_uv="true"
 fi
 
-if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
-  if [[ "$tools" == *",golangci,"* ]] && ! command -v golangci-lint >/dev/null 2>&1; then
-    go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
-    [[ -n "$go_mods" ]] && needs_golangci="true"
+if [[ "$tools" == *",golangci,"* ]]; then
+  go_mods="$(git ls-files -- 'go.mod' '**/go.mod' 2>/dev/null || true)"
+  if [[ -n "$go_mods" ]]; then
+    if ! command -v go >/dev/null 2>&1; then
+      needs_go="true"
+      if printf '%s\n' "$go_mods" | grep -qx 'go.mod'; then
+        go_mod_path="go.mod"
+      else
+        go_mod_path="$(printf '%s\n' "$go_mods" | head -n 1)"
+      fi
+    fi
+    if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]] &&
+      ! command -v golangci-lint >/dev/null 2>&1; then
+      needs_golangci="true"
+    fi
   fi
+fi
+
+if [[ "${RUNNER_OS:-}" == "Linux" && ("${RUNNER_ARCH:-}" == "X64" || "${RUNNER_ARCH:-}" == "ARM64") ]]; then
   if [[ "$tools" == *",hadolint,"* ]] && ! command -v hadolint >/dev/null 2>&1; then
     docker_files="$(git ls-files -- '*Dockerfile*' '*.dockerfile' '**/*.dockerfile' 2>/dev/null || true)"
     [[ -n "$docker_files" ]] && needs_hadolint="true"
@@ -81,6 +97,8 @@ fi
 {
   echo "needs-standards=${needs_standards}"
   echo "needs-uv=${needs_uv}"
+  echo "needs-go=${needs_go}"
+  echo "go-mod-path=${go_mod_path}"
   echo "needs-golangci=${needs_golangci}"
   echo "needs-hadolint=${needs_hadolint}"
   echo "base-ref=${BASE_REF:-}"

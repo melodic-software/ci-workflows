@@ -5,7 +5,9 @@
 
 import crypto, { type KeyObject } from "node:crypto";
 import fs from "node:fs";
+
 import { SecurityGuardError } from "#shared/kernel/index.ts";
+
 import { SEAL_ALGORITHM_ID, SEAL_FORMAT_VERSION } from "../constants.ts";
 import { writeOutputArtifact } from "../security.ts";
 import { updateRunResult } from "./canonical-outcome-writer.ts";
@@ -27,19 +29,13 @@ export interface SealedEnvelope {
 export function parseSealPublicKey(rawKey: string | KeyObject): KeyObject {
   if (typeof rawKey !== "string") {
     if (rawKey.asymmetricKeyType !== "x25519") {
-      throw new SecurityGuardError(
-        "SEAL_KEY_INVALID",
-        "seal public key must use x25519",
-      );
+      throw new SecurityGuardError("SEAL_KEY_INVALID", "seal public key must use x25519");
     }
     return rawKey;
   }
   const trimmed = rawKey.trim();
   if (trimmed === "") {
-    throw new SecurityGuardError(
-      "SEAL_KEY_INVALID",
-      "seal public key cannot be empty",
-    );
+    throw new SecurityGuardError("SEAL_KEY_INVALID", "seal public key cannot be empty");
   }
   let parsed: KeyObject;
   try {
@@ -51,24 +47,16 @@ export function parseSealPublicKey(rawKey: string | KeyObject): KeyObject {
           type: "spki",
         });
   } catch {
-    throw new SecurityGuardError(
-      "SEAL_KEY_INVALID",
-      "invalid X25519 SPKI public key format",
-    );
+    throw new SecurityGuardError("SEAL_KEY_INVALID", "invalid X25519 SPKI public key format");
   }
   if (parsed.asymmetricKeyType !== "x25519") {
-    throw new SecurityGuardError(
-      "SEAL_KEY_INVALID",
-      "seal public key must use x25519",
-    );
+    throw new SecurityGuardError("SEAL_KEY_INVALID", "seal public key must use x25519");
   }
   return parsed;
 }
 
 function deriveSealKey(sharedSecret: Buffer, salt: Buffer): Buffer {
-  return Buffer.from(
-    crypto.hkdfSync("sha256", sharedSecret, salt, SEAL_HKDF_INFO, 32),
-  );
+  return Buffer.from(crypto.hkdfSync("sha256", sharedSecret, salt, SEAL_HKDF_INFO, 32));
 }
 
 /** Encrypts plaintext via ephemeral X25519 ECDH + HKDF-SHA256 + AES-256-GCM. */
@@ -88,8 +76,7 @@ export function sealLanePayload(
   const cipher = crypto.createCipheriv("aes-256-gcm", derivedKey, iv);
   cipher.setAAD(SEAL_HKDF_INFO);
 
-  const inputBytes =
-    typeof plaintext === "string" ? Buffer.from(plaintext, "utf8") : plaintext;
+  const inputBytes = typeof plaintext === "string" ? Buffer.from(plaintext, "utf8") : plaintext;
   const ciphertext = Buffer.concat([cipher.update(inputBytes), cipher.final()]);
   const tag = cipher.getAuthTag();
   const epkDer = ephemeral.publicKey.export({ format: "der", type: "spki" });
@@ -104,9 +91,6 @@ export function sealLanePayload(
     ciphertext: ciphertext.toString("base64"),
   });
 }
-
-/** Alias preserving semantic naming for transcript sealing callers. */
-export const sealTranscriptPayload = sealLanePayload;
 
 /** Decrypts a `SealedEnvelope` using the matching X25519 private key. */
 export function unsealLanePayload(
@@ -123,10 +107,7 @@ export function unsealLanePayload(
     type: "spki",
   });
   const sharedSecret = crypto.diffieHellman({ privateKey, publicKey: epk });
-  const derivedKey = deriveSealKey(
-    sharedSecret,
-    Buffer.from(envelope.salt, "base64"),
-  );
+  const derivedKey = deriveSealKey(sharedSecret, Buffer.from(envelope.salt, "base64"));
   const decipher = crypto.createDecipheriv(
     "aes-256-gcm",
     derivedKey,
@@ -151,11 +132,7 @@ function sealArtifactFile(
   }
   const plaintext = fs.readFileSync(sourcePath, "utf8");
   const sealed = sealLanePayload(plaintext, publicKey);
-  return writeOutputArtifact(
-    outputDir,
-    targetFileName,
-    JSON.stringify(sealed, null, 2),
-  );
+  return writeOutputArtifact(outputDir, targetFileName, JSON.stringify(sealed, null, 2));
 }
 
 export const withTranscriptSealing: ExecutionMiddleware = async (ctx, next) => {
@@ -182,8 +159,8 @@ export const withTranscriptSealing: ExecutionMiddleware = async (ctx, next) => {
   );
 
   const sealedPaths = {
-    ...(sealedTranscriptPath !== undefined ? { sealedTranscriptPath } : {}),
-    ...(sealedOtelPath !== undefined ? { sealedOtelPath } : {}),
+    ...(sealedTranscriptPath === undefined ? {} : { sealedTranscriptPath }),
+    ...(sealedOtelPath === undefined ? {} : { sealedOtelPath }),
   };
   ctx.outcome = Object.freeze({ ...ctx.outcome, ...sealedPaths });
   if (Object.keys(sealedPaths).length > 0) {

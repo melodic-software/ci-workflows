@@ -28,8 +28,7 @@ function mockResponse({
 } = {}) {
   const headers = new Headers();
   if (limit !== null) headers.set("x-ratelimit-limit", String(limit));
-  if (remaining !== null)
-    headers.set("x-ratelimit-remaining", String(remaining));
+  if (remaining !== null) headers.set("x-ratelimit-remaining", String(remaining));
   if (used !== null) headers.set("x-ratelimit-used", String(used));
   if (reset !== null) headers.set("x-ratelimit-reset", String(reset));
   if (resource !== null) headers.set("x-ratelimit-resource", String(resource));
@@ -85,14 +84,11 @@ const api =
 const changed = (...files) => ({
   body: {
     status: "ahead",
-    files: files.map((file) =>
-      typeof file === "string" ? { filename: file } : file,
-    ),
+    files: files.map((file) => (typeof file === "string" ? { filename: file } : file)),
   },
 });
 
-const scannedLanguages = (result) =>
-  result.matrix.include.map(({ language }) => language);
+const scannedLanguages = (result) => result.matrix.include.map(({ language }) => language);
 
 const scan = (options) =>
   resolveCodeqlScan({
@@ -105,13 +101,7 @@ const scan = (options) =>
   });
 
 test("buildMatrix assigns autobuild to go and none to all other allowed languages", () => {
-  const matrix = buildMatrix([
-    "actions",
-    "csharp",
-    "go",
-    "javascript-typescript",
-    "python",
-  ]);
+  const matrix = buildMatrix(["actions", "csharp", "go", "javascript-typescript", "python"]);
   assert.deepEqual(matrix, {
     include: [
       { language: "actions", build_mode: "none" },
@@ -126,10 +116,7 @@ test("buildMatrix assigns autobuild to go and none to all other allowed language
 test("parseLanguages rejects invalid JSON, empty arrays, and unsupported languages", () => {
   assert.throws(() => parseLanguages("not-json"), /valid JSON array/u);
   assert.throws(() => parseLanguages("[]"), /non-empty JSON array/u);
-  assert.throws(
-    () => parseLanguages('["ruby"]'),
-    /unsupported CodeQL language/u,
-  );
+  assert.throws(() => parseLanguages('["ruby"]'), /unsupported CodeQL language/u);
   assert.deepEqual(parseLanguages('["go","actions","go"]'), ["go", "actions"]);
 });
 
@@ -138,10 +125,7 @@ test("extractAnalysisLanguage matches both leading-slash and bare language categ
     extractAnalysisLanguage({ category: "/language:javascript-typescript" }),
     "javascript-typescript",
   );
-  assert.equal(
-    extractAnalysisLanguage({ category: "language:python" }),
-    "python",
-  );
+  assert.equal(extractAnalysisLanguage({ category: "language:python" }), "python");
   assert.equal(extractAnalysisLanguage({ category: "other" }), null);
 });
 
@@ -174,14 +158,8 @@ test("handles 404 gracefully as no-prior-analysis and records API budget", async
         { language: "go", build_mode: "autobuild" },
       ],
     });
-    const budgetLog = readFileSync(
-      path.join(tempDir, "api-budget", "github-token"),
-      "utf8",
-    );
-    assert.match(
-      budgetLog,
-      /^404 5000 4200 500 1797800000 core repos\/\{repo\}\/\{x\}\/\{x\}\n$/u,
-    );
+    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
+    assert.match(budgetLog, /^404 5000 4200 500 1797800000 core repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -209,8 +187,7 @@ test("force=true always runs with skip-reason forced without calling API", async
 test("skips with rate-limit-budget when x-ratelimit-remaining is below threshold", async () => {
   const result = await scan({
     minRateLimitRemaining: "2000",
-    fetchImpl: async () =>
-      mockResponse({ status: 200, remaining: "1999", body: [] }),
+    fetchImpl: async () => mockResponse({ status: 200, remaining: "1999", body: [] }),
   });
   assert.equal(result.shouldRun, false);
   assert.equal(result.skipReason, "rate-limit-budget");
@@ -249,13 +226,7 @@ test("runs only the languages whose unchanged analysis is >= maxAgeDays old", as
   assert.deepEqual(scannedLanguages(result), ["python"]);
 });
 
-const EVERY_LANGUAGE = [
-  "actions",
-  "csharp",
-  "go",
-  "javascript-typescript",
-  "python",
-];
+const EVERY_LANGUAGE = ["actions", "csharp", "go", "javascript-typescript", "python"];
 
 const scanAfterCommits = (options) =>
   scan({
@@ -295,11 +266,7 @@ for (const [files, expected] of [
 test("skips new commits that change no scanned file, and asks the API once per question", async () => {
   const urls = [];
   const result = await scanAfterCommits({
-    comparison: changed(
-      "README.md",
-      "scripts/run.sh",
-      ".github/workflows/actions.lock",
-    ),
+    comparison: changed("README.md", "scripts/run.sh", ".github/workflows/actions.lock"),
     urls,
   });
   assert.equal(result.shouldRun, false);
@@ -313,26 +280,11 @@ test("skips new commits that change no scanned file, and asks the API once per q
 
 for (const [name, options] of [
   ["the comparison fails", { comparison: { status: 404 } }],
-  [
-    "the history was rewritten",
-    { comparison: { body: { status: "diverged", files: [] } } },
-  ],
-  [
-    "the comparison has no file list",
-    { comparison: { body: { status: "ahead" } } },
-  ],
-  [
-    "the file list is cut off",
-    { comparison: changed(...Array(300).fill("README.md")) },
-  ],
-  [
-    "the scan setup can't be read",
-    { comparison: changed("README.md"), setup: { status: 500 } },
-  ],
-  [
-    "the scan setup has no history",
-    { comparison: changed("README.md"), setup: { body: [] } },
-  ],
+  ["the history was rewritten", { comparison: { body: { status: "diverged", files: [] } } }],
+  ["the comparison has no file list", { comparison: { body: { status: "ahead" } } }],
+  ["the file list is cut off", { comparison: changed(...Array(300).fill("README.md")) }],
+  ["the scan setup can't be read", { comparison: changed("README.md"), setup: { status: 500 } }],
+  ["the scan setup has no history", { comparison: changed("README.md"), setup: { body: [] } }],
 ]) {
   test(`scans every language when ${name}`, async () => {
     const result = await scanAfterCommits(options);
@@ -416,8 +368,7 @@ test("rate-limit-budget takes precedence over 404 when quota is exhausted", asyn
 
 test("runs under default 400 floor when GITHUB_TOKEN has limit=1000 and remaining=900", async () => {
   const result = await scan({
-    fetchImpl: async () =>
-      mockResponse({ status: 200, limit: "1000", remaining: "900", body: [] }),
+    fetchImpl: async () => mockResponse({ status: 200, limit: "1000", remaining: "900", body: [] }),
   });
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "no-prior-analysis");
@@ -426,8 +377,7 @@ test("runs under default 400 floor when GITHUB_TOKEN has limit=1000 and remainin
 
 test("skips under default 400 floor when limit=1000 and remaining=350", async () => {
   const result = await scan({
-    fetchImpl: async () =>
-      mockResponse({ status: 200, limit: "1000", remaining: "350", body: [] }),
+    fetchImpl: async () => mockResponse({ status: 200, limit: "1000", remaining: "350", body: [] }),
   });
   assert.equal(result.shouldRun, false);
   assert.equal(result.skipReason, "rate-limit-budget");
@@ -437,8 +387,7 @@ test("skips under default 400 floor when limit=1000 and remaining=350", async ()
 test("clamps unreachable requested floor to half of x-ratelimit-limit (2000 clamped to 500 for limit=1000)", async () => {
   const result = await scan({
     minRateLimitRemaining: "2000",
-    fetchImpl: async () =>
-      mockResponse({ status: 200, limit: "1000", remaining: "600", body: [] }),
+    fetchImpl: async () => mockResponse({ status: 200, limit: "1000", remaining: "600", body: [] }),
   });
   assert.equal(result.shouldRun, true);
   assert.equal(result.skipReason, "no-prior-analysis");
@@ -463,14 +412,8 @@ test("sanitizes unknown x-ratelimit-resource values to na in API budget log", as
           body: [],
         }),
     });
-    const budgetLog = readFileSync(
-      path.join(tempDir, "api-budget", "github-token"),
-      "utf8",
-    );
-    assert.match(
-      budgetLog,
-      /^200 1000 900 500 1797800000 na repos\/\{repo\}\/\{x\}\/\{x\}\n$/u,
-    );
+    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
+    assert.match(budgetLog, /^200 1000 900 500 1797800000 na repos\/\{repo\}\/\{x\}\/\{x\}\n$/u);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -504,15 +447,9 @@ test("main writes should-run, skip-reason, and matrix outputs for forced runs", 
 });
 
 for (const [status, message] of [
-  [
-    403,
-    "Advanced Security must be enabled for this repository to use code scanning.",
-  ],
+  [403, "Advanced Security must be enabled for this repository to use code scanning."],
   [403, "Code scanning is not enabled for this repository."],
-  [
-    404,
-    "Advanced Security must be enabled for this repository to use code scanning.",
-  ],
+  [404, "Advanced Security must be enabled for this repository to use code scanning."],
   [404, "Code scanning is not enabled for this repository."],
   [404, "Code security is disabled for this repository."],
 ]) {
@@ -645,10 +582,7 @@ test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within max
     assert.equal(result.shouldRun, true);
     assert.equal(result.skipReason, "forced");
 
-    const actionYml = readFileSync(
-      path.join(import.meta.dirname, "action.yml"),
-      "utf8",
-    );
+    const actionYml = readFileSync(path.join(import.meta.dirname, "action.yml"), "utf8");
     assert.match(actionYml, /^\s{2}default-branch:/mu);
     const inputsBlock = actionYml.split(/^inputs:\r?\n/mu)[1].split(/^\S/mu)[0];
     const inputCount = [...inputsBlock.matchAll(/^ {2}[a-z0-9-]+:/gmu)].length;
@@ -674,18 +608,9 @@ test("main reads DEFAULT_BRANCH and OPTIONS_JSON and action.yml stays within max
 
 test("deriveCodeqlLanguages maps checks.languages deterministically and always includes actions", () => {
   assert.deepEqual(deriveCodeqlLanguages([]), ["actions"]);
-  assert.deepEqual(deriveCodeqlLanguages(["shell", "markdown", "yaml"]), [
-    "actions",
-  ]);
+  assert.deepEqual(deriveCodeqlLanguages(["shell", "markdown", "yaml"]), ["actions"]);
   assert.deepEqual(
-    deriveCodeqlLanguages([
-      "typescript",
-      "javascript",
-      "python",
-      "go",
-      "dotnet",
-      "shell",
-    ]),
+    deriveCodeqlLanguages(["typescript", "javascript", "python", "go", "dotnet", "shell"]),
     ["actions", "csharp", "go", "javascript-typescript", "python"],
   );
 });
@@ -730,10 +655,7 @@ test("resolves checks.codeql languages and thresholds from automation.json when 
         seenRequests[0].url,
         "https://api.github.com/repos/melodic-software/example/contents/automation.json?ref=main",
       );
-      assert.equal(
-        seenRequests[0].headers.Accept,
-        "application/vnd.github.raw+json",
-      );
+      assert.equal(seenRequests[0].headers.Accept, "application/vnd.github.raw+json");
       assert.equal(result.shouldRun, false);
       assert.equal(result.skipReason, "rate-limit-budget");
       assert.deepEqual(result.matrix, {
@@ -743,10 +665,7 @@ test("resolves checks.codeql languages and thresholds from automation.json when 
         ],
       });
     }
-    const budgetLog = readFileSync(
-      path.join(tempDir, "api-budget", "github-token"),
-      "utf8",
-    );
+    const budgetLog = readFileSync(path.join(tempDir, "api-budget", "github-token"), "utf8");
     assert.match(budgetLog, /repos\/\{repo\}\/contents\/\{x\}/u);
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
@@ -848,8 +767,7 @@ test("rejects invalid JSON, unsupported checks.codeql languages, non-404 content
       scan({
         repository: "melodic-software/bad-json",
         languages: "",
-        fetchImpl: async () =>
-          mockRawResponse({ status: 200, text: "{not valid json" }),
+        fetchImpl: async () => mockRawResponse({ status: 200, text: "{not valid json" }),
       }),
     /not valid JSON/u,
   );

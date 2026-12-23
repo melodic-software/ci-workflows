@@ -11,9 +11,7 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 const { STANDARDS_DIR } = require("./trusted-list-fixture.cjs");
 
 async function loadPrOps() {
-  return import(
-    pathToFileURL(path.join(__dirname, "automation-pr-review-ops.mjs")).href
-  );
+  return import(pathToFileURL(path.join(__dirname, "automation-pr-review-ops.mjs")).href);
 }
 
 const MAINTAINER = { __typename: "User", login: "maintainer" };
@@ -102,17 +100,10 @@ test("fetchPrMetadataAndThreads ignores CLOSED closing issues without warning an
   assert.match(onlyClosed.seenQuery, /\bstate\b/u);
   assert.deepEqual(onlyClosed.meta.linkedIssues, []);
   assert.deepEqual(onlyClosed.warnings, []);
-  assert.ok(
-    onlyClosed.infos.some((m) =>
-      m.includes("Ignored 1 closed closing issue(s)"),
-    ),
-  );
+  assert.ok(onlyClosed.infos.some((m) => m.includes("Ignored 1 closed closing issue(s)")));
 
   const mixed = await runCase(
-    [
-      issueNode(21381, { state: "CLOSED" }),
-      issueNode(21382, { state: "OPEN" }),
-    ],
+    [issueNode(21381, { state: "CLOSED" }), issueNode(21382, { state: "OPEN" })],
     "Closes #21382 (supersedes closed #21381)",
   );
   assert.deepEqual(
@@ -130,26 +121,16 @@ test("review-pull-request.yml and _resolve-pr-context.yml grant issues: read for
   const resolve = parseWorkflow(
     fs.readFileSync(path.join(workflowsDir, "_resolve-pr-context.yml"), "utf8"),
   );
-  assert.equal(
-    review.jobs?.["resolve-pr-context"]?.permissions?.issues,
-    "read",
-  );
+  assert.equal(review.jobs?.["resolve-pr-context"]?.permissions?.issues, "read");
   assert.equal(resolve.permissions?.issues, "read");
-  assert.equal(
-    resolve.jobs?.["resolve-pr-context"]?.permissions?.issues,
-    "read",
-  );
+  assert.equal(resolve.jobs?.["resolve-pr-context"]?.permissions?.issues, "read");
 });
 
 test("publishPrVerdict falls back to createComment on HTTP 403 when updating another bot's sticky verdict", async () => {
   const prOps = await loadPrOps();
   const tmpDir = makeTemporaryDirectory("pr-sticky-403-");
   const commentFile = path.join(tmpDir, "comment.md");
-  fs.writeFileSync(
-    commentFile,
-    "<!-- automation-review-pull-request -->\nfresh verdict\n",
-    "utf8",
-  );
+  fs.writeFileSync(commentFile, "<!-- automation-review-pull-request -->\nfresh verdict\n", "utf8");
 
   const actions = [];
   const warnings = [];

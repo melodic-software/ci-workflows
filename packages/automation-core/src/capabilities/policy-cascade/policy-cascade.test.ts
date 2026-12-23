@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
 import {
   buildPolicyDiscoveryPlan,
   detectPolicySelfEdit,
@@ -65,9 +66,7 @@ test("evaluateBreakGlassEligibility blocks self-edits and grants trusted red-mai
     authorIsTrusted: true,
   });
   assert.equal(redMainRevert.eligible, true);
-  assert.deepEqual(redMainRevert.matchedSignals, [
-    "branch:red-main-revert/abcdef123456",
-  ]);
+  assert.deepEqual(redMainRevert.matchedSignals, ["branch:red-main-revert/abcdef123456"]);
 
   const untrustedActor = evaluateBreakGlassEligibility({
     labels: ["break-glass"],
@@ -120,9 +119,7 @@ test("mergePolicyCascade composes org -> repo (with owner-threat-model fallback)
   });
 
   assert.equal(fallbackMerged.usedFallbackThreatModel, true);
-  assert.deepEqual(fallbackMerged.nestedPathsIncluded, [
-    "packages/billing/REVIEW-POLICY.md",
-  ]);
+  assert.deepEqual(fallbackMerged.nestedPathsIncluded, ["packages/billing/REVIEW-POLICY.md"]);
   assert.match(fallbackMerged.markdown, /Org Risk Axis/u);
   assert.match(fallbackMerged.markdown, /Legacy Owner Threat Model/u);
   assert.match(fallbackMerged.markdown, /Billing strict invariant/u);

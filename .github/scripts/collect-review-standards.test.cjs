@@ -21,11 +21,7 @@ const REVIEW_PROMPTS_DIR = path.join(
   "capabilities",
   "pull-request-review",
 );
-const COLLECT_CLI = path.join(
-  ACTIONS_DIR,
-  "collect-review-standards",
-  "collect.mjs",
-);
+const COLLECT_CLI = path.join(ACTIONS_DIR, "collect-review-standards", "collect.mjs");
 const NAMED_SH = path.join(ACTIONS_DIR, "download-standards", "named.sh");
 
 async function loadModule(filePath) {
@@ -61,38 +57,21 @@ function runCollectCli(subcommand, { cwd, env }) {
 }
 
 test("review-pull-request.yml wires collect-review-standards fail-closed before uploads and preserves sandboxing", () => {
-  const workflow = readYaml(
-    path.join(WORKFLOWS_DIR, "review-pull-request.yml"),
-  );
+  const workflow = readYaml(path.join(WORKFLOWS_DIR, "review-pull-request.yml"));
   assert.equal(
     workflow.jobs["resolve-pr-context"].uses,
     "$/" + ".github/workflows/_resolve-pr-context.yml",
   );
-  const resolveWorkflow = readYaml(
-    path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"),
-  );
-  const publishContextAction = readYaml(
-    path.join(ACTIONS_DIR, "publish-pr-context", "action.yml"),
-  );
-  const action = readYaml(
-    path.join(ACTIONS_DIR, "collect-review-standards", "action.yml"),
-  );
+  const resolveWorkflow = readYaml(path.join(WORKFLOWS_DIR, "_resolve-pr-context.yml"));
+  const publishContextAction = readYaml(path.join(ACTIONS_DIR, "publish-pr-context", "action.yml"));
+  const action = readYaml(path.join(ACTIONS_DIR, "collect-review-standards", "action.yml"));
 
   const publishStep = resolveWorkflow.jobs["resolve-pr-context"].steps.find(
     (step) => step.uses === "$/.github/actions/publish-pr-context",
   );
-  assert.ok(
-    publishStep,
-    "_resolve-pr-context must invoke $/.github/actions/publish-pr-context",
-  );
-  assert.equal(
-    publishStep.with?.["is-dependabot"],
-    `\${{ steps.fetch.outputs.is-dependabot }}`,
-  );
-  assert.equal(
-    publishStep.with?.["all-ai-disabled"],
-    `\${{ steps.cred.outputs.all-ai-disabled }}`,
-  );
+  assert.ok(publishStep, "_resolve-pr-context must invoke $/.github/actions/publish-pr-context");
+  assert.equal(publishStep.with?.["is-dependabot"], `\${{ steps.fetch.outputs.is-dependabot }}`);
+  assert.equal(publishStep.with?.["all-ai-disabled"], `\${{ steps.cred.outputs.all-ai-disabled }}`);
 
   const steps = publishContextAction.runs.steps;
   const standardsIdx = steps.findIndex(
@@ -122,33 +101,20 @@ test("review-pull-request.yml wires collect-review-standards fail-closed before 
   ]);
   assert.notEqual(standardsStep["continue-on-error"], true);
 
-  const uploadContextIdx = steps.findIndex(
-    (step) => step.name === "Upload PR context artifact",
-  );
+  const uploadContextIdx = steps.findIndex((step) => step.name === "Upload PR context artifact");
   const uploadPartitionsIdx = steps.findIndex(
     (step) => step.name === "Upload unified PR partition artifact",
   );
-  assert.ok(
-    uploadContextIdx > standardsIdx,
-    "collect must precede pr-context upload",
-  );
-  assert.ok(
-    uploadPartitionsIdx > standardsIdx,
-    "collect must precede pr-partitions upload",
-  );
+  assert.ok(uploadContextIdx > standardsIdx, "collect must precede pr-context upload");
+  assert.ok(uploadPartitionsIdx > standardsIdx, "collect must precede pr-partitions upload");
 
-  const dependabotStageStep = steps.find(
-    (step) => step.name === "Stage Dependabot payload",
-  );
+  const dependabotStageStep = steps.find((step) => step.name === "Stage Dependabot payload");
   assert.ok(dependabotStageStep?.env, "missing Stage Dependabot payload env");
   assert.equal(
     dependabotStageStep.env.STANDARDS_OPT_IN,
     `\${{ steps.standards.outputs.opted-in }}`,
   );
-  assert.equal(
-    dependabotStageStep.env.STANDARDS_DIR,
-    `\${{ steps.standards.outputs.path }}`,
-  );
+  assert.equal(dependabotStageStep.env.STANDARDS_DIR, `\${{ steps.standards.outputs.path }}`);
 
   assert.match(
     String(workflow.jobs["review-code"]?.with?.["options-json"] ?? ""),
@@ -164,50 +130,30 @@ test("review-pull-request.yml wires collect-review-standards fail-closed before 
     "collect-review-standards must stay within maxActionInputs (7)",
   );
   const actionSteps = action.runs.steps;
-  const ensureNodeIdx = actionSteps.findIndex(
-    (step) => step.name === "Ensure Node is available",
-  );
+  const ensureNodeIdx = actionSteps.findIndex((step) => step.name === "Ensure Node is available");
   const optInIdx = actionSteps.findIndex((step) => step.id === "opt-in");
   const downloadStep = actionSteps.find(
     (step) => step.uses === "$/.github/actions/download-standards",
   );
   assert.ok(ensureNodeIdx >= 0 && ensureNodeIdx < optInIdx);
-  assert.ok(
-    downloadStep,
-    "collect-review-standards must invoke download-standards",
-  );
+  assert.ok(downloadStep, "collect-review-standards must invoke download-standards");
   assert.notEqual(downloadStep["continue-on-error"], true);
-  assert.match(
-    String(downloadStep.if ?? ""),
-    /steps\.opt-in\.outputs\.opted-in == 'true'/u,
-  );
+  assert.match(String(downloadStep.if ?? ""), /steps\.opt-in\.outputs\.opted-in == 'true'/u);
 });
 
 test("review prompts reference org-review.md within manifest caps and exclude spec-verify", () => {
-  const codePrompt = fs.readFileSync(
-    path.join(REVIEW_PROMPTS_DIR, "code-review.md"),
-    "utf8",
-  );
+  const codePrompt = fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "code-review.md"), "utf8");
   const codeManifest = JSON.parse(
-    fs.readFileSync(
-      path.join(REVIEW_PROMPTS_DIR, "code-review.manifest.json"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "code-review.manifest.json"), "utf8"),
   );
   const securityPrompt = fs.readFileSync(
     path.join(REVIEW_PROMPTS_DIR, "security-review.md"),
     "utf8",
   );
   const securityManifest = JSON.parse(
-    fs.readFileSync(
-      path.join(REVIEW_PROMPTS_DIR, "security-review.manifest.json"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "security-review.manifest.json"), "utf8"),
   );
-  const specPrompt = fs.readFileSync(
-    path.join(REVIEW_PROMPTS_DIR, "spec-verify.md"),
-    "utf8",
-  );
+  const specPrompt = fs.readFileSync(path.join(REVIEW_PROMPTS_DIR, "spec-verify.md"), "utf8");
 
   assert.equal(codeManifest.maxBytes, 2560);
   assert.ok(
@@ -304,8 +250,7 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
       },
     },
     {
-      label:
-        "other standards repository opts out of melodic-software/standards",
+      label: "other standards repository opts out of melodic-software/standards",
       input: {
         repository: "melodic-software/ci-workflows",
         yamlText: "standards_repository: other-org/standards\n",
@@ -390,8 +335,9 @@ test("standards-opt-in evaluates org defaults, explicit opt-in/opt-out, external
 });
 
 test("parseStandardsRepository matches download-standards/named.sh across YAML matrix", async () => {
-  const { DEFAULT_STANDARDS_REPOSITORY, parseStandardsRepository } =
-    await loadModule(path.join(ACTIONS_DIR, "_shared", "standards-opt-in.mjs"));
+  const { DEFAULT_STANDARDS_REPOSITORY, parseStandardsRepository } = await import(
+    "../actions/_shared/standards-opt-in.mjs"
+  );
 
   const matrix = [
     ["plain match", "standards_repository: melodic-software/standards\n"],
@@ -412,10 +358,7 @@ test("parseStandardsRepository matches download-standards/named.sh across YAML m
     ["explicit false", "standards_repository: false\n"],
     ["other repository", "standards_repository: acme/standards\n"],
     ["missing key", "default_branch: main\n"],
-    [
-      "indented key ignored",
-      "nested:\n  standards_repository: melodic-software/standards\n",
-    ],
+    ["indented key ignored", "nested:\n  standards_repository: melodic-software/standards\n"],
     ["empty value with comment", "standards_repository:   # unset\n"],
     [
       "first matching line wins",
@@ -432,8 +375,7 @@ test("parseStandardsRepository matches download-standards/named.sh across YAML m
     const shValue = shRun.stdout.replace(/\r?\n$/u, "");
     assert.equal(jsParsed.value, shValue, `${label}: parsed value mismatch`);
     const expectedMatch =
-      jsParsed.value.toLowerCase() ===
-      DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
+      jsParsed.value.toLowerCase() === DEFAULT_STANDARDS_REPOSITORY.toLowerCase();
     assert.equal(
       shRun.status === 0,
       expectedMatch,
@@ -443,8 +385,8 @@ test("parseStandardsRepository matches download-standards/named.sh across YAML m
 });
 
 test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-only, repo-only, and none", async () => {
-  const { composeReviewCriteria, DEFAULT_APPEND_SEPARATOR } = await loadModule(
-    path.join(ACTIONS_DIR, "collect-review-standards", "compose.mjs"),
+  const { composeReviewCriteria, DEFAULT_APPEND_SEPARATOR } = await import(
+    "../actions/collect-review-standards/compose.mjs"
   );
 
   const org = "# Org Review\n- Check contracts.\n";
@@ -468,8 +410,7 @@ test("composeReviewCriteria covers org, extended, replace, dedup, whitespace-onl
   assert.deepEqual(
     composeReviewCriteria({
       orgText: org,
-      repoText:
-        "\uFEFF<!-- review-base: replace -->\r\n# Custom\r\n- Only repo.\r\n",
+      repoText: "\uFEFF<!-- review-base: replace -->\r\n# Custom\r\n- Only repo.\r\n",
     }),
     {
       content: "<!-- review-base: replace -->\n# Custom\n- Only repo.\n",
@@ -522,10 +463,7 @@ test("collect.mjs rejects symlinked files, symlinked parent directories, travers
     path.join(outside, "conventions", "source-control.yaml"),
     "standards_repository: none\n",
   );
-  writeFile(
-    path.join(outside, "source-control.yaml"),
-    "standards_repository: none\n",
-  );
+  writeFile(path.join(outside, "source-control.yaml"), "standards_repository: none\n");
 
   fs.symlinkSync(path.join(outside, "secret.md"), path.join(root, "REVIEW.md"));
   assert.throws(
@@ -556,10 +494,7 @@ test("collect.mjs rejects symlinked files, symlinked parent directories, travers
   );
 
   fs.mkdirSync(path.join(root, "nested-docs"), { recursive: true });
-  fs.symlinkSync(
-    path.join(outside, "conventions"),
-    path.join(root, "nested-docs", "conventions"),
-  );
+  fs.symlinkSync(path.join(outside, "conventions"), path.join(root, "nested-docs", "conventions"));
   assert.throws(
     () =>
       readConfinedRegularFile({
@@ -589,10 +524,7 @@ test("collect.mjs rejects symlinked files, symlinked parent directories, travers
     );
   }
 
-  for (const nullPath of [
-    "REVIEW.md\0.txt",
-    "docs/conventions/source-control.yaml\0",
-  ]) {
+  for (const nullPath of ["REVIEW.md\0.txt", "docs/conventions/source-control.yaml\0"]) {
     assert.throws(
       () => readConfinedRegularFile({ rootDir: root, relativePath: nullPath }),
       /null byte/u,
@@ -665,17 +597,14 @@ test("collect.mjs fails closed on missing/empty standards REVIEW.md and zero exi
 });
 
 test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.md for Tier 1 and Tier 2", async () => {
-  const { DEFAULT_APPEND_SEPARATOR } = await loadModule(
-    path.join(ACTIONS_DIR, "collect-review-standards", "compose.mjs"),
+  const { DEFAULT_APPEND_SEPARATOR } = await import(
+    "../actions/collect-review-standards/compose.mjs"
   );
   const executeAgent = readYaml(path.join(WORKFLOWS_DIR, "_execute-agent.yml"));
   const flattenStep = executeAgent.jobs["run-agent"].steps.find(
     (step) => step.name === "Flatten partition context directory",
   );
-  assert.ok(
-    flattenStep?.run,
-    "missing Flatten partition context directory step",
-  );
+  assert.ok(flattenStep?.run, "missing Flatten partition context directory step");
 
   const orgCriteria = "# Org Criteria\n- Verify trust boundaries.\n";
   const repoCriteria = "# Repo Criteria\n- Verify partition layout.\n";
@@ -695,10 +624,7 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
   const tier1Root = makeTemporaryDirectory("collect-e2e-tier1-");
   const tier1Context = path.join(tier1Root, "pr-context");
   const tier1Partitions = path.join(tier1Root, "pr-partitions");
-  writeFile(
-    path.join(tier1Context, "manifest.json"),
-    '{"partition_id":"full"}\n',
-  );
+  writeFile(path.join(tier1Context, "manifest.json"), '{"partition_id":"full"}\n');
   writeFile(path.join(tier1Context, "pr.diff"), "diff --git a/a b/a\n");
   writeFile(path.join(tier1Context, "pr-context.json"), '{"number":1}\n');
 
@@ -745,27 +671,18 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
   });
   assert.equal(tier1Flatten.status, 0, tier1Flatten.stderr);
   assert.equal(
-    fs.readFileSync(
-      path.join(tier1AgentWork, ".automation-context", "org-review.md"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(tier1AgentWork, ".automation-context", "org-review.md"), "utf8"),
     expectedComposed,
   );
   assert.equal(
-    fs.readFileSync(
-      path.join(tier1AgentWork, ".automation-context", "pr.diff"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(tier1AgentWork, ".automation-context", "pr.diff"), "utf8"),
     "diff --git a/a b/a\n",
   );
 
   const tier2Root = makeTemporaryDirectory("collect-e2e-tier2-");
   const tier2Context = path.join(tier2Root, "pr-context");
   const tier2Partitions = path.join(tier2Root, "pr-partitions");
-  writeFile(
-    path.join(tier2Context, "partition-summary.json"),
-    '{"partitions":[]}\n',
-  );
+  writeFile(path.join(tier2Context, "partition-summary.json"), '{"partitions":[]}\n');
   for (const id of ["01", "02"]) {
     writeFile(
       path.join(tier2Partitions, id, "manifest.json"),
@@ -813,18 +730,9 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
   assert.equal(tier2Outputs["opted-in"], "true");
   assert.equal(tier2Outputs["criteria-staged"], "true");
   assert.equal(tier2Outputs["criteria-mode"], "extended");
-  assert.equal(
-    fs.readFileSync(path.join(tier2Context, "org-review.md"), "utf8"),
-    expectedComposed,
-  );
-  assert.equal(
-    fs.existsSync(path.join(tier2Partitions, "01", "org-review.md")),
-    false,
-  );
-  assert.equal(
-    fs.existsSync(path.join(tier2Partitions, "02", "org-review.md")),
-    false,
-  );
+  assert.equal(fs.readFileSync(path.join(tier2Context, "org-review.md"), "utf8"), expectedComposed);
+  assert.equal(fs.existsSync(path.join(tier2Partitions, "01", "org-review.md")), false);
+  assert.equal(fs.existsSync(path.join(tier2Partitions, "02", "org-review.md")), false);
 
   for (const id of ["01", "02"]) {
     const agentWork = makeTemporaryDirectory(`collect-e2e-agent-t2-${id}-`);
@@ -838,27 +746,18 @@ test("E2E: collect.mjs CLI and _execute-agent.yml flattening deliver org-review.
     });
     assert.equal(flatten.status, 0, `flatten ${id} failed: ${flatten.stderr}`);
     assert.equal(
-      fs.readFileSync(
-        path.join(agentWork, ".automation-context", "org-review.md"),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(agentWork, ".automation-context", "org-review.md"), "utf8"),
       expectedComposed,
       `partition ${id} org-review.md mismatch`,
     );
     assert.equal(
-      fs.readFileSync(
-        path.join(agentWork, ".automation-context", `partition-${id}.diff`),
-        "utf8",
-      ),
+      fs.readFileSync(path.join(agentWork, ".automation-context", `partition-${id}.diff`), "utf8"),
       `diff --git a/file-${id}.js b/file-${id}.js\n`,
       `partition ${id} diff missing after flatten`,
     );
     assert.equal(
       JSON.parse(
-        fs.readFileSync(
-          path.join(agentWork, ".automation-context", "manifest.json"),
-          "utf8",
-        ),
+        fs.readFileSync(path.join(agentWork, ".automation-context", "manifest.json"), "utf8"),
       ).partition_id,
       `p${id}`,
     );
@@ -940,8 +839,5 @@ test("E2E: publish-pipeline-verdict pr-reduce-payload succeeds with org-review.m
   assert.equal(payload.runSecurityReview, true);
   assert.equal(payload.needCodeReview, false);
   assert.equal(payload.needSecurityReview, false);
-  assert.equal(
-    fs.readFileSync(path.join(prContext, "org-review.md"), "utf8"),
-    "# Org Criteria\n",
-  );
+  assert.equal(fs.readFileSync(path.join(prContext, "org-review.md"), "utf8"), "# Org Criteria\n");
 });

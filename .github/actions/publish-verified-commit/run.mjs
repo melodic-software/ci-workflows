@@ -15,6 +15,7 @@ import {
   isExpectedHeadMismatchError,
 } from "#automation-core/code-hosting";
 import { writeGithubOutputs as writeCoreGithubOutputs } from "#automation-core/runtime";
+
 import { mergeActionOptions } from "../../scripts/merge-action-options.mts";
 import {
   executeCreateCommitOnBranch,
@@ -111,9 +112,7 @@ export async function createVerifiedCommit(opts) {
   const cwd = path.resolve(opts.cwd || process.cwd());
   const [owner, repo] = String(opts.repository || "").split("/");
   if (!owner || !repo) {
-    throw new Error(
-      `Invalid repository "${opts.repository}" (expected owner/repo)`,
-    );
+    throw new Error(`Invalid repository "${opts.repository}" (expected owner/repo)`);
   }
   if (!opts.token) {
     throw new Error("GH_TOKEN is required to create a verified commit");
@@ -225,10 +224,7 @@ export async function createVerifiedCommit(opts) {
 
 function writeGithubOutputs(outputs) {
   const normalized = Object.fromEntries(
-    Object.entries(outputs).map(([k, v]) => [
-      k,
-      String(v).replace(/[\r\n]+/gu, " "),
-    ]),
+    Object.entries(outputs).map(([k, v]) => [k, String(v).replace(/[\r\n]+/gu, " ")]),
   );
   writeCoreGithubOutputs(normalized);
 }
@@ -332,17 +328,12 @@ async function main() {
     pushed: String(result.pushed),
     branch: result.branch,
     "head-sha": result.headSha,
-    ...(result.rejectedReason
-      ? { "rejected-reason": result.rejectedReason }
-      : {}),
+    ...(result.rejectedReason ? { "rejected-reason": result.rejectedReason } : {}),
   });
   writeCommitSummary(result, env.GITHUB_STEP_SUMMARY || "");
 }
 
-if (
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((error) => {
     process.stderr.write(
       `create-verified-commit: ${error instanceof Error ? error.message : String(error)}\n`,

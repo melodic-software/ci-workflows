@@ -2,10 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import {
-  appendGithubOutputRaw,
-  formatGithubOutputEntry,
-} from "#automation-core/runtime";
+
+import { appendGithubOutputRaw, formatGithubOutputEntry } from "#automation-core/runtime";
 
 export const HANDOFF_FAILURE_CLASSES = new Set([
   "rate-limit",
@@ -59,8 +57,7 @@ export function isHandoffRecord(record) {
 
 export function resolveFallbackReason(record) {
   if (!record || typeof record !== "object") return "";
-  const explicit =
-    typeof record.handoffReason === "string" ? record.handoffReason.trim() : "";
+  const explicit = typeof record.handoffReason === "string" ? record.handoffReason.trim() : "";
   if (VALID_FALLBACK_REASONS.has(explicit)) return explicit;
   const failureClass = failureClassOf(record);
   if (failureClass === "rate-limit") return "limit-stop";
@@ -86,11 +83,7 @@ function collectJsonlFiles(otelDir) {
         .readdirSync(full, { withFileTypes: true })
         .sort((a, b) => a.name.localeCompare(b.name));
       for (const child of children) {
-        if (
-          child.isFile() &&
-          child.name.endsWith(".jsonl") &&
-          child.name !== "rollup.jsonl"
-        ) {
+        if (child.isFile() && child.name.endsWith(".jsonl") && child.name !== "rollup.jsonl") {
           results.push({
             filePath: path.join(full, child.name),
             artifactName: entry.name,
@@ -102,12 +95,7 @@ function collectJsonlFiles(otelDir) {
   return results;
 }
 
-export function readPartitionTelemetryRecords({
-  otelDir,
-  stage,
-  priorLeg,
-  maxAttempt,
-}) {
+export function readPartitionTelemetryRecords({ otelDir, stage, priorLeg, maxAttempt }) {
   const byPartition = new Map();
   const legRe = new RegExp(`^p(.+?)-${escapeRegExp(priorLeg)}$`, "u");
   const artifactRe = new RegExp(
@@ -124,9 +112,7 @@ export function readPartitionTelemetryRecords({
     }
     const artifactMatch = artifactRe.exec(artifactName);
     const artifactPartitionId = artifactMatch ? artifactMatch[1] : null;
-    const artifactAttempt = artifactMatch
-      ? parseAttempt(artifactMatch[2])
-      : null;
+    const artifactAttempt = artifactMatch ? parseAttempt(artifactMatch[2]) : null;
 
     for (const line of raw.split(/\r?\n/u)) {
       const trimmed = line.trim();
@@ -170,10 +156,7 @@ export function readPartitionTelemetryRecords({
         const legMatch = legRe.exec(rawLegId);
         if (!legMatch) continue;
         partitionId = legMatch[1];
-      } else if (
-        typeof meta.partitionId === "string" &&
-        meta.partitionId.trim()
-      ) {
+      } else if (typeof meta.partitionId === "string" && meta.partitionId.trim()) {
         partitionId = meta.partitionId.trim();
       } else if (artifactPartitionId) {
         partitionId = artifactPartitionId;
@@ -185,25 +168,19 @@ export function readPartitionTelemetryRecords({
             ...meta,
             ...record,
             legId: rawLegId,
-            outcome:
-              meta.outcome ??
-              (record.status === "completed" ? "success" : "failure"),
+            outcome: meta.outcome ?? (record.status === "completed" ? "success" : "failure"),
             handoff: meta.handoff ?? record.status === "handed-off",
             failureClass: meta.failureClass ?? record.failureClass ?? null,
-            runAttempt:
-              record.runRef?.attempt ?? meta.runAttempt ?? record.runAttempt,
+            runAttempt: record.runRef?.attempt ?? meta.runAttempt ?? record.runAttempt,
             recordedAt: record.recordedAt || record.timestamp || "",
           }
         : record;
 
-      const attempt =
-        parseAttempt(normalizedRecord.runAttempt) ?? artifactAttempt ?? 1;
+      const attempt = parseAttempt(normalizedRecord.runAttempt) ?? artifactAttempt ?? 1;
       if (attempt > maxAttempt) continue;
 
       const recordedAt =
-        typeof normalizedRecord.recordedAt === "string"
-          ? normalizedRecord.recordedAt
-          : "";
+        typeof normalizedRecord.recordedAt === "string" ? normalizedRecord.recordedAt : "";
       const prev = byPartition.get(partitionId);
       if (
         !prev ||
@@ -221,10 +198,7 @@ export function readPartitionTelemetryRecords({
   return byPartition;
 }
 
-function hasCompletedStructuredOutput(
-  files,
-  { stage, partitionId, priorLeg, maxAttempt },
-) {
+function hasCompletedStructuredOutput(files, { stage, partitionId, priorLeg, maxAttempt }) {
   const re = new RegExp(
     `^automation-structured-output-${escapeRegExp(stage)}-[ps]${escapeRegExp(partitionId)}-${escapeRegExp(priorLeg)}-(\\d+)\\.json$`,
     "u",
@@ -260,9 +234,7 @@ export function selectPendingPartitionsPlan({
   runAttempt = "1",
 }) {
   const parsed = JSON.parse(partitionMatrixJson || '{"partition":[]}');
-  const candidatePartitions = Array.isArray(parsed.partition)
-    ? parsed.partition
-    : [];
+  const candidatePartitions = Array.isArray(parsed.partition) ? parsed.partition : [];
   const maxAttempt = parseAttempt(runAttempt) ?? 1;
   const plan = (pending, reason = "") => {
     const run = pending.length > 0;
@@ -281,17 +253,12 @@ export function selectPendingPartitionsPlan({
     : "limit-stop";
 
   const flags = parseStageFlags(stageFlags);
-  if (
-    flags.provider &&
-    flags.provider !== "claude" &&
-    flags.provider !== "anthropic"
-  ) {
+  if (flags.provider && flags.provider !== "claude" && flags.provider !== "anthropic") {
     return plan([]);
   }
 
   const primaryKeyMissing =
-    String(hasPrimaryKey).trim().toLowerCase() === "false" ||
-    flags.primary === "false";
+    String(hasPrimaryKey).trim().toLowerCase() === "false" || flags.primary === "false";
   if (priorResult === "skipped" && primaryKeyMissing) {
     return plan([...candidatePartitions], "no-key");
   }
@@ -310,8 +277,7 @@ export function selectPendingPartitionsPlan({
     return plan([]);
   }
 
-  const outputFiles =
-    outputsDir && fs.existsSync(outputsDir) ? fs.readdirSync(outputsDir) : [];
+  const outputFiles = outputsDir && fs.existsSync(outputsDir) ? fs.readdirSync(outputsDir) : [];
   const telemetryByPartition = readPartitionTelemetryRecords({
     otelDir,
     stage,
@@ -335,11 +301,7 @@ export function selectPendingPartitionsPlan({
       continue;
     }
 
-    if (
-      candidatePartitions.length === 1 &&
-      priorResult === "success" &&
-      priorHandoff === "true"
-    ) {
+    if (candidatePartitions.length === 1 && priorResult === "success" && priorHandoff === "true") {
       pending.push(item);
       continue;
     }
@@ -375,17 +337,11 @@ export function selectPendingPartitions({ core, env = process.env }) {
   return plan;
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-) {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const outputPath = process.env.GITHUB_OUTPUT || "";
   const core = {
     setOutput(name, value) {
-      appendGithubOutputRaw(
-        formatGithubOutputEntry(name, String(value)),
-        outputPath,
-      );
+      appendGithubOutputRaw(formatGithubOutputEntry(name, String(value)), outputPath);
     },
   };
   selectPendingPartitions({ core, env: process.env });

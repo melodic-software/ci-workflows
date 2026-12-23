@@ -127,9 +127,7 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
         writeStdout: () => {},
         spawn: (command, args) => {
           const verb = args[1] ?? "";
-          calls.push(
-            command === strykerBin ? fs.readFileSync(command, "utf8") : verb,
-          );
+          calls.push(command === strykerBin ? fs.readFileSync(command, "utf8") : verb);
           if (verb === "uninstall") {
             fs.rmSync(strykerBin);
             fs.rmSync(store, { recursive: true });
@@ -144,12 +142,5 @@ test("runDotnetMutation runs the requested version when the tool path holds anot
     );
 
   assert.deepEqual(["5.2.0", "5.2.0", "5.1.0"].map(runVersion), [0, 0, 0]);
-  assert.deepEqual(calls, [
-    "install",
-    "5.2.0",
-    "5.2.0",
-    "uninstall",
-    "install",
-    "5.1.0",
-  ]);
+  assert.deepEqual(calls, ["install", "5.2.0", "5.2.0", "uninstall", "install", "5.1.0"]);
 });

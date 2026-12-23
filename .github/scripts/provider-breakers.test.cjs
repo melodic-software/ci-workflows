@@ -13,21 +13,16 @@ const { parseWorkflow } = require("./workflow-yaml.cjs");
 
 const CORE_CLI = path.join(__dirname, "../actions/run-automation-core/cli.ts");
 const WORKFLOWS = path.join(__dirname, "../workflows");
-const jobsOf = (file) =>
-  parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8")).jobs;
+const jobsOf = (file) => parseWorkflow(fs.readFileSync(path.join(WORKFLOWS, file), "utf8")).jobs;
 
-const BREAKERS = ["ANTHROPIC", "OPENAI"].map(
-  (name) => `${name}_PROVIDER_DISABLED`,
-);
+const BREAKER = "ANTHROPIC_PROVIDER_DISABLED";
 const RUNS_AN_AGENT = /_(?:partitioned-agent-stage|execute-agent)\.yml$/u;
 const HAS_ITS_OWN_SWITCH_STEP = "review-pull-request.yml";
 const LANES = fs
   .readdirSync(WORKFLOWS)
   .filter((file) => file.endsWith(".yml") && !file.startsWith("_"))
   .filter((file) =>
-    Object.values(jobsOf(file) ?? {}).some(({ uses }) =>
-      RUNS_AN_AGENT.test(uses ?? ""),
-    ),
+    Object.values(jobsOf(file) ?? {}).some(({ uses }) => RUNS_AN_AGENT.test(uses ?? "")),
   )
   .filter((file) => file !== HAS_ITS_OWN_SWITCH_STEP);
 
@@ -56,21 +51,17 @@ function runCore(command, env, stage = "") {
   });
   const output = fs.readFileSync(files.GITHUB_OUTPUT, "utf8");
   return {
-    output: (name) =>
-      new RegExp(`^${name}(?:=|<<(\\S+)\\n)(.*)$`, "mu").exec(output)?.[2] ??
-      "",
+    output: (name) => new RegExp(`^${name}(?:=|<<(\\S+)\\n)(.*)$`, "mu").exec(output)?.[2] ?? "",
     raw: output,
     summary: fs.readFileSync(files.GITHUB_STEP_SUMMARY, "utf8"),
   };
 }
 
-test("every lane that runs an agent passes both breakers to its configuration", () => {
+test("every lane that runs an agent passes its breaker to its configuration", () => {
   assert.equal(LANES.length, 9);
   for (const file of LANES) {
     const { env } = configStepOf(file);
-    for (const name of BREAKERS) {
-      assert.equal(env?.[name], `\${{ vars.${name} == 'true' }}`, file);
-    }
+    assert.equal(env?.[BREAKER], `\${{ vars.${BREAKER} == 'true' }}`, file);
   }
 });
 
@@ -82,7 +73,7 @@ for (const file of LANES) {
   test(`${file} starts as before while its provider is on`, () => {
     const unset = resolve({});
     for (const value of ["", "false"]) {
-      const off = resolve(Object.fromEntries(BREAKERS.map((b) => [b, value])));
+      const off = resolve({ [BREAKER]: value });
       assert.equal(
         off.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
         unset.raw.replaceAll(/ghadelimiter_\S+/gu, ""),
@@ -197,8 +188,7 @@ const PLANS_ONLY = "automation-investigation-plan-phases.sh";
 const PURE_LOCAL_SCRIPTS = new Set([PLANS_ONLY, "unblock:finalize-resolution"]);
 const PICKS_WORK = ["allocate-wip-slots", "simplify-code", "tidy-code"];
 const RUNS_UNLESS_STAGE_IS_OFF = "publish-unblock";
-const isRequired = (condition, gate) =>
-  !condition.includes("||") && condition.includes(gate);
+const isRequired = (condition, gate) => !condition.includes("||") && condition.includes(gate);
 
 test("the gates cover every lane that runs an agent", () => {
   assert.deepEqual(Object.keys(GATES), LANES);
@@ -213,9 +203,8 @@ for (const [file, gates] of Object.entries(GATES)) {
       .slice(at + 1)
       .filter(({ uses, with: inputs }) => {
         const acts =
-          /request-lane-token|run-automation-script|collect-investigation-context/u.test(
-            uses,
-          ) || PICKS_WORK.includes(inputs?.command);
+          /request-lane-token|run-automation-script|collect-investigation-context/u.test(uses) ||
+          PICKS_WORK.includes(inputs?.command);
         return acts && !PURE_LOCAL_SCRIPTS.has(inputs?.script);
       })
       .map((step) => step.if ?? "");
@@ -226,18 +215,11 @@ for (const [file, gates] of Object.entries(GATES)) {
     for (const [job, gate] of Object.entries(gates.jobs)) {
       assert.ok(isRequired(jobs[job].if, gate), `${job}: ${jobs[job].if}`);
     }
-    for (const [outputName, requiredTerm] of Object.entries(
-      gates.derivedOutputs ?? {},
-    )) {
+    for (const [outputName, requiredTerm] of Object.entries(gates.derivedOutputs ?? {})) {
       const expr = String(first.outputs?.[outputName] ?? "");
-      assert.ok(
-        isRequired(expr, requiredTerm),
-        `${file} output ${outputName}: ${expr}`,
-      );
+      assert.ok(isRequired(expr, requiredTerm), `${file} output ${outputName}: ${expr}`);
     }
-    for (const [job, requiredOutputs] of Object.entries(
-      gates.agentGatedJobs ?? {},
-    )) {
+    for (const [job, requiredOutputs] of Object.entries(gates.agentGatedJobs ?? {})) {
       const expr = String(jobs[job].if ?? "");
       for (const outputTerm of requiredOutputs) {
         assert.ok(expr.includes(outputTerm), `${job}: ${expr}`);
@@ -246,15 +228,9 @@ for (const [file, gates] of Object.entries(GATES)) {
     const agentGatedJobNames = new Set(Object.keys(gates.agentGatedJobs ?? {}));
     const ungated = Object.keys(jobs)
       .slice(1)
+      .filter((job) => job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job))
       .filter(
-        (job) =>
-          job !== RUNS_UNLESS_STAGE_IS_OFF && !agentGatedJobNames.has(job),
-      )
-      .filter(
-        (job) =>
-          !Object.values(gates.jobs).some((gate) =>
-            (jobs[job].if ?? "").includes(gate),
-          ),
+        (job) => !Object.values(gates.jobs).some((gate) => (jobs[job].if ?? "").includes(gate)),
       );
     assert.deepEqual(ungated, []);
   });
@@ -293,25 +269,17 @@ test("each review stage is switched off by its own provider and by the automatio
   const stages = ["code", "sec", "spec"];
   const off = (env) => {
     const outputs = reviewSwitches(env);
-    return stages.filter(
-      (stage) => outputs[`${stage}-claude-disabled`] === "true",
-    );
+    return stages.filter((stage) => outputs[`${stage}-claude-disabled`] === "true");
   };
   for (const value of [undefined, "", "false"]) {
-    assert.deepEqual(
-      off(value === undefined ? {} : { ANTHROPIC_OFF: value }),
-      [],
-    );
+    assert.deepEqual(off(value === undefined ? {} : { ANTHROPIC_OFF: value }), []);
   }
   assert.deepEqual(off({ ANTHROPIC_OFF: "true" }), stages);
   assert.deepEqual(off({ ORG_ON: "false" }), stages);
   assert.deepEqual(off({ REPO_ON: "false" }), stages);
   assert.deepEqual(off({ REPO_ON: "" }), stages);
   assert.deepEqual(off({ OPENAI_OFF: "true" }), []);
-  assert.deepEqual(off({ SPEC_PROV: "other", ANTHROPIC_OFF: "true" }), [
-    "code",
-    "sec",
-  ]);
+  assert.deepEqual(off({ SPEC_PROV: "other", ANTHROPIC_OFF: "true" }), ["code", "sec"]);
 });
 
 test("each review job needs its stage to be planned and switched on", () => {
@@ -334,10 +302,7 @@ test("each review job needs its stage to be planned and switched on", () => {
     );
   }
   const action = parseWorkflow(
-    fs.readFileSync(
-      path.join(__dirname, "../actions/run-automation-script/action.yml"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(__dirname, "../actions/run-automation-script/action.yml"), "utf8"),
   );
   assert.equal(
     action.outputs["spec-claude-disabled"].value,
@@ -404,10 +369,7 @@ test("the unblock publish job starts unless the stage is switched off, and its a
     statusOf({ result: "success", outputs: { "unblock-status": "unblocked" } }),
     "unblocked",
   );
-  assert.equal(
-    statusOf({ result: "failure", outputs: { "unblock-status": "" } }),
-    "",
-  );
+  assert.equal(statusOf({ result: "failure", outputs: { "unblock-status": "" } }), "");
 });
 
 test("a disabled unblock stage is skipped: no round, no write token, no comment, no label", async () => {

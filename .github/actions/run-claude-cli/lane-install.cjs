@@ -14,8 +14,7 @@ function install(env, options) {
       ...options,
     });
   } catch (error) {
-    if (error instanceof claudeCode.InstallError)
-      throw new LaneError(error.message);
+    if (error instanceof claudeCode.InstallError) throw new LaneError(error.message);
     throw error;
   }
   writeOutputs(env.GITHUB_OUTPUT, {

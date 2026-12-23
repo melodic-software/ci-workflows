@@ -31,9 +31,7 @@ export function evaluateAutoResolvableThreads(
     if (thread.resolved) {
       continue;
     }
-    (thread.autoResolvable ? autoResolvableThreadIds : manualThreadIds).push(
-      thread.id,
-    );
+    (thread.autoResolvable ? autoResolvableThreadIds : manualThreadIds).push(thread.id);
   }
 
   return {
@@ -65,9 +63,7 @@ export function validateResolvedThreads(
     }
   }
 
-  const remainingUnresolvedCount = afterThreads.filter(
-    (thread) => !thread.resolved,
-  ).length;
+  const remainingUnresolvedCount = afterThreads.filter((thread) => !thread.resolved).length;
 
   return {
     valid: improperlyResolvedIds.length === 0,

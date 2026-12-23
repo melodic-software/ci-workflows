@@ -79,11 +79,7 @@ test("a lock that is a symlink blocks the change", (t) => {
 });
 
 test("the log names a target's workflows and actions only on request", (t) => {
-  for (const options of [
-    {},
-    { failVerifyCall: 1 },
-    { driftOn: "actions/checkout@v7" },
-  ]) {
+  for (const options of [{}, { failVerifyCall: 1 }, { driftOn: "actions/checkout@v7" }]) {
     const named = (showDetails) => {
       const { stdout, stderr } = advance(t, { ...options, showDetails });
       return /bump\.yml|actions\/checkout/u.test(stdout + stderr);
@@ -125,9 +121,7 @@ test("a lock that names a file outside .github/workflows blocks before the tool 
   });
   for (const options of [
     { appended: `---\nworkflows:\n    '${outside}': []\n` },
-    ...[outside, "/dev/zero", ".github/workflows/../y.yml"].map((name) =>
-      naming(name),
-    ),
+    ...[outside, "/dev/zero", ".github/workflows/../y.yml"].map((name) => naming(name)),
     naming("", "/dev/zero"),
   ]) {
     const result = advance(t, options);
@@ -153,17 +147,11 @@ test("a lock already at ci-workflows main reports no change", (t) => {
 });
 
 test("a committed lock that does not verify blocks the change", (t) => {
-  assertBlocked(
-    advance(t, { failVerifyCall: 1 }),
-    /the committed lock does not verify/u,
-  );
+  assertBlocked(advance(t, { failVerifyCall: 1 }), /the committed lock does not verify/u);
 });
 
 test("an advanced lock that does not verify blocks the change", (t) => {
-  assertBlocked(
-    advance(t, { failVerifyCall: 2 }),
-    /the advanced lock does not verify/u,
-  );
+  assertBlocked(advance(t, { failVerifyCall: 2 }), /the advanced lock does not verify/u);
 });
 
 test("a tool that moves a third-party tag itself blocks the change, named", (t) => {
@@ -225,16 +213,10 @@ test("ci-workflows uses are read from the target copy without its links", (t) =>
   assert.equal(
     result.after,
     renderLock(
-      officialLock(
-        { [CI]: NEW, [CHECKOUT]: null, [pinned]: "c".repeat(40) },
-        { [CI]: [pinned] },
-      ),
+      officialLock({ [CI]: NEW, [CHECKOUT]: null, [pinned]: "c".repeat(40) }, { [CI]: [pinned] }),
     ),
   );
-  assert.ok(
-    !result.api.some((url) => url.includes(".github/actions/x")),
-    result.api.join("\n"),
-  );
+  assert.ok(!result.api.some((url) => url.includes(".github/actions/x")), result.api.join("\n"));
 });
 
 test("the uses pattern ends a key at a flow-style comma or brace, and nowhere else", () => {
@@ -261,10 +243,7 @@ test("the uses pattern ends a key at a flow-style comma or brace, and nowhere el
 });
 
 const workflowLines = fs
-  .readFileSync(
-    path.join(__dirname, "..", "workflows", "sync-standards.yml"),
-    "utf8",
-  )
+  .readFileSync(path.join(__dirname, "..", "workflows", "sync-standards.yml"), "utf8")
   .split(/\r?\n/u);
 const syncSteps = workflowLines
   .filter((line) => line.startsWith("      - name: "))
@@ -272,12 +251,8 @@ const syncSteps = workflowLines
 
 function stepBlock(name) {
   const start = workflowLines.indexOf(`      - name: ${name}`);
-  const length = workflowLines
-    .slice(start + 1)
-    .findIndex((line) => line.startsWith("      - "));
-  return workflowLines
-    .slice(start, length === -1 ? undefined : start + 1 + length)
-    .join("\n");
+  const length = workflowLines.slice(start + 1).findIndex((line) => line.startsWith("      - "));
+  return workflowLines.slice(start, length === -1 ? undefined : start + 1 + length).join("\n");
 }
 
 test("the sync advances the lock between applying components and computing the prepared tree", () => {
@@ -304,10 +279,7 @@ test("the sync advances the lock between applying components and computing the p
 });
 
 test("a failed advance keeps the sync going and then fails the target's job", () => {
-  assert.match(
-    stepBlock("Advance the target's ci-workflows lock"),
-    /continue-on-error: true/u,
-  );
+  assert.match(stepBlock("Advance the target's ci-workflows lock"), /continue-on-error: true/u);
   const last = syncSteps.at(-1);
   assert.equal(last, "Fail when the lock could not be advanced");
   const block = stepBlock(last);
@@ -319,11 +291,8 @@ test("a failed advance keeps the sync going and then fails the target's job", ()
   );
 });
 
-const [reportStep] = parseWorkflow(
-  stepBlock("Fail when the lock could not be advanced"),
-);
-const FIXTURE_NAMES =
-  /bump\.yml|setup-python|actions\/checkout|claude-code-action|anthropics/u;
+const [reportStep] = parseWorkflow(stepBlock("Fail when the lock could not be advanced"));
+const FIXTURE_NAMES = /bump\.yml|setup-python|actions\/checkout|claude-code-action|anthropics/u;
 
 function reportFailure(classes) {
   return spawnSync("bash", ["-e", "-c", reportStep.run], {
@@ -356,24 +325,18 @@ for (const [cause, failureClass, nextStep, fail] of [
         ],
       }),
   ],
-  ...["invalid-workflow", "local-action", "invalid-self-repository-ref"].map(
-    (category) => [
-      `a file with the finding ${category}`,
-      "invalid-workflow",
-      /Fix: correct that file \(write \$\/ instead of \.\/ /u,
-      (t) => advance(t, { failVerifyCall: 1, failVerifyFinding: { category } }),
-    ],
-  ),
+  ...["invalid-workflow", "local-action", "invalid-self-repository-ref"].map((category) => [
+    `a file with the finding ${category}`,
+    "invalid-workflow",
+    /Fix: correct that file \(write \$\/ instead of \.\/ /u,
+    (t) => advance(t, { failVerifyCall: 1, failVerifyFinding: { category } }),
+  ]),
   [
     "a rewritten official tag",
     "untrusted-tag",
     /Fix: a person compares the locked commit/u,
     (t) =>
-      advanceOfficial(
-        t,
-        { [CLAUDE]: OLD },
-        { rewritten: { [CLAUDE]: "tag-commit-mismatch" } },
-      ),
+      advanceOfficial(t, { [CLAUDE]: OLD }, { rewritten: { [CLAUDE]: "tag-commit-mismatch" } }),
   ],
   [
     "a third-party tag that moves along",
@@ -423,15 +386,10 @@ for (const [cause, failureClass, nextStep, fail] of [
   test(`${cause} is reported as ${failureClass} with its next step, unnamed`, (t) => {
     const result = fail(t);
     assert.equal(result.status, 1, result.stderr);
-    assert.match(
-      result.output,
-      new RegExp(`^failure-classes=${failureClass}$`, "mu"),
-    );
+    assert.match(result.output, new RegExp(`^failure-classes=${failureClass}$`, "mu"));
     const report = reportFailure(failureClass);
     assert.equal(report.status, 1, report.stderr);
-    const errors = report.stdout
-      .split("\n")
-      .filter((line) => line.startsWith("::error::"));
+    const errors = report.stdout.split("\n").filter((line) => line.startsWith("::error::"));
     assert.equal(errors.length, 1, report.stdout);
     assert.match(errors[0], new RegExp(`\\(${failureClass}\\)`, "u"));
     assert.match(errors[0], nextStep);
@@ -533,11 +491,7 @@ test("a retired workflow takes the official action that only it used out of the 
   const retired = ".github/workflows/on-review-hosted.yml";
   const committed = officialLock({ [CLAUDE]: OLD });
   committed.workflows = { [WORKFLOW]: [CHECKOUT, CI], [retired]: [CLAUDE] };
-  const result = advanceOfficial(
-    t,
-    {},
-    { committed, retiredWorkflows: [retired] },
-  );
+  const result = advanceOfficial(t, {}, { committed, retiredWorkflows: [retired] });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.after.includes(CHECKOUT));
   assert.ok(!result.after.includes(retired));

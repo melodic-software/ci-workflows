@@ -6,11 +6,7 @@ import { DEFAULT_AUTOMATION_CONFIG } from "./defaults.ts";
 import { parseMutationTestingConfig } from "./extension-stage-parsers.ts";
 import { parseRunChecksConfig } from "./run-checks-parsers.ts";
 import { parseStaticAnalysisChecksConfig } from "./static-analysis-parsers.ts";
-import type {
-  PipelineExecutionMode,
-  Rejection,
-  ResolvedAutomationConfig,
-} from "./types.ts";
+import type { PipelineExecutionMode, Rejection, ResolvedAutomationConfig } from "./types.ts";
 import {
   DEFAULT_THEN_APPLIES,
   isPlainObject,
@@ -36,14 +32,13 @@ const CHECKS_KEYS: ReadonlySet<string> = new Set([
   "statefulVerification",
 ]);
 const EXECUTION_MODES = new Set<PipelineExecutionMode>(["parallel", "sync"]);
-const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">([
-  "advisory",
-  "enforcing",
-]);
+const CUSTOM_CHECK_MODES = new Set<"advisory" | "enforcing">(["advisory", "enforcing"]);
 const STATEFUL_MODES = new Set<"tui" | "web" | "api">(["tui", "web", "api"]);
-const TELEMETRY_SINKS = new Set<
-  "step-summary" | "jsonl-artifact" | "otlp-http"
->(["step-summary", "jsonl-artifact", "otlp-http"]);
+const TELEMETRY_SINKS = new Set<"step-summary" | "jsonl-artifact" | "otlp-http">([
+  "step-summary",
+  "jsonl-artifact",
+  "otlp-http",
+]);
 
 function parseCustomChecks(
   raw: unknown,
@@ -123,28 +118,10 @@ function parseStatefulVerification(
     });
     return undefined;
   }
-  const command = readOptionalString(
-    raw,
-    "command",
-    "checks.statefulVerification",
-    rejections,
-  );
-  const modeRaw = readOptionalString(
-    raw,
-    "mode",
-    "checks.statefulVerification",
-    rejections,
-  );
-  const seedFlag = readOptionalString(
-    raw,
-    "seedFlag",
-    "checks.statefulVerification",
-    rejections,
-  );
-  if (
-    modeRaw === undefined ||
-    !STATEFUL_MODES.has(modeRaw as "tui" | "web" | "api")
-  ) {
+  const command = readOptionalString(raw, "command", "checks.statefulVerification", rejections);
+  const modeRaw = readOptionalString(raw, "mode", "checks.statefulVerification", rejections);
+  const seedFlag = readOptionalString(raw, "seedFlag", "checks.statefulVerification", rejections);
+  if (modeRaw === undefined || !STATEFUL_MODES.has(modeRaw as "tui" | "web" | "api")) {
     rejections.push({
       path: "checks.statefulVerification.mode",
       message: 'Expected mode to be "tui", "web", or "api"',
@@ -186,8 +163,7 @@ export function parseChecksConfig(
   }
   rejectUnknownKeys(raw, CHECKS_KEYS, "checks", rejections, "checks property");
   const languages =
-    readOptionalStringArray(raw, "languages", "checks", rejections) ??
-    defaults.languages;
+    readOptionalStringArray(raw, "languages", "checks", rejections) ?? defaults.languages;
   const tools =
     readOptionalStringArray(
       raw,
@@ -196,24 +172,12 @@ export function parseChecksConfig(
       rejections,
       `Expected a list of tool names, such as ["biome"]. Fix: list the tools that agent lanes install, and switch checks on or off in checks.runChecks. Not a fix: ${DEFAULT_THEN_APPLIES}`,
     ) ?? defaults.tools;
-  const staticAnalysis = parseStaticAnalysisChecksConfig(
-    raw.staticAnalysis,
-    rejections,
-  );
+  const staticAnalysis = parseStaticAnalysisChecksConfig(raw.staticAnalysis, rejections);
   const runChecks = parseRunChecksConfig(raw.runChecks, rejections);
   const codeql = parseCodeqlChecksConfig(raw.codeql, rejections);
   const prContract = parsePrContractChecksConfig(raw.prContract, rejections);
-  const affectedTestCommand = readOptionalString(
-    raw,
-    "affectedTestCommand",
-    "checks",
-    rejections,
-  );
-  const mutation = parseMutationTestingConfig(
-    raw.mutation,
-    "checks.mutation",
-    rejections,
-  );
+  const affectedTestCommand = readOptionalString(raw, "affectedTestCommand", "checks", rejections);
+  const mutation = parseMutationTestingConfig(raw.mutation, "checks.mutation", rejections);
   const mutationTesting = parseMutationTestingConfig(
     raw.mutationTesting,
     "checks.mutationTesting",
@@ -221,10 +185,7 @@ export function parseChecksConfig(
     mutation,
   );
   const customChecks = parseCustomChecks(raw.customChecks, rejections);
-  const statefulVerification = parseStatefulVerification(
-    raw.statefulVerification,
-    rejections,
-  );
+  const statefulVerification = parseStatefulVerification(raw.statefulVerification, rejections);
 
   return {
     languages,
@@ -259,8 +220,7 @@ export function parseReviewersConfig(
     return defaults;
   }
   const trustedBots =
-    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections) ??
-    defaults.trustedBots;
+    readOptionalStringArray(raw, "trustedBots", "reviewers", rejections) ?? defaults.trustedBots;
   return { trustedBots };
 }
 
@@ -281,11 +241,9 @@ export function parseTelemetryConfig(
     });
     return defaults;
   }
-  const otel =
-    readOptionalBoolean(raw, "otel", "telemetry", rejections) ?? defaults.otel;
+  const otel = readOptionalBoolean(raw, "otel", "telemetry", rejections) ?? defaults.otel;
   const stepSummary =
-    readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ??
-    defaults.stepSummary;
+    readOptionalBoolean(raw, "stepSummary", "telemetry", rejections) ?? defaults.stepSummary;
   const sink =
     readOptionalEnum(
       raw,
@@ -326,8 +284,7 @@ export function parsePipelineConfig(
       rejections,
     ) ?? defaults.executionMode;
   const stageOrder =
-    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections) ??
-    defaults.stageOrder;
+    readOptionalStringArray(raw, "stageOrder", "pipeline", rejections) ?? defaults.stageOrder;
 
   return {
     executionMode,

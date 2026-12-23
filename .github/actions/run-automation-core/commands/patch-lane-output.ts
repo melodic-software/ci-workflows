@@ -11,8 +11,7 @@ type LanePayload = Readonly<Record<string, unknown>>;
 export function wantsResultEvaluation(payload: LanePayload): boolean {
   const mode = String(payload.mode ?? "").trim();
   const hasOutput =
-    payload.rawOutput !== undefined ||
-    nonBlankString(payload.structuredOutputFile) !== undefined;
+    payload.rawOutput !== undefined || nonBlankString(payload.structuredOutputFile) !== undefined;
   return mode === "evaluate-result" || (mode === "" && hasOutput);
 }
 

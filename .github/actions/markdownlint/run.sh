@@ -56,7 +56,8 @@ fi
 
 isolated_user_npmrc="$(mktemp)"
 isolated_global_npmrc="$(mktemp)"
-trap 'rm -f -- "$isolated_user_npmrc" "$isolated_global_npmrc"' EXIT
+isolated_prefix="$(mktemp -d)"
+trap 'rm -rf -- "$isolated_user_npmrc" "$isolated_global_npmrc" "$isolated_prefix"' EXIT
 printf 'ignore-scripts=true\nregistry=https://registry.npmjs.org/\n' >"$isolated_user_npmrc"
 printf 'ignore-scripts=true\nregistry=https://registry.npmjs.org/\n' >"$isolated_global_npmrc"
 export npm_config_ignore_scripts=true
@@ -71,10 +72,10 @@ read -r -d '' -a globs <<<"$GLOBS" || true
 # markdownlint-cli2 replaces top-level `overrides` arrays across config layers; preserve standards'
 # overrides behind the repo's when both declare them: https://github.com/melodic-software/standards/issues/1218
 if [[ "$use_standards" == "true" && (-f .markdownlint-cli2.jsonc || -f .markdownlint-cli2.yaml) ]] && grep -q '"overrides"' "$CONFIG"; then
-  npx --yes --ignore-scripts --package="markdownlint-cli2@$VERSION" -- \
+  npx --yes --ignore-scripts --prefix "$isolated_prefix" --package="markdownlint-cli2@$VERSION" -- \
     node "$action_dir/run-merged-overrides.mjs" --config "$CONFIG" -- "${globs[@]}" || rc=$?
 else
-  npx --yes --ignore-scripts "markdownlint-cli2@$VERSION" --config "$CONFIG" "${globs[@]}" || rc=$?
+  npx --yes --ignore-scripts --prefix "$isolated_prefix" "markdownlint-cli2@$VERSION" --config "$CONFIG" "${globs[@]}" || rc=$?
 fi
 if [[ "$ANNOTATIONS" == "true" ]]; then echo "::remove-matcher owner=markdownlint-cli2::"; fi
 exit $rc
