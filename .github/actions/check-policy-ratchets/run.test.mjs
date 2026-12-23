@@ -1,41 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { after, before, test } from "node:test";
+import { test } from "node:test";
 
 import { resolvePolicyConfigPath } from "./ratchet-config.mjs";
-import { runPolicyRatchets } from "./test-repo.mjs";
-
-const EMPTY_GIT_CONFIG = path.join(
-  os.tmpdir(),
-  `policy-ratchets-gitconfig-${String(process.pid)}`,
-);
-
-before(() => {
-  fs.writeFileSync(EMPTY_GIT_CONFIG, "", "utf8");
-});
-
-after(() => {
-  fs.rmSync(EMPTY_GIT_CONFIG, { force: true });
-});
-
-function gitEnv() {
-  return {
-    ...process.env,
-    GIT_CONFIG_NOSYSTEM: "1",
-    GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG,
-    GIT_AUTHOR_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.invalid",
-    GIT_COMMITTER_NAME: "Test",
-    GIT_COMMITTER_EMAIL: "test@example.invalid",
-  };
-}
-
-function git(cwd, args) {
-  execFileSync("git", args, { cwd, env: gitEnv(), stdio: "ignore" });
-}
+import { git, runPolicyRatchets } from "./test-repo.mjs";
 
 test("resolvePolicyConfigPath probes automation.json and .github/automation.json", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "policy-probe-"));
