@@ -5,6 +5,6 @@ export function requireStandardsConfig(tool, standardsDir, relativePath) {
   const configPath = path.join(standardsDir || "", relativePath);
   if (standardsDir && fs.existsSync(configPath)) return configPath;
   throw new Error(
-    `${tool} reads its rules only from ${relativePath} in a checkout of melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(standardsDir || "")}) does not hold that file. Set STANDARDS_DIR to a checkout that has it. A configuration in this repository is not read.`,
+    `${tool} reads its rules only from ${relativePath} in melodic-software/standards, and STANDARDS_DIR (${JSON.stringify(standardsDir || "")}) does not hold that file. In CI, restore the file on standards main, or correct its path in tools/${tool}.mjs of this action if it moved. In a local run, set STANDARDS_DIR to a standards checkout. A configuration in the checked repository is not read`,
   );
 }

@@ -32,6 +32,7 @@ function runAstGrep(cwd, targets, inv, env) {
       "--config",
       inv.configPath,
       "--json=compact",
+      "--",
       ...targets,
     ],
     cwd,

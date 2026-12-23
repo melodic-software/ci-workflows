@@ -308,12 +308,30 @@ test("D7 biome keeps a parse error that already exists on base advisory", (t) =>
 });
 
 const FINDS_PLANTED_UNDER_ORG_RULES = `#!/usr/bin/env bash
-while [[ "$1" != --config ]]; do shift; done
+while [[ "$1" != --config ]]; do shift || exit 2; done
 if grep -q org-rules "$2" && grep -q planted "\${@: -1}"; then
   cat "$(dirname "$0")/finding.json"
   exit 1
 fi
 printf '[]'
+`;
+
+const FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE = `#!/usr/bin/env bash
+paths=()
+while (($#)); do
+  case "$1" in
+    --) shift; paths+=("$@"); break ;;
+    --config) shift 2 ;;
+    -*) shift ;;
+    *) paths+=("$1"); shift ;;
+  esac
+done
+[[ "\${paths[0]}" == scan ]] || exit 2
+paths=("\${paths[@]:1}")
+((\${#paths[@]})) || paths=(.)
+grep -rqx planted -- "\${paths[@]}" || { printf '[]'; exit 0; }
+cat "$(dirname "$0")/finding.json"
+exit 1
 `;
 
 const STANDARDS_ONLY_TOOLS = [
@@ -348,26 +366,30 @@ const STANDARDS_ONLY_TOOLS = [
   },
 ];
 
+function fakeScannerEnv(t, gitEnv, { tool, script, finding }) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-fake-scanner-"));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  writeFiles(bin, { "finding.json": JSON.stringify([finding]) });
+  fs.writeFileSync(path.join(bin, tool), script, { mode: 0o755 });
+  return { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` };
+}
+
 function changeWithOwnConfigs(t, { tool, source, repositoryConfigs, finding }) {
   const { dir, gitEnv } = initFixtureRepo({ [source]: "clean\n" });
-  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "sa-own-config-bin-"));
-  t.after(() => {
-    fs.rmSync(dir, { recursive: true, force: true });
-    fs.rmSync(bin, { recursive: true, force: true });
-  });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   writeFiles(dir, {
     [source]: "planted\n",
     ...Object.fromEntries(repositoryConfigs.map((file) => [file, ""])),
-  });
-  writeFiles(bin, { "finding.json": JSON.stringify([finding]) });
-  fs.writeFileSync(path.join(bin, tool), FINDS_PLANTED_UNDER_ORG_RULES, {
-    mode: 0o755,
   });
   return {
     tool,
     rootDir: dir,
     baseRef: "HEAD",
-    env: { ...gitEnv, PATH: `${bin}:${gitEnv.PATH || ""}` },
+    env: fakeScannerEnv(t, gitEnv, {
+      tool,
+      script: FINDS_PLANTED_UNDER_ORG_RULES,
+      finding,
+    }),
   };
 }
 
@@ -405,6 +427,42 @@ for (const subject of STANDARDS_ONLY_TOOLS) {
     });
   }
 }
+
+test("ast-grep auto mode blocks a new violation when the change renames a file to an ast-grep option", (t) => {
+  const [{ tool, standardsConfig, source, finding }] = STANDARDS_ONLY_TOOLS;
+  const { dir, gitEnv } = initFixtureRepo({ "src/old.ts": "clean\n" });
+  const standardsDir = fs.mkdtempSync(path.join(os.tmpdir(), "sa-option-std-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(standardsDir, { recursive: true, force: true });
+  });
+  writeFiles(standardsDir, { [standardsConfig]: "org-rules\n" });
+  execFileSync("git", ["mv", "--", "src/old.ts", "--globs=!zz.ts"], {
+    cwd: dir,
+    env: gitEnv,
+  });
+  writeFiles(dir, { [source]: "planted\n" });
+  execFileSync("git", ["add", source], { cwd: dir, env: gitEnv });
+
+  const result = runStaticAnalysisCheck({
+    tool,
+    rootDir: dir,
+    baseRef: "HEAD",
+    mode: "auto",
+    standardsDir,
+    env: fakeScannerEnv(t, gitEnv, {
+      tool,
+      script: FINDS_PLANTED_IN_PATHS_OR_WHOLE_TREE,
+      finding,
+    }),
+  });
+
+  assert.equal(result.ok, false);
+  assert.deepEqual(
+    result.blockingFindings.map(({ file, line }) => ({ file, line })),
+    [{ file: source, line: 1 }],
+  );
+});
 
 test("biome prefers root standards biome.jsonc over root:false component config when repo has no local config", () => {
   const { dir, gitEnv } = initFixtureRepo({
