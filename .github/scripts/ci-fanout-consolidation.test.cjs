@@ -289,7 +289,7 @@ test("the advisory lanes stay out of ci-status", () => {
   }
 });
 
-test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-dispatch-head", async () => {
+test("on-pull-request-review.yml scopes concurrency after eligibility, drops dead pull_request_target, and routes pull_request and workflow_dispatch through resolve-review-trigger", async () => {
   const { pathToFileURL } = require("node:url");
   const { evaluateReviewTrigger } = await import(
     pathToFileURL(
@@ -306,7 +306,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   assert.equal(reviewJob.concurrency?.["cancel-in-progress"], true);
   assert.match(
     String(reviewJob.concurrency?.group ?? ""),
-    /needs\.resolve-dispatch-head\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
+    /needs\.resolve-review-trigger\.outputs\.pr-number \|\| github\.event\.pull_request\.number/u,
   );
   assert.equal(reviewJob.uses, "$/.github/workflows/review-pull-request.yml");
   assert.match(
@@ -323,7 +323,7 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
     reviewWorkflow.on?.workflow_dispatch?.inputs?.["head-sha"]?.required,
     false,
   );
-  const resolveJob = reviewWorkflow.jobs?.["resolve-dispatch-head"];
+  const resolveJob = reviewWorkflow.jobs?.["resolve-review-trigger"];
   assert.ok(resolveJob);
   assert.match(
     String(resolveJob.if ?? ""),
@@ -335,15 +335,15 @@ test("on-pull-request-review.yml scopes concurrency after eligibility, drops dea
   );
   assert.equal(
     reviewJob.with?.["pr-number"],
-    `\${{ needs.resolve-dispatch-head.outputs.pr-number || github.event.pull_request.number }}`,
+    `\${{ needs.resolve-review-trigger.outputs.pr-number || github.event.pull_request.number }}`,
   );
   assert.equal(
     reviewJob.with?.["head-sha"],
-    `\${{ needs.resolve-dispatch-head.outputs.head-sha || github.event.pull_request.head.sha }}`,
+    `\${{ needs.resolve-review-trigger.outputs.head-sha || github.event.pull_request.head.sha }}`,
   );
   assert.equal(
     String(reviewJob.if ?? "").trim(),
-    `\${{ !cancelled() && needs.resolve-dispatch-head.outputs.proceed == 'true' }}`,
+    `\${{ !cancelled() && needs.resolve-review-trigger.outputs.proceed == 'true' }}`,
   );
 
   const prEdited = (changes) =>
