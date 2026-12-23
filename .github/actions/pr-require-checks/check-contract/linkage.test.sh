@@ -264,7 +264,7 @@ echo 'case: an empty contract section is reported as empty, not missing'
 set_pull 'feat: add check-contract' 'Closes #12'$'\n\n## Summary\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''
 run_case 0
 expect_output 'linkage=fail'
-expect_log 'The "## Summary" section is empty.'
+expect_log 'The "## Summary" section is empty. Describe what this PR changes and why, in a sentence or two.'
 
 echo 'case: a nested subsection counts as its parent section content'
 set_pull 'feat: add check-contract' 'Closes #12'$'\n\n## Summary\n\n### Detail\n\nnested content\n\n## Fix\n\nf\n\n## Verification\n\nv\n\n## Related\n\nr\n' someone ''

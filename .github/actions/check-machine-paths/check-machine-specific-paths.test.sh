@@ -175,6 +175,35 @@ else
   printf 'PASS: real path survives a screen of ellipsis lines\n'
 fi
 
+for ((hits = 20; hits <= 21; hits++)); do
+  cut="$temporary_directory/cut-$hits"
+  init_repo "$cut"
+  for ((line_number = 1; line_number <= hits; line_number++)); do
+    tail -n 1 -- "$buried/notes.md"
+  done >"$cut/notes.md"
+  commit_all "$cut"
+  run_driver "$cut"
+  if [[ "$SCAN_STATUS" -ne 1 || "$SCAN_OUTPUT" != *'notes.md:20:'* || "$SCAN_OUTPUT" == *'notes.md:21:'* ]]; then
+    fail "$hits hits must print the first 20 (status $SCAN_STATUS)"
+  elif [[ "$hits" -gt 20 && "$SCAN_OUTPUT" != *$'\nshowing 20 of 21\n'* || "$hits" -le 20 && "$SCAN_OUTPUT" == *showing* ]]; then
+    fail "$hits hits must say that the list is cut only when it is"
+  else
+    printf 'PASS: %d hits print the first 20\n' "$hits"
+    continue
+  fi
+  printf '%s\n' "$SCAN_OUTPUT" >&2
+done
+
+fix_text="Fix: use a path relative to the repository, a variable such as \$HOME, or a placeholder such as <repo-root> or <user>. Not a fix: splitting or escaping the path to dodge the pattern, a machine-path:allow marker on a path that you can change, or excluding the file."
+if [[ "$SCAN_OUTPUT" != *"$fix_text" ]]; then
+  fail 'a finding must end with its fix'
+  printf '%s\n' "$SCAN_OUTPUT" >&2
+fi
+assert_clean 'the fix with a relative path' 'docs/project'
+assert_clean 'the fix with a variable' "\$HOME/project"
+assert_clean 'the fix with a repository placeholder' '<repo-root>/project'
+assert_clean 'the fix with a user placeholder' 'C:\Users\<user>\project'
+
 both="$temporary_directory/both"
 init_repo "$both"
 printf '%s\n' 'C:/Users/alice/project' >"$both/real.md"

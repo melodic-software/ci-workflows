@@ -2,7 +2,7 @@ name: Check Contract
 description: >-
   One step carrying the whole pull-request contract: fail-closed cross-repo
   fork-PR guard, Conventional Commits title, do-not-merge label, issue linkage,
-  and an opt-in hold label. The fork guard, title, and label checks gate (and
+  and hold label. The fork guard, title, and label checks gate (and
   on `merge_group`, title and label checks evaluate every queued pull request at
   or ahead of the queued PR in one GraphQL request); the linkage check is
   advisory by default (a marker comment plus a label) so a body edit never
@@ -45,7 +45,9 @@ inputs:
       request is read in the same request, since a passing group merges them
       all. A label that cannot be read, after the read's resends, fails the
       step with `hold-label-unreadable`; a re-run reads it again, which clears
-      a transient failure. Off by default.
+      a transient failure. A direct caller has to turn it on; `check-pr-contract`
+      turns it on unless `checks.prContract.enforceHoldLabel` in the base
+      branch's `automation.json`, or its own input, is `false`.
     default: 'false'
   allow-forks:
     description: >-

@@ -9,6 +9,7 @@ PATH_BOUNDARY="(^|[[:space:]\"'\`(=]|file://)"
 MACOS_PATTERN="${PATH_BOUNDARY}${HPP_MACOS_USER_BODY}"
 LINUX_PATTERN="${PATH_BOUNDARY}${HPP_LINUX_USER_BODY}"
 ALLOW_MARKER='machine-path:allow'
+MAX_HITS_SHOWN=20
 
 span_child_is_punctuation_only() {
   local child=$1 rest ellipsis
@@ -80,6 +81,7 @@ filter_machine_path_hits() {
 
 run_check() {
   local label=$1 pattern=$2 matches rc=0 filtered
+  local -a hits=()
   matches=$(git grep -nIE "$pattern" -- "${scan_paths[@]}" "${excludes[@]}") || rc=$?
   if [[ "$rc" -ne 0 && "$rc" -ne 1 ]]; then
     echo "::error::git grep failed (exit $rc) scanning for ${label} — refusing to pass without a full scan." >&2
@@ -92,7 +94,11 @@ run_check() {
     )"
     if [[ -n "$filtered" ]]; then
       echo "Machine-specific path detected (${label}):" >&2
-      printf '%s\n' "$filtered" | head -20 >&2 || true
+      mapfile -t hits <<<"$filtered"
+      printf '%s\n' "${hits[@]:0:MAX_HITS_SHOWN}" >&2
+      if ((${#hits[@]} > MAX_HITS_SHOWN)); then
+        echo "showing $MAX_HITS_SHOWN of ${#hits[@]}" >&2
+      fi
       echo "" >&2
       failed=1
     fi
@@ -112,7 +118,7 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   run_check "Escaped Windows repo path" "$HPP_ESCAPED_WIN_REPO_BODY"
 
   if [[ "$failed" -ne 0 ]]; then
-    echo "Use portable placeholders (<repo-root>, <user>) or relative paths." >&2
+    echo "::error::check-machine-paths: each file and line above holds a path that exists on one machine only. Fix: use a path relative to the repository, a variable such as \$HOME, or a placeholder such as <repo-root> or <user>. Not a fix: splitting or escaping the path to dodge the pattern, a $ALLOW_MARKER marker on a path that you can change, or excluding the file." >&2
     exit 1
   fi
 

@@ -26,7 +26,7 @@ run_case 1 PR_NUMBER='' EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$queue_ref"
 expect_output 'do-not-merge=fail'
 expect_output 'title=pass'
 expect_output 'linkage=skipped'
-expect_log "queued pull request #${pr_number} (position 1) carries the 'do-not-merge' label"
+expect_log "queued pull request #${pr_number} (position 1) carries the 'do-not-merge' label and is in this merge group. Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person."
 expect_log "queued pull request #${pr_number} fails the contract"
 expect_gh_call "-F number=${pr_number} -f branch=main -i"
 echo 'case: a merge group with a good title passes, skips linkage, and writes nothing'
@@ -55,6 +55,7 @@ for bad_ref in '' refs/heads/main 'refs/heads/gh-readonly-queue/main/pr-x-012345
   run_case 1 PR_NUMBER="$pr_number" EVENT_NAME=merge_group MERGE_GROUP_HEAD_REF="$bad_ref"
   expect_output 'do-not-merge=fail'
   expect_log 'cannot read a pull request number from the merge-group head ref'
+  expect_log 'which GitHub writes as gh-readonly-queue/<base branch>/pr-<number>-<commit SHA>. Fix: run this action only on the merge_group event that GitHub sends, and queue the pull request again.'
   expect_no_gh_calls_at_all
 done
 
@@ -122,7 +123,7 @@ echo 'case: the do-not-merge label fails the step'
 set_pull 'feat: add check-contract' "$conforming_body" someone 'do-not-merge'
 run_case 1
 expect_output 'do-not-merge=fail'
-expect_log "::error::check-contract: this PR carries the 'do-not-merge' label; remove it to merge."
+expect_log "::error::check-contract: this PR carries the 'do-not-merge' label. Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person."
 
 echo 'case: an unrelated label does not block'
 set_pull 'feat: add check-contract' "$conforming_body" someone 'documentation,do-not-merge-later'
@@ -164,7 +165,7 @@ set_comments '[]'
 set_pull 'feat: add check-contract' "$conforming_body" someone 'do not merge'
 run_case 1 'DO_NOT_MERGE_LABEL=do not merge'
 expect_output 'do-not-merge=fail'
-expect_log "::error::check-contract: this PR carries the 'do not merge' label; remove it to merge."
+expect_log "::error::check-contract: this PR carries the 'do not merge' label. Fix: resolve what the label holds the merge for; a person then removes it."
 
 echo 'case: a similar label containing spaces does not block'
 set_pull 'feat: add check-contract' "$conforming_body" someone 'do not merge yet'

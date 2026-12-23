@@ -29,6 +29,3 @@ jobs:
           sparse-checkout: .github/actions/pr-require-checks
       - name: Check pull-request contract
         uses: $/.github/actions/pr-require-checks/check-pr-contract
-        with:
-          draft: allow
-          options-json: '{"exempt-authors":"dependabot[bot]"}'

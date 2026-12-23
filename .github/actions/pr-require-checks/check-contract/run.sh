@@ -158,7 +158,7 @@ fi
 if [[ "${EVENT_NAME:-}" == merge_group ]]; then
   merge_group_ref_pattern='^(refs/heads/)?gh-readonly-queue/(.+)/pr-([0-9]+)-[0-9a-f]{40}$'
   if [[ ! "${MERGE_GROUP_HEAD_REF:-}" =~ $merge_group_ref_pattern ]]; then
-    echo "::error::check-contract: cannot read a pull request number from the merge-group head ref '$(escape_annotation "${MERGE_GROUP_HEAD_REF:-}")'"
+    echo "::error::check-contract: cannot read a pull request number from the merge-group head ref '$(escape_annotation "${MERGE_GROUP_HEAD_REF:-}")', which GitHub writes as gh-readonly-queue/<base branch>/pr-<number>-<commit SHA>. Fix: run this action only on the merge_group event that GitHub sends, and queue the pull request again. If GitHub changed that form, correct merge_group_ref_pattern in pr-require-checks/check-contract/run.sh of melodic-software/ci-workflows. Not a fix: removing this check."
     if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
       hold_result=fail
     fi
@@ -277,6 +277,7 @@ fi
 
 title_result=pass
 do_not_merge_result=pass
+do_not_merge_fix='Fix: resolve what the label holds the merge for; a person then removes it. An agent leaves it in place and reports that the pull request waits. Not a fix: removing or renaming the label without that person.'
 
 # A merge group also merges every pull request ahead of it, so title, do-not-merge, and hold are read for each of them:
 # https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue
@@ -316,7 +317,7 @@ if [[ "${EVENT_NAME:-}" == merge_group ]]; then
     while IFS=$'\t' read -r dnm_pos dnm_number; do
       [[ -n "$dnm_number" ]] || continue
       do_not_merge_result=fail
-      echo "::error::check-contract: queued pull request #${dnm_number} (position ${dnm_pos}) carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label and is in this merge group; remove it to merge."
+      echo "::error::check-contract: queued pull request #${dnm_number} (position ${dnm_pos}) carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label and is in this merge group. ${do_not_merge_fix}"
     done < <(jq -r --arg label "$DO_NOT_MERGE_LABEL" '.[] | select(any(.labels[]; . == $label)) | "\(.position)\t\(.number)"' <"$queue_entries_json")
 
     if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
@@ -349,7 +350,7 @@ fi
 
 if grep -qxF -- "$DO_NOT_MERGE_LABEL" "$scratch/labels.txt"; then
   do_not_merge_result=fail
-  echo "::error::check-contract: this PR carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label; remove it to merge."
+  echo "::error::check-contract: this PR carries the '$(escape_annotation "$DO_NOT_MERGE_LABEL")' label. ${do_not_merge_fix}"
 fi
 
 if [[ "$ENFORCE_HOLD_LABEL" == true ]]; then
@@ -871,7 +872,7 @@ else
   while IFS=$'\t' read -r kind text trigger; do
     case "$kind" in
       section-missing) linkage_errors+=("Missing a \"## ${text}\" section. $(section_guidance "$text")") ;;
-      section-empty) linkage_errors+=("The \"## ${text}\" section is empty.") ;;
+      section-empty) linkage_errors+=("The \"## ${text}\" section is empty. $(section_guidance "$text")") ;;
       negated) negated_quoted+="${negated_quoted:+, }\"${text}\" (trigger \"${trigger}\")" ;;
       *) ;;
     esac

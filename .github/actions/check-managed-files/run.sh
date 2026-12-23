@@ -71,15 +71,23 @@ escape_annotation() {
   printf '%s' "${value//$'\n'/%0A}"
 }
 
+declare -A source_of=()
+if mappings="$(
+  bash "$engine" mappings --source-root "$STANDARDS_ROOT" --target "$REPOSITORY"
+)"; then
+  while IFS='`' read -r _ source _ dest _; do
+    [[ -n "$dest" ]] && source_of["$dest"]="$source"
+  done <<<"$mappings"
+fi
+
 lines=(
-  "$subject edits sync-manifest-managed files. Change them in"
-  "melodic-software/standards and let standards-sync land the"
-  "update. Standards-sync PRs are opened by the sync workflow and"
-  "verified automatically; no label or exemption applies."
+  "$subject edits sync-manifest-managed files, which belong to melodic-software/standards."
+  "Fix: undo the change to each path below here, and make it in the source file in melodic-software/standards. The standards-sync PR, opened by the sync workflow and verified automatically, delivers it."
+  "Not a fix: a local edit here, a label or an exemption, or a hand-edit of the standards-sync PR."
   "Managed paths touched:"
 )
 for path in "${hits[@]}"; do
-  lines+=("  - $path")
+  lines+=("  - $path (source: ${source_of[$path]:-see distribution/sync-manifest.yml} in melodic-software/standards)")
 done
 message=""
 for line in "${lines[@]}"; do
