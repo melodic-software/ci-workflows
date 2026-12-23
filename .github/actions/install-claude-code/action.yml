@@ -1,0 +1,40 @@
+name: Install Claude Code
+description: >-
+  Install Claude Code on a Linux x64, Linux arm64 or Windows x64 runner and put
+  it on PATH. The step fails, and adds nothing to PATH, unless the release
+  manifest is signed by Anthropic's release key and the binary matches the
+  manifest's checksum
+  (https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing).
+  Needs curl and gpg.
+
+inputs:
+  cli-version:
+    description: >-
+      `latest`, or an exact major.minor.patch. A release without a signed
+      manifest fails.
+    required: false
+    default: latest
+
+outputs:
+  cli-version:
+    description: The installed version.
+    value: ${{ steps.install.outputs.cli-version }}
+  cli-path:
+    description: Absolute path of the verified binary.
+    value: ${{ steps.install.outputs.cli-path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure Node is available
+      if: ${{ runner.os != 'Windows' }}
+      shell: bash
+      run: bash "$GITHUB_ACTION_PATH/../setup-pinned-node/ensure-node.sh"
+
+    - name: Install and verify Claude Code
+      id: install
+      shell: bash
+      env:
+        CLI_VERSION: ${{ inputs.cli-version }}
+        INSTALL_DIR: ${{ runner.temp }}/claude-code
+      run: node "$GITHUB_ACTION_PATH/install.cjs"

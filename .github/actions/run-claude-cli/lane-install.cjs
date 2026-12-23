@@ -1,46 +1,20 @@
 "use strict";
 
 const { spawnSync } = require("node:child_process");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const {
+  InstallError,
+  SIGNING_KEY_FINGERPRINT,
+  mustRun,
+  signedManifestEntry,
+  verifyChecksum,
+} = require("../install-claude-code/install.cjs");
 const { resolveCliVersion } = require("./lane-config.cjs");
 const { CLI_PACKAGE, LaneError, writeOutputs } = require("./lane-shared.cjs");
 
 const NPM_REGISTRY = "https://registry.npmjs.org/";
-// Signed manifests start at 2.1.89; manifest location and key as
-// https://code.claude.com/docs/en/setup#binary-integrity-and-code-signing
-const RELEASES_URL = "https://downloads.claude.ai/claude-code-releases";
-const SIGNING_KEY_URL = "https://downloads.claude.ai/keys/claude-code.asc";
-const SIGNING_KEY_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE"; // gitleaks:allow (public key fingerprint)
-
-function mustRun(spawn, what, command, args, options) {
-  const result = spawn(command, args, { encoding: "utf8", ...options });
-  if (result.error || result.status !== 0) {
-    const why = result.error
-      ? (result.error.code ?? result.error.message)
-      : `exit ${result.status}`;
-    throw new LaneError(`${what} failed (${why})`);
-  }
-  return result;
-}
-
-function sha256File(file) {
-  const hash = crypto.createHash("sha256");
-  const buffer = Buffer.alloc(1024 * 1024);
-  const fd = fs.openSync(file, "r");
-  try {
-    let read = fs.readSync(fd, buffer, 0, buffer.length, null);
-    while (read > 0) {
-      hash.update(buffer.subarray(0, read));
-      read = fs.readSync(fd, buffer, 0, buffer.length, null);
-    }
-  } finally {
-    fs.closeSync(fd);
-  }
-  return hash.digest("hex");
-}
 
 function verifyInstalledTree(prefix, version, platformPackage) {
   const modules = path.join(prefix, "node_modules");
@@ -87,74 +61,6 @@ function auditSignatures(spawn, { cwd, prefix, registry }) {
   return report.match(/^audited .*$/mu)[0];
 }
 
-function signedManifestEntry(spawn, { dir, version, platform }) {
-  fs.mkdirSync(dir, { recursive: true });
-  const files = {
-    key: path.join(dir, "claude-code.asc"),
-    manifest: path.join(dir, "manifest.json"),
-    signature: path.join(dir, "manifest.json.sig"),
-  };
-  const urls = {
-    key: SIGNING_KEY_URL,
-    manifest: `${RELEASES_URL}/${version}/manifest.json`,
-    signature: `${RELEASES_URL}/${version}/manifest.json.sig`,
-  };
-  for (const name of Object.keys(files)) {
-    mustRun(
-      spawn,
-      `download ${urls[name]}`,
-      "curl",
-      ["--proto", "=https", "-fsSL", "-o", files[name], urls[name]],
-      { cwd: dir },
-    );
-  }
-  const home = fs.mkdtempSync(path.join(dir, "gnupg-"));
-  fs.chmodSync(home, 0o700);
-  const gpg = ["--batch", "--homedir", home];
-  mustRun(spawn, "gpg --import", "gpg", [...gpg, "--import", files.key], {
-    cwd: dir,
-  });
-  const verify = mustRun(
-    spawn,
-    "gpg --verify of the release manifest",
-    "gpg",
-    [...gpg, "--status-fd", "1", "--verify", files.signature, files.manifest],
-    { cwd: dir },
-  );
-  const status = String(verify.stdout ?? "").split("\n");
-  const goodSig = status.some((line) => line.startsWith("[GNUPG:] GOODSIG "));
-  const signedBy = status
-    .filter((line) => line.startsWith("[GNUPG:] VALIDSIG "))
-    .map((line) => line.trim().split(" ").at(-1));
-  if (
-    !goodSig ||
-    signedBy.length !== 1 ||
-    signedBy[0] !== SIGNING_KEY_FINGERPRINT
-  ) {
-    throw new LaneError(
-      `the ${version} release manifest is not signed by key ${SIGNING_KEY_FINGERPRINT}`,
-    );
-  }
-  let manifest;
-  try {
-    manifest = JSON.parse(fs.readFileSync(files.manifest, "utf8"));
-  } catch {
-    throw new LaneError(`the ${version} release manifest is not JSON`);
-  }
-  if (manifest.version !== version) {
-    throw new LaneError(
-      `the signed manifest is for ${JSON.stringify(manifest.version)}, not ${version}`,
-    );
-  }
-  const entry = manifest.platforms?.[platform];
-  if (!/^[0-9a-f]{64}$/u.test(entry?.checksum ?? "")) {
-    throw new LaneError(
-      `the signed ${version} manifest has no ${platform} checksum`,
-    );
-  }
-  return entry;
-}
-
 function resolveVerifiedBinary({
   prefix,
   version,
@@ -163,28 +69,8 @@ function resolveVerifiedBinary({
   entry,
   cliPath,
 }) {
-  const binaryName =
-    typeof entry.binary === "string" && entry.binary.length > 0
-      ? entry.binary
-      : "claude";
-  if (!/^[A-Za-z0-9._-]+$/u.test(binaryName)) {
-    throw new LaneError(
-      `the signed ${version} manifest specifies an invalid ${platform} binary name`,
-    );
-  }
-  const verifyChecksum = (file) => {
-    const checksum = sha256File(file);
-    process.stdout.write(
-      `run-claude-cli: ${platform} binary sha256 ${checksum}, signed manifest ${entry.checksum}\n`,
-    );
-    if (checksum !== entry.checksum) {
-      throw new LaneError(
-        `the installed ${platform} binary does not match the signed ${version} manifest`,
-      );
-    }
-  };
   const platformDir = path.join(prefix, "node_modules", platformPackage);
-  const nativeCandidate = path.join(platformDir, binaryName);
+  const nativeCandidate = path.join(platformDir, entry.binary);
   if (fs.existsSync(nativeCandidate)) {
     const platformRoot = fs.realpathSync(platformDir);
     const nativeReal = fs.realpathSync(nativeCandidate);
@@ -193,17 +79,17 @@ function resolveVerifiedBinary({
         `the ${platform} binary resolves outside ${platformPackage}`,
       );
     }
-    verifyChecksum(nativeReal);
+    verifyChecksum(nativeReal, { version, platform, entry });
     fs.chmodSync(nativeReal, 0o755);
     fs.mkdirSync(path.dirname(cliPath), { recursive: true });
     fs.rmSync(cliPath, { force: true });
     fs.symlinkSync(path.relative(path.dirname(cliPath), nativeReal), cliPath);
     return;
   }
-  verifyChecksum(fs.realpathSync(cliPath));
+  verifyChecksum(fs.realpathSync(cliPath), { version, platform, entry });
 }
 
-function install(
+function installFromNpm(
   env,
   { spawn = spawnSync, platform = `${process.platform}-${process.arch}` } = {},
 ) {
@@ -277,6 +163,15 @@ function install(
     "cli-version": version,
     "cli-path": cliPath,
   });
+}
+
+function install(env, options) {
+  try {
+    installFromNpm(env, options);
+  } catch (error) {
+    if (error instanceof InstallError) throw new LaneError(error.message);
+    throw error;
+  }
 }
 
 module.exports = {
