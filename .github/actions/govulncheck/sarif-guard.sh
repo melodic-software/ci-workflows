@@ -8,11 +8,10 @@ fail_infrastructure() {
 }
 
 fail_output() {
-  fail_infrastructure "$1. Fix: correct run-govulncheck/scan.sh or its govulncheck version, so that one symbol-level source scan against https://vuln.go.dev writes the exit code, the findings and the SARIF that sarif-guard.sh reads. Not a fix: removing a condition from sarif-guard.sh."
+  fail_infrastructure "$1. Fix: correct run-govulncheck/scan.sh or its govulncheck version, so that one symbol-level source scan against https://vuln.go.dev writes the exit code and the SARIF with its findings that sarif-guard.sh reads. Not a fix: removing a condition from sarif-guard.sh."
 }
 
 : "${GOVULNCHECK_EXIT_CODE:?GOVULNCHECK_EXIT_CODE is required}"
-: "${GOVULNCHECK_FINDINGS:?GOVULNCHECK_FINDINGS is required}"
 : "${GOVULNCHECK_SARIF:?GOVULNCHECK_SARIF is required}"
 : "${GOVULNCHECK_VERSION:?GOVULNCHECK_VERSION is required}"
 
@@ -28,10 +27,8 @@ case "$GOVULNCHECK_EXIT_CODE" in
     fail_infrastructure "it exited with status $GOVULNCHECK_EXIT_CODE. The cause is in the log of the step \"Install and run govulncheck\". Fix: correct the package or build error shown there. Run the job again only if the log shows a failed download or an unreachable vulnerability database. Not a fix: excluding the package or skipping this job."
     ;;
 esac
-for output in "$GOVULNCHECK_FINDINGS" "$GOVULNCHECK_SARIF"; do
-  [[ -f "$output" && ! -L "$output" ]] ||
-    fail_output "the output file $output is missing or is not a regular file"
-done
+[[ -f "$GOVULNCHECK_SARIF" && ! -L "$GOVULNCHECK_SARIF" ]] ||
+  fail_output "the output file $GOVULNCHECK_SARIF is missing or is not a regular file"
 
 expected_version="v${GOVULNCHECK_VERSION#v}"
 if ! jq -e --arg version "$expected_version" '
@@ -73,11 +70,8 @@ if ((warning_count > 0 || note_count > 0)); then
     "$warning_count" "$note_count"
 fi
 annotations="$(
-  jq -rs -L "$(dirname -- "${BASH_SOURCE[0]}")" --slurpfile sarif "$GOVULNCHECK_SARIF" '
-    include "annotations";
-    reachable_annotations([$sarif[0].runs[0].results[] | select(.level == "error") | .ruleId])
-  ' "$GOVULNCHECK_FINDINGS"
-)" || fail_output "$GOVULNCHECK_FINDINGS and $GOVULNCHECK_SARIF do not describe the same scan"
+  jq -r -L "$(dirname -- "${BASH_SOURCE[0]}")" 'include "annotations"; .runs[0] | reachable_annotations' "$GOVULNCHECK_SARIF"
+)" || fail_output "$GOVULNCHECK_SARIF: its error results and the reachable findings in its run properties name different vulnerabilities"
 if [[ -n "$annotations" ]]; then
   printf '%s\n' "$annotations" >&2
   exit 1

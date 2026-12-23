@@ -8,18 +8,17 @@ temporary_directory="$(mktemp -d)"
 trap 'rm -rf -- "$temporary_directory"' EXIT
 
 base_sarif() {
-  local results="$1"
-  printf '%s\n' "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"govulncheck\",\"semanticVersion\":\"v1.6.0\",\"rules\":[],\"properties\":{\"protocol_version\":\"v1.0.0\",\"scanner_name\":\"govulncheck\",\"scanner_version\":\"v1.6.0\",\"db\":\"https://vuln.go.dev\",\"scan_level\":\"symbol\",\"scan_mode\":\"source\"}}},\"results\":$results}]}"
+  local results="$1" findings
+  findings="$(jq -cs . <<<"${2:-}")"
+  printf '%s\n' "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"govulncheck\",\"semanticVersion\":\"v1.6.0\",\"rules\":[],\"properties\":{\"protocol_version\":\"v1.0.0\",\"scanner_name\":\"govulncheck\",\"scanner_version\":\"v1.6.0\",\"db\":\"https://vuln.go.dev\",\"scan_level\":\"symbol\",\"scan_mode\":\"source\"}}},\"results\":$results,\"properties\":{\"findings\":$findings}}]}"
 }
 
 run_guard() {
-  local name="$1" scanner_exit="$2" sarif="$3" findings="${4:-}"
+  local name="$1" scanner_exit="$2" sarif="$3"
   local input="$temporary_directory/$name.sarif"
   output="$temporary_directory/$name.out" status=0
   printf '%s\n' "$sarif" >"$input"
-  printf '%s\n' "$findings" >"$temporary_directory/$name.json"
   GOVULNCHECK_EXIT_CODE="$scanner_exit" \
-    GOVULNCHECK_FINDINGS="$temporary_directory/$name.json" \
     GOVULNCHECK_SARIF="$input" \
     GOVULNCHECK_VERSION=1.6.0 \
     bash "$guard" >"$output" 2>&1 || status=$?
@@ -33,7 +32,7 @@ fail_case() {
 
 run_case() {
   local name="$1" expected="$4" pattern
-  run_guard "$1" "$2" "$3" "${findings_beside_sarif:-}"
+  run_guard "$1" "$2" "$3"
   [[ "$status" == "$expected" ]] || fail_case "$name (status $status, expected $expected)"
   for pattern in "${@:5}"; do
     grep -Fq -- "$pattern" "$output" || fail_case "$name does not say: $pattern"
@@ -43,7 +42,7 @@ run_case() {
 
 run_finding_case() {
   local name="$1" findings="$2" expected
-  run_guard "$name" 0 "$(base_sarif "${reported:-$finding}")" "$findings"
+  run_guard "$name" 0 "$(base_sarif "${reported:-$finding}" "$findings")"
   [[ "$status" == 1 ]] || fail_case "$name (status $status, expected 1)"
   for expected in "${@:3}"; do
     grep -Fxq -- "$expected" "$output" || fail_case "$name does not print the line: $expected"
@@ -59,7 +58,7 @@ unknown='[{"ruleId":"GO-4","level":"none","message":{"text":"unknown"}}]'
 
 run_case clean 0 "$(base_sarif "$clean")" 0 "no reachable vulnerable-symbol findings"
 run_case informational 0 "$(base_sarif "$informational")" 0 "neither is a reachable symbol finding"
-run_case finding-without-details 0 "$(base_sarif "$finding")" 2 "do not describe the same scan"
+run_case finding-without-details 0 "$(base_sarif "$finding")" 2 "name different vulnerabilities"
 run_case scanner-error 1 "$(base_sarif "$clean")" 2 "exited with status 1" 'log of the step "Install and run govulncheck"' "Fix: correct the package or build error" "only if the log shows a failed download or an unreachable vulnerability database" "Not a fix:"
 for stopped in 124 137; do
   run_case "scanner-stopped-$stopped" "$stopped" "$(base_sarif "$clean")" 2 "time limit in run-govulncheck/scan.sh" "Not a fix: a longer limit"
@@ -73,16 +72,16 @@ run_case missing-results 0 '{"version":"2.1.0","runs":[{}]}' 2 "violates the pin
 vulnerable_frame='{"module":"example.com/lib","version":"v1.2.0","package":"example.com/lib/parse","function":"Read","receiver":"*Decoder","position":{"filename":"parse/read.go","line":7,"column":1}}'
 helper_frame='{"module":"example.com/app","package":"example.com/app/internal","function":"load","position":{"filename":"internal/100%.go","line":12,"column":3}}'
 entry_frame='{"module":"example.com/app","package":"example.com/app","function":"main","position":{"filename":"main.go","line":5,"column":2}}'
-long_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,$vulnerable_frame,$vulnerable_frame,$entry_frame]}}"
-short_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,$helper_frame,$entry_frame]}}"
-standard_library_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.26.9\",\"trace\":[{\"module\":\"stdlib\",\"version\":\"v1.26.5\",\"package\":\"net/http\",\"function\":\"Get\"},$entry_frame]}}"
-unfixed_trace="{\"finding\":{\"osv\":\"GO-3\",\"trace\":[$vulnerable_frame,$entry_frame]}}"
-unpositioned_trace="{\"finding\":{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,{\"module\":\"example.com/app\",\"package\":\"example.com/app\",\"function\":\"init\"}]}}"
+long_trace="{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,$vulnerable_frame,$vulnerable_frame,$entry_frame]}"
+short_trace="{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,$helper_frame,$entry_frame]}"
+standard_library_trace="{\"osv\":\"GO-3\",\"fixed_version\":\"v1.26.9\",\"trace\":[{\"module\":\"stdlib\",\"version\":\"v1.26.5\",\"package\":\"net/http\",\"function\":\"Get\"},$entry_frame]}"
+unfixed_trace="{\"osv\":\"GO-3\",\"trace\":[$vulnerable_frame,$entry_frame]}"
+unpositioned_trace="{\"osv\":\"GO-3\",\"fixed_version\":\"v1.2.4\",\"trace\":[$vulnerable_frame,{\"module\":\"example.com/app\",\"package\":\"example.com/app\",\"function\":\"init\"}]}"
 with_fix() {
   sed "s/GO-3/$1/g; s/v1\.2\.4/$2/" <<<"$short_trace"
 }
-unrelated='{"finding":{"osv":"GO-9","trace":[{"module":"example.com/other","version":"v1.0.0"}]}}'
-module_only='{"finding":{"osv":"GO-3","fixed_version":"v1.2.4","trace":[{"module":"example.com/lib","version":"v1.2.0"}]}}'
+unrelated='{"osv":"GO-9","trace":[{"module":"example.com/other","version":"v1.0.0"}]}'
+module_only='{"osv":"GO-3","fixed_version":"v1.2.4","trace":[{"module":"example.com/lib","version":"v1.2.0"}]}'
 
 not_a_fix='Not a fix: another govulncheck version or database, or skipping this job.'
 calls_shown='shows one call for each function; run it again after each removal until it shows none.'
@@ -116,5 +115,4 @@ run_finding_case release-is-higher-than-its-prerelease "$(with_fix GO-3 v1.10.0)
   "$(library_error GO-3 "$helper_call" "fixed in v1.10.0. $(module_fix v1.10.0)")" \
   "$(library_error GO-5 "$helper_call" "fixed in v1.10.0-rc.1; other findings for it need v1.10.0. $(module_fix v1.10.0)")"
 
-findings_beside_sarif="$short_trace"
-run_case finding-missing-from-sarif 0 "$(base_sarif "$clean")" 2 "do not describe the same scan"
+run_case finding-missing-from-results 0 "$(base_sarif "$clean" "$short_trace")" 2 "name different vulnerabilities"

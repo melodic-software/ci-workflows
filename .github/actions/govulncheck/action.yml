@@ -1,14 +1,11 @@
 name: Govulncheck
 description: >-
-  Validate govulncheck SARIF output provenance, classify reachable
-  vulnerable-symbol findings fail-closed, and name the fix for each.
+  Validate govulncheck SARIF output provenance and classify reachable
+  vulnerable-symbol findings fail-closed.
 
 inputs:
   exit-code:
     description: Process exit code emitted by the govulncheck invocation.
-    required: true
-  findings:
-    description: Filesystem path to the govulncheck JSON output of the same scan.
     required: true
   sarif:
     description: Filesystem path to the govulncheck SARIF output file.
@@ -24,7 +21,6 @@ runs:
       shell: bash
       env:
         GOVULNCHECK_EXIT_CODE: ${{ inputs.exit-code }}
-        GOVULNCHECK_FINDINGS: ${{ inputs.findings }}
         GOVULNCHECK_SARIF: ${{ inputs.sarif }}
         GOVULNCHECK_VERSION: ${{ inputs.version }}
       run: bash "$GITHUB_ACTION_PATH/sarif-guard.sh"

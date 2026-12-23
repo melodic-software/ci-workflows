@@ -348,10 +348,6 @@ test("Windows validation, golangci-lint install, and govulncheck guard delegate 
     `\${{ steps.govulncheck.outputs.exit-code }}`,
   );
   assert.equal(
-    classifyStep?.with?.findings,
-    `\${{ steps.govulncheck.outputs.findings }}`,
-  );
-  assert.equal(
     classifyStep?.with?.sarif,
     `\${{ steps.govulncheck.outputs.sarif }}`,
   );
