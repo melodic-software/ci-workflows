@@ -20,4 +20,4 @@ pre-commit:
     ast-grep:
       glob: "**/*.{js,cjs,mjs,ts,mts,cts,jsx,tsx}"
       run: node .lefthook/ast-grep-staged.mjs {staged_files}
-      fail_text: "ast-grep found new structural problems, or could not run. Fix: change the code as the messages above say. Not a fix: an ast-grep-ignore comment or switching the hook off."
+      fail_text: "ast-grep found new structural problems, or could not run. Fix: change the code as each file:line message above says. If the output is an ast-grep error instead, fix the cause it names, such as a rule file it cannot read. Not a fix: an ast-grep-ignore comment or switching the hook off."
