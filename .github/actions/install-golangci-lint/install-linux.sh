@@ -3,6 +3,7 @@ set -euo pipefail
 
 : "${GOLANGCI_LINT_VERSION:?GOLANGCI_LINT_VERSION is required}"
 : "${GOLANGCI_LINT_SHA256:?GOLANGCI_LINT_SHA256 is required}"
+: "${GOLANGCI_LINT_SHA256_ARM64:?GOLANGCI_LINT_SHA256_ARM64 is required}"
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
 : "${GITHUB_OUTPUT:?GITHUB_OUTPUT is required}"
 
@@ -18,7 +19,7 @@ arm64_url="https://github.com/golangci/golangci-lint/releases/download/v${versio
 URL="$url" \
   SHA256="$GOLANGCI_LINT_SHA256" \
   URL_ARM64="$arm64_url" \
-  SHA256_ARM64="$GOLANGCI_LINT_SHA256" \
+  SHA256_ARM64="$GOLANGCI_LINT_SHA256_ARM64" \
   BIN="golangci-lint" \
   ARCHIVE_MEMBER="$member" \
   ARCHIVE_MEMBER_ARM64="$arm64_member" \

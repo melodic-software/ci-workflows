@@ -14,7 +14,7 @@ set -e
 case "$status" in
   0) ;;
   42)
-    echo '::error::golangci-lint reported product findings.'
+    echo "::error::golangci-lint reported the findings above for GOOS=$(go env GOOS). Fix the code at each location. A nolint directive, an exclusion or a disabled linter in $CONFIG is not a fix."
     exit 1
     ;;
   *)
