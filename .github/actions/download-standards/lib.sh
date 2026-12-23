@@ -76,8 +76,21 @@ standards_base_api() {
   done
 }
 
+standards_queue_target() {
+  local branch
+  if ! branch="$(jq -er '.merge_group.base_ref | strings | select(startswith("refs/heads/"))' "${GITHUB_EVENT_PATH:-}" 2>/dev/null)"; then
+    standards_base_fail 'the merge_group event names no target branch'
+    return 2
+  fi
+  git rev-parse --verify --quiet "refs/remotes/origin/${branch#refs/heads/}^{commit}" || printf '%s\n' "$branch"
+}
+
 standards_base_commit() {
   local work="$1" base="${BASE_SHA:-}" head commit parents=()
+  if [[ ${EVENT_NAME:-} == merge_group ]]; then
+    standards_queue_target
+    return
+  fi
   if ! head="$(git rev-parse --verify HEAD)"; then
     standards_base_fail 'this folder is not a Git checkout'
     return 2
@@ -93,7 +106,7 @@ standards_base_commit() {
   elif [[ ! $base =~ ^[0-9a-f]{40}$ ]]; then
     standards_base_fail "the ${EVENT_NAME:-} event has no base commit"
     return 2
-  elif [[ $EVENT_NAME != merge_group ]]; then
+  else
     if ! standards_base_api "$work/merge-base" "repos/${GITHUB_REPOSITORY:-}/compare/$base...$head" --jq .merge_base_commit.sha; then
       standards_base_fail "GitHub has no common commit for $base and $head"
       return 2
@@ -118,7 +131,7 @@ standards_base_file() {
 }
 
 standards_base_config() {
-  local given="$1" source="$3" path base work copy found in_tree=false edit used
+  local given="$1" source="$3" path base base_name work copy found in_tree=false edit used
   local base_names=("${@:4}")
   ((${#base_names[@]} > 0)) || base_names=("$given")
   case "${EVENT_NAME:-}" in
@@ -133,6 +146,8 @@ standards_base_config() {
   [[ ! -e $given && ! -L $given ]] || in_tree=true
   work="$(mktemp -d "${RUNNER_TEMP:?RUNNER_TEMP is not set}/base-settings.XXXXXX")" || return 2
   base="$(standards_base_commit "$work")" || return 2
+  base_name="the base commit ${base:0:9}"
+  [[ $base != refs/heads/* ]] || base_name="the tip of ${base#refs/heads/}"
   for path in "${base_names[@]}"; do
     path="$(realpath -ms --relative-to=. -- "$path")" || return 2
     copy="$work/${path##*/}"
@@ -147,13 +162,13 @@ standards_base_config() {
       fi
       edit=edits
       [[ $in_tree == true ]] || edit=removes
-      used="$path as it is at the base commit ${base:0:9}"
+      used="$path as it is at $base_name"
       ;;
     1)
       [[ $in_tree == true ]] || return 0
       copy="$(standards_file "$given" "$source")" || return 2
       edit=adds
-      used="$given from melodic-software/standards, because the base commit ${base:0:9} has none"
+      used="$given from melodic-software/standards, because $base_name has none"
       ;;
     *) return 2 ;;
   esac

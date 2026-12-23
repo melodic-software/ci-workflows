@@ -160,10 +160,25 @@ expect 'a full checkout is read without GitHub' 0 strict,weak
 [[ ! -s $GH_LOG ]] || fail "a full checkout made these requests: $(<"$GH_LOG")"
 
 checkout "$merge" --depth 1
-lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$base"
-expect 'a merge group uses the version of its base' 0 strict,weak
-lint EVENT_NAME=merge_group "GITHUB_SHA=$merge" BASE_SHA=
-expect 'a merge group without a base stops the check' 2 '' 'the merge_group event has no base commit'
+event="$temporary_directory/event.json"
+queue=(EVENT_NAME=merge_group "GITHUB_SHA=$merge" "BASE_SHA=$head" "GITHUB_EVENT_PATH=$event")
+printf '{"merge_group":{"base_ref":"refs/heads/main"}}\n' >"$event"
+lint "${queue[@]}"
+expect 'settings that an entry ahead loosened are checked after those of the target branch' 0 strict,weak \
+  'first with .shellcheckrc as it is at the tip of main'
+[[ $(wc -l <"$GH_LOG") -eq 1 ]] || fail "a merge group made these requests: $(<"$GH_LOG")"
+git -C "$temporary_directory/checkout" fetch -q --depth 1 "file://$ORIGIN" main:refs/remotes/origin/main
+lint "${queue[@]}"
+expect 'a merge group reads a target branch it has without GitHub' 0 strict,weak \
+  "first with .shellcheckrc as it is at the base commit ${base:0:9}"
+[[ ! -s $GH_LOG ]] || fail "a merge group with its target branch made these requests: $(<"$GH_LOG")"
+for payload in '{"merge_group":{}}' ''; do
+  printf '%s' "$payload" >"$event"
+  lint "${queue[@]}"
+  expect "a merge group with the payload '$payload' stops the check" 2 '' 'the merge_group event names no target branch'
+done
+lint "${queue[@]}" GITHUB_EVENT_PATH=
+expect 'a merge group without a payload stops the check' 2 '' 'the merge_group event names no target branch'
 
 checkout "$head" --depth 1
 lint "${pull[@]}"
